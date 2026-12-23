@@ -90,6 +90,7 @@ store = Engine.store(
 		drafts: Engine.table(Table.empty({})),
 		raise_card: Engine.cell(Engine.outbox({})),
 		importing: Engine.cell(Engine.outbox({})),
+		read: Engine.cell(Idle),
 		unsure: Engine.cell(Known),
 		saving: Engine.cell(Engine.outbox({})),
 		left_out: Engine.cell(0),
@@ -113,6 +114,7 @@ cells : {
 	drafts : Engine.Cell(_, Table(Str, Editor)),
 	raise_card : Engine.Cell(_, Engine.Outbox(Str)),
 	importing : Engine.Cell(_, Engine.Outbox(Import)),
+	read : Engine.Cell(_, Ui.Progress),
 	unsure : Engine.Cell(_, Outcome),
 	saving : Engine.Cell(_, Engine.Outbox(File)),
 	left_out : Engine.Cell(_, U64),
@@ -328,6 +330,10 @@ directory_page = ||
 				|| Ui.hstack(
 					{ spacing: 8, align: Center },
 					[
+						# tag::import-bar[]
+						# Only this bar reads the cell, so a report draws nothing else.
+						Engine.when(cells.read.signal().map(|read| read != Idle), || Ui.progress_bar(cells.read.signal(), { label: "Import", size: Small, width: Fixed(160) }), Ui.empty),
+						# end::import-bar[]
 						Ui.text(cells.notice.signal(), { style: Caption1, overflow: Wrap, width: Fill }),
 						Engine.when(cells.unsure.signal().map(is_unsure), || Ui.button("Import Again", { on_press: Engine.handle_by(cells.unsure.signal(), |ended, _| import_again(ended)), size: Small }), Ui.empty),
 					],
@@ -903,12 +909,15 @@ effect_sites = || [
 		Engine.react_by({ cards: cells.cards.signal(), desk: cells.desk.signal(), drafts: cells.drafts.signal() }.Engine.Signal, |{ cards, desk, drafts }, _, result| answered(cards, desk, drafts, result)),
 	),
 	Engine.watch_changes(cells.book.signal(), |number| [Engine.command(Engine.storage_set(Local, { key: "book", value: number.to_str() }))], Engine.ignore({})),
+	# tag::import-site[]
 	Engine.on_post_by(
 		cells.importing.signal(),
 		cells.book.signal(),
 		|book, { file, first }| [Shelf.import_cards.ask({ name: Shelf.name_of(book), file, first })],
-		Engine.react(|asked, answer| imported(asked, answer)),
+		Engine.react(|asked, answer| imported(asked, answer))
+			.with_progress({ every_ms: 100 }, Engine.react_progress(|_, { done, total, .. }| [cells.read.set(share_of(done, total))])),
 	),
+	# end::import-site[]
 	Engine.watch_latest(
 		{ export: cells.desk.signal().map(|desk| desk.exporting()), book: cells.book.signal() }.Engine.Signal,
 		|{ export, book }| match export {
@@ -972,7 +981,7 @@ receive = |{ desk, unsure }, { files, refused }|
 		match files {
 			[file] => {
 				(waiting, first) = desk.import_from(file.size())
-				[cells.desk.set(waiting), cells.importing.update(|box| box.post({ file, first })), cells.notice.set("Importing vCard…")]
+				[cells.desk.set(waiting), cells.importing.update(|box| box.post({ file, first })), cells.read.set(Indeterminate), cells.notice.set("Importing vCard…")]
 			}
 			[] => []
 			_ => [cells.notice.set("Could not import multiple files at once, so choose one vCard.")]
@@ -992,8 +1001,14 @@ imported = |asked, answer| {
 		Err(error) => (import_problem(error), still_open)
 	}
 	at_desk(|desk| desk.import_over())
-		.concat([cells.notice.set(text), cells.unsure.update(ended)])
+		.concat([cells.read.set(Idle), cells.notice.set(text), cells.unsure.update(ended)])
 		.concat(if (answer.is_ok()) [] else [cells.directory_open.set(Bool.True)])
+}
+
+share_of : U64, [Known(U64), Unknown] -> Ui.Progress
+share_of = |completed, whole| match whole {
+	Known(total) => Determinate({ completed, total })
+	Unknown => Indeterminate
 }
 
 still_open : Outcome -> Outcome
@@ -1004,7 +1019,7 @@ still_open = |before| match before {
 
 import_again : Outcome -> List(Engine.Write(_))
 import_again = |ended| match ended {
-	Unsure(asked) => at_desk(|desk| desk.import_again()).concat([cells.importing.update(|box| box.post(asked)), cells.unsure.set(AskedAgain(asked)), cells.notice.set("Importing vCard…")])
+	Unsure(asked) => at_desk(|desk| desk.import_again()).concat([cells.importing.update(|box| box.post(asked)), cells.unsure.set(AskedAgain(asked)), cells.read.set(Indeterminate), cells.notice.set("Importing vCard…")])
 	_ => []
 }
 

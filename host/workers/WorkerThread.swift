@@ -79,6 +79,8 @@ struct JobOrder: Sendable {
     /// Where the job counts what it does, or nil when nobody asks.
     var work: RequestWork? = nil
     var system: JobSystem.Ledger? = nil
+    /// Whether the page wants to know how far the job has come.
+    var isFollowed = false
 }
 
 /// What an instance holds between two jobs.
@@ -151,6 +153,8 @@ final class WorkerThread: @unchecked Sendable {
     private var timing: WorkerJobTiming?
     /// The running job, while its stream can take an update.
     private var streaming: (order: JobOrder, queue: StreamQueue)?
+    /// The running job, unless it is a stream's.
+    private var answering: JobOrder?
 
     /// What each family of hosted effects keeps for a job.
     private(set) var files: JobFiles
@@ -254,11 +258,13 @@ final class WorkerThread: @unchecked Sendable {
                 context.pointee.observedJob = order.timing?.token.key ?? observation?.nextID() ?? 0
                 timing = order.timing
                 streaming = order.stream.map { (order, $0) }
+                answering = order.stream == nil ? order : nil
                 context.pointee.system = JobSystem(order.system)
                 let start = observation?.now()
                 let outcome = run(order)
                 timing = nil
                 streaming = nil
+                answering = nil
                 order.system?.time = context.pointee.system.time
                 memory.note(peak: context.jobPeak)
                 order.timing?.setMemory(limit: order.memoryLimit == unlimitedBytes ? 0 : order.memoryLimit,
@@ -299,6 +305,22 @@ final class WorkerThread: @unchecked Sendable {
             if isFirst, waits.noteUpdates(of: order.id) { reply(self, .board) }
             return (0, nil)
         }
+    }
+
+    // MARK: Progress
+
+    /// The byte for Roc. A job can call this as often as it likes, so the main
+    /// thread hears only of the first report after each that it read.
+    func report(_ report: ProgressReport, at time: JobTime?) -> UInt8 {
+        guard let answering else { return 144 }
+        switch answering.isFollowed ? answering.system?.progress.put(report, at: time) ?? .closed : .closed {
+        case .first:
+            answering.timing?.token.requestCapture?.record(.progressPosted)
+            if waits.noteReport(of: answering.id) { reply(self, .board) }
+        case .later: break  // Counted when the main thread takes them.
+        case .closed: answering.work?.count(.progressMade)
+        }
+        return 0
     }
 
     // MARK: Waits

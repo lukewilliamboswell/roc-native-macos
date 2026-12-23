@@ -118,6 +118,7 @@ RocList roc_engine_work(RocList, RocList);
 RocList roc_job_clock_monotonic(void); // JobInputHost.clock_monotonic! : {} => List(U8)
 RocList roc_job_clock_now(void); // JobInputHost.clock_now! : {} => List(U8)
 RocList roc_job_random_bytes(uint64_t arg0); // JobInputHost.random_bytes! : U64 => List(U8)
+uint8_t roc_progress_report(uint64_t arg0, uint64_t arg1, uint8_t arg2); // ProgressHost.report! : U64, U64, U8 => U8
 void *_Nonnull roc_sqlite_boxed(uint64_t arg0); // SqliteHost.boxed! : U64 => Box(U64)
 RocList roc_sqlite_open(RocList arg0); // SqliteHost.open! : List(U8) => List(U8)
 RocList roc_sqlite_run(uint64_t arg0, RocList arg1); // SqliteHost.run! : U64, List(U8) => List(U8)

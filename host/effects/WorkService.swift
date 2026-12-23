@@ -1,5 +1,6 @@
 import Foundation
 import HostCore
+import RocABI
 import HostObserve
 import RocHost
 import class RocHost.Host
@@ -9,11 +10,16 @@ final class WorkService: ServiceHandler {
     let kinds: [UInt16] = [8, 184, 185]
     let work = WorkPool()
     let context: ServiceContext
+    /// By the clock of the jobs' waits, which a spec holds.
+    let reports: ProgressReports
     var inFlight = InFlight.current
     /// The jobs that a quit lets finish, by their request's id.
     private var saving: [UInt64: (job: WorkJob, claim: InFlightClaim)] = [:]
 
-    init(_ context: ServiceContext) { self.context = context }
+    init(_ context: ServiceContext) {
+        self.context = context
+        reports = ProgressReports(context, now: { zl_clock() })
+    }
 
     var jobsInFlight: Int { work.requested.count }
     func updatedJobSummary() -> String {
@@ -28,7 +34,7 @@ final class WorkService: ServiceHandler {
     }
 
     func start(id: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
-        guard progressMS == 0 else { fatal("a worker request expects no progress") }
+        guard progressMS == 0 || kind == 8 else { fatal("only a worker task can say how far it has come") }
         if kind == 185 { return keep(id: id, handles: handles, &r) }
         var stream: StreamQueue?
         if kind == 184 {
@@ -36,7 +42,7 @@ final class WorkService: ServiceHandler {
             guard keep == 0 else { fatal("contract: a stream's keep rule \(keep) is not 0") }
             stream = StreamQueue(record: Observe.current?.stream())
         }
-        startWork(id: id, handles: handles, stream, &r)
+        startWork(id: id, handles: handles, stream, progressMS: progressMS, &r)
     }
 
     func allowsUpdates(_ kind: UInt16) -> Bool { kind == 184 }
@@ -51,7 +57,7 @@ final class WorkService: ServiceHandler {
     /// A file's record is its range, `start:u64 len:u64`, and any other kind has
     /// none. The handles go into the job's message here. A request that cannot
     /// have them all is refused, and moves nothing.
-    func startWork(id: UInt64, handles all: [UInt64], _ stream: StreamQueue? = nil, _ r: inout Reader) {
+    func startWork(id: UInt64, handles all: [UInt64], _ stream: StreamQueue? = nil, progressMS: UInt32 = 0, _ r: inout Reader) {
         guard let request = context.requests[id]?.request else { return }
         let task = r.str()
         let input = r.raw(Int(r.u32()))
@@ -89,7 +95,7 @@ final class WorkService: ServiceHandler {
         }
         let job = WorkJob(request: request, task: task, payload: taskPrefix + input[initLen...], handles: taskHandles,
                           prepared: prep.map { (PrepKey(name: $0.name, input: $0.source), PreparationInput(name: $0.name, bytes: $0.bytes, handles: stateHandles)) },
-                          memoryLimit: memory == 0 ? unlimitedBytes : memory << 20, stream: stream, token: effect?.token, work: counts)
+                          memoryLimit: memory == 0 ? unlimitedBytes : memory << 20, stream: stream, progressMs: progressMS, token: effect?.token, work: counts)
         context.requests.holdPending(request)
         effect?.step(.startWork, at: job.timing?.queued)
         context.trace("work \(id) \(task): queued (\(job.handles.count) handles\(job.prepared.map { ", preparation \($0.key.name)" } ?? ""))")
@@ -162,6 +168,7 @@ final class WorkService: ServiceHandler {
     /// The app is certain to end, so the page has no further turn and no job
     /// begins. Only the jobs that run still save.
     func letQuitWithoutPage() {
+        for job in work.requested.values { forgetReports(of: job) }
         for (job, _) in saving.values {
             if work.schedule.isRunning(job.id) { job.stream?.stopReading() } else { letQuit(job) }
         }

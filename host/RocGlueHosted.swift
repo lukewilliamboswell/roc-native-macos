@@ -21,6 +21,11 @@ package protocol RocHostedFunctions {
     /// moves to Roc.
     static func jobInputHostRandomBytes(_ arg0: UInt64) -> RocList
 
+    /// `ProgressHost.report! : U64, U64, U8 => U8` (`roc_progress_report`). A list argument is the
+    /// host's to release (`releaseBytes`); a list or box it returns
+    /// moves to Roc.
+    static func progressHostReport(_ arg0: UInt64, _ arg1: UInt64, _ arg2: UInt8) -> UInt8
+
     /// `SqliteHost.boxed! : U64 => Box(U64)` (`roc_sqlite_boxed`). A list argument is the
     /// host's to release (`releaseBytes`); a list or box it returns
     /// moves to Roc.
@@ -129,6 +134,12 @@ public func roc_job_clock_now_export() -> RocList {
 public func roc_job_random_bytes_export(_ arg0: UInt64) -> RocList {
     guard let hosted = workerRuntimeHooks?.hosted else { fatal("`roc_job_random_bytes` needs Grants.workers in the app's grants") }
     return hosted.jobInputHostRandomBytes(arg0)
+}
+
+@_cdecl("roc_progress_report")
+public func roc_progress_report_export(_ arg0: UInt64, _ arg1: UInt64, _ arg2: UInt8) -> UInt8 {
+    guard let hosted = workerRuntimeHooks?.hosted else { fatal("`roc_progress_report` needs Grants.workers in the app's grants") }
+    return hosted.progressHostReport(arg0, arg1, arg2)
 }
 
 @_cdecl("roc_sqlite_boxed")

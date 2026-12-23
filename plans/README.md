@@ -10,12 +10,12 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-137 plans: 33 small, 69 medium, 35 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+136 plans: 33 small, 68 medium, 35 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
 
-1. The rest of the pool, and streams and fairness: `workers/06`
+1. The rest of the pool, with progress and fairness: `workers/06`
    and `14`.
 2. The other services that prove them: `network/06` (TCP) and `workers/08`
    (`Cmd`).
@@ -56,8 +56,8 @@ says how to add one. A plan that adds a service or a view adds these:
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. Engine 0.10.0, grants, observatory | 11 | 4 | 6 | 1 |
 | 4. Apps and native UI | 21 | 7 | 8 | 6 |
-| 5. Files, desktop and security | 34 | 8 | 22 | 4 |
-| 6. Workers, network and media | 39 | 7 | 20 | 12 |
+| 5. Files, desktop and security | 33 | 7 | 22 | 4 |
+| 6. Workers, network and media | 39 | 8 | 19 | 12 |
 | 7. Visualization and Harbourline | 32 | 7 | 13 | 12 |
 
 ### 1. Ground: toolchain, gate, tests, manual
@@ -155,7 +155,6 @@ Files before desktop: the pasteboard and drag issues use the file types the file
 | 169 | [Show a popover from a status item](desktop/11-status-item-popover.md) | desktop | M |  |
 | 282 | [Check held files, their readers and their descriptors with a model](files/16-check-held-files-with-a-model.md) | files | M |  |
 | 297 | [Take a drop of 4,096 files in less time](files/19-take-a-large-drop-in-time.md) | files | M |  |
-| 292 | [Report how far a file's digest has come](files/18-digest-progress.md) | files | S |  |
 | 170 | [Save changes back to a file the user opened](files/08-save-back-to-opened-file.md) | files | M |  |
 | 171 | [Find out what a Mac App Store submission needs from the tool and the host](security/08-mac-app-store.md) | security | M |  |
 | 172 | [Write, copy, rename and delete files inside a chosen folder](files/06-folder-writes.md) | files | M |  |
@@ -181,7 +180,7 @@ The waiting draft comes first; clocks, handles, streams, Cmd, TCP and the media 
 | 188 | [Play short sounds over the playback session](media/03-one-shot-sounds.md) | media | S |  |
 | 189 | [Let a surface's shaders read textures of the app's own](media/09-shader-textures.md) | media | M |  |
 | 191 | [Give HTTP a `NotGranted` tag, header rules and redirects a spec can drive](network/03-http-grant-checks.md) | network | M |  |
-| 193 | [Keep the latest update of a stream, and say how a stream stands](workers/06-latest-updates-and-stream-examples.md) | workers | M |  |
+| 292 | [Report how far a file's digest has come](files/18-digest-progress.md) | files | S |  |
 | 196 | [Run an HTTP request as one task over a stream of transport events](host-refactor/16-http-request-as-a-task.md) | host-refactor | M |  |
 | 198 | [Run other programs from a worker task with `Cmd`](workers/08-run-programs-with-cmd.md) | workers | L | 3 |
 | 199 | [Read lines and use TLS with `Tcp`](network/06-tcp.md) | network | L | 4 |

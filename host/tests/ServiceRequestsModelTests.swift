@@ -80,7 +80,7 @@ enum ServiceRequestsModelTests {
         func start(_ site: Int, _ kind: UInt16, denied: Bool = false) {
             guard !requests.closed else { return }
             let id = UInt64(issued.count + 1)
-            requests.begin(id, kind: kind, handler: nil, allowsUpdates: kind == 4 || (kind == 1 && !denied))
+            requests.begin(id, kind: kind, handler: nil, allowsUpdates: kind == 4 || kind == 8 || (kind == 1 && !denied))
             latest[site] = id
             issued.append((requests[id]!.request, kind, site))
             if kind == 8 || kind == 13 { requests.holdPending(requests[id]!.request) }
@@ -193,14 +193,13 @@ enum ServiceRequestsModelTests {
                     samples.append(frame)
                 }
             } else {
-                if tag == 1 { samples.removeAll { $0.request == frame.request } }
                 submit(frame)
             }
         }
 
         func progress(_ site: Int) throws {
             guard let index = samples.firstIndex(where: { $0.site == site }) else {
-                throw ItfProblem("Expected a ready HTTP progress sample")
+                throw ItfProblem("Expected a report that waits")
             }
             submit(samples.remove(at: index))
         }
@@ -208,7 +207,10 @@ enum ServiceRequestsModelTests {
         // Queue the frame as if it arrived during a batch. The next turn
         // can cancel it before the recording answer consumes it.
         func submit(_ frame: Frame) {
-            if frame.tag == 7 { samples.removeAll { $0.request == frame.request } }
+            // The last answer brings the report that waits.
+            if frame.terminal, let index = samples.firstIndex(where: { $0.request == frame.request }) {
+                submit(samples.remove(at: index))
+            }
             var body: [UInt8] = []
             Wire.putU64(&body, UInt64(frame.serial))
             let boxes = (0..<frame.handles).map { index in
@@ -350,10 +352,10 @@ enum ServiceRequestsModelTests {
         case "expireHttp":
             try expect("site")
             try fixture.submit(fixture.source(int("site"), tag: 7, terminal: true))
-        case "progressHttpPosted":
+        case "progressPosted":
             try expect("site", "id")
             try fixture.post(int("site"), tag: 26, terminal: false, id: int("id"))
-        case "progressHttp":
+        case "progress":
             try expect("site")
             try fixture.progress(int("site"))
         case "finishHttpPosted":
@@ -365,9 +367,9 @@ enum ServiceRequestsModelTests {
         case "storageAnswerPosted":
             try expect("site")
             try fixture.post(int("site"), tag: 3, terminal: true)
-        case "progressHttpDelivered", "finishHttpDelivered", "deliverWorkDelivered", "storageAnswer":
+        case "progressDelivered", "finishHttpDelivered", "deliverWorkDelivered", "storageAnswer":
             try expect()
-            let tags: [String: UInt16] = ["progressHttpDelivered": 26, "finishHttpDelivered": 1,
+            let tags: [String: UInt16] = ["progressDelivered": 26, "finishHttpDelivered": 1,
                                           "deliverWorkDelivered": 10, "storageAnswer": 3]
             try fixture.receive(tag: tags[step.action]!)
         case "deliverHandles":

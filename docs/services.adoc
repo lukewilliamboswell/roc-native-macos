@@ -609,11 +609,44 @@ A question to a prepared task is `{ init, input }`:
 * An input that holds a handle which moves, such as a `Sqlite.Db`, is
   `NotSent(ExclusiveInPreparation)`.
 
+[#report-progress]
+=== Say how far a job has come
+
+`Worker.report_progress!({ done, total })` in a task's job says how much of it is done.
+Count whatever suits the job, such as bytes or records, and give `Unknown` when you don't
+know the total. The page listens as it does for an HTTP request, with
+`with_progress` on the reaction of the site:
+
+[source,roc]
+----
+include::../examples/contacts/src/main.roc[tag=import-site]
+----
+
+The answer still comes at the end. What a job sends before that is one of two kinds:
+
+[cols="2,2,3",options="header"]
+|===
+| Kind | How it is sent | What the page gets
+| Each one counts, such as a row that was found or a line that a program printed | An update of a <<streaming-tasks,stream>> | All of them, in order. A job that is too fast waits
+| Only the newest matters, such as the bytes read so far | `Worker.report_progress!` | The newest, at most once in `every_ms`, and always the last
+|===
+
+* Report as often as you like. A report never waits, and one that nobody listens to
+  costs almost nothing.
+* The last report comes before the job's answer or error, in the same turn, so a bar
+  doesn't stop at 97%. After a cancel nothing comes.
+* Jobs with the same `every_ms` share their turns, so a first report can come sooner than
+  that while others report. The interval is at least 16 ms.
+* `done` may go back, for example in a second pass. `direction` is always `Receiving`.
+* A stream and a preparation can't report. One that does ends with `Lost(Contract)`.
+* Show an `Indeterminate` bar until the first report. A job that waits for a worker has
+  none yet.
+
 [#streaming-tasks]
 === Streaming tasks
 
-A streaming task sends the page updates while it runs, such as rows it found or how
-far it is. Its `run!` answers with a builtin `Stream`, and the platform takes one
+A streaming task sends the page updates while it runs, such as rows it found. For how
+far a job has come, use <<report-progress,`Worker.report_progress!`>>. Its `run!` answers with a builtin `Stream`, and the platform takes one
 item after the other from it.
 
 [source,roc]

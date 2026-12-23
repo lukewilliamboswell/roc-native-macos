@@ -297,7 +297,8 @@ include::../examples/contacts/src/main.roc[tag=contact-editor]
 Choose *Import…* or drop `tests/fixtures/directory.vcf` on the drop zone.
 The worker reads the file in pieces and writes the people of each piece to the
 database, all in one transaction. An unreadable file, invalid input or a file
-larger than 256 MiB leaves the book as it was.
+larger than 256 MiB leaves the book as it was. A
+xref:services.adoc#report-progress[bar shows how far the job has come].
 
 [source,roc]
 ----

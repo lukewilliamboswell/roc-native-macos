@@ -19,7 +19,7 @@ WITH arguments AS (
                WHEN 'effect' THEN 'requested'
                WHEN 'startWork' THEN 'queued'
                WHEN 'post' THEN 'started'
-               WHEN 'progressHttp' THEN 'progress'
+               WHEN 'progress' THEN 'progress'
                WHEN 'finishHttp' THEN 'completed'
                WHEN 'complete' THEN 'completed'
                WHEN 'workerReplied' THEN 'completed'

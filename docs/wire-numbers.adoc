@@ -30,6 +30,7 @@ listed prefixes are reserved. Unlisted prefixes are free.
 | `roc_wait_*` | Effects that wait, defined in Zig: `sleep`, `stored`, `tcp_connect`, `tcp_read` and `tcp_write`. A status byte of 254 is `WrongContext`, and 48 is `Closed`, for a handle whose resource went away. The TCP effects also have those of `roc_tcp_*`.
 | `roc_job_*` | Job inputs, and a job's clocks and random bytes: `clock_monotonic, clock_now` and `random_bytes`, with a status byte of 0 before the value, 108 `TooLarge` or 254 `WrongContext`.
 | `roc_stream_*` | Updates of a streaming task, defined in Zig: `emit`. A status byte of 0 is success, 144 a job that is no stream, 145 an update that is too large, and 254 `WrongContext`.
+| `roc_progress_*` | How far a job has come: `report`. A status byte of 0 is success, 144 a job that is a stream, and 254 `WrongContext`.
 | `roc_sqlite_*` | SQLite effects `boxed, open` and `run`. A status byte is 0 for a result, 48 `Closed`, 217 `InvalidFile`, 218 `TooManyDatabases`, 219 `Sql`, 220 `NotPrepared`, 221 `Refused`, 222 busy with the host's clock in milliseconds, 223 `FileChanged`, 224 no place yet, with 16 bytes for the next try, 253 `NotGranted` and 254 `WrongContext`.
 | `roc_tcp_*` | TCP effects `boxed` and `close`. The status bytes of TCP are 0 for a result, 64 `NameNotFound`, 65 `Refused`, 66 `Unreachable`, 67 a connect that `TimedOut`, 68 `TooManyConnections` with its limit, 69 a connect that is `Unavailable`, 70 `InvalidEndpoint`, 71 `LocalNetworkDenied`, 72 `Closed` by the peer, 74 `Reset`, 75 a read or write that `TimedOut`, 76 `TooLarge` with its limit, 77 a read or write that is `Unavailable`, and 253 `NotGranted`. `Unavailable` has a source, 0 `NoFixture`, 1 `Posix` or 2 `Dns`, and an `I32`.
 | `roc_cmd_*, roc_pty_*` | Programs and interactive consoles.
@@ -120,7 +121,7 @@ listed tags are reserved, and unlisted tags are free.
 | 22 | Active. Environment media query match.
 | 23, 24 | Opening assets and trashing files, respectively (`open_asset, trash_file`).
 | 25 | Web only. Storage write failure.
-| 26 | Active. HTTP progress.
+| 26 | Active. How far a worker task's job or an HTTP request has come.
 | 27–28 | `replace_file`.
 | 29–30 | `drag_out`.
 | 31 | Active. Environment snapshot.

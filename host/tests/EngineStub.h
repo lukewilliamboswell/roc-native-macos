@@ -83,6 +83,13 @@ AskForHost roc_test_keeping_job(RocBox state, RocList job, RocList handles);
 RocList roc_test_napping_job(RocList job, RocList handles);
 // Sends the numbers below the last four bytes of its input, each as four bytes.
 RocList roc_test_sending_job(RocList job, RocList handles);
+// Reports three counts, 1 to 3 and then 4 to 6 and so on, of three times the last
+// four bytes of its input, and sleeps after each three but the last as
+// `roc_test_naps_begin` says.
+RocList roc_test_reporting_job(RocList job, RocList handles);
+// It reports in a preparation, or in a job of a stream, and answers the status.
+PrepareForHost roc_test_reporting_preparation(RocList job, RocList handles);
+RocList roc_test_misreporting_job(RocList job, RocList handles);
 // The job of input 1 computes until roc_test_busy_ends(true). The others send.
 RocList roc_test_busy_or_sending_job(RocList job, RocList handles);
 void roc_test_busy_ends(bool ends);

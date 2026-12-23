@@ -201,10 +201,8 @@ package final class Host: NSObject {
     private var answers: AnswerGroup?
     /// The answers of the group that is closing, until its commands have run.
     private var settling = CountedQueue()
-    /// The most answers that share a turn. A spec gives each a turn of its own,
-    /// so that what a step does never depends on when a worker was ready.
-    var answerLimit = Int.max
-    private var answerScopes = 0
+    /// Whether that group takes another answer.
+    var answerTurns = AnswerTurns()
 
     convenience init(window: NSWindow, services: ServiceRegistry = .core, grants: GrantTable? = nil,
                      probes: Probes = .empty) {
@@ -238,6 +236,9 @@ package final class Host: NSObject {
             },
             fromTimer: { [weak self] body in
                 if let self { answeringFromTimer(body) } else { body() }
+            },
+            together: { [weak self] body in
+                if let self { answeringTogether(limit: .max, body) } else { body() }
             },
             closeAnswers: { [weak self] in self?.closeAnswers() },
             hold: { [weak self] id, kind in self?.hold(id: id, kind) ?? false },
@@ -779,23 +780,16 @@ package final class Host: NSObject {
         if !inCallback { drain() }
     }
 
-    /// Whether more answers can follow now: this pass of the main queue has
-    /// others to run, or the caller has said so.
-    private var answersStayOpen: Bool {
-        answers?.nested == false && (answerScopes > 0 || answers?.endsWithPass == true)
-    }
+    /// Whether more answers can follow now.
+    private var answersStayOpen: Bool { answers?.nested == false && answerTurns.staysOpen }
 
-    /// Answers that `body` gives share turns, at most `limit` or `answerLimit`
-    /// in each.
+    /// Answers that `body` gives share turns, at most `limit` in each, or as many as
+    /// other answers.
     package func answeringTogether(limit: Int? = nil, _ body: () -> Void) {
-        let previous = answerLimit
-        if let limit { answerLimit = limit }
-        defer { answerLimit = previous }
-        answerScopes += 1
+        let previous = answerTurns.beginTogether(limit)
         body()
-        answerScopes -= 1
-        guard answerScopes == 0, answers?.endsWithPass != true else { return }
-        closeAnswers()
+        if answerTurns.endTogether(previous) { closeAnswers() }
+        guard !answerTurns.staysOpen else { return }
         if !turnQueue.isEmpty, !inCallback { drain() }
     }
 
@@ -804,7 +798,7 @@ package final class Host: NSObject {
     /// and what it answers must not wait for the end of that job.
     func answeringFromTimer(_ body: () -> Void) {
         answeringTogether(body)
-        guard answerScopes == 0 else { return }
+        guard !answerTurns.isGiving else { return }
         closeAnswers()
         if !turnQueue.isEmpty, !inCallback { drain() }
     }
@@ -818,13 +812,11 @@ package final class Host: NSObject {
             let previous = nested ? nil : observeTick(activeWindow)
             let turn = beginTurn(delivery.timer ? .timer : .event, event: event)
             answers = AnswerGroup(turn: turn, previous: previous, nested: nested, loads: isLoad(delivery.request))
-            if !nested {
-                answers?.endsWithPass = MainActorFIFO.shared.atEndOfPass { [weak self] in
-                    guard let self else { return }
-                    closeAnswers()
-                    if !turnQueue.isEmpty { drain() }
-                }
-            }
+            answerTurns.open(endsWithPass: !nested && MainActorFIFO.shared.atEndOfPass { [weak self] in
+                guard let self else { return }
+                closeAnswers()
+                if !turnQueue.isEmpty { drain() }
+            })
         }
         turnQueue.collect()
         answers?.members.append(event)
@@ -837,7 +829,7 @@ package final class Host: NSObject {
         callEngine(in: answers!.turn) {
             engine.collect(request: delivery.request.id, record: event.payload, handles: delivery.handles)
         }
-        if answers!.members.count >= answerLimit { closeAnswers() }
+        if answerTurns.join() { closeAnswers() }
     }
 
     /// End the turn that the collected answers share. Every other turn does
@@ -846,6 +838,7 @@ package final class Host: NSObject {
         guard let group = answers, !turnQueue.applying else { return }
         precondition(!callingEngine, "an answer's handler cannot end its group")
         answers = nil
+        answerTurns.close()
         settling = group.members
         turnQueue.settle()
         let batch = callEngine(in: group.turn) { halted ? [] : engine.settle() }
@@ -964,7 +957,6 @@ package final class Host: NSObject {
         let nested: Bool
         /// Whether its answers are those of the rows of a list.
         let loads: Bool
-        var endsWithPass = false
         var members = CountedQueue()
         /// The requests of the members, which what the turn asks for comes from.
         var causes: [ServiceRequest] = []

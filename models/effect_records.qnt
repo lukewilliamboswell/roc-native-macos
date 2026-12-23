@@ -50,10 +50,11 @@ module effect_records_machine {
       update(id, row({ ...f, started: true }, "running", "started")),
     }
   }
-  action progressHttp(id) = {
+  action progress(id) = {
     val f = flight(id)
     all {
-      f.kind == 1 and not(f.command) and live(f) and not(f.crossed),
+      f.kind == 1 or (f.kind == 8 and f.phase == "running"),
+      not(f.command) and live(f) and not(f.crossed),
       update(id, row(f, f.phase, "progress")),
     }
   }
@@ -145,7 +146,7 @@ module effect_records_machine {
     nondet id = ids.oneOf()
     post(id),
     nondet id = ids.oneOf()
-    progressHttp(id),
+    progress(id),
     nondet id = ids.oneOf()
     nondet outcome = Set(0, 1, 2, 3, 4, 5).oneOf()
     resultPosted(id, outcome),
@@ -225,7 +226,7 @@ module effect_records_rules {
   }
   action capture_startWork(args) = all { argsMatch(args) and args[2] == 0, records::startWork(1), same }
   action capture_post(args) = all { argsMatch(args) and args[2] == 0, records::post(1), same }
-  action capture_progressHttp(args) = all { argsMatch(args) and args[2] == 0, records::progressHttp(1), same }
+  action capture_progress(args) = all { argsMatch(args) and args[2] == 0, records::progress(1), same }
   action capture_resultPosted(args) = all { argsMatch(args), records::resultPosted(1, args[2]), same }
   action capture_resultDelivered(args) = all { argsMatch(args), records::resultDelivered(1, args[2]), same }
   action capture_finishHttp(args) = all { argsMatch(args), records::finishHttp(1, args[2]), same }
@@ -284,6 +285,16 @@ module effect_records {
     .then(effect(1, 184)).then(startWork(1)).then(post(1))
     .then(resultPosted(1, 0)).then(resultDelivered(1, 0)).then(workerReplied(1, 0)).then(send(1))
     .expect(flight(1).rows == List("requested", "queued", "started", "completed", "delivered") and allInvariants)
+
+  // The job's last report reaches the page after its result was posted.
+  run lastReportBeforeTheAnswerTest = init
+    .then(effect(1, 8)).then(startWork(1)).then(post(1)).then(progress(1))
+    .then(resultPosted(1, 0)).then(progress(1))
+    .then(resultDelivered(1, 0)).then(workerReplied(1, 0)).then(send(1))
+    .expect(flight(1).rows == List("requested", "queued", "started", "progress", "progress", "completed", "delivered") and allInvariants)
+
+  run streamHasNoProgressTest = init
+    .then(effect(1, 184)).then(startWork(1)).then(post(1)).then(progress(1)).fail()
 
   run startedStreamCannotCompleteTest = init
     .then(effect(1, 184)).then(startWork(1)).then(post(1))

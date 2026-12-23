@@ -57,13 +57,12 @@ request(id) {
 
 Starting `timeoutTask` inside the request task and cancelling it in `defer { timeoutTask?.cancel() }` guarantees that a completed, failed, or cancelled HTTP request never leaks a sleeping 600 s timeout task. A task group would express the same scope, but pinned Swift `6.2.4` rejects a `withThrowingTaskGroup` whose child task is `@MainActor` with `"pattern that the region based isolation checker does not understand how to check. Please file a bug"`. The scoped `timeoutTask` cancelled in `defer` is the design here, with a comment linking the filed `swiftlang/swift` reproducer.
 
-Three mechanisms go:
+Two mechanisms go:
 
 - The `===` comparison. Progress and completion arrive through one stream, in order, to the one task (and `generation`) that owns the request, so a completion cannot collide with another transfer.
 - The cancel path's bookkeeping. Cancelling via `Requests.cancel(id)` ends the task loop, which runs `onTermination` and cancels the `URLSessionTask`.
-- The sampler's `Timer` on the main thread, and with it a hop for each chunk. The delegate samples. It keeps the newest count, and yields it when a period has passed since the last one it yielded. A newer count within the period is yielded at its end by one deadline on the session's queue. So the main actor wakes at most once a period, and never while a transfer stalls. A request that asked for no progress yields none.
 
-The stream keeps only its newest progress event (`.bufferingNewest(1)`), and nothing is yielded after `.done`. A busy page therefore has at most one event waiting, and the end is never dropped.
+Progress doesn't go through the stream. It goes by [`ProgressReports`](../../docs/architecture-services.adoc#progress-reports), which jobs share, so add no second sampler here. So it carries the end alone, and nothing is yielded after `.done`.
 
 In a prototype, a cancel delivered nothing afterwards and closed the server connection, a timeout delivered `Timeout` and closed it, and every answer ran on `@MainActor`. The object links 12 `AsyncThrowingStream` symbols declared in `swiftlang/swift` `stdlib/public/Concurrency/AsyncThrowingStream.swift` (added to `host/interfaces.json` if not already present) and nothing new from Foundation.
 
@@ -93,7 +92,7 @@ Quint, validated from captures: `models/http_transfer.qnt` (from "Answer an HTTP
 
 The crossing stays split (`deliver` / `finishHttp`), so a cancel or timeout landing between yield and task wake (`cancelBeatsCompletionTest`) remains covered. `Observe.transition` / `Observe.snapshot` (`restore` / `matches`) and `scripts/src/Trace.roc` (`ROC_HOST_OBSERVE=lossless`) validate captures from `tests/apps/http/` (`(live-effects http)` against the gate loopback server) and `examples/releases/` (staged path).
 
-This issue adds one action and one invariant for stream-driven progress sampling: `progressHttp` (recorded on `@MainActor` when the task sends a non-final progress answer), with its posted half `sampleProgress` on the transfer queue, and `invProgressBeforeLast` (no progress answer follows a terminal answer), with witness `progressThenCancelTest`.
+This issue adds one action and one invariant for progress: `progressHttp` (recorded on `@MainActor` when `ProgressReports` gives a non-final progress answer), and `invProgressBeforeLast` (no progress answer follows a terminal answer), with witness `progressThenCancelTest`.
 
 `host/tests/HttpTransferModelTests.swift` replays generated ITF traces against `HttpService` with a mock `HttpTransporting` stream (no network or run loop), restates all witnesses as cases, verifies `timeoutTask` cancellation on normal completion (no leaked timer tasks), verifies `HttpService.teardown()` calls `invalidateAndCancel()` so `HttpTransport` deallocates cleanly without a `URLSession` retain cycle, and runs a seeded walk in plain, ASan, and TSan builds.
 
@@ -120,7 +119,7 @@ No home among the nine apps: no app's code changes. `tests/apps/http/` gains the
 - **Keep the `host/PROVENANCE.md` evidence rule strict (delegate + stream)**: Do not rely on Apple-only documentation for Swift overlay symbols (`URLSession.bytes`). The `URLSessionDataDelegate` + `AsyncThrowingStream` design requires zero unverified symbols, gives whole chunks, and enforces `max_bytes` mid-body.
 - **Break the `URLSession` delegate retain cycle in `HttpService.teardown()`**: Always call `URLSession.invalidateAndCancel()` in `HttpService.teardown()` (including reload paths and unit tests) so `URLSession`'s strong reference to its delegate never leaks sessions or delegates.
 - **Scope `timeoutTask` inside the request task with `defer { timeoutTask?.cancel() }`**: Starting the timeout child task inside the request task and cancelling it via `defer` guarantees completed or failed requests never leave sleeping 600 s timer tasks behind.
-- **Sample progress on the session's queue**: The main actor would otherwise wake for each chunk only to drop its count.
+- **Sample progress with `ProgressReports`**: The delegate only stores the count, so the main actor doesn't wake for each chunk only to drop it.
 
 ## Performance
 

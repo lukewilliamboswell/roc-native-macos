@@ -738,6 +738,10 @@ differ for one asked for after overlapping jobs or updates of a stream, which
 `(hold-answers)` settles for what it holds. `(live-effects entropy)`
 draws real random bytes there. Mandelbrot shows the time its jobs took.
 
+A worker job says how far it has come with `Worker.report_progress!`, and its site listens with
+`with_progress`, as for an HTTP request. The page gets the newest report once in an interval, and the last
+one always comes before the answer, now for HTTP as well. Contacts shows a bar while it imports.
+
 `Engine.sha256(files)` asks for the digests of many files in one request and
 answers in lists of those that are ready. It replaces `file.sha256()`. For one
 file, write `Engine.sha256([file])`. A drop of thousands of files no longer needs

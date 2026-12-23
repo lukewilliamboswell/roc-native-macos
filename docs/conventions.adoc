@@ -405,6 +405,10 @@ when you expose a module or rename an entry.
 | The page gets every update once, in order, before the end of the stream. No more than the limit is unread. A job that waits is woken when its update fits, and nothing reaches a page that closed the stream.
 | Validated from captures. Generated traces replayed
 
+| `job_progress` for `ProgressSlot` in `host/core/ProgressSlot.swift` and `ProgressReports` in `host/effects/ProgressReports.swift`, and `AnswerTurns` in `host/core/AnswerTurns.swift`
+| The page never gets an older report after a newer one, and none after the answer or a cancel. Two are at least an interval apart, but for the last, which comes before the answer. An unread report always has a message or a timer that takes it. A step of a held clock gives what was due before it, whatever a job that wakes does next.
+| Replay only, with a clock that runs and one that a spec holds
+
 | `grants` for `GrantSeal` and `GrantTable` in `host/core/`
 | Only the sealing thread can register a declared service. The table cannot widen on reload. A request that needs a missing grant never reaches a handler.
 | Replay only

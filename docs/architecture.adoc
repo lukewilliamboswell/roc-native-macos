@@ -1006,7 +1006,7 @@ settles first and then has its own, so a click keeps its place among the
 answers. When an answer cancels the request of a later one in the same turn,
 the engine drops that one and the host records it as cancelled. In a spec each
 answer has a turn of its own, because which answers are ready together depends
-on the Mac. A service posts an answer with `context.postAnswer`, which leaves the
+on the Mac. Only the last report of a request shares the turn of its answer. A service posts an answer with `context.postAnswer`, which leaves the
 turn open. One answer ends it first: that of `Engine.environment`, because it
 reads the app's storage, and what earlier answers wrote there has to be applied.
 A group also ends early when the page has no room for the handles of its next

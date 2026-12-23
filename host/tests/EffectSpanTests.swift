@@ -208,9 +208,9 @@ enum EffectSpanTests {
             http.transport.configuration = SilentServer.configuration
             var finished = 0
             let finish = http.transport.finished
-            http.transport.finished = { id, task, payload in
+            http.transport.finished = { id, task, payload, result in
                 finished += 1
-                finish(id, task, payload)
+                finish(id, task, payload, result)
             }
             let body = HttpGrantTests.requestBody("https://example.test/")
             host.apply([0] + ServiceTableTests.effect(1, kind: 1, body: body)

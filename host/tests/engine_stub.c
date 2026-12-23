@@ -283,6 +283,23 @@ RocList roc_test_napping_job(RocList job, RocList handles) {
     return roc_test_copy_bytes((RocList){ .elements = answer, .length = sizeof(answer) });
 }
 
+RocList roc_test_reporting_job(RocList job, RocList handles) {
+    unsigned char answer[5] = {0};
+    uint32_t rounds = take_index(job);
+    for (uint32_t next = 1; next <= 3 * rounds; ++next) {
+        if (roc_progress_report(next, 3 * rounds, 1) != 0) abort();
+        if (next % 3 == 0 && next < 3 * rounds) roc_wait_sleep(atomic_load(&nap_ms));
+    }
+    return roc_test_copy_bytes((RocList){ .elements = answer, .length = sizeof(answer) });
+}
+
+RocList roc_test_misreporting_job(RocList job, RocList handles) {
+    unsigned char answer[5] = {0};
+    take_index(job);
+    answer[4] = roc_progress_report(1, 2, 1);
+    return roc_test_copy_bytes((RocList){ .elements = answer, .length = sizeof(answer) });
+}
+
 static RocList send_updates(uint32_t wanted) {
     unsigned char answer[5] = {0};
     for (uint32_t next = 0; next < wanted; ++next) {
@@ -370,6 +387,12 @@ RocList roc_test_live_job(RocList job, RocList handles) {
     take_answer(roc_job_random_bytes(16), answer + 28, 16);
     take_answer(roc_job_random_bytes(16), answer + 44, 16);
     return roc_test_copy_bytes((RocList){ .elements = answer, .length = sizeof(answer) });
+}
+
+PrepareForHost roc_test_reporting_preparation(RocList job, RocList handles) {
+    take_index(job);
+    atomic_store(&preparation_status, roc_progress_report(1, 2, 1));
+    return (PrepareForHost){ .held = roc_alloc(8, 8) };
 }
 
 // Called on the page, or as a preparation: neither may wait.

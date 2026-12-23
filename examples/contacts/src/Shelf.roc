@@ -64,7 +64,8 @@ Shelf := [].{
 
 	# tag::contact-import[]
 	## Read the file a piece at a time and write its people in one transaction,
-	## so that a bad card or a stop leaves none of them. The people get the ids
+	## so that a bad card or a stop leaves none of them. After each piece the job
+	## says how many bytes it is through. The people get the ids
 	## from `first` on. A second run with that id finds what the first one kept.
 	import_cards : Worker.Task({ name : Str, file : File, first : U64 }, U64, ImportError)
 	import_cards = Worker.task({
@@ -143,6 +144,7 @@ read_cards! = |db, file, first| {
 		if !cards.is_empty() {
 			$count = $count + write_cards!(db, cards, first + $count)?
 		}
+		Worker.report_progress!({ done: span.start + span.len, total: Known(file.size()) })
 	}
 	# The last card can end without a line break.
 	last = write_cards!(db, $rest, first + $count)

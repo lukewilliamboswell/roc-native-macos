@@ -81,13 +81,22 @@ pub fn hold(on: u8) callconv(.c) void {
 /// still fits after it.
 const latest = 1 << 62;
 
+fn reaches(by: u64) bool {
+    return clock() +| by <= latest;
+}
+
+/// Whether `skip` can move the clock so far.
+pub fn canSkip(ms: u64) callconv(.c) u8 {
+    return @intFromBool(reaches(ms *| std.time.ns_per_ms));
+}
+
 /// Move the clock ahead, which ends every wait that is due by then. Zero when
 /// that is too far, and then the clock stays.
 pub fn skip(ms: u64) callconv(.c) u8 {
     mutex.lock();
     defer mutex.unlock();
     const by = ms *| std.time.ns_per_ms;
-    if (clock() +| by > latest) return 0;
+    if (!reaches(by)) return 0;
     const moved = if (held.load(.monotonic) != 0) &held else &ahead;
     _ = moved.fetchAdd(by, .acq_rel);
     changed.signal();

@@ -49,6 +49,7 @@ enum ReplayModels {
         TokenFieldModelTests.model: .replay(TokenFieldModelTests.replay),
         SqliteDbModelTests.model: .replay(SqliteDbModelTests.replay),
         StreamDeliveryModelTests.model: .replay(StreamDeliveryModelTests.replay),
+        JobProgressModelTests.model: .replay(JobProgressModelTests.replay),
         AnnouncementsModelTests.model: .replay(AnnouncementsModelTests.replay),
         StoredFilesModelTests.model: .replay(StoredFilesModelTests.replay),
         QuitSavesModelTests.model: .replay(QuitSavesModelTests.replay),

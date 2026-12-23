@@ -35,6 +35,7 @@ platform ""
 		"roc_job_clock_monotonic": JobInputHost.clock_monotonic!,
 		"roc_job_clock_now": JobInputHost.clock_now!,
 		"roc_job_random_bytes": JobInputHost.random_bytes!,
+		"roc_progress_report": ProgressHost.report!,
 		"roc_sqlite_boxed": SqliteHost.boxed!,
 		"roc_sqlite_open": SqliteHost.open!,
 		"roc_sqlite_run": SqliteHost.run!,
@@ -81,6 +82,7 @@ import Hosted
 import JobInputHost
 import Layout
 import ProgramCore
+import ProgressHost
 import Sqlite
 import SqliteHost
 import StreamHost

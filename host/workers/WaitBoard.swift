@@ -1,7 +1,8 @@
 import HostCore
 import Synchronization
 
-/// Which jobs wait, and which streams have updates, for the main thread. A job
+/// Which jobs wait, which streams have updates and which jobs say how far they
+/// have come, for the main thread. A job
 /// changes this far faster than the main thread needs to know. So a job has one
 /// entry however often it waits, and all that is here shares one message. While
 /// no wait can change what the main thread does a wait sends none, and the main
@@ -20,10 +21,17 @@ final class WaitBoard: Sendable {
         var onlyLooked: Bool
     }
 
+    /// The streams with updates and the jobs with a report of progress, in the
+    /// order in which they had their first.
+    struct News {
+        var updated: [WorkerSchedule.JobID] = []
+        var reported: [WorkerSchedule.JobID] = []
+    }
+
     private struct State {
         var changes: [Change] = []
         var places: [WorkerSchedule.JobID: Int] = [:]
-        var updated: [WorkerSchedule.JobID] = []
+        var news = News()
         var listens = true
         /// A message is on its way. Whatever comes before it arrives needs no other.
         var isTold = false
@@ -74,18 +82,26 @@ final class WaitBoard: Sendable {
     @inline(never)
     func noteUpdates(of job: WorkerSchedule.JobID) -> Bool {
         state.withLock { state in
-            state.updated.append(job)
+            state.news.updated.append(job)
             return tell(&state)
         }
     }
 
-    /// The streams with updates, in the order in which they had their first.
-    /// `arrives` says that the message brought the caller here.
-    func takeUpdated(arrives: Bool) -> [WorkerSchedule.JobID] {
+    /// The same for a report of how far `job` has come. The caller holds no lock.
+    @inline(never)
+    func noteReport(of job: WorkerSchedule.JobID) -> Bool {
+        state.withLock { state in
+            state.news.reported.append(job)
+            return tell(&state)
+        }
+    }
+
+    /// What jobs sent. `arrives` says that the message brought the caller here.
+    func takeNews(arrives: Bool) -> News {
         state.withLock { state in
             if arrives { state.isTold = false }
-            defer { state.updated = [] }
-            return state.updated
+            defer { state.news = News() }
+            return state.news
         }
     }
 
@@ -122,7 +138,7 @@ final class WaitBoard: Sendable {
 
     #if HOST_TEST
     var isEmpty: Bool { state.withLock { $0.changes.isEmpty } }
-    var updated: [WorkerSchedule.JobID] { state.withLock { $0.updated } }
+    var updated: [WorkerSchedule.JobID] { state.withLock { $0.news.updated } }
     /// The messages that the main thread was sent.
     var messages: Int { state.withLock { $0.messages } }
     #endif

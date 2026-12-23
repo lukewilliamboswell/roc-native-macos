@@ -10,7 +10,7 @@ package struct EffectRecords {
     }
 
     package enum Action: String {
-        case effect, startWork, post, progressHttp, finishHttp, complete, workerReplied
+        case effect, startWork, post, progress, finishHttp, complete, workerReplied
         case timedOut, cancelEffect, send, teardownEffects, resultPosted, resultDelivered
     }
 
@@ -29,7 +29,7 @@ package struct EffectRecords {
         case (.queued, .post):
             phase = .running
             return .started
-        case (.asked, .progressHttp), (.running, .progressHttp):
+        case (.asked, .progress), (.running, .progress):
             return .progress
         case (.asked, .complete), (.queued, .complete), (.running, .complete),
              (.asked, .finishHttp), (.running, .finishHttp), (.running, .workerReplied):
@@ -168,7 +168,8 @@ package final class EffectObservation: Sendable {
     @MainActor
     package func answer(_ payload: [UInt8], last: Bool) {
         if !last {
-            if token.kind == 1 { step(.progressHttp, bytes: payload.count) }
+            // Every other update is of something that the app watches.
+            if token.kind == 1 || token.kind == 8 { step(.progress, bytes: payload.count) }
             return
         }
         let outcome = ObserveOutcome.answer(payload)

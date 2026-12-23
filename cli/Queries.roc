@@ -1712,8 +1712,10 @@ sql_growth =
 	\\-- Only counts are judged, never times. Allocations are those of the turns
 	\\-- in the step, so compare captures of one build profile. payload-bytes is
 	\\-- what those turns were given: typed text, a reply or a selection.
-	\\-- job-allocations and job-allocated-bytes are those of the worker jobs that
-	\\-- ended in the step, with the preparations that ran for them.
+	\\-- job-allocations and job-allocated-bytes are those of the worker jobs whose
+	\\-- answer the page took in the step, with the preparations that ran for them. A
+	\\-- job runs on while the page waits, so the step in which it ended is chance. A
+	\\-- job without an answer counts where it ended.
 	\\WITH
 	\\-- The least that says how a count grows, 8 where nothing else is given. A
 	\\-- buffer that passes a power of two takes its new size at once, so allocated
@@ -1757,7 +1759,7 @@ sql_growth =
 	\\statuses (run, family, status, omitted) AS (
 	\\    SELECT r.column1, f.column1, m.status, m.omitted_events
 	\\    FROM (VALUES ('small'), ('medium'), ('large')) AS r
-	\\    CROSS JOIN (VALUES ('turns'), ('worker_jobs'), ('spec_steps'), ('spec_step_work'), ('spec_rules')) AS f
+	\\    CROSS JOIN (VALUES ('turns'), ('worker_jobs'), ('effects'), ('spec_steps'), ('spec_step_work'), ('spec_rules')) AS f
 	\\    LEFT JOIN (
 	\\        SELECT 'small' AS run, family, status, omitted_events FROM main.measurement_status
 	\\        UNION ALL SELECT 'medium', family, status, omitted_events FROM medium.measurement_status
@@ -1782,7 +1784,7 @@ sql_growth =
 	\\           AND COALESCE((SELECT z.small > 0 AND z.small < z.medium AND z.medium < z.large FROM sizes AS z), 0)
 	\\    FROM steps AS s GROUP BY s.step
 	\\),
-	\\-- Each turn, and each job as it ended, with when the last action before it
+	\\-- Each turn, and each job as its answer came, with when the last action before it
 	\\-- began, in one pass over all.
 	\\-- Two steps may follow one action, the second after (await-work). The cast lets
 	\\-- SQLite look the action up by that time.
@@ -1793,9 +1795,9 @@ sql_growth =
 	\\        UNION ALL SELECT 1, 1, start_ns, alloc_calls, alloc_bytes, payload_bytes, 0, 0 FROM main.turns
 	\\        UNION ALL SELECT 2, 1, start_ns, alloc_calls, alloc_bytes, payload_bytes, 0, 0 FROM medium.turns
 	\\        UNION ALL SELECT 3, 1, start_ns, alloc_calls, alloc_bytes, payload_bytes, 0, 0 FROM large.turns
-	\\        UNION ALL SELECT 1, 1, ended_ns, 0, 0, 0, alloc_calls + prepare_alloc_calls, alloc_bytes + prepare_alloc_bytes FROM main.worker_jobs
-	\\        UNION ALL SELECT 2, 1, ended_ns, 0, 0, 0, alloc_calls + prepare_alloc_calls, alloc_bytes + prepare_alloc_bytes FROM medium.worker_jobs
-	\\        UNION ALL SELECT 3, 1, ended_ns, 0, 0, 0, alloc_calls + prepare_alloc_calls, alloc_bytes + prepare_alloc_bytes FROM large.worker_jobs
+	\\        UNION ALL SELECT 1, 1, COALESCE((SELECT min(e.ts_ns) FROM main.effects AS e WHERE e.request = j.id AND e.event = 'delivered'), j.ended_ns), 0, 0, 0, j.alloc_calls + j.prepare_alloc_calls, j.alloc_bytes + j.prepare_alloc_bytes FROM main.worker_jobs AS j
+	\\        UNION ALL SELECT 2, 1, COALESCE((SELECT min(e.ts_ns) FROM medium.effects AS e WHERE e.request = j.id AND e.event = 'delivered'), j.ended_ns), 0, 0, 0, j.alloc_calls + j.prepare_alloc_calls, j.alloc_bytes + j.prepare_alloc_bytes FROM medium.worker_jobs AS j
+	\\        UNION ALL SELECT 3, 1, COALESCE((SELECT min(e.ts_ns) FROM large.effects AS e WHERE e.request = j.id AND e.event = 'delivered'), j.ended_ns), 0, 0, 0, j.alloc_calls + j.prepare_alloc_calls, j.alloc_bytes + j.prepare_alloc_bytes FROM large.worker_jobs AS j
 	\\    )
 	\\),
 	\\counts (part, step, name, count) AS MATERIALIZED (

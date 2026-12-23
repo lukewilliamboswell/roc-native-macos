@@ -52,7 +52,7 @@ enum HttpGrantTests {
         transport.configuration = SilentServer.configuration
         defer { transport.invalidate() }
         let task = try require(transport.start(id: 42, URLRequest(url: initial),
-                                               noStore: false, progress: false) as? URLSessionDataTask,
+                                               noStore: false, progress: nil) as? URLSessionDataTask,
                                "The HTTP transport did not create a data task.")
         let response = try require(
             HTTPURLResponse(url: initial, statusCode: 302, httpVersion: "HTTP/1.1",
@@ -65,7 +65,7 @@ enum HttpGrantTests {
         let request = proposed
         let decisions = Mutex<[URLRequest?]>([])
         var finished: [(UInt64, URLSessionTask, [UInt8])] = []
-        transport.finished = { finished.append(($0, $1, $2)) }
+        transport.finished = { id, task, payload, _ in finished.append((id, task, payload)) }
         transport.queue.waitUntilAllOperationsAreFinished()
         transport.queue.addOperation {
             for _ in 0..<attempts {

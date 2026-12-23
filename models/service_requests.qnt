@@ -7,8 +7,9 @@ module service_requests_machine {
 
   // A site of the app asks for one request at a time, and `id` is the latest.
   // Every request has a larger id than all before it, so none comes again.
-  // A slot is vacant (0), in flight (1), or closed (2). Kind 1 stands
-  // for an HTTP request with progress enabled, and kind 4 is a subscription.
+  // A slot is vacant (0), in flight (1), or closed (2). Kinds 1 and 8 stand for
+  // an HTTP request and a worker task whose sites listen to their progress, and
+  // kind 4 is a subscription.
   type Slot = { phase: int, id: int, kind: int }
   type Frame = { site: int, id: int, kind: int, serial: int,
     terminal: bool, tag: int, nhandles: int }
@@ -22,7 +23,8 @@ module service_requests_machine {
 
   pure val kinds = Set(1, 2, 3, 4, 8, 13)
   val sites = 1.to(SITES)
-  pure def updates(kind: int): bool = kind == 1 or kind == 4
+  pure def progresses(kind: int): bool = kind == 1 or kind == 8
+  pure def updates(kind: int): bool = progresses(kind) or kind == 4
   pure def slot(s: State, site: int): Slot = s.slots[site - 1]
   pure def active(s: State, site: int): bool = slot(s, site).phase == 1
   pure def current(s: State, f: Frame): bool =
@@ -109,13 +111,18 @@ module service_requests_machine {
     ...s, samples: keep(s.samples, f => not(belongs(f, id)))
   }
 
+  // The last answer brings the report that waits, and comes after it.
+  pure def enqueueLast(s: State, f: Frame): State =
+    enqueue(keep(s.samples, g => belongs(g, f.id)).foldl(unsample(s, f.id), enqueue), f)
+
   pure def receiveFrame(s: State, f: Frame): State =
     if (f.tag == 26 and current(s, f)) {
-      // Reports delivered by the delegate replace an earlier report until
-      // the progress timer samples the latest one.
+      // A report replaces an earlier one until it is due
+      // (models/job_progress.qnt).
       val replaced = unsample(s, f.id)
       { ...replaced, samples: replaced.samples.append(f) }
-    } else enqueue(if (f.tag == 1) unsample(s, f.id) else s, f)
+    } else if (f.terminal) enqueueLast(s, f)
+    else enqueue(s, f)
 
   action receive(tag) = all {
     state.posted.length() > 0,
@@ -139,7 +146,7 @@ module service_requests_machine {
     active(state, site) and slot(state, site).kind == 1,
     not(awaitingDenial(state, slot(state, site).id)),
     val f = frame(site, true, 7, 0)
-    state' = enqueue(unsample({ ...state, serial: f.serial }, f.id), f),
+    state' = enqueueLast({ ...state, serial: f.serial }, f),
   }
   action deliverHandles(site, terminal, nhandles) = all {
     active(state, site) and (terminal or updates(slot(state, site).kind)),
@@ -158,7 +165,10 @@ module service_requests_machine {
       post({ ...frame(site, terminal, tag, nhandles), id: id, kind: kind }),
     }
   }
-  action progressHttpPosted(site, id) = postCrossing(site, id, 1, false, 26, 0)
+  action progressPosted(site, id) = all {
+    progresses(slot(state, site).kind),
+    postCrossing(site, id, slot(state, site).kind, false, 26, 0),
+  }
   action finishHttpPosted(site, id) = postCrossing(site, id, 1, true, 1, 0)
   action deliverWorkPosted(site, id, nhandles) = postCrossing(site, id, 8, true, 10, nhandles)
   action storageAnswerPosted(site) = all {
@@ -168,7 +178,7 @@ module service_requests_machine {
 
   // The delivered halves run on the main actor. Only a current request
   // can mint handles and enter TurnQueue.
-  action progressHttp(site) = {
+  action progress(site) = {
     val samples = keep(state.samples, f => f.site == site)
     all {
       samples.length() == 1,
@@ -178,7 +188,7 @@ module service_requests_machine {
   }
   action finishHttp = receive(1)
   action deliverWork = receive(10)
-  action progressHttpDelivered = receive(26)
+  action progressDelivered = receive(26)
   action finishHttpDelivered = finishHttp
   action deliverWorkDelivered = deliverWork
   action storageAnswer = receive(3)
@@ -225,10 +235,10 @@ module service_requests_machine {
     fire(site),
     nondet site = sites.oneOf()
     nondet id = Set(slot(state, site).id).oneOf()
-    progressHttpPosted(site, id),
-    progressHttpDelivered,
+    progressPosted(site, id),
+    progressDelivered,
     nondet site = sites.oneOf()
-    progressHttp(site),
+    progress(site),
     nondet site = sites.oneOf()
     nondet id = Set(slot(state, site).id).oneOf()
     finishHttpPosted(site, id),
@@ -410,7 +420,7 @@ module service_requests_rules {
     nativeState' = nativeState.replaceAt(if (progress) 2 else 1, 1),
     sameNative,
   }
-  action capture_progressHttpPosted(args) = posted(args, Set(1), true)
+  action capture_progressPosted(args) = posted(args, Set(1, 8), true)
   action capture_finishHttpPosted(args) = posted(args, Set(1), false)
   action capture_deliverWorkPosted(args) = posted(args, Set(8), false)
   action capture_fileAnswerPosted(args) = posted(args, Set(13), false)
@@ -426,8 +436,8 @@ module service_requests_rules {
       else nativeState.replaceAt(0, if (args[1] == 7) 5 else 2),
     sameNative,
   }
-  action capture_progressHttp(args) = all {
-    origin[3] == 1 and args[1] == 26 and args[2] == 0,
+  action capture_progress(args) = all {
+    Set(1, 8).contains(origin[3]) and args[1] == 26 and args[2] == 0,
     delivered(args, false),
   }
   action capture_finishHttp(args) = all {
@@ -489,6 +499,15 @@ module service_requests {
     .then(nativeTrace::checkpoint)
     .expect(nativeTrace::matches(List(1, 1, 7, 8, 0, 2, 1, 0)))
 
+  run nativeProgressCaptureTest = nativeTrace::restore(List(1, 1, 7, 8, 1, 0, 0, 0))
+    .then(nativeTrace::capture_effect(List(7)))
+    .then(nativeTrace::capture_progressPosted(List(7)))
+    .then(nativeTrace::capture_deliverWorkPosted(List(7)))
+    .then(nativeTrace::capture_progress(List(7, 26, 0, 0, 7)))
+    .then(nativeTrace::capture_deliverWork(List(7, 10, 1, 0, 7)))
+    .then(nativeTrace::checkpoint)
+    .expect(nativeTrace::matches(List(1, 1, 7, 8, 1, 2, 1, 1)))
+
   run lateFileProducerCaptureTest = nativeTrace::restore(List(1, 1, 7, 13, 0, 1, 0, 0))
     .then(nativeTrace::capture_cancelEffect(List(7)))
     .then(nativeTrace::capture_fileAnswerPosted(List(7)))
@@ -508,11 +527,17 @@ module service_requests {
       not(active(state, 2)) and allInvariants)
 
   run progressCancelDropTest = init
-    .then(effect(1, 1)).then(progressHttpPosted(1, 1)).then(progressHttpDelivered)
-    .then(progressHttpPosted(1, 1)).then(progressHttpDelivered).then(progressHttp(1))
+    .then(effect(1, 1)).then(progressPosted(1, 1)).then(progressDelivered)
+    .then(progressPosted(1, 1)).then(progressDelivered).then(progress(1))
     .then(turn(0, 1)).then(cancelEffect(1)).then(effect(1, 1)).then(finishHttpPosted(1, 1))
     .then(finishHttpDelivered).then(turn(0, 1))
     .expect(state.log.foldl(List(), (out, f) => out.append(f.tag)) == List(26) and state.log[0].serial == 2 and allInvariants)
+
+  run lastReportBeforeTheAnswerTest = init
+    .then(effect(1, 8)).then(progressPosted(1, 1)).then(progressDelivered)
+    .then(progressPosted(1, 1)).then(deliverWorkPosted(1, 1, 0)).then(progressDelivered)
+    .then(deliverWork).then(group(0))
+    .expect(state.log.foldl(List(), (out, f) => out.append((f.serial, f.tag))) == List((2, 26), (3, 10)) and allInvariants)
 
   run cancelledInItsGroupTest = init
     .then(effect(1, 3)).then(effect(2, 8)).then(effect(3, 3))
@@ -544,8 +569,8 @@ module service_requests {
 
   run teardownMixedInFlightTest = init
     .then(effect(1, 3)).then(effect(2, 4)).then(effect(3, 1))
-    .then(fire(1)).then(deliverHandles(2, false, 2)).then(progressHttpPosted(3, 3))
-    .then(teardownEffects).then(progressHttpDelivered).then(turn(0, 1))
+    .then(fire(1)).then(deliverHandles(2, false, 2)).then(progressPosted(3, 3))
+    .then(teardownEffects).then(progressDelivered).then(turn(0, 1))
     .expect(state.closed and state.log == List() and state.held == 0 and allInvariants)
 
   run snapshotRoundTripTest = {
@@ -555,6 +580,6 @@ module service_requests {
       1, 2, 2, 4, 3, 0, 18, 2)
     restore(data).expect(matches(data) and allInvariants)
       .then(finishHttpDelivered).then(turn(0, 1))
-      .expect(state.samples == List() and state.log.length() == 2 and allInvariants)
+      .expect(state.samples == List() and state.log.length() == 3 and allInvariants)
   }
 }

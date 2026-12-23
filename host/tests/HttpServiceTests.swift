@@ -22,7 +22,7 @@ enum HttpServiceTests {
             try check(pending.requests == 0, "An HTTP transfer counted as await-work.")
             requests.teardown()
             http.teardown()
-            http.progressHttp(id: 2, task: flight.task, httpProgress(direction: 2, done: 4, total: nil))
+            http.hasProgress(id: 2, task: flight.task)
             http.finishHttp(id: 2, task: flight.task, [2])
             try check(answers == 0 && http.flights.isEmpty && requests[2] == nil,
                       "A retired transfer remained live or reached its answer.")

@@ -405,44 +405,50 @@ enum ServiceTableTests {
                     return (flight, flight.task, request)
                 }
 
-                let (_, staleTask, old) = try issue()
+                let (stale, staleTask, old) = try issue()
                 host.apply([0] + cancel(id), layout: false)
                 let (flight, task, current) = try issue()
                 try check(current != old && task !== staleTask, "The test did not create distinct requests and tasks.")
 
-                let staleProgress = httpProgress(direction: 2, done: 100, total: nil)
+                @MainActor func report(_ flight: HttpFlight, _ report: ProgressReport) {
+                    if flight.progress?.slot.put(report) == .first { handler.hasProgress(id: flight.request.id, task: flight.task) }
+                }
                 let staleFinish = HttpFailure("stale completion").payload
-                handler.progressHttp(id: old.id, task: staleTask, staleProgress)
+                report(stale, ProgressReport(done: 100, total: nil))
+                handler.hasProgress(id: old.id, task: staleTask)
                 handler.finishHttp(id: old.id, task: staleTask, staleFinish)
-                try check(flight.latest == nil && flight.sample == nil, "Stale progress started a sampler for the new request.")
+                try check(handler.reports.timer == nil, "Stale progress started a timer for the new request.")
                 try check(host.request(id) == current && received.isEmpty, "A stale completion closed the new request.")
 
-                let progress = httpProgress(direction: 2, done: 3, total: 5)
-                handler.progressHttp(id: id, task: task, progress)
-                let timer = try require(flight.sample, "Current progress did not start a sampler.")
-                handler.progressHttp(id: old.id, task: staleTask, staleProgress)
-                timer.fire()
-                let update = Wire.serviceAnswer(tag: 26, Array(progress.dropFirst()), handleCount: 0, last: false)
+                let progress = ProgressReport(done: 3, total: 5)
+                report(flight, ProgressReport(done: 2, total: 5))
+                report(flight, progress)
+                let timer = try require(handler.reports.timer, "Current progress did not start a timer.")
+                timer.fireDate = .distantPast
+                try MainLoop.wait { !received.isEmpty }
+                let update = Wire.serviceAnswer(tag: 26, progress.body, handleCount: 0, last: false)
                 try check(received == [Frame(id: id, bytes: update)] && host.request(id) == current,
                           "The current request did not receive its own non-final progress.")
 
                 let finish = HttpFailure("current completion").payload
+                report(flight, ProgressReport(done: 5, total: 5))
                 handler.finishHttp(id: id, task: task, finish)
+                let whole = Wire.serviceAnswer(tag: 26, ProgressReport(done: 5, total: 5).body, handleCount: 0, last: false)
                 let final = Wire.serviceAnswer(tag: 2, Array(finish.dropFirst()), handleCount: 0, last: true)
-                var expected = [Frame(id: id, bytes: update), Frame(id: id, bytes: final)]
+                var expected = [Frame(id: id, bytes: update), Frame(id: id, bytes: whole), Frame(id: id, bytes: final)]
                 try check(received == expected && host.request(id) == nil, "The current task did not complete its request.")
 
                 let (expiring, expiringTask, _) = try issue()
-                handler.progressHttp(id: id, task: expiringTask, progress)
-                let pending = try require(expiring.sample, "The expiring request did not queue a sample.")
+                report(expiring, progress)
+                let pending = try require(handler.reports.timer, "The report of the expiring request is not due.")
                 handler.expireHttp(id: id)
-                pending.fire()
+                try check(!pending.isValid && handler.reports.timer == nil, "The timer runs on for a request that has ended.")
                 handler.finishHttp(id: id, task: expiringTask, finish)
                 let timeout = Wire.serviceAnswer(tag: 7, [], handleCount: 0, last: true)
-                expected.append(Frame(id: id, bytes: timeout))
+                expected += [Frame(id: id, bytes: update), Frame(id: id, bytes: timeout)]
                 try check(received == expected && host.request(id) == nil && handler.flights[id] == nil,
                           "Timeout did not close the request or allowed a late callback.")
-                try check(work.read().mainWake == 2, "The sample and the timeout are not one wake each: \(work.read().mainWake).")
+                try check(work.read().mainWake == 2, "The timer and the timeout are not one wake each: \(work.read().mainWake).")
             }
         },
         Case("ServiceTableTests.workerInternalFault") {

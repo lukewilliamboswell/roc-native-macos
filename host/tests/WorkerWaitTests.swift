@@ -415,7 +415,7 @@ enum WorkerWaitTests {
                 try check(!service.isAtRest(), "The worker was about to send a message, and all was at rest.")
                 usleep(5_000)
             }
-            _ = board.takeUpdated(arrives: true)
+            _ = board.takeNews(arrives: true)
             try wait("The message kept the job from its rest: \(service.updatedJobSummary())") { service.isAtRest() }
             try check(service.moveClock(by: 20), "The clock did not move.")
             try wait("The job did not answer: \(service.updatedJobSummary())") { ServiceTableTests.received.count == 1 }

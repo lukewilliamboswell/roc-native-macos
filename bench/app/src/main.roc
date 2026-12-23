@@ -28,7 +28,7 @@ main = Engine.program_store(
 		}
 	},
 	|boot| view(Bench.from_boot(boot)),
-).with_workers([cache.registration([churn.registration()]), echo.registration(), count_people.registration(), make_people.registration(), feed.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), read_whole.registration(), read_chunks.registration(), make_files.registration(), read_clocks.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration(), ask_book.registration(), named_people.registration([page_of_people.registration()]), talk.registration()])
+).with_workers([cache.registration([churn.registration()]), echo.registration(), count_people.registration(), make_people.registration(), feed.registration(), reporter.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), read_whole.registration(), read_chunks.registration(), make_files.registration(), read_clocks.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration(), ask_book.registration(), named_people.registration([page_of_people.registration()]), talk.registration()])
 
 grants = Grants.use([Grants.workers, Grants.sqlite, Grants.tcp({ endpoints: (0.U16).until(16).map(|server| Exact("127.0.0.1", 47_017 + server)).collect() })])
 
@@ -233,6 +233,8 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	Kept => kept_rows(size)
 	Streams(OneLong) => streams([{ stream: 0, updates: size }])
 	Streams(ManyShort) => streams((0.U64).until(size).map(|stream| { stream, updates: 100 }).collect())
+	Reports(OneBusy) => reports({ count: 1, each: size })
+	Reports(ManyCalm) => reports({ count: size, each: 16 })
 	Memory(limit) => memory(limit, size)
 	Timers => timers()
 	Menus => menus(size)
@@ -918,6 +920,41 @@ feed = Worker.stream({
 			},
 		),
 	),
+})
+
+## Open asks for these jobs. Each says `each` times how far it has come. The first text
+## shows the quarter that the last report was from, and the second when all have answered.
+reports : { count : U64, each : U64 } -> Elem(_)
+reports = |{ count, each }| Engine.state(
+	{ quarter: 0.U64, answered: 0.U64 },
+	|st| Ui.vstack(
+		{ spacing: 4 },
+		[
+			Ui.text(st.signal().map(|now| "Quarter ${now.quarter.to_str()}"), {}),
+			Ui.text(st.signal().map(|now| if (now.answered == count) "All answered" else "Not all answered"), {}),
+			Engine.watch_latest(
+				cells.page.open.signal(),
+				|open| if (open) List.repeat(reporter.ask(each), count) else [],
+				st.on_result(|now, _, _| { ..now, answered: now.answered + 1 })
+					.with_progress({ every_ms: 100 }, st.on_progress(|now, _, { done, .. }| { ..now, quarter: done * 4 // each })),
+			),
+		],
+	),
+)
+
+## Makes a quarter of its reports and sleeps, three times, and ends after the last quarter.
+reporter : Worker.Task(U64, {}, Worker.Never)
+reporter = Worker.task({
+	name: "bench/app/reporter",
+	run!: |each| {
+		for done in (1.U64).to(each) {
+			Worker.report_progress!({ done, total: Known(each) })
+			if done % (each // 4) == 0 and done < each {
+				_ = System.sleep!(100)
+			}
+		}
+		Ok({})
+	},
 })
 
 cache : Worker.Preparation(U64, List(U64), Worker.Never)

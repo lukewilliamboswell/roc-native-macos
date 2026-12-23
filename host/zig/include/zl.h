@@ -81,9 +81,11 @@ uint8_t zl_look_again(uint64_t ms, uint64_t tries);
 // The clock of the waits and of the timeouts of jobs, in nanoseconds. It stands
 // still while the Mac is asleep, and from zl_hold(1) until zl_hold(0). zl_skip
 // moves it ahead, which ends the waits that are due by then. It answers 0 and
-// moves nothing when that is over a century ahead. Any thread may call these.
+// moves nothing when that is over a century ahead, and zl_can_skip answers 0 for
+// it too. Any thread may call these.
 uint64_t zl_clock(void);
 void zl_hold(uint8_t on);
+uint8_t zl_can_skip(uint64_t ms);
 uint8_t zl_skip(uint64_t ms);
 
 // Whether every task whose wait has ended has gone on, and every task in

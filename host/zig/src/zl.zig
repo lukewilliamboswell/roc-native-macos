@@ -34,6 +34,7 @@ comptime {
     checkExport("zl_sleep", wait.sleep);
     checkExport("zl_clock", timers.clock);
     checkExport("zl_hold", timers.hold);
+    checkExport("zl_can_skip", timers.canSkip);
     checkExport("zl_skip", timers.skip);
     checkExport("zl_mark", timers.mark);
     checkExport("zl_settled", timers.settled);

@@ -5,7 +5,7 @@ package enum WorkOp: Int, CaseIterable {
     case rocTurn, commandBytes, viewCreate, viewRemove, attrApply, refresh, arrange
     case layoutPass, constraintPass, sizeRequest, fittingSize, viewMeasure, textLayout, windowResize, listReload, listRowReload, rowMaterialize, menuItemInsert, displayForced
     case analysisWake, textDraw, inputIgnored
-    case fileOpen, fileRead, fileReadBytes, updateSent, updateGiven, updateWait, mainWake, wakeWithoutTurn, windowClose, queueVisit, readersTested, pictureDecode, requestBytes, shortcutVisit, rowHeight
+    case fileOpen, fileRead, fileReadBytes, updateSent, updateGiven, updateWait, progressMade, progressGiven, mainWake, wakeWithoutTurn, windowClose, queueVisit, readersTested, pictureDecode, requestBytes, shortcutVisit, rowHeight
     case databaseStep, databasePrepare, databaseRow
     case tcpReceive, tcpReceiveBytes, tcpSend, tcpSendBytes
 
@@ -39,6 +39,8 @@ package enum WorkOp: Int, CaseIterable {
         case .updateSent: "update-sent"
         case .updateGiven: "update-given"
         case .updateWait: "update-wait"
+        case .progressMade: "progress-made"
+        case .progressGiven: "progress-given"
         case .mainWake: "main-wake"
         case .wakeWithoutTurn: "wake-without-turn"
         case .windowClose: "window-close"
@@ -99,6 +101,9 @@ package struct WorkCounters {
     package var updateSent: Int64 = 0
     package var updateGiven: Int64 = 0
     package var updateWait: Int64 = 0
+    /// Reports of progress that jobs made, and those that the page was given.
+    package var progressMade: Int64 = 0
+    package var progressGiven: Int64 = 0
     /// Times the main thread ran something for a request after the turn that
     /// made it. A run that serves several requests counts for the first.
     package var mainWake: Int64 = 0
@@ -139,7 +144,7 @@ package struct WorkCounters {
                  listReload: Int64 = 0, listRowReload: Int64 = 0, rowMaterialize: Int64 = 0,
                  menuItemInsert: Int64 = 0, displayForced: Int64 = 0, analysisWake: Int64 = 0, textDraw: Int64 = 0,
                  fileOpen: Int64 = 0, fileRead: Int64 = 0, fileReadBytes: Int64 = 0,
-                 updateSent: Int64 = 0, updateGiven: Int64 = 0, updateWait: Int64 = 0, mainWake: Int64 = 0, requestBytes: Int64 = 0,
+                 updateSent: Int64 = 0, updateGiven: Int64 = 0, updateWait: Int64 = 0, progressMade: Int64 = 0, progressGiven: Int64 = 0, mainWake: Int64 = 0, requestBytes: Int64 = 0,
                  wakeWithoutTurn: Int64 = 0, databaseStep: Int64 = 0, databasePrepare: Int64 = 0,
                  databaseRow: Int64 = 0, tcpReceive: Int64 = 0, tcpReceiveBytes: Int64 = 0, tcpSend: Int64 = 0,
                  tcpSendBytes: Int64 = 0) {
@@ -170,6 +175,8 @@ package struct WorkCounters {
         self.updateSent = updateSent
         self.updateGiven = updateGiven
         self.updateWait = updateWait
+        self.progressMade = progressMade
+        self.progressGiven = progressGiven
         self.mainWake = mainWake
         self.wakeWithoutTurn = wakeWithoutTurn
         self.requestBytes = requestBytes
@@ -213,6 +220,8 @@ package struct WorkCounters {
             case .updateSent: updateSent
             case .updateGiven: updateGiven
             case .updateWait: updateWait
+            case .progressMade: progressMade
+            case .progressGiven: progressGiven
             case .mainWake: mainWake
             case .wakeWithoutTurn: wakeWithoutTurn
             case .windowClose: windowClose
@@ -261,6 +270,8 @@ package struct WorkCounters {
             case .updateSent: updateSent = newValue
             case .updateGiven: updateGiven = newValue
             case .updateWait: updateWait = newValue
+            case .progressMade: progressMade = newValue
+            case .progressGiven: progressGiven = newValue
             case .mainWake: mainWake = newValue
             case .wakeWithoutTurn: wakeWithoutTurn = newValue
             case .windowClose: windowClose = newValue
@@ -306,6 +317,8 @@ package final class RequestCounts: Sendable {
     private let updateSent = Atomic<Int64>(0)
     private let updateGiven = Atomic<Int64>(0)
     private let updateWait = Atomic<Int64>(0)
+    private let progressMade = Atomic<Int64>(0)
+    private let progressGiven = Atomic<Int64>(0)
     private let mainWake = Atomic<Int64>(0)
     private let requestBytes = Atomic<Int64>(0)
     private let databaseStep = Atomic<Int64>(0)
@@ -327,6 +340,8 @@ package final class RequestCounts: Sendable {
         case .updateSent: updateSent.add(amount, ordering: .relaxed)
         case .updateGiven: updateGiven.add(amount, ordering: .relaxed)
         case .updateWait: updateWait.add(amount, ordering: .relaxed)
+        case .progressMade: progressMade.add(amount, ordering: .relaxed)
+        case .progressGiven: progressGiven.add(amount, ordering: .relaxed)
         case .mainWake: mainWake.add(amount, ordering: .relaxed)
         case .requestBytes: requestBytes.add(amount, ordering: .relaxed)
         case .databaseStep: databaseStep.add(amount, ordering: .relaxed)
@@ -347,7 +362,8 @@ package final class RequestCounts: Sendable {
     package func read() -> WorkCounters {
         WorkCounters(fileOpen: fileOpen.load(ordering: .relaxed), fileRead: fileRead.load(ordering: .relaxed),
                      fileReadBytes: fileReadBytes.load(ordering: .relaxed), updateSent: updateSent.load(ordering: .relaxed),
-                     updateGiven: updateGiven.load(ordering: .relaxed), updateWait: updateWait.load(ordering: .relaxed), mainWake: mainWake.load(ordering: .relaxed), requestBytes: requestBytes.load(ordering: .relaxed),
+                     updateGiven: updateGiven.load(ordering: .relaxed), updateWait: updateWait.load(ordering: .relaxed),
+                     progressMade: progressMade.load(ordering: .relaxed), progressGiven: progressGiven.load(ordering: .relaxed), mainWake: mainWake.load(ordering: .relaxed), requestBytes: requestBytes.load(ordering: .relaxed),
                      databaseStep: databaseStep.load(ordering: .relaxed), databasePrepare: databasePrepare.load(ordering: .relaxed),
                      databaseRow: databaseRow.load(ordering: .relaxed),
                      tcpReceive: tcpReceive.load(ordering: .relaxed), tcpReceiveBytes: tcpReceiveBytes.load(ordering: .relaxed),
@@ -358,7 +374,8 @@ package final class RequestCounts: Sendable {
     fileprivate func take() -> WorkCounters {
         WorkCounters(fileOpen: fileOpen.exchange(0, ordering: .relaxed), fileRead: fileRead.exchange(0, ordering: .relaxed),
                      fileReadBytes: fileReadBytes.exchange(0, ordering: .relaxed), updateSent: updateSent.exchange(0, ordering: .relaxed),
-                     updateGiven: updateGiven.exchange(0, ordering: .relaxed), updateWait: updateWait.exchange(0, ordering: .relaxed), mainWake: mainWake.exchange(0, ordering: .relaxed), requestBytes: requestBytes.exchange(0, ordering: .relaxed),
+                     updateGiven: updateGiven.exchange(0, ordering: .relaxed), updateWait: updateWait.exchange(0, ordering: .relaxed),
+                     progressMade: progressMade.exchange(0, ordering: .relaxed), progressGiven: progressGiven.exchange(0, ordering: .relaxed), mainWake: mainWake.exchange(0, ordering: .relaxed), requestBytes: requestBytes.exchange(0, ordering: .relaxed),
                      databaseStep: databaseStep.exchange(0, ordering: .relaxed), databasePrepare: databasePrepare.exchange(0, ordering: .relaxed),
                      databaseRow: databaseRow.exchange(0, ordering: .relaxed),
                      tcpReceive: tcpReceive.exchange(0, ordering: .relaxed), tcpReceiveBytes: tcpReceiveBytes.exchange(0, ordering: .relaxed),
@@ -419,7 +436,9 @@ package final class RequestWork: Sendable {
         }
     }
 
-    package func count(_ op: WorkOp, by amount: Int = 1) {
+    /// `isKnown` says that the main thread counts it itself, so the step that runs now
+    /// has it.
+    package func count(_ op: WorkOp, by amount: Int = 1, isKnown: Bool = false) {
         let part = op != .mainWake && preparing.load(ordering: .relaxed) ? prepare : own
         part.count(op, by: amount)
         total?.count(op, by: amount)
@@ -428,8 +447,8 @@ package final class RequestWork: Sendable {
         case .mainWake:
             heard()
             known.count(op, by: amount)
-        case .requestBytes, .updateGiven: known.count(op, by: amount)
-        default: unheard?.count(op, by: amount)
+        case .requestBytes, .updateGiven, .progressGiven: known.count(op, by: amount)
+        default: (isKnown ? known : unheard)?.count(op, by: amount)
         }
     }
 

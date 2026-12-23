@@ -107,6 +107,8 @@ package struct ServiceContext {
     /// Give answers from a timer of the run loop. They share a turn, which ends
     /// with the body.
     package var fromTimer: (() -> Void) -> Void = { $0() }
+    /// Give answers that share a turn, also in a spec, where the others have one each.
+    package var together: (() -> Void) -> Void = { $0() }
     /// End the turn that answers share, which gives back the handles that they
     /// let go.
     package var closeAnswers: () -> Void = {}
@@ -364,7 +366,7 @@ extension Host {
         answer(id, tag: UInt16(tag), Array(payload.dropFirst()), last: last, timer: timer)
     }
 
-    func answer(_ id: UInt64, tag: UInt16, _ body: [UInt8], last: Bool, timer: Bool = false) {
+    package func answer(_ id: UInt64, tag: UInt16, _ body: [UInt8], last: Bool, timer: Bool = false) {
         guard let request = request(id) else { return }
         answer(request, tag: tag, body, last: last, timer: timer)
     }

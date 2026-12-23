@@ -247,3 +247,16 @@ disappears without moving the surrounding controls. A separate bar
 keeps the last count visible. Run `roc run macos test draw cancel` in
 `tests/apps/workers` to check the initial `0/8`, the completed `8/8` and
 the effect of cancellation.
+
+One long job can say itself how far it has come. The import of Contacts calls
+`Worker.report_progress!` after each piece of the file, and its site keeps the report in
+a cell that only the bar reads:
+
+[source,roc]
+----
+include::../examples/contacts/src/main.roc[tag=import-bar]
+----
+
+So a report draws the bar and leaves the list alone. The cell is `Indeterminate` when
+an import starts, and `Idle` again when it ends. See
+xref:services.adoc#report-progress[Say how far a job has come].

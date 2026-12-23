@@ -15,6 +15,8 @@ struct JobSystem {
         /// The job's time under the harness's clock, at its start and then at
         /// its end.
         var time: JobTime?
+        /// How far the job has come. This one can change while the job runs.
+        let progress = ProgressSlot()
     }
 
     /// `zl_clock` when the app started, which marks count from. Set on the main

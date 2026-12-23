@@ -174,7 +174,9 @@ include time producers spent waiting for the writer.
 gives (xref:specs.adoc#growth[Growth]). For each `expect-growth` step it
 takes every native counter, the payload bytes, allocations and allocated bytes of the
 turns that began within the step, and the allocations and allocated bytes of the
-worker jobs that ended within it (`job-allocations` and `job-allocated-bytes`). It prints a row for each count that changed
+worker jobs whose answer the page took within it (`job-allocations` and
+`job-allocated-bytes`). A job without an answer, such as a cancelled one, counts
+in the step in which it ended. It prints a row for each count that changed
 between the sizes, with the count at each size.
 
 `growth` is the power of the size that the count follows. It is 0 for a count
@@ -495,6 +497,8 @@ its own work. A dropped sync takes all its work rows with it.
 | `file-read-bytes` | Bytes those calls read, with the same exceptions. A store or a save of a whole file reads none where the volume can clone it
 | `update-sent` | Updates that a job's stream sent, in `request_work`
 | `update-given` | Those that the page was given. Fewer than were sent when the stream was stopped
+| `progress-made` | Times a job said how far it has come, in `request_work`. They count with the next report of the page, or when the request goes. HTTP transfers count here too
+| `progress-given` | Reports of that which the page was given: the newest once in an interval, and the last
 | `update-wait` | Times the job waited in its next update because the page had too much to read
 | `main-wake` | Times the main thread ran something for a request after the turn that made it, in `request_work`: a task or a job that starts, a timer, a sample, a report of progress or a result. The start or the end of a job's wait, and the first unread update of a stream, count only when their own message told the main thread of them. Streams whose turns wait for the next frame count once for each pass that takes their updates. Several can run in one wake. When one run serves several requests, the first of them has the count, so for subscriptions read `total` and not `p50`
 | `wake-without-turn` | Times a timer or a callback of the host ran and changed nothing. The main window has the count, in `idle_work` alone, and no spec can bound it
@@ -811,7 +815,7 @@ row names the issuing turn in `turn_id`. A file or worker job can have
 `queued` and `started` rows. File work writes `started` itself, on its own
 thread, once it has one of the few places, so `queued` to `started` is the
 wait for a place. A request cancelled before that has no `started`, and one
-that never returns has `started` and no end. Each delivered HTTP progress sample adds
+that never returns has `started` and no end. Each report of how far a job or an HTTP transfer has come that the page gets adds
 `progress`. The final result adds `completed` with its `outcome`, or
 `timed-out` for a timeout. A cancellation before a result adds `cancelled`.
 A late answer to a cancelled request adds no event.

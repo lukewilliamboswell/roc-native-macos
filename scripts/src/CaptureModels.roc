@@ -126,7 +126,7 @@ CaptureModels := [].{
 		"effect"
 		| "startWork"
 		| "post"
-		| "progressHttp"
+		| "progress"
 		| "finishHttp"
 		| "complete"
 		| "workerReplied"
@@ -182,12 +182,12 @@ CaptureModels := [].{
 
 	request_action : Str, List(I64) -> [Valid, Malformed, Unknown]
 	request_action = |action, args| match action {
-		"effect" | "teardownEffects" | "progressHttpPosted" | "finishHttpPosted" | "deliverWorkPosted" | "fileAnswerPosted" | "storageAnswerPosted" =>
+		"effect" | "teardownEffects" | "progressPosted" | "finishHttpPosted" | "deliverWorkPosted" | "fileAnswerPosted" | "storageAnswerPosted" =>
 			match args {
 				[id] if CaptureModels.request_id(id) => Valid
 				_ => Malformed
 			}
-		"progressHttp" | "finishHttp" | "expireHttp" | "deliverWork" | "fileAnswer" | "storageAnswer" | "fire" | "answer" =>
+		"progress" | "finishHttp" | "expireHttp" | "deliverWork" | "fileAnswer" | "storageAnswer" | "fire" | "answer" =>
 			match args {
 				[id, tag, last, handles, delivered_id]
 				if CaptureModels.request_id(id) and tag >= 0 and tag <= 65535 and [0, 1].contains(last) and handles >= 0 and CaptureModels.request_id(delivered_id) => Valid

@@ -17,6 +17,10 @@ final class WorkJob {
     let memoryLimit: Int
     /// What the job of a stream sent and the page has yet to read.
     let stream: StreamQueue?
+    /// How often the page wants to know how far the job has come, or 0.
+    let progressMs: UInt32
+    /// When the job's time is over.
+    var deadline: UInt64?
     /// It waits for what other work frees, and no clock says when that is.
     var looks = false
     private let performed = zl_clock()
@@ -32,7 +36,7 @@ final class WorkJob {
     func end(after milliseconds: UInt32) -> UInt64 { performed + UInt64(milliseconds) * 1_000_000 }
 
     init(request: ServiceRequest, task: String, payload: [UInt8], handles: SentHandles, prepared: (key: PrepKey, input: PreparationInput)?,
-         memoryLimit: Int, stream: StreamQueue?, token: ObservedEffect?, work: RequestWork?) {
+         memoryLimit: Int, stream: StreamQueue?, progressMs: UInt32 = 0, token: ObservedEffect?, work: RequestWork?) {
         self.request = request
         self.task = task
         self.payload = payload
@@ -40,6 +44,7 @@ final class WorkJob {
         self.prepared = prepared
         self.memoryLimit = memoryLimit
         self.stream = stream
+        self.progressMs = progressMs
         self.work = work
         timing = token.map { WorkerJobTiming($0, task: task) }
     }
@@ -135,8 +140,9 @@ extension WorkService {
         job.system.time = JobTimes.submitted()
         work.requested[job.id] = job
         work.jobs[id] = job
+        job.deadline = timeoutMs > 0 ? job.end(after: timeoutMs) : nil
         work.schedule.submit(id, key: job.prepared?.key, finish: finish,
-                             deadline: timeoutMs > 0 ? job.end(after: timeoutMs) : nil,
+                             deadline: job.deadline,
                              lastEnd: job.end(after: WorkPool.maxTimeoutMs))
         setTimer()
         // After the batch: a CANCEL later in it still wins over a free worker.
@@ -198,7 +204,7 @@ extension WorkService {
         let order = JobOrder(id: job.request.id, task: job.task, mode: mode, payload: job.payload, handles: job.handles,
                              prepare: job.prepared?.input ?? .none,
                              maxOutput: Settings.current.maxOutputBytes, memoryLimit: job.memoryLimit, stream: job.stream, timing: job.timing,
-                             work: job.work, system: job.system)
+                             work: job.work, system: job.system, isFollowed: job.progressMs > 0)
         context.trace("work \(job.id) \(job.task): \(mode.name) on worker \(worker.seq)")
         if let timing = job.timing {
             timing.waited = work.schedule.hasWaited(job.request.id)
@@ -218,11 +224,13 @@ extension WorkService {
         // A worker notes its waits before it replies, but their message can come
         // later than this one.
         let isNews = if case .board = reply { true } else { false }
-        let updated = work.waits.takeUpdated(arrives: isNews)
+        let news = work.waits.takeNews(arrives: isNews)
         let changes = heedWaits()
         // So can an answer or an end.
         if !isNews { work.lastChange = zl_mark() }
-        let sending = updated.compactMap { work.jobs[$0] }
+        let sending = news.updated.compactMap { work.jobs[$0] }
+        // A report that the end of its request has already brought is not due any more.
+        defer { for id in news.reported { followReports(of: id) } }
         // A take can run the app's turn, which can cancel jobs.
         let waited = changes.compactMap { work.jobs[$0.job]?.work ?? work.stoppedJobs[$0.worker]?.work }.first
         for job in sending { takeSoon(from: job) }
@@ -246,7 +254,7 @@ extension WorkService {
             }
         case .board:
             // Another reply can have brought all of it already.
-            if let counts = waited ?? sending.first?.work {
+            if let counts = waited ?? sending.first?.work ?? news.reported.lazy.compactMap({ self.work.requested[$0]?.work }).first {
                 counts.count(.mainWake)
             } else {
                 work.idleWakes += 1
@@ -407,15 +415,35 @@ extension WorkService {
         return .held
     }
 
+    // MARK: Progress
+
+    /// The page gets the newest of what this job reports when its interval is over.
+    private func followReports(of id: WorkerSchedule.JobID) {
+        guard let job = work.requested[id] else { return }
+        reports.heard(from: job.request, every: job.progressMs) { job.system.progress.take() }
+    }
+
+    /// Nobody wants to know any more how far this job has come.
+    func forgetReports(of job: WorkJob) {
+        reports.drop(job.request)
+        if let unread = job.system.progress.finish() { job.work?.count(.progressMade, by: unread.made, isKnown: true) }
+    }
+
+    // MARK: The end of a job
+
     private func answer(_ job: WorkJob, _ outcome: JobOutcome, _ verdict: WorkerSchedule.Verdict) {
-        let current = verdict == .deliver
-        if current {
-            // The end comes after every update.
-            takeUpdates(of: job)
-            work.requested.removeValue(forKey: job.id)
+        guard verdict == .deliver else { return give(job, outcome, current: false) }
+        // The end comes after every update and report.
+        takeUpdates(of: job)
+        work.requested.removeValue(forKey: job.id)
+        reports.end(job.request, { job.system.progress.finish() }) {
             context.observe(job.id)?.accept(outcome.observed, ended: job.timing?.endedAt)
             JobTimes.answered(job.system.time)
+            give(job, outcome, current: true)
         }
+    }
+
+    private func give(_ job: WorkJob, _ outcome: JobOutcome, current: Bool) {
         switch outcome {
         case .done(let output, let handles, _) where current:
             context.trace("work \(job.id) \(job.task): answered in \(job.elapsedMS) ms (\(output.count) bytes, \(handles.count) handles)")
@@ -442,6 +470,7 @@ extension WorkService {
     /// was a job.
     func cancel(_ id: UInt64) -> Bool {
         guard let job = work.requested[id] else { return false }
+        forgetReports(of: job)
         if let outcome = work.heldAnswers?.remove(job) {
             if case .lost = outcome {} else { work.heldThenCancelled += 1 }
             work.requested.removeValue(forKey: id)
@@ -561,11 +590,21 @@ extension WorkService {
     func holdClock() {
         work.isClockHeld = true
         zl_hold(1)
+        reports.hold()
     }
 
     func moveClock(by milliseconds: UInt64) -> Bool {
+        guard zl_can_skip(milliseconds) != 0 else { return false }
+        let time = zl_clock() + milliseconds * 1_000_000
+        // A job that wakes can report at once. What was due before is taken by then, and
+        // a job whose time will be over reports no more, so the page gets the same on any Mac.
+        let ending = work.requested.values.filter { $0.progressMs > 0 && work.jobs[$0.id] != nil && ($0.deadline ?? .max) <= time }
+        let due = reports.take(dueBy: time, ending: ending.map { job in (job.request, { job.system.progress.finish() }) })
         work.lastChange = zl_mark()
-        return zl_skip(milliseconds) != 0
+        let moved = zl_skip(milliseconds) != 0
+        precondition(moved, "the clock of the jobs did not move")
+        reports.give(due)
+        return true
     }
 
     func endOverdue() { endOverdue(at: zl_clock()) }
@@ -583,8 +622,10 @@ extension WorkService {
                     // What the job sent in time comes before the end.
                     takeUpdates(of: job)
                     work.requested.removeValue(forKey: job.id)
-                    left(job, from, commands, "timed out", outcome: .timeout)
-                    context.answer(job.request, tag: 7, [], last: true)
+                    reports.end(job.request, { job.system.progress.finish() }) {
+                        left(job, from, commands, "timed out", outcome: .timeout)
+                        context.answer(job.request, tag: 7, [], last: true)
+                    }
                 } else if let (from, commands) = work.schedule.overran(id) {
                     left(job, from, commands, "finishing job overran", outcome: .cancelled)
                 }
@@ -612,6 +653,8 @@ extension WorkService {
     func teardown() {
         for (job, _) in (work.heldAnswers?.answers ?? [:]).values { job.timing?.record(outcome: .cancelled) }
         work.heldAnswers = nil
+        for job in work.requested.values { job.system.progress.finish() }
+        reports.teardown()
         work.timer?.invalidate()
         work.timer = nil
         let cutoff = Observe.current?.now()

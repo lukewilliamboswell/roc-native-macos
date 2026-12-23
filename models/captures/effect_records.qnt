@@ -16,7 +16,7 @@ module effect_records_capture {
     else if (row.name == "effect") rules::capture_effect(row.args)
     else if (row.name == "startWork") rules::capture_startWork(row.args)
     else if (row.name == "post") rules::capture_post(row.args)
-    else if (row.name == "progressHttp") rules::capture_progressHttp(row.args)
+    else if (row.name == "progress") rules::capture_progress(row.args)
     else if (row.name == "resultPosted") rules::capture_resultPosted(row.args)
     else if (row.name == "resultDelivered") rules::capture_resultDelivered(row.args)
     else if (row.name == "finishHttp") rules::capture_finishHttp(row.args)

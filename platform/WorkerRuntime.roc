@@ -290,8 +290,9 @@ WorkerRuntime := [].{
 	Refusal : [None, TooDeep, NanKeys, TooLarge]
 
 	## Frame a worker request, carrying any codec or file-count refusal to admission.
+	## Its job can say how far it has come (`Worker.report_progress!`).
 	request : RequestProps -> Engine.Request
-	request = |props| framed(props, { kind: WorkerRuntime.service_kind, before: [], delivery: OneShot })
+	request = |props| framed(props, { kind: WorkerRuntime.service_kind, before: [], delivery: OneShotWithProgress })
 
 	## Validate the task name against the program catalogue before publishing a request.
 	check : List(Str), U16, List(U8) -> Try({}, CheckError)
@@ -426,7 +427,7 @@ WorkerRuntime := [].{
 	}
 }
 
-framed : WorkerRuntime.RequestProps, { kind : U16, before : List(U8), delivery : [OneShot, Subscription] } -> Engine.Request
+framed : WorkerRuntime.RequestProps, { kind : U16, before : List(U8), delivery : [OneShotWithProgress, Subscription] } -> Engine.Request
 framed = |props, { kind, before, delivery }| {
 	kept = match props.prepared {
 		FromKept({ kept: handle, .. }) => [handle]
@@ -436,7 +437,7 @@ framed = |props, { kind, before, delivery }| {
 	is_sent = local_refusal == None
 	payload = before.concat(if (is_sent) request_payload(props) else ServiceWire.put_str([], props.task))
 	policy : EngineHost.ServicePolicy
-	policy = { dispose: if (props.on_dispose == Keep or props.on_quit == Finish) Keep else Cancel, supersede: Cancel, keep_current: Allow, delivery: if (delivery == OneShot) OneShot else Subscription, exclusive: 0 }
+	policy = { dispose: if (props.on_dispose == Keep or props.on_quit == Finish) Keep else Cancel, supersede: Cancel, keep_current: Allow, delivery: if (delivery == Subscription) Subscription else OneShotWithProgress, exclusive: 0 }
 	EngineHost.service_request({ kind, payload, handles: if (is_sent) kept.concat(props.handles.map(|h| h.handle)) else [], policy, local_refusal })
 }
 

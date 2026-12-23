@@ -6,8 +6,8 @@ import Synchronization
 package final class ServiceRequestCapture: Sendable {
     package enum Action: String, Sendable {
         case effect, cancelEffect, teardownEffects
-        case progressHttpPosted, finishHttpPosted, deliverWorkPosted, fileAnswerPosted, storageAnswerPosted
-        case progressHttp, finishHttp, expireHttp, deliverWork, fileAnswer, storageAnswer, fire, answer
+        case progressPosted, finishHttpPosted, deliverWorkPosted, fileAnswerPosted, storageAnswerPosted
+        case progress, finishHttp, expireHttp, deliverWork, fileAnswer, storageAnswer, fire, answer
     }
 
     private struct State {
@@ -43,10 +43,10 @@ package final class ServiceRequestCapture: Sendable {
             case .effect: current.phase = 1
             case .cancelEffect: current.phase = 3
             case .teardownEffects: current.phase = 4
-            case .progressHttpPosted: current.progress = 1
+            case .progressPosted: current.progress = 1
             case .finishHttpPosted, .deliverWorkPosted, .fileAnswerPosted, .storageAnswerPosted:
                 current.posted = 1
-            case .progressHttp, .finishHttp, .expireHttp, .deliverWork, .fileAnswer, .storageAnswer, .fire, .answer:
+            case .progress, .finishHttp, .expireHttp, .deliverWork, .fileAnswer, .storageAnswer, .fire, .answer:
                 if args[1] == 1 { current.phase = args[0] == 7 ? 5 : 2 }
             }
             current.steps += 1
@@ -60,7 +60,7 @@ package final class ServiceRequestCapture: Sendable {
     package func delivery(_ delivery: ServiceDelivery, kind: UInt16, tag: UInt16) {
         let action: Action
         switch (kind, tag) {
-        case (1, 26): action = .progressHttp
+        case (1, 26), (8, 26): action = .progress
         case (1, 7): action = .expireHttp
         case (1, _): action = .finishHttp
         case (8, _): action = .deliverWork

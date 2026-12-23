@@ -59,6 +59,8 @@ roc ../../cli/main.roc observe .macos/specs/list@1000/observatory.db \
 | `kept` | rows that a worker keeps for the page, which asks for a page of them
 | `stream` | updates that one job streams, and one more after them
 | `streams` | streams open at once, up to the engine's limit of requests
+| `reports` | reports of how far one job has come, in three intervals and before its end
+| `reporters` | jobs that report at once
 | `memory, memory-free` | blocks that one job has live, under a memory limit and without one
 | `handles` | files that jobs make, the page holds and other jobs return
 | `clocks` | clock reads of one job, and the random bytes it draws

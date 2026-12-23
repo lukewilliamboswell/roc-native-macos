@@ -198,10 +198,10 @@ cross-origin: `SameOrigin` sends and stores no cookies
 Authentication challenges get URLSession's default handling.
 Progress:: Progress (tag 26) is reported only when the engine asked for it
 (`progress_ms > 0`, which it sets only for a site with a progress handler).
-The queue posts each count to the main thread; there one waiting report per
-request is replaced in place and delivered by one sampling timer every
-`progress_ms`. Completion, cancellation and timeout discard a waiting
-report, so none follows the final result. `Receiving` counts decoded bytes;
+The queue puts each count into the request's `ProgressSlot`, and
+<<progress-reports,`ProgressReports`>> gives the page the newest every
+`progress_ms`. The last one comes before the result or the timeout, in the same turn.
+A cancellation drops it. `Receiving` counts decoded bytes;
 its total is `Known` only for a `Content-Length` without a
 `Content-Encoding`. `Sending` reports a request body.
 The macOS API handles text requests and responses. An app gets a local
@@ -753,6 +753,41 @@ request.
 A full recording also has a transition for each frame, each wait for room and each
 close, with the updates and bytes that were queued by then. `test-models` checks
 these against the same limits.
+
+[#progress-reports]
+=== How far a request has come
+
+A job's `Worker.report_progress!` and the bytes of an HTTP transfer are values that
+change all the time, so the page gets the newest at an interval, and not each one.
+
+The slot:: `ProgressSlot` holds one report under a lock. A new one replaces it, and
+allocates nothing. The slot of a job is part of what the job and the main thread share
+already, so a job that never reports has no more than before. When the site doesn't
+listen, a report returns before the lock.
+What the main thread hears:: Only the first report after each that it took. It comes
+over the `WaitBoard`, as a stream's first unread update does, so a job that reports
+a million times sends one message in an interval.
+The interval:: `ProgressReports` takes the newest report when the interval is over.
+Requests with the same interval are due together and share that turn. Two reports of one
+request are never closer than the interval, also when the main thread was busy and gave
+one late. There is one instance for each clock: jobs go by the clock that a spec can hold, and
+HTTP by the Mac's. Each has one timer, which is set only while a report is due.
+The end:: The slot belongs to the request. An answer, a failure or a timeout takes what
+is unread and closes the slot, and both reach the page in one turn. In a spec that turn
+ends with them, so the answer of another job never joins it. A cancel and
+teardown close the slot as well, and drop what is unread, which `progress-made` still counts. A job with `on_cancel: Finish` runs on, and its
+reports do nothing.
+Specs:: `(advance-time …)` takes the reports that are due before it moves the clock, so a job
+that wakes in the step can't replace them. It also takes the last one of each request
+that times out in the step. Then it gives them, ahead of the app's timers and the
+timeouts, so there the last report has a turn before that of the timeout. The interval has no timer while a spec holds the clock.
+
+`models/job_progress.qnt` has the slot, the message, the interval and a clock that wakes the job. It
+checks that no older report follows a newer one, that none follows an answer or a
+cancel, that the page has the last one before the answer, and which answers share a
+turn. `JobProgressModelTests` replays its traces on the real slot, `ProgressReports` and
+`AnswerTurns`.
+The recording counts `progress-made` and `progress-given` for each request.
 
 [#pool-interfaces]
 ==== What builds on the pool

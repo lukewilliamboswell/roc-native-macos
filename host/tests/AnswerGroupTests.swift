@@ -181,6 +181,31 @@ enum AnswerGroupTests {
                 job.releaseUnsent(box)
             }
         },
+        Case("AnswerGroupTests.anAnswerWithItsReportEndsTheTurnOfASpec") {
+            // Two jobs of one pass each give their last report and their answer.
+            @MainActor func turns(inASpec: Bool) throws -> [EngineStubCall] {
+                var made: [EngineStubCall] = []
+                try AlertTests.withHost { host in
+                    if inASpec { host.answerTurns.limit = 1 }
+                    for id in 1...2 as ClosedRange<UInt64> {
+                        host.requests.begin(id, kind: 8, handler: nil, allowsUpdates: true)
+                        let request = try require(host.request(id), "The request is not in flight.")
+                        MainActorFIFO.shared.post {
+                            host.answeringTogether(limit: .max) {
+                                host.answer(request, tag: ProgressReport.tag, ProgressReport(done: 1, total: nil).body, last: false)
+                                host.answer(request, tag: 0, [], last: true)
+                            }
+                        }
+                    }
+                    made = try during(host) { try MainLoop.wait { host.request(2) == nil && !host.turnQueue.collecting } }.all
+                }
+                return made
+            }
+            let one: [EngineStubCall] = [ROC_TEST_COLLECT, ROC_TEST_COLLECT, ROC_TEST_SETTLE]
+            let spec = try turns(inASpec: true), app = try turns(inASpec: false)
+            try check(spec == one + one, "The answers of a spec had the calls \(spec.map(\.rawValue)).")
+            try check(app == [ROC_TEST_COLLECT, ROC_TEST_COLLECT] + one, "The answers of an app had the calls \(app.map(\.rawValue)).")
+        },
         Case("AnswerGroupTests.storageReadsShareATurn") {
             try ServiceTableTests.recording { host in
                 var batch: [UInt8] = [0]

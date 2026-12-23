@@ -3,6 +3,7 @@ app [grants, main] { pf: platform "../../../../platform/main.roc" }
 import pf.Engine exposing [Elem, File, Signal]
 import pf.Grants
 import pf.Files
+import pf.System
 import pf.Ui
 import pf.Worker
 
@@ -24,6 +25,7 @@ main =
 			squares.registration(),
 			slow.registration(),
 			late.registration(),
+			march.registration(),
 			inspect.registration(),
 			lines.registration([find.registration()]),
 		])
@@ -59,6 +61,19 @@ slow = Worker.task({ name: "roc-native-macos.example/workers/slow", run!: |n| Ok
 ## A long job with a short timeout: it is stopped and answered `Timeout`.
 late : Worker.Task(U64, U64, Worker.Never)
 late = Worker.task({ name: "roc-native-macos.example/workers/late", run!: |n| Ok(spin(n)), timeout: Ms(50) })
+
+## Sleeps 100 ms before each of its steps, and says after each how many it has taken.
+march : Worker.Task(U64, U64, Worker.Never)
+march = Worker.task({
+	name: "roc-native-macos.example/workers/march",
+	run!: |steps| {
+		for step in (0.U64).until(steps) {
+			_ = System.sleep!(100)
+			Worker.report_progress!({ done: step + 1, total: Known(steps) })
+		}
+		Ok(steps)
+	},
+})
 
 ## What a job learns about a file: its size, its lines, its FNV-1a hash,
 ## and a report it wrote, a new file the page can read and save.
@@ -105,6 +120,9 @@ Job : [Idle, Draw({ view : View, serial : U64 })]
 ## What the slow job's site asks for.
 Slow : [Still, Run(U64)]
 
+## A march and whether the page follows it.
+March : [NoMarch, Followed(U64), Unfollowed(U64)]
+
 store = Engine.store(
 	Workers,
 	{
@@ -126,6 +144,9 @@ store = Engine.store(
 		slow_status: Engine.cell(""),
 		late_run: Engine.cell(0.U64),
 		late_status: Engine.cell(""),
+		march: Engine.cell(NoMarch),
+		marched: Engine.cell(Idle),
+		march_status: Engine.cell(""),
 		file: Engine.cell(NoFile),
 		file_status: Engine.cell("Drop a file to inspect it in a worker."),
 		report: Engine.cell(NoReport),
@@ -157,6 +178,9 @@ cells : {
 	slow_status : Engine.Cell(_, Str),
 	late_run : Engine.Cell(_, U64),
 	late_status : Engine.Cell(_, Str),
+	march : Engine.Cell(_, March),
+	marched : Engine.Cell(_, Ui.Progress),
+	march_status : Engine.Cell(_, Str),
 	file : Engine.Cell(_, [NoFile, Picked(File)]),
 	file_status : Engine.Cell(_, Str),
 	report : Engine.Cell(_, [NoReport, Done(Report)]),
@@ -189,13 +213,61 @@ view = ||
 				cells.tab.signal(),
 				{
 					label: "Worker test",
-					choices: Ui.choices(["Mandelbrot", "Lab"]),
+					choices: Ui.choices(["Mandelbrot", "Lab", "March"]),
 					on_change: Engine.handle(|choice| [cells.tab.set(choice)]),
-					page: |name| if (name == "Lab") lab() else mandelbrot(),
+					page: |name| match name {
+						"Lab" => lab()
+						"March" => march_page()
+						_ => mandelbrot()
+					},
 				},
 			),
 		],
 	)
+
+## A march that the page follows, and one whose reports nobody asks for.
+march_page : () -> Elem(Engine.StoreRoot(_))
+march_page = ||
+	Ui.vstack(
+		{ spacing: 10, align: Fill },
+		[
+			Ui.hstack(
+				{ spacing: 8 },
+				[
+					Ui.button("Follow", { on_press: Engine.does([cells.march.set(Followed(3)), cells.march_status.set("Marching…")]) }),
+					Ui.button("Don’t Follow", { on_press: Engine.does([cells.march.set(Unfollowed(3)), cells.march_status.set("Marching…")]) }),
+					Ui.button("Stop", { on_press: Engine.does([cells.march.set(NoMarch), cells.march_status.set("Stopped.")]) }),
+				],
+			),
+			Ui.progress_bar(cells.marched.signal(), { label: "March" }),
+			Ui.text(cells.march_status.signal(), { style: Callout }),
+			Engine.watch_latest(
+				cells.march.signal(),
+				|asked| match asked {
+					Followed(steps) => [march.ask(steps)]
+					_ => []
+				},
+				Engine.react(|_, res| marched(res)).with_progress({ every_ms: 100 }, Engine.react_progress(|_, { done, total, .. }| [cells.marched.set(share_of(done, total))])),
+			),
+			Engine.watch_latest(
+				cells.march.signal(),
+				|asked| match asked {
+					Unfollowed(steps) => [march.ask(steps)]
+					_ => []
+				},
+				Engine.react(|_, res| marched(res)),
+			),
+		],
+	)
+
+marched : Try(U64, Worker.Error(Worker.Never)) -> List(Engine.Write(_))
+marched = |res| [cells.march.set(NoMarch), cells.march_status.set(outcome(res.map_ok(|steps| "${steps.to_str()} steps")))]
+
+share_of : U64, [Known(U64), Unknown] -> Ui.Progress
+share_of = |completed, whole| match whole {
+	Known(total) => Determinate({ completed, total })
+	Unknown => Indeterminate
+}
 
 ## The picture, its controls, the heartbeat and the site that asks for its
 ## bands. Leaving the tab disposes the site, which stops its jobs.

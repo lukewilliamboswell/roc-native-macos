@@ -10,7 +10,8 @@
 //   The two meet in exactly two places: main hands a task over with
 //   `queue.addOperation` (which also resumes it, so no callback can precede
 //   the hand-over), and the queue hands a finished, fully encoded result
-//   payload (`[UInt8]`) back through the main-actor FIFO.
+//   payload (`[UInt8]`) back through the main-actor FIFO. How far a transfer
+//   has come passes through its `ProgressSlot`.
 // - On the main thread a payload enters Roc only if its id is still tracked
 //   by the same task: CANCEL, a timeout and teardown untrack first, so a late
 //   completion is dropped before it reaches the engine. It enters through
@@ -37,6 +38,11 @@ let maxHttpBodyBytes = 16 << 20
 /// Fetch's redirect limit.
 let maxHttpRedirects = 20
 
+/// How far one transfer has come, for a request that listens.
+final class HttpProgress: Sendable {
+    let slot = ProgressSlot()
+}
+
 // MARK: - The transfer queue's side
 
 /// The URLSession delegate's transfer table belongs to its serial queue.
@@ -46,7 +52,7 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
     final class Transfer {
         let id: UInt64
         let noStore: Bool
-        let progress: Bool
+        let progress: HttpProgress?
         let timing: EffectJob?
         let work: RequestWork?
         var body = Data()
@@ -54,7 +60,7 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
         var failure: [UInt8]?
         var redirectResponse: HTTPURLResponse?
         var total: UInt64?
-        init(id: UInt64, noStore: Bool, progress: Bool, observing token: ObservedEffect? = nil, counting work: RequestWork? = nil) {
+        init(id: UInt64, noStore: Bool, progress: HttpProgress?, observing token: ObservedEffect? = nil, counting work: RequestWork? = nil) {
             self.work = work
             timing = token.map(EffectJob.init)
             self.id = id
@@ -71,11 +77,10 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
     @MainActor private lazy var session = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
     @MainActor private var live = false
 
-    /// Called on the main thread with a result crossing, a terminal payload,
-    /// or a progress report. The delegate has already recorded the span.
-    @MainActor var measured: (UInt64, URLSessionTask, EffectJob.Result) -> Void = { _, _, _ in }
-    @MainActor var finished: (UInt64, URLSessionTask, [UInt8]) -> Void = { _, _, _ in }
-    @MainActor var progressed: (UInt64, URLSessionTask, [UInt8]) -> Void = { _, _, _ in }
+    /// Called on the main thread with a terminal payload and its span, or when a
+    /// transfer has the first report since the main thread last read one.
+    @MainActor var finished: (UInt64, URLSessionTask, [UInt8], EffectJob.Result?) -> Void = { _, _, _, _ in }
+    @MainActor var progressed: (UInt64, URLSessionTask) -> Void = { _, _ in }
 
     init(grants: GrantTable) {
         self.grants = grants
@@ -87,7 +92,7 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
 
     /// Main thread: make the task and hand it to the queue, which records it
     /// and resumes it.
-    @MainActor func start(id: UInt64, _ request: URLRequest, noStore: Bool, progress: Bool,
+    @MainActor func start(id: UInt64, _ request: URLRequest, noStore: Bool, progress: HttpProgress?,
                           observing token: ObservedEffect? = nil, counting work: RequestWork? = nil) -> URLSessionTask {
         live = true
         let task = session.dataTask(with: request)
@@ -108,19 +113,17 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
         let result = transfer.timing?.finish(payload.first == 1 ? .ok : .failed)
         MainActorFIFO.shared.post { [work = transfer.work] in
             work?.count(.mainWake)
-            if let result { self.measured(id, task, result) }
-            self.finished(id, task, payload)
+            self.finished(id, task, payload, result)
         }
     }
 
-    private func report(_ transfer: Transfer, _ task: URLSessionTask, direction: UInt8, done: UInt64, total: UInt64?) {
-        guard transfer.progress else { return }
-        let payload = httpProgress(direction: direction, done: done, total: total)
+    private func report(_ transfer: Transfer, _ task: URLSessionTask, _ direction: ProgressReport.Direction, done: UInt64, total: UInt64?) {
+        guard let progress = transfer.progress, progress.slot.put(ProgressReport(direction, done: done, total: total)) == .first else { return }
         let id = transfer.id
-        transfer.timing?.token.requestCapture?.record(.progressHttpPosted)
+        transfer.timing?.token.requestCapture?.record(.progressPosted)
         MainActorFIFO.shared.post { [work = transfer.work] in
             work?.count(.mainWake)
-            self.progressed(id, task, payload)
+            self.progressed(id, task)
         }
     }
 
@@ -146,12 +149,12 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
             return
         }
         transfer.body.append(data)
-        report(transfer, dataTask, direction: 2, done: UInt64(transfer.body.count), total: transfer.total)
+        report(transfer, dataTask, .receiving, done: UInt64(transfer.body.count), total: transfer.total)
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64, totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
         guard let transfer = transfers[task.taskIdentifier] else { return }
-        report(transfer, task, direction: 1, done: UInt64(max(0, totalBytesSent)), total: totalBytesExpectedToSend >= 0 ? UInt64(totalBytesExpectedToSend) : nil)
+        report(transfer, task, .sending, done: UInt64(max(0, totalBytesSent)), total: totalBytesExpectedToSend >= 0 ? UInt64(totalBytesExpectedToSend) : nil)
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
@@ -220,14 +223,5 @@ func httpPayload(_ response: HTTPURLResponse, _ body: Data) -> [UInt8] {
     var bytes = body[...]
     if bytes.starts(with: [0xEF, 0xBB, 0xBF]) { bytes = bytes.dropFirst(3) }
     payload.append(contentsOf: String(decoding: bytes, as: UTF8.self).utf8)
-    return payload
-}
-
-/// Result tag 26: direction, completed bytes and optional total.
-func httpProgress(direction: UInt8, done: UInt64, total: UInt64?) -> [UInt8] {
-    var payload: [UInt8] = [26, direction]
-    Wire.putU64(&payload, done)
-    payload.append(total == nil ? 0 : 1)
-    Wire.putU64(&payload, total ?? 0)
     return payload
 }

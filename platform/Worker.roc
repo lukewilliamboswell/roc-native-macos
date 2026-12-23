@@ -1,6 +1,7 @@
 import engine.EngineHost
 import WorkerRuntime
 import FileInternal
+import ProgressHost
 import engine.Engine exposing [Elem, In, Signal]
 import FileWire as Wire
 import engine.WireCodec
@@ -186,6 +187,35 @@ Worker := [].{
 			send: |input| sent(name, input),
 			receive: |bytes, handles| received(name, bytes, handles),
 			entry!: |bytes, handles| answer_of(name, run!(held_input(name, bytes, handles))),
+		}
+	}
+
+	## Inside a task's job: say how much of it is done, in whatever the job counts,
+	## such as bytes or records. The page shows it with `with_progress`, as it does
+	## for an HTTP request:
+	##
+	## ```roc
+	## Engine.react(imported).with_progress({ every_ms: 100 }, Engine.react_progress(|asked, transfer| …))
+	## ```
+	##
+	## Report as often as you like. It never waits, and a page that doesn't ask pays
+	## nothing. The page gets the newest report at most once in `every_ms`, and the
+	## last one always, before the job's answer. A later report can have a smaller
+	## `done`, as in a second pass. After a cancel nothing arrives.
+	##
+	## Only the newest matters here. When each value counts, such as a row that the
+	## job found, use a `stream`, which sends every one. A stream and a
+	## preparation can't report, and one that does ends with `Lost(Contract)`.
+	report_progress! : { done : U64, total : [Known(U64), Unknown] } => {}
+	report_progress! = |{ done, total }| {
+		(whole, is_known) = match total {
+			Known(count) => (count, 1)
+			Unknown => (0, 0)
+		}
+		match ProgressHost.report!(done, whole, is_known) {
+			0 => {}
+			144 => crash "contract: Worker.report_progress! ran in a streaming task; send how far it is as an update of the stream"
+			_ => crash "contract: Worker.report_progress! ran outside a worker task's job; a preparation can't say how far it has come"
 		}
 	}
 
