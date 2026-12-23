@@ -630,7 +630,8 @@ the program above.
   `tests/apps/files/src/main.roc`, `tests/apps/grants/stops/audio.roc`,
   `tests/apps/http/src/main.roc`, `tests/apps/menus/src/main.roc`,
   `tests/apps/packages/src/main.roc`, `tests/apps/paged/src/main.roc`,
-  `tests/apps/sqlite/src/main.roc`, `tests/apps/surface/src/main.roc`, `tests/apps/windows/src/main.roc`,
+  `tests/apps/sqlite/src/main.roc`, `tests/apps/stored-files/src/main.roc`,
+  `tests/apps/surface/src/main.roc`, `tests/apps/windows/src/main.roc`,
   `tests/apps/worker-waits/src/main.roc`, `tests/apps/workers/src/main.roc`
 - Upstream: no issue found.
   [roc#13549](https://github.com/roc-lang/roc/pull/13549), merged on 2026-11-26

@@ -43,7 +43,7 @@ The Uses column comes from the platform features referenced in each app’s sour
 | `examples/contacts` | Files.build!, Ui.box, Ui.button, Ui.combo_box, Ui.command_key, Ui.divider, Ui.drop_zone, Ui.empty, Ui.file_button, Ui.form, Ui.form_grid, Ui.form_row, Ui.hstack, Ui.image, Ui.search_field, Ui.shortcut, Ui.spacer, Ui.submit_button, Ui.table_list, Ui.table_row, Ui.text, Ui.text_area, Ui.text_field, Ui.token_field, Ui.vstack, Ui.window, Ui.windows, Ui.wrap, Worker.task
 | `examples/counter` | Ui.box, Ui.button, Ui.command_key, Ui.hstack, Ui.plain_key, Ui.shortcut, Ui.text, Ui.tooltip, Ui.vstack
 | `examples/mandelbrot` | Ui.announce, Ui.button, Ui.choices, Ui.command_key, Ui.dropdown, Ui.empty, Ui.hstack, Ui.overlay, Ui.plain_key, Ui.progress_bar, Ui.segmented, Ui.shortcut, Ui.spacer, Ui.status_text, Ui.surface, Ui.text, Ui.vstack, Ui.window, Worker.task
-| `examples/releases` | Ui.box, Ui.box_s, Ui.button, Ui.combo_box, Ui.dock_tile, Ui.empty, Ui.form, Ui.hstack, Ui.image, Ui.progress_spinner, Ui.scroll, Ui.secure_field, Ui.spacer, Ui.status_text, Ui.submit_button, Ui.text, Ui.vstack, Worker.task
+| `examples/releases` | Files.build!, Files.store, Files.stored!, Ui.box, Ui.box_s, Ui.button, Ui.combo_box, Ui.dock_tile, Ui.empty, Ui.form, Ui.hstack, Ui.image, Ui.progress_spinner, Ui.scroll, Ui.secure_field, Ui.spacer, Ui.status_text, Ui.submit_button, Ui.text, Ui.vstack, Worker.task
 | `examples/starter` | Audio.analysis, Audio.events, Audio.send, Audio.status, Files.build!, Ui.alert, Ui.asset_image, Ui.box, Ui.box_s, Ui.button, Ui.checkbox, Ui.choices, Ui.color_well, Ui.command_key, Ui.disclosure, Ui.drop_zone, Ui.dropdown, Ui.empty, Ui.file_button, Ui.group_box, Ui.hstack, Ui.image, Ui.level_indicator, Ui.menu, Ui.menu_action, Ui.menu_bar, Ui.menu_separator, Ui.menu_toggle, Ui.overlay, Ui.plain_key, Ui.scroll, Ui.segmented, Ui.shortcut, Ui.slider, Ui.spacer, Ui.status_text, Ui.surface, Ui.text, Ui.text_area, Ui.text_field, Ui.text_s, Ui.tooltip, Ui.validate_alert_buttons, Ui.vstack, Ui.vstack_s, Ui.window, Worker.task
 | `examples/stopwatch` | Ui.box, Ui.button, Ui.choices, Ui.empty, Ui.hstack, Ui.plain_key, Ui.progress_bar, Ui.shortcut, Ui.spacer, Ui.stepper, Ui.tabs, Ui.text, Ui.text_field, Ui.vstack
 | `examples/todos` | Ui.aggregate_checkbox, Ui.box, Ui.button, Ui.check_state, Ui.checkbox, Ui.command_key, Ui.date_picker, Ui.dock_tile, Ui.editable_text, Ui.empty, Ui.form, Ui.hstack, Ui.image, Ui.menu_action, Ui.menu_bar, Ui.popover, Ui.scroll, Ui.segmented, Ui.spacer, Ui.submit_button, Ui.text, Ui.text_area, Ui.text_field, Ui.text_s, Ui.time_picker, Ui.tooltip, Ui.vstack, Ui.window
@@ -63,6 +63,10 @@ These source paths belong to the platform’s checkout tests.
 
 | `Audio.band_centres_hz` | `tests/apps/audio` | The equalizer fixture labels its gain controls with the equalizer’s centre frequencies.
 | `Audio.band_edges_hz` | `tests/apps/audio` | The signal analysis fixture labels the loudest band with its frequency bounds.
+| `Files.remove` | `tests/apps/stored-files` | The page removes a stored file and checks that nothing is left.
+| `Files.remove!` | `tests/apps/stored-files` | A job removes a stored file.
+| `Files.store!` | `tests/apps/stored-files` | A job stores a file and reports a full disk.
+| `Files.stored` | `tests/apps/stored-files` | The page opens a stored file after a reload.
 | `Ui.accessible_label` | `tests/apps/builders` | The account fixture checks which Unicode labels leave a field unnamed.
 | `Ui.asset_image_s` | `tests/apps/assets` | The asset fixture varies image layout while changing formats.
 | `Ui.caret_at` | `tests/apps/builders` | The phone field counts digits before the caret while grouping them.

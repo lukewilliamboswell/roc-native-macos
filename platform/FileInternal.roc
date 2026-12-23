@@ -215,15 +215,15 @@ FileInternal := [].{
 		## appended, in order. Finishing twice is a contract error.
 		finish! : Builder => File
 		finish! = |b| {
-			# The result holds `handle`, so the file stays open for both calls.
-			handle = (b.effects.mint!)()
-			token = Box.unbox(handle)
-			match (b.effects.finish!)(Box.unbox(b.handle), token) {
+			# The file takes over the builder's handle, so a job holds one
+			# handle for each file it writes.
+			token = Box.unbox(b.handle)
+			match (b.effects.finish!)(token) {
 				0 => {}
 				status => builder_refused(b, "finish!", status)
 			}
 			size = (b.effects.size!)(token)
-			{ blob: EngineHost.handle_from_box(handle), name: b.name, mime: b.mime, size, start: 0, len: size, reach: InJob(b.effects) }
+			{ blob: EngineHost.handle_from_box(b.handle), name: b.name, mime: b.mime, size, start: 0, len: size, reach: InJob(b.effects) }
 		}
 	}
 
@@ -245,6 +245,7 @@ FileInternal := [].{
 			(Auto, From(source)) => source.mime
 			(Auto, Empty) => ""
 		}
+		# Mint before `file_ref` below: the host reclaims dropped handles here.
 		handle = (effects.mint!)()
 		token = Box.unbox(handle)
 		status = match start_from {
@@ -264,6 +265,60 @@ FileInternal := [].{
 	## `Unavailable`: the host could not supply the result. `Refused`: the
 	## request was not admitted or the host could not run it.
 	FileError : [Unreadable, TooLarge, InvalidUtf8, Unavailable, Refused, OutsideFile]
+
+	StoreError : [KeyTooLong, DiskFull, Unreadable, Unavailable, Refused]
+	StoredError : [KeyTooLong, Missing, TooManyHandles, Unavailable, Refused]
+	RemoveError : [KeyTooLong, Unavailable, Refused]
+
+	## For the platform's `Files.store`.
+	store : Str, File -> Engine.Ask({}, StoreError)
+	store = |key, file| EngineHost.service_ask(
+		stored_request(61, ServiceWire.put_str(range_payload([], file, 4 + key.count_utf8_bytes()), key), [file.blob]),
+		|outcome| match stored_outcome(outcome) {
+			Done => Ok({})
+			Failed(Missing) => bad_answer("nothing is missing from a store")
+			Failed(TooManyHandles) => Err(Unavailable)
+			Failed(KeyTooLong) => Err(KeyTooLong)
+			Failed(DiskFull) => Err(DiskFull)
+			Failed(Unreadable) => Err(Unreadable)
+			Failed(Unavailable) => Err(Unavailable)
+			Failed(Refused) => Err(Refused)
+			Found(_) => bad_answer("a store has no file to give")
+		},
+	)
+
+	## For the platform's `Files.stored`.
+	stored : Str -> Engine.Ask(File, StoredError)
+	stored = |key| EngineHost.service_ask(
+		stored_request(62, ServiceWire.put_str([], key), []),
+		|outcome| match stored_outcome(outcome) {
+			Found(file) => Ok(file)
+			Failed(Missing) => Err(Missing)
+			Failed(TooManyHandles) => Err(TooManyHandles)
+			Failed(KeyTooLong) => Err(KeyTooLong)
+			Failed(Unavailable) => Err(Unavailable)
+			Failed(Refused) => Err(Refused)
+			_ => bad_answer("wrong outcome for a stored file")
+		},
+	)
+
+	## For the platform's `Files.remove`.
+	remove : Str -> Engine.Ask({}, RemoveError)
+	remove = |key| EngineHost.service_ask(
+		stored_request(63, ServiceWire.put_str([], key), []),
+		|outcome| match stored_outcome(outcome) {
+			Done => Ok({})
+			Failed(KeyTooLong) => Err(KeyTooLong)
+			Failed(Unavailable) => Err(Unavailable)
+			Failed(Refused) => Err(Refused)
+			_ => bad_answer("wrong outcome for a removal")
+		},
+	)
+
+	## The stored file the host put behind a job's fresh handle.
+	stored_in_job : JobEffects, Box(U64), { name : Str, mime : Str, size : U64 } -> File
+	stored_in_job = |effects, handle, { name, mime, size }|
+		File.{ blob: EngineHost.handle_from_box(handle), name, mime, size, start: 0, len: size, reach: InJob(effects) }
 
 	## Caps the bytes a read accepts, independent of the host ceiling.
 	ReadProps := { max_bytes : U64 ?? 8388608 }
@@ -502,6 +557,37 @@ file_answer = |expected, decode| |outcome| match outcome {
 	_ => bad_answer("wrong outcome for a file read")
 }
 
+stored_request = |kind, payload, handles| {
+	kind,
+	payload,
+	handles,
+	policy: { dispose: Cancel, supersede: Cancel, keep_current: Allow, delivery: OneShot, exclusive: 0 },
+	local_refusal: None,
+}
+
+## Every answer of the stored-file services (kinds 61 to 63).
+StoredOutcome : [Done, Found(FileInternal.File), Failed([KeyTooLong, DiskFull, Unreadable, Unavailable, Missing, TooManyHandles, Refused])]
+
+stored_outcome : EngineHost.ServiceOutcome -> StoredOutcome
+stored_outcome = |outcome| match outcome {
+	Refused => Failed(Refused)
+	Answered({ tag: 40, payload: [], handles: [] }) => Done
+	Answered({ tag: 41, payload, handles: [handle] }) => match decode_snapshot({ bytes: payload, offset: 0 }, handle) {
+		Ok({ file, rest }) if rest.offset == payload.len() => Found(file)
+		_ => bad_answer("a stored file needs one whole record")
+	}
+	Answered({ tag: 13, payload: [code], handles: [] }) => match code {
+		1 => Failed(Unreadable)
+		3 => Failed(Unavailable)
+		5 => Failed(DiskFull)
+		6 => Failed(Missing)
+		7 => Failed(TooManyHandles)
+		8 => Failed(KeyTooLong)
+		_ => bad_answer("unknown reason for a stored file")
+	}
+	_ => bad_answer("wrong outcome for a stored file")
+}
+
 read_within! : FileInternal.File, U64, U64 => Try(List(U8), [Unreadable])
 read_within! = |file, start, len| match file.reach {
 	InJob(effects) => {
@@ -554,7 +640,7 @@ expect {
 		open!: |_, _, _, _, _, _| 0,
 		append!: |_, _| 0,
 		append_file!: |_, _, _, _| 0,
-		finish!: |_, _| 0,
+		finish!: |_| 0,
 	}
 	parts = { name: "a.txt", mime: "text/plain", size: 9, start: 2, len: 5 }
 	handle = EngineHost.handle_from_box(Box.box(16842755.U64))
@@ -571,4 +657,27 @@ expect {
 		== [Err(Unreadable), Err(TooLarge), Err(Unavailable), Err(Refused)]
 		and read(Refused) == Err(Refused)
 		and read(Answered({ tag: 16, payload: [7], handles: [] })) == Ok([7])
+}
+
+## Each answer of the stored-file services has one meaning, and a file needs
+## its whole record.
+expect {
+	handle = EngineHost.handle_from_box(Box.box(16842752.U64))
+	record = ServiceWire.put_str(ServiceWire.put_str(ServiceWire.put_u64([], 3), "a.txt"), "text/plain")
+	found = match stored_outcome(Answered({ tag: 41, payload: record, handles: [handle] })) {
+		Found(file) => file.name() == "a.txt" and file.mime() == "text/plain" and file.size() == 3
+		_ => False
+	}
+	codes = [1, 3, 5, 6, 7, 8].map(|code| stored_outcome(Answered({ tag: 13, payload: [code], handles: [] })))
+	shown = codes.map(
+		|outcome| match outcome {
+			Failed(reason) => Str.inspect(reason)
+			_ => "not a failure"
+		},
+	)
+	done = match stored_outcome(Answered({ tag: 40, payload: [], handles: [] })) {
+		Done => True
+		_ => False
+	}
+	found and done and shown == ["Unreadable", "Unavailable", "DiskFull", "Missing", "TooManyHandles", "KeyTooLong"]
 }

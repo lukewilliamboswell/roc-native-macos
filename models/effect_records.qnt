@@ -22,7 +22,7 @@ module effect_records_machine {
     Set("asked", "queued", "running").contains(f.phase)
   pure def save(f: Flight): bool = f.command and f.kind == 107
   pure def queuedWork(f: Flight): bool =
-    if (f.command) save(f) else Set(8, 11, 13, 14).contains(f.kind)
+    if (f.command) save(f) else Set(8, 11, 13, 14, 61, 62, 63).contains(f.kind)
   pure def reply(outcome: int): bool = Set(0, 3, 4, 5).contains(outcome)
 
   action update(id, f) = state' = state.replaceAt(id - 1, f)

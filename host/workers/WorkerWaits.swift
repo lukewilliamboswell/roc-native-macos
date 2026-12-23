@@ -43,6 +43,12 @@ public func workerWaitEnded(_ token: UInt64) {
     context.pointee.thread.table.unpin(token, as: kind)
 }
 
+/// The event of the stored-file operation that the running job asked for.
+@_cdecl("zl_host_stored_event")
+public func workerStoredEvent() -> OpaquePointer? {
+    WorkerContext.current?.pointee.thread.files.storedEvent
+}
+
 // Swift checks each exported function's C type against its declaration in
 // zl.h when this file also uses that declaration. Never call this function.
 private func checkWaitSignatures() {
@@ -50,4 +56,5 @@ private func checkWaitSignatures() {
     zl_host_resumed(nil, 0)
     _ = zl_host_wait_begins(0)
     zl_host_wait_ended(0)
+    _ = zl_host_stored_event()
 }

@@ -18,8 +18,23 @@ Hosted := [].{
 	append_file! : U64, U64, U64, U64 => U8
 	append_file! = |_, _, _, _| crash "roc-star: macOS effects unavailable"
 
-	finish! : U64, U64 => U8
-	finish! = |_, _| crash "roc-star: macOS effects unavailable"
+	finish! : U64 => U8
+	finish! = |_| crash "roc-star: macOS effects unavailable"
+
+	mime! : U64 => List(U8)
+	mime! = |_| crash "roc-star: macOS effects unavailable"
+
+	store! : U64, U64, U64, List(U8) => U8
+	store! = |_, _, _, _| crash "roc-star: macOS effects unavailable"
+
+	stored! : List(U8) => U8
+	stored! = |_| crash "roc-star: macOS effects unavailable"
+
+	remove_stored! : List(U8) => U8
+	remove_stored! = |_| crash "roc-star: macOS effects unavailable"
+
+	answer_stored! : U64 => U8
+	answer_stored! = |_| crash "roc-star: macOS effects unavailable"
 
 	## Register each optional service during the main-thread startup pass.
 	register_audio! : () => U8

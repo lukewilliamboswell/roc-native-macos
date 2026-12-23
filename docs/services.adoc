@@ -113,6 +113,32 @@ Use `Engine.storage_get("todos")` to ask for the current value. An absent
 key answers `Err(Missing)`. A bare program and an app bundle use separate
 `UserDefaults` domains.
 
+Stored files:: `Files.store(key, file)` stores a copy of a file for later
+launches, `Files.stored(key)` answers with it as a `File`, and
+`Files.remove(key)` removes it. They need no grant. Use them for documents
+and other data too large for local storage. When a store answers `Ok`, the
+copy is on the disk. A crash or a power failure leaves the old file or the new
+one, whole. After an error it is the old one, with one exception. When only the
+last step failed, which makes the change last through a power failure, the new
+file is in place and the answer is `Unavailable`. `DiskFull` is worth telling
+the user about, because they
+can act on it and the app can try again. A store has no size limit.
++
+A key is any text of up to 85 bytes of UTF-8, and a longer one answers
+`KeyTooLong`. The file's name is its key, and an extension in the key gives
+the media type. Operations on one key count in the order they were asked, and
+other keys never wait for them. The newest one that succeeds wins. An older
+store that is still copying then ends and answers `Ok`, because it was stored
+and then replaced. If the newer one fails, the older one goes on.
+`Files.stored` waits for the older stores and removals. When it has waited, it
+can find a file that was stored after it was asked.
+Cancelling a store drops its answer and never the copy, and quitting waits until
+all that were asked have ended. In a
+worker job use `Files.store!`, `Files.stored!` and `Files.remove!`. A job that
+waits for them lets others run, and a preparation can't call them. A bundle
+stores its files in `~/Library/Application Support/<bundle id>/Files`, and a
+bare program uses its own name in place of the bundle ID.
+
 Session storage:: Declare `session_keys` at boot, read with
 `Engine.session_get(key)` and pass `Session` to `storage_set` and
 `storage_remove`. These values last until the process exits.
@@ -121,7 +147,7 @@ Files:: A file the user gives the app reaches it as a `File` handle, never as
 bytes. `file_button` (several files may be chosen) and `drop_zone` deliver
 `Received`, `{ files : List(File), refused : U64 }`. Folders and unreadable
 paths are left out, and no files means no event. The page may hold 4,096
-files at once, and a worker job 64. More in one event are counted in
+files at once. More in one event are counted in
 `refused`. The files open off the main thread, so the event arrives a
 moment after the user's action. A handle is released
 when the last `File` holding it goes. A `File` is the file the user gave,
@@ -361,8 +387,10 @@ input holds: `file.read!(range), file.contents!()` and
 opens a builder, and `append!, append_file!` and `finish!` write a new
 file the answer may hold, which the page can read, digest and save like a
 file the user gave it. A builder never outlives its job, and a job may
-append at most 256 MiB. The window sees nothing of a job until it answers.
-These effects are only for jobs: page code cannot call them.
+append at most 256 MiB. A job may hold 256 files and builders at once, and can
+use any number one after another. Its input and its answer carry up to 64 files
+each, and a longer answer is `TooManyFiles`. The window sees nothing of a job
+until it answers. These effects are only for jobs: page code cannot call them.
 
 Answers that come together:: The app gets answers in the order in which they
 arrive, and the handler runs once for each. Those that are ready together share

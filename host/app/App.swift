@@ -243,14 +243,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { host == nil }
 
     func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
-        host?.shouldTerminate(keyWindow: app.keyWindow) ?? .terminateNow
+        let reply = host?.shouldTerminate(keyWindow: app.keyWindow) ?? .terminateNow
+        guard reply == .terminateNow, !halted, finishStores({ NSApp.reply(toApplicationShouldTerminate: true) }) else { return reply }
+        return .terminateLater
+    }
+
+    /// The app is certain to end. Start no job that waits, accept no further
+    /// store, and run `action` once the accepted ones have ended. False when
+    /// there are none, and then `action` does not run.
+    private func finishStores(_ action: @escaping @MainActor @Sendable () -> Void) -> Bool {
+        for handler in host?.serviceTable.handlers ?? [] { handler.stopStarting() }
+        return StoredFiles.current.finish(action)
     }
 
     private func attach(_ host: Host) {
         self.host = host
         host.windowDelegate = self
         host.terminateApplication = { NSApp.terminate(nil) }
-        host.replyToTermination = { NSApp.reply(toApplicationShouldTerminate: $0) }
+        host.replyToTermination = { [weak self] allow in
+            // A cancelled termination or a fatal never waits.
+            if allow, !halted, self?.finishStores({ NSApp.reply(toApplicationShouldTerminate: true) }) == true { return }
+            NSApp.reply(toApplicationShouldTerminate: allow)
+        }
     }
 
     /// Closing the window or quitting tears the engine down once.
@@ -324,7 +338,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         old.finishInput()
         flush()
         old.stopForExit()
-        terminate(82)
+        if !StoredFiles.current.finish({ terminate(82) }) { terminate(82) }
     }
 
     /// Only `roc run macos dev` can answer a request for a new build, so a

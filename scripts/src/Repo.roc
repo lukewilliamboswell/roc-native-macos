@@ -671,6 +671,10 @@ Repo := [].{
 	fixture_only = [
 		{ name: "Audio.band_centres_hz", fixture: "audio", reason: "The equalizer fixture labels its gain controls with the equalizer’s centre frequencies." },
 		{ name: "Audio.band_edges_hz", fixture: "audio", reason: "The signal analysis fixture labels the loudest band with its frequency bounds." },
+		{ name: "Files.remove", fixture: "stored-files", reason: "The page removes a stored file and checks that nothing is left." },
+		{ name: "Files.remove!", fixture: "stored-files", reason: "A job removes a stored file." },
+		{ name: "Files.store!", fixture: "stored-files", reason: "A job stores a file and reports a full disk." },
+		{ name: "Files.stored", fixture: "stored-files", reason: "The page opens a stored file after a reload." },
 		{ name: "Ui.accessible_label", fixture: "builders", reason: "The account fixture checks which Unicode labels leave a field unnamed." },
 		{ name: "Ui.asset_image_s", fixture: "assets", reason: "The asset fixture varies image layout while changing formats." },
 		{ name: "Ui.caret_at", fixture: "builders", reason: "The phone field counts digits before the caret while grouping them." },

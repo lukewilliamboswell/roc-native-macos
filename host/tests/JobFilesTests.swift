@@ -12,8 +12,10 @@ enum JobFilesTests {
         let table = HandleTable()
         let files: JobFiles
 
+        let waits = WaitBoard()
+
         init(maxOutput: UInt64 = 1_000) {
-            files = JobFiles(table)
+            files = JobFiles(table, waits)
             files.begin(maxOutput: maxOutput)
         }
 
@@ -31,7 +33,7 @@ enum JobFilesTests {
     }
 
     static let cases: [Case] = [
-        Case("JobFilesTests.opensAThousandDescriptors") {
+        Case("JobFilesTests.opensAThousandDescriptors", process: .own) {
             var limit = rlimit()
             try check(getrlimit(RLIMIT_NOFILE, &limit) == 0, "The limit could not be read.")
             limit.rlim_cur = 256
@@ -46,10 +48,10 @@ enum JobFilesTests {
         Case("JobFilesTests.buildThenRead") {
             let job = Job()
             defer { job.table.discard() }
-            let builder = try job.mint(), file = try job.mint()
-            try check(job.files.open(builder, "a.txt", "text/plain", 0, 0, 0) == 0, "The builder did not open.")
-            try check(job.append(builder, "hello ") == 0 && job.append(builder, "world") == 0, "An append failed.")
-            try check(job.files.finish(builder, file) == 0, "The builder did not finish.")
+            let file = try job.mint()
+            try check(job.files.open(file, "a.txt", "text/plain", 0, 0, 0) == 0, "The builder did not open.")
+            try check(job.append(file, "hello ") == 0 && job.append(file, "world") == 0, "An append failed.")
+            try check(job.files.finish(file) == 0, "The builder did not finish.")
             try check(job.files.size(file) == 11 && job.text(file, 0, 11) == "hello world", "The file's bytes differ.")
             try check(job.text(file, 6, 5) == "world" && job.text(file, 11, 0) == "", "A range's bytes differ.")
             let entry = try require(job.table.held(file, as: .file) as? FileEntry, "The token has no file.")
@@ -57,28 +59,36 @@ enum JobFilesTests {
 
             // From a range of that file, then more of it. Copies do not
             // count as output.
-            let second = try job.mint(), copy = try job.mint()
+            let copy = try job.mint()
             job.files.begin(maxOutput: 1)
-            try check(job.files.open(second, "b.txt", "text/plain", file, 6, 5) == 0, "The builder did not open from a file.")
-            try check(job.append(second, "-") == 0 && job.files.appendFile(second, file, 0, 5) == 0, "An append failed.")
-            try check(job.files.finish(second, copy) == 0 && job.text(copy, 0, 11) == "world-hello", "The copy differs.")
+            try check(job.files.open(copy, "b.txt", "text/plain", file, 6, 5) == 0, "The builder did not open from a file.")
+            try check(job.append(copy, "-") == 0 && job.files.appendFile(copy, file, 0, 5) == 0, "An append failed.")
+            try check(job.files.finish(copy) == 0 && job.text(copy, 0, 11) == "world-hello", "The copy differs.")
         },
         Case("JobFilesTests.refusals") {
             let job = Job(maxOutput: 4)
             defer { job.table.discard() }
-            let builder = try job.mint(), file = try job.mint(), unopened = try job.mint()
-            try check(job.append(unopened, "a") == 2 && job.files.finish(unopened, file) == 2, "An unopened builder was used.")
+            let builder = try job.mint(), unopened = try job.mint()
+            try check(job.append(unopened, "a") == 2 && job.files.finish(unopened) == 2, "An unopened builder was used.")
             try check(job.files.open(builder, "a", "", 0, 0, 0) == 0, "The builder did not open.")
             try check(job.files.open(builder, "a", "", 0, 0, 0) == 2, "A builder opened twice.")
             try check(job.append(builder, "12345") == 1 && job.append(builder, "1234") == 0, "The output bound is wrong.")
             try check(job.append(builder, "5") == 1, "The output bound was not kept.")
             try check(job.files.appendFile(builder, unopened, 0, 0) == 2, "A slot without a file was copied.")
-            try check(job.files.finish(builder, builder) == 2, "A builder finished into itself.")
-            try check(job.files.finish(builder, file) == 0 && job.append(builder, "") == 2, "A finished builder was used.")
-            try check(job.text(file, 0, 5) == nil && job.text(file, 5, 0) == nil && job.text(file, 1, .max) == nil,
+            try check(job.files.finish(builder) == 0 && job.append(builder, "") == 2, "A finished builder was used.")
+            try check(job.text(builder, 0, 5) == nil && job.text(builder, 5, 0) == nil && job.text(builder, 1, .max) == nil,
                       "A range past the end was read.")
-            try check(job.files.open(unopened, "b", "", file, 3, 2) == 2, "A builder opened from a range past the end.")
+            try check(job.files.open(unopened, "b", "", builder, 3, 2) == 2, "A builder opened from a range past the end.")
             try check(job.files.size(0) == 0 && job.files.read(0, 0, 0) == nil, "An unknown token had a file.")
+        },
+        Case("JobFilesTests.droppedHandlesAreUsedAgain") {
+            let job = Job()
+            defer { job.table.discard() }
+            for _ in 0..<2 * workerHandleCapacity {
+                let box = try require(job.files.mintEmpty(), "Dropped handles filled the table.")
+                try check(job.table.route(RocBoxU64.allocation(of: box)), "The table did not take back its handle.")
+            }
+            try check(job.table.liveCount == 1, "Minting left more than the last dropped handle.")
         },
         Case("JobFilesTests.changedFile") {
             let job = Job()
@@ -98,14 +108,26 @@ enum JobFilesTests {
         Case("JobFilesTests.callEnds") {
             let job = Job()
             defer { job.table.discard() }
-            let builder = try job.mint(), file = try job.mint()
+            let builder = try job.mint()
             try check(job.files.open(builder, "a", "", 0, 0, 0) == 0, "The builder did not open.")
             let path = try require(job.table.held(builder, as: .file) as? Builder, "The token has no builder.").temp.path
             job.files.end()
-            try check(job.append(builder, "late") == 3 && job.files.finish(builder, file) == 3, "A builder outlived its call.")
+            try check(job.append(builder, "late") == 3 && job.files.finish(builder) == 3, "A builder outlived its call.")
             try check(FileManager.default.fileExists(atPath: path), "The file went before its builder.")
             job.table.discard()
             try check(!FileManager.default.fileExists(atPath: path), "The builder left its file.")
+        },
+        Case("JobFilesTests.aStoredFileIsAwaitedUntilItsAnswerIsTaken") {
+            let job = Job(), tooLong = String(repeating: "k", count: StoredFiles.longestKey + 1)
+            defer { job.table.discard() }
+            try check(job.waits.noneElsewhere, "A job waited before it asked.")
+            job.files.ask(.read, tooLong)
+            try check(!job.waits.noneElsewhere, "A job that asked for a stored file did not wait for it.")
+            try check(job.files.takeAnswer(0) == StoredFiles.Failure.keyTooLong.status && job.waits.noneElsewhere, "A job still waits after its answer.")
+            job.files.ask(.read, tooLong)
+            job.files.ask(.read, tooLong)
+            job.files.end()
+            try check(job.waits.noneElsewhere, "A job that ended still waits.")
         },
     ]
 }

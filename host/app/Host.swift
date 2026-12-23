@@ -133,7 +133,7 @@ package final class Host: NSObject {
     var hearsTextLater = false
     private var dirtySurfaceAccessibility: [ObjectIdentifier: DrawingSurface] = [:]
     /// The spec this run performs (Spec.swift); nil otherwise.
-    var specSteps: SpecSteps?
+    package var specSteps: SpecSteps?
     /// Keys the app declared that run something else, each a sentence.
     /// They stand until the app changes the key or takes the command away.
     var keyProblems: [String] {

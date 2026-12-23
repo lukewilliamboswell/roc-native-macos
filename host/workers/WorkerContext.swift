@@ -133,6 +133,15 @@ struct WorkerContext {
     /// A hosted function's answer where no task runs: in a preparation, or on the page.
     static func answer(_ bytes: [UInt8]) -> RocList { current?.list(bytes) ?? .ownedBytes(bytes) }
 
+    /// The same for a function that asks for something the job then waits for.
+    /// A preparation can't wait.
+    static func waitingJob(_ effect: String, releasing list: RocList) -> UnsafeMutablePointer<WorkerContext> {
+        let context = job(effect)
+        if context.pointee.mayWait { return context }
+        list.releaseBytes()
+        context.fault(.contract, "contract: a preparation can't wait for a stored file; call Files.store!, Files.stored! or Files.remove! in the task's job")
+    }
+
     private static func running(_ effect: String) -> UnsafeMutablePointer<WorkerContext> {
         guard let context = current, context.pointee.inCall else {
             fatal("contract: \(effect) is a worker effect and ran outside a job; only a worker task's job (Worker.task) may call it")

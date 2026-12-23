@@ -9,6 +9,10 @@
     (run-effect 1)
     (await-work)
     (expect-visible (text "Prerelease"))
+    ; The next launch opens with the page that loaded last.
     (reload)
+    (await-work)
+    (expect-visible (text "Prerelease"))
+    (expect-visible (text "someone/app  ·  1 release when last loaded"))
     (choose (combo-box) "someone/app")
     (expect-text (combo-box) "someone/app")))

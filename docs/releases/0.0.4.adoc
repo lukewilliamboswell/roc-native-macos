@@ -558,6 +558,16 @@ leaves the old file as it was. Specs gain
 `scratch-file`, `rename-scratch` and `rewrite-scratch`, and `:times N` for
 `files` and `drop`.
 
+A worker job may hold 256 files and builders at once, up from 64, and can
+fill its answer's 64 files whatever its input holds. A 65th file answers
+`TooManyFiles`. Before, the job was lost.
+
+`Files.store`, `Files.stored` and `Files.remove` keep files between launches,
+on the page and in worker jobs. A store is on the disk when it answers, and a
+crash leaves the old file or the new one, whole. Specs gain the setup form `stored-file`, the
+step `fail-store`, and `expect-stored-file` and `expect-no-stored-file`.
+Releases opens with the list that loaded last.
+
 VoiceOver reads a view that appears later in its place in the stack. Before, it
 came after everything that was already there.
 

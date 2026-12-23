@@ -14,7 +14,7 @@ enum FileOutcome: Sendable {
 
 @MainActor
 package final class FileService: ServiceHandler {
-    package let kinds: [UInt16] = [11, 13, 14, 107]
+    package let kinds: [UInt16] = [11, 13, 14, 61, 62, 63, 107]
     nonisolated static let chunk = 64 << 10
     nonisolated static let unreadable: UInt8 = 1, tooLarge: UInt8 = 2, unavailable: UInt8 = 3
     let queue = DispatchQueue(label: "roc-native-macos.files", qos: .userInitiated, attributes: .concurrent)
@@ -22,6 +22,9 @@ package final class FileService: ServiceHandler {
     package let reads: FileJobs, digests: FileJobs
     /// Opens the files of each selection, one selection after another.
     let opening: FileJobs
+
+    /// The process's store. A test gives its own.
+    lazy var storedFiles = StoredFiles.current
 
     private struct Save {
         let entry: FileEntry
@@ -51,7 +54,10 @@ package final class FileService: ServiceHandler {
     private var selections: [(job: FileJob, owner: ObjectIdentifier, end: () -> Void)] = []
     private var saves: [Save] = []
     private var activeWrites = 0
-    var hasSaveWork: Bool { !saves.isEmpty || activeWrites != 0 || savePanel != nil }
+    private var activeStores = 0
+    /// Work a held Quit waits for: the page may be storing its file before
+    /// it lets the app go.
+    var hasSaveWork: Bool { !saves.isEmpty || activeWrites != 0 || activeStores != 0 || savePanel != nil }
     private var saveObservations: [Int64: (observation: EffectObservation, work: RequestWork?)] = [:]
     /// Files opened for selections since the last `takeWork`.
     private var opens: Int64 = 0
@@ -80,6 +86,7 @@ package final class FileService: ServiceHandler {
 
     package func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
         guard kind != 107 else { fatal("effect kind \(Int(kind)) is not supported by this host") }
+        if kind >= 61, kind <= 63 { return startStored(id: id, kind: kind, progressMS: progressMS, handles: handles, &r) }
         guard handles.count == 1, progressMS == 0 else { fatal("a file request expects one handle and no progress") }
         guard let request = context.requests[id]?.request else { return }
         let entry = context.resolve(handles[0])
@@ -105,6 +112,59 @@ package final class FileService: ServiceHandler {
             }
         default:
             fatal("effect kind \(Int(kind)) is not supported by this host")
+        }
+    }
+
+    /// The app's stored files (`StoredFiles`). Cancelling drops the answer.
+    /// The operation still finishes, and `await-work` still waits for it.
+    private func startStored(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
+        guard handles.count == (kind == 61 ? 1 : 0), progressMS == 0 else { fatal("a stored-file request has the wrong handles") }
+        guard let request = context.requests[id]?.request else { return }
+        let range: (start: UInt64, length: UInt64) = kind == 61 ? (start: r.u64(), length: r.u64()) : (start: 0, length: 0)
+        let key = r.str()
+        let entry = handles.first.map(context.resolve)
+        activeReads.updateValue(nil, forKey: request.id)
+        context.requests.holdPending(request)
+        let observation = context.observe(request.id), work = context.requests[request.id]?.work
+        observation?.step(.startWork)
+        let claim = context.requests.claimWork()
+        activeStores += 1
+        let operation: StoredFiles.Request = switch kind {
+        case 61: .store(entry!, range.start, range.length)
+        case 62: .read
+        default: .remove
+        }
+        storedFiles.submit(operation, key, observing: observation, counting: work) { [weak self] outcome, timing in
+            MainActorFIFO.shared.post {
+                defer { claim.finish() }
+                work?.count(.mainWake)
+                guard let self else { return }
+                self.activeStores -= 1
+                // Let a held close or quit go on, also after a dropped answer.
+                if self.activeStores == 0 { self.context.post {} }
+                guard self.context.requests.contains(request) else { return }
+                if let timing { observation?.accept(timing) }
+                self.activeReads.removeValue(forKey: request.id)
+                self.answer(request, outcome)
+            }
+        }
+    }
+
+    private func answer(_ request: ServiceRequest, _ outcome: StoredFiles.Answer) {
+        switch outcome {
+        case .done: context.answer(request, [40], last: true)
+        case .failed(let failure): context.answer(request, [13, failure.status], last: true)
+        case .file(let file):
+            // An open group of answers keeps the handles that its handlers let go.
+            // An answer in it can cancel this request.
+            if !context.pageHandles.hasRoom(for: .file) { context.closeAnswers() }
+            guard context.requests.contains(request) else { return }
+            guard let box = context.pageHandles.mint(file, as: .file) else {
+                return context.answer(request, [13, StoredFiles.Failure.tooManyHandles.status], last: true)
+            }
+            var body: [UInt8] = []
+            Wire.putU64(&body, file.size); Wire.putStr(&body, file.name); Wire.putStr(&body, file.mime)
+            context.answer(request, tag: 41, body, handles: [box], last: true)
         }
     }
 

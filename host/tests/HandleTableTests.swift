@@ -398,23 +398,21 @@ enum HandleTableTests {
                 Wire.putU32(&answer, 1)
                 let token = RocBoxU64.value(of: box)
                 Wire.putU64(&answer, token)
+                // The platform mints a builder's handle before it takes the
+                // token of the file that the builder starts from.
+                let builder = RocHosted.hostedMint()
+                defer { rocDealloc(RocBoxU64.allocation(of: builder), RocBoxU64.alignment) }
+                let b = RocBoxU64.value(of: builder)
                 // Unboxing the last reference can retire the file before a
                 // hosted call receives the token, even in the same expression.
                 rocDealloc(RocBoxU64.allocation(of: box), RocBoxU64.alignment)
                 rocDealloc(elements - Int(ROC_BOX_U64_LIST_HEADER_BYTES), MemoryLayout<Int>.alignment)
                 let files = WorkerContext.job("file test").pointee.thread.files
-                let builder = RocHosted.hostedMint()
-                let copy = RocHosted.hostedMint()
-                defer {
-                    rocDealloc(RocBoxU64.allocation(of: builder), RocBoxU64.alignment)
-                    rocDealloc(RocBoxU64.allocation(of: copy), RocBoxU64.alignment)
-                }
-                let b = RocBoxU64.value(of: builder), to = RocBoxU64.value(of: copy)
                 guard files.size(token) == 3, files.read(token, 1, 2) == [2, 3],
                       files.read(token, 2, 2) == nil,
                       files.open(b, "copy", "", token, 2, 1) == 0,
                       files.appendFile(b, token, 0, 2) == 0,
-                      files.finish(b, to) == 0, let bytes = files.read(to, 0, 3)
+                      files.finish(b) == 0, let bytes = files.read(b, 0, 3)
                 else { return .ownedBytes(answer) }
                 return .ownedBytes(answer + bytes)
             }

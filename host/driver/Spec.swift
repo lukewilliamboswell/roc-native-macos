@@ -105,6 +105,7 @@ extension Host {
     private func endSpec(_ status: Int32) -> Never {
         stopForExit()
         specSteps?.scratch.remove()
+        StoredFiles.current.removeTemporary()
         Observe.current?.stop()
         fflush(__stdoutp)
         exit(status)

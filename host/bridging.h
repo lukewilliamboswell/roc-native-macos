@@ -5,7 +5,12 @@
 
 #include "roc_swift_abi.h"
 #include "zig/include/zl.h"
+#include <copyfile.h>
+#include <errno.h>
 #include <fcntl.h>
+#include <sys/stat.h>
+#include <sys/clonefile.h>
+#include <unistd.h>
 
 // Import a fixed-arity call to POSIX openat. This keeps the variadic C
 // entry point in libSystem and needs no Swift Darwin overlay.
@@ -21,6 +26,58 @@ static inline int roc_observe_create(const char *path) {
 // replacement and is refused.
 static inline int roc_file_open_read(const char *path) {
     return openat(AT_FDCWD, path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
+}
+
+// A new file for writing in an open folder. It refuses to replace anything.
+static inline int roc_file_create(int folder, const char *name, mode_t mode) {
+    return openat(folder, name, O_CREAT | O_EXCL | O_NOFOLLOW | O_WRONLY | O_CLOEXEC, mode);
+}
+
+// Clone an open file into an open folder, without copying its bytes, and
+// open the clone. The clone takes the file's permissions, so they are set
+// anew. Fails where the volumes differ or cannot clone, and leaves nothing.
+static inline int roc_file_clone(int file, int folder, const char *name, mode_t mode) {
+    if (fclonefileat(file, folder, name, CLONE_NOFOLLOW | CLONE_NOOWNERCOPY) != 0) return -1;
+    int clone = openat(folder, name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    if (clone >= 0 && fchmod(clone, mode) == 0) return clone;
+    if (clone >= 0) close(clone);
+    unlinkat(folder, name, 0);
+    return -1;
+}
+
+// Copy a file's extended attributes to another open file, and nothing else.
+// They include the quarantine mark of a download.
+static inline int roc_file_copy_attributes(int from, int to) {
+    return fcopyfile(from, to, NULL, COPYFILE_XATTR);
+}
+
+// Open a folder with a shared lock, which the system releases when the
+// descriptor closes or the process ends. Waits while another process has it
+// alone. Resolving symbolic links in the parents is allowed, as a user can
+// keep Application Support on another volume.
+static inline int roc_directory_open(const char *path) {
+    int flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC;
+    int folder = openat(AT_FDCWD, path, flags | O_SHLOCK);
+    if (folder < 0 && (errno == ENOTSUP || errno == EOPNOTSUPP)) folder = openat(AT_FDCWD, path, flags);
+    return folder;
+}
+
+// Open a folder that nobody else has open with a lock, or fail at once.
+static inline int roc_directory_open_alone(const char *path) {
+    return openat(AT_FDCWD, path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_EXLOCK | O_NONBLOCK);
+}
+
+// Whether a volume answered that it has no such request. Any other error is
+// a failure to flush.
+static inline int roc_flush_unsupported(int error) {
+    return error == ENOTSUP || error == EOPNOTSUPP || error == ENOTTY || error == EINVAL;
+}
+
+// Flush a file or a directory past the drive's own cache. Volumes that
+// cannot, such as some network ones, get fsync.
+static inline int roc_file_flush(int descriptor) {
+    if (fcntl(descriptor, F_FULLFSYNC) == 0) return 0;
+    return roc_flush_unsupported(errno) ? fsync(descriptor) : -1;
 }
 
 // The current path of an open file, in a buffer of MAXPATHLEN bytes.

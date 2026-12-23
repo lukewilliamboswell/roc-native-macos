@@ -55,6 +55,7 @@ uint8_t zl_host_wait_begins(uint64_t handle) {
     return zl_current() == NULL ? 254 : 0;
 }
 void zl_host_wait_ended(uint64_t handle) { check(handle == 0, "a sleep names no handle"); }
+zl_event *zl_host_stored_event(void) { return NULL; }
 
 static void *start_concurrently(void *unused) {
     (void)unused;
@@ -257,7 +258,7 @@ static uint8_t race_setter(void *context) {
 }
 
 static void waits(void) {
-    check(roc_wait_sleep(1) == 254, "the hosted function refuses a caller outside a task");
+    check(roc_wait_sleep(1) == 254 && roc_wait_stored() == 254, "the hosted functions refuse a caller outside a task");
     check(zl_start(4, 0) == 1, "start the runtime");
     zl_event *event = zl_event_new();
     zl_task *handle = zl_spawn(wait_cases, event, NULL);

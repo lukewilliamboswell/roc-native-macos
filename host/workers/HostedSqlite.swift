@@ -28,14 +28,7 @@ final class SqliteService: ServiceHandler {
 /// Where the app's own databases are.
 enum AppDatabases {
     static func directory(for storage: Settings.Storage) -> String {
-        let app: String
-        switch storage {
-        case .standard: app = Bundle.main.bundleIdentifier ?? ProcessInfo.processInfo.processName
-        case .suite(let name): app = name
-        case .ephemeral: return TemporaryPath.of("databases")
-        }
-        let support = NSSearchPathForDirectoriesInDomains(.applicationSupportDirectory, .userDomainMask, true)[0]
-        return support + "/" + app.replacingOccurrences(of: "/", with: "-") + "/databases"
+        storage.folder.map { $0 + "/databases" } ?? TemporaryPath.of("databases")
     }
 
     /// The path of a database. `Sqlite.DbName` checked the name, so another one

@@ -42,6 +42,7 @@ comptime {
     checkExport("zl_event_wait", wait.eventWait);
     checkExport("roc_wait_sleep", jobs.sleep);
     checkExport("roc_wait_look_again", jobs.lookAgain);
+    checkExport("roc_wait_stored", jobs.stored);
     checkExport("zl_drop", runtime.drop);
     checkExport("zl_current", runtime.current);
     checkExport("zl_stop_landed", runtime.stopLanded);

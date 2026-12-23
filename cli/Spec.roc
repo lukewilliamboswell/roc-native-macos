@@ -294,6 +294,9 @@ Spec := [].{
 		ScratchFile(Str),
 		RenameScratch(Str, Str),
 		RewriteScratch(Str, Str),
+		FailStore(Str, [DiskFull, DiskUnavailable, NoFailure]),
+		ExpectStoredFile(Str, Str),
+		ExpectNoStoredFile(Str),
 		Move(I64, I64),
 		Leave,
 		Sweep(List(I64)),
@@ -413,7 +416,7 @@ Spec := [].{
 
 	## The setup gives the worker count, virtual time in Unix milliseconds,
 	## local and session storage pairs, environment pairs, live effects, and offline audio mode.
-	Setup : { pool : U64, hold_replies : Bool, time : I64, storage : List((Str, Str)), session : List((Str, Str)), env : List((Str, Str)), media : List((Str, Bool)), live : LiveEffects, audio_manual : Bool, screen : [DefaultScreen, Screen(I64, I64)], sizes : Sizes }
+	Setup : { pool : U64, hold_replies : Bool, time : I64, storage : List((Str, Str)), stored : List((Str, Str)), session : List((Str, Str)), env : List((Str, Str)), media : List((Str, Bool)), live : LiveEffects, audio_manual : Bool, screen : [DefaultScreen, Screen(I64, I64)], sizes : Sizes }
 
 	## A parsed spec, and whether it is a demo, `(demo …)`, rather than a
 	## test, `(test …)`.
@@ -463,7 +466,7 @@ Spec := [].{
 		kind = if (demo) "demo" else "test"
 		match rest {
 			[Text(name, _), .. as sections] => {
-				var $setup = { pool: 0, hold_replies: Bool.False, time: 0, storage: [], session: [], env: [], media: [], live: None, audio_manual: Bool.False, screen: DefaultScreen, sizes: Once }
+				var $setup = { pool: 0, hold_replies: Bool.False, time: 0, storage: [], stored: [], session: [], env: [], media: [], live: None, audio_manual: Bool.False, screen: DefaultScreen, sizes: Once }
 				var $steps = []
 				var $limits = []
 				var $jobs = []
@@ -677,6 +680,7 @@ Spec := [].{
 			.concat(if (setup.pool > 0) ["0\tpool\t${setup.pool.to_str()}"] else [])
 			.concat(if (setup.hold_replies) ["0\thold-worker-replies"] else [])
 			.concat(setup.storage.map(|(key, value)| "0\tlocal-storage\t${escape(key)}\t${escape(value)}"))
+			.concat(setup.stored.map(|(key, path)| "0\tstored-file\t${escape(key)}\t${escape(path)}"))
 			.concat(setup.session.map(|(key, value)| "0\tsession-storage\t${escape(key)}\t${escape(value)}"))
 			.concat(setup.media.map(|(query, matches)| "0\tinitial-media\t${escape(query)}\t${if (matches) "true" else "false"}"))
 			.concat(setup.env.map(|(key, value)| "0\tenv\t${escape(key)}\t${escape(value)}"))
@@ -1185,7 +1189,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "scratch-file", "rename-scratch", "rewrite-scratch", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-worker-replies", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-stored-file", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-worker-replies", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1807,6 +1811,8 @@ setup_form = |setup, form|
 		List([Sym("initial-media", pos), ..], _) => Err({ pos, message: "(initial-media \"QUERY\" true|false) sets one query's boot value" })
 		List([Sym("local-storage", _), Text(key, _), Text(value, _)], _) => Ok({ ..setup, storage: setup.storage.append((key, value)) })
 		List([Sym("local-storage", p), ..], _) => Err({ pos: p, message: "(local-storage \"key\" \"value\") seeds one pair" })
+		List([Sym("stored-file", _), Text(key, _), Text(path, _)], _) => Ok({ ..setup, stored: setup.stored.append((key, path)) })
+		List([Sym("stored-file", p), ..], _) => Err({ pos: p, message: "(stored-file \"key\" \"path\") stores a copy of one fixture" })
 		List([Sym("session-storage", _), Text(key, _), Text(value, _)], _) => Ok({ ..setup, session: setup.session.append((key, value)) })
 		List([Sym("session-storage", p), ..], _) => Err({ pos: p, message: "(session-storage \"key\" \"value\") seeds one pair" })
 		List([Sym("sizes", pos), .. as args], _) =>
@@ -1830,7 +1836,7 @@ setup_form = |setup, form|
 		List([Sym("live-effects", p), ..], _) => Err({ pos: p, message: "use (live-effects), (live-effects http) or (live-effects time)" })
 		List([Sym("audio-clock", _), Sym("manual", _)], _) => Ok({ ..setup, audio_manual: Bool.True })
 		List([Sym("audio-clock", p), ..], _) => Err({ pos: p, message: "(audio-clock manual) renders the playback session offline, only when a (render MS) step says so" })
-		List([head, ..], _) => Err({ pos: pos_of(head), message: "unknown setup form ${show(head)}; the setup forms are worker-pool, hold-worker-replies, initial-time, screen-size, initial-media, local-storage, session-storage, sizes, env, live-effects and audio-clock" })
+		List([head, ..], _) => Err({ pos: pos_of(head), message: "unknown setup form ${show(head)}; the setup forms are worker-pool, hold-worker-replies, initial-time, screen-size, initial-media, local-storage, session-storage, sizes, stored-file, env, live-effects and audio-clock" })
 		other => Err({ pos: pos_of(other), message: "a setup form is a list, such as (worker-pool 1)" })
 	}
 
@@ -1978,6 +1984,14 @@ step_form = |form, number, source_bytes| {
 		("rename-scratch", _) => return usage("(rename-scratch \"path\" \"new name\")")
 		("rewrite-scratch", [Text(path, _), Text(text, _)]) => RewriteScratch(path, text)
 		("rewrite-scratch", _) => return usage("(rewrite-scratch \"path\" \"text\")")
+		("fail-store", [Text(key, _), Sym("disk-full", _)]) => FailStore(key, DiskFull)
+		("fail-store", [Text(key, _), Sym("unavailable", _)]) => FailStore(key, DiskUnavailable)
+		("fail-store", [Text(key, _), Sym("none", _)]) => FailStore(key, NoFailure)
+		("fail-store", _) => return usage("(fail-store \"key\" disk-full), (fail-store \"key\" unavailable) or (fail-store \"key\" none)")
+		("expect-stored-file", [Text(key, _), Text(path, _)]) => ExpectStoredFile(key, path)
+		("expect-stored-file", _) => return usage("(expect-stored-file \"key\" \"path\")")
+		("expect-no-stored-file", [Text(key, _)]) => ExpectNoStoredFile(key)
+		("expect-no-stored-file", _) => return usage("(expect-no-stored-file \"key\")")
 		("move", [Int(x, _), Int(y, _)]) => Move(x, y)
 		("move", _) => return usage("(move X Y), points from the window's top-left corner")
 		("leave", []) => Leave
@@ -3104,6 +3118,17 @@ lowered = |op|
 		ScratchFile(path) => ["scratch-file", path]
 		RenameScratch(path, name) => ["rename-scratch", path, name]
 		RewriteScratch(path, text) => ["rewrite-scratch", path, text]
+		FailStore(key, result) => [
+			"fail-store",
+			key,
+			match result {
+				DiskFull => "disk-full"
+				DiskUnavailable => "unavailable"
+				NoFailure => "none"
+			},
+		]
+		ExpectStoredFile(key, path) => ["observe-stored", key, path]
+		ExpectNoStoredFile(key) => ["observe-stored", key]
 		Move(x, y) => ["move", x.to_str(), y.to_str()]
 		Leave => ["leave"]
 		Sweep(values) => ["sweep"].concat(values.map(|v| v.to_str()))
@@ -3287,7 +3312,7 @@ found = |lines|
 observes : Spec.Op -> Bool
 observes = |op|
 	match op {
-		Screenshot(_) | ExpectExit | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectTokenList(_, _, _) | ExpectTextRange(_, _, _) | ExpectChecked(_, _) | ExpectSelected(_, _) | ExpectExpanded(_, _) | ExpectSort(_) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectWorkers(_) | ExpectHandles(_) => Bool.True
+		Screenshot(_) | ExpectExit | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectTokenList(_, _, _) | ExpectTextRange(_, _, _) | ExpectChecked(_, _) | ExpectSelected(_, _) | ExpectExpanded(_, _) | ExpectSort(_) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectWorkers(_) | ExpectHandles(_) | ExpectStoredFile(_, _) | ExpectNoStoredFile(_) => Bool.True
 		Picker(_, { set, .. }) => !set
 		ExpectMediaSubscriptions(_, _) | ExpectPendingEffects(_) | ExpectInterval(_, _) | ExpectRequest(_, _) | ExpectEffectState(_, _) => Bool.True
 		ExpectWork(_) | ExpectGrowth(_) | ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_) | ExpectAllocatedBytesAtMost(_) | ExpectNoNewLiveAllocations => Bool.True
@@ -3473,6 +3498,13 @@ expectation = |op, seen, mark| {
 		ExpectTabOrder(want) => tab_order_matches(want, lines)
 		ExpectWorkers(counts) => counts_match(counts, lines, "the worker pool's")
 		ExpectHandles(counts) => counts_match(counts, lines, "the app's open handles to be")
+		ExpectStoredFile(key, path) => match lines {
+			["same"] => Ok({})
+			["missing"] => Err("expected a file stored as ${Str.inspect(key)}, and nothing is")
+			["different"] => Err("the file stored as ${Str.inspect(key)} differs from ${path}")
+			_ => Err("the host could not read the file stored as ${Str.inspect(key)}")
+		}
+		ExpectNoStoredFile(key) => if (lines == ["missing"]) Ok({}) else Err("expected nothing stored as ${Str.inspect(key)}, and a file is")
 		ExpectMetricDelta(name, want) => metric_delta(name, lines, mark, |d| d == want, "exactly ${want.to_str()}")
 		ExpectMetricDeltaAtMost(name, most, _) => metric_delta(name, lines, mark, |d| d <= most, "at most ${most.to_str()}")
 		# `judge` holds these to the bound of the build's profile.
@@ -4204,6 +4236,11 @@ expect {
 }
 
 ## A spec changes a copy of a fixture, named by the fixture's path.
+expect {
+	source = "(test \"x\" (setup (stored-file \"a\" \"f.txt\")) (steps (fail-store \"a\" disk-full) (expect-stored-file \"a\" \"f.txt\") (expect-no-stored-file \"b\")))"
+	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n0\tstored-file\ta\tf.txt\n1\tfail-store\ta\tdisk-full\n2\tobserve-stored\ta\tf.txt\n3\tobserve-stored\tb\n")
+}
+
 expect {
 	source = "(test \"x\" (steps (scratch-file \"a/b.txt\") (files \"a/b.txt\") (rename-scratch \"a/b.txt\" \"c.txt\") (rewrite-scratch \"a/b.txt\" \"new\")))"
 	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tscratch-file\ta/b.txt\n2\tfiles\ta/b.txt\n3\trename-scratch\ta/b.txt\tc.txt\n4\trewrite-scratch\ta/b.txt\tnew\n")

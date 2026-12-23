@@ -10,7 +10,8 @@ app [grants, main] {
 import logic.Outcome
 import logic.Repo
 import logic.Release
-import pf.Engine exposing [Elem, Signal]
+import pf.Engine exposing [Elem, File, Signal]
+import pf.Files
 import pf.Grants
 import pf.Ui
 import pf.Worker
@@ -33,7 +34,7 @@ expect Grants.check(grants) == Ok({}) and (uses_github(api_origin) or api_origin
 ## Each new submission changes the serial even for two identical loads.
 Job : [Idle, Fetch({ serial : U64, project : Repo, token : Str }), Decode({ project : Repo, body : Str }), Reset({ headers : Outcome.Headers, signed_in : Bool })]
 
-Reply : [Received(Engine.Response), Decoded(List(Release)), Clock(I64)]
+Reply : [Received(Engine.Response), Decoded({ items : List(Release), page : File }), Clock(I64)]
 
 Entry : { name : Str, token : Str, serial : U64 }
 
@@ -44,8 +45,8 @@ browser : Str -> Engine.Program(_)
 browser = |base| Engine.program_store(
 	{ storage_keys: ["recent"], env_vars: if (base == github) ["RELEASES_GITHUB_TOKEN"] else [] },
 	start,
-	|_| view(base),
-).with_workers([decoder.registration()])
+	|boot| view(base, Engine.boot_storage(boot, "recent").is_ok()),
+).with_workers([decoder.registration(), opener.registration()])
 
 store = Engine.store(
 	Releases,
@@ -60,6 +61,8 @@ store = Engine.store(
 		selected: Engine.cell(0.U64),
 		message: Engine.cell("Enter an owner and repository, then press Return."),
 		retry: Engine.cell(Bool.False),
+		latest: Engine.cell(NoPage),
+		untouched: Engine.cell(Bool.True),
 	}.Engine.Cells,
 )
 
@@ -79,6 +82,8 @@ cells : {
 	selected : Engine.Cell(_, U64),
 	message : Engine.Cell(_, Str),
 	retry : Engine.Cell(_, Bool),
+	latest : Engine.Cell(_, [NoPage, Page(File)]),
+	untouched : Engine.Cell(_, Bool),
 }
 cells = store.cells()
 
@@ -95,7 +100,7 @@ start = |boot| {
 ## cancels the job so an old response cannot cover the explanation.
 load : Entry -> List(Engine.Write(_))
 load = |entry| {
-	clear = [cells.items.set([]), cells.retry.set(Bool.False), cells.progress.set(Indeterminate)]
+	clear = [cells.untouched.set(Bool.False), cells.items.set([]), cells.retry.set(Bool.False), cells.progress.set(Indeterminate)]
 	match Repo.parse(entry.name) {
 		Err(_) => clear.concat([cells.job.set(Idle), cells.message.set("Enter a repository as owner/name, for example roc-lang/roc.")])
 		Ok(project) => {
@@ -141,10 +146,46 @@ expect {
 # tag::release-worker[]
 ## Response bodies can be several megabytes. Send the text to a worker
 ## and return only the typed fields the window displays.
-decoder : Worker.Task(Str, List(Release), Release.DecodeError)
-decoder = Worker.task({ name: "releases/decode", run!: |text| Release.decode(text) })
+decoder : Worker.Task({ project : Str, body : Str }, { items : List(Release), page : File }, [TooLarge, NotJson, NotReleases])
+decoder = Worker.task({
+	name: "releases/decode",
+	run!: |{ project, body }| {
+		items = Release.decode(body)?
+		# One file holds the project and its page, so they always match.
+		out = Files.build!({ name: "latest" })
+		out.append!("${project}\n${body}".to_utf8())?
+		Ok({ items, page: out.finish!() })
+	},
+})
 
 # end::release-worker[]
+
+## The page that loaded last, for the next launch. A launch without one, or
+## with one that does not read, starts empty as the first launch did.
+opener : Worker.Task({}, { project : Str, items : List(Release) }, [NoPage])
+opener = Worker.task({
+	name: "releases/open-latest",
+	run!: |{}| {
+		file = Files.stored!(latest_key) ? |_| NoPage
+		text = file.contents_utf8!() ? |_| NoPage
+		{ before: project, after: body } = text.split_first("\n") ? |_| NoPage
+		Ok({ project, items: Release.decode(body) ? |_| NoPage })
+	},
+})
+
+latest_key = "latest"
+
+## Show the stored page unless someone typed or pressed Load before it came.
+opened : Bool, Try({ project : Str, items : List(Release) }, _) -> List(Engine.Write(_))
+opened = |untouched, answer| match answer {
+	Ok({ project, items: [first, .. as rest] }) if untouched => [
+		cells.name.set(project),
+		cells.items.set([first].concat(rest)),
+		cells.selected.set(first.id),
+		cells.message.set("${project}  ·  ${count(rest.len() + 1, "release")} when last loaded"),
+	]
+	_ => []
+}
 
 # tag::release-plan[]
 ## Each phase asks for at most one effect. A fresh clock sample avoids
@@ -153,7 +194,7 @@ plan : Str, Job -> List(Engine.Ask(Reply, Outcome.Result))
 plan = |base, job| match job {
 	Idle => []
 	Fetch({ project, token, .. }) => [request(base, project, token).map_ok(|response| Received(response)).map_err(transport)]
-	Decode({ body, .. }) => [decoder.ask(body).map_ok(|items| Decoded(items)).map_err(decode_failure)]
+	Decode({ project, body }) => [decoder.ask({ project: project.to_str(), body }).map_ok(|page| Decoded(page)).map_err(decode_failure)]
 	Reset(_) => [Engine.environment({}).map_ok(|fresh| Clock(fresh.now_ms)).map_err(|_| Interrupted)]
 }
 
@@ -164,7 +205,7 @@ transport = |failure| match failure {
 	Refused => Refused
 }
 
-decode_failure : Worker.Error(Release.DecodeError) -> Outcome.Result
+decode_failure : Worker.Error([TooLarge, NotJson, NotReleases]) -> Outcome.Result
 decode_failure = |failure| match failure {
 	Failed(NotJson) => NotJson
 	Failed(NotReleases) => NotReleases
@@ -186,11 +227,11 @@ answered = |job, result| match (job, result) {
 			problem(Http({ status: response.status, project: project.to_str(), headers: response.headers }))
 		}
 	}
-	(Decode({ project, .. }), Ok(Decoded(items))) => {
+	(Decode({ project, .. }), Ok(Decoded({ items, page }))) => {
 		remember = cells.recent.update(|names| Repo.remember(names, project))
 		match items.first() {
 			Err(_) => problem(Empty).append(remember)
-			Ok(first) => [remember, cells.items.set(items), cells.selected.set(first.id), cells.job.set(Idle), cells.message.set("${project.to_str()}  ·  ${count(items.len(), "release")}")]
+			Ok(first) => [remember, cells.latest.set(Page(page)), cells.items.set(items), cells.selected.set(first.id), cells.job.set(Idle), cells.message.set("${project.to_str()}  ·  ${count(items.len(), "release")}")]
 		}
 	}
 	(Reset(info), answer) => {
@@ -229,8 +270,8 @@ expect transport(Timeout) == Timeout and transport(Network("offline")) == Networ
 
 ## Submit starts or replaces a load. The combo box combines free input
 ## with a dropdown of the last twenty projects that returned a release list.
-view : Str -> Elem(Engine.StoreRoot(_))
-view = |base| {
+view : Str, Bool -> Elem(Engine.StoreRoot(_))
+view = |base, loaded_before| {
 	entry = { name: cells.name.signal(), serial: cells.serial.signal(), token: cells.token.signal() }.Signal.map(|v| v)
 	items = cells.items.signal()
 	selection = cells.selected.signal()
@@ -275,11 +316,11 @@ view = |base| {
 									placeholder: "owner/name",
 									width: Fill,
 									suggestions: cells.recent.signal(),
-									on_input: Engine.handle(|name| [cells.name.set(name)]),
+									on_input: Engine.handle(|name| [cells.name.set(name), cells.untouched.set(Bool.False)]),
 								},
 							),
 							if (base == github)
-								Ui.secure_field(cells.token.signal(), { label: "GitHub token", placeholder: "Token (optional)", width: Fixed(160), on_input: Engine.handle(|token| [cells.token.set(token)]) })
+								Ui.secure_field(cells.token.signal(), { label: "GitHub token", placeholder: "Token (optional)", width: Fixed(160), on_input: Engine.handle(|token| [cells.token.set(token), cells.untouched.set(Bool.False)]) })
 							else Ui.empty(),
 							Ui.submit_button(cells.retry.signal().map(|again| if (again) "Retry" else "Load"), { icon: Symbol("arrow.clockwise") }),
 						],
@@ -362,6 +403,22 @@ view = |base| {
 			## old request and discards a superseded worker's answer.
 			Engine.watch_latest(cells.job.signal(), |job| plan(base, job), Engine.react(answered).with_progress({ every_ms: 100 }, Engine.react_progress(receiving))),
 			# end::release-watch[]
+			# The first launch has nothing to open.
+			Engine.watch(
+				Engine.const({}),
+				|_| if (loaded_before) [opener.ask({})] else [],
+				Engine.react_by(cells.untouched.signal(), |untouched, _, answer| opened(untouched, answer)),
+			),
+			# The page is a convenience, so a full disk costs the next launch
+			# its list and is not reported.
+			Engine.watch_changes(
+				cells.latest.signal(),
+				|latest| match latest {
+					Page(file) => [Files.store(latest_key, file)]
+					NoPage => []
+				},
+				Engine.ignore({}),
+			),
 			Engine.watch_changes(cells.recent.signal(), |names| [Engine.command(Engine.storage_set(Local, { key: "recent", value: Str.join_with(names, "\n") }))], Engine.ignore({})),
 		],
 	)

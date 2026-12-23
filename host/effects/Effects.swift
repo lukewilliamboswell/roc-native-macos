@@ -12,6 +12,8 @@ package protocol ServiceHandler: RequestOwner {
     func command(kind: UInt16, handles: [UInt64], _ r: inout Reader, observation: EffectObservation?)
     /// Whether the kind is a subscription that can answer more than once.
     func allowsUpdates(_ kind: UInt16) -> Bool
+    /// The app is about to end: start nothing that still waits.
+    func stopStarting()
     /// Quit or reload: stop everything in flight.
     func teardown()
     /// The optional worker pool receives releases after applying a batch.
@@ -47,6 +49,7 @@ extension ServiceHandler {
     package func allowsUpdates(_ kind: UInt16) -> Bool { false }
 
     package func cancel(_ id: UInt32) -> Bool { false }
+    package func stopStarting() {}
     package func teardown() {}
     package func releaseStates(_ tokens: [UInt64]) {}
     package var jobsInFlight: Int { 0 }

@@ -21,6 +21,11 @@ package protocol RocHostedFunctions {
     /// moves to Roc.
     static func sqliteHostRun(_ arg0: UInt64, _ arg1: RocList) -> RocList
 
+    /// `Hosted.answer_stored! : U64 => U8` (`roc_task_answer_stored`). A list argument is the
+    /// host's to release (`releaseBytes`); a list or box it returns
+    /// moves to Roc.
+    static func hostedAnswerStored(_ arg0: UInt64) -> UInt8
+
     /// `Hosted.append! : U64, List(U8) => U8` (`roc_task_append`). A list argument is the
     /// host's to release (`releaseBytes`); a list or box it returns
     /// moves to Roc.
@@ -31,10 +36,15 @@ package protocol RocHostedFunctions {
     /// moves to Roc.
     static func hostedAppendFile(_ arg0: UInt64, _ arg1: UInt64, _ arg2: UInt64, _ arg3: UInt64) -> UInt8
 
-    /// `Hosted.finish! : U64, U64 => U8` (`roc_task_finish`). A list argument is the
+    /// `Hosted.finish! : U64 => U8` (`roc_task_finish`). A list argument is the
     /// host's to release (`releaseBytes`); a list or box it returns
     /// moves to Roc.
-    static func hostedFinish(_ arg0: UInt64, _ arg1: UInt64) -> UInt8
+    static func hostedFinish(_ arg0: UInt64) -> UInt8
+
+    /// `Hosted.mime! : U64 => List(U8)` (`roc_task_mime`). A list argument is the
+    /// host's to release (`releaseBytes`); a list or box it returns
+    /// moves to Roc.
+    static func hostedMime(_ arg0: UInt64) -> RocList
 
     /// `Hosted.mint! : {} => Box(U64)` (`roc_task_mint`). A list argument is the
     /// host's to release (`releaseBytes`); a list or box it returns
@@ -51,10 +61,25 @@ package protocol RocHostedFunctions {
     /// moves to Roc.
     static func hostedRead(_ arg0: UInt64, _ arg1: UInt64, _ arg2: UInt64) -> RocList
 
+    /// `Hosted.remove_stored! : List(U8) => U8` (`roc_task_remove_stored`). A list argument is the
+    /// host's to release (`releaseBytes`); a list or box it returns
+    /// moves to Roc.
+    static func hostedRemoveStored(_ arg0: RocList) -> UInt8
+
     /// `Hosted.size! : U64 => U64` (`roc_task_size`). A list argument is the
     /// host's to release (`releaseBytes`); a list or box it returns
     /// moves to Roc.
     static func hostedSize(_ arg0: UInt64) -> UInt64
+
+    /// `Hosted.store! : U64, U64, U64, List(U8) => U8` (`roc_task_store`). A list argument is the
+    /// host's to release (`releaseBytes`); a list or box it returns
+    /// moves to Roc.
+    static func hostedStore(_ arg0: UInt64, _ arg1: UInt64, _ arg2: UInt64, _ arg3: RocList) -> UInt8
+
+    /// `Hosted.stored! : List(U8) => U8` (`roc_task_stored`). A list argument is the
+    /// host's to release (`releaseBytes`); a list or box it returns
+    /// moves to Roc.
+    static func hostedStored(_ arg0: RocList) -> UInt8
 
 }
 
@@ -76,6 +101,12 @@ public func roc_sqlite_run_export(_ arg0: UInt64, _ arg1: RocList) -> RocList {
     return hosted.sqliteHostRun(arg0, arg1)
 }
 
+@_cdecl("roc_task_answer_stored")
+public func roc_task_answer_stored_export(_ arg0: UInt64) -> UInt8 {
+    guard let hosted = workerRuntimeHooks?.hosted else { fatal("`roc_task_answer_stored` needs Grants.workers in the app's grants") }
+    return hosted.hostedAnswerStored(arg0)
+}
+
 @_cdecl("roc_task_append")
 public func roc_task_append_export(_ arg0: UInt64, _ arg1: RocList) -> UInt8 {
     guard let hosted = workerRuntimeHooks?.hosted else { fatal("`roc_task_append` needs Grants.workers in the app's grants") }
@@ -89,9 +120,15 @@ public func roc_task_append_file_export(_ arg0: UInt64, _ arg1: UInt64, _ arg2: 
 }
 
 @_cdecl("roc_task_finish")
-public func roc_task_finish_export(_ arg0: UInt64, _ arg1: UInt64) -> UInt8 {
+public func roc_task_finish_export(_ arg0: UInt64) -> UInt8 {
     guard let hosted = workerRuntimeHooks?.hosted else { fatal("`roc_task_finish` needs Grants.workers in the app's grants") }
-    return hosted.hostedFinish(arg0, arg1)
+    return hosted.hostedFinish(arg0)
+}
+
+@_cdecl("roc_task_mime")
+public func roc_task_mime_export(_ arg0: UInt64) -> RocList {
+    guard let hosted = workerRuntimeHooks?.hosted else { fatal("`roc_task_mime` needs Grants.workers in the app's grants") }
+    return hosted.hostedMime(arg0)
 }
 
 @_cdecl("roc_task_mint")
@@ -112,8 +149,26 @@ public func roc_task_read_export(_ arg0: UInt64, _ arg1: UInt64, _ arg2: UInt64)
     return hosted.hostedRead(arg0, arg1, arg2)
 }
 
+@_cdecl("roc_task_remove_stored")
+public func roc_task_remove_stored_export(_ arg0: RocList) -> UInt8 {
+    guard let hosted = workerRuntimeHooks?.hosted else { fatal("`roc_task_remove_stored` needs Grants.workers in the app's grants") }
+    return hosted.hostedRemoveStored(arg0)
+}
+
 @_cdecl("roc_task_size")
 public func roc_task_size_export(_ arg0: UInt64) -> UInt64 {
     guard let hosted = workerRuntimeHooks?.hosted else { fatal("`roc_task_size` needs Grants.workers in the app's grants") }
     return hosted.hostedSize(arg0)
+}
+
+@_cdecl("roc_task_store")
+public func roc_task_store_export(_ arg0: UInt64, _ arg1: UInt64, _ arg2: UInt64, _ arg3: RocList) -> UInt8 {
+    guard let hosted = workerRuntimeHooks?.hosted else { fatal("`roc_task_store` needs Grants.workers in the app's grants") }
+    return hosted.hostedStore(arg0, arg1, arg2, arg3)
+}
+
+@_cdecl("roc_task_stored")
+public func roc_task_stored_export(_ arg0: RocList) -> UInt8 {
+    guard let hosted = workerRuntimeHooks?.hosted else { fatal("`roc_task_stored` needs Grants.workers in the app's grants") }
+    return hosted.hostedStored(arg0)
 }

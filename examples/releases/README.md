@@ -11,6 +11,9 @@ remembers up to twenty projects on this Mac. A GitHub token is optional.
 Enter it in the masked field or supply `RELEASES_GITHUB_TOKEN` at launch.
 The app never saves the token in its history.
 
+The app opens with the list that loaded last. It keeps that one page in its
+own folder on this Mac, including one that needed a token.
+
 ## What the app may do
 
 The HTTP grant allows requests to `https://api.github.com` only.

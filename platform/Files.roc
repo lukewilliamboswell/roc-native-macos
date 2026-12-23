@@ -1,8 +1,11 @@
 import FileInternal
 import Effects
 import Engine
+import Hosted
+import WaitHost
 
-## Building a file in a worker task's job (design.md, "Workers"). A job
+## The files an app stores between launches, and building a file in a
+## worker task's job (design.md, "Workers"). A job
 ## reads the files it was sent, and writes to a builder, with methods
 ## (`file.read!(...)`, `out.append!(...)`, `out.finish!()`): those files
 ## and builders carry the job's effects. Opening a builder has no file to
@@ -35,4 +38,94 @@ Files := [].{
 	## previous file is unchanged whatever happens to this job.
 	build! : BuildProps => Engine.Builder
 	build! = |props| FileInternal.open_builder!(Effects.job, props)
+
+	## Why the host could not store a file. `KeyTooLong`: a key is at most
+	## 85 bytes of UTF-8. `Unreadable`: the file, or one that it came from,
+	## changed since the app received it. `Unavailable`: the disk refused.
+	StoreError : FileInternal.StoreError
+
+	## Why the host could not give a stored file. `Missing`: nothing is
+	## stored under the key. `TooManyHandles`: the page or the app holds as
+	## many files as it can.
+	StoredError : FileInternal.StoredError
+
+	## Why the host could not remove a stored file.
+	RemoveError : FileInternal.RemoveError
+
+	## Store a copy of a file under a key, for later launches. It replaces
+	## the file stored there. When the answer is `Ok`, the copy is on the
+	## disk. A crash or a power cut leaves the old file or the new one, whole.
+	## After an error it is the old one, unless only the last step failed,
+	## which makes the change last through a power cut.
+	##
+	## The newest operation on a key that succeeds wins. An older store that
+	## is still copying then ends and answers `Ok`, as it was stored and
+	## replaced. Quitting waits for all of them. Disposal drops the answer
+	## and not the copy.
+	store : Str, FileInternal.File -> Engine.Ask({}, StoreError)
+	store = FileInternal.store
+
+	## The file stored under a key. Its name is the key, and its media type
+	## comes from the key's extension. It stays readable while the app holds
+	## it, also after another file replaces it. It waits for the stores and
+	## removals of the key that were asked before it.
+	stored : Str -> Engine.Ask(FileInternal.File, StoredError)
+	stored = FileInternal.stored
+
+	## Remove the file stored under a key. It answers `Ok` when nothing is
+	## stored there.
+	remove : Str -> Engine.Ask({}, RemoveError)
+	remove = FileInternal.remove
+
+	## As `store`, in a worker job, and not in a preparation. The job waits
+	## until the copy is on the disk, and other jobs run meanwhile. The copy
+	## goes on if the job is stopped.
+	store! : Str, FileInternal.File => Try({}, [KeyTooLong, DiskFull, Unreadable, Unavailable])
+	store! = |key, file| {
+		{ token, start, len } = FileInternal.file_ref(file)
+		_ = Hosted.store!(token, start, len, key.to_utf8())
+		_ = WaitHost.stored!()
+		match Hosted.answer_stored!(0) {
+			0 => Ok({})
+			1 => Err(Unreadable)
+			3 | 7 => Err(Unavailable)
+			5 => Err(DiskFull)
+			8 => Err(KeyTooLong)
+			status => crash "internal: Files.store! received unexpected host status ${status.to_str()}"
+		}
+	}
+
+	## As `stored`, in a worker job, and not in a preparation.
+	stored! : Str => Try(FileInternal.File, [KeyTooLong, Missing, TooManyHandles, Unavailable])
+	stored! = |key| {
+		_ = Hosted.stored!(key.to_utf8())
+		_ = WaitHost.stored!()
+		handle = Hosted.mint!()
+		token = Box.unbox(handle)
+		match Hosted.answer_stored!(token) {
+			0 => {
+				size = Hosted.size!(token)
+				mime = Str.from_utf8(Hosted.mime!(token)) ?? crash "internal: a file's media type is not UTF-8"
+				Ok(FileInternal.stored_in_job(Effects.job, handle, { name: key, mime, size }))
+			}
+			3 => Err(Unavailable)
+			6 => Err(Missing)
+			7 => Err(TooManyHandles)
+			8 => Err(KeyTooLong)
+			status => crash "internal: Files.stored! received unexpected host status ${status.to_str()}"
+		}
+	}
+
+	## As `remove`, in a worker job, and not in a preparation.
+	remove! : Str => Try({}, [KeyTooLong, Unavailable])
+	remove! = |key| {
+		_ = Hosted.remove_stored!(key.to_utf8())
+		_ = WaitHost.stored!()
+		match Hosted.answer_stored!(0) {
+			0 => Ok({})
+			3 | 7 => Err(Unavailable)
+			8 => Err(KeyTooLong)
+			status => crash "internal: Files.remove! received unexpected host status ${status.to_str()}"
+		}
+	}
 }

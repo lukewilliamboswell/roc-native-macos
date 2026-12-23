@@ -4,7 +4,22 @@ import Foundation
 package struct Settings: Sendable {
     package enum Appearance: String, Sendable { case system, dark, light }
     package enum Screen: Sendable { case live, virtual }
-    package enum Storage: Equatable, Sendable { case standard, suite(String), ephemeral }
+    package enum Storage: Equatable, Sendable {
+        case standard, suite(String), ephemeral
+
+        /// The app's folder in Application Support, or nil when the run keeps
+        /// nothing.
+        package var folder: String? {
+            let app: String
+            switch self {
+            case .standard: app = Bundle.main.bundleIdentifier ?? ProcessInfo.processInfo.processName
+            case .suite(let name): app = name
+            case .ephemeral: return nil
+            }
+            let support = NSSearchPathForDirectoriesInDomains(.applicationSupportDirectory, .userDomainMask, true)[0]
+            return support + "/" + app.replacingOccurrences(of: "/", with: "-")
+        }
+    }
     package enum Scale: Equatable, Sendable { case window, fixed(Int) }
     package enum Saves: Equatable, Sendable { case panel, directory(String), skipped }
     package enum Pointer: Sendable { case live, scripted }

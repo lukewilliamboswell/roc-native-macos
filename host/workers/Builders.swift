@@ -1,6 +1,8 @@
 import Foundation
 import HostCore
+import RocABI
 import RocHost
+import Synchronization
 
 /// A file a job is writing (`Files.build!`): a temporary file open for
 /// writing, until `finish!` makes it a file or the call that opened it
@@ -66,9 +68,6 @@ final class Builder: HostResource {
 /// A file-kind slot that Roc minted before giving it a resource.
 private final class EmptyFileHandle: HostResource {}
 
-/// A file-kind slot whose builder finished into a different slot.
-private final class FinishedBuilderHandle: HostResource {}
-
 /// The files and builders of one worker instance: what the functions in
 /// HostedFiles.swift do. A discarded instance gets a new one.
 final class JobFiles {
@@ -76,8 +75,12 @@ final class JobFiles {
     private var opened: [UInt64] = []
     private var outputLeft: UInt64 = 0
     private var work: RequestWork?
+    private let waits: WaitBoard
 
-    init(_ table: HandleTable) { self.table = table }
+    init(_ table: HandleTable, _ waits: WaitBoard = WaitBoard()) {
+        self.table = table
+        self.waits = waits
+    }
 
     /// A job starts, and its builders may write this many bytes.
     func begin(maxOutput: UInt64, counting work: RequestWork? = nil) {
@@ -96,6 +99,7 @@ final class JobFiles {
             if let b = table.held(token, as: .file) as? Builder, b.isOpen { b.expire() }
         }
         opened = []
+        asked = nil
     }
 
     /// The status a builder effect answers for `token`: nil when it is an
@@ -120,7 +124,16 @@ final class JobFiles {
         table.batchFile(token)?.size ?? 0
     }
 
-    func mintEmpty() -> UnsafeMutableRawPointer? { table.mint(EmptyFileHandle(), as: .file) }
+    func mime(_ token: UInt64) -> String { table.batchFile(token)?.mime ?? "" }
+
+    /// Reclaim what the job has let go first, so that it can use any number
+    /// of files one after another. The platform mints before it takes the
+    /// token of any file the same effect reads, so no dropped file whose
+    /// token is still to be read is released here.
+    func mintEmpty() -> UnsafeMutableRawPointer? {
+        _ = table.drainReleased()
+        return table.mint(EmptyFileHandle(), as: .file)
+    }
 
     /// Nil when no temporary file could be made.
     func open(_ token: UInt64, _ name: String, _ mime: String, _ from: UInt64, _ start: UInt64, _ len: UInt64) -> UInt8? {
@@ -154,13 +167,68 @@ final class JobFiles {
         return b.append(source, start, len, counting: work) ? 0 : nil
     }
 
-    func finish(_ token: UInt64, _ file: UInt64) -> UInt8? {
+    /// The file takes the builder's slot, and so its handle.
+    func finish(_ token: UInt64) -> UInt8? {
         if let status = refusal(token) { return status }
-        guard let b = table.held(token, as: .file) as? Builder, table.held(file, as: .file) is EmptyFileHandle else { return 2 }
+        guard let b = table.held(token, as: .file) as? Builder else { return 2 }
         guard b.finish(), let entry = FileEntry.open(b.temp, name: b.name, mime: b.mime) else { return nil }
         work?.count(.fileOpen)
-        table.update(file, with: entry, as: .file)
-        table.update(token, with: FinishedBuilderHandle(), as: .file)
+        table.update(token, with: entry, as: .file)
         return 0
     }
+
+    // MARK: Stored files
+
+    /// The operation that the job asked for last. It goes on if the job is
+    /// stopped, and then nobody takes its answer.
+    private var asked: StoredAnswer? {
+        didSet { if (oldValue == nil) != (asked == nil) { waits.waitsElsewhere(asked != nil) } }
+    }
+
+    /// False when the job does not hold the file.
+    func store(_ token: UInt64, _ start: UInt64, _ len: UInt64, _ key: String) -> Bool {
+        guard let entry = table.batchFile(token), start <= entry.size, len <= entry.size - start else { return false }
+        ask(.store(entry, start, len), key)
+        return true
+    }
+
+    func ask(_ request: StoredFiles.Request, _ key: String) {
+        let answer = StoredAnswer()
+        asked = answer
+        StoredFiles.current.submit(request, key, counting: work) { given, _ in answer.give(given) }
+    }
+
+    /// Set when the answer is there.
+    var storedEvent: OpaquePointer? { asked?.event }
+
+    /// The answer's status. A stored file goes behind the fresh handle
+    /// `token`. Nil when there is no answer, or no such handle.
+    func takeAnswer(_ token: UInt64) -> UInt8? {
+        guard let answer = asked?.take() else { return nil }
+        asked = nil
+        if case .file(let entry) = answer {
+            guard table.held(token, as: .file) is EmptyFileHandle else { return nil }
+            table.update(token, with: entry, as: .file)
+        }
+        return answer.status
+    }
+}
+
+/// What a job waits for. The store gives it on a thread of its own.
+private final class StoredAnswer: Sendable {
+    /// The address of a `zl_event`, which any thread may set.
+    private let address: UInt
+    private let answer = Mutex<StoredFiles.Answer?>(nil)
+
+    init() { address = UInt(bitPattern: zl_event_new()) }
+    deinit { zl_event_free(event) }
+
+    var event: OpaquePointer? { OpaquePointer(bitPattern: address) }
+
+    func give(_ given: StoredFiles.Answer) {
+        answer.withLock { $0 = given }
+        zl_event_set(event)
+    }
+
+    func take() -> StoredFiles.Answer? { answer.withLock { $0.take() } }
 }

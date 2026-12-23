@@ -22,10 +22,15 @@ extension RocHosted {
         return context.pointee.thread.files.size(token)
     }
 
+    static func hostedMime(_ token: UInt64) -> RocList {
+        let context = WorkerContext.job("Files.stored!")
+        return context.list(Array(context.pointee.thread.files.mime(token).utf8))
+    }
+
     static func hostedMint() -> UnsafeMutableRawPointer {
         let context = WorkerContext.job("Files.build!")
         if let box = context.pointee.thread.files.mintEmpty() { return box }
-        context.fault(.resourceLimit, "resource_limit: a worker job holds more than 64 files and builders at once")
+        context.fault(.resourceLimit, "resource_limit: a worker job holds more than 256 files and builders at once")
     }
 
     static func hostedOpen(_ token: UInt64, _ name: RocList, _ mime: RocList, _ from: UInt64, _ start: UInt64, _ len: UInt64) -> UInt8 {
@@ -51,9 +56,37 @@ extension RocHosted {
         context.fault(.executor, "executor: the host could not copy a file into a builder")
     }
 
-    static func hostedFinish(_ token: UInt64, _ file: UInt64) -> UInt8 {
+    static func hostedFinish(_ token: UInt64) -> UInt8 {
         let context = WorkerContext.job("Builder.finish!")
-        if let status = context.pointee.thread.files.finish(token, file) { return status }
+        if let status = context.pointee.thread.files.finish(token) { return status }
         context.fault(.executor, "executor: the host could not write a builder's temporary file")
+    }
+
+    static func hostedStore(_ token: UInt64, _ start: UInt64, _ len: UInt64, _ key: RocList) -> UInt8 {
+        let context = WorkerContext.waitingJob("Files.store!", releasing: key)
+        let held = context.pointee.thread.files.store(token, start, len, String(decoding: key.bytes, as: UTF8.self))
+        key.releaseBytes()
+        if held { return 0 }
+        context.fault(.contract, "contract: Files.store! was given a file the job does not hold")
+    }
+
+    static func hostedStored(_ key: RocList) -> UInt8 {
+        let context = WorkerContext.waitingJob("Files.stored!", releasing: key)
+        context.pointee.thread.files.ask(.read, String(decoding: key.bytes, as: UTF8.self))
+        key.releaseBytes()
+        return 0
+    }
+
+    static func hostedRemoveStored(_ key: RocList) -> UInt8 {
+        let context = WorkerContext.waitingJob("Files.remove!", releasing: key)
+        context.pointee.thread.files.ask(.remove, String(decoding: key.bytes, as: UTF8.self))
+        key.releaseBytes()
+        return 0
+    }
+
+    static func hostedAnswerStored(_ token: UInt64) -> UInt8 {
+        let context = WorkerContext.job("Files.stored!")
+        if let status = context.pointee.thread.files.takeAnswer(token) { return status }
+        context.fault(.contract, "contract: a stored file has no answer or was given a handle in use")
     }
 }

@@ -26,7 +26,7 @@ main = Engine.program_store(
 		}
 	},
 	|boot| view(Bench.from_boot(boot)),
-).with_workers([cache.registration([churn.registration()]), echo.registration(), allocate.registration(), allocate_free.registration(), make_files.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration()])
+).with_workers([cache.registration([churn.registration()]), echo.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), make_files.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration()])
 
 grants = Grants.use([Grants.workers, Grants.sqlite])
 
@@ -47,7 +47,7 @@ store = Engine.store(
 		paged: { wanted: Engine.cell({ start: 0, count: 100 }), windows: Engine.cell(0.U64), spans: Engine.cell([]) }.Engine.Cells,
 		tags: Engine.cell([]),
 		handles: { held: Engine.cell([]), asked: Engine.cell({ round: 0.U64, files: [] }) }.Engine.Cells,
-		files: { pile: Engine.cell(no_files), reading: Engine.cell(NoFile) }.Engine.Cells,
+		files: { pile: Engine.cell(no_files), reading: Engine.cell(NoFile), storing: Engine.cell(NoFile), stored: Engine.cell(0.U64) }.Engine.Cells,
 		asked_database: Engine.cell(NoStep),
 	}.Engine.Cells,
 )
@@ -70,7 +70,7 @@ cells : {
 	paged : { wanted : Engine.Cell(_, Engine.Window), windows : Engine.Cell(_, U64), spans : Engine.Cell(_, List(Engine.Window)) },
 	tags : Engine.Cell(_, List(Str)),
 	handles : { held : Engine.Cell(_, List(File)), asked : Engine.Cell(_, { round : U64, files : List(File) }) },
-	files : { pile : Engine.Cell(_, Pile), reading : Engine.Cell(_, [NoFile, ReadIt(File)]) },
+	files : { pile : Engine.Cell(_, Pile), reading : Engine.Cell(_, [NoFile, ReadIt(File)]), storing : Engine.Cell(_, [NoFile, ReadIt(File)]), stored : Engine.Cell(_, U64) },
 	asked_database : Engine.Cell(_, [NoStep, Filling, Asking]),
 }
 cells = store.cells()
@@ -216,6 +216,8 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	Timers => timers()
 	Menus => menus(size)
 	Files => held_files(size)
+	StoreFile => stored_file(size)
+	StoreMany => stored_files(size)
 	Wasteful => wasteful()
 }
 
@@ -867,6 +869,112 @@ held_files = |size| Ui.vstack(
 		Ui.text(cells.files.pile.signal().map(|pile| "${pile.refused.to_str()} refused"), {}),
 	],
 )
+
+## A job builds a file of `size` blocks, and the page then stores it, whole or
+## without its first byte. Only a whole file can be cloned.
+stored_file : U64 -> Elem(Engine.StoreRoot(_))
+stored_file = |size| Ui.vstack(
+	{ spacing: 4 },
+	[
+		command("Build", [cells.page.round.update(|round| round + 1)]),
+		Ui.button("Store", { enabled: Engine.const(Bool.True), on_press: Engine.handle_by(cells.files.pile.signal(), |pile, _| [cells.files.reading.set(last_of(pile))]) }),
+		Ui.button("Store a part", { enabled: Engine.const(Bool.True), on_press: Engine.handle_by(cells.files.pile.signal(), |pile, _| [cells.files.reading.set(rest_of(last_of(pile))), cells.page.text.set("Storing a part")]) }),
+		Engine.watch_changes(
+			cells.page.round.signal(),
+			|_| [build_file.ask(size)],
+			Engine.react(
+				|_, answer| match answer {
+					Ok(file) => [cells.files.pile.set(with_files(no_files, { files: [file], refused: 0 })), cells.page.text.set("Built")]
+					Err(_) => [cells.page.text.set("Not built")]
+				},
+			),
+		),
+		Engine.watch_changes(
+			cells.files.reading.signal(),
+			|wanted| match wanted {
+				ReadIt(file) => [Files.store("built.bin", file)]
+				NoFile => []
+			},
+			Engine.react(|_, answer| [cells.page.text.set(if (answer.is_ok()) "Stored" else "Not stored")]),
+		),
+		Ui.text(cells.page.text.signal(), {}),
+	],
+)
+
+rest_of : [NoFile, ReadIt(File)] -> [NoFile, ReadIt(File)]
+rest_of = |wanted| match wanted {
+	ReadIt(file) => match file.slice({ start: 1, len: file.size() - 1 }) {
+		Ok(rest) => ReadIt(rest)
+		Err(OutsideFile) => NoFile
+	}
+	NoFile => NoFile
+}
+
+## `size` files stored at once by the page, and one after another by a job.
+stored_files : U64 -> Elem(Engine.StoreRoot(_))
+stored_files = |size| Ui.vstack(
+	{ spacing: 4 },
+	[
+		command("Build", [cells.page.round.update(|round| round + 1)]),
+		Ui.button("Store all", { enabled: Engine.const(Bool.True), on_press: Engine.handle_by(cells.files.pile.signal(), |pile, _| [cells.files.storing.set(last_of(pile))]) }),
+		Ui.button("Store in a job", { enabled: Engine.const(Bool.True), on_press: Engine.handle_by(cells.files.pile.signal(), |pile, _| [cells.files.reading.set(last_of(pile))]) }),
+		Engine.watch_changes(
+			cells.page.round.signal(),
+			|_| [build_file.ask(1)],
+			Engine.react(
+				|_, answer| match answer {
+					Ok(file) => [cells.files.pile.set(with_files(no_files, { files: [file], refused: 0 })), cells.page.text.set("Built")]
+					Err(_) => [cells.page.text.set("Not built")]
+				},
+			),
+		),
+		Engine.watch_changes(
+			cells.files.storing.signal(),
+			|wanted| match wanted {
+				ReadIt(file) => (0.U64).until(size).fold(List.with_capacity(size), |asks, n| asks.append(Files.store("page-${n.to_str()}.bin", file)))
+				NoFile => []
+			},
+			Engine.react(|_, answer| if (answer.is_ok()) [cells.files.stored.update(|count| count + 1)] else [cells.page.text.set("Not stored")]),
+		),
+		Engine.watch_changes(
+			cells.files.reading.signal(),
+			|wanted| match wanted {
+				ReadIt(file) => [store_files.ask({ file, count: size })]
+				NoFile => []
+			},
+			Engine.react(|_, answer| [cells.page.text.set(if (answer.is_ok()) "Stored in a job" else "Not stored")]),
+		),
+		Ui.text(cells.page.text.signal(), {}),
+		Ui.text(cells.files.stored.signal().map(|count| if (count == size) "All stored" else "Not all stored"), {}),
+	],
+)
+
+store_files : Worker.Task({ file : File, count : U64 }, {}, [NotStored])
+store_files = Worker.task({
+	name: "bench/app/store-files",
+	run!: |{ file, count }| {
+		for n in (0.U64).until(count) {
+			Files.store!("job-${n.to_str()}.bin", file).map_err(|_| NotStored)?
+		}
+		Ok({})
+	},
+})
+
+## A file of so many blocks of 64 KiB.
+build_file : Worker.Task(U64, File, [Unwritable])
+build_file = Worker.task({
+	name: "bench/app/build-file",
+	run!: |count| {
+		out = Files.build!({ name: "built.bin" })
+		block = List.repeat(7.U8, 65536)
+		var $left = count
+		while $left > 0 {
+			out.append!(block).map_err(|_| Unwritable)?
+			$left = $left - 1
+		}
+		Ok(out.finish!())
+	},
+})
 
 ## Holding or releasing one more file costs the same however many are held. A
 ## list would be copied, and a slice of one keeps the file that it left out.

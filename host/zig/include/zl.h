@@ -117,10 +117,14 @@ void zl_host_resumed(void *context, uint8_t kind);
 // job's call.
 uint8_t zl_host_wait_begins(uint64_t handle);
 void zl_host_wait_ended(uint64_t handle);
+// The event of the stored-file operation that the running job asked for last.
+// Its host sets it when the answer is there.
+zl_event *zl_host_stored_event(void);
 
 // The hosted functions of platform/WaitHost.roc, which compiled Roc calls.
 uint8_t roc_wait_sleep(uint64_t ms);
 uint8_t roc_wait_look_again(uint64_t ms, uint64_t tries);
+uint8_t roc_wait_stored(void);
 
 #define ZL_STAT_YIELDS 0u
 #define ZL_STAT_MIGRATIONS 1u

@@ -135,7 +135,7 @@ final class WorkerThread: @unchecked Sendable {
         self.waits = waits
         self.memory = memory
         table = HandleTable(record: Observe.current?.handleTable("worker-\(seq)"))
-        files = JobFiles(table)
+        files = JobFiles(table, waits)
         stopFlag = .allocate(capacity: 1)
         stopFlag.initialize(to: Atomic(0))
         context = .allocate(capacity: 1)
@@ -482,7 +482,7 @@ final class WorkerThread: @unchecked Sendable {
         held = nil
         table.discard()
         table = HandleTable(record: Observe.current?.handleTable("worker-\(seq)"))
-        files = JobFiles(table)
+        files = JobFiles(table, waits)
         context.pointee.tableStart = table.slots
         context.pointee.tableBytes = table.slotBytes
         context.pointee.fault = 0

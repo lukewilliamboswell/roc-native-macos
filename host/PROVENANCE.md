@@ -254,6 +254,12 @@ are in libSystem's libsystem_kernel and documented in section 2 of the
 manual (`man 2 getrlimit`, `man 2 fcntl`). The compiled Swift host imports
 them.
 
+A file the app stores between launches is cloned with `fclonefileat`
+(`man 2 clonefile`) where the volume can. The compiled Swift host imports it
+from libSystem's libsystem_kernel. Where the volume cannot clone, the copy
+gets the file's extended attributes from `fcopyfile` (`man 3 copyfile`), which
+the compiled Swift host imports from libSystem's libcopyfile.
+
 ## Capture sampler
 
 The observatory registers each recording thread with `pthread_self` and

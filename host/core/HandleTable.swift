@@ -4,7 +4,7 @@ import Synchronization
 /// The slots in one instance's table, across all kinds: the page's, and
 /// each worker's.
 package let pageHandleCapacity = 4096
-let workerHandleCapacity = 64
+let workerHandleCapacity = 256
 
 package enum HandleKind: UInt8, CaseIterable {
     case file = 1
@@ -276,7 +276,8 @@ package final class HandleTable {
         var hasMoved: Bool { token != 0 && resource == nil }
 
         /// Roc dropped it, and no operation uses it. A file waits for the
-        /// end of the call, because the call's answer can name it.
+        /// job's next mint or the end of the call, because the call's answer
+        /// can name it.
         var isClosable: Bool { retired && inFlight == 0 && HandleKind.of(token)?.isExclusive == true }
     }
 
@@ -451,6 +452,10 @@ package final class HandleTable {
         }
         if !moving.isEmpty { trace("send", Self.traceMoving(tokens)) }
         return SentHandles(items)
+    }
+
+    package func hasRoom(for kind: HandleKind) -> Bool {
+        liveCount < capacity && liveCount(of: kind) < kind.perInstance(in: capacity)
     }
 
     package func hasRoom(for message: SentHandles) -> Bool {

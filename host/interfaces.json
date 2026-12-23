@@ -278,8 +278,16 @@
           "evidence": "fclose (ISO C 7.21.5.1), in libSystem's libsystem_c"
         },
         {
+          "name": "_fclonefileat",
+          "evidence": "fclonefileat (macOS, man 2 clonefile), in libSystem's libsystem_kernel, to store a whole file without copying its bytes"
+        },
+        {
           "name": "_fcntl",
           "evidence": "fcntl (POSIX.1, man 2 fcntl; apple-oss-distributions/xnu, libsyscall/wrappers/cancelable/fcntl-base.c), in libSystem's libsystem_kernel, called by zio (src/os/posix.zig:166), and with F_GETPATH for the place where a held file is now (host/bridging.h)"
+        },
+        {
+          "name": "_fcopyfile",
+          "evidence": "fcopyfile (man 3 copyfile; apple-oss-distributions/copyfile, copyfile.h, which declares it with no symbol variant), in libSystem's libcopyfile (apple-oss-distributions/Libsystem, requiredlibs): copies the extended attributes of a dropped file to its copy (host/bridging.h)"
         },
         {
           "name": "_fdatasync",

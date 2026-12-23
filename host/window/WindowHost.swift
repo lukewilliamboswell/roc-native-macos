@@ -2,6 +2,7 @@ import AppKit
 import HostCore
 import HostDrawing
 import HostObserve
+import Synchronization
 
 /// The view tree's attachment, input and layout state for one native window.
 @MainActor

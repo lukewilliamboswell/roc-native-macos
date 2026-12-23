@@ -25,7 +25,7 @@ HandleWire := [].{
 		open! : U64, List(U8), List(U8), U64, U64, U64 => U8,
 		append! : U64, List(U8) => U8,
 		append_file! : U64, U64, U64, U64 => U8,
-		finish! : U64, U64 => U8,
+		finish! : U64 => U8,
 	}
 
 	## Where the value that receives a handle lives: on the page, or in a

@@ -279,8 +279,10 @@ immutable `FileEntry` until they finish with it. The descriptor closes when
 the last of them lets go. The main thread hands that to a queue, because
 closing a file on a network volume can wait for its server. At shutdown the host drains any final releases after
 `roc_engine_drop` returns.
-Bound:: The page's table has 4,096 slots and a worker's has 64, including
-slots waiting to be drained. The table keeps a free list and grows with the
+Bound:: The page's table has 4,096 slots and a worker's has 256, including
+slots waiting to be drained. A worker drains its own before each mint, so
+only what a job holds counts. That is more than the 64 files each message
+carries, so a job can hold its input and still fill its answer. The table keeps a free list and grows with the
 slots used, so holding many files makes no operation slower. An
 event with more files than free slots delivers the ones that fit and counts
 the rest in `refused`. macOS starts an app with room for 256 open files, so
@@ -303,6 +305,30 @@ Digests:: `sha256` is streamed through CommonCrypto (`CC_SHA256_Init`,
 `_Update`, `_Final`, in libcommonCrypto, which libSystem re-exports), so the
 range is never held whole. CommonCrypto rather than CryptoKit: three C
 symbols in a library already linked, against a new Swift framework.
+Stored files:: `StoredFiles` owns the app's folder in Application Support.
+The page and the jobs ask in the same way. A store copies the
+range to a new file beside the old one, or clones a whole file where the volume
+can, and flushes it with `F_FULLFSYNC`. That runs in `FileJobs`, without an
+order, because its source can be on a volume that is gone. One serial queue
+then does what is left in the app's own folder: rename the copy over the old
+file, flush the folder, open a file or remove one. `StoreOrder` says which
+operation on a key is next. The older stores and removals end when a newer one
+is in place, and get its answer, so an old copy can't come back. If the rename
+fails, only that operation ends. The
+model `stored_files` checks this order and what a crash can leave at each step,
+and its traces are replayed against `StoreOrder`. A new folder is flushed into
+the folder that holds it. Volumes that have no `F_FULLFSYNC` get `fsync`, and
+any other failure to flush is an error. A key's
+bytes outside `a-z 0-9 . _ -` are escaped, so a key is never a path and case
+counts on every volume. A store holds a shared lock on
+the folder. The first one of a launch that can lock the folder alone removes
+what an interrupted store left. The object belongs to the process: a reload keeps it.
+Once the app is certain to end, no waiting job starts, `StoredFiles.finish`
+refuses new operations, and `applicationShouldTerminate` answers
+`terminateLater` until those accepted before have ended. Refusing is what makes
+the wait end while a job goes on storing.
+A job waits for its operation on a `zl_event`
+(<<worker-waits,Jobs that wait>>), so it holds no thread.
 URLs:: `object_url` is a `file://` URL of the file, which an AppKit view can
 load directly. A range other than the whole file has no URL of its own
 natively and answers `Unavailable`, as does a file that has no path any
@@ -386,7 +412,7 @@ allocator. A worker
 allocation carries a 32-byte link before what Roc sees (previous, next,
 size, header size), so the instance's live allocations form one list that
 can be freed at once.
-Its handle table:: One contiguous block of 64 `Box(U64)` slots laid out as
+Its handle table:: One contiguous block of 256 `Box(U64)` slots laid out as
 the glue reports. Files can fill the table, and another resource kind can
 have a lower cap. Minting takes a slot from a free list and charges that
 kind's cap until the slot is freed. Lookup and update require a live
@@ -464,7 +490,8 @@ it. So it runs on the Mac's own clock even when the other one is held, and two j
 that write to one database take turns in a spec too. How long a job has looked is
 read from `zl_clock`. The timer of a wait is armed before the main thread hears that the
 job waits, so it can move the clock at once. The jobs are at rest once each of these has looked again
-after the last thing that another job did, that the page let go or that closed.
+after the last thing that another job did, that the page let go or that closed. A job that
+waits for a stored file is not at rest, because the disk ends its wait and no clock does.
 No lost wake-up:: Whoever ends a wait first publishes the reason, such as the
 stop flag, and then raises the job's `Signal`. The job clears the signal, looks
 for a reason, and waits if it finds none. Two orders are possible. If the raise
@@ -486,7 +513,7 @@ the free places once. A change is there before its job answers, and each reply
 of a worker first takes the changes, so an answer never overtakes a wait.
 `sleep!(0)` only yields: the job stays ready to run, keeps
 its place in the pool and sends nothing.
-What blocks a thread:: The file effects block while the disk works. Neither a
+What blocks a thread:: The effects that read a file or write a builder block while the disk works. Neither a
 stop nor another job reaches that thread until they return, so each call
 handles at most the range it is given.
 
@@ -712,7 +739,7 @@ hosted function that met it:
   (`out_of_memory`);
 * an allocation that takes the job past its task's `memory_limit`
   (`out_of_memory`);
-* a job holding more than 64 handles (`resource_limit`), or a builder whose
+* a job holding more than 256 handles (`resource_limit`), or a builder whose
   temporary file cannot be written (`executor`);
 * a stop request (no class: the job's answer was already dropped).
 
@@ -826,14 +853,17 @@ xref:checking.adoc[Checking changes].
 === Hosted effects
 
 The `roc_task_*` functions (`Hosted.roc`, reached through `Effects.roc` and
-`Files.roc`) run inside the job's call and return without waiting:
+`Files.roc`) run inside the job's call. None waits for another thread, but
+those that read or write a file block while the disk works:
 `read` reads a range of a file the job holds into a fresh list (empty when
 the file can no longer be read), `size` gives a file's size, `mint` a fresh
 handle, and a builder (`open, append, append_file, finish`) writes a
 temporary file in `TMPDIR`. `append` counts against the job's output bound
 (256 MiB; `ROC_MAX_OUTPUT_BYTES` lowers it) and answers 1 past it;
 `append_file` and `start_from` copy the file's range and do not count.
-`finish` makes the builder a file the answer may hold. Every builder a call
+`finish` makes the builder a file the answer may hold, under the same handle.
+`store`, `stored` and `remove_stored` only ask. `roc_wait_stored` then waits, and
+`answer_stored` gives the outcome. Every builder a call
 opened is closed when it returns (status 3 afterwards). Called outside a job
 (on the page's instance) any of them is a contract error that stops the app.
 
@@ -853,6 +883,7 @@ table closes the resource later, once:
 |===
 | When | What closes
 | The job next calls the host | Everything dropped, except files. A long job gives a connection back while it runs
+| The job asks for a new file or builder | Dropped files too, so a job can use any number of files one after another
 | The call returns | Dropped files too. They wait, because the answer can name a file whose box is gone
 | An operation ends | What was dropped before or during it
 | The job is stopped or faults | Everything its table holds, with the instance
@@ -870,7 +901,8 @@ No other hosted call may run between the read of a token and the call that uses
 it, not even in a later argument of that call, because it would close the
 resource. So one call can name one handle of a kind that moves.
 
-The app does not wait for its jobs or the closing queue when it quits, and the
+The app does not wait for its jobs or the closing queue when it quits, only for what
+the jobs asked `Files` to store or remove, and the
 system then closes files and connections. A resource that outlives the process, such as a temporary file or
 a child process, keeps its own list that `Host.stop` clears, as `TempFile` does.
 

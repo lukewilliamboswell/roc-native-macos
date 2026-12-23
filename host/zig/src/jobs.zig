@@ -22,3 +22,12 @@ pub fn lookAgain(ms: u64, tries: u64) callconv(.c) u8 {
     c.zl_host_wait_ended(0);
     return 0;
 }
+
+/// `WaitHost.stored!`
+pub fn stored() callconv(.c) u8 {
+    const refusal = c.zl_host_wait_begins(0);
+    if (refusal != 0) return refusal;
+    _ = wait.eventWait(c.zl_host_stored_event(), c.ZL_NO_DEADLINE);
+    c.zl_host_wait_ended(0);
+    return 0;
+}

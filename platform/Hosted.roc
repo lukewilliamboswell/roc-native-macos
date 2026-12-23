@@ -26,8 +26,12 @@ Hosted := [].{
 	## sent, or one a builder finished).
 	size! : U64 => U64
 
+	## The media type (UTF-8) of the file behind `token`, or an empty list
+	## when it is unknown.
+	mime! : U64 => List(U8)
+
 	## A fresh handle in the instance's heap, with no object behind it yet:
-	## `open!` makes it a builder and `finish!` a file. More live handles than
+	## `open!` makes it a builder and `stored!` a file. More live handles than
 	## the heap holds is a `resource_limit` fault of the job's instance.
 	mint! : () => Box(U64)
 
@@ -47,11 +51,29 @@ Hosted := [].{
 	## builder `token`, by reference. Answers as `append!`, never 1.
 	append_file! : U64, U64, U64, U64 => U8
 
-	## Finish the builder `token` into an immutable file behind the fresh
-	## handle `file` (from `mint!`). Answers 0, 2 when `token` is not an
-	## open builder, or 3 when the call that opened it has returned. A
-	## finished builder takes nothing more.
-	finish! : U64, U64 => U8
+	## Make the builder `token` the immutable file it wrote. The handle stays
+	## the same. Answers 0, 2 when `token` is not an open builder, or 3 when
+	## the call that opened it has returned. A finished builder takes
+	## nothing more.
+	finish! : U64 => U8
+
+	## Ask to store the range `start`, `len` of the file behind `token` under
+	## a key (UTF-8). Answers 0 at once. `WaitHost.stored!` then waits until the
+	## operation has ended, and `answer_stored!` says how. Only a task's job may
+	## ask, because a preparation can't wait. The other two work alike.
+	store! : U64, U64, U64, List(U8) => U8
+
+	## Ask for the file stored under a key.
+	stored! : List(U8) => U8
+
+	## Ask to remove the file stored under a key.
+	remove_stored! : List(U8) => U8
+
+	## How the operation that this job asked for last ended: 0 done, 1
+	## unreadable, 3 unavailable, 5 the disk is full, 6 nothing is stored, 7 no
+	## descriptor is free, or 8 the key is too long. A file goes behind the
+	## fresh handle `token` (from `mint!`). The others give 0 for it.
+	answer_stored! : U64 => U8
 
 	## Register each optional service during the main-thread startup pass.
 	## The status is 0 when registered or 254 outside the main-thread context.

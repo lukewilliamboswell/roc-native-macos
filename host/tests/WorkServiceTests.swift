@@ -81,6 +81,25 @@ enum WorkServiceTests {
             let file = page.batchFile(RocBoxU64.value(of: box))
             try check(file?.name == "built" && file?.size == 3, "The file built after a fault is wrong.")
         },
+        Case("WorkServiceTests.aQuittingAppStartsNoJob") {
+            installWorkerHooks()
+            defer { workerRuntimeHooks = nil }
+            try ServiceTableTests.recording(configure: { $0.workCall = threadsStub }) { host in
+                let service = try require(host.serviceTable[8] as? WorkService, "Missing work service.")
+                var body: [UInt8] = []
+                Wire.putStr(&body, "test")
+                Wire.putU32(&body, 5)  // input byte count
+                body += [1, 0, 0, 0, 0]
+                Wire.putU32(&body, 0)  // file count
+                Wire.putU32(&body, 0)  // timeout
+                Wire.putU32(&body, 0)  // memory limit
+                body += [1, 0]  // cancel, no preparation
+                host.apply([0] + ServiceTableTests.effect(1, kind: 8, body: body), layout: false)
+                service.stopStarting()
+                try MainLoop.wait { !service.work.pumpQueued }
+                try check(service.work.schedule.waiting == 1 && service.work.schedule.counts.started == 0, "A job started: \(service.jobSummary)")
+            }
+        },
     ]
 
     private static let threads = 4
@@ -220,11 +239,10 @@ private func builderStub(_ bytes: RocList, _ handles: RocList) -> RocList {
     let fault = bytes.elements!.load(as: UInt8.self) == 1
     bytes.releaseBytes()
     if fault { WorkerContext.job("test").fault(.contract, "contract: a test") }
-    let builder = RocBoxU64.value(of: RocHosted.hostedMint())
     let file = RocBoxU64.value(of: RocHosted.hostedMint())
-    guard RocHosted.hostedOpen(builder, .ownedBytes(Array("built".utf8)), .empty, 0, 0, 0) == 0,
-          RocHosted.hostedAppend(builder, .ownedBytes([1, 2, 3])) == 0,
-          RocHosted.hostedFinish(builder, file) == 0 else { return .empty }
+    guard RocHosted.hostedOpen(file, .ownedBytes(Array("built".utf8)), .empty, 0, 0, 0) == 0,
+          RocHosted.hostedAppend(file, .ownedBytes([1, 2, 3])) == 0,
+          RocHosted.hostedFinish(file) == 0 else { return .empty }
     var answer: [UInt8] = []
     Wire.putU32(&answer, 1)  // file count
     withUnsafeBytes(of: file.littleEndian) { answer += $0 }

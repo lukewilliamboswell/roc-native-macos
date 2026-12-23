@@ -61,6 +61,7 @@ roc ../../cli/main.roc observe .macos/specs/list@1000/observatory.db \
 | `database-write` | rows that one statement writes
 | `databases` | databases that one job has open, up to its limit
 | `files` | files that a person gave and the page holds
+| `store` | bytes of one file that the page stores
 | `timers` | running intervals
 | `inserts` | rows put into a table one at a time
 | `menus` | items of a menu, of the standard File menu, and of a menu whose items have keys

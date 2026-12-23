@@ -86,6 +86,12 @@ package final class FileEntry: HostResource, Sendable {
         return open(resolved: path, name: name, mime: mimeType(ext), backing: nil)
     }
 
+    /// Open the app's own copy, under the name the app knows it by.
+    static func open(stored path: String, name: String) -> Opening {
+        let ext = name.lastIndex(of: ".").map { String(name[name.index(after: $0)...]) } ?? ""
+        return open(resolved: path, name: name, mime: mimeType(ext), backing: nil)
+    }
+
     /// Open the finished temporary file a job built.
     package static func open(_ temp: TempFile, name: String, mime: String) -> FileEntry? {
         open(resolved: temp.path, name: name, mime: mime, backing: temp).file
@@ -149,6 +155,25 @@ package final class FileEntry: HostResource, Sendable {
     package func read(into buffer: UnsafeMutableRawBufferPointer, at offset: off_t) -> Int {
         pread(descriptor, buffer.baseAddress, buffer.count, offset)
     }
+
+    /// A clone of the whole file as a new file in an open folder, opened for
+    /// reading, or nil when it changed or the volume cannot clone it.
+    func clone(as name: String, in folder: Int32, mode: mode_t) -> Int32? {
+        // A clone of a locked file is locked, so its name could not be moved.
+        var info = stat()
+        let locks = UInt32(UF_IMMUTABLE | UF_APPEND | SF_IMMUTABLE | SF_APPEND)
+        guard fstat(descriptor, &info) == 0, Stamp(info) == stamp, info.st_flags & locks == 0 else { return nil }
+        let clone = roc_file_clone(descriptor, folder, name, mode)
+        guard clone >= 0 else { return nil }
+        if isUnchanged { return clone }
+        Darwin.close(clone)
+        unlinkat(folder, name, 0)
+        return nil
+    }
+
+    /// Give a copy of the whole file its extended attributes, as a clone
+    /// has. Answers whether they are there.
+    func copyAttributes(to copy: Int32) -> Bool { roc_file_copy_attributes(descriptor, copy) == 0 }
 
     /// Where the file is now, for a service that opens it by path, or nil
     /// when it was deleted or replaced. Blocks, so it runs off the main thread.

@@ -1,0 +1,27 @@
+; A stored file is there after the page has gone. Replacing and removing
+; it leaves a file the app already holds readable.
+(test "store"
+  (steps
+    (click (button "Open"))
+    (await-work)
+    (expect-visible (text "Missing"))
+    (files "tests/fixtures/one.txt")
+    (click (button "Store"))
+    (await-work)
+    (expect-visible (text "Stored"))
+    (expect-stored-file "note.txt" "tests/fixtures/one.txt")
+    (reload)
+    (click (button "Open"))
+    (await-work)
+    (expect-visible (text "Opened note.txt (text/plain), 18 bytes"))
+    (click (button "Remove"))
+    (await-work)
+    (expect-visible (text "Removed"))
+    (expect-no-stored-file "note.txt")
+    (click (button "Store"))
+    (await-work)
+    (expect-stored-file "note.txt" "tests/fixtures/one.txt")
+    (files "tests/fixtures/two.txt")
+    (click (button "Store"))
+    (await-work)
+    (expect-stored-file "note.txt" "tests/fixtures/two.txt")))

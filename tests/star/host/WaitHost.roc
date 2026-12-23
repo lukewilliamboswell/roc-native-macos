@@ -5,4 +5,7 @@ WaitHost := [].{
 
 	look_again! : U64, U64 => U8
 	look_again! = |_, _| crash "roc-star: macOS effects unavailable"
+
+	stored! : () => U8
+	stored! = || crash "roc-star: macOS effects unavailable"
 }

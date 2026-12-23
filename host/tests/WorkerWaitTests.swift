@@ -160,6 +160,9 @@ enum WorkerWaitTests {
             host.apply([0] + start(2, id: 1) + start(1, id: 2, timeout: 30), layout: false)
             try check(!service.isAtRest(), "A job that is still to start was at rest.")
             try wait("The jobs did not wait: \(service.jobSummary)") { service.isAtRest() }
+            service.work.waits.waitsElsewhere(true)
+            try check(!service.isAtRest() && !service.waitsForClock, "A job that waits for the disk was at rest.")
+            service.work.waits.waitsElsewhere(false)
             usleep(50_000)
             try check(service.moveClock(by: 19) && service.isAtRest() && service.waitsForClock && roc_test_napped() == 0,
                       "A wait ended before its time: \(service.jobSummary)")

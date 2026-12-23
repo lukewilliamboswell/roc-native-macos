@@ -326,6 +326,10 @@ when you expose a module or rename an entry.
 | Counts stay nonnegative. A waiter returns once after its chosen work ends, cancellation or retirement. Waiting for posted callbacks alone allows outstanding requests.
 | Replay only
 
+| `stored_files` for `StoreOrder` in `host/effects/StoreOrder.swift`
+| The newest operation on a key that succeeded is in place, also when an older copy stalls or ends later. After a crash at any step the name stands for a whole file. An answered store lasts until a later one replaces it. A failure keeps the old file, unless only the last flush failed. Quitting finishes every accepted operation.
+| The order is replayed. What a disk keeps is the model's alone, because only a power failure shows it
+
 | `held_effects` for `HeldEffects` in `host/core/HeldEffects.swift`
 | A staged HTTP reply answers one matching request at most. A failure with an empty URL matches any pending HTTP request. Cancelled effects cannot deliver and a completed request has no further replies.
 | Replay only

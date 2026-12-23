@@ -22,6 +22,14 @@ final class WaitBoard: Sendable {
         var messages = 0
     }
     private let state = Mutex(State())
+    /// How many jobs wait for work that no clock and no other job ends, such as
+    /// that of the disk. A job counts until it has gone on and taken the answer.
+    private let elsewhere = Atomic(0)
+
+    func waitsElsewhere(_ waits: Bool) { elsewhere.add(waits ? 1 : -1, ordering: .sequentiallyConsistent) }
+
+    /// Look at this before `isTaken`: a job that has just gone on is in the changes.
+    var noneElsewhere: Bool { elsewhere.load(ordering: .sequentiallyConsistent) == 0 }
 
     /// Whether the caller must tell the main thread to take the changes.
     @inline(never)

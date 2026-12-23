@@ -2,7 +2,8 @@
 // `slots` holds the slots minted so far. The table hands out `freeSlots`,
 // last in first out, before the next unused one, `fresh`.
 // Each successful mint or replacement gives the slot a new resource identity.
-// Kind 1 is a file, which waits for the end of the call. Kind 2 moves, so it
+// Kind 1 is a file, which waits until the call ends or asks for a new file: the
+// host then drains the table. Kind 2 moves, so it
 // closes at the job's next call. A second instance has a table of its own and
 // shares the app's limit, so the model keeps what it holds and the app's count.
 //
@@ -183,7 +184,7 @@ module handle_table_rules {
   def closesAtUnpin(index) = inFlight(index) == 1 and index.in(pending) and slots[index].kind.in(MOVES)
 
   // The last operation closes what Roc dropped meanwhile. A file still waits
-  // for the end of the call.
+  // for the next drain.
   action unpin(index) = {
     val closes = closesAtUnpin(index)
     all {

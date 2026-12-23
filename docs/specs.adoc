@@ -440,6 +440,7 @@ Check the question with the alert locator and each answer by its title.
 | `(scratch-file "path")` | copies a fixture to a temporary directory of this run. From then on `files` and `drop` give the copy in place of the fixture at that path, so the spec can change it
 | `(rename-scratch "path" "new name")` | renames the copy, as the user might in Finder while the app holds it
 | `(rewrite-scratch "path" "text")` | replaces the copy's contents in place, as an editor that keeps the file does
+| `(fail-store "key" disk-full)` | makes every later `Files.store` of that key fail with `DiskFull`. Use `unavailable` for `Unavailable`, and `none` to let it work again
 | `(hover LOC)` | moves the pointer to the middle of the nearest `Ui.hover` at or around what LOC finds
 | `(move X Y)` | moves the pointer to that point of the active window's content, in points from its top-left corner
 | `(leave)` | moves the pointer out of whichever window or sheet it last entered
@@ -497,6 +498,8 @@ run. A spec ends after its last step, through the same teardown as quitting.
 | `(expect-media-subscriptions "QUERY" N)` | exactly `N` subscriptions to that declared query are active
 | `(expect-workers …)` | the worker pool's counts it names, such as `:answered 8`, are these
 | `(expect-handles :file N :database N :rows N)` | the page and its workers hold this many open files and builders, databases, or streams of a database's rows, together. Name at least one kind. A file counts until nothing in the app holds it any more, so a small drop shows that the app lets go of its files
+| `(expect-stored-file "key" "path")` | the file stored under the key has the same bytes as the fixture
+| `(expect-no-stored-file "key")` | nothing is stored under the key
 | `(expect-dump (window …))` | exactly one document window is open and it matches this tree (xref:specs.adoc#dumps[Dumps])
 | `(expect-menu-bar (menu-bar …))` | the bar has these menus, items and shortcuts in order (xref:specs.adoc#menu-bar-dumps[Menu bars])
 | `(expect-tree LOC (kind …))` | the one node LOC finds is this tree, or the complete window dump when LOC names a window
@@ -910,6 +913,7 @@ changing the compiler and record the bounds with the profile that ships.
 | `(initial-time MS)` | the virtual clock at mount, in milliseconds since 1970 (0 by default); the boot facts and held timer and interval ticks read it
 | `(local-storage "key" "value")` | a pair in local storage at mount, which starts empty
 | `(sizes "key" SMALL MEDIUM LARGE)` | runs the spec once at each of three sizes, with the size in local storage (xref:specs.adoc#growth[Growth])
+| `(stored-file "key" "path")` | a copy of the fixture stored under the key at mount, as `Files.store` leaves it
 | `(session-storage "key" "value")` | a pair in session storage at mount. Use strings for both fields. If a key repeats, the last value wins
 | `(env "KEY" "VALUE")` | sets a boot value for an app variable named in `env_vars`, including an empty string
 | `(live-effects)` | runs HTTP requests, timers, intervals and the time of worker jobs for real

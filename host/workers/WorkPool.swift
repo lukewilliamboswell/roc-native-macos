@@ -100,6 +100,8 @@ final class WorkPool {
     var pumpQueued = false
     /// Wakes of the pool that found nothing to do.
     var idleWakes: Int64 = 0
+    /// The app is about to end, so the jobs that wait never start.
+    var closed = false
 
     init() { schedule.record = Observe.current?.workerPool() }
 
@@ -166,7 +168,7 @@ extension WorkService {
 
     /// Hand waiting jobs to workers, as the schedule decides.
     func pumpWork() {
-        guard !halted else { return }
+        guard !halted, !work.closed else { return }
         perform(work.schedule.pump())
     }
 
@@ -394,12 +396,13 @@ extension WorkService {
     }
 
     /// Whether no job can go on until the held clock moves: each waits, and none
-    /// starts, ends or closes something. A job that looks for what another
-    /// one may free has looked since that one last did anything.
+    /// starts, ends, closes something or waits for the disk. A job that looks for
+    /// what another one may free has looked since that one last did anything.
     func isAtRest() -> Bool {
         // First, because a wait that ends is on the board before it counts as settled.
         let settled = zl_settled(work.lastChange) != 0
-        guard !work.pumpQueued, context.requests.outstanding.posted == 0, work.stoppedJobs.isEmpty, HandleClosing.isIdle else {
+        guard !work.pumpQueued, context.requests.outstanding.posted == 0, work.stoppedJobs.isEmpty, HandleClosing.isIdle,
+              work.waits.noneElsewhere else {
             work.lastChange = zl_mark()
             return false
         }
@@ -463,6 +466,8 @@ extension WorkService {
         guard !tokens.isEmpty else { return }
         perform(work.schedule.release(tokens))
     }
+
+    func stopStarting() { work.closed = true }
 
     /// Teardown: every worker is stopped and every waiting job dropped;
     /// nothing a worker answers afterwards is delivered. The temporary files

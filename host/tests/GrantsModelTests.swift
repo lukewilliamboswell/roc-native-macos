@@ -98,7 +98,7 @@ enum GrantsModelTests {
             try check(ServicePolicy.check(kind: 8, grants: .empty) == .stop, "A forged undeclared worker request reached a handler.")
         },
         Case("GrantsModelTests.authorityReference") {
-            let free: Set<UInt16> = [2, 3, 4, 11, 13, 14, 16, 17, 22, 102, 103, 104, 105, 107, 231, 232, 233]
+            let free: Set<UInt16> = [2, 3, 4, 11, 13, 14, 16, 17, 22, 61, 62, 63, 102, 103, 104, 105, 107, 231, 232, 233]
             let audio: Set<UInt16> = [340, 341, 342, 343]
             try check(Set(ServicePolicy.authorities.keys) == free.union(audio).union([1, 8]), "The service authority table disagrees with the manual.")
             for kind in free {

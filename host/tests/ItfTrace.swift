@@ -47,6 +47,7 @@ enum ReplayModels {
         TokenFieldModelTests.model: .replay(TokenFieldModelTests.replay),
         SqliteDbModelTests.model: .replay(SqliteDbModelTests.replay),
         AnnouncementsModelTests.model: .replay(AnnouncementsModelTests.replay),
+        StoredFilesModelTests.model: .replay(StoredFilesModelTests.replay),
     ]
 
     private static func lookup(_ name: String) -> Model? {

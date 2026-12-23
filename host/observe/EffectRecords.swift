@@ -91,9 +91,22 @@ package struct EffectJob: Sendable {
         let end: Int64
     }
 
-    package func finish(_ outcome: ObserveOutcome) -> Result {
+    /// Record this part of a job that goes on elsewhere.
+    @discardableResult
+    package func pause() -> Int64 {
         let end = token.now()
         token.span(.job, thread: Observe.threadID(), start: start, end: end)
+        return end
+    }
+
+    package func finish(_ outcome: ObserveOutcome) -> Result {
+        let end = pause()
+        return Self.end(token, outcome, at: end)
+    }
+
+    /// The outcome of a job whose parts were recorded with `pause`.
+    package static func end(_ token: ObservedEffect, _ outcome: ObserveOutcome, at end: Int64? = nil) -> Result {
+        let end = end ?? token.now()
         token.resultPosted(outcome)
         return Result(key: token.key, outcome: outcome, end: end)
     }

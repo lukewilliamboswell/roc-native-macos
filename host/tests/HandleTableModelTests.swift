@@ -42,7 +42,7 @@ enum HandleTableModelTests {
         Case("HandleTableModelTests.dropBeforeTheCallThatUsesItTest", dropBeforeTheCallThatUsesItTest),
         Case("HandleTableModelTests.dropWhileOperationInFlightTest", dropWhileOperationInFlightTest),
         Case("HandleTableModelTests.instancesShareTheAppLimit", instancesShareTheAppLimit),
-        Case("HandleTableModelTests.capacity64Walk", capacity64Walk),
+        Case("HandleTableModelTests.workerCapacityWalk", workerCapacityWalk),
         Case("HandleTableModelTests.corruptedTraceFailsAtStep3", process: .own, corruptedTraceFailsAtStep3),
     ]
 
@@ -736,8 +736,8 @@ enum HandleTableModelTests {
         try check(HandleKind.testOnly.open == before, "\(HandleKind.testOnly.open - before) handles stayed counted.")
     }
 
-    private static func capacity64Walk() throws {
-        try check(workerHandleCapacity == 64, "The walk must exercise the actual capacity.")
+    private static func workerCapacityWalk() throws {
+        try check(workerHandleCapacity == 256, "The walk must exercise the actual capacity.")
         let driver = Driver(capacity: workerHandleCapacity)
         var seed: UInt64 = 1
         func draw(_ bound: Int) -> Int {

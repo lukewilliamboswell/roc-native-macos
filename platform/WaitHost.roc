@@ -15,4 +15,8 @@ WaitHost := [].{
 	## looked for it since it first had to wait. This is the Mac's own time,
 	## even in a spec, because only that work ends the wait. Answers as `sleep!`.
 	look_again! : U64, U64 => U8
+
+	## Wait until the stored-file operation that this job asked for last has
+	## ended (`Hosted.store!` and the others). Answers 0.
+	stored! : () => U8
 }
