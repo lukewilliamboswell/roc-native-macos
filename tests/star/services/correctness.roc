@@ -122,7 +122,9 @@ result_cases = {
 
 ## Compare bytes, so that a NaN must keep its bits too.
 sqlite_rows : ResultCase -> Bool
-sqlite_rows = |{ width, cells, cut }| {
+sqlite_rows = |{ width: drawn, cells, cut }| {
+	# Saved structured inputs can bypass the generator's range.
+	width = drawn.max(1).min(8)
 	columns = (0.U64).until(width.to_u64()).map(|n| "c${n.to_str()}").collect()
 	values = cells.map(
 		|{ class, number, text, bytes }| match class {
@@ -153,7 +155,9 @@ sqlite_rows = |{ width, cells, cut }| {
 
 ## A row costs one allocation, its list, whatever its number of columns.
 row_cost! : U64 => Bool
-row_cost! = |width| {
+row_cost! = |drawn| {
+	# Saved structured inputs can bypass the generator's range.
+	width = drawn.max(1).min(32)
 	rows = 100.U64
 	head = List.repeat("c", width).fold([0.U8] |> ServiceWire.put_u32(width.to_u32_wrap()) |> ServiceWire.put_u32(rows.to_u32_wrap()), ServiceWire.put_str)
 	bytes = List.repeat(Int(7), rows * width).fold(head, Sqlite.put_cell)
@@ -409,7 +413,9 @@ Carried : [OneFile(FileInternal.File), OneMoving(Moving)]
 ## A message keeps a mix of files and moving handles in order, each of its
 ## kind. One with more than 64 is refused before it is sent.
 worker_handles : List(U8) -> Bool
-worker_handles = |kinds| {
+worker_handles = |drawn| {
+	# Saved structured inputs can bypass the generator's range.
+	kinds = drawn.map(|kind| kind.min(1))
 	token = |kind, index| EngineHost.handle_from_box(Box.box(0x1000001 + kind * 0x10000 + index))
 	value : List(Carried)
 	value = kinds.map_with_index(
@@ -503,6 +509,8 @@ expect http_answers(http_example)
 expect worker_outcomes([0, 0, 255])
 expect worker_messages(message_example)
 expect [0, 1, 1_048_576, 1_048_577, U32.highest].all(worker_memory_limit)
+expect worker_handles(List.repeat(0.U8, 33).append(65))
+expect sqlite_rows({ width: 0, cells: [], cut: 0 })
 expect worker_catalogue({ size: 64, duplicate: 0, prefix: "plain", mode: 0 })
 expect worker_catalogue(catalogue_example)
 expect worker_catalogue({ size: 65, duplicate: 63, prefix: "duplicate", mode: 3 })
