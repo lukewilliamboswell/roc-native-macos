@@ -99,6 +99,50 @@ enum AudioAnalysisTests {
             try check(rendered, "The registered callback failed to return.")
             try check(overlapped && !analysis.renderingForTest && !analysis.isRunning, "Stop missed the active render notification.")
         },
+        // A callback can be held before its first instruction while its analysis
+        // goes and another takes the gate.
+        Case("AudioAnalysisTests.aLateCallbackStaysOut") {
+            let samples = [Float](repeating: 0.5, count: 512)
+            var old: AudioAnalysis? = AudioAnalysis()
+            old?.setAnchor(playing())
+            old?.start()
+            let context = try require(old?.contextForTest, "Missing the context.")
+            let gate = try require(old?.gateForTest, "Missing the gate.")
+            let hold = Hold()
+            defer { hold.release() }
+            let left = DispatchSemaphore(value: 0)
+            AudioAnalysis.holdEntryForTest { hold.wait() }
+            Thread {
+                AudioAnalysis.renderForTest(samples, at: 0, offline: false, context: context)
+                left.signal()
+            }.start()
+            try check(hold.entered.wait(timeout: .now() + 5) == .success, "The callback did not start.")
+
+            old?.stop()
+            old = nil
+            try MainLoop.wait { AudioAnalysis.isUnusedForTest(gate: gate) }
+            try check(hold.isHeld, "The analysis waited for the callback.")
+
+            let next = AudioAnalysis()
+            defer { next.stop() }
+            next.setAnchor(playing())
+            next.start()
+            try check(next.gateForTest == gate, "The next analysis did not use the gate again.")
+            hold.release()
+            try check(left.wait(timeout: .now() + 5) == .success, "The late callback did not return.")
+            try check(next.counters().tapped == 0 && !next.renderingForTest, "A late callback reached the next analysis.")
+            next.renderForTest(samples, at: 0, offline: true)
+            try check(next.counters().tapped == 1, "The gate stayed closed to its new owner.")
+        },
+        Case("AudioAnalysisTests.aShortBufferIsSilence") {
+            let analysis = AudioAnalysis()
+            defer { analysis.stop() }
+            analysis.setAnchor(playing())
+            analysis.start()
+            analysis.renderForTest([Float](repeating: 0.5, count: 64), at: 0, offline: true, frames: 2_048)
+            analysis.wait(for: .drained)
+            try check(analysis.latest()?.peakDb == -120, "The tap read past the end of a buffer.")
+        },
         Case("AudioAnalysisTests.liveDropsOnContention") {
             let analysis = AudioAnalysis()
             analysis.start()

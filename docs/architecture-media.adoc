@@ -538,7 +538,9 @@ The notification, called before and after each render, takes only the
 post-render call of bus 0 with a valid sample time, and copies the buffer
 list's channels (read directly, not through the CoreAudio overlay's
 wrapper) into a ring of 32 preallocated slots of up to 8192 frames and 2
-channels. A live notification receives a pointer to `RenderState`. It
+channels. A buffer that is shorter than its frames counts as silence. A live
+notification receives the address of a `RenderGate` and the number of its
+registration. It
 never retains the analysis object. It tries the ring's mutex once. If the
 worker holds it, the notification increments an atomic count of missed
 buffers and returns. When the ring fills, the next chunk overwrites its
@@ -571,9 +573,14 @@ no click is lost and none arrives later. The run's buffers go when its thread
 exits, or when the last callback that might still signal it has left, and
 never on the render thread. The next start shares none of them, only the FFT setup and the
 Hann window, which nothing writes. The notification stays registered on the
-same EQ until the engine stops, and the host then removes it. Its context, the
-render state, stays allocated until the session and the last run are gone and
-no callback is left in it.
+same EQ until the engine stops, and the host then removes it.
+Apple doesn't document that either step waits for a callback that is just
+starting, so that callback can come after its analysis has gone. It enters
+through the `RenderGate`, which is never freed. The callback counts itself first and then compares its
+registration's number with the one that the gate admits. The render state behind
+the gate is freed once the gate is closed and no callback is inside. The next
+analysis uses the gate again under a new number, so there are only as many gates
+as there were analyses at the same time.
 Publication:: The status and the snapshot for now are emitted on timers at
 the smallest interval their subscribers asked for, only while playing, and
 on every transport change. A native consumer samples the history directly

@@ -107,30 +107,73 @@ final class AudioAnalysis: @unchecked Sendable {
         var captureLatency: Double = 0
     }
 
-    private struct RenderState: ~Copyable {
-        let ring = Mutex(Ring())
-        let busy = Atomic<Int64>(0)
-        let enabled = Atomic<Bool>(false)
-        let callbacks = Atomic<Int>(0)
+    /// The way in for the render callbacks of one analysis. Nothing promises
+    /// that a stopped engine or a removed tap waits for a callback that has yet
+    /// to enter. So a gate is never freed: a later analysis uses it again, and
+    /// there are as many as there ever were analyses at once.
+    private struct RenderGate: ~Copyable {
+        /// A gate starts at a multiple of this. The rest of a callback's
+        /// context is the number of its registration, from 1.
+        static let alignment = 1024
+        private static let unused = Mutex<[UInt]>([])
 
-        /// Run `body` once no render callback is inside, now if none is.
+        let callbacks = Atomic<Int>(0)
+        /// The registration whose callbacks may enter, or zero.
+        let open = Atomic<Int>(0)
+        /// Only the main thread changes it.
+        private(set) var registration = 0
+        /// Read only by a callback that may enter.
+        private(set) var state: UnsafeMutablePointer<RenderState>?
+
+        /// Callbacks of every registration before this one stay out.
+        mutating func register() { registration = registration % (Self.alignment - 1) + 1 }
+
+        static func take(_ state: UnsafeMutablePointer<RenderState>) -> UnsafeMutablePointer<RenderGate> {
+            let gate: UnsafeMutablePointer<RenderGate>
+            if let address = unused.withLock({ $0.popLast() }), let used = UnsafeMutablePointer<RenderGate>(bitPattern: address) {
+                gate = used
+            } else {
+                gate = UnsafeMutableRawPointer.allocate(byteCount: MemoryLayout<RenderGate>.size, alignment: alignment)
+                    .bindMemory(to: RenderGate.self, capacity: 1)
+                gate.initialize(to: RenderGate())
+            }
+            gate.pointee.register()
+            gate.pointee.state = state
+            return gate
+        }
+
+        /// Run `body` once no render callback is inside, now if none is. The
+        /// gate is closed, so no other can enter. A callback counts itself
+        /// before it looks whether the gate is open, and this looks at the
+        /// count after the gate was closed: one of the two sees the other.
         static func whenQuiet(_ address: UInt, _ body: @escaping @Sendable () -> Void) {
-            guard let state = UnsafeMutablePointer<RenderState>(bitPattern: address) else { return }
-            guard state.pointee.callbacks.load(ordering: .acquiring) == 0 else {
+            guard let gate = UnsafeMutablePointer<RenderGate>(bitPattern: address) else { return }
+            guard gate.pointee.callbacks.load(ordering: .sequentiallyConsistent) == 0 else {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) { whenQuiet(address, body) }
                 return
             }
             body()
         }
 
-        /// The tap is gone by now, so no callback can enter.
-        static func free(_ address: UInt) {
+        /// Free the state behind the closed gate, and keep the gate for the next.
+        static func retire(_ address: UInt) {
             whenQuiet(address) {
-                guard let state = UnsafeMutablePointer<RenderState>(bitPattern: address) else { return }
-                state.deinitialize(count: 1)
-                state.deallocate()
+                guard let gate = UnsafeMutablePointer<RenderGate>(bitPattern: address) else { return }
+                gate.pointee.state?.deinitialize(count: 1)
+                gate.pointee.state?.deallocate()
+                gate.pointee.state = nil
+                unused.withLock { $0.append(address) }
             }
         }
+
+        #if HOST_TEST
+        static func isUnused(_ address: UInt) -> Bool { unused.withLock { $0.contains(address) } }
+        #endif
+    }
+
+    private struct RenderState: ~Copyable {
+        let ring = Mutex(Ring())
+        let busy = Atomic<Int64>(0)
     }
 
     /// Only value fields and raw, preallocated storage are reachable from
@@ -208,6 +251,7 @@ final class AudioAnalysis: @unchecked Sendable {
             let stride = interleaved ? Int(buffers[0].mNumberChannels) : 1
             let channels = min(interleaved ? stride : lists, tapChannels, AudioAnalysis.maxChannels)
             guard channels > 0 else { return nil }
+            let bytes = frames * stride * MemoryLayout<Float>.stride
             let captureHost = captureLatency == nil ? 0 : host
             let latency = captureLatency ?? 0
             var offset = skip
@@ -231,7 +275,9 @@ final class AudioAnalysis: @unchecked Sendable {
                                     bufferOffset: bufferOffset, captureLatency: latency)
                 for c in 0..<channels {
                     let to = slotData + (index * AudioAnalysis.maxChannels + c) * AudioAnalysis.slotFrames
-                    guard let raw = buffers[interleaved ? 0 : c].mData else { to.update(repeating: 0, count: n); continue }
+                    let buffer = buffers[interleaved ? 0 : c]
+                    // A buffer without its samples is silence.
+                    guard let raw = buffer.mData, Int(buffer.mDataByteSize) >= bytes else { to.update(repeating: 0, count: n); continue }
                     let from = raw.assumingMemoryBound(to: Float.self)
                     if interleaved {
                         for i in 0..<n { to[i] = from[(offset + i) * stride + c] }
@@ -279,6 +325,7 @@ final class AudioAnalysis: @unchecked Sendable {
     /// frees it. The FFT setup and the window are only read.
     private final class Shared: @unchecked Sendable {
         let render: UnsafeMutablePointer<RenderState>
+        let gate: UnsafeMutablePointer<RenderGate>
         let history = Mutex(History())
         let clicks = Mutex(Clicks())
         let fft: FFTSetup
@@ -296,6 +343,7 @@ final class AudioAnalysis: @unchecked Sendable {
         init() {
             render = .allocate(capacity: 1)
             render.initialize(to: RenderState())
+            gate = RenderGate.take(render)
             guard let setup = vDSP_create_fftsetup(AudioAnalysis.log2n, FFTRadix(kFFTRadix2)) else { fatal("audio analysis: cannot create the FFT setup") }
             fft = setup
             vDSP_hann_window(hann, vDSP_Length(window), Int32(vDSP_HANN_DENORM))
@@ -304,7 +352,7 @@ final class AudioAnalysis: @unchecked Sendable {
         deinit {
             vDSP_destroy_fftsetup(fft)
             hann.deallocate()
-            RenderState.free(UInt(bitPattern: render))
+            RenderGate.retire(UInt(bitPattern: gate))
         }
 
         /// Find the clicks in the run's chunk, if nobody has yet. The run does
@@ -336,6 +384,9 @@ final class AudioAnalysis: @unchecked Sendable {
 
     private let shared: Shared
     private var render: UnsafeMutablePointer<RenderState> { shared.render }
+    private var gate: UnsafeMutablePointer<RenderGate> { shared.gate }
+    /// What the current registration's callbacks receive.
+    private var context: UnsafeMutableRawPointer { UnsafeMutableRawPointer(gate) + gate.pointee.registration }
     private struct History: Sendable {
         /// The run whose windows are wanted, or zero.
         var run: UInt64 = 0
@@ -399,7 +450,7 @@ final class AudioAnalysis: @unchecked Sendable {
         thread.name = "roc-native-macos.audio-analysis"
         thread.qualityOfService = .userInitiated
         thread.start()
-        render.pointee.enabled.store(true, ordering: .releasing)
+        gate.pointee.open.store(gate.pointee.registration, ordering: .sequentiallyConsistent)
     }
 
     /// End the run without waiting for it. A window it still measures is
@@ -408,7 +459,7 @@ final class AudioAnalysis: @unchecked Sendable {
         guard let run else { return }
         // The graph can keep playing with no consumers. Leave its original
         // notification and context in place, inert until the next start.
-        render.pointee.enabled.store(false, ordering: .releasing)
+        gate.pointee.open.store(0, ordering: .sequentiallyConsistent)
         render.pointee.ring.withLock { ring in
             ring.run = nil
             ring.waiting = false
@@ -421,7 +472,7 @@ final class AudioAnalysis: @unchecked Sendable {
         shared.findClicks(in: run)
         // A callback may still hold the run to signal it. Keep it until that
         // has left, so that the render thread never frees one.
-        RenderState.whenQuiet(UInt(bitPattern: render)) { [shared] in withExtendedLifetime((shared, run)) {} }
+        RenderGate.whenQuiet(UInt(bitPattern: gate)) { [shared] in withExtendedLifetime((shared, run)) {} }
         shared.history.withLock { view in
             view.run = 0
             view.snapshots.removeAll(keepingCapacity: true)
@@ -543,19 +594,19 @@ final class AudioAnalysis: @unchecked Sendable {
         if let (current, _) = registration { return current == unit }
         render.pointee.ring.withLock { $0.tapChannels = channels }
         let callback = offline ? Self.offlineNotify : Self.notify
-        guard AudioUnitAddRenderNotify(unit, callback, render) == 0 else { return false }
+        gate.pointee.register()
+        guard AudioUnitAddRenderNotify(unit, callback, context) == 0 else { return false }
         registration = (unit, callback)
         render.pointee.ring.withLock { $0.attached = true }
         return true
     }
 
-    /// The stopped engine is the render barrier, so removal follows it. The
-    /// context stays allocated until its last callback has left.
+    /// A callback that is on its way when this returns finds the gate closed.
     @MainActor func stopGraph(_ stopEngine: () -> Void) {
         stop()
         stopEngine()
         guard let (unit, callback) = registration else { return }
-        guard AudioUnitRemoveRenderNotify(unit, callback, render) == 0 else {
+        guard AudioUnitRemoveRenderNotify(unit, callback, context) == 0 else {
             fatal("audio: could not remove the measuring tap from the EQ's audio unit")
         }
         registration = nil
@@ -578,10 +629,14 @@ final class AudioAnalysis: @unchecked Sendable {
         _ stamp: UnsafePointer<AudioTimeStamp>, _ bus: UInt32, _ frames: UInt32,
         _ data: UnsafeMutablePointer<AudioBufferList>?, offline: Bool
     ) -> OSStatus {
-        let state = refcon.assumingMemoryBound(to: RenderState.self)
-        guard state.pointee.enabled.load(ordering: .acquiring) else { return 0 }
-        state.pointee.callbacks.wrappingAdd(1, ordering: .acquiringAndReleasing)
-        defer { state.pointee.callbacks.wrappingSubtract(1, ordering: .releasing) }
+        #if HOST_TEST
+        beforeEntry.withLock { $0.take() }?()
+        #endif
+        let registration = Int(bitPattern: refcon) & (RenderGate.alignment - 1)
+        let gate = (refcon - registration).assumingMemoryBound(to: RenderGate.self)
+        gate.pointee.callbacks.wrappingAdd(1, ordering: .sequentiallyConsistent)
+        defer { gate.pointee.callbacks.wrappingSubtract(1, ordering: .releasing) }
+        guard gate.pointee.open.load(ordering: .sequentiallyConsistent) == registration, let state = gate.pointee.state else { return 0 }
         let action = flags.pointee.rawValue
         let time = stamp.pointee.mFlags.rawValue
         guard action & AudioUnitRenderActionFlags.unitRenderAction_PostRender.rawValue != 0,
@@ -611,11 +666,24 @@ final class AudioAnalysis: @unchecked Sendable {
     }
 
     #if HOST_TEST
-    var renderingForTest: Bool { render.pointee.callbacks.load(ordering: .acquiring) > 0 }
-    var enabledForTest: Bool { render.pointee.enabled.load(ordering: .acquiring) }
+    var renderingForTest: Bool { gate.pointee.callbacks.load(ordering: .acquiring) > 0 }
+    var enabledForTest: Bool { gate.pointee.open.load(ordering: .acquiring) != 0 }
+    var contextForTest: UInt { UInt(bitPattern: context) }
+    var gateForTest: UInt { UInt(bitPattern: gate) }
+    static func isUnusedForTest(gate: UInt) -> Bool { RenderGate.isUnused(gate) }
+
+    /// Runs once, in the next callback, before it touches its context.
+    private static let beforeEntry = Mutex<(@Sendable () -> Void)?>(nil)
+    static func holdEntryForTest(_ body: @escaping @Sendable () -> Void) { beforeEntry.withLock { $0 = body } }
 
     /// Exercise the actual callbacks with a synthetic buffer and no device.
-    func renderForTest(_ samples: [Float], at: Int64, offline: Bool, host: UInt64 = 42) {
+    func renderForTest(_ samples: [Float], at: Int64, offline: Bool, host: UInt64 = 42, frames: Int? = nil) {
+        Self.renderForTest(samples, at: at, offline: offline, host: host, frames: frames, context: contextForTest)
+    }
+
+    /// Without the analysis, which can go while the callback runs.
+    static func renderForTest(_ samples: [Float], at: Int64, offline: Bool, host: UInt64 = 42, frames: Int? = nil, context: UInt) {
+        guard let refcon = UnsafeMutableRawPointer(bitPattern: context) else { return }
         var stamp = AudioTimeStamp()
         stamp.mFlags = [.sampleTimeValid, .hostTimeValid]
         stamp.mSampleTime = Double(at)
@@ -625,7 +693,7 @@ final class AudioAnalysis: @unchecked Sendable {
             let buffer = AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(bytes.count), mData: UnsafeMutableRawPointer(mutating: bytes.baseAddress))
             var data = AudioBufferList(mNumberBuffers: 1, mBuffers: buffer)
             let callback = offline ? Self.offlineNotify : Self.notify
-            _ = callback(render, &flags, &stamp, 0, UInt32(samples.count), &data)
+            _ = callback(refcon, &flags, &stamp, 0, UInt32(frames ?? samples.count), &data)
         }
     }
 
