@@ -12,20 +12,16 @@ enum WaitingInputTests {
     static let cases: [Case] = parts + sequences + searches
 
     private static let parts: [Case] = [
-        Case("WaitingInputTests.keyOfAWindowThatClosed", process: .own) { try keyOfAWindowThatClosed() },
+        Case("WaitingInputTests.keyOfAWindowThatClosed") { try keyOfAWindowThatClosed() },
         Case("WaitingInputTests.keyBeforeAnAlertThatThePersonUses", process: .own) { try withWorld { try $0.useAnAlert() } },
         Case("WaitingInputTests.keyThatRemovesAnOpenLabel", process: .own) { try withWorld { try $0.removeAnOpenLabel() } },
-        Case("WaitingInputTests.partsThatTakeTheFocusInAList", process: .own) { try compareFocus(in: .list) },
-        Case("WaitingInputTests.partsThatTakeTheFocusInAnOutline", process: .own) { try compareFocus(in: .outline) },
-        Case("WaitingInputTests.partsThatTakeTheFocusInTiles", process: .own) { try compareFocus(in: .tiles) },
-        Case("WaitingInputTests.partsThatTakeTheFocusInAText", process: .own) { try compareFocus(in: .text) },
-        Case("WaitingInputTests.sheetOpenedByAKey", process: .own) { try compare(sheets[0]) },
-        Case("WaitingInputTests.sheetOpenedByAClick", process: .own) { try compare(sheets[1]) },
-        Case("WaitingInputTests.alertOpenedByAKey", process: .own) { try compare(alerts[0]) },
-        Case("WaitingInputTests.alertOpenedByAClick", process: .own) { try compare(alerts[1]) },
+        Case("WaitingInputTests.partsThatTakeTheFocusInAList") { try compareFocus(in: .list) },
+        Case("WaitingInputTests.partsThatTakeTheFocusInAnOutline") { try compareFocus(in: .outline) },
+        Case("WaitingInputTests.partsThatTakeTheFocusInTiles") { try compareFocus(in: .tiles) },
+        Case("WaitingInputTests.partsThatTakeTheFocusInAText") { try compareFocus(in: .text) },
     ]
 
-    /// Each sequence has a process, and so its limits, of its own.
+    /// Each sequence has windows, and so its limits, of its own.
     private static let groups: [(name: String, sequences: [[Step]])] = [
         ("focusMovesBetweenLists", lists),
         ("focusIsThereAlready", places),
@@ -33,7 +29,6 @@ enum WaitingInputTests {
         ("answersThatAreReady", answers),
         ("pressesWithoutFocus", presses),
         ("editsAroundThePlace", edits),
-        ("keysRightAfterAClick", quick),
         ("keysForTheWindowInFront", front),
         ("keysBeforeInputInTheOtherWindow", crossing),
         ("keysBeforeALabelOpens", labels),
@@ -42,12 +37,24 @@ enum WaitingInputTests {
         ("otherWindowsHaveTheKeyboard", windows),
         ("anotherWindowWaitsForNothing", others),
     ]
+    /// These open a sheet or an alert. AppKit takes a quarter of a second to move
+    /// one, whatever a test asks for, so other cases run in the meantime.
+    private static let panels: [(name: String, sequences: [[Step]])] = [
+        ("sheets", sheets),
+        ("alerts", alerts),
+        ("keysRightAfterAClick", quick),
+        ("keysForThePanelInFront", panelsInFront),
+        ("keysBeforeALabelAndASheet", labelsAndSheets),
+    ]
     private static var sequences: [Case] {
-        groups.flatMap { name, sequences in
-            sequences.enumerated().map { index, steps in
-                Case("WaitingInputTests.\(name)\(index + 1)", process: .own) { try compare(steps) }
+        func cases(of groups: [(name: String, sequences: [[Step]])], in process: OwnProcess?) -> [Case] {
+            groups.flatMap { name, sequences in
+                sequences.enumerated().map { index, steps in
+                    Case("WaitingInputTests.\(name)\(index + 1)", process: process) { try compare(steps) }
+                }
             }
         }
+        return cases(of: groups, in: nil) + cases(of: panels, in: .own)
     }
 
     /// The person can edit a label in each document window. The other one has tokens
@@ -185,15 +192,17 @@ enum WaitingInputTests {
         [.click(.other, 3), .arrive(.other), .letter],
     ]
     private static let front: [[Step]] = [
-        // The click closes the sheet, and the key is for the window below.
-        [.click(.other, 3), .load(.other), .ok, .atOnce, .backspace],
-        // Return closes an alert. What the person types in the popover later stays there.
-        [.click(.other, 2), .load(.other), .enter, .atOnce, .enter, .click(.inner, 2), .backspace],
         // The app brings the other window to the front, where a click waits too.
         [.click(.second, 3), .click(.first, 3), .arrive(.first), .backspace],
         [.click(.second, 3), .click(.first, 3), .backspace],
         // The person has clicked there before the app does it.
         [.click(.first, 3), .tab, .menu(.last)],
+    ]
+    private static let panelsInFront: [[Step]] = [
+        // The click closes the sheet, and the key is for the window below.
+        [.click(.other, 3), .load(.other), .ok, .atOnce, .backspace],
+        // Return closes an alert. What the person types in the popover later stays there.
+        [.click(.other, 2), .load(.other), .enter, .atOnce, .enter, .click(.inner, 2), .backspace],
         // A command of the app is there over an alert too.
         [.click(.second, 2), .arrive(.second), .command],
         [.click(.second, 2), .command],
@@ -220,9 +229,12 @@ enum WaitingInputTests {
         // The person goes on in the other window, and that ends the edit in its order.
         [.click(.first, 2), .place(.label), .letter, .click(.second, 3)],
         [.click(.first, 2), .compose(.last), .place(.label), .letter, .place(.tags)],
-        // An older key that does something ends no edit that began after it.
-        [.click(.first, 2), .enter, .place(.name, "C"), .letter],
+        // An older command that does something ends no edit that began after it.
         [.click(.first, 2), .menu(.popover), .place(.name), .letter],
+    ]
+    private static let labelsAndSheets: [[Step]] = [
+        // An older key that opens a sheet ends no edit that began after it.
+        [.click(.first, 2), .enter, .place(.name, "C"), .letter],
         [.click(.first, 2), .enter, .compose(.last)],
     ]
     private static let windows: [[Step]] = [
@@ -237,12 +249,12 @@ enum WaitingInputTests {
     /// builds with a sanitizer, and only those search long.
     private static var searches: [Case] {
         #if HOST_TEST_SANITIZED
-        let seeds: [UInt64] = [0x5EED], count = 50
+        let seeds: [UInt64] = [0x5EED], count = 50, process: OwnProcess? = .own
         #else
-        let seeds: [UInt64] = [0x5EED, 0x5EEE, 0x5EEF, 0x5EF0, 0x5EF2], count = 1
+        let seeds: [UInt64] = [0x5EED, 0x5EEE, 0x5EEF, 0x5EF0, 0x5EF2], count = 1, process: OwnProcess? = nil
         #endif
         return seeds.enumerated().map { index, seed in
-            Case("WaitingInputTests.randomSequences\(index + 1)", process: .own) { try search(count, from: seed) }
+            Case("WaitingInputTests.randomSequences\(index + 1)", process: process) { try search(count, from: seed) }
         }
     }
 
@@ -283,8 +295,12 @@ enum WaitingInputTests {
     private static func withWorld(_ body: (World) throws -> Void) throws {
         let app = try require(KeyWindowApplication.shared as? KeyWindowApplication, "Expected the application of the tests.")
         let delegate = AppDelegate(spec: nil, reloadMode: nil)
+        let menus = (app.mainMenu, app.servicesMenu, app.windowsMenu)
         app.delegate = delegate
-        defer { app.delegate = nil }
+        defer {
+            app.delegate = nil
+            (app.mainMenu, app.servicesMenu, app.windowsMenu) = menus
+        }
         Menus.buildStandardBar(delegate: delegate)
         try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
             delegate.host = host
@@ -561,8 +577,6 @@ enum WaitingInputTests {
 
         init(_ host: Host, _ app: KeyWindowApplication) throws {
             (self.host, self.app) = (host, app)
-            // Sheets move in this time. The case has a process of its own.
-            UserDefaults.standard.register(defaults: ["NSWindowResizeTime": 0.001])
             AlertTests.answer = { [unowned self] in answer($0) }
             var batch: [UInt8] = [0, 25, 1] + AlertTests.elem("ui-windows", 1, in: 0)
             for window in [Self.first, Self.second] {
@@ -591,7 +605,7 @@ enum WaitingInputTests {
             app.mainMenu?.addItem(item)
             // AppKit selects a row in a popover only while its window is key.
             app.testPopover = try popoverWindow()
-            _ = NSWindow.asksTheTest
+            NSWindow.switchWhoSaysWhatIsKey()
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [unowned self] _ in
                 do { try press?() } catch { problem = error }
                 return nil
@@ -765,6 +779,8 @@ enum WaitingInputTests {
 
         func end() {
             if let monitor { NSEvent.removeMonitor(monitor) }
+            NSWindow.switchWhoSaysWhatIsKey()
+            app.testPopover = nil
             for owner in host.documentWindows { owner.window.orderOut(nil) }
         }
 
@@ -1070,12 +1086,12 @@ enum WaitingInputTests {
 }
 
 extension NSWindow {
-    /// Only for a case with a process of its own.
-    fileprivate static let asksTheTest: Void = {
+    /// The test answers for the windows, and after a second call AppKit does again.
+    fileprivate static func switchWhoSaysWhatIsKey() {
         guard let real = class_getInstanceMethod(NSWindow.self, #selector(getter: NSWindow.isKeyWindow)),
               let test = class_getInstanceMethod(NSWindow.self, #selector(NSWindow.isKeyInTheTest)) else { return }
         method_exchangeImplementations(real, test)
-    }()
+    }
 
     @objc fileprivate func isKeyInTheTest() -> Bool {
         let app = NSApp as? KeyWindowApplication

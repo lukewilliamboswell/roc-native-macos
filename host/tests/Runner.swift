@@ -111,6 +111,9 @@ enum Runner {
     }
 
     private static func run(_ share: Share, of cases: [Case]) -> Bool {
+        // The app has a class of its own for this too. The first case that made a
+        // window would choose AppKit's for all cases of the process.
+        _ = KeyWindowApplication.shared
         let limit = CaseLimit()
         limit.start("The text services of AppKit, before the first case,")
         startTextServices()
