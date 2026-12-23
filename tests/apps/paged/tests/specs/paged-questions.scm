@@ -15,7 +15,7 @@
     (mark-metrics)
     (hold-answers)
     (select (list-row 4) :shift)
-    (expect-allocations-at-most :dev 509)
+    (expect-allocations-at-most :dev 508)
     (await-work)
     (expect-visible (text "3 selected"))
     (click (button "Reverse"))
