@@ -73,6 +73,8 @@ roc ../../cli/main.roc observe .macos/specs/list@1000/observatory.db \
 | `timers` | running intervals
 | `inserts` | rows put into a table one at a time
 | `menus` | items of a menu, of the standard File menu, and of a menu whose items have keys
+| `shortcuts` | shortcuts, spread over four windows
+| `keymaps` | shortcuts of one chord whose keymaps all change
 | `wasteful` | nothing. It repeats writes on purpose, and the work sentry must say so (`tests/specs/sentry/`)
 |===
 
@@ -134,6 +136,10 @@ that will remove it.
   the lists behind a menu double their capacity. Below 16 items they keep their
   smallest one, so 12, 48 and 192 read as growth in `Toggle`, although the
   bytes for each added item level off.
+* `shortcuts` goes to 4,096 so that a walk over all of them shows, and no window
+  has so many. They are there from the start, because no app mounts thousands
+  in one turn, and `Open` mounts 32 among them. A window has more shortcuts than
+  there are chords, so most of its chords have several.
 
 == Add a scenario
 

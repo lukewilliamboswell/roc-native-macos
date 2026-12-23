@@ -167,7 +167,7 @@ extension Host {
     func setAttr(_ n: Node, _ name: String, _ value: String?, record: Bool = true) {
         if record { recordNodeWrite(n) }
         if let value { n.attrs[name] = value } else { n.attrs.removeValue(forKey: name) }
-        if name == "keymap-down", documentKeys.contains(where: { $0 === n }) { documentKeyChanged(n) }
+        if name == "keymap-down" || name == "keymap-up" { documentKeys.changed(n, asksMenu: name == "keymap-down") }
         LayoutCounts.charging(window(of: n)) { writeAttr(n, name, value, record: record) }
     }
 

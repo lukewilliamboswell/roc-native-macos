@@ -95,6 +95,7 @@ view = |config| match config.scenario {
 			Ui.empty,
 		),
 	])
+	Shortcuts => Ui.windows([bench_window(config), shortcut_window(1, config.size), shortcut_window(2, config.size), shortcut_window(3, config.size)])
 	_ => bench_window(config)
 }
 
@@ -228,6 +229,16 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	Memory(limit) => memory(limit, size)
 	Timers => timers()
 	Menus => menus(size)
+	Shortcuts => Ui.vstack(
+		{ spacing: 4 },
+		[
+			window_shortcuts(0, size),
+			Engine.when(cells.page.open.signal(), few_shortcuts, Ui.empty),
+			choice_text(),
+			rows(|key, item| Ui.text(item_label(key, item), {})),
+		],
+	)
+	Keymaps => keymaps(size)
 	Files => held_files(size)
 	StoreFile => stored_file(size)
 	StoreMany => stored_files(size)
@@ -272,18 +283,78 @@ menus = |size| {
 		{ spacing: 4 },
 		[
 			Engine.when(cells.page.shown.signal(), bar, Ui.empty),
-			Ui.text(
-				cells.page.selected.signal().map(
-					|choice| match choice {
-						Nobody => "None chosen"
-						Picked(id) => "Chose ${id.to_str()}"
-					},
-				),
-				{},
-			),
+			choice_text(),
 		],
 	)
 }
+
+choice_text = || Ui.text(
+	cells.page.selected.signal().map(
+		|choice| match choice {
+			Nobody => "None chosen"
+			Picked(id) => "Chose ${id.to_str()}"
+		},
+	),
+	{},
+)
+
+# --------------------------------------------------------------- shortcuts
+
+## A quarter of the shortcuts. Each window has the same chords, and the item
+## that a shortcut picks says which window heard it.
+window_shortcuts : U64, U64 -> Elem(Engine.StoreRoot(_))
+window_shortcuts = |place, size| {
+	count = size // 4
+	shortcuts = (0.U64).until(count).fold(
+		List.with_capacity(count),
+		|all, index| all.append(Ui.shortcut([Bench.shortcut_chord(index)], { on_key: Engine.does([cells.page.selected.set(Picked(place * 10000 + index))]) })),
+	)
+	Ui.vstack({ spacing: 0 }, shortcuts)
+}
+
+## 32 more shortcuts. The first has a chord that no other has.
+few_shortcuts : () -> Elem(Engine.StoreRoot(_))
+few_shortcuts = || {
+	others = (1.U64).until(32).fold(
+		[],
+		|all, index| all.append(Ui.shortcut([Bench.shortcut_chord(index)], { on_key: Engine.does([cells.page.selected.set(Picked(90000 + index))]) })),
+	)
+	Ui.vstack({ spacing: 0 }, others.prepend(Ui.shortcut([Ui.control("a")], { on_key: Engine.does([cells.page.selected.set(Nobody)]) })))
+}
+
+## Every shortcut has the same chord, and Change all writes each keymap. In turn
+## they prevent what the key does otherwise, or leave it. The last one hears.
+keymaps : U64 -> Elem(Engine.StoreRoot(_))
+keymaps = |size| {
+	chords = [Ui.control("b")]
+	written = cells.page.round.signal().map(|round| if (round % 2 == 0) Engine.Keymap.prevent(chords) else Engine.Keymap.keep(chords))
+	shortcuts = (0.U64).until(size).fold(
+		List.with_capacity(size),
+		|all, index| all.append(
+			Engine.element(
+				"ui-shortcut",
+				[
+					Engine.on_document_key(
+						{ keymap: written },
+						Engine.does([cells.page.selected.set(Picked(size - 1 - index))]),
+					),
+				],
+				[],
+			),
+		),
+	)
+	Ui.vstack({ spacing: 4 }, [Ui.vstack({ spacing: 0 }, shortcuts), choice_text(), rows(|key, item| Ui.text(item_label(key, item), {}))])
+}
+
+shortcut_window : U64, U64 -> Elem(Engine.StoreRoot(_))
+shortcut_window = |place, size| Ui.window(
+	{
+		title: Engine.const(Title("Window ${place.to_str()}")),
+		startup: { size: Size({ width: 320, height: 200 }) },
+		close: Handle(Engine.handle_by(Engine.const({}), |_, _| [])),
+	},
+	window_shortcuts(place, size),
+)
 
 # ------------------------------------------------------------------- lists
 

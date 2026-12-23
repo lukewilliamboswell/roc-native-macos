@@ -1894,8 +1894,11 @@ command. The app then warns you, its author, once on standard error, as in
 `the shortcut "cmd+h" runs the standard menu item "Hide Music", so choose
 another key.` For a menu item the sentence starts with `the key "cmd+h" of the
 menu item`, or says that macOS removed or changed the key. A spec fails with
-the same sentence until you choose another key. If the key is one that a person gave to another menu item in
-System Settings, their choice wins and nobody gets a warning: neither you nor
+the same sentence until you choose another key. If the item only becomes
+available later, as Show Toolbar does with a toolbar, the warning for a
+`Ui.shortcut` comes when somebody presses the key. It does not fail a spec by
+itself. If the key is one that a person gave to another menu item in System
+Settings, their choice wins and nobody gets a warning: neither you nor
 they have made a mistake.
 
 Use `Ui.shortcut([Ui.command_key("n")], { on_key: Engine.handle(|_key| ...) })`
@@ -1903,7 +1906,8 @@ for a key outside the menu bar. A shortcut that hears the key prevents its
 default action. Key names follow the DOM (`Enter, Escape, ArrowUp`, …).
 
 An app can have any number of `Ui.shortcut` elements, and each window hears only
-its own. One element also takes several chords: compare the payload's `heard`
+its own. When two in a window have the same chord, only the one that came last
+hears it. One element also takes several chords: compare the payload's `heard`
 with each chord.
 
 Use `Ui.command_key("l")` for a chord that should work even while someone is

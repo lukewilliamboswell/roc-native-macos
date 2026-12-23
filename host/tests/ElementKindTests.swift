@@ -978,7 +978,7 @@ enum ElementKindTests {
             listen.append(4)
             Wire.putU32(&listen, 16)
             host.apply(listen, layout: false)
-            return view.isHidden && host.documentKeys.contains { $0 === node }
+            return view.isHidden && host.documentKeys.contains(node)
         },
     ]
 
@@ -1115,7 +1115,7 @@ enum ElementKindTests {
                           "Removing a tooltip retained help on its former view.")
             }
         case "ui-shortcut":
-            return { try check(!host.documentKeys.contains { $0 === node }, "Removal retained the document shortcut.") }
+            return { try check(!host.documentKeys.contains(node), "Removal retained the document shortcut.") }
         case "ui-menu-bar":
             return { try check(host.menuMirror.activeBar == nil, "Removal retained the active menu bar.") }
         case "ui-menu", "ui-menu-item", "ui-menu-separator":

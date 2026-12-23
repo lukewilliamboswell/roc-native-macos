@@ -126,7 +126,7 @@ enum KeyDispatchModelTests {
             document.append(binding)
             let shortcut = shortcuts[binding.node]
             attach(binding, to: shortcut, document: true)
-            host.documentKeys.append(shortcut)
+            host.documentKeys.mounted(shortcut, asksMenu: true)
         }
 
         private func attach(_ binding: Binding, to node: Node, document: Bool) {
@@ -321,8 +321,8 @@ enum KeyDispatchModelTests {
                 try run.performKey(0)
                 try check(run.delivery == .menu && run.actions.received == [0] && run.engineReceipts.isEmpty,
                           "The menu and document shortcut both heard Command-N.")
-                let shadow = Menus.shadowingItem(in: run.menu, entries: Keymap(run.document[0].keymap).entries,
-                                                 window: run.primary)
+                let shadow = Menus.KeyedItems(in: run.menu).shadowing(Keymap(run.document[0].keymap).entries,
+                                                                      window: run.primary)
                 try check(shadow?.0 === run.items[0], "A Primary chord did not report its matching menu item.")
             }
         },
@@ -500,6 +500,36 @@ enum KeyDispatchModelTests {
                     try check(run.host.key(key, menu: run.menu) === key && run.actions.received.isEmpty,
                               "The menu took a sheet key from its responder chain.")
                 }
+            }
+        },
+        Case("KeyDispatchModelTests.manyKeymapsOfOneChordChangeTogetherTest") {
+            try withReplay { run in
+                let keys = DocumentKeys(), owner = run.host.primaryWindow, size = 1024
+                let nodes = (0..<size).map { _ in
+                    let node = Node(.element("ui-shortcut"))
+                    node.attrs["keymap-down"] = "pa----P1:u"
+                    node.listeners["keydown"] = (1, 4, 16)
+                    keys.mounted(node, asksMenu: true)
+                    return node
+                }
+                keys.file { _ in owner }
+                try check(keys.takeVisits() == Int64(size), "Mounting \(size) shortcuts of one chord went over others.")
+                // The last ones first, so that the order of the writes does not help.
+                for node in nodes.reversed() {
+                    node.attrs["keymap-down"] = "ka----P1:u"
+                    keys.changed(node, asksMenu: true)
+                }
+                keys.file { _ in owner }
+                let visits = keys.takeVisits()
+                try check(visits <= Int64(5 * size), "Changing \(size) keymaps of one chord went over \(visits) shortcuts.")
+                var heard: [Node] = []
+                let chords = Keymap.chords(hearing: "u", code: "KeyU", flags: 8, down: true)
+                _ = owner.shortcuts.newest(of: chords) { order in
+                    if let node = keys[order]?.node { heard.append(node) }
+                    return false
+                }
+                try check(heard.map(ObjectIdentifier.init) == nodes.reversed().map(ObjectIdentifier.init),
+                          "The changed shortcuts are not in the order in which they were mounted.")
             }
         },
         Case("KeyDispatchModelTests.seededWalk") {

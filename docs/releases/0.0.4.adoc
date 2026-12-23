@@ -183,7 +183,9 @@ The default template is Music. It includes a README for the new app, a
 `keyboard` spec and a `demo` spec.
 
 An app can now mount any number of `Ui.shortcut` elements. It stopped with an
-error at the 33rd before, counted over all its windows.
+error at the 33rd before, counted over all its windows. The warning that a menu
+item takes the key of a shortcut now also comes when the menu item is the one
+that changed, and when the key is pressed.
 
 A menu item's key now reaches its item before a `Ui.shortcut` on the same
 chord. A `press` step with an unknown modifier fails when the spec is read.
@@ -670,6 +672,8 @@ xref:../lists.adoc#one-value-twice[Give a function each value once].
 Recordings count the readers that the engine went over in each turn, as
 `readers_tested` in `turns` and as the counter `readers-tested`, which
 `(expect-work …)` can bound. The version of a recording's tables is now 14.
+The counter `shortcut-visit` gives the shortcuts that the host went over to find
+those that hear a key.
 
 A drop or a pick always reaches the app. `refused` now also counts folders and
 files that cannot be read, and an event can carry refusals alone. Before, a

@@ -12,6 +12,7 @@
     (click (within (window "Window 8") (button "Open another")))
     (activate-window (window "Window 9"))
     (press "cmd+4" :heard true)
+    (expect-work (shortcut-visit = 1))
     (expect-visible (within (window "Window 1") (text "Heard: 4 in window 9")))
     (activate-window (window "Window 1"))
     (press "cmd+4" :heard true)

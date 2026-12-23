@@ -5,7 +5,7 @@ package enum WorkOp: Int, CaseIterable {
     case rocTurn, commandBytes, viewCreate, viewRemove, attrApply, refresh, arrange
     case layoutPass, constraintPass, sizeRequest, fittingSize, viewMeasure, textLayout, windowResize, listReload, listRowReload, rowMaterialize, menuItemInsert, displayForced
     case analysisWake, textDraw, inputIgnored
-    case fileOpen, fileRead, fileReadBytes, updateSent, updateGiven, updateWait, mainWake, wakeWithoutTurn, windowClose, queueVisit, readersTested, pictureDecode, requestBytes
+    case fileOpen, fileRead, fileReadBytes, updateSent, updateGiven, updateWait, mainWake, wakeWithoutTurn, windowClose, queueVisit, readersTested, pictureDecode, requestBytes, shortcutVisit
     case databaseStep, databasePrepare, databaseRow
 
     package var name: String {
@@ -45,6 +45,7 @@ package enum WorkOp: Int, CaseIterable {
         case .readersTested: "readers-tested"
         case .pictureDecode: "picture-decode"
         case .requestBytes: "request-bytes"
+        case .shortcutVisit: "shortcut-visit"
         case .databaseStep: "database-step"
         case .databasePrepare: "database-prepare"
         case .databaseRow: "database-row"
@@ -107,6 +108,9 @@ package struct WorkCounters {
     package var pictureDecode: Int64 = 0
     /// Bytes of the requests that the page sent to services, without their handles.
     package var requestBytes: Int64 = 0
+    /// Document key handlers that the host went over to mount or release one,
+    /// or to find those that hear a key (`ShortcutIndex`).
+    package var shortcutVisit: Int64 = 0
     /// Steps of SQLite's machine in the app's statements.
     package var databaseStep: Int64 = 0
     /// Statements of the app that SQLite compiled.
@@ -197,6 +201,7 @@ package struct WorkCounters {
             case .readersTested: readersTested
             case .pictureDecode: pictureDecode
             case .requestBytes: requestBytes
+            case .shortcutVisit: shortcutVisit
             case .databaseStep: databaseStep
             case .databasePrepare: databasePrepare
             case .databaseRow: databaseRow
@@ -239,6 +244,7 @@ package struct WorkCounters {
             case .readersTested: readersTested = newValue
             case .pictureDecode: pictureDecode = newValue
             case .requestBytes: requestBytes = newValue
+            case .shortcutVisit: shortcutVisit = newValue
             case .databaseStep: databaseStep = newValue
             case .databasePrepare: databasePrepare = newValue
             case .databaseRow: databaseRow = newValue

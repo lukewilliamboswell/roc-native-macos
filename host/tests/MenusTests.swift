@@ -347,6 +347,17 @@ enum MenusTests {
         }
         try check(receivedKeys == [6, 7], "The press did not skip the disabled app command.")
 
+        // An item that is enabled later takes the key of a shortcut, which only a press finds out.
+        let hidden = "The document shortcut \"cmd+e\" is shadowed by the menu item \"First Command\""
+        host.apply(commandBatch(AlertTests.elem("ui-shortcut", 8, in: 0), AlertTests.attr("keymap-down", "pa----P1:e", at: 8),
+                                listenForKey(at: 8, handler: 44, document: true), AlertTests.attr("keymap-down", "pa----P1:e", at: 6)))
+        _ = host.press("cmd+e")
+        try check(receivedKeys == [6, 7, 44] && !host.announcedKeyProblems.contains(hidden), "A disabled item took a key: \(receivedKeys)")
+        host.apply([0] + AlertTests.attr("enabled", "true", at: 6))
+        _ = host.press("cmd+e")
+        try check(receivedKeys == [6, 7, 44, 6] && host.announcedKeyProblems.contains(hidden),
+                  "No word of a shortcut under an item that was enabled: \(receivedKeys), \(host.announcedKeyProblems)")
+
         let native = try require(host.menuMirror.item(host.node(7)), "Missing declared command.")
         native.keyEquivalent = ""
         try check(host.menuMirror.dump().contains { $0.contains("(item \"Second Command\")") }
@@ -462,6 +473,15 @@ enum MenusTests {
         func expect(_ problems: [String], _ what: String) throws {
             try check(host.keyProblems == problems, "\(what): \(host.keyProblems)")
         }
+        func press(_ name: String, _ modifiers: NSEvent.ModifierFlags) throws -> Host.KeyDelivery {
+            let flags = Menus.keyFlags(modifiers), key = Keymap.specKey(name, flags: flags)
+            let event = try require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+                                                     windowNumber: window.windowNumber, context: nil, characters: key.characters,
+                                                     charactersIgnoringModifiers: key.ignoringModifiers, isARepeat: false,
+                                                     keyCode: key.keyCode ?? .max), "Could not create a key event.")
+            return host.routeKey(event, name: key.name, code: key.code, flags: flags, in: host.primaryWindow, from: window,
+                                 modal: false, menu: NSApp.mainMenu, using: SpecMenuCommands(window: window))
+        }
         let hide = "the shortcut \"cmd+h\" runs the standard menu item \(Host.quote("Hide \(Menus.appName)")), so choose another key"
         host.apply([0] + shortcut(1, "pa----P1:h"))
         try expect([hide], "A shortcut with the key of Hide")
@@ -480,7 +500,14 @@ enum MenusTests {
         // This window has a fixed size and no toolbar, so neither command is there.
         host.apply([0] + shortcut(2, "paC---P1:f") + shortcut(3, "pa-A--P1:t"))
         try expect([], "Shortcuts with the keys of Enter Full Screen and Show Toolbar")
-        host.apply([0] + AlertTests.remove(3) + AlertTests.elem("ui-toolbar", 4, in: 0))
+
+        // The command comes with the toolbar, and nothing asks about the shortcut until its key is pressed.
+        let toolbarKey = "the shortcut \"opt+cmd+t\" runs the standard menu item \"Hide Toolbar\", so choose another key"
+        host.apply([0] + AlertTests.elem("ui-toolbar", 4, in: 0))
+        try check(!host.announcedKeyProblems.contains(toolbarKey), "The toolbar's command was reported before its key was pressed.")
+        try check(try press("t", [.command, .option]) == .menu && host.announcedKeyProblems.contains(toolbarKey),
+                  "No word of a shortcut under the command of a new toolbar: \(host.announcedKeyProblems)")
+        host.apply([0] + AlertTests.remove(3))
         host.apply([0] + shortcut(3, "pa-A--P1:t"))
         try expect(["the shortcut \"opt+cmd+t\" runs the standard menu item \"Hide Toolbar\", so choose another key"],
                    "A shortcut with the key of the toolbar's command")
@@ -505,6 +532,25 @@ enum MenusTests {
                                 AlertTests.attr("keymap-down", "pa----P1:j", at: 8)))
         try check(try keys() == ["k", "j"], "Two items did not swap their keys in one batch: \(try keys())")
         try expect([], "Two items that swapped keys")
+
+        // A menu item can come to have the key of a shortcut, and let go of it.
+        host.apply([0] + shortcut(9, "pa----P1:u") + shortcut(10, "pa----P1:y"))
+        func shadowed(_ expected: [String], _ what: String) throws {
+            let found = host.shadowedShortcuts.sorted { $0.key < $1.key }.map(\.value)
+            try check(found == expected.map { "The document shortcut \($0)" }, "\(what): \(found)")
+        }
+        try shadowed([], "Shortcuts with keys of their own")
+        host.apply(commandBatch(AlertTests.attr("keymap-down", "pa----P1:u", at: 7)))
+        try shadowed(["\"cmd+u\" is shadowed by the menu item \"Find\""], "A menu item that took the key of a shortcut")
+        host.apply(commandBatch(AlertTests.elem("ui-menu-item", 11, in: 6), AlertTests.attr("title", "Again", at: 11),
+                                AlertTests.attr("keymap-down", "pa----P1:y", at: 11)))
+        try shadowed(["\"cmd+u\" is shadowed by the menu item \"Find\"", "\"cmd+y\" is shadowed by the menu item \"Again\""],
+                     "A new menu item with the key of a shortcut")
+        host.apply(commandBatch(AlertTests.remove(11)))
+        try shadowed(["\"cmd+u\" is shadowed by the menu item \"Find\""], "The second menu item left")
+        host.apply(commandBatch(AlertTests.attr("keymap-down", "pa----P1:k", at: 7)))
+        try shadowed([], "The first menu item with another key")
+
         try check(!window.isVisible, "The test showed its window.")
     }
 

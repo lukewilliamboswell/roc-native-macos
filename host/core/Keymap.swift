@@ -72,27 +72,96 @@ package struct Keymap {
     package func match(key: String, code: String, flags: UInt8, inText: Bool,
                shortcutScope: DocumentShortcutScope? = nil) -> (mods: UInt8, key: String, prevent: Bool, command: Bool)? {
         let composing = flags & 32 != 0
-        if !composing {
-            let candidates = entries.filter { entry in
-                (!entry.outside || !inText) && (shortcutScope == nil || entry.shortcutScope(inText: inText) == shortcutScope)
-            }
-            for e in candidates where Keymap.modsMatch(e, flags) && Keymap.keyMatches(e.key, key) {
-                return (e.mods, e.key, e.prevent, e.commandModifiers & 9 != 0 || shortcutScope == .afterResponder)
-            }
-            for e in candidates where Keymap.modsMatch(e, flags) && Keymap.physicalMatches(e.key, key, code) {
-                return (e.mods, e.key, e.prevent, e.commandModifiers & 9 != 0 || shortcutScope == .afterResponder)
-            }
+        if !composing, let e = entry(key: key, code: code, flags: flags, inText: inText, shortcutScope: shortcutScope) {
+            return (e.mods, e.key, e.prevent, e.commandModifiers & 9 != 0 || shortcutScope == .afterResponder)
         }
         if shortcutScope != .afterResponder, let outside = every, !(outside && inText) { return (flags & 15, key, false, false) }
         return nil
     }
 
+    /// The chord of this map that an event types, by its key before its position.
+    package func entry(key: String, code: String, flags: UInt8, inText: Bool,
+                       shortcutScope: DocumentShortcutScope? = nil) -> Entry? {
+        let candidates = entries.filter { entry in
+            Keymap.modsMatch(entry, flags) && (!entry.outside || !inText)
+                && (shortcutScope == nil || entry.shortcutScope(inText: inText) == shortcutScope)
+        }
+        return candidates.first { Keymap.keyMatches($0.key, key) } ?? candidates.first { Keymap.physicalMatches($0.key, key, code) }
+    }
+
+    /// Where a handler is filed, and where an event looks for it. Two chords
+    /// are equal when `keyMatches` or `physicalMatches` and `modsMatch` say
+    /// that one hears the other. `match` still decides.
+    package enum Chord: Hashable, Sendable {
+        case every(down: Bool)
+        case key(String, modifiers: UInt8, down: Bool)
+
+        fileprivate init(_ key: String, flags: UInt8, down: Bool) {
+            let name = asciiLetter(key).map { String(UnicodeScalar($0)) } ?? key
+            self = .key(name, modifiers: flags & modifierMask(of: key), down: down)
+        }
+    }
+
+    /// The chords that this map hears.
+    package func chords(down: Bool) -> Set<Chord> {
+        var found = Set(entries.lazy.filter { !$0.key.isEmpty }.map { Chord($0.key, flags: $0.commandModifiers, down: down) })
+        if every != nil { found.insert(.every(down: down)) }
+        return found
+    }
+
+    /// The chords under which a map can be filed that hears this event.
+    package static func chords(hearing key: String, code: String, flags: UInt8, down: Bool) -> [Chord] {
+        var found = [Chord(key, flags: flags, down: down), .every(down: down)]
+        if asciiLetter(key) == nil, asciiDigit(key) == nil {
+            for position in ["Key", "Digit"] where code.hasPrefix(position) {
+                let name = String(code.dropFirst(position.count))
+                if physicalMatches(name, key, code) { found.append(Chord(name, flags: flags, down: down)) }
+            }
+        }
+        return found
+    }
+
+    /// The key and modifiers of a menu item, as AppKit has them.
+    package struct MenuKey: Hashable, Sendable {
+        let key: String
+        let flags: UInt8
+
+        package init(_ equivalent: String, flags: UInt8) {
+            key = asciiLetter(equivalent).map { String(UnicodeScalar($0)) } ?? equivalent
+            self.flags = flags & 15
+        }
+    }
+
+    /// The menu keys that a press of this chord types. A chord of a symbol says
+    /// nothing about Shift, so it has one with Shift and one without.
+    package static func menuKeys(of entry: Entry) -> [MenuKey] {
+        guard !entry.key.isEmpty else { return [] }
+        let flags = entry.commandModifiers
+        return (isPunctuationOrSymbol(entry.key) ? [flags & 11, flags | 4] : [flags]).map {
+            MenuKey(specKey(entry.key, flags: $0).ignoringModifiers, flags: $0)
+        }
+    }
+
+    /// The chords among which are all those whose `menuKeys` have this one.
+    package static func chords(typing menuKey: MenuKey) -> [Chord] {
+        var names: Set<String> = [menuKey.key]
+        if let symbol = symbolKeys.first(where: { $0.plain == menuKey.key || $0.shifted == menuKey.key }) {
+            names.formUnion([symbol.plain, symbol.shifted])
+        }
+        if menuKey.key == " " { names.formUnion(["Space", "space"]) }
+        names.formUnion(namedKeys.values.filter { specKey($0, flags: menuKey.flags).ignoringModifiers == menuKey.key })
+        return Set(names.map { Chord($0, flags: menuKey.flags, down: true) }).map { $0 }
+    }
+
     /// Ctrl, Alt and Meta compare exactly; Shift too, except for a chord of
     /// one punctuation or symbol scalar.
     package static func modsMatch(_ e: Entry, _ flags: UInt8) -> Bool {
-        let ignoreShift = isPunctuationOrSymbol(e.key)
-        let mask: UInt8 = ignoreShift ? 1 | 2 | 8 : 15
+        let mask = modifierMask(of: e.key)
         return e.commandModifiers & mask == flags & mask
+    }
+
+    private static func modifierMask(of key: String) -> UInt8 {
+        isPunctuationOrSymbol(key) ? 1 | 2 | 8 : 15
     }
 
     static func isPunctuationOrSymbol(_ key: String) -> Bool {

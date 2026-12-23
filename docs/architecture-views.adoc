@@ -1299,10 +1299,14 @@ flowchart TD
   F -- no --> G["AppKit default"]
 ----
 
-When a document key handler mounts or changes its chords, the host warns on
-standard error if an enabled menu item shadows one of them. The warning names
-the chord and item. When the item is a standard one, it is one of the
-`keyProblems`, which the host says once and which fail a spec until the app
+The host warns on standard error if an enabled menu item shadows a chord of a
+document key handler. It checks when the handler mounts or changes its chords,
+and when a menu item comes, leaves or changes its key. Whether an item is
+enabled can change with the focus or the window, so a press checks that: when a
+menu item takes a key, the host looks for a shortcut of that chord in the window
+and warns if it finds one. It says each warning once, with the chord and the
+item. A standard item that has the key of a handler when either changes is one
+of the `keyProblems`, which the host says once and which fail a spec until the app
 changes the key or removes the handler.
 
 The engine renders keymaps in property rows 4 and 5. The five modifier

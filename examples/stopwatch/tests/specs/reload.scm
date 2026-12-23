@@ -40,6 +40,9 @@
                                (text "Press Lap while the watch runs." :color secondary-label)))
                            (shortcut)))
                        (vstack :views 0)))))
+    ; Before and after the focused view, the key goes over the new page's one shortcut.
+    (press "l" :heard true)
+    (expect-work (shortcut-visit = 2))
     (click (button "Start"))
     (advance-time 0)
     (advance-time 200)

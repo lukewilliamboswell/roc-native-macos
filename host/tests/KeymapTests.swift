@@ -47,6 +47,30 @@ enum KeymapTests {
             try check(Keymap.keyCode(29) == "Digit0", "The physical 0 key code did not decode.")
             try check(Keymap.keyCode(.max).isEmpty, "An unknown code unexpectedly has a name.")
         },
+        Case("KeymapTests.findsTheChordsOfAMenuKey") {
+            let names = ["k", "K", "1", "!", "/", "?", "=", "+", "-", ".", " ", "Enter", "Escape", "ArrowUp", "F5", "Backspace", "Tab", "é", "Ж", "§", "Space"]
+            for name in names {
+                for mods in ["-----", "----P", "C---P", "-AS-P", "--S-P", "---M-", "--S--"] {
+                    let map = Keymap("pa\(mods)\(name.utf8.count):\(name)"), entry = map.entries[0]
+                    let keys = Keymap.menuKeys(of: entry)
+                    try check(!keys.isEmpty, "The chord \(mods) \(name) types no menu key.")
+                    for key in keys {
+                        try check(!map.chords(down: true).isDisjoint(with: Keymap.chords(typing: key)),
+                                  "A search for the menu key \(key) misses the chord \(mods) \(name).")
+                    }
+                    // The rule itself, asked for every key that a menu item can have.
+                    for other in names {
+                        for flags in UInt8(0)..<16 {
+                            let typed = Keymap.specKey(name, flags: flags).ignoringModifiers
+                            let equivalent = Keymap.specKey(other, flags: 0).ignoringModifiers
+                            let shadows = Keymap.modsMatch(entry, flags) && Keymap.keyMatches(equivalent, typed)
+                            try check(shadows == keys.contains(Keymap.MenuKey(equivalent, flags: flags)),
+                                      "The chord \(mods) \(name) and a menu item with \(other) and \(flags) \(shadows ? "are" : "are not") the same key.")
+                        }
+                    }
+                }
+            }
+        },
         Case("KeymapTests.primaryIsCommand") {
             let shortcut = Keymap("pa----P1:k")
             let heard = try require(shortcut.match(key: "K", code: "KeyK", flags: 8, inText: false),

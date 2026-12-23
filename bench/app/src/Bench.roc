@@ -9,7 +9,7 @@ import pf.Ui
 ## (setup (local-storage "bench-scenario" "list") (sizes "bench-size" 1000 8000 64000))
 ## ```
 Bench := [].{
-	Scenario : [Rows, TableRows, Paged, Outline, Tiles, Breadth, Depth, Readers, Resize, LongText, MixedText, WrappedText, Tags, Combo, Handles, FormFields, Grid, Views, Windows, Sheet, Popover, Images, Surface, Churn, Jobs, Clocks, Answers, Kept, Streams([OneLong, ManyShort]), Memory([Limited, Free]), Timers, Inserts, Menus, Files, StoreFile, StoreMany, ReadFile, Database(Grows), Wasteful]
+	Scenario : [Rows, TableRows, Paged, Outline, Tiles, Breadth, Depth, Readers, Resize, LongText, MixedText, WrappedText, Tags, Combo, Handles, FormFields, Grid, Views, Windows, Sheet, Popover, Images, Surface, Churn, Jobs, Clocks, Answers, Kept, Streams([OneLong, ManyShort]), Memory([Limited, Free]), Timers, Inserts, Menus, Shortcuts, Keymaps, Files, StoreFile, StoreMany, ReadFile, Database(Grows), Wasteful]
 
 	## What a database scenario has more of.
 	Grows : [InTable, InAnswer, InResult, InRow, InCell, InSession, InJob, InStream, InWrite, InTurns]
@@ -62,6 +62,8 @@ Bench := [].{
 		("timers", Timers),
 		("inserts", Inserts),
 		("menus", Menus),
+		("shortcuts", Shortcuts),
+		("keymaps", Keymaps),
 		("files", Files),
 		("store", StoreFile),
 		("store-many", StoreMany),
@@ -96,7 +98,7 @@ Bench := [].{
 	items : Config -> Engine.Table(U64, U64)
 	items = |{ scenario, size }| {
 		count = match scenario {
-			WrappedText | Views => 1
+			WrappedText | Views | Shortcuts | Keymaps => 1
 			Readers | LongText | MixedText | Tags | Jobs | Clocks | Answers | Kept | Streams(_) | Memory(_) | Handles | Files | StoreFile | StoreMany | ReadFile | Inserts | Paged | Database(_) => 0
 			_ => size
 		}
@@ -221,6 +223,14 @@ Bench := [].{
 		}
 	}
 
+	## The first shortcut of a window has a chord of its own. The others share
+	## those that are left, so many of them listen for the same one.
+	shortcut_chord : U64 -> Engine.Chord
+	shortcut_chord = |index| match Bench.menu_key(if (index == 0) 1 else 2 + index % 206) {
+		Key(chord) => chord
+		NoKey => crash "Every key of a shortcut has a chord."
+	}
+
 	tags : U64 -> List(Str)
 	tags = |size| (0.U64).until(size).fold([], |all, n| all.append("tag${n.to_str()}"))
 
@@ -245,6 +255,7 @@ expect {
 	keys = (0.U64).until(208).fold([], |all, index| all.append(Bench.menu_key(index)))
 	keys.all(|key| key != NoKey and keys.count_if(|other| other == key) == 1) and Bench.menu_key(208) == NoKey
 }
+expect Bench.shortcut_chord(0) == Ui.control("b") and (1.U64).until(1024).fold(Bool.True, |alone, index| alone and Bench.shortcut_chord(index) != Ui.control("b"))
 expect Bench.tags(3) == ["tag0", "tag1", "tag2"]
 expect Bench.marks(Bench.items({ scenario: Surface, size: 4 })).len() == 5
 expect Bench.change_tenth(Bench.items({ scenario: Rows, size: 25 })).to_list().keep_if(|entry| entry.row == 1).map(|entry| entry.key) == [0, 10, 20]

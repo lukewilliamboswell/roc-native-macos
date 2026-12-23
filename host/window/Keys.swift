@@ -80,7 +80,12 @@ extension Host {
                                         inText: inText, in: owner) {
             return prevent ? .prevented : .appKit
         }
-        if hearInMenu(event, name: name, flags: flags, inText: inText, modal: modal, menu: menu, using: commands) {
+        // Asked before the item runs, which can take the shortcut away.
+        var hidden: String?
+        if hearInMenu(event, name: name, flags: flags, inText: inText, modal: modal, menu: menu, using: commands, chosen: { [self] item in
+            hidden = hiddenShortcut(under: item, key: name, code: code, flags: flags, inText: inText, in: owner)
+        }) {
+            if let hidden { announceKeyProblem(hidden) }
             return .menu
         }
         if let prevent = hearInDocument(down: down, key: name, code: code, flags: flags, inText: inText,
@@ -100,42 +105,84 @@ extension Host {
                         inText: Bool, in owner: WindowHost) -> Bool? {
         var cursor = target
         while let n = cursor, window(of: n) === owner {
-            if let prevent = hearKey(down: down, key: key, code: code, flags: flags,
-                                     inText: inText, on: n, document: false, owner: owner) { return prevent }
+            if let heard = hears(n.attrs[down ? "keymap-down" : "keymap-up"].map { Keymap($0) }, down: down, key: key,
+                                 code: code, flags: flags, inText: inText, on: n, document: false) {
+                deliver(heard, down: down, key: key, code: code, flags: flags, to: n, owner: owner)
+                return heard.prevent
+            }
             cursor = n.parent
         }
         return nil
     }
 
     func hearInMenu(_ event: NSEvent, name: String, flags: UInt8, inText: Bool, modal: Bool,
-                    menu: NSMenu?, development: Bool = false, using commands: any MenuCommands) -> Bool {
+                    menu: NSMenu?, development: Bool = false, using commands: any MenuCommands,
+                    chosen: @escaping (NSMenuItem) -> Void = { _ in }) -> Bool {
         guard event.type == .keyDown, flags & 32 == 0, !(inText && flags & 9 == 0), let menu else { return false }
         if modal && (name == "Enter" || name == "Escape" || (name == "." && flags & 15 == 8)) {
             return false
         }
         return development ? Menus.performDevelopmentKey(event, using: commands)
-            : Menus.performKeyEquivalent(event, in: menu, using: commands)
+            : Menus.performKeyEquivalent(event, in: menu, using: commands, chosen: chosen)
     }
 
     func hearInDocument(down: Bool, key: String, code: String, flags: UInt8, inText: Bool,
                         scope: DocumentShortcutScope, in owner: WindowHost) -> Bool? {
-        for n in documentKeys.reversed() where window(of: n) === owner {
-            let shortcut = n.name == "ui-shortcut"
-            if scope == .afterResponder && !shortcut { continue }
-            if let prevent = hearKey(down: down, key: key, code: code, flags: flags, inText: inText,
-                                     on: n, document: true, owner: owner, scope: shortcut ? scope : nil) { return prevent }
+        documentKeys.file { self.window(of: $0) }
+        let chords = Keymap.chords(hearing: key, code: code, flags: flags, down: down)
+        let before = owner.shortcuts.visits
+        var heard: (node: Node, chord: HeardKey)?
+        _ = owner.shortcuts.newest(of: chords) { order in
+            guard let shortcut = documentKeys[order] else { return false }
+            let node = shortcut.node, scoped = node.name == "ui-shortcut"
+            if scope == .afterResponder && !scoped { return false }
+            heard = hears(down ? shortcut.down : shortcut.up, down: down, key: key, code: code, flags: flags, inText: inText, on: node,
+                         document: true, scope: scoped ? scope : nil).map { (node, $0) }
+            return heard != nil
         }
-        return nil
+        owner.work.shortcutVisit += owner.shortcuts.visits - before
+        guard let heard else { return nil }
+        deliver(heard.chord, down: down, key: key, code: code, flags: flags, to: heard.node, owner: owner)
+        return heard.chord.prevent
     }
 
-    private func hearKey(down: Bool, key: String, code: String, flags: UInt8, inText: Bool,
-                         on node: Node, document: Bool, owner: WindowHost, scope: DocumentShortcutScope? = nil) -> Bool? {
-        let type = down ? "keydown" : "keyup"
-        let mapName = down ? "keymap-down" : "keymap-up"
-        guard let listener = node.listeners[type], listener.kind == 4, (listener.policies & 16 != 0) == document,
-              let map = node.attrs[mapName],
-              let heard = Keymap(map).match(key: key, code: code, flags: flags, inText: inText, shortcutScope: scope)
+    /// What to say when a menu item takes this key from a shortcut of the
+    /// window. A key that the person gave to the item is no mistake of the app.
+    private func hiddenShortcut(under item: NSMenuItem, key: String, code: String, flags: UInt8, inText: Bool,
+                                in owner: WindowHost) -> String? {
+        guard item.userKeyEquivalent.isEmpty else { return nil }
+        documentKeys.file { self.window(of: $0) }
+        // A handler of every key has no key of its own to lose.
+        let chords = Keymap.chords(hearing: key, code: code, flags: flags, down: true).filter { $0 != .every(down: true) }
+        let before = owner.shortcuts.visits
+        var hidden: Keymap.Entry?
+        _ = owner.shortcuts.newest(of: chords) { order in
+            hidden = documentKeys[order]?.down?.entry(key: key, code: code, flags: flags, inText: inText)
+            return hidden != nil
+        }
+        owner.work.shortcutVisit += owner.shortcuts.visits - before
+        return hidden.map { shadowProblem(of: $0, under: item) }
+    }
+
+    private func shadowProblem(of entry: Keymap.Entry, under item: NSMenuItem) -> String {
+        let chord = Host.quote(Menus.chordName(entry.key, flags: entry.commandModifiers)), title = Host.quote(item.title)
+        return item is AppMenuItem ? "The document shortcut \(chord) is shadowed by the menu item \(title)"
+            : "the shortcut \(chord) runs the standard menu item \(title), so choose another key"
+    }
+
+    private typealias HeardKey = (handler: UInt32, mods: UInt8, key: String, prevent: Bool, command: Bool)
+
+    private func hears(_ map: @autoclosure () -> Keymap?, down: Bool, key: String, code: String, flags: UInt8, inText: Bool,
+                       on node: Node, document: Bool, scope: DocumentShortcutScope? = nil) -> HeardKey? {
+        guard let listener = node.listeners[down ? "keydown" : "keyup"], listener.kind == 4,
+              (listener.policies & 16 != 0) == document,
+              let heard = map()?.match(key: key, code: code, flags: flags, inText: inText, shortcutScope: scope)
         else { return nil }
+        return (listener.handler, heard.mods, heard.key, heard.prevent, heard.command)
+    }
+
+    private func deliver(_ heard: HeardKey, down: Bool, key: String, code: String, flags: UInt8,
+                         to node: Node, owner: WindowHost) {
         var payload: [UInt8] = [flags]
         Wire.putStr(&payload, key)
         Wire.putStr(&payload, code)
@@ -144,9 +191,8 @@ extension Host {
         var route: Node? = node
         while let candidate = route, candidate.id == nil { route = candidate.parent }
         if let id = route?.id {
-            send(id, listener.handler, payload, sheetID: owner.sheetID, event: down && heard.command ? .action : .passing)
+            send(id, heard.handler, payload, sheetID: owner.sheetID, event: down && heard.command ? .action : .passing)
         }
-        return heard.prevent
     }
 
     /// A command of the whole app is judged by the window in front.
@@ -156,17 +202,17 @@ extension Host {
         }
     }
 
-    func findShadowedKey(on node: Node, in menu: NSMenu?) {
-        shortcutProblems.removeValue(forKey: ObjectIdentifier(node))
-        guard let map = node.attrs["keymap-down"], let menu,
-              let (item, entry) = Menus.shadowingItem(in: menu, entries: Keymap(map).entries,
-                                                         window: window(of: node)?.window) else { return }
-        let chord = Host.quote(Menus.chordName(entry.key, flags: entry.commandModifiers)), title = Host.quote(item.title)
+    func findShadowedKey(on key: DocumentKeys.Key, among items: Menus.KeyedItems) {
+        shortcutProblems.removeValue(forKey: key.order)
+        shadowedShortcuts.removeValue(forKey: key.order)
+        guard let map = key.down, let (item, entry) = items.shadowing(map.entries, window: key.window?.window) else { return }
+        let problem = shadowProblem(of: entry, under: item)
         if item is AppMenuItem {
-            say("The document shortcut \(chord) is shadowed by the menu item \(title).")
+            shadowedShortcuts[key.order] = problem
         } else {
-            shortcutProblems[ObjectIdentifier(node)] = "the shortcut \(chord) runs the standard menu item \(title), so choose another key"
+            shortcutProblems[key.order] = problem
         }
+        announceKeyProblem(problem)
     }
 
     /// The DOM `key` of an AppKit event: a named key, or the characters the

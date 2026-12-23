@@ -506,6 +506,7 @@ its own work. A dropped sync takes all its work rows with it.
 | `request-bytes` | Bytes of the requests that the page sent to services and workers, without their handles. Roc encodes them on the main thread, so data that a worker could load for itself shows here. `request_work` has them for each request
 | `readers-tested` | Changing texts, attributes and nested parts of the page that the engine went over to find those that a write reaches. It goes over all of a block or a row with 32 or fewer of them. A larger one has an index, so the count follows the readers of the write and not the width of the page
 | `picture-decode` | Pictures of assets that were decoded because a view drew them. AppKit decides when a view draws, so `idle_work` has the row, and the step of a spec that made it draw has the count
+| `shortcut-visit` | Shortcuts of a window that the host went over to mount or release one, or to find those that hear a key. A key goes over the ones that listen for its chord in its own window, from the newest, until one hears it
 |===
 
 The counters describe host operations. `constraint-pass` and

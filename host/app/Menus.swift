@@ -210,28 +210,63 @@ enum Menus {
         return object.validateMenuItem?(item) ?? object.validateUserInterfaceItem?(item) ?? true
     }
 
-    static func shadowingItem(in menu: NSMenu, entries: [Keymap.Entry], window: NSWindow?) -> (NSMenuItem, Keymap.Entry)? {
-        for item in menu.items where !item.isHidden && !(item is DevelopmentMenuItem) {
-            if let submenu = item.submenu {
-                if let match = shadowingItem(in: submenu, entries: entries, window: window) { return match }
-            } else if item.action != nil, !item.keyEquivalent.isEmpty, item.userKeyEquivalent.isEmpty,
-                      item is AppMenuItem ? item.isEnabled : isAvailable(item, in: window) {
-                let flags = keyFlags(item.keyEquivalentModifierMask)
-                if let entry = entries.first(where: {
-                    let key = Keymap.specKey($0.key, flags: flags).ignoringModifiers
-                    return Keymap.modsMatch($0, flags) && Keymap.keyMatches(item.keyEquivalent, key)
-                }) {
-                    return (item, entry)
+    /// The items of a menu bar that have a key, by that key and in the order
+    /// in which AppKit looks for them.
+    struct KeyedItems {
+        private struct Named: Equatable {
+            let item: ObjectIdentifier
+            let title: String
+        }
+
+        private var items: [Keymap.MenuKey: [(place: Int, item: NSMenuItem)]] = [:]
+        private var names: [Keymap.MenuKey: [Named]] = [:]
+
+        init() {}
+
+        @MainActor
+        init(in bar: NSMenu) {
+            var place = 0
+            func add(_ menu: NSMenu) {
+                for item in menu.items where !item.isHidden && !(item is DevelopmentMenuItem) {
+                    if let submenu = item.submenu {
+                        add(submenu)
+                    } else if item.action != nil, !item.keyEquivalent.isEmpty, item.userKeyEquivalent.isEmpty {
+                        let key = Keymap.MenuKey(item.keyEquivalent, flags: keyFlags(item.keyEquivalentModifierMask))
+                        place += 1
+                        items[key, default: []].append((place, item))
+                        names[key, default: []].append(Named(item: ObjectIdentifier(item), title: item.title))
+                    }
                 }
             }
+            add(bar)
         }
-        return nil
+
+        /// The first item that takes the key of one of these chords in that window.
+        @MainActor
+        func shadowing(_ entries: [Keymap.Entry], window: NSWindow?) -> (NSMenuItem, Keymap.Entry)? {
+            let found = entries.flatMap { entry in
+                Keymap.menuKeys(of: entry).flatMap { items[$0] ?? [] }.map { (place: $0.place, item: $0.item, entry: entry) }
+            }
+            // Of two chords that type one key, the first is named.
+            return found.enumerated().sorted { ($0.element.place, $0.offset) < ($1.element.place, $1.offset) }.lazy.map(\.element)
+                .first { $0.item is AppMenuItem ? $0.item.isEnabled : isAvailable($0.item, in: window) }.map { ($0.item, $0.entry) }
+        }
+
+        /// The keys that other items have than in `earlier`, or that an item
+        /// has under another title.
+        func changedKeys(since earlier: KeyedItems) -> [Keymap.MenuKey] {
+            names.filter { earlier.names[$0.key] != $0.value }.map(\.key) + earlier.names.keys.filter { names[$0] == nil }
+        }
+
+        /// Only what `changedKeys` compares, which keeps no item of the app.
+        mutating func letGo() { items = [:] }
     }
 
     /// AppKit can claim a disabled equivalent and can dispatch hidden
     /// items. Match only eligible entries by the equivalents AppKit kept,
-    /// preserving the original sender.
-    static func performKeyEquivalent(_ event: NSEvent, in menu: NSMenu, using commands: any MenuCommands) -> Bool {
+    /// preserving the original sender. `chosen` gets the item before it runs.
+    static func performKeyEquivalent(_ event: NSEvent, in menu: NSMenu, using commands: any MenuCommands,
+                                     chosen: @escaping (NSMenuItem) -> Void = { _ in }) -> Bool {
         var eligible: [NSMenuItem] = []
         func collect(_ menu: NSMenu) {
             menu.update()
@@ -250,7 +285,7 @@ enum Menus {
             }
         }
         collect(menu)
-        return perform(event, by: eligible, using: commands)
+        return perform(event, by: eligible, using: commands, chosen: chosen)
     }
 
     /// Reload gives way to every command of the app, so it is asked last and
@@ -260,12 +295,13 @@ enum Menus {
         return perform(event, by: [item], using: commands)
     }
 
-    private static func perform(_ event: NSEvent, by eligible: [NSMenuItem], using commands: any MenuCommands) -> Bool {
+    private static func perform(_ event: NSEvent, by eligible: [NSMenuItem], using commands: any MenuCommands,
+                                chosen: @escaping (NSMenuItem) -> Void = { _ in }) -> Bool {
         guard !eligible.isEmpty else { return false }
 
         let enabledMenu = NSMenu()
         enabledMenu.autoenablesItems = false
-        let actions = MenuKeyActions(commands)
+        let actions = MenuKeyActions(commands, chosen: chosen)
         for item in eligible {
             // AppKit finds a letter with Shift by its capital in every key event,
             // and by the small letter only in one that a keyboard made.
@@ -412,10 +448,16 @@ private final class MenuKeyActions: NSObject {
     private(set) var handled = false
     private let commands: any MenuCommands
 
-    init(_ commands: any MenuCommands) { self.commands = commands }
+    private let chosen: (NSMenuItem) -> Void
+
+    init(_ commands: any MenuCommands, chosen: @escaping (NSMenuItem) -> Void) {
+        self.commands = commands
+        self.chosen = chosen
+    }
 
     @objc func run(_ sender: NSMenuItem) {
         guard let item = sender.representedObject as? NSMenuItem else { return }
+        chosen(item)
         if let item = item as? AppMenuItem, let mirror = item.mirror {
             handled = mirror.choose(item)
         } else {

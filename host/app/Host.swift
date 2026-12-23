@@ -142,21 +142,23 @@ package final class Host: NSObject {
     /// They stand until the app changes the key or takes the command away.
     var keyProblems: [String] {
         var seen = Set<String>()
-        return (documentKeys.compactMap { shortcutProblems[ObjectIdentifier($0)] } + menuKeyProblems).filter { seen.insert($0).inserted }
+        let shortcuts = shortcutProblems.sorted { $0.key < $1.key }.map(\.value)
+        return (shortcuts + menuKeyProblems).filter { seen.insert($0).inserted }
     }
-    var shortcutProblems: [ObjectIdentifier: String] = [:]
+    /// By the order in which their shortcuts were mounted.
+    var shortcutProblems: [UInt64: String] = [:]
+    /// Shortcuts whose key runs a menu item of the app, which the app can want.
+    var shadowedShortcuts: [UInt64: String] = [:]
+    private var menuKeys = Menus.KeyedItems()
     var menuKeyProblems: [String] = []
-    private var announcedKeyProblems = Set<String>()
-    /// Document shortcuts that came or changed their keys in this batch.
-    private var changedDocumentKeys: [Node] = []
+    private(set) var announcedKeyProblems = Set<String>()
     weak var specPointerWindow: WindowHost?
     /// The effects a spec holds for its steps to answer (Simulated.swift).
     package var held: HeldEffects?
     let probes: Probes
     let bench: Bench?
     private let captureProbe: CaptureProbe?
-    /// Live document key declarations, in the order they were mounted.
-    var documentKeys: [Node] = []
+    let documentKeys = DocumentKeys()
     /// Items to measure again (LayoutBridge.swift).
     var resized: [LayoutItem] = []
     /// While the containers of a turn are refreshed, the views that each will
@@ -555,17 +557,40 @@ package final class Host: NSObject {
     /// problem once.
     private func checkKeys(menuKeysMoved: Bool) {
         if menuKeysMoved, !turnQueue.retired { findLostMenuKeys() }
-        let changed = changedDocumentKeys
-        changedDocumentKeys.removeAll()
-        for node in changed where documentKeys.contains(where: { $0 === node }) {
-            findShadowedKey(on: node, in: NSApp?.mainMenu)
-        }
-        guard menuKeysMoved || !changed.isEmpty else { return }
-        for problem in keyProblems where announcedKeyProblems.insert(problem).inserted { say("\(problem).") }
+        findShadowedKeys(menuKeysMoved: menuKeysMoved)
+        guard menuKeysMoved else { return }
+        for problem in menuKeyProblems { announceKeyProblem(problem) }
     }
 
-    func documentKeyChanged(_ node: Node) {
-        if !changedDocumentKeys.contains(where: { $0 === node }) { changedDocumentKeys.append(node) }
+    /// A shortcut is judged when it comes or changes, and when another item
+    /// has its key. The menu bar is read once for all of them. Whether an item
+    /// is available can change at any time, so a press asks again
+    /// (`hiddenShortcut`).
+    private func findShadowedKeys(menuKeysMoved: Bool) {
+        guard menuKeysMoved && !documentKeys.isEmpty || documentKeys.hasChanged else { return countShortcutVisits() }
+        guard let bar = NSApp?.mainMenu else {
+            _ = documentKeys.takeChanged()
+            return
+        }
+        let items = Menus.KeyedItems(in: bar)
+        let chords = items.changedKeys(since: menuKeys).flatMap(Keymap.chords(typing:))
+        for window in windows { documentKeys.menuChanged(chords, in: window) }
+        menuKeys = items
+        menuKeys.letGo()
+        for key in documentKeys.takeChanged() { findShadowedKey(on: key, among: items) }
+        countShortcutVisits()
+    }
+
+    private func countShortcutVisits() {
+        if let owner = eventWindow ?? activeWindow {
+            owner.work.shortcutVisit += documentKeys.takeVisits()
+        } else {
+            pendingTurnWork.shortcutVisit += documentKeys.takeVisits()
+        }
+    }
+
+    func announceKeyProblem(_ problem: String) {
+        if announcedKeyProblems.insert(problem).inserted { say("\(problem).") }
     }
 
     private func nativeInput() -> (Observe, ObserveRunLoop, NSEvent, WindowHost)? {
@@ -1235,10 +1260,7 @@ package final class Host: NSObject {
                 let n = node(r.u32()), handler = r.u32(), type = r.str(), kind = r.u8()
                 let policies = r.u32()
                 if kind == 4, policies & 16 != 0 {
-                    if !documentKeys.contains(where: { $0 === n }) { documentKeys.append(n) }
-                    if type == "keydown", n.listeners[type]?.handler != handler {
-                        documentKeyChanged(n)
-                    }
+                    documentKeys.mounted(n, asksMenu: type == "keydown" && n.listeners[type]?.handler != handler)
                 }
                 n.listeners[type] = (handler, kind, policies)
                 recordNodeWrite(n)
@@ -1345,6 +1367,9 @@ package final class Host: NSObject {
                 pendingTurnWork.menuItemInsert += menuMirror.takeInsertions()
             }
             updateWindowDeclaration()
+            // Every window and sheet of the batch has its node now.
+            documentKeys.file { self.window(of: $0) }
+            countShortcutVisits()
             recordBatch()
             Observe.first("toolbar") { for window in windows { window.toolbar.reconcile() } }
             reconcileText()
@@ -1681,8 +1706,11 @@ package final class Host: NSObject {
                 for event in turnQueue.forget(node: id) { ignored(event, .elementLeft, at: d, in: window) }
             }
             if let window { forgetView(d, in: window) }
-            if !documentKeys.isEmpty { documentKeys.removeAll { $0 === d } }
-            if !shortcutProblems.isEmpty { shortcutProblems.removeValue(forKey: ObjectIdentifier(d)) }
+            // Most nodes hear nothing, so they need no search.
+            if !d.listeners.isEmpty, let key = documentKeys.released(d) {
+                shortcutProblems.removeValue(forKey: key.order)
+                shadowedShortcuts.removeValue(forKey: key.order)
+            }
             window?.forgetHover(d)
             for child in d.children { forgetNode(child, in: window) }
             if let document { closeDocument(document) }

@@ -53,6 +53,8 @@ final class WindowHost {
     var attachedSheet: NSWindow? { sheetPresenter?.attached(to: window) ?? window.attachedSheet }
     var syncChanges = SyncChanges()
     var work = WorkCounters()
+    /// What hears a key anywhere in this window (`DocumentKeys`).
+    var shortcuts = ShortcutIndex()
     /// The size requests in `work` that no update has taken yet.
     var sizeRequests = SizeRequests()
     private static var activeFrameNames: Set<String> = []
@@ -134,6 +136,8 @@ final class WindowHost {
     func attach(_ host: Host, root: Node, stack: Stack) {
         precondition(self.host == nil)
         self.host = host
+        // A reload gives the window to another page.
+        shortcuts = ShortcutIndex()
         (window as? HostWindow)?.windowHost = self
         self.root = root
         let content = ContentView()
