@@ -28,6 +28,7 @@ struct Main {
         }
         Settings.start(environment: options.environment, spec: !launch.arguments.isEmpty, observing: launch.options?.noFile == false)
         Observe.start(launch.options)
+        Observe.current?.beginLaunch(at: launched)
         // A trace alone has nowhere to put the counts.
         if !launch.arguments.isEmpty || launch.options.map({ $0.sentry || !$0.noFile }) == true {
             LayoutCounts.install()
@@ -39,15 +40,18 @@ struct Main {
         if let session = Observe.current { observers.append(CaptureProbe(session)) }
         let probes = Probes(observers)
         let spec = SpecSteps.launch(launch.arguments)
+        Observe.current?.launch?.enter(.application)
         let app = Observe.current != nil ? CaptureApplication.shared : NSApplication.shared
         app.setActivationPolicy(.regular)
         // The keys that this Mac's owner chose in System Settings are not
         // the app's, so a spec has the same keys on every Mac.
         if spec != nil { NSMenuItem.usesUserKeyEquivalents = false }
+        Observe.current?.launch?.enter(.menus)
         let reloadMode = AppDelegate.reloadMode(development: Settings.current.development, bundlePath: bundle.bundlePath, infoDictionary: bundle.infoDictionary)
         let delegate = AppDelegate(spec: spec, reloadMode: reloadMode, probes: probes)
         Menus.buildStandardBar(delegate: delegate)
         app.delegate = delegate
+        Observe.current?.launch?.enter(.appkit)
         app.run()
     }
 }

@@ -111,6 +111,7 @@ ObserveRun := [].{
 query_list =
 	\\health         Is the capture complete, and what did recording cost?
 	\\summary        How long did ticks, turns, syncs and paints take?
+	\\launch         Where did the time go until the first window was drawn?
 	\\findings       What would a person notice as slow, and what did too much work?
 	\\slow_ticks     Which ticks were slow, and where did they spend time?
 	\\turns          Which handlers took the most time in total?

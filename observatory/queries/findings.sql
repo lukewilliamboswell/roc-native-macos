@@ -128,9 +128,19 @@ measured_turns AS (
 judged_turns AS MATERIALIZED (
     SELECT m.*, g.target_ns AS target, g.freeze_ns AS freeze FROM measured_turns AS m JOIN targets AS g ON g.measure = m.measured
 ),
+-- What the first turn of a process makes for the first time, which AppKit
+-- prepares then. Only that turn has these spans.
+firsts AS MATERIALIZED (
+    SELECT t.id, SUM(CASE WHEN s.span IN ('first-window', 'first-content', 'first-declaration') THEN s.end_ns - s.start_ns ELSE 0 END) AS window,
+        SUM(CASE WHEN s.span IN ('first-window', 'first-content', 'first-declaration') THEN 0 ELSE s.end_ns - s.start_ns END) AS views
+    FROM judged_turns AS t JOIN spans AS s ON s.span GLOB 'first-*' AND s.start_ns >= t.start_ns AND s.end_ns <= t.end_ns
+    WHERE t.kind = 'mount' GROUP BY t.id
+),
 parts (id, measured, part, ns) AS (
     SELECT id, measured, 'engine and Roc', engine_ns FROM judged_turns WHERE besides = 0
-    UNION ALL SELECT id, measured, 'applying commands', apply_ns FROM judged_turns
+    UNION ALL SELECT id, measured, 'applying commands', apply_ns - COALESCE(f.window + f.views, 0) FROM judged_turns LEFT JOIN firsts AS f USING (id)
+    UNION ALL SELECT id, measured, 'the first window', f.window FROM judged_turns JOIN firsts AS f USING (id)
+    UNION ALL SELECT id, measured, 'the first view of each kind', f.views FROM judged_turns JOIN firsts AS f USING (id)
     UNION ALL SELECT id, measured, 'layout', layout FROM judged_turns
     UNION ALL SELECT id, measured, 'arranging views', arrange FROM judged_turns
     UNION ALL SELECT id, measured, 'the rest of the turn', total - engine_ns - apply_ns - layout - arrange FROM judged_turns
@@ -262,13 +272,18 @@ filled_waits AS MATERIALIZED (
     FROM wait_fills WHERE rn = 1
 ),
 judged_passes AS MATERIALIZED (
-    SELECT u.*, g.target_ns AS target, g.freeze_ns AS freeze FROM unasked AS u JOIN targets AS g ON g.measure = 'unasked passes' WHERE took > target_ns
+    SELECT g.measure, u.*, g.target_ns AS target, g.freeze_ns AS freeze FROM unasked AS u JOIN targets AS g ON g.measure = 'unasked passes' WHERE took > target_ns
+    UNION ALL
+    -- AppKit lays out and draws after the ticks of a pass, and no turn has
+    -- that time.
+    SELECT g.measure, p.id, p.end_ns, p.cpu, 1, g.target_ns, g.freeze_ns FROM asked AS p JOIN targets AS g ON g.measure = 'run loop pass'
+    WHERE (p.dispatched OR p.ticks > 0) AND p.cpu > g.target_ns AND p.cpu <= g.freeze_ns
 ),
 -- The last turn before each of these passes and waits.
 before (measure, id, at_ns, nth) AS MATERIALIZED (
     SELECT measure, id, at_ns, MAX(nth) OVER (ORDER BY at_ns, id IS NULL ROWS UNBOUNDED PRECEDING) FROM (
         SELECT NULL AS measure, NULL AS id, nth, start_ns AS at_ns FROM named
-        UNION ALL SELECT 'unasked passes', id, NULL, end_ns FROM judged_passes
+        UNION ALL SELECT measure, id, NULL, end_ns FROM judged_passes
         UNION ALL SELECT 'input wait', id, NULL, start_ns FROM filled_waits
     )
 ),
@@ -285,9 +300,10 @@ timed (at_place, place, turn_id, sync_id, measured, took, at_most, target, freez
     FROM long_ticks JOIN largest_tick AS l USING (id)
     UNION ALL
     -- No place, because no limit accepts these passes or an input wait.
-    SELECT NULL, 'run loop after ' || COALESCE(n.place, 'the start'), n.id, NULL, 'unasked passes', p.took, p.took, p.target, p.freeze, 'AppKit and system', p.took,
-        p.n || ' passes that no input, turn or answer asked for, from pass ' || p.id
-    FROM judged_passes AS p JOIN before AS b ON b.id = p.id AND b.measure = 'unasked passes' LEFT JOIN named AS n ON n.nth = b.nth
+    SELECT NULL, 'run loop after ' || COALESCE(n.place, 'the start'), n.id, NULL, p.measure, p.took, p.took, p.target, p.freeze, 'AppKit and system', p.took,
+        CASE p.measure WHEN 'run loop pass' THEN 'layout, drawing and other work besides the ticks of pass '
+            ELSE p.n || ' passes that no input, turn or answer asked for, from pass ' END || p.id
+    FROM judged_passes AS p JOIN before AS b ON b.id = p.id AND b.measure = p.measure LEFT JOIN named AS n ON n.nth = b.nth
     UNION ALL
     SELECT NULL, CASE WHEN w.kind IS NOT NULL THEN w.n || ' ' || w.kind || CASE w.n WHEN 1 THEN ' turn from ' ELSE ' turns from ' END || n.place ELSE 'run loop after ' || COALESCE(n.place, 'the start') END,
         n.id, NULL, 'input wait', w.took, w.at_most, w.target, w.freeze, CASE WHEN w.kind IS NOT NULL THEN w.kind || ' turns' ELSE 'AppKit and system' END, w.ns,

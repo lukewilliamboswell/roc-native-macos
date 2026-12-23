@@ -34,6 +34,10 @@ WALL_TIMESTAMPS = {
     "host/observe/ObserveOutput.swift": {
         "let utc = Int64(Date().timeIntervalSince1970 * 1000)",
     },
+    # macOS gives the start of a process in wall time only.
+    "host/observe/LaunchSpans.swift": {
+        "let ago = Date().timeIntervalSince1970 - started",
+    },
 }
 # NSDatePicker's interface uses Date values to represent zone-less fields.
 # Permit the exact fixed-epoch conversions without permitting wall-clock reads.

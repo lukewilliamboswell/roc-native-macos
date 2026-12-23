@@ -156,6 +156,29 @@ enum ObserveTests {
                           !truncated.contains("\u{fffd}"), "Truncation split a UTF-8 scalar or exceeded the limit.")
             }
         },
+        Case("ObserveTests.launchHasNoGapAndOneSpanForEachFirst") {
+            var clock: Int64 = 0
+            var spans: [String] = []
+            @MainActor func work(_ time: Int64) { clock += time }
+            let launch = LaunchSpans(from: -5, .process, now: { clock }) { spans.append("\($0) \($1) \($2)") }
+            launch.enter(.host, at: -1)
+            launch.first("ui-text") { work(1) }
+            launch.enter(.mount)
+            launch.first("ui-button") {
+                work(2)
+                // Made inside another's first, so it belongs to that one.
+                launch.first("ui-text") { work(3) }
+            }
+            launch.first("ui-button") { work(4) }
+            launch.first("ui-text") { work(5) }
+            try check(!launch.end(at: clock), "The launch ended before its window was shown.")
+            launch.enter(.draw)
+            work(6)
+            launch.first("ui-switch") { work(7) }
+            try check(launch.end(at: clock), "The launch did not end with the window drawn.")
+            try check(spans == ["launch-process -5 -1", "launch-host -1 1", "first-ui-button 1 6", "first-ui-text 10 15",
+                                "launch-mount 1 15", "launch-draw 15 28"], "Unexpected spans \(spans).")
+        },
         Case("ObserveTests.budgetFindings") {
             try inDirectory { directory in
                 let session = try record(.init(detail: .summary, lossless: true, destination: directory, sentry: true))

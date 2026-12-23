@@ -17,6 +17,7 @@ INSERT INTO targets VALUES
     ('mount or window',  100000000, 1000000000), -- a mount, or a turn that opens a window
     ('main thread',      100000000, 1000000000), -- a tick, less a slow turn listed on its own
     ('input wait',       100000000, 1000000000), -- from one look at input to the next, less what is listed
+    ('run loop pass',    100000000, 1000000000), -- what AppKit and the system do in one pass, besides its ticks
     ('unasked passes',   100000000, 1000000000); -- passes that nothing asked for, since one that was asked for
 
 -- The same work costs more time on an efficiency core or at a lower clock

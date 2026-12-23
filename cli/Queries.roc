@@ -20,6 +20,7 @@ Queries := [].{
 		{ name: "health", filename: "health.sql", sql: sql_health },
 		{ name: "idle_work", filename: "idle_work.sql", sql: sql_idle_work },
 		{ name: "input_latency", filename: "input_latency.sql", sql: sql_input_latency },
+		{ name: "launch", filename: "launch.sql", sql: sql_launch },
 		{ name: "mounts", filename: "mounts.sql", sql: sql_mounts },
 		{ name: "resources", filename: "resources.sql", sql: sql_resources },
 		{ name: "rises", filename: "rises.sql", sql: sql_rises },
@@ -1205,9 +1206,19 @@ sql_findings =
 	\\judged_turns AS MATERIALIZED (
 	\\    SELECT m.*, g.target_ns AS target, g.freeze_ns AS freeze FROM measured_turns AS m JOIN targets AS g ON g.measure = m.measured
 	\\),
+	\\-- What the first turn of a process makes for the first time, which AppKit
+	\\-- prepares then. Only that turn has these spans.
+	\\firsts AS MATERIALIZED (
+	\\    SELECT t.id, SUM(CASE WHEN s.span IN ('first-window', 'first-content', 'first-declaration') THEN s.end_ns - s.start_ns ELSE 0 END) AS window,
+	\\        SUM(CASE WHEN s.span IN ('first-window', 'first-content', 'first-declaration') THEN 0 ELSE s.end_ns - s.start_ns END) AS views
+	\\    FROM judged_turns AS t JOIN spans AS s ON s.span GLOB 'first-*' AND s.start_ns >= t.start_ns AND s.end_ns <= t.end_ns
+	\\    WHERE t.kind = 'mount' GROUP BY t.id
+	\\),
 	\\parts (id, measured, part, ns) AS (
 	\\    SELECT id, measured, 'engine and Roc', engine_ns FROM judged_turns WHERE besides = 0
-	\\    UNION ALL SELECT id, measured, 'applying commands', apply_ns FROM judged_turns
+	\\    UNION ALL SELECT id, measured, 'applying commands', apply_ns - COALESCE(f.window + f.views, 0) FROM judged_turns LEFT JOIN firsts AS f USING (id)
+	\\    UNION ALL SELECT id, measured, 'the first window', f.window FROM judged_turns JOIN firsts AS f USING (id)
+	\\    UNION ALL SELECT id, measured, 'the first view of each kind', f.views FROM judged_turns JOIN firsts AS f USING (id)
 	\\    UNION ALL SELECT id, measured, 'layout', layout FROM judged_turns
 	\\    UNION ALL SELECT id, measured, 'arranging views', arrange FROM judged_turns
 	\\    UNION ALL SELECT id, measured, 'the rest of the turn', total - engine_ns - apply_ns - layout - arrange FROM judged_turns
@@ -1339,13 +1350,18 @@ sql_findings =
 	\\    FROM wait_fills WHERE rn = 1
 	\\),
 	\\judged_passes AS MATERIALIZED (
-	\\    SELECT u.*, g.target_ns AS target, g.freeze_ns AS freeze FROM unasked AS u JOIN targets AS g ON g.measure = 'unasked passes' WHERE took > target_ns
+	\\    SELECT g.measure, u.*, g.target_ns AS target, g.freeze_ns AS freeze FROM unasked AS u JOIN targets AS g ON g.measure = 'unasked passes' WHERE took > target_ns
+	\\    UNION ALL
+	\\    -- AppKit lays out and draws after the ticks of a pass, and no turn has
+	\\    -- that time.
+	\\    SELECT g.measure, p.id, p.end_ns, p.cpu, 1, g.target_ns, g.freeze_ns FROM asked AS p JOIN targets AS g ON g.measure = 'run loop pass'
+	\\    WHERE (p.dispatched OR p.ticks > 0) AND p.cpu > g.target_ns AND p.cpu <= g.freeze_ns
 	\\),
 	\\-- The last turn before each of these passes and waits.
 	\\before (measure, id, at_ns, nth) AS MATERIALIZED (
 	\\    SELECT measure, id, at_ns, MAX(nth) OVER (ORDER BY at_ns, id IS NULL ROWS UNBOUNDED PRECEDING) FROM (
 	\\        SELECT NULL AS measure, NULL AS id, nth, start_ns AS at_ns FROM named
-	\\        UNION ALL SELECT 'unasked passes', id, NULL, end_ns FROM judged_passes
+	\\        UNION ALL SELECT measure, id, NULL, end_ns FROM judged_passes
 	\\        UNION ALL SELECT 'input wait', id, NULL, start_ns FROM filled_waits
 	\\    )
 	\\),
@@ -1362,9 +1378,10 @@ sql_findings =
 	\\    FROM long_ticks JOIN largest_tick AS l USING (id)
 	\\    UNION ALL
 	\\    -- No place, because no limit accepts these passes or an input wait.
-	\\    SELECT NULL, 'run loop after ' || COALESCE(n.place, 'the start'), n.id, NULL, 'unasked passes', p.took, p.took, p.target, p.freeze, 'AppKit and system', p.took,
-	\\        p.n || ' passes that no input, turn or answer asked for, from pass ' || p.id
-	\\    FROM judged_passes AS p JOIN before AS b ON b.id = p.id AND b.measure = 'unasked passes' LEFT JOIN named AS n ON n.nth = b.nth
+	\\    SELECT NULL, 'run loop after ' || COALESCE(n.place, 'the start'), n.id, NULL, p.measure, p.took, p.took, p.target, p.freeze, 'AppKit and system', p.took,
+	\\        CASE p.measure WHEN 'run loop pass' THEN 'layout, drawing and other work besides the ticks of pass '
+	\\            ELSE p.n || ' passes that no input, turn or answer asked for, from pass ' END || p.id
+	\\    FROM judged_passes AS p JOIN before AS b ON b.id = p.id AND b.measure = p.measure LEFT JOIN named AS n ON n.nth = b.nth
 	\\    UNION ALL
 	\\    SELECT NULL, CASE WHEN w.kind IS NOT NULL THEN w.n || ' ' || w.kind || CASE w.n WHEN 1 THEN ' turn from ' ELSE ' turns from ' END || n.place ELSE 'run loop after ' || COALESCE(n.place, 'the start') END,
 	\\        n.id, NULL, 'input wait', w.took, w.at_most, w.target, w.freeze, CASE WHEN w.kind IS NOT NULL THEN w.kind || ' turns' ELSE 'AppKit and system' END, w.ns,
@@ -1982,6 +1999,68 @@ sql_input_latency =
 	\\LEFT JOIN input AS i ON 1
 	\\LEFT JOIN event_type AS t ON t.msg = i.msg
 	\\ORDER BY i.received_ns, i.id;
+	\\
+
+sql_launch =
+	\\-- launch.sql: what did the app's start spend its time on, until its first
+	\\-- window was drawn?
+	\\--
+	\\--   sqlite3 -readonly -header -column cap.db < observatory/queries/launch.sql
+	\\--
+	\\-- part      a phase of the start, a part of the first turn or the first view
+	\\--           of a kind. The phases follow each other without a gap:
+	\\--             process      macOS starts the program and loads its libraries
+	\\--             host         reads the settings and starts the recording
+	\\--             application  makes the NSApplication
+	\\--             menus        makes the standard menu bar
+	\\--             appkit       AppKit launches the application
+	\\--             page         makes the page's services
+	\\--             mount        the first turn
+	\\--             present      orders the window in
+	\\--             draw         AppKit draws the window
+	\\-- within    the part that this one belongs to. A first view is made while
+	\\--           commands are applied, and its row has its attributes too.
+	\\-- start_ms  Zero is when the recording began, so what came before is negative.
+	\\--
+	\\-- A first view costs more than the next of its kind, because AppKit then
+	\\-- prepares what they all share. The rest of 'applying commands' is what no
+	\\-- row below it names.
+	\\
+	\\WITH
+	\\wanted (family) AS (VALUES ('spans'), ('turns'), ('syncs')),
+	\\evidence AS (
+	\\    SELECT
+	\\        CASE
+	\\            WHEN SUM(m.status IS NULL OR m.status NOT IN ('complete', 'partial')) > 0 THEN 'not known'
+	\\            WHEN SUM(m.status = 'partial') > 0 THEN 'partial: ' || SUM(m.omitted_events) || ' omitted'
+	\\            ELSE 'complete'
+	\\        END AS evidence_status,
+	\\        group_concat(w.family || '=' || COALESCE(m.status || CASE WHEN m.reason <> '' THEN ' (' || m.reason || ')' ELSE '' END, 'no status row'), '; ')
+	\\            || CASE WHEN (SELECT value FROM metadata WHERE key = 'pressure') = 'wait'
+	\\             THEN '; lossless recording: timings include producer waits' ELSE '' END AS evidence_reason
+	\\    FROM wanted AS w
+	\\    LEFT JOIN measurement_status AS m ON m.family = w.family
+	\\),
+	\\mount AS (
+	\\    SELECT * FROM turns WHERE kind = 'mount' ORDER BY start_ns, id LIMIT 1
+	\\),
+	\\laid_out AS (
+	\\    SELECT MIN(s.start_ns) AS start_ns, SUM(s.layout_ns) AS layout, SUM(s.arrange_ns) AS arrange
+	\\    FROM syncs AS s JOIN mount AS t ON s.tick_id = t.tick_id AND s.start_ns >= t.start_ns AND s.end_ns <= t.end_ns
+	\\),
+	\\parts (part, within, start_ns, ns, level) AS (
+	\\    SELECT substr(span, 8), NULL, start_ns, end_ns - start_ns, 0 FROM spans WHERE span GLOB 'launch-*'
+	\\    UNION ALL SELECT 'engine and Roc', 'mount', start_ns, engine_ns, 1 FROM mount
+	\\    UNION ALL SELECT 'applying commands', 'mount', start_ns + engine_ns, apply_ns, 1 FROM mount
+	\\    UNION ALL SELECT 'layout', 'mount', start_ns, layout, 1 FROM laid_out WHERE start_ns IS NOT NULL
+	\\    UNION ALL SELECT 'arranging views', 'mount', start_ns, arrange, 2 FROM laid_out WHERE start_ns IS NOT NULL
+	\\    UNION ALL SELECT 'first ' || substr(span, 7), 'applying commands', start_ns, end_ns - start_ns, 2 FROM spans WHERE span GLOB 'first-*'
+	\\)
+	\\SELECT e.evidence_status, e.evidence_reason, p.part, p.within,
+	\\    ROUND(p.start_ns / 1000000.0, 2) AS start_ms, ROUND(p.ns / 1000000.0, 2) AS ms
+	\\FROM evidence AS e
+	\\LEFT JOIN parts AS p ON EXISTS (SELECT 1 FROM spans WHERE span GLOB 'launch-*')
+	\\ORDER BY p.start_ns, p.level, p.part;
 	\\
 
 sql_mounts =
@@ -2996,6 +3075,7 @@ sql_targets =
 	\\    ('mount or window',  100000000, 1000000000), -- a mount, or a turn that opens a window
 	\\    ('main thread',      100000000, 1000000000), -- a tick, less a slow turn listed on its own
 	\\    ('input wait',       100000000, 1000000000), -- from one look at input to the next, less what is listed
+	\\    ('run loop pass',    100000000, 1000000000), -- what AppKit and the system do in one pass, besides its ticks
 	\\    ('unasked passes',   100000000, 1000000000); -- passes that nothing asked for, since one that was asked for
 	\\
 	\\-- The same work costs more time on an efficiency core or at a lower clock

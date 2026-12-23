@@ -136,6 +136,7 @@ the two larger sizes when running `growth`.
 
 | `health` | How the session ended, recording pressure and losses by family, and what the recorder cost
 | `summary` | Duration percentiles for ticks, turns, syncs and paints, and rates for the session
+| `launch` | Where the time went from the start of the process until the first window was drawn
 | `findings` | Which turns, ticks and run loop passes took longer than a person would accept, what took the time, and which updates did too much work
 | `slow_ticks` | Where the slowest ticks spent time, including the time outside host ticks in each run loop pass
 | `turns` | Which kinds of turns and which node and handler pairs spent the most time
@@ -582,6 +583,7 @@ numbers, for this query and for `rises`.
 | mount or window | 100 ms | 1,000 ms | A mount or reload, or a turn that opens a window
 | main thread | 100 ms | 1,000 ms | A tick, less a slow turn already listed for it
 | input wait | 100 ms | 1,000 ms | All that ran from one look at input to the next, less what is already listed
+| run loop pass | 100 ms | 1,000 ms | What AppKit and the system did in one pass besides its ticks, such as drawing a window. A pass of over 1,000 ms is reported as an input wait.
 | unasked passes | 100 ms | 1,000 ms | Run loop passes of over 16 ms each that no input or tick asked for, added up until one is asked for. Layout that never settles shows here. A pass of over 1,000 ms is reported as an input wait.
 |===
 
@@ -840,7 +842,8 @@ a call that was not made, or had not ended when the page retired.
 | `failed` | A contract, resource limit, availability, executor or internal fault
 |===
 
-`spans` measures work away from the main thread. `span` is `effect-job`
+`spans` measures work away from the main thread, and the parts of
+xref:captures.adoc#capture-launch[the app's start] on it. `span` is `effect-job`
 for a file operation or HTTP transfer, including work that finishes after
 cancellation, `roc-work` for one guarded call, `metal-setup` for making the
 renderer of drawing surfaces, and `shader-compile` for one stage of an app's
@@ -848,6 +851,24 @@ shader. A worker job can make
 several such calls. `arg` gives the effect ID, or 0 for `metal-setup` and
 `shader-compile`, which no effect asked for. `thread_id`, `start_ns` and `end_ns` give
 the reporting thread and time interval.
+
+[#capture-launch]
+=== How the app started
+
+The spans of the UI thread say what the start of the app spent its time on,
+until AppKit had drawn the first window. Read them with the query `launch`.
+Those that begin with `launch-` are phases, and follow each other without a
+gap: `process`, `host`, `application`, `menus`, `appkit`, `page`, `mount`,
+`present` and `draw`. The process starts before the recording does, so
+`start_ns` is negative there.
+
+Within the first turn, `first-window`, `first-content` and
+`first-declaration` time the first window, its content and its settings, and
+`first-menus` and `first-toolbar` what the page declares for them. Every other
+name that begins with `first-` is an element, such as `first-ui-button`, and
+times the first view of its kind with its attributes. AppKit prepares what
+all controls of a kind share when it makes the first of them. A later turn, a
+reload and a second window have no such spans.
 
 [#capture-allocations]
 == Allocation totals

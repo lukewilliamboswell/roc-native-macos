@@ -124,6 +124,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        let launch = Observe.current?.launch
+        launch?.enter(.page)
         grants.seal()
         // `ROC_APPEARANCE=dark` (or `light`) draws the app in that appearance
         // whatever the system's, to check both looks.
@@ -133,9 +135,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let host = Host(services: grants.services, launchProbes: probes)
         attach(host)
         if let spec { host.drive(spec) }
+        launch?.enter(.mount)
         host.start()
         guard host.canTurn() else { return }
+        launch?.enter(.present)
         host.beginPresenting()
+        launch?.enter(.draw)
         if let spec {
             host.run(spec: spec)
         } else if host.documentWindows.contains(where: { !$0.startsMinimized }) {

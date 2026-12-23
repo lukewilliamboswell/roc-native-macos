@@ -2,7 +2,7 @@ import SpecFile
 
 ## Read a finished observatory capture using the embedded query pack.
 Observe := [].{
-	Query : [Health, Summary, Findings, SlowTicks, Turns, Syncs, Mounts, IdleWork, Effects, Workers, Frames, InputLatency, Resources, Allocations, SpecSteps, Transitions]
+	Query : [Health, Summary, Launch, Findings, SlowTicks, Turns, Syncs, Mounts, IdleWork, Effects, Workers, Frames, InputLatency, Resources, Allocations, SpecSteps, Transitions]
 	Reading : [Overview, One(Query), Compare({ other : Str }), Growth({ medium : Str, large : Str }), Around({ seq : U64 }), ListQueries]
 	Request : { capture : Str, reading : Reading }
 
@@ -12,13 +12,14 @@ Observe := [].{
 	Error : [MissingCapture, CaptureNotFound(Str), CaptureIsDirectory(Str), CompareTargetNotFound(Str), GrowthSizesMissing, UnknownQuery(Str), InvalidSeq(Str), FramesUnavailable, SpecStepsUnavailable, UnexpectedArguments(List(Str)), MissingSpec(Str), BadSpec(Str), JudgedToFail(U64), OtherSchema({ found : Str, wanted : Str }), SqliteMissing, QueryFailed({ query : Str, exit_code : I32, stderr : Str }), QueryFilesFailed(Str)]
 
 	queries : List(Query)
-	queries = [Health, Summary, Findings, SlowTicks, Turns, Syncs, Mounts, IdleWork, Effects, Workers, Frames, InputLatency, Resources, Allocations, SpecSteps, Transitions]
+	queries = [Health, Summary, Launch, Findings, SlowTicks, Turns, Syncs, Mounts, IdleWork, Effects, Workers, Frames, InputLatency, Resources, Allocations, SpecSteps, Transitions]
 
 	query_name : Query -> Str
 	query_name = |query|
 		match query {
 			Health => "health"
 			Summary => "summary"
+			Launch => "launch"
 			Findings => "findings"
 			SlowTicks => "slow_ticks"
 			Turns => "turns"

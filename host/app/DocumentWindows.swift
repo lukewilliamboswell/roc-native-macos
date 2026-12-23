@@ -1,25 +1,30 @@
 import AppKit
 import HostCore
+import HostObserve
 
 /// A page owns the engine and its app-level declarations. Each document
 /// owns a separate content stack, focus loop, sheet queue and native window.
 extension Host {
     private func makeDocument() -> WindowHost {
-        let owner = LayoutCounts.opening {
-            let window = HostWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 200),
-                                    styleMask: [.titled, .closable, .miniaturizable, .resizable],
-                                    backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            window.title = Menus.appName
-            window.delegate = windowDelegate
-            return WindowHost(window, probes: probes)
+        let owner = Observe.first("window") {
+            LayoutCounts.opening {
+                let window = HostWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 200),
+                                        styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                                        backing: .buffered, defer: false)
+                window.isReleasedWhenClosed = false
+                window.title = Menus.appName
+                window.delegate = windowDelegate
+                return WindowHost(window, probes: probes)
+            }
         }
         awaitingPresentation.append(owner)
         return owner
     }
 
     func attachDocument(_ owner: WindowHost, root content: Node) {
-        LayoutCounts.charging(owner) { attach(owner, root: content) }
+        Observe.first("content") {
+            LayoutCounts.charging(owner) { attach(owner, root: content) }
+        }
     }
 
     private func attach(_ owner: WindowHost, root content: Node) {
@@ -99,7 +104,7 @@ extension Host {
                 guard let declaration = owner.declarationNode, declaration.listeners["close-request"] != nil else {
                     fatal("Each Ui.window inside Ui.windows must handle close")
                 }
-                owner.configure([declaration])
+                Observe.first("declaration") { owner.configure([declaration]) }
                 updateEdited(owner, declaration)
             }
         } else {
@@ -114,7 +119,7 @@ extension Host {
                     fatal("The window mode cannot change after launch")
                 }
             }
-            owner.configure(root.children)
+            Observe.first("declaration") { owner.configure(root.children) }
             updateEdited(owner, wrapper)
         }
         launched = true

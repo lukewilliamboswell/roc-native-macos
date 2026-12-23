@@ -1041,7 +1041,7 @@ package final class Host: NSObject {
             }
         }
         if !turnQueue.retired {
-            menuKeysMoved = menuMirror.rebuildMarked()
+            menuKeysMoved = Observe.first("menus") { menuMirror.rebuildMarked() }
             // The page can open its first window after this, or none at all.
             if let owner = eventWindow ?? activeWindow {
                 owner.work.menuItemInsert += menuMirror.takeInsertions()
@@ -1050,7 +1050,7 @@ package final class Host: NSObject {
             }
             updateWindowDeclaration()
             recordBatch()
-            for window in windows { window.toolbar.reconcile() }
+            Observe.first("toolbar") { for window in windows { window.toolbar.reconcile() } }
             reconcileText()
         }
         let accessibilityChanges = reconcileSurfaceAccessibility()
@@ -1176,8 +1176,11 @@ package final class Host: NSObject {
                 n.walk { child in
                     if row, window(of: child)?.sheetOwner == nil { return }
                     if tileDefersView(child) { return }
-                    makeView(child)
-                    child.attrs.forEach { applyAttr(child, $0.key, $0.value) }
+                    // A control's font and title cost as much as itself.
+                    Observe.first(child.name ?? "text") {
+                        makeView(child)
+                        child.attrs.forEach { applyAttr(child, $0.key, $0.value) }
+                    }
                     markChildren(child)
                 }
             }

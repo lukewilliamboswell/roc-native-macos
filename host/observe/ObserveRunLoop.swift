@@ -207,12 +207,19 @@ package final class ObserveRunLoop {
                 switch activity {
                 case .entry: self?.activity(.entry, at: at)
                 case .afterWaiting: self?.activity(.afterWaiting, at: at)
-                case .beforeTimers: self?.activity(.beforeTimers, at: at)
+                case .beforeTimers:
+                    self?.activity(.beforeTimers, at: at)
+                    // AppKit draws the window in the pass that shows it. A
+                    // busy loop starts the next pass without a wait.
+                    Observe.current?.endLaunch(at: at)
                 case .beforeWaiting:
                     self?.activity(.beforeWaiting, at: at)
+                    Observe.current?.endLaunch(at: at)
                     // A loop inside another runs before the pool of the outer pass drains.
                     if self?.loops.last?.nested != true { RemovedNodes.settle() }
-                case .exit: self?.activity(.exit, at: at)
+                case .exit:
+                    self?.activity(.exit, at: at)
+                    Observe.current?.endLaunch(at: at)
                 default: break
                 }
             }

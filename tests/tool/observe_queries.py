@@ -82,6 +82,23 @@ def check_mounts(db, allocation_measured):
     return mounts
 
 
+def check_launch(db):
+    """The phases of the start join without a gap, and hold the first turn."""
+    (rows,) = reports(db, "launch")
+    spans = db.execute("SELECT substr(span, 8) AS part, start_ns, end_ns FROM spans WHERE span GLOB 'launch-*' ORDER BY start_ns").fetchall()
+    if not spans:
+        assert [row["part"] for row in rows] == [None], rows
+        return
+    assert all(a["end_ns"] == b["start_ns"] for a, b in zip(spans, spans[1:])), [dict(s) for s in spans]
+    assert [row["part"] for row in rows if row["within"] is None] == [s["part"] for s in spans], rows
+    mount = next(s for s in spans if s["part"] == "mount")
+    firsts = db.execute("SELECT span, start_ns, end_ns FROM spans WHERE span GLOB 'first-*' ORDER BY start_ns").fetchall()
+    assert len({s["span"] for s in firsts}) == len(firsts) == len([r for r in rows if r["within"] == "applying commands"]), rows
+    for a, b in zip(firsts, firsts[1:]):
+        assert a["end_ns"] <= b["start_ns"], (dict(a), dict(b))
+    assert all(mount["start_ns"] <= s["start_ns"] and s["end_ns"] <= mount["end_ns"] for s in firsts), rows
+
+
 def check_mount_owners(capture, path):
     """A tick with two turns, one with an update after its turns, and one that ran no turn."""
     controlled_capture(capture, path, 6000, "complete")
@@ -473,6 +490,7 @@ def check_capture(db):
     ).fetchone()[0]
     check_turns(db, measured)
     check_mounts(db, measured)
+    check_launch(db)
     if not measured:
         assert rates["alloc_bytes_per_s"] is None, rates
         assert all(tick["alloc_bytes"] is None for tick in slow), slow
@@ -723,7 +741,7 @@ def check_findings(capture, directory):
         waited_for(0)
 
         # Layout that goes on without a cause: 14 passes of 72 ms each.
-        def loops(milliseconds, dispatched=0, count=14):
+        def loops(milliseconds, dispatched=0, count=14, measured="unasked passes"):
             db.execute("DELETE FROM ticks WHERE id >= 5000000")
             late = 8 * 10**15
             changed = {"id": "5000000+?1", "start_ns": f"{late}+?1*{80 * MS}", "end_ns": f"{late}+?1*{80 * MS}+?2", "cpu_ns": "?2", "dispatched": "?3"}
@@ -731,13 +749,17 @@ def check_findings(capture, directory):
                 db.execute(
                     f"INSERT INTO ticks ({', '.join(columns)}) SELECT {', '.join(changed.get(column, column) for column in columns)} FROM ticks WHERE id=?4",
                     (number, milliseconds * MS, dispatched if number % 3 == 0 else 0, poll["id"]))
-            return [(r["verdict"], r["finding"]) for r in reports(db, "findings")[0] if r["measured"] == "unasked passes"]
+            return [(r["verdict"], r["finding"]) for r in reports(db, "findings")[0] if r["measured"] == measured]
 
         assert loops(72) == [("fails", "freeze")]
         assert loops(40) == [("look", "miss")]
         assert loops(16) == [], "an animation draws in short passes"
         assert loops(72, dispatched=1) == [("look", "miss")] * 4, "each input starts the count again"
         assert loops(1300, count=1) == [], "its input wait reports it"
+        # Drawing that an input or a turn led to counts by the pass.
+        assert loops(150, dispatched=1, count=1, measured="run loop pass") == [("look", "miss")]
+        assert loops(90, dispatched=1, measured="run loop pass") == [], "each pass counts by itself"
+        assert loops(1300, dispatched=1, count=1, measured="run loop pass") == [], "its input wait reports it"
         loops(1, count=0)
 
         sync = db.execute("SELECT id FROM syncs ORDER BY id LIMIT 1").fetchone()["id"]

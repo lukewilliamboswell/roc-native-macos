@@ -30,6 +30,9 @@ package final class Observe: Sendable {
 
     @MainActor package private(set) var runLoop: ObserveRunLoop?
 
+    /// The parts of the app's start, until its first window is drawn.
+    @MainActor package var launch: LaunchSpans?
+
     @MainActor package func observeMainRunLoop() {
         let runLoop = makeRunLoop()
         runLoop.install { [unowned self] in now() }

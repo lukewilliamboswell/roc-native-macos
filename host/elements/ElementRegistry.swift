@@ -1,5 +1,6 @@
 import AppKit
 import HostCore
+import HostObserve
 
 /// How a viewless element responds to a change in its children or text.
 enum RefreshOwner {
@@ -176,7 +177,7 @@ extension Host {
         guard let kind = elementKind(for: n) else {
             fatal("<\(name)> is not a native element this host knows")
         }
-        LayoutCounts.charging(window(of: n)) { makeView(n, kind) }
+        Observe.first(name) { LayoutCounts.charging(window(of: n)) { makeView(n, kind) } }
     }
 
     private func makeView(_ n: Node, _ kind: any ElementKind) {

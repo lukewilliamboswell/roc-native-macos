@@ -366,10 +366,20 @@ extension Host {
             guard !Task.isCancelled else { return nil }
             guard host.canTurn() else { continue }
             // A turn that ran in that pass is laid out here too.
+            var draws = false
             for owner in host.windows {
                 let window = owner.window
                 window.contentView?.layoutSubtreeIfNeeded()
-                if window.isVisible, window.viewsNeedDisplay { window.displayIfNeeded() }
+                if window.isVisible, window.viewsNeedDisplay {
+                    window.displayIfNeeded()
+                    draws = true
+                }
+            }
+            // `displayIfNeeded` leaves the layers to the next commit, which
+            // the run loop makes only when it is about to sleep.
+            if draws {
+                CATransaction.flush()
+                Observe.current?.endLaunch()
             }
             if host.pending.posted == 0, FrameClock.shared.isSettled, host.canTurn() { return host }
         }
