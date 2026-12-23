@@ -13,9 +13,9 @@ struct ScriptedDisk: Disk {
     }
 }
 
-/// Holds each save until a step answers it, as the panel holds it for the user.
+/// Holds each question until a step answers it, as the panel holds it for the user.
 @MainActor
-final class ScriptedSavePanels: SavePanels {
+final class ScriptedFilePanels: FilePanels {
     final class Panel: FilePanel {
         let name: String
         private var chosen: (@MainActor (String?) -> Void)?
@@ -37,17 +37,21 @@ final class ScriptedSavePanels: SavePanels {
         var isOpen: Bool { chosen != nil }
     }
 
-    private var panels: [Panel] = []
+    private var saves: [Panel] = []
 
-    /// The oldest one open.
-    var first: Panel? {
-        panels.removeAll { !$0.isOpen }
-        return panels.first
+    /// The oldest save that is open.
+    var firstSave: Panel? {
+        saves.removeAll { !$0.isOpen }
+        return saves.first
     }
 
-    func ask(for name: String, over window: NSWindow, chosen: @escaping @MainActor (String?) -> Void) -> FilePanel {
+    func open(over window: NSWindow, chosen: @escaping @MainActor ([NSURL]?) -> Void) -> FilePanel {
+        Panel("") { path in chosen(path.map { [NSURL(fileURLWithPath: $0)] }) }
+    }
+
+    func save(_ name: String, over window: NSWindow, chosen: @escaping @MainActor (String?) -> Void) -> FilePanel {
         let panel = Panel(name, chosen)
-        panels.append(panel)
+        saves.append(panel)
         return panel
     }
 }
@@ -116,7 +120,7 @@ extension FileService {
     }
 
     private func answerSave(_ verb: String, _ f: [String], _ host: Host) -> Host.Performed {
-        guard let panel = (savePanels as? ScriptedSavePanels)?.first else { return .failed("no save panel is open", nil) }
+        guard let panel = (filePanels as? ScriptedFilePanels)?.firstSave else { return .failed("no save panel is open", nil) }
         guard verb != "cancel-save-file" else {
             panel.cancel(nil)
             return .next

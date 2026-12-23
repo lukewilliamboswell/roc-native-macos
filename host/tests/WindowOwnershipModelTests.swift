@@ -875,17 +875,17 @@ enum WindowOwnershipModelTests {
                 Wire.putStr(&body, "Quit export")
                 let save = ServiceTableTests.effect(9, kind: 65, handles: [RocBoxU64.value(of: box)], body: body)
                 var replies: [Bool] = []
-                var panel: NSSavePanel?
                 host.replyToTermination = { replies.append($0) }
-                files.didShowSavePanel = { panel = $0 as? NSSavePanel }
+                let panels = NotedFilePanels(NativeFilePanels())
+                files.filePanels = panels
                 host.apply([0, 25, 1] + declaredWindow())
                 try check(host.shouldTerminate(keyWindow: nil) == .terminateLater, "The guard did not hold quit.")
                 // The alert answer asks for a save before the ask settles.
                 host.post { host.apply([0] + save) }
-                try MainLoop.wait { panel?.sheetParent === window && host.pending.posted == 0 }
+                try MainLoop.wait { (panels.saves.last?.panel as? NSSavePanel)?.sheetParent === window && host.pending.posted == 0 }
                 try check(host.lifecycle.terminationPending && files.hasSaveWork && replies.isEmpty,
                           "Quit was cancelled in the gap before the save panel attached.")
-                panel?.cancel(nil)
+                panels.saves.last?.panel.cancel(nil)
                 try MainLoop.wait { !replies.isEmpty }
                 try check(replies == [false] && !files.hasSaveWork && host.canTurn(),
                           "Dismissing the native save panel without choosing a file did not cancel quit.")

@@ -22,11 +22,15 @@ enum EffectSpanTests {
     }
 
     /// Chooses a place at once, as a user who presses Return does.
-    private struct ChosenPlaces: SavePanels {
+    private struct ChosenPlaces: FilePanels {
         let folder: String
 
-        func ask(for name: String, over window: NSWindow, chosen: @escaping @MainActor (String?) -> Void) -> FilePanel {
-            let panel = ScriptedSavePanels.Panel(name, chosen)
+        func open(over window: NSWindow, chosen: @escaping @MainActor ([NSURL]?) -> Void) -> FilePanel {
+            ScriptedFilePanels().open(over: window, chosen: chosen)
+        }
+
+        func save(_ name: String, over window: NSWindow, chosen: @escaping @MainActor (String?) -> Void) -> FilePanel {
+            let panel = ScriptedFilePanels.Panel(name, chosen)
             MainActorHop.post { panel.choose(folder + "/" + name) }
             return panel
         }
@@ -102,7 +106,7 @@ enum EffectSpanTests {
             try ServiceTableTests.recording(.core) { host in
                 host.requests.specWork = work
                 let files = try require(host.fileService, "Missing file service."), disk = GatedDisk(fails: false)
-                files.savePanels = ChosenPlaces(folder: path)
+                files.filePanels = ChosenPlaces(folder: path)
                 files.saveDisk = disk
                 let entry = try require(FileEntry.open(source.path).file, "Missing file fixture.")
                 let box = try require(host.pageHandles.mint(entry, as: .file), "Could not mint the file.")
@@ -159,7 +163,7 @@ enum EffectSpanTests {
                 host.node(1).listeners["close-request"] = (handler: 71, kind: 0, policies: 0)
                 try check(host.shouldTerminate(keyWindow: nil) == .terminateLater, "The guard did not hold quit.")
                 let disk = GatedDisk(fails: name == "failed")
-                fileService.savePanels = ChosenPlaces(folder: path)
+                fileService.filePanels = ChosenPlaces(folder: path)
                 fileService.saveDisk = disk
                 host.post { host.apply([0] + save) }
                 try MainLoop.wait { host.pending.requests == 1 && host.pending.posted == 0 }
@@ -226,13 +230,11 @@ enum EffectSpanTests {
                 ServiceTableTests.effect(id, kind: 13, handles: [token], body: [1] + range)
             }
             let files = try require(host.fileService, "Missing file service.")
-            var submitted: [UInt64] = []
-            files.didSubmitRead = { submitted.append($0.id) }
             files.queue.suspend()
             do {
                 defer { files.queue.resume() }
                 host.apply([0] + reading(3) + reading(4), layout: false)
-                try MainLoop.wait { Set(submitted) == [3, 4] }
+                try check(files.jobsInFlight == 2, "The host did not take both digests.")
                 host.apply([0] + ServiceTableTests.cancel(3), layout: false)
             }
             files.queue.sync(flags: .barrier) {}
@@ -251,10 +253,10 @@ enum EffectSpanTests {
                 Wire.putStr(&body, name)
                 return ServiceTableTests.effect(id, kind: 65, handles: [token], body: body)
             }
-            files.savePanels = ChosenPlaces(folder: path)
+            files.filePanels = ChosenPlaces(folder: path)
             host.apply([0] + saving(6, "copied"), layout: false)
             try MainLoop.wait { ServiceTableTests.received.count == 3 }
-            files.savePanels = ChosenPlaces(folder: path + "/missing")
+            files.filePanels = ChosenPlaces(folder: path + "/missing")
             host.apply([0] + saving(7, "failed"), layout: false)
             try MainLoop.wait { host.pending.posted == 0 && host.pending.requests == 0 }
             let saved = ServiceTableTests.received.dropFirst(2)
@@ -264,7 +266,7 @@ enum EffectSpanTests {
                       "The copy changed the file contents.")
 
             let disk = GatedDisk(fails: false)
-            files.savePanels = ChosenPlaces(folder: path)
+            files.filePanels = ChosenPlaces(folder: path)
             files.saveDisk = disk
             host.apply([0] + saving(8, "late"), layout: false)
             try MainLoop.wait { host.pending.requests == 1 }

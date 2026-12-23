@@ -18,23 +18,6 @@ package final class FileJob: Sendable {
     /// when the job ends meanwhile.
     fileprivate let onStall: (@Sendable () -> Void)?
 
-    #if HOST_TEST
-    private let onStep: (@Sendable (FileJob, UInt64) -> Void)?
-
-    package init(counting work: RequestWork? = nil, onStall: (@Sendable () -> Void)? = nil, onStep: (@Sendable (FileJob, UInt64) -> Void)? = nil) {
-        self.work = work
-        self.onStall = onStall
-        self.onStep = onStep
-        list = nil
-    }
-
-    fileprivate init(in list: FileJob) {
-        self.list = list
-        work = list.work
-        onStall = nil
-        onStep = list.onStep
-    }
-    #else
     package init(counting work: RequestWork? = nil, onStall: (@Sendable () -> Void)? = nil) {
         self.work = work
         self.onStall = onStall
@@ -46,7 +29,6 @@ package final class FileJob: Sendable {
         work = list.work
         onStall = nil
     }
-    #endif
 
     package func cancel() { cancelled.store(true, ordering: .relaxed) }
 
@@ -55,9 +37,6 @@ package final class FileJob: Sendable {
     /// The work calls this before each step that can block. False when it
     /// must stop.
     package func next() -> Bool {
-        #if HOST_TEST
-        onStep?(self, progress + 1)
-        #endif
         steps.add(1, ordering: .relaxed)
         return !isCancelled
     }

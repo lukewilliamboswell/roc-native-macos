@@ -564,39 +564,38 @@ enum WorkerWaitTests {
 
     /// Readers of one file on a pool of two, whose reads the test can hold.
     private final class HeldReads: Sendable {
-        let gate = DispatchSemaphore(value: 0)
+        private let gate = DispatchSemaphore(value: 0), holds = Atomic(true), free: Int
         /// Reads that have begun.
         let begun = Atomic(0)
 
-        init(of entry: FileEntry, after free: Int = 0) {
-            FileEntry.beforeRead.withLock {
-                $0 = { [self] read in
-                    guard read === entry else { return }
-                    if begun.add(1, ordering: .relaxed).newValue > free { gate.wait() }
-                }
-            }
+        init(after free: Int = 0) { self.free = free }
+
+        /// Reads as `pread` does, later.
+        func read(_ descriptor: Int32, _ bytes: UnsafeMutableRawPointer?, _ count: Int, _ offset: off_t) -> Int {
+            if begun.add(1, ordering: .relaxed).newValue > free, holds.load(ordering: .acquiring) { gate.wait() }
+            return pread(descriptor, bytes, count, offset)
         }
 
         /// Every read that has started or will start goes on.
         func open() {
-            FileEntry.beforeRead.withLock { $0 = nil }
+            holds.store(false, ordering: .releasing)
             for _ in 0..<64 { gate.signal() }
         }
     }
 
-    private static func withFile(_ path: String, in host: Host, _ body: (FileEntry, UInt64) throws -> Void) throws {
-        let entry = try require(FileEntry.open(path).file, "The test has no file.")
+    private static func withFile(_ path: String, in host: Host, held: HeldReads, _ body: (UInt64) throws -> Void) throws {
+        let entry = try require(FileEntry.open(path, read: held.read).file, "The test has no file.")
         let box = try require(host.pageHandles.mint(entry, as: .file), "The page holds too many files.")
         defer { host.pageHandles.releaseUnsent(box) }
-        try body(entry, RocBoxU64.value(of: box))
+        try body(RocBoxU64.value(of: box))
     }
 
     /// A job that reads holds the memory for its bytes. So it keeps its place while
     /// the read moves, and gives it away when the read stalls.
     private static func hungReadsKeepNoPlace() throws {
         try withService(job: roc_test_reading_job, preparation: roc_test_reading_preparation) { host, service in
-            try withFile(#filePath, in: host) { entry, file in
-                let held = HeldReads(of: entry)
+            let held = HeldReads()
+            try withFile(#filePath, in: host, held: held) { file in
                 defer { held.open() }
                 let count = 6
                 startReaders(host, count, of: file)
@@ -654,8 +653,8 @@ enum WorkerWaitTests {
         let jobs: [@convention(c) (RocList, RocList) -> RocList] = [roc_test_reading_job, roc_test_copying_job]
         for job in jobs {
             try withService(job: job) { host, service in
-                try withFile(path, in: host) { entry, file in
-                    let held = HeldReads(of: entry, after: pieceReads)
+                let held = HeldReads(after: pieceReads)
+                try withFile(path, in: host, held: held) { file in
                     defer { held.open() }
                     host.apply([0] + start(size, id: 1, file: file), layout: false)
                     try wait("The second piece was not asked for.") { held.begun.load(ordering: .relaxed) == pieceReads + 1 }

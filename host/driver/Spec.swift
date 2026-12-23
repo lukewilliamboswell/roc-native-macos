@@ -158,7 +158,7 @@ extension Host {
         held = HeldEffects(clock: steps.clock)
         // Which answers arrive together depends on the machine, so a spec says it.
         answerLimit = 1
-        fileService?.savePanels = ScriptedSavePanels()
+        fileService?.filePanels = ScriptedFilePanels()
         setUp(steps, reloading: reloading)
         if let live = held?.live, live != .all, live != .timeOnly { serviceTable[8]?.holdClock() }
         if !reloading { giveJobs(steps, live: held?.live ?? .none) }

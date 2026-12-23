@@ -21,15 +21,28 @@ protocol FilePanel: AnyObject {
 
 extension NSSavePanel: FilePanel {}
 
-/// Asks the user where a file goes. A spec's steps answer instead.
+/// Asks the user for files, and where a file goes. A spec's steps answer
+/// instead. `chosen` runs once, later, with nil when the user cancels.
 @MainActor
-protocol SavePanels {
-    /// `chosen` runs once, with a path, or nil when the user cancels.
-    func ask(for name: String, over window: NSWindow, chosen: @escaping @MainActor (String?) -> Void) -> FilePanel
+protocol FilePanels {
+    func open(over window: NSWindow, chosen: @escaping @MainActor ([NSURL]?) -> Void) -> FilePanel
+    func save(_ name: String, over window: NSWindow, chosen: @escaping @MainActor (String?) -> Void) -> FilePanel
 }
 
-struct NativeSavePanels: SavePanels {
-    func ask(for name: String, over window: NSWindow, chosen: @escaping @MainActor (String?) -> Void) -> FilePanel {
+struct NativeFilePanels: FilePanels {
+    func open(over window: NSWindow, chosen: @escaping @MainActor ([NSURL]?) -> Void) -> FilePanel {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.beginSheetModal(for: window) { [weak panel] response in
+            guard response == .OK, let panel else { return chosen(nil) }
+            chosen(panel.urls.map { $0 as NSURL })
+        }
+        return panel
+    }
+
+    func save(_ name: String, over window: NSWindow, chosen: @escaping @MainActor (String?) -> Void) -> FilePanel {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = name
         panel.beginSheetModal(for: window) { [weak panel] response in
@@ -71,8 +84,8 @@ package final class FileService: ServiceHandler {
     nonisolated static let saving = FileJobs(
         on: DispatchQueue(label: "roc-native-macos.files.saving", qos: .userInitiated, attributes: .concurrent), places: 1)
 
-    /// Where the user's answer to a save comes from, and where it goes.
-    var savePanels: any SavePanels = NativeSavePanels()
+    /// Where the user's answers come from, and where a save goes.
+    var filePanels: any FilePanels = NativeFilePanels()
     var saveDisk: any Disk = SystemDisk()
     lazy var saving = Self.saving
     var inFlight = InFlight.current
@@ -112,15 +125,7 @@ package final class FileService: ServiceHandler {
     private var opens: Int64 = 0
     /// The panels on screen, at most one for each window.
     private var panels: [(panel: any FilePanel, owner: ObjectIdentifier)] = []
-    #if HOST_TEST
-    var permitOpenPanel: (() -> Bool)?
-    var didShowOpenPanel: ((NSOpenPanel) -> Void)?
-    var didShowSavePanel: ((any FilePanel) -> Void)?
-    #endif
     private var closed = false
-    #if HOST_TEST
-    var didSubmitRead: ((ServiceRequest) -> Void)?
-    #endif
 
     init(_ context: ServiceContext, _ window: ServiceWindow) {
         self.context = context
@@ -171,9 +176,6 @@ package final class FileService: ServiceHandler {
         held?.append(asked)
         context.requests.holdPending(request)
         asked.start()
-        #if HOST_TEST
-        didSubmitRead?(request)
-        #endif
     }
 
     private nonisolated static func post(_ asked: FileDigests, to service: FileService?) {
@@ -291,9 +293,6 @@ package final class FileService: ServiceHandler {
                 self.complete(request, outcome)
             }
         }
-        #if HOST_TEST
-        didSubmitRead?(request)
-        #endif
     }
 
     private func replyLater(_ request: ServiceRequest, _ outcome: FileOutcome) {
@@ -360,26 +359,18 @@ package final class FileService: ServiceHandler {
             steps.nativeInteractionFailure = "use (files …) to give a file button its files in a spec"
             return
         }
-        #if HOST_TEST
-        if let permitOpenPanel, !permitOpenPanel() { return }
-        #endif
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = true
-        panels.append((panel, ObjectIdentifier(owner)))
         owner.beginFocusSheet(opener: opener)
-        panel.beginSheetModal(for: owner.window) { [weak self, weak panel, weak owner] response in
-            guard let self, let panel, self.takePanel(panel) else { return }
+        weak var opened: (any FilePanel)?
+        let panel = filePanels.open(over: owner.window) { [weak self, weak owner] files in
+            guard let self, let opened, self.takePanel(opened) else { return }
             owner?.endFocusSheet()
-            if response == .OK { deliver(panel.urls.map { $0 as NSURL }) }
+            if let files { deliver(files) }
             // A sheet may be ending as part of this turn. AppKit can
             // drop a new panel queued before that sheet has ended.
             self.context.post { [weak self] in self?.nextSave() }
         }
-        #if HOST_TEST
-        didShowOpenPanel?(panel)
-        #endif
+        opened = panel
+        panels.append((panel, ObjectIdentifier(owner)))
     }
 
     // MARK: Saves
@@ -424,7 +415,7 @@ package final class FileService: ServiceHandler {
             waitingSaves.remove(at: next)
             let request = save.request
             owner.beginFocusSheet()
-            let panel = savePanels.ask(for: save.name, over: owner.window) { [weak self, weak owner] path in
+            let panel = filePanels.save(save.name, over: owner.window) { [weak self, weak owner] path in
                 guard let self, self.takePanel(of: request) else { return }
                 owner?.endFocusSheet()
                 if let save = self.saves[request.id], save.request == request {
@@ -434,9 +425,6 @@ package final class FileService: ServiceHandler {
             }
             saves[id]?.shown = (panel, owner)
             panels.append((panel, ObjectIdentifier(owner)))
-            #if HOST_TEST
-            didShowSavePanel?(panel)
-            #endif
         }
     }
 

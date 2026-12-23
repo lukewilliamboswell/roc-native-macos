@@ -36,6 +36,11 @@ package final class FileEntry: HostResource, Sendable {
     private let backing: TempFile?
     private let descriptor: Int32
     private let stamp: Stamp
+    private let readBytes: Read
+
+    /// Answers as `pread` does.
+    typealias Read = @Sendable (Int32, UnsafeMutableRawPointer?, Int, off_t) -> Int
+    static let system: Read = { pread($0, $1, $2, $3) }
 
     /// What tells one version of a file from another.
     private struct Stamp: Equatable {
@@ -77,14 +82,14 @@ package final class FileEntry: HostResource, Sendable {
     }
 
     /// Open the regular file at `given`. Blocks, so it runs off the main
-    /// thread.
-    static func open(_ given: String) -> Opening {
+    /// thread. `read` can wait as long as a volume that is gone.
+    static func open(_ given: String, read: @escaping Read = FileEntry.system) -> Opening {
         guard let resolved = realpath(given, nil) else { return .notAFile }
         let path = String(cString: resolved)
         free(resolved)
         let name = path.split(separator: "/").last.map(String.init) ?? path
         let ext = name.lastIndex(of: ".").map { String(name[name.index(after: $0)...]) } ?? ""
-        return open(resolved: path, name: name, mime: mimeType(ext), backing: nil)
+        return open(resolved: path, name: name, mime: mimeType(ext), backing: nil, read: read)
     }
 
     /// Open the app's own copy, under the name the app knows it by.
@@ -98,7 +103,8 @@ package final class FileEntry: HostResource, Sendable {
         open(resolved: temp.path, name: name, mime: mime, backing: temp).file
     }
 
-    private static func open(resolved path: String, name: String, mime: String, backing: TempFile?) -> Opening {
+    private static func open(resolved path: String, name: String, mime: String, backing: TempFile?,
+                             read: @escaping Read = FileEntry.system) -> Opening {
         let descriptor = roc_file_open_read(path)
         guard descriptor >= 0 else {
             let error = __error().pointee
@@ -109,29 +115,18 @@ package final class FileEntry: HostResource, Sendable {
             Darwin.close(descriptor)
             return .notAFile
         }
-        return .opened(FileEntry(descriptor, Stamp(info), name: name, mime: mime, backing: backing))
+        return .opened(FileEntry(descriptor, info, name: name, mime: mime, backing: backing, read: read))
     }
 
-    private init(_ descriptor: Int32, _ stamp: Stamp, name: String, mime: String, backing: TempFile?) {
+    init(_ descriptor: Int32, _ info: stat, name: String, mime: String, backing: TempFile?, read: @escaping Read) {
         self.descriptor = descriptor
-        self.stamp = stamp
-        self.size = UInt64(stamp.size)
+        readBytes = read
+        stamp = Stamp(info)
+        size = UInt64(info.st_size)
         self.name = name
         self.mime = mime
         self.backing = backing
     }
-
-    #if HOST_TEST
-    /// An entry with no file behind it, for tests that never read it.
-    init(testSize size: UInt64, name: String, mime: String = "") {
-        descriptor = -1
-        stamp = Stamp(stat())
-        self.size = size
-        self.name = name
-        self.mime = mime
-        backing = nil
-    }
-    #endif
 
     deinit {
         guard descriptor >= 0 else { return }
@@ -148,20 +143,11 @@ package final class FileEntry: HostResource, Sendable {
         return fstat(descriptor, &info) == 0 && Stamp(info) == stamp
     }
 
-    #if HOST_TEST
-    /// Runs on the thread that is about to read, which it can hold as a volume
-    /// that is gone does.
-    static let beforeRead = Mutex<(@Sendable (FileEntry) -> Void)?>(nil)
-    #endif
-
     /// Read into `buffer` at `offset`, as `pread` does, but go on after a
     /// signal. Every read through an entry is made here and counts in `work`.
     package func read(into buffer: UnsafeMutableRawBufferPointer, at offset: off_t, counting work: RequestWork?) -> Int {
         while true {
-            #if HOST_TEST
-            if let hook = Self.beforeRead.withLock({ $0 }) { hook(self) }
-            #endif
-            let got = pread(descriptor, buffer.baseAddress, buffer.count, offset)
+            let got = readBytes(descriptor, buffer.baseAddress, buffer.count, offset)
             if got < 0 && __error().pointee == EINTR { continue }
             work?.count(.fileRead)
             if got > 0 { work?.count(.fileReadBytes, by: got) }

@@ -226,19 +226,19 @@ enum HelpControlsTests {
                           element("ui-dropdown", 3), attr("choices", "One\nTwo", at: 3))
                 }
                 let service = try require(host.fileService, "Missing file service.")
-                var triedToOpenPanel = false
-                service.permitOpenPanel = { triedToOpenPanel = true; return false }
+                let panels = NotedFilePanels(ScriptedFilePanels())
+                service.filePanels = panels
 
                 let owner = host.primaryWindow
                 try check(owner.focus(host.node(1)), "Could not focus the file button.")
                 let fileFailure = try pressFailure(host, " ")
-                try check(fileFailure.contains("(files …)") && !triedToOpenPanel && owner.window.attachedSheet == nil,
+                try check(fileFailure.contains("(files …)") && panels.opens.isEmpty && owner.window.attachedSheet == nil,
                           "Pressing Space tried to open the file picker or lost its guidance.")
 
                 let popup = try require(host.node(3).view as? NSPopUpButton, "Missing dropdown.")
                 try check(owner.focus(host.node(3)), "Could not focus the dropdown.")
                 let choiceFailure = try pressFailure(host, " ")
-                try check(choiceFailure.contains("(choose …)") && !triedToOpenPanel,
+                try check(choiceFailure.contains("(choose …)") && panels.opens.isEmpty,
                           "Pressing Space reached modal menu tracking or lost its guidance.")
                 let choose = host.perform(SpecSteps.Line(k: 2, verb: "choose", fields: ["Two"]))
                 if case .failed(let reason, _) = choose { try check(false, reason) }

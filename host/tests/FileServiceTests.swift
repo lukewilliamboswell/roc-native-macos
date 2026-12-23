@@ -346,14 +346,14 @@ enum FileServiceTests {
         // Asking for a place took a wake, also when the user chooses none.
         Case("FileServiceTests.aSaveThatIsNotWrittenKeepsItsCounts") {
             try recordingFile { host, token, query in
-                let files = try require(host.fileService, "Missing file service."), panels = ScriptedSavePanels()
-                files.savePanels = panels
+                let files = try require(host.fileService, "Missing file service."), panels = ScriptedFilePanels()
+                files.filePanels = panels
                 var body: [UInt8] = []
                 for number in [0, 4] as [UInt64] { Wire.putU64(&body, number) }
                 Wire.putStr(&body, "copy")
                 host.apply([0] + ServiceTableTests.effect(3, kind: 65, handles: [token], body: body), layout: false)
-                try MainLoop.wait { panels.first != nil }
-                panels.first?.cancel(nil)
+                try MainLoop.wait { panels.firstSave != nil }
+                panels.firstSave?.cancel(nil)
                 try MainLoop.wait { host.pending.requests == 0 && host.pending.posted == 0 }
                 try query("""
                     SELECT group_concat(e.event || ' ' || w.part || ' ' || w.op || ' ' || w.count)
@@ -422,15 +422,13 @@ enum FileServiceTests {
                 // Hold every place, so that all the answers are ready at once.
                 let gate = DispatchSemaphore(value: 0), places = 4
                 for _ in 0..<places { files.digests.add { _ in gate.wait() } }
-                var submitted = 0
-                files.didSubmitRead = { _ in submitted += 1 }
                 var body: [UInt8] = [1]
                 for value: UInt64 in [0, 1] { Wire.putU64(&body, value) }
                 let count = 40, token = RocBoxU64.value(of: box)
                 host.apply([0] + (0..<count).flatMap {
                     ServiceTableTests.effect(UInt64($0 + 1), kind: 13, handles: [token], body: body)
                 }, layout: false)
-                try MainLoop.wait { submitted == count }
+                try check(files.jobsInFlight == count, "The host did not take each request.")
                 for _ in 0..<places { gate.signal() }
                 drain(files.digests)
                 files.queue.sync(flags: .barrier) {}
@@ -510,32 +508,30 @@ enum FileServiceTests {
         },
         Case("FileServiceTests.aSavePanelOpensOverTheSheetThatAsked") {
             try ServiceTableTests.recording(.core) { host in
-                let files = try require(host.fileService, "Missing file service."), panels = PlacedSavePanels()
-                files.savePanels = panels
+                let files = try require(host.fileService, "Missing file service."), panels = NotedFilePanels(ScriptedFilePanels())
+                files.filePanels = panels
                 host.apply([0] + AlertTests.elem("ui-sheet", 10, in: 0) + AlertTests.elem("ui-file-button", 11, in: 10))
                 let sheet = try require(host.primaryWindow.drivenSheet?.content, "Missing sheet.")
                 try withSaveRequest(host) { save in
                     host.timed(.event, event: QueuedEvent(node: 11, handler: 86, payload: [], sheetID: sheet.sheetID)) { [0] + save }
-                    try MainLoop.wait { !panels.windows.isEmpty }
-                    try check(panels.windows == [sheet.window], "The save panel bypassed the sheet that asked for it.")
-                    panels.scripted.first?.cancel(nil)
+                    try MainLoop.wait { !panels.saves.isEmpty }
+                    try check(panels.saves.map(\.window) == [sheet.window], "The save panel bypassed the sheet that asked for it.")
+                    panels.saves[0].panel.cancel(nil)
                     try MainLoop.wait { host.pending.requests == 0 }
                 }
             }
         },
         // The one case with AppKit's own panels.
         Case("FileServiceTests.pendingSaveFollowsItsOwner", process: .own) {
-            try withNativeFileSheet { host, files, sheet, openPanel, save in
+            try withNativeFileSheet { host, panels, sheet, openPanel, save in
                 let owner = host.primaryWindow
-                var saving: NSSavePanel?
-                files.didShowSavePanel = { saving = $0 as? NSSavePanel }
                 host.timed(.event, event: QueuedEvent(node: 11, handler: 86, payload: [], sheetID: sheet.sheetID)) {
                     [0] + save + AlertTests.remove(10)
                 }
-                try waitForPanel("The pending save did not attach to the surviving owner.") { saving?.sheetParent === owner.window }
+                try waitForPanel("The pending save did not attach to the surviving owner.") { (panels.saves.last?.panel as? NSSavePanel)?.sheetParent === owner.window }
                 try check(openPanel.sheetParent == nil && sheet.window.sheets.isEmpty,
                           "Retirement left the sheet's open panel attached.")
-                let savePanel = try require(saving, "The save was lost when the sheet closed.")
+                let savePanel = try require(panels.saves.last?.panel, "The save was lost when the sheet closed.")
                 savePanel.cancel(nil)
                 try waitForPanel("The save panel did not close.") { owner.window.sheets.isEmpty }
             }
@@ -554,30 +550,27 @@ enum FileServiceTests {
                 host.apply(batch)
                 try check(host.documentWindows.count == 2, "The test needs two windows.")
                 // One window shows the panel of a save.
-                let panels = ScriptedSavePanels(), entry = try require(FileEntry.open("host/tests/corpus/todos-declarations.bin").file, "Missing file.")
-                files.savePanels = panels
+                let scripted = ScriptedFilePanels(), panels = NotedFilePanels(scripted), entry = try require(FileEntry.open("host/tests/corpus/todos-declarations.bin").file, "Missing file.")
+                files.filePanels = panels
                 let box = try require(host.pageHandles.mint(entry, as: .file), "Missing file handle.")
                 defer { host.pageHandles.releaseUnsent(box) }
                 var body: [UInt8] = []
                 for number in [0, entry.size] { Wire.putU64(&body, number) }
                 Wire.putStr(&body, "copy")
                 host.apply([0] + ServiceTableTests.effect(3, kind: 65, handles: [RocBoxU64.value(of: box)], body: body))
-                try MainLoop.wait { panels.first != nil }
+                try MainLoop.wait { scripted.firstSave != nil }
                 let covered = host.documentWindows.filter(files.hasPanel)
                 try check(covered.count == 1, "\(covered.count) windows show the panel of one save.")
-                var asked: [NSWindow?] = [], pressed: NSWindow?
-                files.permitOpenPanel = { asked.append(pressed); return false }
                 for id: UInt32 in [11, 21] {
                     let button = try require(host.node(id).view as? NSButton, "Missing file button.")
-                    pressed = button.window
                     try check(button.sendAction(button.action, to: button.target), "The file button lost its target.")
                 }
                 let free = host.documentWindows.filter { $0 !== covered[0] }
-                try check(asked == free.map(\.window), "A file button heeded the panel of another window, or not its own.")
+                try check(panels.opens.map(\.window) == free.map(\.window), "A file button heeded the panel of another window, or not its own.")
                 files.cancelWork(in: free[0])
-                try check(panels.first != nil, "Closing one window's panels closed another's.")
+                try check(scripted.firstSave != nil, "Closing one window's panels closed another's.")
                 files.cancelWork(in: covered[0])
-                try check(panels.first == nil, "The panel stayed on its window.")
+                try check(scripted.firstSave == nil, "The panel stayed on its window.")
                 try MainLoop.wait { host.pending.requests == 0 }
             }
         },
@@ -600,8 +593,8 @@ enum FileServiceTests {
             defer { try? FileManager.default.removeItem(at: folder) }
             try ServiceTableTests.recording(.core) { host in
                 let files = try require(host.fileService, "Missing file service.")
-                let timer = FileJobTests.Timer(), panels = ScriptedSavePanels(), gate = DispatchSemaphore(value: 0)
-                files.savePanels = panels
+                let timer = FileJobTests.Timer(), panels = ScriptedFilePanels(), gate = DispatchSemaphore(value: 0)
+                files.filePanels = panels
                 files.saving = FileJobs(on: DispatchQueue(label: "roc-native-macos.files.test", attributes: .concurrent), places: 1, later: timer.later)
                 let entry = try require(FileEntry.open("host/tests/corpus/todos-declarations.bin").file, "Missing test file.")
                 let box = try require(host.pageHandles.mint(entry, as: .file), "Missing save handle.")
@@ -612,9 +605,9 @@ enum FileServiceTests {
                     Wire.putU64(&body, entry.size)
                     Wire.putStr(&body, "\(id)")
                     host.apply([0] + ServiceTableTests.effect(id, kind: 65, handles: [RocBoxU64.value(of: box)], body: body), layout: false)
-                    try MainLoop.wait { panels.first != nil }
+                    try MainLoop.wait { panels.firstSave != nil }
                     files.saveDisk = disk
-                    panels.first?.choose(folder.path + "/\(id)")
+                    panels.firstSave?.choose(folder.path + "/\(id)")
                 }
                 try save(1, on: StuckDisk(gate: gate))
                 try check(files.hasSaveWork && host.pageHandles.liveCount == 2, "A save did not keep a place for its file.")
@@ -640,18 +633,19 @@ enum FileServiceTests {
             let source = folder.appendingPathComponent("source"), chosen = folder.appendingPathComponent("chosen")
             try Data(count: 4 * FileService.chunk).write(to: source)
             try Data("old".utf8).write(to: chosen)
-            let entry = try require(FileEntry.open(source.path).file, "Could not open the source.")
             let isOld: @Sendable () -> Bool = {
                 (try? Data(contentsOf: chosen)) == Data("old".utf8) && (try? FileManager.default.contentsOfDirectory(atPath: folder.path).count) == 2
             }
-            // A range is copied, one chunk a step. After the second, a process
-            // that is gone leaves the disk as it is seen here.
-            let whole = Mutex(false)
-            let job = FileJob(onStep: { job, step in
-                guard step == 4 else { return }
-                whole.withLock { $0 = isOld() }
-                job.cancel()
-            })
+            // A range is copied a chunk at a time. A process that is gone after the
+            // second one leaves the disk as it is seen here.
+            let whole = Mutex(false), job = FileJob()
+            let entry = try require(FileEntry.open(source.path, read: { descriptor, bytes, count, offset in
+                if offset == 2 * FileService.chunk {
+                    whole.withLock { $0 = isOld() }
+                    job.cancel()
+                }
+                return pread(descriptor, bytes, count, offset)
+            }).file, "Could not open the source.")
             var failure: FileWriter.Failure?
             do throws(FileWriter.Failure) { _ = try FileWriter.save(entry, 0, entry.size - 1, to: chosen.path, job) } catch { failure = error }
             guard case .cancelled = failure else { throw CheckFailure(message: "The save was not stopped.", file: #filePath, line: #line) }
@@ -661,8 +655,8 @@ enum FileServiceTests {
         Case("FileServiceTests.aSaveWithoutRoomAsksNothing") {
             try ServiceTableTests.recording(.core) { host in
                 let files = try require(host.fileService, "Missing file service.")
-                let panels = ScriptedSavePanels()
-                files.savePanels = panels
+                let panels = ScriptedFilePanels()
+                files.filePanels = panels
                 let entry = try require(FileEntry.open("host/tests/corpus/todos-declarations.bin").file, "Missing test file.")
                 var boxes: [UnsafeMutableRawPointer] = []
                 while let box = host.pageHandles.mint(entry, as: .file) { boxes.append(box) }
@@ -673,7 +667,7 @@ enum FileServiceTests {
                 Wire.putStr(&body, "copy")
                 host.apply([0] + ServiceTableTests.effect(1, kind: 65, handles: [RocBoxU64.value(of: boxes[0])], body: body), layout: false)
                 try MainLoop.wait { !ServiceTableTests.received.isEmpty }
-                try check(ServiceTableTests.received.map(\.bytes) == [Wire.serviceAnswer(tag: 13, [7], handleCount: 0, last: true)] && panels.first == nil,
+                try check(ServiceTableTests.received.map(\.bytes) == [Wire.serviceAnswer(tag: 13, [7], handleCount: 0, last: true)] && panels.firstSave == nil,
                           "The user was asked for a place that the app could not use.")
             }
         },
@@ -682,7 +676,7 @@ enum FileServiceTests {
     /// Open a form sheet and, from its file button, an open panel. `body` also
     /// gets the request that saves a file.
     private static func withNativeFileSheet(
-        _ body: (Host, FileService, WindowHost, NSOpenPanel, [UInt8]) throws -> Void
+        _ body: (Host, NotedFilePanels, WindowHost, NSOpenPanel, [UInt8]) throws -> Void
     ) throws {
         try ServiceTableTests.recording(.core) { host in
             let owner = host.primaryWindow
@@ -695,13 +689,13 @@ enum FileServiceTests {
             let sheet = try require(owner.drivenSheet?.content, "Missing sheet.")
             try waitForPanel("The form sheet did not attach.") { owner.window.attachedSheet === sheet.window }
             let picker = try require(host.node(11).view as? NSButton, "Missing file button.")
-            var opening: NSOpenPanel?
-            files.didShowOpenPanel = { opening = $0 }
+            let panels = NotedFilePanels(NativeFilePanels())
+            files.filePanels = panels
             try check(picker.sendAction(picker.action, to: picker.target), "The file button lost its target.")
-            let openPanel = try require(opening, "The file button did not open its panel.")
+            let openPanel = try require(panels.opens.last?.panel as? NSOpenPanel, "The file button did not open its panel.")
             try waitForPanel("The open panel did not attach to its originating sheet.") { openPanel.sheetParent === sheet.window }
 
-            try withSaveRequest(host) { try body(host, files, sheet, openPanel, $0) }
+            try withSaveRequest(host) { try body(host, panels, sheet, openPanel, $0) }
         }
     }
 
@@ -715,17 +709,6 @@ enum FileServiceTests {
         Wire.putU64(&save, entry.size)
         Wire.putStr(&save, "Export")
         try body(ServiceTableTests.effect(9, kind: 65, handles: [RocBoxU64.value(of: box)], body: save))
-    }
-
-    /// Notes the window that each panel would open over.
-    private final class PlacedSavePanels: SavePanels {
-        let scripted = ScriptedSavePanels()
-        private(set) var windows: [NSWindow] = []
-
-        func ask(for name: String, over window: NSWindow, chosen: @escaping @MainActor (String?) -> Void) -> FilePanel {
-            windows.append(window)
-            return scripted.ask(for: name, over: window, chosen: chosen)
-        }
     }
 
     private static func waitForPanel(_ message: String, until done: () -> Bool) throws {
