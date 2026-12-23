@@ -10,7 +10,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-135 plans: 34 small, 65 medium, 36 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+136 plans: 34 small, 66 medium, 36 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
@@ -56,7 +56,7 @@ says how to add one. A plan that adds a service or a view adds these:
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
-| 3. Engine 0.10.0, grants, observatory | 9 | 4 | 3 | 2 |
+| 3. Engine 0.10.0, grants, observatory | 10 | 4 | 4 | 2 |
 | 4. Apps and native UI | 21 | 7 | 8 | 6 |
 | 5. Files, desktop and security | 33 | 8 | 21 | 4 |
 | 6. Workers, network and media | 40 | 8 | 20 | 12 |
@@ -91,6 +91,7 @@ The engine upgrade is the one large change everything after it assumes. Grants a
 | 287 | [Draw the vector pictures of an app on the picture queue](foundation/21-draw-vector-pictures-on-the-queue.md) | foundation | S |  |
 | 286 | [Name a damaged picture when an app is built](tooling/19-check-packaged-pictures.md) | tooling | S |  |
 | 295 | [Let a post wait for a free request slot](foundation/25-let-a-post-wait-for-a-slot.md) | foundation | M |  |
+| 299 | [Walk a table, and nest a list in a row, without repeated work](foundation/26-walk-a-table-and-nest-a-list.md) | foundation | M |  |
 
 ### 4. Apps and native UI
 
