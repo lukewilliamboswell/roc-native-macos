@@ -470,9 +470,13 @@ module list_selection_rules {
     val done = sent >= base.owed.length()
     val count = if (not(many)) state.count else if (done) shown.size() else if (sent == 0) state.count else base.owed[sent - 1]
     val owed = if (done) List() else base.owed.slice(sent, base.owed.length())
-    // The app answers a gesture in its turn, with the window as it was.
-    val answered: Table = { ...state.held, rows: listMap(state.held.rows, row =>
-      state.next.rows.foldl(row, (found, new) => if (new.key == row.key) new else found)) }
+    // The app answers a gesture in its turn, with the window as it was. A key at
+    // another place in the same order is another row, and says nothing of this one.
+    val answered: Table = { ...state.held, rows: listMap(rowIndexes(state.held), i => {
+      val row = state.held.rows[i - state.held.start]
+      val place = placeOf(state.next, row.key)
+      if (place == -1 or (samePlaces and place != i)) row else state.next.rows[place - state.next.start]
+    }) }
     val turn = if (many and base.asking) turnEnds(counted({ ...base, held: answered, highlights: wanted(answered) }, count)) else base
     // The anchor keeps its place while its row is outside the window.
     val anchorKept = turn.anchor >= 0 and (if (atAnchor == -1) samePlaces
