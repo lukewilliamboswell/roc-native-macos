@@ -5,15 +5,17 @@ kind: feature
 size: L
 depends_on: ["Let a worker job wait without holding a pool slot", "Stop a worker job that never allocates or calls the host", "Build the Zig worker runtime on zio into libhost.a", "Validate logs of real host runs against the Quint models"]
 needs_roc_signals_release: no
-touches: [host/zig/src/preempt.zig (new), host/zig/src/preempt_test.c (new), tests/switch/ (new), tests/tool/roc_code.py (new), host/zig/src/stop.zig, host/zig/src/timers.zig, host/zig/src/wait.zig, host/zig/src/coro.zig, host/zig/src/test.c, host/zig/include/zl.h, host/workers/WorkerThread.swift, host/workers/WorkerSchedule.swift, models/worker_preempt.qnt (new), models/worker_pool.qnt, host/tests/, scripts/build.roc, bench/app/, host/observe/, observatory/queries/, tests/apps/workers/, examples/checksum/, docs/architecture-services.adoc, docs/checking.adoc, docs/services.adoc]
+touches: [host/zig/src/preempt.zig (new), host/zig/src/preempt_test.c (new), tests/switch/ (new), tests/tool/roc_code.py (new), host/zig/src/stop.zig, host/zig/src/timers.zig, host/zig/src/wait.zig, host/zig/src/coro.zig, host/zig/src/test.c, host/zig/include/zl.h, host/workers/WorkerThread.swift, host/workers/WorkerSchedule.swift, host/zig/src/turns.zig (new), host/workers/WaitBoard.swift, models/worker_turns.qnt (new), models/worker_pool.qnt, tests/apps/worker-waits/, host/tests/, scripts/build.roc, bench/app/, host/observe/, observatory/queries/, tests/apps/workers/, examples/checksum/, docs/architecture-services.adoc, docs/checking.adoc, docs/services.adoc]
 ---
 
-Once this lands, jobs that only compute share the executors with every
-other job. A job that has run for 10 ms gives way when another job is ready and
-no executor is free. zio's scheduler never takes a thread from a job. In the
-first spike, with a computing job on each of 7 executors, none of 7 woken jobs
-ran at all. Windows shares its worker threads with 10 ms slices
-(roc-native-windows `host/crates/host-scheduler/src/scheduler.rs:66`).
+Once this lands, a short job answers soon although long ones fill the pool. Each job
+gets a slice of 10 ms soon after it starts or wakes. One that is not done by then gives
+way, and from then on the oldest such jobs have the threads.
+
+Today a full pool starts nothing, so a short job waits until a long one ends. zio's
+scheduler never takes a thread from a job either. In the first spike, with a computing job
+on each of 7 executors, none of 7 woken jobs ran at all. Windows shares its worker threads
+with 10 ms slices (roc-native-windows `host/crates/host-scheduler/src/scheduler.rs:66`).
 
 A second spike built preemption in its bench host on one arm64 Mac. Every woken
 job ran within about a slice, and the computing jobs finished as many rounds as
@@ -40,30 +42,63 @@ does, and the handler always returns.
 
 ## Behaviour
 
-- The slice is 10 ms, counted from when an executor last began or resumed the
-  job.
-- A job is preempted at the end of its slice only if another job is ready and
-  every executor is busy. A job alone is never interrupted.
+"Limit" is the size of the pool: the cores but one, from 1 to 8.
+
+- **The first slice.** Jobs start in the order in which they were asked for. A job that
+  starts, and one that wakes from a wait, runs for up to 10 ms. Both kinds wait for that
+  slice in one queue, in the order in which they became ready. So one that wakes again and
+  again, such as a job that reads a file in small pieces, passes nobody who came before.
+- **After it.** A job that is not done gives way when others need the thread. Its age is
+  when it started, also after a wait. The oldest of these jobs, as many as the limit, have
+  threads and are never interrupted. The others wait, and take over in the order of their age.
+- **Threads.** `limit + 1` jobs compute at most. The oldest have all but one of these
+  threads, and first slices have what is left, always at least one. A Mac with two cores has
+  a limit of 1. There the oldest job computes on one thread, and first slices come one after
+  another on the other.
+- **Starts.** Below the limit a waiting job starts at once, as today. At the limit one more
+  starts only when no job is in its first slice since its start. So a queue of short jobs
+  starts nothing extra, and nothing starts when nothing waits.
+- **Long jobs alone.** Up to the limit they are never interrupted. Above it each is
+  interrupted once after it starts and once for each older job that wakes and computes past
+  its slice. They end in about the order in which they came, as today.
 - A job is switched out only where its next instruction is in Roc's own code
   (`isRoc` in `host/zig/src/stop.zig`). There is no host frame above the guard
   then, so no lock is held and no operation on a handle is in flight. Anywhere
   else the signal is refused and sent again after 1, 2, 4 and then every 8 ms.
-- A preempted job stays ready to run and keeps its instance and its place in the
-  pool. It goes to the back of the shared queue (`yieldBehind`) and goes on where
-  it was, on whichever executor takes it.
-- A preparation is preempted as a task is. The page never is: it runs on the main
-  thread, which is no executor.
-- A stop of a preempted job needs no signal. The job jumps to its guard when it is
-  next switched in.
-- Timeouts count wall time, as before, so time spent ready counts.
+- **A long call of the host**, such as a long SQLite statement, cannot give way. When such
+  a job has been asked for a whole slice, it no longer counts as one of the `limit + 1`, and
+  another gets a thread. The runtime has `limit` threads for that and for stopped jobs that
+  have not ended. When all are used, first slices wait for one of these calls to end.
+- A job that gave way keeps its instance, its worker and what it prepared. Neither is given
+  to another job. It is not at rest, and the time is not booked as waiting.
+- A preparation gives way as a task does. The page never does: it runs on the main thread,
+  which is no executor.
+- **Stop, cancel and timeout.** A job without a thread needs no signal and no turn. It
+  unwinds at once. A timeout counts from the request on the clock of the waits, as today,
+  so it includes the time in either queue and is not the time on a thread.
+- **Quit.** `on_quit: Finish` waits for the request, not for a thread, so it waits for a job
+  that gave way as for any other.
 
-The wait of a woken job is bounded, and no job starves. zio has no single queue. A
-job woken by code on an executor goes into that executor's ring, ahead of the
-shared queue. An executor also takes jobs from the shared queue into its ring in
-batches, and a job in the ring of a busy executor stays there until that
-executor's own job gives way. So the expected bound is the number of runnable jobs
-divided by the executors, in slices, and one or two slices more. The bench `spin`
-judges it.
+**The bound.** The wait for a first slice is at most one slice for each job before it in the
+queue, plus the time in which the last of them is in host code. No job that comes later
+delays it. A job past its slice waits only for older ones, so it starves only if as many as
+the limit never end. Those hold up the long jobs behind them today too, but no longer the
+short ones.
+
+**How this rule was chosen.** Plain sharing in turns of 10 ms was simulated first, with 7
+places, 31 jobs of 1 s and then 8 of 10 ms. The short ones answered in 1.0 s where today's
+pool takes 4.0 s. But the first long one answered after 3.4 s in place of 1.0 s, because all
+of them ran at once. A cap of 14 started jobs brought the wait back, to 3.6 s. With a first
+slice for each and then the oldest first, the short ones answered in 0.3 s and the first long
+one after 1.0 s.
+
+**What limits the instances.** Every request in flight can have one, so the app's
+`max_inflight`, 32 unless it sets one, is the limit, and there is no number of ours. Before
+its job has allocated anything, a coroutine with its stack costs about 33 KiB of memory and
+64 MiB of address space (`plans/spike/worker-coroutines.md`). The host's own records of the
+instance come on top, and the bench measures the sum. A job adds what it takes
+in its first slice, and its `memory_limit` bounds that. The case left is an app that raises
+`max_inflight` far and sends long jobs that take much memory in their first 10 ms.
 
 What Roc may be doing when it is switched out is anything: a reference count half
 updated, a list half built. That is safe because nothing else touches the instance
@@ -80,7 +115,7 @@ first.
    the host the next instruction, sets the stack pointer below the red zone, and
    returns.
 2. The routine is ordinary Zig on the job's stack. It records `preempt`, leaves the
-   executor (`offThread`), calls `yieldBehind`, comes back (`onThread`) and records
+   executor (`offThread`), waits for its turn, comes back (`onThread`) and records
    `resume`. If the job was stopped meanwhile, it jumps to the guard.
 3. Otherwise it runs one instruction that no processor has (`udf` on arm64, `ud2` on
    x86_64), with the address of the copy in the register of the first argument. The
@@ -125,16 +160,14 @@ Rules of the switch:
   Intel Mac (`mayGiveWay` in `host/zig/src/stop.zig`). Jobs run there as today, without
   slices: one that computes keeps its thread until it ends or waits. No signal is sent for
   a slice.
-- **The handler refuses** when `want` does not name this run, when nothing is ready
-  any more, when the next instruction is not Roc's, and when less than 64 KiB of the
+- **The handler refuses** when `want` does not name this run, when the next instruction is
+  not Roc's, and when less than 64 KiB of the
   stack is left. The first recording in Swift can go through the runtime, `malloc`
   and lazy binding, and a job's stack is 64 MiB, so the limit costs nothing.
-- **The pause does not free the job's place.** `WorkerThread.parked` and `resumed`
-  take every kind but `ZL_PARK_YIELD` for a wait. A slice has a kind of its own,
-  `ZL_PARK_SLICE`, which they treat as a yield. If they did not, the pool would
-  start another job in its place, and `isAtRest` and `(advance-time …)` would take
-  a computing job for one at rest. The time away is not booked as waiting. It gets
-  a span of its own, because the job was ready.
+- **A slice is no wait.** `WorkerThread.parked` and `resumed` take every kind but
+  `ZL_PARK_YIELD` for a wait. A slice has a kind of its own, `ZL_PARK_SLICE`. If they took it
+  for a wait, `isAtRest` and `(advance-time …)` would take a computing job for one at rest.
+  The time away gets a span of its own.
 - **Only the thread and vector state is copied**, never the exception state or the
   signal mask. On arm64 x18 stays the thread's own, because the system owns it and we know no
   document that says each thread has the same in it. On x86_64 the copy has the size that both contexts have, and the
@@ -145,24 +178,32 @@ Every word that Roc keeps below its stack pointer must be within the red zone. U
 now an interrupted job was always thrown away, so nothing has relied on that yet. The
 third step below checks it in the compiled code.
 
-## When the timer looks
+## Who has a thread
 
-The timer thread, which already interrupts stopped jobs (`pursue` in
-`host/zig/src/timers.zig`), judges the slices as well. There is no thread that
-ticks. It looks only while a job is ready and every executor is busy, and then
-sleeps until the oldest run is 10 ms old.
+`host/zig/src/turns.zig` decides it, and `models/worker_turns.qnt` is its model. zio has no
+order by age, so a job without a thread waits on a signal of its own (`coro.Signal`), as in
+any other wait. A job asks for its turn when it starts, when it wakes and when it gives way.
 
-Each executor's slot has `since`, a run number and `want`. `onThread` writes `since`
-before the run number. The timer reads the run number before and after `since`, or a
-new job could be given the old one's time. `want` holds a run number, so a late
-signal finds another number and does nothing.
-
-**Publish first, then look, on both sides.** A wake-up adds to `ready` and then reads
-`busy`. `onThread` adds to `busy` and then reads `ready`. All four are sequentially
-consistent, and whichever side sees both conditions tells the timer. If only the
-wake-up looked, it could see one executor free and say nothing. That executor could then take
-another job, every executor would be busy, and the ready job would wait for ever.
-`Task.stop` and `onThread` already work in this way.
+- **One lock.** The turns are under the lock of the timer thread, which the start and the
+  end of most waits take already. So no count is read apart from what it counts, and no wake-up
+  can come between a look and a sleep.
+- **No walk over the jobs.** The queue of first slices and the jobs past their slice are
+  two heaps, in the order of arrival and of age. A turn costs a few steps in one. A stop takes
+  its job out by its place. Only the jobs on threads are looked at one by one, and there are
+  `2 * limit + 1` at most.
+- **A free executor.** A job that wakes needs one for a moment, to ask for its turn. Of the
+  `2 * limit + 2` executors `limit + 1` compute and `limit` are for long calls of the host,
+  so one is always free.
+- **The timer** has an entry for each first slice. When it is over, the job counts as past its
+  slice. If more than the limit are past theirs, the youngest on a thread is asked to give
+  way. `want` holds the number of its run, so a late signal finds another and does nothing.
+  Nobody is asked while all have room, and the timer does not wake for the jobs past their
+  slice.
+- **The pool hears** that a job is past its slice as it hears of a wait: `WaitBoard` has one
+  entry for each job, and sends a message only while a job waits to start.
+- **Where no job gives way** (Intel, `roc main.roc`, the interpreter) every turn is granted at
+  once. The rule for starts is the same. A job there is in its first slice until it waits or
+  ends, so the pool starts as many as today.
 
 **`prepare` and `forget` give way too.** Refusing there would be no simpler: the handler
 would need a new mark from Swift, and a `prepare!` that loads and sorts much data is the
@@ -171,13 +212,6 @@ safe to park. `prepare`, and the `forget` that comes before it, are called from 
 Swift function as `work`, which parks today. The other `forget` is a short function of its
 own. Each empties `held` before the call, so no access to it is open. No lock and no
 autorelease pool is held, and what the call writes to is a local variable.
-
-**One state for each task decides when it is counted.** A task is running, waiting or
-ready, in one atomic word. Only the change from waiting to ready adds to `ready`, and
-only the change from ready to running subtracts. A spawn, a yield and a preemption
-make the task ready themselves. Two raises, or a raise between a task's look and its
-sleep, then count once. A count that is one too high would interrupt a job that is
-alone again and again, and one that is too low would starve a job.
 
 An unwound call never returns through the frames of Roc's run-mode shim, so a stopped
 job leaves its code image held until the app quits. A preempted job that goes on does
@@ -190,9 +224,6 @@ not. This work leaves the rest as it is.
   the time refuses many signals, so refusals are counted for each job. If a computing
   job in the bench `spin` holds its executor for more than two slices because of
   refusals, add the yield, in a frame of C or Zig.
-- **A bound on woken jobs that run ahead of preempted ones** (Windows' `IO_BURST`).
-  It needs a second queue in the zio fork. Add it if `spin` shows a preempted job
-  that is passed by more than the bound above allows.
 - **A poll in compiled code.** If Roc's compiler emitted one at loop back-edges and
   calls, a job would yield at a known point and no signal would be needed. A proposal
   is drafted for the Roc team and has not been sent.
@@ -233,53 +264,50 @@ Each step decides whether the next one is worth taking.
      been, because no effect may wait in them. A slice in them is allowed, see below. A host
      test of step 4 has a job give way inside each and go on on another thread, in the plain
      build.
-4. **Slices in the timer thread**: the slots, the state of each task, `ready`, `busy`,
-   the search for generated code, the counts, and the model.
-5. **Fewer executors.** The pool starts `2 * limit + 2` today, because a woken job that
-   computes keeps its executor. With so many, all of them are seldom busy, and the spec
-   and the bench would show no preemption. No job keeps one past its slice any more, so
-   `limit + 1` should be enough. `WorkerSchedule.executors` and the rule for the last
-   executor in `models/worker_pool.qnt` change together.
+   - *No job gives way where these do not hold.* `mayGiveWay` in `host/zig/src/stop.zig`
+     refuses. Built, with a test that runs each case.
+4. **The turns**: `turns.zig`, the timer's entries, the lent threads and the host tests of
+   `prepare` and `forget`. The pool does not change yet.
+5. **The start rule**, in `WorkerSchedule` and `worker_pool.qnt`, with the message from
+   `WaitBoard`. The number of executors stays, for the reasons under "A free executor".
 6. **The spec and the bench**, then the docs and the example.
 
 ## Modelling
 
-Quint, in a model of its own, `models/worker_preempt.qnt`. The main thread never hears
-of a preemption, because the job stays running for the pool. So `worker_pool.qnt`
-changes only for the number of executors.
+Two models, because the main thread and the timer thread each decide a part.
 
-State: for each executor its slot (the job, the run number, `want`), for
-each task its state and whether a stop was asked, and `ready`, `busy` and whether the
-timer was told. Publishing and looking are separate steps of each side, and so are a
-task's look and its sleep. A test seldom hits these orders of events, which is why the
-model covers them.
+**`worker_turns.qnt`** has the jobs that started and who has a thread. Its invariants:
 
-Invariants:
+- `invFirstSlices`: while a job waits for a first slice all `limit + 1` threads compute, and
+  one of them gives a first slice or is about to;
+- `invInOrder`: first slices come in the order of arrival, and no more jobs pass one than
+  were before it when it came;
+- `invOldestRun`: past their slice, the oldest have the threads. One case is left: a job
+  that comes back from a long call of the host can find two first slices in its place. It
+  waits for one to end, and no other first slice comes before it;
+- `invOldestIsLeft` and `invAloneIsLeft`: no job among the oldest is asked to give way, and
+  none is while all have room;
+- `invThreads`: no more compute than there are threads for, and one executor is never lent.
 
-- `invReadyJobIsSeen`: when a job is ready and every executor is busy, and no side
-  still has its look to come, the timer has been told;
-- `invReadyIsCounted`: `ready` is the number of tasks whose state is ready;
-- `invAloneIsLeft`: no job is switched out while nothing else is ready;
-- `invLateSignalHarmless`: a signal for a run that has ended changes nothing. The test of
-  the switch cannot show this, because a job that gives way too early goes on as well as
-  any other;
-- `invRestoreOwnRegisters`: a thread restores only the registers of the job that it
-  runs, and each copy is restored once or dropped by a stop;
-- `invStopArrives`: a stop asked at any point, also while the job is away or between
-  steps 2 and 3, is delivered;
-- `invOneThreadOneJob`, across preemptions;
-- `invPlaceKept`: a preempted job keeps its place in the pool.
+**`worker_pool.qnt`** gets the start rule. A job past its slice leaves its place, as one
+that waits does. This replaces the rule of four resumes. New invariants:
 
-Witness runs: `raiseWhileLastExecutorIsTakenTest`, `raisedTwiceCountsOnceTest`,
-`raisedBetweenLookAndSleepTest`, `lateSliceTest`, `stoppedBeforeTrapTest`,
-`stoppedWhileAwayTest`, `resumedOnAnotherThreadTest`, `aloneIsNotPreemptedTest`.
+- `invPlaceKept`: a job that gave way keeps its worker, and with it the instance;
+- `invWaitsForAFirstSlice`: whatever runs, a waiting job waits only for a first slice, for the
+  holder of its state, or for workers that let go.
+
+With today's start rule the witness runs `longJobsHoldNothingUpTest` and
+`wokenJobsHoldNothingUpTest` fail. Each invariant of the turns failed for at
+least one of five faults that were put into the model on purpose.
+
+The switch and a late signal stay with the tests of `preempt.zig`. A model would have to
+assume what they show.
 
 The host records `preempt` and `resume` in ordinary code on the job's stack, never in
-the handler. It also records each change of `ready` and each `want`: without them a
-capture says little about the two rules in "When the timer looks". Captures of the
-spec below are checked against the model with `Trace.roc`. A changed log must be
+the handler. It also records each turn that is asked for and given. Captures of the
+spec below are checked against both models with `Trace.roc`. A changed log must be
 refused at the changed line: a `resume` removed, a `preempt` by a thread that is not
-the job's, and a `ready` counted twice.
+the job's, and a first slice given out of order.
 
 As precedent: `roc-native-windows/models/worker_preempt.qnt`.
 
@@ -287,29 +315,51 @@ roc-star: none, because this has no Roc.
 
 ## Tests
 
-A spec in `tests/apps/workers` with `(worker-pool 1)`: a computing job for each
-executor and one `nap` are sent together. The nap answers while the others still
-compute, and then they answer. `(expect-workers :preempted N)` is a bound of at least N, because
-a number depends on time. Zero is exact, and a second spec holds it for a job that
-runs alone.
+A spec in `tests/apps/workers` with `(worker-pool 1)`: two endless jobs run, and then short
+ones are sent. All short ones answer while both still compute. `(expect-workers :preempted N)`
+is a bound of at least N, because a number depends on time. Zero is exact, and a second spec
+holds it for a job that runs alone.
+
+**Counts that depend on time.** On a pool of one, `:started`, `:live`, `:running` and `:queued`
+have been exact. A job that takes longer than 10 ms, also because the Mac is busy, now lets
+another start. The specs `draw`, `file`, `policies`, `cancel` and `quit` of
+`tests/apps/workers` hold such counts, and `running 1, queued 7` is no longer true once a long
+job has had its slice. They change to counts of answers and stops, and to
+`:started-at-most`. `docs/specs.adoc` says which counts an app can rely on.
+
+**The order of answers.** The manual promises answers in the order in which they arrive, and
+no more. On a pool of two or more they have never come in the order of the requests. The specs
+hold them in that order themselves. Only an app that was run on one place can have relied on
+it, and the release notes say so.
 
 Host tests, in the real host with Swift's hosted functions and allocator:
 
-- with more computing jobs than executors, every job makes progress;
+- in `prepare`, in the `forget` before it and in the `forget` of an eviction a job gives way
+  and goes on on another thread, by force. The prepared state then answers as without a
+  slice, and after the eviction the heap is empty. A stop while it is away in `prepare` ends as
+  `Stopped`, leaves no state, and the next job gets a new instance. An effect that waits is
+  still refused there afterwards, and later allocations are booked to the new thread;
+- a job that waits for its turn, in either queue, stops at once and meets its timeout;
 - a job that allocates in a tight loop and is preempted often ends with its heap
   intact;
 - a preempted job that is then cancelled answers `Stopped` and leaves no handle;
-- a preempted job keeps its place: the pool starts no other job for it, and
-  `isAtRest` is false.
+- a preempted job keeps its worker, and `isAtRest` is false;
+- two jobs in long calls of the host on a pool of one do not hold up a third.
 
 Steps 1 and 2 stay as tests of the switch, small enough for the smoke run. Thread
 Sanitizer holds signals back, and neither sanitizer knows zio's stack switches. So the
-tests of the switch run in plain builds, as the stop's do. The state word, `ready`
-and `busy` are tested under Thread Sanitizer without signals.
+tests of the switch run in plain builds, as the stop's do. The turns are tested under
+Thread Sanitizer without signals.
 
-**The bench.** A scenario `spin` in `bench/app` runs 4, 16 and 64 computing jobs of a
-fixed count beside one that waits and answers. It is `linear`. The short job answers
-while the others still compute.
+**The bench.** A scenario `behind` in `bench/app`: long jobs fill the pool, twice as many
+again wait behind them, and then 8, 32 and 128 short ones are sent. It judges, for each short
+job, the slices of others that it waited for and the main thread's turns until it answered.
+Both are at most the number of jobs before it. The long jobs still compute when the last short
+one has answered. With today's start rule it fails, because no short job answers before a long
+one ends.
+
+A scenario `spin` runs 4, 16 and 64 long jobs alone. It judges the switches, at most two for
+each job, and none for as many jobs as the limit.
 
 **What the recordings lack.** `worker_jobs.slices` is always zero, and `worker_slices`
 and `preempt_ticker` are unavailable. This fills the first two: how often each job was
@@ -343,15 +393,16 @@ Fix that before the switch is turned on.
 ## Documentation
 
 - `docs/architecture-services.adoc`, "Workers" (explanation): a section "Slices" with the
-  behaviour, the three steps of the switch, the refusals, the two rules of "When the timer
-  looks" and a state diagram.
+  behaviour, the three steps of the switch, the refusals, who has a thread, what an instance
+  costs and a state diagram.
 - `docs/services.adoc`, "What a job may do" (reference): a job that computes for long
-  shares the workers in 10 ms slices when another job is ready. In an app that runs with
+  gives way after 10 ms when others wait for a thread. In an app that runs with
   `roc main.roc` or the interpreter, and on Intel, it keeps its thread.
 - `docs/checking.adoc` (how-to): the lldb command for `SIGUSR1` also covers slices, the
   two commands for the trap from "The switch", and why
   the tests of the switch skip the sanitizers.
-- Release notes: "Jobs that compute share the workers in 10 ms slices."
+- Release notes: "A short job no longer waits for long ones. On a pool of one, answers can come in
+  another order than the requests."
 
 ## Examples
 
@@ -362,11 +413,11 @@ arriving. No code is added to Checksum. One Checksum spec shows it, and the spec
 
 ## Performance
 
-- **What can grow:** Computing jobs, woken jobs and preemptions a second. A job alone must never be preempted, and the timer must not wake for slices while nothing is ready.
-- **Record:** The specs of `tests/apps/workers` above, and the scenario `spin` in `bench/app` with 4, 16 and 64 computing jobs. `bench/waits`, whose waits and stops must cost no more than before.
-- **Expected cost:** About one preemption a slice for each executor, and only while another job is ready. One signal and one trap for each preemption. A job's allocations are unchanged. No page turns or commands. A wake-up costs one atomic change and one read more, and takes the timer's lock only when every executor is busy.
-- **Look for:** Signals that are refused again and again for one job. A preemption with nothing ready. A timer that wakes while a job is alone. A woken job that waits longer than the bound.
-- **Queries:** `growth`, `workers` (preemptions, refusals and time spent ready of each task), `resources` (`wakeups`, `threads_os`), `transitions` (`preempt`, `resume`, `ready`, `want`) and `compare`.
+- **What can grow:** Long jobs, jobs that wait to start, and jobs that wake often. A turn must cost a few steps in a heap whatever their number, and a long job alone no switch.
+- **Record:** The specs of `tests/apps/workers` above, and the scenarios `behind` and `spin` in `bench/app`. `bench/waits`, whose waits and stops must cost no more than before.
+- **Expected cost:** One entry of the timer for each start and each wake-up that computes for 10 ms. One switch for each job above the limit, with one signal and one trap. A message to the main thread for each job that is past its slice while others wait to start, and one extra instance for each of those that then start. A job's allocations are unchanged. No page turns or commands.
+- **Look for:** Signals that are refused again and again for one job. A switch while all have room. A timer that wakes for a job past its slice. A short job that waits for more slices than there were jobs before it.
+- **Queries:** `growth`, `workers` (preemptions, refusals and time without a thread of each task), `resources` (`wakeups`, `threads_os`), `transitions` (`preempt`, `resume`, `asked`, `given`) and `compare`.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 
@@ -375,13 +426,15 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] No job is parked with a kernel's frame on its stack.
 - [ ] The switch passes with C jobs, and with real Roc code in a dev build and in a speed build, on arm64.
 - [ ] The three conditions of step 3 hold, each by its check.
-- [ ] Both sides publish first and then look, and each task has one state that decides when it is counted. `models/worker_preempt.qnt` holds both, with the invariants and witnesses above, and captures of the specs are accepted.
-- [ ] A preempted job keeps its place in the pool, and its time away is recorded as ready and not as waiting.
+- [ ] `models/worker_turns.qnt` and `models/worker_pool.qnt` hold the rules with the invariants above, and captures of the specs are accepted.
+- [ ] A waiting job gets its first slice after at most one slice for each job before it, also on a pool of one. The bench `behind` shows it, and fails with today's start rule.
+- [ ] The oldest long jobs keep their threads, and long jobs answer in about today's order.
+- [ ] A preempted job keeps its instance, and its time away is recorded as ready and not as waiting.
 - [ ] Under `roc main.roc`, in an interpreter and on Intel no job gives way, and the manual says so.
-- [ ] The pool starts no more executors than preemption needs, and `threads_os` shows the saving.
+- [ ] No more than `limit + 1` jobs compute at once, apart from long calls of the host.
 - [ ] `host/interfaces.json` and the pin of zio are unchanged.
-- [ ] The recordings count each job's preemptions and refusals, and `workers` shows none with nothing else ready.
-- [ ] The specs, the scenario `spin`, the host tests and the Checksum spec pass, and the docs are in step.
+- [ ] The recordings count each job's preemptions and refusals, and `workers` shows none while all have room.
+- [ ] The specs, the scenarios, the host tests and the Checksum spec pass, and the docs are in step.
 - [ ] The tests of the switch pass on `macos-15-intel`. Until then this file and its row stay.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
