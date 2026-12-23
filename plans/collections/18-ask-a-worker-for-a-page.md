@@ -3,7 +3,7 @@ title: Keep the page and the selection of a paged list in one platform helper
 area: collections
 kind: feature
 size: M
-depends_on: [Keep a selection by row, so it survives a search and stays cheap]
+depends_on: ["Count every click in a paged list, and start a range at a selected row"]
 needs_roc_signals_release: no
 touches: [platform, tests/apps/paged, bench/app, docs/lists.adoc, docs/services.adoc]
 ---
@@ -19,7 +19,7 @@ Today `tests/apps/paged` does that by hand, and an author would have to copy it:
 
 ## Questions to settle first
 
-1. What is left of the queue and `Runs` once the selection is a `RowSet`. This plan follows that one for this reason.
+1. What is left of the queue and `Runs` once the worker applies the gestures. This plan follows that one for this reason.
 2. Whether the helper is a platform module, or a package shared with roc-native-windows. Read how Windows pages its collections first.
 
 ## Tests

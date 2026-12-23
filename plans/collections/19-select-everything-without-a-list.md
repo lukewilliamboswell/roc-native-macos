@@ -3,7 +3,7 @@ title: Select everything without a list of its rows
 area: collections
 kind: performance
 size: L
-depends_on: [Keep a selection by row, so it survives a search and stays cheap]
+depends_on: ["Count every click in a paged list, and start a range at a selected row"]
 needs_roc_signals_release: yes
 touches: [platform/Engine.roc, bench/app, docs/lists.adoc]
 ---
@@ -24,7 +24,7 @@ Before any design, record `select-all` with 200,000 rows once in a build with `-
 2. How it leaves out the rows that `selectable` refuses. That function is asked for each row today, and a heading must never be selected. The table could keep the serials it refuses, up to date with each write.
 3. How it counts. "200,000 selected" must be right in the same turn, with headings and rows hidden by a search left out.
 4. What the readers get. An app that asks for the selected keys still needs one pass, which belongs to the command that uses them and not to the gesture. `Picks.changed_since` already answers `Many` to a reader of a few rows.
-5. Whether `RowSet`, which a worker gets for a `paged_list`, can have the same form. That would keep one set of rules.
+5. Whether the selection that a worker gets for a `paged_list` can have the same form. That would keep one set of rules.
 
 ## Tests
 

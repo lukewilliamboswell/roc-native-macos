@@ -20,7 +20,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-116 plans: 27 small, 56 medium, 33 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+116 plans: 27 small, 57 medium, 32 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
@@ -60,7 +60,7 @@ says how to add one. A plan that adds a service or a view adds these:
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
-| 3. The front of the lists | 1 | 0 | 0 | 1 |
+| 3. The front of the lists | 1 | 0 | 1 | 0 |
 | 4. Apps and native UI | 16 | 4 | 7 | 5 |
 | 5. Files, desktop and security | 33 | 7 | 22 | 4 |
 | 6. Workers, network and media | 33 | 7 | 15 | 11 |
@@ -83,11 +83,11 @@ The host's settings, dispatch seam, AppKit-free core and Swift 6 mode land befor
 
 ### 3. The front of the lists
 
-What is left of this milestone is a list that loses a gesture or selects the wrong rows.
+What is left of this milestone is a paged list that loses a click or selects the wrong rows.
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 275 | [Keep a selection by row, so it survives a search and stays cheap](collections/16-selection-ranges.md) | collections | L | 2 |
+| 275 | [Count every click in a paged list, and start a range at a selected row](collections/16-selection-ranges.md) | collections | M | 2 |
 
 ### 4. Apps and native UI
 
