@@ -25,7 +25,7 @@ main = Engine.program_store(
 		"empty-tiles" | "list-empty" => store.with_initial(cells.sample_rows.rows, Table.empty({}))
 		"list-many" => store.with_initial(cells.sample_rows.rows, numbered_rows(5))
 		"list-long" => store.with_initial(cells.sample_rows.rows, numbered_rows(1_000))
-		"sorted-edit" => store.with_initial(cells.sample_rows.rows, Table.from_list([{ key: 1, row: "Ash" }, { key: 2, row: "Birch" }, { key: 3, row: "Cedar" }, { key: 4, row: "Elm" }, { key: 5, row: "Fir" }]) ?? Table.empty({}))
+		"sorted-edit" | "lost-edit" => store.with_initial(cells.sample_rows.rows, Table.from_list([{ key: 1, row: "Ash" }, { key: 2, row: "Birch" }, { key: 3, row: "Cedar" }, { key: 4, row: "Elm" }, { key: 5, row: "Fir" }]) ?? Table.empty({}))
 		_ => store
 	},
 	|boot| match gallery_page(boot) {
@@ -54,6 +54,7 @@ main = Engine.program_store(
 		"list-columns" => list_columns()
 		"list-edit" => list_edit()
 		"sorted-edit" => sorted_edit()
+		"lost-edit" => lost_edit()
 		"outline" => outline_gallery(Bool.False)
 		"outline-columns" => outline_gallery(Bool.True)
 		"tokens" => token_fields()
@@ -1698,6 +1699,25 @@ sorted_edit = || {
 		],
 	)
 }
+
+## The same table, from which the app itself takes "Birch" after a second, as a
+## job could that finds the row deleted elsewhere. The page goes on after that.
+lost_edit : () -> Elem(Engine.StoreRoot(_))
+lost_edit = || Ui.window(
+	{ title: Engine.const(Title("Trees")) },
+	Ui.vstack(
+		{ padding: All(20) },
+		[
+			sorted_edit(),
+			Ui.text(cells.sample.signal().map(|count| "${count.to_str()} seconds"), {}),
+			Engine.watch_latest(
+				Engine.const({}),
+				|_| [Engine.interval(1000)],
+				Engine.react(|_, _| [cells.sample_rows.rows.update(|table| table.remove(2)), cells.sample.update(|count| count + 1)]),
+			),
+		],
+	),
+)
 
 ## Mount all native table styles with a viewport narrower than the columns.
 list_columns : () -> Elem(Engine.StoreRoot(_))

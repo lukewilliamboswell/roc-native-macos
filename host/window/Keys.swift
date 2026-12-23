@@ -51,6 +51,7 @@ extension Host {
     func routeKey(_ event: NSEvent, name: String, code: String, flags modifiers: UInt8, in owner: WindowHost,
                   from window: NSWindow, modal: Bool, menu: NSMenu?, using commands: any MenuCommands) -> KeyDelivery {
         owner.responderShortcut = nil
+        if !lostEdits.isEmpty, lostEditHears(event, in: owner) { return .prevented }
         var flags = modifiers
         let responder = window.firstResponder
         var inText = false

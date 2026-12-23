@@ -28,6 +28,10 @@ Contacts keeps its address book this way. It starts with a new book and does not
 the one that an earlier version kept in local storage. To keep that one, export it as vCard
 first and import the file.
 
+Text that a person types in a `Ui.editable_text` is no longer lost when the app removes
+the label or its row. A sheet shows it until the person copies or discards it. See
+xref:../ui.adoc#editable-text[Edit a label in place].
+
 `memory_limit: Mib(n)` on a worker task bounds the memory of one job. A job that
 needs more is `Lost(OutOfMemory)`, and the app and its other jobs go on. The
 `workers` report shows each task's largest peak beside its limit, and

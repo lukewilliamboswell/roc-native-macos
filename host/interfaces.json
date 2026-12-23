@@ -3647,6 +3647,10 @@
           "evidence": "the Objective-C class NSPopover (https://developer.apple.com/documentation/appkit/nspopover)"
         },
         {
+          "name": "_OBJC_CLASS_$_NSPasteboard",
+          "evidence": "the Objective-C class NSPasteboard, on which host/window/LostEdit.swift puts the text of a removed label (https://developer.apple.com/documentation/appkit/nspasteboard)"
+        },
+        {
           "name": "_OBJC_CLASS_$_NSViewController",
           "evidence": "the Objective-C class NSViewController (https://developer.apple.com/documentation/appkit/nsviewcontroller)"
         },

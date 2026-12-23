@@ -1192,8 +1192,15 @@ AppKit gives up the editor during a move, the host restores its text,
 selection and marked range. A cell leaving the viewport or a bulk
 reload finishes the edit while its handler is still available. The commit
 takes its place in `TurnQueue` at once, so a viewport report cannot ask the
-engine for a new window of rows before it. Removing the logical row cancels
-the session.
+engine for a new window of rows before it.
+
+A batch can remove the label during the edit, or while its commit waits.
+No handler is left for the text then. `Host.forget` hands the text, the
+selection and the marked range to a `LostEdit`, which the next `Host.sync`
+shows in a sheet. Its nodes are those of a `Ui.sheet` without engine ids, so
+`WindowSheets` queues it with the others, and dumps and specs find it. Its
+events end in `Host.answersLostEdit` and run no turn. A window that shows such
+a sheet counts as edited and does not close, and a quit is cancelled.
 
 The host keeps the labels that are being edited. An event that is an
 `EventKind.action`, which is every event that a person causes, calls

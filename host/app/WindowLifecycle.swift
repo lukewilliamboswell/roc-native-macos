@@ -169,6 +169,7 @@ extension Host {
             return .terminateCancel
         }
         guard !lifecycle.terminationPending else { return .terminateCancel }
+        if lostEditKeepsApp() { return .terminateCancel }
         if waitToQuit(keyWindow: keyWindow) { return .terminateLater }
         return decideQuit(keyWindow: keyWindow)
     }
@@ -208,6 +209,10 @@ extension Host {
     }
 
     private func decideQuit(keyWindow: NSWindow?) -> NSApplication.TerminateReply {
+        if lostEditKeepsApp() {
+            quitWait.cancel()
+            return .terminateCancel
+        }
         let candidates = documentWindows.compactMap { owner in
             owner.declarationNode.map { closeCandidate(owner, node: $0) }
         }
@@ -441,6 +446,12 @@ extension Host {
                 // The person can have typed until the app decided.
                 lifecycle.leave()
                 finishInput()
+                if lostEditKeepsApp() {
+                    lifecycle.stay()
+                    finishTermination(allow: false)
+                    sync()
+                    return
+                }
                 finishTermination(allow: true, canStay: !lifecycle.windowClosed)
                 return
             }

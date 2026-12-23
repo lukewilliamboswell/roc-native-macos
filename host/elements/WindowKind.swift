@@ -41,6 +41,6 @@ final class WindowKind: ElementHandler, ElementKind {
 
     func shownNode(_ n: Node) -> Node? {
         guard let host else { return nil }
-        return n.children.first { $0.layoutName != nil }.flatMap(host.shownNode)
+        return n.children.first { $0.layoutName != nil && $0.elementKind?.ownsSeparateWindow != true }.flatMap(host.shownNode)
     }
 }

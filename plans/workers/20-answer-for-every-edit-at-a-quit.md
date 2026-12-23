@@ -45,6 +45,8 @@ Nothing that is marked as edited disappears before the person has answered for i
 
 **Without a quit.** When the person closes a window, its handler can ask the same question. The command then begins a quit in which that window has its answer: the last one that got a request to close and is still open. If there is none, no window is answered for.
 
+**Text without a label.** When the app removes a label or its row while the person types in it, the window shows the text in a sheet (`host/window/LostEdit.swift`), and no quit passes that. One way past it is left: the page closes its last window itself. The app then ends, and the text is gone. A window with such a sheet counts as edited here too, so it stays open until the person has copied or discarded the text, and the app ends after that.
+
 **To discard text**, an app marks the window as unedited. That is one visible line in its code.
 
 **The host's own alerts** follow the rule too. Quit Anyway in the alert about a file or a failed save answers for those, and an edited window is asked after it. A leave guard without an edited window is passed by the answer, as today. Only a fatal error and the end of a spec go past an edited window.
@@ -57,6 +59,7 @@ Nothing that is marked as edited disappears before the person has answered for i
 
 - **Model:** `models/quit_saves.qnt` gets a job that fails. No quit ends the app after a failed save before the person or the app has answered it. `models/window_ownership.qnt` gets the answers and this invariant: no quit ends while a window is edited and not answered for. It replaces `invForcedQuitNeverHeld` for this command, and keeps it for a fatal error and the end of a spec. Answers end with their quit.
 - **Host tests:** `QuitWaitTests` with each kind of end, an answer that opens a window, one that cancels the quit, and a failure after the last window closed. `WindowOwnershipModelTests` replays the model, with a window that becomes edited after the question, and one that is typed in after its answer.
+  `LostEditTests.pageThatClosesItsWindowEnds` says what happens today and changes with this: the page removes its only window while the sheet is open, and the text stays.
 - **Specs:** in `tests/apps/workers`, a failed save during a quit in an app without a guard. In Contacts, an import that is lost, asked again and found kept. Its spec `quit-typed-late` stays as it is, and `quit_anyway` in the app loses its branch for text typed meanwhile.
 
 ## Performance
@@ -68,5 +71,6 @@ Nothing here grows with the user's data. A quit looks at each job that saves onc
 - [ ] An app without a leave guard stays open after a save fails during a quit, and a spec says so for `Err`, a crash and a timeout.
 - [ ] A spec of Contacts shows an import whose answer was lost.
 - [ ] No quit ends while a window is edited and not answered for. The model holds it as an invariant, and specs show it for text typed while the question is up.
+- [ ] A page that closes its last window while a sheet holds the text of a removed label doesn't end the app before the person has answered the sheet.
 - [ ] `App.quit_now` is gone, and the starter, Contacts and the manual use `App.continue_quit`.
 - [ ] The manual says in one place what the host watches at a quit and what stays with the app.

@@ -1764,7 +1764,13 @@ A change to `value` during editing leaves the draft in place. When the
 editor closes the label shows the latest `value`, so the handler can
 accept, transform or reject the text. Locking the label, scrolling the
 cell out of the window or reloading the table commits a changed draft.
-Deleting its row discards the draft. See
+
+If the app removes the label or its row during an edit, the window shows a
+changed draft in a sheet, where typing goes on. *Copy Text* (Shift-Command-C)
+puts it on the clipboard and *Discard* (Command-D) lets it go. Until then the
+window does not close and the app does not quit. A spec finds the sheet by its
+label, "The row that you were editing is no longer in the list." or, outside
+a list, "The text that you were editing is no longer in the window." See
 xref:lists.adoc#rename-a-task[Rename a task in place].
 
 [#scroll]

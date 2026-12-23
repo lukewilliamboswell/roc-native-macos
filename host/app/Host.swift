@@ -174,6 +174,8 @@ package final class Host: NSObject {
     var inputMonitor: Any?
     /// The labels whose text is being edited.
     var openEditors: [EditableLabel] = []
+    var lostEdits: [LostEdit] = []
+    lazy var clipboard = Settings.current.clipboard == .general ? NSPasteboard.general : NSPasteboard.withUniqueName()
     /// An AppKit callback that has not returned left something in the queue.
     /// The next job of the main queue runs after it, whatever that job is.
     private var inCallback: Bool { callback == MainActorFIFO.shared.started }
@@ -858,6 +860,7 @@ package final class Host: NSObject {
     func dispatch(_ type: String, at target: Node, text: String = "", flag: Bool = false,
                   input: InputSource = .native, textInput: TextInput? = nil,
                   event kind: EventKind = .action, order: EventOrder = .immediate) {
+        if !lostEdits.isEmpty, answersLostEdit(type, at: target, text: text) { return }
         guard let owner = window(of: target) else {
             var heard = false
             var cursor: Node? = target
@@ -1429,7 +1432,9 @@ package final class Host: NSObject {
             syncedAnnouncements.append(contentsOf: pendingAnnouncements)
             pendingAnnouncements.removeAll(keepingCapacity: true)
         }
+        if !lostEdits.isEmpty { openLostEdits() }
         syncWindows()
+        if !lostEdits.isEmpty { focusLostEdits() }
         if presentingWindows { presentDocuments() }
     }
 
@@ -1525,7 +1530,7 @@ package final class Host: NSObject {
         return false
     }
 
-    private func mountPresentationNode(_ node: Node) {
+    func mountPresentationNode(_ node: Node) {
         ToolbarDelegate.validatePlacement(node)
         Menus.Mirror.validatePlacement(node)
         elementKind(for: node)?.mount(node)
@@ -1643,6 +1648,7 @@ package final class Host: NSObject {
     /// engine still owns its nodes and can edit them before it reappears.
     func releaseTileViews(_ row: Node) {
         let window = controlWindow(of: row)
+        for field in openEditors where field.leaves(with: row) { field.end() }
         if let view = shownView(row), deferTokenDetach(in: view, { [weak self, weak row, weak view] in
             if let row, view?.superview == nil { self?.releaseTileViews(row) }
         }) { return }
@@ -1674,6 +1680,8 @@ package final class Host: NSObject {
     func forget(_ n: Node, in owner: WindowHost? = nil) {
         let rootWindow = owner ?? window(of: n) ?? activeWindow ?? closingWindow
         if owner == nil, trackingWrites { rootWindow?.syncChanges.addPath(to: n) }
+        // Before any view leaves its window, which would end the edit.
+        for field in openEditors where field.leaves(with: n) { field.leave() }
         // A sheet root owns its views, but the presenting document owns
         // the queue from which the sheet must be retired.
         let presenter = rootWindow?.sheetOwner ?? rootWindow
@@ -1701,7 +1709,15 @@ package final class Host: NSObject {
             if let id = d.id, nodes[id] === d {
                 nodes.removeValue(forKey: id)
                 loads[id] = nil
-                for event in turnQueue.forget(node: id) { ignored(event, .elementLeft, at: d, in: window) }
+                for event in turnQueue.forget(node: id) {
+                    if let label = committedLabel(of: event, under: d) {
+                        cancelInput(of: event)
+                        let inRow = LostEdit.isInRow(label) || (label.view as? EditableLabel)?.editedInRow == true
+                        lostEdit(.init(finished: String(decoding: event.payload, as: UTF8.self)), inRow: inRow, from: window?.window)
+                    } else {
+                        ignored(event, .elementLeft, at: d, in: window)
+                    }
+                }
             }
             if let window { forgetView(d, in: window) }
             // Most nodes hear nothing, so they need no search.

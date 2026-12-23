@@ -22,6 +22,8 @@ final class SheetKind: ElementHandler, ElementKind {
         Stack(.vertical)
     }
 
+    func unmount(_ n: Node, in window: WindowHost) { host?.lostEditSheetLeaves(n) }
+
     func shownNode(_ n: Node) -> Node? {
         return nil
     }

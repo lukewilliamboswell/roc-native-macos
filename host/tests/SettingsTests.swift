@@ -153,6 +153,7 @@ enum SettingsTests {
             try check(settings.screen == .virtual && settings.scale == .fixed(2), "Specs did not use a virtual screen at 2x.")
             try check(settings.storage == .ephemeral && !settings.alerts,
                       "Specs could read saved data or block on a dialog.")
+            try check(settings.clipboard == .own, "Specs could replace what the person had copied.")
             try check(settings.pointer == .scripted && settings.frames == .manual, "Specs did not use scripted input and manual frames.")
         },
         Case("SettingsTests.storageSuite") {

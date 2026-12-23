@@ -20,6 +20,8 @@ package struct Settings: Sendable {
             return support + "/" + app.replacingOccurrences(of: "/", with: "-")
         }
     }
+    /// A spec leaves what the person has copied alone.
+    package enum Clipboard: Sendable { case general, own }
     package enum Scale: Equatable, Sendable { case window, fixed(Int) }
     package enum Pointer: Sendable { case live, scripted }
     package enum Frames: Sendable { case display, manual }
@@ -95,6 +97,7 @@ package struct Settings: Sendable {
     package let screen: Screen
     /// Whether the host may put up a dialog or make the alert sound.
     package let alerts: Bool
+    package let clipboard: Clipboard
     package let scale: Scale
     package let pointer: Pointer
     package let frames: Frames
@@ -129,6 +132,7 @@ package struct Settings: Sendable {
 
         screen = spec ? .virtual : .live
         alerts = allowsAlerts && !spec
+        clipboard = spec ? .own : .general
         scale = spec ? .fixed(2) : .window
         pointer = spec ? .scripted : .live
         frames = spec ? .manual : .display

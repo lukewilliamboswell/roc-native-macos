@@ -182,6 +182,11 @@ arm64 host test runner, which doesn't link the private framework that shares
 these classes with AppKit, `nm -m` reports AppKit as the provider of all six
 references.
 
+A person can copy the text of a label that the app removed. The host writes it
+to an [NSPasteboard](https://developer.apple.com/documentation/appkit/nspasteboard),
+a class that the catalog lists under AppKit. On the linked host test runner,
+`nm -um` reports AppKit as its provider.
+
 ## What is never read
 
 The producer reads no Apple SDK headers, `.tbd` files, framework binaries,

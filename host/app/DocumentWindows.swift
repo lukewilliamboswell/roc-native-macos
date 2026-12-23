@@ -127,8 +127,8 @@ extension Host {
         launched = true
     }
 
-    private func updateEdited(_ owner: WindowHost, _ declaration: Node?) {
-        let edited: Bool
+    func updateEdited(_ owner: WindowHost, _ declaration: Node?) {
+        var edited: Bool
         if let declaration {
             let word = declaration.attrs["edited"] ?? "false"
             guard word == "true" || word == "false" else { fatal("ui-window: invalid edited state") }
@@ -136,6 +136,7 @@ extension Host {
         } else {
             edited = lifecycle.guardOn
         }
+        if owner.holdsLostEdit { edited = true }
         if owner.window.isDocumentEdited != edited { owner.window.isDocumentEdited = edited }
     }
 

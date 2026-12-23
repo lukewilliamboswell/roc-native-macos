@@ -1,0 +1,174 @@
+// The text of an edit whose element the page removed.
+
+import AppKit
+import HostCore
+
+/// A person types in a label, and the page takes the label away, for example
+/// because a job deleted its row. No handler is left that could take the text.
+/// So the window shows it in a sheet, in which the person goes on typing, until
+/// they copy or discard it. The sheet is made of the nodes that the page's own
+/// sheets have, without engine ids, so it waits its turn and is driven as they are.
+@MainActor
+final class LostEdit {
+    enum Words: String {
+        case row = "The row that you were editing is no longer in the list."
+        case label = "The text that you were editing is no longer in the window."
+        case field = "Your text"
+        case copy = "Copy Text"
+        case discard = "Discard"
+    }
+
+    let draft: EditableLabel.DraftSnapshot
+    let title: Words
+    fileprivate weak var owner: WindowHost?
+    fileprivate var needsFocus = true
+    fileprivate(set) var sheet: Node?
+    fileprivate var area: Node?
+    fileprivate var copy: Node?
+    fileprivate var discard: Node?
+
+    init(_ draft: EditableLabel.DraftSnapshot, title: Words, in owner: WindowHost?) {
+        self.draft = draft
+        self.title = title
+        self.owner = owner
+    }
+
+    fileprivate func build() -> Node {
+        let area = Self.element("ui-text-area", ["label": Words.field.rawValue, "value": draft.text, "width": "fixed:420", "height": "fixed:96"])
+        let copy = Self.button(.copy, role: "normal"), discard = Self.button(.discard, role: "destructive")
+        let buttons = Self.element("ui-hstack", ["spacing": "8"], [Self.element("ui-spacer"), discard, copy])
+        let content = Self.element("ui-vstack", ["spacing": "12", "align": "fill", "padding": "20 20 20 20"], [Self.element("ui-text", [:], [Self.text(title.rawValue)]), area, buttons])
+        let sheet = Self.element("ui-sheet", ["label": title.rawValue], [content])
+        (self.sheet, self.area, self.copy, self.discard) = (sheet, area, copy, discard)
+        return sheet
+    }
+
+    private static func button(_ title: Words, role: String) -> Node {
+        element("ui-button", ["role": role], [text(title.rawValue)])
+    }
+
+    private static func text(_ value: String) -> Node {
+        let node = Node(.text)
+        node.text = value
+        return node
+    }
+
+    private static func element(_ name: String, _ attrs: [String: String] = [:], _ children: [Node] = []) -> Node {
+        let node = Node(.element(name))
+        node.attrs = attrs
+        for child in children { node.append(child) }
+        return node
+    }
+
+    /// Whether a label of this row or one below it is in a row of a list.
+    static func isInRow(_ node: Node?) -> Bool {
+        var cursor = node
+        while let current = cursor, current.name != "ui-row", current.name != "ui-outline-row" { cursor = current.parent }
+        return cursor != nil
+    }
+
+    fileprivate var editor: NSTextView? { (area?.view as? NSScrollView)?.documentView as? NSTextView }
+}
+
+extension WindowHost {
+    /// Whether the person has text here that nobody took yet.
+    var holdsLostEdit: Bool { host?.lostEdits.contains { $0.owner === self } == true }
+}
+
+extension Host {
+    /// The page removes a label that a person edits, or whose edit the app has
+    /// not heard yet. Called while the batch runs.
+    func lostEdit(_ draft: EditableLabel.DraftSnapshot, inRow: Bool, from window: NSWindow?) {
+        guard !turnQueue.retired, canTurn() else { return }
+        let owner = self.window(for: window)
+        lostEdits.append(LostEdit(draft, title: inRow ? .row : .label, in: owner?.sheetOwner ?? owner))
+    }
+
+    /// The label whose commit `event` was, if it is in the part of the page
+    /// that leaves with `node`. The label of a row from a template has no
+    /// engine id, and that of a tile out of sight has no view.
+    func committedLabel(of event: QueuedEvent, under node: Node) -> Node? {
+        if node.name == "ui-editable-text", node.listeners["commit"]?.handler == event.handler { return node }
+        for child in node.children where child.id == nil {
+            if let label = committedLabel(of: event, under: child) { return label }
+        }
+        return nil
+    }
+
+    /// The window of the sheet closes. Another window shows the text.
+    func lostEditSheetLeaves(_ sheet: Node) {
+        guard let index = lostEdits.firstIndex(where: { $0.sheet === sheet }) else { return }
+        let old = lostEdits.remove(at: index)
+        guard !turnQueue.retired, let editor = old.editor else { return }
+        lostEdits.append(LostEdit(.init(editor), title: old.title, in: nil))
+    }
+
+    func openLostEdits() {
+        guard !turnQueue.applying else { return }
+        for edit in lostEdits where edit.sheet == nil {
+            let known = edit.owner.flatMap { owner in documentWindows.first { $0 === owner } }
+            // The app ends when its last window has closed.
+            guard let owner = known ?? activeWindow.map({ $0.sheetOwner ?? $0 }) ?? documentWindows.first,
+                  let page = owner.declarationNode ?? (declaredWindowGeneration == 0 ? owner.root : nil) else { continue }
+            edit.owner = owner
+            let sheet = edit.build()
+            page.append(sheet)
+            sheet.walk(mountPresentationNode)
+            sheet.walk { node in
+                makeView(node)
+                node.attrs.forEach { applyAttr(node, $0.key, $0.value) }
+                markChildren(node)
+            }
+            markChildren(page, changed: sheet)
+            updateEdited(owner, owner.declarationNode)
+            // Return and Space belong to the text. A button finds Shift only in a
+            // capital letter, and Command-C must copy what is selected.
+            for (node, key) in [(edit.discard, "d"), (edit.copy, "C")] {
+                guard let button = node?.view as? NSButton else { continue }
+                button.keyEquivalent = key
+                button.keyEquivalentModifierMask = .command
+            }
+        }
+    }
+
+    /// The sheet has been laid out, so its text can take the keys.
+    func focusLostEdits() {
+        for edit in lostEdits where edit.needsFocus {
+            guard let area = edit.area, let content = edit.sheet?.sheetWindow, let editor = edit.editor else { continue }
+            edit.needsFocus = false
+            content.focus(area)
+            edit.draft.restore(in: editor)
+        }
+    }
+
+    /// What happens in the sheet is for the host. False for any other element.
+    func answersLostEdit(_ type: String, at target: Node, text: String) -> Bool {
+        guard target.id == nil, let edit = lostEdits.first(where: { $0.area === target || $0.copy === target || $0.discard === target }) else { return false }
+        if type == "input" { target.attrs["value"] = text }
+        guard type == "click", let sheet = edit.sheet, let editor = edit.editor else { return true }
+        if edit.copy === target {
+            clipboard.clearContents()
+            // The sheet has the only copy.
+            guard clipboard.setString(editor.string, forType: .string) else { return true }
+        }
+        lostEdits.removeAll { $0 === edit }
+        remove(sheet)
+        if let owner = edit.owner { updateEdited(owner, owner.declarationNode) }
+        if !turnQueue.applying { sync() }
+        return true
+    }
+
+    /// The keys of the sheet's buttons go before those of the app's menus.
+    func lostEditHears(_ event: NSEvent, in content: WindowHost) -> Bool {
+        event.type == .keyDown && lostEdits.contains { $0.sheet?.sheetWindow === content } && content.window.performKeyEquivalent(with: event)
+    }
+
+    /// A quit ends nothing while the person has such a text, as long as a
+    /// window is left to show it.
+    func lostEditKeepsApp() -> Bool {
+        guard !lostEdits.isEmpty, !lifecycle.windowClosed,
+              let owner = documentWindows.first(where: \.holdsLostEdit) ?? documentWindows.first else { return false }
+        activateWindow(owner)
+        return true
+    }
+}

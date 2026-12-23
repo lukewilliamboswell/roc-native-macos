@@ -9,12 +9,41 @@ final class EditableLabel: Label, NSTextFieldDelegate {
     private weak var node: Node?
     private(set) weak var list: ListBox?
     private var baseline: String?
+    /// Whether the last edit was in a row of a list.
+    private(set) var editedInRow = false
     private var moving = false
 
     struct DraftSnapshot {
         let text: String
         let selection: NSRange
         let marked: NSRange
+
+        /// The text of an edit that had ended.
+        init(finished: String) {
+            text = finished
+            selection = NSRange(location: finished.utf16.count, length: 0)
+            marked = NSRange(location: NSNotFound, length: 0)
+        }
+
+        @MainActor init(_ editor: NSTextView) {
+            text = editor.string
+            selection = editor.selectedRange()
+            marked = editor.markedRange()
+        }
+
+        /// Put the insertion point, or a composition, back in an editor that has
+        /// the text.
+        @MainActor func restore(in editor: NSTextView) {
+            if marked.location != NSNotFound,
+               let range = Range(marked, in: text),
+               selection.location >= marked.location,
+               NSMaxRange(selection) <= NSMaxRange(marked) {
+                let inner = NSRange(location: selection.location - marked.location, length: selection.length)
+                editor.setMarkedText(String(text[range]), selectedRange: inner, replacementRange: marked)
+            } else {
+                editor.setSelectedRange(selection)
+            }
+        }
     }
     private(set) var value = ""
     private(set) var locked = false
@@ -138,6 +167,7 @@ final class EditableLabel: Label, NSTextFieldDelegate {
         guard !locked, isEnabled, let window, window.attachedSheet == nil, !isHiddenOrHasHiddenAncestor else { return false }
         if editor != nil { return true }
         self.list = list
+        editedInRow = LostEdit.isInRow(node)
         baseline = value
         host?.openEditors.append(self)
         isEditable = true
@@ -156,7 +186,7 @@ final class EditableLabel: Label, NSTextFieldDelegate {
     func beforeMoving() -> DraftSnapshot? {
         guard let editor else { return nil }
         moving = true
-        return DraftSnapshot(text: editor.string, selection: editor.selectedRange(), marked: editor.markedRange())
+        return DraftSnapshot(editor)
     }
 
     func afterMoving(_ draft: DraftSnapshot) {
@@ -169,16 +199,22 @@ final class EditableLabel: Label, NSTextFieldDelegate {
             end()
             return
         }
-        if draft.marked.location != NSNotFound,
-           let range = Range(draft.marked, in: draft.text),
-           draft.selection.location >= draft.marked.location,
-           NSMaxRange(draft.selection) <= NSMaxRange(draft.marked) {
-            let selection = NSRange(location: draft.selection.location - draft.marked.location,
-                                    length: draft.selection.length)
-            editor.setMarkedText(String(draft.text[range]), selectedRange: selection, replacementRange: draft.marked)
-        } else {
-            editor.setSelectedRange(draft.selection)
+        draft.restore(in: editor)
+    }
+
+    /// Whether the page removes the label with `node`.
+    func leaves(with node: Node) -> Bool {
+        var cursor = self.node
+        while let current = cursor, current !== node { cursor = current.parent }
+        return cursor != nil
+    }
+
+    /// The page removes the label, so no handler can take the text.
+    func leave() {
+        if let baseline, let editor, !editor.string.utf8.elementsEqual(baseline.utf8) {
+            host?.lostEdit(DraftSnapshot(editor), inRow: editedInRow, from: window)
         }
+        end(cancelled: true)
     }
 
     /// Explicit exits capture the text before tearing down AppKit's shared
