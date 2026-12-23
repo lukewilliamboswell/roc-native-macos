@@ -19,15 +19,17 @@ extension Host {
 
     /// The person did this to the control. Its action has already changed what
     /// AppKit shows, and only the app or the waiting edit decides about that.
-    func edit(_ n: Node, _ attr: String, payload: @escaping @MainActor (String) -> String = { $0 },
+    func edit(_ n: Node, _ attr: String, event: String = "change", payload: @escaping @MainActor (String) -> String = { $0 },
               _ change: @escaping @MainActor (String?) -> String?) {
-        dispatch("change", at: n, edit: turnQueue.edit(n, attr, payload: payload, change))
+        dispatch(event, at: n, edit: turnQueue.edit(n, attr, payload: payload, change))
         show(n, attr)
     }
 
-    private func show(_ n: Node, _ attr: String) {
-        guard n.view != nil else { return }
-        LayoutCounts.charging(window(of: n)) { _ = elementKind(for: n)?.set(n, attr, shown(n, attr)) }
+    func show(_ n: Node, _ attr: String) {
+        guard let kind = elementKind(for: n) else { return }
+        LayoutCounts.charging(window(of: n)) {
+            if n.view != nil { _ = kind.set(n, attr, shown(n, attr)) } else { _ = kind.write(n, attr, shown(n, attr), record: false) }
+        }
     }
 
     /// A key that waited works from the values without the input that came after
@@ -111,7 +113,7 @@ extension Host {
         edits.hadTurn = false
         if let field = node.view as? TokenField {
             field.settle(node: node, host: self, edited: hadTurn)
-        } else if let attr = edits.attr {
+        } else if let attr = edits.attr, (node.view as? InputSlider)?.isTracking != true {
             show(node, attr)
         }
         if edits.isEmpty, !edits.isTouched, node.edits === edits { node.edits = nil }

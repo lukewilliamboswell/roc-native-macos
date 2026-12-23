@@ -87,8 +87,8 @@ enum KeyDispatchModelTests {
             let labels = Dictionary(uniqueKeysWithValues: [header, quit].map { (ObjectIdentifier($0), MenuBarDump.Label($0)) })
             let standard = Menus.StandardBar(bar: menu, slots: [:], items: labels)
             mirror = Menus.Mirror(standard: standard, blocked: { [weak primary] _ in primary?.attachedSheet != nil },
-                                  dispatch: { [actions] node, type, payload in
-                guard let id = node.id, type == "select", payload.isEmpty else { return false }
+                                  dispatch: { [actions] node, type in
+                guard let id = node.id, type == "select" else { return false }
                 actions.received.append(Int(id))
                 return true
             })

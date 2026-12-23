@@ -231,7 +231,8 @@ names, values and selected states to VoiceOver.
   for each label. The selected button has value `1` and the others have
   value `0`. Left and Right move focus. Space selects the focused segment.
 * `slider` exposes its name, current value and range. Right and Up increase the
-  value. Left and Down decrease it. With no matching app shortcut,
+  value, and Left and Down decrease it, by a twentieth of the range and at least
+  by 1. VoiceOver takes the same steps. With no matching app shortcut,
   Page Up and Page Down move to the top
   and bottom of the range.
 

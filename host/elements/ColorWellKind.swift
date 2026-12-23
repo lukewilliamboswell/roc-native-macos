@@ -61,7 +61,7 @@ final class ColorWellKind: ElementHandler, ElementKind {
         guard let well = n.view as? NSColorWell else { return false }
         switch name {
         case "value":
-            if Host.colorWellText(well.color) != value {
+            if Host.colorWellText(well.color) != host.shown(n, "value") {
                 well.color = host.colorWellValue(n)
             }
         case "style":
@@ -94,8 +94,7 @@ final class ColorWellKind: ElementHandler, ElementKind {
         guard let host else { return }
         guard let node = host.byView[ObjectIdentifier(sender)] else { return }
         let chosen = Host.colorWellText(sender.color)
-        sender.color = host.colorWellValue(node)
-        if let chosen { host.dispatch("change", at: node, text: chosen) }
+        host.edit(node, "value") { _ in chosen }
     }
 }
 
@@ -110,7 +109,7 @@ extension Host {
     }
 
     fileprivate func colorWellValue(_ node: Node) -> NSColor {
-        let word = node.attrs["value"] ?? ""
+        let word = shown(node, "value") ?? ""
         guard let color = ColorWords.rgb(word) else { fatal("colour well value \(Host.quote(word)) must be six hexadecimal digits") }
         return color
     }

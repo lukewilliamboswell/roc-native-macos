@@ -424,7 +424,7 @@ Check the question with the alert locator and each answer by its title.
 | `(activate LOC)` | activates a held list row or tile, as a double-click does
 | `(deselect)` | requests that the active window or sheet's sole list clear its selection. If there are no lists, the window or sheet must have exactly one outline or tile grid
 | `(slide LOC VALUE)` | moves the slider or editable level indicator LOC finds to that whole value, as a drag ending there would
-| `(increment LOC), (decrement LOC)` | steps the stepper LOC finds and respects its range and end behaviour. A slider or editable level moves by one. A disabled or read-only control fails the step
+| `(increment LOC), (decrement LOC)` | steps the stepper LOC finds and respects its range and end behaviour. An editable level moves by one, and a slider as an arrow key moves it. A disabled or read-only control fails the step
 | `(set-date LOC (date 2028 2 29))` | edits the enabled date picker, clamping a valid date to the current range before sending the change
 | `(set-time LOC (time 9 15))` | edits the enabled time picker at its configured precision. A fourth item supplies seconds, as in `(time 9 15 20)`
 | `(pick LOC "ff9500")` | sends a colour change to the enabled colour well LOC finds without opening the colour panel. Use exactly six ASCII hex digits in either case.

@@ -473,7 +473,9 @@ extension Menus {
         private let standard: StandardBar?
         private let blocked: (Node) -> Bool
         private let toolbarMenuAvailable: (Node) -> Bool
-        private let dispatch: (Node, String, String) -> Bool
+        /// Whether the item is ticked, with what waits for its turn.
+        private let checked: (Node) -> String?
+        private let dispatch: (Node, String) -> Bool
         private var bars: [Node] = []
         var activeBar: Node? { bars.last }
         private var items: [ObjectIdentifier: NSMenuItem] = [:]
@@ -491,10 +493,12 @@ extension Menus {
 
         init(standard: StandardBar?, blocked: @escaping (Node) -> Bool,
              toolbarMenuAvailable: @escaping (Node) -> Bool = { _ in false },
-             dispatch: @escaping (Node, String, String) -> Bool) {
+             checked: @escaping (Node) -> String? = { $0.attrs["checked"] },
+             dispatch: @escaping (Node, String) -> Bool) {
             self.standard = standard
             self.blocked = blocked
             self.toolbarMenuAvailable = toolbarMenuAvailable
+            self.checked = checked
             self.dispatch = dispatch
             super.init()
         }
@@ -599,7 +603,7 @@ extension Menus {
                 item.title = node.attrs[name] ?? ""
                 item.submenu?.title = item.title
             case "enabled": item.isEnabled = node.attrs[name] != "false"
-            case "checked": item.state = node.attrs[name] == "true" ? .on : .off
+            case "checked": item.state = checked(node) == "true" ? .on : .off
             case "icon":
                 let word = node.attrs[name] ?? "none"
                 if word.hasPrefix("symbol:") {
@@ -826,10 +830,7 @@ extension Menus {
 
         func choose(_ sender: NSMenuItem) -> Bool {
             guard let node = availableCommand(sender) else { return false }
-            if let word = node.attrs["checked"] {
-                return dispatch(node, "change", word == "true" ? "false" : "true")
-            }
-            return dispatch(node, "select", "")
+            return dispatch(node, node.attrs["checked"] == nil ? "select" : "change")
         }
 
         func choose(path: [String]) -> String? {

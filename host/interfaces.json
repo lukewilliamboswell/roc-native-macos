@@ -4339,6 +4339,10 @@
           "evidence": "NSArray (https://developer.apple.com/documentation/foundation/nsarray), the Objective-C array class for the Core Text descriptor array bridge. The linked host tests and an optimized Swift probe resolve it to CoreFoundation (nm -m)."
         },
         {
+          "name": "_OBJC_CLASS_$_NSCalendar",
+          "evidence": "the Objective-C class NSCalendar (https://developer.apple.com/documentation/foundation/nscalendar), in which a date picker takes a step such as a month. A small Swift probe that uses it resolves it to CoreFoundation (nm -m)."
+        },
+        {
           "name": "_kCFRunLoopCommonModes",
           "evidence": "kCFRunLoopCommonModes, the Core Foundation run loop API (https://developer.apple.com/documentation/corefoundation/cfrunloopmode/commonmodes?language=objc)"
         }

@@ -25,7 +25,7 @@ final class RadioGroupKind: ElementHandler, ElementKind {
             group.setChoices(Host.choices(value), target: self, action: #selector(radioChanged(_:)))
             host.applyAttr(n, "size", n.attrs["size"])
             host.applyAttr(n, "enabled", n.attrs["enabled"])
-            group.select(n.attrs["value"])
+            group.select(host.shown(n, "value"))
         case "direction":
             switch value ?? "vertical" {
             case "vertical":
@@ -68,7 +68,6 @@ final class RadioGroupKind: ElementHandler, ElementKind {
         guard let host else { return }
         guard sender.isEnabled, let group = sender.group, let n = host.byView[ObjectIdentifier(group)],
               let index = group.buttons.firstIndex(where: { $0 === sender }) else { return }
-        group.select(n.attrs["value"])
-        host.dispatch("change", at: n, text: String(index))
+        host.choose(n, index)
     }
 }

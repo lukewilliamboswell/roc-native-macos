@@ -17,7 +17,7 @@
                               (level-indicator "Capacity" :value 8)
                               (level-indicator "Slots" :value 5)
                               (level-indicator "Relevance" :value 40 :enabled #f)
-                              (slider "Wide range" :value 9007199254740992
+                              (slider "Large numbers" :value 9007199254740992
                                 (value-indicator :value 9007199254740992 :enabled #f))
                               (group "Refused input" :enabled #f
                                 (slider "Drag value" :value 3
@@ -67,16 +67,16 @@
     (expect-text (slider 1) "9007199254740993")
     (expect-text (within (group-box "Refused input") (slider)) "3")
     (slide (within (group-box "Refused input") (slider)) 7)
-    (expect-text (within (group-box "Refused input") (slider)) "7")
+    (expect-text (within (group-box "Refused input") (slider)) "3")
     (increment (within (group-box "Refused input") (slider)))
-    (expect-text (within (group-box "Refused input") (slider)) "8")
+    (expect-text (within (group-box "Refused input") (slider)) "4")
     (increment (within (group-box "Refused input") (slider)))
-    (expect-text (within (group-box "Refused input") (slider)) "8")
+    (expect-text (within (group-box "Refused input") (slider)) "5")
     (slide (within (group-box "Refused input") (slider)) 7)
-    (expect-text (within (group-box "Refused input") (slider)) "7")
+    (expect-text (within (group-box "Refused input") (slider)) "5")
     (decrement (within (group-box "Refused input") (slider)))
-    (expect-text (within (group-box "Refused input") (slider)) "6")
+    (expect-text (within (group-box "Refused input") (slider)) "4")
     (slide (within (group-box "Refused input") (slider)) 10)
-    (expect-text (within (group-box "Refused input") (slider)) "10")
+    (expect-text (within (group-box "Refused input") (slider)) "4")
     (decrement (within (group-box "Refused input") (slider)))
-    (expect-text (within (group-box "Refused input") (slider)) "10")))
+    (expect-text (within (group-box "Refused input") (slider)) "3")))

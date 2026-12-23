@@ -108,10 +108,23 @@ extension Host {
         }
     }
 
+    /// The person picked one of the control's choices, also if it is the one that
+    /// the app has already.
+    func choose(_ n: Node, _ index: Int) {
+        edit(n, "value") { [unowned n] _ in
+            index >= 0 && index < Host.choices(n.attrs["choices"]).count ? String(index) : nil
+        }
+    }
+
     /// The person clicked a control that is on or off. It turns to the other
     /// state from the one that it has when the click has its turn.
     func flip(_ n: Node) {
-        edit(n, "checked") { $0 == "true" ? "false" : "true" }
+        dispatch("change", at: n, edit: flipping(n))
+        show(n, "checked")
+    }
+
+    func flipping(_ n: Node) -> ControlEdit {
+        turnQueue.edit(n, "checked") { $0 == "true" ? "false" : "true" }
     }
 
     func checkValue(_ word: String?, mixed: Bool = false) -> NSControl.StateValue {

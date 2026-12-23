@@ -27,7 +27,7 @@ final class DropdownKind: ElementHandler, ElementKind {
             for label in Host.choices(value) {
                 popup.menu?.addItem(NSMenuItem(title: label, action: nil, keyEquivalent: ""))
             }
-            host.selectPopup(popup, n.attrs["value"])
+            host.selectPopup(popup, host.shown(n, "value"))
         case "value":
             host.selectPopup(popup, value)
         case "size":
@@ -51,9 +51,7 @@ final class DropdownKind: ElementHandler, ElementKind {
         guard let host else { return }
         guard let n = host.byView[ObjectIdentifier(sender)] else { return }
         let index = sender.indexOfSelectedItem
-        // Keep showing the engine's choice until it answers.
-        host.selectPopup(sender, n.attrs["value"])
-        if index >= 0 { host.dispatch("change", at: n, text: String(index)) }
+        host.choose(n, index)
     }
 }
 

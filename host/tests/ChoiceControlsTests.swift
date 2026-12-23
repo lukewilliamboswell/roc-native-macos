@@ -226,8 +226,36 @@ enum ChoiceControlsTests {
                 let increased = try require(events.last, "Right Arrow should send a slider action.")
                 let number = Int64(String(decoding: increased.payload, as: UTF8.self))
                 try check(events.count == 1 && (number ?? 0) > 40, "Right Arrow should dispatch a higher whole value.")
+                try check(slider.doubleValue == 40, "The slider should show the app's value until the app takes the new one.")
+                host.setAttr(node, "value", number.map(String.init))
                 try key("\u{F702}", code: 123, in: host)
                 try check(events.count == 2 && events.last == event("40"), "Left Arrow should dispatch the preceding whole value.")
+            }
+        },
+        Case("ChoiceControlsTests.arrowsMoveASliderByWholeNumbers") {
+            for (max, step) in [(5, 1), (10, 1), (30, 2), (100, 5)] {
+                try withControl("slider", listens: "input") { host, node in
+                    let slider = try require(node.view as? NSSlider, "Expected a native slider.")
+                    host.setAttr(node, "max", String(max))
+                    host.setAttr(node, "value", String(step * 2))
+                    try focus(slider, in: host)
+                    let exposed = try require(NSAccessibility.unignoredDescendant(of: slider) as? NSAccessibilityProtocol,
+                                              "Expected an accessible slider.")
+                    let acts: [(Int, @MainActor () throws -> Void)] = [
+                        (3, { try key("\u{F703}", code: 124, in: host) }), (4, { try key("\u{F700}", code: 126, in: host) }),
+                        (3, { try key("\u{F702}", code: 123, in: host) }), (2, { try key("\u{F701}", code: 125, in: host) }),
+                        (1, { _ = exposed.accessibilityPerformDecrement() }), (2, { _ = exposed.accessibilityPerformIncrement() }),
+                    ]
+                    for (index, (steps, act)) in acts.enumerated() {
+                        try act()
+                        try check(events.count == index + 1 && events.last == event(String(steps * step)),
+                                  "With 0 to \(max), step \(index) should give \(steps * step). \(events.map { String(decoding: $0.payload, as: UTF8.self) })")
+                        host.setAttr(node, "value", String(steps * step))
+                    }
+                    host.setAttr(node, "value", String(max))
+                    try key("\u{F703}", code: 124, in: host)
+                    try check(events.count == acts.count, "A step past the maximum should send nothing.")
+                }
             }
         },
         Case("ChoiceControlsTests.stepperKeepsExactValuesAcrossNativeActions") {

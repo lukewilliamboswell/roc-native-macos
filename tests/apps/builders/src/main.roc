@@ -82,7 +82,7 @@ store = Engine.store(
 		stopping: Engine.cell(2.I64),
 		wrapping: Engine.cell(9223372036854775806.I64),
 		rating: Engine.cell(3.I64),
-		wide_slider: Engine.cell(9007199254740993.I64),
+		large_slider: Engine.cell(9007199254740993.I64),
 		refused_slider: Engine.cell(3.I64),
 		gain: Engine.cell(-6.I64),
 		zoom: Engine.cell(200.I64),
@@ -140,7 +140,7 @@ cells : {
 	stopping : Engine.Cell(_, I64),
 	wrapping : Engine.Cell(_, I64),
 	rating : Engine.Cell(_, I64),
-	wide_slider : Engine.Cell(_, I64),
+	large_slider : Engine.Cell(_, I64),
 	refused_slider : Engine.Cell(_, I64),
 	gain : Engine.Cell(_, I64),
 	zoom : Engine.Cell(_, I64),
@@ -289,11 +289,11 @@ number_controls = ||
 				},
 			),
 			Ui.slider(
-				cells.wide_slider.signal(),
+				cells.large_slider.signal(),
 				{
-					label: "Wide range",
-					range: { min: 0, max: 9223372036854775807 },
-					on_input: Engine.handle(|n| if (n == 9007199254740996) [] else [cells.wide_slider.set(n)]),
+					label: "Large numbers",
+					range: { min: 9007199254740990, max: 9007199254741000 },
+					on_input: Engine.handle(|n| if (n == 9007199254740996) [] else [cells.large_slider.set(n)]),
 				},
 			),
 			Ui.group_box(

@@ -247,10 +247,10 @@ enum KeyOrderTests {
                 try check(AlertTests.events.map(\.handler) == [shortcut],
                           "\(modifier.prefix)Space should pass through a slider.")
                 for arrow in arrows {
-                    slider.doubleValue = 50
                     try sendNative(arrow, modifiers: modifier.flags, to: host)
                     let increases = arrow == "ArrowRight" || arrow == "ArrowUp"
-                    try check(AlertTests.events.map(\.handler) == [22] && (increases ? slider.doubleValue > 50 : slider.doubleValue < 50),
+                    let value = AlertTests.events.first.flatMap { Int(String(decoding: $0.payload, as: UTF8.self)) } ?? 50
+                    try check(AlertTests.events.map(\.handler) == [22] && (increases ? value > 50 : value < 50),
                               "\(modifier.prefix)\(arrow) should move the native slider once.")
                 }
             }

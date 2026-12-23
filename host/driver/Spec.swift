@@ -1009,15 +1009,8 @@ extension Host {
                 if let value {
                     slider.doubleValue = Double(value)
                     guard slider.sendSpecAction() else { return .failed("the slider has no active target", nil) }
-                } else {
-                    let bounds = Host.sliderBounds(node)
-                    guard let current = Host.sliderDisplayedValue(slider, node) else {
-                        return .failed("\(description) has no finite value", nil)
-                    }
-                    let number = WholeControlValue(min: bounds.lowerBound, max: bounds.upperBound, value: current)
-                    let next = number.moved(up: up)
-                    if next != current { dispatch("input", at: node, text: String(next)) }
-                }
+                } else if up { _ = slider.accessibilityPerformIncrement() }
+                else { _ = slider.accessibilityPerformDecrement() }
             default:
                 return .failed("\(description) does not support \(line.verb)", nil)
             }

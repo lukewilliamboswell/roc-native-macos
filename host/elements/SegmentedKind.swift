@@ -35,7 +35,7 @@ final class SegmentedKind: ElementHandler, ElementKind {
             let labels = Host.choices(value)
             control.segmentCount = labels.count
             for (i, label) in labels.enumerated() { control.setLabel(label, forSegment: i) }
-            host.selectSegment(control, n.attrs["value"])
+            host.selectSegment(control, host.shown(n, "value"))
         case "value":
             host.selectSegment(control, value)
         case "size":
@@ -59,8 +59,7 @@ final class SegmentedKind: ElementHandler, ElementKind {
         guard let host else { return }
         guard let n = host.byView[ObjectIdentifier(sender)] else { return }
         let index = sender.selectedSegment
-        host.selectSegment(sender, n.attrs["value"])
-        if index >= 0 { host.dispatch("change", at: n, text: String(index)) }
+        host.choose(n, index)
     }
 }
 

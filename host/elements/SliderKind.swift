@@ -11,14 +11,46 @@ final class InputSlider: NSSlider {
     override var firstBaselineOffsetFromTop: CGFloat { intrinsicContentSize.height - lastBaselineOffsetFromBottom }
 
     private var press: NSEvent?
+    var isTracking: Bool { press != nil }
 
+    /// AppKit's own step is a part of the range that can be less than one, and a
+    /// whole number then stays where it is. So the arrows take the host's step.
     override func keyDown(with event: NSEvent) {
-        if [123, 124, 125, 126].contains(event.keyCode) { retainNativeKey(event) }
-        super.keyDown(with: event)
+        guard let up = direction(of: event) else { return super.keyDown(with: event) }
+        retainNativeKey(event)
+        _ = step(up: up)
     }
+
+    /// AppKit gives the arrows no other meaning with a modifier.
+    private func direction(of event: NSEvent) -> Bool? {
+        let leftToRight = userInterfaceLayoutDirection == .leftToRight
+        switch Host.keyName(event) {
+        case "ArrowUp": return true
+        case "ArrowDown": return false
+        case "ArrowRight": return leftToRight
+        case "ArrowLeft": return !leftToRight
+        default: return nil
+        }
+    }
+
+    private func step(up: Bool) -> Bool { isEnabled && (target as? SliderKind)?.step(self, up: up) == true }
+
+    // The slider is the element that VoiceOver finds, and not its cell, whose
+    // steps would be AppKit's.
+    override func accessibilityValue() -> Any? { NSNumber(value: doubleValue) }
+    override func accessibilityMinValue() -> Any? { NSNumber(value: minValue) }
+    override func accessibilityMaxValue() -> Any? { NSNumber(value: maxValue) }
+    override func setAccessibilityValue(_ value: Any?) {
+        guard isEnabled, let value = value as? NSNumber else { return }
+        doubleValue = value.doubleValue
+        _ = sendAction(action, to: target)
+    }
+    override func accessibilityPerformIncrement() -> Bool { step(up: true) }
+    override func accessibilityPerformDecrement() -> Bool { step(up: false) }
 
     override func mouseDown(with event: NSEvent) {
         trackingPress(event) { super.mouseDown(with: event) }
+        (target as? SliderKind)?.show(self)
     }
 
     func trackingPress(_ event: NSEvent, perform: () -> Void) {
@@ -40,6 +72,9 @@ final class SliderKind: ElementHandler, ElementKind {
     func make(_ n: Node) -> NSView? {
         let slider = InputSlider(value: 0, minValue: 0, maxValue: 100, target: self, action: #selector(slid(_:)))
         slider.isContinuous = true
+        slider.setAccessibilityElement(true)
+        slider.setAccessibilityRole(slider.cell?.accessibilityRole())
+        slider.setAccessibilityOrientation(.horizontal)
         return slider
     }
 
@@ -64,8 +99,11 @@ final class SliderKind: ElementHandler, ElementKind {
             if slider.maxValue != max { slider.maxValue = max }
             host.applyAttr(n, "value", n.attrs["value"])
         case "value":
-            let v = Double(Host.sliderValue(n, in: Host.sliderBounds(n)))
-            if slider.doubleValue != v { slider.doubleValue = v }
+            let v = Double(Host.sliderValue(host.shown(n, "value"), in: Host.sliderBounds(n)))
+            if slider.doubleValue != v {
+                slider.doubleValue = v
+                if slider.window != nil { NSAccessibility.post(element: slider, notification: .valueChanged) }
+            }
         case "size":
             host.applyControlSize(slider, value, font: false)
         case "enabled":
@@ -86,7 +124,24 @@ final class SliderKind: ElementHandler, ElementKind {
     @objc func slid(_ sender: NSSlider) {
         guard let host else { return }
         guard let n = host.byView[ObjectIdentifier(sender)], let value = Host.sliderNativeValue(sender, n) else { return }
-        host.dispatch("input", at: n, text: String(value))
+        host.dispatch("input", at: n, edit: host.turnQueue.edit(n, "value") { _ in String(value) })
+        show(sender)
+    }
+
+    /// A step goes from the value that the app has at its turn. At a limit there
+    /// is none, unless steps wait that the app can refuse.
+    func step(_ slider: NSSlider, up: Bool) -> Bool {
+        guard let host, let n = host.byView[ObjectIdentifier(slider)] else { return false }
+        guard host.waits(n) || Host.sliderStep(n, from: n.attrs["value"], up: up) != nil else { return false }
+        host.edit(n, "value", event: "input") { [unowned n] in Host.sliderStep(n, from: $0, up: up) }
+        return true
+    }
+
+    /// The app decides about the value. The thumb stays where the person drags it
+    /// until the drag ends.
+    func show(_ slider: NSSlider) {
+        guard let host, let n = host.byView[ObjectIdentifier(slider)], (slider as? InputSlider)?.isTracking != true else { return }
+        host.show(n, "value")
     }
 }
 
@@ -97,15 +152,24 @@ extension Host {
         return min...Swift.max(min, max)
     }
 
-    static func sliderValue(_ n: Node, in bounds: ClosedRange<Int64>) -> Int64 {
-        let value = n.attrs["value"].flatMap { Int64($0) } ?? 0
+    static func sliderValue(_ word: String?, in bounds: ClosedRange<Int64>) -> Int64 {
+        let value = word.flatMap { Int64($0) } ?? 0
         return min(max(value, bounds.lowerBound), bounds.upperBound)
+    }
+
+    /// The value after a step of a twentieth of the range, as AppKit has it, but of
+    /// one or more. Nil if the slider stays where it is.
+    static func sliderStep(_ n: Node, from word: String?, up: Bool) -> String? {
+        let bounds = sliderBounds(n)
+        let number = WholeControlValue(min: bounds.lowerBound, max: bounds.upperBound, value: sliderValue(word, in: bounds))
+        let next = number.moved(up: up, step: Int64(number.span / 20 + (number.span % 20 >= 10 ? 1 : 0)))
+        return next == number.value ? nil : String(next)
     }
 
     /// Recover the exact engine value when it still agrees with the thumb.
     /// A native drag can move the thumb ahead of the last engine value.
     static func sliderDisplayedEngineValue(_ slider: NSSlider, _ n: Node) -> Int64? {
-        let controlled = sliderValue(n, in: sliderBounds(n))
+        let controlled = sliderValue(n.attrs["value"], in: sliderBounds(n))
         return Double(controlled) == slider.doubleValue ? controlled : nil
     }
 
@@ -119,7 +183,7 @@ extension Host {
         let bounds = sliderBounds(n)
         let lower = slider.minValue
         let upper = slider.maxValue
-        if lower == upper { return sliderValue(n, in: bounds) }
+        if lower == upper { return sliderValue(n.attrs["value"], in: bounds) }
         // Keep the exact wire endpoints even when Double cannot represent them.
         if value <= lower { return bounds.lowerBound }
         if value >= upper { return bounds.upperBound }

@@ -112,6 +112,13 @@ compares editor identities with `!==`. Swift's demangler identifies the
 five standard library declarations for these operations. On the linked
 host test runner, `nm -m` identifies `libswiftCore` as their provider.
 
+A step in a date picker, such as a month, is made in the picker's own
+calendar with
+[NSCalendar](https://developer.apple.com/documentation/foundation/nscalendar).
+The host sends it only messages that take and give numbers and dates, so the
+class is the one new symbol. `nm -m` on an executable compiled from a small
+Swift probe identifies CoreFoundation as its provider.
+
 The Dock tile validates attribute words by UTF-8 code unit. The compiled
 host references the nominal descriptor, type metadata and subscript
 getter of Swift's public `Substring.UTF8View` in

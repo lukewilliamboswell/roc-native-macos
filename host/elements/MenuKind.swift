@@ -20,6 +20,7 @@ final class MenuKind: ElementHandler, ElementKind {
 
     func write(_ n: Node, _ name: String, _ value: String?, record: Bool) -> Bool {
         guard let host else { return false }
+        if name == "checked", record, host.waits(n) { host.settling(n) }
         host.menuMirror.attribute(n, name)
         return true
     }

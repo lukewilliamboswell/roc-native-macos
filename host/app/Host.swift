@@ -76,16 +76,20 @@ package final class Host: NSObject {
     private var serviceWork = WorkCounters()
     var specRecording: SpecRecording?
     let dockTile = DockTile(screen: Settings.current.screen)
-    lazy var menuMirror = Menus.Mirror(standard: Menus.standard, blocked: { [weak self] node in
+    lazy var menuMirror: Menus.Mirror = Menus.Mirror(standard: Menus.standard, blocked: { [weak self] node in
         guard let self else { return true }
         guard let owner = self.window(of: node) ?? self.activeWindow else { return true }
         return owner.sheetOwner != nil || owner.attachedSheet != nil
             || owner.drivenSheet != nil || owner.drivenAlert != nil || owner.alertFocusHeld
     }, toolbarMenuAvailable: { [weak self] node in
         self?.window(of: node)?.toolbar.isAvailable(node) == true
-    }, dispatch: { [weak self] node, type, payload in
+    }, checked: { [weak self] node in
+        self?.shown(node, "checked")
+    }, dispatch: { [weak self] node, type in
         guard let self, self.canTurn(), let id = self.route(node), let listener = node.listeners[type] else { return false }
-        self.send(id, listener.handler, Array(payload.utf8), sheetID: self.window(of: node)?.sheetID)
+        let edit = type == "change" ? self.flipping(node) : nil
+        self.send(id, listener.handler, [], sheetID: self.window(of: node)?.sheetID, edit: edit)
+        if edit != nil { self.menuMirror.attribute(node, "checked") }
         return true
     })
     let announcer = Announcer()

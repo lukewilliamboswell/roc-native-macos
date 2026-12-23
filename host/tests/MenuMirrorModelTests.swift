@@ -25,7 +25,9 @@ enum MenuMirrorModelTests {
         private(set) var sent: [ItfValue] = []
 
         private lazy var mirror = Menus.Mirror(standard: standard, blocked: { [unowned self] _ in hasSheet },
-                                              dispatch: { [unowned self] node, type, payload in
+                                              dispatch: { [unowned self] node, type in
+            // The host turns the tick over at the turn. Nothing waits here.
+            let payload = type != "change" ? "" : node.attrs["checked"] == "true" ? "false" : "true"
             sent.append(.record(["item": .int(Int(node.id ?? UInt32.max)),
                                  "kind": .text(type), "value": .text(payload)]))
             return true
@@ -510,7 +512,7 @@ enum MenuMirrorModelTests {
         let zoom = window.addItem(withTitle: "Zoom", action: nil, keyEquivalent: "")
         window.addItem(withTitle: "Bring All to Front", action: nil, keyEquivalent: "")
         let mirror = Menus.Mirror(standard: .init(bar: bar, slots: ["window": .init(menu: window, anchor: zoom, afterAnchor: true)], items: [:]),
-                                  blocked: { _ in false }, dispatch: { _, _, _ in true })
+                                  blocked: { _ in false }, dispatch: { _, _ in true })
         defer { mirror.retire() }
         func node(_ name: String, in parent: Node?, _ attrs: [String: String] = [:]) -> Node {
             let node = Node(.element(name))

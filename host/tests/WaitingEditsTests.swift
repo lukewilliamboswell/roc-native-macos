@@ -1,5 +1,6 @@
 import AppKit
 @testable import HostCore
+@testable import HostDrawing
 @testable import HostTestSupport
 @testable import RocHost
 
@@ -25,7 +26,9 @@ enum WaitingEditsTests {
         let value: String
         var attrs: [(String, String)] = []
         let acts: [@MainActor (Host, NSView) throws -> Void]
-        let shows: @MainActor (NSView) -> String
+        var event = "change"
+        /// A menu item has no view.
+        let shows: @MainActor (Host, NSView) -> String
     }
 
     @MainActor private final class Seen { var text = "" }
@@ -57,7 +60,7 @@ enum WaitingEditsTests {
     }
 
     private static func toggle(_ name: String) -> Control {
-        Control(name: name, attr: "checked", value: "false", acts: [click, click, click]) { view in
+        Control(name: name, attr: "checked", value: "false", acts: [click, click, click]) { _, view in
             switch view {
             case let toggle as NSSwitch: Host.checkWord(toggle.state)
             case let button as NSButton: Host.checkWord(button.state)
@@ -70,7 +73,7 @@ enum WaitingEditsTests {
     private static let stepper: [(String, String)] = [("value", "7"), ("max", "10"), ("step", "2")]
     private static let level: [(String, String)] = [("value", "3"), ("max", "5"), ("editable", "true"), ("style", "rating")]
 
-    private static func number(_ view: NSView) -> String {
+    private static func number(_ host: Host, _ view: NSView) -> String {
         switch view {
         case let stepper as InputStepper: String(stepper.number.value)
         case let level as InputLevelIndicator: String(level.number.value)
@@ -86,7 +89,141 @@ enum WaitingEditsTests {
         }
     }
 
-    private static let controls: [(String, Control)] = [
+    private static func picker(_ view: NSView) throws -> CivilPicker { try require(view as? CivilPicker, "Missing picker.") }
+
+    private static func calendar() throws -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try require(TimeZone(secondsFromGMT: 0), "Missing time zone.")
+        return calendar
+    }
+
+    private static func note(_ character: String, _ code: UInt16, in picker: CivilPicker) throws {
+        let key = try require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+            characters: character, charactersIgnoringModifiers: character, isARepeat: false, keyCode: code), "Missing key.")
+        picker.note(key)
+    }
+
+    private static func send(_ picker: CivilPicker) throws {
+        try check(picker.sendAction(picker.action, to: picker.target), "The picker has no target.")
+    }
+
+    /// The person types a number into one of the parts.
+    private static func type(_ part: Calendar.Component, _ number: Int) -> @MainActor (Host, NSView) throws -> Void {
+        { _, view in
+            let picker = try picker(view), calendar = try calendar()
+            var parts = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: picker.dateValue)
+            parts.setValue(number, for: part)
+            // A shorter month gets its last day.
+            let day = parts.day ?? 1
+            if part != .day { parts.day = 1 }
+            let first = try require(calendar.date(from: parts), "Missing date.")
+            let days = try require(calendar.range(of: .day, in: .month, for: first), "Missing month.")
+            if part != .day { parts.day = min(day, days.count) }
+            try note("2", 19, in: picker)
+            picker.dateValue = try require(calendar.date(from: parts), "Missing date.")
+            try send(picker)
+        }
+    }
+
+    /// The person clicks a day in the calendar.
+    private static func clickDay(_ word: String) -> @MainActor (Host, NSView) throws -> Void {
+        { _, view in
+            let picker = try picker(view)
+            picker.dateValue = PickerWire.date(try require(PickerWire.day(word), "Missing day."))
+            try send(picker)
+        }
+    }
+
+    /// The person clicks an arrow of the picker, or presses an arrow key.
+    private static func change(_ part: Calendar.Component, by amount: Int) -> @MainActor (Host, NSView) throws -> Void {
+        { host, view in
+            let picker = try picker(view), calendar = try calendar()
+            let next = try require(calendar.date(byAdding: part, value: amount, to: picker.dateValue), "Missing date.")
+            // AppKit stops at the limits, and then sends nothing.
+            let limited = min(max(next, picker.minDate ?? next), picker.maxDate ?? next)
+            if limited == picker.dateValue { return }
+            try note(String(UnicodeScalar(UInt16(NSUpArrowFunctionKey))!), 126, in: picker)
+            picker.dateValue = limited
+            try send(picker)
+        }
+    }
+
+    private static func shows(_ host: Host, _ view: NSView) -> String {
+        switch view {
+        case let picker as CivilPicker: picker.observation(fullTime: true)
+        case let popup as NSPopUpButton: popup.titleOfSelectedItem ?? "none"
+        case let group as RadioGroup: group.selectedButton?.title ?? "none"
+        case let segments as NSSegmentedControl: String(segments.selectedSegment)
+        case let well as NSColorWell: Host.colorWellText(well.color) ?? "none"
+        case let slider as NSSlider: String(slider.integerValue)
+        default: "none"
+        }
+    }
+
+    private static func choose(_ index: Int) -> @MainActor (Host, NSView) throws -> Void {
+        { _, view in
+            switch view {
+            case let popup as NSPopUpButton:
+                popup.selectItem(at: index)
+                try check(popup.sendAction(popup.action, to: popup.target), "The pop-up has no target.")
+            case let group as RadioGroup: group.buttons[index].performClick(nil)
+            case let segments as NSSegmentedControl:
+                segments.selectedSegment = index
+                try check(segments.sendAction(segments.action, to: segments.target), "The segments have no target.")
+            default: throw ItfProblem("Missing choices.")
+            }
+        }
+    }
+
+    private static func color(_ word: String) -> @MainActor (Host, NSView) throws -> Void {
+        { _, view in
+            let well = try require(view as? NSColorWell, "Missing colour well.")
+            well.color = try require(ColorWords.rgb(word), "Missing colour.")
+            try check(well.sendAction(well.action, to: well.target), "The colour well has no target.")
+        }
+    }
+
+    private static func slide(_ value: Double) -> @MainActor (Host, NSView) throws -> Void {
+        { _, view in
+            let slider = try require(view as? NSSlider, "Missing slider.")
+            slider.doubleValue = value
+            try check(slider.sendAction(slider.action, to: slider.target), "The slider has no target.")
+        }
+    }
+
+    private static func tick(_ host: Host, _ view: NSView) throws {
+        let item = try require(host.menuMirror.item(host.node(id)), "Missing menu item.")
+        try check(host.menuMirror.choose(item), "The menu item is unavailable.")
+    }
+
+    private static let choices: [(String, String)] = [("choices", "One\nTwo\nThree"), ("value", "0")]
+
+    private static let picks: [(String, Control)] = [
+        // Two months on from the last of January, and one that stops at a limit.
+        ("dateSteps", Control(name: "ui-date-picker", attr: "value", value: "2026-01-31", attrs: [("value", "2026-01-31"), ("max", "2026-04-15")],
+                              acts: [change(.month, by: 1), change(.month, by: 1), change(.day, by: 1), change(.month, by: 1), change(.month, by: 1)], shows: shows)),
+        ("dateParts", Control(name: "ui-date-picker", attr: "value", value: "2026-01-31", attrs: [("value", "2026-01-31")],
+                              acts: [type(.month, 2), type(.year, 2028), change(.day, by: 1)], shows: shows)),
+        ("calendar", Control(name: "ui-date-picker", attr: "value", value: "2026-01-31", attrs: [("style", "calendar"), ("value", "2026-01-31")],
+                             acts: [clickDay("2026-02-01"), clickDay("2026-02-08"), clickDay("2026-01-25")], shows: shows)),
+        ("timeSteps", Control(name: "ui-time-picker", attr: "value", value: "10:59:00", attrs: [("value", "10:59:00")],
+                              acts: [change(.minute, by: 1), change(.hour, by: 1), type(.minute, 5), change(.hour, by: -1)], shows: shows)),
+        ("dropdown", Control(name: "ui-dropdown", attr: "value", value: "0", attrs: choices, acts: [choose(1), choose(1), choose(2)], shows: shows)),
+        ("radio", Control(name: "ui-radio-group", attr: "value", value: "0", attrs: choices, acts: [choose(1), choose(2), choose(0)], shows: shows)),
+        ("segmented", Control(name: "ui-segmented", attr: "value", value: "0", attrs: choices, acts: [choose(1), choose(1), choose(2)], shows: shows)),
+        ("colour", Control(name: "ui-color-well", attr: "value", value: "ff0000", attrs: [("value", "ff0000")],
+                           acts: [color("00ff00"), color("0000ff")], shows: shows)),
+        ("slider", Control(name: "ui-slider", attr: "value", value: "10", attrs: [("value", "10")], acts: [slide(20), slide(30)], event: "input", shows: shows)),
+        ("sliderKeys", Control(name: "ui-slider", attr: "value", value: "10", attrs: [("value", "10")],
+                               acts: [slide(20), arrow(up: true), slide(40), arrow(up: false)], event: "input", shows: shows)),
+        ("sliderSteps", Control(name: "ui-slider", attr: "value", value: "3", attrs: [("value", "3"), ("max", "5")],
+                                acts: [up, up, up, down, down], event: "input", shows: shows)),
+        ("menuItem", Control(name: "ui-menu-item", attr: "checked", value: "false", attrs: [("title", "Bold"), ("checked", "false")],
+                             acts: [tick, tick, tick]) { host, _ in host.menuMirror.item(host.node(id)).map { Host.checkWord($0.state) } ?? "none" }),
+    ]
+
+    private static let controls: [(String, Control)] = picks + [
         ("checkbox", toggle("ui-checkbox")), ("switch", toggle("ui-switch")), ("disclosure", toggle("ui-disclosure")),
         ("stepper", Control(name: "ui-stepper", attr: "value", value: "7", attrs: stepper, acts: [up, up, up, down], shows: number)),
         ("stepperKeys", Control(name: "ui-stepper", attr: "value", value: "7", attrs: stepper,
@@ -110,17 +247,19 @@ enum WaitingEditsTests {
     private static func with(_ control: Control, _ answer: Answer,
                              _ body: (Host, NSView, @MainActor () -> [String]) throws -> Void) throws {
         try AlertTests.withHost { host in
-            let flag = control.attr == "checked"
-            var batch: [UInt8] = [0] + AlertTests.elem("ui-text", 1, in: 0) + AlertTests.elem(control.name, id, in: 0)
+            let menu = control.name == "ui-menu-item", flag = control.attr == "checked" && !menu
+            var batch: [UInt8] = [0] + AlertTests.elem("ui-text", 1, in: 0)
+            if menu { batch += AlertTests.elem("ui-menu-bar", 8, in: 0) + AlertTests.elem("ui-menu", 9, in: 8) + AlertTests.attr("title", "Format", at: 9) }
+            batch += AlertTests.elem(control.name, id, in: menu ? 9 : 0)
             for (name, value) in control.attrs { batch += AlertTests.attr(name, value, at: id) }
-            host.apply(batch + listen("change", 110, kind: flag ? 5 : 0))
+            host.apply(batch + listen(control.event, 110, kind: flag ? 5 : 0))
             var heard: [String] = []
             AlertTests.answer = { event in
                 guard event.handler == 110 else { return [] }
                 heard.append(flag ? event.payload == [1] ? "true" : "false" : String(decoding: event.payload, as: UTF8.self))
                 return answer.value(heard.count, heard.last!).map { [0] + AlertTests.attr(control.attr, $0, at: id) } ?? []
             }
-            try body(host, try require(host.node(id).view, "Missing control."), { heard })
+            try body(host, try require(host.node(menu ? 1 : id).view, "Missing control."), { heard })
         }
     }
 
@@ -145,14 +284,14 @@ enum WaitingEditsTests {
                     try takeSteps()
                     try check(heard().isEmpty, "The app heard \(heard()) before the click.")
                     // The app's own value leaves the edits alone.
-                    let before = control.shows(view)
+                    let before = control.shows(host, view)
                     host.apply([0] + AlertTests.attr(control.attr, control.value, at: id))
-                    try check(control.shows(view) == before, "A write of the app replaced an edit.")
+                    try check(control.shows(host, view) == before, "A write of the app replaced an edit.")
                 }
             } else {
                 try takeSteps()
             }
-            outcome = Outcome(heard: heard(), shown: control.shows(view))
+            outcome = Outcome(heard: heard(), shown: control.shows(host, view))
         }
         return outcome
     }
@@ -173,7 +312,7 @@ enum WaitingEditsTests {
             try with(control, .accepts) { host, view, _ in
                 try behindAGesture(host) {
                     for act in control.acts { try act(host, view) }
-                    try check(control.shows(view) == accepted, "It shows \(control.shows(view)) while it waits, not \(accepted).")
+                    try check(control.shows(host, view) == accepted, "It shows \(control.shows(host, view)) while it waits, not \(accepted).")
                 }
             }
         }
@@ -215,7 +354,7 @@ enum WaitingEditsTests {
                 let text = try require(host.node(1).view, "Missing text.")
                 let first = try require(host.keepPlace(of: text) {}, "The gesture did not wait.")
                 let seen = Seen()
-                try check(host.keepKey(pressed: true, in: host.primaryWindow) { seen.text = number(view) }, "The key did not wait.")
+                try check(host.keepKey(pressed: true, in: host.primaryWindow) { seen.text = number(host, view) }, "The key did not wait.")
                 try arrow(up: false)(host, view)
                 let second = try require(host.keepPlace(of: text) {}, "The second gesture did not wait.")
                 up(host, view)
@@ -223,11 +362,26 @@ enum WaitingEditsTests {
                 host.release(first)
                 try MainLoop.wait { !heard().isEmpty }
                 try check(seen.text == "7", "The first key sees \(seen.text), and the app has 7.")
-                try check(heard() == ["5"] && number(view) == "9", "The app heard \(heard()), and the stepper shows \(number(view)) after the key.")
+                try check(heard() == ["5"] && number(host, view) == "9", "The app heard \(heard()), and the stepper shows \(number(host, view)) after the key.")
                 host.pending.end(.posted)
                 host.release(second)
                 try MainLoop.wait { host.pending.posted == 0 }
-                try check(heard() == ["5", "7", "9"] && number(view) == "9", "The app heard \(heard()), and the stepper shows \(number(view)).")
+                try check(heard() == ["5", "7", "9"] && number(host, view) == "9", "The app heard \(heard()), and the stepper shows \(number(host, view)).")
+            }
+        },
+        // AppKit can send an action while the host applies a batch, such as when
+        // a picker loses the focus.
+        Case("WaitingEditsTests.editDuringABatch") {
+            for (name, asked) in [("dateSteps", "2026-02-28"), ("timeSteps", "11:00:00")] {
+                let control = try require(controls.first { $0.0 == name }?.1, "Missing control.")
+                try with(control, .accepts) { host, view, heard in
+                    host.turnQueue.beginApply()
+                    try control.acts[0](host, view)
+                    host.turnQueue.endApply()
+                    host.post {}
+                    try MainLoop.wait { host.pending.posted == 0 }
+                    try check(heard() == [asked], "The app heard \(heard()) of an edit during a batch, not \(asked).")
+                }
             }
         },
     ]

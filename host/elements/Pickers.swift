@@ -104,12 +104,66 @@ enum PickerWire {
     }
 }
 
+/// Reads and writes the values of a picker. An edit can have its turn when the
+/// picker is out of sight, without a view.
+@MainActor private struct PickerWords {
+    let showsDate: Bool
+    let showsSeconds: Bool
+
+    var kind: String { showsDate ? "ui-date-picker" : "ui-time-picker" }
+
+    func limits(_ attrs: [String: String]) -> (Int64, Int64) {
+        let lower = limit(attrs["min"], default: PickerWire.firstDay, name: "min")
+        return (lower, max(lower, limit(attrs["max"], default: PickerWire.lastDay, name: "max")))
+    }
+
+    func date(_ attrs: [String: String], _ value: String?) -> Date {
+        let wanted = read(value, default: 0, name: "value")
+        guard showsDate else { return anchoredTime(wanted) }
+        let (lower, upper) = limits(attrs)
+        return PickerWire.date(min(upper, max(lower, wanted)))
+    }
+
+    func anchoredTime(_ seconds: Int64) -> Date {
+        Date(timeIntervalSince1970: Double(showsSeconds ? seconds : seconds - seconds % 60))
+    }
+
+    /// The value for the app. AppKit may keep the old time of day in a new date,
+    /// or go to another day when a step passes midnight.
+    func text(_ attrs: [String: String], _ date: Date) -> String {
+        guard showsDate else {
+            return PickerWire.timeText(PickerWire.timeOfDay(date, includeSeconds: showsSeconds), includeSeconds: true)
+        }
+        let (lower, upper) = limits(attrs)
+        return PickerWire.dateText(min(upper, max(lower, PickerWire.day(at: date))))
+    }
+
+    private func read(_ word: String?, default fallback: Int64, name: String) -> Int64 {
+        guard let word else { return fallback }
+        guard let value = showsDate ? PickerWire.day(word) : PickerWire.seconds(word) else {
+            fatal("\(kind): invalid \(name) \(Host.quote(word))")
+        }
+        return value
+    }
+
+    private func limit(_ word: String?, default fallback: Int64, name: String) -> Int64 {
+        if word == "none" { return fallback }
+        return min(PickerWire.lastDay, max(PickerWire.firstDay, read(word, default: fallback, name: name)))
+    }
+}
+
 @MainActor
 final class CivilPicker: NSDatePicker {
     private(set) var showsDate = false
     private var showsSeconds: Bool { datePickerElements == .hourMinuteSecond }
 
+    private var words: PickerWords { PickerWords(showsDate: showsDate, showsSeconds: showsSeconds) }
     private var isClock: Bool { !showsDate && datePickerStyle == .clockAndCalendar }
+
+    /// What the app and the waiting edits gave, before the person's next edit.
+    private var given = PickerWire.date(0)
+    /// Whether the person types digits into a part of the field.
+    private var isTyping = false
 
     override var acceptsFirstResponder: Bool { isClock ? isEnabled : super.acceptsFirstResponder }
 
@@ -119,12 +173,21 @@ final class CivilPicker: NSDatePicker {
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
         guard isClock, isEnabled, modifiers.isEmpty, let key = Host.keyName(event),
               let delta = clockIncrement(key) else {
+            note(event)
             super.keyDown(with: event)
             return
         }
         let day = PickerWire.secondsPerDay
-        dateValue = anchoredTime((timeOfDay + delta + day) % day)
+        dateValue = words.anchoredTime((timeOfDay + delta + day) % day)
         _ = sendAction(action, to: target)
+    }
+
+    /// Arrow keys take a step, and any other key types.
+    func note(_ key: NSEvent) { isTyping = Host.keyName(key)?.hasPrefix("Arrow") != true }
+
+    override func mouseDown(with event: NSEvent) {
+        isTyping = false
+        super.mouseDown(with: event)
     }
 
     private func clockIncrement(_ key: String) -> Int64? {
@@ -148,7 +211,7 @@ final class CivilPicker: NSDatePicker {
         // What `applyControlSize` gives. A new picker has another font object
         // of the same name and size, in which a date is wider.
         picker.font = .systemFont(ofSize: NSFont.systemFontSize)
-        picker.applyValue([:])
+        picker.applyValue([:], nil)
         return picker
     }
 
@@ -157,7 +220,7 @@ final class CivilPicker: NSDatePicker {
         case "field-and-stepper": datePickerStyle = .textFieldAndStepper
         case "field": datePickerStyle = .textField
         case "calendar" where showsDate, "clock" where !showsDate: datePickerStyle = .clockAndCalendar
-        case let style: fatal("\(kind): invalid style \(Host.quote(style))")
+        case let style: fatal("\(words.kind): invalid style \(Host.quote(style))")
         }
     }
 
@@ -165,15 +228,15 @@ final class CivilPicker: NSDatePicker {
         switch word ?? "minutes" {
         case "minutes": datePickerElements = .hourMinute
         case "seconds": datePickerElements = .hourMinuteSecond
-        case let precision: fatal("\(kind): invalid precision \(Host.quote(precision))")
+        case let precision: fatal("\(words.kind): invalid precision \(Host.quote(precision))")
         }
     }
 
-    func applyValue(_ attrs: [String: String]) {
-        let value: Date
+    /// Show `value`. While edits wait, no limit stops the next one, because the
+    /// app can still refuse them.
+    func applyValue(_ attrs: [String: String], _ value: String?, waits: Bool = false) {
         if showsDate {
-            let lower = limit(attrs["min"], default: PickerWire.firstDay, name: "min")
-            let upper = max(lower, limit(attrs["max"], default: PickerWire.lastDay, name: "max"))
+            let (lower, upper) = waits ? (PickerWire.firstDay, PickerWire.lastDay) : words.limits(attrs)
             let minimum = PickerWire.date(lower)
             let maximum = PickerWire.date(upper)
             // Preserve a valid native interval at each write, even for a jump
@@ -181,18 +244,18 @@ final class CivilPicker: NSDatePicker {
             if let maxDate, minimum > maxDate { self.maxDate = maximum }
             if minDate != minimum { minDate = minimum }
             if maxDate != maximum { maxDate = maximum }
-            let wanted = read(attrs["value"], default: 0, name: "value")
-            value = PickerWire.date(min(upper, max(lower, wanted)))
-        } else {
-            value = anchoredTime(read(attrs["value"], default: 0, name: "value"))
         }
-        if dateValue != value { dateValue = value }
+        given = words.date(attrs, value)
+        if dateValue != given { dateValue = given }
     }
 
     func observation(fullTime: Bool = false) -> String {
         if showsDate { return PickerWire.dateText(PickerWire.day(at: dateValue)) }
         return PickerWire.timeText(timeOfDay, includeSeconds: showsSeconds || fullTime)
     }
+
+    /// A spec gives a whole value at once.
+    private var isEntered = false
 
     func enter(_ word: String) -> Bool {
         if showsDate {
@@ -201,47 +264,85 @@ final class CivilPicker: NSDatePicker {
                             maxDate ?? PickerWire.date(PickerWire.lastDay))
         } else {
             guard let seconds = PickerWire.seconds(word) else { return false }
-            dateValue = anchoredTime(seconds)
+            dateValue = words.anchoredTime(seconds)
         }
+        isEntered = true
         return true
     }
 
-    /// AppKit may retain the previous time of day in a date selection or
-    /// advance its hidden day when the user steps over midnight.
-    func change(_ attrs: [String: String]) -> String? {
-        let payload: String
-        if showsDate {
-            let picked = PickerWire.day(at: dateValue)
-            let lower = minDate.map(PickerWire.day(at:)) ?? PickerWire.firstDay
-            let upper = maxDate.map(PickerWire.day(at:)) ?? PickerWire.lastDay
-            payload = PickerWire.dateText(min(upper, max(lower, picked)))
-        } else {
-            payload = PickerWire.timeText(timeOfDay, includeSeconds: true)
+    /// What the person did, from the value that they saw. It is made to the
+    /// value that the picker has at its turn, with nil if that changes nothing.
+    func edit() -> @MainActor ([String: String], String?) -> String? {
+        let from = given, to = dateValue, calendar = presentedCalendar, words = self.words
+        // A calendar and a clock give a new value. A field changes one part.
+        guard datePickerStyle != .clockAndCalendar, !isEntered else {
+            isEntered = false
+            return { attrs, _ in words.text(attrs, to) }
         }
-        applyValue(attrs)
-        return isEnabled ? payload : nil
+        let units: [NSCalendar.Unit] = showsDate ? [.day, .month, .year] : [.hour, .minute, .second]
+        if !isTyping {
+            for unit in units {
+                for amount in [1, -1] where calendar.date(byAdding: unit, value: amount, to: from) == to {
+                    return { attrs, value in
+                        let old = words.date(attrs, value)
+                        let new = calendar.date(byAdding: unit, value: amount, to: old).map { words.text(attrs, $0) }
+                        return new == words.text(attrs, old) ? nil : new
+                    }
+                }
+            }
+        }
+        let old = Parts(from, in: calendar), new = Parts(to, in: calendar)
+        return { attrs, value in
+            var parts = Parts(words.date(attrs, value), in: calendar)
+            if words.showsDate {
+                if new.era != old.era { parts.era = new.era }
+                if new.year != old.year { parts.year = new.year }
+                if new.month != old.month { parts.month = new.month }
+                // The last day of a shorter month is not what the person typed.
+                let isShort = (new.month != old.month || new.year != old.year) && new.day < old.day && new.day == calendar.days(inMonthOf: to)
+                let day = new.day != old.day && !isShort ? new.day : parts.day
+                parts.day = 1
+                guard let first = parts.date(in: calendar) else { return nil }
+                parts.day = min(day, calendar.days(inMonthOf: first))
+            } else {
+                if new.hour != old.hour { parts.hour = new.hour }
+                if new.minute != old.minute { parts.minute = new.minute }
+                if new.second != old.second { parts.second = new.second }
+            }
+            return parts.date(in: calendar).map { words.text(attrs, $0) }
+        }
     }
 
-    private var kind: String { showsDate ? "ui-date-picker" : "ui-time-picker" }
+    private struct Parts {
+        var era, year, month, day, hour, minute, second: Int
+
+        init(_ date: Date, in calendar: NSCalendar) {
+            func part(_ unit: NSCalendar.Unit) -> Int { calendar.component(unit, from: date) }
+            (era, year, month, day) = (part(.era), part(.year), part(.month), part(.day))
+            (hour, minute, second) = (part(.hour), part(.minute), part(.second))
+        }
+
+        func date(in calendar: NSCalendar) -> Date? {
+            calendar.date(era: era, year: year, month: month, day: day, hour: hour, minute: minute, second: second, nanosecond: 0)
+        }
+    }
+
+    /// The calendar whose parts the picker shows, or that of the person.
+    private var presentedCalendar: NSCalendar {
+        let own = value(forKey: #keyPath(NSDatePicker.calendar)) ?? (NSCalendar.self as AnyObject).value(forKey: "currentCalendar")
+        guard let calendar = (own as? NSCalendar)?.copy() as? NSCalendar, let utc = TimeZone(secondsFromGMT: 0) else {
+            fatal("\(words.kind): there is no calendar")
+        }
+        calendar.timeZone = utc
+        return calendar
+    }
 
     private var timeOfDay: Int64 {
         PickerWire.timeOfDay(dateValue, includeSeconds: showsSeconds)
     }
+}
 
-    private func anchoredTime(_ seconds: Int64) -> Date {
-        Date(timeIntervalSince1970: Double(showsSeconds ? seconds : seconds - seconds % 60))
-    }
-
-    private func read(_ word: String?, default fallback: Int64, name: String) -> Int64 {
-        guard let word else { return fallback }
-        guard let value = showsDate ? PickerWire.day(word) : PickerWire.seconds(word) else {
-            fatal("\(kind): invalid \(name) \(Host.quote(word))")
-        }
-        return value
-    }
-
-    private func limit(_ word: String?, default fallback: Int64, name: String) -> Int64 {
-        if word == "none" { return fallback }
-        return min(PickerWire.lastDay, max(PickerWire.firstDay, read(word, default: fallback, name: name)))
-    }
+private extension NSCalendar {
+    func date(byAdding unit: Unit, value: Int, to date: Date) -> Date? { self.date(byAdding: unit, value: value, to: date, options: []) }
+    func days(inMonthOf date: Date) -> Int { range(of: .day, in: .month, for: date).length }
 }

@@ -25,12 +25,12 @@ final class PickerKind: ElementHandler, ElementKind {
         switch name {
         case "style":
             picker.setStyle(value)
-            picker.applyValue(n.attrs)
+            show(n, picker)
         case "precision" where !picker.showsDate:
             picker.setPrecision(value)
-            picker.applyValue(n.attrs)
+            show(n, picker)
         case "min" where picker.showsDate, "max" where picker.showsDate, "value":
-            picker.applyValue(n.attrs)
+            show(n, picker)
         case "size":
             host.applyControlSize(picker, value)
         case "enabled":
@@ -48,10 +48,15 @@ final class PickerKind: ElementHandler, ElementKind {
         control.action = nil
     }
 
-    @objc func pickerChanged(_ sender: CivilPicker) {
+    private func show(_ n: Node, _ picker: CivilPicker) {
         guard let host else { return }
-        guard let node = host.byView[ObjectIdentifier(sender)],
-              !host.turnQueue.applying, let payload = sender.change(node.attrs) else { return }
-        host.dispatch("change", at: node, text: payload)
+        picker.applyValue(n.attrs, host.shown(n, "value"), waits: host.waits(n))
+    }
+
+    @objc func pickerChanged(_ sender: CivilPicker) {
+        guard let host, let node = host.byView[ObjectIdentifier(sender)] else { return }
+        let edit = sender.edit()
+        guard sender.isEnabled else { return show(node, sender) }
+        host.edit(node, "value") { [unowned node] in edit(node.attrs, $0) }
     }
 }

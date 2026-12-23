@@ -416,8 +416,13 @@ cost a few steps each, also when the app refuses them all. What a waiting key do
 before the edits that stand behind that key.
 
 A checkbox, a switch and a disclosure triangle turn over. A stepper takes a step,
-and a level takes a step or a value (`Host.edit`). While steps wait, the arrows
-of a stepper don't stop at a limit, because the app can still refuse a step. A
+and a level and a slider take a step or a value (`Host.edit`). A ticked menu item turns over
+too. An arrow of a date or time picker takes a step in one part, such as a month,
+as AppKit does: a month after 31 January is the last day of February. Digits set
+one part, and a calendar or a clock the whole value. A choice, a colour and
+the place where a slider is dragged don't depend on the old value. A choice is an index,
+because a control keeps the choices that it was made with. While steps wait, the arrows
+of a stepper, a slider or a date picker don't stop at a limit, because the app can still refuse a step. A
 step that a limit stops at its turn counts as `input-ignored`.
 
 A key that waited works from the control that has the focus. So before the first
