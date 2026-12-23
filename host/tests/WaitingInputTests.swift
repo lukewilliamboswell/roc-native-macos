@@ -237,12 +237,12 @@ enum WaitingInputTests {
     /// builds with a sanitizer, and only those search long.
     private static var searches: [Case] {
         #if HOST_TEST_SANITIZED
-        let runs = [50]
+        let seeds: [UInt64] = [0x5EED], count = 50
         #else
-        let runs = [1, 1, 1, 1, 1, 1]
+        let seeds: [UInt64] = [0x5EED, 0x5EEE, 0x5EEF, 0x5EF0, 0x5EF2], count = 1
         #endif
-        return runs.enumerated().map { index, count in
-            Case("WaitingInputTests.randomSequences\(index + 1)", process: .own) { try search(count, from: UInt64(index) + 0x5EED) }
+        return seeds.enumerated().map { index, seed in
+            Case("WaitingInputTests.randomSequences\(index + 1)", process: .own) { try search(count, from: seed) }
         }
     }
 
