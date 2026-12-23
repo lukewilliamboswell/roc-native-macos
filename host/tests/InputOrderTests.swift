@@ -38,6 +38,7 @@ enum InputOrderTests {
                 let window = host.primaryWindow.window
                 try check(window.makeFirstResponder(nil) && !field.editing, "The label kept its editor.")
                 try press(button, in: host)
+                try settle(host)
                 try expect([commit, "click"], "A click overtook an edit that had ended.")
             }
         },
@@ -301,6 +302,7 @@ enum InputOrderTests {
                                      replacementRange: NSRange(location: 0, length: 0))
                 try press(button, in: host)
                 try check(!editor.hasMarkedText(), "The click left the input method composing.")
+                try settle(host)
                 try expect([commit, "input あ", "click"], "A click overtook the text that was being composed.")
             }
         },
@@ -557,8 +559,11 @@ enum InputOrderTests {
         return bytes
     }
 
+    /// `performClick` also runs the main run loop, for as long as AppKit shows the
+    /// button pressed. How much of what waits runs then depends on the screen.
     private static func press(_ id: UInt32, in host: Host) throws {
-        try require(host.node(id).view as? NSButton, "Missing button.").performClick(nil)
+        let button = try require(host.node(id).view as? NSButton, "Missing button.")
+        try check(button.sendAction(button.action, to: button.target), "The button sent no action.")
     }
 
     private static func settle(_ host: Host) throws { try MainLoop.wait { host.pending.posted == 0 } }
