@@ -29,7 +29,7 @@ main = Engine.program_store(
 		}
 	},
 	|boot| view(Bench.from_boot(boot)),
-).with_workers([cache.registration([churn.registration()]), echo.registration(), count_people.registration(), make_people.registration(), feed.registration(), reporter.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), read_whole.registration(), read_chunks.registration(), make_files.registration(), read_clocks.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration(), ask_book.registration(), named_people.registration([page_of_people.registration()]), talk.registration(), count_lines.registration()])
+).with_workers([cache.registration([churn.registration()]), echo.registration(), endless.registration(), count_people.registration(), make_people.registration(), feed.registration(), reporter.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), read_whole.registration(), read_chunks.registration(), make_files.registration(), read_clocks.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration(), ask_book.registration(), named_people.registration([page_of_people.registration()]), talk.registration(), count_lines.registration()])
 
 grants = Grants.use([Grants.workers, Grants.sqlite, Grants.cmd({ programs: ["/usr/bin/seq"] }), Grants.tcp({ endpoints: (0.U16).until(16).map(|server| Exact("127.0.0.1", 47_017 + server)).collect() })])
 
@@ -232,6 +232,7 @@ scenario = |{ scenario: chosen, size }| match chosen {
 		|| Ui.text("Rows hidden", {}),
 	)
 	Jobs => jobs(size)
+	Behind => behind(size)
 	Answers => answers(size)
 	Payloads => payloads(size)
 	Posts => posts(size)
@@ -905,6 +906,33 @@ named_people = Worker.preparation({
 
 page_of_people : Worker.PreparedTask({ count : U64, note : Str }, List(Str), U64, List(Str), Worker.Never)
 page_of_people = named_people.task({ name: "bench/app/people/page", run!: |all, page| Ok(all.sublist({ start: page * 100, len: 100 })) })
+
+## Open asks for six jobs without an end and then for `size` short ones. The next
+## press of it stops those that are left.
+behind : U64 -> Elem(Engine.StoreRoot(_))
+behind = |size| Ui.vstack(
+	{ spacing: 4 },
+	[
+		Ui.text(cells.page.round.signal().map(|count| if (count == size) "All answered" else "Not all answered"), {}),
+		Engine.watch_latest(
+			cells.page.open.signal(),
+			|open| if (open) List.repeat(endless.ask(2), 6).concat(List.repeat(echo.ask(1), size)) else [],
+			Engine.react(|_, _| [cells.page.round.update(|count| count + 1)]),
+		),
+	],
+)
+
+endless : Worker.Task(U64, U64, Worker.Never)
+endless = Worker.task({
+	name: "bench/app/endless",
+	run!: |start| {
+		var $n = start
+		while $n != 1 {
+			$n = if ($n > 1_000) 2 else $n + 1
+		}
+		Ok($n)
+	},
+})
 
 echo : Worker.Task(U64, U64, Worker.Never)
 echo = Worker.task({ name: "bench/app/echo", run!: |n| Ok(n) })
