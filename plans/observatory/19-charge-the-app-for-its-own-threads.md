@@ -29,6 +29,7 @@ An app that is slow because of its own workers fails its specs, and so does one 
 3. Unasked passes are added up over a stretch of time in which the main thread had little rest, whatever asked for the passes between them.
 4. The sampler follows an outer tick or turn while an inner one runs, and `main_thread` holds its state for that time too.
 5. A finding says which it was: `mostly` names the app's own threads, or the wait.
+6. `worker_jobs` gains `cpu_ns`, the processor time of the job. A job can wait and wake on another thread, so its time is added up over each stretch in which it runs. `workers` shows it beside the elapsed time, so that an author can tell a job that computes from one that waits.
 
 The sampler already reads the time of each registered thread for `thread_samples`, ten times a second. It reads them more often only while the main thread is ready and does not run, so an idle app and a quiet Mac pay nothing for it.
 
@@ -37,6 +38,7 @@ The sampler already reads the time of each registered thread for `thread_samples
 - `tests/tool/observe_queries.py`: a turn held up by the app's own threads fails, the same turn held up by another program does not, and half of each is charged half. A row of short passes that wait fails, and the same row with rest between them does not. Layout that never settles fails with a timer of 100 ms running, and a timer alone does not. A turn with a nested turn of 90 ms is judged by what both took.
 - `host/tests/MainThreadWatchTests.swift`: a load on every core from the same process is told apart from a load in another one.
 - `host/tests/MainThreadWatchTests.swift`: an outer turn has no unseen time while an inner one runs.
+- A worker job that computes and one that waits as long have different `cpu_ns`, and a job that wakes on another thread keeps the time from before.
 - A spec in `tests/apps/workers` fills every core with jobs while the page takes input. It shows that the page keeps its time, which the priorities of the worker threads should give it. If it does not, that is the fault to fix.
 
 ## Documentation
@@ -59,5 +61,6 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] Passes that wait again and again, with nothing asking for them, are a freeze together.
 - [ ] Layout that never settles is a freeze while timers run.
 - [ ] A nested tick or turn leaves no unseen time in the outer one.
+- [ ] Each worker job has its own processor time, also when it changes threads.
 - [ ] The recordings of the specs above have no new freeze, or its cause is fixed.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
