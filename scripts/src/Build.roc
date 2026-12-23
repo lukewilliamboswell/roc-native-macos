@@ -1480,6 +1480,8 @@ expect {
 		and Build.park_check(["HostedSqlite.o: _roc_engine_work"], []) == Err("HostedSqlite.o imports _roc_engine_work, but only the guarded glue may enter Roc in a worker.")
 		and Build.park_check(["HostedSqlite.o: _$s8HostCore3RocO07workForA7GuardedySo0C4ListaSg"], []).is_err()
 		and Build.park_check(["RocGlueWorkers.o: _roc_engine_work", "WorkerThread.o: _$s8HostCore3RocO07workForA7GuardedySo0C4ListaSg"], Build.beneath_roc) == Ok({})
+		and Build.park_check(["build/zig/lib/libzl.a:zl_zcu.o: _roc_engine_work"], []).is_err()
+		and Build.park_check(["build/zig/lib/libzl.a:zl_zcu.o: _os_unfair_lock_lock"], []) == Ok({})
 		and Build.park_check(["Signposts.o: __os_signpost_emit_with_name_impl"], []).is_ok()
 		and Build.park_check(["build/host-x64mac/Signposts.o: __os_signpost_unreviewed"], []).is_err()
 }

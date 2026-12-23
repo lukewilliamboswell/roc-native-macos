@@ -194,27 +194,26 @@ expect report([{ name: "a", result: Failed("One case.") }, { name: "b", result: 
 
 ## Interrupt real Roc code in the middle of its instructions, as a preemption
 ## does. The host's code gets the section that it has in an app, so that only
-## Roc's is interrupted. An interpreter uses thread-local storage, so no job may
-## give way there.
+## Roc's is interrupted. No job may give way in an interpreter, under
+## `roc main.roc` or on an Intel Mac (`mayGiveWay` in host/zig/src/stop.zig).
 check_switches! : Build.HostTarget, [Dev, Speed, Interpreter] => Try({}, Str)
 check_switches! = |target, profile| {
-	if target.roc != "arm64mac" {
-		return Stdout.line!("NOT RUN switches of Roc's code: they need an arm64 Mac.").map_err(|_| "Could not print what did not run.")
-	}
 	library = ZigBuild.switch_host!(target)?
 	bytes = Path.read_bytes!(Path.utf8(library)) ? |_| "Could not read ${library}."
 	host = Build.host_section(bytes)?
 	inputs = "tests/switch/targets/${target.roc}"
 	Path.create_all!(Path.utf8(inputs)) ? |_| "Could not create ${inputs}."
 	Path.write_bytes!(Path.utf8("${inputs}/libhost.a"), host.bytes) ? |_| "Could not write ${inputs}/libhost.a."
+	many = if (target.roc == "arm64mac") "20000" else "0"
 	(name, flags, switches) = match profile {
-		Dev => ("dev", ["--opt=dev"], "20000")
-		Speed => ("speed", ["--opt=speed", "--specialize=no"], "20000")
+		Dev => ("dev", ["--opt=dev"], many)
+		Speed => ("speed", ["--opt=speed", "--specialize=no"], many)
 		Interpreter => ("interpreter", ["--opt=interpreter"], "0")
 	}
 	program = "${Build.zig_dir(target, Plain)}/switch-${name}"
 	build = Jobs.step("roc", ["build"].concat(flags).concat(["--output=${program}", "tests/switch/main.roc"]))
-	Jobs.check(Jobs.run!(1, [{ name: "switches of Roc's code, ${name}", steps: [build, Jobs.step(program, [switches])] }])?)
+	run_mode = if (profile == Dev) [Jobs.step("roc", ["--opt=dev", "tests/switch/main.roc", "--", "0"])] else []
+	Jobs.check(Jobs.run!(1, [{ name: "switches of Roc's code, ${name}", steps: [build, Jobs.step(program, [switches])].concat(run_mode) }])?)
 }
 
 ## Every interface is on disk by now, as in any build after the first. Check

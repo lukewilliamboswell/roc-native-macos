@@ -121,7 +121,11 @@ Rules of the switch:
 - **A signal can end the app while a job gives way.** The report puts back the default
   action of every signal that it handles, so a trap in the same moment on another thread
   can be what ends the process. The report has been written by then and names the first.
-- **The handler refuses** in a program with Roc's interpreter, when `want` does not name this run, when nothing is ready
+- **No job gives way** in a program with Roc's interpreter, under `roc main.roc` or on an
+  Intel Mac (`mayGiveWay` in `host/zig/src/stop.zig`). Jobs run there as today, without
+  slices: one that computes keeps its thread until it ends or waits. No signal is sent for
+  a slice.
+- **The handler refuses** when `want` does not name this run, when nothing is ready
   any more, when the next instruction is not Roc's, and when less than 64 KiB of the
   stack is left. The first recording in Swift can go through the runtime, `malloc`
   and lazy binding, and a job's stack is 64 MiB, so the limit costs nothing.
@@ -175,10 +179,6 @@ make the task ready themselves. Two raises, or a raise between a task's look and
 sleep, then count once. A count that is one too high would interrupt a job that is
 alone again and again, and one that is too low would starve a job.
 
-Under `roc main.roc` the ranges of Roc's code are not known until `Search` finds
-them, and `interrupt` starts a search only for a stopped task. A slice that is over
-starts one as well. Without that no job is ever preempted there.
-
 An unwound call never returns through the frames of Roc's run-mode shim, so a stopped
 job leaves its code image held until the app quits. A preempted job that goes on does
 not. This work leaves the rest as it is.
@@ -219,15 +219,16 @@ Each step decides whether the next one is worth taking.
      red zone.* `tests/tool/roc_code.py` reads the machine code of each program that the
      stage `matrix` builds: all of the section where Roc's code is, so also its builtins
      and what the compiler adds. It asks that the same search finds thread-locals in the
-     host's code. An address below the stack pointer that is first made in another register
-     is not seen. Every compiled program passes. The interpreter does use thread-local
-     storage, so no job gives way in a program that has one (`interprets` in
-     `host/zig/src/stop.zig`). Under `roc main.roc` only generated code counts as Roc's,
-     never the shim's.
+     host's code. A call into the system that is not known to be harmless, a line that cannot
+     be read and an instruction that the disassembler does not know are faults too, and each
+     run first finds a known example of every form. An address below the stack pointer that is
+     first made in another register is not seen. Every compiled program for arm64 passes. The
+     interpreter does use thread-local storage. Under `roc main.roc` the frames of the run
+     shim are below the generated code, and may hold as much.
    - *No hosted function calls back into Roc.* Otherwise Roc's code could be interrupted
      above a host frame that holds a lock. `Build.park_check` lets only `RocGlueWorkers.o`
      import the four entries of a worker, and only `WorkerThread.o` the functions around
-     them.
+     them. A call that begins inside another ends the app (`WorkerThread.enter`).
    - *Swift's frames below `prepare` and `forget` may be parked.* These two calls have never
      been, because no effect may wait in them. A slice in them is allowed, see below. A host
      test of step 4 has a job give way inside each and go on on another thread, in the plain
@@ -328,10 +329,16 @@ passed there. If they fail, the fault is fixed here.
 
 The Roc jobs of step 2 do fail under Rosetta, which is no Intel Mac. The trap works there,
 and jobs went on 186 times. Then the process ended with SIGILL at the first instruction of
-the system's `_sigtramp`, called from Roc's code. That is how it looks when the system
-cannot write a signal's frame, but here the frame goes on the signal stack. The cause is
-not known. Look for it first on the Intel runner. If it shows there too, the switch must
-stay off on Intel until it is found.
+the system's `_sigtramp`, called from Roc's code. The host's own report ran, so the system
+had written that signal's frame. The cause is not known. On Intel the copy also takes the
+segment registers and the reserved words of the vector state, which arm64 does not have.
+
+No job gives way on Intel until these tests have passed on a real Intel Mac. The tests of
+the switch check that. With `anyway` as its second argument, `switch-dev` in `build/zig`
+runs the switch there all the same. Two runs tell the most if it fails: one that puts only
+the general registers back, and one that asks once for each switch. The scan of the machine
+code leaves out Intel programs, and still takes some text between their functions for code.
+Fix that before the switch is turned on.
 
 ## Documentation
 
@@ -339,7 +346,8 @@ stay off on Intel until it is found.
   behaviour, the three steps of the switch, the refusals, the two rules of "When the timer
   looks" and a state diagram.
 - `docs/services.adoc`, "What a job may do" (reference): a job that computes for long
-  shares the workers in 10 ms slices when another job is ready.
+  shares the workers in 10 ms slices when another job is ready. In an app that runs with
+  `roc main.roc` or the interpreter, and on Intel, it keeps its thread.
 - `docs/checking.adoc` (how-to): the lldb command for `SIGUSR1` also covers slices, the
   two commands for the trap from "The switch", and why
   the tests of the switch skip the sanitizers.
@@ -369,7 +377,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] The three conditions of step 3 hold, each by its check.
 - [ ] Both sides publish first and then look, and each task has one state that decides when it is counted. `models/worker_preempt.qnt` holds both, with the invariants and witnesses above, and captures of the specs are accepted.
 - [ ] A preempted job keeps its place in the pool, and its time away is recorded as ready and not as waiting.
-- [ ] Jobs are also preempted under `roc main.roc`.
+- [ ] Under `roc main.roc`, in an interpreter and on Intel no job gives way, and the manual says so.
 - [ ] The pool starts no more executors than preemption needs, and `threads_os` shows the saving.
 - [ ] `host/interfaces.json` and the pin of zio are unchanged.
 - [ ] The recordings count each job's preemptions and refusals, and `workers` shows none with nothing else ready.

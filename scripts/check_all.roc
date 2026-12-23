@@ -474,6 +474,7 @@ pins! = || {
 		Jobs.step("roc-policy", ["check", "--root", "."]),
 		Jobs.step("roc-policy", ["check-pins", "--root", ".", "--exclude", "build/**", "--exclude", ".claude/**"]),
 		Jobs.step("python3", ["tests/tool/host_timings.py"]),
+		Jobs.step("python3", ["tests/tool/roc_code.py"]),
 	]
 	var $problems = Jobs.problems!(policies.len(), policies.map(|step| { name: step.shown, steps: [step] })) ? |problem| PoliciesStopped(problem)
 	for path in Repo.stray_pins {

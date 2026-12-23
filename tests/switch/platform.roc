@@ -10,6 +10,7 @@ platform ""
 	targets: {
 		inputs_dir: "targets/",
 		arm64mac: { inputs: ["libhost.a", app] },
+		x64mac: { inputs: ["libhost.a", app] },
 	}
 
 job_for_host : U64, U64 -> U64

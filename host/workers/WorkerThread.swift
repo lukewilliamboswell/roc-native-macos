@@ -242,7 +242,7 @@ final class WorkerThread: @unchecked Sendable {
     }
 
     /// Carry out the orders that are here. Returns whether to wait for more.
-    private func step() -> Bool {
+    func step() -> Bool {
         while stopFlag.pointee.load(ordering: .relaxed) == 0 {
             guard let message = mailbox.take() else { return true }
             noteThread()
@@ -383,6 +383,7 @@ final class WorkerThread: @unchecked Sendable {
     /// Mark a guarded call, for a stop and for a fault. A call that unwinds
     /// without a fault was stopped.
     private func enter(mayWait: Bool = false) {
+        guard !context.pointee.inCall else { fatal("a hosted function called back into the worker instance that called it") }
         context.pointee.fault = 0
         context.pointee.messageLength = 0
         timing?.run(on: thread)

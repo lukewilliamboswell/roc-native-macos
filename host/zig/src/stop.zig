@@ -59,9 +59,27 @@ pub var fixed: [2]Range = @splat(.{ .start = 0, .end = 0 });
 const Generated = struct { range: Range, next: ?*const Generated };
 var generated = std.atomic.Value(?*const Generated).init(null);
 var generates = false;
-/// Whether the code section of the app is Roc's interpreter. It uses thread-local
-/// storage, so a job there can be stopped but cannot go on on another thread.
-pub var interprets = false;
+
+/// What runs Roc's code: the processor alone, the interpreter in the program, or a
+/// run shim of `roc main.roc`.
+const Program = enum { compiled, interpreted, run };
+var program: Program = .compiled;
+/// Whether a job may give way in the middle of its code. Where it may not, the
+/// jobs run as they did without slices, and no signal is sent for one.
+pub var gives_way = false;
+
+/// The interpreter keeps things in a thread's storage, so it cannot go on on
+/// another thread. The frames of a run shim are below the code that it generates,
+/// and may hold as much. No Intel Mac has run the switch
+/// (plans/workers/14-preempt-a-job-past-its-slice.md, "Open check: Intel").
+fn mayGiveWay(arch: std.Target.Cpu.Arch, in: Program) bool {
+    return arch == .aarch64 and in == .compiled;
+}
+
+/// For the test that is to run the switch on an Intel Mac.
+pub fn giveWayOnAnyProcessor() void {
+    gives_way = mayGiveWay(.aarch64, program);
+}
 /// The memory that holds the host's own code and libSystem's, which is never
 /// unloaded. A stopped job in host code is mostly in one of these.
 var hosts: [2]Range = @splat(.{ .start = 0, .end = 0 });
@@ -75,7 +93,9 @@ pub fn init() void {
     // The run shims export this. Their own code is no job's, and it may hold
     // locks, so it never counts as Roc's.
     generates = std.c.dlsym(run_mode_only, "roc_entrypoint") != null;
-    interprets = std.c.dlsym(run_mode_only, "roc_entrypoint_from_image") != null and !generates;
+    const interprets = std.c.dlsym(run_mode_only, "roc_entrypoint_from_image") != null;
+    program = if (generates) .run else if (interprets) .interpreted else .compiled;
+    gives_way = mayGiveWay(builtin.cpu.arch, program);
     findCode();
     if (generates) {
         for (&hosts, [_]usize{ @intFromPtr(&handle), @intFromPtr(&std.c.getpid) }) |*range, pc| {
@@ -271,6 +291,7 @@ pub fn interrupt(task: *Task) bool {
 /// The slice of the task is over. A signal that arrives when the thread has gone
 /// on to another run changes nothing.
 pub fn slice(task: *Task) void {
+    if (!gives_way) return;
     const thread = task.thread.load(.acquire) orelse return;
     const run = thread.run.load(.acquire);
     if (task.thread.load(.acquire) != thread) return;
@@ -330,6 +351,12 @@ test "the interrupted registers are where the standard library reads them" {
             const read = std.debug.cpu_context.fromPosixSignalContext(&interrupted).?;
             try std.testing.expectEqual([_]u64{ 1, 2, 3, 4 }, [_]u64{ read.gprs.get(.rdi), read.gprs.get(.rsi), read.gprs.get(.rsp), read.gprs.get(.rip) });
         },
+    }
+}
+
+test "a job gives way only in compiled code on arm64" {
+    for ([_]std.Target.Cpu.Arch{ .aarch64, .x86_64 }) |arch| {
+        for (std.enums.values(Program)) |in| try std.testing.expectEqual(arch == .aarch64 and in == .compiled, mayGiveWay(arch, in));
     }
 }
 

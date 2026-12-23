@@ -134,9 +134,25 @@ static void move_each(void) {
     printf("each moved to another thread %u times\n", rounds);
 }
 
-// No job gives way in an interpreter. Its answers are the same all the same.
+// A stop is how the host finds the code that a run shim generates.
+static uint8_t stopped_job(void *context) {
+    struct job *job = context;
+    if (_setjmp(job->guard) == 0) {
+        atomic_store(&job->running, true);
+        for (;;) roc_switch_job(0, turns[0]);
+    }
+    atomic_store(&job->over, true);
+    return 0;
+}
+
+// Where no job may give way, the answers are the same, and a stop still ends one.
 static int stay(void) {
     pthread_t asker;
+    begin(&crashing, stopped_job);
+    await(&crashing.running, "start of a job");
+    zl_cancel(crashing.handle);
+    await(&crashing.over, "end of a stopped job");
+    zl_drop(crashing.handle);
     for (unsigned i = 0; i < kinds; i++) begin(&many[i], roc_job);
     for (unsigned i = kinds; i < sizeof many / sizeof *many; i++) many[i].handle = many[0].handle;
     check(pthread_create(&asker, NULL, ask, NULL) == 0, "start a thread");
@@ -158,6 +174,7 @@ int main(int argc, char **argv) {
     await(&single.over, "end of a job");
     zl_drop(single.handle);
     if (wanted == 0) return stay();
+    if (argc > 2 && strcmp(argv[2], "anyway") == 0) test_any_processor();
     crash_after_a_slice();
     move_each();
     for (unsigned i = 0; i < sizeof many / sizeof *many; i++) begin(&many[i], roc_job);

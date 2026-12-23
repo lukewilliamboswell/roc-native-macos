@@ -17,6 +17,7 @@
 
 void test_slice(zl_task *task);
 uint32_t test_slices(zl_task *task);
+void test_any_processor(void);
 
 #define check(ok, ...) \
     do { \

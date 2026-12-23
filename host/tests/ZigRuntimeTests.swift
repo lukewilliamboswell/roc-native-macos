@@ -82,6 +82,20 @@ enum ZigRuntimeTests {
             try check(replied.wait(timeout: .now() + 10) == .success, "The job did not answer.")
             try check(result.withLock { $0 } == [0], "The job's allocations did not use its own heap: \(result.withLock { $0 }).")
         },
+        Case("ZigRuntimeTests.noCallInsideACall",
+             fatalMessage: "a hosted function called back into the worker instance that called it") {
+            installWorkerHooks()
+            var stub = EngineStubResults()
+            stub.workCall = callingJob
+            roc_test_engine_set_results(stub)
+            WorkerRuntime.start(limit: 1)
+            let worker = WorkerThread(seq: 0) { _, _ in }
+            for id: UInt64 in 1...2 {
+                worker.send(.run(JobOrder(id: id, task: "inside", mode: .work, payload: [1], handles: .none, prepare: .none, maxOutput: 0)))
+            }
+            nextOrder.store(1, ordering: .releasing)
+            Thread.sleep(forTimeInterval: 10)
+        },
         Case("ZigRuntimeTests.fatalThroughHeader",
              fatalMessage: "the worker runtime stopped: test panic") {
             "test panic".withCString { message -> Void in zl_host_fatal(message, 10) }
@@ -121,4 +135,15 @@ enum ZigRuntimeTests {
             try check(zl_current() == nil, "A job's context escaped onto the test thread.")
         },
     ]
+}
+
+/// Set once the second order is in the mailbox.
+private let nextOrder = Atomic<Int>(0)
+
+/// A job that has its worker take the next order, as a hosted function might.
+private func callingJob(_ job: RocList, _ handles: RocList) -> RocList {
+    job.releaseBytes()
+    while nextOrder.load(ordering: .acquiring) == 0 { sched_yield() }
+    _ = WorkerContext.current!.pointee.thread.step()
+    return .ownedBytes([0, 0, 0, 0])
 }

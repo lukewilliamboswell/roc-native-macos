@@ -14,6 +14,10 @@ export fn test_slice(task: ?*c.zl_task) void {
     stops.slice(Task.of(task));
 }
 
+export fn test_any_processor() void {
+    stops.giveWayOnAnyProcessor();
+}
+
 export fn test_slices(task: ?*c.zl_task) u32 {
     return Task.of(task).slices.load(.monotonic);
 }
