@@ -392,19 +392,30 @@ enum ElementKindTests {
             place(host, node, view)
             let picture = view.bitmapImageRepForCachingDisplay(in: view.bounds)
             if let picture { view.cacheDisplay(in: view.bounds, to: picture) }
-            // A layer draws a box's radius, which the picture does not show,
-            // and a slider's thumb is still on its way in the first picture.
-            let slider = (view as? NSSlider).map { "\($0.minValue) \($0.doubleValue) \($0.maxValue) \($0.controlSize.rawValue) \($0.isEnabled)" }
-            return ([node.item?.measure(), node.item?.measure(300)], view.alphaValue > 0 && slider == nil ? picture?.tiffRepresentation : nil,
-                    [view.accessibilityLabel() ?? "", (view as? Surface).map { "\($0.radius)" } ?? "", slider ?? ""])
+            // A layer draws a box's radius, which the picture does not show.
+            // Two pictures of one slider or search field can differ: the thumb
+            // is still on its way, and AppKit changes the shade of the magnifier.
+            var control: String?
+            if let slider = view as? NSSlider {
+                control = "\(slider.minValue) \(slider.doubleValue) \(slider.maxValue) \(slider.controlSize.rawValue) \(slider.isEnabled)"
+            } else if let search = view as? NSSearchField {
+                control = "\(search.stringValue) \(search.placeholderString ?? "") \(search.isBezeled) \(search.bezelStyle.rawValue) "
+                    + "\(search.controlSize.rawValue) \(search.isEnabled), buttons shown \(shownButtons(in: search))"
+            }
+            return ([node.item?.measure(), node.item?.measure(300)], view.alphaValue > 0 && control == nil ? picture?.tiffRepresentation : nil,
+                    [view.accessibilityLabel() ?? "", (view as? Surface).map { "\($0.radius)" } ?? "", control ?? ""])
         }
         for (name, _) in words where !always.contains(name) {
             // Each view is new and not drawn before, because AppKit moves some
             // controls from what they drew to their new state in steps.
             try made(without: nil) { host, node, view in
                 place(host, node, view)
+                let buttons = shownButtons(in: view)
                 host.setAttr(node, name, nil)
                 let removed = look(host, node, view)
+                if view is NSSearchField, name == "value" {
+                    try check(shownButtons(in: view) == buttons - 1, "The button that clears a search is there with \(buttons) buttons before and \(shownButtons(in: view)) after.")
+                }
                 try made(without: name) { other, fresh, freshView in
                     let never = look(other, fresh, freshView)
                     try check(removed.answers == never.answers, "\(fixture.name) measures \(removed.answers) once \(name) is removed, and \(never.answers) if it never had it.")
@@ -413,6 +424,10 @@ enum ElementKindTests {
                 }
             }
         }
+    }
+
+    private static func shownButtons(in view: NSView) -> Int {
+        view.subviews.filter { !$0.isHidden }.reduce(view is NSButton ? 1 : 0) { $0 + shownButtons(in: $1) }
     }
 
     private static func exercise(_ fixture: Fixture) throws {
