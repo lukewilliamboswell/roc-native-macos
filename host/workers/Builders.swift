@@ -195,7 +195,7 @@ final class JobFiles {
     func ask(_ request: StoredFiles.Request, _ key: String) {
         let answer = StoredAnswer()
         asked = answer
-        StoredFiles.current.submit(request, key, counting: work) { given, _ in answer.give(given) }
+        StoredFiles.current.submit(request, key, byJob: true, counting: work) { given, _ in answer.give(given) }
     }
 
     /// Set when the answer is there.

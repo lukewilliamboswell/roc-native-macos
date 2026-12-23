@@ -244,16 +244,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
         let reply = host?.shouldTerminate(keyWindow: app.keyWindow) ?? .terminateNow
-        guard reply == .terminateNow, !halted, finishStores({ NSApp.reply(toApplicationShouldTerminate: true) }) else { return reply }
+        guard reply == .terminateNow, !halted, host?.finishWork({ NSApp.reply(toApplicationShouldTerminate: true) }) == true else { return reply }
         return .terminateLater
-    }
-
-    /// The app is certain to end. Start no job that waits, accept no further
-    /// store, and run `action` once the accepted ones have ended. False when
-    /// there are none, and then `action` does not run.
-    private func finishStores(_ action: @escaping @MainActor @Sendable () -> Void) -> Bool {
-        for handler in host?.serviceTable.handlers ?? [] { handler.stopStarting() }
-        return StoredFiles.current.finish(action)
     }
 
     private func attach(_ host: Host) {
@@ -262,7 +254,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         host.terminateApplication = { NSApp.terminate(nil) }
         host.replyToTermination = { [weak self] allow in
             // A cancelled termination or a fatal never waits.
-            if allow, !halted, self?.finishStores({ NSApp.reply(toApplicationShouldTerminate: true) }) == true { return }
+            if allow, !halted, self?.host?.finishWork({ NSApp.reply(toApplicationShouldTerminate: true) }) == true { return }
             NSApp.reply(toApplicationShouldTerminate: allow)
         }
     }
@@ -336,9 +328,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return
         }
         old.finishInput()
-        flush()
-        old.stopForExit()
-        if !StoredFiles.current.finish({ terminate(82) }) { terminate(82) }
+        // Before the page stops, which forgets what the person gave up.
+        let leave: @MainActor () -> Void = {
+            flush()
+            old.stopForExit()
+            terminate(82)
+        }
+        let waits = old.quitWait.begin(canStay: true) { [weak self, weak old] quit in
+            if quit, let self, let old, old.canTurn(), self.host === old { self.requestReload(flush: flush, terminate: terminate) }
+        }
+        if !waits, !old.finishWork(leave) { leave() }
     }
 
     /// Only `roc run macos dev` can answer a request for a new build, so a

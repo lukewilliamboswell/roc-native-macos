@@ -233,7 +233,8 @@ extension Host {
     /// (`change` or `drop`) at `target`. The files open on their own serial
     /// queue, so a selection of any size or a slow volume never holds the
     /// main thread, and deliveries keep their order. The page settles its
-    /// posted work only after they arrive. Closing the window stops the
+    /// posted work only after they arrive, and quitting waits for them.
+    /// Meanwhile other input has its turns. Closing the window stops the
     /// opening and closes what is open.
     ///
     /// `paths` runs on that queue too: a dragged file can be named by its
@@ -246,7 +247,7 @@ extension Host {
               let files = fileService else { return }
         let room = pageHandles.free(of: .file)
         pending.begin(.posted)
-        let job = files.beginSelection(for: owner) { [pending] in pending.end(.posted) }
+        let (job, given) = files.beginSelection(for: owner) { [pending] in pending.end(.posted) }
         files.opening.add(job) { [weak self, weak files, weak target, weak owner] job in
             let opened = OpenedFiles(job.next() ? paths() : [], room: room, job)
             MainActorHop.post {
@@ -255,8 +256,8 @@ extension Host {
                 guard let end = files?.takeSelection(job) else { return }
                 defer { end() }
                 self?.post { [weak self, weak target, weak owner] in
-                    guard let self, let target, let owner else { return }
-                    self.deliver(opened, type: type, at: target, in: owner)
+                    guard let self, let target, let owner else { return given.end() }
+                    self.deliver(opened, given, type: type, at: target, in: owner)
                 }
             }
         }
@@ -268,14 +269,17 @@ extension Host {
 
     /// Mint a handle for each opened file that fits, and send the file
     /// record and the handles as one turn.
-    private func deliver(_ files: OpenedFiles, type: String, at target: Node, in owner: WindowHost) {
+    private func deliver(_ files: OpenedFiles, _ given: GivenFiles, type: String, at target: Node, in owner: WindowHost) {
+        var waits = false
+        defer { if !waits { given.end() } }
         guard filesTargetIsMounted(target, in: owner) else { return }
         switch directTurn() {
         case .run: break
         case .deferred:
+            waits = true
             post { [weak self, weak target, weak owner] in
-                guard let self, let target, let owner else { return }
-                self.deliver(files, type: type, at: target, in: owner)
+                guard let self, let target, let owner else { return given.end() }
+                self.deliver(files, given, type: type, at: target, in: owner)
             }
             return
         default: return

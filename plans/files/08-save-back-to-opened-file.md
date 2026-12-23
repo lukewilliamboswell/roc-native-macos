@@ -3,12 +3,12 @@ title: Save changes back to a file the user opened
 area: files
 kind: feature
 size: M
-depends_on: ["Hold files by descriptor and raise the handle cap to 4096", "Report a save's outcome with `Files.save_file`", "Check host state machines with Quint models in the gate", "Validate logs of real host runs against the Quint models", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate", "Keep a `File` between launches"]
+depends_on: ["Hold files by descriptor and raise the handle cap to 4096", "Check host state machines with Quint models in the gate", "Validate logs of real host runs against the Quint models", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate", "Keep a `File` between launches"]
 needs_roc_signals_release: no
 touches: [platform/Files.roc, platform/FileInternal.roc, host/effects/Files.swift, host/effects/FileService.swift, host/effects/Effects.swift, host/core/HandleTable.swift, host/core/Requests.swift, host/driver/Simulated.swift, host/driver/Spec.swift, host/interfaces.json, host/PROVENANCE.md, cli/Spec.roc, scripts/src/Spec.roc, models/file_replace.qnt, host/tests/FileReplaceModelTests.swift, tests/star/files/, examples/starter, cli/Bundle.roc, tests/apps/files, docs/services.adoc, docs/files.adoc, docs/specs.adoc, docs/architecture-services.adoc, docs/conventions.adoc, docs/wire-numbers.adoc, docs/search-config.tsv]
 ---
 
-An app can write edits back to a file the user opened—matching File > Save in native Mac editors—and detect if the file changed on disk since it was opened. Today the only write path opens `NSSavePanel` every time. Windows has no equivalent; this follows roc-signals 0.10's `File.save_target` and `SaveTarget.replace`.
+An app can write edits back to a file the user opened—matching File > Save in native Mac editors—and detect if the file changed on disk since it was opened. Today a save outside the app's own folder opens `NSSavePanel` every time. Windows has no equivalent; this follows roc-signals 0.10's `File.save_target` and `SaveTarget.replace`.
 
 ## Proposed API
 

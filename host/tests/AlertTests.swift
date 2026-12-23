@@ -11,7 +11,8 @@ enum AlertTests {
     static var answer: ((QueuedEvent) -> [UInt8])?
     private static var answers: [RocList] = []
 
-    static func withHost(deferredWindow: Bool = true, nativeKeys: Bool = false, _ run: (Host) throws -> Void) throws {
+    static func withHost(services: ServiceRegistry = ServiceRegistry(), deferredWindow: Bool = true, nativeKeys: Bool = false,
+                         _ run: (Host) throws -> Void) throws {
         // Restore cumulative test-process counters after the stub's Roc
         // buffers have been freed, before a later suite opens a capture.
         let initialHeap = pageHeap
@@ -34,7 +35,7 @@ enum AlertTests {
             }
             stub.eventCall = { _, _, payload in payload.releaseBytes() }
             roc_test_engine_set_results(stub)
-            let host = HostSplitTests.makeHost(deferredWindow: deferredWindow, nativeKeys: nativeKeys)
+            let host = HostSplitTests.makeHost(services: services, deferredWindow: deferredWindow, nativeKeys: nativeKeys)
             defer {
                 host.stop()
                 answer = nil

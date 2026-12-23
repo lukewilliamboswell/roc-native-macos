@@ -97,7 +97,7 @@ enum SettingsTests {
         Case("SettingsTests.filteredLaunchOptions") {
             let key = "RocDevelopmentVariables"
             let environment = [
-                "ROC_SPEC": "", "ROC_TRACE": "1", "ROC_STORAGE_SUITE": "foreign", "ROC_SAVE_DIR": "/tmp",
+                "ROC_SPEC": "", "ROC_TRACE": "1", "ROC_STORAGE_SUITE": "foreign",
                 "ROC_HOST_OBSERVE": "full,to=/tmp/capture.sqlite", "ROC_ENV_APP": "declared", "TMPDIR": "/tmp",
             ]
             let arguments = ["--host-observe=full,to=/tmp/capture.sqlite", "--spec", "fixtures"]
@@ -114,8 +114,7 @@ enum SettingsTests {
             try check(locked.warning == "ROC_SPEC is ignored in an app signed for distribution",
                       "The attempted spec did not yield one warning.")
             let settings = Settings(environment: locked.environment, spec: !locked.arguments.isEmpty)
-            try check(!settings.trace && settings.storage == .standard && settings.saves == .panel
-                      && settings.screen == .live, "A locked launch did not use the live defaults.")
+            try check(!settings.trace && settings.storage == .standard && settings.screen == .live, "A locked launch did not use the live defaults.")
 
             let legacy = Settings.launchOptions(bundlePath: "/tmp/Example.app", infoDictionary: nil,
                                                  environment: ["ROC_SPEC": ""], arguments: [])
@@ -135,7 +134,7 @@ enum SettingsTests {
             try check(!settings.trace && !settings.bench && !settings.poisonAllocations && !settings.countAllocations,
                       "Default diagnostics or allocation checks were on.")
             try check(settings.assetsDir == nil && settings.appearance == .system, "The app did not use its default assets and appearance.")
-            try check(settings.storage == .standard && settings.saves == .panel, "The app did not use standard storage and the save panel.")
+            try check(settings.storage == .standard, "The app did not use standard storage.")
             try check(settings.maxFileBytes == 256 << 20 && settings.maxOutputBytes == 256 << 20, "The file or worker output ceiling was wrong.")
             try check(settings.workers == 3, "The worker pool did not leave one core for the UI.")
             try check(settings.surfaceRenderer == nil && !settings.surfaceTiming && settings.surfaceShots == nil
@@ -152,16 +151,15 @@ enum SettingsTests {
             let settings = Settings(environment: [:], spec: true)
             try check(settings.countAllocations && !settings.poisonAllocations, "Specs did not count allocations independently of poisoning.")
             try check(settings.screen == .virtual && settings.scale == .fixed(2), "Specs did not use a virtual screen at 2x.")
-            try check(settings.storage == .ephemeral && !settings.alerts && settings.saves == .skipped,
+            try check(settings.storage == .ephemeral && !settings.alerts,
                       "Specs could read saved data or block on a dialog.")
             try check(settings.pointer == .scripted && settings.frames == .manual, "Specs did not use scripted input and manual frames.")
         },
-        Case("SettingsTests.storageAndSaves") {
-            let environment = ["ROC_STORAGE_SUITE": "host-tests", "ROC_SAVE_DIR": "/tmp/test-saves"]
+        Case("SettingsTests.storageSuite") {
+            let environment = ["ROC_STORAGE_SUITE": "host-tests"]
             for spec in [false, true] {
                 let settings = Settings(environment: environment, spec: spec)
-                try check(settings.storage == .suite("host-tests") && settings.saves == .directory("/tmp/test-saves"),
-                          "The explicit storage suite or save directory lost precedence.")
+                try check(settings.storage == .suite("host-tests"), "The explicit storage suite lost precedence.")
                 try check(settings.storageFallback == (spec ? .ephemeral : .standard), "Suite fallback did not match the launch mode.")
             }
             let headless = Settings(environment: [:], allowsAlerts: false)

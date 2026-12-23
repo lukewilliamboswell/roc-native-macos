@@ -14,7 +14,7 @@ struct WindowLifecycle {
     enum Quit: Equatable { case now, cancel, ask(UInt32) }
     enum Close: Equatable { case native, blocked, dispatch }
     enum Command: UInt16, CaseIterable { case cancel = 231, quit = 232, quitNow = 233 }
-    private enum Hold { case waiting(UInt32), asking }
+    private enum Hold { case waiting(UInt32), asking, writing }
 
     var guardOn = false
     private var hold: Hold?
@@ -22,6 +22,8 @@ struct WindowLifecycle {
     /// The app ends after the input that waits. Nobody could answer an alert,
     /// a sheet or a popover that a turn opens now.
     private(set) var leaving = false
+    /// The last window has closed, so there is nothing to come back to.
+    private(set) var windowClosed = false
     var terminationPending: Bool { hold != nil }
     var asking: Bool {
         if case .asking = hold { return true }
@@ -51,12 +53,32 @@ struct WindowLifecycle {
         return true
     }
 
+    /// The decision to quit waits for files. `held` when AppKit was told
+    /// that its reply comes later.
+    mutating func beginWriting(held: Bool) {
+        if held || terminationPending { hold = .writing }
+    }
+
+    /// Decide again, for a reply that AppKit still waits for. False when the
+    /// app decided meanwhile.
+    mutating func endWriting() -> Bool {
+        guard case .writing = hold, !exiting else { return false }
+        hold = nil
+        return true
+    }
+
     func shouldCancel(hasSheet: Bool, saving: Bool) -> Bool {
         if case .asking = hold { return !hasSheet && !saving }
         return false
     }
 
-    mutating func leave() { leaving = true }
+    mutating func leave(windowClosed closed: Bool = false) {
+        leaving = true
+        if closed { windowClosed = true }
+    }
+
+    /// The quit waits for files, and the person can still turn back.
+    mutating func stay() { leaving = windowClosed }
 
     mutating func beginExit() { exiting = true }
 
@@ -132,6 +154,43 @@ extension Host {
             quitAfterTurn = true
             return .terminateCancel
         }
+        guard !lifecycle.terminationPending else { return .terminateCancel }
+        if waitToQuit(keyWindow: keyWindow) { return .terminateLater }
+        return decideQuit(keyWindow: keyWindow)
+    }
+
+    /// The page stays alive while its files are written, so it hears what
+    /// became of them, and a person can still turn back.
+    private func waitToQuit(keyWindow: NSWindow?) -> Bool {
+        let waits = quitWait.begin(canStay: true) { [weak self, weak keyWindow] in
+            self?.resumeQuit($0, keyWindow: keyWindow)
+        }
+        if waits { lifecycle.beginWriting(held: true) }
+        return waits
+    }
+
+    private func resumeQuit(_ quit: Bool, keyWindow: NSWindow?) {
+        guard canTurn() else { return }
+        guard quit else { return finishTermination(allow: false) }
+        guard lifecycleCanSettle else {
+            MainActorHop.post { [weak self, weak keyWindow] in self?.resumeQuit(true, keyWindow: keyWindow) }
+            return
+        }
+        // The person may have gone on typing while the app waited.
+        finishInput()
+        guard canTurn(), lifecycle.endWriting() else { return }
+        // A drop that arrived can have begun a save.
+        if waitToQuit(keyWindow: keyWindow) { return }
+        let reply = decideQuit(keyWindow: keyWindow)
+        if reply == .terminateLater { return }
+        if specSteps == nil {
+            replyToTermination?(reply == .terminateNow)
+        } else if reply == .terminateNow {
+            cleanSpecExit()
+        }
+    }
+
+    private func decideQuit(keyWindow: NSWindow?) -> NSApplication.TerminateReply {
         let candidates = documentWindows.compactMap { owner in
             owner.declarationNode.map { closeCandidate(owner, node: $0) }
         }
@@ -197,7 +256,34 @@ extension Host {
         }
     }
 
-    func finishTermination(allow: Bool, closeWindow: Bool = false) {
+    /// `canStay` is false when the last window has closed.
+    func finishTermination(allow: Bool, closeWindow: Bool = false, canStay: Bool = true) {
+        guard !lifecycle.exiting else { return }
+        guard allow else {
+            if quitWait.cancel() { commitTermination(allow: false) }
+            return
+        }
+        let waits = quitWait.begin(canStay: canStay && !closeWindow) { [weak self] quit in
+            guard let self, self.canTurn() else { return }
+            let reopened = !canStay && self.isMultiWindow && !self.documentWindows.isEmpty
+            if quit, !reopened {
+                // Decide again, after what was done meanwhile. The answer to a
+                // save panel begins a save.
+                self.lifecycleCommands.append(.quitNow)
+                self.settleWindowLifecycle()
+            } else {
+                self.commitTermination(allow: false)
+            }
+        }
+        if waits {
+            lifecycle.stay()
+            lifecycle.beginWriting(held: false)
+        } else {
+            commitTermination(allow: true, closeWindow: closeWindow)
+        }
+    }
+
+    private func commitTermination(allow: Bool, closeWindow: Bool = false) {
         guard !lifecycle.exiting else { return }
         if allow {
             // Stop new turns now. Close and terminate after the delivery
@@ -223,9 +309,20 @@ extension Host {
         }
     }
 
+    /// The app is certain to end. Start no job that waits, accept no further
+    /// store, and run `action` once the accepted ones have ended, or the
+    /// person gives them up. False when there are none, and then `action`
+    /// does not run.
+    func finishWork(_ action: @escaping @MainActor () -> Void) -> Bool {
+        for handler in serviceTable.handlers { handler.stopStarting() }
+        StoredFiles.current.close()
+        return quitWait.finish(action)
+    }
+
     func cancelHeldTermination() {
         lifecycle.guardOn = false
         for owner in documentWindows { owner.window.isDocumentEdited = false }
+        quitWait.cancel(evenIfGone: true)
         if lifecycle.finish(allow: false), specSteps == nil { replyToTermination?(false) }
     }
 
@@ -238,7 +335,7 @@ extension Host {
         guard !isMultiWindow, native === documentWindows.first?.window else { return }
         let close: @MainActor @Sendable () -> Void = { [weak self] in
             guard let self, self.canTurn() else { return }
-            self.lifecycle.leave()
+            self.lifecycle.leave(windowClosed: true)
             self.finishInput()
             self.lifecycleCommands.append(.quitNow)
             self.settleWindowLifecycle()
@@ -250,7 +347,7 @@ extension Host {
         // What waits in the queue runs before the page can decide to exit.
         guard !turnQueue.retired, !lifecycle.exiting, lifecycleCanSettle, !turnQueue.performing, turnQueue.isEmpty else { return }
         if isMultiWindow, launched, documentWindows.isEmpty {
-            finishTermination(allow: true)
+            finishTermination(allow: true, canStay: false)
             return
         }
         if !isMultiWindow, declaredWindowGeneration != 0, documentWindows.first?.declarationNode == nil {
@@ -272,13 +369,14 @@ extension Host {
                 // The person can have typed until the app decided.
                 lifecycle.leave()
                 finishInput()
-                finishTermination(allow: true)
+                finishTermination(allow: true, canStay: !lifecycle.windowClosed)
                 return
             }
         }
         // The alert's dismissal can post its answer before that answer starts a save.
-        // A page that is about to exit has nothing left to decide.
-        guard pending.posted == 0, !lifecycle.leaving else { return }
+        // Files that are still being opened can take for ever, and say nothing of
+        // the quit. A page that is about to exit has nothing left to decide.
+        guard pending.posted == fileService?.openSelections ?? 0, !lifecycle.leaving else { return }
         // A sheet in a different document cannot answer this request.
         let presenting = terminationOwner.flatMap { ownership.window(for: $0.identity) }
         if lifecycle.shouldCancel(hasSheet: presenting?.hasAttachedSheet == true,

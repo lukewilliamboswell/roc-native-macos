@@ -13,6 +13,8 @@
     (click (button "Export…"))
     (await-work)
     (expect-workers :answered 1 :lost 0)
+    (save-file-at "ember-tunnel.json")
+    (await-work)
     (expect-visible (text "Exported ember-tunnel.json."))
     (choose "Hide Panels")
     (click (button "Scope"))

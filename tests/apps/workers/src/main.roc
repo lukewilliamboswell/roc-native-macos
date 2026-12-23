@@ -399,7 +399,7 @@ report_panel = || {
 					cells.saving.signal(),
 					|s|
 						match s {
-							Save(f, _) => [Engine.command(File.save(f, {}))]
+							Save(f, _) => [Files.save_file(f, { suggested_name: f.name() })]
 							NotYet => []
 						},
 					Engine.ignore({}),

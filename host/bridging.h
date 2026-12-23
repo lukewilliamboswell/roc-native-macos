@@ -51,6 +51,11 @@ static inline int roc_file_copy_attributes(int from, int to) {
     return fcopyfile(from, to, NULL, COPYFILE_XATTR);
 }
 
+// Open a folder of the user's to name files in, without a lock.
+static inline int roc_folder_open(const char *path) {
+    return openat(AT_FDCWD, path, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+}
+
 // Open a folder with a shared lock, which the system releases when the
 // descriptor closes or the process ends. Waits while another process has it
 // alone. Resolving symbolic links in the parents is allowed, as a user can

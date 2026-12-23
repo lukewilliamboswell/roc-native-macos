@@ -271,10 +271,14 @@ package final class RequestWork: Sendable {
     }
 
     deinit {
-        if !ended.load(ordering: .relaxed) {
-            recordParts()
-            return
-        }
+        if ended.load(ordering: .relaxed) { recordLate() } else { recordParts() }
+    }
+
+    /// Record what was counted since the request ended, if it has. Whoever
+    /// holds up the end of the recording for this work calls it first, because
+    /// another thread can still hold the object.
+    package func recordLate() {
+        guard ended.load(ordering: .relaxed) else { return }
         var late = own.take()
         late.add(prepare.take())
         if !late.isZero { record?(.afterEnd, late) }
@@ -299,8 +303,12 @@ package final class RequestWork: Sendable {
 
     /// The request ends. What is counted from now on was done after its end.
     /// Without this call, all of it is the request's.
+    /// Another thread's `recordLate` must not take the request's own counts, so
+    /// they go first.
     package func end() {
-        if !ended.exchange(true, ordering: .relaxed) { recordParts() }
+        guard !ended.load(ordering: .relaxed) else { return }
+        recordParts()
+        ended.store(true, ordering: .relaxed)
     }
 }
 

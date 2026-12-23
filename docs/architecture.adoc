@@ -453,8 +453,8 @@ close listener. A sheet on a different document does not hold this
 request open. The delegate returns
 `.terminateLater` before posting the close request. While AppKit runs
 its modal-panel run loop, the host continues to deliver main-actor
-callbacks for close, sheet and file operations. It keeps track of
-queued saves, save panels and disk writes. The host replies once to
+callbacks for close, sheet and file operations. A save that the page waits
+for keeps the request open, from its panel to its answer. The host replies once to
 the held quit, after the sheet answer and its resulting batch have run.
 
 [mermaid]
@@ -721,7 +721,7 @@ platform allocations.
 | SQLite, inside a job | `Grants.sqlite` and `Grants.workers`
 | File read, digest and URL | Free with a held file
 | Local and session storage, timers, media changes, environment snapshot,
-window title and file save | Free
+window title, stored files and saves | Free
 |===
 
 An answer on the effect node uses the request id as its handler. Its
@@ -824,7 +824,7 @@ flowchart LR
   main actor. `Host.post` counts a callback until its body returns or the
   page drops it. This includes callbacks posted by another callback.
   `Requests` counts each worker job, file read and digest until delivery or
-  cancellation. File saves, audio loads and workers finishing after
+  cancellation. Writes of stored and saved files, audio loads and workers finishing after
   cancellation hold separate pending claims. Timers and subscriptions have
   no pending-work claim.
   A held effect needs a spec step to answer it and has no claim.

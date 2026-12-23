@@ -797,9 +797,8 @@ of its answer. The host can reuse an `effect_id`.
 
 A one-way command uses a negative ID local to this capture. It has no
 `delivered` event. Storage, window and audio commands record `completed`
-when the service accepts them. A save records the outcome of the copy.
-Dismissing the panel, skipping the save in a spec or retiring its page
-before completion records `cancelled`.
+when the service accepts them. A save is a request. It records `queued` when the
+user has chosen a place, and `cancelled` when the page stops waiting for it.
 
 [#capture-request-work]
 === The work of a request
@@ -820,8 +819,9 @@ no row for a request is zero. `part` says which work that was:
 |===
 
 The first two are written when the request ends. `after-end` is written once
-nothing works for the request any more. If the app quits before that, the
-recording has no `after-end` for it.
+nothing works for the request any more, and a stored or saved file adds to it
+when it has ended. If the app quits while such work goes on, the recording can
+have no `after-end` for the request, or only a part of it.
 
 The host makes a request's counters only while an app is recorded or runs a
 spec. Without either, a request allocates nothing for them.

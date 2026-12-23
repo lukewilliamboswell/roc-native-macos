@@ -648,7 +648,8 @@ reaches the app, in the order in which it was made, with a turn of its own.
   one always arrives.
 * **Let files arrive when they are ready.** The host opens dropped files in the
   background, and a click must not wait for a slow disk. So a drop reaches the
-  app like an answer, after the clicks made in the meantime. It is never lost.
+  app like an answer, after the clicks made in the meantime. It is never lost, and
+  quitting waits for it.
 * **Ignore only what has no meaning.** A click on a disabled control or a
   heading does nothing, as in other Mac apps.
 

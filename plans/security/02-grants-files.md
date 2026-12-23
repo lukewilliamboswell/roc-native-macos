@@ -8,9 +8,9 @@ needs_roc_signals_release: no
 touches: [platform/Grants.roc, platform/GrantHost.roc, host/core/GrantTable.swift, host/app/Grants.swift, host/effects/Effects.swift, host/effects/Files.swift, host/elements/FileButtonKind.swift, host/elements/DropZoneKind.swift, host/elements/PasteFilesKind.swift, host/driver/Spec.swift, host/tests/GrantsModelTests.swift, models/grants.qnt, tests/star/grants/, tests/apps/grants/, tests/apps/files, tests/apps/audio, tests/apps/surface, tests/apps/workers, examples/checksum, examples/starter, cli/Bundle.roc, docs/grants.adoc, docs/services.adoc, docs/ui.adoc, docs/architecture-services.adoc, docs/search-config.tsv]
 ---
 
-An app that takes files from the user declares `Grants.files`, so anyone reviewing `grants` sees immediately whether the app touches user files. Without `Grants.files`, the host refuses to mount `Ui.file_button`, `Ui.drop_zone`, or `Ui.paste_files`, and stops on `File.save`.
+An app that takes files from the user declares `Grants.files`, so anyone reviewing `grants` sees immediately whether the app touches user files. Without `Grants.files`, the host refuses to mount `Ui.file_button`, `Ui.drop_zone`, or `Ui.paste_files`, and `Files.save_file` answers `NotGranted`.
 
-Today file access needs no declaration: `Ui.file_button` opens `NSOpenPanel`, `Ui.drop_zone` accepts dragged files, and `File.save` opens `NSSavePanel` (`host/effects/Files.swift`). The app receives opaque handles and no paths.
+Today file access needs no declaration: `Ui.file_button` opens `NSOpenPanel`, `Ui.drop_zone` accepts dragged files, and `Files.save_file` opens `NSSavePanel` (`host/effects/FileService.swift`). The app receives opaque handles and no paths.
 
 ## Proposed API
 
@@ -36,7 +36,7 @@ The name matches Windows while keeping a narrower scope: on Windows `Grants.file
 
 Files enter or save on `@MainActor` through three enforcement points:
 
-- In `ServiceTable` (`host/effects/Effects.swift`), `File.save` (`SERVICE_CMD` kind `107`) receives `Authority.grant(.files, denied: .stop)`, stopping via `fatal("File.save needs Grants.files in the app's grants")` when missing (commands have no error result to return). Later file asks (`Files.pick_files`, `Files.save_file`, `Files.pick_folder`, `Files.drag_out`, `Files.quick_look`, `Files.bookmark`, `Files.replace_file`) use `.grant(.files, denied: .answer([253]))` (`NotGranted` byte `253`).
+- In `ServiceTable` (`host/effects/Effects.swift`), `Files.save_file` (kind `65`), which is free until this change, receives `Authority.grant(.files, denied: .answer([253]))`. Its `SaveError` gains `NotGranted`, and every app that names each error says what to do. Later file asks (`Files.pick_files`, `Files.pick_folder`, `Files.drag_out`, `Files.quick_look`, `Files.bookmark`, `Files.replace_file`) use the same authority.
 - On element mounting, `FileButtonKind.make`, `DropZoneKind.make`, and `PasteFilesKind.make` (`host/elements/`) check `Grants.has(.files)` on `@MainActor` and stop via `fatal("<control> needs Grants.files in the app's grants")` if missing.
 - At delivery, `Host.deliverFiles` (`host/effects/Files.swift`) asserts `Grants.has(.files)` before minting handles, so neither AppKit events nor spec steps (`(files …)`, `(drop …)`, `(paste-files …)` in `host/driver/Spec.swift`) can hand file handles to an app without the grant.
 
@@ -48,7 +48,7 @@ No framework, library, or symbol joins `host/interfaces.json`.
 
 Quint. Extends `models/grants.qnt`:
 
-- Adds the `files` feature, `File.save` as a `.stop` kind in `dispatch`, and two non-service actions (`makeFileView` and `deliverFiles` from panel, drop, paste, or spec).
+- Adds the `files` feature, `Files.save_file` as an `.answer` kind in `dispatch`, and two non-service actions (`makeFileView` and `deliverFiles` from panel, drop, paste, or spec).
 - Adds invariant `invNoHandleWithoutGrant`: an instance whose sealed table lacks `files` never holds a user file handle from any source.
 - Adds witness `specCannotDeliverFilesTest` and its replay case in `host/tests/GrantsModelTests.swift`.
 
@@ -59,7 +59,7 @@ roc-star. `tests/star/grants/correctness.roc` (`grant-tables`) adds `files` to i
 ## Tests
 
 - Existing apps and fixtures using files add `Grants.files` and pass specs unchanged.
-- `tests/apps/grants/stops/` adds two apps run under one-step specs that must exit with status `1` and their exact sentences: one mounts `Ui.file_button` with `Grants.none`, and one issues `File.save` with `Grants.none`.
+- `tests/apps/grants/stops/` adds an app run under a one-step spec that must exit with status `1` and its exact sentence: it mounts `Ui.file_button` with `Grants.none`. `tests/apps/grants` shows that `Files.save_file` answers `NotGranted` without a panel.
 - `host/tests/GrantsModelTests.swift` verifies `ServiceTable` authority alignment and `specCannotDeliverFilesTest` in plain, ASan, and TSan builds.
 
 ## Documentation
@@ -68,7 +68,7 @@ roc-star. `tests/star/grants/correctness.roc` (`grant-tables`) adds `files` to i
 - `docs/grants.adoc` ("Select grants", how-to): add a step for apps taking user files, pointing at Checksum's `grants`.
 - `docs/architecture-services.adoc` ("Files", explanation): explain the three enforcement points (service table, element kinds, `deliverFiles`) and why workers need no separate file grant.
 - `docs/search-config.tsv`: add `Grants.files`.
-- Release notes: "An app that uses `Ui.file_button`, `Ui.drop_zone`, `Ui.paste_files`, or `File.save` lists `Grants.files`."
+- Release notes: "An app that uses `Ui.file_button`, `Ui.drop_zone`, `Ui.paste_files`, or `Files.save_file` lists `Grants.files`."
 
 ## Examples
 
@@ -92,7 +92,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 ## Acceptance Criteria
 
 - [ ] `Grants.files` is exposed in `platform/Grants.roc`, sealed in `platform/GrantHost.roc`, and decoded by `GrantTable` (`host/core/GrantTable.swift`).
-- [ ] `ServiceTable` marks `File.save` (`107`) `.grant(.files, denied: .stop)` and keeps `11, 13, 14` `.free`; `FileButtonKind`, `DropZoneKind`, `PasteFilesKind`, and `Host.deliverFiles` stop via `fatal` when `Grants.files` is absent (including spec delivery).
+- [ ] `ServiceTable` marks `Files.save_file` (`65`) `.grant(.files, denied: .answer([253]))` and keeps `11, 13, 14` `.free`; `FileButtonKind`, `DropZoneKind`, `PasteFilesKind`, and `Host.deliverFiles` stop via `fatal` when `Grants.files` is absent (including spec delivery).
 - [ ] `models/grants.qnt` (`invNoHandleWithoutGrant`, `specCannotDeliverFilesTest`), `host/tests/GrantsModelTests.swift`, and `tests/star/grants/correctness.roc` pass.
 - [ ] `tests/apps/grants/stops/` fails with exit code `1` and expected sentences; `examples/checksum`, `examples/starter` (with `cli/Bundle.roc` regenerated), and `tests/apps/*` specs pass; `blueprint run check` and `blueprint run docs` pass.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.

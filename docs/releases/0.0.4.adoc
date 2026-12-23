@@ -613,3 +613,16 @@ files that cannot be read, and an event can carry refusals alone. Before, a
 dropped folder did nothing. Files also arrive when the button or the drop zone
 scrolled out of sight meanwhile, and each window can show a file panel at the
 same time as another.
+
+`Files.save_file` saves a file through the save panel and answers with the saved
+file, a cancel or the reason why it failed. A save that fails leaves the old file
+whole, unless only its last step failed, which makes it last through a power
+failure. `File.save` and `ROC_SAVE_DIR` are gone. Save with
+`Files.save_file(file, { suggested_name })`, and answer the panel in a spec with
+`(save-file-at "name")`, `(cancel-save-file)` or `(fail-save-file disk-full)`.
+
+Quit waits for files that are being saved or stored, and for files that the user
+has just dropped or picked. After two seconds it says so, and offers to quit
+anyway. If a file could not be saved, it says why and asks whether to quit
+without it. Before, a
+disk that stopped responding kept the app open without a word.

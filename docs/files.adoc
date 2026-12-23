@@ -65,9 +65,7 @@ the rest wait their turn. A file on a network volume that stops answering holds
 its place for one to two seconds, and then the next file goes ahead. A request
 that is cancelled, or whose element goes away, ends at once. If twelve files
 are stuck at the same time, later requests of the same kind wait until one
-returns, which macOS decides. Loading a file as audio counts as a read. A save
-to such a volume does not hold back other files, but the app cannot quit until
-macOS gives up on it.
+returns, which macOS decides. Loading a file as audio counts as a read.
 
 [source,roc]
 ----
@@ -77,15 +75,25 @@ include::../examples/checksum/src/main.roc[tag=file-sums]
 To save, take a snapshot of the rows. Checksum encodes the snapshot as
 CSV and asks a worker to build a file from the bytes. Register the worker
 and declare `Grants.workers`. When the file arrives, post it to the outbox
-that opens the Save panel.
+that asks where to save it with `Files.save_file`.
 
 [source,roc]
 ----
 include::../examples/checksum/src/main.roc[tag=save-report]
 ----
 
-The panel uses the file's name. The page can confirm that the report is
-ready, but it receives no confirmation that the user saved it. See
+The answer comes when the copy is on the disk. Say so, and turn each failure
+into a sentence that tells the user what to do. After a cancel, say nothing.
+
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=report-saved]
+----
+
+A failed save leaves the file that was there before, unless only the last step
+failed, which makes the change last through a power failure. If the user quits
+during a save, the app stays open until the file is written. After two seconds, or
+if the save fails, an alert asks whether to quit anyway. See
 xref:files.adoc#export-csv[Export a table as CSV] for the encoding step.
 
 [specs="tests/apps/assets/tests/specs/switch.scm"]

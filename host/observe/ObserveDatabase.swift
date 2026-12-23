@@ -384,7 +384,7 @@ final class ObserveDatabase: ObserveSink {
             let part = try record.text()
             while !record.done {
                 let (op, count) = try record.work()
-                try insert("INSERT INTO request_work(request,count,part,op) VALUES(?1,?2,?3,?4)", [request, count], [part, op.name])
+                try insert("INSERT INTO request_work(request,count,part,op) VALUES(?1,?2,?3,?4) ON CONFLICT DO UPDATE SET count = count + excluded.count", [request, count], [part, op.name])
             }
         case .surfaceFrames:
             let window = try record.integer()

@@ -10,7 +10,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-133 plans: 28 small, 66 medium, 39 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+132 plans: 28 small, 65 medium, 39 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
@@ -61,7 +61,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. Engine 0.10.0, grants, observatory | 6 | 2 | 2 | 2 |
 | 4. Apps and native UI | 21 | 6 | 8 | 7 |
-| 5. Files, desktop and security | 34 | 7 | 23 | 4 |
+| 5. Files, desktop and security | 33 | 7 | 22 | 4 |
 | 6. Workers, network and media | 40 | 6 | 20 | 14 |
 | 7. Visualization and Harbourline | 32 | 7 | 13 | 12 |
 
@@ -138,7 +138,6 @@ Files before desktop: the pasteboard and drag issues use the file types the file
 | 151 | [Open URLs and files in other apps, and reveal files in Finder](desktop/05-open-in-other-apps.md) | desktop | S |  |
 | 152 | [Write App Transport Security exceptions and usage strings from macos.json](security/04-transport-exceptions-and-usage-strings.md) | security | M |  |
 | 153 | [Show a status item with a menu in the menu bar](desktop/08-status-item.md) | desktop | M | 2 |
-| 154 | [Report a save's outcome with `Files.save_file`](files/04-save-file-with-outcome.md) | files | M | 2 |
 | 155 | [Let an app opt in to the App Sandbox](security/06-app-sandbox.md) | security | L | 2 |
 | 156 | [Hide a window without closing it, and show it again](desktop/09-window-visibility.md) | desktop | M | 2 |
 | 157 | [Open the files panel from a menu or shortcut with `Files.pick_files`](files/03-pick-files-ask.md) | files | M | 1 |

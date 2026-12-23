@@ -31,4 +31,6 @@
                               (button "Save Report…"))))
     (press "Enter")
     (await-work)
-    (expect-visible (text "Prepared Checksums.csv."))))
+    (save-file-at "Checksums.csv")
+    (await-work)
+    (expect-visible (text "Saved Checksums.csv."))))

@@ -1,29 +1,61 @@
-// A spec's steps for stored files (cli/Spec.roc, docs/specs.adoc, "Steps").
+// A spec's steps for stored and saved files (cli/Spec.roc, docs/specs.adoc, "Steps").
 
-import Foundation
+import AppKit
 import HostCore
 
 /// A disk that refuses to put a file at some names, and at no others.
 struct ScriptedDisk: Disk {
     var failures: [String: Int32] = [:]
-    private let system = SystemDisk()
 
-    init(failures: [String: Int32] = [:]) { self.failures = failures }
-
-    func rename(_ part: String, to name: String, in folder: Int32) throws(FileWriter.Failure) {
+    func rename(_ part: String, in parts: Int32, to name: String, in folder: Int32) throws(FileWriter.Failure) {
         if let error = failures[name] { throw .system(error) }
-        try system.rename(part, to: name, in: folder)
+        try SystemDisk().rename(part, in: parts, to: name, in: folder)
+    }
+}
+
+/// Holds each save until a step answers it, as the panel holds it for the user.
+@MainActor
+final class ScriptedSavePanels: SavePanels {
+    final class Panel: FilePanel {
+        let name: String
+        private var chosen: (@MainActor (String?) -> Void)?
+
+        init(_ name: String, _ chosen: @escaping @MainActor (String?) -> Void) {
+            self.name = name
+            self.chosen = chosen
+        }
+
+        func cancel(_ sender: Any?) { choose(nil) }
+
+        func choose(_ path: String?) {
+            // As a sheet that has closed, it answers once.
+            guard let chosen else { return }
+            self.chosen = nil
+            chosen(path)
+        }
+
+        var isOpen: Bool { chosen != nil }
     }
 
-    func write(_ bytes: UnsafeRawBufferPointer, to file: Int32) throws(FileWriter.Failure) { try system.write(bytes, to: file) }
-    func flush(_ descriptor: Int32, _ name: String) throws(FileWriter.Failure) { try system.flush(descriptor, name) }
-    func remove(_ name: String, in folder: Int32) throws(FileWriter.Failure) { try system.remove(name, in: folder) }
-    func makeFolder(_ path: String) throws(FileWriter.Failure) { try system.makeFolder(path) }
+    private var panels: [Panel] = []
+
+    /// The oldest one open.
+    var first: Panel? {
+        panels.removeAll { !$0.isOpen }
+        return panels.first
+    }
+
+    func ask(for name: String, over window: NSWindow, chosen: @escaping @MainActor (String?) -> Void) -> FilePanel {
+        let panel = Panel(name, chosen)
+        panels.append(panel)
+        return panel
+    }
 }
 
 extension FileService {
-    /// The setup form `stored-file`, the step `fail-store`, and the two
-    /// expectations, which report what is stored for the tool to judge.
+    /// The steps that answer a save, the setup form `stored-file`, the step
+    /// `fail-store`, and the expectations, which report what is on the disk
+    /// for the tool to judge.
     package func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed? {
         let f = line.fields, files = storedFiles
         switch line.verb {
@@ -51,8 +83,43 @@ extension FileService {
             }
             host.emit("@\(line.k) obs")
             host.emit("|\(found)")
+        case "save-file-at", "cancel-save-file", "fail-save-file":
+            return answerSave(line.verb, f, host)
+        case "observe-saved":
+            guard f.count == 1, let folder = host.specSteps?.scratch.saves() else { return .failed("observe-saved needs a name", nil) }
+            host.emit("@\(line.k) obs")
+            guard let entry = FileEntry.open(folder + "/" + f[0]).file else {
+                host.emit("|missing")
+                break
+            }
+            guard entry.size <= 65536, case .bytes(let bytes)? = Self.read(entry, 0, entry.size, tag: 17, FileJob()) else {
+                return .failed("the saved file \(SpecSteps.quote(f[0])) is over 64 KiB, so its text is not compared", nil)
+            }
+            host.emit("|text \(SpecSteps.escape(String(decoding: bytes.dropFirst(), as: UTF8.self)))")
         default: return nil
         }
+        return .next
+    }
+
+    private func answerSave(_ verb: String, _ f: [String], _ host: Host) -> Host.Performed {
+        guard let panel = (savePanels as? ScriptedSavePanels)?.first else { return .failed("no save panel is open", nil) }
+        guard verb != "cancel-save-file" else {
+            panel.cancel(nil)
+            return .next
+        }
+        guard f.count == 1, let folder = host.specSteps?.scratch.saves() else { return .failed("\(verb) could not make its folder", nil) }
+        var disk = ScriptedDisk(), name = panel.name
+        switch (verb, f[0]) {
+        case ("fail-save-file", "disk-full"): disk.failures[name] = ENOSPC
+        case ("fail-save-file", "access-denied"): disk.failures[name] = EACCES
+        case ("fail-save-file", "unavailable"): disk.failures[name] = EIO
+        case ("fail-save-file", _): return .failed("fail-save-file does not know \(f[0])", nil)
+        default:
+            name = f[0]
+            guard !name.isEmpty, !name.utf8.contains(UInt8(ascii: "/")) else { return .failed("save-file-at needs a file name without a directory", nil) }
+        }
+        saveDisk = disk
+        panel.choose(folder + "/" + name)
         return .next
     }
 

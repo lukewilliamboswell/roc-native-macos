@@ -2699,8 +2699,12 @@
           "evidence": "`dispatch thunk of Foundation.ContiguousBytes.withUnsafeBytes<A>((Swift.UnsafeRawBufferPointer) throws -> A1) throws -> A1`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$s10Foundation22_convertErrorToNSErrorySo0E0Cs0C0_pF",
+          "evidence": "`Foundation._convertErrorToNSError(Swift.Error) -> __C.NSError`, the bridging that Swift emits for `error as NSError`, a declaration of Swift's Foundation module (swiftlang/swift, stdlib/public/Darwin/Foundation/NSError.swift at swift-5.1-RELEASE; swiftlang/swift-corelibs-foundation, Sources/Foundation/NSError.swift), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst): reads why the system gives no folder for a file being saved (host/effects/FileWriter.swift)"
+        },
+        {
           "name": "_$s10Foundation22_convertNSErrorToErrorys0E0_pSo0C0CSgF",
-          "evidence": "`Foundation._convertNSErrorToError(__C.NSError?) -> Swift.Error`, the bridging of an Objective-C error that Swift emits for a throwing Objective-C method, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst): a throwing Objective-C method's error, as Swift receives it (MTLDevice, the drawing surface; AVAudioFile and AVAudioEngine, the audio session)"
+          "evidence": "`Foundation._convertNSErrorToError(__C.NSError?) -> Swift.Error`, the bridging of an Objective-C error that Swift emits for a throwing Objective-C method, a declaration of Swift's Foundation module (swiftlang/swift, stdlib/public/Darwin/Foundation/NSError.swift at swift-5.1-RELEASE; swiftlang/swift-corelibs-foundation, Sources/Foundation/NSError.swift), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst): a throwing Objective-C method's error, as Swift receives it (MTLDevice, the drawing surface; AVAudioFile and AVAudioEngine, the audio session)"
         },
         {
           "name": "_$s10Foundation3URLV13pathExtensionSSvg",
@@ -4061,6 +4065,10 @@
         {
           "name": "_$sSn10FoundationSS5IndexVRszrlE_2inSnyACGSgSo8_NSRangeV_SShtcfC",
           "evidence": "Swift.Range<String.Index>.init(_:in:) converts marked text from an NSRange into indices in the draft (https://developer.apple.com/documentation/swift/range/init(_:in:)-5qfor). Swift demangling identifies the initializer in EditableText.o and nm -um on our linked host tests names Foundation."
+        },
+        {
+          "name": "_NSPOSIXErrorDomain",
+          "evidence": "Foundation declares NSPOSIXErrorDomain, the domain of an NSError whose code is an errno (https://developer.apple.com/documentation/foundation/nsposixerrordomain): finds why the system gives no folder for a file being saved (host/effects/FileWriter.swift)"
         },
         {
           "name": "_NSStringFromSelector",

@@ -52,7 +52,7 @@ export_surface : ExportProps -> Engine.Ask(Engine.File, ExportError)
 on_export = Engine.handle(|_| [Ui.export_surface({ reference: "sales", format: Pdf })])
 ```
 
-Three things differ from Windows. The answer is a file handle (`Engine.File`) where Windows answers bytes: on macOS a page saves a file with `Files.save_file` (replacing `File.save`), and a job builds one with `Files.build!`, so bytes in page memory would have nowhere to go. PDF is added because AppKit writes it from the same drawing code and Mac apps exchange vector pictures as PDF. Windows' `Unavailable` error is dropped: it reports a missing renderer, and the Core Graphics renderer is always present. Creating an export handle requires no grant (matching `Files.build!` and `Engine.fetch`), while saving it to disk via `Files.save_file` checks `Grants.files`.
+Three things differ from Windows. The answer is a file handle (`Engine.File`) where Windows answers bytes: on macOS a page saves a file with `Files.save_file`, and a job builds one with `Files.build!`, so bytes in page memory would have nowhere to go. PDF is added because AppKit writes it from the same drawing code and Mac apps exchange vector pictures as PDF. Windows' `Unavailable` error is dropped: it reports a missing renderer, and the Core Graphics renderer is always present. Creating an export handle requires no grant (matching `Files.build!` and `Engine.fetch`), while saving it to disk via `Files.save_file` checks `Grants.files`.
 
 ## Host work
 
@@ -117,7 +117,7 @@ The held encode and the error cases go to `tests/apps/surface`.
 
 ## Decisions
 
-- Return an `Engine.File` handle rather than raw bytes, matching `Files.save_file` (`files/04`) and `Files.build!` so large PNG/PDF exports stay off the page heap and travel directly to `Files.save_file` or worker tasks. Creating the handle is `Authority.free`; saving it to disk checks `Grants.files`.
+- Return an `Engine.File` handle rather than raw bytes, matching `Files.save_file` and `Files.build!` so large PNG/PDF exports stay off the page heap and travel directly to `Files.save_file` or worker tasks. Creating the handle is `Authority.free`; saving it to disk checks `Grants.files`.
 - Always render PNG exports in `kCGColorSpaceSRGB` so identical scenes produce identical bytes across Macs and specs compare reliably.
 - Back `SurfaceProps.reference` with the same mounted-element reference registry used by `Print.target` (`desktop/12`), while keeping `export_surface` (single-page surface vector/raster export, no grant) separate from `Print` (paginated view print, requires `Grants.print`).
 - Use `examples/business-dashboard` as the sole example home for `export_surface`; Mandelbrot's Save Picture exports its raw pixel buffer directly under `media/05`.

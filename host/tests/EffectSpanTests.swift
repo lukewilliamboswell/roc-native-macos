@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 @testable import HostCore
 @testable import HostHttp
 @testable import HostObserve
@@ -7,7 +7,7 @@ import Foundation
 
 @MainActor
 enum EffectSpanTests {
-    private static let saves = OwnProcess(directory: "ROC_SAVE_DIR")
+    private static let saves = OwnProcess(directory: "TMPDIR")
 
     static let cases: [Case] = [
         Case("EffectSpanTests.transferCapture", process: saves, driveTransfers),
@@ -16,10 +16,42 @@ enum EffectSpanTests {
         Case("EffectSpanTests.asyncSaveOnQuitWaitsThenQuitsTest", process: saves, driveQuitSaves),
     ]
 
-    private static func driveAppCommands() throws {
-        guard case .directory(let path) = Settings.current.saves else {
-            throw CheckFailure(message: "Missing test capture directory.", file: #filePath, line: #line)
+    /// The child's own folder. `FileManager` gives one that children share.
+    private static func folder() throws -> String {
+        String(cString: try require(getenv("TMPDIR"), "The child has no folder of its own."))
+    }
+
+    /// Chooses a place at once, as a user who presses Return does.
+    private struct ChosenPlaces: SavePanels {
+        let folder: String
+
+        func ask(for name: String, over window: NSWindow, chosen: @escaping @MainActor (String?) -> Void) -> FilePanel {
+            let panel = ScriptedSavePanels.Panel(name, chosen)
+            MainActorHop.post { panel.choose(folder + "/" + name) }
+            return panel
         }
+    }
+
+    /// Holds each file until the test opens the gate.
+    private struct GatedDisk: Disk {
+        let started = DispatchSemaphore(value: 0), gate = DispatchSemaphore(value: 0), fails: Bool
+
+        func flush(_ descriptor: Int32, _ name: String) throws(FileWriter.Failure) {
+            if name != "." {
+                started.signal()
+                gate.wait()
+            }
+            try SystemDisk().flush(descriptor, name)
+        }
+
+        func rename(_ part: String, in parts: Int32, to name: String, in folder: Int32) throws(FileWriter.Failure) {
+            if fails { throw .system(EIO) }
+            try SystemDisk().rename(part, in: parts, to: name, in: folder)
+        }
+    }
+
+    private static func driveAppCommands() throws {
+        let path = try folder()
         Observe.start(.init(lossless: true, destination: path))
         let capture = try require(Observe.current, "The app command capture did not start.")
         defer { capture.stop() }
@@ -61,9 +93,7 @@ enum EffectSpanTests {
     /// The page goes while its save is copied. The copy goes on, and its work
     /// is counted, whether or not a recording listens.
     private static func driveCutOffSave() throws {
-        guard case .directory(let path) = Settings.current.saves else {
-            throw CheckFailure(message: "Missing test save directory.", file: #filePath, line: #line)
-        }
+        let path = try folder()
         let source = URL(fileURLWithPath: path).appendingPathComponent("source")
         try Data("file contents".utf8).write(to: source)
         let work = RequestCounts()
@@ -71,25 +101,26 @@ enum EffectSpanTests {
             let before = work.read()
             try ServiceTableTests.recording(.core) { host in
                 host.requests.specWork = work
-                let files = try require(host.fileService, "Missing file service.")
+                let files = try require(host.fileService, "Missing file service."), disk = GatedDisk(fails: false)
+                files.savePanels = ChosenPlaces(folder: path)
+                files.saveDisk = disk
                 let entry = try require(FileEntry.open(source.path).file, "Missing file fixture.")
                 let box = try require(host.pageHandles.mint(entry, as: .file), "Could not mint the file.")
+                // A part of the file, which no volume can clone.
                 var body: [UInt8] = []
-                Wire.putU64(&body, 0)
-                Wire.putU64(&body, entry.size)
+                Wire.putU64(&body, 1)
+                Wire.putU64(&body, entry.size - 1)
                 Wire.putStr(&body, "copy")
-                host.apply([0] + ServiceTableTests.command(107, handles: [RocBoxU64.value(of: box)], body: body), layout: false)
+                host.apply([0] + ServiceTableTests.effect(9, kind: 65, handles: [RocBoxU64.value(of: box)], body: body), layout: false)
                 host.pageHandles.releaseUnsent(box)
-                files.queue.suspend()
-                do {
-                    defer { files.queue.resume() }
-                    try MainLoop.wait { host.pending.posted == 0 }
-                    host.stop()
-                }
+                try MainLoop.wait { files.saving.load.running == 1 && host.pending.posted == 0 }
+                disk.started.wait()
+                host.stop()
+                disk.gate.signal()
                 try MainLoop.wait { host.pending.requests == 0 }
             }
             let done = WorkCounters.delta(from: before, to: work.read())
-            try check(done.fileOpen == 1 && done.fileRead == 1 && done.fileReadBytes == 13 && done.mainWake == 2,
+            try check(done.fileOpen == 2 && done.fileRead == 1 && done.fileReadBytes == 12 && done.mainWake == 2,
                       "The cut off save counted \(done.fileOpen) opens, \(done.fileRead) reads, \(done.fileReadBytes) bytes and \(done.mainWake) wakes.")
         }
         try cutOff()
@@ -101,19 +132,17 @@ enum EffectSpanTests {
         let db = try SqliteLibrary(path: capture.output.path, flags: SqliteLibrary.reader)
         let rows = try db.prepare("SELECT group_concat(part || ' ' || op || ' ' || count) FROM (SELECT * FROM request_work ORDER BY part, op)")
         let found = try rows.step() ? rows.text(0) ?? "" : ""
-        try check(found == "after-end file-open 1,after-end file-read 1,after-end file-read-bytes 13,after-end main-wake 1,request main-wake 1",
+        try check(found == "after-end file-open 1,after-end main-wake 1,request file-open 1,request file-read 1,request file-read-bytes 12,request main-wake 1",
                   "The capture has \(found).")
     }
 
     private static func driveQuitSaves() throws {
-        guard case .directory(let path) = Settings.current.saves else {
-            throw CheckFailure(message: "Missing test save directory.", file: #filePath, line: #line)
-        }
+        let path = try folder()
         let directory = URL(fileURLWithPath: path)
         let input = directory.appendingPathComponent("source")
         let contents = Data("Save before quitting.".utf8)
         try contents.write(to: input)
-        for name in ["exported", "missing/failed"] {
+        for name in ["exported", "failed"] {
             try ServiceTableTests.recording(.core) { host in
                 let fileService = try require(host.fileService, "Missing file service.")
                 let file = try require(FileEntry.open(input.path).file, "Missing save fixture.")
@@ -123,27 +152,29 @@ enum EffectSpanTests {
                 Wire.putU64(&body, 0)
                 Wire.putU64(&body, file.size)
                 Wire.putStr(&body, name)
-                let save = ServiceTableTests.command(107, handles: [RocBoxU64.value(of: box)], body: body)
+                let save = ServiceTableTests.effect(9, kind: 65, handles: [RocBoxU64.value(of: box)], body: body)
                 var replies: [Bool] = []
                 host.replyToTermination = { replies.append($0) }
                 host.apply([0, 25, 1] + AlertTests.elem("ui-window", 1, in: 0))
                 host.node(1).listeners["close-request"] = (handler: 71, kind: 0, policies: 0)
                 try check(host.shouldTerminate(keyWindow: nil) == .terminateLater, "The guard did not hold quit.")
-                fileService.queue.suspend()
-                do {
-                    defer { fileService.queue.resume() }
-                    host.post { host.apply([0] + save) }
-                    try MainLoop.wait { host.pending.requests == 1 && host.pending.posted == 0 }
-                    try check(fileService.hasSaveWork && host.lifecycle.terminationPending && replies.isEmpty,
-                              "Quit ended before the submitted save had a chance to write.")
-                }
+                let disk = GatedDisk(fails: name == "failed")
+                fileService.savePanels = ChosenPlaces(folder: path)
+                fileService.saveDisk = disk
+                host.post { host.apply([0] + save) }
+                try MainLoop.wait { host.pending.requests == 1 && host.pending.posted == 0 }
+                disk.started.wait()
+                try check(fileService.hasSaveWork && host.lifecycle.terminationPending && replies.isEmpty,
+                          "Quit ended before the submitted save had a chance to write.")
+                disk.gate.signal()
                 try MainLoop.wait { host.pending.requests == 0 && !replies.isEmpty }
                 try check(replies == [false] && !host.lifecycle.terminationPending && host.canTurn(),
-                          "A save without a Roc result failed to release the held quit.")
-                try check(ServiceTableTests.received.isEmpty, "File.save unexpectedly delivered a Roc answer.")
+                          "A save that the app did nothing about failed to release the held quit.")
+                try check(ServiceTableTests.received.map(\.id) == [9], "The app did not hear what came of its save.")
                 let output = directory.appendingPathComponent(name)
                 if name == "exported" {
-                    try check(try Data(contentsOf: output) == contents, "The save callback finished without writing the file.")
+                    let saved = String(decoding: try Data(contentsOf: output), as: UTF8.self)
+                    try check(saved == "Save before quitting.", "The saved file holds \(saved).")
                     var terminated = false
                     host.terminateApplication = { terminated = true }
                     host.apply([0] + ServiceTableTests.command(WindowLifecycle.Command.quitNow.rawValue, body: []))
@@ -157,9 +188,7 @@ enum EffectSpanTests {
     }
 
     private static func driveTransfers() throws {
-        guard case .directory(let path) = Settings.current.saves else {
-            throw CheckFailure(message: "Missing test save directory.", file: #filePath, line: #line)
-        }
+        let path = try folder()
         let directory = URL(fileURLWithPath: path)
         let source = directory.appendingPathComponent("source")
         let data = Data("file contents".utf8)
@@ -219,30 +248,38 @@ enum EffectSpanTests {
             ]
             try check(ServiceTableTests.received == wanted, "A discarded transfer reached Roc or a valid reply was lost.")
 
-            @MainActor func saving(_ name: String) -> [UInt8] {
+            @MainActor func saving(_ id: UInt32, _ name: String) -> [UInt8] {
                 var body = range
                 Wire.putStr(&body, name)
-                return ServiceTableTests.command(107, handles: [token], body: body)
+                return ServiceTableTests.effect(id, kind: 65, handles: [token], body: body)
             }
-            host.apply([0] + saving("copied") + saving("missing/failed"), layout: false)
+            files.savePanels = ChosenPlaces(folder: path)
+            host.apply([0] + saving(6, "copied"), layout: false)
+            try MainLoop.wait { ServiceTableTests.received.count == 3 }
+            files.savePanels = ChosenPlaces(folder: path + "/missing")
+            host.apply([0] + saving(7, "failed"), layout: false)
             try MainLoop.wait { host.pending.posted == 0 && host.pending.requests == 0 }
+            let saved = ServiceTableTests.received.dropFirst(2)
+            try check(saved.map(\.id) == [6, 7] && saved.last?.bytes == Wire.serviceAnswer(tag: 13, [3], handleCount: 0, last: true),
+                      "The page did not hear what came of its saves.")
             try check(try Data(contentsOf: directory.appendingPathComponent("copied")) == data,
                       "The copy changed the file contents.")
 
-            do {
-                files.queue.suspend()
-                defer { files.queue.resume() }
-                host.apply([0] + saving("late"), layout: false)
-                try MainLoop.wait { host.pending.requests == 1 }
-                host.apply([0] + saving("abandoned"), layout: false)
-                host.stop()
-            }
+            let disk = GatedDisk(fails: false)
+            files.savePanels = ChosenPlaces(folder: path)
+            files.saveDisk = disk
+            host.apply([0] + saving(8, "late"), layout: false)
+            try MainLoop.wait { host.pending.requests == 1 }
+            disk.started.wait()
+            host.apply([0] + saving(9, "abandoned"), layout: false)
+            host.stop()
+            disk.gate.signal()
             try MainLoop.wait { host.pending.requests == 0 }
-            try check(ServiceTableTests.received == wanted, "A save command sent a Roc reply.")
+            try check(ServiceTableTests.received.count == 4, "A save answered a page that has gone.")
             try check(try Data(contentsOf: directory.appendingPathComponent("late")) == data,
                       "Teardown interrupted the submitted copy.")
             try check(!FileManager.default.fileExists(atPath: directory.appendingPathComponent("abandoned").path),
-                      "Teardown submitted a queued save.")
+                      "Teardown wrote a save whose place nobody chose.")
         }
         try check(capture.writer.stop() == .complete, "The transfer capture failed to close.")
         let db = try SqliteLibrary(path: capture.output.path, flags: SqliteLibrary.reader)
@@ -250,21 +287,16 @@ enum EffectSpanTests {
     }
 
     private static func checkCapture(_ db: SqliteLibrary) throws {
-        let commands = try db.prepare("SELECT effect_id FROM effects WHERE kind = 107 AND event = 'requested' ORDER BY id")
-        var saves: [Int64] = []
-        while try commands.step() { saves.append(try require(commands.integer(0), "Missing save command identity.")) }
-        try check(saves.count == 4 && saves.allSatisfy { $0 < 0 }, "The capture did not preserve the four save command identities.")
-
-        // Cancelled before their work got a thread, 3 and the third save never started.
+        // Cancelled before its work got a thread, 3 never started.
         try checkEffect(db, 1, "requested cancelled", outcome: "cancelled")
         try checkEffect(db, 2, "requested timed-out delivered", outcome: "timeout")
         try checkEffect(db, 3, "requested queued cancelled", outcome: "cancelled", measured: false)
         try checkEffect(db, 4, "requested queued started cancelled", outcome: "cancelled", postedOutcome: .ok)
         try checkEffect(db, 5, "requested queued started completed delivered", outcome: "ok", accepted: true)
-        try checkEffect(db, saves[0], "requested queued started completed", outcome: "ok", accepted: true)
-        try checkEffect(db, saves[1], "requested queued started completed", outcome: "failed", accepted: true)
-        try checkEffect(db, saves[2], "requested queued cancelled", outcome: "cancelled", measured: false)
-        try checkEffect(db, saves[3], "requested cancelled", outcome: "cancelled", measured: false)
+        try checkEffect(db, 6, "requested queued started completed delivered", outcome: "ok", accepted: true)
+        try checkEffect(db, 7, "requested queued started completed delivered", outcome: "failed", accepted: true)
+        try checkEffect(db, 8, "requested queued started cancelled", outcome: "cancelled")
+        try checkEffect(db, 9, "requested cancelled", outcome: "cancelled", measured: false)
         let gaps = try db.prepare("SELECT 1 FROM gaps")
         try check(try !gaps.step(), "The lossless transfer capture has gaps.")
     }

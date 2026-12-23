@@ -17,7 +17,7 @@ package final class SpecSteps {
         /// These steps inspect or wait for the work of the previous action.
         package var startsWork: Bool {
             switch verb {
-            case "dump", "menu-bar", "tree", "focused", "tab-order", "accessible", "accessibility", "find", "list-sort", "workers", "observe-stored", "handles", "effects", "announcements", "media-subscriptions", "metrics", "work", "screenshot",
+            case "dump", "menu-bar", "tree", "focused", "tab-order", "accessible", "accessibility", "find", "list-sort", "workers", "observe-stored", "observe-saved", "handles", "effects", "announcements", "media-subscriptions", "metrics", "work", "screenshot",
                  "observe-date", "observe-time", "tokens", "completions", "probe", "surfaces", "audio-status", "tone", "eq", "snapshot", "history", "sources",
                  "av-timing", "expect-exit", "hold-worker-replies", "await-work", "mark-av-timing", "phase", "stats", "window",
                  "require-metal", "require-av-timing":

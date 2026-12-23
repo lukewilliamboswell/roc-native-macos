@@ -111,10 +111,25 @@ extension Host {
         exit(status)
     }
 
+    /// End as an app that a person quits does, once its last work is done.
+    /// Nobody can give up what never ends, so after `limit` the spec fails and
+    /// says what the app waits for.
+    func cleanSpecExit(limit: Duration = .seconds(30)) {
+        guard let steps = specSteps else { return }
+        guard finishWork({ self.endQuitSpec() }) else { return endQuitSpec() }
+        Task { @MainActor in
+            do { try await ContinuousClock().sleep(for: limit) } catch { return }
+            let line = steps.lines.dropFirst(steps.next).first { $0.k != 0 } ?? steps.lines.last
+            emit("@\(line?.k ?? 0) fail the app did not end in time: \(quitWait.unfinished ?? "its last files are not written.")")
+            failureScreenshot()
+            endSpec(1)
+        }
+    }
+
     /// Only the final expectation may account for a lifecycle exit. The totals
     /// that `test --metrics` asks for after it are read here, while the
     /// engine still holds them.
-    func cleanSpecExit() {
+    private func endQuitSpec() {
         guard let steps = specSteps else { return }
         let remaining = steps.lines.dropFirst(steps.next).filter { $0.k != 0 }
         if let line = remaining.first, line.verb == "expect-exit", line.fields.isEmpty,
@@ -140,6 +155,7 @@ extension Host {
         held = HeldEffects(clock: steps.clock)
         // Which answers arrive together depends on the machine, so a spec says it.
         answerLimit = 1
+        fileService?.savePanels = ScriptedSavePanels()
         setUp(steps, reloading: reloading)
         if let live = held?.live, live != .all, live != .timeOnly { serviceTable[8]?.holdClock() }
         if !reloading, steps.workSource != nil || steps.lines.contains(where: { $0.verb == "work" }) {
@@ -1216,6 +1232,9 @@ extension Host {
             guard owner.drivenSheet?.content === window else { return .failed("the sheet is waiting to present", nil) }
         } else if let entry = window.drivenSheet {
             return .failed("the window is under a sheet: \(Host.quote(entry.node.attrs["label"] ?? ""))", nil)
+        }
+        if fileService?.hasPanel(window) == true {
+            return .failed("a save panel is open; answer it with save-file-at, cancel-save-file or fail-save-file", nil)
         }
         return nil
     }

@@ -20,9 +20,8 @@ module effect_records_machine {
   def flight(id: int): Flight = state[id - 1]
   pure def live(f: Flight): bool =
     Set("asked", "queued", "running").contains(f.phase)
-  pure def save(f: Flight): bool = f.command and f.kind == 107
   pure def queuedWork(f: Flight): bool =
-    if (f.command) save(f) else Set(8, 11, 13, 14, 61, 62, 63).contains(f.kind)
+    not(f.command) and Set(8, 11, 13, 14, 61, 62, 63, 65).contains(f.kind)
   pure def reply(outcome: int): bool = Set(0, 3, 4, 5).contains(outcome)
 
   action update(id, f) = state' = state.replaceAt(id - 1, f)
@@ -34,7 +33,7 @@ module effect_records_machine {
     kind >= 0 and kind <= 65535,
     update(id, row({ ...fresh, kind: kind, command: command }, "asked", "requested")),
   }
-  action effect(id, kind) = begin(id, kind, kind == 107)
+  action effect(id, kind) = begin(id, kind, kind == 102)
   action startWork(id) = {
     val f = flight(id)
     all {
@@ -62,7 +61,6 @@ module effect_records_machine {
     all {
       live(f) or count(f.rows, Set("cancelled", "timed-out")) == 1,
       (not(f.command) and f.kind == 1) or (queuedWork(f) and f.started),
-      save(f) implies Set(0, 3).contains(outcome),
       f.posted == -1 and outcome >= 0 and outcome <= 5,
       update(id, { ...f, posted: outcome }),
     }
@@ -92,10 +90,7 @@ module effect_records_machine {
     val f = flight(id)
     all {
       live(f) and (
-        if (save(f))
-          (f.phase == "asked" and outcome == 3) or
-            (f.phase == "running" and f.crossed and matchingReply(f, outcome))
-        else if (f.command) outcome == 0
+        if (f.command) outcome == 0
         else f.kind != 1 and not(f.kind == 8 and f.started) and
           reply(outcome) and (matchingReply(f, outcome) and (not(f.started) or f.crossed))
       ),
@@ -121,8 +116,8 @@ module effect_records_machine {
   pure def cancel(f: Flight): Flight =
     if (live(f)) row(f, "cancelled", "cancelled") else { ...f, phase: "cancelled" }
   pure def cancellable(f: Flight): bool =
-    not(f.crossed and live(f)) and
-      (if (f.command) save(f) and live(f) else live(f) or Set("answered", "timedOut").contains(f.phase))
+    not(f.command) and not(f.crossed and live(f)) and
+      (live(f) or Set("answered", "timedOut").contains(f.phase))
   action cancelEffect(id) = all {
     cancellable(flight(id)),
     update(id, cancel(flight(id))),
@@ -141,7 +136,7 @@ module effect_records_machine {
 
   action step = any {
     nondet id = ids.oneOf()
-    nondet kind = Set(1, 3, 8, 11, 14, 107).oneOf()
+    nondet kind = Set(1, 3, 8, 11, 65, 102).oneOf()
     effect(id, kind),
     nondet id = ids.oneOf()
     startWork(id),
@@ -196,8 +191,7 @@ module effect_records_machine {
       count(rows, terminal) <= 1,
       (f.phase == "fresh") == (rows.length() == 0),
       f.crossed implies f.posted >= 0,
-      f.command implies count(rows, Set("delivered", "timed-out", "progress")) == 0,
-      (f.command and not(save(f))) implies
+      f.command implies
         (rows == List("requested") or rows == List("requested", "completed")),
       f.phase == "cancelled" implies count(rows, Set("delivered")) == 0,
       f.started == (count(rows, Set("started")) == 1),
@@ -243,7 +237,7 @@ module effect_records_rules {
     records::allInvariants,
     val f = records::flight(1)
     f.phase != "fresh" and not(f.crossed and records::live(f)) and
-      (f.command implies (f.phase == "answered" or (records::save(f) and f.phase == "cancelled"))),
+      (f.command implies f.phase == "answered"),
     records::state' = records::state,
     same,
   }
@@ -273,14 +267,15 @@ module effect_records {
     .then(effect(1, 1)).then(timedOut(1)).then(send(1)).then(resultPosted(1, 3))
     .expect(flight(1).rows == List("requested", "timed-out", "delivered") and allInvariants)
 
-  run saveCommandTest = init
-    .then(effect(1, 107)).then(startWork(1)).then(post(1))
-    .then(resultPosted(1, 3)).then(resultDelivered(1, 3)).then(complete(1, 3))
-    .then(effect(2, 107)).then(cancelEffect(2))
-    .then(effect(3, 107)).then(startWork(3)).then(post(3))
+  // The user gives the second save no place, and the third is written after
+  // its page has gone.
+  run saveTest = init
+    .then(effect(1, 102)).then(complete(1, 0))
+    .then(effect(2, 65)).then(complete(2, 0)).then(send(2))
+    .then(effect(3, 65)).then(startWork(3)).then(post(3))
     .then(teardownEffects(3)).then(resultPosted(3, 0))
-    .expect(flight(1).rows == List("requested", "queued", "started", "completed") and
-      flight(2).rows == List("requested", "cancelled") and
+    .expect(flight(1).rows == List("requested", "completed") and
+      flight(2).rows == List("requested", "completed", "delivered") and
       flight(3).rows == List("requested", "queued", "started", "cancelled") and allInvariants)
 
   run reloadWithFlightsTest = init

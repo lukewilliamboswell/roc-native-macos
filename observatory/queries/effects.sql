@@ -79,12 +79,12 @@ report AS (
             WHEN 61 THEN 'store file'
             WHEN 62 THEN 'open stored file'
             WHEN 63 THEN 'remove stored file'
+            WHEN 65 THEN 'save file'
             WHEN 102 THEN 'local storage set'
             WHEN 103 THEN 'local storage remove'
             WHEN 104 THEN 'session storage set'
             WHEN 105 THEN 'session storage remove'
             WHEN 106 THEN 'window title'
-            WHEN 107 THEN 'file save'
             WHEN 340 THEN 'audio control'
             WHEN 341 THEN 'audio events'
             WHEN 342 THEN 'audio status'
@@ -219,7 +219,7 @@ ORDER BY r.total_ms DESC;
 --    the request of the largest, for `request` in request_work and effects.
 --    part 'prepare' is what a job read to prepare a state, and 'after-end' is
 --    what was still done for a request that had ended. When the app quit while
---    such work went on, its 'after-end' part is unknown.
+--    such work went on, its 'after-end' part can be missing or incomplete.
 WITH
 wanted (family) AS (VALUES ('effects'), ('request_work')),
 evidence AS (
@@ -277,12 +277,12 @@ report AS (
             WHEN 61 THEN 'store file'
             WHEN 62 THEN 'open stored file'
             WHEN 63 THEN 'remove stored file'
+            WHEN 65 THEN 'save file'
             WHEN 102 THEN 'local storage set'
             WHEN 103 THEN 'local storage remove'
             WHEN 104 THEN 'session storage set'
             WHEN 105 THEN 'session storage remove'
             WHEN 106 THEN 'window title'
-            WHEN 107 THEN 'file save'
             WHEN 340 THEN 'audio control'
             WHEN 341 THEN 'audio events'
             WHEN 342 THEN 'audio status'

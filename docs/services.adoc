@@ -159,15 +159,40 @@ open, so a disk cannot be ejected while the app holds one of its files. On a fil
 `read_bytes` and `read_utf8` read it, up to 256 MiB (`TooLarge`
 past that); `slice` narrows it to a range; `object_url` gives a `file://` URL
 of the whole file where it is now (`Unavailable` for a range, or when the
-file was deleted, replaced or changed); and `File.save`
-opens a save panel with a suggested name. A file button opens its panel on
-its own window. A save requested by an input in a sheet opens its panel on
-the sheet. A save whose panel has yet to open moves to the owner window if
-the originating sheet closes. Closing a sheet also closes file panels
-already open on it. Save requests from the main window and background
-work use the main window. The app learns nothing of a save's outcome. A read defaults to 8 MiB. Supply `{ max_bytes: n }` to
+file was deleted, replaced or changed). A file button opens its panel on
+its own window. A read defaults to 8 MiB. Supply `{ max_bytes: n }` to
 change the limit. The file methods also work as functions on `Engine`, for
 example `Engine.read_utf8(file, {})`. File paste is unavailable on macOS.
+See xref:files.adoc#work-with-files[Work with files the user gives the app].
+
+Saving a file:: `Files.save_file(file, { suggested_name })` asks the user in a
+save panel where to put a copy. It answers `Ok(Saved(file))` with the file
+that was saved, once it is on the disk, or `Ok(Canceled)`. Otherwise it answers
+one of these:
++
+[cols="1,2",options="header"]
+|===
+| `SaveError` | Meaning
+
+| `InvalidName` | The suggested name is empty, `.` or `..`, is longer than 255 bytes, or contains `/`, `:` or NUL. No panel opens.
+| `TooManyHandles` | The page holds as many files as it can, so it could not hold the saved one. No panel opens.
+| `AccessDenied` | The app may not write there.
+| `DiskFull` | The disk or the user's quota is full.
+| `Unreadable` | The file changed or can't be read.
+| `Unavailable` | The disk did not accept the file, or no window is left for the panel.
+| `Refused` | The page has too many requests in flight.
+|===
++
+A save replaces the file at that place in one step. If it fails, or the app is
+stopped, the old file is still there, whole, with one exception. When only the last
+step failed, which makes the change last through a power failure, the new file is in
+place and the answer is `Unavailable`. The new file has the permissions of the
+old one, but not its Finder tags, access control list or creation date. The panel opens on the window or
+sheet whose input asked, or on the main window for background work, and each
+window shows one panel at a time. A save whose panel has yet to open moves to the
+owner window if its sheet closes. When the request is cancelled or its element
+goes away, a panel that is still open closes. Once the user has chosen a place,
+the save is finished in any case.
 See xref:files.adoc#work-with-files[Work with files the user gives the app].
 
 Workers:: See xref:services.adoc#workers[Workers] below.
@@ -197,9 +222,16 @@ Use `Engine.command` to send an `App` command in an effect plan.
 The commands run after the current engine batch. A close handler can
 present an alert or begin a save while Quit waits. If the handler leaves
 the app running and all sheets and saves settle, the host cancels the
-held termination. `File.save` exports a file without reporting its result
-to Roc. It can hold Quit while the panel or disk write is active, then
-the host cancels the held quit if the app has given no other decision. See xref:ui.adoc#the-window[The window] for close
+held termination.
+
+Quit waits for the files that the app stores or saves, and for those that the user
+has just dropped or picked, with or without a leave guard. The app keeps running
+until they are written or have arrived, so it still gets its answers. After two
+seconds an alert says what the app is waiting for, and offers to quit anyway or
+to stay. If a file could not be written, an alert says why, and asks whether to
+stay or to quit anyway. Cancelling a save panel meanwhile keeps the app open. If the last window has closed, the alert only says so before
+the app ends. In a spec there is no alert, and a file that could not be written
+keeps the app open. See xref:ui.adoc#the-window[The window] for close
 handlers and the edited dot.
 
 [#audio]

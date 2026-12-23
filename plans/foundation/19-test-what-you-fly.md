@@ -23,7 +23,7 @@ Worst first:
 | 3 | Quitting and closing (`WindowLifecycle.swift`, six branches) | Calls `shouldTerminate` and exits. No reply to `terminate`, and `post` in place of `MainActorHop.post` | The nested run loop of `terminate`, and the reply that AppKit waits for |
 | 4 | Showing and activating a window (`DocumentWindows.swift`, four branches) | `orderFrontRegardless` and a direct call to `becameMain`. Skips `refit` | Key and main status from AppKit, the second fit after ordering, which window follows a closed one |
 | 5 | Window states (`WindowHost.simulatesPresentation`) | Sets the frame and state itself | `miniaturize`, `zoom`, `toggleFullScreen` and their callbacks |
-| 6 | Saving and choosing files (`FileService.swift`) | A save is dropped unless `ROC_SAVE_DIR` is set. A click on a file button fails the step | The write itself, by default, and the panel's place in the queue of sheets |
+| 6 | Saving and choosing files (`FileService.swift`) | A step answers a save in place of the panel, and the host writes the file as it ships. A click on a file button fails the step | The panel, and its place in the queue of sheets |
 | 7 | Token fields (`TokenField.reconcile`, `TokenFieldKind`) | Does not take focus back after a correction. Gives AppKit no completions | Editing after the app refuses a token, and the completion menu |
 | 8 | Remembered window frames (`WindowHost.init`, `frameStorage`) | Saved in local storage by the host | AppKit's autosave, which saves and restores the frame for a person. Both should use local storage, as splits and columns do |
 | 9 | Colour wells and combo boxes (`ColorWellKind`, `TextFieldKind`) | Mouse, space and `performClick` do nothing. Arrow keys fail the step | Keyboard use of both controls |

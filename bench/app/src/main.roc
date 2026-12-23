@@ -47,7 +47,7 @@ store = Engine.store(
 		paged: { wanted: Engine.cell({ start: 0, count: 100 }), windows: Engine.cell(0.U64), spans: Engine.cell([]) }.Engine.Cells,
 		tags: Engine.cell([]),
 		handles: { held: Engine.cell([]), asked: Engine.cell({ round: 0.U64, files: [] }) }.Engine.Cells,
-		files: { pile: Engine.cell(no_files), reading: Engine.cell(NoFile), storing: Engine.cell(NoFile), stored: Engine.cell(0.U64) }.Engine.Cells,
+		files: { pile: Engine.cell(no_files), reading: Engine.cell(NoFile), storing: Engine.cell(NoFile), saving: Engine.cell(NoFile), stored: Engine.cell(0.U64) }.Engine.Cells,
 		asked_database: Engine.cell(NoStep),
 	}.Engine.Cells,
 )
@@ -70,7 +70,7 @@ cells : {
 	paged : { wanted : Engine.Cell(_, Engine.Window), windows : Engine.Cell(_, U64), spans : Engine.Cell(_, List(Engine.Window)) },
 	tags : Engine.Cell(_, List(Str)),
 	handles : { held : Engine.Cell(_, List(File)), asked : Engine.Cell(_, { round : U64, files : List(File) }) },
-	files : { pile : Engine.Cell(_, Pile), reading : Engine.Cell(_, [NoFile, ReadIt(File)]), storing : Engine.Cell(_, [NoFile, ReadIt(File)]), stored : Engine.Cell(_, U64) },
+	files : { pile : Engine.Cell(_, Pile), reading : Engine.Cell(_, [NoFile, ReadIt(File)]), storing : Engine.Cell(_, [NoFile, ReadIt(File)]), saving : Engine.Cell(_, [NoFile, ReadIt(File)]), stored : Engine.Cell(_, U64) },
 	asked_database : Engine.Cell(_, [NoStep, Filling, Asking]),
 }
 cells = store.cells()
@@ -871,7 +871,7 @@ held_files = |size| Ui.vstack(
 )
 
 ## A job builds a file of `size` blocks, and the page then stores it, whole or
-## without its first byte. Only a whole file can be cloned.
+## without its first byte, or saves it. Only a whole file can be cloned.
 stored_file : U64 -> Elem(Engine.StoreRoot(_))
 stored_file = |size| Ui.vstack(
 	{ spacing: 4 },
@@ -879,6 +879,15 @@ stored_file = |size| Ui.vstack(
 		command("Build", [cells.page.round.update(|round| round + 1)]),
 		Ui.button("Store", { enabled: Engine.const(Bool.True), on_press: Engine.handle_by(cells.files.pile.signal(), |pile, _| [cells.files.reading.set(last_of(pile))]) }),
 		Ui.button("Store a part", { enabled: Engine.const(Bool.True), on_press: Engine.handle_by(cells.files.pile.signal(), |pile, _| [cells.files.reading.set(rest_of(last_of(pile))), cells.page.text.set("Storing a part")]) }),
+		Ui.button("Save", { enabled: Engine.const(Bool.True), on_press: Engine.handle_by(cells.files.pile.signal(), |pile, _| [cells.files.saving.set(last_of(pile))]) }),
+		Engine.watch_changes(
+			cells.files.saving.signal(),
+			|wanted| match wanted {
+				ReadIt(file) => [Files.save_file(file, { suggested_name: file.name() })]
+				NoFile => []
+			},
+			Engine.react(|_, answer| [cells.page.text.set(if (answer.is_ok()) "Saved" else "Not saved")]),
+		),
 		Engine.watch_changes(
 			cells.page.round.signal(),
 			|_| [build_file.ask(size)],

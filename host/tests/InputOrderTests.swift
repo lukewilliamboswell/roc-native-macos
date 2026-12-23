@@ -118,6 +118,36 @@ enum InputOrderTests {
                 try expect([commit], "Quitting dropped an edit that had ended.")
             }
         },
+        Case("InputOrderTests.quitStoresWhatTheOpenDraftSaves") {
+            try withDraft(services: .core) { host, _ in
+                let service = try require(host.fileService, "Missing file service."), inFlight = FilesInFlight()
+                let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
+                let stored = StoredFiles(at: (folder, true), counting: inFlight)
+                defer { stored.removeTemporary() }
+                service.storedFiles = stored
+                host.quitWait = QuitWait(for: inFlight, ask: nil)
+                let source = "host/tests/corpus/todos-declarations.bin"
+                let entry = try require(FileEntry.open(source).file, "Missing fixture.")
+                let box = try require(host.pageHandles.mint(entry, as: .file), "Missing file handle.")
+                defer { host.pageHandles.releaseUnsent(box) }
+                AlertTests.answer = { event in
+                    guard event.node == label else { return [] }
+                    var body: [UInt8] = []
+                    Wire.putU64(&body, 0)
+                    Wire.putU64(&body, entry.size)
+                    Wire.putStr(&body, "notes")
+                    return [0] + ServiceTableTests.effect(3, kind: 61, handles: [RocBoxU64.value(of: box)], body: body)
+                }
+                defer { AlertTests.answer = nil }
+                var replies: [Bool] = []
+                host.replyToTermination = { replies.append($0) }
+                try check(host.shouldTerminate(keyWindow: host.primaryWindow.window) == .terminateLater,
+                          "Quitting did not wait for the file that the text saves.")
+                try MainLoop.wait { !replies.isEmpty }
+                try check(replies == [true] && FileManager.default.contentsEqual(atPath: folder + "/notes", andPath: source),
+                          "The app quit without the whole file.")
+            }
+        },
         Case("InputOrderTests.quitFollowsComposedField") {
             try withDraft(extra: AlertTests.elem("ui-text-field", 50, in: 0) + listen("input", at: 50)) { host, _ in
                 let owner = host.primaryWindow
@@ -456,8 +486,8 @@ enum InputOrderTests {
     ]
 
     private static func withDraft(in container: [UInt8] = [], _ parent: UInt32 = 0, extra: [UInt8] = [],
-                                  _ run: (Host, EditableLabel) throws -> Void) throws {
-        try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
+                                  services: ServiceRegistry = ServiceRegistry(), _ run: (Host, EditableLabel) throws -> Void) throws {
+        try AlertTests.withHost(services: services, deferredWindow: false, nativeKeys: true) { host in
             var batch: [UInt8] = [0] + container
             batch += AlertTests.elem("ui-editable-text", label, in: parent)
             batch += AlertTests.attr("value", "Pack tea", at: label) + listen("commit", at: label)

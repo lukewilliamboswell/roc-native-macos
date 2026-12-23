@@ -20,21 +20,32 @@ package final class SpecScratch {
         let source = roc_file_open_read(path)
         guard source >= 0 else { return "could not open \(SpecSteps.quote(path)), which must be a file and not a symbolic link" }
         close(source)
-        if directory == nil {
-            let made = TemporaryPath.of("spec")
-            // A run that ended in a fatal error had this process id before.
-            try? FileManager.default.removeItem(atPath: made)
-            guard mkdir(made, 0o700) == 0 else { return "could not make a scratch directory" }
-            directory = made
-        }
+        guard let directory = made() else { return "could not make a scratch directory" }
         // Two fixtures can share a name, so each copy has its own directory.
-        let place = directory! + "/\(copies.count)"
+        let place = directory + "/\(copies.count)"
         let name = path.split(separator: "/").last.map(String.init) ?? path
         guard mkdir(place, 0o700) == 0, (try? FileManager.default.copyItem(atPath: path, toPath: place + "/" + name)) != nil else {
             return "could not copy \(SpecSteps.quote(path))"
         }
         copies[path] = (place, name)
         return nil
+    }
+
+    /// Where a step saves what the app asks to save.
+    package func saves() -> String? {
+        guard let directory = made() else { return nil }
+        let folder = directory + "/saves"
+        return mkdir(folder, 0o700) == 0 || __error().pointee == EEXIST ? folder : nil
+    }
+
+    private func made() -> String? {
+        if let directory { return directory }
+        let path = TemporaryPath.of("spec")
+        // A run that ended in a fatal error had this process id before.
+        try? FileManager.default.removeItem(atPath: path)
+        guard mkdir(path, 0o700) == 0 else { return nil }
+        directory = path
+        return path
     }
 
     /// Give the copy another name, as Finder does.

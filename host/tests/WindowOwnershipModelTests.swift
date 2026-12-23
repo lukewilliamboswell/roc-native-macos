@@ -835,14 +835,14 @@ enum WindowOwnershipModelTests {
                 Wire.putU64(&body, 0)
                 Wire.putU64(&body, entry.size)
                 Wire.putStr(&body, "Quit export")
-                let save = ServiceTableTests.command(107, handles: [RocBoxU64.value(of: box)], body: body)
+                let save = ServiceTableTests.effect(9, kind: 65, handles: [RocBoxU64.value(of: box)], body: body)
                 var replies: [Bool] = []
                 var panel: NSSavePanel?
                 host.replyToTermination = { replies.append($0) }
-                files.didShowSavePanel = { panel = $0 }
+                files.didShowSavePanel = { panel = $0 as? NSSavePanel }
                 host.apply([0, 25, 1] + declaredWindow())
                 try check(host.shouldTerminate(keyWindow: nil) == .terminateLater, "The guard did not hold quit.")
-                // The alert answer starts a save command before the ask settles.
+                // The alert answer asks for a save before the ask settles.
                 host.post { host.apply([0] + save) }
                 try MainLoop.wait { panel?.sheetParent === window && host.pending.posted == 0 }
                 try check(host.lifecycle.terminationPending && files.hasSaveWork && replies.isEmpty,
@@ -851,6 +851,47 @@ enum WindowOwnershipModelTests {
                 try MainLoop.wait { !replies.isEmpty }
                 try check(replies == [false] && !files.hasSaveWork && host.canTurn(),
                           "Dismissing the native save panel without choosing a file did not cancel quit.")
+            }
+        },
+        Case("WindowOwnershipModelTests.quitWaitsForADrop") {
+            try ServiceTableTests.recording(.core) { host in
+                ServiceTableTests.answersOnly = false
+                let service = try require(host.fileService, "Missing file service."), files = FilesInFlight()
+                service.inFlight = files
+                host.quitWait = QuitWait(for: files, ask: nil)
+                var replies: [Bool] = []
+                host.replyToTermination = { replies.append($0) }
+                host.root.listeners["drop"] = (handler: 7, kind: 2, policies: 0)
+                let gate = DispatchSemaphore(value: 0)
+                host.deliverFiles({ gate.wait(); return ["host/tests/corpus/todos-declarations.bin"] }, type: "drop", at: host.root)
+                try check(host.shouldTerminate(keyWindow: nil) == .terminateLater && host.canTurn(), "Quit did not wait for a drop.")
+                gate.signal()
+                try MainLoop.wait { !replies.isEmpty }
+                var calls = [EngineStubCall](repeating: ROC_TEST_ASK, count: 32)
+                let count = roc_test_engine_calls(&calls, calls.count)
+                try check(calls.prefix(count).contains(ROC_TEST_HANDLES) && replies == [true], "The app quit before it had the drop.")
+            }
+        },
+        Case("WindowOwnershipModelTests.aStuckDropCanBeGivenUp") {
+            try ServiceTableTests.recording(.core) { host in
+                let service = try require(host.fileService, "Missing file service."), files = FilesInFlight()
+                let timer = FileJobTests.Timer()
+                service.inFlight = files
+                host.quitWait = QuitWait(for: files, later: timer.later) { _, answered in QuitAtOnce(answered) }
+                var replies: [Bool] = []
+                host.replyToTermination = { replies.append($0) }
+                host.apply([0, 25, 1] + declaredWindow())
+                let gate = DispatchSemaphore(value: 0)
+                host.deliverFiles({ gate.wait(); return [] }, type: "drop", at: host.root)
+                defer { gate.signal() }
+                try check(host.shouldTerminate(keyWindow: nil) == .terminateLater, "Quit did not wait for a drop.")
+                for _ in 0..<2 {
+                    try MainLoop.wait { timer.isSet }
+                    try timer.fire()
+                }
+                // The guard asks next. The app decides nothing, so the quit ends as usual.
+                try MainLoop.wait { !replies.isEmpty }
+                try check(replies == [false] && service.openSelections == 1, "A drop that was given up still held the quit.")
             }
         },
         Case("WindowOwnershipModelTests.guardedQuitRoutesToEditedWindowTest") {
@@ -945,6 +986,16 @@ enum WindowOwnershipModelTests {
 
     private static func appCommand(_ command: WindowLifecycle.Command) -> [UInt8] {
         ServiceTableTests.command(command.rawValue, body: [])
+    }
+
+    /// An alert whose reader quits anyway.
+    private final class QuitAtOnce: QuitAlert {
+        init(_ answered: @escaping @MainActor (QuitNotice.Choice?) -> Void) {
+            MainActorHop.post { answered(.quitAnyway) }
+        }
+
+        func update(_ notice: QuitNotice) {}
+        func end() {}
     }
 
     @MainActor private final class ButtonAction: NSObject {

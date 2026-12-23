@@ -70,10 +70,11 @@ Other listed kinds are reserved, and unlisted kinds are free.
 | 53–58 | `create_dir, write_bytes, write_file, copy_file, rename_file, delete_file`, respectively.
 | 60 | `pick_folder`.
 | 61, 62, 63 | Active requests. Store a file, open a stored file and remove one, respectively (`Files`).
+| 65 | Active request. Save a file where the user chooses (`Files.save_file`).
 | 102, 103 | Active commands. Local storage set and remove, respectively.
 | 104, 105 | Active commands. Session storage set and remove, respectively.
 | 106 | Retired. Former `Engine.title` command.
-| 107 | Active command. File save.
+| 107 | Retired. Former `File.save` command.
 | 184 | `Worker.stream`.
 | 200–207 | 200 `trash_file`, 201 `replace_file`, 202 `drag_out`, 203 `quick_look`, 204 `open_asset`, 205–207 file bookmarks.
 | 208–230, 234–299 | Desktop, windows, printing and menus. Includes 216–219 print, 234–237 login item, 241 `Canvas.copy_picture` and 261–265 additional clipboard operations.
@@ -120,7 +121,8 @@ listed tags are reserved, and unlisted tags are free.
 | 31 | Active. Environment snapshot.
 | 32–33 | `quick_look`.
 | 34–39 | File and folder bookmarks.
-| 40, 41 | Active. A stored file was written or removed, and a stored file with its handle, respectively.
+| 40, 41 | Active. A stored file was written or removed, and a stored or saved file with its handle, respectively.
+| 42 | Active. The user cancelled a save.
 | 81–83 | Allocated. Environment snapshot failures. `Environment` decodes unsampled fact, timeout and refusal, respectively.
 | 84 | Allocated. Clock unavailable. `HostEffects` decodes this tag.
 | 192 | `Worker.stream` update.

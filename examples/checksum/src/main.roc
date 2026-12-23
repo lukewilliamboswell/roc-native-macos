@@ -180,7 +180,7 @@ view = || {
 						Ok(file) => [
 							cells.reporting.set(Engine.outbox({})),
 							cells.saving.update(|box| box.post(file)),
-							cells.message.set("Prepared Checksums.csv."),
+							cells.message.set(""),
 						]
 						Err(_) => [cells.reporting.set(Engine.outbox({})), cells.message.set("Could not prepare the report, so try saving fewer files.")]
 					},
@@ -189,14 +189,28 @@ view = || {
 			# tag::save-report[]
 			Engine.on_post(
 				cells.saving.signal(),
-				|file| [Engine.command(File.save(file, {})), Engine.again({})],
-				# Drop the outbox's reference once the command has been issued.
-				Engine.react(|_, _| [cells.saving.set(Engine.outbox({}))]),
+				|file| [Files.save_file(file, { suggested_name: file.name() })],
+				# The outbox lets the report go once the panel has its answer.
+				Engine.react(|_, answer| [cells.saving.set(Engine.outbox({}))].concat(report_saved(answer))),
 			),
 			# end::save-report[]
 		],
 	)
 }
+
+## Say whether the report was saved, and what to do if it was not. The user
+## who cancels knows that, so the app stays quiet.
+# tag::report-saved[]
+report_saved : Try(Files.SaveResult, Files.SaveError) -> List(Engine.Write(_))
+report_saved = |answer| match answer {
+	Ok(Saved(file)) => [cells.message.set("Saved ${file.name()}.")]
+	Ok(Canceled) => []
+	Err(DiskFull) => [cells.message.set("The disk is full, so the report was not saved. Free some space and try again.")]
+	Err(AccessDenied) => [cells.message.set("Checksum may not write there, so the report was not saved. Choose another folder.")]
+	Err(_) => [cells.message.set("The report could not be written there. Try again or choose another folder.")]
+}
+
+# end::report-saved[]
 
 ## Expose messages as readable text, without relying on a colour.
 notice : Signal(ctx, Str) -> Elem(ctx)

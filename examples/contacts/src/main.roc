@@ -720,7 +720,11 @@ effect_sites = |contacts| [
 		},
 		Engine.react(|_, answer| exported(answer)),
 	),
-	Engine.on_post(cells.saving.signal(), |file| [Engine.command(File.save(file, {}))], Engine.ignore({})),
+	Engine.on_post(
+		cells.saving.signal(),
+		|file| [Files.save_file(file, { suggested_name: file.name() })],
+		Engine.react(|_, answer| saved(answer)),
+	),
 ]
 
 # end::contact-worker-sites[]
@@ -853,8 +857,18 @@ request_export = |kind| [cells.exporting.update(|box| box.post(kind)), cells.not
 ## Hand a built file to the page's save queue or show the build failure.
 exported : Try(File, Str) -> List(Engine.Write(_))
 exported = |answer| match answer {
-	Ok(file) => [cells.saving.update(|box| box.post(file)), cells.notice.set("Prepared ${file.name()}.")]
+	Ok(file) => [cells.saving.update(|box| box.post(file)), cells.notice.set("")]
 	Err(message) => [cells.notice.set(message)]
+}
+
+## Say whether the user's file was saved, and what to do if it was not.
+saved : Try(Files.SaveResult, Files.SaveError) -> List(Engine.Write(_))
+saved = |answer| match answer {
+	Ok(Saved(file)) => [cells.notice.set("Exported ${file.name()}.")]
+	Ok(Canceled) => []
+	Err(DiskFull) => [cells.notice.set("The disk is full, so the contacts were not exported. Free some space and try again.")]
+	Err(AccessDenied) => [cells.notice.set("Contacts may not write there, so nothing was exported. Choose another folder.")]
+	Err(_) => [cells.notice.set("The contacts could not be written there. Try again or choose another folder.")]
 }
 
 ## The bundled directory has 200 contacts with unique email addresses.

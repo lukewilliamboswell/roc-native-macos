@@ -240,9 +240,8 @@ include::../examples/starter/src/Editor.roc[tag=preset-close-alert]
   `Engine.command(App.cancel_quit())`. The same command is safe to send
   when the user requested a window close.
 
-When the host begins an asynchronous file save or save panel from the
-Save handler, it keeps the quit pending. Send `App.quit_now()` when the
-save succeeds. If the save fails or the user cancels it, send
+While a `Files.save_file` from the Save handler has no answer yet, the quit
+stays pending. Send `App.quit_now()` when it answers `Saved`. If the save fails or the user cancels it, send
 `App.cancel_quit()` and keep the draft. macOS can then wait for the save
 to finish during Quit or logout.
 

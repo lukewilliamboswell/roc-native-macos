@@ -325,11 +325,10 @@ any other failure to flush is an error. A key's
 bytes outside `a-z 0-9 . _ -` are escaped, so a key is never a path and case
 counts on every volume. A store holds a shared lock on
 the folder. The first one of a launch that can lock the folder alone removes
-what an interrupted store left. The object belongs to the process: a reload keeps it.
-Once the app is certain to end, no waiting job starts, `StoredFiles.finish`
-refuses new operations, and `applicationShouldTerminate` answers
-`terminateLater` until those accepted before have ended. Refusing is what makes
-the wait end while a job goes on storing.
+what an interrupted store left. The object belongs to the process: a reload keeps it,
+and quitting waits for it as for a save. Once the app is certain to end, no waiting
+job starts and `StoredFiles.close` refuses new operations. The last wait is then for
+those accepted before, and it ends although a job would go on storing.
 A job waits for its operation on a `zl_event`
 (<<worker-waits,Jobs that wait>>), so it holds no thread.
 URLs:: `object_url` is a `file://` URL of the file, which an AppKit view can
@@ -339,12 +338,28 @@ more. `FileEntry.currentPath` asks the open file where it is with `F_GETPATH`
 on the file queue, and the audio player opens a loaded file in the same
 places as a read; the browser's limit of 16
 ranges per handle does not apply.
-Saves:: For `File.save`, the handle is resolved while the batch is
-applied, then after it an `NSSavePanel` sheet opens with the suggested name
-(one at a time), and the range is copied off the main thread. As in the
-browser, Roc learns nothing of the outcome; it is reported on stderr. A save
-does not go through `FileJobs`, so on a volume that stops answering it holds a
-thread, and the app stays open after Quit until macOS gives up.
+Saves:: `Files.save_file` (65) resolves its handle while the batch is applied,
+and takes a handle for the file to be saved, so a page without room for it fails
+before the user is asked. An `NSSavePanel` sheet opens after the turn, one for
+each window at a time. Then `FileWriter.save` works in a `FileJobs` of its own,
+with one place and eight spares. It writes the file into the folder that macOS
+gives for this on the same volume (`itemReplacementDirectory`), flushes it to
+the disk, opens it, renames it over the chosen place and flushes the folder. So
+the chosen folder never shows part of a file, and a failure leaves the old one, unless only
+the flush of the folder failed. A
+whole file is cloned where the volume can.
+Quitting:: `FilesInFlight` counts the files on their way in this process: those
+that the user dropped or picked, open save panels, and files being stored or saved.
+`QuitWait` holds a quit until those that had begun have ended. Meanwhile the page
+takes turns, because its answers can still matter. After two seconds
+`NativeQuitAlert` tells the user, and after thirty without a step it adds
+that the disk does not respond. It never ends the app by itself. When a write failed, it
+asks whether to stay or to quit without the file, so an app whose disk is full can
+still quit. When the last window has closed, there is nothing to go back to, so it
+only says what failed. A save panel shows
+without an alert over it, and cancelling it takes the quit back too, also when it
+opened after the quit began. A driven run
+waits in the same way without an alert, and a failed write takes its quit back.
 
 Each read, digest, URL request or save carries one handle in the service
 envelope. The body describes the byte range and any parameters such as a

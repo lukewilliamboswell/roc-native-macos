@@ -7,7 +7,7 @@ import Synchronization
 @MainActor
 enum FileJobTests {
     /// A timer that a test fires by hand.
-    private final class Timer: Sendable {
+    final class Timer: Sendable {
         private let look = Mutex<(@Sendable () -> Void)?>(nil)
 
         var later: @Sendable (@escaping @Sendable () -> Void) -> Void {
@@ -90,14 +90,15 @@ enum FileJobTests {
             // Made first, so that it cannot take the address itself.
             let waiting = FileJob()
             let old = withdraw()
-            jobs.add(waiting) { _ in ran.withLock { $0.append(1) } }
-            // A new job at the address of the withdrawn one.
+            // A new job at the address of the withdrawn one, before anything
+            // else is made there.
             var others: [FileJob] = [], next = FileJob()
             while ObjectIdentifier(next) != old, others.count < 10_000 {
                 others.append(next)
                 next = FileJob()
             }
             try check(ObjectIdentifier(next) == old, "No job was made at the old address.")
+            jobs.add(waiting) { _ in ran.withLock { $0.append(1) } }
             jobs.add(next) { _ in
                 ran.withLock { $0.append(2) }
                 ended.signal()

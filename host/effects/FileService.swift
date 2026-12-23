@@ -12,9 +12,43 @@ enum FileOutcome: Sendable {
     case failed(UInt8)
 }
 
+/// A panel on screen, or a spec's stand-in for one.
+@MainActor
+protocol FilePanel: AnyObject {
+    /// Close it as the user's Cancel does.
+    func cancel(_ sender: Any?)
+}
+
+extension NSSavePanel: FilePanel {}
+
+/// Asks the user where a file goes. A spec's steps answer instead.
+@MainActor
+protocol SavePanels {
+    /// `chosen` runs once, with a path, or nil when the user cancels.
+    func ask(for name: String, over window: NSWindow, chosen: @escaping @MainActor (String?) -> Void) -> FilePanel
+}
+
+struct NativeSavePanels: SavePanels {
+    func ask(for name: String, over window: NSWindow, chosen: @escaping @MainActor (String?) -> Void) -> FilePanel {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = name
+        panel.beginSheetModal(for: window) { [weak panel] response in
+            guard response == .OK, let panel else { return chosen(nil) }
+            chosen((panel.url as NSURL?)?.path)
+        }
+        return panel
+    }
+}
+
+/// The place that a save keeps for its file in the page's table, so that a
+/// save which succeeds always has a handle to answer with.
+private final class SavedFilePlace: HostResource {
+    func close() {}
+}
+
 @MainActor
 package final class FileService: ServiceHandler {
-    package let kinds: [UInt16] = [11, 13, 14, 61, 62, 63, 107]
+    package let kinds: [UInt16] = [11, 13, 14, 61, 62, 63, 65]
     nonisolated static let chunk = 64 << 10
     nonisolated static let unreadable: UInt8 = 1, tooLarge: UInt8 = 2, unavailable: UInt8 = 3
     let queue = DispatchQueue(label: "roc-native-macos.files", qos: .userInitiated, attributes: .concurrent)
@@ -26,14 +60,29 @@ package final class FileService: ServiceHandler {
     /// The process's store. A test gives its own.
     lazy var storedFiles = StoredFiles.current
 
+    /// A save the user chose a place for finishes, whoever asked for it. One
+    /// that has stopped gives its place to the next.
+    nonisolated static let saving = FileJobs(
+        on: DispatchQueue(label: "roc-native-macos.files.saving", qos: .userInitiated, attributes: .concurrent), places: 1)
+
+    /// Where the user's answer to a save comes from, and where it goes.
+    var savePanels: any SavePanels = NativeSavePanels()
+    var saveDisk: any Disk = SystemDisk()
+    lazy var saving = Self.saving
+    var inFlight = FilesInFlight.current
+
     private struct Save {
+        let request: ServiceRequest
         let entry: FileEntry
         let start: UInt64
         let length: UInt64
         let name: String
-        let observation: EffectObservation?
+        /// Its place in the page's table.
+        let handle: UnsafeMutableRawPointer
+        /// The question to the user, among the files in flight.
+        let asked: UInt64
         let owner: ServiceWindow
-        let work: RequestWork?
+        var shown: (panel: any FilePanel, over: WindowHost)?
     }
 
     private let context: ServiceContext
@@ -51,22 +100,23 @@ package final class FileService: ServiceHandler {
     }
     private var activeReads: [UInt32: Read?] = [:]
     /// Selections being opened, each with the window it goes to.
-    private var selections: [(job: FileJob, owner: ObjectIdentifier, end: () -> Void)] = []
-    private var saves: [Save] = []
-    private var activeWrites = 0
+    private var selections: [(job: FileJob, owner: ObjectIdentifier, given: GivenFiles, end: () -> Void)] = []
+    /// Every save that has not been answered, and the order in which those
+    /// without a panel were asked.
+    private var saves: [UInt32: Save] = [:]
+    private var waitingSaves: [UInt32] = []
     private var activeStores = 0
     /// Work a held Quit waits for: the page may be storing its file before
     /// it lets the app go.
-    var hasSaveWork: Bool { !saves.isEmpty || activeWrites != 0 || activeStores != 0 || panels.contains { $0.saves } }
-    private var saveObservations: [Int64: (observation: EffectObservation, work: RequestWork?)] = [:]
+    var hasSaveWork: Bool { !saves.isEmpty || activeStores != 0 }
     /// Files opened for selections since the last `takeWork`.
     private var opens: Int64 = 0
     /// The panels on screen, at most one for each window.
-    private var panels: [(panel: NSSavePanel, owner: ObjectIdentifier, saves: Bool)] = []
+    private var panels: [(panel: any FilePanel, owner: ObjectIdentifier)] = []
     #if HOST_TEST
     var permitOpenPanel: (() -> Bool)?
     var didShowOpenPanel: ((NSOpenPanel) -> Void)?
-    var didShowSavePanel: ((NSSavePanel) -> Void)?
+    var didShowSavePanel: ((any FilePanel) -> Void)?
     #endif
     private var closed = false
     #if HOST_TEST
@@ -84,7 +134,7 @@ package final class FileService: ServiceHandler {
     package var jobsInFlight: Int { activeReads.count }
 
     package func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
-        guard kind != 107 else { fatal("effect kind \(Int(kind)) is not supported by this host") }
+        if kind == 65 { return startSave(id: id, progressMS: progressMS, handles: handles, &r) }
         if kind >= 61, kind <= 63 { return startStored(id: id, kind: kind, progressMS: progressMS, handles: handles, &r) }
         guard handles.count == 1, progressMS == 0 else { fatal("a file request expects one handle and no progress") }
         guard let request = context.requests[id]?.request else { return }
@@ -135,7 +185,10 @@ package final class FileService: ServiceHandler {
         }
         storedFiles.submit(operation, key, observing: observation, counting: work) { [weak self] outcome, timing in
             MainActorFIFO.shared.post {
-                defer { claim.finish() }
+                defer {
+                    work?.recordLate()
+                    claim.finish()
+                }
                 work?.count(.mainWake)
                 guard let self else { return }
                 self.activeStores -= 1
@@ -216,7 +269,8 @@ package final class FileService: ServiceHandler {
     }
 
     package func cancel(_ id: UInt32) -> Bool {
-        guard let read = activeReads.removeValue(forKey: id) else { return false }
+        let saved = cancelSave(id)
+        guard let read = activeReads.removeValue(forKey: id) else { return saved }
         read?.cancel()
         return true
     }
@@ -231,11 +285,14 @@ package final class FileService: ServiceHandler {
 
     /// `end` runs once: when the files arrive, or at once when the window or
     /// the page goes.
-    func beginSelection(for owner: WindowHost, end: @escaping () -> Void) -> FileJob {
-        let job = FileJob()
-        selections.append((job, ObjectIdentifier(owner), end))
-        return job
+    func beginSelection(for owner: WindowHost, end: @escaping () -> Void) -> (FileJob, GivenFiles) {
+        let job = FileJob(), given = GivenFiles(in: inFlight, job)
+        selections.append((job, ObjectIdentifier(owner), given, end))
+        return (job, given)
     }
+
+    /// The selections still being opened. Each counts as posted work.
+    var openSelections: Int { selections.count }
 
     /// The end of a selection that nobody cancelled.
     func takeSelection(_ job: FileJob) -> (() -> Void)? {
@@ -248,6 +305,8 @@ package final class FileService: ServiceHandler {
         selections.removeAll { owner == nil || $0.owner == owner }
         for selection in cancelled {
             _ = opening.cancel(selection.job)
+            // Its call to the system can take for ever.
+            selection.given.end()
             selection.end()
         }
     }
@@ -266,7 +325,7 @@ package final class FileService: ServiceHandler {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = true
-        panels.append((panel, ObjectIdentifier(owner), saves: false))
+        panels.append((panel, ObjectIdentifier(owner)))
         owner.beginFocusSheet(opener: opener)
         panel.beginSheetModal(for: owner.window) { [weak self, weak panel, weak owner] response in
             guard let self, let panel, self.takePanel(panel) else { return }
@@ -281,59 +340,61 @@ package final class FileService: ServiceHandler {
         #endif
     }
 
-    package func command(kind: UInt16, handles: [UInt64], _ r: inout Reader, observation: EffectObservation?) {
-        guard kind == 107 else { fatal("service command kind \(Int(kind)) is not supported by this host") }
-        guard handles.count == 1 else { fatal("a file save expects one handle") }
+    // MARK: Saves
+
+    private func startSave(id: UInt32, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
+        guard handles.count == 1, progressMS == 0 else { fatal("a file save expects one handle and no progress") }
+        guard let request = context.requests[id]?.request else { return }
+        let entry = context.resolve(handles[0])
         let start = r.u64(), length = r.u64(), name = r.str()
+        guard !name.isEmpty, name != ".", name != "..", name.utf8.count <= 255,
+              !name.utf8.contains(where: { $0 == UInt8(ascii: "/") || $0 == UInt8(ascii: ":") || $0 == 0 }) else {
+            fatal("contract: a save was sent a name that is not a file name")
+        }
+        guard let handle = context.pageHandles.mint(SavedFilePlace(), as: .file) else {
+            return replyLater(request, .failed(StoredFiles.Failure.tooManyHandles.status))
+        }
         let owner = window.owner?.host?.eventWindow ?? window.owner
-        let work = context.requests.countedWork(for: observation)
-        saves.append(Save(entry: context.resolve(handles[0]), start: start, length: length, name: name,
-                          observation: observation, owner: ServiceWindow(owner), work: work))
-        if let observation { saveObservations[observation.token.key] = (observation, work) }
-        context.post(for: work) { [weak self] in self?.nextSave() }
+        saves[id] = Save(request: request, entry: entry, start: start, length: length, name: name,
+                         handle: handle, asked: inFlight.begin(.asked(name)), owner: ServiceWindow(owner))
+        waitingSaves.append(id)
+        // The panel opens after the turn, which may be closing a sheet.
+        context.post(for: context.requests[id]?.work) { [weak self] in self?.nextSave() }
     }
 
+    /// Show the panel of each save whose window has none.
     private func nextSave() {
         guard !closed else { return }
         var next = 0
-        while next < saves.count {
+        while next < waitingSaves.count {
+            let id = waitingSaves[next]
+            guard let save = saves[id] else { waitingSaves.remove(at: next); continue }
+            guard let owner = panelWindow(for: save), let host = owner.host, !host.turnQueue.retired else {
+                waitingSaves.remove(at: next)
+                finish(save, .failed(Self.unavailable))
+                continue
+            }
             // A save waits for the panel its window is showing.
-            if let owner = panelWindow(for: saves[next]), hasPanel(owner) {
+            if hasPanel(owner) {
                 next += 1
                 continue
             }
-            let save = saves.remove(at: next)
-            switch Settings.current.saves {
-            case .directory(let dir):
-                write(save, to: dir + "/" + save.name)
-            case .skipped:
-                takeSaveObservation(save.observation)?.step(.cancelEffect, outcome: .cancelled)
-                context.say("save \(save.name): skipped (spec run without ROC_SAVE_DIR)")
-            case .panel:
-                guard let owner = panelWindow(for: save), let host = owner.host, !host.turnQueue.retired, host.specSteps == nil else {
-                    takeSaveObservation(save.observation)?.step(.cancelEffect, outcome: .cancelled)
-                    continue
+            waitingSaves.remove(at: next)
+            let request = save.request
+            owner.beginFocusSheet()
+            let panel = savePanels.ask(for: save.name, over: owner.window) { [weak self, weak owner] path in
+                guard let self, self.takePanel(of: request) else { return }
+                owner?.endFocusSheet()
+                if let save = self.saves[request.id], save.request == request {
+                    if let path { self.write(save, to: path) } else { self.finish(save, .cancelled) }
                 }
-                let panel = NSSavePanel()
-                panel.nameFieldStringValue = save.name
-                panels.append((panel, ObjectIdentifier(owner), saves: true))
-                owner.beginFocusSheet()
-                panel.beginSheetModal(for: owner.window) { [weak self, weak panel, weak owner] response in
-                    guard let self, let panel, self.takePanel(panel) else { return }
-                    owner?.endFocusSheet()
-                    if response != .OK {
-                        self.takeSaveObservation(save.observation)?.step(.cancelEffect, outcome: .cancelled)
-                    } else if let path = (panel.url as NSURL?)?.path {
-                        self.write(save, to: path)
-                    } else {
-                        self.takeSaveObservation(save.observation)?.step(.complete, outcome: .failed)
-                    }
-                    self.context.post { [weak self] in self?.nextSave() }
-                }
-                #if HOST_TEST
-                didShowSavePanel?(panel)
-                #endif
+                self.context.post { [weak self] in self?.nextSave() }
             }
+            saves[id]?.shown = (panel, owner)
+            panels.append((panel, ObjectIdentifier(owner)))
+            #if HOST_TEST
+            didShowSavePanel?(panel)
+            #endif
         }
     }
 
@@ -341,47 +402,100 @@ package final class FileService: ServiceHandler {
         save.owner.owner?.host != nil ? save.owner.owner : window.owner
     }
 
-    private func hasPanel(_ owner: WindowHost) -> Bool { panels.contains { $0.owner == ObjectIdentifier(owner) } }
+    /// Whether a file panel covers the window.
+    func hasPanel(_ owner: WindowHost) -> Bool { panels.contains { $0.owner == ObjectIdentifier(owner) } }
 
     /// Whether the panel was still on screen for this service.
-    private func takePanel(_ panel: NSSavePanel) -> Bool {
+    private func takePanel(_ panel: any FilePanel) -> Bool {
         guard let index = panels.firstIndex(where: { $0.panel === panel }) else { return false }
         panels.remove(at: index)
         return true
     }
 
-    private func takeSaveObservation(_ observation: EffectObservation?) -> EffectObservation? {
-        guard let observation, let save = saveObservations.removeValue(forKey: observation.token.key) else { return nil }
-        save.work?.end()
-        return save.observation
+    private func takePanel(of request: ServiceRequest) -> Bool {
+        guard let save = saves[request.id], save.request == request, let shown = save.shown else { return false }
+        saves[request.id]?.shown = nil
+        return takePanel(shown.panel)
     }
 
-    private func write(_ save: Save, to destination: String) {
-        let observation = save.observation, work = save.work
+    private enum SaveOutcome: Sendable {
+        case saved(FileEntry)
+        case cancelled
+        case failed(UInt8)
+
+        var failure: UInt8? {
+            if case .failed(let reason) = self { return reason }
+            return nil
+        }
+
+        /// The answer without a file.
+        var answer: [UInt8] { failure.map { [13, $0] } ?? [42] }
+    }
+
+    /// The user chose a place, so the file is written even if the page stops
+    /// waiting for it, and Quit waits until it is there.
+    private func write(_ save: Save, to path: String) {
+        let request = save.request, entry = save.entry, start = save.start, length = save.length, disk = saveDisk
+        let observation = context.observe(request.id), work = context.requests[request.id]?.work
         observation?.step(.startWork)
-        let entry = save.entry, start = save.start, length = save.length
         let claim = context.requests.claimWork()
-        activeWrites += 1
-        queue.async { [weak self] in
+        let job = FileJob(counting: work), inFlight = inFlight
+        let written = inFlight.begin(.saved(save.name), job)
+        inFlight.end(save.asked)
+        saving.add(job) { [weak self] job in
             let timing = observation?.begin()
-            let problem = Self.copy(entry, start, length, to: destination, work)
-            let outcome: ObserveOutcome = problem == nil ? .ok : .failed
-            let result = timing?.finish(outcome)
-            MainActorHop.post {
-                defer { claim.finish() }
+            let outcome: SaveOutcome
+            do throws(FileWriter.Failure) { outcome = .saved(try FileWriter.save(entry, start, length, to: path, job, on: disk)) }
+            catch { outcome = .failed(error.saveStatus) }
+            let measured = timing?.finish(outcome.failure == nil ? .ok : .failed)
+            MainActorFIFO.shared.post {
                 work?.count(.mainWake)
-                guard let self else { return }
-                self.activeWrites -= 1
-                // Let any answer and sheet callback already posted by AppKit
-                // finish before the quit fallback observes an idle page.
-                self.context.post {}
-                if let command = self.takeSaveObservation(save.observation) {
-                    if let result { command.accept(result) }
-                    command.finish(outcome)
+                defer {
+                    work?.recordLate()
+                    claim.finish()
+                    // Quit hears of it after the page.
+                    inFlight.end(written, outcome.failure.map { .failed($0) } ?? .done)
                 }
-                self.context.say(problem.map { "save to \(destination) failed: \($0)" } ?? "saved \(destination) (\(length) bytes)")
+                guard let self else { return }
+                // Let the page settle after a dropped answer.
+                self.context.post {}
+                guard let save = self.saves[request.id], save.request == request else { return }
+                if let measured { observation?.accept(measured) }
+                self.finish(save, outcome)
             }
         }
+    }
+
+    private func finish(_ save: Save, _ outcome: SaveOutcome) {
+        saves[save.request.id] = nil
+        // No effect once the user has chosen a place.
+        switch outcome {
+        case .saved: break
+        case .cancelled: inFlight.end(save.asked, .cancelled)
+        case .failed(let reason): inFlight.end(save.asked, .failed(reason))
+        }
+        guard case .saved(let file) = outcome else {
+            context.pageHandles.releaseUnsent(save.handle)
+            return context.answer(save.request, outcome.answer, last: true)
+        }
+        context.pageHandles.update(RocBoxU64.value(of: save.handle), with: file, as: .file)
+        var body: [UInt8] = []
+        Wire.putU64(&body, file.size); Wire.putStr(&body, file.name); Wire.putStr(&body, file.mime)
+        context.answer(save.request, tag: 41, body, handles: [save.handle], last: true)
+    }
+
+    /// The page stopped waiting. A panel that nobody waits for closes.
+    private func cancelSave(_ id: UInt32) -> Bool {
+        guard let save = saves.removeValue(forKey: id) else { return false }
+        waitingSaves.removeAll { $0 == id }
+        inFlight.end(save.asked)
+        context.pageHandles.releaseUnsent(save.handle)
+        if let shown = save.shown, takePanel(shown.panel) {
+            shown.panel.cancel(nil)
+            shown.over.endFocusSheet()
+            context.post { [weak self] in self?.nextSave() }
+        }
+        return true
     }
 
     /// Stop what only this window was waiting for: its panels, and the
@@ -390,7 +504,7 @@ package final class FileService: ServiceHandler {
         cancelSelections(of: ObjectIdentifier(owner))
         // A completion can start the next save immediately. Reparent
         // pending saves before AppKit completes the current panel.
-        for save in saves where save.owner.owner === owner { save.owner.owner = nil }
+        for id in waitingSaves where saves[id]?.owner.owner === owner { saves[id]?.owner.owner = nil }
         for shown in panels where shown.owner == ObjectIdentifier(owner) { shown.panel.cancel(nil) }
     }
 
@@ -399,15 +513,15 @@ package final class FileService: ServiceHandler {
         for read in activeReads.values { read?.cancel() }
         activeReads.removeAll()
         cancelSelections()
-        for save in saveObservations.values {
-            save.work?.end()
-            save.observation.step(.teardownEffects, outcome: .cancelled)
+        for save in saves.values {
+            context.pageHandles.releaseUnsent(save.handle)
+            inFlight.end(save.asked)
         }
-        saveObservations.removeAll()
         saves.removeAll()
+        waitingSaves.removeAll()
         let shown = panels
         panels = []
-        for (panel, _, _) in shown { panel.cancel(nil) }
+        for (panel, _) in shown { panel.cancel(nil) }
     }
 }
 
@@ -481,25 +595,5 @@ extension FileService {
         case .cancelled: return nil
         case .unreadable: return .failed(unreadable)
         }
-    }
-
-    /// Write the range to `destination`, replacing it, and return why it was
-    /// not written. A source that has changed leaves the destination as it
-    /// was. Opening the source's own file for writing would empty it, so the
-    /// whole file is already saved there and a part of it is refused.
-    nonisolated static func copy(_ entry: FileEntry, _ start: UInt64, _ len: UInt64, to destination: String, _ work: RequestWork? = nil) -> String? {
-        guard start <= entry.size, len <= entry.size - start, entry.isUnchanged else { return "the file changed or cannot be read" }
-        if entry.isFile(at: destination) {
-            return start == 0 && len == entry.size ? nil : "a part of a file cannot replace that file"
-        }
-        guard let out = fopen(destination, "wb") else { return "the destination cannot be written" }
-        work?.count(.fileOpen)
-        var failed = false
-        let progress = chunks(entry, start, len, nil, counting: work) { bytes in
-            if !failed, fwrite(bytes.baseAddress, 1, bytes.count, out) != bytes.count { failed = true }
-        }
-        if fclose(out) != 0 { failed = true }
-        if failed { return "the destination cannot be written" }
-        return progress.isDone ? nil : "the file changed or cannot be read"
     }
 }

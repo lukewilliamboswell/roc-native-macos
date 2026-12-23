@@ -14,7 +14,7 @@ import Synchronization
 /// one, whole. The page and the worker jobs ask in the same way.
 ///
 /// It belongs to the process. A reload keeps it, and quitting waits for it
-/// (`finish`).
+/// (`FilesInFlight`).
 package final class StoredFiles: Sendable {
     /// Why an operation failed. Kinds 61 to 63 answer these after tag 13,
     /// and the job calls return them.
@@ -63,6 +63,7 @@ package final class StoredFiles: Sendable {
     /// Renames, removes, opens and flushes in the app's own folder. No source
     /// that is slow or gone holds it up.
     private let placing = DispatchQueue(label: "roc-native-macos.stored-files", qos: .userInitiated)
+    private let inFlight: FilesInFlight
     private let state = Mutex(State())
 
     private struct Operation {
@@ -73,6 +74,8 @@ package final class StoredFiles: Sendable {
         let job: FileJob
         let observation: EffectObservation?
         let then: @Sendable (Answer, EffectJob.Result?) -> Void
+        /// Its number in `FilesInFlight`.
+        let flight: UInt64
         /// A store's whole copy, not yet in place.
         var part: Part?
         /// The work as a recording sees it, from its first part on.
@@ -90,16 +93,14 @@ package final class StoredFiles: Sendable {
         var operations: [UInt64: Operation] = [:]
         var orders: [String: StoreOrder] = [:]
         var last: UInt64 = 0
-        /// The operations whose answer is being given.
-        var answering = 0
         /// The process is ending, so it accepts nothing more.
         var closed = false
-        var idle: (@MainActor @Sendable () -> Void)?
         var swept = false
         var disk: any Disk = SystemDisk()
     }
 
-    init(at place: (path: String, temporary: Bool)) {
+    init(at place: (path: String, temporary: Bool), counting inFlight: FilesInFlight = .current) {
+        self.inFlight = inFlight
         directory = place.path
         removedAtExit = place.temporary
     }
@@ -139,17 +140,19 @@ package final class StoredFiles: Sendable {
 
     /// Ask for an operation. It goes on even if whoever asked has gone. `then`
     /// runs once, on a queue of the host or right here.
-    package func submit(_ request: Request, _ key: String, observing observation: EffectObservation? = nil, counting work: RequestWork? = nil,
+    package func submit(_ request: Request, _ key: String, byJob: Bool = false,
+                        observing observation: EffectObservation? = nil, counting work: RequestWork? = nil,
                         then: @escaping @Sendable (Answer, EffectJob.Result?) -> Void) {
         let name: String
         do throws(Failure) { name = try Self.fileName(key) } catch {
             return then(.failed(error), observation?.begin()?.finish(.failed))
         }
-        let operation = Operation(name: name, key: key, request: request, job: FileJob(counting: work), observation: observation, then: then)
+        let job = FileJob(counting: work)
         let id: UInt64? = state.withLock { state in
             guard !state.closed else { return nil }
             state.last += 1
-            state.operations[state.last] = operation
+            state.operations[state.last] = Operation(name: name, key: key, request: request, job: job, observation: observation, then: then,
+                                                     flight: inFlight.begin(byJob ? .storedByJob : .stored, job))
             let kind: StoreOrder.Kind = switch request {
             case .store: .store
             case .read: .read
@@ -160,26 +163,30 @@ package final class StoredFiles: Sendable {
         }
         guard let id else { return then(.failed(.unavailable), observation?.begin()?.finish(.failed)) }
         if case .store(let entry, let start, let len) = request {
-            copies.add(operation.job) { [self] job in write(id, name, entry, start, len, job, observation) }
+            copies.add(job) { [self] job in write(id, name, entry, start, len, job) }
         }
         advance(name)
     }
 
-    /// The process is ending. Refuse every new operation, and run `action`
-    /// once the accepted ones have ended. False when there are none, and then
-    /// `action` does not run.
-    @MainActor func finish(_ action: @escaping @MainActor @Sendable () -> Void) -> Bool {
+    /// The process is ending. Refuse every new operation. The accepted ones
+    /// go on, and `FilesInFlight` has them.
+    func close() { state.withLock { $0.closed = true } }
+
+    /// A part of the operation's work starts on this thread. The first is its
+    /// start in the recording, noted before anyone else can end it, so that a
+    /// start always has its result.
+    private func begin(_ id: UInt64) -> EffectJob? {
         state.withLock { state in
-            state.closed = true
-            if state.operations.isEmpty, state.answering == 0 { return false }
-            state.idle = action
-            return true
+            guard let operation = state.operations[id] else { return nil }
+            if let began = operation.began { return EffectJob(began.token) }
+            let timing = operation.observation?.begin()
+            state.operations[id]?.began = timing
+            return timing
         }
     }
 
-    private func write(_ id: UInt64, _ name: String, _ entry: FileEntry, _ start: UInt64, _ len: UInt64, _ job: FileJob, _ observation: EffectObservation?) {
-        let timing = observation?.begin()
-        if let timing { state.withLock { $0.operations[id]?.began = timing } }
+    private func write(_ id: UInt64, _ name: String, _ entry: FileEntry, _ start: UInt64, _ len: UInt64, _ job: FileJob) {
+        let timing = begin(id)
         do throws(Failure) {
             let part = try copy(entry, start, len, job)
             timing?.pause()
@@ -213,8 +220,7 @@ package final class StoredFiles: Sendable {
     }
 
     private func place(_ id: UInt64, _ operation: Operation) {
-        let timing = operation.began.map { EffectJob($0.token) } ?? operation.observation?.begin()
-        if let timing, operation.began == nil { state.withLock { $0.operations[id]?.began = timing } }
+        let timing = begin(id)
         var answer: Answer, placed = false
         switch operation.request {
         case .read:
@@ -238,29 +244,25 @@ package final class StoredFiles: Sendable {
         self.answer(older, answer)
     }
 
-    /// Take operations out. They count as answering until they were answered.
+    /// Take operations out, to be answered.
     private static func end(_ ids: [UInt64], _ name: String, _ state: inout State) -> [Operation] {
         if state.orders[name]?.operations.isEmpty == true { state.orders[name] = nil }
-        let ended = ids.compactMap { state.operations.removeValue(forKey: $0) }
-        state.answering += ended.count
-        return ended
+        return ids.compactMap { state.operations.removeValue(forKey: $0) }
     }
 
     private func answer(_ operations: [Operation], _ answer: Answer) {
-        guard !operations.isEmpty else { return }
         for operation in operations {
             // One that was overtaken in the queue never began.
             let timing = operation.began ?? operation.observation?.begin()
             operation.then(answer, timing.map { EffectJob.end($0.token, answer.status == 0 ? .ok : .failed) })
+            operation.job.work?.recordLate()
+            // Only a file that was not stored is lost.
+            if case .store = operation.request, answer.status != 0 {
+                inFlight.end(operation.flight, .failed(answer.status))
+            } else {
+                inFlight.end(operation.flight)
+            }
         }
-        let idle = state.withLock { state in
-            state.answering -= operations.count
-            guard state.operations.isEmpty, state.answering == 0 else { return (@MainActor @Sendable () -> Void)?.none }
-            defer { state.idle = nil }
-            return state.idle
-        }
-        // After the answers, and outside their pass.
-        if let idle { MainActorFIFO.shared.post { MainActorHop.post(idle) } }
     }
 
     // MARK: The work, on the caller's thread
@@ -297,7 +299,7 @@ package final class StoredFiles: Sendable {
             try FileWriter.write(part.name, in: part.folder, mode: 0o600, entry, start, len, job, on: disk)
             return part
         } catch {
-            close(part.folder)
+            Darwin.close(part.folder)
             throw Self.failure(error)
         }
     }
@@ -306,11 +308,11 @@ package final class StoredFiles: Sendable {
     /// when it may not last because the folder could not be flushed.
     private func put(_ part: Part, _ name: String) -> (placed: Bool, answer: Answer) {
         let disk = disk
-        do throws(FileWriter.Failure) { try disk.rename(part.name, to: name, in: part.folder) } catch {
+        do throws(FileWriter.Failure) { try disk.rename(part.name, in: part.folder, to: name, in: part.folder) } catch {
             discard(part)
             return (false, .failed(Self.failure(error)))
         }
-        defer { close(part.folder) }
+        defer { Darwin.close(part.folder) }
         do throws(FileWriter.Failure) { try disk.flush(part.folder, ".") } catch { return (true, .failed(Self.failure(error))) }
         return (true, .done)
     }
@@ -318,7 +320,7 @@ package final class StoredFiles: Sendable {
     private func take(_ name: String) -> (placed: Bool, answer: Answer) {
         let disk = disk, folder = roc_directory_open(directory)
         if folder < 0 { return __error().pointee == ENOENT ? (true, .done) : (false, .failed(.unavailable)) }
-        defer { close(folder) }
+        defer { Darwin.close(folder) }
         do throws(FileWriter.Failure) { try disk.remove(name, in: folder) } catch {
             guard case .system(ENOENT) = error else { return (false, .failed(.unavailable)) }
         }
@@ -329,7 +331,7 @@ package final class StoredFiles: Sendable {
 
     private func discard(_ part: Part) {
         unlinkat(part.folder, part.name, 0)
-        close(part.folder)
+        Darwin.close(part.folder)
     }
 
     /// Make the directory and open it with a shared lock, which holds until
@@ -342,7 +344,7 @@ package final class StoredFiles: Sendable {
         if !state.withLock({ $0.swept }) {
             let alone = roc_directory_open_alone(directory)
             if alone >= 0 {
-                defer { close(alone) }
+                defer { Darwin.close(alone) }
                 for name in (try? FileManager.default.contentsOfDirectory(atPath: directory)) ?? [] where name.hasPrefix(Self.part) {
                     unlinkat(alone, name, 0)
                 }
@@ -372,7 +374,7 @@ package final class StoredFiles: Sendable {
         }
         let holder = roc_directory_open(parent)
         guard holder >= 0 else { throw .system(__error().pointee) }
-        defer { close(holder) }
+        defer { Darwin.close(holder) }
         try disk.flush(holder, parent)
     }
 
@@ -380,7 +382,7 @@ package final class StoredFiles: Sendable {
     private static let part = ".part-"
 
     /// A name that no other part has, in this process or another.
-    private static func newPart() -> String {
+    static func newPart() -> String {
         var random: UInt64 = 0
         arc4random_buf(&random, 8)
         return "\(part)\(random)"

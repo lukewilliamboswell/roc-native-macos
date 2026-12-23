@@ -1,6 +1,7 @@
 app [grants, main] { pf: platform "../../../../platform/main.roc" }
 
 import pf.Engine exposing [Elem, File, Signal]
+import pf.Files
 import pf.Grants
 import pf.Ui
 
@@ -28,6 +29,7 @@ store = Engine.store(
 		url: Engine.cell(""),
 		save: Engine.cell(NotYet),
 		opened: Engine.cell(Engine.outbox({})),
+		saved: Engine.cell(""),
 	}.Engine.Cells,
 )
 
@@ -41,6 +43,7 @@ cells : {
 	url : Engine.Cell(_, Str),
 	save : Engine.Cell(_, [NotYet, Save(File, U64)]),
 	opened : Engine.Cell(_, Engine.Outbox({})),
+	saved : Engine.Cell(_, Str),
 }
 cells = store.cells()
 
@@ -149,6 +152,7 @@ view = || {
 							detail("SHA-256", cells.digest.signal()),
 							detail("Starts", cells.preview.signal()),
 							detail("URL", cells.url.signal()),
+							Engine.when(cells.saved.signal().map(Str.is_empty), || Ui.empty(), || Ui.text(cells.saved.signal(), theme.caption)),
 						],
 					),
 				),
@@ -204,10 +208,16 @@ view = || {
 			Engine.watch_changes(
 				cells.save.signal(),
 				|s| match s {
-					Save(f, _) => [Engine.command(File.save(f, { name: Named("Copy of ${f.name()}") }))]
+					Save(f, _) => [Files.save_file(f, { suggested_name: "Copy of ${f.name()}" })]
 					NotYet => []
 				},
-				Engine.ignore({}),
+				Engine.react(
+					|_, result| match result {
+						Ok(Saved(f)) => [cells.saved.set("Saved ${f.name()}, ${size(f.size())}.")]
+						Ok(Canceled) => [cells.saved.set("Not saved.")]
+						Err(why) => [cells.saved.set("Not saved: ${Str.inspect(why)}.")]
+					},
+				),
 			),
 			# Only a request's own answer names its file, so after Clear each file
 			# stays open until its timer fires, the last file's first.

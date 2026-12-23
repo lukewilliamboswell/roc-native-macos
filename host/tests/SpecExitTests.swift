@@ -12,17 +12,19 @@ enum SpecExitTests {
     }
 
     /// Drive a spec to its exit, and judge what it wrote to standard output.
-    private static func exits(_ name: String, _ steps: String, _ judge: @escaping @MainActor ([String]) throws -> Void) -> Case {
+    private static func exits(_ name: String, _ steps: String, status: Int32 = 0,
+                              by exit: @escaping @MainActor (Host) throws -> Void = { $0.cleanSpecExit() },
+                              _ judge: @escaping @MainActor ([String]) throws -> Void) -> Case {
         Case("SpecExitTests.\(name)", process: .own { child in
             let path = output(of: name, from: getpid())
             defer { try? FileManager.default.removeItem(atPath: path) }
-            try child.checkPassed()
+            try check(!child.timedOut && child.reason == .exit && child.status == status, "The child ended with status \(child.status).\n\(child.errorText)")
             try judge(String(contentsOfFile: path, encoding: .utf8).split(separator: "\n").map(String.init))
         }) {
             guard freopen(output(of: name, from: getppid()), "w", stdout) != nil else { fatal("could not redirect standard output") }
             let host = HostSplitTests.makeHost()
             host.drive(SpecSteps(steps))
-            host.cleanSpecExit()
+            try exit(host)
         }
     }
 
@@ -43,6 +45,28 @@ enum SpecExitTests {
                       "The exit or the totals after it were lost: \(lines).")
             try check(lines.contains { $0.hasPrefix("|heap allocations ") } && lines.contains { $0.hasPrefix("|work ") },
                       "The totals had no counts: \(lines).")
+        },
+        // Its wait at the first request to quit came before this store began.
+        exits("theLastStoreEndsBeforeTheProcess", "roc-spec 1\n1\texpect-exit\n", by: { host in
+            let files = FilesInFlight()
+            host.quitWait = QuitWait(for: files, ask: nil)
+            let store = files.begin(.storedByJob)
+            host.cleanSpecExit()
+            host.emit("stored")
+            files.end(store)
+            try MainLoop.wait { false }
+        }) { lines in
+            try check(Array(lines.prefix(3)) == ["stored", "@1 obs", "|clean-exit"], "The process ended before its last store: \(lines).")
+        },
+        exits("aStoreThatNeverEndsIsNamed", "roc-spec 1\n1\texpect-exit\n", status: 1, by: { host in
+            let files = FilesInFlight()
+            host.quitWait = QuitWait(for: files, ask: nil)
+            _ = files.begin(.saved("a.csv"))
+            host.cleanSpecExit(limit: .milliseconds(10))
+            try MainLoop.wait { false }
+        }) { lines in
+            try check(lines.last?.hasPrefix("@1 fail the app did not end in time: ") == true && lines.last?.contains("“a.csv” is still being saved.") == true,
+                      "A quit that never ends did not say why: \(lines).")
         },
         exits("reportsNoExitBeforeOtherSteps", "roc-spec 1\n1\texpect-exit\n2\ttree\n") { lines in
             try check(lines.isEmpty, "An exit with steps left passed: \(lines).")

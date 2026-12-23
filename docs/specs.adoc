@@ -441,6 +441,9 @@ Check the question with the alert locator and each answer by its title.
 | `(rename-scratch "path" "new name")` | renames the copy, as the user might in Finder while the app holds it
 | `(rewrite-scratch "path" "text")` | replaces the copy's contents in place, as an editor that keeps the file does
 | `(fail-store "key" disk-full)` | makes every later `Files.store` of that key fail with `DiskFull`. Use `unavailable` for `Unavailable`, and `none` to let it work again
+| `(save-file-at "name")` | answers the save panel that `Files.save_file` opened: saves the file under that name in a temporary directory of this run. The app gets the file, or the reason that the disk refused it. Follow it with `(await-work)`
+| `(cancel-save-file)` | closes the save panel without saving, as its Cancel button does
+| `(fail-save-file disk-full)` | answers the save panel, and the disk then fails with `DiskFull`. Use `access-denied` for `AccessDenied` and `unavailable` for `Unavailable`
 | `(hover LOC)` | moves the pointer to the middle of the nearest `Ui.hover` at or around what LOC finds
 | `(move X Y)` | moves the pointer to that point of the active window's content, in points from its top-left corner
 | `(leave)` | moves the pointer out of whichever window or sheet it last entered
@@ -498,6 +501,7 @@ run. A spec ends after its last step, through the same teardown as quitting.
 | `(expect-media-subscriptions "QUERY" N)` | exactly `N` subscriptions to that declared query are active
 | `(expect-workers …)` | the worker pool's counts it names, such as `:answered 8`, are these
 | `(expect-handles :file N :database N :rows N)` | the page and its workers hold this many open files and builders, databases, or streams of a database's rows, together. Name at least one kind. A file counts until nothing in the app holds it any more, so a small drop shows that the app lets go of its files
+| `(expect-saved-text "name" "text")` | the file saved under that name holds this text, of at most 64 KiB
 | `(expect-stored-file "key" "path")` | the file stored under the key has the same bytes as the fixture
 | `(expect-no-stored-file "key")` | nothing is stored under the key
 | `(expect-dump (window …))` | exactly one document window is open and it matches this tree (xref:specs.adoc#dumps[Dumps])

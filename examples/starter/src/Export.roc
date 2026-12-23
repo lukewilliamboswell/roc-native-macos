@@ -10,7 +10,8 @@ import Store
 ##
 ## 1. Declare the task here and register it in `main.roc`.
 ## 2. Ask for a job from an effect site, as `Export.site` does.
-## 3. Turn the answer into writes in `Store`, then offer the file for saving.
+## 3. Turn the answer into writes in `Store`, then offer the file for saving
+##    and say how that went (`Export.saving`).
 ##
 ## For small imports, see the bounded read in `Editor.importing`.
 ## https://lukewilliamboswell.github.io/roc-native-macos/services.html#workers
@@ -51,15 +52,14 @@ Export := [].{
 			Engine.react(|_, answer| Store.exported(answer)),
 		)
 
-	## The site that offers each exported file to the save panel. Every post
-	## is a new value, so each export saves. A scripted run skips the panel
-	## unless `ROC_SAVE_DIR` is set.
+	## The site that offers each exported file to the save panel, and says
+	## whether it was saved. Every post is a new value, so each export saves.
 	saving : () -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	saving = ||
 		Engine.on_post(
 			Store.cells.presets.saving.signal(),
-			|file| [Engine.command(File.save(file, {}))],
-			Engine.ignore({}),
+			|file| [Files.save_file(file, { suggested_name: file.name() })],
+			Engine.react(|_, answer| Store.export_saved(answer)),
 		)
 }

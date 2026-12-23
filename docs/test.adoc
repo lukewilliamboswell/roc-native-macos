@@ -40,8 +40,8 @@ the AppKit controls are the ones your users get.
 Some native parts are not shown during a spec yet. The app receives the same
 events, but AppKit does not present popovers, sheets, alerts, colour pickers
 or file panels, and does not minimize or zoom windows. Saved column widths and split
-positions are not restored, and a save writes no file unless `ROC_SAVE_DIR`
-is set. Try these once by hand before you ship.
+positions are not restored. Try these once by hand before you ship. A step such as
+`(save-file-at "Report.csv")` answers a save panel for the user.
 
 [specs="examples/counter/tests/specs/increment.scm"]
 [#run-app-tests]

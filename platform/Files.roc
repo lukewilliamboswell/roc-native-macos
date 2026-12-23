@@ -4,8 +4,8 @@ import Engine
 import Hosted
 import WaitHost
 
-## The files an app stores between launches, and building a file in a
-## worker task's job (design.md, "Workers"). A job
+## Saving a file where the user chooses, the files an app stores between
+## launches, and building a file in a worker task's job (design.md, "Workers"). A job
 ## reads the files it was sent, and writes to a builder, with methods
 ## (`file.read!(...)`, `out.append!(...)`, `out.finish!()`): those files
 ## and builders carry the job's effects. Opening a builder has no file to
@@ -76,6 +76,32 @@ Files := [].{
 	## stored there.
 	remove : Str -> Engine.Ask({}, RemoveError)
 	remove = FileInternal.remove
+
+	## `suggested_name` is what the panel proposes. The user can change it.
+	SaveFileProps : FileInternal.SaveFileProps
+
+	## The file as it was saved, or the user closed the panel.
+	SaveResult : FileInternal.SaveResult
+
+	## Why nothing was saved. `InvalidName`: the suggested name is empty,
+	## `.` or `..`, is over 255 bytes of UTF-8, or has a `/`, a `:` or a
+	## zero byte. `Unreadable`: the file, or one that it came from, changed
+	## since the app received it. `AccessDenied`: the app may not write
+	## there. `TooManyHandles`: the page holds as many files as it can, so
+	## it could not hold the saved one. `Unavailable`: the disk refused, or
+	## there is no window for the panel.
+	SaveError : FileInternal.SaveError
+
+	## Ask the user where to save a copy of a file, in a save panel, and say
+	## what happened. The answer comes when the copy is on the disk. A
+	## failure or a crash leaves the file that was there whole. If only the
+	## last step failed, which makes the change last through a power cut,
+	## the new file is in place and the answer is `Unavailable`.
+	##
+	## Disposal closes a panel that is still open. Once the user has chosen
+	## a place, the copy is finished, and quitting waits for it.
+	save_file : FileInternal.File, SaveFileProps -> Engine.Ask(SaveResult, SaveError)
+	save_file = FileInternal.save_file
 
 	## As `store`, in a worker job, and not in a preparation. The job waits
 	## until the copy is on the disk, and other jobs run meanwhile. The copy

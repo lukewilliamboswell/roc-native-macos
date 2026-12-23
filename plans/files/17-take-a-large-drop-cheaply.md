@@ -40,6 +40,10 @@ This replaces `File.sha256`: one file is a list of one, and is answered in one t
 - **One file taken off the list** while the request runs keeps its place in the request. It costs one descriptor until its digest ends, and the page ignores its result because the row is gone. A request that can drop a single file waits until an app needs it.
 - **Checksum** applies a frame with one `entries.update` and one `tally.update`. Its `on_post` site lives in a scope keyed by the list's first id, so Clear cancels the work, which today runs on. `max_inflight` goes back to its default.
 
+## Files that a job stores
+
+Each file that a worker job stores wakes the main thread twice, in the bench `store-many`: once when the job parks and once when it goes on (`WaitBoard`, `workerReplied`). The two come at different times, so the shared pass of `workers/15` doesn't join them. The main thread needs to know only when a queued job can use the free place, or when the job is stopped or answers. Tell it then, and hold `main-wake` for a job that stores with nothing queued to a number that does not follow the files.
+
 ## Work
 
 1. Record a drop of 4,096 files with sampled allocations, and give each of the allocations that remain for a file to its cause: the entry that is decoded, its handle, its row, its request, or the record of the request in the engine.

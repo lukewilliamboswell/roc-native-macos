@@ -21,7 +21,6 @@ package struct Settings: Sendable {
         }
     }
     package enum Scale: Equatable, Sendable { case window, fixed(Int) }
-    package enum Saves: Equatable, Sendable { case panel, directory(String), skipped }
     package enum Pointer: Sendable { case live, scripted }
     package enum Frames: Sendable { case display, manual }
 
@@ -84,7 +83,6 @@ package struct Settings: Sendable {
     package let appearance: Appearance
     package let storage: Storage
     package let storageFallback: Storage
-    package let saves: Saves
     package let maxFileBytes: UInt64
     package let maxOutputBytes: UInt64
     package let workers: Int
@@ -116,7 +114,6 @@ package struct Settings: Sendable {
         appearance = environment["ROC_APPEARANCE"].flatMap(Appearance.init(rawValue:)) ?? .system
         storageFallback = spec ? .ephemeral : .standard
         storage = environment["ROC_STORAGE_SUITE"].map(Storage.suite) ?? storageFallback
-        saves = environment["ROC_SAVE_DIR"].map(Saves.directory) ?? (spec ? .skipped : .panel)
         maxFileBytes = environment["ROC_MAX_FILE_BYTES"].flatMap { UInt64($0) } ?? 256 << 20
         maxOutputBytes = environment["ROC_MAX_OUTPUT_BYTES"].flatMap { UInt64($0) } ?? 256 << 20
         if let given = environment["ROC_WORKERS"].flatMap({ Int($0) }), given >= 1 {

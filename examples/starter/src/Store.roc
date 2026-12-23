@@ -1,6 +1,7 @@
 import pf.App
 import pf.SystemFacts
 import pf.Engine exposing [File, Signal]
+import pf.Files
 import pf.Ui
 import logic.Eq
 import logic.Leave
@@ -837,8 +838,19 @@ Store := [Music].{
 	exported : Try(File, _) -> List(Engine.Write(_))
 	exported = |answer|
 		match answer {
-			Ok(file) => [Store.cells.presets.saving.update(|box| box.post(file)), Store.cells.window.notice.set("Exported ${file.name()}.")]
+			Ok(file) => [Store.cells.presets.saving.update(|box| box.post(file)), Store.cells.window.notice.set("")]
 			Err(_) => [Store.cells.window.notice.set("The preset could not be exported.")]
+		}
+
+	## What came of the save panel. The user can pick another name there.
+	export_saved : Try(Files.SaveResult, Files.SaveError) -> List(Engine.Write(_))
+	export_saved = |answer|
+		match answer {
+			Ok(Saved(file)) => [Store.cells.window.notice.set("Exported ${file.name()}.")]
+			Ok(Canceled) => []
+			Err(DiskFull) => [Store.cells.window.notice.set("The disk is full, so the preset was not exported. Free some space and try again.")]
+			Err(AccessDenied) => [Store.cells.window.notice.set("Music may not write there, so the preset was not exported. Choose another folder.")]
+			Err(_) => [Store.cells.window.notice.set("The preset could not be written there. Try again or choose another folder.")]
 		}
 
 	## The listener's choices, as `Prefs` saves them.

@@ -36,6 +36,10 @@ package final class Host: NSObject {
     var committingDrafts = false
     var terminateApplication: (() -> Void)?
     var replyToTermination: ((Bool) -> Void)?
+    lazy var quitWait: QuitWait = {
+        let ask: QuitWait.Ask = { NativeQuitAlert($0, $1) }
+        return QuitWait(ask: Settings.current.alerts && specSteps == nil ? ask : nil)
+    }()
     // Fileless sessions start before any host. Cache their flags with
     // the active tick so node writes still test just one Boolean.
     private(set) var trackingWork = WorkSentry.current != nil

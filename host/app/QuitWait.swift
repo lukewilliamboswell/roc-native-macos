@@ -1,0 +1,355 @@
+import AppKit
+import HostCore
+
+/// What a person is told about files when the app quits.
+struct QuitNotice: Equatable {
+    var title: String
+    var detail: String
+    var buttons: [Choice]
+
+    enum Choice: String { case cancel = "Cancel", stay = "Don’t Quit", quitAnyway = "Quit Anyway", ok = "OK" }
+
+    private static let app = ProcessInfo.processInfo.processName
+
+    /// What to say while `items` are on their way, or nil when the panel on
+    /// screen says it.
+    static func waiting(for items: [FilesInFlight.Item], responding: Bool, canStay: Bool) -> QuitNotice? {
+        var given = 0
+        var written: [String?] = []
+        for item in items {
+            switch item {
+            case .given: given += 1
+            case .asked: break
+            case .saved(let name): written.append(name)
+            case .stored, .storedByJob: written.append(nil)
+            }
+        }
+        guard given > 0 || !written.isEmpty else { return nil }
+        let title: String, done: String, lost: String
+        if written.isEmpty {
+            (title, done, lost) = ("The files that you added are still being opened.", "they are open", "they are not added")
+        } else if written.count == 1 {
+            (title, done, lost) = ("\(files(written)) is still being saved.", "it is saved", "the file is not saved")
+        } else {
+            (title, done, lost) = ("\(files(written)) are still being saved.", "they are saved", "the files are not saved")
+        }
+        let state = responding ? "\(app) quits when \(done)." : "The disk has not responded for half a minute."
+        return .init(title: title, detail: "\(state) If you quit now, \(lost).", buttons: canStay ? [.quitAnyway, .cancel] : [.quitAnyway])
+    }
+
+    static func failed(_ failures: [(name: String?, reason: UInt8)], canStay: Bool) -> QuitNotice {
+        let reason = switch failures.last?.reason {
+        case 1: "The file that it comes from has changed or can’t be read."
+        case 5: "The disk is full."
+        case 7: "Too many files are open."
+        case 9: "You don’t have permission to save there."
+        default: "The disk did not accept it."
+        }
+        let lost = failures.count == 1 ? "the file is not saved" : "the files are not saved"
+        // The first button is the one that Return presses.
+        return .init(title: "\(files(failures.map(\.name))) could not be saved.",
+                     detail: canStay ? "\(reason) If you quit now, \(lost)." : reason, buttons: canStay ? [.stay, .quitAnyway] : [.ok])
+    }
+
+    private static func files(_ names: [String?]) -> String {
+        guard names.count == 1 else { return "\(names.count) files" }
+        return names[0].map { "“\($0)”" } ?? "A file"
+    }
+}
+
+/// A notice on the screen. It calls back once when it has gone, with nil if
+/// `end` took it away.
+@MainActor
+protocol QuitAlert: AnyObject {
+    func update(_ notice: QuitNotice)
+    func end()
+}
+
+/// Holds a quit while files are on their way to the page or the disk. If that
+/// takes noticeably long, the person is told and can quit anyway or stay. They
+/// are asked the same about a file that could not be saved, so nothing is lost
+/// without a word, and an app whose every save fails can still quit. A
+/// cancelled save panel keeps the app open, also one that opened meanwhile. A driven run waits in the same way
+/// and shows nothing. There a file that could not be saved keeps the app open.
+@MainActor
+final class QuitWait {
+    typealias Ask = @MainActor (QuitNotice, _ answered: @escaping @MainActor (QuitNotice.Choice?) -> Void) -> any QuitAlert
+
+    /// Looks, so about seconds.
+    private static let patience = 2, unresponsive = 30
+    private nonisolated static let clock = DispatchQueue(label: "roc-native-macos.quit-wait")
+
+    private struct Wait {
+        var items: Range<UInt64>
+        /// False when the last window has closed, so there is nothing to
+        /// come back to.
+        var canStay: Bool
+        var finish: (Bool) -> Void
+        /// How many of `items` it still waits for.
+        var left: Int
+        var looks = 0, still = 0
+        var progress: [UInt64] = []
+        /// What the person has not been told yet.
+        var failures: [(name: String?, reason: UInt8)] = []
+        var phase = Phase.waiting
+    }
+
+    private enum Phase: Equatable {
+        case waiting
+        /// The person is told of so many failures, and has not answered.
+        case reporting(Int)
+        /// It is decided. The alert goes first.
+        case leaving
+    }
+
+    private let files: FilesInFlight
+    private let later: @Sendable (@escaping @Sendable () -> Void) -> Void
+    private let ask: Ask?
+    private var wait: Wait?
+    private var alert: (any QuitAlert)?
+    /// Runs when the alert that was told to end has gone.
+    private var afterAlert: (() -> Void)?
+    private var looking = false
+    /// This quit has waited for the files before this one, or was told not to.
+    private var settled: UInt64 = 0
+    /// The app is certain to end, and nothing more is accepted.
+    private var ending = false
+
+    init(for files: FilesInFlight = .current, later: (@Sendable (@escaping @Sendable () -> Void) -> Void)? = nil, ask: Ask?) {
+        self.files = files
+        self.later = later ?? { Self.clock.asyncAfter(deadline: .now() + 1.0, execute: $0) }
+        self.ask = ask
+        files.watch { [weak self] in self?.ended($0, $1, $2) }
+    }
+
+    /// Call `finish` once every file so far has ended: with true to go on
+    /// and quit, or false to stay. False, without keeping `finish`, when none
+    /// is active. A quit that already waits goes on waiting, for this
+    /// `finish` instead. One that goes on asks again before it ends, for what
+    /// began since. Jobs can go on storing, so it waits for theirs once, and
+    /// again in `finish`.
+    func begin(canStay: Bool, _ finish: @escaping (Bool) -> Void) -> Bool {
+        let items = (wait?.items.lowerBound ?? settled)..<files.next, left = active(in: items).count
+        if var wait {
+            wait.items = items
+            wait.left = left
+            wait.canStay = wait.canStay && canStay
+            wait.finish = finish
+            self.wait = wait
+        } else {
+            guard left > 0 else { return false }
+            wait = Wait(items: items, canStay: canStay, finish: finish, left: left)
+        }
+        lookLater()
+        return true
+    }
+
+    /// The app is certain to end, and no file is accepted any more. Call
+    /// `action` once those accepted before have ended, also the jobs', or the
+    /// person gave them up. False, without keeping `action`, when none is
+    /// active.
+    func finish(_ action: @escaping () -> Void) -> Bool {
+        ending = true
+        return begin(canStay: false) { _ in action() }
+    }
+
+    /// Forget a quit that the app or the end of its page took back, also one
+    /// that is decided while its alert still closes. False when it can't be
+    /// taken back.
+    @discardableResult
+    func cancel(evenIfGone: Bool = false) -> Bool {
+        guard wait?.canStay != false || evenIfGone else { return false }
+        settled = 0
+        guard wait != nil else { return true }
+        wait = nil
+        closeAlert {}
+        return true
+    }
+
+    /// What this quit waits for, as the person is told it.
+    var unfinished: String? {
+        guard let wait else { return nil }
+        return QuitNotice.waiting(for: active(in: wait.items).map(\.item), responding: true, canStay: false)?.title
+    }
+
+    /// Whether a quit waits for this item among `items`.
+    private func counts(_ item: FilesInFlight.Item, in items: Range<UInt64>) -> Bool {
+        if case .storedByJob = item { return items.lowerBound == 0 || ending }
+        return true
+    }
+
+    /// This makes a list of every file, so it is for the start of a wait and
+    /// for a look, and not for the end of each file.
+    private func active(in items: Range<UInt64>) -> [(item: FilesInFlight.Item, progress: UInt64)] {
+        files.active(in: items).filter { counts($0.item, in: items) }
+    }
+
+    private func ended(_ id: UInt64, _ item: FilesInFlight.Item, _ end: FilesInFlight.End) {
+        guard let wait, id >= wait.items.lowerBound, counts(item, in: wait.items) else { return }
+        let isAwaited = wait.items.contains(id)
+        if isAwaited { self.wait?.left -= 1 }
+        switch (end, item) {
+        case (.done, _), (.failed, .given): break
+        case (.cancelled, _): if wait.canStay, wait.phase == .waiting { return conclude(false) }
+        // A job heard of it. The end waits for the last of its files.
+        case (.failed, .storedByJob) where !isAwaited: break
+        // A file that began later is told of too. Once it has ended, no
+        // other wait can hear of it.
+        case (.failed(let reason), .saved(let name)), (.failed(let reason), .asked(let name)): self.wait?.failures.append((name, reason))
+        case (.failed(let reason), .stored), (.failed(let reason), .storedByJob): self.wait?.failures.append((nil, reason))
+        }
+        settle()
+    }
+
+    /// Tell of what failed, or end the wait, when it is time.
+    private func settle() {
+        guard let wait, wait.phase == .waiting else { return }
+        // Someone who can stay is asked at once. The other files go on.
+        if !wait.failures.isEmpty, wait.canStay || wait.left == 0 {
+            guard ask != nil else { return conclude(!wait.canStay) }
+            self.wait?.phase = .reporting(wait.failures.count)
+            closeAlert { [self] in
+                guard let wait = self.wait, case .reporting = wait.phase else { return }
+                self.wait?.phase = .reporting(wait.failures.count)
+                present(.failed(wait.failures, canStay: wait.canStay))
+            }
+        } else if wait.left == 0 {
+            conclude(true)
+        }
+    }
+
+    private func lookLater() {
+        guard !looking else { return }
+        looking = true
+        later { [weak self] in MainActorHop.post { self?.look() } }
+    }
+
+    private func look() {
+        looking = false
+        guard var wait, wait.phase == .waiting else { return }
+        let active = self.active(in: wait.items), progress = active.map(\.progress)
+        wait.still = progress == wait.progress ? wait.still + 1 : 0
+        wait.progress = progress
+        wait.looks += 1
+        self.wait = wait
+        show(active, wait)
+        lookLater()
+    }
+
+    private func show(_ active: [(item: FilesInFlight.Item, progress: UInt64)], _ wait: Wait) {
+        guard wait.looks >= Self.patience, afterAlert == nil,
+              let notice = QuitNotice.waiting(for: active.map(\.item), responding: wait.still < Self.unresponsive, canStay: wait.canStay) else { return }
+        if let alert { alert.update(notice) } else { present(notice) }
+    }
+
+    private func present(_ notice: QuitNotice) {
+        alert = ask?(notice) { [weak self] in self?.answered($0) }
+    }
+
+    private func answered(_ choice: QuitNotice.Choice?) {
+        alert = nil
+        if let next = afterAlert {
+            afterAlert = nil
+            return next()
+        }
+        guard let choice, let wait else { return }
+        if choice == .cancel || choice == .stay, wait.canStay { return conclude(false) }
+        switch (wait.phase, choice) {
+        case (.reporting(let told), .ok), (.reporting(let told), .quitAnyway):
+            self.wait?.failures.removeFirst(told)
+        case (.waiting, .quitAnyway):
+            self.wait?.items = wait.items.upperBound..<wait.items.upperBound
+            self.wait?.left = 0
+        // Without a window left, it asks again.
+        default: break
+        }
+        self.wait?.phase = .waiting
+        settle()
+        if self.wait != nil { lookLater() }
+    }
+
+    /// End the wait. The alert goes first, because AppKit runs it in a loop
+    /// of its own.
+    private func conclude(_ quit: Bool) {
+        wait?.phase = .leaving
+        closeAlert { [self] in
+            guard let wait else { return }
+            // Another file was accepted, or failed, while the alert closed.
+            if quit, wait.left > 0 || ask != nil && !wait.failures.isEmpty {
+                self.wait?.phase = .waiting
+                settle()
+                if self.wait != nil { lookLater() }
+                return
+            }
+            settled = quit ? wait.items.upperBound : 0
+            self.wait = nil
+            wait.finish(quit)
+        }
+    }
+
+    /// Run `then` without an alert on the screen. Only the last one runs.
+    private func closeAlert(_ then: @escaping () -> Void) {
+        guard let alert else { return then() }
+        let closing = afterAlert != nil
+        afterAlert = then
+        if !closing { alert.end() }
+    }
+}
+
+/// An alert of the app and not of one window, as the quit is.
+@MainActor
+final class NativeQuitAlert: QuitAlert {
+    let alert = NSAlert()
+    private var running = false, ended = false
+    private var escape: Any?
+
+    init(_ notice: QuitNotice, _ answered: @escaping @MainActor (QuitNotice.Choice?) -> Void) {
+        update(notice)
+        for choice in notice.buttons {
+            let button = alert.addButton(withTitle: choice.rawValue)
+            switch choice {
+            case .quitAnyway:
+                // Return must not lose a file.
+                button.hasDestructiveAction = true
+                button.keyEquivalent = ""
+            case .stay:
+                // The first button has Return. A button has one key, and
+                // AppKit gives Escape only to one that is named Cancel.
+                escape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak button] event in
+                    guard event.keyCode == 53, let button else { return event }
+                    button.performClick(nil)
+                    return nil
+                }
+            case .cancel, .ok: break
+            }
+        }
+        // A modal loop started inside a turn or a posted callback would hold
+        // back the callbacks that end it.
+        MainActorHop.post { [self] in
+            defer { if let escape { NSEvent.removeMonitor(escape) } }
+            guard !ended else { return answered(nil) }
+            running = true
+            NSApp.activate()
+            let index = alert.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+            running = false
+            answered(!ended && notice.buttons.indices.contains(index) ? notice.buttons[index] : nil)
+        }
+    }
+
+    func update(_ notice: QuitNotice) {
+        guard alert.messageText != notice.title || alert.informativeText != notice.detail else { return }
+        alert.messageText = notice.title
+        alert.informativeText = notice.detail
+        if running { alert.layout() }
+    }
+
+    func end() {
+        ended = true
+        guard running else { return }
+        NSApp.stopModal()
+        // The loop looks whether it was stopped after its next event.
+        guard let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0,
+                                             windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) else { return }
+        NSApp.postEvent(event, atStart: true)
+    }
+}

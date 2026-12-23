@@ -60,24 +60,6 @@ FileInternal := [].{
 		to_inspect : File -> Str
 		to_inspect = |file| "File(${Str.inspect(file.name)}, ${file.len.to_str()} bytes)"
 
-		## Export this file or range through the macOS save panel under its own name
-		## or an explicit name. The command is complete when handed off.
-		save : File, SaveProps -> Engine.Command
-		save = |file, SaveProps.({ name: choice })| {
-			chosen = match choice {
-				Same => file.name
-				Named(text) => text
-			}
-			EngineHost.service_command({
-				kind: FileInternal.save_kind,
-				payload: ServiceWire.put_str(range_payload([], file, 4 + chosen.count_utf8_bytes()), chosen),
-				handles: [file.blob],
-			})
-		}
-
-		## Use the file's name, or give the exported file a new leaf name.
-		SaveProps := { name : [Same, Named(Str)] ?? Same }
-
 		## Read this file's bytes into memory, under the request and host limits.
 		## A file the host cannot read answers `Unreadable`. Disposal cancels the request.
 		read_bytes : File, ReadProps -> Engine.Ask(List(U8), FileError)
@@ -315,6 +297,30 @@ FileInternal := [].{
 		},
 	)
 
+	SaveFileProps := { suggested_name : Str }
+	SaveResult : [Saved(File), Canceled]
+	SaveError : [InvalidName, Unreadable, AccessDenied, DiskFull, TooManyHandles, Unavailable, Refused]
+
+	## For the platform's `Files.save_file`.
+	save_file : File, SaveFileProps -> Engine.Ask(SaveResult, SaveError)
+	save_file = |file, SaveFileProps.({ suggested_name })| {
+		request = |payload, handles, local_refusal| {
+			kind: 65,
+			payload,
+			handles,
+			policy: { dispose: Cancel, supersede: Cancel, keep_current: Allow, delivery: OneShot, exclusive: 0 },
+			local_refusal,
+		}
+		if is_file_name(suggested_name) {
+			EngineHost.service_ask(
+				request(ServiceWire.put_str(range_payload([], file, 4 + suggested_name.count_utf8_bytes()), suggested_name), [file.blob], None),
+				save_outcome,
+			)
+		} else {
+			EngineHost.service_ask(request([], [], Refused([])), |_| Err(InvalidName))
+		}
+	}
+
 	## The stored file the host put behind a job's fresh handle.
 	stored_in_job : JobEffects, Box(U64), { name : Str, mime : Str, size : U64 } -> File
 	stored_in_job = |effects, handle, { name, mime, size }|
@@ -439,11 +445,6 @@ FileInternal := [].{
 	## Listener payload kind for files delivered by a native picker or drop event.
 	event_kind : U8
 	event_kind = 2
-
-	## Command kind for exporting a file or range through the macOS save panel.
-	save_kind : U16
-	save_kind = 107
-
 }
 
 Reach : HandleWire.Reach
@@ -587,6 +588,61 @@ stored_outcome = |outcome| match outcome {
 		_ => bad_answer("unknown reason for a stored file")
 	}
 	_ => bad_answer("wrong outcome for a stored file")
+}
+
+## Whether a name can be a file's: one part of a path, in at most 255 bytes.
+is_file_name : Str -> Bool
+is_file_name = |name| {
+	bytes = name.to_utf8()
+	!bytes.is_empty() and name != "." and name != ".." and bytes.len() <= 255 and !bytes.any(|b| b == '/' or b == ':' or b == 0)
+}
+
+save_outcome : EngineHost.ServiceOutcome -> Try(FileInternal.SaveResult, FileInternal.SaveError)
+save_outcome = |outcome| match outcome {
+	Refused => Err(Refused)
+	Answered({ tag: 42, payload: [], handles: [] }) => Ok(Canceled)
+	Answered({ tag: 41, payload, handles: [handle] }) => match decode_snapshot({ bytes: payload, offset: 0 }, handle) {
+		Ok({ file, rest }) if rest.offset == payload.len() => Ok(Saved(file))
+		_ => bad_answer("a saved file needs one whole record")
+	}
+	Answered({ tag: 13, payload: [code], handles: [] }) => match code {
+		1 => Err(Unreadable)
+		3 => Err(Unavailable)
+		5 => Err(DiskFull)
+		7 => Err(TooManyHandles)
+		9 => Err(AccessDenied)
+		_ => bad_answer("unknown reason for a save")
+	}
+	_ => bad_answer("wrong outcome for a save")
+}
+
+## What each answer to a save means.
+expect {
+	handle = EngineHost.handle_from_box(Box.box(16842752.U64))
+	saved = save_outcome(Answered({ tag: 41, payload: ServiceWire.put_str(ServiceWire.put_str(ServiceWire.put_u64([], 3), "a.txt"), "text/plain"), handles: [handle] }))
+	failed = |code| match save_outcome(Answered({ tag: 13, payload: [code], handles: [] })) {
+		Err(why) => why
+		Ok(_) => InvalidName
+	}
+	(
+		match saved {
+			Ok(Saved(file)) => file.name == "a.txt" and file.size == 3 and file.len == 3 and file.mime == "text/plain"
+			_ => Bool.False
+		}
+	)
+		and (
+			match save_outcome(Answered({ tag: 42, payload: [], handles: [] })) {
+				Ok(Canceled) => Bool.True
+				_ => Bool.False
+			}
+		)
+		and [1, 3, 5, 7, 9].map(failed) == [Unreadable, Unavailable, DiskFull, TooManyHandles, AccessDenied]
+}
+
+## Which names a save sends to the host.
+expect {
+	names = ["a", "a.txt", ".hidden", Str.repeat("a", 255), "é", "", ".", "..", Str.repeat("a", 256), "a/b", "a:b", "a\u(0)b"]
+	names.map(is_file_name) == [True, True, True, True, True, False, False, False, False, False, False, False]
 }
 
 read_within! : FileInternal.File, U64, U64 => Try(List(U8), [Unreadable])

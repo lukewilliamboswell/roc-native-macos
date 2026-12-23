@@ -90,7 +90,8 @@ enum StoredFilesTests {
             }
         },
         Case("StoredFilesTests.quittingWaitsForACancelledStore") {
-            try withStore { files, _ in
+            let inFlight = FilesInFlight()
+            try withStore(counting: inFlight) { files, _ in
                 let gate = Gate()
                 files.disk = TestDisk(hold: gate)
                 try ServiceTableTests.recording(.core) { host in
@@ -106,17 +107,20 @@ enum StoredFilesTests {
                     host.apply([0] + ServiceTableTests.effect(3, kind: 61, handles: [RocBoxU64.value(of: box)], body: body)
                                + ServiceTableTests.cancel(3), layout: false)
                     var idle = false
-                    try check(files.finish { idle = true }, "A waiting store was not counted.")
+                    let quit = QuitWait(for: inFlight, ask: nil)
+                    try check(quit.begin(canStay: true) { idle = $0 }, "A waiting store was not counted.")
                     try check(service.hasSaveWork && host.pending.requests == 1 && !idle, "The page forgot a cancelled store.")
                     gate.open()
                     try MainLoop.wait { idle && host.pending.requests == 0 }
                     try check((try? file("k", in: files))?.size == entry.size, "The cancelled store did not finish.")
                     try check(ServiceTableTests.received.isEmpty && !service.hasSaveWork, "A cancelled store answered.")
+                    try check(!quit.begin(canStay: true) { _ in idle = false } && idle, "An idle store held a quit.")
                 }
             }
         },
         Case("StoredFilesTests.quittingEndsWhileJobsKeepStoring") {
-            try withStore { files, directory in
+            let inFlight = FilesInFlight()
+            try withStore(counting: inFlight) { files, directory in
                 let source = try written("new", beside: directory)
                 let going = Atomic(true), asked = Atomic(0), refused = Atomic(0), stopped = DispatchGroup()
                 defer { going.store(false, ordering: .relaxed); stopped.wait() }
@@ -128,7 +132,7 @@ enum StoredFilesTests {
                         while going.load(ordering: .relaxed) {
                             place.wait()
                             asked.add(1, ordering: .relaxed)
-                            files.submit(.store(source, 0, source.size), key) { answer, _ in
+                            files.submit(.store(source, 0, source.size), key, byJob: true) { answer, _ in
                                 if answer.status == 3 { refused.add(1, ordering: .relaxed) }
                                 place.signal()
                             }
@@ -137,7 +141,13 @@ enum StoredFilesTests {
                 }
                 try MainLoop.wait { asked.load(ordering: .relaxed) > 4 }
                 var idle = false
-                try check(files.finish { idle = true } || refused.load(ordering: .relaxed) > 0, "Nothing was running.")
+                // It has waited for the jobs' stores once.
+                let quit = QuitWait(for: inFlight, ask: nil)
+                try check(quit.begin(canStay: true) { idle = $0 }, "Nothing was running.")
+                try MainLoop.wait { idle }
+                idle = false
+                files.close()
+                try check(quit.finish { idle = true } || refused.load(ordering: .relaxed) > 0, "Nothing was running.")
                 try MainLoop.wait { idle && refused.load(ordering: .relaxed) > 0 }
                 try check(text(file("a", in: files)) == "new" && text(file("b", in: files)) == "new", "An accepted store did not finish.")
             }
@@ -287,9 +297,9 @@ enum StoredFilesTests {
             try system.flush(descriptor, name)
         }
 
-        func rename(_ part: String, to name: String, in folder: Int32) throws(FileWriter.Failure) {
+        func rename(_ part: String, in parts: Int32, to name: String, in folder: Int32) throws(FileWriter.Failure) {
             try note("rename", "\(part) \(name)")
-            try system.rename(part, to: name, in: folder)
+            try system.rename(part, in: parts, to: name, in: folder)
         }
 
         func remove(_ name: String, in folder: Int32) throws(FileWriter.Failure) {
@@ -326,10 +336,11 @@ enum StoredFilesTests {
 
     private static func parent(of path: String) -> String { String(path[..<path.lastIndex(of: "/")!]) }
 
-    private static func withStore(below path: String = "", _ body: (StoredFiles, String) throws -> Void) throws {
+    private static func withStore(below path: String = "", counting inFlight: FilesInFlight = FilesInFlight(),
+                                  _ body: (StoredFiles, String) throws -> Void) throws {
         let top = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path, directory = top + path
         defer { _ = try? FileManager.default.removeItem(atPath: top) }
-        let files = StoredFiles(at: (directory, true))
+        let files = StoredFiles(at: (directory, true), counting: inFlight)
         defer { files.removeTemporary() }
         try body(files, directory)
     }

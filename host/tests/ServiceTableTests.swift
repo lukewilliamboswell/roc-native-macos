@@ -191,7 +191,7 @@ enum ServiceTableTests {
         Case("ServiceTableTests.builtInKindsAndHolds") {
             let host = makeHost()
             defer { host.retire() }
-            let kinds: [UInt16] = [1, 2, 3, 4, 8, 11, 13, 14, 16, 17, 22, 61, 62, 63, 102, 103, 104, 105, 107, 231, 232, 233, 340, 341, 342, 343]
+            let kinds: [UInt16] = [1, 2, 3, 4, 8, 11, 13, 14, 16, 17, 22, 61, 62, 63, 65, 102, 103, 104, 105, 231, 232, 233, 340, 341, 342, 343]
             try check(host.serviceTable.handlers.count == 8, "Expected all core and granted service handlers.")
             try check(host.serviceTable.handlers.flatMap { $0.kinds }.sorted() == kinds, "Each kind should have exactly one handler.")
             try check(host.serviceTable.keys.sorted() == kinds, "The dispatch table must contain every kind.")

@@ -12,7 +12,16 @@ package final class FileJob: Sendable {
     /// Where the job counts what it does, or nil when nobody asks.
     package let work: RequestWork?
 
+    #if HOST_TEST
+    private let onStep: (@Sendable (FileJob, UInt64) -> Void)?
+
+    package init(counting work: RequestWork? = nil, onStep: (@Sendable (FileJob, UInt64) -> Void)? = nil) {
+        self.work = work
+        self.onStep = onStep
+    }
+    #else
     package init(counting work: RequestWork? = nil) { self.work = work }
+    #endif
 
     package func cancel() { cancelled.store(true, ordering: .relaxed) }
 
@@ -21,11 +30,15 @@ package final class FileJob: Sendable {
     /// The work calls this before each step that can block. False when it
     /// must stop.
     package func next() -> Bool {
+        #if HOST_TEST
+        onStep?(self, progress + 1)
+        #endif
         steps.add(1, ordering: .relaxed)
         return !isCancelled
     }
 
-    fileprivate var progress: UInt64 { steps.load(ordering: .relaxed) }
+    /// Grows with each step.
+    package var progress: UInt64 { steps.load(ordering: .relaxed) }
 }
 
 /// Runs work that blocks on a concurrent queue, a few jobs at a time and in the
@@ -130,13 +143,15 @@ package final class FileJobs: Sendable {
     private func look() {
         state.withLock { state in
             state.watching = false
-            for (id, running) in state.running where !running.stalled {
+            for (id, running) in state.running {
                 let progress = running.job.progress
-                if running.progress == progress {
+                if running.progress != progress {
+                    state.running[id]?.progress = progress
+                    continue
+                }
+                if !running.stalled {
                     state.running[id]?.stalled = true
                     state.stalled += 1
-                } else {
-                    state.running[id]?.progress = progress
                 }
             }
         }

@@ -163,12 +163,6 @@ package final class EffectObservation: Sendable {
         step(.resultDelivered, outcome: outcome)
     }
 
-    /// A command's work has ended.
-    @MainActor
-    package func finish(_ outcome: ObserveOutcome) {
-        step(.complete, at: workEnded, outcome: outcome)
-    }
-
     /// The same envelope is used by real services and held spec answers.
     /// Status depends only on the answer tag and the worker fault byte.
     @MainActor

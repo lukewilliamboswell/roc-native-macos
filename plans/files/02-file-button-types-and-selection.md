@@ -62,6 +62,8 @@ Validation at the door:
 
 Windows takes `filters : List(Files.FileFilter)`, each a label with its extensions, because its dialog shows a labelled filter list. An `NSOpenPanel` shows no such list: it takes one set of allowed types, and the panel's type pop-up (`showsContentTypes`, `currentContentType`) is documented as unused by `NSOpenPanel`. So the field is a flat `types`, and the element is a validated `FileType`, as roc-signals 0.10 has for `File.open`. A uniform type identifier is the Mac's own way to say "any image" without listing extensions.
 
+`Files.save_file` gains the same list in this change: `SaveFileProps` gets `types : List(FileType) ?? []`, the kinds of file that the panel offers. The first gives the name its extension when the user types none, through `NSSavePanel.allowedContentTypes`. Music then asks for `json` and Checksum for `csv`.
+
 A drop zone gets no `types`. A drop is filtered in the handler, where the app can tell the user why a file was left out.
 
 ## Host work
@@ -145,6 +147,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 
 - [ ] `Files.FileType` (`from_quote`, `identifier`, `to_inspect`, `is_eq : _`, `to_hash : _`) and `Ui.FileButtonProps` (`selection : [SingleFile, MultipleFiles] ?? SingleFile`, `types : List(Files.FileType) ?? []`) enforce all length and byte rules at compile time or at the door.
 - [ ] `host/elements/FileButtonKind.swift` configures `NSOpenPanel.allowsMultipleSelection` and `allowedContentTypes` via `UTTypeReference` on `WindowHost` (`host.window(of: node)`), calling `fatal` on invalid attribute values or `nil` `UTType` results.
+- [ ] `Files.SaveFileProps.types` sets the panel's `allowedContentTypes`, and a spec shows the name that a save proposes.
 - [ ] `host/interfaces.json` and `host/PROVENANCE.md` add `UniformTypeIdentifiers.framework` (`_OBJC_CLASS_$_UTType`) with no Swift overlay symbol and no Apple SDK material.
 - [ ] `tests/star/files/{correctness,perf}.roc` pass `file-types` properties and `max_growth: Linear` (`64..2048` types); `host/tests/FileButtonKindTests.swift` passes; `(files …)` rejects `>1` path on `SingleFile` and `0` paths in `tests/apps/files`.
 - [ ] `examples/starter` (with `cli/Bundle.roc` regenerated), `examples/checksum`, and all `tests/apps/*` fixtures pass specs and dumps; `blueprint run check` and `blueprint run docs` (`docs/ui.adoc`, `docs/services.adoc`, `docs/files.adoc`, `docs/architecture-services.adoc`) pass.
