@@ -27,7 +27,7 @@ Mounts and changes in `bench/app` show it. Each of these scenarios froze the win
 
 Mounting `churn` is not a freeze at this size, but showing its rows again is. `breadth` and `form` took many seconds, so their benches now stop at half of that, where the turns still are at or near a freeze. Their `event` limits name this plan.
 
-One changed row also makes AppKit measure every view of the page again, at each size and not only the largest. `depth`, `images`, `sheet` and `timers` show that too, though none of them freezes for it. In `timers` all the timers but one fire together, and the turn of each measures the whole page, so that count follows the square of the rows. At 256 timers these turns held input back until the last of them had run, far past the freeze time, which made the spec the slowest of the bench. The spec of that step, `timers-together`, runs at 16, 32 and 64 until this plan lands. A `growth` limit for `:view-measure` names this plan in each of the eight scenarios.
+One changed row also makes AppKit measure every view of the page again, at each size and not only the largest. `depth`, `images`, `readers`, `sheet` and `timers` show that too, though none of them freezes for it. In `timers` all the timers but one fire together, and the turn of each measures the whole page, so that count follows the square of the rows. At 256 timers these turns held input back until the last of them had run, far past the freeze time, which made the spec the slowest of the bench. The spec of that step, `timers-together`, runs at 16, 32 and 64 until this plan lands. A `growth` limit for `:view-measure` names this plan in each of the nine scenarios.
 
 ## The change
 
@@ -36,7 +36,7 @@ The host measures and places every container by one set of rules, and asks AppKi
 Two steps land one after the other:
 
 1. `view-measure` records how many views AppKit solved for each fitting size. It is recorded and not judged, because every update would exceed a fair allowance.
-2. The rules below. In that change `view-measure` joins the judged counters with the usual allowance, 16 for each changed node, the allowance for `size-request` gets tighter, because stacks no longer ask for sizes (today the closest healthy update is in `tests/apps/menus/tests/specs/toolbar.scm`, with 285 of 304; if CI fails there, look at AppKit's version first), and every limit that names this plan goes: `event` in `breadth`, `churn`, `form` and `popover`, and `growth` for `:view-measure` in those four and in `depth`, `images`, `sheet` and `timers`.
+2. The rules below. In that change `view-measure` joins the judged counters with the usual allowance, 16 for each changed node, the allowance for `size-request` gets tighter, because stacks no longer ask for sizes (today the closest healthy update is in `tests/apps/menus/tests/specs/toolbar.scm`, with 285 of 304; if CI fails there, look at AppKit's version first), and every limit that names this plan goes: `event` in `breadth`, `churn`, `form` and `popover`, and `growth` for `:view-measure` in those four and in `depth`, `images`, `readers`, `sheet` and `timers`.
 
 ### Measuring, from the bottom up
 
@@ -110,7 +110,7 @@ Nothing is cut off in silence.
 
 - **What can grow:** the views of a page, how deep they are nested, the text in a label that wraps, and the frames of a resize. The cost of a change may depend on what moves, never on the views that stay.
 - **Sizes:** This change runs `breadth` at 64, 256 and 1,024, `churn` at 32, 128 and 512, `form` at 16, 64 and 256, and `timers-together` at 64, 128 and 256, and none of them needs a limit for a freeze.
-- **Record:** `breadth`, `churn`, `form`, `popover`, `depth`, `images`, `sheet` and `timers` in `bench/app` at their three sizes, and the `resize` scenario this plan adds. For ordinary use, the specs of Music and Contacts, which hold the most kinds of container, and Checksum's `files-32` and `files-1000`, whose drop draws 12 new list rows.
+- **Record:** `breadth`, `churn`, `form`, `popover`, `depth`, `images`, `readers`, `sheet` and `timers` in `bench/app` at their three sizes, and the `resize` scenario this plan adds. For ordinary use, the specs of Music and Contacts, which hold the most kinds of container, and Checksum's `files-32` and `files-1000`, whose drop draws 12 new list rows.
 - **Expected cost:** changing one text is `constant` in `view-measure`, `size-request`, `constraint-pass`, `arrange` and `allocations`. Mounting is `linear` in each, with at most two answers for a view in a pass. A page at rest measures nothing. No turn in these scenarios is a freeze at any size.
 - **Look for:** an answer forgotten that is still true, a question that goes further up than the first container whose size stays the same, a control that AppKit measures again with nothing changed, and a frame set to the value it had.
 - **Queries:** `growth`, `syncs`, `idle_work` and `findings`, and `compare` with a capture from before each of the two steps.
@@ -119,7 +119,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 
 ## Acceptance criteria
 
-- [ ] One changed row in `breadth`, `churn`, `form`, `popover`, `depth`, `images`, `sheet` and `timers` measures the same number of views at each size.
+- [ ] One changed row in `breadth`, `churn`, `form`, `popover`, `depth`, `images`, `readers`, `sheet` and `timers` measures the same number of views at each size.
 - [ ] When the timers of `timers` fire together, the views measured grow in proportion to the rows.
 - [ ] Mounting grows by at most the slope the bench allows, from 256 to 4,096 rows.
 - [ ] `churn` in `bench/app` runs at 32, 128 and 512 rows again. It was made smaller only because its middle size froze as well, in mounting and in changing one row.

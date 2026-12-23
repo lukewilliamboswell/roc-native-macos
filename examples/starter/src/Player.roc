@@ -30,15 +30,15 @@ Player := [].{
 	# tag::preset-close-window[]
 	view : () -> Elem(Engine.StoreRoot(_))
 	view = || {
-		state = Store.cells.leave.signal()
-		editor = Store.cells.editor.signal()
+		state = Store.cells.window.leave.signal()
+		editor = Store.cells.presets.editor.signal()
 		unsaved = editor.map(Store.unsaved)
 		Engine.when(
 			state.map(|s| s != Closed),
 			|| Ui.window(
 				{
 					edited: unsaved,
-					on_state_change: Handle(Engine.handle(|state_now| [Store.cells.presented.set(state_now)])),
+					on_state_change: Handle(Engine.handle(|state_now| [Store.cells.window.presented.set(state_now)])),
 					close: Handle(Engine.handle_by({ state, editor }.Signal.map(|x| x), |x, _| Store.request_close(x.state, x.editor))),
 				},
 				Player.page(unsaved),
@@ -52,7 +52,7 @@ Player := [].{
 	page = |unsaved| {
 		# tag::full-screen-controls[]
 		controls : Signal(Engine.StoreRoot(_), Bool)
-		controls = Store.cells.presented.signal().map(Presentation.show_controls)
+		controls = Store.cells.window.presented.signal().map(Presentation.show_controls)
 		Ui.vstack_s(
 			controls.map(
 				|show| if (show)
@@ -65,9 +65,9 @@ Player := [].{
 				Engine.when(controls, Player.visualizer, || Player.picture(Bool.True)),
 				Engine.when(controls, Player.transport, || Ui.empty()),
 				# end::full-screen-controls[]
-				Engine.when(controls, || Ui.segmented(Store.cells.panel.signal(), { label: "Player panel", choices: Ui.choices(Panels.names), on_change: Engine.handle(|name| [Store.cells.panel.set(name)]) }), || Ui.empty()),
-				Engine.when(controls, || Engine.switch(Store.cells.panel.signal(), Panels.names, Player.panel), || Ui.empty()),
-				Engine.when(controls, || Ui.status_text(Store.cells.notice.signal(), { text: { style: Callout, color: SecondaryLabel, overflow: Wrap, width: Fill } }), || Ui.empty()),
+				Engine.when(controls, || Ui.segmented(Store.cells.window.panel.signal(), { label: "Player panel", choices: Ui.choices(Panels.names), on_change: Engine.handle(|name| [Store.cells.window.panel.set(name)]) }), || Ui.empty()),
+				Engine.when(controls, || Engine.switch(Store.cells.window.panel.signal(), Panels.names, Player.panel), || Ui.empty()),
+				Engine.when(controls, || Ui.status_text(Store.cells.window.notice.signal(), { text: { style: Callout, color: SecondaryLabel, overflow: Wrap, width: Fill } }), || Ui.empty()),
 				Engine.watch(
 					Engine.const({}),
 					|_| SystemFacts.changes(),
@@ -85,8 +85,8 @@ Player := [].{
 				Engine.guard_leave(unsaved),
 				Export.site(),
 				Export.saving(),
-				Media.measuring({ player: Store.cells.player.signal(), heard: |reading| [Store.cells.measured.set(reading)] }),
-				Media.output({ reading: { output: Store.cells.output.signal(), offsets: Store.cells.offsets.signal() }.Signal.map(|s| s), heard: Store.output_heard }),
+				Media.measuring({ player: Store.cells.playback.player.signal(), heard: |reading| [Store.cells.playback.measured.set(reading)] }),
+				Media.output({ reading: { output: Store.cells.playback.output.signal(), offsets: Store.cells.playback.offsets.signal() }.Signal.map(|s| s), heard: Store.output_heard }),
 			]
 				.concat(Player.timing_readout(Build.frame_timing))
 				.concat(Player.shortcuts())
@@ -94,7 +94,7 @@ Player := [].{
 				.concat(
 					Media.session({
 						opening: Store.opening,
-						commands: Store.cells.media.signal(),
+						commands: Store.cells.playback.media.signal(),
 						reading: Store.queue_and_player(),
 						heard: Store.heard,
 						followed: Store.followed,
@@ -110,8 +110,8 @@ Player := [].{
 	## Playback, shortcuts and the listener's choices stay active in both layouts.
 	picture : Bool -> Elem(Engine.StoreRoot(_))
 	picture = |full| {
-		pacing = Store.cells.facts.signal().map2(
-			Store.cells.show_motion.signal(),
+		pacing = Store.cells.picture.facts.signal().map2(
+			Store.cells.picture.show_motion.signal(),
 			|facts, show| if (facts.motion == Reduced and !show) OnDemand else Display,
 		)
 		Ui.drop_zone(
@@ -126,7 +126,7 @@ Player := [].{
 					|scene| Visual.picture(
 						scene,
 						Store.queue_and_player().map(Player.playing_details),
-						Store.cells.player.signal().map(|p| p.reset),
+						Store.cells.playback.player.signal().map(|p| p.reset),
 						pacing.lift(),
 						Engine.handle(Store.shader_heard),
 					),
@@ -166,7 +166,7 @@ Player := [].{
 	## change of what it reads.
 	drawing : () -> Signal(ctx, { name : Str, scene : Scene.Drawing })
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
-	drawing = || { mine: Store.cells.mine.signal(), chosen: Store.cells.chosen.signal(), editor: Store.cells.editor.signal(), panel: Store.cells.panel.signal() }.Signal.map(Store.drawing)
+	drawing = || { mine: Store.cells.presets.mine.signal(), chosen: Store.cells.presets.chosen.signal(), editor: Store.cells.presets.editor.signal(), panel: Store.cells.window.panel.signal() }.Signal.map(Store.drawing)
 
 	## Describe playback without changing the picture or its trail.
 	playing_details : Store.Now -> [NoDetails, Details(Str)]
@@ -180,9 +180,9 @@ Player := [].{
 	## lyrics… for the current song, with why its lyrics could not be read.
 	title_bar : () -> Elem(Engine.StoreRoot(_))
 	title_bar = || {
-		queue = Store.cells.queue.signal()
+		queue = Store.cells.playback.queue.signal()
 		current = queue.map(|q| Queue.current(q).map_ok(|e| e.track))
-		on = Store.cells.lyrics_on.signal()
+		on = Store.cells.lyrics.lyrics_on.signal()
 		Ui.hstack(
 			{ spacing: 10 },
 			[
@@ -196,8 +196,8 @@ Player := [].{
 					|| Ui.hstack(
 						{ spacing: 6 },
 						[
-							Ui.text(Store.cells.queue.signal().map(Player.lyrics_problem), { style: Caption1, color: Red, squeeze: Yield, overflow: TruncateTail }),
-							Ui.file_button("Add lyrics…", { on_files: Engine.handle_by(Store.cells.queue.signal(), |q, received| Store.added_lyrics(q, received.files)), size: Small }),
+							Ui.text(Store.cells.playback.queue.signal().map(Player.lyrics_problem), { style: Caption1, color: Red, squeeze: Yield, overflow: TruncateTail }),
+							Ui.file_button("Add lyrics…", { on_files: Engine.handle_by(Store.cells.playback.queue.signal(), |q, received| Store.added_lyrics(q, received.files)), size: Small }),
 						],
 					),
 					|| Ui.empty(),
@@ -209,11 +209,11 @@ Player := [].{
 						[
 							Ui.tooltip(
 								"Make lyrics smaller",
-								Ui.button("Smaller Lyrics", { on_press: Engine.handle(|_| [Store.cells.lyric_size.update(Prefs.smaller)]), icon: Symbol("textformat.size.smaller"), title_display: Hidden, bezel: Borderless }),
+								Ui.button("Smaller Lyrics", { on_press: Engine.handle(|_| [Store.cells.lyrics.lyric_size.update(Prefs.smaller)]), icon: Symbol("textformat.size.smaller"), title_display: Hidden, bezel: Borderless }),
 							),
 							Ui.tooltip(
 								"Make lyrics larger",
-								Ui.button("Larger Lyrics", { on_press: Engine.handle(|_| [Store.cells.lyric_size.update(Prefs.larger)]), icon: Symbol("textformat.size.larger"), title_display: Hidden, bezel: Borderless }),
+								Ui.button("Larger Lyrics", { on_press: Engine.handle(|_| [Store.cells.lyrics.lyric_size.update(Prefs.larger)]), icon: Symbol("textformat.size.larger"), title_display: Hidden, bezel: Borderless }),
 							),
 						],
 					),
@@ -237,8 +237,8 @@ Player := [].{
 	presets : () -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	presets = || {
-		chosen = Store.cells.chosen.signal()
-		mine = Store.cells.mine.signal()
+		chosen = Store.cells.presets.chosen.signal()
+		mine = Store.cells.presets.mine.signal()
 		items = mine.map2(chosen, |saved, id| Library.all(saved).map(|p| { id: p.id, name: p.name, on: p.id == id }))
 		Ui.vstack(
 			{ spacing: 8, align: Fill, width: Fixed(190) },
@@ -252,7 +252,7 @@ Player := [].{
 						## Shaders need the Metal renderer; elsewhere a preset draws its
 						## layers alone, and says so.
 						Engine.when(
-							Store.cells.shader_status.signal().map(|s| s == Fallback),
+							Store.cells.picture.shader_status.signal().map(|s| s == Fallback),
 							|| Ui.text("Simple visuals", { style: Caption1, color: SecondaryLabel }),
 							|| Ui.empty(),
 						),
@@ -275,7 +275,7 @@ Player := [].{
 									{ spacing: 4, padding: Axes({ horizontal: 4, vertical: 3 }) },
 									[
 										Ui.text(item.map(|i| if (i.on) "●" else ""), { color: Accent, width: Fixed(12) }),
-										Ui.button(item.map(|i| i.name), { on_press: Engine.handle_by({ i: item, mine: Store.cells.mine.signal() }.Signal.map(|x| x), |x, _| Store.chose(x.mine, x.i.id)), bezel: Borderless, squeeze: Yield }),
+										Ui.button(item.map(|i| i.name), { on_press: Engine.handle_by({ i: item, mine: Store.cells.presets.mine.signal() }.Signal.map(|x| x), |x, _| Store.chose(x.mine, x.i.id)), bezel: Borderless, squeeze: Yield }),
 									],
 								)
 							},
@@ -285,16 +285,16 @@ Player := [].{
 				Ui.hstack(
 					{ spacing: 4 },
 					[
-						Ui.button("New", { on_press: Engine.does(Store.started_new.append(Store.cells.panel.set("Editor"))), size: Small }),
-						Ui.button("Duplicate", { on_press: Engine.handle_by({ mine: Store.cells.mine.signal(), editor: Store.cells.editor.signal() }.Signal.map(|x| x), |x, _| Store.duplicated(x.mine, x.editor)), size: Small }),
-						Ui.button("Edit", { on_press: Engine.does([Store.cells.panel.set("Editor")]), size: Small }),
+						Ui.button("New", { on_press: Engine.does(Store.started_new.append(Store.cells.window.panel.set("Editor"))), size: Small }),
+						Ui.button("Duplicate", { on_press: Engine.handle_by({ mine: Store.cells.presets.mine.signal(), editor: Store.cells.presets.editor.signal() }.Signal.map(|x| x), |x, _| Store.duplicated(x.mine, x.editor)), size: Small }),
+						Ui.button("Edit", { on_press: Engine.does([Store.cells.window.panel.set("Editor")]), size: Small }),
 					],
 				),
 				Engine.when(
-					Store.cells.facts.signal().map(|facts| facts.motion == Reduced),
+					Store.cells.picture.facts.signal().map(|facts| facts.motion == Reduced),
 					|| Ui.button(
-						Store.cells.show_motion.signal().map(|show| if (show) "Hide motion" else "Show motion"),
-						{ on_press: Engine.handle(|_| [Store.cells.show_motion.update(|show| !show)]), size: Small },
+						Store.cells.picture.show_motion.signal().map(|show| if (show) "Hide motion" else "Show motion"),
+						{ on_press: Engine.handle(|_| [Store.cells.picture.show_motion.update(|show| !show)]), size: Small },
 					),
 					|| Ui.empty(),
 				),
@@ -306,8 +306,8 @@ Player := [].{
 	## Stop and Next, and the volume.
 	transport : () -> Elem(Engine.StoreRoot(_))
 	transport = || {
-		player = Store.cells.player.signal()
-		queue = Store.cells.queue.signal()
+		player = Store.cells.playback.player.signal()
+		queue = Store.cells.playback.queue.signal()
 		both = Store.queue_and_player()
 		Ui.box(
 			{ fill: ControlBackground, radius: 12, padding: Axes({ horizontal: 12, vertical: 10 }), border: Line({ color: Separator, width: 1 }) },
@@ -330,7 +330,7 @@ Player := [].{
 						Ui.button("Next", { on_press: Engine.handle_by(Store.queue_and_player(), |now, _| Store.next(now)), icon: Symbol("forward.fill"), title_display: Hidden, bezel: Borderless }),
 					),
 					Ui.image("speaker.wave.2.fill", { color: SecondaryLabel }),
-					Ui.slider(Store.cells.volume.signal(), { label: "Volume", range: { min: 0, max: 100 }, on_input: Engine.handle(Store.volume_set), width: Fixed(90) }),
+					Ui.slider(Store.cells.playback.volume.signal(), { label: "Volume", range: { min: 0, max: 100 }, on_input: Engine.handle(Store.volume_set), width: Fixed(90) }),
 					Player.meter(),
 				],
 			),
@@ -340,7 +340,7 @@ Player := [].{
 	## The signal's level beside the output volume control.
 	meter : () -> Elem(Engine.StoreRoot(_))
 	meter = || {
-		reading = Store.cells.measured.signal().map2(Store.cells.player.signal(), |sample, player|
+		reading = Store.cells.playback.measured.signal().map2(Store.cells.playback.player.signal(), |sample, player|
 			if (player.status == Playing and sample.track == player.generation) sample.db else -60)
 
 		# tag::audio-level[]
@@ -381,7 +381,7 @@ Player := [].{
 	## Put a menu command's key equivalent on the menu item itself.
 	shortcuts : () -> List(Elem(Engine.StoreRoot(_)))
 	shortcuts = || {
-		sync = { now: Store.queue_and_player(), mine: Store.cells.mine.signal() }.Signal.map(|x| x)
+		sync = { now: Store.queue_and_player(), mine: Store.cells.presets.mine.signal() }.Signal.map(|x| x)
 		[
 			Ui.shortcut([Ui.command_key("t")], { on_key: Engine.handle_by(sync, Player.first_press(|x| Store.sync_test(x.now, x.mine))) }),
 			Ui.shortcut([Ui.plain_key(" "), Ui.plain_key("ArrowLeft"), Ui.plain_key("ArrowRight")], { on_key: Engine.handle_by(Store.queue_and_player(), Player.playback_key) }),
@@ -410,7 +410,7 @@ Player := [].{
 	saving = ||
 		[
 			Engine.watch_changes(
-				Store.cells.mine.signal().map(Library.to_storage),
+				Store.cells.presets.mine.signal().map(Library.to_storage),
 				|text| [Engine.command(Engine.storage_set(Local, { key: Store.presets_key, value: text }))],
 				Engine.ignore({}),
 			),
@@ -420,14 +420,14 @@ Player := [].{
 				Engine.ignore({}),
 			),
 			Engine.on_post(
-				Store.cells.exit_commands.signal(),
+				Store.cells.window.exit_commands.signal(),
 				|commands| commands.map(Engine.command),
 				Engine.ignore({}),
 			),
 		]
 
 	prefs_signal : () -> Signal(Engine.StoreRoot(_), Prefs.Choices)
-	prefs_signal = || { lyrics: Store.cells.lyrics_on.signal(), lyric_size: Store.cells.lyric_size.signal(), chosen: Store.cells.chosen.signal(), volume: Store.cells.volume.signal(), eq: Store.cells.eq.signal(), offsets: Store.cells.offsets.signal() }.Signal.map(Store.prefs)
+	prefs_signal = || { lyrics: Store.cells.lyrics.lyrics_on.signal(), lyric_size: Store.cells.lyrics.lyric_size.signal(), chosen: Store.cells.presets.chosen.signal(), volume: Store.cells.playback.volume.signal(), eq: Store.cells.playback.eq.signal(), offsets: Store.cells.playback.offsets.signal() }.Signal.map(Store.prefs)
 }
 
 ## Format elapsed time and show a placeholder for unknown duration.
@@ -445,9 +445,9 @@ expect {
 	sync = { ..space, key: "t", code: "KeyT", meta: Bool.True, repeat: Bool.True, heard: Ui.command_key("t") }
 	left = { ..space, key: "ArrowLeft", code: "ArrowLeft", repeat: Bool.True, heard: Ui.plain_key("ArrowLeft") }
 	right = { ..left, key: "ArrowRight", code: "ArrowRight", heard: Ui.plain_key("ArrowRight") }
-	Store.store.after(Player.playback_key(now, space)).read(Store.cells.player).status == Paused
+	Store.store.after(Player.playback_key(now, space)).read(Store.cells.playback.player).status == Paused
 		and Player.playback_key(now, { ..space, repeat: Bool.True }).is_empty()
 		and Player.first_press(|state| Store.sync_test(state, []))(now, sync).is_empty()
-		and Store.store.after(Player.playback_key(now, left)).read(Store.cells.player).position_ms == 1_000
-		and Store.store.after(Player.playback_key(now, right)).read(Store.cells.player).position_ms == 11_000
+		and Store.store.after(Player.playback_key(now, left)).read(Store.cells.playback.player).position_ms == 1_000
+		and Store.store.after(Player.playback_key(now, right)).read(Store.cells.playback.player).position_ms == 11_000
 }

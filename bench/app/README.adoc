@@ -36,6 +36,7 @@ roc ../../cli/main.roc observe .macos/specs/list@1000/observatory.db \
 | `outline` | open items, of which the window shows a few
 | `breadth` | mounted text views in one stack
 | `depth` | stacks inside stacks
+| `readers` | texts in one block, of which a write reaches one
 | `text` | characters in a label and an editor
 | `mixed` | the same with scripts that need other fonts, run right to left or join characters
 | `wrapped` | characters in a wrapping label that is as tall as its text
@@ -134,7 +135,9 @@ that will remove it.
 
 == Add a scenario
 
-. Add its name to `Bench.names` and its view to `scenario` in `main.roc`.
+. Add its name to `Bench.names` and its view to `scenario` in `main.roc`. If it
+  needs cells of its own, put them in one part at the end of `store`. Then the
+  counts of the other scenarios stay as they are.
 . Write `tests/specs/NAME.scm` with three sizes, each four times the last or
   more. Multiply by a power of two where the step's bytes are judged. A list
   doubles its room, so with other factors work in proportion can look steeper.

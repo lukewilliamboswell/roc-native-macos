@@ -18,8 +18,8 @@ Words := [].{
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	overlay = || {
 		cells = Store.cells
-		state = { queue: cells.queue.signal(), player: cells.player.signal(), on: cells.lyrics_on.signal(), all: cells.reading_all.signal() }.Signal.map(Store.overlay)
-		size = cells.lyric_size.signal()
+		state = { queue: cells.playback.queue.signal(), player: cells.playback.player.signal(), on: cells.lyrics.lyrics_on.signal(), all: cells.lyrics.reading_all.signal() }.Signal.map(Store.overlay)
+		size = cells.lyrics.lyric_size.signal()
 		Engine.derive(
 			state,
 			|shown|
@@ -33,8 +33,8 @@ Words := [].{
 							"following" => [
 								Words.following(shown, size.lift()),
 								Media.boundary({
-									player: cells.player.signal(),
-									at: { queue: cells.queue.signal(), player: cells.player.signal(), on: cells.lyrics_on.signal() }.Signal.map(Store.boundary),
+									player: cells.playback.player.signal(),
+									at: { queue: cells.playback.queue.signal(), player: cells.playback.player.signal(), on: cells.lyrics.lyrics_on.signal() }.Signal.map(Store.boundary),
 									reading: Store.queue_and_player(),
 									followed: Store.followed,
 								}),
@@ -64,7 +64,7 @@ Words := [].{
 	backing : () -> Signal(ctx, Ui.BoxProps)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	backing = ||
-		Store.cells.facts.signal().map(
+		Store.cells.picture.facts.signal().map(
 			|facts| { fill: if (Words.solid(facts)) WindowBackground else Visual.backing, padding: Axes({ horizontal: 14, vertical: 10 }), width: Fill },
 		)
 
@@ -81,8 +81,8 @@ Words := [].{
 				Ui.vstack(
 					{ spacing: 4, align: Fill },
 					[
-						Ui.text_s(shown.map(|o| Str.join_with(Words.now(o), "\n")), size.map2(Store.cells.facts.signal(), |s, facts| { size: Fixed(Prefs.points(s)), weight: Semibold, color: if (Words.solid(facts)) Label else Visual.light, overflow: Wrap, align: Center, width: Fill })),
-						Ui.text_s(shown.map(|o| Str.join_with(Words.coming(o), "\n")), size.map2(Store.cells.facts.signal(), |s, facts| { size: Fixed(Prefs.points(s) * 2 // 3), color: if (Words.solid(facts)) Label else Visual.dim, overflow: WrapUpTo(2), align: Center, width: Fill })),
+						Ui.text_s(shown.map(|o| Str.join_with(Words.now(o), "\n")), size.map2(Store.cells.picture.facts.signal(), |s, facts| { size: Fixed(Prefs.points(s)), weight: Semibold, color: if (Words.solid(facts)) Label else Visual.light, overflow: Wrap, align: Center, width: Fill })),
+						Ui.text_s(shown.map(|o| Str.join_with(Words.coming(o), "\n")), size.map2(Store.cells.picture.facts.signal(), |s, facts| { size: Fixed(Prefs.points(s) * 2 // 3), color: if (Words.solid(facts)) Label else Visual.dim, overflow: WrapUpTo(2), align: Center, width: Fill })),
 						Ui.hstack({}, [Ui.spacer(), Words.toggle_button("Read all")]),
 					],
 				),
@@ -109,7 +109,7 @@ Words := [].{
 										_ => ""
 									},
 							),
-							size.map2(Store.cells.facts.signal(), |s, facts| { size: Fixed(Prefs.points(s) * 3 // 4), color: if (Words.solid(facts)) Label else Visual.light, overflow: Wrap, width: Fill }),
+							size.map2(Store.cells.picture.facts.signal(), |s, facts| { size: Fixed(Prefs.points(s) * 3 // 4), color: if (Words.solid(facts)) Label else Visual.light, overflow: Wrap, width: Fill }),
 						),
 					),
 					Engine.when(
@@ -125,7 +125,7 @@ Words := [].{
 	toggle_button : Str -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	toggle_button = |title|
-		Ui.button(Engine.const(title), { on_press: Engine.handle_by(Store.cells.reading_all.signal(), |all, _| [Store.cells.reading_all.set(!all)]), size: Small })
+		Ui.button(Engine.const(title), { on_press: Engine.handle_by(Store.cells.lyrics.reading_all.signal(), |all, _| [Store.cells.lyrics.reading_all.set(!all)]), size: Small })
 
 	now : Store.Overlay -> List(Str)
 	now = |o|
@@ -157,7 +157,7 @@ Words := [].{
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	reading = ||
 		Engine.watch_latest(
-			Store.cells.reads.signal().map(|held| held.first().map_err(|_| Nothing)),
+			Store.cells.lyrics.reads.signal().map(|held| held.first().map_err(|_| Nothing)),
 			|head|
 				match head {
 					Ok(read) => [read.file.read_utf8({ max_bytes: Words.most_bytes })]

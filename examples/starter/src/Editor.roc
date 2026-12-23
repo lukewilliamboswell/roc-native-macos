@@ -24,9 +24,9 @@ Editor := [].{
 	leave_alert : Signal(ctx, Prefs.Choices) -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	leave_alert = |prefs| {
-		state = Store.cells.leave.signal()
-		editor = Store.cells.editor.signal()
-		to_save = { state, editor, mine: Store.cells.mine.signal(), prefs }.Signal.map(|x| x)
+		state = Store.cells.window.leave.signal()
+		editor = Store.cells.presets.editor.signal()
+		to_save = { state, editor, mine: Store.cells.presets.mine.signal(), prefs }.Signal.map(|x| x)
 		Ui.alert(
 			editor.map(|e| "Save changes to “${e.name}”?"),
 			{
@@ -48,9 +48,9 @@ Editor := [].{
 	panel : Engine.State(ctx, Deletion) -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	panel = |deletion| {
-		editor = Store.cells.editor.signal()
-		mine = Store.cells.mine.signal()
-		chosen = Store.cells.chosen.signal()
+		editor = Store.cells.presets.editor.signal()
+		mine = Store.cells.presets.mine.signal()
+		chosen = Store.cells.presets.chosen.signal()
 		to_delete = deletion.signal()
 		Ui.vstack(
 			{ spacing: 10, align: Fill },
@@ -106,7 +106,7 @@ Editor := [].{
 				),
 				Engine.when(
 					editor.map(|e| !e.problems.is_empty()),
-					|| Ui.text(Store.cells.editor.signal().map(Editor.problems_text), { style: Callout, color: Red, overflow: Wrap, width: Fill }),
+					|| Ui.text(Store.cells.presets.editor.signal().map(Editor.problems_text), { style: Callout, color: Red, overflow: Wrap, width: Fill }),
 					|| Ui.empty(),
 				),
 				# A layer is edited by its position in the draft.
@@ -120,14 +120,14 @@ Editor := [].{
 						Ui.dropdown(Engine.const("add"), { label: "Add layer", choices: [{ key: "add", label: "Add Layer" }].concat(Editor.layer_kinds), on_change: Engine.handle_by(editor, Editor.layer_added) }),
 						Ui.spacer(),
 						Ui.file_button("Import…", { on_files: Engine.handle(|received| Store.import_chosen(received.files)), icon: Symbol("square.and.arrow.down"), size: Small }),
-						Ui.button("Export…", { on_press: Engine.handle_by({ exporting: Store.cells.exporting.signal(), editor }.Signal.map(|x| x), |x, _| Store.export_asked(x.exporting, x.editor)), icon: Symbol("square.and.arrow.up"), size: Small }),
+						Ui.button("Export…", { on_press: Engine.handle_by({ exporting: Store.cells.presets.exporting.signal(), editor }.Signal.map(|x| x), |x, _| Store.export_asked(x.exporting, x.editor)), icon: Symbol("square.and.arrow.up"), size: Small }),
 					],
 				),
 				Editor.feedback(),
 				Editor.shaders(),
 				Widgets.section(
 					Engine.const("File"),
-					|| Ui.text_area(Store.cells.editor.signal().map(|e| e.text), { label: "Preset JSON", on_input: Engine.handle_by(Store.cells.editor.signal(), Store.edited_text), design: Monospaced, height: AtLeast(140) }),
+					|| Ui.text_area(Store.cells.presets.editor.signal().map(|e| e.text), { label: "Preset JSON", on_input: Engine.handle_by(Store.cells.presets.editor.signal(), Store.edited_text), design: Monospaced, height: AtLeast(140) }),
 				),
 			],
 		)
@@ -146,7 +146,7 @@ Editor := [].{
 	layer_added = |e, key|
 		match Preset.kinds.find_first(|k| Preset.kind_key(k) == key) {
 			Ok(kind) if e.draft.layers.len() < Preset.most_layers => Store.edited(e, |d| { ..d, layers: d.layers.append(Preset.layer(kind)) })
-			Ok(_) => [Store.cells.notice.set("A preset has at most ${Preset.most_layers.to_str()} layers.")]
+			Ok(_) => [Store.cells.window.notice.set("A preset has at most ${Preset.most_layers.to_str()} layers.")]
 			Err(_) => []
 		}
 
@@ -165,7 +165,7 @@ Editor := [].{
 	## layer from the old one and what the control sent.
 	on_layer : Signal(ctx, LayerRow), (Preset.Layer, payload -> Preset.Layer) -> Engine.HandlerOf(ctx, payload)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
-	on_layer = |row, change| Engine.handle_by({ r: row, e: Store.cells.editor.signal() }.Signal.map(|x| x), |x, sent| Store.edited(x.e, |d| Editor.with_layer(d, x.r.index, |l| change(l, sent))))
+	on_layer = |row, change| Engine.handle_by({ r: row, e: Store.cells.presets.editor.signal() }.Signal.map(|x| x), |x, sent| Store.edited(x.e, |d| Editor.with_layer(d, x.r.index, |l| change(l, sent))))
 
 	## One layer: its kind, palette, size, thickness and opacity, and its
 	## mappings, in a section of its own that can be folded away. A list
@@ -191,7 +191,7 @@ Editor := [].{
 									remove_title = item.map(|r| "Remove Layer ${(r.index + 1).to_str()}")
 									Ui.tooltip(
 										remove_title,
-										Ui.button(remove_title, { on_press: Engine.handle_by({ r: item, e: Store.cells.editor.signal() }.Signal.map(|x| x), |x, _| Store.edited(x.e, |d| { ..d, layers: d.layers.drop_at(x.r.index) })), icon: Symbol("trash"), title_display: Hidden, bezel: Borderless }),
+										Ui.button(remove_title, { on_press: Engine.handle_by({ r: item, e: Store.cells.presets.editor.signal() }.Signal.map(|x| x), |x, _| Store.edited(x.e, |d| { ..d, layers: d.layers.drop_at(x.r.index) })), icon: Symbol("trash"), title_display: Hidden, bezel: Borderless }),
 									)
 								},
 							],
@@ -232,7 +232,7 @@ Editor := [].{
 			{
 				label: item.map(|c| "Layer ${(c.layer + 1).to_str()} colour ${(c.index + 1).to_str()}"),
 				on_change: Engine.handle_by(
-					{ color: item, editor: Store.cells.editor.signal() }.Signal.map(|x| x),
+					{ color: item, editor: Store.cells.presets.editor.signal() }.Signal.map(|x| x),
 					|x, rgb| Store.edited(
 						x.editor,
 						|doc| Editor.with_layer(
@@ -266,7 +266,7 @@ Editor := [].{
 	## A handler for a control of the mapping in `row`.
 	on_mapping : Signal(ctx, MappingRow), (Preset.Mapping, I64 -> Preset.Mapping) -> Engine.HandlerOf(ctx, I64)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
-	on_mapping = |row, change| Engine.handle_by({ r: row, e: Store.cells.editor.signal() }.Signal.map(|x| x), |x, sent| Store.edited(x.e, |d| Editor.with_layer(d, x.r.layer, |l| { ..l, mappings: l.mappings.update(x.r.at, |m| change(m, sent)) ?? l.mappings })))
+	on_mapping = |row, change| Engine.handle_by({ r: row, e: Store.cells.presets.editor.signal() }.Signal.map(|x| x), |x, sent| Store.edited(x.e, |d| Editor.with_layer(d, x.r.layer, |l| { ..l, mappings: l.mappings.update(x.r.at, |m| change(m, sent)) ?? l.mappings })))
 
 	## A layer's mappings, each with its range, and a way to add one.
 	mappings : Signal(ctx, LayerRow) -> Elem(ctx)
@@ -309,7 +309,7 @@ Editor := [].{
 								remove_title,
 								Ui.button(
 									remove_title,
-									{ on_press: Engine.handle_by({ r: m, e: Store.cells.editor.signal() }.Signal.map(|x| x), |x, _| Store.edited(x.e, |d| Editor.with_layer(d, x.r.layer, |l| { ..l, mappings: l.mappings.drop_at(x.r.at) }))), icon: Symbol("minus.circle"), title_display: Hidden, bezel: Borderless },
+									{ on_press: Engine.handle_by({ r: m, e: Store.cells.presets.editor.signal() }.Signal.map(|x| x), |x, _| Store.edited(x.e, |d| Editor.with_layer(d, x.r.layer, |l| { ..l, mappings: l.mappings.drop_at(x.r.at) }))), icon: Symbol("minus.circle"), title_display: Hidden, bezel: Borderless },
 								),
 							)
 						},
@@ -360,7 +360,7 @@ Editor := [].{
 	shaders : () -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	shaders = || {
-		editor = Store.cells.editor.signal()
+		editor = Store.cells.presets.editor.signal()
 		Engine.when(
 			editor.map(|e| e.draft.shaders != NoShaders),
 			|| Ui.vstack(
@@ -369,14 +369,14 @@ Editor := [].{
 					Ui.text("Shader params", { style: Subheadline, weight: Semibold }),
 					# The shader parameters are addressed by slot.
 					Engine.each(
-						Store.cells.editor.signal().map(|e| Editor.params_of(e.draft.shaders).map_with_index(|p, i| { index: i, param: p })).map(Engine.Rows.by_position),
+						Store.cells.presets.editor.signal().map(|e| Editor.params_of(e.draft.shaders).map_with_index(|p, i| { index: i, param: p })).map(Engine.Rows.by_position),
 						|row| Editor.param(row.item()),
 					),
 					Ui.vstack({ align: Fill }, [Widgets.section(Engine.const("Warp"), || Editor.source_area(Warp))]),
 					Ui.vstack({ align: Fill }, [Widgets.section(Engine.const("Composite"), || Editor.source_area(Composite))]),
 					Engine.when(
-						Store.cells.shader_status.signal().map(|s| Editor.failing(s) != ""),
-						|| Ui.text(Store.cells.shader_status.signal().map(Editor.failing), { style: Callout, color: Red, overflow: Wrap, width: Fill }),
+						Store.cells.picture.shader_status.signal().map(|s| Editor.failing(s) != ""),
+						|| Ui.text(Store.cells.picture.shader_status.signal().map(Editor.failing), { style: Callout, color: Red, overflow: Wrap, width: Fill }),
 						|| Ui.empty(),
 					),
 				],
@@ -415,7 +415,7 @@ Editor := [].{
 	## A handler for a control of the param in `row`.
 	on_param : Signal(ctx, ParamRow), (Preset.Param, payload -> Preset.Param) -> Engine.HandlerOf(ctx, payload)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
-	on_param = |row, change| Engine.handle_by({ r: row, e: Store.cells.editor.signal() }.Signal.map(|x| x), |x, sent| Store.edited(x.e, |d| Editor.with_stages(d, |s| { ..s, params: s.params.update(x.r.index, |p| change(p, sent)) ?? s.params })))
+	on_param = |row, change| Engine.handle_by({ r: row, e: Store.cells.presets.editor.signal() }.Signal.map(|x| x), |x, sent| Store.edited(x.e, |d| Editor.with_stages(d, |s| { ..s, params: s.params.update(x.r.index, |p| change(p, sent)) ?? s.params })))
 
 	## What a param may follow, as the editor offers it.
 	follow_choices : List(Str)
@@ -502,7 +502,7 @@ Editor := [].{
 				_ => ""
 			}
 		Ui.text_area(
-			Store.cells.editor.signal().map(
+			Store.cells.presets.editor.signal().map(
 				|e|
 					match e.draft.shaders {
 						Shaders(stages) => read(stages)
@@ -512,7 +512,7 @@ Editor := [].{
 			{
 				label: Engine.const(if (stage == Warp) "Warp shader" else "Composite shader"),
 				on_input: Engine.handle_by(
-					Store.cells.editor.signal(),
+					Store.cells.presets.editor.signal(),
 					|e, typed| {
 						given = if (typed.trim().is_empty()) None else Some(typed)
 						Store.edited(e, |d| Editor.with_stages(d, |s| if (stage == Warp) { ..s, warp: given } else { ..s, composite: given }))
@@ -527,9 +527,9 @@ Editor := [].{
 	feedback : () -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	feedback = || {
-		editor = Store.cells.editor.signal()
+		editor = Store.cells.presets.editor.signal()
 		held = editor.map(|e| e.draft.feedback)
-		change = |f| Engine.handle_by(Store.cells.editor.signal(), |e, value| Store.edited(e, |d| { ..d, feedback: f(d.feedback, value) }))
+		change = |f| Engine.handle_by(Store.cells.presets.editor.signal(), |e, value| Store.edited(e, |d| { ..d, feedback: f(d.feedback, value) }))
 		Ui.vstack(
 			{ spacing: 4, align: Fill },
 			[
@@ -539,8 +539,8 @@ Editor := [].{
 					|| Ui.vstack(
 						{ spacing: 4, align: Fill },
 						[
-							Widgets.labelled_slider("Zoom ‰", Store.cells.editor.signal().map(|e| e.draft.feedback.zoom), Preset.zoom_range, change(|f, value| { ..f, zoom: Editor.clamped(value, Preset.zoom_range) }), Store.cells.editor.signal().map(|e| e.draft.feedback.zoom.to_str())),
-							Widgets.labelled_slider("Half-life", Store.cells.editor.signal().map(|e| e.draft.feedback.half_life_ms), Preset.half_life_range, change(|f, value| { ..f, half_life_ms: Editor.clamped(value, Preset.half_life_range) }), Store.cells.editor.signal().map(|e| "${e.draft.feedback.half_life_ms.to_str()} ms")),
+							Widgets.labelled_slider("Zoom ‰", Store.cells.presets.editor.signal().map(|e| e.draft.feedback.zoom), Preset.zoom_range, change(|f, value| { ..f, zoom: Editor.clamped(value, Preset.zoom_range) }), Store.cells.presets.editor.signal().map(|e| e.draft.feedback.zoom.to_str())),
+							Widgets.labelled_slider("Half-life", Store.cells.presets.editor.signal().map(|e| e.draft.feedback.half_life_ms), Preset.half_life_range, change(|f, value| { ..f, half_life_ms: Editor.clamped(value, Preset.half_life_range) }), Store.cells.presets.editor.signal().map(|e| "${e.draft.feedback.half_life_ms.to_str()} ms")),
 						],
 					),
 					|| Ui.empty(),
@@ -556,14 +556,14 @@ Editor := [].{
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	importing = ||
 		Engine.watch_latest(
-			Store.cells.importing.signal(),
+			Store.cells.presets.importing.signal(),
 			|state|
 				match state {
 					ImportReading(file) => [file.read_utf8({ max_bytes: 65_536 })]
 					NotImporting => []
 				},
 			Engine.react_by(
-				{ mine: Store.cells.mine.signal(), editor: Store.cells.editor.signal() }.Signal.map(|x| x),
+				{ mine: Store.cells.presets.mine.signal(), editor: Store.cells.presets.editor.signal() }.Signal.map(|x| x),
 				|x, state, answer|
 					match state {
 						ImportReading(file) => Store.imported(x.mine, x.editor, file.name(), answer)

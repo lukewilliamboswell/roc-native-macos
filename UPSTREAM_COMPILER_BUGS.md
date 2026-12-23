@@ -240,6 +240,9 @@ specialized build. The reproducer uses the older 0.8.0-rc2 engine.
 The roc-star campaigns use `--specialize=no` for the same reason. Compare
 `roc build --fuzz examples/contacts/tests/star/correctness.roc` with and
 without the option.
+A specialized speed build of `fuzz/structure` in roc-signals does not finish in
+a reasonable time with 0.1.0 either. We stopped it, and have not shown that its
+cause is the same.
 Compare the timings on a released compiler before changing the profile,
 then check the current starter and record allocation bounds again.
 Both issues were closed after 0.1.0, so repeat this with the first release
@@ -617,8 +620,8 @@ the program above.
 
 - Name: `open-top-level`
 - Seen with: 0.1.0
-- Marked in: `bench/app/src/main.roc`, `bench/waits/src/main.roc`,
-  `docs/develop.adoc`,
+- Marked in: `bench/app/src/main.roc`, `bench/cells/src/main.roc`,
+  `bench/waits/src/main.roc`, `docs/develop.adoc`,
   `docs/first-app.adoc`, `examples/checksum/src/main.roc`,
   `examples/contacts/src/main.roc`, `examples/mandelbrot/src/main.roc`,
   `examples/releases/src/main.roc`, `examples/stopwatch/src/main.roc`,
@@ -684,7 +687,8 @@ examples say why. Remove that too.
 
 - Name: `generic-record-write`
 - Seen with: 0.1.0
-- Marked in: `examples/checksum/src/main.roc`, `platform/Sqlite.roc`
+- Marked in: `bench/cells/tests/specs/cells.scm`, `docs/develop.adoc`,
+  `examples/checksum/src/main.roc`, `platform/Sqlite.roc`
 - Upstream: none found.
 
 With `--specialize=no`, a value held in a field of a generic record or tuple is
@@ -861,6 +865,105 @@ send many small values as one piece of bytes. `Sqlite.Rows` does:
 a job that answers 100 rows of five columns as plain rows makes 11,994 allocations
 of 6.3 MB, and the page 5,746 of 1.0 MB. The bytes in the job grow faster than the
 rows. `bench/app/tests/specs/database-answer.scm` holds what the rows cost now.
+
+A write of a store cell pays the same way. The engine keeps a store as nested
+pairs, the first cell beside a pair of the second and all the rest, because that
+gives each cell a type of its own. A write takes the pairs around its cell apart
+and builds them again, and each is an allocation. This program does it without
+the engine, for the first and the second-last of 64 cells.
+
+```roc
+app [target] {
+	star: platform "https://github.com/lukewilliamboswell/roc-star/releases/download/0.9.0/H3eSzfPVYWLuu72sYBELu47Au5orUA34FBPBfeW88qaX.tar.zst",
+}
+
+import star.Fuzz
+import star.Star
+
+Cell(whole, a) : { get : (whole -> a), modify : (whole, (a -> a) -> whole) }
+
+Cells(whole, st, h) := { init : st, make : ((whole -> st), (whole, (st -> st) -> whole) -> h) }.{
+	map2 : Cells(whole, a, ha), Cells(whole, b, hb), (ha, hb -> hc) -> Cells(whole, (a, b), hc)
+	map2 = |l, r, combine| {
+		lm = l.make
+		rm = r.make
+		{
+			init: (l.init, r.init),
+			make: |get, modify| combine(
+				lm(|w| left(get(w)), |w, f| modify(w, |(a, b)| (f(a), b))),
+				rm(|w| right(get(w)), |w, f| modify(w, |(a, b)| (a, f(b)))),
+			),
+		}
+	}
+}
+
+left : (a, b) -> a
+left = |(a, _)| a
+
+right : (a, b) -> b
+right = |(_, b)| b
+
+cell : a -> Cells(whole, a, List(Cell(whole, a)))
+cell = |init| { init, make: |get, modify| [{ get, modify }] }
+
+## Each adds cells before those of `rest`, as a longer record does.
+one = |rest| Cells.map2(cell(0.U64), rest, List.concat)
+
+seven = |rest| one(one(one(one(one(one(one(rest)))))))
+
+all = seven(seven(seven(seven(seven(seven(seven(seven(seven(cell(0.U64))))))))))
+
+cells : List(Cell(_, U64))
+cells = (all.make)(|w| w, |w, f| f(w))
+
+test! : U64 => Fuzz.Outcome
+test! = |n| {
+	first = cells.get(0) ?? crash "There are 64 cells"
+	last = cells.get(62) ?? crash "There are 64 cells"
+	start = Box.box((first.modify)(all.init, |x| x + n))
+	writing_first = Star.start_measure!("first")
+	next = Box.box((first.modify)(Box.unbox(start), |x| x + n))
+	a = writing_first.finish!()
+	writing_last = Star.start_measure!("last")
+	end = Box.box((last.modify)(Box.unbox(next), |x| x + n))
+	b = writing_last.finish!()
+	crash "\n${(last.get)(Box.unbox(end)).to_str()}: first ${a.allocs.to_str()}/${a.requested_bytes.to_str()}, last ${b.allocs.to_str()}/${b.requested_bytes.to_str()}"
+}
+
+target = Fuzz.target_with!({
+	name: "cells",
+	examples: [Fuzz.example({ name: "one", revision: "1", make: || 1.U64 })],
+	generator: Fuzz.u64_in(1, 2),
+	test!,
+	show: |n| n.to_str(),
+})
+```
+
+It crashes on purpose, and prints allocations and bytes. With `--opt=dev`:
+
+| Compiler | `--specialize` | First cell | Second-last cell |
+|---|---|---|---|
+| 0.1.0 | `no` | 5 / 1,672 | 67 / 5,648 |
+| 0.1.0 | `yes` | 1 / 520 | 1 / 520 |
+
+With `cells` made inside `test!`, the program takes 4 in either place, also with
+`--specialize=no`. That does not help an app: the engine keeps a write in a
+handler, and there each pair is an allocation again wherever the store is made.
+
+The engine shows the same with 200 cells in one record. A turn that writes the
+first of them takes 16 allocations, and one that writes the last takes 215.
+
+Before you turn specialization on with a newer Roc, look at the compile time too.
+In a specialized build it grows much faster than the number of cells: the gate
+below builds quickly with 32 cells, takes many times as long with 64, and did not
+finish with 200 before we stopped it. See "Large stores compile slowly with
+specialization".
+
+roc-signals holds what a cell adds in `fuzz/cell-cost`. Until the fix, an app with
+many cells groups them (`docs/develop.adoc`, "Recover from common mistakes"), as
+Music and `bench/app` do. In an app that keeps 64 cells in groups of 8, a write of
+the last takes 18 allocations instead of 67. Remove that advice with the fix, and
+make the write step of `bench/cells` `constant`.
 
 The box in the engine is the only workaround. With the next compiler, run
 `blueprint run check -- bench`, which reports each limit that no step needs any

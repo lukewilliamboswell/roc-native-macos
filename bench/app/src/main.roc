@@ -17,10 +17,10 @@ main = Engine.program_store(
 	{ storage_keys: [Bench.scenario_key, Bench.size_key], max_inflight: 4096 },
 	|boot| {
 		config = Bench.from_boot(boot)
-		filled = store.with_initial(cells.items.rows, Bench.items(config)).with_initial(cells.shown, config.scenario != Windows)
+		filled = store.with_initial(cells.page.items.rows, Bench.items(config)).with_initial(cells.page.shown, config.scenario != Windows)
 		match config.scenario {
-			LongText => filled.with_initial(cells.text, Bench.prose(config.size))
-			MixedText => filled.with_initial(cells.text, Bench.mixed_prose(config.size))
+			LongText => filled.with_initial(cells.page.text, Bench.prose(config.size))
+			MixedText => filled.with_initial(cells.page.text, Bench.mixed_prose(config.size))
 			Tags => filled.with_initial(cells.tags, Bench.tags(config.size))
 			_ => filled
 		}
@@ -33,24 +33,22 @@ grants = Grants.use([Grants.workers, Grants.sqlite])
 store = Engine.store(
 	Stress,
 	{
-		items: Engine.selectable_table({ rows: Engine.Table.empty({}), selectable: |_, _| Bool.True }),
-		query: Engine.cell({ reverse: Bool.False, evens: Bool.False, search: "" }),
+		page: {
+			items: Engine.selectable_table({ rows: Engine.Table.empty({}), selectable: |_, _| Bool.True }),
+			query: Engine.cell({ reverse: Bool.False, evens: Bool.False, search: "" }),
+			selected: Engine.cell(Nobody),
+			round: Engine.cell(0.U64),
+			shown: Engine.cell(Bool.True),
+			open: Engine.cell(Bool.False),
+			dark: Engine.cell(Bool.False),
+			text: Engine.cell(""),
+		}.Engine.Cells,
 		ticking: Engine.cell(Bool.False),
-		held: Engine.cell([]),
-		pile: Engine.cell(no_files),
-		reading: Engine.cell(NoFile),
-		asked_database: Engine.cell(NoStep),
-		asked: Engine.cell({ round: 0.U64, files: [] }),
-		shown: Engine.cell(Bool.True),
-		open: Engine.cell(Bool.False),
-		dark: Engine.cell(Bool.False),
-		round: Engine.cell(0.U64),
-		selected: Engine.cell(Nobody),
-		text: Engine.cell(""),
+		paged: { wanted: Engine.cell({ start: 0, count: 100 }), windows: Engine.cell(0.U64), spans: Engine.cell([]) }.Engine.Cells,
 		tags: Engine.cell([]),
-		wanted: Engine.cell({ start: 0, count: 100 }),
-		windows: Engine.cell(0.U64),
-		spans: Engine.cell([]),
+		handles: { held: Engine.cell([]), asked: Engine.cell({ round: 0.U64, files: [] }) }.Engine.Cells,
+		files: { pile: Engine.cell(no_files), reading: Engine.cell(NoFile) }.Engine.Cells,
+		asked_database: Engine.cell(NoStep),
 	}.Engine.Cells,
 )
 
@@ -58,24 +56,22 @@ store = Engine.store(
 ## 0.1.0 then builds the store again at each reference to `cells`.
 # TODO(open-top-level)
 cells : {
-	items : Engine.SelectableTable(_, U64, U64),
-	query : Engine.Cell(_, Bench.Query),
+	page : {
+		items : Engine.SelectableTable(_, U64, U64),
+		query : Engine.Cell(_, Bench.Query),
+		selected : Engine.Cell(_, [Nobody, Picked(U64)]),
+		round : Engine.Cell(_, U64),
+		shown : Engine.Cell(_, Bool),
+		open : Engine.Cell(_, Bool),
+		dark : Engine.Cell(_, Bool),
+		text : Engine.Cell(_, Str),
+	},
 	ticking : Engine.Cell(_, Bool),
-	held : Engine.Cell(_, List(File)),
-	pile : Engine.Cell(_, Pile),
-	reading : Engine.Cell(_, [NoFile, ReadIt(File)]),
-	asked_database : Engine.Cell(_, [NoStep, Filling, Asking]),
-	asked : Engine.Cell(_, { round : U64, files : List(File) }),
-	shown : Engine.Cell(_, Bool),
-	open : Engine.Cell(_, Bool),
-	dark : Engine.Cell(_, Bool),
-	round : Engine.Cell(_, U64),
-	selected : Engine.Cell(_, [Nobody, Picked(U64)]),
-	text : Engine.Cell(_, Str),
+	paged : { wanted : Engine.Cell(_, Engine.Window), windows : Engine.Cell(_, U64), spans : Engine.Cell(_, List(Engine.Window)) },
 	tags : Engine.Cell(_, List(Str)),
-	wanted : Engine.Cell(_, Engine.Window),
-	windows : Engine.Cell(_, U64),
-	spans : Engine.Cell(_, List(Engine.Window)),
+	handles : { held : Engine.Cell(_, List(File)), asked : Engine.Cell(_, { round : U64, files : List(File) }) },
+	files : { pile : Engine.Cell(_, Pile), reading : Engine.Cell(_, [NoFile, ReadIt(File)]) },
+	asked_database : Engine.Cell(_, [NoStep, Filling, Asking]),
 }
 cells = store.cells()
 
@@ -84,13 +80,13 @@ view = |config| match config.scenario {
 	Windows => Ui.windows([
 		bench_window(config),
 		Engine.when(
-			cells.shown.signal(),
+			cells.page.shown.signal(),
 			|| rows(
 				|key, item| Ui.window(
 					{
 						title: key.map(|id| Title("Window ${id.to_str()}")),
 						startup: { size: Size({ width: 320, height: 200 }) },
-						close: Handle(Engine.handle_by(key, |id, _| [cells.items.rows.update(|table| table.remove(id))])),
+						close: Handle(Engine.handle_by(key, |id, _| [cells.page.items.rows.update(|table| table.remove(id))])),
 					},
 					Ui.text(item_label(key, item), {}),
 				),
@@ -105,7 +101,7 @@ bench_window : Config -> Elem(Engine.StoreRoot(_))
 bench_window = |config| Ui.window(
 	{
 		title: Engine.const(Title("Bench")),
-		appearance: cells.dark.signal().map(|dark| Ui.WindowAppearance.{ scheme: if (dark) Dark else Light }),
+		appearance: cells.page.dark.signal().map(|dark| Ui.WindowAppearance.{ scheme: if (dark) Dark else Light }),
 		startup: { size: Size({ width: 900, height: 640 }) },
 		close: Handle(Engine.handle_by(Engine.const({}), |_, _| [])),
 	},
@@ -115,14 +111,14 @@ bench_window = |config| Ui.window(
 			Ui.hstack(
 				{ spacing: 6 },
 				[
-					command("Change one", [cells.items.rows.update(Bench.change_one)]),
-					command("Change tenth", [cells.items.rows.update(Bench.change_tenth)]),
-					command("Change all", [cells.items.rows.update(Bench.change_all), cells.round.update(|n| n + 1)]),
-					command("Reorder", [cells.query.update(|query| { ..query, reverse: !query.reverse })]),
-					command("Filter", [cells.query.update(|query| { ..query, evens: !query.evens })]),
-					command("Toggle", [cells.shown.update(Bool.not)]),
-					command("Open", [cells.open.update(Bool.not)]),
-					command("Switch appearance", [cells.dark.update(Bool.not)]),
+					command("Change one", [cells.page.items.rows.update(Bench.change_one)]),
+					command("Change tenth", [cells.page.items.rows.update(Bench.change_tenth)]),
+					command("Change all", [cells.page.items.rows.update(Bench.change_all), cells.page.round.update(|n| n + 1)]),
+					command("Reorder", [cells.page.query.update(|query| { ..query, reverse: !query.reverse })]),
+					command("Filter", [cells.page.query.update(|query| { ..query, evens: !query.evens })]),
+					command("Toggle", [cells.page.shown.update(Bool.not)]),
+					command("Open", [cells.page.open.update(Bool.not)]),
+					command("Switch appearance", [cells.page.dark.update(Bool.not)]),
 				],
 			),
 			scenario(config),
@@ -137,8 +133,8 @@ command = |caption, writes| Ui.button(Engine.const(caption), { enabled: Engine.c
 ## Every row in the query's order, all of them mounted.
 rows : _ -> Elem(Engine.StoreRoot(_))
 rows = |template| Engine.table_view(
-	cells.items.rows,
-	{ query: cells.query.signal(), plan: Bench.plan, window: Engine.const(Engine.every_row) },
+	cells.page.items.rows,
+	{ query: cells.page.query.signal(), plan: Bench.plan, window: Engine.const(Engine.every_row) },
 	template,
 )
 
@@ -154,11 +150,12 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	Tiles => tile_rows()
 	Breadth => Ui.vstack({ spacing: 2 }, [rows(|key, item| Ui.text(item_label(key, item), {}))])
 	Depth => nest(size)
+	Readers => readers(size)
 	Inserts => Ui.vstack(
 		{ spacing: 4 },
 		[
-			Ui.button("Insert all", { enabled: Engine.const(Bool.True), on_press: Engine.does([cells.items.rows.set(Bench.inserted(size))]) }),
-			Ui.text(cells.items.rows.signal().map(|table| "${table.len().to_str()} rows"), {}),
+			Ui.button("Insert all", { enabled: Engine.const(Bool.True), on_press: Engine.does([cells.page.items.rows.set(Bench.inserted(size))]) }),
+			Ui.text(cells.page.items.rows.signal().map(|table| "${table.len().to_str()} rows"), {}),
 		],
 	)
 	LongText => long_text(320, |round| Bench.prose(size + round))
@@ -178,13 +175,13 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	Grid => Ui.grid({ columns: FixedColumns(40), width: Fixed(480), spacing_x: 0, spacing_y: 0 }, [rows(cell)])
 	Windows => Ui.text("Every row has its own window.", {})
 	Sheet => Ui.sheet(
-		{ presentation: cells.open.signal().map(|open| if (open) Presented else Dismissed), on_cancel: Engine.does([cells.open.set(Bool.False)]), label: "Bench sheet" },
-		Ui.vstack({ spacing: 2, padding: All(12) }, [Ui.button("Close", { enabled: Engine.const(Bool.True), on_press: Engine.does([cells.open.set(Bool.False)]) }), Ui.button("Change first", { enabled: Engine.const(Bool.True), on_press: Engine.does([cells.items.rows.update(Bench.change_one)]) }), rows(|key, item| Ui.text(item_label(key, item), {}))]),
+		{ presentation: cells.page.open.signal().map(|open| if (open) Presented else Dismissed), on_cancel: Engine.does([cells.page.open.set(Bool.False)]), label: "Bench sheet" },
+		Ui.vstack({ spacing: 2, padding: All(12) }, [Ui.button("Close", { enabled: Engine.const(Bool.True), on_press: Engine.does([cells.page.open.set(Bool.False)]) }), Ui.button("Change first", { enabled: Engine.const(Bool.True), on_press: Engine.does([cells.page.items.rows.update(Bench.change_one)]) }), rows(|key, item| Ui.text(item_label(key, item), {}))]),
 	)
 	Popover => Ui.popover(
 		{
-			presentation: cells.open.signal().map(|open| if (open) Presented else Dismissed),
-			on_dismiss: Engine.does([cells.open.set(Bool.False)]),
+			presentation: cells.page.open.signal().map(|open| if (open) Presented else Dismissed),
+			on_dismiss: Engine.does([cells.page.open.set(Bool.False)]),
 			label: "Bench popover",
 			content: || Ui.vstack({ spacing: 2, padding: All(12) }, [rows(|key, item| Ui.text(item_label(key, item), {}))]),
 		},
@@ -194,9 +191,9 @@ scenario = |{ scenario: chosen, size }| match chosen {
 		{ columns: FixedColumns(32), width: Fixed(640) },
 		[rows(|key, item| Ui.asset_image_s("tile.png", key.map2(item.signal(), |id, value| Ui.AssetImageProps.{ description: Described(Bench.label(id, value)), width: Fixed(16), height: Fixed(16), scaling: if (value % 2 == 0) Fit else Stretch })))],
 	)
-	Surface => Ui.surface(cells.items.rows.signal().map(Bench.marks), { description: Described({ label: Engine.const("Bench drawing") }), width: Fixed(480), height: Fixed(320) })
+	Surface => Ui.surface(cells.page.items.rows.signal().map(Bench.marks), { description: Described({ label: Engine.const("Bench drawing") }), width: Fixed(480), height: Fixed(320) })
 	Churn => Engine.when(
-		cells.shown.signal(),
+		cells.page.shown.signal(),
 		|| Ui.vstack(
 			{ spacing: 2 },
 			[
@@ -232,11 +229,11 @@ menus = |size| {
 	keyed = (0.U64).until(size).fold(
 		List.with_capacity(size),
 		|all, id| all.append(
-			Ui.menu_action({ title: Engine.const("Command ${id.to_str()}"), enabled: Engine.const(Bool.True), on_run: Engine.does([cells.selected.set(Picked(id))]), key: Bench.menu_key(id) }),
+			Ui.menu_action({ title: Engine.const("Command ${id.to_str()}"), enabled: Engine.const(Bool.True), on_run: Engine.does([cells.page.selected.set(Picked(id))]), key: Bench.menu_key(id) }),
 		),
 	)
-	pick = |key| Engine.handle_by(key, |id, _| [cells.selected.set(Picked(id))])
-	extra = |title| Engine.when(cells.open.signal(), || Ui.menu_action({ title: Engine.const(title), enabled: Engine.const(Bool.True), on_run: Engine.does([cells.selected.set(Nobody)]) }), Ui.empty)
+	pick = |key| Engine.handle_by(key, |id, _| [cells.page.selected.set(Picked(id))])
+	extra = |title| Engine.when(cells.page.open.signal(), || Ui.menu_action({ title: Engine.const(title), enabled: Engine.const(Bool.True), on_run: Engine.does([cells.page.selected.set(Nobody)]) }), Ui.empty)
 	bar = || Ui.menu_bar(
 		{
 			file: [
@@ -258,9 +255,9 @@ menus = |size| {
 	Ui.vstack(
 		{ spacing: 4 },
 		[
-			Engine.when(cells.shown.signal(), bar, Ui.empty),
+			Engine.when(cells.page.shown.signal(), bar, Ui.empty),
 			Ui.text(
-				cells.selected.signal().map(
+				cells.page.selected.signal().map(
 					|choice| match choice {
 						Nobody => "None chosen"
 						Picked(id) => "Chose ${id.to_str()}"
@@ -275,7 +272,7 @@ menus = |size| {
 # ------------------------------------------------------------------- lists
 
 picked_row = || Engine.keyed_maybe(
-	cells.selected.signal().map(
+	cells.page.selected.signal().map(
 		|choice| match choice {
 			Nobody => Unselected
 			Picked(id) => Selected(id)
@@ -296,8 +293,8 @@ list_rows = || {
 				{ spacing: 6 },
 				[
 					Ui.text_field(
-						cells.query.signal().map(|query| query.search),
-						{ label: "Filter rows", enabled: Engine.const(Bool.True), on_input: Engine.handle(|typed| [cells.query.update(|query| { ..query, search: typed })]) },
+						cells.page.query.signal().map(|query| query.search),
+						{ label: "Filter rows", enabled: Engine.const(Bool.True), on_input: Engine.handle(|typed| [cells.page.query.update(|query| { ..query, search: typed })]) },
 					),
 					Ui.checkbox("Tick", { enabled: Engine.const(Bool.True), checked: cells.ticking.signal(), on_change: Engine.handle(|on| [cells.ticking.set(on)]) }),
 				],
@@ -305,20 +302,20 @@ list_rows = || {
 			Engine.watch_latest(
 				cells.ticking.signal(),
 				|on| if (on) [Engine.interval(100)] else [],
-				Engine.react(|_, _| [cells.items.rows.update(Bench.change_three)]),
+				Engine.react(|_, _| [cells.page.items.rows.update(Bench.change_three)]),
 			),
 			Ui.table_list(
 				{ label: "Bench rows", opening_height: 420, sort: Engine.const(Unsorted) },
-				SelectOne({ table: cells.items }),
-				{ query: cells.query.signal(), plan: Bench.plan },
+				SelectOne({ table: cells.page.items }),
+				{ query: cells.page.query.signal(), plan: Bench.plan },
 				|key, item| Ui.table_row(
 					{},
 					[Ui.text(item_label(key, item), {}), Ui.spacer(), Ui.text(item.signal().map(U64.to_str), { design: MonospacedDigits })],
 				),
 			),
 			Engine.selected_in(
-				cells.items,
-				{ query: cells.query.signal(), plan: Bench.plan },
+				cells.page.items,
+				{ query: cells.page.query.signal(), plan: Bench.plan },
 				|{ only, .. }| Ui.text(
 					only.map(
 						|choice| match choice {
@@ -336,7 +333,7 @@ list_rows = || {
 ## Three columns, a sort, and a selection of many rows.
 table_rows : () -> Elem(Engine.StoreRoot(_))
 table_rows = || {
-	chosen_count = cells.items.selection.len_with_hidden()
+	chosen_count = cells.page.items.selection.len_with_hidden()
 	Ui.vstack(
 		{ spacing: 4, align: Fill, width: Fixed(520) },
 		[
@@ -349,11 +346,11 @@ table_rows = || {
 						{ key: "key", heading: "Key", width: 130, align: Trailing, sort: Sortable },
 						{ key: "value", heading: "Value", width: 130, align: Trailing },
 					]),
-					sort: cells.query.signal().map(|query| if (query.reverse) Descending("key") else Ascending("key")),
-					on_sort: Handled(Engine.handle(|asked| [cells.query.update(|query| { ..query, reverse: asked == Descending("key") })])),
+					sort: cells.page.query.signal().map(|query| if (query.reverse) Descending("key") else Ascending("key")),
+					on_sort: Handled(Engine.handle(|asked| [cells.page.query.update(|query| { ..query, reverse: asked == Descending("key") })])),
 				},
-				SelectMany({ table: cells.items }),
-				{ query: cells.query.signal(), plan: Bench.plan },
+				SelectMany({ table: cells.page.items }),
+				{ query: cells.page.query.signal(), plan: Bench.plan },
 				|key, item| Ui.table_row(
 					{},
 					[
@@ -363,7 +360,7 @@ table_rows = || {
 					],
 				),
 			),
-			Ui.text(chosen_count.map2(cells.items.rows.signal().map(|table| table.len()), Bench.chosen_text), {}),
+			Ui.text(chosen_count.map2(cells.page.items.rows.signal().map(|table| table.len()), Bench.chosen_text), {}),
 		],
 	)
 }
@@ -372,7 +369,7 @@ table_rows = || {
 ## from the positions asked for, as a worker would read them.
 paged_rows : U64 -> Elem(Engine.StoreRoot(_))
 paged_rows = |total| {
-	chosen_count = cells.spans.signal().map(|spans| spans.fold(0, |sum, { count, .. }| sum + count))
+	chosen_count = cells.paged.spans.signal().map(|spans| spans.fold(0, |sum, { count, .. }| sum + count))
 	Ui.vstack(
 		{ spacing: 4, align: Fill, width: Fixed(520) },
 		[
@@ -383,14 +380,14 @@ paged_rows = |total| {
 					sort: Engine.const(Unsorted),
 				},
 				{
-					page: cells.wanted.signal().map(|window| { question: {}, version: 0, total, start: window.start, rows: Bench.page(window, total) }),
-					on_window: Engine.handle(|window| [cells.wanted.set(window), cells.windows.update(|count| count + 1)]),
-					selection: Many({ count: chosen_count, on_select_range: Engine.handle(|{ change, .. }| [cells.spans.update(|spans| Bench.with_rows(spans, change))]) }),
+					page: cells.paged.wanted.signal().map(|window| { question: {}, version: 0, total, start: window.start, rows: Bench.page(window, total) }),
+					on_window: Engine.handle(|window| [cells.paged.wanted.set(window), cells.paged.windows.update(|count| count + 1)]),
+					selection: Many({ count: chosen_count, on_select_range: Engine.handle(|{ change, .. }| [cells.paged.spans.update(|spans| Bench.with_rows(spans, change))]) }),
 				},
 				page_row,
 			),
 			Ui.text(chosen_count.map(|count| "${count.to_str()} selected"), {}),
-			Ui.text(cells.windows.signal().map(|count| "${count.to_str()} windows asked"), {}),
+			Ui.text(cells.paged.windows.signal().map(|count| "${count.to_str()} windows asked"), {}),
 		],
 	)
 }
@@ -400,13 +397,13 @@ page_row = |entry| {
 	item = entry.item()
 	Ui.row(
 		{
-			selected: item.map2(cells.spans.signal().lift_row(), |id, spans| if (Bench.in_spans(spans, id)) Selected else Unselected),
+			selected: item.map2(cells.paged.spans.signal().lift_row(), |id, spans| if (Bench.in_spans(spans, id)) Selected else Unselected),
 			on_select: Engine.handle_by(
 				item,
 				|id, change| match change {
-					Replaced => [cells.spans.set([{ start: id, count: 1 }])]
-					Added => [cells.spans.update(|spans| Bench.with_span(spans, { start: id, count: 1 }))]
-					Removed => [cells.spans.update(|spans| Bench.without(spans, { start: id, count: 1 }))]
+					Replaced => [cells.paged.spans.set([{ start: id, count: 1 }])]
+					Added => [cells.paged.spans.update(|spans| Bench.with_span(spans, { start: id, count: 1 }))]
+					Removed => [cells.paged.spans.update(|spans| Bench.without(spans, { start: id, count: 1 }))]
 				},
 			),
 		},
@@ -418,13 +415,13 @@ page_row = |entry| {
 outline_rows : () -> Elem(Engine.StoreRoot(_))
 outline_rows = || {
 	selected = picked_row()
-	folder = cells.shown.signal()
+	folder = cells.page.shown.signal()
 	Ui.outline(
 		{ label: "Bench outline", opening_height: 420, height: Fixed(420) },
 		Engine.table_view(
-			cells.items.rows,
+			cells.page.items.rows,
 			{
-				query: cells.query.signal().map2(folder, |query, open| { query, open }),
+				query: cells.page.query.signal().map2(folder, |query, open| { query, open }),
 				plan: |{ query, open }| {
 					inner = Bench.plan(query)
 					{ keep: |key, value| key == 0 or (open and (inner.keep)(key, value)), sort: |key, value| if (key == 0) 0 else (inner.sort)(key, value) }
@@ -434,10 +431,10 @@ outline_rows = || {
 			|key, item| Ui.outline_row(
 				{
 					depth: key.map(|id| if (id == 0) 0 else 1),
-					disclosure: key.map2(cells.shown.signal(), |id, open| if (id != 0) Leaf else if (open) Expanded else Collapsed),
-					on_disclose: Engine.does([cells.shown.update(Bool.not)]),
+					disclosure: key.map2(cells.page.shown.signal(), |id, open| if (id != 0) Leaf else if (open) Expanded else Collapsed),
+					on_disclose: Engine.does([cells.page.shown.update(Bool.not)]),
 					selected: selected.select(),
-					on_select: Engine.handle_by(key, |id, _| [cells.selected.set(Picked(id))]),
+					on_select: Engine.handle_by(key, |id, _| [cells.page.selected.set(Picked(id))]),
 				},
 				[Ui.text(item_label(key, item), {})],
 			),
@@ -453,13 +450,13 @@ tile_rows = || {
 			label: "Bench tiles",
 			tile_size: { width: 96, height: 72 },
 			height: Fixed(360),
-			on_deselect: Handled(Engine.does([cells.selected.set(Nobody)])),
+			on_deselect: Handled(Engine.does([cells.page.selected.set(Nobody)])),
 		},
 		{
-			table: cells.items.rows,
-			view: { query: cells.query.signal(), plan: Bench.plan },
+			table: cells.page.items.rows,
+			view: { query: cells.page.query.signal(), plan: Bench.plan },
 			tile: |key, item| Ui.tile(
-				{ selected: selected.lift().select(), on_select: Engine.handle_by(key, |id, _| [cells.selected.set(Picked(id))]) },
+				{ selected: selected.lift().select(), on_select: Engine.handle_by(key, |id, _| [cells.page.selected.set(Picked(id))]) },
 				[Ui.text(item_label(key, item), {})],
 			),
 		},
@@ -472,12 +469,21 @@ tile_rows = || {
 ## text, and Change all also writes the text of every level.
 nest : U64 -> Elem(Engine.StoreRoot(_))
 nest = |depth| {
-	innermost = Ui.text(cells.items.rows.signal().map(|table| Bench.label(0, table.get(0) ?? 0)), {})
+	innermost = Ui.text(cells.page.items.rows.signal().map(|table| Bench.label(0, table.get(0) ?? 0)), {})
 	(0.U64).until(depth).fold(
 		innermost,
-		|inside, level| Ui.vstack({ spacing: 0 }, [inside, Ui.text(cells.round.signal().map(|round| if (round == 0) "." else "${level.to_str()}.${round.to_str()}"), {})]),
+		|inside, level| Ui.vstack({ spacing: 0 }, [inside, Ui.text(cells.page.round.signal().map(|round| if (round == 0) "." else "${level.to_str()}.${round.to_str()}"), {})]),
 	)
 }
+
+## `count` texts in one block, of which one reads `round` and the others `text`.
+## Change all writes `round`, so the engine must find its one reader among them.
+readers : U64 -> Elem(Engine.StoreRoot(_))
+readers = |count| Ui.vstack(
+	{ spacing: 0 },
+	[Ui.text(cells.page.round.signal().map(|round| "Round ${round.to_str()}"), { width: Fixed(200), height: Fixed(20) })]
+		.concat(List.repeat(Ui.text(cells.page.text.signal(), { width: Fixed(20), height: Fixed(4) }), count)),
+)
 
 ## The label's text is its own, so an edit costs what the editor costs. AppKit
 ## makes a view for each line in sight, so even the shortest text has to fill
@@ -486,8 +492,8 @@ long_text : U32, (U64 -> Str) -> Elem(Engine.StoreRoot(_))
 long_text = |height, label| Ui.vstack(
 	{ spacing: 4, width: Fixed(520) },
 	[
-		Ui.text(cells.round.signal().map(label), { width: Fixed(500), height: Fixed(40) }),
-		Ui.text_area(cells.text.signal(), { label: "Bench text", on_input: Engine.handle(|typed| [cells.text.set(typed)]), width: Fixed(500), height: Fixed(height) }),
+		Ui.text(cells.page.round.signal().map(label), { width: Fixed(500), height: Fixed(40) }),
+		Ui.text_area(cells.page.text.signal(), { label: "Bench text", on_input: Engine.handle(|typed| [cells.page.text.set(typed)]), width: Fixed(500), height: Fixed(height) }),
 	],
 )
 
@@ -496,8 +502,8 @@ wrapped_text : U64 -> Elem(Engine.StoreRoot(_))
 wrapped_text = |size| Ui.vstack(
 	{ spacing: 4 },
 	[
-		Ui.text(cells.items.rows.signal().map(|table| Bench.label(0, table.get(0) ?? 0)), {}),
-		Ui.text(cells.round.signal().map(|round| Bench.prose(size + round)), { overflow: Wrap, width: Fixed(500) }),
+		Ui.text(cells.page.items.rows.signal().map(|table| Bench.label(0, table.get(0) ?? 0)), {}),
+		Ui.text(cells.page.round.signal().map(|round| Bench.prose(size + round)), { overflow: Wrap, width: Fixed(500) }),
 	],
 )
 
@@ -505,11 +511,11 @@ wrapped_text = |size| Ui.vstack(
 ## for new ones.
 combo : () -> Elem(Engine.StoreRoot(_))
 combo = || Ui.combo_box(
-	cells.text.signal(),
+	cells.page.text.signal(),
 	{
 		label: "Options",
-		suggestions: cells.items.rows.signal().map(|table| table.to_list().map(|{ key, row }| Bench.label(key, row))),
-		on_input: Engine.handle(|typed| [cells.text.set(typed)]),
+		suggestions: cells.page.items.rows.signal().map(|table| table.to_list().map(|{ key, row }| Bench.label(key, row))),
+		on_input: Engine.handle(|typed| [cells.page.text.set(typed)]),
 	},
 )
 
@@ -525,7 +531,7 @@ form_fields = || Ui.form(
 						Ui.text(key.map(|id| "Field ${id.to_str()}"), {}),
 						Ui.text_field(
 							item.signal().map(U64.to_str),
-							{ label: key.map(|id| "Field ${id.to_str()}"), enabled: Engine.const(Bool.True), on_input: Engine.handle_by(key, |id, typed| [cells.items.rows.update(|table| table.update(id, |value| U64.from_str(typed) ?? value))]) },
+							{ label: key.map(|id| "Field ${id.to_str()}"), enabled: Engine.const(Bool.True), on_input: Engine.handle_by(key, |id, typed| [cells.page.items.rows.update(|table| table.update(id, |value| U64.from_str(typed) ?? value))]) },
 						),
 					]),
 				),
@@ -571,7 +577,7 @@ jobs = |size| {
 	questions = (0.U64).until(size).fold([], |all, n| all.append({ init: n % 8, input: 500.U64 }))
 	Worker.gather(
 		churn,
-		cells.open.signal().map(|open| if (open) questions else []),
+		cells.page.open.signal().map(|open| if (open) questions else []),
 		|gathered| Ui.text(
 			gathered.map(
 				|result| match result.all.answered() {
@@ -590,11 +596,11 @@ answers : U64 -> Elem(Engine.StoreRoot(_))
 answers = |size| Ui.vstack(
 	{ spacing: 4 },
 	[
-		Ui.text(cells.round.signal().map(|count| if (count == size) "All answered" else "Not all answered"), {}),
+		Ui.text(cells.page.round.signal().map(|count| if (count == size) "All answered" else "Not all answered"), {}),
 		Engine.watch_latest(
-			cells.open.signal(),
+			cells.page.open.signal(),
 			|open| if (open) List.repeat(echo.ask(1), size) else [],
-			Engine.react(|_, _| [cells.round.update(|count| count + 1)]),
+			Engine.react(|_, _| [cells.page.round.update(|count| count + 1)]),
 		),
 	],
 )
@@ -623,11 +629,11 @@ memory = |limit, size| {
 		{ spacing: 4 },
 		[
 			Engine.watch_latest(
-				cells.open.signal(),
+				cells.page.open.signal(),
 				|open| if (open) [asked] else [],
-				Engine.react(|_, answer| [cells.text.set(if (answer == Ok(size)) "All made" else "No answer: ${Str.inspect(answer)}")]),
+				Engine.react(|_, answer| [cells.page.text.set(if (answer == Ok(size)) "All made" else "No answer: ${Str.inspect(answer)}")]),
 			),
-			Ui.text(cells.text.signal(), {}),
+			Ui.text(cells.page.text.signal(), {}),
 		],
 	)
 }
@@ -648,20 +654,20 @@ handles : U64 -> Elem(Engine.StoreRoot(_))
 handles = |size| Ui.vstack(
 	{ spacing: 4 },
 	[
-		Ui.button("Send", { enabled: Engine.const(Bool.True), on_press: Engine.handle_by(cells.held.signal(), |held, _| [cells.asked.update(|asked| { round: asked.round + 1, files: held })]) }),
+		Ui.button("Send", { enabled: Engine.const(Bool.True), on_press: Engine.handle_by(cells.handles.held.signal(), |held, _| [cells.handles.asked.update(|asked| { round: asked.round + 1, files: held })]) }),
 		Engine.watch_latest(
-			cells.asked.signal(),
+			cells.handles.asked.signal(),
 			|{ round, files }| if (round == 0) [] else if (files.is_empty()) [make_files.ask(size)] else [return_files.ask(files)],
 			Engine.react(
 				|_, answer| match answer {
-					Ok(files) => [cells.held.set(files), cells.round.update(|round| round + 1)]
-					Err(problem) => [cells.text.set("No answer: ${Str.inspect(problem)}")]
+					Ok(files) => [cells.handles.held.set(files), cells.page.round.update(|round| round + 1)]
+					Err(problem) => [cells.page.text.set("No answer: ${Str.inspect(problem)}")]
 				},
 			),
 		),
-		Ui.text(cells.round.signal().map(|round| "Files came ${round.to_str()} times"), {}),
-		Ui.text(cells.held.signal().map(|held| held.first().map_ok(|file| file.name()) ?? "No files"), {}),
-		Ui.text(cells.text.signal(), {}),
+		Ui.text(cells.page.round.signal().map(|round| "Files came ${round.to_str()} times"), {}),
+		Ui.text(cells.handles.held.signal().map(|held| held.first().map_ok(|file| file.name()) ?? "No files"), {}),
+		Ui.text(cells.page.text.signal(), {}),
 	],
 )
 
@@ -702,7 +708,7 @@ database = |grows, size| Ui.vstack(
 			},
 			Engine.react(
 				|_, answer| [
-					cells.text.set(
+					cells.page.text.set(
 						match answer {
 							Ok(count) => "Answered ${count.to_str()}"
 							Err(problem) => Str.inspect(problem)
@@ -716,7 +722,7 @@ database = |grows, size| Ui.vstack(
 			|step| if (step == Asking and grows == InAnswer) [answer_rows.ask(size)] else [],
 			Engine.react(
 				|_, answer| [
-					cells.text.set(
+					cells.page.text.set(
 						match answer {
 							Ok(shown) => "Answered ${shown.len().to_str()} rows"
 							Err(problem) => Str.inspect(problem)
@@ -725,7 +731,7 @@ database = |grows, size| Ui.vstack(
 				],
 			),
 		),
-		Ui.text(cells.text.signal(), {}),
+		Ui.text(cells.page.text.signal(), {}),
 	],
 )
 
@@ -839,26 +845,26 @@ held_files : U64 -> Elem(Engine.StoreRoot(_))
 held_files = |size| Ui.vstack(
 	{ spacing: 4 },
 	[
-		Ui.file_button("Hold files…", { on_files: Engine.handle(|given| [cells.pile.update(|pile| with_files(pile, given))]) }),
-		Ui.button("Read one", { enabled: Engine.const(Bool.True), on_press: Engine.handle_by(cells.pile.signal(), |pile, _| [cells.reading.set(last_of(pile))]) }),
-		command("Release one", [cells.pile.update(without_last)]),
-		command("Release all", [cells.pile.set(no_files)]),
+		Ui.file_button("Hold files…", { on_files: Engine.handle(|given| [cells.files.pile.update(|pile| with_files(pile, given))]) }),
+		Ui.button("Read one", { enabled: Engine.const(Bool.True), on_press: Engine.handle_by(cells.files.pile.signal(), |pile, _| [cells.files.reading.set(last_of(pile))]) }),
+		command("Release one", [cells.files.pile.update(without_last)]),
+		command("Release all", [cells.files.pile.set(no_files)]),
 		Engine.watch_changes(
-			cells.reading.signal(),
+			cells.files.reading.signal(),
 			|wanted| match wanted {
 				ReadIt(file) => [file.read_bytes({})]
 				NoFile => []
 			},
 			Engine.react(
 				|_, result| match result {
-					Ok(bytes) => [cells.text.set("${bytes.len().to_str()} bytes")]
-					Err(_) => [cells.text.set("Unreadable")]
+					Ok(bytes) => [cells.page.text.set("${bytes.len().to_str()} bytes")]
+					Err(_) => [cells.page.text.set("Unreadable")]
 				},
 			),
 		),
-		Ui.text(cells.text.signal(), {}),
-		Ui.text(cells.pile.signal().map(|pile| Bench.held_text(pile.count, size)), {}),
-		Ui.text(cells.pile.signal().map(|pile| "${pile.refused.to_str()} refused"), {}),
+		Ui.text(cells.page.text.signal(), {}),
+		Ui.text(cells.files.pile.signal().map(|pile| Bench.held_text(pile.count, size)), {}),
+		Ui.text(cells.files.pile.signal().map(|pile| "${pile.refused.to_str()} refused"), {}),
 	],
 )
 
@@ -904,7 +910,7 @@ work = |table, iterations| (0.U64).until(iterations).fold(
 ## spec can tick it alone.
 timers : () -> Elem(Engine.StoreRoot(_))
 timers = || Engine.when(
-	cells.shown.signal(),
+	cells.page.shown.signal(),
 	|| Ui.vstack(
 		{ spacing: 2 },
 		[
@@ -916,7 +922,7 @@ timers = || Engine.when(
 						Engine.watch(
 							key,
 							|id| [Engine.interval(if (id == 0) 250 else 1000)],
-							Engine.react_by(key, |id, _, _| [cells.items.rows.update(|table| table.update(id, |value| value + 1))]),
+							Engine.react_by(key, |id, _, _| [cells.page.items.rows.update(|table| table.update(id, |value| value + 1))]),
 						),
 					],
 				),
@@ -930,7 +936,7 @@ timers = || Engine.when(
 ## work sentry must name this waste, and nothing else in the turn.
 wasteful : () -> Elem(Engine.StoreRoot(_))
 wasteful = || {
-	color = cells.shown.signal().map(|on| if (on) "label" else "accent")
+	color = cells.page.shown.signal().map(|on| if (on) "label" else "accent")
 	label = Engine.element("ui-text", List.repeat(Engine.attr_s("color", color), 20), [Engine.text("Row")])
 	Ui.vstack({ spacing: 2 }, List.repeat(label, 16))
 }

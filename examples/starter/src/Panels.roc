@@ -34,7 +34,7 @@ Panels := [].{
 	queue_panel : Engine.State(ctx, Queue.ClearState) -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	queue_panel = |asking| {
-		held = Store.cells.queue.signal()
+		held = Store.cells.playback.queue.signal()
 		question = asking.signal()
 		at = { question, now: Store.queue_and_player() }.Signal.map(|x| x)
 		ask = Ui.button("Clear Queue", { enabled: held.map(|q| Queue.len(q) > 0), size: Small, on_press: asking.update(|state| Queue.clear_decision(state, Ask).next) })
@@ -134,7 +134,7 @@ Panels := [].{
 	sync : () -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	sync = || {
-		now = { output: Store.cells.output.signal(), offsets: Store.cells.offsets.signal() }.Signal.map(|s| s)
+		now = { output: Store.cells.playback.output.signal(), offsets: Store.cells.playback.offsets.signal() }.Signal.map(|s| s)
 		ms = now.map(|s| Prefs.offset_for(s.offsets, s.output.uid))
 		Ui.vstack(
 			{ spacing: 4, align: Fill },
@@ -142,9 +142,9 @@ Panels := [].{
 				Ui.hstack(
 					{},
 					[
-						Ui.text(Store.cells.output.signal().map(|o| if (o.name.is_empty()) "Picture sync" else "Picture sync · ${o.name}"), { style: Headline, overflow: TruncateTail, squeeze: Yield }),
+						Ui.text(Store.cells.playback.output.signal().map(|o| if (o.name.is_empty()) "Picture sync" else "Picture sync · ${o.name}"), { style: Headline, overflow: TruncateTail, squeeze: Yield }),
 						Ui.spacer(),
-						Ui.button("Sync Test", { on_press: Engine.handle_by({ now: Store.queue_and_player(), mine: Store.cells.mine.signal() }.Signal.map(|x| x), |x, _| Store.sync_test(x.now, x.mine)), size: Small }),
+						Ui.button("Sync Test", { on_press: Engine.handle_by({ now: Store.queue_and_player(), mine: Store.cells.presets.mine.signal() }.Signal.map(|x| x), |x, _| Store.sync_test(x.now, x.mine)), size: Small }),
 					],
 				),
 				Widgets.labelled_slider("Offset", ms, Prefs.offset_range, Engine.handle_by(now, Store.offset_set), ms.map(|v| if (v > 0) "+${v.to_str()} ms" else "${v.to_str()} ms")),
@@ -157,7 +157,7 @@ Panels := [].{
 	eq : () -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	eq = || {
-		settings = Store.cells.eq.signal()
+		settings = Store.cells.playback.eq.signal()
 		# tag::eq-group[]
 		Ui.group_box(
 			{ title: "Equalizer" },
@@ -179,8 +179,8 @@ Panels := [].{
 							{ spacing: 4, align: Fill, width: Fill },
 							Eq.centres.map_with_index(
 								|hz, band| {
-									gain = Store.cells.eq.signal().map(|s| s.bands.get(band) ?? 0)
-									Widgets.labelled_slider(Eq.centre_label(hz), gain, Eq.band_range, Engine.handle_by(Store.cells.eq.signal(), |s, value| Store.band_set(s, band, value)), gain.map(Eq.label))
+									gain = Store.cells.playback.eq.signal().map(|s| s.bands.get(band) ?? 0)
+									Widgets.labelled_slider(Eq.centre_label(hz), gain, Eq.band_range, Engine.handle_by(Store.cells.playback.eq.signal(), |s, value| Store.band_set(s, band, value)), gain.map(Eq.label))
 								},
 							),
 						),

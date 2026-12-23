@@ -66,60 +66,83 @@ Store := [Music].{
 	## The store: its name, then its cells with their starting values.
 	## Each cell changes independently, and a write wakes only the views
 	## that read that cell, so keep separate concerns in separate cells.
+	## Group the cells by feature. That also keeps writes cheap: a write takes a
+	## step for each cell or group listed before its own.
 	##
 	## A store needs at least two cells. `roc check` rejects a record builder
 	## with a single field, such as `{ a: Engine.cell(0) }.Engine.Cells`.
 	store = Engine.store(
 		Store.Music,
 		{
-			queue: Engine.cell(Store.first_queue),
-			player: Engine.cell({ ..Media.stopped, generation: Queue.generation(Store.first_queue) }),
 
-			## The commands for the player this turn (`Store.send`).
-			media: Engine.cell(Engine.outbox({})),
-			facts: Engine.cell(SystemFacts.usual),
-			show_motion: Engine.cell(Bool.False),
-			volume: Engine.cell(Prefs.defaults.volume),
-			measured: Engine.cell({ track: 0.U64, db: -60.I64 }),
-			eq: Engine.cell(Prefs.defaults.eq),
+			## What plays, and how it sounds. For the order of the cells, see
+			## "Recover from common mistakes" in the manual.
+			playback: {
+				player: Engine.cell({ ..Media.stopped, generation: Queue.generation(Store.first_queue) }),
 
-			## Lyric files waiting to be read, read one at a time (`Words.reading`).
-			reads: Engine.cell([]),
-			lyrics_on: Engine.cell(Prefs.defaults.lyrics),
-			lyric_size: Engine.cell(Prefs.defaults.lyric_size),
+				## The commands for the player this turn (`Store.send`).
+				media: Engine.cell(Engine.outbox({})),
+				queue: Engine.cell(Store.first_queue),
+				volume: Engine.cell(Prefs.defaults.volume),
+				measured: Engine.cell({ track: 0.U64, db: -60.I64 }),
+				eq: Engine.cell(Prefs.defaults.eq),
 
-			## Whether the overlay shows every line (Read all) or follows the song.
-			reading_all: Engine.cell(Bool.False),
+				## The audio output playing (`Media.Status.output`), and the
+				## picture's sync offset kept for each output calibrated.
+				output: Engine.cell({ name: "", uid: "" }),
+				offsets: Engine.cell(Prefs.defaults.offsets),
+			}.Engine.Cells,
 
-			## The listener's own presets; the built-ins are `Library.builtins`.
-			mine: Engine.cell([]),
-			chosen: Engine.cell(Prefs.defaults.preset),
+			## The words over the picture.
+			lyrics: {
 
-			## Keep the selected panel while the full-screen picture hides it.
-			presented: Engine.cell(Store.initial_presentation),
-			panel: Engine.cell("Hide Panels"),
-			editor: Engine.cell(Store.editing(Library.default)),
-			leave: Engine.cell(Leave.initial),
-			exit_commands: Engine.cell(Engine.outbox({})),
+				## Lyric files waiting to be read, read one at a time (`Words.reading`).
+				reads: Engine.cell([]),
+				lyrics_on: Engine.cell(Prefs.defaults.lyrics),
+				lyric_size: Engine.cell(Prefs.defaults.lyric_size),
 
-			## What the surface's shaders are doing: running, drawing the simple
-			## fallback, or failing to compile.
-			shader_status: Engine.cell(NoShader),
+				## Whether the overlay shows every line (Read all) or follows the song.
+				reading_all: Engine.cell(Bool.False),
+			}.Engine.Cells,
 
-			## A preset file being imported, read on the page (`Editor.importing`).
-			importing: Engine.cell(NotImporting),
-			exporting: Engine.cell(NotExporting),
+			## What the picture may do on this Mac.
+			picture: {
+				facts: Engine.cell(SystemFacts.usual),
+				show_motion: Engine.cell(Bool.False),
 
-			## The file an export built, for the save panel (`Export.saving`).
-			saving: Engine.cell(Engine.outbox({})),
+				## What the surface's shaders are doing: running, drawing the simple
+				## fallback, or failing to compile.
+				shader_status: Engine.cell(NoShader),
+			}.Engine.Cells,
 
-			## The audio output playing (`Media.Status.output`), and the
-			## picture's sync offset kept for each output calibrated.
-			output: Engine.cell({ name: "", uid: "" }),
-			offsets: Engine.cell(Prefs.defaults.offsets),
+			## The listener's presets, and the editor of one.
+			presets: {
 
-			## One line about the last thing that happened.
-			notice: Engine.cell("Press Play for the default song, or drop your own songs here with their .lrc or .txt lyrics."),
+				## The listener's own presets; the built-ins are `Library.builtins`.
+				mine: Engine.cell([]),
+				chosen: Engine.cell(Prefs.defaults.preset),
+				editor: Engine.cell(Store.editing(Library.default)),
+
+				## A preset file being imported, read on the page (`Editor.importing`).
+				importing: Engine.cell(NotImporting),
+				exporting: Engine.cell(NotExporting),
+
+				## The file an export built, for the save panel (`Export.saving`).
+				saving: Engine.cell(Engine.outbox({})),
+			}.Engine.Cells,
+
+			## The window, its panels, and leaving it.
+			window: {
+
+				## Keep the selected panel while the full-screen picture hides it.
+				presented: Engine.cell(Store.initial_presentation),
+				panel: Engine.cell("Hide Panels"),
+				leave: Engine.cell(Leave.initial),
+				exit_commands: Engine.cell(Engine.outbox({})),
+
+				## One line about the last thing that happened.
+				notice: Engine.cell("Press Play for the default song, or drop your own songs here with their .lrc or .txt lyrics."),
+			}.Engine.Cells,
 		}.Engine.Cells,
 	)
 
@@ -128,32 +151,42 @@ Store := [Music].{
 	## type open, and Roc then builds the whole store again at each reference
 	## to `cells` instead of once at compile time.
 	cells : {
-		queue : Engine.Cell(_, Queue(Track)),
-		player : Engine.Cell(_, Media.Player),
-		media : Engine.Cell(_, Engine.Outbox(List(Media.Command))),
-		facts : Engine.Cell(_, SystemFacts),
-		show_motion : Engine.Cell(_, Bool),
-		volume : Engine.Cell(_, I64),
-		measured : Engine.Cell(_, { track : U64, db : I64 }),
-		eq : Engine.Cell(_, Eq.Settings),
-		reads : Engine.Cell(_, List(LyricRead)),
-		lyrics_on : Engine.Cell(_, Bool),
-		lyric_size : Engine.Cell(_, Prefs.LyricSize),
-		reading_all : Engine.Cell(_, Bool),
-		mine : Engine.Cell(_, List(Preset.Doc)),
-		chosen : Engine.Cell(_, Str),
-		presented : Engine.Cell(_, Ui.WindowState),
-		panel : Engine.Cell(_, Str),
-		editor : Engine.Cell(_, Editor),
-		leave : Engine.Cell(_, Leave.State),
-		exit_commands : Engine.Cell(_, Engine.Outbox(List(Engine.Command))),
-		shader_status : Engine.Cell(_, Ui.ShaderStatus),
-		importing : Engine.Cell(_, Importing),
-		exporting : Engine.Cell(_, Exporting),
-		saving : Engine.Cell(_, Engine.Outbox(File)),
-		output : Engine.Cell(_, Media.Output),
-		offsets : Engine.Cell(_, List(Prefs.Offset)),
-		notice : Engine.Cell(_, Str),
+		playback : {
+			player : Engine.Cell(_, Media.Player),
+			media : Engine.Cell(_, Engine.Outbox(List(Media.Command))),
+			queue : Engine.Cell(_, Queue(Track)),
+			volume : Engine.Cell(_, I64),
+			measured : Engine.Cell(_, { track : U64, db : I64 }),
+			eq : Engine.Cell(_, Eq.Settings),
+			output : Engine.Cell(_, Media.Output),
+			offsets : Engine.Cell(_, List(Prefs.Offset)),
+		},
+		lyrics : {
+			reads : Engine.Cell(_, List(LyricRead)),
+			lyrics_on : Engine.Cell(_, Bool),
+			lyric_size : Engine.Cell(_, Prefs.LyricSize),
+			reading_all : Engine.Cell(_, Bool),
+		},
+		picture : {
+			facts : Engine.Cell(_, SystemFacts),
+			show_motion : Engine.Cell(_, Bool),
+			shader_status : Engine.Cell(_, Ui.ShaderStatus),
+		},
+		presets : {
+			mine : Engine.Cell(_, List(Preset.Doc)),
+			chosen : Engine.Cell(_, Str),
+			editor : Engine.Cell(_, Editor),
+			importing : Engine.Cell(_, Importing),
+			exporting : Engine.Cell(_, Exporting),
+			saving : Engine.Cell(_, Engine.Outbox(File)),
+		},
+		window : {
+			presented : Engine.Cell(_, Ui.WindowState),
+			panel : Engine.Cell(_, Str),
+			leave : Engine.Cell(_, Leave.State),
+			exit_commands : Engine.Cell(_, Engine.Outbox(List(Engine.Command))),
+			notice : Engine.Cell(_, Str),
+		},
 	}
 	cells = Store.store.cells()
 
@@ -175,23 +208,23 @@ Store := [Music].{
 		saved_prefs = Prefs.decode(Engine.boot_storage(boot, Store.prefs_key) ?? "")
 		chosen = Library.find(mine, saved_prefs.preset) ?? Library.default
 		Store.store
-			.with_initial(Store.cells.facts, SystemFacts.at_boot(boot) ?? SystemFacts.usual)
-			.with_initial(Store.cells.mine, mine)
-			.with_initial(Store.cells.chosen, chosen.id)
-			.with_initial(Store.cells.editor, Store.editing(chosen))
-			.with_initial(Store.cells.lyrics_on, saved_prefs.lyrics)
-			.with_initial(Store.cells.lyric_size, saved_prefs.lyric_size)
-			.with_initial(Store.cells.volume, saved_prefs.volume)
-			.with_initial(Store.cells.eq, saved_prefs.eq)
-			.with_initial(Store.cells.offsets, saved_prefs.offsets)
+			.with_initial(Store.cells.picture.facts, SystemFacts.at_boot(boot) ?? SystemFacts.usual)
+			.with_initial(Store.cells.presets.mine, mine)
+			.with_initial(Store.cells.presets.chosen, chosen.id)
+			.with_initial(Store.cells.presets.editor, Store.editing(chosen))
+			.with_initial(Store.cells.lyrics.lyrics_on, saved_prefs.lyrics)
+			.with_initial(Store.cells.lyrics.lyric_size, saved_prefs.lyric_size)
+			.with_initial(Store.cells.playback.volume, saved_prefs.volume)
+			.with_initial(Store.cells.playback.eq, saved_prefs.eq)
+			.with_initial(Store.cells.playback.offsets, saved_prefs.offsets)
 	}
 
 	## An explicit opt-in lasts until the next motion preference change.
 	changed_setting : SystemFacts.Change -> List(Engine.Write(_))
 	changed_setting = |change| {
-		update = Store.cells.facts.update(|facts| facts.apply(change))
+		update = Store.cells.picture.facts.update(|facts| facts.apply(change))
 		match change {
-			Motion(_) => [update, Store.cells.show_motion.set(Bool.False)]
+			Motion(_) => [update, Store.cells.picture.show_motion.set(Bool.False)]
 			_ => [update]
 		}
 	}
@@ -227,7 +260,7 @@ Store := [Music].{
 	## The writes that post `commands` to the player. Post at most once a
 	## turn: a decision that sends several commands sends one list.
 	send : List(Media.Command) -> List(Engine.Write(_))
-	send = |commands| if (commands.is_empty()) [] else [Store.cells.media.update(|box| box.post(commands))]
+	send = |commands| if (commands.is_empty()) [] else [Store.cells.playback.media.update(|box| box.post(commands))]
 
 	# ------------------------------------------------------------ the queue
 
@@ -242,7 +275,7 @@ Store := [Music].{
 		if paired.songs.is_empty() {
 			match (paired.unpaired, Queue.current(queue)) {
 				([only], Ok(current)) => Store.attached(current.id, file_at(only))
-				_ => [Store.cells.notice.set(Store.nothing_added(paired.unpaired.len() + paired.others, refused_by_host))]
+				_ => [Store.cells.window.notice.set(Store.nothing_added(paired.unpaired.len() + paired.others, refused_by_host))]
 			}
 		} else {
 			arriving = paired.songs.map(
@@ -260,9 +293,9 @@ Store := [Music].{
 			fresh = Queue.entries(grown).drop_first(Queue.len(queue))
 			reads = List.map2(fresh, arriving, |entry, a| a.partner.map_ok(|file| { entry: entry.id, file })).keep_oks(|r| r)
 			[
-				Store.cells.queue.set(grown),
-				Store.cells.reads.update(|held| held.concat(reads)),
-				Store.cells.notice.set(Store.added_text(fresh.len(), reads.len(), refused + refused_by_host, paired.others + paired.unpaired.len())),
+				Store.cells.playback.queue.set(grown),
+				Store.cells.lyrics.reads.update(|held| held.concat(reads)),
+				Store.cells.window.notice.set(Store.added_text(fresh.len(), reads.len(), refused + refused_by_host, paired.others + paired.unpaired.len())),
 			].concat(Store.moved(queue, grown, player))
 		}
 	}
@@ -281,11 +314,11 @@ Store := [Music].{
 	attached = |entry, file|
 		match Pairing.kind(file.name()) {
 			LyricFile => [
-				Store.cells.queue.update(|q| Queue.changed(q, entry, |t| { ..t, lyrics: Reading(file.name()) })),
-				Store.cells.reads.update(|held| held.drop_if(|r| r.entry == entry).append({ entry, file })),
-				Store.cells.notice.set("Reading ${file.name()}…"),
+				Store.cells.playback.queue.update(|q| Queue.changed(q, entry, |t| { ..t, lyrics: Reading(file.name()) })),
+				Store.cells.lyrics.reads.update(|held| held.drop_if(|r| r.entry == entry).append({ entry, file })),
+				Store.cells.window.notice.set("Reading ${file.name()}…"),
 			]
-			_ => [Store.cells.notice.set("${file.name()} is not a lyric file: choose a .lrc or .txt file.")]
+			_ => [Store.cells.window.notice.set("${file.name()} is not a lyric file: choose a .lrc or .txt file.")]
 		}
 
 	## Add lyrics… for the current song.
@@ -316,9 +349,9 @@ Store := [Music].{
 				_ => ""
 			}
 		[
-			Store.cells.queue.update(|q| Queue.changed(q, read.entry, |t| if (t.lyrics == Reading(name)) { ..t, lyrics: state } else t)),
-			Store.cells.reads.update(|held| held.drop_if(|r| r.entry == read.entry and r.file == read.file)),
-			Store.cells.notice.set(notice),
+			Store.cells.playback.queue.update(|q| Queue.changed(q, read.entry, |t| if (t.lyrics == Reading(name)) { ..t, lyrics: state } else t)),
+			Store.cells.lyrics.reads.update(|held| held.drop_if(|r| r.entry == read.entry and r.file == read.file)),
+			Store.cells.window.notice.set(notice),
 		]
 	}
 
@@ -342,10 +375,10 @@ Store := [Music].{
 		} else {
 			match Queue.current(after) {
 				Ok(entry) => [
-					Store.cells.player.set({ ..player, position_ms: 0, duration_ms: 0, generation: Queue.generation(after), status: if (player.status == Playing) Playing else Stopped }),
-					Store.cells.reading_all.set(Bool.False),
+					Store.cells.playback.player.set({ ..player, position_ms: 0, duration_ms: 0, generation: Queue.generation(after), status: if (player.status == Playing) Playing else Stopped }),
+					Store.cells.lyrics.reading_all.set(Bool.False),
 				].concat(Store.send([Media.load(Queue.generation(after), entry.track.file)].concat(if (player.status == Playing) [Play] else [])))
-				Err(_) => [Store.cells.player.set({ ..Media.stopped, generation: Queue.generation(after), reset: player.reset })].concat(Store.send([Stop]))
+				Err(_) => [Store.cells.playback.player.set({ ..Media.stopped, generation: Queue.generation(after), reset: player.reset })].concat(Store.send([Stop]))
 			}
 		}
 
@@ -353,7 +386,7 @@ Store := [Music].{
 	queue_moved : Now, (Queue(Track) -> Queue(Track)) -> List(Engine.Write(_))
 	queue_moved = |now, move| {
 		after = move(now.queue)
-		[Store.cells.queue.set(after)].concat(Store.moved(now.queue, after, now.player))
+		[Store.cells.playback.queue.set(after)].concat(Store.moved(now.queue, after, now.player))
 	}
 
 	next : Now -> List(Engine.Write(_))
@@ -366,10 +399,10 @@ Store := [Music].{
 	selected = |now, id| Store.queue_moved(now, |q| Queue.select(q, id))
 
 	removed : Now, U64 -> List(Engine.Write(_))
-	removed = |now, id| [Store.cells.reads.update(|held| held.drop_if(|r| r.entry == id))].concat(Store.queue_moved(now, |q| Queue.removed(q, id)))
+	removed = |now, id| [Store.cells.lyrics.reads.update(|held| held.drop_if(|r| r.entry == id))].concat(Store.queue_moved(now, |q| Queue.removed(q, id)))
 
 	cleared : Now -> List(Engine.Write(_))
-	cleared = |now| [Store.cells.reads.set([]), Store.cells.notice.set("Cleared the queue.")].concat(Store.queue_moved(now, Queue.cleared))
+	cleared = |now| [Store.cells.lyrics.reads.set([]), Store.cells.window.notice.set("Cleared the queue.")].concat(Store.queue_moved(now, Queue.cleared))
 
 	added_text : U64, U64, U64, U64 -> Str
 	added_text = |songs, with_lyrics, refused, others| {
@@ -393,25 +426,25 @@ Store := [Music].{
 		if Queue.current(queue).is_err() or p.status == Playing {
 			[]
 		} else {
-			[Store.cells.player.set({ ..p, status: Playing })].concat(Store.send([if (p.status == Paused) Resume else Play]))
+			[Store.cells.playback.player.set({ ..p, status: Playing })].concat(Store.send([if (p.status == Paused) Resume else Play]))
 		}
 
 	paused : Media.Player -> List(Engine.Write(_))
-	paused = |p| if (p.status == Playing) [Store.cells.player.set({ ..p, status: Paused })].concat(Store.send([Pause])) else []
+	paused = |p| if (p.status == Playing) [Store.cells.playback.player.set({ ..p, status: Paused })].concat(Store.send([Pause])) else []
 
 	## Play or pause, as the one button does.
 	play_pause : Queue(Track), Media.Player -> List(Engine.Write(_))
 	play_pause = |queue, p| if (p.status == Playing) Store.paused(p) else Store.played(queue, p)
 
 	stopped : Media.Player -> List(Engine.Write(_))
-	stopped = |p| if (p.status == Stopped and p.position_ms == 0) [] else [Store.cells.player.set({ ..p, status: Stopped, position_ms: 0 })].concat(Store.send([Stop]))
+	stopped = |p| if (p.status == Stopped and p.position_ms == 0) [] else [Store.cells.playback.player.set({ ..p, status: Stopped, position_ms: 0 })].concat(Store.send([Stop]))
 
 	## A seek to `ms`, within the song once its length is known. Pausing
 	## holds the position; a seek while paused stays paused.
 	seeked : Media.Player, U64 -> List(Engine.Write(_))
 	seeked = |p, ms| {
 		target = if (p.duration_ms > 0) ms.min(p.duration_ms) else ms
-		if (p.generation == 0) [] else [Store.cells.player.set({ ..p, position_ms: target })].concat(Store.send([Seek(target)]))
+		if (p.generation == 0) [] else [Store.cells.playback.player.set({ ..p, position_ms: target })].concat(Store.send([Seek(target)]))
 	}
 
 	## A seek by `delta_ms` from where the player is, as the arrow keys do.
@@ -432,7 +465,7 @@ Store := [Music].{
 	volume_set : I64 -> List(Engine.Write(_))
 	volume_set = |value| {
 		v = value.max(0).min(100)
-		[Store.cells.volume.set(v)].concat(Store.send([Media.volume(v)]))
+		[Store.cells.playback.volume.set(v)].concat(Store.send([Media.volume(v)]))
 	}
 
 	## What the player and queue are, for a decision that needs both.
@@ -441,7 +474,7 @@ Store := [Music].{
 	## The queue and the player together, for a handler's decision.
 	queue_and_player : () -> Signal(ctx, Now)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
-	queue_and_player = || Store.cells.queue.signal().map2(Store.cells.player.signal(), |queue, player| { queue, player })
+	queue_and_player = || Store.cells.playback.queue.signal().map2(Store.cells.playback.player.signal(), |queue, player| { queue, player })
 
 	## What the player reported. Each event names its song by `track`, the
 	## queue's generation it was loaded at; an event about another song
@@ -449,14 +482,14 @@ Store := [Music].{
 	heard : Now, Media.Event -> List(Engine.Write(_))
 	heard = |{ queue, player }, event|
 		match event {
-			Loaded({ track, duration_ms, .. }) if track == player.generation => [Store.cells.player.set({ ..player, duration_ms })]
+			Loaded({ track, duration_ms, .. }) if track == player.generation => [Store.cells.playback.player.set({ ..player, duration_ms })]
 			Ended({ track }) =>
 				match Queue.ended(queue, track) {
-					Advanced(after) => [Store.cells.queue.set(after)].concat(Store.moved(queue, after, player))
-					Finished => [Store.cells.player.set({ ..player, status: Stopped, position_ms: 0 }), Store.cells.notice.set("The queue has finished.")]
+					Advanced(after) => [Store.cells.playback.queue.set(after)].concat(Store.moved(queue, after, player))
+					Finished => [Store.cells.playback.player.set({ ..player, status: Stopped, position_ms: 0 }), Store.cells.window.notice.set("The queue has finished.")]
 					Stale => []
 				}
-			Failed({ track, error }) if track == player.generation => [Store.cells.player.set({ ..player, status: Stopped }), Store.cells.notice.set("The song could not be played: ${Store.media_problem(error)}.")]
+			Failed({ track, error }) if track == player.generation => [Store.cells.playback.player.set({ ..player, status: Stopped }), Store.cells.window.notice.set("The song could not be played: ${Store.media_problem(error)}.")]
 			_ => []
 		}
 
@@ -487,7 +520,7 @@ Store := [Music].{
 					Idle => player.status
 					Loading => player.status
 				}
-			[Store.cells.player.set({ ..player, status: phase, position_ms: status.position_ms, duration_ms: if (status.duration_ms > 0) status.duration_ms else player.duration_ms, reset: status.generation })]
+			[Store.cells.playback.player.set({ ..player, status: phase, position_ms: status.position_ms, duration_ms: if (status.duration_ms > 0) status.duration_ms else player.duration_ms, reset: status.generation })]
 		}
 
 	# ------------------------------------------------------------ picture sync
@@ -502,7 +535,7 @@ Store := [Music].{
 	output_heard : Sync, Media.Status -> List(Engine.Write(_))
 	output_heard = |{ output, offsets }, status| {
 		want = Prefs.offset_for(offsets, status.output.uid).to_f32()
-		kept = if (status.output == output) [] else [Store.cells.output.set(status.output)]
+		kept = if (status.output == output) [] else [Store.cells.playback.output.set(status.output)]
 		off = status.visual_offset_ms - want
 		kept.concat(if (status.output.uid.is_empty() or (off < 0.5 and off > -0.5)) [] else Store.send([VisualOffset(want)]))
 	}
@@ -511,7 +544,7 @@ Store := [Music].{
 	offset_set : Sync, I64 -> List(Engine.Write(_))
 	offset_set = |{ output, offsets }, value| {
 		kept = Prefs.with_offset(offsets, output.uid, value)
-		[Store.cells.offsets.set(kept)].concat(Store.send([VisualOffset(Prefs.offset_for(kept, output.uid).to_f32())]))
+		[Store.cells.playback.offsets.set(kept)].concat(Store.send([VisualOffset(Prefs.offset_for(kept, output.uid).to_f32())]))
 	}
 
 	## The Sync Test: its click track joins the queue and plays, under the
@@ -520,13 +553,13 @@ Store := [Music].{
 	sync_test = |{ queue, player }, mine| {
 		{ queue: grown, refused } = Queue.added(queue, [Store.sync_track])
 		if refused > 0 {
-			return [Store.cells.notice.set("Remove a song from the full queue to start the Sync Test.")]
+			return [Store.cells.window.notice.set("Remove a song from the full queue to start the Sync Test.")]
 		}
 		after = match Queue.entries(grown).last() {
 			Ok(entry) => Queue.select(grown, entry.id)
 			Err(_) => grown
 		}
-		[Store.cells.queue.set(after), Store.cells.notice.set("Playing the Sync Test click track.")]
+		[Store.cells.playback.queue.set(after), Store.cells.window.notice.set("Playing the Sync Test click track.")]
 			.concat(Store.chose(mine, Library.sync_test.id))
 			.concat(Store.moved(queue, after, { ..player, status: Playing }))
 	}
@@ -538,7 +571,7 @@ Store := [Music].{
 	# ------------------------------------------------------------ the EQ
 
 	eq_changed : Eq.Settings -> List(Engine.Write(_))
-	eq_changed = |settings| [Store.cells.eq.set(settings)].concat(Store.send(Media.equalize(settings)))
+	eq_changed = |settings| [Store.cells.playback.eq.set(settings)].concat(Store.send(Media.equalize(settings)))
 
 	## A band's slider.
 	band_set : Eq.Settings, U64, I64 -> List(Engine.Write(_))
@@ -553,7 +586,7 @@ Store := [Music].{
 	## songs, presets and launches.
 	# tag::lyrics-toggle[]
 	toggled_lyrics : Bool -> List(Engine.Write(_))
-	toggled_lyrics = |on| [Store.cells.lyrics_on.set(!on), Store.cells.reading_all.set(Bool.False)]
+	toggled_lyrics = |on| [Store.cells.lyrics.lyrics_on.set(!on), Store.cells.lyrics.reading_all.set(Bool.False)]
 	# end::lyrics-toggle[]
 
 	## What the overlay shows for the current song at the player's position:
@@ -611,8 +644,8 @@ Store := [Music].{
 	shader_heard : Ui.ShaderStatus -> List(Engine.Write(_))
 	shader_heard = |status|
 		match status {
-			Failed(errors) => [Store.cells.shader_status.set(status), Store.cells.notice.set(Store.shader_problem(errors))]
-			_ => [Store.cells.shader_status.set(status)]
+			Failed(errors) => [Store.cells.picture.shader_status.set(status), Store.cells.window.notice.set(Store.shader_problem(errors))]
+			_ => [Store.cells.picture.shader_status.set(status)]
 		}
 
 	## A shader's compile errors in a line: the first, and how many more.
@@ -642,7 +675,7 @@ Store := [Music].{
 	chose : List(Preset.Doc), Str -> List(Engine.Write(_))
 	chose = |mine, id|
 		match Library.find(mine, id) {
-			Ok(preset) => [Store.cells.chosen.set(preset.id), Store.cells.editor.set(Store.editing(preset))]
+			Ok(preset) => [Store.cells.presets.chosen.set(preset.id), Store.cells.presets.editor.set(Store.editing(preset))]
 			Err(_) => []
 		}
 
@@ -652,8 +685,8 @@ Store := [Music].{
 	edited_text : Editor, Str -> List(Engine.Write(_))
 	edited_text = |editor, typed|
 		match Preset.decode(typed) {
-			Ok(preset) => [Store.cells.editor.set({ ..editor, draft: preset, text: typed, valid_text: Bool.True, problems: [] })]
-			Err(found) => [Store.cells.editor.set({ ..editor, text: typed, valid_text: Bool.False, problems: found })]
+			Ok(preset) => [Store.cells.presets.editor.set({ ..editor, draft: preset, text: typed, valid_text: Bool.True, problems: [] })]
+			Err(found) => [Store.cells.presets.editor.set({ ..editor, text: typed, valid_text: Bool.False, problems: found })]
 		}
 
 	## A change made with the editor's controls, which keep every value in
@@ -662,24 +695,24 @@ Store := [Music].{
 	edited = |editor, change| {
 		draft = change(editor.draft)
 		match Preset.problems(draft) {
-			[] => [Store.cells.editor.set({ ..editor, draft, text: Preset.encode(draft), valid_text: Bool.True, problems: [] })]
-			found => [Store.cells.editor.set({ ..editor, problems: found })]
+			[] => [Store.cells.presets.editor.set({ ..editor, draft, text: Preset.encode(draft), valid_text: Bool.True, problems: [] })]
+			found => [Store.cells.presets.editor.set({ ..editor, problems: found })]
 		}
 	}
 
 	named_as : Editor, Str -> List(Engine.Write(_))
-	named_as = |editor, typed| [Store.cells.editor.set({ ..editor, name: typed })]
+	named_as = |editor, typed| [Store.cells.presets.editor.set({ ..editor, name: typed })]
 
 	## New: a blank preset in the editor, not yet saved.
 	started_new : List(Engine.Write(_))
-	started_new = [Store.cells.editor.set({ ..Store.editing(Library.blank), saved: Err(NewPreset) }), Store.cells.notice.set("A new preset: add a layer, then Save As.")]
+	started_new = [Store.cells.presets.editor.set({ ..Store.editing(Library.blank), saved: Err(NewPreset) }), Store.cells.window.notice.set("A new preset: add a layer, then Save As.")]
 
 	## Save As: the draft saved under the editor's name, and chosen.
 	saved : List(Preset.Doc), Editor -> List(Engine.Write(_))
 	saved = |mine, editor|
 		match Store.prepare_save(mine, editor, SaveAs) {
-			Ok({ mine: kept, saved: preset }) => [Store.cells.mine.set(kept), Store.cells.chosen.set(preset.id), Store.cells.editor.set(Store.editing(preset)), Store.cells.notice.set("Saved ${preset.name}.")]
-			Err(problems) => [Store.cells.editor.set({ ..editor, problems })]
+			Ok({ mine: kept, saved: preset }) => [Store.cells.presets.mine.set(kept), Store.cells.presets.chosen.set(preset.id), Store.cells.presets.editor.set(Store.editing(preset)), Store.cells.window.notice.set("Saved ${preset.name}.")]
+			Err(problems) => [Store.cells.presets.editor.set({ ..editor, problems })]
 		}
 
 	prepare_save : List(Preset.Doc), Editor, [SaveAs, SaveOnClose] -> Try(Library.Saved, List(Preset.FieldError))
@@ -701,21 +734,21 @@ Store := [Music].{
 	request_close : Leave.State, Editor -> List(Engine.Write(_))
 	request_close = |state, editor|
 		match Leave.decide(state, Store.unsaved(editor), CloseRequest) {
-			Ask => [Store.cells.leave.set(Asking)]
-			Exit => [Store.cells.leave.set(Closed)]
+			Ask => [Store.cells.window.leave.set(Asking)]
+			Exit => [Store.cells.window.leave.set(Closed)]
 			_ => []
 		}
 
 	answer_close : Leave.State, Leave.Action -> List(Engine.Write(_))
 	answer_close = |state, action|
 		match Leave.decide(state, Bool.True, action) {
-			Exit => [Store.cells.leave.set(Closed)]
+			Exit => [Store.cells.window.leave.set(Closed)]
 			CancelQuit => Store.cancel_close()
 			_ => []
 		}
 
 	cancel_close : () -> List(Engine.Write(_))
-	cancel_close = || [Store.cells.leave.set(Open), Store.cells.exit_commands.update(|box| box.post([App.cancel_quit()]))]
+	cancel_close = || [Store.cells.window.leave.set(Open), Store.cells.window.exit_commands.update(|box| box.post([App.cancel_quit()]))]
 
 	## Persist the library and chosen preset before the window closes.
 	## If the draft fails validation, keep its text and release the held quit.
@@ -727,7 +760,7 @@ Store := [Music].{
 		match Store.prepare_save(mine, editor, SaveOnClose) {
 			Ok({ mine: kept, saved: preset }) =>
 				[
-					Store.cells.exit_commands.update(
+					Store.cells.window.exit_commands.update(
 						|box| box.post([
 							Engine.storage_set(Local, { key: Store.presets_key, value: Library.to_storage(kept) }),
 							Engine.storage_set(Local, { key: Store.prefs_key, value: Prefs.encode({ ..choices, preset: preset.id }) }),
@@ -736,9 +769,9 @@ Store := [Music].{
 					),
 				]
 			Err(problems) => Store.cancel_close().concat([
-				Store.cells.editor.set({ ..editor, problems }),
-				Store.cells.panel.set("Editor"),
-				Store.cells.notice.set("Correct the preset before saving."),
+				Store.cells.presets.editor.set({ ..editor, problems }),
+				Store.cells.window.panel.set("Editor"),
+				Store.cells.window.notice.set("Correct the preset before saving."),
 			])
 		}
 	}
@@ -747,24 +780,24 @@ Store := [Music].{
 	duplicated : List(Preset.Doc), Editor -> List(Engine.Write(_))
 	duplicated = |mine, editor|
 		match Library.duplicated(mine, editor.draft) {
-			Ok({ mine: kept, saved: copy }) => [Store.cells.mine.set(kept), Store.cells.chosen.set(copy.id), Store.cells.editor.set(Store.editing(copy)), Store.cells.notice.set("Saved ${copy.name}.")]
-			Err(problems) => [Store.cells.editor.set({ ..editor, problems }), Store.cells.panel.set("Editor"), Store.cells.notice.set("Correct the preset before duplicating.")]
+			Ok({ mine: kept, saved: copy }) => [Store.cells.presets.mine.set(kept), Store.cells.presets.chosen.set(copy.id), Store.cells.presets.editor.set(Store.editing(copy)), Store.cells.window.notice.set("Saved ${copy.name}.")]
+			Err(problems) => [Store.cells.presets.editor.set({ ..editor, problems }), Store.cells.window.panel.set("Editor"), Store.cells.window.notice.set("Correct the preset before duplicating.")]
 		}
 
 	## Delete: one of the listener's presets goes, and Scope is chosen.
 	deleted : List(Preset.Doc), Str -> List(Engine.Write(_))
 	deleted = |mine, id|
 		if Library.is_builtin(id) {
-			[Store.cells.notice.set("Built-in presets cannot be deleted.")]
+			[Store.cells.window.notice.set("Built-in presets cannot be deleted.")]
 		} else {
-			[Store.cells.mine.set(Library.removed(mine, id)), Store.cells.chosen.set(Library.default.id), Store.cells.editor.set(Store.editing(Library.default)), Store.cells.notice.set("Deleted the preset.")]
+			[Store.cells.presets.mine.set(Library.removed(mine, id)), Store.cells.presets.chosen.set(Library.default.id), Store.cells.presets.editor.set(Store.editing(Library.default)), Store.cells.window.notice.set("Deleted the preset.")]
 		}
 
 	## A preset file chosen to import: it is read (`Editor.importing`).
 	import_chosen : List(File) -> List(Engine.Write(_))
 	import_chosen = |files|
 		match files.first() {
-			Ok(file) => [Store.cells.importing.set(ImportReading(file)), Store.cells.notice.set("Importing ${file.name()}…")]
+			Ok(file) => [Store.cells.presets.importing.set(ImportReading(file)), Store.cells.window.notice.set("Importing ${file.name()}…")]
 			Err(_) => []
 		}
 
@@ -773,16 +806,16 @@ Store := [Music].{
 	## preset shown stays as it was.
 	imported : List(Preset.Doc), Editor, Str, Try(Str, _) -> List(Engine.Write(_))
 	imported = |mine, editor, name, answer| {
-		done = Store.cells.importing.set(NotImporting)
+		done = Store.cells.presets.importing.set(NotImporting)
 		match answer {
-			Err(why) => [done, Store.cells.notice.set("Could not import ${name}: ${Store.read_problem(why)}.")]
+			Err(why) => [done, Store.cells.window.notice.set("Could not import ${name}: ${Store.read_problem(why)}.")]
 			Ok(text) =>
 				match Preset.decode(text) {
-					Err(found) => [done, Store.cells.editor.set({ ..editor, text, valid_text: Bool.False, problems: found }), Store.cells.panel.set("Editor"), Store.cells.notice.set("${name} needs attention before it can be imported.")]
+					Err(found) => [done, Store.cells.presets.editor.set({ ..editor, text, valid_text: Bool.False, problems: found }), Store.cells.window.panel.set("Editor"), Store.cells.window.notice.set("${name} needs attention before it can be imported.")]
 					Ok(preset) =>
 						match Library.saved_as(mine, preset, preset.name) {
-							Ok({ mine: kept, saved: added }) => [done, Store.cells.mine.set(kept), Store.cells.chosen.set(added.id), Store.cells.editor.set(Store.editing(added)), Store.cells.notice.set("Imported ${added.name}.")]
-							Err(_) => [done, Store.cells.notice.set("${name} has a built-in preset's name; rename it in the file first.")]
+							Ok({ mine: kept, saved: added }) => [done, Store.cells.presets.mine.set(kept), Store.cells.presets.chosen.set(added.id), Store.cells.presets.editor.set(Store.editing(added)), Store.cells.window.notice.set("Imported ${added.name}.")]
+							Err(_) => [done, Store.cells.window.notice.set("${name} has a built-in preset's name; rename it in the file first.")]
 						}
 				}
 		}
@@ -796,15 +829,15 @@ Store := [Music].{
 				Building(job) => job.serial + 1
 				NotExporting => 1
 			}
-		[Store.cells.exporting.set(Building({ name: editor.draft.name, text: Preset.encode(editor.draft), serial })), Store.cells.notice.set("Exporting ${editor.draft.name}…")]
+		[Store.cells.presets.exporting.set(Building({ name: editor.draft.name, text: Preset.encode(editor.draft), serial })), Store.cells.window.notice.set("Exporting ${editor.draft.name}…")]
 	}
 
 	## What the export worker built: the file, offered to the save panel.
 	exported : Try(File, _) -> List(Engine.Write(_))
 	exported = |answer|
 		match answer {
-			Ok(file) => [Store.cells.saving.update(|box| box.post(file)), Store.cells.notice.set("Exported ${file.name()}.")]
-			Err(_) => [Store.cells.notice.set("The preset could not be exported.")]
+			Ok(file) => [Store.cells.presets.saving.update(|box| box.post(file)), Store.cells.window.notice.set("Exported ${file.name()}.")]
+			Err(_) => [Store.cells.window.notice.set("The preset could not be exported.")]
 		}
 
 	## The listener's choices, as `Prefs` saves them.
@@ -825,22 +858,22 @@ expect {
 expect {
 	queue = Queue.added(Queue.empty(), List.repeat(Store.default, Queue.most)).queue
 	player = { ..Media.stopped, status: Playing, generation: Queue.generation(queue), position_ms: 3_000 }
-	before = Store.store.after([Store.cells.queue.set(queue), Store.cells.player.set(player)]).after(Store.chose([], Library.scope.id))
+	before = Store.store.after([Store.cells.playback.queue.set(queue), Store.cells.playback.player.set(player)]).after(Store.chose([], Library.scope.id))
 	after = before.after(Store.sync_test({ queue, player }, []))
-	kept = after.read(Store.cells.queue)
+	kept = after.read(Store.cells.playback.queue)
 	Queue.len(kept) == Queue.most
 		and Queue.current_id(kept) == Queue.current_id(queue)
 		and Queue.generation(kept) == Queue.generation(queue)
-		and after.read(Store.cells.player) == player
-		and after.read(Store.cells.chosen) == Library.scope.id
-		and after.read(Store.cells.media).last() == before.read(Store.cells.media).last()
-		and after.read(Store.cells.notice) == "Remove a song from the full queue to start the Sync Test."
+		and after.read(Store.cells.playback.player) == player
+		and after.read(Store.cells.presets.chosen) == Library.scope.id
+		and after.read(Store.cells.playback.media).last() == before.read(Store.cells.playback.media).last()
+		and after.read(Store.cells.window.notice) == "Remove a song from the full queue to start the Sync Test."
 }
 
 ## Lyrics start off; the toggle turns them on and back to following.
 expect {
 	after = Store.store.after(Store.toggled_lyrics(Bool.False))
-	after.read(Store.cells.lyrics_on) and !after.read(Store.cells.reading_all)
+	after.read(Store.cells.lyrics.lyrics_on) and !after.read(Store.cells.lyrics.reading_all)
 }
 
 ## Before a song is loaded, play and seek do nothing.
@@ -849,9 +882,9 @@ expect Store.played(Queue.empty(), Media.stopped).is_empty() and Store.seeked(Me
 ## A seek is clamped to a known length, and a nudge stops at the start.
 expect {
 	p = { ..Media.stopped, status: Paused, generation: 1, position_ms: 3_000, duration_ms: 20_000 }
-	Store.store.after(Store.seeked(p, 90_000)).read(Store.cells.player) == { ..p, position_ms: 20_000 }
-		and Store.store.after(Store.nudged(p, -5_000)).read(Store.cells.player) == { ..p, position_ms: 0 }
-		and Store.store.after(Store.nudged(p, 5_000)).read(Store.cells.player).status == Paused
+	Store.store.after(Store.seeked(p, 90_000)).read(Store.cells.playback.player) == { ..p, position_ms: 20_000 }
+		and Store.store.after(Store.nudged(p, -5_000)).read(Store.cells.playback.player) == { ..p, position_ms: 0 }
+		and Store.store.after(Store.nudged(p, 5_000)).read(Store.cells.playback.player).status == Paused
 }
 
 ## A status about an older song is ignored; one about the current song
@@ -861,30 +894,30 @@ expect {
 	p = { ..Media.stopped, status: Playing, generation: 2 }
 	state = { queue: Queue.empty(), player: p }
 	Store.followed(state, Media.status_at({ ..p, generation: 1 }, 9_000)).is_empty()
-		and Store.store.after(Store.followed(state, { ..Media.status_at(p, 9_000), duration_ms: 22_000, generation: 7 })).read(Store.cells.player) == { ..p, position_ms: 9_000, duration_ms: 22_000, reset: 7 }
+		and Store.store.after(Store.followed(state, { ..Media.status_at(p, 9_000), duration_ms: 22_000, generation: 7 })).read(Store.cells.playback.player) == { ..p, position_ms: 9_000, duration_ms: 22_000, reset: 7 }
 		and Store.heard(state, Ended({ track: 1 })).is_empty()
-		and Store.store.after(Store.heard(state, Loaded({ track: 2, duration_ms: 22_000, frames: 88_000, sample_rate: 4_000, channels: 1 }))).read(Store.cells.player).duration_ms == 22_000
+		and Store.store.after(Store.heard(state, Loaded({ track: 2, duration_ms: 22_000, frames: 88_000, sample_rate: 4_000, channels: 1 }))).read(Store.cells.playback.player).duration_ms == 22_000
 }
 
 ## EQ sliders scale to tenths of a dB and post every gain, the preamp and
 ## bypass to the player.
 expect {
 	after = Store.store.after(Store.band_set(Eq.flat, 2, -45))
-	after.read(Store.cells.eq).bands.get(2) == Ok(-45) and after.read(Store.cells.media).last() == Posted(Media.equalize(Eq.with_band(Eq.flat, 2, -45)))
+	after.read(Store.cells.playback.eq).bands.get(2) == Ok(-45) and after.read(Store.cells.playback.media).last() == Posted(Media.equalize(Eq.with_band(Eq.flat, 2, -45)))
 }
 
 ## Ember Tunnel, edited as text from blank and saved: chosen, and kept in
 ## the listener's presets; choosing Scope then Ember Tunnel restores it.
 expect {
 	after_text = Store.store.after(Store.started_new).after(Store.edited_text(Store.editing(Library.blank), Preset.encode({ ..Library.ember_tunnel, id: Library.blank.id, name: Library.blank.name })))
-	editor = { ..after_text.read(Store.cells.editor), name: "Ember Tunnel" }
+	editor = { ..after_text.read(Store.cells.presets.editor), name: "Ember Tunnel" }
 	saved = after_text.after(Store.saved([], editor))
-	mine = saved.read(Store.cells.mine)
+	mine = saved.read(Store.cells.presets.mine)
 	round_trip = saved.after(Store.chose(mine, Library.scope.id)).after(Store.chose(mine, Library.ember_tunnel.id))
 	mine == [Library.ember_tunnel]
-		and saved.read(Store.cells.chosen) == "user.ember-tunnel"
-		and round_trip.read(Store.cells.editor).draft == Library.ember_tunnel
-		and Store.shown({ mine, chosen: round_trip.read(Store.cells.chosen), editor: round_trip.read(Store.cells.editor), panel: "Hide Panels" }) == Library.ember_tunnel
+		and saved.read(Store.cells.presets.chosen) == "user.ember-tunnel"
+		and round_trip.read(Store.cells.presets.editor).draft == Library.ember_tunnel
+		and Store.shown({ mine, chosen: round_trip.read(Store.cells.presets.chosen), editor: round_trip.read(Store.cells.presets.editor), panel: "Hide Panels" }) == Library.ember_tunnel
 }
 
 ## A preset file with a field out of range keeps the last valid draft and
@@ -892,7 +925,7 @@ expect {
 expect {
 	editor = Store.editing(Library.scope)
 	broken = Preset.encode({ ..Library.scope, layers: Library.scope.layers.map(|l| { ..l, size: 1200 }) })
-	after = Store.store.after(Store.edited_text(editor, broken)).read(Store.cells.editor)
+	after = Store.store.after(Store.edited_text(editor, broken)).read(Store.cells.presets.editor)
 	after.draft == Library.scope and after.text == broken and after.problems == [{ field: "layers[0].size", problem: "must be between 0 and 1000" }]
 }
 
@@ -901,7 +934,7 @@ expect {
 	preset = { ..Library.ember_tunnel, id: "user.aurora", name: "Aurora" }
 	editor = { ..Store.editing(Library.ember_tunnel), name: "Aurora" }
 	after = Store.store.after(Store.save_and_close({ state: Asking, mine: [], editor, prefs: Prefs.defaults }))
-	after.read(Store.cells.exit_commands).last() == Posted([
+	after.read(Store.cells.window.exit_commands).last() == Posted([
 		Engine.storage_set(Local, { key: Store.presets_key, value: Library.to_storage([preset]) }),
 		Engine.storage_set(Local, { key: Store.prefs_key, value: Prefs.encode({ ..Prefs.defaults, preset: preset.id }) }),
 		App.quit_now(),
@@ -911,12 +944,12 @@ expect {
 ## A failed save keeps the bad text and sends only Cancel Quit.
 expect {
 	broken = "{\"version\": 2}"
-	editor = Store.store.after(Store.edited_text(Store.editing(Library.scope), broken)).read(Store.cells.editor)
+	editor = Store.store.after(Store.edited_text(Store.editing(Library.scope), broken)).read(Store.cells.presets.editor)
 	after = Store.store.after(Store.save_and_close({ state: Asking, mine: [], editor, prefs: Prefs.defaults }))
 	Store.unsaved(editor)
-		and after.read(Store.cells.editor) == editor
-		and after.read(Store.cells.leave) == Open
-		and after.read(Store.cells.exit_commands).last() == Posted([App.cancel_quit()])
+		and after.read(Store.cells.presets.editor) == editor
+		and after.read(Store.cells.window.leave) == Open
+		and after.read(Store.cells.window.exit_commands).last() == Posted([App.cancel_quit()])
 }
 
 ## Both Save As and Save on Quit keep a valid draft with an invalid save name.
@@ -925,17 +958,17 @@ expect {
 	kept = { ..editor, problems: [{ field: "name", problem: "is longer than 40 UTF-8 bytes" }] }
 	save_as = Store.store.after(Store.saved([], editor))
 	quit = Store.store.after(Store.save_and_close({ state: Asking, mine: [], editor, prefs: Prefs.defaults }))
-	save_as.read(Store.cells.mine) == []
-		and save_as.read(Store.cells.editor) == kept
-		and quit.read(Store.cells.leave) == Open
-		and quit.read(Store.cells.editor) == kept
-		and quit.read(Store.cells.exit_commands).last() == Posted([App.cancel_quit()])
+	save_as.read(Store.cells.presets.mine) == []
+		and save_as.read(Store.cells.presets.editor) == kept
+		and quit.read(Store.cells.window.leave) == Open
+		and quit.read(Store.cells.presets.editor) == kept
+		and quit.read(Store.cells.window.exit_commands).last() == Posted([App.cancel_quit()])
 }
 
 ## A built-in cannot be deleted, nor its name taken.
 expect {
-	Store.store.after(Store.deleted([], Library.scope.id)).read(Store.cells.notice) == "Built-in presets cannot be deleted."
-		and Store.store.after(Store.saved([], { ..Store.editing(Library.blank), name: "Scope" })).read(Store.cells.editor).problems.len() == 1
+	Store.store.after(Store.deleted([], Library.scope.id)).read(Store.cells.window.notice) == "Built-in presets cannot be deleted."
+		and Store.store.after(Store.saved([], { ..Store.editing(Library.blank), name: "Scope" })).read(Store.cells.presets.editor).problems.len() == 1
 }
 
 ## A launch starts with the default song queued and current, its timed
@@ -961,5 +994,5 @@ expect {
 	offsets = [{ output: "BuiltIn", ms: 20 }]
 	heard = Store.store.after(Store.output_heard({ output: { name: "", uid: "" }, offsets }, status))
 	again = Store.output_heard({ output: speakers, offsets }, { ..status, visual_offset_ms: 20 })
-	heard.read(Store.cells.output) == speakers and heard.read(Store.cells.media).last() == Posted([VisualOffset(20)]) and again.len() == 0
+	heard.read(Store.cells.playback.output) == speakers and heard.read(Store.cells.playback.media).last() == Posted([VisualOffset(20)]) and again.len() == 0
 }

@@ -89,7 +89,6 @@ The engine upgrade is the one large change everything after it assumes. Grants a
 | 52 | [Adopt roc-automation's shared nightly workflow and show its badges](foundation/09-shared-nightly.md) | foundation | S | 1 |
 | 59 | [Take an author's first steps in the nightly suite with the release's tool](foundation/10-first-steps-in-suite.md) | foundation | S |  |
 | 61 | [Replay recorded command streams in the host's tests, and mutate them](tooling/06-replay-and-mutate-command-streams.md) | tooling | M |  |
-| 241 | [Make a write reach only what reads it](foundation/13-reach-only-the-readers.md) | foundation | M | 1 |
 | 242 | [Give each new view a fixed, small cost](foundation/15-cost-of-a-new-view.md) | foundation | L | 1 |
 | 271 | [Show new code when it is saved, and release the state of the old code](tooling/07-remount-when-the-code-changes.md) | tooling | M |  |
 

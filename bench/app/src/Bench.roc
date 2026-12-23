@@ -9,7 +9,7 @@ import pf.Ui
 ## (setup (local-storage "bench-scenario" "list") (sizes "bench-size" 1000 8000 64000))
 ## ```
 Bench := [].{
-	Scenario : [Rows, TableRows, Paged, Outline, Tiles, Breadth, Depth, LongText, MixedText, WrappedText, Tags, Combo, Handles, FormFields, Grid, Windows, Sheet, Popover, Images, Surface, Churn, Jobs, Answers, Memory([Limited, Free]), Timers, Inserts, Menus, Files, Database(Grows), Wasteful]
+	Scenario : [Rows, TableRows, Paged, Outline, Tiles, Breadth, Depth, Readers, LongText, MixedText, WrappedText, Tags, Combo, Handles, FormFields, Grid, Windows, Sheet, Popover, Images, Surface, Churn, Jobs, Answers, Memory([Limited, Free]), Timers, Inserts, Menus, Files, Database(Grows), Wasteful]
 
 	## What a database scenario has more of.
 	Grows : [InTable, InAnswer, InResult, InRow, InCell, InSession, InJob, InStream, InWrite]
@@ -34,6 +34,7 @@ Bench := [].{
 		("tiles", Tiles),
 		("breadth", Breadth),
 		("depth", Depth),
+		("readers", Readers),
 		("text", LongText),
 		("mixed", MixedText),
 		("wrapped", WrappedText),
@@ -79,14 +80,14 @@ Bench := [].{
 		{ scenario, size: U64.from_str(Engine.boot_storage(boot, size_key) ?? "") ?? 100 }
 	}
 
-	## One row an item, keyed from zero, with a count of its changes. Text,
+	## One row an item, keyed from zero, with a count of its changes. Readers, text,
 	## tags, jobs, answers, a job's memory, handles, files and databases are sized directly and need no rows, inserts
 	## starts empty, and a paged list makes only the rows it is asked for.
 	items : Config -> Engine.Table(U64, U64)
 	items = |{ scenario, size }| {
 		count = match scenario {
 			WrappedText => 1
-			LongText | MixedText | Tags | Jobs | Answers | Memory(_) | Handles | Files | Inserts | Paged | Database(_) => 0
+			Readers | LongText | MixedText | Tags | Jobs | Answers | Memory(_) | Handles | Files | Inserts | Paged | Database(_) => 0
 			_ => size
 		}
 		Engine.Table.from_list((0.U64).until(count).fold(List.with_capacity(count), |rows, key| rows.append({ key, row: 0 }))) ?? Engine.Table.empty({})
