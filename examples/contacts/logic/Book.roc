@@ -72,6 +72,11 @@ Book := [].{
 	put : Str
 	put = "INSERT INTO people (id, name, company, email, phone, city, note, names, tags, family, given) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) ON CONFLICT (id) DO UPDATE SET name = excluded.name, company = excluded.company, email = excluded.email, phone = excluded.phone, city = excluded.city, note = excluded.note, names = excluded.names, tags = excluded.tags, family = excluded.family, given = excluded.given"
 
+	## Add a person of an import. A card that stayed open can have saved this person
+	## into a new book before the import runs again there, and that edit stays.
+	add : Str
+	add = "INSERT INTO people (id, name, company, email, phone, city, note, names, tags, family, given) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) ON CONFLICT (id) DO NOTHING"
+
 	## The id from which a job numbers new people, made of seven random bytes. Two
 	## copies of the app, or two jobs, number apart. It is above the ids of the
 	## first contacts, never 0, and leaves SQLite's integers room to count on.

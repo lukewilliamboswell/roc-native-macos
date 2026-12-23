@@ -543,12 +543,16 @@ save_card = |world| match world.cards {
 	_ => world
 }
 
+## An import leaves a person who is there as the last edit made them.
+add_to : List(Named), Named -> List(Named)
+add_to = |people, row| if (people.any(|{ id, .. }| id == row.id)) people else people.append(row)
+
 import_ends : World, Bool, Bool -> World
 import_ends = |world, wrote, answers| match world.incoming {
 	Running(first) => {
 		is_new = wrote and !world.added.contains(first)
 		row = { id: first, name: "imported a", company: "" }
-		kept = if (is_new) { ..world, people: world.people.append(row), want: world.want.append(row), added: world.added.append(first) } else world
+		kept = if (is_new) { ..world, people: add_to(world.people, row), want: add_to(world.want, row), added: world.added.append(first) } else world
 		{ ..kept, desk: world.desk.import_over(), incoming: if (answers) NoImport else Unsure(first) }
 	}
 	_ => world
@@ -766,6 +770,7 @@ desk_walk = Model.walk_target({
 		Model.walk_example(desk_machine, { name: "a quit with a full disk", revision: "1", trace: [Job(Answers), New, Quit, Job(FillsUp), Again, Quit, Job(Answers)] }),
 		Model.walk_example(desk_machine, { name: "a quit whose deletion is lost", revision: "1", trace: [Job(Answers), Click(2), Job(Answers), Search("a"), DeleteChosen, Job(Answers), Quit, Dies(Bool.False), Search(""), Job(Answers), Again, Job(Answers), Quit] }),
 		Model.walk_example(desk_machine, { name: "an import that was kept and not answered", revision: "1", trace: [Job(Answers), ImportStarts, ImportDies(Bool.True), Job(Answers), Delete(100), Job(Answers), ImportAgain, ImportEnds, Job(Answers)] }),
+		Model.walk_example(desk_machine, { name: "an import again into a new book keeps an edit", revision: "1", trace: [Job(Answers), ImportStarts, ImportDies(Bool.True), Job(Answers), OpenRow(100), Job(Answers), Search("a"), Job(Breaks), StartOver, SaveCard, ImportAgain, ImportEnds, Job(Answers), Job(Answers)] }),
 		Model.walk_example(desk_machine, { name: "a damaged page and a new book", revision: "1", trace: [Job(Answers), OpenCard, SaveCard, Job(Breaks), StartOver, Job(Answers)] }),
 	],
 })

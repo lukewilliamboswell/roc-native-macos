@@ -162,7 +162,7 @@ write_cards! = |db, bytes, first| {
 		EmptyInput => EmptyFile
 		MalformedVCard(_) => NoValidCards
 	}
-	_ = db.execute_each!({ sql: Book.put, rows: rows_from(first, contacts) }) ? |problem| NotKept(words(problem))
+	_ = db.execute_each!({ sql: Book.add, rows: rows_from(first, contacts) }) ? |problem| NotKept(words(problem))
 	Ok(contacts.len())
 }
 
