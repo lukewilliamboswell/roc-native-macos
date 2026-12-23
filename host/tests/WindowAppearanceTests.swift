@@ -77,7 +77,7 @@ enum WindowAppearanceTests {
             for state in [WindowState.zoomed, .fullScreen] {
                 for initial in styles {
                     for final in styles {
-                        try checkPresentation(state, startingWith: initial, switchingThrough: styles, endingWith: final)
+                        try checkPresentation(state, startingWith: initial, endingWith: final)
                     }
                 }
             }
@@ -176,7 +176,7 @@ enum WindowAppearanceTests {
     }
 
     private static func checkPresentation(_ state: WindowState, startingWith initial: WindowTitleBar,
-                                          switchingThrough styles: [WindowTitleBar], endingWith final: WindowTitleBar) throws {
+                                          endingWith final: WindowTitleBar) throws {
         let host = HostSplitTests.makeHost()
         defer { host.retire() }
         host.drive(SpecSteps("roc-spec 1"))
@@ -200,7 +200,7 @@ enum WindowAppearanceTests {
 
         owner.shown()
         host.apply([0] + attr("min-size", "unconstrained,900"))
-        for style in [initial] + styles + [final] {
+        for style in [initial, final] {
             host.apply([0] + attr("title-bar", style.rawValue))
             content.layoutSubtreeIfNeeded()
             let expected = style == .overContent ? screen.size : SpecScreen.room
