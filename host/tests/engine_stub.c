@@ -188,3 +188,9 @@ RocBox roc_test_waiting_preparation(RocList job, RocList handles) {
     atomic_store(&preparation_status, wait_for(take_index(job)));
     return roc_alloc(8, 8);
 }
+
+void roc_test_bad_store(void) {
+    *(volatile int *)8 = 1;
+    // Not a tail, so the function keeps its frame.
+    __asm__ volatile("");
+}

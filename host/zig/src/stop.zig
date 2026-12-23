@@ -254,7 +254,8 @@ pub fn interrupt(task: *Task) bool {
     return true;
 }
 
-/// PROC_PIDREGIONINFO, from libproc's sys/proc_info.h.
+/// PROC_PIDREGIONINFO, from XNU's open source:
+/// https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/proc_info.h
 const RegionInfo = extern struct {
     protection: u32,
     others: [19]u32,

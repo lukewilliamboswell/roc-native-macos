@@ -530,6 +530,35 @@ need the user's permission in Privacy & Security. The probe uses AppKit's
 in-process accessibility protocol, so the gate can run without granting an
 app that permission.
 
+[#signals]
+=== When a signal ends the app
+
+A bad memory access, a Swift trap or an abort ends the process at once, and
+its recording lacks the last moments. `host/zig/src/crash.zig` therefore writes a
+report to standard error first. It names the signal, the address, the thread, how
+much of the end the recording lacks and up to 32 functions, the innermost first. This is the start of
+the report of an idle app that was sent the signal:
+
+----
+roc-native-macos: the app stopped on signal 11 at the address 0x0 on the main thread
+  the recording ends 140 ms before this
+  0 libsystem_kernel.dylib _mach_msg2_trap + 8
+  1 libsystem_kernel.dylib _mach_msg2_internal + 76
+  2 libsystem_kernel.dylib _mach_msg_overwrite + 484
+  3 libsystem_kernel.dylib _mach_msg + 24
+----
+
+`app` is the program itself. `xcrun swift-demangle` reads the Swift names. The process
+then ends by the same signal, so macOS still writes its own report where that is
+turned on. A failed spec shows the whole report.
+
+The handler can interrupt an allocation or the dynamic linker. It takes no lock and
+allocates nothing. It finds names in the symbol tables of the images that were
+loaded at launch, so a function of a library loaded later is only an address.
+A function without a symbol gets the nearest name before it, with a large
+offset. The worker runtime's own handler for its stacks comes first and passes on
+every signal that isn't about them.
+
 [#effects-and-threads]
 == Effects and threads
 

@@ -1,5 +1,6 @@
 import Foundation
 import HostCore
+import RocABI
 import Synchronization
 
 enum ObserveFamily: UInt8, CaseIterable, Sendable {
@@ -809,6 +810,7 @@ package final class ObserveWriter: @unchecked Sendable {
             while true {
                 if buffer.hasBatch || samples.hasPending || registry.hasPendingExits || detailLane?.hasPending == true {
                     let boost = lossless || detailLane?.underPressure == true
+                    let taken = HostClock.now()
                     let queued = samples.take()
                     let retired = registry.takeExits()
                     let discarding = buffer.ending == .outputLimit
@@ -834,6 +836,7 @@ package final class ObserveWriter: @unchecked Sendable {
                     writing = true
                     let limited = try sink.write(detached)
                     writing = false
+                    zl_recorded(taken)
 
                     pthread_mutex_lock(mutex)
                     buffer.didCommit()

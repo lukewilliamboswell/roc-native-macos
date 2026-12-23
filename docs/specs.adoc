@@ -1128,4 +1128,6 @@ The app flushes the output and exits 0 after `@done`. When a step cannot
 run, the app ends with `@k fail MESSAGE` and exits 1. A platform-dependent
 prerequisite can print `@k skip REASON` followed by `@done` and exit 0.
 `roc run macos test` compares the observations with the spec's expectations.
-The app's own output, such as `dbg`, goes to standard error.
+The app's own output, such as `dbg`, goes to standard error. When a signal
+ends the app, that is also where it names the function and the thread
+(xref:architecture.adoc#signals[When a signal ends the app]).

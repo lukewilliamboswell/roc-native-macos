@@ -67,5 +67,7 @@ uint32_t roc_test_napped(void);
 void roc_test_waits_begin(void);
 void roc_test_wake(uint32_t index);
 void roc_test_waits_end(void);
+// Writes to the address 8, which no program has.
+void roc_test_bad_store(void);
 
 #endif

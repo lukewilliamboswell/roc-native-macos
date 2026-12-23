@@ -75,13 +75,16 @@ SpecFile := [].{
 	located = |spec, { pos, message }| "${spec}:${pos.line.to_str()}:${pos.column.to_str()}: ${message}"
 
 	## The last lines the app wrote on standard error, to say why it stopped.
+	## A signal's report is given whole, because its first lines say most.
 	tail : Str -> List(Str)
 	tail = |stderr| {
 		lines = stderr.trim().split_on("\n").keep_if(|line| !line.is_empty())
 		if lines.is_empty() {
 			[]
 		} else {
-			["  the app's standard error ended:"].concat(lines.take_last(12).map(|line| "    ${line}"))
+			signal = lines.find_first_index(|line| line.starts_with("roc-native-macos: the app stopped on signal ")) ?? lines.len()
+			last = (12.U64).max(lines.len() - signal)
+			["  the app's standard error ended:"].concat(lines.take_last(last).map(|line| "    ${line}"))
 		}
 	}
 
@@ -131,6 +134,16 @@ compare_bytes = |a, b|
 expect SpecFile.names(["b.scm", "a.scm", "notes.txt"]) == ["a.scm", "b.scm"]
 
 expect SpecFile.located("tests/specs/a.scm", { pos: { line: 3, column: 5 }, message: "expected one (button \"+\"), saw none" }) == "tests/specs/a.scm:3:5: expected one (button \"+\"), saw none"
+
+## Twelve lines are the end of an ordinary failure, and a signal's report is longer.
+expect {
+	lines = |count| List.repeat("line", count)
+	report = lines(20).append("roc-native-macos: the app stopped on signal 11 on the main thread").concat(lines(32))
+	shown = |written| SpecFile.tail(Str.join_with(written, "\n")).drop_first(1)
+	shown(lines(20)).len() == 12
+		and shown(report).len() == 33
+		and (shown(report).first() ?? "").contains("signal 11")
+}
 
 ## What `--update` writes leaves the digest as it was, and a changed step, size,
 ## limit or growth does not.

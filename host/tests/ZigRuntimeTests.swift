@@ -9,7 +9,39 @@ import Synchronization
 
 @MainActor
 enum ZigRuntimeTests {
+    /// A child that a bad access ends, by the signal itself and after it named
+    /// the thread and the function.
+    private static func signal(_ name: String, reports place: String, _ fail: @escaping @MainActor () -> Void) -> Case {
+        Case("ZigRuntimeTests.\(name)", process: .own { child in
+            try check(child.reason == .uncaughtSignal && child.status == SIGSEGV,
+                      "The child ended with \(child.status), not by its signal.\n\(child.errorText)")
+            let lines = child.errorText.split(separator: "\n").map(String.init)
+            let first = try require(lines.firstIndex { $0.hasSuffix("the app stopped on signal 11 at the address 0x8 \(place)") },
+                                    "The signal or its thread is missing.\n\(child.errorText)")
+            try check(lines[(first + 1)...].contains { $0.hasPrefix("  0 app _roc_test_bad_store + ") },
+                      "The function is missing.\n\(child.errorText)")
+            try check(lines.contains { $0.hasPrefix("  the recording ends ") } == (name == "aSignalInACoroutine"),
+                      "The report is wrong about a recording.\n\(child.errorText)")
+        }) {
+            zl_report_signals()
+            fail()
+            Thread.sleep(forTimeInterval: 5)
+        }
+    }
+
     static let cases: [Case] = [
+        signal("aSignalOnTheMainThread", reports: "on the main thread") { roc_test_bad_store() },
+        signal("aSignalOnAnotherThread", reports: "on the thread \"a test thread\"") {
+            let thread = Thread { roc_test_bad_store() }
+            thread.name = "a test thread"
+            thread.start()
+        },
+        // The worker runtime has its own handler, which passes the signal on.
+        signal("aSignalInACoroutine", reports: "on a thread without a name") {
+            zl_recorded(HostClock.now())
+            WorkerRuntime.start(limit: 1)
+            _ = zl_spawn({ _ in roc_test_bad_store(); return 0 }, nil, nil)
+        },
         Case("ZigRuntimeTests.runtimeHooks") {
             try check(workerRuntimeHooks == nil, "The test process started with worker hooks.")
             let page = rocAlloc(16, 8)

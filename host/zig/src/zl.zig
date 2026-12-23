@@ -5,6 +5,7 @@ const coro = @import("coro");
 const runtime = @import("runtime.zig");
 const wait = @import("wait.zig");
 const jobs = @import("jobs.zig");
+const crash = @import("crash.zig");
 
 pub const std_options_debug_io = std.Io.failing;
 pub const std_options_debug_threaded_io = null;
@@ -21,6 +22,8 @@ fn hostPanic(message: []const u8, _: ?usize) noreturn {
 }
 
 comptime {
+    checkExport("zl_report_signals", crash.install);
+    checkExport("zl_recorded", crash.setRecorded);
     checkExport("zl_start", runtime.start);
     checkExport("zl_spawn", runtime.spawn);
     checkExport("zl_wake", runtime.wake);

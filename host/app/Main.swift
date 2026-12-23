@@ -1,12 +1,14 @@
 import AppKit
 import HostCore
 import HostObserve
+import RocABI
 
 @main
 @MainActor
 struct Main {
     static func main() {
         let launched = HostClock.now()
+        zl_report_signals()
         installFatalHandler()
         OpenFiles.raiseLimit()
         let bundle = Bundle.main

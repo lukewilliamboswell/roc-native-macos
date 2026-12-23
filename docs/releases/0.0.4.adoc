@@ -518,3 +518,6 @@ lines, and the last one ends in "…" if text is left. VoiceOver still reads the
 whole text. A wrapping label is also measured in the width it is drawn in. Its
 last line could be missing before, when the text needed that line only in the
 narrower width. Such a label is now a line taller, and moves what is below it.
+
+An app that a signal ends, such as a bad memory access, first names the function
+and the thread on standard error, and a failed spec shows them.
