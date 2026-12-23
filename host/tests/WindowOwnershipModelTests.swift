@@ -957,7 +957,7 @@ enum WindowOwnershipModelTests {
         listener(node, handler: handler, type: "cancel")
     }
 
-    private static func listener(_ node: UInt32, handler: UInt32, type: String) -> [UInt8] {
+    static func listener(_ node: UInt32, handler: UInt32, type: String) -> [UInt8] {
         var bytes: [UInt8] = [11]
         Wire.putU32(&bytes, node)
         Wire.putU32(&bytes, handler)

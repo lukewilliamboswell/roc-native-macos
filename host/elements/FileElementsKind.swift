@@ -51,7 +51,7 @@ final class FileElementsKind: ElementHandler, ElementKind {
         let owner = host.window(of: n)
         host.fileService?.pickFiles(in: ServiceWindow(owner), opener: sender) { [weak host, weak n, weak owner] urls in
             guard let host, let n, let owner, host.filesTargetIsMounted(n, in: owner) else { return }
-            host.deliverFiles({ urls.compactMap(\.path) }, type: "change", at: n)
+            host.deliverFiles({ urls.map(\.path) }, type: "change", at: n)
         }
     }
 }

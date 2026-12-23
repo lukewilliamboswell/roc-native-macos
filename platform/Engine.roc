@@ -1419,8 +1419,9 @@ Engine := [].{
 	## Caps the bytes a read accepts, independent of the host ceiling.
 	ReadProps : FileInternal.ReadProps
 
-	## Files received by a file picker or drop, plus the number that could not
-	## fit in the instance's handle table.
+	## The files of one pick or drop, and how many other things the user gave
+	## that did not arrive: folders, files that cannot be read, and files over
+	## the 4,096 that the page may hold. Tell the user when it is not zero.
 	Received : FileInternal.Received
 
 	## A handler for a file picker, drop or paste event.

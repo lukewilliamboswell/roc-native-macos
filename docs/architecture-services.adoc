@@ -250,13 +250,16 @@ roc-signals (design.md, "Files"). `Ui.file_button(label, handler)` opens an
 `change` event; `Ui.drop_zone(label, handler)` is an `NSView` registered for
 dragged file URLs and delivers `drop`. Both take an `Engine.FilesHandler`,
 whose payload is `Received` (`{ files : List(File), refused : U64 }`).
-Folders and unreadable paths are left out; no files means no event.
+`refused` counts the folders, the unreadable paths and the files past the
+bound, so whatever the user gives makes one event. Each window can show a
+panel of its own.
 
 Opening:: `deliverFiles` opens the files on their own serial queue, so a
 large selection or a slow volume never holds the main thread. They open one
 selection at a time, in the order they were made. A selection on a volume that
 has stopped answering gives up its place, so a later one can arrive first. The path of a dragged file is looked up
-there too. Closing the window or the page stops the opening and closes what is
+there too. The files go to the engine's node, whether or not
+it has a view at the time, as a tile out of sight has none. Closing the window or the page stops the opening and closes what is
 open. `FileEntry.open` resolves symbolic links
 and opens the result with `O_NOFOLLOW` and `O_NONBLOCK`, so a path replaced
 in between by a link or a FIFO is refused. The page's posted work counts the

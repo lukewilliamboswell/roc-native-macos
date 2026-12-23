@@ -264,7 +264,7 @@ summary = |{ files, refused }| {
 		1 => "1 file"
 		n => "${n.to_str()} files"
 	}
-	if (refused == 0) held else "${held} (${refused.to_str()} refused: too many held)"
+	if (refused == 0) held else "${held} (${refused.to_str()} refused)"
 }
 
 ## A file's type as the host guessed it.

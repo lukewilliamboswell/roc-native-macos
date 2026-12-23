@@ -7,7 +7,7 @@ import EngineStub
 
 @MainActor
 enum FileServiceTests {
-    static let cases: [Case] = heldCases + readCases + panelCases
+    static let cases: [Case] = heldCases + readCases + panelCases + windowCases
 
     /// Each disk event happens while the app holds "opened".
     private static let heldCases: [Case] = [
@@ -124,6 +124,37 @@ enum FileServiceTests {
                 var calls = [EngineStubCall](repeating: ROC_TEST_ASK, count: 32)
                 let count = roc_test_engine_calls(&calls, calls.count)
                 try check(calls.prefix(count).count { $0 == ROC_TEST_HANDLES } == 2, "Each selection must arrive as one event.")
+            }
+        },
+        Case("FileServiceTests.whatCannotBeOpenedCountsAsRefused") {
+            try ServiceTableTests.recording(.core) { host in
+                ServiceTableTests.answersOnly = false
+                host.root.listeners["drop"] = (handler: 7, kind: 2, policies: 0)
+                let folder = "host/tests/corpus", file = "host/tests/corpus/todos-declarations.bin"
+                host.deliverFiles([folder], type: "drop", at: host.root)
+                host.deliverFiles({ [file, folder, "host/tests/none", nil] }, type: "drop", at: host.root)
+                try MainLoop.wait { host.pending.posted == 0 }
+                let counts = ServiceTableTests.received.map { Array($0.bytes.prefix(8)) }
+                try check(counts == [[0, 0, 0, 0, 1, 0, 0, 0], [1, 0, 0, 0, 3, 0, 0, 0]],
+                          "The app was not told of each thing it did not get: \(counts).")
+            }
+        },
+        Case("FileServiceTests.filesReachANodeWhoseViewIsOutOfSight") {
+            try ServiceTableTests.recording(.core) { host in
+                ServiceTableTests.answersOnly = false
+                let files = try require(host.fileService, "Missing file service.")
+                host.apply([0] + AlertTests.elem("ui-file-button", 11, in: 0))
+                let button = host.node(11)
+                button.listeners["change"] = (handler: 86, kind: 2, policies: 0)
+                let gate = DispatchSemaphore(value: 0)
+                files.opening.add { _ in gate.wait() }
+                host.deliverFiles(["host/tests/corpus/todos-declarations.bin"], type: "change", at: button)
+                // As a tile does when it scrolls away.
+                host.releaseTileViews(button)
+                try check(button.view == nil, "The button kept its view.")
+                gate.signal()
+                try MainLoop.wait { host.pending.posted == 0 }
+                try check(ServiceTableTests.received.map(\.id) == [86], "The files were thrown away with the button's view.")
             }
         },
         Case("FileServiceTests.closingTheWindowStopsOpeningItsFiles") {
@@ -429,6 +460,38 @@ enum FileServiceTests {
                 let savePanel = try require(saving, "The save was lost when the sheet closed.")
                 savePanel.cancel(nil)
                 try waitForPanel("The save panel did not close.") { owner.window.sheets.isEmpty }
+            }
+        },
+    ]
+
+    private static let windowCases: [Case] = [
+        Case("FileServiceTests.eachWindowHasItsOwnFilePanel", process: .own) {
+            try ServiceTableTests.recording(.core) { host in
+                let files = try require(host.fileService, "Missing file service.")
+                var batch: [UInt8] = [0, 25, 1] + AlertTests.elem("ui-windows", 1, in: 0)
+                for window: UInt32 in [10, 20] {
+                    batch += AlertTests.elem("ui-window", window, in: 1) + AlertTests.elem("ui-file-button", window + 1, in: window)
+                    batch += WindowOwnershipModelTests.listener(window, handler: 90, type: "close-request")
+                }
+                host.apply(batch)
+                try check(host.documentWindows.count == 2, "The test needs two windows.")
+                var panels: [NSOpenPanel] = []
+                files.didShowOpenPanel = { panels.append($0) }
+                for id: UInt32 in [11, 21, 11] {
+                    let button = try require(host.node(id).view as? NSButton, "Missing file button.")
+                    try check(button.sendAction(button.action, to: button.target), "The file button lost its target.")
+                }
+                try check(panels.count == 2, "Two windows showed \(panels.count) file panels.")
+                let windows = host.documentWindows.map(\.window)
+                try waitForPanel("A panel did not attach to its own window.") {
+                    zip(panels, windows).allSatisfy { $0.sheetParent === $1 }
+                }
+                // Closing one leaves the other.
+                files.cancelWork(in: host.documentWindows[0])
+                try waitForPanel("The first panel did not close.") { panels[0].sheetParent == nil }
+                try check(panels[1].sheetParent === windows[1], "Closing one window's panel closed another's.")
+                panels[1].cancel(nil)
+                try waitForPanel("The second panel did not close.") { panels[1].sheetParent == nil }
             }
         },
     ]

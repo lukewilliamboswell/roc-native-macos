@@ -21,7 +21,8 @@ link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/
 endif::[]
 
 Connect both ways of giving the app files to the same handler. Each event
-carries the accepted files and a count of refused files. Checksum uses
+carries the accepted files and a count of what was refused, such as a folder.
+Show that count, because an event can bring nothing else. Checksum uses
 `next` to give each download its own row, even when two names coincide.
 A drop can bring thousands of files, so show them in a `Ui.table_list`, which
 draws only the rows near those in sight. See xref:lists.adoc#show-rows-in-a-table[Show rows in a table].

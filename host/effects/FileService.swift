@@ -57,13 +57,12 @@ package final class FileService: ServiceHandler {
     private var activeStores = 0
     /// Work a held Quit waits for: the page may be storing its file before
     /// it lets the app go.
-    var hasSaveWork: Bool { !saves.isEmpty || activeWrites != 0 || activeStores != 0 || savePanel != nil }
+    var hasSaveWork: Bool { !saves.isEmpty || activeWrites != 0 || activeStores != 0 || panels.contains { $0.saves } }
     private var saveObservations: [Int64: (observation: EffectObservation, work: RequestWork?)] = [:]
     /// Files opened for selections since the last `takeWork`.
     private var opens: Int64 = 0
-    private var savePanel: NSSavePanel?
-    private var openPanel: NSOpenPanel?
-    private weak var panelOwner: WindowHost?
+    /// The panels on screen, at most one for each window.
+    private var panels: [(panel: NSSavePanel, owner: ObjectIdentifier, saves: Bool)] = []
     #if HOST_TEST
     var permitOpenPanel: (() -> Bool)?
     var didShowOpenPanel: ((NSOpenPanel) -> Void)?
@@ -254,7 +253,8 @@ package final class FileService: ServiceHandler {
     }
 
     func pickFiles(in window: ServiceWindow, opener: NSView, deliver: @escaping @MainActor ([NSURL]) -> Void) {
-        guard !closed, openPanel == nil, savePanel == nil, let owner = window.owner else { return }
+        // A window's own panel covers its buttons.
+        guard !closed, let owner = window.owner, !hasPanel(owner) else { return }
         if let steps = owner.host?.specSteps {
             steps.nativeInteractionFailure = "use (files …) to give a file button its files in a spec"
             return
@@ -266,13 +266,10 @@ package final class FileService: ServiceHandler {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = true
-        openPanel = panel
-        panelOwner = owner
+        panels.append((panel, ObjectIdentifier(owner), saves: false))
         owner.beginFocusSheet(opener: opener)
         panel.beginSheetModal(for: owner.window) { [weak self, weak panel, weak owner] response in
-            guard let self, let panel, self.openPanel === panel else { return }
-            self.openPanel = nil
-            self.panelOwner = nil
+            guard let self, let panel, self.takePanel(panel) else { return }
             owner?.endFocusSheet()
             if response == .OK { deliver(panel.urls.map { $0 as NSURL }) }
             // A sheet may be ending as part of this turn. AppKit can
@@ -297,9 +294,15 @@ package final class FileService: ServiceHandler {
     }
 
     private func nextSave() {
-        guard !closed, savePanel == nil, openPanel == nil else { return }
-        while !saves.isEmpty {
-            let save = saves.removeFirst()
+        guard !closed else { return }
+        var next = 0
+        while next < saves.count {
+            // A save waits for the panel its window is showing.
+            if let owner = panelWindow(for: saves[next]), hasPanel(owner) {
+                next += 1
+                continue
+            }
+            let save = saves.remove(at: next)
             switch Settings.current.saves {
             case .directory(let dir):
                 write(save, to: dir + "/" + save.name)
@@ -307,21 +310,16 @@ package final class FileService: ServiceHandler {
                 takeSaveObservation(save.observation)?.step(.cancelEffect, outcome: .cancelled)
                 context.say("save \(save.name): skipped (spec run without ROC_SAVE_DIR)")
             case .panel:
-                let origin = save.owner.owner
-                let owner = origin?.host != nil ? origin : window.owner
-                guard let owner, let host = owner.host, !host.turnQueue.retired, host.specSteps == nil else {
+                guard let owner = panelWindow(for: save), let host = owner.host, !host.turnQueue.retired, host.specSteps == nil else {
                     takeSaveObservation(save.observation)?.step(.cancelEffect, outcome: .cancelled)
                     continue
                 }
                 let panel = NSSavePanel()
                 panel.nameFieldStringValue = save.name
-                savePanel = panel
-                panelOwner = owner
+                panels.append((panel, ObjectIdentifier(owner), saves: true))
                 owner.beginFocusSheet()
                 panel.beginSheetModal(for: owner.window) { [weak self, weak panel, weak owner] response in
-                    guard let self, let panel, self.savePanel === panel else { return }
-                    self.savePanel = nil
-                    self.panelOwner = nil
+                    guard let self, let panel, self.takePanel(panel) else { return }
                     owner?.endFocusSheet()
                     if response != .OK {
                         self.takeSaveObservation(save.observation)?.step(.cancelEffect, outcome: .cancelled)
@@ -335,9 +333,21 @@ package final class FileService: ServiceHandler {
                 #if HOST_TEST
                 didShowSavePanel?(panel)
                 #endif
-                return
             }
         }
+    }
+
+    private func panelWindow(for save: Save) -> WindowHost? {
+        save.owner.owner?.host != nil ? save.owner.owner : window.owner
+    }
+
+    private func hasPanel(_ owner: WindowHost) -> Bool { panels.contains { $0.owner == ObjectIdentifier(owner) } }
+
+    /// Whether the panel was still on screen for this service.
+    private func takePanel(_ panel: NSSavePanel) -> Bool {
+        guard let index = panels.firstIndex(where: { $0.panel === panel }) else { return false }
+        panels.remove(at: index)
+        return true
     }
 
     private func takeSaveObservation(_ observation: EffectObservation?) -> EffectObservation? {
@@ -381,10 +391,7 @@ package final class FileService: ServiceHandler {
         // A completion can start the next save immediately. Reparent
         // pending saves before AppKit completes the current panel.
         for save in saves where save.owner.owner === owner { save.owner.owner = nil }
-        if panelOwner === owner {
-            openPanel?.cancel(nil)
-            savePanel?.cancel(nil)
-        }
+        for shown in panels where shown.owner == ObjectIdentifier(owner) { shown.panel.cancel(nil) }
     }
 
     package func teardown() {
@@ -398,11 +405,9 @@ package final class FileService: ServiceHandler {
         }
         saveObservations.removeAll()
         saves.removeAll()
-        let opening = openPanel, saving = savePanel
-        openPanel = nil
-        savePanel = nil
-        opening?.cancel(nil)
-        saving?.cancel(nil)
+        let shown = panels
+        panels = []
+        for (panel, _, _) in shown { panel.cancel(nil) }
     }
 }
 

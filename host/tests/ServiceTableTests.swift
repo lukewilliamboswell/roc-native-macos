@@ -86,6 +86,8 @@ enum ServiceTableTests {
     }
 
     private(set) static var received: [Frame] = []
+    /// Whether `received` leaves out what a node was sent, such as a drop.
+    static var answersOnly = true
     private static var laterEventResults: EngineStubResults?
 
     static func recording(_ services: ServiceRegistry = .builtIn,
@@ -108,13 +110,14 @@ enum ServiceTableTests {
         }
         stub.handlesCall = { node, handler, record, handles in
             MainActor.assumeIsolated {
-                let boxes = handles.elements!.assumingMemoryBound(to: UnsafeMutableRawPointer.self)
-                let tokens = (0..<handles.length).map { RocBoxU64.value(of: boxes[$0]) }
-                if node == Wire.effectNode { ServiceTableTests.received.append(Frame(id: handler, bytes: record.bytes, handles: tokens)) }
+                let boxes = handles.elements?.assumingMemoryBound(to: UnsafeMutableRawPointer.self)
+                let tokens = (0..<handles.length).map { RocBoxU64.value(of: boxes![$0]) }
+                if node == Wire.effectNode || !ServiceTableTests.answersOnly { ServiceTableTests.received.append(Frame(id: handler, bytes: record.bytes, handles: tokens)) }
+                guard let boxes, let elements = handles.elements else { return }
                 for index in 0..<handles.length {
                     rocDealloc(RocBoxU64.allocation(of: boxes[index]), RocBoxU64.alignment)
                 }
-                rocDealloc(handles.elements! - Int(ROC_BOX_U64_LIST_HEADER_BYTES), RocBoxU64.alignment)
+                rocDealloc(elements - Int(ROC_BOX_U64_LIST_HEADER_BYTES), RocBoxU64.alignment)
             }
             record.releaseBytes()
         }
@@ -133,6 +136,7 @@ enum ServiceTableTests {
             first.releaseBytes()
             laterEventResults = nil
             received.removeAll()
+            answersOnly = true
         }
         if let spec { host.drive(spec) }
         host.start()

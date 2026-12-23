@@ -607,3 +607,9 @@ requests now show the wait for a place apart from the time they ran.
 Recordings count the readers that the engine went over in each turn, as
 `readers_tested` in `turns` and as the counter `readers-tested`, which
 `(expect-work …)` can bound. The version of a recording's tables is now 14.
+
+A drop or a pick always reaches the app. `refused` now also counts folders and
+files that cannot be read, and an event can carry refusals alone. Before, a
+dropped folder did nothing. Files also arrive when the button or the drop zone
+scrolled out of sight meanwhile, and each window can show a file panel at the
+same time as another.

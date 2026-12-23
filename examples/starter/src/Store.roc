@@ -295,7 +295,7 @@ Store := [Music].{
 			[
 				Store.cells.playback.queue.set(grown),
 				Store.cells.lyrics.reads.update(|held| held.concat(reads)),
-				Store.cells.window.notice.set(Store.added_text(fresh.len(), reads.len(), refused + refused_by_host, paired.others + paired.unpaired.len())),
+				Store.cells.window.notice.set(Store.added_text(fresh.len(), reads.len(), refused, refused_by_host + paired.others + paired.unpaired.len())),
 			].concat(Store.moved(queue, grown, player))
 		}
 	}
@@ -326,6 +326,7 @@ Store := [Music].{
 	added_lyrics = |queue, files|
 		match (Queue.current(queue), files.first()) {
 			(Ok(current), Ok(file)) => Store.attached(current.id, file)
+			(Ok(_), Err(_)) => [Store.cells.window.notice.set("Could not open the lyric file.")]
 			_ => []
 		}
 
@@ -413,7 +414,7 @@ Store := [Music].{
 	}
 
 	nothing_added : U64, U64 -> Str
-	nothing_added = |others, refused| if (refused > 0) "No songs were added: ${Store.counted(refused, "file")} did not fit." else if (others > 0) "No songs were added: ${Store.counted(others, "file")} are not songs, or are lyrics with no song playing." else "No songs were added."
+	nothing_added = |others, refused| if (refused > 0) "No songs were added: ${Store.counted(refused, "item")} could not be opened." else if (others > 0) "No songs were added: ${Store.counted(others, "file")} are not songs, or are lyrics with no song playing." else "No songs were added."
 
 	counted : U64, Str -> Str
 	counted = |n, noun| if (n == 1) "1 ${noun}" else "${n.to_str()} ${noun}s"
@@ -798,7 +799,7 @@ Store := [Music].{
 	import_chosen = |files|
 		match files.first() {
 			Ok(file) => [Store.cells.presets.importing.set(ImportReading(file)), Store.cells.window.notice.set("Importing ${file.name()}…")]
-			Err(_) => []
+			Err(_) => [Store.cells.window.notice.set("Could not open the preset file.")]
 		}
 
 	## What importing came to: a valid preset is saved under its own name and

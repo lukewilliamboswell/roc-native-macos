@@ -342,8 +342,8 @@ clear = |next| [cells.entries.rows.set(Table.empty({})), cells.first.set(next), 
 refusal : U64 -> Str
 refusal = |count| match count {
 	0 => ""
-	1 => "Could not open one file because at most 4,096 files can be held at once."
-	_ => "Could not open ${count.to_str()} files because at most 4,096 files can be held at once."
+	1 => "Could not open one item. Add files, not folders, and at most 4,096 files at once."
+	_ => "Could not open ${count.to_str()} items. Add files, not folders, and at most 4,096 files at once."
 }
 
 ## Keep the ID and the name on both paths. The host can finish the files in
@@ -503,7 +503,7 @@ expect {
 ## Finder sizes, common list names and a useful refusal message.
 expect [1, 999, 1000, 1_500_000, 4_294_967_296].map(size) == ["1 byte", "999 bytes", "1.0 KB", "1.5 MB", "4.2 GB"]
 expect ["SHA256SUMS", "App.sha256", "App.SHA256SUM"].all(is_list) and !is_list("App.sha256.zip")
-expect refusal(0).is_empty() and refusal(2).contains("2 files") and refusal(2).contains("4,096 files")
+expect refusal(0).is_empty() and refusal(2).contains("2 items") and refusal(2).contains("4,096 files")
 
 ## The visual marker can point at the first or last digit.
 expect {

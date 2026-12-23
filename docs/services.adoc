@@ -145,10 +145,10 @@ Session storage:: Declare `session_keys` at boot, read with
 
 Files:: A file the user gives the app reaches it as a `File` handle, never as
 bytes. `file_button` (several files may be chosen) and `drop_zone` deliver
-`Received`, `{ files : List(File), refused : U64 }`. Folders and unreadable
-paths are left out, and no files means no event. The page may hold 4,096
-files at once. More in one event are counted in
-`refused`. The files open off the main thread, so the event arrives a
+`Received`, `{ files : List(File), refused : U64 }`. `refused` counts
+everything else the user gave: folders, files that cannot be read, and files
+over the 4,096 that the page may hold at once. An event can carry refusals
+alone, so tell the user about them. The files open off the main thread, so the event arrives a
 moment after the user's action. A handle is released
 when the last `File` holding it goes. A `File` is the file the user gave,
 as it was then. It still reads after the file is renamed, moved, put in

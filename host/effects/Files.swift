@@ -203,26 +203,23 @@ extension HandleTable {
 private struct OpenedFiles: Sendable {
     /// The files there was room for, in order.
     private(set) var entries: [FileEntry] = []
-    /// How many of the paths were files. The app learns how many it did
-    /// not get.
+    /// How many things the user gave. The app learns how many it did not
+    /// get, such as a folder or a file that cannot be read.
     private(set) var count = 0
     private(set) var opens = 0
 
-    /// Holds at most `room` descriptors at once. None when `job` is cancelled.
-    init(_ paths: [String], room: Int, _ job: FileJob) {
+    /// A nil path is of something that has gone. Holds at most `room`
+    /// descriptors at once. None when `job` is cancelled.
+    init(_ paths: [String?], room: Int, _ job: FileJob) {
         for path in paths {
             if !job.next() {
                 (entries, count) = ([], 0)
                 return
             }
-            switch FileEntry.open(path) {
-            case .opened(let entry):
-                count += 1
-                opens += 1
-                if entries.count < room { entries.append(entry) }
-            case .noDescriptor: count += 1
-            case .notAFile: break
-            }
+            count += 1
+            guard let path, case .opened(let entry) = FileEntry.open(path) else { continue }
+            opens += 1
+            if entries.count < room { entries.append(entry) }
         }
     }
 }
@@ -241,7 +238,7 @@ extension Host {
     ///
     /// `paths` runs on that queue too: a dragged file can be named by its
     /// identity, and the system then looks its path up on the disk.
-    func deliverFiles(_ paths: @escaping @Sendable () -> [String], type: String, at target: Node) {
+    func deliverFiles(_ paths: @escaping @Sendable () -> [String?], type: String, at target: Node) {
         // An open group of answers keeps the handles that its handlers let go, and
         // its commands can take the target away.
         closeAnswers()
@@ -283,7 +280,7 @@ extension Host {
             return
         default: return
         }
-        guard files.count > 0 else { return }  // no files: no dispatch
+        guard files.count > 0 else { return }  // nothing given: no dispatch
         var cursor: Node? = target
         while let node = cursor, window(of: node) === owner, node.listeners[type]?.kind != 2 { cursor = node.parent }
         guard let listener = cursor, window(of: listener) === owner, let handler = listener.listeners[type]?.handler else { return }
@@ -309,11 +306,13 @@ extension Host {
         drain()
     }
 
+    /// Whether the engine still has the node, in this window. Its view does
+    /// not count: a tile gives its views back while it is out of sight.
     func filesTargetIsMounted(_ node: Node, in owner: WindowHost) -> Bool {
         guard owner.host === self, window(of: node) === owner else { return false }
-        if node === root { return true }
-        guard let view = node.view else { return false }
-        return byView[ObjectIdentifier(view)] === node
+        var top = node
+        while let parent = top.parent { top = parent }
+        return top === root
     }
 
     /// Drop the entries of handles Roc released, once the batch that may
@@ -359,10 +358,9 @@ final class DropZoneView: Surface {
 
     override func performDragOperation(_ info: NSDraggingInfo) -> Bool {
         targeted = false
-        let read = info.draggingPasteboard.readObjects(forClasses: [NSURL.self]) as? [NSURL] ?? []
-        let urls = read.filter(\.isFileURL)
-        guard let host, !urls.isEmpty, let n = host.byView[ObjectIdentifier(self)] else { return false }
-        host.deliverFiles({ urls.compactMap(\.path) }, type: "drop", at: n)
+        let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self]) as? [NSURL] ?? []
+        guard let host, urls.contains(where: \.isFileURL), let n = host.byView[ObjectIdentifier(self)] else { return false }
+        host.deliverFiles({ urls.map { $0.isFileURL ? $0.path : nil } }, type: "drop", at: n)
         return true
     }
 }
