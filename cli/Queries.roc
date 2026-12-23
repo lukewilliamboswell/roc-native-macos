@@ -1569,8 +1569,8 @@ sql_growth =
 	\\--   It compares what each added item costs in the two steps from one size
 	\\--   to the next, so a fixed cost cannot hide growth. A `constant` step is
 	\\--   also judged by the least-squares slope of ln(count) on ln(size) and by
-	\\--   the slope of each rise of 8 or more from one size to the next, and growth
-	\\--   is the greatest of them.
+	\\--   the slope of each rise of its floor or more from one size to the next, and
+	\\--   growth is the greatest of them.
 	\\--
 	\\--   A count can also level off after the middle size, as when the smallest
 	\\--   size does not fill a window. In a `constant` step it then stays the same
@@ -1580,8 +1580,9 @@ sql_growth =
 	\\--   1.15. In a `linear` step no third size can take a fixed part out of that
 	\\--   slope, so it may be up to 1.5.
 	\\--
-	\\-- A count below 8 is taken as 8, because the slope between counts such as
-	\\-- 0, 1 and 2 means nothing. The verdicts are:
+	\\-- Each count has a floor in its unit, in the table floors. A count or a first
+	\\-- rise below it is taken as the floor, because the slope between counts such
+	\\-- as 0, 1 and 2 means nothing. The verdicts are:
 	\\--
 	\\--   grows           a constant step with a slope above 0.15, or whose added
 	\\--                   items each cost something, or above 1.15 where it levels
@@ -1617,6 +1618,14 @@ sql_growth =
 	\\-- job-allocations and job-allocated-bytes are those of the worker jobs that
 	\\-- ended in the step, with the preparations that ran for them.
 	\\WITH
+	\\-- The least that says how a count grows, 8 where nothing else is given. A
+	\\-- buffer that passes a power of two takes its new size at once, so allocated
+	\\-- bytes also step where nothing grows. 192 is above the step to 128 bytes, and
+	\\-- shows one more word for each of 24 items. The bytes sent, received and read
+	\\-- are exact.
+	\\floors (name, floor) AS (
+	\\    VALUES ('allocated-bytes', 192), ('job-allocated-bytes', 192)
+	\\),
 	\\limits (step, name, most) AS (
 	\\    SELECT CAST(substr(place, 8) AS INTEGER), measure, most
 	\\    FROM large.spec_rules WHERE rule = 'limit' AND place LIKE 'growth %'
@@ -1704,46 +1713,48 @@ sql_growth =
 	\\    WHERE o.is_turn
 	\\    GROUP BY s.part, s.step, c.name
 	\\),
-	\\sides (step, name, small, medium, large) AS (
+	\\sides (step, name, small, medium, large, floor) AS (
 	\\    SELECT step, name,
 	\\           sum(CASE part WHEN 1 THEN count ELSE 0 END),
 	\\           sum(CASE part WHEN 2 THEN count ELSE 0 END),
-	\\           sum(CASE part WHEN 3 THEN count ELSE 0 END)
-	\\    FROM counts GROUP BY step, name
+	\\           sum(CASE part WHEN 3 THEN count ELSE 0 END),
+	\\           COALESCE((SELECT f.floor FROM floors AS f WHERE f.name = c.name), 8)
+	\\    FROM counts AS c GROUP BY step, name
 	\\),
 	\\-- Steps that recorded nothing at one of the sizes.
 	\\idle (step) AS (
 	\\    SELECT step FROM plan
 	\\    WHERE step NOT IN (SELECT step FROM counts WHERE count > 0 GROUP BY step HAVING count(DISTINCT part) = 3)
 	\\),
-	\\logs (step, name, a, b, c, x, y, z, first, second, up, further) AS (
+	\\logs (step, name, a, b, c, x, y, z, first, second, up, further, floor) AS (
 	\\    SELECT s.step, s.name,
-	\\           ln(max(s.small, 8)), ln(max(s.medium, 8)), ln(max(s.large, 8)),
+	\\           ln(max(s.small, s.floor)), ln(max(s.medium, s.floor)), ln(max(s.large, s.floor)),
 	\\           ln(z.small), ln(z.medium), ln(z.large),
 	\\           -- What the added items cost, each rise against the items added.
-	\\           max(s.medium - s.small, 8) * 1.0 / (z.medium - z.small),
+	\\           max(s.medium - s.small, s.floor) * 1.0 / (z.medium - z.small),
 	\\           max(s.large - s.medium, 0) * 1.0 / (z.large - z.medium),
-	\\           s.medium - s.small, s.large - s.medium
+	\\           s.medium - s.small, s.large - s.medium, s.floor
 	\\    FROM sides AS s CROSS JOIN sizes AS z
 	\\    WHERE s.small <> s.medium OR s.medium <> s.large
 	\\),
-	\\-- to_medium and to_large are the slopes of the two rises, 0 for one below 8.
-	\\rates (step, name, constant, slope, added, to_medium, to_large, last, further) AS (
+	\\-- to_medium and to_large are the slopes of the two rises, 0 for one below
+	\\-- the floor.
+	\\rates (step, name, constant, slope, added, to_medium, to_large, last, rose) AS (
 	\\    SELECT l.step, l.name, p.declared LIKE '(expect-growth constant%',
 	\\           (3 * (l.a * l.x + l.b * l.y + l.c * l.z) - (l.a + l.b + l.c) * (l.x + l.y + l.z))
 	\\           / (3 * (l.x * l.x + l.y * l.y + l.z * l.z) - (l.x + l.y + l.z) * (l.x + l.y + l.z)),
 	\\           CASE WHEN l.second <= 0 THEN 0 ELSE max(0, 1 + ln(l.second / l.first) * 2 / (l.z - l.x)) END,
-	\\           CASE WHEN l.up >= 8 THEN round((l.b - l.a) / (l.y - l.x), 2) ELSE 0 END,
-	\\           CASE WHEN l.further >= 8 THEN (l.c - l.b) / (l.z - l.y) ELSE 0 END,
-	\\           (l.c - l.b) / (l.z - l.y), l.further
+	\\           CASE WHEN l.up >= l.floor THEN round((l.b - l.a) / (l.y - l.x), 2) ELSE 0 END,
+	\\           CASE WHEN l.further >= l.floor THEN (l.c - l.b) / (l.z - l.y) ELSE 0 END,
+	\\           (l.c - l.b) / (l.z - l.y), l.further >= l.floor
 	\\    FROM logs AS l JOIN plan AS p ON p.step = l.step
 	\\),
 	\\-- Whether the count levels off after the middle size, so that only its first
 	\\-- rise is left to judge. A constant count does when it stays level over the
 	\\-- last step, and a linear one when its added items cost much less than before.
-	\\levels (step, name, constant, slope, added, to_medium, to_large, further, levelled) AS (
-	\\    SELECT step, name, constant, slope, added, to_medium, to_large, further,
-	\\           CASE WHEN constant THEN abs(last) <= 0.15 AND NOT (further >= 8 AND added > 0.5) ELSE added <= 0.5 END
+	\\levels (step, name, constant, slope, added, to_medium, to_large, rose, levelled) AS (
+	\\    SELECT step, name, constant, slope, added, to_medium, to_large, rose,
+	\\           CASE WHEN constant THEN abs(last) <= 0.15 AND NOT (rose AND added > 0.5) ELSE added <= 0.5 END
 	\\    FROM rates
 	\\),
 	\\-- A constant step's added items count only when the last rise is real. A cost
@@ -1751,10 +1762,10 @@ sql_growth =
 	\\grown (step, name, growth, over) AS MATERIALIZED (
 	\\    SELECT step, name,
 	\\           CASE WHEN levelled THEN to_medium
-	\\                WHEN constant THEN max(slope, to_medium, to_large, CASE WHEN further >= 8 THEN added ELSE 0 END)
+	\\                WHEN constant THEN max(slope, to_medium, to_large, CASE WHEN rose THEN added ELSE 0 END)
 	\\                ELSE added END,
 	\\           CASE WHEN levelled THEN to_medium > CASE WHEN constant THEN 1.15 ELSE 1.5 END
-	\\                WHEN constant THEN max(slope, to_medium, to_large) > 0.15 OR (further >= 8 AND added > 0.5)
+	\\                WHEN constant THEN max(slope, to_medium, to_large) > 0.15 OR (rose AND added > 0.5)
 	\\                ELSE added > 1.15 END
 	\\    FROM levels
 	\\),

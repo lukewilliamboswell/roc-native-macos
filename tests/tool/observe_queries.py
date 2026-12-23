@@ -1176,6 +1176,10 @@ def check_growth(capture, directory):
         ("constant", {"attr-apply": sized(16, 24, 24), "view-create": sized(100, 124, 124), "arrange": sized(16, 24, 23),
                       "refresh": sized(16000, 24000, 24040), "layout-pass": sized(16, 24, 36), "size-request": sized(10, 900, 900),
                       "list-reload": sized(16, 24, 12), "constraint-pass": sized(100, 700, 700), "fitting-size": sized(100, 400, 400)}),
+        # A buffer that takes its next size is no growth, also in a level count,
+        # and a small quadratic is. The bytes of a payload are exact.
+        ("linear", {"allocated-bytes": sized(3000, 3000, 3128), "job-allocated-bytes": lambda n: n * n // 1000, "payload-bytes": sized(40, 40, 168)}),
+        ("constant", {"allocated-bytes": sized(3000, 3000, 3128), "job-allocated-bytes": lambda n: 20000 + 8 * n}),
     ]
     paths = {}
     for n in (100, 400, 1600):
@@ -1221,6 +1225,8 @@ def check_growth(capture, directory):
         (7, "list-reload"): ("superlinear", 1.82), (7, "constraint-pass"): ("ok", 1), (7, "display-forced"): ("ok", 1), (7, "fitting-size"): ("ok", 1),
         (8, "attr-apply"): ("ok", 0.29), (8, "view-create"): ("ok", 0.16), (8, "arrange"): ("ok", 0.29), (8, "refresh"): ("ok", 0.29),
         (8, "constraint-pass"): ("grows", 1.4), (8, "fitting-size"): ("ok", 1),
+        (9, "allocated-bytes"): ("ok", 0), (9, "job-allocated-bytes"): ("superlinear", 1.82), (9, "payload-bytes"): ("superlinear", 2),
+        (10, "allocated-bytes"): ("ok", 0), (10, "job-allocated-bytes"): ("grows", 1),
         (8, "layout-pass"): ("grows", 0.29), (8, "size-request"): ("grows", 3.25), (8, "list-reload"): ("grows", 0.29),
     }, found
     limits = [("growth 1", "view-create", 1), ("growth 2", "view-create", 1.9), ("growth 2", "attr-apply", 1.2),

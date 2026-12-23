@@ -207,6 +207,8 @@ take a fixed part out of that slope.
 
 A count below 8 is taken as 8, because the slope between counts such as 0, 1
 and 2 means nothing. So 0, 0 and 8 pass as `constant`, and 0, 0 and 12 fail.
+For `allocated-bytes` and `job-allocated-bytes` that floor is 192 bytes, because
+a buffer that grows past a power of two takes its new size at once.
 
 Three sizes cannot tell everything apart. A cost of 1000n + n² passes as
 `linear` while the first part is the larger one, so choose a largest size
