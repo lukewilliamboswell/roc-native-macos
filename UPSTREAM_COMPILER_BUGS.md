@@ -1292,6 +1292,106 @@ room. Once the pinned compiler has the fix, either form works, so remove the
 mark. No other list in this repository is reserved, joined to another while it
 is empty and then extended.
 
+## An unspecialized build frees a tree that is still used
+
+- Name: `tuple-match-boxes`
+- Seen with: 0.1.0
+- Marked in: nothing
+- Upstream: none found with this program.
+  [roc#14025](https://github.com/roc-lang/roc/issues/14025),
+  [roc#14092](https://github.com/roc-lang/roc/issues/14092) and
+  [roc#14337](https://github.com/roc-lang/roc/issues/14337), all open, are
+  other programs in which a value is released too early.
+
+A function can give a wrong value, crash or never end, and the compiler says
+nothing. We know one shape that does it, and every part is needed:
+
+- a generic function matches a tuple of two of its parameters, and both hold
+  a box;
+- it unboxes both;
+- one branch passes the record of one box, and the original parameter of the
+  other, to a second function;
+- the second function calls the first;
+- another branch reads the record of the other box.
+
+The branch with the call does not have to run. Save this as `boxes.roc`:
+
+```roc
+Tree(a) := [Leaf(a), Fork(Box({ bit : U8, left : Tree(a), right : Tree(a) }))]
+
+meet : Tree(a), Tree(a) -> Tree(a)
+meet = |first, second| match (first, second) {
+	(_, Leaf(_)) => first
+	(Leaf(value), _) => beside(second, value)
+	(Fork(a), Fork(b)) => {
+		one = Box.unbox(a)
+		two = Box.unbox(b)
+		if one.bit > 100 {
+			# No tree has such a bit, so this never runs.
+			under(two, first)
+		} else {
+			fork(one.bit, meet(one.left, two.left), meet(one.right, two.right))
+		}
+	}
+}
+
+under : { bit : U8, left : Tree(a), right : Tree(a) }, Tree(a) -> Tree(a)
+under = |{ bit, left, right }, node| fork(bit, meet(left, node), right)
+
+beside : Tree(a), a -> Tree(a)
+beside = |node, value| fork(0, node, Leaf(value))
+
+fork : U8, Tree(a), Tree(a) -> Tree(a)
+fork = |bit, left, right| Fork(Box.box({ bit, left, right }))
+
+show : Tree(a) -> Str
+show = |tree| match tree {
+	Leaf(_) => "."
+	Fork(boxed) => {
+		{ bit, left, right } = Box.unbox(boxed)
+		"${bit.to_str()}(${show(left)} ${show(right)})"
+	}
+}
+
+expect {
+	leaf = |text| Leaf(text)
+	first = fork(3, leaf("a"), fork(2, leaf("a"), leaf("a")))
+	second = fork(2, fork(1, leaf("a"), fork(0, leaf("a"), leaf("a"))), leaf("a"))
+	got = show(meet(first, second))
+	dbg got
+	got == "3(0(1(. 0(. .)) .) 2(. .))"
+}
+```
+
+```sh
+roc test boxes.roc
+roc test --opt=size boxes.roc
+roc test --opt=speed --specialize=no boxes.roc
+roc test --opt=speed boxes.roc
+roc test --opt=dev --specialize=yes boxes.roc
+roc test --opt=interpreter boxes.roc
+```
+
+The first three fail with `2(0(1(. 0(. .)) .) 2(. .))`. This includes the
+unspecialized speed build that the manual tells authors to ship. The last
+three pass. The tree itself has the right bits. A box is released once too
+often, and its count is then taken down in memory that by now holds the text,
+so `3` becomes `2`. Whether a program shows the fault depends on what uses the
+memory next. With a host that fills freed memory and never uses it again, a
+smaller tree crashes every time.
+
+The fault was found in the index of requests in roc-signals,
+`engine/IdIndex.roc`, before that was released. The workaround is to match one
+value and then the other, not a tuple. `meet` does so there, and an `expect` of
+the module fails with the tuple. Under the host just described, the index gives
+the right trees and releases every block once, in the dev and in the
+unspecialized speed build.
+
+On 23 December 2026 we searched the engine, `platform/`, `cli/`, `examples/`,
+`tests/`, `bench/` and `scripts/` for a match on a tuple that unboxes a value
+inside. The only one is `same` in `engine/IdIndex.roc`, which does not use its
+parameters again. Once the pinned compiler has a fix, the tuple can come back.
+
 # Other upstream defects
 
 These are not in the compiler.
