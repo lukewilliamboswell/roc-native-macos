@@ -482,7 +482,7 @@ its own work. A dropped sync takes all its work rows with it.
 | `size-request` | Times a view told AppKit that its natural size may have changed
 | `fitting-size` | Explicit measurements of the window document or a list cell
 | `view-measure` | Views AppKit was asked to measure. A single control counts once for each answer. A view that has no size of its own counts together with every view below it
-| `text-layout` | Characters of label text given to AppKit to lay out for a size, in UTF-16 units. A text counts once for each change of its text, font or wrapping width. A label limited to some lines counts only the paragraphs it can show. A label with a fixed height is not measured if it wraps or has a fixed width too
+| `text-layout` | Characters of label text given to AppKit to lay out for a size, in UTF-16 units. A text counts once for each change of its text, font or wrapping width. A label limited to some lines counts only the paragraphs it can show. A label with a fixed height is not measured if it wraps or has a fixed width too. A token counts as one character, and a token field counts what AppKit lays out again after an edit
 | `window-resize` | Calls to set the window content size
 | `list-reload` | Whole-table reload calls
 | `list-row-reload` | Table reload calls for individual rows

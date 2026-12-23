@@ -467,6 +467,13 @@ that is taller than those lines. Every other short label has the same pixels
 either way, and `LabelTests` compares them. A long text whose first line is
 blank also ends in "…" when it is cut, which AppKit's own label forgets.
 
+A token field takes its height from one laid-out text that it keeps
+(`TokenLines`), and changes only the tokens that differ in it. AppKit's cell
+typesets the rest of the tokens again for each line. An edit at the end of the
+tokens lays out the same at any number of them. After an edit in the middle,
+AppKit lays out the tokens that follow. AppKit still draws a closed field with
+its cell.
+
 [#popovers]
 == Popovers
 

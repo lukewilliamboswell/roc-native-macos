@@ -21,6 +21,7 @@ final class TokenField: NSTokenField, LayoutMeasuring {
     private var inDelegate = false
     private var correctionPending = false
     private var lastTyping = ""
+    private var laid: TokenLines?
     /// What Undo or Redo left, until the app has it. An input method can start
     /// to compose over it first.
     private var undone: (tokens: [String], draft: String)?
@@ -66,18 +67,21 @@ final class TokenField: NSTokenField, LayoutMeasuring {
     }
 
     private func linesHeight(width: CGFloat) -> CGFloat {
-        guard let cell else { return 0 }
+        guard let cell = cell as? NSTextFieldCell else { return 0 }
         let bounds = NSRect(x: 0, y: 0, width: frame(forAlignmentRect: NSRect(x: 0, y: 0, width: width, height: 0)).width,
                             height: LabelText.unbounded)
-        guard let editor, let text = editor.textStorage, let container = editor.textContainer else {
-            LayoutCounts.count(.textLayout, self, by: attributedStringValue.length)
-            return cell.cellSize(forBounds: bounds).height
-        }
-        // The cell leaves out unfinished text. Measure what the editor shows.
-        LayoutCounts.count(.textLayout, self, by: text.length)
         let inside = cell.drawingRect(forBounds: bounds)
-        let line = NSSize(width: inside.width - 2 * container.lineFragmentPadding, height: inside.height)
-        return text.boundingRect(with: line, options: [.usesLineFragmentOrigin, .usesFontLeading]).height + bounds.height - inside.height
+        let lines: TokenLines
+        if let laid, laid.font == cell.font {
+            lines = laid
+        } else {
+            guard let copy = cell.copy() as? NSTextFieldCell else { fatal("A token field's cell does not copy") }
+            lines = TokenLines(cell: copy)
+            laid = lines
+        }
+        // An open editor also has unfinished text, which is in `contents` too.
+        LayoutCounts.count(.textLayout, self, by: lines.show(contents, width: inside.width))
+        return lines.height + bounds.height - inside.height
     }
 
     static func clean(_ text: String) -> String {

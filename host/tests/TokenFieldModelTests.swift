@@ -318,6 +318,11 @@ enum TokenFieldModelTests {
             for word in ["several ", "longer ", "words ", "that ", "wrap"] { try f.type(word) }
             let typed = height()
             try check(typed > line, "Typing onto a second line left the field \(typed) points high.")
+            let editor = try require(f.field.editor, "The field lost its editor.")
+            let manager = try require(editor.layoutManager, "The editor has no layout."), container = try require(editor.textContainer, "The editor has no container.")
+            manager.ensureLayout(for: container)
+            let shown = manager.usedRect(for: container).height
+            try check(typed >= shown && typed < shown + line, "The editor's text is \(shown) points high in a field of \(typed).")
             try f.type(",")
             // The app writes its own tokens while the editor stays open.
             f.host.apply([0] + Fixture.tokens(many))
@@ -325,6 +330,31 @@ enum TokenFieldModelTests {
             try check(height() == closed, "Twelve tokens make the open field \(height()) points high and the closed one \(closed).")
             f.host.apply([0] + Fixture.tokens(["a"]))
             try check(height() == line, "One token left the open field \(height()) points high, not \(line).")
+        },
+        Case("TokenFieldModelTests.oneEditLaysOutOneToken") {
+            LayoutCounts.install()
+            for open in [false, true] {
+                var laid: [[Int64]] = []
+                for count in [16, 64] {
+                    let tokens = (0..<count).map { "tag\($0 % 10)" }
+                    let f = try Fixture(tokens, presentation: .labeled)
+                    defer { f.stop() }
+                    f.host.apply([0] + AlertTests.attr("width", "fixed:120", at: 1))
+                    if open { _ = try f.focus() }
+                    f.host.syncWindows()
+                    var counts: [Int64] = []
+                    for edited in [tokens + ["extra"], tokens] {
+                        let before = f.host.primaryWindow.work.textLayout
+                        f.field.request(edited, node: f.node, host: f.host)
+                        f.host.syncWindows()
+                        try f.checkTokens(edited, "The edit should show.")
+                        counts.append(f.host.primaryWindow.work.textLayout - before)
+                    }
+                    laid.append(counts)
+                }
+                try check(laid[0] == laid[1] && laid[0].allSatisfy { $0 > 0 },
+                          "One token more and one less laid out \(laid[0]) characters in 16 tokens and \(laid[1]) in 64.")
+            }
         },
         Case("TokenFieldModelTests.moreTokensCostNoMorePasses") {
             LayoutCounts.install()

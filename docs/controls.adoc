@@ -181,6 +181,10 @@ address book. Choosing one goes through the same validation as typing it.
 Save copies the draft list to the contact. Cancel leaves the saved
 tags alone.
 
+The time that AppKit takes to draw a token field grows with the square of its
+tags. Use one for up to some dozens of tags, and put a longer set in a
+list.
+
 [specs="tests/apps/builders/tests/specs/caret-phone.scm"]
 [#format-text-as-the-user-types]
 == Format text as the user types
