@@ -585,7 +585,9 @@ job waited without holding a worker, and the statement did nothing. `waited_ms` 
 the time that passed.
 | `FileChanged` | Another program changed the picked file while it was being read,
 so the host gives no rows of it. Every later statement on this database answers the
-same. The person picks the file again.
+same. The person picks the file again. If that program has had the file open since
+before someone renamed it, its log keeps the old name. The host then notices a
+commit once it reaches the file itself.
 | `Sql({ code, message })` | SQLite failed to run the statement. It then changed
 nothing, but `INSERT OR FAIL` keeps the rows before the one that failed. `code` is SQLite's
 https://www.sqlite.org/rescode.html[extended result code], such as 2067 for a
