@@ -784,10 +784,10 @@ it holds" has the same effect. The scenarios tried with `--specialize=yes`
 proportion where each row must be written.
 
 A field of an open type is enough: the other fields may have closed types, and
-taking them out in a function of its own doesn't help. A box does. A record that
-holds the open value in a `Box` has no field of an open type, and its lists are
-written in place. The engine keeps the whole store that way beside the state of
-the turn. Before, each answer copied the table of the requests in flight, 64,360
+taking them out in a function of its own doesn't help. For a list beside the open
+value, a box around that value does: the record then has no field of an open type,
+and its lists are written in place. The engine keeps the whole store that way
+beside the state of the turn. Before, each answer copied the table of the requests in flight, 64,360
 bytes with 1,000 requests and 257,512 with 4,000.
 
 These are the bytes of one write to a list of numbers, with `--opt=dev` and with
@@ -802,8 +802,8 @@ These are the bytes of one write to a list of numbers, with `--opt=dev` and with
 | in a record like the first one, which a returned function holds | 8,112 | 32,112 |
 | the same with the value in a box | 104 | 104 |
 
-So every value of an open type must be in a box, and one that is left out is
-enough for the copy. Two places in the engine had one:
+So for a list beside open values each of them must be in a box, and one that is
+left out is enough for the copy. Two places in the engine had one:
 
 - **A view of a table** held the query and the view beside the columns of the
   drawn rows. The first write of a column copied it, 40 bytes for each row.
@@ -814,6 +814,77 @@ enough for the copy. Two places in the engine had one:
   the key in a box they take 17,264 with either.
 
 The target `turn-cost` of roc-signals compares such turns at two sizes.
+
+A write of the open value itself is another case, and a box around it alone
+doesn't stop the copy. These functions can take the place of `open` in the
+program above:
+
+```roc
+In(outer, s) := { outer : outer, value : s }
+
+Change(w, a) : { change : (w, (a -> a) -> w) }
+
+by_match : In(outer, s), (outer -> outer) -> In(outer, s)
+by_match = |i, f| match i {
+	In.({ outer, value }) => In.{ outer: f(outer), value }
+}
+
+held_statement : U64 -> Change(In(outer, s), outer)
+held_statement = |_| {
+	change: |i, f| {
+		{ outer, value } = i
+		In.{ outer: f(outer), value }
+	},
+}
+
+held_match : U64 -> Change(In(outer, s), outer)
+held_match = |_| {
+	change: |i, f| match i {
+		In.({ outer, value }) => In.{ outer: f(outer), value }
+	},
+}
+
+box : Box(a), (a -> a) -> Box(a)
+box = |held, f| Box.box(f(Box.unbox(held)))
+
+closed_box : Box(List(U64)), (List(U64) -> List(U64)) -> Box(List(U64))
+closed_box = |held, f| Box.box(f(Box.unbox(held)))
+
+one_box : (Box(a), b), (a -> a) -> (Box(a), b)
+one_box = |pair, f| match pair {
+	(left, right) => (Box.box(f(Box.unbox(left))), right)
+}
+
+two_boxes : (Box(a), Box(b)), (a -> a) -> (Box(a), Box(b))
+two_boxes = |pair, f| match pair {
+	(left, right) => (Box.box(f(Box.unbox(left))), right)
+}
+
+spare : Box(U8)
+spare = Box.box(0)
+
+beside_a_box : Box(a), (a -> a) -> Box(a)
+beside_a_box = |held, f| match (held, spare) {
+	(first, _) => Box.box(f(Box.unbox(first)))
+}
+```
+
+The open value is a `List(U64)`, `value` and `right` are a `U64`, in a box for
+`two_boxes`, and each write is `list.set(0, 7) ?? crash "in range"`. The bytes of
+one write are the same with `--opt=dev` and with `--opt=speed --specialize=no`:
+
+| Function | 1,000 items | 4,000 items |
+|---|---|---|
+| `by_match` | 8,008 | 32,008 |
+| `held_statement`, called as a field of its record | 8,008 | 32,008 |
+| `held_match`, called as a field of its record | 0 | 0 |
+| `box` | 8,048 | 32,048 |
+| `closed_box` | 40 | 40 |
+| `one_box` | 8,048 | 32,048 |
+| `two_boxes` | 40 | 40 |
+| `beside_a_box` | 40 | 40 |
+
+The reason isn't known, so measure a form that isn't in the table.
 
 A write through a cell of the store meets it too. These are the bytes of one
 turn with `--opt=dev` over a table of small rows, with one table in the store:
