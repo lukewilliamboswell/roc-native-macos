@@ -589,7 +589,11 @@ waits for these requests and their callbacks, including work the callbacks
 start. Held effects stay available for later steps. Use `(worker-pool 1)`
 to finish worker jobs in the order they started. To exercise cancellation
 or supersede a job before the app receives its answer, put
-`(hold-worker-replies)` before starting the job. Workers still execute the
+`(hold-worker-replies)` before starting the job. An app that starts jobs
+when it mounts can have their answers before the first step, so hold those
+in xref:specs.adoc#setup[the setup]. A spec that counts cancelled jobs
+without a hold depends on the speed of the Mac, unless its jobs can't end by
+themselves. Workers still execute the
 jobs. Each held answer keeps its worker slot occupied until the worker
 is stopped or the next `(await-work)` accepts the remaining answers in
 the order they reached the host. Cancellation and timeouts still apply.
@@ -607,7 +611,7 @@ answer automatically.
 | `(tick-interval MS)` | ticks every live interval of that period, at the clock's time; fails when there is none
 | `(fire-timer MS)` | fires the first pending timer of that delay early, at the clock's time
 | `(advance-time MS)` | adds non-negative milliseconds to the virtual clock, then fires due one-shot timers and answers `Timeout` to due HTTP requests in issue order
-| `(hold-worker-replies)` | delays acceptance of real worker answers until the next `await-work` and requires `Grants.workers`
+| `(hold-worker-replies)` | delays acceptance of real worker answers until the next `await-work` and requires `Grants.workers`. Before the first action or `await-work` it belongs in the setup
 | `(await-work)` | releases held worker answers and waits up to 30 seconds for worker jobs, file operations, audio loads and their callbacks
 |===
 
@@ -850,6 +854,7 @@ changing the compiler and record the bounds with the profile that ships.
 | Setup | Does
 
 | `(worker-pool N)` | at most `N` jobs, from 1 to 31, that compute at once, so a spec runs alike on any machine
+| `(hold-worker-replies)` | holds the answers of worker jobs from before the app mounts, and again from each reload, until the next `(await-work)`
 | `(initial-media "QUERY" true)` | sets a declared media query to `true` or `false` at boot. Omitted queries start false. Declare each at most once
 | `(screen-size W H)` | sets the virtual screen’s available content size in points before the window mounts
 | `(initial-time MS)` | the virtual clock at mount, in milliseconds since 1970 (0 by default); the boot facts and held timer and interval ticks read it

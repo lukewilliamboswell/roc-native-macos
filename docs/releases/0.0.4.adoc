@@ -15,6 +15,7 @@ need `Grants.workers` and audio needs `Grants.audio`.
 
 Specs can use `(hold-worker-replies)` to control when real worker answers
 reach the app and exercise cancellation before the next `(await-work)`.
+Write it in `setup` when the app starts jobs as it mounts.
 
 Releases replaces the `http-fetch` example. It lists a GitHub project’s
 releases, notes and downloadable files. The original screen moves to

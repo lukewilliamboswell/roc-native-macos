@@ -1,8 +1,7 @@
 (test "the dark plot reaches the title bar without covering the controls"
-  (setup (worker-pool 2))
+  (setup (worker-pool 2) (hold-worker-replies))
   (expect-jobs :cancelled 20)
   (steps
-    (hold-worker-replies)
     (click (button "Zoom In"))
     (window-size 901 701)
     (expect-dump (window :width 901 :height 701 :scheme dark :title-bar over-content :title "Mandelbrot"

@@ -6,6 +6,8 @@
   (expect-jobs :cancelled 1 :timeout 1)
   (steps
     (choose "Lab")
+    ; Neither job may answer before its step, however fast the Mac is.
+    (hold-worker-replies)
     (click (button "Slow job"))
     (click (button "Cancel"))
     (expect-workers :running 1 :answered 0)

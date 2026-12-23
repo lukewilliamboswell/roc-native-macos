@@ -1,9 +1,8 @@
 ; Only the last place is drawn. Each choice replaces the bands of the one before.
 (test "places"
-  (setup (worker-pool 2))
+  (setup (worker-pool 2) (hold-worker-replies))
   (expect-jobs :cancelled 100)
   (steps
-    (hold-worker-replies)
     (choose (dropdown) "Elephant Valley")
     (expect-text (dropdown) "Elephant Valley")
     (choose (dropdown) "Triple Spiral")

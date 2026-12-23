@@ -1,8 +1,7 @@
 (test "full screen hides the controls and keeps the plot interactive"
-  (setup (worker-pool 2) (screen-size 960 640))
+  (setup (worker-pool 2) (hold-worker-replies) (screen-size 960 640))
   (expect-jobs :cancelled 20)
   (steps
-    (hold-worker-replies)
     (expect-visible (button "Zoom In"))
     (expect-visible (dropdown "Saved location"))
     (set-window-state full-screen)

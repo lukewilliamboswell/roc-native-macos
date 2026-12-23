@@ -409,7 +409,7 @@ Spec := [].{
 
 	## The setup gives the worker count, virtual time in Unix milliseconds,
 	## local and session storage pairs, environment pairs, live effects, and offline audio mode.
-	Setup : { pool : U64, time : I64, storage : List((Str, Str)), session : List((Str, Str)), env : List((Str, Str)), media : List((Str, Bool)), live : LiveEffects, audio_manual : Bool, screen : [DefaultScreen, Screen(I64, I64)], sizes : Sizes }
+	Setup : { pool : U64, hold_replies : Bool, time : I64, storage : List((Str, Str)), session : List((Str, Str)), env : List((Str, Str)), media : List((Str, Bool)), live : LiveEffects, audio_manual : Bool, screen : [DefaultScreen, Screen(I64, I64)], sizes : Sizes }
 
 	## A parsed spec, and whether it is a demo, `(demo …)`, rather than a
 	## test, `(test …)`.
@@ -459,7 +459,7 @@ Spec := [].{
 		kind = if (demo) "demo" else "test"
 		match rest {
 			[Text(name, _), .. as sections] => {
-				var $setup = { pool: 0, time: 0, storage: [], session: [], env: [], media: [], live: None, audio_manual: Bool.False, screen: DefaultScreen, sizes: Once }
+				var $setup = { pool: 0, hold_replies: Bool.False, time: 0, storage: [], session: [], env: [], media: [], live: None, audio_manual: Bool.False, screen: DefaultScreen, sizes: Once }
 				var $steps = []
 				var $limits = []
 				var $jobs = []
@@ -530,6 +530,12 @@ Spec := [].{
 				}
 				if !$saw_steps {
 					return Err({ pos, message: "the ${kind} has no (steps …) section" })
+				}
+				# Jobs that the mount starts may answer before any step runs.
+				first_wait = $steps.find_first(|step| acts(step.op) or step.op == AwaitWork).map_ok(|step| step.number) ?? U64.highest
+				match $steps.find_first(|step| step.op == HoldWorkerReplies) {
+					Ok(step) if step.number < first_wait => return Err({ pos: step.pos, message: "(hold-worker-replies) before the first action or (await-work) comes too late for jobs that start with the app, so write it in the setup" })
+					_ => {}
 				}
 				match $limits.find_first(|limit| limit.place.starts_with("growth ")) {
 					Ok(limit) if $setup.sizes == Once => return Err({ pos: limit.pos, message: "a limit on growth holds between three sizes, so the setup needs (sizes \"key\" SMALL MEDIUM LARGE)" })
@@ -665,6 +671,7 @@ Spec := [].{
 				},
 			)
 			.concat(if (setup.pool > 0) ["0\tpool\t${setup.pool.to_str()}"] else [])
+			.concat(if (setup.hold_replies) ["0\thold-worker-replies"] else [])
 			.concat(setup.storage.map(|(key, value)| "0\tlocal-storage\t${escape(key)}\t${escape(value)}"))
 			.concat(setup.session.map(|(key, value)| "0\tsession-storage\t${escape(key)}\t${escape(value)}"))
 			.concat(setup.media.map(|(query, matches)| "0\tinitial-media\t${escape(query)}\t${if (matches) "true" else "false"}"))
@@ -1681,6 +1688,8 @@ setup_form = |setup, form|
 	match form {
 		List([Sym("worker-pool", _), Int(n, _)], _) if n >= 1 and n <= 31 => Ok({ ..setup, pool: n.to_u64_wrap() })
 		List([Sym("worker-pool", p), ..], _) => Err({ pos: p, message: "(worker-pool N) takes a count from 1 to 31" })
+		List([Sym("hold-worker-replies", _)], _) => Ok({ ..setup, hold_replies: Bool.True })
+		List([Sym("hold-worker-replies", p), ..], _) => Err({ pos: p, message: "(hold-worker-replies) takes no arguments" })
 		List([Sym("initial-time", _), Int(ms, _)], _) => Ok({ ..setup, time: ms })
 		List([Sym("initial-time", p), ..], _) => Err({ pos: p, message: "(initial-time MS) takes milliseconds since 1970" })
 		List([Sym("screen-size", _), Int(w, _), Int(h, _)], _) if w >= 1 and h >= 1 => Ok({ ..setup, screen: Screen(w, h) })
@@ -1718,7 +1727,7 @@ setup_form = |setup, form|
 		List([Sym("live-effects", p), ..], _) => Err({ pos: p, message: "use (live-effects), (live-effects http) or (live-effects time)" })
 		List([Sym("audio-clock", _), Sym("manual", _)], _) => Ok({ ..setup, audio_manual: Bool.True })
 		List([Sym("audio-clock", p), ..], _) => Err({ pos: p, message: "(audio-clock manual) renders the playback session offline, only when a (render MS) step says so" })
-		List([head, ..], _) => Err({ pos: pos_of(head), message: "unknown setup form ${show(head)}; the setup forms are worker-pool, initial-time, screen-size, initial-media, local-storage, session-storage, sizes, env, live-effects and audio-clock" })
+		List([head, ..], _) => Err({ pos: pos_of(head), message: "unknown setup form ${show(head)}; the setup forms are worker-pool, hold-worker-replies, initial-time, screen-size, initial-media, local-storage, session-storage, sizes, env, live-effects and audio-clock" })
 		other => Err({ pos: pos_of(other), message: "a setup form is a list, such as (worker-pool 1)" })
 	}
 
@@ -4473,6 +4482,18 @@ expect {
 		"roc-spec 1\n0\ttime\t0\n1\tmetrics\n2\tclick\t1\tbutton\t+\n3\thold-worker-replies\n4\tawait-work\n5\tmetrics\n",
 		"roc-spec 1\n0\ttime\t0\n0\tspec-source\ta\\tb\\\\c.scm\twork\n1\tmetrics\t0\t0\tmount\t(expect-work (view-create >= 1))\n2\tclick\t1\tbutton\t+\n3\thold-worker-replies\n4\tawait-work\n5\tmetrics\t2\t3\t(click\\n\\t(button \"+\"))\t(expect-work (view-create = 0))\n",
 	))
+}
+
+## A hold in the setup starts before the app does, and a step can start one later.
+expect {
+	setup = |form, steps| Spec.parse("(test \"x\" (setup ${form}) (steps ${steps}))")
+	held = setup("(hold-worker-replies) (worker-pool 2)", "(click (button \"+\")) (await-work)").map_ok(Spec.lower)
+	late = setup("(worker-pool 2)", "\n(expect-visible (text \"a\")) (hold-worker-replies) (click (button \"+\"))").map_err(|problem| problem.pos)
+	held == Ok("roc-spec 1\n0\ttime\t0\n0\tpool\t2\n0\thold-worker-replies\n1\tclick\t1\tbutton\t+\n2\tawait-work\n")
+		and late == Err({ line: 2, column: 29 })
+		and setup("(worker-pool 2)", "(click (button \"+\")) (hold-worker-replies)").is_ok()
+		and setup("(worker-pool 2)", "(await-work) (hold-worker-replies)").is_ok()
+		and setup("(hold-worker-replies 1)", "(await-work)").is_err()
 }
 
 expect {

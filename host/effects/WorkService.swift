@@ -105,7 +105,7 @@ final class WorkService: ServiceHandler {
                 fatal("spec input: pool takes a count from 1 to \(WorkerSchedule.maxLimit)")
             }
             work.schedule.limit = n
-        case "hold-worker-replies" where line.k > 0:
+        case "hold-worker-replies":
             guard line.fields.isEmpty else { return .failed("hold-worker-replies takes no arguments", nil) }
             if work.heldReplies == nil { work.heldReplies = [] }
         case "await-work" where work.heldReplies != nil:

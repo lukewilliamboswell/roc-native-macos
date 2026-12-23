@@ -16,8 +16,8 @@ enum WorkerRecordingTests {
     ]
 
     private static func driveHeldReplies() throws {
-        let spec = SpecSteps("roc-spec 1\n0\tpool\t2\n1\thold-worker-replies\n2\tawait-work\n")
-        let hold = spec.lines[1], wait = spec.lines[2]
+        let spec = SpecSteps("roc-spec 1\n0\tpool\t2\n0\thold-worker-replies\n1\thold-worker-replies\n2\tawait-work\n")
+        let hold = spec.lines[2], wait = spec.lines[3]
         installWorkerHooks()
         defer { workerRuntimeHooks = nil }
         try ServiceTableTests.recording(spec: spec, configure: { $0.workCall = workerRecordingStub }) { host in
@@ -34,7 +34,7 @@ enum WorkerRecordingTests {
                 try MainLoop.wait { service.work.heldReplies?.count == count }
             }
 
-            try startHold()
+            // The setup holds from before the page's first effect.
             host.apply([0] + effect(1), layout: false)
             try waitForHeld(1)
             host.apply([0] + effect(3), layout: false)

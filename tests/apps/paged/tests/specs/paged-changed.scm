@@ -8,10 +8,10 @@
     (await-work)
     (select (list-row "Record 2"))
     ; The old rows stay on screen until the worker answers.
+    (hold-worker-replies)
     (click (button "Change Records"))
     ; A gesture works out once which rows it reaches, not in every row.
     (mark-metrics)
-    (hold-worker-replies)
     (select (list-row "Record 6") :shift)
     (expect-allocations-at-most :dev 541)
     (await-work)
