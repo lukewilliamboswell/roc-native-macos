@@ -344,7 +344,7 @@ enum TcpConnectionTests {
     }
 
     /// Run `job` as a job beside a listener that gives each connection to `peer` on
-    /// a thread of its own. `stops`: cancel the job once it waits.
+    /// a thread of its own. `stops`: cancel the job once it waits with its connections open.
     private static func run(peer: @escaping @Sendable (Peer) -> Void, connections: Int = 1, stops: Bool = false,
                             job: @escaping @Sendable (UInt16) throws -> Void) throws {
         let listener = Listener()
@@ -352,12 +352,15 @@ enum TcpConnectionTests {
         defer { TcpService.grants.withLock { $0 = .empty } }
         let peers = DispatchGroup()
         for _ in 0..<connections { peers.enter() }
+        let accepted = Atomic(0)
+        jobOpened.store(0, ordering: .relaxed)
         Thread.detachNewThread {
             for _ in 0..<connections {
-                guard let accepted = listener.accept() else { return }
+                guard let one = listener.accept() else { return }
+                accepted.add(1, ordering: .releasing)
                 Thread.detachNewThread {
-                    peer(accepted)
-                    accepted.close()
+                    peer(one)
+                    one.close()
                     peers.leave()
                 }
             }
@@ -384,8 +387,11 @@ enum TcpConnectionTests {
             host.apply([0] + ServiceTableTests.effect(1, kind: 8, body: body), layout: false)
             if stops {
                 try MainLoop.wait {
+                    // A connect waits too, and a stop there can leave the listener without a
+                    // peer. Ask this first: the wait that is seen then is the one after it.
+                    let isOpen = jobOpened.load(ordering: .acquiring) == connections && accepted.load(ordering: .acquiring) == connections
                     service.heedWaits()
-                    return service.work.schedule.asleep == 1 || result.withLock { $0 } != nil
+                    return isOpen && service.work.schedule.asleep == 1 || result.withLock { $0 } != nil
                 }
                 try check(result.withLock { $0 } == nil, "The job ended before its stop: \(result.withLock { $0 } ?? "")")
                 // Let the peer's buffers fill.
@@ -404,6 +410,8 @@ enum TcpConnectionTests {
 }
 
 private let tcpJob = Mutex<(@Sendable () -> Void)?>(nil)
+/// How many connections the job of now has opened.
+private let jobOpened = Atomic(0)
 
 private func runsTcpJob(_ bytes: RocList, _ handles: RocList) -> RocList {
     bytes.releaseBytes()
@@ -455,6 +463,7 @@ private final class JobTcp {
         guard answer.count == 9, answer[0] == 0 else { throw ItfProblem("The connect to port \(port) answered \(named(answer)).") }
         token = answer.dropFirst().reversed().reduce(0) { $0 << 8 | UInt64($1) }
         box = roc_tcp_boxed(token)
+        jobOpened.add(1, ordering: .releasing)
     }
 
     static func connect(_ port: UInt16, host: String = "127.0.0.1", patience: UInt32 = 5_000, wait: UInt32? = 10_000) -> [UInt8] {
