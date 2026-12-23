@@ -74,6 +74,7 @@ enum ObserveTests {
                 let turn = tick.beginTurn()
                 recording.log("dbg", "hi\0世界")
                 recording.specRule("limit", place: "event 4", measure: "whole-turn", most: "25.5", fix: "plans/a.md")
+                recording.specRule("most-for-each", place: "growth 2", measure: "main-wake", most: "2", fix: "")
                 recording.specRule("jobs", place: "", measure: "cancelled", most: "8", fix: "")
                 recording.step("handles", "page", "", [1, -1, 2])
                 recording.step("handles", "page", "release", [2])
@@ -117,6 +118,7 @@ enum ObserveTests {
                     ("SELECT value FROM metadata WHERE key='detail'", "full"),
                     ("SELECT COUNT(*) FROM gaps", "0"),
                     ("SELECT most FROM spec_rules WHERE rule='limit' AND place='event 4' AND measure='whole-turn' AND fix='plans/a.md'", "25.5"),
+                    ("SELECT most FROM spec_rules WHERE rule='most-for-each' AND place='growth 2' AND measure='main-wake'", "2.0"),
                     ("SELECT COUNT(*) FROM spec_rules WHERE rule='jobs' AND measure='cancelled' AND most=8", "1"),
                     ("SELECT name FROM threads WHERE exited_ns=3", "worker-8"),
                     ("SELECT COUNT(*) FROM threads WHERE name='ui'", "1"),

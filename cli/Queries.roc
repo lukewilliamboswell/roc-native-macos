@@ -1682,7 +1682,10 @@ sql_growth =
 	\\--                   lower_to is the ceiling to write. It leaves 0.05 or
 	\\--                   more, because three recordings cannot tell whether
 	\\--                   the next ones count the same
-	\\--   unneeded        a limit for a count that no longer grows
+	\\--   over            a count above the limit that its step gives it for each of
+	\\--                   the size, at any of the three sizes. ceiling is that limit
+	\\--   unneeded        a limit for a count that no longer grows, or a limit for
+	\\--                   each of the size of a count that never moved
 	\\--   no work         a step that did nothing at some size, so its cost says
 	\\--                   nothing
 	\\--   not comparable  a capture lost rows, or they are not three sizes of the
@@ -1691,6 +1694,12 @@ sql_growth =
 	\\--
 	\\-- The spec's limits on growth are in the largest run's spec_rules, with a
 	\\-- place such as 'growth 2', the count as measure and its ceiling as most.
+	\\--
+	\\-- A count that depends on how the threads happen to run says nothing by how it
+	\\-- grows. A step can give it a limit for each of the size instead, as in
+	\\-- (expect-growth linear (main-wake <= 2 :times size)). It is a rule
+	\\-- 'most-for-each' in spec_rules, with the same place, and the only thing that
+	\\-- judges the count there.
 	\\--
 	\\-- Only counts are judged, never times. Allocations are those of the turns
 	\\-- in the step, so compare captures of one build profile. payload-bytes is
@@ -1709,6 +1718,10 @@ sql_growth =
 	\\limits (step, name, most) AS (
 	\\    SELECT CAST(substr(place, 8) AS INTEGER), measure, most
 	\\    FROM large.spec_rules WHERE rule = 'limit' AND place LIKE 'growth %'
+	\\),
+	\\most_for_each (step, name, most) AS (
+	\\    SELECT CAST(substr(place, 8) AS INTEGER), measure, CAST(most AS INTEGER)
+	\\    FROM large.spec_rules WHERE rule = 'most-for-each'
 	\\),
 	\\steps (part, id, file, step, action, line, declared, start_ns, end_ns) AS MATERIALIZED (
 	\\    SELECT 1, id, spec_file, row_number() OVER (ORDER BY id), step_text, line, expectation, start_ns, end_ns
@@ -1849,8 +1862,12 @@ sql_growth =
 	\\                ELSE added > 1.15 END
 	\\    FROM levels
 	\\),
+	\\-- What each step declares, in one word.
+	\\declarations (step, word) AS (
+	\\    SELECT step, CASE WHEN declared LIKE '(expect-growth constant%' THEN 'constant' ELSE 'linear' END FROM plan
+	\\),
 	\\report (step, line, action, declared, name, small, medium, large, growth, ceiling, verdict) AS (
-	\\    SELECT p.step, p.line, p.action, substr(p.declared, 16, length(p.declared) - 16),
+	\\    SELECT p.step, p.line, p.action, d.word,
 	\\           s.name, s.small, s.medium, s.large, round(g.growth, 2), m.most,
 	\\           CASE
 	\\               WHEN NOT p.matched THEN 'not comparable'
@@ -1862,13 +1879,24 @@ sql_growth =
 	\\               ELSE 'ok'
 	\\           END
 	\\    FROM plan AS p
+	\\    JOIN declarations AS d ON d.step = p.step
 	\\    LEFT JOIN grown AS g ON g.step = p.step AND p.matched AND p.step NOT IN (SELECT step FROM idle)
+	\\         AND NOT EXISTS (SELECT 1 FROM most_for_each AS e WHERE e.step = g.step AND e.name = g.name)
 	\\    LEFT JOIN sides AS s ON s.step = g.step AND s.name = g.name
 	\\    LEFT JOIN limits AS m ON m.step = g.step AND m.name = g.name
 	\\    UNION ALL
-	\\    SELECT m.step, COALESCE(p.line, 0), COALESCE(p.action, 'no such growth step'), COALESCE(substr(p.declared, 16, length(p.declared) - 16), ''),
+	\\    SELECT p.step, p.line, p.action, d.word, e.name, s.small, s.medium, s.large, round(g.growth, 2), e.most,
+	\\           CASE WHEN s.name IS NULL THEN 'unneeded' WHEN s.small > e.most * z.small OR s.medium > e.most * z.medium OR s.large > e.most * z.large THEN 'over' ELSE 'ok' END
+	\\    FROM most_for_each AS e
+	\\    JOIN plan AS p ON p.step = e.step AND p.matched AND p.step NOT IN (SELECT step FROM idle)
+	\\    JOIN declarations AS d ON d.step = p.step
+	\\    LEFT JOIN sides AS s ON s.step = e.step AND s.name = e.name
+	\\    CROSS JOIN sizes AS z
+	\\    LEFT JOIN grown AS g ON g.step = e.step AND g.name = e.name
+	\\    UNION ALL
+	\\    SELECT m.step, COALESCE(p.line, 0), COALESCE(p.action, 'no such growth step'), COALESCE(d.word, ''),
 	\\           m.name, NULL, NULL, NULL, NULL, m.most, 'unneeded'
-	\\    FROM limits AS m LEFT JOIN plan AS p ON p.step = m.step
+	\\    FROM limits AS m LEFT JOIN plan AS p ON p.step = m.step LEFT JOIN declarations AS d ON d.step = m.step
 	\\    WHERE COALESCE(p.matched, 1) AND m.step NOT IN (SELECT step FROM idle)
 	\\      AND NOT EXISTS (SELECT 1 FROM grown AS g WHERE g.step = m.step AND g.name = m.name AND g.over)
 	\\    UNION ALL

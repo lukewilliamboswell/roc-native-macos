@@ -17,7 +17,7 @@ SpecFile := [].{
 		growth = parsed.steps.keep_oks(
 			|step| match step.op {
 				ExpectGrowth(Constant) => Ok("${step.number.to_str()}\tconstant")
-				ExpectGrowth(Linear) => Ok("${step.number.to_str()}\tlinear")
+				ExpectGrowth(Linear(_)) => Ok("${step.number.to_str()}\tlinear")
 				_ => Err(NoGrowth)
 			},
 		)
@@ -64,8 +64,9 @@ SpecFile := [].{
 		match row.split_on("\t") {
 			[_, _, "ok", ..] | [_, _, "accepted", ..] | [_, _, "loose", ..] => Err(Fine)
 			[_, _, "no work", step, line, action, ..] => Ok("${spec}:${line}: ${action} did nothing at one of its sizes, so its cost says nothing (growth step ${step})")
-			[_, _, "unneeded", step, line, _, _, count, ..] => Ok("${spec}:${line}: ${count} no longer grows at growth step ${step}, so remove its limit")
+			[_, _, "unneeded", step, line, _, _, count, ..] => Ok("${spec}:${line}: ${count} needs no limit at growth step ${step}, so remove it")
 			[_, evidence, "not comparable", step, _, action, ..] => Ok("${spec}: its three recordings are not complete runs of the same steps at three sizes, at growth step ${step} (${action}; ${evidence})")
+			[_, _, "over", step, line, action, _, count, small, medium, large, _, most, ..] => Ok("${spec}:${line}: ${action} should take at most ${most} ${count} for each of the size, but ${count} went ${small}, ${medium}, ${large} (growth step ${step})")
 			[_, _, _, step, line, action, declared, count, small, medium, large, growth, ..] => Ok("${spec}:${line}: ${action} should be ${declared}, but ${count} went ${small}, ${medium}, ${large} (growth ${growth}, growth step ${step})")
 			_ => Ok("${spec}: unexpected growth row ${Str.inspect(row)}")
 		}
@@ -111,6 +112,7 @@ expect ["tests/specs/list.scm", "a@b/list.scm", "list@.scm"].all(|run| SpecFile.
 
 expect SpecFile.growth_problem("list.scm", "complete\tevery family is complete\tok\t1\t9\t(click)\tconstant\tattr-apply\t1\t1\t2\t0.0") == Err(Fine)
 expect SpecFile.growth_problem("list.scm", "complete\tevery family is complete\tgrows\t2\t9\t(click)\tconstant\tattr-apply\t10\t40\t160\t1.0\t\t") == Ok("list.scm:9: (click) should be constant, but attr-apply went 10, 40, 160 (growth 1.0, growth step 2)")
+expect SpecFile.growth_problem("list.scm", "complete\tevery family is complete\tover\t2\t9\t(click)\tlinear\tmain-wake\t10\t90\t160\t1.0\t2\t") == Ok("list.scm:9: (click) should take at most 2 main-wake for each of the size, but main-wake went 10, 90, 160 (growth step 2)")
 expect {
 	row = |verdict| "complete\tevery family is complete\t${verdict}\t2\t9\t(click)\tconstant\tattr-apply\t10\t40\t160\t1.0\t1.7\t1.1"
 	SpecFile.growth_problem("list.scm", row("loose")) == Err(Fine)

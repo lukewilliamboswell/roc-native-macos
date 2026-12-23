@@ -36,12 +36,12 @@ Spec := [].{
 	WorkRule : { counter : WorkCounter, bound : WorkBound, limit : U64 }
 
 	work_counter_names : List(Str)
-	work_counter_names = work_counters_by_name.map(|(name, _)| name)
+	work_counter_names = known_counters.map(|{ name, .. }| name)
 
 	work_counter_from_str : Str -> Try(WorkCounter, [UnknownWorkCounter(Str)])
 	work_counter_from_str = |name|
-		work_counters_by_name.find_first(|(known, _)| known == name)
-			.map_ok(|(_, counter)| counter)
+		known_counters.find_first(|known| known.name == name)
+			.map_ok(|{ counter, .. }| counter)
 			.map_err(|_| UnknownWorkCounter("unknown work counter ${name}; the counters are ${Str.join_with(Spec.work_counter_names, ", ")}"))
 
 	render_work : List(WorkRule) -> Str
@@ -408,8 +408,9 @@ Spec := [].{
 	LiveEffects : [None, All, HttpOnly, TimeOnly]
 
 	## What the cost of an action may depend on: nothing, or the size the
-	## spec runs at. `observatory/queries/growth.sql` judges it.
-	Growth : [Constant, Linear]
+	## spec runs at. `observatory/queries/growth.sql` judges it. A count in the
+	## list may be up to `times` the size at each size, however it grows.
+	Growth : [Constant, Linear(List({ counter : WorkCounter, times : U64 }))]
 
 	## Paths to give, all of them that many times over. EachSize is the size
 	## of the run, which at_size puts in its place.
@@ -449,7 +450,7 @@ Spec := [].{
 
 	## The counts that growth.sql judges.
 	growth_measures : List(Str)
-	growth_measures = work_counters_by_name.map(|(name, _)| name).concat(["allocations", "allocated-bytes", "payload-bytes", "job-allocations", "job-allocated-bytes"])
+	growth_measures = known_counters.map(|{ name, .. }| name).concat(["allocations", "allocated-bytes", "payload-bytes", "job-allocations", "job-allocated-bytes"])
 
 	job_outcomes : List(Str)
 	job_outcomes = ["lost-crash", "lost-memory", "failed", "timeout", "cancelled"]
@@ -553,6 +554,11 @@ Spec := [].{
 				}
 				match $limits.find_first(|limit| limit.place.starts_with("growth ")) {
 					Ok(limit) if $setup.sizes == Once => return Err({ pos: limit.pos, message: "a limit on growth holds between three sizes, so the setup needs (sizes \"key\" SMALL MEDIUM LARGE)" })
+					_ => {}
+				}
+				for_each = most_for_each($steps)
+				match $limits.find_first(|limit| for_each.any(|{ place, counter, .. }| place == limit.place and work_counter_name(counter) == limit.measure)) {
+					Ok(limit) => return Err({ pos: limit.pos, message: "${limit.measure} has a limit for each of the size in ${limit.place}, so its growth is not judged there and takes no limit" })
 					_ => {}
 				}
 				match $steps.find_first(gives_each_size) {
@@ -705,6 +711,7 @@ Spec := [].{
 			Capture({ digest, .. }) =>
 				(if (digest.is_empty()) [] else ["0\tspec-digest\t${digest}"])
 					.concat(limits.map(|limit| "0\tlimit\t${limit.place}\t${limit.measure}\t${limit.most.to_str()}\t${escape(limit.fix)}"))
+					.concat(most_for_each(steps).map(|{ place, counter, times }| "0\tmost-for-each\t${place}\t${work_counter_name(counter)}\t${times.to_str()}"))
 					.concat(jobs.map(|{ outcome, count }| "0\texpect-jobs\t${outcome}\t${count.to_str()}"))
 		}
 		var $lines = head.concat(source).concat(accepted)
@@ -1395,44 +1402,47 @@ is_work_expectation = |op|
 		_ => Bool.False
 	}
 
-work_counters_by_name : List((Str, Spec.WorkCounter))
-work_counters_by_name = [
-	("roc-turn", RocTurn),
-	("command-bytes", CommandBytes),
-	("view-create", ViewCreate),
-	("view-remove", ViewRemove),
-	("attr-apply", AttrApply),
-	("refresh", Refresh),
-	("arrange", Arrange),
-	("layout-pass", LayoutPass),
-	("constraint-pass", ConstraintPass),
-	("size-request", SizeRequest),
-	("fitting-size", FittingSize),
-	("view-measure", ViewMeasure),
-	("text-layout", TextLayout),
-	("window-resize", WindowResize),
-	("list-reload", ListReload),
-	("list-row-reload", ListRowReload),
-	("row-materialize", RowMaterialize),
-	("menu-item-insert", MenuItemInsert),
-	("display-forced", DisplayForced),
-	("analysis-wake", AnalysisWake),
-	("input-ignored", InputIgnored),
-	("file-open", FileOpen),
-	("file-read", FileRead),
-	("file-read-bytes", FileReadBytes),
-	("main-wake", MainWake),
-	("window-close", WindowClose),
-	("queue-visit", QueueVisit),
-	("readers-tested", ReadersTested),
-	("picture-decode", PictureDecode),
-	("database-step", DatabaseStep),
-	("database-prepare", DatabasePrepare),
-	("database-row", DatabaseRow),
+## `varies` says what a count depends on: the work alone, or also how the threads
+## happen to run. Only a count of the second kind may take a limit for each of the
+## size in place of its growth.
+known_counters : List({ name : Str, counter : Spec.WorkCounter, varies : [ByWork, ByThreads] })
+known_counters = [
+	{ name: "roc-turn", counter: RocTurn, varies: ByWork },
+	{ name: "command-bytes", counter: CommandBytes, varies: ByWork },
+	{ name: "view-create", counter: ViewCreate, varies: ByWork },
+	{ name: "view-remove", counter: ViewRemove, varies: ByWork },
+	{ name: "attr-apply", counter: AttrApply, varies: ByWork },
+	{ name: "refresh", counter: Refresh, varies: ByWork },
+	{ name: "arrange", counter: Arrange, varies: ByWork },
+	{ name: "layout-pass", counter: LayoutPass, varies: ByWork },
+	{ name: "constraint-pass", counter: ConstraintPass, varies: ByWork },
+	{ name: "size-request", counter: SizeRequest, varies: ByWork },
+	{ name: "fitting-size", counter: FittingSize, varies: ByWork },
+	{ name: "view-measure", counter: ViewMeasure, varies: ByWork },
+	{ name: "text-layout", counter: TextLayout, varies: ByWork },
+	{ name: "window-resize", counter: WindowResize, varies: ByWork },
+	{ name: "list-reload", counter: ListReload, varies: ByWork },
+	{ name: "list-row-reload", counter: ListRowReload, varies: ByWork },
+	{ name: "row-materialize", counter: RowMaterialize, varies: ByWork },
+	{ name: "menu-item-insert", counter: MenuItemInsert, varies: ByWork },
+	{ name: "display-forced", counter: DisplayForced, varies: ByWork },
+	{ name: "analysis-wake", counter: AnalysisWake, varies: ByWork },
+	{ name: "input-ignored", counter: InputIgnored, varies: ByWork },
+	{ name: "file-open", counter: FileOpen, varies: ByWork },
+	{ name: "file-read", counter: FileRead, varies: ByWork },
+	{ name: "file-read-bytes", counter: FileReadBytes, varies: ByWork },
+	{ name: "main-wake", counter: MainWake, varies: ByThreads },
+	{ name: "window-close", counter: WindowClose, varies: ByWork },
+	{ name: "queue-visit", counter: QueueVisit, varies: ByWork },
+	{ name: "readers-tested", counter: ReadersTested, varies: ByWork },
+	{ name: "picture-decode", counter: PictureDecode, varies: ByWork },
+	{ name: "database-step", counter: DatabaseStep, varies: ByWork },
+	{ name: "database-prepare", counter: DatabasePrepare, varies: ByWork },
+	{ name: "database-row", counter: DatabaseRow, varies: ByWork },
 ]
 
 work_counter_name : Spec.WorkCounter -> Str
-work_counter_name = |counter| work_counters_by_name.find_first(|(_, known)| known == counter).map_ok(|(name, _)| name) ?? ""
+work_counter_name = |counter| known_counters.find_first(|known| known.counter == counter).map_ok(|{ name, .. }| name) ?? ""
 
 describe_work_rule : Spec.WorkRule -> Str
 describe_work_rule = |{ counter, bound, limit }| {
@@ -1464,6 +1474,50 @@ work_rule = |clause, pos| {
 		_ => return Err(bad_limit)
 	}
 	Ok({ counter, bound, limit })
+}
+
+## The counts of an `(expect-growth linear …)` that have a limit of their own.
+most_of_size : List(Spec.Sx) -> Try(List({ counter : Spec.WorkCounter, times : U64 }), Spec.Problem)
+most_of_size = |clauses| {
+	var $found = []
+	for clause in clauses {
+		(name, times) = match clause {
+			List([sx, Sym("<=", _), Int(n, _), Sym(":times", _), Sym("size", _)], _) if n >= 1 => (sx, n.to_u64_wrap())
+			_ => return Err({ pos: pos_of(clause), message: "a count with a limit of its own is written (COUNTER <= N :times size), with N from 1" })
+		}
+		counter = Spec.work_counter_from_str(show(name)) ? |UnknownWorkCounter(message)| { pos: pos_of(name), message }
+		if !known_counters.any(|known| known.counter == counter and known.varies == ByThreads) {
+			by_threads = known_counters.keep_if(|known| known.varies == ByThreads).map(|known| known.name)
+			return Err({ pos: pos_of(name), message: "${show(name)} depends on the work alone, so its growth judges it; :times size is for ${Str.join_with(by_threads, ", ")}, which also depends on how the threads run" })
+		}
+		if $found.any(|known| known.counter == counter) {
+			return Err({ pos: pos_of(name), message: "${show(name)} is given twice" })
+		}
+		$found = $found.append({ counter, times })
+	}
+	Ok($found)
+}
+
+## Those limits, each with the growth step that it belongs to.
+most_for_each : List(Spec.Step) -> List({ place : Str, counter : Spec.WorkCounter, times : U64 })
+most_for_each = |steps| {
+	var $number = 0.U64
+	var $found = []
+	for step in steps {
+		match step.op {
+			ExpectGrowth(growth) => {
+				$number = $number + 1
+				place = "growth ${$number.to_str()}"
+				given = match growth {
+					Constant => []
+					Linear(most) => most
+				}
+				$found = $found.concat(given.map(|{ counter, times }| { place, counter, times }))
+			}
+			_ => {}
+		}
+	}
+	$found
 }
 
 one_line : Str -> Str
@@ -2195,8 +2249,8 @@ step_form = |form, number, source_bytes| {
 		}
 		("expect-work", _) => return usage("(expect-work (COUNTER BOUND N) …), with at least one bound")
 		("expect-growth", [Sym("constant", _)]) => ExpectGrowth(Constant)
-		("expect-growth", [Sym("linear", _)]) => ExpectGrowth(Linear)
-		("expect-growth", _) => return usage("(expect-growth constant) or (expect-growth linear)")
+		("expect-growth", [Sym("linear", _), .. as clauses]) => ExpectGrowth(Linear(most_of_size(clauses)?))
+		("expect-growth", _) => return usage("(expect-growth constant) or (expect-growth linear), which takes (COUNTER <= N :times size) for a count that depends on chance")
 		("mark-metrics", []) => MarkMetrics
 		("mark-metrics", _) => return usage("(mark-metrics)")
 		("expect-metric-delta", [Sym(name, np), Int(n, _)]) if n >= 0 => ExpectMetricDelta(metric_name(name, np)?, n)
@@ -5647,6 +5701,22 @@ expect {
 	Spec.parse(source).map_ok(
 		|parsed| Spec.lower_observed(Spec.at_size(parsed, 40), { digest: "", out: "", failure_shot: NoFailureShot, metrics: Bool.False, file: "rows@40.scm" }),
 	) == Ok("roc-spec 1\n0\ttime\t0\n0\tlocal-storage\tn\t40\n0\tspec-source\trows@40.scm\trows\n1\tclick\t1\tbutton\t+\n2\tmetrics\t1\t51\t(click (button \"+\"))\t(expect-growth constant)\n")
+}
+
+## A count that depends on chance has a limit for each of the size, which the
+## recording keeps with the growth step's number.
+expect {
+	spec = |steps| Spec.parse("(test \"x\" (setup (sizes \"n\" 2 4 8)) (steps (wait 1) ${steps}))")
+	sent = spec("(expect-growth constant) (expect-growth linear (main-wake <= 2 :times size))").map_ok(
+		|parsed| Spec.lower_observed(Spec.at_size(parsed, 8), { digest: "", out: "", failure_shot: NoFailureShot, metrics: Bool.False, file: "x@8.scm" }),
+	) ?? ""
+	both = |number| Spec.parse("(test \"x\" (setup (sizes \"n\" 2 4 8)) (limits (growth ${number} :main-wake 1.3 :fix \"a.md\")) (steps (wait 1) (expect-growth linear (main-wake <= 2 :times size)) (expect-growth linear)))")
+	bad = ["(main-wake <= 2)", "(main-wake = 2 :times size)", "(main-wake <= 0 :times size)", "(main-wake <= 2 :times 4)", "(unknown <= 2 :times size)", "(attr-apply <= 2 :times size)", "main-wake", "(main-wake <= 2 :times size) (main-wake <= 3 :times size)"]
+	sent.contains("0\tmost-for-each\tgrowth 2\tmain-wake\t2\n")
+		and bad.all(|clause| spec("(expect-growth linear ${clause})").is_err())
+		and spec("(expect-growth constant (main-wake <= 2 :times size))").is_err()
+		and both("1").is_err()
+		and both("2").is_ok()
 }
 
 ## `:times size` gives a file for each of the run's size.

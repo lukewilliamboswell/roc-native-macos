@@ -515,7 +515,7 @@ enum ObserveSchema {
 
         CREATE TABLE spec_rules (
             id INTEGER PRIMARY KEY,
-            rule TEXT NOT NULL CHECK (rule IN ('limit', 'jobs', 'digest')),
+            rule TEXT NOT NULL CHECK (rule IN ('limit', 'most-for-each', 'jobs', 'digest')),
             place TEXT NOT NULL,
             measure TEXT NOT NULL,
             most REAL NOT NULL CHECK (most > 0),

@@ -1263,7 +1263,8 @@ def check_growth(capture, directory):
         # Growth between two sizes only, up to the largest or the middle one.
         ("constant", {"attr-apply": lambda n: 12 if n == 1600 else 0, "view-create": lambda n: 8 if n == 1600 else 0,
                       "arrange": lambda n: 900 if n == 400 else 10, "refresh": lambda n: 100 if n == 100 else 104}),
-        ("linear", {"attr-apply": lambda n: 90 * n if n == 400 else n, "view-create": lambda n: n if n == 400 else n // 2}),
+        ("linear", {"attr-apply": lambda n: 90 * n if n == 400 else n, "view-create": lambda n: n if n == 400 else n // 2,
+                    "refresh": sized(0, 0, 5000)}),
         # A count that levels off is judged by its first rise, and one more or
         # one less at the largest size changes nothing.
         ("linear", {"attr-apply": sized(16, 1000, 999), "view-create": sized(16, 1000, 1001), "arrange": sized(16, 1000, 2000),
@@ -1299,10 +1300,11 @@ def check_growth(capture, directory):
 
     lower_to = {}
 
-    def judge(small, medium, large, limits=()):
+    def judge(small, medium, large, limits=(), most_for_each=()):
         with closing(sqlite3.connect(paths[large])) as db:
             db.execute("DELETE FROM spec_rules")
             db.executemany("INSERT INTO spec_rules (rule, place, measure, most, fix) VALUES ('limit', ?, ?, ?, 'a.md')", limits)
+            db.executemany("INSERT INTO spec_rules (rule, place, measure, most, fix) VALUES ('most-for-each', ?, ?, ?, '')", most_for_each)
             db.commit()
         with closing(sqlite3.connect(paths[small])) as db:
             db.row_factory = sqlite3.Row
@@ -1319,7 +1321,7 @@ def check_growth(capture, directory):
         (2, "view-create"): ("superlinear", 2), (2, "arrange"): ("superlinear", 2.82), (2, "attr-apply"): ("ok", 1),
         (3, None): ("ok", None), (4, "attr-apply"): ("grows", 0.79),
         (5, "attr-apply"): ("grows", 0.29), (5, "view-create"): ("ok", 0), (5, "arrange"): ("grows", 3.25),
-        (5, "refresh"): ("ok", 0), (6, "attr-apply"): ("superlinear", 4.25), (6, "view-create"): ("ok", 1.5),
+        (5, "refresh"): ("ok", 0), (6, "attr-apply"): ("superlinear", 4.25), (6, "view-create"): ("ok", 1.5), (6, "refresh"): ("superlinear", 4.64),
         (7, "attr-apply"): ("superlinear", 2.98), (7, "view-create"): ("superlinear", 2.98), (7, "arrange"): ("superlinear", 2.98),
         (7, "refresh"): ("ok", 1.29), (7, "layout-pass"): ("ok", 1.29), (7, "size-request"): ("superlinear", 2),
         (7, "list-reload"): ("superlinear", 1.82), (7, "constraint-pass"): ("ok", 1), (7, "display-forced"): ("ok", 1), (7, "fitting-size"): ("ok", 1),
@@ -1338,11 +1340,22 @@ def check_growth(capture, directory):
         (7, "list-reload"): "loose", (9, "arrange"): "unneeded"}, limited
     assert lower_to == {(4, "attr-apply"): (1, 0.9), (7, "list-reload"): (2.1, 1.9)}, lower_to
     assert (2, "view-create") in limited and limited[2, "view-create"][0] == "superlinear", "it grows faster than its ceiling"
+    # A count with a limit for each of the size is judged by that alone, and at
+    # every size: 5100 is 51 for each of 100, and 160 is far less for each of 1600.
+    # A count can be 0 at the smaller sizes, or never move.
+    late = judge(100, 400, 1600, (), [("growth 2", "arrange", 1), ("growth 6", "refresh", 3), ("growth 2", "refresh", 1)])
+    assert (late[2, "arrange"], late[6, "refresh"], late[2, "refresh"]) == (("ok", 2.82), ("over", 4.64), ("unneeded", None)), late
+    given = [("growth 2", "view-create", 51), ("growth 5", "attr-apply", 1), ("growth 7", "layout-pass", 1), ("growth 7", "attr-apply", 2)]
+    bounded = judge(100, 400, 1600, (), given)
+    assert {key: verdict for key, (verdict, _) in bounded.items() if found[key][0] != verdict} == {
+        (2, "view-create"): "ok", (5, "attr-apply"): "ok", (7, "attr-apply"): "over"}, bounded
+    assert judge(100, 400, 1600, (), [("growth 2", "view-create", 50)])[2, "view-create"] == ("over", 2)
     # A step that did nothing at one size says nothing about its cost.
     with closing(sqlite3.connect(paths[100])) as db:
         db.execute("DELETE FROM spec_step_work WHERE step_id=3")
         db.commit()
     assert judge(100, 400, 1600)[3, None] == ("no work", None)
+    assert [verdict for (step, _), verdict in judge(100, 400, 1600, (), [("growth 3", "attr-apply", 9)]).items() if step == 3] == [("no work", None)]
     assert {verdict for verdict, _ in judge(100, 100, 1600).values()} == {"not comparable"}
     with closing(sqlite3.connect(paths[400])) as db:
         db.execute("UPDATE measurement_status SET status='partial' WHERE family='turns'")

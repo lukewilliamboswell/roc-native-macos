@@ -200,6 +200,13 @@ extension Host {
                 if !reloading {
                     Observe.current?.specRule("limit", place: line.fields[0], measure: line.fields[1], most: line.fields[2], fix: line.fields[3])
                 }
+            case "most-for-each":
+                guard line.fields.count == 3, let most = Int(line.fields[2]), most > 0 else {
+                    fatal("spec input: most-for-each expects a place, a measure and a count")
+                }
+                if !reloading {
+                    Observe.current?.specRule("most-for-each", place: line.fields[0], measure: line.fields[1], most: line.fields[2], fix: "")
+                }
             case "spec-digest":
                 guard line.fields.count == 1 else { fatal("spec input: spec-digest expects a digest") }
                 if !reloading {

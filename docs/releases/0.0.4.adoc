@@ -347,6 +347,8 @@ fails when others end badly. It also fails a spec whose app crashed, whose
 update did too much native work or whose recording lost anything, so it always
 records with `lossless` and `sentry`. A `; capture:` comment
 in a spec is an error. Capture schema 10 keeps both in `spec_rules`.
+A count that depends on how the threads run takes a limit for each of the size
+instead of a growth: `(expect-growth linear (main-wake <= 2 :times size))`.
 The times it judges are processor time and waits, and leave out the processor
 time that other programs took. The table `size_requests` names the views that ask
 for a new size.
