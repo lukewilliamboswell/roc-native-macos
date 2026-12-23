@@ -14,40 +14,58 @@ package struct ProcessLife: Equatable, Sendable {
     package private(set) var isStarted = false
     package private(set) var isClosed = false
     package private(set) var isReaped = false
+    /// The program was told to end, and some of its group can still run. A signal misses a
+    /// process that the group starts at that moment, so the host repeats it until macOS
+    /// finds nobody to signal.
+    package private(set) var isEnding = false
+    /// Signals after the end that still found somebody. A process that waits in the system
+    /// ends when it leaves it, and may not for long, so the host stops asking.
+    private var misses = 0
+    package static let mostMisses = 10
+
+    /// The milliseconds until the next signal, which grow with each, or nil for none.
+    package var pause: Int? { isEnding && misses > 0 ? 1 << (misses - 1) : nil }
 
     package init() {}
 
-    /// What to do before the lock goes.
-    package struct Step: Equatable, Sendable {
-        /// End the program and what it started.
-        package var signals = false
-        /// Take the end of the program, which frees its number.
-        package var reaps = false
-    }
+    // Each of these says whether to signal the group before the lock goes. `signalled`
+    // follows with what macOS answered.
 
     /// The system started it. `isEnding`: the app quits, so it ends at once.
-    package mutating func start(isEnding: Bool) -> Step {
+    package mutating func start(isEnding: Bool) -> Bool {
         isStarted = true
-        return Step(signals: isEnding)
+        self.isEnding = isEnding
+        return isEnding
     }
 
-    /// The watch found that it has ended. The first answer stays.
-    package mutating func found(_ exit: ProcessExit) -> Step {
-        guard isStarted, !isReaped else { return Step() }
+    /// The watch found that it has ended, or looks again. The first answer stays.
+    package mutating func found(_ exit: ProcessExit) -> Bool {
+        guard isStarted, !isReaped else { return false }
         if self.exit == nil { self.exit = exit }
-        isReaped = isClosed
-        return Step(reaps: isClosed)
+        return isEnding
     }
 
     /// `kill!`, or the app quits.
-    package func kill() -> Step { Step(signals: isStarted && !isReaped) }
+    package mutating func kill() -> Bool {
+        guard isStarted, !isReaped else { return false }
+        (isEnding, misses) = (true, 0)
+        return true
+    }
 
-    /// Nobody has it any more. One that has yet to end is taken when it has.
-    package mutating func close() -> Step {
-        guard !isClosed else { return Step() }
+    /// Nobody has it any more.
+    package mutating func close() -> Bool {
+        guard !isClosed else { return false }
         isClosed = true
-        guard isStarted else { return Step() }
-        isReaped = exit != nil
-        return Step(signals: true, reaps: isReaped)
+        return kill()
+    }
+
+    /// Whether to take the end of the program now, which frees its number.
+    package mutating func signalled(noneIsLeft: Bool) -> Bool {
+        guard exit != nil else { return false }
+        if !noneIsLeft { misses += 1 }
+        guard noneIsLeft || misses > Self.mostMisses else { return false }
+        isEnding = false
+        isReaped = isClosed
+        return isReaped
     }
 }

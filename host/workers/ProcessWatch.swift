@@ -25,10 +25,8 @@ enum ProcessWatch {
     }
 
     private static let shared = Mutex(Shared())
-    /// macOS tells of an end a moment before `waitid` has it.
-    private static let again = 1
-
-    /// The longest that a quit waits for the system to start a program, or fail to.
+    /// The longest that a quit waits for the system to start a program, or fail to, and
+    /// then for the programs to end.
     private static let patience = 1.0
 
     /// A program is about to start. `add` or `failed` follows. Otherwise the answer is the
@@ -64,7 +62,7 @@ enum ProcessWatch {
             shared.started()
         }
         // One that has ended already can't be watched, and only its end is left to take.
-        if !change(UInt(child.number), EVFILT_PROC, UInt32(NOTE_EXIT), 0, child.number) { lookAgain(child.number) }
+        if !change(UInt(child.number), EVFILT_PROC, UInt32(NOTE_EXIT), 0, child.number) { lookAgain(child.number, after: 1) }
     }
 
     /// Set the program's event once when this end of a pipe is ready, or the other end has gone.
@@ -94,6 +92,12 @@ enum ProcessWatch {
         if isStarting { _ = last.wait(timeout: .now() + patience) }
         let children = shared.withLock { Array($0.children.values) }
         for child in children { child.kill() }
+        // The watch ends what a group started while it was signalled.
+        var looks = Int(patience * 1000)
+        while looks > 0, children.contains(where: { $0.isEnding }) {
+            Thread.sleep(forTimeInterval: 0.001)
+            looks -= 1
+        }
     }
 
     #if HOST_TEST
@@ -101,7 +105,9 @@ enum ProcessWatch {
     static var count: Int { shared.withLock { $0.children.count } }
     #endif
 
-    private static func lookAgain(_ number: pid_t) { _ = change(UInt(number), EVFILT_TIMER, 0, again, number) }
+    static func lookAgain(_ number: pid_t, after milliseconds: Int) {
+        _ = change(UInt(number), EVFILT_TIMER, 0, milliseconds, number)
+    }
 
     private static func change(_ ident: UInt, _ filter: Int32, _ notes: UInt32, _ data: Int, _ number: pid_t) -> Bool {
         var change = kevent(ident: ident, filter: Int16(filter), flags: UInt16(EV_ADD | EV_ONESHOT), fflags: notes, data: data,
@@ -118,7 +124,8 @@ enum ProcessWatch {
                 // An event of a pipe can come after its program has gone.
                 guard let child = shared.withLock({ $0.children[number] }) else { continue }
                 switch Int32(event.filter) {
-                case EVFILT_PROC, EVFILT_TIMER: if !child.look() { lookAgain(number) }
+                // macOS tells of an end a moment before `waitid` has it.
+                case EVFILT_PROC, EVFILT_TIMER: if !child.look() { lookAgain(number, after: 1) }
                 default: child.changed.set()
                 }
             }

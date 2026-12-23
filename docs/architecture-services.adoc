@@ -982,7 +982,11 @@ of <<tcp,TCP>> does, with a loop in `host/zig/src/cmd.zig` and the same
 * *A program ends with what it started.* It leads a group of its own, and a close sends
   `SIGKILL` to the group: when the job lets go, is stopped or crashes. A quit does it for
   every program and does not wait for the jobs. It waits for a start that is under way, for
-  up to a second, and nothing starts after it. A program
+  up to a second, and nothing starts after it. A signal misses a process that the group
+  forks at that moment. So `ProcessWatch` repeats it once the program has ended, until
+  macOS finds nobody to signal, and only then takes the end. The pauses between the
+  signals double, and after about a second it takes the end anyway: a process that waits
+  in the system then ends when it leaves it. A quit waits for all this for up to a second. A program
   that moved itself to another group gets away, and so do all when the app itself is killed.
 * *The program inherits little.* `POSIX_SPAWN_CLOEXEC_DEFAULT` closes every descriptor but
   the standard three. Signals do what they do by default and none is blocked. The

@@ -113,15 +113,20 @@ final class ChildProcess: ExclusiveResource, @unchecked Sendable {
 
     // MARK: Its life
 
-    private func act(_ change: (inout ProcessLife) -> ProcessLife.Step) {
-        let isGone = life.withLock { life in
-            let step = change(&life)
+    /// Whether some of the group that was told to end can still run.
+    var isEnding: Bool { life.withLock { $0.isEnding } }
+
+    private func act(_ change: (inout ProcessLife) -> Bool) {
+        let (isGone, pause) = life.withLock { life -> (Bool, Int?) in
+            guard change(&life) else { return (false, nil) }
             // An error says that all of the group have ended, or are another user's.
-            if step.signals { _ = killpg(number, SIGKILL) }
-            if step.reaps { while waitpid(number, nil, 0) < 0, __error().pointee == EINTR {} }
-            return step.reaps
+            let isGone = life.signalled(noneIsLeft: killpg(number, SIGKILL) != 0)
+            if isGone { while waitpid(number, nil, 0) < 0, __error().pointee == EINTR {} }
+            // Until the program itself has ended, its end makes the watch look.
+            return (isGone, life.pause)
         }
         if isGone { ProcessWatch.forget(self) }
+        if let pause { ProcessWatch.lookAgain(number, after: pause) }
     }
 
     /// The watch has it in its list now, and still holds the list.
@@ -130,9 +135,12 @@ final class ChildProcess: ExclusiveResource, @unchecked Sendable {
     func kill() { act { $0.kill() } }
 
     /// Look whether it has ended, and leave it its number. False when macOS has said so
-    /// and does not have the end yet.
+    /// and does not have the end yet. After the end, end what is left of its group.
     func look() -> Bool {
-        guard exit == nil else { return true }
+        if let exit {
+            act { $0.found(exit) }
+            return true
+        }
         var info = siginfo_t()
         // Only this thread takes the end of a program that `close` left running, so the
         // number is this program's.
