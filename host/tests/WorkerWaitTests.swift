@@ -65,10 +65,16 @@ enum WorkerWaitTests {
         try check(done(), why)
     }
 
+    /// In 200 ms. A thread that polls does so every time, and what else happens
+    /// in the process does not, so the quietest of three counts.
     private static func wakeups() -> Int64 {
-        let before = ObserveSampler.wakeups()
-        usleep(200_000)
-        return ObserveSampler.wakeups() - before
+        var fewest = Int64.max
+        for _ in 0..<3 where fewest > 2 {
+            let before = ObserveSampler.wakeups()
+            usleep(200_000)
+            fewest = min(fewest, ObserveSampler.wakeups() - before)
+        }
+        return fewest
     }
 
     private static func manyWaitOnFewThreads() throws {
