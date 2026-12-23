@@ -441,7 +441,8 @@ Engine.watch_latest(cells.text.signal(), |text| [count.ask(text)], Engine.react(
   1,048,576. `roc check` reports another `n` in a task at the top level. The limit
   counts what Roc has live in the job: its input, its values, what the job
   effects return, its answer and the state that a preparation made, if the job
-  uses it. A list that
+  uses it. The input stays until the job or the stream ends, so a job that changes it
+  in place needs room for a second one. A list that
   grows counts at its new size. Files that the job builds are on disk and don't
   count, and neither does the memory of SQLite. To choose a limit, record the
   app and read `task_peak_mib` in the

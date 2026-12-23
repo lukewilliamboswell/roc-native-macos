@@ -1,6 +1,7 @@
 import engine.EngineHost
 import WorkerRuntime
 import FileInternal
+import HandleWire
 import ProgressHost
 import engine.Engine exposing [Elem, In, Signal]
 import FileWire as Wire
@@ -186,7 +187,12 @@ Worker := [].{
 			on_cancel,
 			send: |input| sent(name, input),
 			receive: |bytes, handles| received(name, bytes, handles),
-			entry!: |bytes, handles| answer_of(name, run!(held_input(name, bytes, handles))),
+			entry!: |bytes, handles| {
+				is_shared = can_share(handles)
+				input = held_input(name, bytes, handles)
+				holder = if (is_shared) [input] else []
+				kept_until(holder, answer_of(name, run!(input)))
+			},
 		}
 	}
 
@@ -322,7 +328,12 @@ Worker := [].{
 			send: |input| sent(name, input),
 			receive_update: |bytes| received_update(name, bytes),
 			receive: |bytes, handles| received_end(name, bytes, handles),
-			entry!: |bytes, handles| streamed!(name, run!(held_input(name, bytes, handles))),
+			entry!: |bytes, handles| {
+				is_shared = can_share(handles)
+				input = held_input(name, bytes, handles)
+				holder = if (is_shared) [input] else []
+				kept_until(holder, streamed!(name, run!(input)))
+			},
 		}
 	}
 
@@ -429,7 +440,12 @@ Worker := [].{
 		{ name, prepare! } = props
 		{
 			name,
-			build!: |bytes, handles| prepare!(held_input(name, bytes, handles)),
+			build!: |bytes, handles| {
+				is_shared = can_share(handles)
+				input = held_input(name, bytes, handles)
+				holder = if (is_shared) [input] else []
+				kept_until(holder, prepare!(input))
+			},
 			send: |init| Wire.encode_with_handles(name, init, ForLookup),
 			fail: |error| encoded_answer(name, error, 1),
 		}
@@ -595,7 +611,12 @@ WorkerPreparation(init, state, error) :: {
 			receive: |bytes, handles| received(name, bytes, handles),
 			entry: {
 				name,
-				run!: |state, bytes, handles| answer_of(name, run!(state, held_input(name, bytes, handles))),
+				run!: |state, bytes, handles| {
+					is_shared = can_share(handles)
+					input = held_input(name, bytes, handles)
+					holder = if (is_shared) [input] else []
+					kept_until(holder, answer_of(name, run!(state, input)))
+				},
 			},
 		}
 	}
@@ -646,6 +667,25 @@ held_input : Str, List(U8), List(WorkerRuntime.Handle) -> input where [input.Wir
 held_input = |name, bytes, handles| match Wire.decode_with_held(bytes, handles) {
 	Ok(input) => input
 	Err(_) => crash "contract: worker task \"${name}\" was sent bytes that are not its input type, or its encoder wrote a key twice"
+}
+
+## What an app's function made of a job's input, which `holder` held until then.
+## Nothing else holds an input, so a function that uses it twice would get a wrong
+## value. A stream can start from its input, so it is held until the stream ends.
+## The holder is a list, because its length is asked for here, after the function.
+# TODO(one-value-twice)
+kept_until : List(input), made -> made
+kept_until = |holder, made| if (holder.len() > 1) crash "internal: a job's input has more than one holder" else made
+
+## Whether a second holder of these handles changes nothing, as with a file. A
+## database must close when the job drops it.
+can_share : List(WorkerRuntime.Handle) -> Bool
+can_share = |handles| handles.all(|attachment| HandleWire.kind(HandleWire.held(attachment).handle) == FileInternal.kind)
+
+expect {
+	file = EngineHost.handle_from_box(Box.box(0x1010001.U64))
+	database = EngineHost.handle_from_box(Box.box(0x1540001.U64))
+	(can_share([]), can_share(HandleWire.on_page([file])), can_share(HandleWire.on_page([file, database]))) == (True, True, False)
 }
 
 ## A job's answer as its entry returns it: the tokens of the files it

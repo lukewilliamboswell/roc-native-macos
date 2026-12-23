@@ -497,9 +497,12 @@ own, as in `{ old: table, new: table.update_all(…) }`. To change a list or a d
 while you walk it, use `for` and write to a `var` that starts from it, or build a new
 one from an empty list.
 
-It shows most in a worker's job and in a value that a function has just made,
-because nothing else holds that value. `Dict.insert_all`, `List.concat` and the
-operations on sets are right with the same value twice.
+It shows most in a value that a function has just made, because nothing else holds
+that value. The input of a worker's job is safe, because the platform holds it while
+the job runs. It isn't safe when the input carries a database, which must close as
+soon as the job drops it. In such a job, use the `for` loop.
+`Dict.insert_all`, `List.concat` and the operations on sets are right with the same
+value twice.
 
 [#passed-local-function]
 === Give a helper the row, not a function

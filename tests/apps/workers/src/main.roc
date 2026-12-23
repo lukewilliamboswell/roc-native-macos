@@ -30,6 +30,10 @@ main =
 			saved.registration(),
 			inspect.registration(),
 			lines.registration([find.registration()]),
+			rewritten.registration(),
+			rewriting.registration(),
+			rewriting_later.registration(),
+			rewritten_once.registration([rewritten_again.registration()]),
 		])
 
 # ------------------------------------------------------------------ tasks
@@ -91,6 +95,47 @@ store_number! = |n| {
 	file.append!("saved".to_utf8())?
 	Files.store!("saved-${n.to_str()}", file.finish!()).map_ok(|_| n).map_err(|_| NotStored)
 }
+
+## Writes a list while it reads it. `[5, 5, 5, 5]` must become `[5, 9, 5, 100]`: each of
+## the four steps adds one to the second number. A step that reads the 100 which
+## another step wrote puts a 7 first.
+rewrite : List(U64) -> List(U64)
+rewrite = |list| list.fold(
+	list,
+	|state, value| {
+		steps = (state.get(1) ?? 0) + 1
+		if (value == 100) placed(state, 0, 7) else placed(placed(state, 3, 100), 1, steps)
+	},
+)
+
+placed : List(U64), U64, U64 -> List(U64)
+placed = |list, at, value| list.set(at, value) ?? crash "the list has no place ${at.to_str()}"
+
+## Each of these gives its input to a function that uses it twice: a job, a stream
+## that starts from its input, one whose updates look at it later, a preparation,
+## and a job over a prepared state.
+rewritten : Worker.Task(List(U64), Str, Worker.Never)
+rewritten = Worker.task({ name: "roc-native-macos.example/workers/rewritten", run!: |list| Ok(Str.inspect(rewrite(list))) })
+
+rewriting : Worker.StreamTask(List(U64), Str, Worker.Never)
+rewriting = Worker.stream({
+	name: "roc-native-macos.example/workers/rewriting",
+	run!: |list| Ok(Stream.custom(list, Ok(1), |held| if (held.is_empty()) Err(NoMore) else Ok((Ok(Str.inspect(rewrite(held))), [])))),
+})
+
+rewriting_later : Worker.StreamTask(List(U64), Str, Worker.Never)
+rewriting_later = Worker.stream({
+	name: "roc-native-macos.example/workers/rewriting-later",
+	run!: |list| Ok(Stream.custom(False, Ok(1), |sent| if (sent) Err(NoMore) else Ok((Ok(Str.inspect(rewrite(list))), True)))),
+})
+
+rewritten_once : Worker.Preparation(List(U64), List(U64), Worker.Never)
+rewritten_once = Worker.preparation({ name: "roc-native-macos.example/workers/rewritten-once", prepare!: |list| Ok(rewrite(list).map(|n| if (n > 7) 5 else n)) })
+
+rewritten_again = rewritten_once.task({
+	name: "roc-native-macos.example/workers/rewritten-once/again",
+	run!: |state, list| Ok("${Str.inspect(rewrite(state))}, ${Str.inspect(rewrite(list))}"),
+})
 
 ## What a job learns about a file: its size, its lines, its FNV-1a hash,
 ## and a report it wrote, a new file the page can read and save.
@@ -176,6 +221,11 @@ store = Engine.store(
 		posted: Engine.cell(0.U64),
 		answered: Engine.cell([]),
 		posts: Engine.outbox_cell({}),
+		rewrite_run: Engine.cell(0.U64),
+		rewritten: Engine.cell(""),
+		rewriting: Engine.cell(""),
+		rewriting_later: Engine.cell(""),
+		rewritten_again: Engine.cell(""),
 	}.Engine.Cells,
 )
 
@@ -214,6 +264,11 @@ cells : {
 	posted : Engine.Cell(_, U64),
 	answered : Engine.Cell(_, List(Str)),
 	posts : Engine.OutboxCell(_, [Sum(U64), Saved(U64)]),
+	rewrite_run : Engine.Cell(_, U64),
+	rewritten : Engine.Cell(_, Str),
+	rewriting : Engine.Cell(_, Str),
+	rewriting_later : Engine.Cell(_, Str),
+	rewritten_again : Engine.Cell(_, Str),
 }
 cells = store.cells()
 
@@ -312,8 +367,38 @@ march_page = ||
 				},
 				Engine.react(|_, res| marched(res)),
 			),
+			Ui.divider(),
+			rewrites(),
 		],
 	)
+
+## Jobs that write their input while they read it, and what each made of it.
+rewrites : () -> Elem(Engine.StoreRoot(_))
+rewrites = || {
+	run = cells.rewrite_run.signal()
+	five = |n| if (n == 0) [] else [[5.U64, 5, 5, 5]]
+	Ui.vstack(
+		{ spacing: 6, align: Fill },
+		[
+			Ui.button("Rewrite", { on_press: Engine.handle(|_| [cells.rewrite_run.update(|n| n + 1)]) }),
+			Ui.text(cells.rewritten.signal().map(|text| "Job: ${text}"), {}),
+			Ui.text(cells.rewriting.signal().map(|text| "Stream: ${text}"), {}),
+			Ui.text(cells.rewriting_later.signal().map(|text| "Later: ${text}"), {}),
+			Ui.text(cells.rewritten_again.signal().map(|text| "Prepared: ${text}"), {}),
+			Engine.watch_latest(run, |n| five(n).map(|list| rewritten.ask(list)), Engine.react(|_, res| [cells.rewritten.set(outcome(res))])),
+			Engine.watch_latest(run, |n| five(n).map(|list| rewriting.ask(list)), Engine.react(|_, res| [cells.rewriting.update(|text| sent_text(text, res))])),
+			Engine.watch_latest(run, |n| five(n).map(|list| rewriting_later.ask(list)), Engine.react(|_, res| [cells.rewriting_later.update(|text| sent_text(text, res))])),
+			Engine.watch_latest(run, |n| five(n).map(|list| rewritten_again.ask({ init: Value(list), input: list })), Engine.react(|_, res| [cells.rewritten_again.set(outcome(res))])),
+		],
+	)
+}
+
+sent_text : Str, Try(Worker.Frame(Str), Worker.StreamError(Worker.Never)) -> Str
+sent_text = |text, res| match res {
+	Ok(Updates(updates)) => text.concat(Str.join_with(updates, ", "))
+	Ok(Ended) => text
+	Err(_) => "No answer"
+}
 
 marched : Try(U64, Worker.Error(Worker.Never)) -> List(Engine.Write(_))
 marched = |res| [cells.march.set(NoMarch), cells.march_status.set(outcome(res.map_ok(|steps| "${steps.to_str()} steps")))]

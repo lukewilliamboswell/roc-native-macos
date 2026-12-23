@@ -1599,7 +1599,7 @@ is empty and then extended.
 
 - Name: `one-value-twice`
 - Seen with: 0.1.0
-- Marked in: `docs/lists.adoc`
+- Marked in: `docs/lists.adoc`, `platform/Worker.roc`
 - Upstream: none found with this program.
 
 In a build that is not specialized, a function that gets one value as two
@@ -1724,8 +1724,19 @@ for value in list {
 }
 ```
 
-A value in a worker's job may have no other holder either. So an app must not rely
-on a second holder.
+The input of a worker's job had no other holder either. A job, a stream that starts
+from its input, a preparation and a job over a prepared state each got [7, 5, 5, 100]
+from the same fold. The platform now holds the input while the job runs. It doesn't
+when the input carries a database, because that must close with its last holder. So a
+job with such an input must still use each value once, as the loop above does, and an
+app must not rely on a second holder.
+
+The spec `rewrite` of the fixture app `workers` has these cases, with a step that
+also counts how often it ran. With Roc 0.1.0, in dev and in `speed --specialize=no`,
+those four were wrong before and are right now. A stream whose updates read an input
+that its function holds, and a prepared state, were right before too. The body of a
+job, run alone in the same two builds on a list beside a database, was still wrong.
+Not measured: a size build.
 
 Nothing can protect a function of the app that gets one value twice, or a fold
 over a plain list or dictionary. The marked section of the manual tells authors
@@ -1775,7 +1786,8 @@ one cell more, which adds 1,312 bytes to each number:
 | `newest-adopted` | 12,072 | 15,144 |
 
 When all four tests pass with the new compiler, remove the records from the two
-folds, `kept_until` from the engine and the section from the manual. Keep the gate and the tests.
+folds, `kept_until` from the engine and, with `can_share`, from `platform/Worker.roc`,
+and the section from the manual. Keep the gate, the spec and the tests.
 
 ## An unspecialized build frees a tree that is still used
 
