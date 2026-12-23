@@ -5,7 +5,7 @@ kind: feature
 size: L
 depends_on: ["Let a worker job wait without holding a pool slot", "Stop a worker job that never allocates or calls the host", "Build the Zig worker runtime on zio into libhost.a", "Validate logs of real host runs against the Quint models"]
 needs_roc_signals_release: no
-touches: [host/zig/src/preempt.zig (new), host/zig/src/preempt_test.c (new), host/zig/src/stop.zig, host/zig/src/timers.zig, host/zig/src/wait.zig, host/zig/src/coro.zig, host/zig/src/test.c, host/zig/include/zl.h, host/workers/WorkerThread.swift, host/workers/WorkerSchedule.swift, models/worker_preempt.qnt (new), models/worker_pool.qnt, host/tests/, scripts/build.roc, bench/app/, host/observe/, observatory/queries/, tests/apps/workers/, examples/checksum/, docs/architecture-services.adoc, docs/checking.adoc, docs/services.adoc]
+touches: [host/zig/src/preempt.zig (new), host/zig/src/preempt_test.c (new), tests/switch/ (new), host/zig/src/stop.zig, host/zig/src/timers.zig, host/zig/src/wait.zig, host/zig/src/coro.zig, host/zig/src/test.c, host/zig/include/zl.h, host/workers/WorkerThread.swift, host/workers/WorkerSchedule.swift, models/worker_preempt.qnt (new), models/worker_pool.qnt, host/tests/, scripts/build.roc, bench/app/, host/observe/, observatory/queries/, tests/apps/workers/, examples/checksum/, docs/architecture-services.adoc, docs/checking.adoc, docs/services.adoc]
 ---
 
 Once this lands, jobs that only compute share the executors with every
@@ -18,7 +18,8 @@ ran at all. Windows shares its worker threads with 10 ms slices
 A second spike built preemption in its bench host on one arm64 Mac. Every woken
 job ran within about a slice, and the computing jobs finished as many rounds as
 before. That spike left a frame of the kernel on the job's stack. This plan does
-not. The first step below has been built, and its test passes on arm64 with C jobs.
+not. The first two steps below have been built. Their tests pass on arm64, with C jobs
+and with Roc's.
 The rest of the design has been reviewed and has not been built.
 
 There is no author-facing API (`Worker.TaskProps` is unchanged).
@@ -197,11 +198,12 @@ Each step decides whether the next one is worth taking.
    registers and the vector state, a switch to another thread, a stop while away, a
    stack with too little room, a signal in host code, stops at any point of the switch,
    and a trap that is not the switch's.
-2. **Real Roc code, interrupted and continued**, on arm64, in a dev build and in a
-   speed build. The answer, the job's allocations and its bytes are the same as
+2. **Real Roc code, interrupted and continued**, on arm64, in `tests/switch`. Built. It
+   runs in a dev build and in one to ship (`--opt=speed --specialize=no`). The answer, the job's allocations and its bytes are the same as
    without a preemption, for a job that computes and for one that allocates in a tight
-   loop. If Roc keeps a word below the red zone, this design is wrong, and it shows
-   here.
+   loop. A million switches in each build changed nothing. Lost vectors and a lost
+   register are caught. A red zone of nothing is not, so Roc's code in these jobs keeps
+   no word there that it needs. The C jobs of step 1 hold that rule.
 3. **Thread-local storage.** A job can go on on another thread, and code that took the
    address of a thread-local before the switch would use the old thread's. Look at the
    compiled output of our own apps for any reference to one, in Roc's code and its

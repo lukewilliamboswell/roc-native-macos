@@ -41,6 +41,13 @@ ZigBuild := [].{
 	bench! : Build.HostTarget => Try({}, Str)
 	bench! = |target| run!(target, Plain, ["bench"])
 
+	## The host of the Roc jobs in `tests/switch`.
+	switch_host! : Build.HostTarget => Try(Str, Str)
+	switch_host! = |target| {
+		run!(target, Plain, ["switch-host"])?
+		Ok("${Build.zig_dir(target, Plain)}/lib/libzl-switch-host.a")
+	}
+
 	## A runtime built apart from every other, to compare two hosts.
 	private! : Build.HostTarget, Str => Try(Str, Str)
 	private! = |target, dir| {

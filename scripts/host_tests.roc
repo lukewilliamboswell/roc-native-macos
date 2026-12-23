@@ -118,6 +118,7 @@ run! = |args| {
 		# Run the C interface stress and panic tests once, in the plain pass.
 		$outcomes = $outcomes.concat([
 			{ name: "Zig tests", result: ran(ZigBuild.test!(target)) },
+			{ name: "switches of Roc's code", result: ran(check_switches!(target)) },
 			{ name: "imports", result: ran(check_imports!(target)) },
 			{ name: "refused code", result: ran(check_concurrency!(target, diagnostics)) },
 		])
@@ -183,6 +184,31 @@ expect {
 	built == [Built, NotBuilt("It broke."), NotBuilt("Another build failed before this one began.")]
 }
 expect report([{ name: "a", result: Failed("One case.") }, { name: "b", result: Passed }, { name: "c", result: DidNotRun("No build.") }]) == Err("not everything passed.\na: failed. One case.\nb: passed\nc: did not run. No build.")
+
+## Interrupt real Roc code in the middle of its instructions, as a preemption
+## does, in a build for development and in one to ship. The host's code gets the
+## section that it has in an app, so that only Roc's is interrupted.
+check_switches! : Build.HostTarget => Try({}, Str)
+check_switches! = |target| {
+	if target.roc != "arm64mac" {
+		return Ok({})
+	}
+	library = ZigBuild.switch_host!(target)?
+	bytes = Path.read_bytes!(Path.utf8(library)) ? |_| "Could not read ${library}."
+	host = Build.host_section(bytes)?
+	inputs = "tests/switch/targets/${target.roc}"
+	Path.create_all!(Path.utf8(inputs)) ? |_| "Could not create ${inputs}."
+	Path.write_bytes!(Path.utf8("${inputs}/libhost.a"), host.bytes) ? |_| "Could not write ${inputs}/libhost.a."
+	builds = [("dev", []), ("speed", ["--specialize=no"])].map(
+		|(opt, more)| {
+			program = "${Build.zig_dir(target, Plain)}/switch-${opt}"
+			build = Jobs.step("roc", ["build", "--opt=${opt}"].concat(more).concat(["--output=${program}", "tests/switch/main.roc"]))
+			{ name: "Roc's code, ${opt}", steps: [build, Jobs.step(program, [])] }
+		},
+	)
+	# Each run wants the cores for itself.
+	Jobs.check(Jobs.run!(1, builds)?)
+}
 
 ## Every interface is on disk by now, as in any build after the first. Check
 ## that a module still finds only the modules it sees, with the options of the

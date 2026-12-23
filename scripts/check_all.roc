@@ -481,7 +481,7 @@ pins! = || {
 		}
 	}
 	var $roots = []
-	for path in tracked!(["examples", Repo.fixture_apps, Repo.matrix_fixtures, "tests/star", "bench"])?.keep_if(|path| path.ends_with(".roc")) {
+	for path in tracked!(["examples", Repo.fixture_apps, Repo.matrix_fixtures, "tests/star", "tests/switch", "bench"])?.keep_if(|path| path.ends_with(".roc")) {
 		$roots = $roots.append({ path, source: Path.read_utf8!(Path.utf8(path))? })
 	}
 	$problems = $problems.concat(
@@ -521,7 +521,7 @@ pins! = || {
 
 fmt! : Bool => Try(List(Str), _)
 fmt! = |colour| {
-	sources = tracked!(["platform", "glue", "examples", "bench", "cli", "tests/star", "tests/tool", Repo.fixture_apps, Repo.matrix_fixtures])?.keep_if(|path| path.ends_with(".roc"))
+	sources = tracked!(["platform", "glue", "examples", "bench", "cli", "tests/star", "tests/switch", "tests/tool", Repo.fixture_apps, Repo.matrix_fixtures])?.keep_if(|path| path.ends_with(".roc"))
 	var $checked = []
 	for path in sources {
 		match Repo.fmt_skip(path) {

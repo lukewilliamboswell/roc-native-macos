@@ -125,6 +125,27 @@ pub fn build(b: *std.Build) void {
     switches.root_module.addIncludePath(b.path("include"));
     switches.root_module.addCSourceFile(.{ .file = b.path("src/preempt_test.c"), .flags = &.{ "-Wall", "-Wextra", "-Werror" } });
     switches.root_module.linkLibrary(opened);
+    // The host of the jobs in tests/switch, which are Roc's. scripts/host_tests.roc
+    // builds and runs them.
+    const switch_host = b.addLibrary(.{
+        .name = "zl-switch-host",
+        .linkage = .static,
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/preempt_test.zig"),
+            .target = target,
+            .optimize = optimize,
+            .strip = true,
+            .link_libc = true,
+            .imports = &.{
+                .{ .name = "coro", .module = coro },
+                .{ .name = "zl_header", .module = header.createModule() },
+            },
+        }),
+    });
+    switch_host.bundle_compiler_rt = false;
+    switch_host.root_module.addIncludePath(b.path("include"));
+    switch_host.root_module.addCSourceFile(.{ .file = b.path("src/preempt_roc.c"), .flags = &.{ "-Wall", "-Wextra", "-Werror" } });
+    b.step("switch-host", "Build the host of the Roc jobs in tests/switch").dependOn(&b.addInstallArtifact(switch_host, .{}).step);
     // Its jobs are in the assembly of arm64. Neither sanitizer follows the switch.
     if (target.result.cpu.arch == .aarch64 and !sanitize_thread) {
         b.step("switches", "Build the test of a job's switch").dependOn(&b.addInstallArtifact(switches, .{}).step);
