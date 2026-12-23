@@ -86,18 +86,19 @@ Node : { depth : U64, name : Str, slot : Str, title : Str, key : Str, checked : 
 node : U64, Str -> Node
 node = |depth, name| { depth, name, slot: "", title: "", key: "", checked: "", identity: "", icon: "", enabled: "", style: "", display: "", listener: "" }
 
+## A builder sends no word for a prop that is the usual one, so it is empty here.
 expected : Input -> List(Node)
 expected = |sample| {
 	items = sample.items.fold(
 		[],
 		|nodes, { title, style }| {
-			action = { ..node(2, "ui-menu-item"), title, enabled: "true", icon: "none", listener: "select" }
+			action = { ..node(2, "ui-menu-item"), title, listener: "select" }
 			menu = { ..node(2, "ui-menu"), title }
 			added = match style % 7 {
 				0 => [action]
 				1 => [{ ..action, key: "pa----P1:n" }]
-				2 => [{ ..action, checked: "true", icon: "", listener: "change" }]
-				3 => [{ ..action, checked: "false", icon: "", listener: "change", key: "pa-----3:F12" }]
+				2 => [{ ..action, checked: "true", listener: "change" }]
+				3 => [{ ..action, checked: "false", listener: "change", key: "pa-----3:F12" }]
 				4 => [node(2, "ui-menu-separator")]
 				5 => [menu, node(3, "ui-menu-separator")]
 				_ => [menu, { ..node(3, "ui-menu"), title: "Inner" }, { ..node(4, "ui-menu"), title: "Deep" }, { ..action, depth: 5 }]
@@ -151,12 +152,12 @@ toolbar_preserved = |sample| {
 		return Bool.False
 	}
 	(_, batch, _) = (ProgramCore.driver(Engine.program(|| Ui.toolbar({ style, display }, sample.items.map_with_index(toolbar_element)))).init)([])
-	var $wanted = [{ ..node(0, "ui-toolbar"), style: style_word, display: display_word }]
+	var $wanted = [{ ..node(0, "ui-toolbar"), style: if (style == Automatic) "" else style_word, display: if (display == Standard) "" else display_word }]
 	var $index = 0.U64
 	for item in sample.items {
 		identity = "${$index.to_str()}:${item.title}"
 		title = item.title
-		enabled = if (item.style % 8 < 4) "true" else "false"
+		enabled = if (item.style % 8 < 4) "" else "false"
 		command = { ..node(1, "ui-toolbar-item"), identity, title, enabled, icon: "symbol:plus", listener: "select" }
 		added = match item.style % 4 {
 			0 => [command]

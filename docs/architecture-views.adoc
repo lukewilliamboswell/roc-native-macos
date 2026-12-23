@@ -468,10 +468,16 @@ stateDiagram-v2
 [#looks]
 == Looks
 
-A static `Ui.text` sends its style, colour and overflow. Its other
-attributes can be absent when the host already supplies their defaults.
-An `_s` builder tracks the whole props signal, including a return to
-a default. The engine writes each attribute only when its word changes.
+A builder leaves out an attribute whose word is the usual one, and the host then
+takes that word itself. The record `usual` in `Ui.roc` holds these words, which
+are the defaults of xref:ui.adoc#props[the props]. An attribute that follows a
+signal is always sent, because it can become the usual word again; a constant
+counts as a fixed value. An `_s` builder works its props out once a write and sends
+the attributes that changed.
+
+`ElementKindTests.usualWords` draws each kind of view with a usual word and without
+the attribute, and fails if they differ. The spec `usual-props` of
+`tests/apps/builders` compares whole views in the same way.
 The words come from one pure
 function per type in `Ui.roc`, each with `expect`s. The host parses each
 value into its AppKit setting; a word outside the grammar is a fatal error.

@@ -143,7 +143,7 @@ extension WindowHost {
             return ("\(name) \(Host.quote(n.attrs["text"] ?? ""))", named)
         }
         if n.name == "ui-labeled", let label = children.first?.view as? NSTextField {
-            return ("labeled \(Host.quote(label.stringValue)) :placement \(n.attrs["placement"] ?? "")",
+            return ("labeled \(Host.quote(label.stringValue)) :placement \(n.attrs["placement"] ?? "leading")",
                     children.dropFirst().map(DumpItem.node))
         }
         if n.name == "ui-form-row" || n.name == "ui-status-bar" { return (name, named) }

@@ -36,6 +36,8 @@ main = Engine.program_store(
 		"visible-labels" => visible_labels()
 		"fixed-children" => fixed_children()
 		"flow" => flow_gallery()
+		"usual-props" => usual_props()
+		"unlike-rows" => unlike_rows()
 		"announcements" => announcements()
 		"color-wells" => color_wells()
 		"number-controls" => number_controls()
@@ -1159,6 +1161,80 @@ fixed_children = || {
 		],
 	)
 }
+
+## The same views twice: with their usual props, which a builder doesn't send, and
+## with signals that vary and give the same props, which are always sent.
+usual_props : () -> Elem(Engine.StoreRoot(_))
+usual_props = || {
+	varying = cells.grid_optional.signal()
+	Ui.vstack(
+		{},
+		[
+			Ui.checkbox("Send every prop", { checked: varying, on_change: Engine.handle(|on| [cells.grid_optional.set(on)]) }),
+			Ui.text_s("Large when sent", varying.map(|on| if (on) { size: Fixed(24) } else {})),
+			Engine.when(varying, || usual_samples(Bool.True), || usual_samples(Bool.False)),
+		],
+	)
+}
+
+given : Bool, a -> Signal(Engine.StoreRoot(_), a)
+given = |varying, value| if (varying) cells.presses.signal().map(|_| value) else Engine.const(value)
+
+usual_samples : Bool -> Elem(Engine.StoreRoot(_))
+usual_samples = |varying| {
+	enabled = given(varying, Bool.True)
+	Ui.group_box(
+		{ title: "Samples" },
+		Ui.vstack_s(
+			given(varying, {}),
+			[
+				Ui.text_s("Plain text", given(varying, {})),
+				Ui.hstack_s(
+					given(varying, {}),
+					[
+						Ui.image_s("star.fill", given(varying, {})),
+						Ui.asset_image_s("mark.png", given(varying, { description: Decorative, width: Fixed(40), height: Fixed(40) })),
+						Ui.box_s(given(varying, {}), Ui.text("In a box", {})),
+					],
+				),
+				Ui.button("Press", { enabled, on_press: Engine.handle(|_| []) }),
+				Ui.link("Follow", { enabled, on_press: Engine.handle(|_| []) }),
+				Ui.checkbox("Check", { enabled, checked: Engine.const(Bool.False), on_change: Engine.handle(|_| []) }),
+				Ui.toggle_switch("Switch", { enabled, checked: Engine.const(Bool.False), on_change: Engine.handle(|_| []) }),
+				Ui.text_field("", { enabled, label: "Field", on_input: Engine.handle(|_| []) }),
+				Ui.search_field("", { enabled, label: "Search", on_input: Engine.handle(|_| []) }),
+				Ui.dropdown("One", { enabled, label: "Choice", choices: Ui.choices(["One", "Two"]), on_change: Engine.handle(|_| []) }),
+				Ui.slider(Engine.const(3), { enabled, label: "Slider", range: { min: 0, max: 10 }, on_input: Engine.handle(|_| []) }),
+				Ui.stepper(Engine.const(3), { enabled, label: "Stepper", range: { min: 0, max: 10 }, on_change: Engine.handle(|_| []) }),
+				Ui.date_picker(cells.picked_date.signal(), { enabled, label: "Date", min: given(varying, NoLimit), max: given(varying, NoLimit), on_change: Engine.handle(|_| []) }),
+			],
+		),
+	)
+}
+
+## Every second row has a large text and a wide box. A row that scrolls into sight
+## can use the views of a row that left, and must show none of its props.
+unlike_rows : () -> Elem(Engine.StoreRoot(_))
+unlike_rows = ||
+	Ui.list(
+		{ label: "Unlike rows", height: Fixed(176) },
+		Engine.each(
+			Engine.const(Engine.Rows.distinct((0.U64).until(200).collect(), |id| id.to_str())),
+			|row| {
+				name = row.item().map(|id| "Row ${id.to_str()}")
+				Ui.row(
+					{ selected: Engine.const(Unselected), on_select: Engine.handle(|_| []) },
+					[
+						Engine.when(
+							row.item().map(|id| id % 2 == 0),
+							|| Ui.box({ padding: Zero, radius: 0, fill: Clear }, Ui.text(name, { size: Fixed(24), width: Fixed(200) })),
+							|| Ui.box({}, Ui.text(name, {})),
+						),
+					],
+				)
+			},
+		),
+	)
 
 ## Resizable flows keep their native controls and expose them in reading order.
 flow_gallery : () -> Elem(Engine.StoreRoot(_))

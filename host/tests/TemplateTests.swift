@@ -51,7 +51,9 @@ enum TemplateTests {
         }
         try AlertTests.withHost { host in
             let list = parent == "ui-list"
-            host.apply([0] + AlertTests.elem("ui-vstack", 1, in: 0) + AlertTests.elem(parent, 10, in: 1))
+            host.apply([0] + AlertTests.elem("ui-vstack", 1, in: 0) + AlertTests.elem(parent, 10, in: 1)
+                       // Without a height the list shows no row by itself.
+                       + (list ? AlertTests.attr("opening-height", "0", at: 10) : []))
             func name(_ word: String) -> [UInt8] {
                 var bytes: [UInt8] = [0]
                 Wire.putStr(&bytes, "")

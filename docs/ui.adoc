@@ -325,6 +325,7 @@ offer extra context. An empty string clears the help.
 Engine.when(busy, || Ui.text("Working", {}), || Ui.empty())
 ----
 
+[#props]
 == Props
 
 Where the table lists `frame`, the props include `width : Length ?? Auto`,

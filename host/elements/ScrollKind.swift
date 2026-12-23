@@ -12,6 +12,7 @@ final class ScrollBox: Box {
     /// The content, which is also what scrolls.
     let stack = Stack(.vertical)
     var document: Stack { stack }
+    override class var usualOpeningHeight: Double { 240 }
     var openingWidth = 320.0 { didSet { if openingWidth != oldValue { onRule?() } } }
     private(set) var axis: ScrollAxis = .vertical
     weak var focusOwner: WindowHost?
@@ -213,7 +214,7 @@ final class ScrollKind: ElementHandler, ElementKind {
         case "opening-width":
             box.openingWidth = Double(Host.points(value ?? "320", name))
         case "opening-height":
-            box.openingHeight = value.map { Double(Host.points($0, name)) } ?? 0
+            box.openingHeight = value.map { Double(Host.points($0, name)) } ?? ScrollBox.usualOpeningHeight
         default: return false
         }
         arrangeContent(n)

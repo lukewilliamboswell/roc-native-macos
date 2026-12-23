@@ -354,6 +354,8 @@ extension Host {
 final class DropZoneView: Surface {
     weak var host: Host?
     private var targeted = false { didSet { lookChanged() } }
+    override class var usualFill: NSColor { .clear }
+    override class var usualRadius: Double { 10 }
     override var usualBorder: Stroke { .dashed(.separatorColor, 1.5) }
     override var shownFill: NSColor { targeted ? NSColor.controlAccentColor.withAlphaComponent(0.08) : fill }
     override var shownBorder: Stroke { targeted ? .solid(.controlAccentColor, 2) : border }

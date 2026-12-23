@@ -45,7 +45,9 @@ private final class SubviewPlaces {
 @MainActor
 class Box: RoomScrollView {
     var settled = false { didSet { if settled != oldValue { onRule?() } } }
-    var openingHeight = 0.0 { didSet { if openingHeight != oldValue { onRule?() } } }
+    /// The opening height of an area that the app gives none.
+    class var usualOpeningHeight: Double { 320 }
+    lazy var openingHeight: Double = type(of: self).usualOpeningHeight { didSet { if openingHeight != oldValue { onRule?() } } }
     /// Runs when the area's own layout rule changes.
     var onRule: (() -> Void)?
 }

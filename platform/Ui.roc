@@ -414,15 +414,9 @@ Ui := [].{
 	vstack = |props, kids|
 		Engine.element(
 			"ui-vstack",
-			[
-				Engine.attr("spacing", props.spacing.to_str()),
-				Engine.attr("padding", insets_word(props.padding)),
-				Engine.attr("align", horizontal_align_word(props.align)),
-				Engine.attr("distribution", distribution_word(props.distribution)),
-				Engine.attr("width", length_word(props.width)),
-				Engine.attr("height", length_word(props.height)),
-				Engine.attr("squeeze", squeeze_word(props.squeeze)),
-			],
+			add_stack([], props.spacing, props.padding, props.distribution)
+				|> add_set("align", horizontal_align_word(props.align), usual.align_down)
+				|> add_frame({ width: props.width, height: props.height, squeeze: props.squeeze }),
 			kids,
 		)
 
@@ -430,13 +424,10 @@ Ui := [].{
 	## state. Spacing and padding are in points.
 	vstack_s : Signal(ctx, VStackProps), List(Elem(ctx)) -> Elem(ctx)
 	vstack_s = |props, kids|
-		Engine.element(
-			"ui-vstack",
-			[
-				EngineHost.attrs_s(props, stack_names, vstack_values),
-			],
-			kids,
-		)
+		match EngineHost.constant_value(props) {
+			Ok(fixed) => vstack(fixed, kids)
+			Err(Varies) => Engine.element("ui-vstack", [EngineHost.attrs_s(props, stack_names, vstack_values)], kids)
+		}
 
 	## A horizontal stack leaves 8 points between children by default, with no
 	## padding and children centred vertically.
@@ -452,19 +443,16 @@ Ui := [].{
 
 	## Lays children out leading to trailing with 8 points of spacing by default.
 	hstack : HStackProps, List(Elem(ctx)) -> Elem(ctx)
-	hstack = |props, kids| Engine.element("ui-hstack", horizontal_attrs(props, 0), kids)
+	hstack = |props, kids| Engine.element("ui-hstack", horizontal_attrs(props, []), kids)
 
 	## Like `hstack`, with spacing, padding, alignment and frame that can follow
 	## state. Spacing and padding are in points.
 	hstack_s : Signal(ctx, HStackProps), List(Elem(ctx)) -> Elem(ctx)
 	hstack_s = |props, kids|
-		Engine.element(
-			"ui-hstack",
-			[
-				EngineHost.attrs_s(props, stack_names, hstack_values),
-			],
-			kids,
-		)
+		match EngineHost.constant_value(props) {
+			Ok(fixed) => hstack(fixed, kids)
+			Err(Varies) => Engine.element("ui-hstack", [EngineHost.attrs_s(props, stack_names, hstack_values)], kids)
+		}
 
 	## Alignment of children along each wrapped line.
 	WrapAlign : [Leading, Center, Trailing]
@@ -486,13 +474,11 @@ Ui := [].{
 	wrap = |props, kids|
 		Engine.element(
 			"ui-wrap",
-			[
-				Engine.attr("spacing-x", props.spacing_x.to_str()),
-				Engine.attr("spacing-y", props.spacing_y.to_str()),
-				Engine.attr("padding", insets_word(props.padding)),
-				Engine.attr("align", ListWords.wrap_align_word(props.align)),
-				Engine.attr("width", length_word(props.width)),
-			],
+			add_set([], "spacing-x", props.spacing_x.to_str(), usual.spacing)
+				|> add_set("spacing-y", props.spacing_y.to_str(), usual.spacing)
+				|> add_set("padding", insets_word(props.padding), usual.padding)
+				|> add_set("align", ListWords.wrap_align_word(props.align), usual.align_down)
+				|> add_set("width", length_word(props.width), usual.length),
 			kids,
 		)
 
@@ -520,13 +506,11 @@ Ui := [].{
 		}
 		Engine.element(
 			"ui-grid",
-			[
-				Engine.attr("columns", columns),
-				Engine.attr("spacing-x", props.spacing_x.to_str()),
-				Engine.attr("spacing-y", props.spacing_y.to_str()),
-				Engine.attr("padding", insets_word(props.padding)),
-				Engine.attr("width", length_word(props.width)),
-			],
+			add_set([], "columns", columns, usual.grid_columns)
+				|> add_set("spacing-x", props.spacing_x.to_str(), usual.spacing)
+				|> add_set("spacing-y", props.spacing_y.to_str(), usual.spacing)
+				|> add_set("padding", insets_word(props.padding), usual.padding)
+				|> add_set("width", length_word(props.width), usual.length),
 			kids,
 		)
 	}
@@ -549,16 +533,9 @@ Ui := [].{
 	form = |props, kids|
 		Engine.element(
 			"ui-form",
-			[
-				Engine.attr("spacing", props.spacing.to_str()),
-				Engine.attr("padding", insets_word(props.padding)),
-				Engine.attr("align", horizontal_align_word(props.align)),
-				Engine.attr("distribution", "gravity"),
-				Engine.on("submit", props.on_submit),
-				Engine.attr("width", length_word(props.width)),
-				Engine.attr("height", length_word(props.height)),
-				Engine.attr("squeeze", squeeze_word(props.squeeze)),
-			],
+			add_stack([Engine.on("submit", props.on_submit)], props.spacing, props.padding, Gravity)
+				|> add_set("align", horizontal_align_word(props.align), usual.align_down)
+				|> add_frame({ width: props.width, height: props.height, squeeze: props.squeeze }),
 			kids,
 		)
 
@@ -585,13 +562,11 @@ Ui := [].{
 		columns = ListWords.columns_placement_word(props.columns) ?? crash "Ui.form_grid: columns must not be empty"
 		Engine.element(
 			"ui-form-grid",
-			[
-				Engine.attr("columns", columns),
-				Engine.attr("row-spacing", props.row_spacing.to_str()),
-				Engine.attr("column-spacing", props.column_spacing.to_str()),
-				Engine.attr("baseline", ListWords.baseline_word(props.baseline)),
-				Engine.attr("width", length_word(props.width)),
-			],
+			add_set([], "columns", columns, usual.form_columns)
+				|> add_set("row-spacing", props.row_spacing.to_str(), usual.spacing)
+				|> add_set("column-spacing", props.column_spacing.to_str(), usual.spacing)
+				|> add_set("baseline", ListWords.baseline_word(props.baseline), usual.baseline)
+				|> add_set("width", length_word(props.width), usual.length),
 			rows,
 		)
 	}
@@ -619,28 +594,21 @@ Ui := [].{
 	box = |props, content|
 		Engine.element(
 			"ui-box",
-			[
-				Engine.attr("fill", color_word(props.fill)),
-				Engine.attr("border", border_word(props.border)),
-				Engine.attr("radius", props.radius.to_str()),
-				Engine.attr("padding", insets_word(props.padding)),
-				Engine.attr("width", length_word(props.width)),
-				Engine.attr("height", length_word(props.height)),
-				Engine.attr("squeeze", squeeze_word(props.squeeze)),
-			],
+			add_set([], "fill", color_word(props.fill), usual.box_fill)
+				|> add_set("border", border_word(props.border), usual.border)
+				|> add_set("radius", props.radius.to_str(), usual.box_radius)
+				|> add_set("padding", insets_word(props.padding), usual.box_padding)
+				|> add_frame({ width: props.width, height: props.height, squeeze: props.squeeze }),
 			[content],
 		)
 
 	## Like `box`, with fill, border, corners and padding that can follow state.
 	box_s : Signal(ctx, BoxProps), Elem(ctx) -> Elem(ctx)
 	box_s = |props, content|
-		Engine.element(
-			"ui-box",
-			[
-				EngineHost.attrs_s(props, box_names, box_values),
-			],
-			[content],
-		)
+		match EngineHost.constant_value(props) {
+			Ok(fixed) => box(fixed, content)
+			Err(Varies) => Engine.element("ui-box", [EngineHost.attrs_s(props, box_names, box_values)], [content])
+		}
 
 	## A native group box with a title and space around its child.
 	GroupBoxProps(ctx) := {
@@ -657,13 +625,9 @@ Ui := [].{
 	group_box = |props, content|
 		Engine.element(
 			"ui-group-box",
-			[
-				Engine.attr_s("title", props.title),
-				Engine.attr("padding", insets_word(props.padding)),
-				Engine.attr("width", length_word(props.width)),
-				Engine.attr("height", length_word(props.height)),
-				Engine.attr("squeeze", squeeze_word(props.squeeze)),
-			],
+			[Engine.attr_s("title", props.title)]
+				|> add_set("padding", insets_word(props.padding), usual.box_padding)
+				|> add_frame({ width: props.width, height: props.height, squeeze: props.squeeze }),
 			[content],
 		)
 
@@ -702,17 +666,13 @@ Ui := [].{
 	## a distinct nonempty name. Specs ignore saved positions.
 	split : SplitProps(ctx), SplitPanes(ctx) -> Elem(ctx)
 	split = |props, panes| {
-		var $attrs = [
-			Engine.attr("axis", ListWords.split_axis_word(props.axis)),
-			Engine.attr("divider", ListWords.split_divider_word(props.divider)),
-			Engine.attr("opening-primary", props.opening_primary.to_str()),
-			Engine.attr("min-primary", props.min_primary.to_str()),
-			Engine.attr("min-secondary", props.min_secondary.to_str()),
-			Engine.attr_s("collapsed", props.collapsed.map(ListWords.split_collapse_word)),
-			Engine.attr("width", length_word(props.width)),
-			Engine.attr("height", length_word(props.height)),
-			Engine.attr("squeeze", squeeze_word(Standard)),
-		]
+		var $attrs = add_set([], "axis", ListWords.split_axis_word(props.axis), usual.split_axis)
+			|> add_set("divider", ListWords.split_divider_word(props.divider), usual.divider)
+			|> add_set("opening-primary", props.opening_primary.to_str(), usual.opening_primary)
+			|> add_set("min-primary", props.min_primary.to_str(), usual.min_primary)
+			|> add_set("min-secondary", props.min_secondary.to_str(), usual.min_secondary)
+			|> add_set_s("collapsed", props.collapsed.map(ListWords.split_collapse_word), usual.collapse)
+			|> add_frame({ width: props.width, height: props.height, squeeze: Standard })
 		match props.remember {
 			Forget => {}
 			Remember("") => crash "Ui.split: remember name must not be empty"
@@ -761,16 +721,11 @@ Ui := [].{
 	scroll = |props, content|
 		Engine.element(
 			"ui-scroll",
-			[
-				Engine.attr("axis", ListWords.scroll_axis_word(props.axis)),
-				Engine.attr("opening-width", props.opening_width.to_str()),
-				Engine.attr("opening-height", props.opening_height.to_str()),
-				Engine.attr("spacing", props.spacing.to_str()),
-				Engine.attr("padding", insets_word(props.padding)),
-				Engine.attr("width", length_word(props.width)),
-				Engine.attr("height", length_word(props.height)),
-				Engine.attr("squeeze", squeeze_word(Standard)),
-			],
+			add_stack([], props.spacing, props.padding, Gravity)
+				|> add_set("axis", ListWords.scroll_axis_word(props.axis), usual.scroll_axis)
+				|> add_set("opening-width", props.opening_width.to_str(), usual.scroll_width)
+				|> add_set("opening-height", props.opening_height.to_str(), usual.scroll_height)
+				|> add_frame({ width: props.width, height: props.height, squeeze: Standard }),
 			[content],
 		)
 
@@ -933,16 +888,13 @@ Ui := [].{
 					"ui-list",
 					[
 						Engine.attr_s("label", props.label.lift().map(label_attr_word)),
-						Engine.attr("opening-height", props.opening_height.to_str()),
-						Engine.attr_s("filter", props.filter.lift()),
 						Engine.attr("selection", mode),
 						Engine.attr_s("window-start", row_window.signal().map(|w| w.start.to_str())),
 						Engine.on("window", row_window.set_value(|_, asked| ListWords.window_of(asked) ?? crash "Ui.table_list: the host asked for the window \"${asked}\", not \"start count\"")),
-						Engine.attr_s("sort", props.sort.lift().map(ListWords.sort_word)),
-						Engine.attr("width", length_word(props.width)),
-						Engine.attr("height", length_word(props.height)),
-						Engine.attr("squeeze", squeeze_word(Standard)),
 					]
+						|> add_set_s("filter", props.filter.lift(), usual.filter)
+						|> add_set_s("sort", props.sort.lift().map(ListWords.sort_word), usual.sort)
+						|> add_opening(props.opening_height, props.width, props.height)
 						|> add_list_appearance(props.columns, props.column_order, props.remember, props.style, props.stripes, props.section_headers)
 						|> add_sort_handler(
 							match props.on_sort {
@@ -1046,11 +998,15 @@ Ui := [].{
 		Engine.element(
 			"ui-row",
 			add_handler(
-				horizontal_attrs({ spacing: props.spacing, padding: props.padding, align: props.align, distribution: Gravity, width: Fill, height: Auto, squeeze: Standard }, 4)
-					.append(Engine.attr_s("kind", props.kind.map(ListWords.row_kind_word)))
-					.append(Engine.attr_s("selected", props.selected.map(ListWords.selected_word)))
-					.append(Engine.on("select", props.on_select.from_payload_by(Engine.const({}), |_, word|
-						ListWords.parse_select_change(word) ?? crash "Ui.row: unknown selection change ${Str.inspect(word)}"))),
+				horizontal_attrs(
+					{ spacing: props.spacing, padding: props.padding, align: props.align, distribution: Gravity, width: Fill, height: Auto, squeeze: Standard },
+					[
+						Engine.attr_s("selected", props.selected.map(ListWords.selected_word)),
+						Engine.on("select", props.on_select.from_payload_by(Engine.const({}), |_, word|
+							ListWords.parse_select_change(word) ?? crash "Ui.row: unknown selection change ${Str.inspect(word)}")),
+					],
+				)
+					|> add_set_s("kind", props.kind.map(ListWords.row_kind_word), usual.row_kind),
 				"activate",
 				props.on_activate,
 			),
@@ -1073,8 +1029,8 @@ Ui := [].{
 	## A row of a `table_list`, with its children laid out as in `row`.
 	table_row : TableRowProps(ctx), List(Elem(ctx)) -> TableRow(ctx)
 	table_row = |props, kids| {
-		attrs: horizontal_attrs({ spacing: props.spacing, padding: props.padding, align: props.align, distribution: Gravity, width: Fill, height: Auto, squeeze: Standard }, 2)
-			.append(Engine.attr_s("kind", props.kind.map(ListWords.row_kind_word))),
+		attrs: horizontal_attrs({ spacing: props.spacing, padding: props.padding, align: props.align, distribution: Gravity, width: Fill, height: Auto, squeeze: Standard }, List.with_capacity(3))
+			|> add_set_s("kind", props.kind.map(ListWords.row_kind_word), usual.row_kind),
 		kids,
 	}
 
@@ -1103,13 +1059,17 @@ Ui := [].{
 		Engine.element(
 			"ui-outline-row",
 			add_handler(
-				horizontal_attrs({ spacing: 8, padding: Zero, align: Center, distribution: Gravity, width: Fill, height: Auto, squeeze: Standard }, 6)
-					.append(Engine.attr_s("depth", props.depth.map(|n| n.to_str())))
-					.append(Engine.attr_s("disclosure", props.disclosure.map(ListWords.disclosure_word)))
-					.append(Engine.attr_s("selected", props.selected.map(ListWords.selected_word)))
-					.append(Engine.on("select", props.on_select))
-					.append(Engine.on("disclose", props.on_disclose.from_payload_by(Engine.const({}), |_, word|
-						ListWords.parse_disclose(word) ?? crash "Ui.outline_row: unknown disclosure request ${Str.inspect(word)}"))),
+				horizontal_attrs(
+					{ spacing: 8, padding: Zero, align: Center, distribution: Gravity, width: Fill, height: Auto, squeeze: Standard },
+					[
+						Engine.attr_s("depth", props.depth.map(|n| n.to_str())),
+						Engine.attr_s("disclosure", props.disclosure.map(ListWords.disclosure_word)),
+						Engine.attr_s("selected", props.selected.map(ListWords.selected_word)),
+						Engine.on("select", props.on_select),
+						Engine.on("disclose", props.on_disclose.from_payload_by(Engine.const({}), |_, word|
+							ListWords.parse_disclose(word) ?? crash "Ui.outline_row: unknown disclosure request ${Str.inspect(word)}")),
+					],
+				),
 				"activate",
 				props.on_activate,
 			),
@@ -1134,13 +1094,8 @@ Ui := [].{
 	outline = |props, rows|
 		Engine.element(
 			"ui-outline",
-			[
-				Engine.attr_s("label", props.label.map(label_attr_word)),
-				Engine.attr("opening-height", props.opening_height.to_str()),
-				Engine.attr("width", length_word(props.width)),
-				Engine.attr("height", length_word(props.height)),
-				Engine.attr("squeeze", squeeze_word(Standard)),
-			]
+			[Engine.attr_s("label", props.label.map(label_attr_word))]
+				|> add_opening(props.opening_height, props.width, props.height)
 				|> add_list_appearance(props.columns, Fixed, Forget, props.style, Plain, Auto)
 				|> add_handler("deselect", props.on_deselect),
 			[rows],
@@ -1183,7 +1138,7 @@ Ui := [].{
 	tiles = |props, items|
 		Engine.element(
 			"ui-tiles",
-			List.with_capacity(10)
+			List.with_capacity(5)
 				.append(Engine.attr_s("label", props.label.map(label_attr_word)))
 				|> add_tile_layout(props.tile_size, props.spacing, props.line_spacing, props.padding, props.opening_height, props.width, props.height)
 				|> add_handler("deselect", props.on_deselect),
@@ -1211,7 +1166,7 @@ Ui := [].{
 			|row_window|
 				Engine.element(
 					"ui-tiles",
-					List.with_capacity(12)
+					List.with_capacity(7)
 						.append(Engine.attr_s("label", props.label.lift().map(label_attr_word)))
 						.append(Engine.attr_s("window-start", row_window.signal().map(|w| w.start.to_str())))
 						.append(Engine.on("window", row_window.set_value(|_, asked| ListWords.window_of(asked) ?? crash "Ui.table_tiles: invalid window \"${asked}\"")))
@@ -1249,7 +1204,7 @@ Ui := [].{
 	## Text: `Ui.text("To-do", { style: Title1 })`. A literal is constant;
 	## `"${count} left"` or a mapped signal follows its value.
 	text : Signal(ctx, Str), TextProps -> Elem(ctx)
-	text = |content, props| Engine.element("ui-text", static_text_attrs(props, 0), [Engine.text_s(content)])
+	text = |content, props| Engine.element("ui-text", add_text_look([], props), [Engine.text_s(content)])
 
 	## Whether a label can be edited in place.
 	EditingMode : ListWords.EditingMode
@@ -1284,10 +1239,9 @@ Ui := [].{
 		}
 		Engine.element(
 			"ui-editable-text",
-			static_text_attrs(appearance, 3)
-				.append(Engine.attr_s("value", value))
-				.append(Engine.attr_s("editing", props.editing.map(ListWords.editing_mode_word)))
-				.append(Engine.on("commit", props.on_commit)),
+			[Engine.attr_s("value", value), Engine.on("commit", props.on_commit)]
+				|> add_set_s("editing", props.editing.map(ListWords.editing_mode_word), usual.editing)
+				|> add_text_look(appearance),
 			[],
 		)
 	}
@@ -1296,11 +1250,10 @@ Ui := [].{
 	## `Ui.text_s(total, over.map(|o| if (o) { color: Red } else {}))`.
 	text_s : Signal(ctx, Str), Signal(ctx, TextProps) -> Elem(ctx)
 	text_s = |content, props|
-		Engine.element(
-			"ui-text",
-			text_attrs(props),
-			[Engine.text_s(content)],
-		)
+		match EngineHost.constant_value(props) {
+			Ok(fixed) => text(content, fixed)
+			Err(Varies) => Engine.element("ui-text", [EngineHost.attrs_s(props, text_names, text_values)], [Engine.text_s(content)])
+		}
 
 	## Whether a status text is announced when it changes, and how urgently.
 	Announcement : [Quiet, Polite, Assertive]
@@ -1320,9 +1273,9 @@ Ui := [].{
 	status_text = |content, props|
 		Engine.element(
 			"ui-status-text",
-			static_text_attrs(props.text, 2)
-				.append(Engine.attr_s("text", content))
-				.append(Engine.attr("announcement", announcement_word(props.announcement))),
+			[Engine.attr_s("text", content)]
+				|> add_set("announcement", announcement_word(props.announcement), usual.announcement)
+				|> add_text_look(props.text),
 			[],
 		)
 
@@ -1393,15 +1346,14 @@ Ui := [].{
 			props.presentation.map(|state| state == Presented),
 			|| Engine.element(
 				"ui-alert",
-				[Engine.attr("style", UiWords.alert_style_word(props.style)), Engine.attr_s("detail", props.detail)],
+				add_set([], "style", UiWords.alert_style_word(props.style), usual.alert_style)
+					|> add_set_s("detail", props.detail, usual.detail),
 				[Engine.text_s(message)].concat(
 					buttons.map(
 						|answer| Engine.element(
 							"ui-alert-button",
-							[
-								Engine.attr("role", UiWords.alert_role_word(answer.role)),
-								Engine.on("click", answer.on_press.from_payload_by(Engine.const({}), |_, _| {})),
-							],
+							[Engine.on("click", answer.on_press.from_payload_by(Engine.const({}), |_, _| {}))]
+								|> add_set("role", UiWords.alert_role_word(answer.role), usual.role),
 							[Engine.text(answer.title)],
 						),
 					),
@@ -1477,17 +1429,9 @@ Ui := [].{
 	link = |title, props|
 		Engine.element(
 			"ui-link",
-			add_focus(
-				[
-					Engine.on_click(props.on_press),
-					Engine.attr_s("enabled", props.enabled.map(bool_word)),
-					Engine.attr("size", control_size_word(props.size)),
-					Engine.attr("width", length_word(props.width)),
-					Engine.attr("height", length_word(Auto)),
-					Engine.attr("squeeze", squeeze_word(props.squeeze)),
-				],
-				props.focus_name,
-			),
+			add_control([Engine.on_click(props.on_press)], props.enabled, props.size)
+				|> add_frame({ width: props.width, height: Auto, squeeze: props.squeeze })
+				|> add_focus(props.focus_name),
 			[Engine.text_s(title)],
 		)
 
@@ -1555,20 +1499,18 @@ Ui := [].{
 		labeled = { tag: "ui-text-field", label: props.label, placement: props.label_placement, frame: Framed({ width: props.width, height: props.height, squeeze: props.squeeze }), focus_name: props.focus_name }
 		wrap_labeled(
 			labeled,
-			control_attrs(labeled, 5)
+			control_attrs(labeled, 1)
 				.append(edited_text(value, props.on_input))
-				.append(Engine.attr("placeholder", props.placeholder))
-				.append(Engine.attr_s("enabled", props.enabled.map(bool_word)))
-				.append(
-					Engine.attr(
-						"bezel",
-						match props.bezel {
-							Square => "square"
-							Rounded => "rounded"
-						},
-					),
+				|> add_set("placeholder", props.placeholder, usual.placeholder)
+				|> add_set(
+					"bezel",
+					match props.bezel {
+						Square => "square"
+						Rounded => "rounded"
+					},
+					usual.field_bezel,
 				)
-				.append(Engine.attr("size", control_size_word(props.size))),
+				|> add_control(props.enabled, props.size),
 		)
 	}
 
@@ -1601,13 +1543,12 @@ Ui := [].{
 	token_field : Signal(ctx, List(Str)), TokenFieldProps(ctx) -> Elem(ctx)
 	token_field = |tokens, props| {
 		labeled = { tag: "ui-token-field", label: props.label, placement: props.label_placement, frame: Framed({ width: props.width, height: Auto, squeeze: props.squeeze }), focus_name: props.focus_name }
-		attrs = control_attrs(labeled, 7)
+		attrs = control_attrs(labeled, 2)
 			.append(Engine.attr_s("tokens", tokens.map(UiWords.token_lines)))
-			.append(Engine.attr("placeholder", props.placeholder))
-			.append(Engine.attr_s("enabled", props.enabled.map(bool_word)))
-			.append(Engine.attr("size", control_size_word(props.size)))
 			.append(Engine.on("change", props.on_change.from_payload_by(Engine.const({}), |_, word|
 				UiWords.parse_token_lines(word))))
+			|> add_set("placeholder", props.placeholder, usual.placeholder)
+			|> add_control(props.enabled, props.size)
 		wrap_labeled(
 			labeled,
 			match props.completions {
@@ -1654,7 +1595,7 @@ Ui := [].{
 		labeled = { tag: "ui-text-field", label: props.label, placement: props.label_placement, frame: Framed({ width: props.width, height: props.height, squeeze: props.squeeze }), focus_name: props.focus_name }
 		wrap_labeled(
 			labeled,
-			control_attrs(labeled, 7)
+			control_attrs(labeled, 3)
 				.append(
 					Engine.attr_edited({
 						name: "value",
@@ -1666,20 +1607,18 @@ Ui := [].{
 					}),
 				)
 				.append(Engine.attr_s("selection", state.map(|current| UiWords.text_range_word(current.selection))))
-				.append(Engine.attr("placeholder", props.placeholder))
-				.append(Engine.attr_s("enabled", props.enabled.map(bool_word)))
-				.append(
-					Engine.attr(
-						"bezel",
-						match props.bezel {
-							Square => "square"
-							Rounded => "rounded"
-						},
-					),
-				)
-				.append(Engine.attr("size", control_size_word(props.size)))
 				.append(Engine.on("select", props.on_select.from_payload_by(Engine.const({}), |_, word|
-					UiWords.parse_text_range(word) ?? crash "Ui.caret_field received a malformed selection from the host."))),
+					UiWords.parse_text_range(word) ?? crash "Ui.caret_field received a malformed selection from the host.")))
+				|> add_set("placeholder", props.placeholder, usual.placeholder)
+				|> add_set(
+					"bezel",
+					match props.bezel {
+						Square => "square"
+						Rounded => "rounded"
+					},
+					usual.field_bezel,
+				)
+				|> add_control(props.enabled, props.size),
 		)
 	}
 
@@ -1772,9 +1711,9 @@ Ui := [].{
 		labeled = { tag: "ui-text-area", label: props.label, placement: props.label_placement, frame: Framed({ width: props.width, height: props.height, squeeze: Standard }), focus_name: props.focus_name }
 		wrap_labeled(
 			labeled,
-			control_attrs(labeled, 2)
+			control_attrs(labeled, 1)
 				.append(edited_text(value, props.on_input))
-				.append(Engine.attr("design", design_word(props.design))),
+				|> add_set("design", design_word(props.design), usual.design),
 		)
 	}
 
@@ -1796,20 +1735,15 @@ Ui := [].{
 	checkbox = |title, props|
 		Engine.element(
 			"ui-checkbox",
-			add_focus(
-				[
-					Engine.attr_s("title", title),
-					Engine.attr_s("checked", props.checked.map(bool_word)),
-					Engine.attr_s("enabled", props.enabled.map(bool_word)),
-					Engine.attr("title-display", title_display_word(props.title_display)),
-					Engine.attr("size", control_size_word(props.size)),
-					Engine.on_checked(props.on_change),
-					Engine.attr("width", length_word(props.width)),
-					Engine.attr("height", length_word(Auto)),
-					Engine.attr("squeeze", squeeze_word(props.squeeze)),
-				],
-				props.focus_name,
-			),
+			[
+				Engine.attr_s("title", title),
+				Engine.attr_s("checked", props.checked.map(bool_word)),
+				Engine.on_checked(props.on_change),
+			]
+				|> add_control(props.enabled, props.size)
+				|> add_set("title-display", title_display_word(props.title_display), usual.title_display)
+				|> add_frame({ width: props.width, height: Auto, squeeze: props.squeeze })
+				|> add_focus(props.focus_name),
 			[],
 		)
 
@@ -1828,11 +1762,10 @@ Ui := [].{
 		labeled = { tag: "ui-switch", label: label, placement: props.label_placement, frame: NaturalFrame, focus_name: Unnamed }
 		wrap_labeled(
 			labeled,
-			control_attrs(labeled, 4)
+			control_attrs(labeled, 2)
 				.append(Engine.attr_s("checked", props.checked.map(bool_word)))
-				.append(Engine.attr_s("enabled", props.enabled.map(bool_word)))
-				.append(Engine.attr("size", control_size_word(props.size)))
-				.append(Engine.on_checked(props.on_change)),
+				.append(Engine.on_checked(props.on_change))
+				|> add_control(props.enabled, props.size),
 		)
 	}
 
@@ -1860,10 +1793,9 @@ Ui := [].{
 			[
 				Engine.attr_s("title", title),
 				Engine.attr_s("checked", props.state.map(UiWords.check_state_word)),
-				Engine.attr_s("enabled", props.enabled.map(bool_word)),
-				Engine.attr("size", control_size_word(props.size)),
 				Engine.on_checked(props.on_change),
-			],
+			]
+				|> add_control(props.enabled, props.size),
 			[],
 		)
 
@@ -1887,16 +1819,13 @@ Ui := [].{
 	disclosure = |props, content| {
 		triangle = Engine.element(
 			"ui-disclosure",
-			add_focus(
-				[
-					Engine.attr_s("label", props.title),
-					Engine.attr_s("checked", props.expanded.map(bool_word)),
-					Engine.attr_s("enabled", props.enabled.map(bool_word)),
-					Engine.attr("size", control_size_word(props.size)),
-					Engine.on_checked(props.on_toggle),
-				],
-				props.focus_name,
-			),
+			[
+				Engine.attr_s("label", props.title),
+				Engine.attr_s("checked", props.expanded.map(bool_word)),
+				Engine.on_checked(props.on_toggle),
+			]
+				|> add_control(props.enabled, props.size)
+				|> add_focus(props.focus_name),
 			[],
 		)
 		vstack(
@@ -1930,14 +1859,13 @@ Ui := [].{
 		labeled = { tag: "ui-slider", label: props.label, placement: props.label_placement, frame: Framed({ width: props.width, height: Auto, squeeze: props.squeeze }), focus_name: props.focus_name }
 		wrap_labeled(
 			labeled,
-			control_attrs(labeled, 6)
+			control_attrs(labeled, 4)
 				.append(Engine.attr("min", props.range.min.to_str()))
 				.append(Engine.attr("max", upper.to_str()))
 				.append(Engine.attr_s("value", value.map(|n| n.to_str())))
-				.append(Engine.attr_s("enabled", props.enabled.map(bool_word)))
-				.append(Engine.attr("size", control_size_word(props.size)))
 				.append(Engine.on("input", props.on_input.from_payload_by(Engine.const({}), |_, word|
-					UiWords.parse_whole_number(word) ?? crash "Ui.slider: host sent invalid whole number ${Str.inspect(word)}"))),
+					UiWords.parse_whole_number(word) ?? crash "Ui.slider: host sent invalid whole number ${Str.inspect(word)}")))
+				|> add_control(props.enabled, props.size),
 		)
 	}
 
@@ -1964,16 +1892,15 @@ Ui := [].{
 		labeled = { tag: "ui-stepper", label: props.label, placement: props.label_placement, frame: NaturalFrame, focus_name: Unnamed }
 		wrap_labeled(
 			labeled,
-			control_attrs(labeled, 8)
+			control_attrs(labeled, 4)
 				.append(Engine.attr("min", props.range.min.to_str()))
 				.append(Engine.attr("max", UiWords.range_max(props.range).to_str()))
-				.append(Engine.attr("step", UiWords.positive_step(props.step).to_str()))
-				.append(Engine.attr("ends", UiWords.stepper_ends_word(props.ends)))
 				.append(Engine.attr_s("value", value.map(|n| n.to_str())))
-				.append(Engine.attr_s("enabled", props.enabled.map(bool_word)))
-				.append(Engine.attr("size", control_size_word(props.size)))
 				.append(Engine.on("change", props.on_change.from_payload_by(Engine.const({}), |_, word|
-					UiWords.parse_whole_number(word) ?? crash "Ui.stepper: host sent invalid whole number ${Str.inspect(word)}"))),
+					UiWords.parse_whole_number(word) ?? crash "Ui.stepper: host sent invalid whole number ${Str.inspect(word)}")))
+				|> add_set("step", UiWords.positive_step(props.step).to_str(), usual.step)
+				|> add_set("ends", UiWords.stepper_ends_word(props.ends), usual.stepper_ends)
+				|> add_control(props.enabled, props.size),
 		)
 	}
 
@@ -2002,15 +1929,14 @@ Ui := [].{
 	level_indicator : Signal(ctx, I64), LevelIndicatorProps(ctx) -> Elem(ctx)
 	level_indicator = |value, props| {
 		labeled = { tag: "ui-level", label: props.label, placement: props.label_placement, frame: Framed({ width: props.width, height: Auto, squeeze: Standard }), focus_name: Unnamed }
-		attrs = control_attrs(labeled, 10)
+		attrs = control_attrs(labeled, 3)
 			.append(Engine.attr("min", props.range.min.to_str()))
 			.append(Engine.attr("max", UiWords.range_max(props.range).to_str()))
 			.append(Engine.attr_s("value", value.map(|n| n.to_str())))
-			.append(Engine.attr("style", UiWords.level_style_word(props.style)))
-			.append(Engine.attr("warning", UiWords.level_threshold_word(props.warning)))
-			.append(Engine.attr("critical", UiWords.level_threshold_word(props.critical)))
-			.append(Engine.attr_s("enabled", props.enabled.map(bool_word)))
-			.append(Engine.attr("size", control_size_word(props.size)))
+			|> add_set("style", UiWords.level_style_word(props.style), usual.level_style)
+			|> add_set("warning", UiWords.level_threshold_word(props.warning), usual.limit)
+			|> add_set("critical", UiWords.level_threshold_word(props.critical), usual.limit)
+			|> add_control(props.enabled, props.size)
 		wrap_labeled(
 			labeled,
 			match props.on_change {
@@ -2049,13 +1975,12 @@ Ui := [].{
 		labeled = { tag: "ui-color-well", label: props.label, placement: props.label_placement, frame: NaturalFrame, focus_name: Unnamed }
 		wrap_labeled(
 			labeled,
-			control_attrs(labeled, 5)
+			control_attrs(labeled, 2)
 				.append(Engine.attr_s("value", value.map(UiWords.hex6)))
-				.append(Engine.attr("style", style))
-				.append(Engine.attr_s("enabled", props.enabled.map(bool_word)))
-				.append(Engine.attr("size", control_size_word(props.size)))
 				.append(Engine.on("change", props.on_change.from_payload_by(Engine.const({}), |_, word|
-					UiWords.parse_hex6(word) ?? crash "Ui.color_well: host sent invalid sRGB colour ${Str.inspect(word)}"))),
+					UiWords.parse_hex6(word) ?? crash "Ui.color_well: host sent invalid sRGB colour ${Str.inspect(word)}")))
+				|> add_set("style", style, usual.well_style)
+				|> add_control(props.enabled, props.size),
 		)
 	}
 
@@ -2089,15 +2014,14 @@ Ui := [].{
 		labeled = { tag: "ui-date-picker", label: props.label, placement: props.label_placement, frame: NaturalFrame, focus_name: Unnamed }
 		wrap_labeled(
 			labeled,
-			control_attrs(labeled, 7)
+			control_attrs(labeled, 2)
 				.append(Engine.attr_s("value", value.map(GregorianDate.to_text)))
-				.append(Engine.attr_s("min", props.min.map(date_limit_word)))
-				.append(Engine.attr_s("max", props.max.map(date_limit_word)))
-				.append(Engine.attr("style", style))
-				.append(Engine.attr_s("enabled", props.enabled.map(bool_word)))
-				.append(Engine.attr("size", control_size_word(props.size)))
 				.append(Engine.on("change", props.on_change.from_payload_by(Engine.const({}), |_, word|
-					GregorianDate.parse(word) ?? crash "Ui.date_picker: host sent invalid date ${Str.inspect(word)}"))),
+					GregorianDate.parse(word) ?? crash "Ui.date_picker: host sent invalid date ${Str.inspect(word)}")))
+				|> add_set_s("min", props.min.map(date_limit_word), usual.limit)
+				|> add_set_s("max", props.max.map(date_limit_word), usual.limit)
+				|> add_set("style", style, usual.picker_style)
+				|> add_control(props.enabled, props.size),
 		)
 	}
 
@@ -2128,14 +2052,13 @@ Ui := [].{
 		labeled = { tag: "ui-time-picker", label: props.label, placement: props.label_placement, frame: NaturalFrame, focus_name: Unnamed }
 		wrap_labeled(
 			labeled,
-			control_attrs(labeled, 6)
+			control_attrs(labeled, 2)
 				.append(Engine.attr_s("value", value.map(ClockTime.to_text)))
-				.append(Engine.attr("style", style))
-				.append(Engine.attr("precision", precision))
-				.append(Engine.attr_s("enabled", props.enabled.map(bool_word)))
-				.append(Engine.attr("size", control_size_word(props.size)))
 				.append(Engine.on("change", props.on_change.from_payload_by(Engine.const({}), |_, word|
-					ClockTime.parse(word) ?? crash "Ui.time_picker: host sent invalid time ${Str.inspect(word)}"))),
+					ClockTime.parse(word) ?? crash "Ui.time_picker: host sent invalid time ${Str.inspect(word)}")))
+				|> add_set("style", style, usual.picker_style)
+				|> add_set("precision", precision, usual.precision)
+				|> add_control(props.enabled, props.size),
 		)
 	}
 
@@ -2198,7 +2121,7 @@ Ui := [].{
 		}
 		labeled = { tag: "ui-radio-group", label: props.label, placement: props.label_placement, frame: Framed({ width: Auto, height: Auto, squeeze: Standard }), focus_name: Unnamed }
 		attrs = choice_attrs("Ui.radio_group", labeled, selected, { choices: props.choices, on_change: props.on_change, enabled: props.enabled, size: props.size })
-		wrap_labeled(labeled, attrs.append(Engine.attr("direction", direction)))
+		wrap_labeled(labeled, attrs |> add_set("direction", direction, usual.direction))
 	}
 
 	## A segmented control above `page(key)`. Each possible selected key
@@ -2247,16 +2170,12 @@ Ui := [].{
 	image = |symbol, props|
 		Engine.element(
 			"ui-image",
-			[
-				Engine.attr("symbol", symbol),
-				Engine.attr("label", image_description_word(props.description)),
-				Engine.attr("color", color_word(props.color)),
-				Engine.attr("text-style", text_style_word(props.style)),
-				Engine.attr("scale", symbol_scale_word(props.scale)),
-				Engine.attr("width", length_word(props.width)),
-				Engine.attr("height", length_word(props.height)),
-				Engine.attr("squeeze", squeeze_word(props.squeeze)),
-			],
+			[Engine.attr("symbol", symbol)]
+				|> add_set("label", image_description_word(props.description), usual.description)
+				|> add_set("color", color_word(props.color), usual.color)
+				|> add_set("text-style", text_style_word(props.style), usual.text_style)
+				|> add_set("scale", symbol_scale_word(props.scale), usual.symbol_scale)
+				|> add_frame({ width: props.width, height: props.height, squeeze: props.squeeze }),
 			[],
 		)
 
@@ -2264,14 +2183,10 @@ Ui := [].{
 	## The symbol name stays fixed.
 	image_s : Str, Signal(ctx, ImageProps) -> Elem(ctx)
 	image_s = |symbol, props|
-		Engine.element(
-			"ui-image",
-			[
-				Engine.attr("symbol", symbol),
-				EngineHost.attrs_s(props, image_names, image_values),
-			],
-			[],
-		)
+		match EngineHost.constant_value(props) {
+			Ok(fixed) => image(symbol, fixed)
+			Err(Varies) => Engine.element("ui-image", [Engine.attr("symbol", symbol), EngineHost.attrs_s(props, image_names, image_values)], [])
+		}
 
 	## How an image fits a frame of another shape: `Fit` shows all of it,
 	## `Fill` covers the frame and crops what overflows, `Stretch` distorts
@@ -2299,14 +2214,10 @@ Ui := [].{
 	asset_image = |name, props|
 		Engine.element(
 			"ui-asset-image",
-			[
-				Engine.attr_s("asset", name),
-				Engine.attr("label", image_description_word(props.description)),
-				Engine.attr("scaling", image_scaling_word(props.scaling)),
-				Engine.attr("width", length_word(props.width)),
-				Engine.attr("height", length_word(props.height)),
-				Engine.attr("squeeze", squeeze_word(props.squeeze)),
-			],
+			[Engine.attr_s("asset", name)]
+				|> add_set("label", image_description_word(props.description), usual.description)
+				|> add_set("scaling", image_scaling_word(props.scaling), usual.scaling)
+				|> add_frame({ width: props.width, height: props.height, squeeze: props.squeeze }),
 			[],
 		)
 
@@ -2314,14 +2225,10 @@ Ui := [].{
 	## only one dimension is set, the other keeps the aspect ratio.
 	asset_image_s : Signal(ctx, Str), Signal(ctx, AssetImageProps) -> Elem(ctx)
 	asset_image_s = |name, props|
-		Engine.element(
-			"ui-asset-image",
-			[
-				Engine.attr_s("asset", name),
-				EngineHost.attrs_s(props, asset_image_names, asset_image_values),
-			],
-			[],
-		)
+		match EngineHost.constant_value(props) {
+			Ok(fixed) => asset_image(name, fixed)
+			Err(Varies) => Engine.element("ui-asset-image", [Engine.attr_s("asset", name), EngineHost.attrs_s(props, asset_image_names, asset_image_values)], [])
+		}
 
 	## A task at rest, working toward an unknown total, or counting completed units.
 	## A zero total draws as 0/1 and completed units stop at the total.
@@ -2373,9 +2280,9 @@ Ui := [].{
 		labeled = { tag: "ui-progress", label: props.label, placement: props.label_placement, frame: Framed({ width: props.width, height: Auto, squeeze: Standard }), focus_name: Unnamed }
 		wrap_labeled(
 			labeled,
-			control_attrs(labeled, 2)
+			control_attrs(labeled, 1)
 				.append(Engine.attr_s("progress", progress.map(UiWords.progress_word)))
-				.append(Engine.attr("size", control_size_word(props.size))),
+				|> add_set("size", control_size_word(props.size), usual.size),
 		)
 	}
 
@@ -2393,9 +2300,9 @@ Ui := [].{
 		labeled = { tag: "ui-spinner", label: props.label, placement: props.label_placement, frame: NaturalFrame, focus_name: Unnamed }
 		wrap_labeled(
 			labeled,
-			control_attrs(labeled, 2)
+			control_attrs(labeled, 1)
 				.append(Engine.attr_s("progress", progress.map(UiWords.progress_word)))
-				.append(Engine.attr("size", control_size_word(props.size))),
+				|> add_set("size", control_size_word(props.size), usual.size),
 		)
 	}
 
@@ -2477,10 +2384,10 @@ Ui := [].{
 			add_menu_key(
 				[
 					Engine.attr_s("title", title),
-					Engine.attr_s("enabled", props.enabled.map(bool_word)),
 					Engine.attr_s("checked", props.checked.map(bool_word)),
 					Engine.on("change", props.on_toggle.from_payload_by(Engine.const({}), |_, word| word == "true")),
-				],
+				]
+					|> add_set_s("enabled", props.enabled.map(bool_word), usual.enabled),
 				props.key,
 			),
 			[],
@@ -2549,10 +2456,8 @@ Ui := [].{
 	toolbar : ToolbarProps, List(Elem(ctx)) -> Elem(ctx)
 	toolbar = |props, items| Engine.element(
 		"ui-toolbar",
-		[
-			Engine.attr("style", UiWords.encode_toolbar_style(props.style)),
-			Engine.attr("display", UiWords.encode_toolbar_display(props.display)),
-		],
+		add_set([], "style", UiWords.encode_toolbar_style(props.style), usual.toolbar_style)
+			|> add_set("display", UiWords.encode_toolbar_display(props.display), usual.toolbar_display),
 		items,
 	)
 
@@ -2577,12 +2482,9 @@ Ui := [].{
 	toolbar_menu : Signal(ctx, Str), ToolbarMenuProps(ctx) -> Elem(ctx)
 	toolbar_menu = |title, props| Engine.element(
 		"ui-toolbar-menu",
-		[
-			Engine.attr("key", props.key),
-			Engine.attr_s("title", title),
-			Engine.attr("icon", icon_word(props.icon)),
-			Engine.attr_s("enabled", props.enabled.map(bool_word)),
-		],
+		[Engine.attr("key", props.key), Engine.attr_s("title", title)]
+			|> add_set("icon", icon_word(props.icon), usual.icon)
+			|> add_set_s("enabled", props.enabled.map(bool_word), usual.enabled),
 		[menu(title, props.items)],
 	)
 
@@ -2633,14 +2535,10 @@ Ui := [].{
 	drop_zone = |props, content|
 		Engine.element(
 			"ui-drop-zone",
-			[
-				Engine.attr("padding", insets_word(props.padding)),
-				Engine.attr("radius", props.radius.to_str()),
-				Engine.on_files(Drop, props.on_drop),
-				Engine.attr("width", length_word(props.width)),
-				Engine.attr("height", length_word(props.height)),
-				Engine.attr("squeeze", squeeze_word(Standard)),
-			],
+			[Engine.on_files(Drop, props.on_drop)]
+				|> add_set("padding", insets_word(props.padding), usual.drop_padding)
+				|> add_set("radius", props.radius.to_str(), usual.drop_radius)
+				|> add_frame({ width: props.width, height: props.height, squeeze: Standard }),
 			[content],
 		)
 
@@ -2695,9 +2593,9 @@ Ui := [].{
 			[
 				Engine.attr_s("presentation", props.presentation.map(popover_presentation_word)),
 				Engine.attr_s("label", props.label),
-				Engine.attr("edge", popover_edge_word(props.edge)),
 				Engine.on("dismiss", props.on_dismiss.from_payload_by(Engine.const({}), |_, _| {})),
-			],
+			]
+				|> add_set("edge", popover_edge_word(props.edge), usual.popover_edge),
 			[
 				Engine.element("ui-popover-anchor", [], [anchor]),
 				Engine.when(props.presentation.map(|state| state == Presented), props.content, || empty()),
@@ -2892,21 +2790,17 @@ Ui := [].{
 	## `Ui.surface(points.map(|ps| [Stroke(Polyline(ps), { color: Green, width: Value(2) })]), { description: Described({ label: Engine.const("Plot") }) })`.
 	surface : Signal(ctx, List(Mark)), SurfaceProps(ctx) -> Elem(ctx)
 	surface = |scene, props| {
-		var $attrs = [
-			Engine.attr_s("regions", props.regions.map(regions_text)),
-			Engine.attr_s("space", props.space.map(space_word)),
-			Engine.attr_s("background", props.background.map(color_word)),
-			Engine.attr_s("pacing", props.pacing.map(pacing_word)),
-			Engine.attr_s("trail", props.trail.map(trail_word)),
-			Engine.attr_s("reset", props.reset.map(|n| n.to_str())),
-			Engine.attr_s("shader-params", props.shader.map(shader_params_text)),
-			Engine.attr_s("shader-warp", props.shader.map(|s| shader_source(s, Warp))),
-			Engine.attr_s("shader-composite", props.shader.map(|s| shader_source(s, Composite))),
-			Engine.attr_s("scene", scene.map(scene_text)),
-			Engine.attr("width", length_word(props.width)),
-			Engine.attr("height", length_word(props.height)),
-			Engine.attr("squeeze", squeeze_word(props.squeeze)),
-		]
+		var $attrs = [Engine.attr_s("scene", scene.map(scene_text))]
+			|> add_set_s("regions", props.regions.map(regions_text), usual.regions)
+			|> add_set_s("space", props.space.map(space_word), usual.space)
+			|> add_set_s("background", props.background.map(color_word), usual.background)
+			|> add_set_s("pacing", props.pacing.map(pacing_word), usual.pacing)
+			|> add_set_s("trail", props.trail.map(trail_word), usual.trail)
+			|> add_set_s("reset", props.reset.map(|n| n.to_str()), usual.reset)
+			|> add_set_s("shader-params", props.shader.map(shader_params_text), usual.shader)
+			|> add_set_s("shader-warp", props.shader.map(|s| shader_source(s, Warp)), usual.shader)
+			|> add_set_s("shader-composite", props.shader.map(|s| shader_source(s, Composite)), usual.shader)
+			|> add_frame({ width: props.width, height: props.height, squeeze: props.squeeze })
 		match props.description {
 			Decorative => {
 				$attrs = $attrs.append(Engine.attr("label", ""))
@@ -2960,9 +2854,8 @@ Ui := [].{
 	overlay = |props, background, foreground|
 		Engine.element(
 			"ui-overlay",
-			[
-				Engine.attr("horizontal", horizontal_align_word(props.horizontal)),
-				Engine.attr(
+			add_set([], "horizontal", horizontal_align_word(props.horizontal), usual.overlay_across)
+				|> add_set(
 					"vertical",
 					match props.vertical {
 						Top => "top"
@@ -2970,12 +2863,10 @@ Ui := [].{
 						Bottom => "bottom"
 						Fill => "fill"
 					},
-				),
-				Engine.attr("padding", insets_word(props.padding)),
-				Engine.attr("width", length_word(props.width)),
-				Engine.attr("height", length_word(props.height)),
-				Engine.attr("squeeze", squeeze_word(props.squeeze)),
-			],
+					usual.overlay_down,
+				)
+				|> add_set("padding", insets_word(props.padding), usual.overlay_padding)
+				|> add_frame({ width: props.width, height: props.height, squeeze: props.squeeze }),
 			[background, foreground],
 		)
 
@@ -3024,7 +2915,7 @@ expect {
 		).init
 	)([])
 	wire = Str.from_utf8_lossy(commands)
-	wire.contains("leading") and wire.contains("fixed:300") and wire.contains("fixed:80")
+	wire.contains("fixed:300") and wire.contains("fixed:80")
 }
 
 ## An empty element mounts with the same command stream as an empty text node.
@@ -3090,58 +2981,31 @@ Frame : { width : Ui.Length, height : Ui.Length, squeeze : Ui.Squeeze }
 ## The look props every button shares.
 ButtonLook(ctx) : { enabled : Signal(ctx, Bool), bezel : Ui.Bezel, icon : Ui.Icon, title_display : Ui.TitleDisplay, size : Ui.ControlSize, width : Ui.Length, height : Ui.Length, squeeze : Ui.Squeeze, focus_name : Ui.FocusName(ctx) }
 
-## A static label keeps its look for its whole lifetime. Its style
-## establishes the font, and the host supplies the default traits. The list
-## has room for what is sent and for `more`.
-static_text_attrs : Ui.TextProps, U64 -> List(Engine.Attr(ctx))
-static_text_attrs = |p, more| {
-	one_if = |is_set| if (is_set) 1.U64 else 0
-	font_traits = one_if(p.size != Standard) + one_if(p.weight != Standard) + one_if(p.design != Proportional) + one_if(p.font != SystemFont)
-	placement = one_if(p.align != Natural) + one_if(p.width != Auto) + one_if(p.height != Auto) + one_if(p.squeeze != Standard)
-	var $attrs = List.with_capacity(3 + font_traits + placement + more).append(Engine.attr("text-style", text_style_word(p.style)))
-	if p.size != Standard {
-		$attrs = $attrs.append(Engine.attr("font-size", font_size_word(p.size)))
-	}
-	if p.weight != Standard {
-		$attrs = $attrs.append(Engine.attr("weight", weight_word(p.weight)))
-	}
-	if p.design != Proportional {
-		$attrs = $attrs.append(Engine.attr("design", design_word(p.design)))
-	}
-	$attrs = $attrs.append(Engine.attr("color", color_word(p.color))).append(Engine.attr("overflow", overflow_word(p.overflow)))
-	if p.align != Natural {
-		$attrs = $attrs.append(Engine.attr("text-align", text_align_word(p.align)))
-	}
-	match font_presence(p.font) {
-		Absent => {}
-		Present(word) => {
-			$attrs = $attrs.append(Engine.attr("font", word))
+## A label that keeps its look sends what differs from the usual look, after
+## `attrs`.
+add_text_look : List(Engine.Attr(ctx)), Ui.TextProps -> List(Engine.Attr(ctx))
+add_text_look = |attrs, p|
+	(
+		match font_presence(p.font) {
+			Absent => attrs
+			Present(word) => attrs.append(Engine.attr("font", word))
 		}
-	}
-	if p.width != Auto {
-		$attrs = $attrs.append(Engine.attr("width", length_word(p.width)))
-	}
-	if p.height != Auto {
-		$attrs = $attrs.append(Engine.attr("height", length_word(p.height)))
-	}
-	if p.squeeze != Standard {
-		$attrs = $attrs.append(Engine.attr("squeeze", squeeze_word(p.squeeze)))
-	}
-	$attrs
-}
+	)
+		|> add_set("text-style", text_style_word(p.style), usual.text_style)
+		|> add_set("font-size", font_size_word(p.size), usual.font_size)
+		|> add_set("weight", weight_word(p.weight), usual.weight)
+		|> add_set("design", design_word(p.design), usual.design)
+		|> add_set("color", color_word(p.color), usual.color)
+		|> add_set("overflow", overflow_word(p.overflow), usual.overflow)
+		|> add_set("text-align", text_align_word(p.align), usual.text_align)
+		|> add_frame({ width: p.width, height: p.height, squeeze: p.squeeze })
 
-## Ordinary list labels need only three look attributes. A customized
-## label keeps every requested change, including its frame.
+## A label with the usual look has no attribute, and every change that the app
+## asked for is sent.
 expect {
-	varied = Ui.TextProps.{ size: Fixed(16), weight: Bold, design: MonospacedDigits, align: Center, width: Fill, height: Fixed(22), squeeze: Yield }
-	static_text_attrs(Ui.TextProps.{}, 0).len() == 3 and static_text_attrs(varied, 0).len() == 10
+	varied = Ui.TextProps.{ style: Headline, size: Fixed(16), weight: Bold, design: MonospacedDigits, color: Red, overflow: Wrap, align: Center, width: Fill, height: Fixed(22), squeeze: Yield }
+	add_text_look([], Ui.TextProps.{}).is_empty() and add_text_look([], varied).len() == 10
 }
-
-text_attrs : Signal(ctx, Ui.TextProps) -> List(Engine.Attr(ctx))
-text_attrs = |props|
-	[
-		EngineHost.attrs_s(props, text_names, text_values),
-	]
 
 font_presence = |font| match font {
 	SystemFont => Absent
@@ -3272,13 +3136,122 @@ text_values = |p| [
 	Present(squeeze_word(p.squeeze)),
 ]
 
+## What the host takes for an attribute that a view doesn't have. Each is the
+## default of docs/ui.adoc, and the screen "Defaults" of tests/apps/builders
+## holds the host to it.
+usual = {
+	length: "auto",
+	squeeze: "standard",
+	spacing: "8",
+	padding: "0 0 0 0",
+	align_down: "leading",
+	align_across: "center",
+	distribution: "gravity",
+	grid_columns: "auto-fill:220",
+	form_columns: "trailing leading",
+	baseline: "first-baseline",
+	box_fill: "control-background",
+	border: "none",
+	box_radius: "8",
+	box_padding: "12 12 12 12",
+	drop_radius: "10",
+	drop_padding: "16 16 16 16",
+	overlay_across: "fill",
+	overlay_down: "bottom",
+	overlay_padding: "16 16 16 16",
+	split_axis: "side-by-side",
+	divider: "thin",
+	opening_primary: "260",
+	min_primary: "140",
+	min_secondary: "180",
+	collapse: "expanded",
+	scroll_axis: "vertical",
+	scroll_width: "320",
+	scroll_height: "240",
+	list_height: "320",
+	filter: "",
+	sort: "none",
+	row_kind: "item",
+	text_style: "body",
+	font_size: "standard",
+	weight: "standard",
+	design: "proportional",
+	color: "label",
+	overflow: "truncate-tail",
+	text_align: "natural",
+	editing: "editable",
+	announcement: "polite",
+	description: "",
+	symbol_scale: "medium",
+	scaling: "fit",
+	enabled: "true",
+	size: "regular",
+	role: "normal",
+	button_bezel: "push",
+	icon: "none",
+	title_display: "visible",
+	placeholder: "",
+	field_bezel: "square",
+	placement: "leading",
+	step: "1",
+	stepper_ends: "stops",
+	level_style: "continuous",
+	limit: "none",
+	well_style: "standard",
+	picker_style: "field-and-stepper",
+	precision: "minutes",
+	direction: "vertical",
+	toolbar_style: "automatic",
+	toolbar_display: "standard",
+	alert_style: "informational",
+	detail: "",
+	popover_edge: "below",
+	regions: "",
+	space: "points",
+	background: "clear",
+	pacing: "on-demand",
+	trail: "none",
+	reset: "0",
+	shader: "",
+}
+
+## Add an attribute unless its word is the usual one.
+add_set : List(Engine.Attr(ctx)), Engine.AttrName, Str, Str -> List(Engine.Attr(ctx))
+add_set = |attrs, name, word, usual_word| if (word == usual_word) attrs else attrs.append(Engine.attr(name, word))
+
+## The same for a word that can follow state. One that varies is always sent,
+## because it can become the usual word again.
+add_set_s : List(Engine.Attr(ctx)), Engine.AttrName, Signal(ctx, Str), Str -> List(Engine.Attr(ctx))
+add_set_s = |attrs, name, words, usual_word| match EngineHost.constant_value(words) {
+	Ok(word) => add_set(attrs, name, word, usual_word)
+	Err(Varies) => attrs.append(Engine.attr_s(name, words))
+}
+
+## Add what lays the children of a stack out, except how they align.
+add_stack : List(Engine.Attr(ctx)), U32, Ui.Insets, Ui.Distribution -> List(Engine.Attr(ctx))
+add_stack = |attrs, spacing, padding, distribution|
+	add_set(attrs, "spacing", spacing.to_str(), usual.spacing)
+		|> add_set("padding", insets_word(padding), usual.padding)
+		|> add_set("distribution", distribution_word(distribution), usual.distribution)
+
+## Add whether a control takes input, and its size.
+add_control : List(Engine.Attr(ctx)), Signal(ctx, Bool), Ui.ControlSize -> List(Engine.Attr(ctx))
+add_control = |attrs, enabled, size|
+	add_set_s(attrs, "enabled", enabled.map(bool_word), usual.enabled)
+		|> add_set("size", control_size_word(size), usual.size)
+
+## Add the frame of a list, an outline or tiles.
+add_opening : List(Engine.Attr(ctx)), U32, Ui.Length, Ui.Length -> List(Engine.Attr(ctx))
+add_opening = |attrs, opening_height, width, height|
+	add_set(attrs, "opening-height", opening_height.to_str(), usual.list_height)
+		|> add_frame({ width, height, squeeze: Standard })
+
 ## Add a frame whose lengths are fixed values.
 add_frame : List(Engine.Attr(ctx)), Frame -> List(Engine.Attr(ctx))
 add_frame = |attrs, frame|
-	attrs
-		.append(Engine.attr("width", length_word(frame.width)))
-		.append(Engine.attr("height", length_word(frame.height)))
-		.append(Engine.attr("squeeze", squeeze_word(frame.squeeze)))
+	add_set(attrs, "width", length_word(frame.width), usual.length)
+		|> add_set("height", length_word(frame.height), usual.length)
+		|> add_set("squeeze", squeeze_word(frame.squeeze), usual.squeeze)
 
 ## Controls with native sizes omit frame attributes when the label is hidden.
 LabelFrame : [NaturalFrame, Framed(Frame)]
@@ -3286,12 +3259,13 @@ LabelFrame : [NaturalFrame, Framed(Frame)]
 ## A control that can show its label beside it.
 Labeled(ctx) : { tag : Engine.Tag, label : Signal(ctx, Str), placement : Ui.LabelPlacement, frame : LabelFrame, focus_name : Ui.FocusName(ctx) }
 
-## The attributes that every labeled control starts with, with room for `more`.
-## A hidden label names the control, which keeps its own frame. Beside a
-## visible one the stack has the requested frame, and the control fills it.
+## The attributes that every labeled control starts with, with room for `more`
+## that are always sent. A hidden label names the control, which keeps its own
+## frame. Beside a visible one the stack has the requested frame, and the control
+## fills it.
 control_attrs : Labeled(ctx), U64 -> List(Engine.Attr(ctx))
 control_attrs = |labeled, more| {
-	named = add_focus(List.with_capacity(more + (if (labeled.placement == Hidden and labeled.frame == NaturalFrame) 2 else 5)), labeled.focus_name)
+	named = add_focus(List.with_capacity(more + 3), labeled.focus_name)
 	match labeled.placement {
 		Hidden => {
 			with_label = named.append(Engine.attr_s("label", labeled.label.map(Ui.label_attr_word)))
@@ -3323,7 +3297,7 @@ wrap_labeled = |labeled, attrs| {
 			}
 			Engine.element(
 				"ui-labeled",
-				add_frame(List.with_capacity(4).append(Engine.attr("placement", if (placement == Above) "above" else "leading")), frame),
+				add_set([], "placement", if (placement == Above) "above" else "leading", usual.placement) |> add_frame(frame),
 				[Ui.text(labeled.label.map(Ui.label_attr_word), {}), drawn],
 			)
 		}
@@ -3353,13 +3327,13 @@ expect {
 
 ## Visible placements put the text before the control and move its frame onto
 ## the wrapper. The constrained text area fills the wrapper on both axes.
-expect [(Above, "above"), (Leading, "leading")].all(
-	|(placement, word)| {
+expect [(Above, Bool.True), (Leading, Bool.False)].all(
+	|(placement, is_sent)| {
 		commands = sample_label_commands(placement)
 		match commands.split_on("ui-text-area") {
 			[wrapper, control] => {
 				wrapper.contains("ui-labeled")
-					and wrapper.contains(word)
+					and wrapper.contains("above") == is_sent
 					and wrapper.contains("fixed:280")
 					and wrapper.contains("fixed:100")
 					and wrapper.contains("Memo")
@@ -3475,36 +3449,25 @@ expect {
 	names.map_with_index(|_, index| refs.sublist({ start: index * 6, len: 2 })) == names.map(|_| [18, 1])
 }
 
-## The look of a horizontal stack or a row, with room for `more` attributes.
-horizontal_attrs : Ui.HStackProps, U64 -> List(Engine.Attr(ctx))
-horizontal_attrs = |props, more|
-	List.with_capacity(7 + more)
-		.append(Engine.attr("spacing", props.spacing.to_str()))
-		.append(Engine.attr("padding", insets_word(props.padding)))
-		.append(Engine.attr("align", vertical_align_word(props.align)))
-		.append(Engine.attr("distribution", distribution_word(props.distribution)))
-		.append(Engine.attr("width", length_word(props.width)))
-		.append(Engine.attr("height", length_word(props.height)))
-		.append(Engine.attr("squeeze", squeeze_word(props.squeeze)))
+## Add the look of a horizontal stack or a row to `attrs`.
+horizontal_attrs : Ui.HStackProps, List(Engine.Attr(ctx)) -> List(Engine.Attr(ctx))
+horizontal_attrs = |props, attrs|
+	add_stack(attrs, props.spacing, props.padding, props.distribution)
+		|> add_set("align", vertical_align_word(props.align), usual.align_across)
+		|> add_frame({ width: props.width, height: props.height, squeeze: props.squeeze })
 
 ## What every button sends, with its role and `own`, which says what it does.
 button_attrs : Str, Engine.Attr(ctx), ButtonLook(ctx) -> List(Engine.Attr(ctx))
 button_attrs = |role, own, props|
-	add_focus(
-		[
-			Engine.attr("role", role),
-			own,
-			Engine.attr_s("enabled", props.enabled.map(bool_word)),
-			Engine.attr("bezel", bezel_word(props.bezel)),
-			Engine.attr("icon", icon_word(props.icon)),
-			Engine.attr("title-display", title_display_word(props.title_display)),
-			Engine.attr("size", control_size_word(props.size)),
-			Engine.attr("width", length_word(props.width)),
-			Engine.attr("height", length_word(props.height)),
-			Engine.attr("squeeze", squeeze_word(props.squeeze)),
-		],
-		props.focus_name,
-	)
+	[own]
+		|> add_set("role", role, usual.role)
+		|> add_set_s("enabled", props.enabled.map(bool_word), usual.enabled)
+		|> add_set("bezel", bezel_word(props.bezel), usual.button_bezel)
+		|> add_set("icon", icon_word(props.icon), usual.icon)
+		|> add_set("title-display", title_display_word(props.title_display), usual.title_display)
+		|> add_set("size", control_size_word(props.size), usual.size)
+		|> add_frame({ width: props.width, height: props.height, squeeze: props.squeeze })
+		|> add_focus(props.focus_name)
 
 FieldLook(ctx) : { focus_name : Ui.FocusName(ctx), label : Signal(ctx, Str), label_placement : Ui.LabelPlacement, on_input : Handler(ctx), placeholder : Str, enabled : Signal(ctx, Bool), size : Ui.ControlSize, width : Ui.Length, squeeze : Ui.Squeeze }
 
@@ -3516,11 +3479,10 @@ edited_text = |value, on_input| Engine.attr_edited({ name: "value", value, event
 labelled_field : Engine.Tag, Signal(ctx, Str), FieldLook(ctx), [NoSuggestions, Suggesting(Signal(ctx, List(Str)))] -> Elem(ctx)
 labelled_field = |name, value, props, suggestions| {
 	labeled = { tag: name, label: props.label, placement: props.label_placement, frame: Framed({ width: props.width, height: Auto, squeeze: props.squeeze }), focus_name: props.focus_name }
-	attrs = control_attrs(labeled, 5)
+	attrs = control_attrs(labeled, 1)
 		.append(edited_text(value, props.on_input))
-		.append(Engine.attr("placeholder", props.placeholder))
-		.append(Engine.attr_s("enabled", props.enabled.map(bool_word)))
-		.append(Engine.attr("size", control_size_word(props.size)))
+		|> add_set("placeholder", props.placeholder, usual.placeholder)
+		|> add_control(props.enabled, props.size)
 	wrap_labeled(
 		labeled,
 		match suggestions {
@@ -3547,13 +3509,12 @@ ChoiceLook(ctx) : {
 choice_attrs : Str, Labeled(ctx), Signal(ctx, Str), ChoiceLook(ctx) -> List(Engine.Attr(ctx))
 choice_attrs = |builder, labeled, selected, props| {
 	items = props.choices
-	attrs = control_attrs(labeled, 6)
+	attrs = control_attrs(labeled, 3)
 	(if (items.is_empty()) attrs else attrs.append(Engine.attr("choices", UiWords.choice_labels_word(items))))
 		.append(Engine.attr_s("value", selected.map(|key| UiWords.choice_value_word(items, key))))
-		.append(Engine.attr_s("enabled", props.enabled.map(bool_word)))
-		.append(Engine.attr("size", control_size_word(props.size)))
 		.append(Engine.on("change", props.on_change.from_payload_by(Engine.const({}), |_, word|
 			UiWords.choice_key(items, word) ?? crash "${builder}: host sent invalid choice index ${Str.inspect(word)}")))
+		|> add_control(props.enabled, props.size)
 }
 
 bool_word : Bool -> Str
@@ -3582,14 +3543,13 @@ squeeze_word = |squeeze|
 ## Top, leading, bottom and trailing, in points.
 insets_word : Ui.Insets -> Str
 insets_word = |insets| {
-	edges : { top : U32, leading : U32, bottom : U32, trailing : U32 }
-	edges = match insets {
-		Zero => { top: 0, leading: 0, bottom: 0, trailing: 0 }
-		All(points) => { top: points, leading: points, bottom: points, trailing: points }
-		Axes({ horizontal, vertical }) => { top: vertical, leading: horizontal, bottom: vertical, trailing: horizontal }
-		Each(each) => { top: each.top, leading: each.leading, bottom: each.bottom, trailing: each.trailing }
+	word = |top, leading, bottom, trailing| Str.join_with([top.to_str(), leading.to_str(), bottom.to_str(), trailing.to_str()], " ")
+	match insets {
+		Zero => "0 0 0 0"
+		All(points) => word(points, points, points, points)
+		Axes({ horizontal, vertical }) => word(vertical, horizontal, vertical, horizontal)
+		Each({ top, leading, bottom, trailing }) => word(top, leading, bottom, trailing)
 	}
-	Str.join_with([edges.top, edges.leading, edges.bottom, edges.trailing].map(|n| n.to_str()), " ")
 }
 
 horizontal_align_word : Ui.HorizontalAlign -> Str
@@ -4150,7 +4110,7 @@ expect {
 	(_, mapped, _) = (ProgramCore.driver(Engine.program(|| Ui.text_s("Sample", Engine.const(props)))).init)([])
 	direct == mapped
 		and Str.from_utf8_lossy(direct).contains("regular\none.otf\nOne")
-		and static_text_attrs({ ..props, font: SystemFont }, 0).len() + 1 == static_text_attrs(props, 0).len()
+		and add_text_look([], { ..props, font: SystemFont }).len() + 1 == add_text_look([], props).len()
 }
 
 ## A builder and its `_s` form send the same attributes, here with every prop
@@ -4232,11 +4192,10 @@ add_tile_layout = |attrs, size, spacing, line_spacing, padding, opening_height, 
 	word = ListWords.tile_size_word(size) ?? crash "Ui.tiles: tile_size width and height must be at least 1"
 	attrs
 		.append(Engine.attr("tile-size", word))
-		.append(Engine.attr("spacing", spacing.to_str()))
-		.append(Engine.attr("line-spacing", line_spacing.to_str()))
-		.append(Engine.attr("padding", insets_word(padding)))
-		.append(Engine.attr("opening-height", opening_height.to_str()))
-		|> add_frame({ width, height, squeeze: Standard })
+		|> add_set("spacing", spacing.to_str(), usual.spacing)
+		|> add_set("line-spacing", line_spacing.to_str(), usual.spacing)
+		|> add_set("padding", insets_word(padding), usual.padding)
+		|> add_opening(opening_height, width, height)
 }
 
 ## Encode static list display options in either list builder context.
@@ -4302,14 +4261,11 @@ list_attrs : Ui.ListProps(ctx), Str -> List(Engine.Attr(ctx))
 list_attrs = |props, selection|
 	[
 		Engine.attr_s("label", props.label.map(Ui.label_attr_word)),
-		Engine.attr("opening-height", props.opening_height.to_str()),
-		Engine.attr_s("sort", props.sort.map(ListWords.sort_word)),
-		Engine.attr_s("filter", props.filter),
 		Engine.attr("selection", selection),
-		Engine.attr("width", length_word(props.width)),
-		Engine.attr("height", length_word(props.height)),
-		Engine.attr("squeeze", squeeze_word(Standard)),
 	]
+		|> add_set_s("filter", props.filter, usual.filter)
+		|> add_set_s("sort", props.sort.map(ListWords.sort_word), usual.sort)
+		|> add_opening(props.opening_height, props.width, props.height)
 		|> add_list_appearance(props.columns, props.column_order, props.remember, props.style, props.stripes, props.section_headers)
 		|> add_sort_handler(props.on_sort)
 		|> add_handler("deselect", props.on_deselect)
@@ -4419,11 +4375,11 @@ menu_slot = |slot, items| Engine.element("ui-menu", [Engine.attr("slot", slot)],
 command_attrs : Ui.Command(ctx), U64 -> List(Engine.Attr(ctx))
 	where [ctx.store : () -> Engine.Reach(ctx, st)]
 command_attrs = |command, more|
-	List.with_capacity(4 + more)
+	List.with_capacity(2 + more)
 		.append(Engine.attr_s("title", command.title))
-		.append(Engine.attr_s("enabled", command.enabled.map(bool_word)))
-		.append(Engine.attr("icon", icon_word(command.icon)))
 		.append(Engine.on("select", command.on_run))
+		|> add_set_s("enabled", command.enabled.map(bool_word), usual.enabled)
+		|> add_set("icon", icon_word(command.icon), usual.icon)
 
 add_menu_key : List(Engine.Attr(ctx)), Ui.KeyEquivalent -> List(Engine.Attr(ctx))
 	where [ctx.store : () -> Engine.Reach(ctx, st)]

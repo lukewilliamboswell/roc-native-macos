@@ -556,21 +556,28 @@ enum ListSelectionModelTests {
         _ actions: [(String, Int, Int)], deferredWindow: Bool = true, _ verify: (Run) throws -> Void
     ) throws {
         try AlertTests.withHost(deferredWindow: deferredWindow, nativeKeys: true) { host in
-            let run = try Run(host)
-            try run.perform("engineWindow", 0)
-            try run.perform("engineInsertRow", 0)
-            try run.perform("engineInsertRow", 1)
-            try run.perform("engineSetSelected", 0)
-            try run.perform("finish", 0)
-            try check(run.selected == 0 && run.events.isEmpty, "Mount did not display selection quietly.")
-            for (action, value, total) in actions { try run.perform(action, value, total) }
+            // The list shows rows from the start, and AppKit releases a row view
+            // only when a pool ends, as one does at each pass of the main loop.
+            let run = try autoreleasepool {
+                let run = try Run(host)
+                try run.perform("engineWindow", 0)
+                try run.perform("engineInsertRow", 0)
+                try run.perform("engineInsertRow", 1)
+                try run.perform("engineSetSelected", 0)
+                try run.perform("finish", 0)
+                try check(run.selected == 0 && run.events.isEmpty, "Mount did not display selection quietly.")
+                for (action, value, total) in actions { try run.perform(action, value, total) }
+                return run
+            }
             try verify(run)
         }
     }
 
     private static func selectedRowBecomesSection() throws {
         try witness([("engineMany", 0), ("userSelect", 0), ("engineSetKind", 0), ("finish", 0)]) { run in
-            try check(run.selected == -1 && run.box.rowModel.anchorRow == nil && run.events.isEmpty,
+            // The list also reports the rows in sight.
+            let asked = run.events.filter { $0.handler != 4 }
+            try check(run.selected == -1 && run.box.rowModel.anchorRow == nil && asked.isEmpty,
                       "Turning the selected row into a section did not silently clear its highlight and anchor.")
             let table = run.box.table
             try check(table.rowView(atRow: 0, makeIfNecessary: true)?.isGroupRowStyle == true

@@ -30,7 +30,7 @@ final class OutlineKind: ElementHandler, ElementKind {
         case "columns", "style":
             host.markChildren(n)
         case "opening-height":
-            box.openingHeight = value.map { Double(Host.points($0, name)) } ?? 0
+            box.openingHeight = value.map { Double(Host.points($0, name)) } ?? OutlineBox.usualOpeningHeight
         case "label":
             let label = value.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
             box.table.setAccessibilityLabel(label)

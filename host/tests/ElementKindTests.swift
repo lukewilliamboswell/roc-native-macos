@@ -48,6 +48,7 @@ enum ElementKindTests {
         }
         for fixture in fixtures {
             cases.append(Case("ElementKindTests.removedAttributes." + fixture.name, process: assets(for: fixture.name)) { try removedAttributesGoBack(fixture) })
+            cases.append(Case("ElementKindTests.usualWords." + fixture.name, process: assets(for: fixture.name)) { try usualWordsChangeNothing(fixture) })
         }
         for kind in SizedKind.allCases {
             cases.append(Case("ElementKindTests.reportsItsSize." + kind.rawValue, process: assets(for: kind.rawValue)) { try reportsItsSize(kind) })
@@ -78,6 +79,14 @@ enum ElementKindTests {
             let missing = emitted.subtracting(registered)
             try check(missing.isEmpty, "Unregistered Ui.roc names: \(missing.sorted()).")
         })
+        cases.append(Case("ElementKindTests.usualWordsHaveAFixture") {
+            var named: Set<String> = ["length", "squeeze"]
+            for fixture in fixtures {
+                for (name, _) in fixture.layout + fixture.paint + fixture.model { usualKey(fixture.name, name).map { _ = named.insert($0) } }
+            }
+            let keys = Set(try usualWords().keys)
+            try check(named == keys, "No fixture has the attribute of these usual words in Ui.roc, or Ui.roc has no such word: \(named.symmetricDifference(keys).sorted()).")
+        })
         cases.append(Case("ElementKindTests.sharedFrameAttributes") { try sharedFrameAttributes() })
         cases.append(Case("ElementKindTests.lateAppKitCallbacks") { try lateAppKitCallbacks() })
         cases.append(Case("ElementKindTests.unknownName", fatalMessage: "<ui-unregistered> is not a native element this host knows") {
@@ -96,6 +105,69 @@ enum ElementKindTests {
         let names = Set(code.matches(of: #/"(ui-[^"]*)"/#).map { String($0.1) })
         try check(!names.isEmpty, "Ui.roc names no element.")
         return names
+    }
+
+    /// The `usual` record of Ui.roc: the words that a builder doesn't send.
+    private static func usualWords() throws -> [String: String] {
+        let source = try String(contentsOf: checkout.appendingPathComponent("platform/Ui.roc"), encoding: .utf8)
+        let record = try require(source.firstMatch(of: #/\nusual = \{\n([^}]*)\}/#), "Ui.roc has no record of usual words.").1
+        let fields = record.matches(of: #/\t(\w+): "([^"]*)",\n/#).map { (String($0.1), String($0.2)) }
+        try check(fields.count == record.split(separator: "\n").count, "A usual word in Ui.roc is not a plain text.")
+        return Dictionary(uniqueKeysWithValues: fields)
+    }
+
+    /// The name in `usual` of what `element` takes without `attribute`, or nil if
+    /// Ui.roc always sends the attribute.
+    private static func usualKey(_ element: String, _ attribute: String) -> String? {
+        switch (element, attribute) {
+        case (_, "width"), (_, "height"): "length"
+        case ("ui-hstack", "align"), ("ui-row", "align"), ("ui-outline-row", "align"): "align_across"
+        case ("ui-vstack", "align"), ("ui-form", "align"), ("ui-wrap", "align"): "align_down"
+        case ("ui-tile", _), ("ui-sheet", _): nil
+        case ("ui-labeled", "placement"): "placement"
+        case ("ui-labeled", _): nil
+        case (_, "spacing-x"), (_, "spacing-y"), (_, "row-spacing"), (_, "column-spacing"), (_, "line-spacing"), (_, "spacing"): "spacing"
+        case ("ui-box", "padding"), ("ui-group-box", "padding"): "box_padding"
+        case ("ui-drop-zone", "padding"): "drop_padding"
+        case ("ui-overlay", "padding"): "overlay_padding"
+        case ("ui-overlay", "horizontal"): "overlay_across"
+        case ("ui-overlay", "vertical"): "overlay_down"
+        case ("ui-box", "fill"): "box_fill"
+        case ("ui-box", "radius"): "box_radius"
+        case ("ui-drop-zone", "radius"): "drop_radius"
+        case ("ui-drop-zone", _): nil
+        case ("ui-grid", "columns"): "grid_columns"
+        case ("ui-form-grid", "columns"): "form_columns"
+        case ("ui-split", "axis"): "split_axis"
+        case ("ui-split", "collapsed"): "collapse"
+        case ("ui-scroll", "axis"): "scroll_axis"
+        case ("ui-scroll", "opening-width"): "scroll_width"
+        case ("ui-scroll", "opening-height"): "scroll_height"
+        case (_, "opening-height"): "list_height"
+        case ("ui-row", "kind"): "row_kind"
+        case ("ui-image", "label"), ("ui-asset-image", "label"): "description"
+        case ("ui-image", "scale"): "symbol_scale"
+        case ("ui-button", "bezel"), ("ui-file-button", "bezel"): "button_bezel"
+        case ("ui-text-field", "bezel"): "field_bezel"
+        case ("ui-date-picker", "min"), ("ui-date-picker", "max"), ("ui-level", "warning"), ("ui-level", "critical"): "limit"
+        case ("ui-level", "style"): "level_style"
+        case ("ui-color-well", "style"): "well_style"
+        case ("ui-date-picker", "style"), ("ui-time-picker", "style"): "picker_style"
+        case ("ui-toolbar", "style"): "toolbar_style"
+        case ("ui-toolbar", "display"): "toolbar_display"
+        case ("ui-alert", "style"): "alert_style"
+        case ("ui-popover", "edge"): "popover_edge"
+        case ("ui-surface", "shader-warp"), ("ui-surface", "shader-composite"), ("ui-surface", "shader-params"): "shader"
+        case ("ui-surface", "background"): "background"
+        case ("ui-stepper", "ends"): "stepper_ends"
+        case (_, "text-style"), (_, "font-size"), (_, "text-align"), (_, "title-display"): attribute.replacing("-", with: "_")
+        case (_, "padding"), (_, "distribution"), (_, "squeeze"), (_, "baseline"), (_, "border"), (_, "divider"), (_, "filter"), (_, "sort"),
+             (_, "weight"), (_, "design"), (_, "color"), (_, "overflow"), (_, "editing"), (_, "announcement"), (_, "scaling"), (_, "enabled"),
+             (_, "size"), (_, "role"), (_, "icon"), (_, "placeholder"), (_, "step"), (_, "precision"), (_, "direction"), (_, "detail"),
+             (_, "regions"), (_, "space"), (_, "pacing"), (_, "trail"), (_, "reset"): attribute
+        case ("ui-split", "opening-primary"), ("ui-split", "min-primary"), ("ui-split", "min-secondary"): attribute.replacing("-", with: "_")
+        default: nil
+        }
     }
 
     private static func insert(_ host: Host, _ name: String, in parent: Node? = nil) -> Node {
@@ -361,6 +433,29 @@ enum ElementKindTests {
     /// Without one of its attributes, a view looks and measures as if it never
     /// had it. The others stay, because some show only together: a radius needs
     /// a fill.
+    /// Ui.roc leaves an attribute out when its word is the usual one, so a view
+    /// with that word and a view without the attribute look the same.
+    private static func usualWordsChangeNothing(_ fixture: Fixture) throws {
+        let usual = try usualWords()
+        let own = fixture.layout + fixture.paint + fixture.model
+        for name in own.map(\.0) + ["width", "height", "squeeze"] {
+            guard let word = usualKey(fixture.name, name).flatMap({ usual[$0] }) else { continue }
+            let others = own.filter { $0.0 != name }
+            try mounted(fixture, others + [(name, word)]) { sent in
+                try mounted(fixture, others) { absent in
+                    try same(sent, absent, "\(fixture.name) with \(name) \(Host.quote(word))", "without it")
+                }
+            }
+        }
+        // With no other attribute, nothing else sets the state that a view starts in.
+        guard own.contains(where: { $0.0 == "enabled" }) else { return }
+        try mounted(fixture, [("enabled", "true")]) { sent in
+            try mounted(fixture, []) { absent in
+                try same(sent, absent, "A new \(fixture.name) that is enabled", "one that is not told")
+            }
+        }
+    }
+
     private static func removedAttributesGoBack(_ fixture: Fixture) throws {
         // Ui.roc always sends these, and without one there is nothing to show.
         let always: Set<String> = switch fixture.name {
@@ -369,16 +464,34 @@ enum ElementKindTests {
         case "ui-list", "ui-tiles": ["window-start", "view-rows"]
         default: []
         }
-        let words = fixture.layout + fixture.paint
-        guard !words.isEmpty else { return }
-        @MainActor func made(without absent: String?, _ judge: (Host, Node, NSView) throws -> Void) throws {
-            let host = HostSplitTests.makeHost()
-            defer { host.stop() }
-            let node = insert(host, fixture.name, in: parent(of: fixture.name, in: host))
-            for (name, value) in words where name != absent { host.setAttr(node, name, value) }
-            if let view = node.view { try judge(host, node, view) }
+        // What a model reads is here too if Ui.roc can leave it out. A fixed frame
+        // would hide what another attribute does to the size.
+        let own = fixture.layout + fixture.paint + fixture.model.filter { usualKey(fixture.name, $0.0) != nil }
+        let frame: Words = [("width", "fixed:90"), ("height", "fixed:30"), ("squeeze", "resist")]
+        for (name, word) in own + frame where !always.contains(name) {
+            let words = own.filter { $0.0 != name } + [(name, word)]
+            // Each view is new and not drawn before, because AppKit moves some
+            // controls from what they drew to their new state in steps.
+            try mounted(fixture, words) { removed in
+                removed.place()
+                let buttons = shownButtons(in: removed.view)
+                removed.host.setAttr(removed.node, name, nil)
+                try mounted(fixture, Array(words.dropLast())) { never in
+                    try same(removed, never, "\(fixture.name) once \(name) is removed", "if it never had it")
+                }
+                // The comparison placed the view, so the button is up to date.
+                if removed.view is NSSearchField, name == "value" {
+                    try check(shownButtons(in: removed.view) == buttons - 1, "The button that clears a search is there with \(buttons) buttons before and \(shownButtons(in: removed.view)) after.")
+                }
+            }
         }
-        @MainActor func place(_ host: Host, _ node: Node, _ view: NSView) {
+    }
+
+    /// A view on its own in a host.
+    @MainActor private struct Mounted {
+        let host: Host, node: Node, view: NSView
+
+        func place() {
             host.layoutResized()
             // A trail shows what was drawn before, until a reset.
             if node.attrs["trail"] != nil { for word in ["2", "3"] { host.setAttr(node, "reset", word) } }
@@ -388,42 +501,41 @@ enum ElementKindTests {
             if let own, !own.takesWidth { view.frame.size.width = own.firmWidth ?? own.width }
             view.layoutSubtreeIfNeeded()
         }
-        @MainActor func look(_ host: Host, _ node: Node, _ view: NSView) -> (answers: [LayoutAnswer?], picture: Data?, words: [String]) {
-            place(host, node, view)
+
+        func look() -> (answers: [LayoutAnswer?], picture: Data?, words: [String]) {
+            place()
             let picture = view.bitmapImageRepForCachingDisplay(in: view.bounds)
             if let picture { view.cacheDisplay(in: view.bounds, to: picture) }
-            // A layer draws a box's radius, which the picture does not show.
-            // Two pictures of one slider or search field can differ: the thumb
+            // A layer draws a box's fill and radius, which the picture does not
+            // show. Two pictures of one slider or search field can differ: the thumb
             // is still on its way, and AppKit changes the shade of the magnifier.
             var control: String?
             if let slider = view as? NSSlider {
                 control = "\(slider.minValue) \(slider.doubleValue) \(slider.maxValue) \(slider.controlSize.rawValue) \(slider.isEnabled)"
             } else if let search = view as? NSSearchField {
                 control = "\(search.stringValue) \(search.placeholderString ?? "") \(search.isBezeled) \(search.bezelStyle.rawValue) "
-                    + "\(search.controlSize.rawValue) \(search.isEnabled), buttons shown \(shownButtons(in: search))"
+                    + "\(search.controlSize.rawValue) \(search.isEnabled), buttons shown \(ElementKindTests.shownButtons(in: search))"
             }
             return ([node.item?.measure(), node.item?.measure(300)], view.alphaValue > 0 && control == nil ? picture?.tiffRepresentation : nil,
-                    [view.accessibilityLabel() ?? "", (view as? Surface).map { "\($0.radius)" } ?? "", control ?? ""])
+                    [view.accessibilityLabel() ?? "", (view as? Surface).map { "\($0.radius) \($0.fill)" } ?? "", control ?? "", "\(view.isAccessibilityEnabled())"])
         }
-        for (name, _) in words where !always.contains(name) {
-            // Each view is new and not drawn before, because AppKit moves some
-            // controls from what they drew to their new state in steps.
-            try made(without: nil) { host, node, view in
-                place(host, node, view)
-                let buttons = shownButtons(in: view)
-                host.setAttr(node, name, nil)
-                let removed = look(host, node, view)
-                if view is NSSearchField, name == "value" {
-                    try check(shownButtons(in: view) == buttons - 1, "The button that clears a search is there with \(buttons) buttons before and \(shownButtons(in: view)) after.")
-                }
-                try made(without: name) { other, fresh, freshView in
-                    let never = look(other, fresh, freshView)
-                    try check(removed.answers == never.answers, "\(fixture.name) measures \(removed.answers) once \(name) is removed, and \(never.answers) if it never had it.")
-                    try check(removed.words == never.words, "\(fixture.name) says \(removed.words) once \(name) is removed, and \(never.words) if it never had it.")
-                    try check(removed.picture == never.picture, "\(fixture.name) looks different once \(name) is removed than if it never had it.")
-                }
-            }
-        }
+    }
+
+    private static func mounted(_ fixture: Fixture, _ words: Words, _ judge: (Mounted) throws -> Void) throws {
+        let host = HostSplitTests.makeHost()
+        defer { host.stop() }
+        let node = insert(host, fixture.name, in: parent(of: fixture.name, in: host))
+        // An element without a view, such as a Dock tile, has no size or look.
+        guard let view = node.view else { return }
+        for (name, value) in words { host.setAttr(node, name, value) }
+        try judge(Mounted(host: host, node: node, view: view))
+    }
+
+    private static func same(_ one: Mounted, _ other: Mounted, _ first: String, _ second: String) throws {
+        let (a, b) = (one.look(), other.look())
+        try check(a.answers == b.answers, "\(first) measures \(a.answers), and \(second) \(b.answers).")
+        try check(a.words == b.words, "\(first) says \(a.words), and \(second) \(b.words).")
+        try check(a.picture == b.picture, "\(first) looks different than \(second).")
     }
 
     private static func shownButtons(in view: NSView) -> Int {
@@ -572,7 +684,7 @@ enum ElementKindTests {
         },
         Fixture("list", ListBox.self,
                 layout: [("columns", "one"), ("column-order", "fixed"), ("remember", "forget"), ("style", "plain"),
-                         ("stripes", "striped"), ("section-headers", "scrolling"), ("opening-height", "91"),
+                         ("stripes", "striped"), ("section-headers", "scrolling"), ("opening-height", "91"), ("filter", "a"),
                          ("window-start", "0"), ("view-rows", "3")],
                 paint: [("label", "List"), ("selection", "many"), ("sort", "none")]) { host, node, view in
             host.refresh(node)

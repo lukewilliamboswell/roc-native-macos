@@ -35,6 +35,7 @@ final class RadioGroup: NSView, LayoutMeasuring {
         super.init(frame: frame)
         setAccessibilityElement(true)
         setAccessibilityRole(.radioGroup)
+        setAccessibilityEnabled(true)
     }
 
     required init?(coder: NSCoder) { fatalError("RadioGroup is created by the host.") }

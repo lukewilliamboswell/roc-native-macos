@@ -31,7 +31,7 @@ final class FileElementsKind: ElementHandler, ElementKind {
     }
 
     func layout(_ n: Node, _ item: LayoutItem) {
-        if n.view is DropZoneView { item.content = .container(LayoutFrameContainer(insets: LayoutInsets(n.attrs["padding"], usual: Host.boxPadding))) }
+        if let host, n.view is DropZoneView { item.content = .container(LayoutFrameContainer(insets: host.boxInsets(n))) }
     }
 
     func refresh(_ n: Node) {

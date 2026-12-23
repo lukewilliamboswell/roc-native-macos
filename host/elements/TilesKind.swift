@@ -30,7 +30,7 @@ final class TilesKind: ElementHandler, ElementKind {
         guard let box = n.view as? TilesBox else { return false }
         switch name {
         case "opening-height":
-            box.openingHeight = value.map { Double(Host.points($0, name)) } ?? 0
+            box.openingHeight = value.map { Double(Host.points($0, name)) } ?? TilesBox.usualOpeningHeight
         case "window-start":
             // A windowed list (`Ui.table_list`) and where its window starts.
             let text = value ?? ""

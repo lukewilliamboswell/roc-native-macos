@@ -31,7 +31,7 @@ final class ListKind: ElementHandler, ElementKind {
         case "columns", "column-order", "remember", "style", "stripes", "section-headers":
             host.markChildren(n)
         case "opening-height":
-            box.openingHeight = value.map { Double(Host.points($0, name)) } ?? 0
+            box.openingHeight = value.map { Double(Host.points($0, name)) } ?? ListBox.usualOpeningHeight
         case "window-start":
             // A windowed list (`Ui.table_list`) and where its window starts.
             let text = value ?? ""

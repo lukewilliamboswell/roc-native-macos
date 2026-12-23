@@ -6,7 +6,9 @@ import HostCore
 /// appearance, so a semantic or adaptive colour follows light and dark mode.
 @MainActor
 class Surface: NSView {
-    var fill: NSColor = .clear { didSet { needsDisplay = true } }
+    /// The fill when the app gives none.
+    class var usualFill: NSColor { .controlBackgroundColor }
+    lazy var fill: NSColor = type(of: self).usualFill { didSet { needsDisplay = true } }
     var border: Stroke = .none { didSet { lookChanged() } }
     /// The border when the app gives none.
     var usualBorder: Stroke { .none }
@@ -24,9 +26,9 @@ class Surface: NSView {
         needsDisplay = true
     }
 
-    /// The radius of a box or a drop zone that the app gives none.
-    static let usualRadius: Double = 8
-    var radius = Surface.usualRadius { didSet { needsDisplay = true } }
+    /// The radius when the app gives none.
+    class var usualRadius: Double { 8 }
+    lazy var radius: Double = type(of: self).usualRadius { didSet { needsDisplay = true } }
     private(set) var child: NSView?
 
     init() {
@@ -129,7 +131,10 @@ final class BoxKind: ElementHandler, ElementKind {
         return host.applyBox(surface, name, value)
     }
 
-    func layout(_ n: Node, _ item: LayoutItem) { item.content = .container(LayoutFrameContainer(insets: LayoutInsets(n.attrs["padding"], usual: Host.boxPadding))) }
+    func layout(_ n: Node, _ item: LayoutItem) {
+        guard let host else { return }
+        item.content = .container(LayoutFrameContainer(insets: host.boxInsets(n)))
+    }
 
     func refresh(_ n: Node) {
         guard let host else { return }
@@ -147,23 +152,25 @@ extension Host {
         item.hold(child.map { [$0.item] } ?? [])
     }
 
-    /// The padding of a box or a drop zone that the app gives none.
-    static let boxPadding = "12 12 12 12"
+    /// The padding that the app gives a box or a drop zone, or the usual one.
+    func boxInsets(_ n: Node) -> LayoutInsets {
+        LayoutInsets(n.attrs["padding"], usual: n.view is DropZoneView ? "16 16 16 16" : "12 12 12 12")
+    }
 
     func setPadding(_ n: Node) {
         guard let item = n.item else { return }
-        item.content = .container(LayoutFrameContainer(insets: LayoutInsets(n.attrs["padding"], usual: Self.boxPadding)))
+        item.content = .container(LayoutFrameContainer(insets: boxInsets(n)))
         sizeChanged(n)
     }
 
     func applyBox(_ surface: Surface, _ name: String, _ value: String?) -> Bool {
         switch name {
         case "fill":
-            surface.fill = Host.color(value ?? "clear")
+            surface.fill = value.map { Host.color($0) } ?? type(of: surface).usualFill
         case "border":
             surface.border = value.map { Host.stroke($0) } ?? surface.usualBorder
         case "radius":
-            surface.radius = value.map { Double(Host.points($0, name)) } ?? Surface.usualRadius
+            surface.radius = value.map { Double(Host.points($0, name)) } ?? type(of: surface).usualRadius
         case "padding":
             break  // The layout rule has it (`setPadding`).
         default: return false
