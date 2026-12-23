@@ -198,10 +198,14 @@ enum Menus {
         return others.lazy.compactMap { $0 as? NSObject }.first { $0.responds(to: action) }
     }
 
-    /// Whether AppKit would enable a standard item for that window. A sheet
-    /// cannot close, and a window of a fixed size has no full screen.
+    /// Whether AppKit would enable a standard item for that window if a person
+    /// pressed its key there. A sheet cannot close, and a window of a fixed
+    /// size has no full screen. The app is in front when it gets a key, so an
+    /// app with a Dock icon can always hide and quit. AppKit's answer would be
+    /// about this moment, when the app may be hidden or behind another.
     static func isAvailable(_ item: NSMenuItem, in window: NSWindow?) -> Bool {
         guard let target = target(of: item, in: window) else { return false }
+        if target === NSApp, isStanding(item), NSApp.activationPolicy() == .regular { return true }
         let object = target as AnyObject
         return object.validateMenuItem?(item) ?? object.validateUserInterfaceItem?(item) ?? true
     }

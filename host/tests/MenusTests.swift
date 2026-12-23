@@ -469,6 +469,11 @@ enum MenusTests {
         try expect([], "The same shortcut with another key")
         host.apply([0] + AlertTests.attr("keymap-down", "pa----P1:h", at: 1))
         try expect([hide], "The first key again")
+        app.refusesHide = true
+        host.apply([0] + AlertTests.attr("keymap-down", "pa----P1:j", at: 1))
+        host.apply([0] + AlertTests.attr("keymap-down", "pa----P1:h", at: 1))
+        app.refusesHide = false
+        try expect([hide], "The key of Hide, given while the app is not in front")
         host.apply([0] + AlertTests.remove(1))
         try expect([], "The removed shortcut")
 
@@ -720,6 +725,12 @@ private final class MenuEditingApplication: NSApplication {
     var editingWindow: NSWindow?
     override var keyWindow: NSWindow? { editingWindow }
     override var mainWindow: NSWindow? { editingWindow }
+
+    /// AppKit's answer about Hide while the app is hidden or behind another.
+    var refusesHide = false
+    override func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        refusesHide && item.action == #selector(NSApplication.hide(_:)) ? false : super.validateMenuItem(item)
+    }
 }
 
 @MainActor
