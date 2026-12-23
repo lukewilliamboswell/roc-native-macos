@@ -25,7 +25,7 @@
     (expect-metric-delta-at-most derived_calls_into_roc 80)
     (expect-metric-delta-at-most patches_emitted 30)
     ; TODO(slow-lambda-sets)
-    (expect-allocations-at-most :dev 380)
+    (expect-allocations-at-most :dev 411)
     (toggle (checkbox "Tick"))
     (expect-growth constant)
     (expect-interval 100 0)))

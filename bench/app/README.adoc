@@ -132,9 +132,10 @@ that will remove it.
 
 == Add a scenario
 
-. Add its name to `Bench.names` and its view to `scenario` in `main.roc`. If it
-  needs cells of its own, put them in one part at the end of `store`. Then the
-  counts of the other scenarios stay as they are.
+. Add its name to `Bench.names` and its view to `scenario` in `main.roc`. Keep
+  what only it needs in an `Engine.state` of its own, and not in `store`: in a
+  build that is not specialized, a write copies every cell of the store, so one
+  more cell makes each write of every scenario dearer.
 . Write `tests/specs/NAME.scm` with three sizes, each four times the last or
   more. Multiply by a power of two where the step's bytes are judged. A list
   doubles its room, so with other factors work in proportion can look steeper.

@@ -48,9 +48,8 @@ store = Engine.store(
 		paged: { wanted: Engine.cell({ start: 0, count: 100 }), windows: Engine.cell(0.U64), spans: Engine.cell([]) }.Engine.Cells,
 		tags: Engine.cell([]),
 		handles: { held: Engine.cell([]), asked: Engine.cell({ round: 0.U64, files: [] }) }.Engine.Cells,
-		files: { pile: Engine.cell(no_files), reading: Engine.cell(NoFile), storing: Engine.cell(NoFile), saving: Engine.cell(NoFile), stored: Engine.cell(0.U64) }.Engine.Cells,
+		files: { pile: Engine.cell(no_files), reading: Engine.cell(NoFile) }.Engine.Cells,
 		asked_database: Engine.cell(NoStep),
-		kept_database: Engine.cell({ db: Nowhere, left: 0.U64 }),
 	}.Engine.Cells,
 )
 
@@ -72,9 +71,8 @@ cells : {
 	paged : { wanted : Engine.Cell(_, Engine.Window), windows : Engine.Cell(_, U64), spans : Engine.Cell(_, List(Engine.Window)) },
 	tags : Engine.Cell(_, List(Str)),
 	handles : { held : Engine.Cell(_, List(File)), asked : Engine.Cell(_, { round : U64, files : List(File) }) },
-	files : { pile : Engine.Cell(_, Pile), reading : Engine.Cell(_, [NoFile, ReadIt(File)]), storing : Engine.Cell(_, [NoFile, ReadIt(File)]), saving : Engine.Cell(_, [NoFile, ReadIt(File)]), stored : Engine.Cell(_, U64) },
+	files : { pile : Engine.Cell(_, Pile), reading : Engine.Cell(_, [NoFile, ReadIt(File)]) },
 	asked_database : Engine.Cell(_, [NoStep, Filling, Asking]),
-	kept_database : Engine.Cell(_, KeptDatabase),
 }
 cells = store.cells()
 
@@ -755,8 +753,7 @@ database = |grows, size| Ui.vstack(
 	{ spacing: 4 },
 	[
 		command("Fill", [cells.asked_database.set(Filling)]),
-		command("Ask", [if (grows == InTurns) cells.kept_database.set({ db: Nowhere, left: size }) else cells.asked_database.set(Asking)]),
-		Engine.watch_latest(cells.kept_database.signal(), |kept| if (kept.left == 0) [] else [ask_kept.ask(kept)], Engine.react(kept_answered)),
+		if (grows == InTurns) kept_database(size) else command("Ask", [cells.asked_database.set(Asking)]),
 		Engine.watch_latest(
 			cells.asked_database.signal(),
 			|step| match step {
@@ -793,14 +790,31 @@ database = |grows, size| Ui.vstack(
 	],
 )
 
-## The database that the page keeps, and how many questions are left. Each answer
-## brings the database back and asks the next one.
 KeptDatabase : { db : [Nowhere, Here(Sqlite.Db)], left : U64 }
 
-kept_answered = |_, answer| match answer {
-	Ok(kept) => [cells.kept_database.set(kept), cells.page.text.set("${kept.left.to_str()} questions left")]
-	Err(problem) => [cells.page.text.set(Str.inspect(problem))]
-}
+## The database that the page keeps, and how many questions are left. Each answer
+## brings the database back and asks the next one.
+kept_database : U64 -> Elem(_)
+kept_database = |size| Engine.state(
+	{ kept: { db: Nowhere, left: 0.U64 }, said: "" },
+	|st| Ui.vstack(
+		{ spacing: 4 },
+		[
+			Ui.button("Ask", { on_press: st.update(|now| { ..now, kept: { db: Nowhere, left: size } }), size: Small }),
+			Engine.watch_latest(
+				st.signal().map(|{ kept, .. }| kept),
+				|kept| if (kept.left == 0) [] else [ask_kept.ask(kept)],
+				st.on_result(
+					|now, _, answer| match answer {
+						Ok(kept) => { kept, said: "${kept.left.to_str()} questions left" }
+						Err(problem) => { ..now, said: Str.inspect(problem) }
+					},
+				),
+			),
+			Ui.text(st.signal().map(|{ said, .. }| said), {}),
+		],
+	),
+)
 
 ask_kept : Worker.Task(KeptDatabase, KeptDatabase, DatabaseProblem)
 ask_kept = Worker.task({
@@ -948,44 +962,62 @@ held_files = |size| Ui.vstack(
 	],
 )
 
-## A job builds a file of `size` blocks, and the page then stores it, whole or
-## without its first byte, or saves it. Only a whole file can be cloned.
-stored_file : U64 -> Elem(Engine.StoreRoot(_))
-stored_file = |size| Ui.vstack(
-	{ spacing: 4 },
+## What a page of stored files keeps, in the scenario and not in the store. A
+## cell of the store makes every write of every scenario dearer.
+Stored : { round : U64, built : [NoFile, ReadIt(File)], storing : [NoFile, ReadIt(File)], leaving : [NoFile, ReadIt(File)], stored : U64, said : Str }
+
+nothing_stored : Stored
+nothing_stored = { round: 0, built: NoFile, storing: NoFile, leaving: NoFile, stored: 0, said: "" }
+
+## The button that has a job build a file of so many blocks, and its answer.
+build_button = |st, blocks_wanted| Ui.hstack(
+	{},
 	[
-		command("Build", [cells.page.round.update(|round| round + 1)]),
-		Ui.button("Store", { enabled: Engine.const(Bool.True), on_press: Engine.handle_by(cells.files.pile.signal(), |pile, _| [cells.files.reading.set(last_of(pile))]) }),
-		Ui.button("Store a part", { enabled: Engine.const(Bool.True), on_press: Engine.handle_by(cells.files.pile.signal(), |pile, _| [cells.files.reading.set(rest_of(last_of(pile))), cells.page.text.set("Storing a part")]) }),
-		Ui.button("Save", { enabled: Engine.const(Bool.True), on_press: Engine.handle_by(cells.files.pile.signal(), |pile, _| [cells.files.saving.set(last_of(pile))]) }),
+		Ui.button("Build", { on_press: st.update(|now| { ..now, round: now.round + 1 }), size: Small }),
 		Engine.watch_changes(
-			cells.files.saving.signal(),
-			|wanted| match wanted {
-				ReadIt(file) => [Files.save_file(file, { suggested_name: file.name() })]
-				NoFile => []
-			},
-			Engine.react(|_, answer| [cells.page.text.set(if (answer.is_ok()) "Saved" else "Not saved")]),
-		),
-		Engine.watch_changes(
-			cells.page.round.signal(),
-			|_| [build_file.ask(size)],
-			Engine.react(
-				|_, answer| match answer {
-					Ok(file) => [cells.files.pile.set(with_files(no_files, { files: [file], refused: 0 })), cells.page.text.set("Built")]
-					Err(_) => [cells.page.text.set("Not built")]
+			st.signal().map(|{ round, .. }| round),
+			|_| [build_file.ask(blocks_wanted)],
+			st.on_result(
+				|now, _, answer| match answer {
+					Ok(file) => { ..now, built: ReadIt(file), said: "Built" }
+					Err(_) => { ..now, said: "Not built" }
 				},
 			),
 		),
-		Engine.watch_changes(
-			cells.files.reading.signal(),
-			|wanted| match wanted {
-				ReadIt(file) => [Files.store("built.bin", file)]
-				NoFile => []
-			},
-			Engine.react(|_, answer| [cells.page.text.set(if (answer.is_ok()) "Stored" else "Not stored")]),
-		),
-		Ui.text(cells.page.text.signal(), {}),
 	],
+)
+
+## A job builds a file of `size` blocks, and the page then stores it, whole or
+## without its first byte, or saves it. Only a whole file can be cloned.
+stored_file : U64 -> Elem(Engine.StoreRoot(_))
+stored_file = |size| Engine.state(
+	nothing_stored,
+	|st| Ui.vstack(
+		{ spacing: 4 },
+		[
+			build_button(st, size),
+			Ui.button("Store", { on_press: st.update(|now| { ..now, storing: now.built }) }),
+			Ui.button("Store a part", { on_press: st.update(|now| { ..now, storing: rest_of(now.built), said: "Storing a part" }) }),
+			Ui.button("Save", { on_press: st.update(|now| { ..now, leaving: now.built }) }),
+			Engine.watch_changes(
+				st.signal().map(|{ leaving, .. }| leaving),
+				|wanted| match wanted {
+					ReadIt(file) => [Files.save_file(file, { suggested_name: file.name() })]
+					NoFile => []
+				},
+				st.on_result(|now, _, answer| { ..now, said: if (answer.is_ok()) "Saved" else "Not saved" }),
+			),
+			Engine.watch_changes(
+				st.signal().map(|{ storing, .. }| storing),
+				|wanted| match wanted {
+					ReadIt(file) => [Files.store("built.bin", file)]
+					NoFile => []
+				},
+				st.on_result(|now, _, answer| { ..now, said: if (answer.is_ok()) "Stored" else "Not stored" }),
+			),
+			Ui.text(st.signal().map(|{ said, .. }| said), {}),
+		],
+	),
 )
 
 rest_of : [NoFile, ReadIt(File)] -> [NoFile, ReadIt(File)]
@@ -999,41 +1031,34 @@ rest_of = |wanted| match wanted {
 
 ## `size` files stored at once by the page, and one after another by a job.
 stored_files : U64 -> Elem(Engine.StoreRoot(_))
-stored_files = |size| Ui.vstack(
-	{ spacing: 4 },
-	[
-		command("Build", [cells.page.round.update(|round| round + 1)]),
-		Ui.button("Store all", { enabled: Engine.const(Bool.True), on_press: Engine.handle_by(cells.files.pile.signal(), |pile, _| [cells.files.storing.set(last_of(pile))]) }),
-		Ui.button("Store in a job", { enabled: Engine.const(Bool.True), on_press: Engine.handle_by(cells.files.pile.signal(), |pile, _| [cells.files.reading.set(last_of(pile))]) }),
-		Engine.watch_changes(
-			cells.page.round.signal(),
-			|_| [build_file.ask(1)],
-			Engine.react(
-				|_, answer| match answer {
-					Ok(file) => [cells.files.pile.set(with_files(no_files, { files: [file], refused: 0 })), cells.page.text.set("Built")]
-					Err(_) => [cells.page.text.set("Not built")]
+stored_files = |size| Engine.state(
+	nothing_stored,
+	|st| Ui.vstack(
+		{ spacing: 4 },
+		[
+			build_button(st, 1),
+			Ui.button("Store all", { on_press: st.update(|now| { ..now, storing: now.built }) }),
+			Ui.button("Store in a job", { on_press: st.update(|now| { ..now, leaving: now.built }) }),
+			Engine.watch_changes(
+				st.signal().map(|{ storing, .. }| storing),
+				|wanted| match wanted {
+					ReadIt(file) => (0.U64).until(size).fold(List.with_capacity(size), |asks, n| asks.append(Files.store("page-${n.to_str()}.bin", file)))
+					NoFile => []
 				},
+				st.on_result(|now, _, answer| if (answer.is_ok()) { ..now, stored: now.stored + 1 } else { ..now, said: "Not stored" }),
 			),
-		),
-		Engine.watch_changes(
-			cells.files.storing.signal(),
-			|wanted| match wanted {
-				ReadIt(file) => (0.U64).until(size).fold(List.with_capacity(size), |asks, n| asks.append(Files.store("page-${n.to_str()}.bin", file)))
-				NoFile => []
-			},
-			Engine.react(|_, answer| if (answer.is_ok()) [cells.files.stored.update(|count| count + 1)] else [cells.page.text.set("Not stored")]),
-		),
-		Engine.watch_changes(
-			cells.files.reading.signal(),
-			|wanted| match wanted {
-				ReadIt(file) => [store_files.ask({ file, count: size })]
-				NoFile => []
-			},
-			Engine.react(|_, answer| [cells.page.text.set(if (answer.is_ok()) "Stored in a job" else "Not stored")]),
-		),
-		Ui.text(cells.page.text.signal(), {}),
-		Ui.text(cells.files.stored.signal().map(|count| if (count == size) "All stored" else "Not all stored"), {}),
-	],
+			Engine.watch_changes(
+				st.signal().map(|{ leaving, .. }| leaving),
+				|wanted| match wanted {
+					ReadIt(file) => [store_files.ask({ file, count: size })]
+					NoFile => []
+				},
+				st.on_result(|now, _, answer| { ..now, said: if (answer.is_ok()) "Stored in a job" else "Not stored" }),
+			),
+			Ui.text(st.signal().map(|{ said, .. }| said), {}),
+			Ui.text(st.signal().map(|{ stored, .. }| if (stored == size) "All stored" else "Not all stored"), {}),
+		],
+	),
 )
 
 store_files : Worker.Task({ file : File, count : U64 }, {}, [NotStored])

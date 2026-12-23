@@ -8,7 +8,7 @@
   (limits
     (event 2 :engine-and-roc 38 :fix "plans/collections/19-select-everything-without-a-list.md")
     ; TODO(free-work-stack)
-    (growth 3 :allocated-bytes 1.6 :fix "UPSTREAM_COMPILER_BUGS.md#freeing-a-list-of-lists-in-an-unspecialized-build-allocates"))
+    (growth 3 :allocated-bytes 1.4 :fix "UPSTREAM_COMPILER_BUGS.md#freeing-a-list-of-lists-in-an-unspecialized-build-allocates"))
   (steps
     (expect-growth linear)
     (select (list-row 1))
@@ -16,7 +16,7 @@
     (mark-metrics)
     (select-all)
     (expect-growth linear)
-    (expect-allocated-bytes-at-most :dev 3400000)
+    (expect-allocated-bytes-at-most :dev 3331270)
     (expect-visible (text "All selected"))
     (expect-selected (list-row 5) true)
     (expect-metric-delta-at-most turns 2)
@@ -31,7 +31,7 @@
     (mark-metrics)
     (select (list-row 5) :shift)
     (expect-growth linear)
-    (expect-allocated-bytes-at-most :dev 60000)
+    (expect-allocated-bytes-at-most :dev 57130)
     (expect-visible (text "All but 2 selected"))
     (expect-selected (list-row 2) false)
     (expect-selected (list-row 5) true)
