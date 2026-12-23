@@ -1692,9 +1692,40 @@ that of roc-signals 8bb5db11. The second, a787eebd, writes a store in place:
 | `f(table, table)`, for a table in a store | right | wrong in dev and size |
 | `g(r.table, r)`, where `r` is made in the update around the table of a store | right | wrong in dev, right in size |
 
-Not measured in an update: `speed --specialize=no`, and the values of `Rows`,
-selections, answers and posts. So an app must not rely on the second holder. A
-value that a function has just made, or one in a worker's job, has none.
+An answer had no such holder. The engine decoded it and gave it to the app's
+function, and nothing else held it. So a `resolve` of `resource`, a reaction
+(`react`, `on_result`) or a function given to `Ask.map` that folded the answer over
+itself, with the step of the second test, gave [7, 5, 5, 100] in place of
+[5, 5, 5, 100]. A list of dropped files did the same.
+
+| What the app's function gets | Wrong with roc-signals | In builds |
+|---|---|---|
+| An answer, in `resolve` or a reaction | 8e159ebe, 45b468f9 and 04318e7c | dev and size |
+| An answer, in `Ask.map` | an engine before f99073aa | dev; not measured in size |
+| A list that comes with an event, such as dropped files | 04318e7c, the only one measured | dev and size |
+| A message from outside the page | the code has the same form; not measured | |
+| The text of a field, or a service's update | right | |
+
+Since roc-signals f99073aa the engine keeps such a value in a list, `[value]`, and
+asks for the length of that list after the app's function has returned
+(`kept_until` in `engine/Core.roc`). A record around the value, `{ value: value }`,
+didn't help in a small program. The gate `update-values` there has 30 cases of what
+an app's function gets, those of a cell included, and all are right in dev, size and
+`speed --specialize=no`.
+
+The engine can't hold a value that a function of the app made. In
+`signal.map(g).map(f)`, `f` gets the new list of `g` and nothing else holds it, so
+`list.fold(list, …)` in `f` is wrong. This loop is right in all three builds:
+
+```roc
+var $next = list
+for value in list {
+	$next = step($next, value)
+}
+```
+
+A value in a worker's job may have no other holder either. So an app must not rely
+on a second holder.
 
 Nothing can protect a function of the app that gets one value twice, or a fold
 over a plain list or dictionary. The marked section of the manual tells authors
@@ -1744,7 +1775,7 @@ one cell more, which adds 1,312 bytes to each number:
 | `newest-adopted` | 12,072 | 15,144 |
 
 When all four tests pass with the new compiler, remove the records from the two
-folds and the section from the manual. Keep the gate and the tests.
+folds, `kept_until` from the engine and the section from the manual. Keep the gate and the tests.
 
 ## An unspecialized build frees a tree that is still used
 
