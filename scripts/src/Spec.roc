@@ -958,7 +958,7 @@ Spec := [].{
 		var $by_step = List.repeat(Err(Missing), next_step_number(steps))
 		for { step, lines } in run.observed {
 			if step > 0 and $by_step.get(step) == Ok(Err(Missing)) {
-				$by_step = $by_step.set(step, Ok(lines)) ?? $by_step
+				$by_step = $by_step.set(step, Ok(lines)) ?? crash "Spec.judge: step ${step.to_str()}"
 			}
 		}
 		var $result = { problems: [], reported: [], held: [] }

@@ -455,7 +455,7 @@ drawn = |done, job, res|
 		(Draw(_), Ok((index, text))) => {
 			finished = done + 1 == band_count
 			[
-				cells.bands.update(|held| held.set(index, text) ?? held),
+				cells.bands.update(|held| held.set(index, text) ?? crash "Band ${index.to_str()} is not on the page."),
 				cells.done.set(done + 1),
 			].concat(if (finished) [cells.status.set("Drawn: ${band_count.to_str()} bands."), cells.job.set(Idle)] else [])
 		}
