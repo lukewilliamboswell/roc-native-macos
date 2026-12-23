@@ -21,6 +21,7 @@ enum CmdTests {
                 try check(output("/bin/sh", ["-c", "kill -TERM $$"]) == [0, 1, 15] + [UInt8](repeating: 0, count: 8), "A signal is no status.")
                 try check(output("/bin/sh", ["-c", "echo 1; echo 2 >&2; echo 3"], errors: 2) == ended(0, "1\n2\n3\n"), "The errors are not in the output.")
                 try check(output("/bin/sh", ["-c", "echo 2 >&2"], errors: 1) == ended(0), "The errors were not discarded.")
+                try check(output("/bin/sh", ["-c", "(sleep 0.2; echo late) & echo soon"]) == ended(0, "soon\nlate\n"), "What the program started was cut off.")
                 // It reads its input to the end.
                 try check(output("/bin/cat") == ended(0), "The input is not empty.")
             }
@@ -75,7 +76,20 @@ enum CmdTests {
         Case("CmdTests.aStartDuringAQuit") {
             defer { ProcessWatch.open() }
             ProcessWatch.endAll()
-            try run { _ in try check(output("/bin/sleep", ["60"]) == [0, 1, 9] + [UInt8](repeating: 0, count: 8), "A program outlived the app.") }
+            try run { _ in try check(output("/bin/sleep", ["60"]) == CmdAnswer.unavailable(ECANCELED), "A program started during a quit.") }
+        },
+        // The app is gone after a quit, so nothing can end what starts later.
+        Case("CmdTests.aQuitWaitsForAStart") {
+            defer { ProcessWatch.open() }
+            try check(ProcessWatch.begin() == 0, "No program can start.")
+            let isOver = Atomic(false)
+            Thread.detachNewThread {
+                usleep(50_000)
+                isOver.store(true, ordering: .relaxed)
+                ProcessWatch.failed()
+            }
+            ProcessWatch.endAll()
+            try check(isOver.load(ordering: .relaxed), "The quit went on while a program started.")
         },
     ]
 

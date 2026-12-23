@@ -84,10 +84,14 @@ final class ChildProcess: ExclusiveResource, @unchecked Sendable {
             argv.free()
             environ.free()
         }
-        guard ProcessWatch.begin() else { return __error().pointee }
+        let refusal = ProcessWatch.begin()
+        guard refusal == 0 else { return refusal }
         var started: pid_t = 0
         let problem = posix_spawn(&started, command.program, &actions, &attributes, argv.pointers, environ.pointers)
-        guard problem == 0 else { return problem }
+        guard problem == 0 else {
+            ProcessWatch.failed()
+            return problem
+        }
         number = started
         ProcessWatch.add(self)
         return 0
@@ -117,7 +121,7 @@ final class ChildProcess: ExclusiveResource, @unchecked Sendable {
             if step.reaps { while waitpid(number, nil, 0) < 0, __error().pointee == EINTR {} }
             return step.reaps
         }
-        if isGone { ProcessWatch.forget(number) }
+        if isGone { ProcessWatch.forget(self) }
     }
 
     /// The watch has it in its list now, and still holds the list.
@@ -154,6 +158,7 @@ final class ChildProcess: ExclusiveResource, @unchecked Sendable {
     enum Read {
         case bytes(Int)
         case ended
+        case failed(Int32)
         /// `changed` is set when there is more.
         case wait
     }
@@ -166,8 +171,8 @@ final class ChildProcess: ExclusiveResource, @unchecked Sendable {
             let count = Darwin.read(end, buffer.baseAddress, buffer.count)
             if count > 0 { return .bytes(count) }
             if count < 0, __error().pointee == EINTR { continue }
-            guard count < 0, __error().pointee == EAGAIN else { return .ended }
-            ProcessWatch.ask(end, EVFILT_READ, of: number)
+            if count == 0 { return .ended }
+            guard __error().pointee == EAGAIN, ProcessWatch.ask(end, EVFILT_READ, of: number) else { return .failed(__error().pointee) }
             return .wait
         }
     }

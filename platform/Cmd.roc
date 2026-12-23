@@ -96,7 +96,8 @@ Cmd := [].{
 		}
 
 		## Run it to its end, with an empty input. It holds up to 16 MiB of each
-		## stream. A status other than 0 is no error here, so look at `exit`.
+		## stream. A status other than 0 is no error here, so look at `exit`. It also
+		## waits for a program that this one started and that still has its output.
 		output! : Command => Try(Output, RunError)
 		output! = |command| ran(CmdHost.output!(command_request(command, Pipe)))
 	}

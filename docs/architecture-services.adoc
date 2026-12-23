@@ -981,7 +981,8 @@ of <<tcp,TCP>> does, with a loop in `host/zig/src/cmd.zig` and the same
   the taking hold one lock. `models/cmd_process.qnt` has the order.
 * *A program ends with what it started.* It leads a group of its own, and a close sends
   `SIGKILL` to the group: when the job lets go, is stopped or crashes. A quit does it for
-  every program, also one that is just starting, and does not wait for the jobs. A program
+  every program and does not wait for the jobs. It waits for a start that is under way, for
+  up to a second, and nothing starts after it. A program
   that moved itself to another group gets away, and so do all when the app itself is killed.
 * *The program inherits little.* `POSIX_SPAWN_CLOEXEC_DEFAULT` closes every descriptor but
   the standard three. Signals do what they do by default and none is blocked. The

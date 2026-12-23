@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import HostCore
+import RocABI
 import Synchronization
 
 /// Tells programs that they have ended and that a pipe is ready, from one thread for all
@@ -10,53 +11,88 @@ enum ProcessWatch {
         var queue: Int32 = -1
         /// Every program whose end the host has yet to take, by its number.
         var children: [pid_t: ChildProcess] = [:]
-        /// The app quits. A program that starts now ends at once.
+        /// Programs that are being started and are not in the list yet.
+        var starting = 0
+        /// The app quits, and nothing starts any more.
         var isEnding = false
+        /// A quit waits here for the last of `starting`.
+        var startsEnded: DispatchSemaphore?
+
+        mutating func started() {
+            starting -= 1
+            if starting == 0 { startsEnded?.signal() }
+        }
     }
 
     private static let shared = Mutex(Shared())
     /// macOS tells of an end a moment before `waitid` has it.
     private static let again = 1
 
-    /// Have the thread, or leave the system's error to say why there is none.
-    static func begin() -> Bool {
+    /// The longest that a quit waits for the system to start a program, or fail to.
+    private static let patience = 1.0
+
+    /// A program is about to start. `add` or `failed` follows. Otherwise the answer is the
+    /// system's error.
+    static func begin() -> Int32 {
         shared.withLock { shared in
-            if shared.queue >= 0 { return true }
+            if shared.isEnding { return ECANCELED }
+            if shared.queue >= 0 {
+                shared.starting += 1
+                return 0
+            }
+            roc_programs_begin()
             let queue = kqueue()
-            guard queue >= 0 else { return false }
+            guard queue >= 0 else { return __error().pointee }
             shared.queue = queue
             let thread = Thread { watch(queue) }
             thread.name = "roc-native-macos.programs"
             thread.qualityOfService = .userInitiated
             thread.start()
-            return true
+            shared.starting += 1
+            return 0
         }
     }
+
+    /// The system did not start it.
+    static func failed() { shared.withLock { $0.started() } }
 
     static func add(_ child: ChildProcess) {
         // In one step, so that a quit finds a program that it can end, or this ends it.
         shared.withLock { shared in
             shared.children[child.number] = child
             child.isWatched(isEnding: shared.isEnding)
+            shared.started()
         }
         // One that has ended already can't be watched, and only its end is left to take.
         if !change(UInt(child.number), EVFILT_PROC, UInt32(NOTE_EXIT), 0, child.number) { lookAgain(child.number) }
     }
 
     /// Set the program's event once when this end of a pipe is ready, or the other end has gone.
-    static func ask(_ end: Int32, _ filter: Int32, of number: pid_t) { _ = change(UInt(end), filter, 0, 0, number) }
+    /// False when the system did not take it, and its error says why.
+    static func ask(_ end: Int32, _ filter: Int32, of number: pid_t) -> Bool { change(UInt(end), filter, 0, 0, number) }
 
-    static func forget(_ number: pid_t) { shared.withLock { _ = $0.children.removeValue(forKey: number) } }
+    /// The host took the end of this program. macOS can have given its number to another one
+    /// by now, which stays.
+    static func forget(_ child: ChildProcess) {
+        shared.withLock { shared in
+            if shared.children[child.number] === child { shared.children[child.number] = nil }
+        }
+    }
 
     /// The app starts, or a page after a reload.
-    static func open() { shared.withLock { $0.isEnding = false } }
+    static func open() { shared.withLock { ($0.isEnding, $0.startsEnded) = (false, nil) } }
 
     /// The app quits, and does not wait for its jobs. End every program.
     static func endAll() {
-        let children = shared.withLock { shared in
+        let last = DispatchSemaphore(value: 0)
+        let isStarting = shared.withLock { shared in
             shared.isEnding = true
-            return Array(shared.children.values)
+            shared.startsEnded = last
+            return shared.starting > 0
         }
+        // The app can be gone before a program that starts now is in the list.
+        if isStarting { _ = last.wait(timeout: .now() + patience) }
+        let children = shared.withLock { Array($0.children.values) }
         for child in children { child.kill() }
     }
 

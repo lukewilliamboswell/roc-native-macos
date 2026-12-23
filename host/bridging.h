@@ -8,6 +8,7 @@
 #include <copyfile.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <sys/stat.h>
 #include <sys/clonefile.h>
 #include <unistd.h>
@@ -60,6 +61,13 @@ static inline int roc_program_pipe(int ends[2], int host) {
     fcntl(ends[host], F_SETFL, O_NONBLOCK);
     if (host == 1) fcntl(ends[host], F_SETNOSIGPIPE, 1);
     return 0;
+}
+
+// An app that another one started with SIGCHLD ignored would never hear how its
+// programs ended.
+static inline void roc_programs_begin(void) {
+    struct sigaction action = { .sa_handler = SIG_DFL };
+    sigaction(SIGCHLD, &action, NULL);
 }
 
 // Open a folder of the user's to name files in, without a lock.

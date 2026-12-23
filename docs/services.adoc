@@ -889,7 +889,8 @@ the output, in the order in which they were written.
 | `command.output!()`
 | Runs it to its end with an empty input, and answers `{ exit, stdout, stderr }`. It
 reads both streams at the same time and holds up to 16 MiB of each. Unless you call
-`stderr`, the errors are in `stderr`.
+`stderr`, the errors are in `stderr`. A program can leave another one running that has its
+output too, and then `output!` waits for the end of both.
 |===
 
 `exit` is `Exited(status)` or `Signalled(signal)`. A program says with a status other than 0

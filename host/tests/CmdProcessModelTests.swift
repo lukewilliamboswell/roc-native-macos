@@ -22,7 +22,7 @@ enum CmdProcessModelTests {
 
     private struct Run {
         var life = ProcessLife()
-        var leader = "Nothing", end = "Unknown", helper = false, strayed = false, isQuitting = false
+        var leader = "Nothing", end = "Unknown", helper = false, strayed = false, isQuitting = false, isGone = false
 
         private mutating func act(_ step: ProcessLife.Step) {
             if step.signals {
@@ -52,15 +52,16 @@ enum CmdProcessModelTests {
             case "find": act(life.found(end == "Killed" ? .signalled(9) : .exited(0)))
             case "kill": act(life.kill())
             case "close": act(life.close())
-            case "quit":
-                isQuitting = true
+            case "quit": isQuitting = true
+            case "exit":
+                isGone = true
                 act(life.kill())
             default: throw ItfProblem("Unknown action \(step.action)")
             }
             func variant(_ name: String) -> ItfValue { .variant(name, .tuple([])) }
             let mine: ItfValue = .record([
                 "leader": variant(leader), "end": variant(end), "helper": .bool(helper), "listed": .bool(life.isStarted),
-                "told": variant(name(life.exit)), "closed": .bool(life.isClosed), "quitting": .bool(isQuitting), "strayed": .bool(strayed),
+                "told": variant(name(life.exit)), "closed": .bool(life.isClosed), "quitting": .bool(isQuitting), "gone": .bool(isGone), "strayed": .bool(strayed),
             ])
             guard mine == .record(state) else { throw ItfProblem("\(mine) differs from \(ItfValue.record(state))") }
             try check(life.isReaped == (leader == "Taken"), "The host and the system differ about the number.")

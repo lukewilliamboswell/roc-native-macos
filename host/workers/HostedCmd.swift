@@ -48,11 +48,14 @@ enum CmdAnswer {
         switch code {
         case ENOENT, ENOTDIR: return notFound
         case EACCES, ENOEXEC, EPERM: return notExecutable
-        default:
-            var bytes: [UInt8] = [167, 1]
-            Wire.putU32(&bytes, UInt32(bitPattern: code))
-            return bytes
+        default: return unavailable(code)
         }
+    }
+
+    static func unavailable(_ code: Int32) -> [UInt8] {
+        var bytes: [UInt8] = [167, 1]
+        Wire.putU32(&bytes, UInt32(bitPattern: code))
+        return bytes
     }
 
     static func exit(_ exit: ProcessExit) -> [UInt8] {
@@ -167,30 +170,35 @@ final class CmdCall: WaitingCall {
         switch doing {
         case .output(let child, let box):
             // Both, so that a program that fills one goes on to write the other.
-            let fits = Self.gather(.output, of: child, into: &output) && Self.gather(.errors, of: child, into: &errors)
-            // It has ended when nobody can write any more, so this is the whole output.
-            if fits, !output.isOver || !errors.isOver { return child.changed.raw }
-            if fits, child.exit == nil { return child.changed.raw }
-            doing = fits ? .gathered(child.exit!) : .answered(CmdAnswer.tooLarge(Self.mostOutput))
+            let problem = Self.gather(.output, of: child, into: &output) ?? Self.gather(.errors, of: child, into: &errors)
+            if let problem {
+                doing = .answered(problem)
+            } else {
+                // It can end while something that it started still writes, and it can close
+                // its streams and run on. The answer has all of the output and the end.
+                guard output.isOver, errors.isOver, let exit = child.exit else { return child.changed.raw }
+                doing = .gathered(exit)
+            }
             context.pointee.thread.table.releaseUnsent(box)
         case .answered, .gathered: break
         }
         return nil
     }
 
-    /// Take what is there. False when it is more than `output!` holds.
-    private static func gather(_ stream: ChildProcess.Stream, of child: ChildProcess, into gathered: inout Gathered) -> Bool {
-        if gathered.isOver { return true }
-        return withUnsafeTemporaryAllocation(byteCount: piece, alignment: 1) { buffer in
+    /// Take what is there, or say what ends the call.
+    private static func gather(_ stream: ChildProcess.Stream, of child: ChildProcess, into gathered: inout Gathered) -> [UInt8]? {
+        if gathered.isOver { return nil }
+        return withUnsafeTemporaryAllocation(byteCount: piece, alignment: 1) { buffer -> [UInt8]? in
             while true {
                 switch child.read(stream, into: buffer) {
                 case .bytes(let count):
-                    guard gathered.bytes.count + count <= mostOutput else { return false }
+                    guard gathered.bytes.count + count <= mostOutput else { return CmdAnswer.tooLarge(mostOutput) }
                     gathered.bytes.append(contentsOf: UnsafeRawBufferPointer(rebasing: UnsafeRawBufferPointer(buffer)[..<count]))
                 case .ended:
                     gathered.isOver = true
-                    return true
-                case .wait: return true
+                    return nil
+                case .failed(let code): return CmdAnswer.unavailable(code)
+                case .wait: return nil
                 }
             }
         }

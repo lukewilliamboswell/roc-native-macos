@@ -3,8 +3,8 @@
 // that has ended until the host takes its end, and then gives it to another program. The
 // job, the watch and a quit act at any time. It checks:
 // - no signal goes to a number that macOS has taken back;
-// - a program that is closed, or that the app leaves behind at a quit, has ended with
-//   what it started, also when the quit comes between its start and the host's list;
+// - a program that is closed has ended with what it started, and so has one that is there
+//   when the app exits, also when the quit began between its start and the host's list;
 // - the end is taken once, after the close, and what a job hears of it stays the same.
 module cmd_process {
   type Leader = Nothing | Runs | Waits | Taken
@@ -14,7 +14,7 @@ module cmd_process {
     // The system's: the program, how it ended, and whether something it started runs.
     leader: Leader, end: Exit, helper: bool,
     // The host's.
-    listed: bool, told: Exit, closed: bool, quitting: bool,
+    listed: bool, told: Exit, closed: bool, quitting: bool, gone: bool,
     // A signal went to a number that was free.
     strayed: bool
   }
@@ -27,14 +27,15 @@ module cmd_process {
   }
 
   action init = state' = {
-    leader: Nothing, end: Unknown, helper: false, listed: false, told: Unknown, closed: false, quitting: false, strayed: false
+    leader: Nothing, end: Unknown, helper: false, listed: false, told: Unknown, closed: false, quitting: false, gone: false, strayed: false
   }
 
-  // posix_spawn has returned, and the host has yet to put it in its list.
-  action spawn = all { state.leader == Nothing, state' = { ...state, leader: Runs } }
+  // posix_spawn has returned, and the host has yet to put it in its list. Nothing starts
+  // once the app quits.
+  action spawn = all { state.leader == Nothing and not(state.quitting), state' = { ...state, leader: Runs } }
 
   action list = all {
-    state.leader != Nothing and not(state.listed),
+    state.leader != Nothing and not(state.listed) and not(state.gone),
     val s = { ...state, listed: true }
     state' = if (state.quitting) signalled(s) else s
   }
@@ -44,33 +45,36 @@ module cmd_process {
 
   // The watch sees the end, and leaves the number to a program that is not closed.
   action find = all {
-    state.listed and state.leader == Waits and state.told == Unknown,
+    state.listed and state.leader == Waits and state.told == Unknown and not(state.gone),
     state' = { ...state, told: state.end, leader: if (state.closed) Taken else Waits }
   }
 
-  action kill = all { state.listed and not(state.closed), state' = signalled(state) }
+  action kill = all { state.listed and not(state.closed) and not(state.gone), state' = signalled(state) }
 
   action close = all {
-    state.listed and not(state.closed),
+    state.listed and not(state.closed) and not(state.gone),
     val s = signalled({ ...state, closed: true })
     state' = if (state.told != Unknown) { ...s, leader: Taken } else s
   }
 
-  action quit = all {
-    not(state.quitting),
-    val s = { ...state, quitting: true }
+  action quit = all { not(state.quitting), state' = { ...state, quitting: true } }
+
+  // The quit waits until no start is under way, ends what is in the list and exits.
+  action exit = all {
+    state.quitting and not(state.gone) and (state.leader == Nothing or state.listed),
+    val s = { ...state, gone: true }
     state' = if (state.listed and state.leader != Taken) signalled(s) else s
   }
 
-  action step = any { spawn, list, envExits, envStartsHelper, find, kill, close, quit }
+  action step = any { spawn, list, envExits, envStartsHelper, find, kill, close, quit, exit }
 
   val invNoStraySignal = not(state.strayed)
   val invTakenAfterClose = state.leader == Taken implies state.closed
   val invNoneIsLeft = (state.closed and state.told != Unknown) implies state.leader == Taken
   val invCloseEnds = state.closed implies (state.leader != Runs and not(state.helper))
-  val invQuitEnds = (state.quitting and state.listed) implies (state.leader != Runs and not(state.helper))
+  val invExitEnds = state.gone implies (state.leader != Runs and not(state.helper))
   val invToldIsTrue = state.told != Unknown implies state.told == state.end
-  val allInvariants = and { invNoStraySignal, invTakenAfterClose, invNoneIsLeft, invCloseEnds, invQuitEnds, invToldIsTrue }
+  val allInvariants = and { invNoStraySignal, invTakenAfterClose, invNoneIsLeft, invCloseEnds, invExitEnds, invToldIsTrue }
 
   run endedBeforeTheListTest = init.then(spawn).then(envExits).then(list).then(find)
     .expect(state.told == Ended and state.leader == Waits and allInvariants)
@@ -80,7 +84,8 @@ module cmd_process {
     .then(find).expect(state.leader == Taken and state.told == Killed and allInvariants)
   run quitBeforeTheListTest = init.then(spawn).then(quit).expect(state.leader == Runs)
     .then(list).expect(state.leader == Waits and state.end == Killed and allInvariants)
+    .then(exit).expect(allInvariants)
   run whatItStartedEndsWithItTest = init.then(spawn).then(list).then(envStartsHelper).then(envExits).then(find)
     .expect(state.helper).then(close).expect(not(state.helper) and allInvariants)
-  run quitAfterTheEndTest = init.then(spawn).then(list).then(envExits).then(find).then(close).then(quit).expect(allInvariants)
+  run quitAfterTheEndTest = init.then(spawn).then(list).then(envExits).then(find).then(close).then(quit).then(exit).expect(allInvariants)
 }
