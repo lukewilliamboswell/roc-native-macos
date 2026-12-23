@@ -4,7 +4,7 @@
 (test "branches"
   (setup
     (local-storage "bench-scenario" "branches")
-    (sizes "bench-size" 16 64 256))
+    (sizes "bench-size" 20 80 320))
   (limits
     (growth 2 :allocated-bytes 1.1 :fix "UPSTREAM_COMPILER_BUGS.md#an-unspecialized-build-copies-a-list-written-through-a-generic-record"))
   (steps
