@@ -859,8 +859,7 @@ do not go through the codec of worker messages.
 * *A picked file that is at rest stays alone.* A database in write-ahead mode
   without commits in its log opens with `immutable=1`, so SQLite makes no `-shm` beside a
   person's file. The host reads the header through the descriptor that it has, and
-  keeps that for as long as the database is open, because closing a descriptor
-  can end every lock of this process on the file.
+  keeps that for as long as the database is open.
   SQLite takes no lock on such a file, so after each statement the host compares
   the file's size and time of last change with those it had when it was picked, and
   drops the answer if they differ. It also drops it when the log beside the file has

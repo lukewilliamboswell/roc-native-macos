@@ -1,5 +1,6 @@
 (test "keyboard"
   (steps
+    (await-work)
     (expect-accessible (search-field) :role text-field :label "Search contacts")
     (expect-accessible (button "New Contact") :role button :label "New Contact")
     (expect-tab-order (search-field) (button "New Contact") (list "Contacts")
@@ -40,6 +41,7 @@
     (expect-text (text-field "Company") "Fern")
     (expect-accessible (combo-box "City") :role combo-box :label "City")
     (press "Enter")
+    (await-work)
     (expect-absent (button "Save"))
     (expect-visible (text "201 of 201"))
     (expect-visible (text "Fern" 2))
@@ -50,8 +52,10 @@
     (expect-text (text-field "Company") "Fern")
     (click (button "Cancel"))
     (fill (search-field) "Lisbon")
+    (await-work)
     (focus (button "New Contact"))
     (press "cmd+f" :heard true)
     (expect-focused (search-field))
     (press "a")
-    (expect-text (search-field) "a")))
+    (expect-text (search-field) "a")
+    (await-work)))

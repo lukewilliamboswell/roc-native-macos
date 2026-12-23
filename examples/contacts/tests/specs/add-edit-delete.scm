@@ -1,6 +1,7 @@
 ; New Card, Cancel, Save and Delete go through the committed table.
 (test "add-edit-delete"
   (steps
+    (await-work)
     (click (button "New Contact"))
     (fill (text-field "Name") "Ava Example")
     (fill (text-field "Company") "Silver Fern Studio")
@@ -9,8 +10,10 @@
     (choose (combo-box "City") "Paris")
     (fill (text-area) "Meet on Friday.")
     (click (button "Save"))
+    (await-work)
     (expect-visible (text "201 of 201"))
     (fill (search-field "Search contacts") "Ava Example")
+    (await-work)
     (expect-visible (text "ava@example.com" 2))
     (expect-visible (text "Paris" 2))
     (click (button "Edit"))
@@ -20,8 +23,11 @@
     (click (button "Edit"))
     (fill (combo-box "City") "Marseille")
     (click (button "Save"))
+    (await-work)
     (expect-visible (text "Marseille" 2))
     (click (button "Delete"))
+    (await-work)
     (clear (search-field "Search contacts"))
+    (await-work)
     (expect-visible (text "200 of 200"))
     (expect-visible (text "No contact selected"))))

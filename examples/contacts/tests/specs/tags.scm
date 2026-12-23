@@ -1,6 +1,7 @@
 ; Edits stay in the draft until Save. Completion comes from other cards.
 (test "edit contact tags"
   (steps
+    (await-work)
     (click (button "New Contact"))
     (fill (text-field "Name") "Vera Vale")
     (expect-accessible (token-field "Tags") :role text-field :label "Tags" :enabled true)
@@ -10,10 +11,12 @@
     (add-token (token-field "Tags") "work")
     (expect-tokens (token-field "Tags") "climbing" "work")
     (type (token-field "Tags") "cl")
+    (await-work)
     (expect-completions (token-field "Tags") "climbing")
     (choose (token-field "Tags") "climbing")
     (expect-tokens (token-field "Tags") "climbing" "work")
     (type (token-field "Tags") "de")
+    (await-work)
     (expect-completions (token-field "Tags") "design")
     (choose (token-field "Tags") "design")
     (move-token (token-field "Tags") "design" 0)
@@ -21,6 +24,7 @@
     (remove-token (token-field "Tags") "climbing")
     (expect-tokens (token-field "Tags") "design" "work")
     (click (button "Save"))
+    (await-work)
     (expect-visible (text "design"))
     (expect-visible (text "work"))
     (click (button "Edit"))
@@ -32,5 +36,6 @@
     (expect-tokens (token-field "Tags") "design" "work")
     (remove-token (token-field "Tags") "design")
     (click (button "Save"))
+    (await-work)
     (expect-absent (text "design"))
     (expect-visible (text "work"))))

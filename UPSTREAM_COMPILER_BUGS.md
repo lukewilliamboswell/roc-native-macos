@@ -319,7 +319,7 @@ reproducer checks, declare the alias on `main`, which uses it. Then run
 
 - Name: `record-list-codec`
 - Seen with: 0.1.0, nightly-2026-12-17-47f9cd2, nightly-2026-12-21-7b8f42a
-- Marked in: `examples/contacts/logic/Contact.roc`
+- Marked in: nothing
 - Upstream: [roc#13667](https://github.com/roc-lang/roc/issues/13667), closed
   on 2026-12-13, after 0.1.0. None found for the list of records that it
   leaves.
@@ -375,10 +375,8 @@ These are cumulative allocations, separate from peak memory.
 Lists of numbers, text, tuples, tags and lists, and dictionaries, are
 quadratic to encode in the same way. Decoding is linear.
 
-Only Contacts sends a list whose length follows the user's data. It passes a
-typed `Contact.Batch`, one length-prefixed text, across the worker boundary,
-and its round-trip tests cover the six fields. A new job that sends such a list
-needs the same treatment until this is fixed.
+No example sends a list whose length follows the user's data. A new job that
+does so needs another encoding until this is fixed.
 
 Two reports cover this:
 [roc#13667](https://github.com/roc-lang/roc/issues/13667), closed after 0.1.0,
@@ -399,9 +397,9 @@ roc-cbor's `put_head`, which appends to the output list. That is two for each
 record. Encoding the same records with roc-cbor's own `Cbor.encode` is linear
 there. We have not reduced it below the two published packages.
 
-`Batch` stays until both cases are fixed. Send a plain `List(Contact)` once the
-first benchmark passes and the native `import` spec still meets its allocation
-bound.
+Contacts sent its whole book this way and packed it into one text. It keeps the
+book in a database now, so a job answers with no more than the rows near those in
+sight, and nothing needs the workaround.
 
 ## A nested opaque parser triggers a duplicate definition diagnostic
 

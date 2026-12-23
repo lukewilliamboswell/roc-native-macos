@@ -24,6 +24,9 @@ It needs `Grants.sqlite`. A spec can bound the statements, steps and rows of a j
 `(expect-work …)`, give the app a database with `(database …)` and fill the disk with
 `(database-pages …)`. See
 xref:../connections.adoc#keep-data-in-sqlite[Keep an app's data in SQLite].
+Contacts keeps its address book this way. It starts with a new book and does not read
+the one that an earlier version kept in local storage. To keep that one, export it as vCard
+first and import the file.
 
 `memory_limit: Mib(n)` on a worker task bounds the memory of one job. A job that
 needs more is `Lost(OutOfMemory)`, and the app and its other jobs go on. The

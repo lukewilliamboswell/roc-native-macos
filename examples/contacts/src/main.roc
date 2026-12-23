@@ -1,6 +1,7 @@
 ## Browse, edit and exchange an address book. Start at main for the program,
 ## then read directory for the list, editor for the form and effect_sites
-## for storage and worker jobs. The logic package holds the pure decisions.
+## for the jobs. The book is in SQLite: Shelf runs its statements, and the
+## logic package holds the pure decisions.
 app [grants, main] {
 	logic: "../logic/main.roc",
 	parser: "https://github.com/lukewilliamboswell/roc-parser/releases/download/8.0.0/QPjv6NUUjYwRwr35Xfj1pjfTLRMre7ZnWq2zyQpxs7M.tar.zst",
@@ -10,59 +11,90 @@ app [grants, main] {
 import logic.Book
 import logic.Cards
 import logic.Contact
-import logic.Search
+import logic.Desk
 import logic.Tags
-import logic.VCard
-import pf.Engine exposing [Elem, File, Signal, State, Table]
+import pf.App
+import pf.Engine exposing [Elem, File, Signal, Table]
 import pf.Files
 import pf.Grants
+import pf.Sqlite
 import pf.Ui
 import pf.Worker
-import Csv
-import "../assets/contacts.vcf" as seed_vcard : List(U8)
+import Shelf
 
-## vCard and CSV work run in the app’s worker pool.
-grants = Grants.use([Grants.workers])
+## The book is a database of the app's own, which jobs in the worker pool use.
+grants = Grants.use([Grants.workers, Grants.sqlite])
 
-## Import and export need workers. File selection and Save are user actions.
+## Everything here needs the book. File selection and Save are user actions.
 expect Grants.check(grants) == Ok({})
 
-## Contacts keeps committed cards in a table. The view reads only the
-## visible rows, and its selection drives the details and bulk actions.
-## A form edits a draft. Workers read and write files while the page stays
-## available to browse the book.
+## The committed cards stay in the database. The page holds the rows near those
+## in sight and the card beside them, and `Desk` says what to ask for next.
+## A form edits a draft. So the page stays quick however many people there are.
 main : Engine.Program(_)
-main = Engine.program_store({ storage_keys: ["contacts"] }, start, |_boot| view())
-	.with_workers([import_book.registration(), export_book.registration(), export_csv.registration()])
+main = Engine.program_store({ storage_keys: ["book"] }, start, |_boot| view())
+	.with_workers([Shelf.ask.registration(), Shelf.import_cards.registration(), Shelf.export_file.registration()])
 
 ## Each open window has a draft, with separate token typing and validation.
-Editor : { title : Str, draft : Contact.Draft, tags : List(Str), typing : Str, name_error : Bool }
+## An edit starts from the card as it was opened, which has the parts that the
+## form does not show.
+Editor : { title : Str, prior : [NoPrior, Prior(Contact)], draft : Contact.Draft, tags : List(Str), typing : Str, name_error : Bool, asks : [Nothing, BeforeClose, BeforeDelete] }
 
 blank_editor : Editor
-blank_editor = { title: "New Contact", draft: Contact.blank, tags: [], typing: "", name_error: Bool.False }
+blank_editor = { title: "New Contact", prior: NoPrior, draft: Contact.blank, tags: [], typing: "", name_error: Bool.False, asks: Nothing }
 
-## Choose which format to build from the same address book.
-Export : [VCardFile, CsvFile]
+## Whether closing the card would lose what the person typed.
+is_changed : Editor -> Bool
+is_changed = |{ prior, draft, tags, typing, .. }| {
+	opened = match prior {
+		NoPrior => { draft: Contact.blank, tags: [] }
+		Prior(card) => { draft: card.draft(), tags: card.tags }
+	}
+	draft != opened.draft or tags != opened.tags or !typing.trim().is_empty()
+}
 
-## Keep committed rows, draft text and effect queues in one app store.
-## The header order lives beside search and selection, outside the table.
+## A tag that is only half typed counts. Typing a value back leaves nothing to
+## lose.
+expect {
+	typed = { ..blank_editor, draft: { ..Contact.blank, city: "Oslo" } }
+	!is_changed(blank_editor)
+		and is_changed(typed)
+		and is_changed({ ..blank_editor, typing: "fr" })
+		and is_changed({ ..blank_editor, tags: ["Friend"] })
+		and !is_changed({ ..typed, draft: { ..typed.draft, city: "" } })
+}
+
+## A file to import and the first id for its people.
+Import : { file : File, first : U64 }
+
+## Whether an import may have added people without saying so. While it runs again
+## it is no question for the person, because the app waits for the job.
+Outcome : [Known, Unsure(Import), AskedAgain(Import)]
+
+is_unsure : Outcome -> Bool
+is_unsure = |outcome| match outcome {
+	Unsure(_) => Bool.True
+	_ => Bool.False
+}
+
+## Keep what the person sees and types in one app store. `desk` has the rows of
+## the book, the questions and the edits that wait, and the open database.
 store = Engine.store(
 	Contacts,
 	{
-		# tag::contact-selection[]
-		contacts: Engine.selectable_table({ rows: Table.empty({}), selectable: |_, line| !Book.is_heading(line) }),
-		# end::contact-selection[]
-		next: Engine.cell(0.U64),
-		search: Engine.cell(""),
+		desk: Engine.cell(Desk.opening()),
+		book: Engine.cell(1.U64),
 		order: Engine.cell(Unsorted),
 		directory_open: Engine.cell(Bool.True),
 		cards: Engine.cell(Cards.empty),
 		drafts: Engine.table(Table.empty({})),
 		raise_card: Engine.cell(Engine.outbox({})),
 		importing: Engine.cell(Engine.outbox({})),
-		import_busy: Engine.cell(Bool.False),
-		exporting: Engine.cell(Engine.outbox({})),
+		unsure: Engine.cell(Known),
 		saving: Engine.cell(Engine.outbox({})),
+		left_out: Engine.cell(0),
+		leaving: Engine.cell(Dismissed),
+		quitting: Engine.cell(Engine.outbox({})),
 		notice: Engine.cell(""),
 	}.Engine.Cells,
 )
@@ -73,41 +105,36 @@ store = Engine.store(
 ## type open, and Roc then builds the whole store again at each reference
 ## to `cells` instead of once at compile time.
 cells : {
-	contacts : Engine.SelectableTable(_, Book.LineKey, Book.Line),
-	next : Engine.Cell(_, U64),
-	search : Engine.Cell(_, Str),
+	desk : Engine.Cell(_, Desk(Sqlite.Db)),
+	book : Engine.Cell(_, U64),
 	order : Engine.Cell(_, Ui.ColumnSort),
 	directory_open : Engine.Cell(_, Bool),
 	cards : Engine.Cell(_, Cards),
 	drafts : Engine.Cell(_, Table(Str, Editor)),
 	raise_card : Engine.Cell(_, Engine.Outbox(Str)),
-	importing : Engine.Cell(_, Engine.Outbox(File)),
-	import_busy : Engine.Cell(_, Bool),
-	exporting : Engine.Cell(_, Engine.Outbox(Export)),
+	importing : Engine.Cell(_, Engine.Outbox(Import)),
+	unsure : Engine.Cell(_, Outcome),
 	saving : Engine.Cell(_, Engine.Outbox(File)),
+	left_out : Engine.Cell(_, U64),
+	leaving : Engine.Cell(_, Ui.AlertPresentation),
+	quitting : Engine.Cell(_, Engine.Outbox(Engine.Command)),
 	notice : Engine.Cell(_, Str),
 }
 cells = store.cells()
 
-## A missing key seeds the book. An empty saved value means the user has
-## removed every contact. A damaged saved value is surfaced on launch.
+## The number of the book is 1 until a person starts a new one beside a
+## damaged one.
 start : Engine.Boot -> Engine.Store(_, _)
-start = |boot| {
-	saved = match Engine.boot_storage(boot, "contacts") {
-		Ok(text) => Book.from_storage(text)
-		Err(_) => VCard.parse(seed_vcard).map_ok(Book.from_contacts).map_err(|_| InvalidStorage)
-	}
-	match saved {
-		Ok(book) => {
-			opened = store.with_initial(cells.contacts.rows, book.table()).with_initial(cells.next, book.next_id())
-			match book.first() {
-				Ok(id) => opened.after([cells.contacts.selection.select([Contact(id)])])
-				Err(NoContact) => opened
-			}
-		}
-		Err(_) => store.with_initial(cells.notice, "Could not read the saved address book, so import a vCard backup.")
-	}
-}
+start = |boot| store.with_initial(cells.book, U64.from_str(Engine.boot_storage(boot, "book") ?? "") ?? 1)
+
+## Change what the desk asks for or keeps.
+at_desk : (Desk(Sqlite.Db) -> Desk(Sqlite.Db)) -> List(Engine.Write(_))
+at_desk = |change| [cells.desk.update(change)]
+
+## What the last answer said about the book.
+shown : () -> Signal(ctx, Desk.Shown)
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+shown = || cells.desk.signal().map(|desk| desk.shown())
 
 # tag::contact-windows[]
 ## The store owns the open keys. Engine.each keeps a surviving card window
@@ -123,12 +150,13 @@ view = || {
 				|opened| card_window(opened.item(), drafts.select()),
 			),
 			Engine.on_post(cells.raise_card.signal(), |name| [Engine.command(Focus(name))], Engine.ignore({})),
-		].concat(effect_sites(cells.contacts.rows.signal())),
+		].concat(effect_sites()),
 	)
 }
 
 ## Close removes the row from the store so the host closes its window.
-## Activation records the front card even when AppKit switched windows.
+## Activation records the front card even when AppKit switched windows. A card
+## with changes asks first, also when it is the quit that wants it closed.
 card_window : Signal(ctx, Cards.Key), Signal(ctx, Editor) -> Elem(ctx)
 	where [ctx.store : () -> Engine.Reach(ctx, _)]
 card_window = |key, draft|
@@ -136,24 +164,135 @@ card_window = |key, draft|
 		{
 			title: draft.map(|e| Title(e.title)),
 			focus_name: Named(key.map(Cards.name)),
-			close: Handle(Engine.handle_by(key, |card_key, _| close_editor(card_key))),
+			edited: draft.map(is_changed),
+			close: Handle(Engine.handle_by(at_card(key, draft), |(card_key, value), _| if (is_changed(value)) [update_editor(card_key, |e| { ..e, asks: BeforeClose })] else close_editor(card_key))),
 			on_activate: Handle(Engine.handle_by(key, |card_key, _| [cells.cards.update(|cards| cards.step(Activate(card_key)))])),
 		},
-		Ui.vstack({ padding: All(12), width: AtLeast(420) }, [editor(key, draft)]),
+		Ui.vstack({ padding: All(12), width: AtLeast(420) }, [editor(key, draft), changed_alert(key, draft), delete_alert(key, draft)]),
 	)
 
 # end::contact-windows[]
 
-## The directory stays open while cards are being edited.
+at_card : Signal(ctx, Cards.Key), Signal(ctx, Editor) -> Signal(ctx, (Cards.Key, Editor))
+at_card = |key, draft| key.map2(draft, |card_key, value| (card_key, value))
+
+## A card with what the desk says when its button is pressed.
+at_desk_and_card : Signal(ctx, Cards.Key), Signal(ctx, Editor) -> Signal(ctx, { key : Cards.Key, value : Editor, desk : Desk(Sqlite.Db) })
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+at_desk_and_card = |key, draft| at_card(key, draft).map2(cells.desk.signal(), |(card_key, value), desk| { key: card_key, value, desk })
+
+## Each answer but Cancel closes the card, and a quit that asked then goes on.
+changed_alert : Signal(ctx, Cards.Key), Signal(ctx, Editor) -> Elem(ctx)
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+changed_alert = |key, draft| {
+	stay = |card_key| [update_editor(card_key, |e| { ..e, asks: Nothing })].concat(leave(App.cancel_quit()))
+	Ui.alert(
+		draft.map(|e| "Save the changes to “${e.title}”?"),
+		{
+			presentation: draft.map(|e| if (e.asks == BeforeClose) Presented else Dismissed),
+			detail: Engine.const("If you don’t save, they are lost."),
+			style: Warning,
+			buttons: [
+				# Without a name the card can't be saved, so it stays open and says so.
+				{ title: "Save", role: Normal, on_press: Engine.handle_by(at_desk_and_card(key, draft), |{ key: card_key, value, desk }, _| save_contact(desk, card_key, value).concat(if (Contact.validate(value.draft).is_err()) stay(card_key) else [])) },
+				{ title: "Don’t Save", role: Destructive, on_press: Engine.handle_by(key, |card_key, _| close_editor(card_key)) },
+				{ title: "Cancel", role: Cancel, on_press: Engine.handle_by(key, |card_key, _| stay(card_key)) },
+			],
+		},
+	)
+}
+
+## Delete also takes away text that nobody saved, so it asks first.
+delete_alert : Signal(ctx, Cards.Key), Signal(ctx, Editor) -> Elem(ctx)
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+delete_alert = |key, draft| Ui.alert(
+	draft.map(|e| "Delete “${e.title}”?"),
+	{
+		presentation: draft.map(|e| if (e.asks == BeforeDelete) Presented else Dismissed),
+		detail: Engine.const("The changes in this card are lost too."),
+		style: Warning,
+		buttons: [
+			{ title: "Delete", role: Destructive, on_press: Engine.handle_by(at_desk_and_card(key, draft), |{ key: card_key, desk, .. }, _| delete_contact(desk, card_key)) },
+			{ title: "Cancel", role: Cancel, on_press: Engine.handle_by(key, |card_key, _| [update_editor(card_key, |e| { ..e, asks: Nothing })]) },
+		],
+	},
+)
+
+## The directory stays open while cards are being edited. It opens again when an
+## edit fails, to say so. An edit that waits for a job to end is no reason to ask.
+##
+## A quit asks the windows that are `edited`. This one is the last of them: what
+## a card saves on the way can still fail, and the alert here is the one that can
+## end the app. A close with open questions and changed cards takes the same way.
 directory_window : () -> Elem(Engine.StoreRoot(_))
 directory_window = ||
 	Ui.window(
 		{
 			title: Engine.const(Title("Contacts")),
-			close: Handle(Engine.handle_by(Engine.const({}), |_, _| [cells.directory_open.set(Bool.False)])),
+			edited: open_questions().map2(has_changes(), |questions, typed| !questions.is_empty() and !typed),
+			close: Handle(
+				Engine.handle_by(
+					open_questions().map2(has_changes(), |questions, typed| { questions, typed }),
+					|{ questions, typed }, _| if (questions.is_empty()) [cells.directory_open.set(Bool.False)] else if (typed) leave(App.quit()) else [cells.leaving.set(Presented)],
+				),
+			),
 		},
 		directory_page(),
 	)
+
+## The open cards with text that nobody saved.
+changed_cards : Table(Str, Editor) -> List(Str)
+changed_cards = |drafts| drafts.fold([], |names, name, card| if (is_changed(card)) names.append(name) else names)
+
+has_changes : () -> Signal(ctx, Bool)
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+has_changes = || cells.drafts.signal().map(|drafts| !changed_cards(drafts).is_empty())
+
+## Whether edits wait that no job is going to save by itself.
+has_failed : Desk(Sqlite.Db) -> Bool
+has_failed = |desk| desk.waiting() > 0 and desk.trouble() != Fine
+
+## What the person must read before the app may end: edits that failed, a
+## deletion of which nobody knows whether it happened, and an import like that.
+open_questions : () -> Signal(ctx, List({ text : Str, detail : Str }))
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+open_questions = || cells.desk.signal().map2(
+	cells.unsure.signal(),
+	|desk, unsure| {
+		edits = if (has_failed(desk)) "If you quit now, the changes are lost." else if (desk.is_unsure()) "If you quit now, look at the contacts when you open the book again." else ""
+		(if (edits.is_empty()) [] else [{ text: note_of(desk).text, detail: edits }]).concat(
+			if (!is_unsure(unsure)) [] else [{ text: "The last import may be in the book or not.", detail: "Import Again adds nobody twice. After you quit, importing the file adds everybody once more." }],
+		)
+	},
+)
+
+leave : Engine.Command -> List(Engine.Write(_))
+leave = |command| [cells.leaving.set(Dismissed), cells.quitting.update(|box| box.post(command))]
+
+## Shown when the person closes the directory or quits with open questions. Every
+## card was asked by then. If somebody typed in one since, the app stays, and that
+## card asks.
+unsaved_alert : () -> Elem(Engine.StoreRoot(_))
+unsaved_alert = || Ui.alert(
+	open_questions().map(|questions| Str.join_with(questions.map(|{ text, .. }| text), " ")),
+	{
+		presentation: cells.leaving.signal(),
+		detail: open_questions().map(|questions| Str.join_with(questions.map(|{ detail, .. }| detail), " ")),
+		style: Warning,
+		buttons: [
+			{ title: "Don’t Quit", role: Cancel, on_press: Engine.handle(|_| leave(App.cancel_quit())) },
+			{ title: "Quit Anyway", role: Destructive, on_press: Engine.handle_by(cells.drafts.signal(), |drafts, _| quit_anyway(changed_cards(drafts))) },
+		],
+	},
+)
+
+quit_anyway : List(Str) -> List(Engine.Write(_))
+quit_anyway = |typed| if typed.is_empty() {
+	leave(App.quit_now())
+} else {
+	ask = |table| typed.fold(table, |asked, name| asked.update(name, |e| { ..e, asks: BeforeClose }))
+	leave(App.cancel_quit()).append(cells.drafts.update(ask))
+}
 
 ## Lay out the search, table and preview while keeping file actions available.
 directory_page : () -> Elem(Engine.StoreRoot(_))
@@ -162,31 +301,39 @@ directory_page = ||
 		{ spacing: 12, align: Fill, padding: All(12), width: AtLeast(1020) },
 		[
 			Engine.state(0.U64, search_bar),
-			# Four places read the matches, so derive them once for a change.
-			Engine.derive(
-				directory_matches(),
-				|matches| Ui.hstack(
-					{ spacing: 14, align: Fill, width: Fill, height: Fill },
-					[
-						directory(matches),
-						card(matches),
-					],
-				),
+			Ui.hstack(
+				{ spacing: 14, align: Fill, width: Fill, height: Fill },
+				[
+					directory(),
+					selected_card(shown().map(|{ card, .. }| card)),
+				],
 			),
 			Ui.hstack(
 				{ spacing: 8, align: Center },
 				[
 					Ui.drop_zone(
-						{ on_drop: Engine.handle_by(cells.import_busy.signal(), receive), padding: Axes({ horizontal: 10, vertical: 6 }), width: Auto },
+						{ on_drop: Engine.handle_by(at_import(), receive), padding: Axes({ horizontal: 10, vertical: 6 }), width: Auto },
 						Ui.text("Drop a vCard here", { style: Caption1, color: SecondaryLabel }),
 					),
-					Ui.file_button("Import…", { on_files: Engine.handle_by(cells.import_busy.signal(), receive), size: Small }),
+					Ui.file_button("Import…", { on_files: Engine.handle_by(at_import(), receive), size: Small }),
 					Ui.spacer(),
 					Ui.button("Export vCard…", { on_press: Engine.handle(|_| request_export(VCardFile)), size: Small }),
 					Ui.button("Export CSV…", { on_press: Engine.handle(|_| request_export(CsvFile)), size: Small }),
 				],
 			),
-			Engine.when(cells.notice.signal().map(|text| !text.is_empty()), || Ui.text(cells.notice.signal(), { style: Caption1, overflow: Wrap, width: Fill }), || Ui.empty()),
+			desk_notes(),
+			unsaved_alert(),
+			Engine.when(
+				cells.notice.signal().map(|text| !text.is_empty()),
+				|| Ui.hstack(
+					{ spacing: 8, align: Center },
+					[
+						Ui.text(cells.notice.signal(), { style: Caption1, overflow: Wrap, width: Fill }),
+						Engine.when(cells.unsure.signal().map(is_unsure), || Ui.button("Import Again", { on_press: Engine.handle_by(cells.unsure.signal(), |ended, _| import_again(ended)), size: Small }), Ui.empty),
+					],
+				),
+				Ui.empty,
+			),
 			Ui.shortcut([Ui.command_key("n")], { on_key: new_contact() }),
 		],
 	)
@@ -201,12 +348,12 @@ search_bar = |find| Ui.hstack(
 		Ui.text("Contacts", { style: Title2, weight: Semibold }),
 		# tag::contact-search[]
 		Ui.search_field(
-			cells.search.signal(),
+			cells.desk.signal().map(|desk| desk.wanted().question.search),
 			{
 				label: "Search contacts",
 				focus_name: Named("search"),
 				placeholder: "Name, company or city",
-				on_input: Engine.handle(|typed| [cells.search.set(typed)]),
+				on_input: Engine.handle(|typed| at_desk(|desk| desk.search(typed))),
 				width: Fill,
 			},
 		),
@@ -217,85 +364,115 @@ search_bar = |find| Ui.hstack(
 	],
 )
 
-## Count the matches of the search, for the summary and for the headings that
-## the directory shows. The opening order stays flat until someone explicitly
-## sorts by Name.
-directory_matches : () -> Signal(ctx, Book.Matches)
-	where [ctx.store : () -> Engine.Reach(ctx, _)]
-directory_matches = || { contacts: cells.contacts.rows.signal(), search: cells.search.signal(), order: cells.order.signal() }.Engine.Signal.map(
-	|{ contacts, search, order }| Book.matches(contacts, search, order != Unsorted and directory_order(order).column == Name),
-)
-
-## What the directory shows, for the list and for each command on its
-## selected rows.
-shown_people : Signal(ctx, Book.Matches) -> { query : Signal(ctx, Book.Query), plan : (Book.Query -> Engine.QueryPlan(Book.LineKey, Book.Line, Book.SortKey)) }
-	where [ctx.store : () -> Engine.Reach(ctx, _)]
-shown_people = |found| {
-	query: { search: cells.search.signal(), order: cells.order.signal(), matches: found }.Engine.Signal.map(
-		|{ search, order, matches }| { search, order: directory_order(order), letters: matches.letters },
-	),
-	plan: Book.plan,
+## Say what waits and what failed. An edit stays at the desk until the book has
+## it, so nothing is lost when the disk is full.
+desk_notes : () -> Elem(Engine.StoreRoot(_))
+desk_notes = || {
+	note = cells.desk.signal().map(note_of)
+	Engine.when(
+		note.map(|{ text, .. }| !text.is_empty()),
+		|| Ui.hstack(
+			{ spacing: 8, align: Center },
+			[
+				Ui.text(note.map(|{ text, .. }| text), { style: Caption1, overflow: Wrap, width: Fill }),
+				Engine.when(note.map(|{ offer, .. }| offer == Again), || Ui.button("Try Again", { on_press: Engine.handle(|_| at_desk(|desk| desk.again())), size: Small }), Ui.empty),
+				Engine.when(note.map(|{ offer, .. }| offer == NewBook), || Ui.button("Start a New Address Book", { on_press: Engine.handle(|_| [cells.book.update(|number| number + 1)].concat(at_desk(|desk| desk.start_over()))), size: Small }), Ui.empty),
+			],
+		),
+		Ui.empty,
+	)
 }
 
-## The list draws the people near those in sight. A click, an arrow key and
-## Command-A change the table's selection, for rows it hasn't drawn as well.
+note_of : Desk(Sqlite.Db) -> { text : Str, offer : [Nothing, Again, NewBook] }
+note_of = |desk| {
+	unsure = if (desk.is_unsure()) " Look whether the selected contacts were deleted." else ""
+	edits = if (desk.waiting() == 1) "1 change waits" else "${desk.waiting().to_str()} changes wait"
+	match desk.trouble() {
+		Damaged if desk.waiting() > 0 => { text: "The address book is damaged. ${edits} to be saved, and would go into a new one. The damaged file stays where it is.", offer: NewBook }
+		Damaged => { text: "The address book is damaged. A new one leaves the damaged file where it is.", offer: NewBook }
+		NotKept(why) => { text: "${why}${unsure} ${edits} to be saved.", offer: Again }
+		NotRead(why) if desk.waiting() > 0 => { text: "${why}${unsure} ${edits} to be saved.", offer: Again }
+		NotRead(why) => { text: "${why}${unsure}", offer: Again }
+		Fine if desk.is_unsure() => { text: unsure.trim(), offer: Again }
+		Fine if desk.is_importing() and desk.waiting() > 0 => { text: "${edits} for the import to end.", offer: Nothing }
+		Fine => { text: "", offer: Nothing }
+	}
+}
+
+## The list holds the rows near those in sight, and asks for others as the
+## person scrolls. The book's own order and search decide which rows there are.
 # tag::contact-directory[]
-directory : Signal(ctx, Book.Matches) -> Elem(ctx)
-	where [ctx.store : () -> Engine.Reach(ctx, _)]
-directory = |found| {
-	matches = found.map(|{ count, .. }| count)
-	search = cells.search.signal()
-	order = cells.order.signal()
-	{ query, plan } = shown_people(found.lift())
+directory : () -> Elem(Engine.StoreRoot(_))
+directory = || {
+	page = shown()
+	marked = cells.desk.signal().map(|desk| { ids: desk.marked(), chosen: desk.shown().chosen })
 	Ui.vstack(
 		{ spacing: 6, align: Fill, width: Fixed(570), height: Fill },
 		[
-			Ui.text(found.map(|{ count, total, .. }| "${count.to_str()} of ${total.to_str()}"), { style: Caption1, color: SecondaryLabel, design: MonospacedDigits }),
+			Ui.text(page.map(|{ is_ready, people, total, .. }| if (is_ready) "${people.to_str()} of ${total.to_str()}" else ""), { style: Caption1, color: SecondaryLabel, design: MonospacedDigits }),
 			Engine.when(
-				matches.map(|count| count == 0),
-				|| Ui.text(search.map(|text| if (text.trim().is_empty()) "No contacts yet" else "No contacts match “${text}”"), { style: Subheadline, color: SecondaryLabel, overflow: Wrap, width: Fill }),
-				|| Ui.empty(),
+				page.map(|{ is_ready, people, .. }| is_ready and people == 0),
+				|| Ui.text(page.map(|{ question: { search, .. }, .. }| if (search.trim().is_empty()) "No contacts yet" else "No contacts match “${search}”"), { style: Subheadline, color: SecondaryLabel, overflow: Wrap, width: Fill }),
+				Ui.empty,
 			),
-			Ui.table_list(
-				{
-					label: "Contacts",
-					# New results start at the top. An edit or a new order keeps the place.
-					filter: search,
-					section_headers: Floating,
-					width: Fill,
-					opening_height: 405,
-					# tag::contact-columns[]
-					columns: Columns([
-						{ key: "name", heading: "Name", width: 155, sort: Sortable },
-						{ key: "company", heading: "Company", width: 125, sort: Sortable },
-						{ key: "city", heading: "City", width: 95, sort: Sortable },
-						{ key: "email", heading: "Email", width: 175 },
-					]),
-					column_order: Reorderable,
-					# Save the user's column widths and order across launches.
-					remember: Remember("contacts"),
-					sort: order,
-					on_sort: Handled(Engine.handle(|requested| [cells.order.set(requested)])),
-					# end::contact-columns[]
-				},
-				# tag::contact-range[]
-				SelectMany({
-					table: cells.contacts,
-					on_activate: Handled(
-						Engine.handle_by(
-							{ contacts: cells.contacts.rows.signal(), cards: cells.cards.signal() }.Engine.Signal,
-							|{ contacts, cards }, key| edit_contact(cards, person(contacts, One(key))),
-						),
-					),
-				}),
-				# end::contact-range[]
-				# Start with enough rows for the opening height and overscan.
-				# AppKit adjusts the window as the user scrolls and resizes.
-				{ query, plan, initial_rows: 64 },
-				|_, line| row(line.signal()),
+			# Derived apart, so that a typed letter looks at no row, and a selection
+			# only at the marks.
+			Engine.derive(
+				page.map(|{ question, version, rows, start: first, lines, .. }| { question, version, total: rows, start: first, lines }),
+				|sight| Engine.derive(marked.lift(), |marks| people_list(sight.lift(), marks)),
 			),
 		],
 	)
+}
+
+## The rows that the list holds, of all in this version of the answer.
+Sight : { question : Book.Question, version : U64, total : U64, start : U64, lines : List(Book.Line) }
+
+people_list : Signal(ctx, Sight), Signal(ctx, { ids : List(U64), chosen : U64 }) -> Elem(ctx)
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+people_list = |sight, marks| Ui.paged_list(
+	{
+		label: "Contacts",
+		# From the answer, so the list goes to its top when the rows of a
+		# new search arrive. An edit or a new order keeps the place.
+		filter: sight.map(|{ question, .. }| question.search),
+		section_headers: Floating,
+		width: Fill,
+		opening_height: 405,
+		# tag::contact-columns[]
+		columns: Columns([
+			{ key: "name", heading: "Name", width: 155, sort: Sortable },
+			{ key: "company", heading: "Company", width: 125, sort: Sortable },
+			{ key: "city", heading: "City", width: 95, sort: Sortable },
+			{ key: "email", heading: "Email", width: 175 },
+		]),
+		column_order: Reorderable,
+		# Save the user's column widths and order across launches.
+		remember: Remember("contacts"),
+		sort: cells.order.signal(),
+		on_sort: Handled(Engine.handle(|requested| [cells.order.set(requested)].concat(at_desk(|desk| desk.sort(directory_order(requested), is_grouped(requested)))))),
+		# end::contact-columns[]
+		on_deselect: Handled(Engine.handle(|_| at_desk(|desk| desk.gesture(NoOne)))),
+	},
+	{
+		page: sight.map(|{ question, version, total, start: first, lines }| { question, version, total, start: first, rows: Engine.Rows.distinct(lines, line_key) }),
+		on_window: Engine.handle(|asked| at_desk(|desk| desk.scroll(asked))),
+		# Places mean people only in the version of the rows that the
+		# person saw, so a gesture takes that along.
+		selection: Many({
+			count: marks.map(|{ chosen, .. }| chosen),
+			on_select_range: Engine.handle(|{ version, change, .. }| at_desk(|desk| desk.gesture(Places({ version, change })))),
+			on_select_all: Handled(Engine.handle_by(sight, |{ version, total, .. }, _| at_desk(|desk| desk.gesture(Places({ version, change: Replaced([{ start: 0, count: total }]) }))))),
+		}),
+	},
+	|line| row(line, marks.map(|{ ids, .. }| ids).lift_row()),
+)
+
+## A person keeps their row while the search and the order change.
+line_key : Book.Line -> Str
+line_key = |line| match line {
+	Letter(letter) => "letter-${letter}"
+	Person({ id, .. }) => id.to_str()
 }
 
 ## Start in family-name order and show an arrow after a header is clicked.
@@ -306,7 +483,11 @@ directory_order = |requested| match requested {
 	Descending(key) => { column: sort_column(key), direction: Descending }
 }
 
-## Pair each sortable column key with its projection in Book.sort_key_by.
+## The letters show once the person sorts by Name.
+is_grouped : Ui.ColumnSort -> Bool
+is_grouped = |requested| requested != Unsorted and directory_order(requested).column == Name
+
+## Pair each sortable column key with its column in the book.
 sort_column : Str -> Book.Column
 sort_column = |key| match key {
 	"name" => Name
@@ -319,69 +500,54 @@ sort_column = |key| match key {
 
 ## A letter has one child spanning all the columns. A person has one
 ## child per column, in declaration order even after the user moves one.
-row : Signal(r, Book.Line) -> Ui.TableRow(r)
-row = |line| {
-	item = line.map(|entry| !Book.is_heading(entry))
-	contact = line.map(
+row : Engine.RowRef(ctx, Book.Line), Signal(Engine.Row(ctx, Book.Line), List(U64)) -> Elem(Engine.Row(ctx, Book.Line))
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+row = |line, marked| {
+	person = line.item().map(
 		|entry| match entry {
-			Person(value) => value.draft()
-			Letter(_) => Contact.blank
+			Person(found) => { is_person: Bool.True, going: found.going, id: found.id, name: found.name, company: found.company, city: found.city, email: found.email }
+			Letter(letter) => { is_person: Bool.False, going: Bool.False, id: 0, name: letter, company: "", city: "", email: "" }
 		},
 	)
-	Ui.table_row(
-		{ kind: item.map(|is| if (is) Item else SectionHeader) },
+	is_person = person.map(|{ is_person: is, .. }| is)
+	cell = |read| Engine.when(is_person, || Ui.text(person.map(read), { style: Caption1, color: SecondaryLabel, squeeze: Yield }), Ui.empty)
+	Ui.row(
+		{
+			kind: is_person.map(|is| if (is) Item else SectionHeader),
+			selected: person.map2(marked, |{ is_person: is, id, .. }, ids| if (is and ids.contains(id)) Selected else Unselected),
+			on_select: Engine.handle_by(person, |{ id, .. }, change| at_desk(|desk| desk.gesture(One({ id, change })))),
+			# The book has the whole card, so the job that opens it reads it there.
+			on_activate: Handled(Engine.handle_by(person, |{ id, going, .. }, _| if (going) [] else at_desk(|desk| desk.gesture(Open(id))))),
+		},
 		[
-			Ui.text(
-				line.map(
-					|entry| match entry {
-						Letter(letter) => letter
-						Person(value) => value.name
-					},
-				),
-				{ style: Headline },
-			),
-			Engine.when(item, || Ui.text(contact.map(|c| c.company), { style: Caption1, color: SecondaryLabel, squeeze: Yield }), Ui.empty),
-			Engine.when(item, || Ui.text(contact.map(|c| c.city), { style: Caption1, color: SecondaryLabel, squeeze: Yield }), Ui.empty),
-			Engine.when(item, || Ui.text(contact.map(|c| c.email), { style: Caption1, color: SecondaryLabel, squeeze: Yield }), Ui.empty),
+			# Somebody who waits to be deleted keeps the row until the book has it.
+			Ui.text(person.map(|{ name, going, .. }| if (going) "${name} (deleting)" else name), { style: Headline }),
+			cell(|{ company, .. }| company),
+			cell(|{ city, .. }| city),
+			cell(|{ email, .. }| email),
 		],
 	)
 }
 
-## The person that a key names, for the detail pane and the editor.
-person : Book.Lines, [One(Book.LineKey), NotOne] -> Book.Shown
-person = |contacts, key| match key {
-	One(Contact(id)) => Book.person(contacts, id).map_ok(|contact| Shown({ id, contact })) ?? Nobody
-	_ => Nobody
-}
-
-## Read a field when the card is present, including during a selection turn.
-field : Book.Shown, (Contact -> Str) -> Str
-field = |shown, read| match shown {
-	Shown({ contact, .. }) => read(contact)
+## Read a field when the card is present.
+field : Shown, (Contact -> Str) -> Str
+field = |chosen, read| match chosen {
+	One({ contact, .. }) => read(contact)
 	_ => ""
 }
 
-## The preview describes the selected people that the search lets the user
-## see. The engine counts them, and names the person if it is one.
-card : Signal(ctx, Book.Matches) -> Elem(ctx)
-	where [ctx.store : () -> Engine.Reach(ctx, _)]
-card = |found| Engine.selected_in(
-	cells.contacts,
-	shown_people(found),
-	|{ count, only }| selected_card(
-		{ count, only, contacts: cells.contacts.rows.signal() }.Engine.Signal.map(
-			|{ count: total, only: key, contacts }| if (total > 1) Several(total) else person(contacts, key),
-		),
-	),
-)
+## The person beside the list, or how many are selected.
+Shown : [Nobody, One(Book.Row), Several(U64)]
 
-selected_card : Signal(ctx, Book.Shown) -> Elem(ctx)
+## The preview describes the selected people that the search lets the person
+## see. The job that answered counted them, and read the card if it is one.
+selected_card : Signal(ctx, Shown) -> Elem(ctx)
 	where [ctx.store : () -> Engine.Reach(ctx, _)]
-selected_card = |shown|
+selected_card = |chosen|
 	Ui.box(
 		{ fill: TextBackground, padding: All(20), border: Line({ color: Separator, width: 1 }), radius: 12, width: Fill, height: Fill },
 		Engine.when(
-			shown.map(|s| s == Nobody),
+			chosen.map(|s| s == Nobody),
 			|| Ui.vstack(
 				{ spacing: 8, align: Center, width: Fill },
 				[
@@ -390,22 +556,22 @@ selected_card = |shown|
 				],
 			),
 			|| Engine.when(
-				shown.map(
+				chosen.map(
 					|state| match state {
 						Several(_) => Bool.True
 						_ => Bool.False
 					},
 				),
-				|| selection_summary(shown),
-				|| detail(shown),
+				|| selection_summary(chosen),
+				|| detail(chosen),
 			),
 		),
 	)
 
 ## Show the committed card and expose actions for the selected key.
-detail : Signal(ctx, Book.Shown) -> Elem(ctx)
+detail : Signal(ctx, Shown) -> Elem(ctx)
 	where [ctx.store : () -> Engine.Reach(ctx, _)]
-detail = |shown|
+detail = |chosen|
 	Ui.vstack(
 		{ spacing: 11, align: Fill, width: Fill },
 		[
@@ -413,21 +579,21 @@ detail = |shown|
 				{ spacing: 10, align: Center },
 				[
 					Ui.image("person.crop.circle.fill", { style: LargeTitle, scale: Large, color: Accent }),
-					Ui.text(shown.map(|s| field(s, |c| c.name)), { style: Title1, weight: Semibold, width: Fill, overflow: Wrap }),
+					Ui.text(chosen.map(|s| field(s, |c| c.name)), { style: Title1, weight: Semibold, width: Fill, overflow: Wrap }),
 				],
 			),
-			tag_chips(shown),
+			tag_chips(chosen),
 			Ui.divider(),
-			detail_line("building.2", "Company", shown.map(|s| field(s, |c| c.company))),
-			detail_line("envelope", "Email", shown.map(|s| field(s, |c| c.email))),
-			detail_line("phone", "Phone", shown.map(|s| field(s, |c| c.phone))),
-			detail_line("mappin.and.ellipse", "City", shown.map(|s| field(s, |c| c.city))),
-			detail_line("note.text", "Note", shown.map(|s| field(s, |c| c.note))),
+			detail_line("building.2", "Company", chosen.map(|s| field(s, |c| c.company))),
+			detail_line("envelope", "Email", chosen.map(|s| field(s, |c| c.email))),
+			detail_line("phone", "Phone", chosen.map(|s| field(s, |c| c.phone))),
+			detail_line("mappin.and.ellipse", "City", chosen.map(|s| field(s, |c| c.city))),
+			detail_line("note.text", "Note", chosen.map(|s| field(s, |c| c.note))),
 			Ui.spacer(),
 			Ui.hstack(
 				{ spacing: 8 },
 				[
-					Ui.button("Edit", { on_press: Engine.handle_by(cells.cards.signal().map2(shown, |cards, selection| (cards, selection)), |(cards, selection), _| edit_contact(cards, selection)) }),
+					Ui.button("Edit", { on_press: Engine.handle_by(cells.cards.signal().map2(chosen, |cards, selection| (cards, selection)), |(cards, selection), _| edit_contact(cards, selection)) }),
 					delete_button(),
 				],
 			),
@@ -435,13 +601,13 @@ detail = |shown|
 	)
 
 ## Multiple cards share a selection count and a single Delete action.
-selection_summary : Signal(ctx, Book.Shown) -> Elem(ctx)
+selection_summary : Signal(ctx, Shown) -> Elem(ctx)
 	where [ctx.store : () -> Engine.Reach(ctx, _)]
-selection_summary = |shown| Ui.vstack(
+selection_summary = |chosen| Ui.vstack(
 	{ spacing: 11, align: Fill, width: Fill },
 	[
 		Ui.text(
-			shown.map(
+			chosen.map(
 				|state| match state {
 					Several(count) => "${count.to_str()} contacts selected"
 					_ => ""
@@ -454,23 +620,30 @@ selection_summary = |shown| Ui.vstack(
 	],
 )
 
-## Delete the selected people that the search lets the user see. The engine
-## finds their keys when the button is pressed.
-# tag::contact-delete[]
+## Delete the selected people that the search lets the person see. The page
+## does not hold their ids: the job finds them, before any later selection.
 delete_button : () -> Elem(ctx)
 	where [ctx.store : () -> Engine.Reach(ctx, _)]
-delete_button = || Ui.button("Delete", { on_press: Engine.handle_shown(cells.contacts, shown_people(directory_matches()), |keys, _| delete_contacts(Book.people(keys))) })
+delete_button = || Ui.button("Delete", { on_press: Engine.handle_by(cells.cards.signal(), |cards, _| at_desk(|desk| desk.drop_chosen(open_people(cards)))) })
 
-# end::contact-delete[]
+## The people whose cards are open.
+open_people : Cards -> List(U64)
+open_people = |cards| cards.keys().fold(
+	[],
+	|ids, key| match key {
+		Contact(id) => ids.append(id)
+		Blank => ids
+	},
+)
 
 # tag::contact-tags[]
 ## Each category takes only its natural width. A narrow card gives the
 ## remaining tags another line, in the same reading order.
-tag_chips : Signal(ctx, Book.Shown) -> Elem(ctx)
-tag_chips = |shown| {
-	tags = shown.map(
+tag_chips : Signal(ctx, Shown) -> Elem(ctx)
+tag_chips = |chosen| {
+	tags = chosen.map(
 		|selection| match selection {
-			Shown({ contact, .. }) => contact.tags
+			One({ contact, .. }) => contact.tags
 			_ => []
 		},
 	)
@@ -511,9 +684,9 @@ editor : Signal(ctx, Cards.Key), Signal(ctx, Editor) -> Elem(ctx)
 	where [ctx.store : () -> Engine.Reach(ctx, _)]
 editor = |key, editing| {
 	draft = editing.map(|e| e.draft)
-	at = { key, next: cells.next.signal(), editing }.Signal.map(|value| value)
+	at = at_desk_and_card(key, editing)
 	Ui.form(
-		{ on_submit: Engine.handle_by(at, |{ key: current, next, editing: value }, _| save_contact(current, next, value)), spacing: 7, align: Fill, width: Fill },
+		{ on_submit: Engine.handle_by(at, |{ key: current, value, desk }, _| save_contact(desk, current, value)), spacing: 7, align: Fill, width: Fill },
 		[
 			Ui.text(key.map(|current| if (current == Blank) "New Contact" else "Edit Contact"), { style: Title2, weight: Semibold }),
 			# tag::contact-form[]
@@ -559,13 +732,7 @@ editor = |key, editing| {
 						|| Ui.button(
 							"Delete",
 							{
-								on_press: Engine.handle_by(
-									key,
-									|current, _| match current {
-										Contact(id) => delete_contacts([id])
-										Blank => []
-									},
-								),
+								on_press: Engine.handle_by(at, |{ key: current, value, desk }, _| if (is_changed(value)) [update_editor(current, |e| { ..e, asks: BeforeDelete })] else delete_contact(desk, current)),
 							},
 						),
 						Ui.empty,
@@ -586,15 +753,8 @@ editor = |key, editing| {
 tag_editor : Signal(ctx, Cards.Key), Signal(ctx, Editor) -> Elem(ctx)
 	where [ctx.store : () -> Engine.Reach(ctx, _)]
 tag_editor = |key, editing| {
-	known = cells.contacts.rows.signal().map(
-		|table| table.fold(
-			[],
-			|tags, _, line| match line {
-				Person(contact) => tags.concat(contact.tags)
-				Letter(_) => tags
-			},
-		),
-	)
+	# The answer can be to what was typed before, so look at the words again.
+	known = shown().map(|{ suggested, .. }| suggested)
 	Ui.token_field(
 		editing.map(|e| e.tags),
 		{
@@ -604,7 +764,7 @@ tag_editor = |key, editing| {
 			on_change: Engine.handle_by(key, |current, asked| [update_editor(current, |e| { ..e, tags: Tags.accepted(asked), typing: "" })]),
 			completions: Completing({
 				matches: known.map2(editing.map(|e| e.typing), Tags.matching),
-				on_typing: Engine.handle_by(key, |current, text| [update_editor(current, |e| { ..e, typing: text })]),
+				on_typing: Engine.handle_by(key, |current, text| [update_editor(current, |e| { ..e, typing: text })].concat(at_desk(|desk| desk.type_tag(text)))),
 			}),
 		},
 	)
@@ -644,10 +804,25 @@ new_contact : () -> Engine.HandlerOf(ctx, payload)
 new_contact = || Engine.handle_by(cells.cards.signal(), |cards, _| open_editor(cards, Blank, blank_editor))
 
 ## Copy the committed values only when the card first opens.
-edit_contact : Cards, Book.Shown -> List(Engine.Write(_))
-edit_contact = |cards, shown| match shown {
-	Shown({ id, contact }) => open_editor(cards, Contact(id), { ..blank_editor, title: contact.name, draft: contact.draft(), tags: contact.tags })
+edit_contact : Cards, Shown -> List(Engine.Write(_))
+edit_contact = |cards, chosen| match chosen {
+	One(found) => open_editor(cards, Contact(found.id), editor_of(found))
 	_ => []
+}
+
+editor_of : Book.Row -> Editor
+editor_of = |{ contact, .. }| { ..blank_editor, title: contact.name, prior: Prior(contact), draft: contact.draft(), tags: contact.tags }
+
+## Show the cards that one answer brings. An outbox takes one post a turn, and
+## only the last card comes to the front, so that is the only one to raise.
+show_found : Cards, List(Book.Row) -> List(List(Engine.Write(_)))
+show_found = |cards, found| {
+	is_open = |{ id, .. }| cards.keys().contains(Contact(id))
+	raised = match found.last() {
+		Ok(person) if is_open(person) => [open_editor(cards, Contact(person.id), editor_of(person))]
+		_ => []
+	}
+	found.drop_if(is_open).map(|person| open_editor(cards, Contact(person.id), editor_of(person))).concat(raised)
 }
 
 open_editor : Cards, Cards.Key, Editor -> List(Engine.Write(_))
@@ -660,219 +835,211 @@ open_editor = |cards, key, draft| {
 			Blank => New
 			Contact(id) => Open(id)
 		}
-		[cells.cards.set(cards.step(action)), cells.drafts.update(|table| table.insert(name, draft))]
+		[cells.cards.update(|open| open.step(action)), cells.drafts.update(|table| table.insert(name, draft))]
 	}
 }
 
-## Discard the draft and its validation message when its window closes.
+## Discard the draft and its validation message when its window closes, and
+## what was typed for a tag, which the desk would ask the book about.
 close_editor : Cards.Key -> List(Engine.Write(_))
 close_editor = |key| [
 	cells.cards.update(|cards| cards.step(Close(key))),
 	cells.drafts.update(|table| table.remove(Cards.name(key))),
+	cells.desk.update(|desk| desk.type_tag("")),
 ]
 
-## Validate first, then allocate a key on create or update the existing key.
-save_contact : Cards.Key, U64, Editor -> List(Engine.Write(_))
-save_contact = |key, next, { draft, tags, .. }| match Contact.validate(draft) {
+## Validate first. The desk keeps the contact until the book has it, and gives
+## a new one its id.
+save_contact : Desk(Sqlite.Db), Cards.Key, Editor -> List(Engine.Write(_))
+save_contact = |before, key, { prior, draft, tags, .. }| match Contact.validate(draft) {
 	Err(MissingName) => [update_editor(key, |value| { ..value, name_error: Bool.True })]
-	Ok(contact) => match key {
-		Blank => close_editor(key).concat([
-			cells.contacts.rows.update(|table| Book.put_person(table, next, contact.with_tags(tags))),
-			cells.next.set(next + 1),
-			cells.contacts.selection.select([Contact(next)]),
-		])
-		Contact(id) => close_editor(key).concat([
-			cells.contacts.rows.update(|table| Book.edit_person(table, id, |prior| edited(contact, prior, tags))),
-			cells.contacts.selection.select([Contact(id)]),
-		])
+	Ok(valid) => {
+		contact = match prior {
+			NoPrior => valid.with_tags(tags)
+			Prior(card) => valid.with_prior_metadata(card).with_tags(tags)
+		}
+		known = match key {
+			Blank => New
+			Contact(id) => Known(id)
+		}
+		close_editor(key).concat(edit(before, |desk| desk.put(known, |id| { id, contact })))
 	}
 }
 
-edited : Contact, Contact, List(Str) -> Contact
-edited = |contact, prior, tags| contact.with_prior_metadata(prior).with_tags(tags)
+## Delete a contact from its own card, and close that.
+delete_contact : Desk(Sqlite.Db), Cards.Key -> List(Engine.Write(_))
+delete_contact = |before, key| match key {
+	Contact(id) => close_deleted(id).concat(edit(before, |desk| desk.drop(id)))
+	Blank => []
+}
 
-## Remove the contacts and any open cards in one turn. A person who leaves
-## the directory's table leaves its selection too.
-delete_contacts : List(U64) -> List(Engine.Write(_))
-delete_contacts = |ids| [
-	cells.contacts.rows.update(|table| ids.fold(table, Book.remove_person)),
-	cells.cards.update(|cards| ids.fold(cards, |remaining, id| remaining.step(Delete(id)))),
-	cells.drafts.update(|table| ids.fold(table, |remaining, id| remaining.remove(Cards.name(Contact(id))))),
+## Make an edit. When no job can save it the directory opens in the same turn and
+## says so, because the card that closes can be the last window.
+edit : Desk(Sqlite.Db), (Desk(Sqlite.Db) -> Desk(Sqlite.Db)) -> List(Engine.Write(_))
+edit = |before, change| at_desk(change).concat(if (has_failed(change(before))) [cells.directory_open.set(Bool.True)] else [])
+
+close_deleted : U64 -> List(Engine.Write(_))
+close_deleted = |id| [
+	cells.cards.update(|cards| cards.step(Delete(id))),
+	cells.drafts.update(|table| table.remove(Cards.name(Contact(id)))),
+	cells.desk.update(|desk| desk.type_tag("")),
 ]
 
-## Only a committed table change saves storage. Keep the effect sites
-## mounted even when the directory closes ahead of an editor.
+## Keep the effect sites mounted even when the directory closes ahead of an
+## editor. `ask` has the database while it runs, and its answer brings it back.
 # tag::contact-worker-sites[]
-effect_sites : Signal(Engine.StoreRoot(_), Book.Lines) -> List(Elem(Engine.StoreRoot(_)))
-effect_sites = |contacts| [
-	Engine.watch_changes(contacts.map2(cells.next.signal(), Book.to_storage), |text| [Engine.command(Engine.storage_set(Local, { key: "contacts", value: text }))], Engine.ignore({})),
-	Engine.on_post(
-		cells.importing.signal(),
-		|file| [import_book.ask(file)],
-		Engine.react_by(cells.next.signal(), |next, _, answer| imported(next, answer)),
+effect_sites : () -> List(Elem(Engine.StoreRoot(_)))
+effect_sites = || [
+	# The jobs save what waits, and a quit waits for them. This is for what
+	# failed or nobody knows, and for what is typed in an open card.
+	Engine.guard_leave({ desk: cells.desk.signal(), questions: open_questions(), typed: has_changes() }.Engine.Signal.map(|{ desk, questions, typed }| desk.waiting() > 0 or !questions.is_empty() or typed)),
+	Engine.on_post(cells.quitting.signal(), |command| [Engine.command(command)], Engine.ignore({})),
+	Engine.watch_latest(
+		{ job: cells.desk.signal().map(|desk| desk.job()), book: cells.book.signal() }.Engine.Signal,
+		|{ job, book }| match job {
+			NoJob => []
+			Job({ request, .. }) => [Shelf.ask.ask({ name: Shelf.name_of(book), request })]
+		},
+		Engine.react_by({ cards: cells.cards.signal(), desk: cells.desk.signal(), drafts: cells.drafts.signal() }.Engine.Signal, |{ cards, desk, drafts }, _, result| answered(cards, desk, drafts, result)),
 	),
+	Engine.watch_changes(cells.book.signal(), |number| [Engine.command(Engine.storage_set(Local, { key: "book", value: number.to_str() }))], Engine.ignore({})),
 	Engine.on_post_by(
-		cells.exporting.signal(),
-		contacts,
-		|table, kind| match kind {
-			VCardFile => [export_book.ask(export_cards(table)).map_err(|_| "The contacts could not be exported as vCard.")]
-			CsvFile => [export_csv.ask(export_cards(table)).map_err(|_| "The contacts could not be exported as CSV.")]
+		cells.importing.signal(),
+		cells.book.signal(),
+		|book, { file, first }| [Shelf.import_cards.ask({ name: Shelf.name_of(book), file, first })],
+		Engine.react(|asked, answer| imported(asked, answer)),
+	),
+	Engine.watch_latest(
+		{ export: cells.desk.signal().map(|desk| desk.exporting()), book: cells.book.signal() }.Engine.Signal,
+		|{ export, book }| match export {
+			NoExport => []
+			Export({ kind, .. }) => [Shelf.export_file.ask({ name: Shelf.name_of(book), kind })]
 		},
 		Engine.react(|_, answer| exported(answer)),
 	),
 	Engine.on_post(
 		cells.saving.signal(),
 		|file| [Files.save_file(file, { suggested_name: file.name() })],
-		Engine.react(|_, answer| saved(answer)),
+		Engine.react_by(cells.left_out.signal(), |left_out, _, answer| saved(left_out, answer)),
 	),
 ]
 
 # end::contact-worker-sites[]
 
-## Keep file errors distinct so the page can offer the right next action.
-ImportError : [InvalidUtf8, EmptyFile, NoValidCards, FileTooLarge, Unreadable]
-
-## Read the File in a worker, after checking the byte bound. A parse error
-## returns no cards. The page never holds a partial import.
-# tag::contact-import[]
-import_book : Worker.Task(File, Contact.Batch, ImportError)
-import_book = Worker.task({ name: "contacts/import-vcard", run!: read_book! })
-
-## Bound the file before reading and translate parser errors for the page.
-read_book! : File => Try(Contact.Batch, ImportError)
-read_book! = |file| {
-	bytes = file.contents!({ max_bytes: 268_435_456 }) ? |why| match why {
-		TooLarge => FileTooLarge
-		Unreadable => Unreadable
+## Take the rows and the database back, and send what came up meanwhile. A job
+## that ended without the database has closed it, and the next one opens it.
+## When something failed the directory says so, also if only cards were open.
+##
+## The card of a person who was deleted from the directory closes, unless
+## somebody typed in it. Saving that one brings the person back.
+answered : Cards, Desk(Sqlite.Db), Table(Str, Editor), Try(Desk.Answer(Sqlite.Db), Worker.Error(Shelf.Failure)) -> List(Engine.Write(_))
+answered = |cards, desk, drafts, result| {
+	is_kept = |id| drafts.get(Cards.name(Contact(id))).map_ok(is_changed) ?? Bool.False
+	(after, more) = match result {
+		Ok(answer) => (
+			desk.answer(answer),
+			show_found(cards, desk.opened(answer))
+				.concat(answer.made.closed.drop_if(is_kept).map(close_deleted))
+				.append(if (answer.made.missed) [cells.notice.set("The list has changed, so the last selection or deletion was not made. Select the contacts again.")] else []),
+		)
+		Err(Failed(Damaged)) => (desk.lost(Damaged), [])
+		Err(Failed(NotOpened(why))) => (desk.lost(Why(why)), [])
+		Err(_) => (desk.lost(Why("The address book closed. Select the contacts again.")), [])
 	}
-	VCard.parse(bytes).map_ok(Contact.Batch.of).map_err(
-		|error| match error {
-			InvalidUtf8 => InvalidUtf8
-			EmptyInput => EmptyFile
-			MalformedVCard(_) => NoValidCards
-		},
-	)
+	[cells.desk.set(after)]
+		.concat(more.join())
+		.concat(if (after.trouble() == Fine) [] else [cells.directory_open.set(Bool.True)])
 }
 
-# end::contact-import[]
+at_import : () -> Signal(ctx, { desk : Desk(Sqlite.Db), unsure : Outcome })
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+at_import = || cells.desk.signal().map2(cells.unsure.signal(), |desk, unsure| { desk, unsure })
 
-## Send one picked or dropped file at a time to the import worker.
-receive : Bool, Engine.Received -> List(Engine.Write(_))
-receive = |busy, { files, refused }|
-	if busy {
+## Send one picked or dropped file at a time to the import job. A stopped or
+## failed import leaves the book as it was. While nobody knows how the last one
+## ended there is no other: with the same file it would add everybody twice.
+receive : { desk : Desk(Sqlite.Db), unsure : Outcome }, Engine.Received -> List(Engine.Write(_))
+receive = |{ desk, unsure }, { files, refused }|
+	if !desk.is_numbered() {
+		[cells.notice.set("The address book is still opening. Import the file again in a moment.")]
+	} else if desk.is_importing() {
 		[cells.notice.set("Wait for the current import to finish.")]
+	} else if is_unsure(unsure) {
+		[cells.notice.set("The last import may be in the book or not, so import it again first. Nobody is added twice.")]
 	} else if refused > 0 {
 		[cells.notice.set("Could not import the file, so choose a readable vCard no larger than 256 MiB.")]
 	} else {
 		match files {
-			[file] => [cells.importing.update(|box| box.post(file)), cells.import_busy.set(Bool.True), cells.notice.set("Importing vCard…")]
+			[file] => {
+				(waiting, first) = desk.import_from(file.size())
+				[cells.desk.set(waiting), cells.importing.update(|box| box.post({ file, first })), cells.notice.set("Importing vCard…")]
+			}
 			[] => []
 			_ => [cells.notice.set("Could not import multiple files at once, so choose one vCard.")]
 		}
 	}
 
-## Append a successful batch using the next key when the worker answers.
-imported : U64, Try(Contact.Batch, Worker.Error(ImportError)) -> List(Engine.Write(_))
-imported = |next, answer| [cells.import_busy.set(Bool.False)].concat(
-	match answer {
-		Ok(batch) => {
-			contacts = batch.contacts()
-			[
-				cells.contacts.rows.update(|table| Book.append_people(table, next, contacts)),
-				cells.next.set(next + contacts.len()),
-				cells.notice.set("Imported ${contacts.len().to_str()} contacts."),
-			]
-		}
-		Err(error) => [cells.notice.set(import_problem(error))]
-	},
-)
+## The rows are read again once, with all the new people. A job that ended
+## without an answer can have kept them, so the page offers to ask again.
+imported : Import, Try(U64, Worker.Error(Shelf.ImportError)) -> List(Engine.Write(_))
+imported = |asked, answer| {
+	# A job that did not look at the book leaves the question of an earlier one.
+	(text, ended) = match answer {
+		Ok(count) => (if (count == 1) "Imported 1 contact." else "Imported ${count.to_str()} contacts.", |_| Known)
+		Err(Lost(_)) => ("The import stopped, and its contacts may be in the book or not. Import again to be sure. Nobody is added twice.", |_| Unsure(asked))
+		Err(Failed(NotSeen(why))) => ("${why} Import again to be sure that the contacts are there. Nobody is added twice.", still_open)
+		Err(Failed(error)) => (import_problem(Failed(error)), |_| Known)
+		Err(error) => (import_problem(error), still_open)
+	}
+	at_desk(|desk| desk.import_over())
+		.concat([cells.notice.set(text), cells.unsure.update(ended)])
+		.concat(if (answer.is_ok()) [] else [cells.directory_open.set(Bool.True)])
+}
+
+still_open : Outcome -> Outcome
+still_open = |before| match before {
+	AskedAgain(asked) => Unsure(asked)
+	_ => before
+}
+
+import_again : Outcome -> List(Engine.Write(_))
+import_again = |ended| match ended {
+	Unsure(asked) => at_desk(|desk| desk.import_again()).concat([cells.importing.update(|box| box.post(asked)), cells.unsure.set(AskedAgain(asked)), cells.notice.set("Importing vCard…")])
+	_ => []
+}
 
 ## Turn each import failure into a sentence shown beside the file controls.
-import_problem : Worker.Error(ImportError) -> Str
+import_problem : Worker.Error(Shelf.ImportError) -> Str
 import_problem = |error| match error {
 	Failed(InvalidUtf8) => "Could not import the file because it is not UTF-8."
 	Failed(EmptyFile) => "Could not import the empty file, so choose a vCard with contacts."
 	Failed(NoValidCards) => "Could not import the incomplete or invalid vCard 3.0 file."
 	Failed(FileTooLarge) => "Could not import the file because it exceeds the 256 MiB limit."
+	Failed(NotKept(why)) => "${why} Nothing was imported."
 	_ => "Could not import the file, so check that it is readable and try again."
 }
 
-## The worker builds a file and returns its handle for the page's Save
-## panel. The same path still supports the CSV example.
-export_book : Worker.Task(Contact.Batch, File, [TooLarge])
-export_book = Worker.task({ name: "contacts/export-vcard", run!: build_book! })
-
-## Write vCard chunks to a bounded file builder on the worker thread.
-build_book! : Contact.Batch => Try(File, [TooLarge])
-build_book! = |batch| {
-	out = Files.build!({ name: "contacts.vcf", mime: Mime("text/vcard") })
-	contacts = batch.contacts()
-	var $at = 0.U64
-	while $at < contacts.len() {
-		chunk = contacts.sublist({ start: $at, len: export_batch_size.min(contacts.len() - $at) })
-		out.append!(VCard.render(chunk))?
-		$at = $at + chunk.len()
-	}
-	Ok(out.finish!())
-}
-
-## Pack the committed table so export includes cards outside the query.
-export_cards : Book.Lines -> Contact.Batch
-export_cards = |table| Contact.Batch.of(Book.everyone(table))
-
-## Choose the three columns shared with the CSV header.
-csv_rows : List(Contact) -> List(List(Str))
-csv_rows = |contacts| contacts.map(|contact| [contact.name, contact.email, contact.city])
-
-## Register the CSV encoder as a separate worker task.
-export_csv : Worker.Task(Contact.Batch, File, [CannotEncode, TooLarge])
-export_csv = Worker.task({ name: "contacts/export-csv", run!: build_csv! })
-
-## Write the CSV header once and append rows in bounded chunks.
-build_csv! : Contact.Batch => Try(File, [CannotEncode, TooLarge])
-build_csv! = |batch| {
-	out = Files.build!({ name: "contacts.csv", mime: Mime("text/csv") })
-	header = Csv.encode([["Name", "Email", "City"]])?
-	out.append!(header)?
-	contacts = batch.contacts()
-	var $at = 0.U64
-	while $at < contacts.len() {
-		chunk = contacts.sublist({ start: $at, len: export_batch_size.min(contacts.len() - $at) })
-		bytes = Csv.encode(csv_rows(chunk))?
-		out.append!(bytes)?
-		$at = $at + chunk.len()
-	}
-	Ok(out.finish!())
-}
-
-## Bound the number of cards encoded at once. The builder checks the
-## output byte limit as each chunk is appended.
-export_batch_size : U64
-export_batch_size = 256
-
 ## Queue the chosen format and show that the export is in progress.
-request_export : Export -> List(Engine.Write(_))
-request_export = |kind| [cells.exporting.update(|box| box.post(kind)), cells.notice.set("Preparing export…")]
+request_export : Desk.Export -> List(Engine.Write(_))
+request_export = |kind| at_desk(|desk| desk.export(kind)).append(cells.notice.set("Preparing export…"))
 
 ## Hand a built file to the page's save queue or show the build failure.
-exported : Try(File, Str) -> List(Engine.Write(_))
-exported = |answer| match answer {
-	Ok(file) => [cells.saving.update(|box| box.post(file)), cells.notice.set("")]
-	Err(message) => [cells.notice.set(message)]
-}
+exported : Try({ file : File, left_out : U64 }, Worker.Error([CannotEncode, TooLarge, NotRead])) -> List(Engine.Write(_))
+exported = |answer| at_desk(|desk| desk.export_over()).concat(
+	match answer {
+		Ok({ file, left_out }) => [cells.saving.update(|box| box.post(file)), cells.left_out.set(left_out), cells.notice.set("")]
+		Err(_) => [cells.notice.set("The contacts could not be exported.")]
+	},
+)
 
 ## Say whether the user's file was saved, and what to do if it was not.
-saved : Try(Files.SaveResult, Files.SaveError) -> List(Engine.Write(_))
-saved = |answer| match answer {
+saved : U64, Try(Files.SaveResult, Files.SaveError) -> List(Engine.Write(_))
+saved = |left_out, answer| match answer {
+	Ok(Saved(file)) if left_out == 1 => [cells.notice.set("Exported ${file.name()} without 1 contact that could not be read.")]
+	Ok(Saved(file)) if left_out > 0 => [cells.notice.set("Exported ${file.name()} without ${left_out.to_str()} contacts that could not be read.")]
 	Ok(Saved(file)) => [cells.notice.set("Exported ${file.name()}.")]
 	Ok(Canceled) => []
 	Err(DiskFull) => [cells.notice.set("The disk is full, so the contacts were not exported. Free some space and try again.")]
 	Err(AccessDenied) => [cells.notice.set("Contacts may not write there, so nothing was exported. Choose another folder.")]
 	Err(_) => [cells.notice.set("The contacts could not be written there. Try again or choose another folder.")]
-}
-
-## The bundled directory has 200 contacts with unique email addresses.
-expect {
-	contacts = VCard.parse(seed_vcard)?
-	contacts.len() == 200 and contacts.fold(Set.empty(), |seen, contact| seen.insert(contact.email)).len() == contacts.len()
 }

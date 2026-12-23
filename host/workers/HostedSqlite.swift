@@ -224,8 +224,6 @@ extension FileEntry {
     /// a copy or an attachment. SQLite cannot open it to read without making files
     /// there. A program that holds it for itself alone looks the same, so the host
     /// looks for a change after each statement.
-    /// This reads the header through the entry's own descriptor: closing another
-    /// one can end the locks that this process has on the file.
     func isStillDatabase(at path: String, counting work: RequestWork? = nil) -> Bool {
         var header = [UInt8](repeating: 0, count: 20)
         let count = header.withUnsafeMutableBytes { self.read(into: $0, at: 0, counting: work) }
@@ -335,7 +333,7 @@ struct JobDatabases {
                     return [SqliteAnswer.invalidFile]
                 }
                 let isStill = file.isStillDatabase(at: path, counting: work)
-                database = try connect(path, readOnly: true, picked: file, isStill: isStill)
+                database = try connect(path, readOnly: true, still: isStill ? file : nil)
                 guard file.isFile(at: path) else {
                     database.close()
                     return [SqliteAnswer.invalidFile]
@@ -358,8 +356,8 @@ struct JobDatabases {
         return answer
     }
 
-    private func connect(_ path: String, readOnly: Bool, picked: FileEntry? = nil, isStill: Bool = false, room: AppDatabases.Room? = nil) throws(SqliteDatabase.Failure) -> SqliteDatabase {
-        try SqliteDatabase(path: path, readOnly: readOnly, picked: picked, isStill: isStill, room: room) { _ in
+    private func connect(_ path: String, readOnly: Bool, still: FileEntry? = nil, room: AppDatabases.Room? = nil) throws(SqliteDatabase.Failure) -> SqliteDatabase {
+        try SqliteDatabase(path: path, readOnly: readOnly, still: still, room: room) { _ in
             WorkerContext.current?.pointee.stop.pointee.load(ordering: .relaxed) ?? 0 == 0 ? 0 : 1
         }
     }

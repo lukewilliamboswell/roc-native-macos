@@ -404,7 +404,6 @@ keep_four = Worker.task({
 	},
 })
 
-# tag::keep[]
 ## The temporary table is on this connection alone, so its rows show that each
 ## job has the same one.
 ask_kept : Worker.Task(Sqlite.Db, Kept, Problem)
@@ -416,8 +415,6 @@ ask_kept = Worker.task({
 		Ok({ db, lines: ["Asked ${Str.inspect(found.rows)}"] })
 	},
 })
-
-# end::keep[]
 
 endless_kept : Worker.Task(Sqlite.Db, Kept, Problem)
 endless_kept = Worker.task({

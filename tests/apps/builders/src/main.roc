@@ -1372,6 +1372,7 @@ expect {
 numbered_rows : U64 -> Table(U64, Str)
 numbered_rows = |count| Table.from_list((0.U64).until(count).map(|key| { key: key + 1, row: "Row ${(key + 1).to_str()}" }).collect()) ?? crash "Row keys must be unique."
 
+# tag::select-many[]
 ## The user selects any rows but the fourth, which the app refuses.
 many_selection : () -> Elem(Engine.StoreRoot(_))
 many_selection = || {
@@ -1395,6 +1396,9 @@ many_selection = || {
 	)
 }
 
+# end::select-many[]
+
+# tag::delete-shown[]
 ## A person acts on rows that the list doesn't hold yet, faster than they
 ## load. The keys are the positions, and Delete names the rows it would remove.
 quick_rows : () -> Elem(Engine.StoreRoot(_))
@@ -1411,6 +1415,8 @@ quick_rows = || {
 		Engine.handle_shown(rows, all_samples(), |keys, _| [cells.deleted.set("Deleted ${shown_ids(keys.collect())}")]),
 	)
 }
+
+# end::delete-shown[]
 
 all_samples : () -> { query : Signal(ctx, {}), plan : ({} -> Engine.QueryPlan(U64, Str, U64)) }
 	where [ctx.store : () -> Engine.Reach(ctx, _)]

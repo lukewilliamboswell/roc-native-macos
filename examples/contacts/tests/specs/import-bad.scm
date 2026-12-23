@@ -2,8 +2,11 @@
 (test "import-bad"
   (setup (worker-pool 1))
   (steps
+    (await-work)
     (fill (search-field "Search contacts") "Alma Ruiz")
+    (await-work)
     (select (list-row "Alma Ruiz"))
+    (await-work)
     (files "tests/fixtures/invalid-utf8.vcf")
     (await-work)
     (expect-visible (text "Could not import the file because it is not UTF-8."))
@@ -21,6 +24,6 @@
     (files "tests/fixtures/invalid-group.vcf")
     (await-work)
     (expect-visible (text "Could not import the incomplete or invalid vCard 3.0 file."))
-    (expect-workers :answered 5 :lost 0)
+    (expect-workers :answered 14 :lost 0)
     (expect-visible (text "1 of 200"))
     (expect-visible (text "alma.ruiz@example.com" 2))))

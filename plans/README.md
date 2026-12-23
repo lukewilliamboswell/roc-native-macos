@@ -10,16 +10,14 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-138 plans: 35 small, 67 medium, 36 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+137 plans: 35 small, 66 medium, 36 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
 
-1. The way to SQLite, because Contacts works on its whole book on the UI
-   thread until it is done: `network/05`, which moves Contacts.
-2. The rest of the pool, and streams and fairness: `workers/06`,
+1. The rest of the pool, and streams and fairness: `workers/06`
    and `14`.
-3. The other services that prove them: `network/06` (TCP) and `workers/08`
+2. The other services that prove them: `network/06` (TCP) and `workers/08`
    (`Cmd`).
 
 `workers/17`, updating a prepared state, comes just before long texts
@@ -59,7 +57,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 3. Engine 0.10.0, grants, observatory | 10 | 4 | 4 | 2 |
 | 4. Apps and native UI | 21 | 7 | 8 | 6 |
 | 5. Files, desktop and security | 34 | 8 | 22 | 4 |
-| 6. Workers, network and media | 41 | 9 | 20 | 12 |
+| 6. Workers, network and media | 40 | 9 | 19 | 12 |
 | 7. Visualization and Harbourline | 32 | 7 | 13 | 12 |
 
 ### 1. Ground: toolchain, gate, tests, manual
@@ -183,7 +181,6 @@ The waiting draft comes first; clocks, handles, streams, Cmd, TCP and the media 
 | 188 | [Play short sounds over the playback session](media/03-one-shot-sounds.md) | media | S |  |
 | 189 | [Let a surface's shaders read textures of the app's own](media/09-shader-textures.md) | media | M |  |
 | 191 | [Give HTTP a `NotGranted` tag, header rules and redirects a spec can drive](network/03-http-grant-checks.md) | network | M |  |
-| 210 | [Keep the book of Contacts in SQLite](network/05-sqlite-between-jobs.md) | network | M | 1 |
 | 193 | [Keep the latest update of a stream, and say how a stream stands](workers/06-latest-updates-and-stream-examples.md) | workers | M |  |
 | 196 | [Run an HTTP request as one task over a stream of transport events](host-refactor/16-http-request-as-a-task.md) | host-refactor | M |  |
 | 198 | [Run other programs from a worker task with `Cmd`](workers/08-run-programs-with-cmd.md) | workers | L | 3 |

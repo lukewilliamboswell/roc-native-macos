@@ -92,8 +92,9 @@ Read the native counters using the reported capture path.
 roc run macos observe CAPTURE syncs
 ----
 
-In the slowest syncs, find the non-mount pass with a changed path ending
-in `ui-search-field`. The counter report shows
+In the slowest syncs, find the last pass that is not a mount and has a changed
+path ending in `ui-list-question`. It drew the rows that answer the search. The
+counter report shows
 how many `view-create` operations ran in the session, how many passes
 made views, and the largest such count in a pass. Substitute an id from
 the slowest syncs for `SEARCH_SYNC` to read the work in that pass.
@@ -110,9 +111,9 @@ nobody was resizing shows a control that never settles.
 
 The driven `search-select` spec uses the 200 sample cards and fills the
 field with `Lisbon` in one step. It shows 12 matches. In one recording,
-`row-materialize` counted 9 rows and `view-create` counted 27 views in
-that sync. The table requests rows near its visible area. Compare those
-counts with your recording after importing the large directory. The
+`view-create` counted 37 views in the pass that drew them. Compare that with your
+recording after importing the large directory: the page holds only the rows near
+those in sight, so the count depends on the matches in sight and not on the book. The
 xref:captures.adoc#capture-sync-work[native work reference] describes each
 counter.
 
@@ -188,7 +189,7 @@ worse, xref:observatory.adoc#compare-two-captures[compare the two captures].
 
 Run `roc run macos dev` from `examples/contacts` and type `Lisbon` in
 *Search contacts*. The xref:lists.adoc#filter-a-list[search-field walkthrough]
-shows how Contacts uses the query to select the rows the table needs.
+shows how Contacts sends what you type to the job that has the rows.
 
 A healthy update stays quiet. If one change costs too much, the sentry
 names the pass, the number of nodes written, the most excessive counter

@@ -33,11 +33,9 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
 
     private let db: OpaquePointer
     private let valueLimit: Int
-    /// The file that a person picked, and whether SQLite reads it without locks.
-    /// Closing a descriptor of a file can end the locks that SQLite has on it, so
-    /// this one stays open as long as the database.
-    private let picked: FileEntry?
-    private let isStill: Bool
+    /// The file that a person picked, when SQLite reads it without locks. Its open
+    /// descriptor says whether the file is still the one that was opened.
+    private let still: FileEntry?
     /// The databases that keep no write-ahead log, which the console says once.
     private static let withoutLog = Mutex(Set<String>())
     private let readOnly: Bool
@@ -72,16 +70,16 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
 
     /// `stop` is called while a statement runs and ends it with a value other
     /// than 0. It has no context, because the job that uses the connection
-    /// can change. The database can grow into `room`. SQLite reads a file that `isStill`
+    /// can change. The database can grow into `room`. SQLite reads a `still` file
     /// without locks and makes no file beside it, so each answer from it is given
     /// only while the file is the one that was opened.
-    init(path: String, readOnly: Bool, picked: FileEntry? = nil, isStill: Bool = false, maxRows: Int = 100_000, room: AppDatabases.Room? = nil,
+    init(path: String, readOnly: Bool, still: FileEntry? = nil, maxRows: Int = 100_000, room: AppDatabases.Room? = nil,
          counts: @escaping () -> RequestWork? = { WorkerContext.current?.pointee.thread.files.work },
          stop: @escaping @convention(c) (UnsafeMutableRawPointer?) -> Int32) throws(Failure) {
         guard sqlite3_threadsafe() != 0 else { fatal("this Mac's SQLite was built without thread safety, so no job can use it") }
         let mode = readOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE
         var opened: OpaquePointer?
-        let status = sqlite3_open_v2(isStill ? Self.stillURI(path) : path, &opened, mode | SQLITE_OPEN_FULLMUTEX | (isStill ? SQLITE_OPEN_URI : 0), nil)
+        let status = sqlite3_open_v2(still != nil ? Self.stillURI(path) : path, &opened, mode | SQLITE_OPEN_FULLMUTEX | (still != nil ? SQLITE_OPEN_URI : 0), nil)
         guard status == SQLITE_OK, let opened else {
             defer { sqlite3_close_v2(opened) }
             throw Self.failure(opened, status)
@@ -90,8 +88,7 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
         self.readOnly = readOnly
         self.maxRows = maxRows
         self.counts = counts
-        self.picked = picked
-        self.isStill = isStill
+        self.still = still
         self.room = room
         _ = sqlite3_limit(db, SQLITE_LIMIT_LENGTH, Int32(Self.maxBytes))
         _ = sqlite3_limit(db, SQLITE_LIMIT_SQL_LENGTH, 1 << 20)
@@ -126,8 +123,8 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
     /// Another program wrote to a file that is read without locks, or to a log
     /// that it made beside it. A file without a name has no log.
     private var isChanged: Bool {
-        guard isStill, let picked else { return false }
-        return !picked.isUnchanged || picked.currentPath().map { !FileEntry.hasEmptyLog(at: $0) } ?? false
+        guard let still else { return false }
+        return !still.isUnchanged || still.currentPath().map { !FileEntry.hasEmptyLog(at: $0) } ?? false
     }
 
     private func journalMode() throws(Failure) -> String {

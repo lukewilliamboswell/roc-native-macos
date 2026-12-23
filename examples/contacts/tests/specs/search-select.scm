@@ -1,13 +1,17 @@
 ; Search narrows the table and opening a match shows the full card.
 (test "search-select"
   (steps
+    (await-work)
     (expect-accessible (search-field) :label "Search contacts")
     (expect-accessible (list "Contacts") :role table :label "Contacts")
     (fill (search-field "Search contacts") "Lisbon")
+    (await-work)
     (expect-visible (text "12 of 200"))
     (expect-visible (text "Meera Anand"))
     (scroll 1)
+    (await-work)
     (select (list-row "Alma Ruiz"))
+    (await-work)
     (expect-visible (text "alma.ruiz@example.com" 2))
     (expect-visible (text "Send the updated workshop schedule on Friday."))
     (expect-work (view-create <= 40))
@@ -19,8 +23,10 @@
     ; The last Lisbon result is at the viewport boundary. Record the
     ; whole tree after narrowing the same selection to a single match.
     (clear (search-field "Search contacts"))
+    (await-work)
     (expect-visible (text "200 of 200"))
     (fill (search-field "Search contacts") "ALMA RUIZ")
+    (await-work)
     (expect-visible (text "1 of 200"))
     (expect-selected (list-row "Alma Ruiz") true)
     (expect-accessibility (window "Contacts" :enabled #f

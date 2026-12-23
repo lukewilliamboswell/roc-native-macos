@@ -1,7 +1,8 @@
 (test "the cells follow their column keys"
   (setup
-    (local-storage "contacts" "Contacts 1\n2\n1\nBEGIN:VCARD\nVERSION:3.0\nFN:Ada A. Liskov\nN:Liskov;Ada A.;;;\nORG:Computing Group\nEMAIL:ada@example.com\nADR:;;;Boston;;;\nEND:VCARD\n"))
+    (database "book" "tests/fixtures/one.db"))
   (steps
+    (await-work)
     (expect-visible (list-row "Ada A. Liskov"))
     (expect-tree (list 1)
       (list :rows 1 :with-views 1 :selected-count 1 :height _ :visible-from 0 :visible-to 0
@@ -41,6 +42,7 @@
     ; at its left and check the native arrow without leaving the list.
     (press "opt+ArrowLeft")
     (press "opt+Space")
+    (await-work)
     (expect-focused (list 1))
     (expect-sort "name" ascending)
     (expect-tree (list 1)
@@ -54,6 +56,7 @@
           (text "Computing Group" :color secondary-label :text-style caption1)
           (text "Boston" :color secondary-label :text-style caption1))))
     (press "opt+Space")
+    (await-work)
     ; The rows stay where they are, so the window is not measured again.
     (expect-work (layout-pass = 0) (fitting-size = 0))
     (expect-sort "name" descending)
@@ -63,6 +66,7 @@
     (press "opt+cmd+ArrowRight")
     ; The app opens again with the columns as they were left.
     (reload)
+    (await-work)
     (expect-visible (list-row "Ada A. Liskov"))
     (expect-tree (list 1)
       (list :rows 1 :with-views 1 :selected-count 1 :height _ :visible-from 0 :visible-to 0

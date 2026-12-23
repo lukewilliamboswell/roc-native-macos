@@ -1,0 +1,21 @@
+; Edit a contact again while the first edit waits. The second has both.
+(test "edit-twice"
+  (setup (worker-pool 1) (database "book" "tests/fixtures/one.db"))
+  (steps
+    (await-work)
+    (select (list-row "Ada A. Liskov"))
+    (await-work)
+    (click (button "Edit"))
+    (fill (text-field "Company") "Analytical Engines")
+    (hold-answers)
+    (click (button "Save"))
+    (expect-visible (text "Analytical Engines" 2))
+    (click (button "Edit"))
+    (expect-text (text-field "Company") "Analytical Engines")
+    (fill (text-field "Phone") "555 0199")
+    (click (button "Save"))
+    (await-work)
+    (reload)
+    (await-work)
+    (expect-visible (text "Analytical Engines" 2))
+    (expect-visible (text "555 0199"))))

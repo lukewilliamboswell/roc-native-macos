@@ -1,0 +1,27 @@
+; The disk is full. The window says so and keeps the edits, and the book gets
+; them all when there is room.
+(test "full-disk"
+  (setup (worker-pool 1) (database "book" "tests/fixtures/two.db") (database-pages "book" 7))
+  (steps
+    (await-work)
+    (click (button "New Contact"))
+    (fill (text-field "Name") "Ren Example")
+    (fill (text-area) "The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book.")
+    (click (button "Save"))
+    (await-work)
+    (expect-visible (text "The disk is full. 1 change waits to be saved."))
+    (fill (search-field "Search contacts") "Bell")
+    (await-work)
+    (expect-visible (text "1 of 2"))
+    (expect-visible (text "The disk is full. 1 change waits to be saved."))
+    (database-pages "book" 1000)
+    (click (button "Try Again"))
+    (await-work)
+    (expect-absent (button "Try Again"))
+    (expect-visible (text "1 of 3"))
+    (clear (search-field "Search contacts"))
+    (await-work)
+    (expect-selected (list-row "Ren Example") true)
+    (reload)
+    (await-work)
+    (expect-visible (text "3 of 3"))))

@@ -1,7 +1,6 @@
 ## Read and write the UTF-8 vCard 3.0 subset used by the address book.
 ## Read Contact for structured names or Book for the saved snapshot format.
 import Contact
-import Search
 
 ## The UTF-8 vCard 3.0 subset this address book reads and writes.
 VCard := [].{
@@ -53,6 +52,22 @@ VCard := [].{
 		}
 	}
 
+	## Split what has been read of a file after its last whole card, so that a
+	## long import parses and writes a piece at a time. The first `seen` bytes were
+	## in an earlier piece and hold no end of a card.
+	whole_cards : List(U8), U64 -> { cards : List(U8), rest : List(U8) }
+	whole_cards = |bytes, seen| {
+		floor = seen - seen.min(end_line.len() + 2)
+		var $at = bytes.len()
+		while $at > floor {
+			$at = $at - 1
+			if bytes.get($at) == Ok('\n') and ends_card(bytes, $at) {
+				return { cards: bytes.take_first($at + 1), rest: bytes.drop_first($at + 1) }
+			}
+		}
+		{ cards: [], rest: bytes }
+	}
+
 	## Render all cards with CRLF endings and vCard TEXT escapes.
 	render : List(Contact) -> List(U8)
 	render = |contacts| VCard.render_text(contacts).to_utf8()
@@ -79,6 +94,33 @@ VCard := [].{
 	}
 }
 
+end_line : List(U8)
+end_line = "end:vcard".to_utf8()
+
+## Whether the line that ends at this newline closes a card. A folded line
+## begins with a space, so it cannot look like one.
+ends_card : List(U8), U64 -> Bool
+ends_card = |bytes, newline| {
+	end = if (newline > 0 and bytes.get(newline - 1) == Ok('\r')) newline - 1 else newline
+	if end < end_line.len() {
+		return Bool.False
+	}
+	start = end - end_line.len()
+	word = bytes.sublist({ start, len: end_line.len() }).map(|byte| if (byte >= 'A' and byte <= 'Z') byte + 32 else byte)
+	word == end_line and (start == 0 or bytes.get(start - 1) == Ok('\n'))
+}
+
+## A piece can end inside a card, a line, a character or the closing word.
+expect {
+	one = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Ève\r\nEND:VCARD\r\n".to_utf8()
+	two = one.concat(one)
+	one.map_with_index(|_, more| two.take_first(one.len() + more)).all(
+		|bytes| VCard.whole_cards(bytes, 0) == { cards: one, rest: bytes.drop_first(one.len()) },
+	)
+		and VCard.whole_cards(two, one.len() - 1).rest.is_empty()
+		and VCard.whole_cards("NOTE:x\n END:VCARD\nXEND:VCARD\n".to_utf8(), 0).cards.is_empty()
+}
+
 ## Track whether a card is open and which fields and version line it holds.
 CardState : [Between, Open({ fields : Contact.Draft, name_parts : [Missing, Held(Contact.Name)], tags : List(Str), version : Bool })]
 
@@ -100,7 +142,7 @@ read_line = |card_state, text, line| {
 		Between =>
 			if text.is_empty() {
 				Ok(Continue(Between))
-			} else if Search.fold_ascii(text) == "begin:vcard" {
+			} else if text.with_ascii_lowercased() == "begin:vcard" {
 				Ok(Continue(Open({ fields: Contact.blank, name_parts: Missing, tags: [], version: Bool.False })))
 			} else {
 				Err(problem("Expected BEGIN:VCARD."))
@@ -110,7 +152,7 @@ read_line = |card_state, text, line| {
 			match key {
 				"begin" => Err(problem("Expected END:VCARD before another card."))
 				"end" =>
-					if Search.fold_ascii(text) != "end:vcard" {
+					if text.with_ascii_lowercased() != "end:vcard" {
 						Err(problem("Expected END:VCARD."))
 					} else if !card.version {
 						Err(problem("Expected VERSION:3.0."))
@@ -166,7 +208,7 @@ property = |text| {
 		Ok({ before, after }) => if (token(before)) after else return Err(MissingColon)
 		Err(_) => base
 	}
-	if (token(key)) Ok((Search.fold_ascii(key), value)) else Err(MissingColon)
+	if (token(key)) Ok((key.with_ascii_lowercased(), value)) else Err(MissingColon)
 }
 
 ## Property, group and parameter names share the same token grammar.

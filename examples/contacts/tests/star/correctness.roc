@@ -1,16 +1,14 @@
 ## Exercise contact logic on generated data. See perf.roc for growth
 ## bounds and the logic modules for fixed input and output checks.
 app [target] {
-	engine: "../../../../../wt-signals-cdc3504b/engine/main.roc",
 	logic: "../../logic/main.roc",
 	star: platform "https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst",
 }
 
-import engine.WireCodec
 import logic.Book
 import logic.Cards
 import logic.Contact
-import logic.Search
+import logic.Desk
 import logic.Tags
 import logic.VCard
 import star.Fuzz
@@ -18,7 +16,7 @@ import star.Model
 import star.Star
 
 ## Exercise the same pure modules the address book and its workers use.
-target = Star.suite([parse_bytes, round_trip, batch_round_trip, search_narrows, book_order, book_comparison, tag_acceptance, sectioned, cards_explore, cards_walk])
+target = Star.suite([parse_bytes, pieces, round_trip, row_round_trip, tag_acceptance, cards_explore, cards_walk, desk_explore, desk_walk])
 
 ## Normalizing twice keeps the list and its order. Compare the number
 ## of distinct values independently of the editor's deduplication.
@@ -75,201 +73,56 @@ round_trip = Fuzz.target_with({
 	examples: [Fuzz.example({ name: "folded-utf8", revision: "1", make: || [Str.repeat("É🌿", 100), "Arden"] })],
 })
 
-## The worker transport preserves any UTF-8 fields, including embedded
-## lengths, delimiters, newlines and nulls. Empty batches also travel.
-batch_round_trip = Fuzz.target_with({
-	name: "batch-round-trip",
+## A file that is read in pieces gives the cards of the whole file, wherever a
+## piece ends.
+pieces = Fuzz.target_with({
+	name: "pieces",
+	generator: { names: Fuzz.list(Fuzz.str, 6), size: Fuzz.u64_in(1, 90) }.Fuzz,
+	test: |{ names, size }| {
+		cards = [""].concat(names).map(|name| card_for(vcard_text(name)))
+		bytes = VCard.render(cards)
+		var $rest = []
+		var $out = []
+		var $at = 0
+		while $at < bytes.len() {
+			seen = $rest.len()
+			piece = bytes.sublist({ start: $at, len: size })
+			{ cards: whole, rest } = VCard.whole_cards($rest.concat(piece), seen)
+			$rest = rest
+			if !whole.is_empty() {
+				$out = $out.concat(VCard.parse(whole) ?? crash "A piece with whole cards was refused.")
+			}
+			$at = $at + size
+		}
+		if ($out == cards and $rest.all(|byte| byte == '\r' or byte == '\n')) Fuzz.keep else crash "A card was lost or changed at the end of a piece."
+	},
+	show: Str.inspect,
+	examples: [Fuzz.example({ name: "one byte at a time", revision: "1", make: || { names: ["Ada", "Zoe"], size: 1 } })],
+})
+
+## A row of the book gives back the contact it was made from, whatever its
+## text holds: quotes, NULs, line breaks and the lengths that pack its lists.
+row_round_trip = Fuzz.target_with({
+	name: "row-round-trip",
 	generator: Fuzz.list(Fuzz.str, 16),
 	test: |names| {
-		cards = names.map(
-			|name| {
-				card = card_for("${name}:\u(0000)")
-				card.with_name_parts({ family: ["Family;${name}"], given: [], additional: [name, "A,B"], prefixes: ["Dr."], suffixes: ["🧭"] }).with_tags([name, "Book, club"])
+		rows = names.map_with_index(
+			|name, id| {
+				card = card_for("${name}:'\u(0000)")
+				contact = card.with_name_parts({ family: ["Family;${name}"], given: [], additional: [name, "A,B"], prefixes: ["Dr."], suffixes: ["🧭"] }).with_tags([name, "Book, club"])
+				{ id, contact }
 			},
 		)
-		read : Try(Contact.Batch, WireCodec.Error)
-		read = WireCodec.decode(WireCodec.encode(Contact.Batch.of(cards)))
-		if (read.map_ok(Contact.Batch.contacts) == Ok(cards)) Fuzz.keep else crash "The worker transport changed or dropped a field."
+		if (rows.all(|row| Book.from_cells(read_back(row)) == Ok(row))) Fuzz.keep else crash "A row changed or dropped a field."
 	},
 	show: Str.inspect,
 	examples: [
-		Fuzz.example({ name: "two-cards", revision: "1", make: || ["7:🌿\n\u(0000)", "Alma:Ruiz"] }),
-		Fuzz.example({ name: "empty", revision: "1", make: || [] }),
+		Fuzz.example({ name: "two-cards", revision: "1", make: || ["7:🌿\n\u(0000)", "Alma's:Ruiz"] }),
 	],
 })
 
-## A contact always matches the ASCII-folded form of its own name.
-## Every extension of a substring query keeps a subset of those matches.
-search_narrows = Fuzz.target_with({
-	name: "search-narrows",
-	generator: { raw: Fuzz.str, query: Fuzz.str, suffix: Fuzz.str }.Fuzz,
-	test: |{ raw, query, suffix }| {
-		contact = card_for(raw)
-		own = Search.is_match(contact, Search.fold_ascii(contact.name))
-		narrows = !Search.is_match(contact, "${query}${suffix}") or Search.is_match(contact, query)
-		if (own and narrows) Fuzz.keep else crash "Search did not match its name or a longer query broadened the result."
-	},
-	show: Str.inspect,
-	examples: [Fuzz.example({ name: "ascii-case", revision: "1", make: || { raw: "ANA MARKU", query: "ana", suffix: " marku" } })],
-})
-
-## A filtered book in either name order has one nonempty heading per
-## initial and the same people in the same order.
-sectioned = Fuzz.target_with({
-	name: "sectioned",
-	generator: Fuzz.list(card_fields_generator, 32),
-	test: |fields| {
-		book = Book.from_contacts(fields.map(sortable_card))
-		if [Ascending, Descending].all(|direction| sections_match(book, { column: Name, direction })) {
-			Fuzz.keep
-		} else {
-			crash "A section was empty or repeated, or a contact had the wrong heading or order."
-		}
-	},
-	show: Str.inspect,
-	examples: [Fuzz.example({ name: "tied initials", revision: "1", make: || sort_fields })],
-})
-
-sections_match : Book, Book.Order -> Bool
-sections_match = |book, order| {
-	contacts = book.table()
-	{ keep, sort } = Book.plan({ search: "", order, letters: Book.matches(contacts, "", Bool.True).letters })
-	lines = contacts.to_list().keep_if(|{ key, row }| keep(key, row)).sort_by(|{ key, row }| sort(key, row))
-	rows = book.sorted_by(order)
-	var $people = []
-	var $letters = []
-	var $want_person = Bool.False
-	for { key, .. } in lines {
-		match key {
-			Heading(text) => {
-				if $want_person or $letters.contains(text) {
-					return Bool.False
-				}
-				$letters = $letters.append(text)
-				$want_person = Bool.True
-			}
-			Contact(id) => {
-				row = rows.get($people.len()) ?? return Bool.False
-				if $letters.last() != Ok(Book.family_initial(row.contact)) {
-					return Bool.False
-				}
-				$people = $people.append(id)
-				$want_person = Bool.False
-			}
-		}
-	}
-	!$want_person and $people == rows.map(|row| row.id)
-}
-
-## Every order preserves each keyed row and is idempotent. Adding then
-## deleting another row leaves the ordered book intact.
-book_order = Fuzz.target_with({
-	name: "book-order",
-	generator: Fuzz.list(card_fields_generator, 32),
-	test: |fields| {
-		cards = fields.map(sortable_card)
-		book = Book.from_contacts(cards)
-		original = cards.map_with_index(|contact, id| { id, contact })
-		restored = book.add(card_for("Last Addition")).remove(book.next_id())
-		if (orders.all(|order| book_order_holds(book, restored, original, order))) Fuzz.keep else crash "Book sorting changed a row, used the wrong order, or changed on another pass."
-	},
-	show: Str.inspect,
-	examples: [Fuzz.example({ name: "field-ties", revision: "1", make: || sort_fields })],
-})
-
-book_order_holds : Book, Book, List(Book.Row), Book.Order -> Bool
-book_order_holds = |book, restored, original, order| {
-	rows = book.sorted_by(order)
-	key = |row| Book.sort_key_by(order, row.id, row.contact)
-	keys = rows.map(key)
-	ordered = List.map2(keys.drop_last(1), keys.drop_first(1), |a, b| a.order_relative_to(b) == Before).all(|ok| ok)
-	same_rows = rows.sort_by(|row| row.id) == original
-	same_order = rows.sort_by(key) == rows
-	same_rows and ordered and same_order and restored.sorted_by(order) == rows
-}
-
-## A sort key compares equal exactly when it is equal. Swapping operands
-## reverses the comparison, and the strict ordering is transitive.
-book_comparison = Fuzz.target_with({
-	name: "book-comparison",
-	generator: { a: card_fields_generator, b: card_fields_generator, c: card_fields_generator }.Fuzz,
-	test: |{ a, b, c }| {
-		if orders.all(|order| comparison_holds(keys_for(order, [a, b, c]))) {
-			Fuzz.keep
-		} else {
-			crash "A book comparator violated equality, sign reversal or transitivity."
-		}
-	},
-	show: Str.inspect,
-	examples: [
-		Fuzz.example({
-			name: "equal-fields",
-			revision: "1",
-			make: || {
-				a = { name: "Ada Bell", company: "Acme", city: "Paris" }
-				{ a, b: { name: "ADA BELL", company: "ACME", city: "PARIS" }, c: a }
-			},
-		}),
-	],
-})
-
-keys_for : Book.Order, List(CardFields) -> List(Book.SortKey)
-keys_for = |order, fields|
-	fields.map_with_index(|field, id| Book.sort_key_by(order, id, sortable_card(field)))
-
-comparison_holds : List(Book.SortKey) -> Bool
-comparison_holds = |keys|
-	keys.all(
-		|a| keys.all(
-			|b| {
-				ab = a.order_relative_to(b)
-				ba = b.order_relative_to(a)
-				(ab == Same) == (a == b)
-					and ba == (
-						match ab {
-							Before => After
-							Same => Same
-							After => Before
-						}
-					)
-					and keys.all(|c| ab != Before or b.order_relative_to(c) != Before or a.order_relative_to(c) == Before)
-			},
-		),
-	)
-
-orders : List(Book.Order)
-orders = [Name, Company, City].fold([], |all, column| all.append({ column, direction: Ascending }).append({ column, direction: Descending }))
-
-CardFields : { name : Str, company : Str, city : Str }
-
-card_fields_generator = { name: Fuzz.str, company: Fuzz.str, city: Fuzz.str }.Fuzz
-
-sortable_card : CardFields -> Contact
-sortable_card = |{ name, company, city }|
-	Contact.validate({ ..Contact.blank, name: "Card ${name}", company, city }) ?? crash "The generated name is required."
-
-sort_fields : List(CardFields)
-sort_fields = [
-	{ name: "Ada Bell", company: "Acme Parts", city: "Zurich" },
-	{ name: "Zoe Young", company: "acme", city: "Paris" },
-	{ name: "Lin YOUNG", company: "ACME", city: "PARIS" },
-	{ name: "ADA BELL", company: "Nori Books", city: "" },
-	{ name: "Lin YOUNG", company: "ACME", city: "PARIS" },
-]
-
-## Different fields and directions have different orders, including empty
-## fields, prefixes, case-folded ties and two identical cards with distinct IDs.
-expect {
-	book = Book.from_contacts(sort_fields.map(sortable_card))
-	orders.map(|order| book.sorted_by(order).map(|row| row.id)) == [
-		[0, 3, 2, 4, 1],
-		[1, 4, 2, 3, 0],
-		[1, 2, 4, 0, 3],
-		[3, 0, 4, 2, 1],
-		[3, 1, 2, 4, 0],
-		[0, 4, 2, 1, 3],
-	]
-}
+## A query reads `Book.columns`, and not the last two, which only sort the book.
+read_back = |row| Book.to_cells(row).take_first(9)
 
 ## Generate a valid contact with the supplied text in its name and note.
 card_for : Str -> Contact
@@ -360,3 +213,555 @@ cards_walk = Model.walk_target({
 
 ## The focused unit check visits every reachable opening and closing state.
 expect Model.check(cards_machine, { depth: 8 }).verdict == Holds(Exhausted)
+
+## The desk, a book of people, and what a person did with both. The jobs of
+## src/Shelf.roc are played here with the tables of their connection, also
+## those that fail half-way or never answer. `want`, `meant` and `allowed` come
+## from what the person saw and pressed, and never from the desk.
+World := {
+	desk : Desk(U64),
+	people : List(Named),
+	added : List(U64),
+
+	## A job sees the book as it was when it began.
+	seen : { job : U64, people : List(Named) },
+	tables : [Closed, Tables(Tables)],
+
+	## The book that all the edits would make if each ran once, in order.
+	want : List(Named),
+
+	## The people who are selected, and those whom the person deleted.
+	meant : List(U64),
+	allowed : List(U64),
+	presses : List({ press : U64, people : List(U64) }),
+
+	## New people who wait for the first id.
+	early : List(Named),
+	cards : List(Book.Row),
+	incoming : [NoImport, Running(U64), Unsure(U64)],
+	edits : U64,
+	missed : Bool,
+	life : [Runs, Quits, Ended],
+}.{
+	is_eq : World, World -> Bool
+	is_eq = |a, b| Str.inspect(a) == Str.inspect(b)
+}
+
+Named : { id : U64, name : Str, company : Str }
+
+Tables : { versions : List({ version : U64, people : List(U64) }), chosen : List(U64), leaving : List({ press : U64, person : U64 }) }
+
+## How far a job comes. `Halts` fails in the middle of its gestures. `Stalls`
+## makes them all, and then neither writes nor reads.
+Run : [Answers, FillsUp, ReadsNothing, Stalls, Halts, Breaks]
+
+DeskEvent : [
+	New,
+	OpenCard,
+	OpenRow(U64),
+	SaveCard,
+	Delete(U64),
+	DeleteChosen,
+	Click(U64),
+	Toggle(U64),
+	SelectAll,
+	Search(Str),
+	ImportStarts,
+	ImportEnds,
+	ImportDies(Bool),
+	ImportAgain,
+	Job(Run),
+	Dies(Bool),
+	Again,
+	StartOver,
+	Export,
+	Exported,
+	Quit,
+]
+
+seeds : List(Named)
+seeds = [{ id: 1, name: "ann", company: "" }, { id: 2, name: "bob", company: "" }, { id: 3, name: "cas", company: "" }]
+
+desk_machine : Model.Machine(World, DeskEvent)
+desk_machine = {
+	init: World.{
+		desk: Desk.opening(),
+		people: seeds,
+		added: [],
+		seen: { job: 1, people: seeds },
+		tables: Closed,
+		want: seeds,
+		meant: [],
+		allowed: [],
+		presses: [],
+		early: [],
+		cards: [],
+		incoming: NoImport,
+		edits: 0,
+		missed: Bool.False,
+		life: Runs,
+	},
+	enabled: desk_events,
+	step: desk_step,
+	rules: [
+		Model.always("the book and the edits that wait make the book of every edit", |world| !world.desk.is_numbered() or same(played(world.people, world.desk.edits(), world.presses), world.want)),
+		Model.step_always(
+			"nobody leaves the book whom the person did not delete",
+			|{ before, event, after }| event == StartOver or before.people.all(|{ id, .. }| after.people.any(|other| other.id == id) or after.allowed.contains(id)),
+		),
+		Model.always(
+			"the marks are those of the person",
+			|{ desk, meant, .. }| {
+				shown = desk.shown()
+				staying = shown.lines.map(person_id).keep_oks(|id| id).keep_if(|id| !is_going(shown.lines, id))
+				is_old = desk.gestures().any(
+					|made| match made {
+						Places({ version, .. }) | Leave({ version, .. }) => version != shown.version
+						_ => Bool.False
+					},
+				)
+				is_old or desk.marked().keep_if(|id| staying.contains(id)) == staying.keep_if(|id| meant.contains(id))
+			},
+		),
+		Model.always(
+			"the page shows the edits that wait",
+			|{ desk, tables, want, .. }| {
+				tables == Closed or desk.shown().lines.all(
+					|line| match line {
+						Person({ id, name, company, going, .. }) => match want.find_first(|person| person.id == id) {
+							Ok(person) => !going and person.name == name and person.company == company
+							Err(_) => going
+						}
+						Letter(_) => Bool.True
+					},
+				)
+			},
+		),
+		Model.always(
+			"a desk that does nothing shows the newest question and everything made",
+			|{ desk, want, .. }| {
+				shown = desk.shown()
+				is_quiet = desk.job() == NoJob and desk.trouble() == Fine
+				!is_quiet
+					or (shown.question == desk.wanted().question
+						and desk.gestures().is_empty()
+						and (desk.is_importing() or (desk.waiting() == 0 and shown.lines.map(person_id) == found(want, shown.question).map(|id| Ok(id)))))
+			},
+		),
+		Model.step_always(
+			"a job keeps the database until it ends",
+			|{ before, event, after }| {
+				ends = match event {
+					Job(_) | Dies(_) => Bool.True
+					_ => Bool.False
+				}
+				before.desk.job() == NoJob or ends or before.desk.job() == after.desk.job()
+			},
+		),
+		Model.step_always(
+			"an export begins when the edits made before it are in the book",
+			|{ before, after, .. }| before.desk.exporting() == after.desk.exporting() or after.desk.exporting() == NoExport or after.desk.waiting() == 0,
+		),
+		Model.step_always(
+			"a deletion that is not sent again is told",
+			|{ before, event, after }| match event {
+				Dies(_) if before.desk.edits().any(is_of_marked) => after.desk.is_unsure()
+				Again | StartOver => Bool.True
+				_ => after.desk.is_unsure() or !before.desk.is_unsure()
+			},
+		),
+		Model.always("no deletion means rows that are gone", |{ missed, .. }| !missed),
+		Model.always("a quit ends only with every edit in the book", |{ life, people, want, .. }| life != Ended or same(people, want)),
+		Model.always("a quit ends only when the person knows of a lost deletion", |{ life, desk, .. }| life != Ended or !desk.is_unsure()),
+		Model.step_always("the person is asked only about edits that failed", |{ before, after, .. }| !(before.life == Quits and after.life == Runs) or after.desk.trouble() != Fine),
+		Model.step_sometimes("an edit that a dead job wrote is sent again", |{ before, event, after }| event == Dies(Bool.True) and before.desk.waiting() > 0 and after.desk.waiting() > 0),
+		Model.step_sometimes(
+			"a person selects somebody after Delete, before the job",
+			|{ before, event, .. }| match event {
+				Click(_) => before.desk.gestures().any(
+					|made| match made {
+						Leave(_) => Bool.True
+						_ => Bool.False
+					},
+				)
+				_ => Bool.False
+			},
+		),
+		Model.step_sometimes("a quit waits for an edit", |{ before, after, .. }| before.life == Quits and before.desk.waiting() > 0 and after.life == Ended),
+	],
+}
+
+is_of_marked : Desk.Write -> Bool
+is_of_marked = |write| match write {
+	DropLeft(_) => Bool.True
+	_ => Bool.False
+}
+
+person_id : Book.Line -> Try(U64, [Heading])
+person_id = |line| match line {
+	Person({ id, .. }) => Ok(id)
+	Letter(_) => Err(Heading)
+}
+
+is_going : List(Book.Line), U64 -> Bool
+is_going = |lines, wanted| lines.any(
+	|line| match line {
+		Person({ id, going, .. }) => going and id == wanted
+		Letter(_) => Bool.False
+	},
+)
+
+## The people on the page who do not wait to be deleted.
+visible : World -> List(U64)
+visible = |{ desk, .. }| {
+	lines = desk.shown().lines
+	lines.map(person_id).keep_oks(|id| id).keep_if(|id| !is_going(lines, id))
+}
+
+desk_events : World -> List(DeskEvent)
+desk_events = |world| {
+	desk = world.desk
+	job : List(DeskEvent)
+	job = if (desk.job() == NoJob) (if (desk.trouble() == Damaged) [StartOver] else [Again]) else [Job(Answers), Job(FillsUp), Job(ReadsNothing), Job(Stalls), Job(Halts), Job(Breaks), Dies(Bool.False), Dies(Bool.True)]
+	imported : List(DeskEvent)
+	imported = match world.incoming {
+		Running(_) => [ImportEnds, ImportDies(Bool.False), ImportDies(Bool.True)]
+		Unsure(_) => [ImportAgain]
+		NoImport => if (desk.is_numbered()) [ImportStarts] else []
+	}
+	match world.life {
+		Ended => []
+		Quits => job.concat(imported)
+		Runs => {
+			people = visible(world)
+			rows : List(DeskEvent)
+			rows = people.map(|id| [OpenRow(id), Click(id), Toggle(id), Delete(id)]).join()
+			page : List(DeskEvent)
+			page = if (desk.shown().is_ready) [SelectAll, Export] else []
+			# Both buttons are on the card.
+			card : List(DeskEvent)
+			card = if (desk.shown().card == Nobody) [] else [DeleteChosen, OpenCard]
+			saves : List(DeskEvent)
+			saves = if (world.cards.is_empty()) [] else [SaveCard]
+			exports : List(DeskEvent)
+			exports = if (desk.exporting() == NoExport) [] else [Exported]
+			job.concat(imported).concat(rows).concat(page).concat(card).concat(saves).concat(exports).concat([New, Search("a"), Search(""), Quit])
+		}
+	}
+}
+
+desk_step : World, DeskEvent -> World
+desk_step = |world, event| {
+	desk = world.desk
+	next = match event {
+		New => {
+			id = desk.next
+			row = { id, name: "new ${world.edits.to_str()}", company: "" }
+			made = { ..world, desk: desk.put(New, |given| card_of({ ..row, id: given })), meant: [id], edits: world.edits + 1 }
+			if (desk.is_numbered()) { ..made, want: world.want.append(row) } else { ..made, early: world.early.append(row) }
+		}
+		OpenCard => match desk.shown().card {
+			One(row) => opened(world, [row])
+			_ => world
+		}
+		OpenRow(id) => { ..world, desk: desk.gesture(Open(id)) }
+		SaveCard => save_card(world)
+		Delete(id) => without({ ..world, desk: desk.drop(id) }, [id])
+		DeleteChosen => {
+			people = visible(world).keep_if(|id| world.meant.contains(id))
+			pressed = { ..world, desk: desk.drop_chosen(world.cards.map(|{ id, .. }| id)), presses: world.presses.append({ press: world.presses.len() + 1, people }) }
+			without(pressed, people)
+		}
+		Click(id) => { ..world, desk: desk.gesture(One({ id, change: Replaced })), meant: [id] }
+		Toggle(id) => if world.meant.contains(id) {
+			{ ..world, desk: desk.gesture(One({ id, change: Removed })), meant: world.meant.drop_if(|other| other == id) }
+		} else {
+			{ ..world, desk: desk.gesture(One({ id, change: Added })), meant: world.meant.append(id) }
+		}
+		SelectAll => {
+			shown = desk.shown()
+			{ ..world, desk: desk.gesture(Places({ version: shown.version, change: Replaced([{ start: 0, count: shown.rows }]) })), meant: visible(world) }
+		}
+		Search(text) => { ..world, desk: desk.search(text) }
+		ImportStarts => {
+			(waiting, first) = desk.import_from(2)
+			{ ..world, desk: waiting, incoming: Running(first) }
+		}
+		ImportEnds => import_ends(world, Bool.True, Bool.True)
+		ImportDies(wrote) => import_ends(world, wrote, Bool.False)
+		ImportAgain => match world.incoming {
+			Unsure(first) => { ..world, desk: desk.import_again(), incoming: Running(first) }
+			_ => world
+		}
+		Job(how) => ran(world, how)
+		Dies(wrote) => died(world, wrote)
+		Again => { ..world, desk: desk.again() }
+		StartOver => {
+			started = desk.start_over()
+			{ ..world, desk: started, people: [], added: [], want: played([], started.edits(), []) }
+		}
+		Export => { ..world, desk: desk.export(CsvFile) }
+		Exported => { ..world, desk: desk.export_over() }
+		Quit => { ..world, life: Quits }
+	}
+	is_saving = next.desk.job() != NoJob or next.desk.is_importing()
+	life = match next.life {
+		Quits if !is_saving => if (next.desk.waiting() == 0 and !next.desk.is_unsure()) Ended else Runs
+		other => other
+	}
+	seen = match next.desk.job() {
+		Job({ number, .. }) if number != world.seen.job => { job: number, people: next.people }
+		_ => next.seen
+	}
+	{ ..next, life, seen }
+}
+
+## The person deleted these.
+without : World, List(U64) -> World
+without = |world, people| {
+	..world,
+	want: world.want.drop_if(|{ id, .. }| people.contains(id)),
+	meant: world.meant.drop_if(|id| people.contains(id)),
+	allowed: world.allowed.concat(people),
+}
+
+## A person has one card at most.
+opened : World, List(Book.Row) -> World
+opened = |world, rows| { ..world, cards: rows.fold(world.cards, |cards, row| if (cards.any(|{ id, .. }| id == row.id)) cards else cards.append(row)) }
+
+## The person changes one field of the oldest card. The other one must stay
+## what the last edit made it.
+save_card : World -> World
+save_card = |world| match world.cards {
+	[{ id, contact }, .. as rest] => {
+		text = "a${world.edits.to_str()}"
+		change = |person| if (world.edits % 2 == 0) { ..person, name: text } else { ..person, company: text }
+		card = change({ id, name: contact.name, company: contact.company })
+		want = if (world.want.any(|person| person.id == id)) world.want.map(|person| if (person.id == id) change(person) else person) else world.want.append(card)
+		{ ..world, desk: world.desk.put(Known(id), |_| card_of(card)), want, cards: rest, meant: [id], edits: world.edits + 1 }
+	}
+	_ => world
+}
+
+import_ends : World, Bool, Bool -> World
+import_ends = |world, wrote, answers| match world.incoming {
+	Running(first) => {
+		is_new = wrote and !world.added.contains(first)
+		row = { id: first, name: "imported a", company: "" }
+		kept = if (is_new) { ..world, people: world.people.append(row), want: world.want.append(row), added: world.added.append(first) } else world
+		{ ..kept, desk: world.desk.import_over(), incoming: if (answers) NoImport else Unsure(first) }
+	}
+	_ => world
+}
+
+## A job that gives the database back.
+ran : World, Run -> World
+ran = |world, how| match world.desk.job() {
+	NoJob => world
+	Job({ request, .. }) => {
+		tables = match (world.tables, request.book) {
+			(Tables(open), Open(_)) => open
+			(_, Closed) => { versions: [], chosen: [], leaving: [] }
+			_ => crash "The page sent a database that is closed."
+		}
+		most = if (how == Halts) request.gestures.len() // 2 else request.gestures.len()
+		after = request.gestures.take_first(most).fold({ tables, opened: [], closed: [], missed: Bool.False, forgot: Bool.False }, |before, gesture| make(before, gesture, world.seen.people))
+		halted = match request.gestures.drop_first(most) {
+			[gesture, ..] => half(after.tables, gesture)
+			_ => after.tables
+		}
+		ends : Try({}, Desk.Problem)
+		ends = if (how == Halts) Err(Why("The disk could not be read.")) else Ok({})
+		keeps = how != Halts and how != Stalls and how != Breaks and (how != FillsUp or request.writes.is_empty())
+		kept : Try({}, Desk.Problem)
+		kept = if (keeps) Ok({}) else Err(if (how == Breaks) Damaged else Why("The disk is full."))
+		wrote = if (keeps) write(halted, world.people, request.writes) else { tables: halted, people: world.people }
+		base = if (request.writes.is_empty()) world.seen.people else wrote.people
+		looked = look(wrote.tables, base, request)
+		reads = how == Answers or how == FillsUp
+		answer = {
+			db: 7,
+			free: 100 * world.seen.job,
+			made: { count: most, opened: after.opened, closed: after.closed, missed: after.missed or after.forgot },
+			ran: ends,
+			kept,
+			shown: if (reads) Ok(looked.shown) else Err(if (how == Breaks) Damaged else Why("Nothing was read.")),
+		}
+		desk = world.desk.answer(answer)
+		first = 100 * world.seen.job
+		numbered = if world.desk.is_numbered() {
+			world
+		} else {
+			early = world.early.map_with_index(|person, index| { ..person, id: first + index })
+			{ ..world, want: world.want.concat(early), early: [], meant: world.meant.map(|id| first + id) }
+		}
+		meant = if (how == Breaks) [] else if (reads and !request.shown.is_ready and numbered.meant.is_empty()) looked.tables.chosen else numbered.meant
+		told = if (after.forgot and reads) looked.tables.chosen else meant
+		with_cards = opened(numbered, world.desk.opened(answer))
+		{
+			..with_cards,
+			cards: with_cards.cards.drop_if(|{ id, .. }| after.closed.contains(id)),
+			desk,
+			people: wrote.people,
+			tables: if (how == Breaks) Closed else Tables(if (reads) looked.tables else wrote.tables),
+			meant: told,
+			missed: world.missed or after.missed,
+			want: if (how == Breaks) played(world.people, desk.edits(), world.presses) else with_cards.want,
+		}
+	}
+}
+
+Making : { tables : Tables, opened : List(Book.Row), closed : List(U64), missed : Bool, forgot : Bool }
+
+make : Making, Desk.Gesture, List(Named) -> Making
+make = |before, gesture, people| {
+	tables = before.tables
+	chosen = tables.chosen
+	match gesture {
+		One({ id, change }) => {
+			now = match change {
+				Replaced => [id]
+				Added => if (chosen.contains(id)) chosen else chosen.append(id)
+				Removed => chosen.drop_if(|other| other == id)
+			}
+			{ ..before, tables: { ..tables, chosen: now } }
+		}
+		Places({ version, .. }) => match rows_of(tables, version) {
+			Ok(rows) => { ..before, tables: { ..tables, chosen: rows } }
+			# After a loss the page still shows rows of the connection before. Nobody
+			# is selected by them, and the page says so.
+			Err(_) => { ..before, forgot: Bool.True }
+		}
+		NoOne => { ..before, tables: { ..tables, chosen: [] } }
+		Open(id) => { ..before, opened: before.opened.concat(people.keep_if(|person| person.id == id).map(card_of)) }
+		Leave({ version, press, cards }) => match rows_of(tables, version) {
+			Ok(rows) => {
+				(leaving, staying) = (chosen.keep_if(|id| rows.contains(id)), chosen.drop_if(|id| rows.contains(id)))
+				all = tables.leaving.concat(leaving.map(|person| { press, person }))
+				{ ..before, tables: { ..tables, chosen: staying, leaving: all }, closed: before.closed.concat(cards.keep_if(|id| all.contains({ press, person: id }))) }
+			}
+			Err(_) => { ..before, missed: Bool.True }
+		}
+	}
+}
+
+rows_of : Tables, U64 -> Try(List(U64), [NotFound])
+rows_of = |{ versions, .. }, wanted| versions.find_first(|{ version, .. }| version == wanted).map_ok(|{ people, .. }| people).map_err(|_| NotFound)
+
+## A gesture that fails after its first statement.
+half : Tables, Desk.Gesture -> Tables
+half = |tables, gesture| match gesture {
+	One({ change: Replaced, .. }) | Places(_) => { ..tables, chosen: [] }
+	Leave({ version, press, .. }) => {
+		rows = rows_of(tables, version) ?? []
+		{ ..tables, leaving: tables.leaving.concat(tables.chosen.keep_if(|id| rows.contains(id)).map(|person| { press, person })) }
+	}
+	_ => tables
+}
+
+write : Tables, List(Named), List(Desk.Write) -> { tables : Tables, people : List(Named) }
+write = |tables, people, writes| writes.fold(
+	{ tables, people },
+	|now, edit| match edit {
+		Put(row) => { ..now, people: put_in(now.people, row) }
+		Drop(id) => { tables: { ..now.tables, chosen: now.tables.chosen.drop_if(|other| other == id) }, people: now.people.drop_if(|person| person.id == id) }
+		DropLeft({ press, .. }) => {
+			gone = now.tables.leaving.keep_if(|left| left.press == press).map(|{ person, .. }| person)
+			{ tables: { ..now.tables, leaving: now.tables.leaving.drop_if(|left| left.press == press) }, people: now.people.drop_if(|{ id, .. }| gone.contains(id)) }
+		}
+	},
+)
+
+look : Tables, List(Named), Desk.Request(U64) -> { tables : Tables, shown : Desk.Shown }
+look = |tables, people, request| {
+	before = request.shown
+	question = request.asked.question
+	is_other = request.renew or question != before.question or !request.writes.is_empty()
+	version = if (is_other) before.version + 1 else before.version
+	rows = if (is_other) found(people, question) else rows_of(tables, version) ?? crash "The rows of the page are gone."
+	versions = if (is_other) tables.versions.keep_if(|kept| kept.version == before.version).append({ version, people: rows }) else tables.versions
+	chosen = if (!before.is_ready and request.gestures.is_empty()) tables.chosen.concat(rows.take_first(1)) else tables.chosen
+	there = rows.map(|id| people.find_first(|person| person.id == id)).keep_oks(|person| person)
+	lines = there.map(|{ id, name, company }| Person({ id, name, company, city: "", email: "", chosen: chosen.contains(id), going: tables.leaving.any(|{ person, .. }| person == id) }))
+	card = match there.keep_if(|{ id, .. }| chosen.contains(id)) {
+		[] => Nobody
+		[one] => One(card_of(one))
+		several => Several(several.len())
+	}
+	{
+		tables: { ..tables, versions, chosen },
+		shown: { ..before, is_ready: Bool.True, question, version, rows: rows.len(), people: rows.len(), total: people.len(), start: 0, lines, chosen: chosen.len(), card },
+	}
+}
+
+found : List(Named), Book.Question -> List(U64)
+found = |people, { search, .. }| people.keep_if(|{ name, .. }| name.contains(search)).sort_by(|{ id, .. }| id).map(|{ id, .. }| id)
+
+## A job that ends without the database, before or after it wrote.
+died : World, Bool -> World
+died = |world, wrote| match world.desk.job() {
+	NoJob => world
+	Job({ request, .. }) => {
+		desk = world.desk.lost(Why("The address book closed."))
+		people = if (wrote) played(world.people, request.writes, world.presses) else world.people
+		# A delete of the marked people is told and not made, unless it was.
+		want = if (world.desk.edits().any(is_of_marked)) played(people, desk.edits(), world.presses) else world.want
+		{ ..world, desk, people, want, meant: [], tables: Closed }
+	}
+}
+
+## What the edits make of a book, with the people of each press.
+played : List(Named), List(Desk.Write), List({ press : U64, people : List(U64) }) -> List(Named)
+played = |people, writes, presses| writes.fold(
+	people,
+	|all, edit| match edit {
+		Put(row) => put_in(all, row)
+		Drop(id) => all.drop_if(|person| person.id == id)
+		DropLeft({ press, .. }) => {
+			gone = presses.keep_if(|pressed| pressed.press == press).map(|pressed| pressed.people).join()
+			all.drop_if(|{ id, .. }| gone.contains(id))
+		}
+	},
+)
+
+put_in : List(Named), Book.Row -> List(Named)
+put_in = |people, { id, contact }| {
+	row = { id, name: contact.name, company: contact.company }
+	if (people.any(|person| person.id == id)) people.map(|person| if (person.id == id) row else person) else people.append(row)
+}
+
+same : List(Named), List(Named) -> Bool
+same = |a, b| a.sort_by(|{ id, .. }| id) == b.sort_by(|{ id, .. }| id)
+
+card_of : Named -> Book.Row
+card_of = |{ id, name, company }| { id, contact: Contact.validate({ ..Contact.blank, name, company }) ?? crash "The generated name is required." }
+
+desk_explore = Model.explore_target({
+	name: "desk-explore",
+	machine: desk_machine,
+	options: { depth: 4, key: Str.inspect, verify: NewStates },
+	show_state: Str.inspect,
+	show_event: Str.inspect,
+	paired_target_name: "desk-walk",
+})
+
+desk_walk = Model.walk_target({
+	name: "desk-walk",
+	machine: desk_machine,
+	examples: [
+		Model.walk_example(desk_machine, { name: "a new contact before the first answer", revision: "2", trace: [New, New, Job(Answers), Job(Answers)] }),
+		Model.walk_example(desk_machine, { name: "an import ends while a job reads", revision: "2", trace: [Job(Answers), ImportStarts, Search("a"), ImportEnds, Job(Answers), Job(Answers)] }),
+		Model.walk_example(desk_machine, { name: "a deletion whose rows are not read takes nobody selected later", revision: "1", trace: [Job(Answers), Click(2), Job(Answers), DeleteChosen, Click(3), Job(ReadsNothing), Again, Job(Answers)] }),
+		Model.walk_example(desk_machine, { name: "a deletion that was not written takes nobody selected later", revision: "1", trace: [Job(Answers), Click(2), Job(Answers), Search("a"), DeleteChosen, Click(3), Job(Answers), Job(Stalls), Again, Job(Answers)] }),
+		Model.walk_example(desk_machine, { name: "nobody is selected after a loss", revision: "1", trace: [Job(Answers), Click(2), Job(Answers), Search("a"), Dies(Bool.False), Again, Job(Answers), Click(3), Job(Answers), DeleteChosen, Job(Answers)] }),
+		Model.walk_example(desk_machine, { name: "two edits of one person while the disk is full", revision: "1", trace: [Job(Answers), OpenCard, SaveCard, Job(FillsUp), OpenCard, SaveCard, Job(FillsUp), Again, Job(Answers)] }),
+		Model.walk_example(desk_machine, { name: "a card is opened from its row behind an edit", revision: "1", trace: [Job(Answers), OpenCard, Search("a"), SaveCard, OpenRow(1), Job(Answers), Job(Answers), SaveCard, Job(Answers)] }),
+		Model.walk_example(desk_machine, { name: "a job dies after a deletion", revision: "1", trace: [Job(Answers), DeleteChosen, Job(Answers), New, Dies(Bool.True), Again, Job(Answers)] }),
+		Model.walk_example(desk_machine, { name: "a deletion fails half-way", revision: "1", trace: [Job(Answers), SelectAll, DeleteChosen, Job(Answers), Job(Halts), Again, Job(Answers)] }),
+		Model.walk_example(desk_machine, { name: "a quit with edits behind a search", revision: "1", trace: [Job(Answers), Search("a"), New, Delete(1), Quit, Job(Answers), Job(Answers)] }),
+		Model.walk_example(desk_machine, { name: "a quit with a full disk", revision: "1", trace: [Job(Answers), New, Quit, Job(FillsUp), Again, Quit, Job(Answers)] }),
+		Model.walk_example(desk_machine, { name: "a quit whose deletion is lost", revision: "1", trace: [Job(Answers), Click(2), Job(Answers), Search("a"), DeleteChosen, Job(Answers), Quit, Dies(Bool.False), Search(""), Job(Answers), Again, Job(Answers), Quit] }),
+		Model.walk_example(desk_machine, { name: "an import that was kept and not answered", revision: "1", trace: [Job(Answers), ImportStarts, ImportDies(Bool.True), Job(Answers), Delete(100), Job(Answers), ImportAgain, ImportEnds, Job(Answers)] }),
+		Model.walk_example(desk_machine, { name: "a damaged page and a new book", revision: "1", trace: [Job(Answers), OpenCard, SaveCard, Job(Breaks), StartOver, Job(Answers)] }),
+	],
+})

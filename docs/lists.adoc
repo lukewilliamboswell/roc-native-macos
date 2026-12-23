@@ -9,17 +9,17 @@ and the keys that identify each row.
 [#filter-a-list]
 == Filter a list from a search field
 
-Give the query a cell that starts at `""`. In Contacts, the search field
-shows that cell's value. Each edit writes the latest query back to it.
+Give the query a cell that starts at `""`. The search field shows its value, and
+each edit writes the latest query back to it. In Contacts `desk.search` does that,
+and asks a job for the rows that match.
 
 [source,roc]
 ----
 include::../examples/contacts/src/main.roc[tag=contact-search]
 ----
 
-Combine `cells.search.signal()` with the order signal for the query
-passed to `Ui.table_list`.
-Let the plan keep every row when the query is empty. AppKit's clear
+When the table is on the page, combine the query with the order signal for
+`Ui.table_list` instead. Keep every row when the query is empty. AppKit's clear
 button sends `""` through `on_input`, so clearing needs no extra handler.
 
 On the first run, type `Lisbon`. The list narrows to 12 of 200 people.
@@ -29,8 +29,10 @@ use the field's label to drive the same interaction.
 [source,scheme]
 ----
 (fill (search-field "Search contacts") "Lisbon")
+(await-work)
 (expect-visible (text "12 of 200"))
 (clear (search-field "Search contacts"))
+(await-work)
 (expect-visible (text "200 of 200"))
 ----
 
@@ -65,11 +67,11 @@ at its default. Start an order cell at `Unsorted` and pass its signal
 to the list's `sort` field. In `on_sort`, write the requested order to
 that same cell. See the column declarations above.
 
-Combine the order and search text in one query. Give the query's `sort`
-function a key for each contact, using the contact ID to break ties.
-Keep selected IDs separately so that a change of order keeps the same
-contacts selected. The xref:lists.adoc#long-list-beside-detail[directory]
-shows how Contacts builds the query and maps each column key.
+When the table is on the page, give its query a `sort` function with a key for
+each row, and break ties with the row's own key. Contacts keeps its people in a
+database, so `on_sort` also asks a job for the rows in the new order. The ids of
+the selected people are kept apart from their places, so they stay selected.
+The xref:lists.adoc#long-list-beside-detail[directory] shows the list.
 
 Click Company twice. The first click puts the companies in ascending
 order and the second reverses them. With focus on the list, use Option
@@ -163,14 +165,9 @@ In Contacts, click *Name* to group the search results by family name.
 Scroll to the first person under *L*. The letter takes one row, so the
 next row holds a contact. Selecting a range skips the letter.
 
-The table holds a `Letter` row for each letter beside the `Person` rows. The
-query sorts by letter first and puts the heading before its people. It names the
-letters that have a match, so a search leaves no heading without people. In
-another order the query shows no headings, and the rows stay the same.
-
-Contacts uses `initial_rows: 64` to fill its 405-point opening
-height with room to scroll. The first window includes both headings
-and people. AppKit requests a new window after measuring the rows.
+The job that answers with the rows puts a `Letter` row before the people of each
+letter. It names only the letters that have a match, so a search leaves no
+heading without people. In another order there are no headings.
 
 Set the row's `kind` signal to `SectionHeader` for a letter and `Item`
 for a person. Put a single text element in the heading row, even in a
@@ -178,43 +175,39 @@ table with four columns. Use `section_headers: Floating` to pin a header
 while the window of held rows includes it. The default `Auto` scrolls
 headings with their rows in a windowed table.
 
-[specs="examples/contacts/tests/specs/multi-select.scm"]
+[specs="tests/apps/builders/tests/specs/list-many.scm"]
 [#select-several-rows]
 === Select several rows
 
-Describe the rows with `Engine.selectable_table`, which also holds what is
-selected. Say which rows the user can't select:
+Keep the rows in `Engine.selectable_table`, which also holds what is selected.
+Its `selectable` function says which rows the user can't select, such as
+headings. Then give the table to `Ui.table_list` as `SelectMany`. The engine
+applies each click and key press to the selection, for rows that have not loaded
+too. The app only says what a double-click does, or that a row must not stay
+selected:
 
 [source,roc]
 ----
-include::../examples/contacts/src/main.roc[tag=contact-selection]
+include::../tests/apps/builders/src/main.roc[tag=select-many]
 ----
 
-Then give the table to `Ui.table_list` as `SelectMany`. The engine applies each
-click and key press to the selection, for rows that have not loaded too. A
-range skips the headings. Contacts only says what a double-click does:
+Click a row and Shift-click another two rows away. The text below the list
+shows *3 selected*. Command-click the middle row to remove it from the selection.
+Try the same from the keyboard. Select the first row, press Shift-Down, then
+Shift-Space to drop the middle row and Shift-Down to add the third.
 
-[source,roc]
-----
-include::../examples/contacts/src/main.roc[tag=contact-range]
-----
-
-Click a contact and Shift-click another two rows away. The detail pane
-shows *3 contacts selected*. Command-click the middle row to remove it
-from the selection. Try the same operation from the keyboard. Select
-the first contact, press Shift-Down, then Shift-Space to drop the
-middle contact and Shift-Down to add the third.
-
-[specs="examples/contacts/tests/specs/keyboard-multi.scm"]
-Command-A selects every match of the search and nothing else. Contacts that were
-selected before a search stay selected while it hides them, but a command must act
-only on what the user sees. `Engine.handle_shown`
-finds those keys when the user presses *Delete*:
+[specs="tests/apps/builders/tests/specs/quick-rows.scm"]
+Rows that were selected before a search stay selected while it hides them, but a
+command must act only on what the user sees. `Engine.handle_shown` finds those
+keys when the user presses *Delete*:
 
 [source,roc]
 ----
-include::../examples/contacts/src/main.roc[tag=contact-delete]
+include::../tests/apps/builders/src/main.roc[tag=delete-shown]
 ----
+
+In a paged list the positions of a selection go to the job that has the rows. See
+xref:lists.adoc#keep-rows-in-a-worker[Keep the rows in a worker].
 
 xref:ui.adoc#list-table-selection[Rows of a table] lists every gesture.
 
@@ -264,12 +257,12 @@ changes when the user filters the list or corrects a spelling.
 include::../examples/contacts/src/main.roc[tag=contact-directory]
 ----
 
-`Book.plan` filters on name, company and city, and orders the matches by the
-chosen column and direction, initially by family name, given names
-and then key. The rows of the table stay as they are while the user
-searches and sorts. `Ui.table_list` tells the engine which of them are visible.
-The detail pane shows the card of the one selected contact, or how many are
-selected. `Engine.selected_in` gives it both for the rows that the search shows.
+`Desk` in `logic/Desk.roc` says what the list shows and what to ask the book
+for next. The page holds the rows near those in sight, whatever the size of the
+book. A search, a new order and a scroll each ask for another page of rows. The
+list draws what the last answer brought, and marks the selected rows with the
+gestures that no job has answered yet, so a click shows at once. The detail pane
+shows the card of the one selected contact, or how many are selected.
 
 [#own-the-selection]
 === Own the selection
@@ -277,10 +270,11 @@ selected. `Engine.selected_in` gives it both for the rows that the search shows.
 In a list of one row at a time, use `SelectOne` in place of `SelectMany`. The
 table then holds at most one selected row.
 
-A handler can change the selection as well. After Contacts saves a new card, it
-selects the new row with `cells.contacts.selection.select`, in the same turn in which
-it adds the row. A search can hide a selected card. It stays selected and shows
-its highlight when it matches again.
+A handler can change the selection as well. A table of `Engine.selectable_table`
+has `selection.select` for that. In Contacts the selection is in the database, so
+saving a new card sends the job a gesture that selects it, with the edit. A search
+can hide a selected card. It stays selected and shows its highlight when it
+matches again.
 
 === Save a draft once
 
@@ -289,7 +283,9 @@ on the card. Each field writes to a draft until the user clicks *Save*
 or presses Return in a single-line field. Both actions run the same
 `Ui.form` handler. An empty name leaves the draft open with the message
 “Enter a name.” A valid edit updates the existing key. Command-N starts
-a new card, which gets a fresh key when saved.
+a new card, which gets a fresh key when saved. The desk keeps each edit until a job
+says that the book has it. When the disk is full the window says so, and *Try Again*
+sends it once more.
 
 [source,roc]
 ----
@@ -299,24 +295,25 @@ include::../examples/contacts/src/main.roc[tag=contact-editor]
 === Import and export away from the window
 
 Choose *Import…* or drop `tests/fixtures/directory.vcf` on the drop zone.
-The worker checks the file size before reading its bytes and parses the
-supported vCard 3.0 fields. An unreadable file, invalid input or a file
-larger than 256 MiB leaves the book intact.
+The worker reads the file in pieces and writes the people of each piece to the
+database, all in one transaction. An unreadable file, invalid input or a file
+larger than 256 MiB leaves the book as it was.
 
 [source,roc]
 ----
-include::../examples/contacts/src/main.roc[tag=contact-import]
+include::../examples/contacts/src/Shelf.roc[tag=contact-import]
 ----
 
-When the worker answers, assign fresh keys starting at the current next
-key and append the batch in a single table update. With the original 200
+The import writes on a connection of its own, so a search made meanwhile answers
+from the book as it was before. An edit made meanwhile waits until the import ends,
+because a database has one writer, and the window says so. With the original 200
 contacts, importing all 10,000 cards gives 10,200. Search for
 `Directory Contact 10000` to see one of them.
 
 Keep the worker calls and the storage watcher mounted while the user
 switches between reading and editing. *Export vCard…* and *Export CSV…*
-take a snapshot of the entire book, including rows hidden by the search.
-The worker builds the file before the save panel opens. See
+read the whole book, with the rows that the search hides, on a connection of
+their own. The worker builds the file before the save panel opens. See
 xref:files.adoc#export-csv[Export a table as CSV] for the CSV format.
 
 [source,roc]

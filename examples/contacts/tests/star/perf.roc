@@ -1,22 +1,19 @@
-## Measure parser, search, worker transport and sorting growth.
+## Measure how parsing and reading rows grow.
 ## See correctness.roc for invariants over generated contacts.
 app [target] {
-	engine: "../../../../../wt-signals-cdc3504b/engine/main.roc",
 	logic: "../../logic/main.roc",
 	star: platform "https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst",
 }
 
-import engine.WireCodec
 import logic.Book
 import logic.Cards
 import logic.Contact
-import logic.Search
 import logic.VCard
 import star.Bench
 import star.Star
 
-## Setup runs outside measurement. Filtering visits every contact to count
-## the matches, and sorting starts with a table in keyed, unordered form.
+## Setup runs outside measurement. SQLite searches and sorts the book, so only
+## what the jobs do in Roc is here.
 target = Star.suite([
 	Bench.workload({
 		name: "open contact card",
@@ -33,53 +30,11 @@ target = Star.suite([
 		max_growth: Linear,
 	}),
 	Bench.workload({
-		name: "contact search",
+		name: "rows to contacts",
 		cases: [250, 500, 1000, 2000, 4000, 8000, 16000],
-		setup: sample,
-		run: filter,
+		setup: |count| rows(count).map(read_back),
+		run: |cells| cells.keep_oks(Book.from_cells),
 		max_growth: Linear,
-	}),
-	Bench.workload({
-		name: "contact batch round trip",
-		cases: [250, 500, 1000, 2000, 4000, 8000, 16000],
-		setup: |count| Contact.Batch.of(sample(count)),
-		run: wire_round_trip,
-		max_growth: Linear,
-	}),
-	Bench.workload({
-		name: "directory matches",
-		cases: [250, 500, 1000, 2000, 4000, 8000, 16000],
-		setup: |count| Book.from_contacts(sample(count)).table(),
-		run: |contacts| Book.matches(contacts, "LISBON", Bool.True),
-		max_growth: Linear,
-	}),
-	Bench.workload({
-		name: "address book",
-		cases: [250, 500, 1000, 2000, 4000, 8000, 16000],
-		setup: sample,
-		run: |contacts| Book.from_contacts(contacts).table(),
-		max_growth: Linear,
-	}),
-	Bench.workload({
-		name: "book sort",
-		cases: [250, 500, 1000, 2000, 4000, 8000, 16000],
-		setup: |count| Book.from_contacts(sample(count)),
-		run: Book.sorted,
-		max_growth: NLogN,
-	}),
-	Bench.workload({
-		name: "sorted by company",
-		cases: [250, 500, 1000, 2000, 4000, 8000, 16000],
-		setup: sort_sample,
-		run: |book| book.sorted_by({ column: Company, direction: Ascending }),
-		max_growth: NLogN,
-	}),
-	Bench.workload({
-		name: "sorted by city",
-		cases: [250, 500, 1000, 2000, 4000, 8000, 16000],
-		setup: sort_sample,
-		run: |book| book.sorted_by({ column: City, direction: Descending }),
-		max_growth: NLogN,
 	}),
 ])
 
@@ -105,40 +60,14 @@ sample = |count|
 			}) ?? crash "The sample name is required.",
 	).collect()
 
-## The family names of the sample are numbers, so it has ten headings.
-expect [250, 16000].all(
-	|count| {
-		contacts = Book.from_contacts(sample(count)).table()
-		letters = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
-		Book.matches(contacts, "LISBON", Bool.True) == { count: count // 2, total: count, letters } and contacts.len() == count + letters.len()
-	},
-)
+## A query reads `Book.columns`, and not the last two, which only sort the book.
+read_back = |row| Book.to_cells(row).take_first(9)
 
-## Mix primary values independently of the stable keys, with repeated
-## companies and cities to exercise the tie break as the directory grows.
-sort_sample : U64 -> Book
-sort_sample = |count|
-	Book.from_contacts(
-		(0.U64).until(count).map(
-			|index| {
-				company = (index * 307) % (count // 3)
-				city = (index * 193) % (count // 5)
-				Contact.validate({ ..Contact.blank, name: "Alma Ruiz", company: "Company ${company.to_str()}", city: "City ${city.to_str()}" }) ?? crash "The sample name is required."
-			},
-		).collect(),
-	)
+rows : U64 -> List(Book.Row)
+rows = |count| sample(count).map_with_index(|contact, id| { id, contact })
 
-expect [250, 16000].all(
-	|count| {
-		book = sort_sample(count)
-		book.sorted_by({ column: Company, direction: Ascending }).len() == count
-			and book.sorted_by({ column: City, direction: Descending }).len() == count
-	},
-)
-
-## Exercise the same ASCII-folded predicate used by the app's table.
-filter : List(Contact) -> List(Contact)
-filter = |contacts| contacts.keep_if(Search.matcher("LISBON"))
+## Both ends of the rows workload keep every contact.
+expect [250, 16000].all(|count| rows(count).map(read_back).keep_oks(Book.from_cells) == rows(count))
 
 ## The parser cases span the intended byte sizes and keep all the cards.
 expect [1024, 4096, 16384, 65536, 262144, 1048576].all(
@@ -146,26 +75,6 @@ expect [1024, 4096, 16384, 65536, 262144, 1048576].all(
 		bytes = vcard_bytes(size)
 		cards = VCard.parse(bytes) ?? []
 		bytes.len() == size and cards.len() == size // VCard.render(sample(1)).len()
-	},
-)
-
-## The smallest and largest sort and search cases visit the full input.
-expect [250, 16000].all(
-	|count| {
-		contacts = sample(count)
-		filter(contacts).len() == count // 2 and Book.from_contacts(contacts).sorted().len() == count
-	},
-)
-
-## Measure encoding and decoding across the worker's wire representation.
-wire_round_trip : Contact.Batch -> Try(List(Contact), WireCodec.Error)
-wire_round_trip = |batch| WireCodec.decode(WireCodec.encode(batch)).map_ok(Contact.Batch.contacts)
-
-## Both ends of the transport workload keep every contact and name part.
-expect [250, 16000].all(
-	|count| {
-		cards = sample(count)
-		wire_round_trip(Contact.Batch.of(cards)) == Ok(cards)
 	},
 )
 

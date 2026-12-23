@@ -67,7 +67,7 @@ enum SqliteDatabaseTests {
     /// Run `body` on an open connection, and close it.
     static func with(_ path: String = ":memory:", readOnly: Bool = false, still: FileEntry? = nil, maxRows: Int = 100_000, counting work: RequestWork? = nil, stop: @escaping @convention(c) (UnsafeMutableRawPointer?) -> Int32 = { _ in 0 },
                              _ body: (Connection) throws -> Void) throws {
-        let database = try SqliteDatabase(path: path, readOnly: readOnly, picked: still, isStill: still != nil, maxRows: maxRows, counts: { work }, stop: stop)
+        let database = try SqliteDatabase(path: path, readOnly: readOnly, still: still, maxRows: maxRows, counts: { work }, stop: stop)
         defer { database.close() }
         try body(Connection(database: database))
     }

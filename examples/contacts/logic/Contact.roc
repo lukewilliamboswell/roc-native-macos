@@ -35,32 +35,8 @@ Contact := { name : Str, company : Str, email : Str, phone : Str, city : Str, no
 	draft : Contact -> Draft
 	draft = |contact| { name: contact.name, company: contact.company, email: contact.email, phone: contact.phone, city: contact.city, note: contact.note }
 
-	# TODO(record-list-codec)
-	## A worker transfers all the cards as one wire string, avoiding the
-	## per-field copying cost of the derived list of records on Roc 0.1.0.
-	## Byte lengths preserve every field, including any embedded separators.
-	Batch := List(Contact).{
-
-		## Wrap a list of cards for transfer across the worker boundary.
-		of : List(Contact) -> Batch
-		of = |cards| Batch.(cards)
-
-		## Unwrap the cards on the receiving side of the transfer.
-		contacts : Batch -> List(Contact)
-		contacts = |Batch.(cards)| cards
-
-		## Write all cards as one wire string to avoid per-field wire copies.
-		encoder_for : WireCodec.Format -> (Batch, WireCodec.Enc(scope) -> Try(WireCodec.Enc(scope), []))
-		encoder_for = |_| |Batch.(cards), out| WireCodec.Format.encode_str(pack_contacts(cards), out)
-
-		## Decode the wire string and report malformed lengths as invalid values.
-		parser_for : WireCodec.Format -> (WireCodec.State(scope) -> Try({ value : Batch, rest : WireCodec.State(scope) }, WireCodec.Error))
-		parser_for = |format| |state| {
-			{ value, rest } = WireCodec.Format.parse_str(format, state)?
-			cards = unpack_contacts(value) ? |_| WireCodec.Format.invalid_value(format, state)
-			Ok({ value: Batch.(cards), rest })
-		}
-	}
+	encoder_for : _
+	parser_for : _
 
 	## Compare editable fields, structured names and categories.
 	is_eq : Contact, Contact -> Bool
@@ -101,6 +77,29 @@ Contact := { name : Str, company : Str, email : Str, phone : Str, city : Str, no
 				},
 			)
 		}
+
+	## Write some values as one text that keeps every byte of them.
+	pack_list : List(Str) -> Str
+	pack_list = |values| pack_fields(values)
+
+	unpack_list : Str -> Try(List(Str), [BadPack])
+	unpack_list = |text| unpack_fields(text)
+
+	## The five name components in one text, for a column of the book.
+	pack_name : Contact -> Str
+	pack_name = |{ name_parts: { family, given, additional, prefixes, suffixes }, .. }| pack_fields([family, given, additional, prefixes, suffixes].map(pack_fields))
+
+	unpack_name : Str -> Try(Name, [BadPack])
+	unpack_name = |text| match unpack_fields(text)? {
+		[family, given, additional, prefixes, suffixes] => Ok({
+			family: unpack_fields(family)?,
+			given: unpack_fields(given)?,
+			additional: unpack_fields(additional)?,
+			prefixes: unpack_fields(prefixes)?,
+			suffixes: unpack_fields(suffixes)?,
+		})
+		_ => Err(BadPack)
+	}
 }
 
 ## A whitespace-only name is missing. Optional fields may be blank.
@@ -137,18 +136,6 @@ split_name = |name| {
 	}
 }
 
-## Serialize a batch as consecutive cards without an outer list delimiter.
-pack_contacts : List(Contact) -> Str
-pack_contacts = |contacts| Str.join_with(contacts.map(pack_contact), "")
-
-## Write six editable fields, five name components and the categories.
-pack_contact : Contact -> Str
-pack_contact = |contact| {
-	{ family, given, additional, prefixes, suffixes } = contact.name_parts
-	fields = [contact.name, contact.company, contact.email, contact.phone, contact.city, contact.note]
-	pack_fields(fields.concat([family, given, additional, prefixes, suffixes, contact.tags].map(pack_fields)))
-}
-
 ## Concatenate length-prefixed fields in their original order.
 pack_fields : List(Str) -> Str
 pack_fields = |fields| match fields {
@@ -161,41 +148,8 @@ pack_fields = |fields| match fields {
 pack_field : Str -> Str
 pack_field = |field| "${field.count_utf8_bytes().to_str()}:${field}"
 
-## Read one card at a time until the entire wire string has been consumed.
-unpack_contacts : Str -> Try(List(Contact), [InvalidBatch])
-unpack_contacts = |text| {
-	bytes = text.to_utf8()
-	var $at = 0.U64
-	var $cards = []
-	while $at < bytes.len() {
-		name = take_field(bytes, $at)?
-		company = take_field(bytes, name.next)?
-		email = take_field(bytes, company.next)?
-		phone = take_field(bytes, email.next)?
-		city = take_field(bytes, phone.next)?
-		note = take_field(bytes, city.next)?
-		family = take_field(bytes, note.next)?
-		given = take_field(bytes, family.next)?
-		additional = take_field(bytes, given.next)?
-		prefixes = take_field(bytes, additional.next)?
-		suffixes = take_field(bytes, prefixes.next)?
-		tags = take_field(bytes, suffixes.next)?
-		parts = {
-			family: unpack_fields(family.text)?,
-			given: unpack_fields(given.text)?,
-			additional: unpack_fields(additional.text)?,
-			prefixes: unpack_fields(prefixes.text)?,
-			suffixes: unpack_fields(suffixes.text)?,
-		}
-		card = Contact.validate_parts({ name: name.text, company: company.text, email: email.text, phone: phone.text, city: city.text, note: note.text }, parts) ? |_| InvalidBatch
-		$cards = $cards.append(if (tags.text.is_empty()) card else card.with_tags(unpack_fields(tags.text)?))
-		$at = tags.next
-	}
-	Ok($cards)
-}
-
 ## Read the packed values of one structured name component.
-unpack_fields : Str -> Try(List(Str), [InvalidBatch])
+unpack_fields : Str -> Try(List(Str), [BadPack])
 unpack_fields = |text| {
 	bytes = text.to_utf8()
 	var $at = 0.U64
@@ -209,41 +163,41 @@ unpack_fields = |text| {
 }
 
 ## Read a byte-length prefix and bound the field before decoding its UTF-8.
-take_field : List(U8), U64 -> Try({ text : Str, next : U64 }, [InvalidBatch])
+take_field : List(U8), U64 -> Try({ text : Str, next : U64 }, [BadPack])
 take_field = |bytes, at| {
 	var $end = at
 	while $end < bytes.len() and $end - at <= 20 {
 		match bytes.get($end) {
 			Ok(':') => {
-				digits = Str.from_utf8(bytes.sublist({ start: at, len: $end - at })) ? |_| InvalidBatch
-				len = U64.from_str(digits) ? |_| InvalidBatch
+				digits = Str.from_utf8(bytes.sublist({ start: at, len: $end - at })) ? |_| BadPack
+				len = U64.from_str(digits) ? |_| BadPack
 				start = $end + 1
 				if len > bytes.len() - start {
-					return Err(InvalidBatch)
+					return Err(BadPack)
 				}
-				text = Str.from_utf8(bytes.sublist({ start, len })) ? |_| InvalidBatch
+				text = Str.from_utf8(bytes.sublist({ start, len })) ? |_| BadPack
 				return Ok({ text, next: start + len })
 			}
 			Ok(digit) if digit >= '0' and digit <= '9' => {
 				$end = $end + 1
 			}
-			_ => return Err(InvalidBatch)
+			_ => return Err(BadPack)
 		}
 	}
-	Err(InvalidBatch)
+	Err(BadPack)
 }
 
-## The worker codec preserves arbitrary UTF-8 in each field, including a
-## colon, embedded NUL, backslash and newline. Empty batches are valid.
+## A contact goes to a job and back unchanged, with arbitrary UTF-8 in each field, including a colon,
+## embedded NUL, backslash and newline.
 expect {
 	fields = { name: "Sámi:7", company: "A\u(0000)B", email: "", phone: "+1", city: "東京", note: "2:\\\n" }
 	base = Contact.validate(fields)?
-	cards = [base.with_name_parts({ family: ["London, Jr."], given: ["M\u(0000)"], additional: [], prefixes: ["Dr.", "Past Chair"], suffixes: ["2:🌿"] }).with_tags(["Work", "Family, friends", "趣味"])]
-	read : Try(Contact.Batch, WireCodec.Error)
-	read = WireCodec.decode(WireCodec.encode(Contact.Batch.of(cards)))
-	read.map_ok(Contact.Batch.contacts) == Ok(cards) and unpack_contacts(pack_contacts([])) == Ok([])
+	card = base.with_name_parts({ family: ["London, Jr."], given: ["M\u(0000)"], additional: [], prefixes: ["Dr.", "Past Chair"], suffixes: ["2:🌿"] }).with_tags(["Work", "Family, friends", "趣味"])
+	read : Try(Contact, WireCodec.Error)
+	read = WireCodec.decode(WireCodec.encode(card))
+	read == Ok(card)
 }
 
 ## The decoder rejects a truncated or overflowing length without slicing
-## past the wire value's contents.
-expect unpack_contacts("2:A") == Err(InvalidBatch) and unpack_contacts("18446744073709551616:A") == Err(InvalidBatch)
+## past the text.
+expect unpack_fields("2:A") == Err(BadPack) and unpack_fields("18446744073709551616:A") == Err(BadPack)

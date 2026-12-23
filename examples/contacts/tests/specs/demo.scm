@@ -6,6 +6,7 @@
     (fill (search-field "Search contacts") "Lisbon")
     (wait 600)
     (fill (search-field "Search contacts") "Alma Ruiz")
+    (wait 400)
     (select (list-row "Alma Ruiz"))
     (wait 1100)
     (click (button "Edit"))

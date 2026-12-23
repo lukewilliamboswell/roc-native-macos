@@ -39,29 +39,49 @@ send it to a job and open it with `Sqlite.open_readonly_file!`.
 
 Run `roc run macos test visit file` in `tests/apps/sqlite` to see both.
 
-[specs="tests/apps/sqlite/tests/specs/kept.scm"]
+[specs="examples/contacts/tests/specs/search-select.scm, tests/apps/sqlite/tests/specs/kept.scm"]
 [#keep-a-database-open]
 == Keep a database open between jobs
 
 An app that searches as a person types asks its database often. Open it once and
-let the page keep it, so that no question pays for an open.
+let the page keep it, so that no question pays for an open. Contacts keeps its
+address book this way.
 
-. Give the task the `Db` in its input and answer with it.
+. Give the task the `Db` in its input and answer with it, also when a statement
+  failed.
 +
 [source,roc]
 ----
-include::../tests/apps/sqlite/src/main.roc[tag=keep]
+include::../examples/contacts/src/Shelf.roc[tag=shelf-ask]
 ----
 . Keep the `Db` of each answer in a cell, and send that one with the next
   request. One job at a time has it, so let a new question wait until the answer
   is there, and then ask only the newest one.
 . When a request ends without an answer, open the database again. The one that it
-  took is closed.
+  took is closed. The job can have written its edits before that, so make each edit
+  one that can run twice, and send the edits again. What only that connection
+  knew is gone. Clear the selection on the page too, or Delete would take people
+  whom nobody selected.
 . To read while a long write runs, keep two: one for the writes and one for the
   questions. A temporary table is only on the connection that made it, so ask
   about it there.
 
-Run `roc run macos test kept` in `tests/apps/sqlite` to see it.
+People click and type while the database is away. Three rules keep what they did:
+
+* **Answer for the gestures, the edits and the rows separately.** Each can fail
+  without the others. A gesture that ran is not sent again, even when the rows
+  could not be read. A repeated Delete would take whoever is selected by then.
+  So the job writes down whom each press of Delete means, once, and before any
+  later click.
+* **Show the edits that wait.** Lay them over the rows and the cards of the last
+  answer. Otherwise a second edit starts from the old text and undoes the first.
+* **Let a quit wait for them.** Give the task `on_quit: Finish`, and the app ends
+  after the answer. Use `Engine.guard_leave` for edits that failed and for what is
+  typed in an open card, because no job is going to save those. See xref:services.adoc#app-termination[App termination].
+
+`logic/Desk.roc` in Contacts decides what each request takes along. Run
+`roc run macos test search-select` in `examples/contacts` to see one database
+answer three searches.
 
 [specs="examples/releases/tests/specs/loaded.scm, examples/releases/tests/specs/superseded.scm, examples/releases/tests/specs/rate-limited.scm"]
 [#fetch-web-api]

@@ -27,7 +27,7 @@ main = Engine.program_store(
 		}
 	},
 	|boot| view(Bench.from_boot(boot)),
-).with_workers([cache.registration([churn.registration()]), echo.registration(), feed.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), read_whole.registration(), read_chunks.registration(), make_files.registration(), read_clocks.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration(), named_people.registration([page_of_people.registration()])])
+).with_workers([cache.registration([churn.registration()]), echo.registration(), feed.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), read_whole.registration(), read_chunks.registration(), make_files.registration(), read_clocks.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration(), ask_book.registration(), named_people.registration([page_of_people.registration()])])
 
 grants = Grants.use([Grants.workers, Grants.sqlite])
 
@@ -174,6 +174,7 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	Handles => handles(size)
 	Clocks => clocks(size)
 	Database(grows) => database(grows, size)
+	DatabaseBook => database_book(size)
 	Tags => Ui.vstack(
 		{ spacing: 4 },
 		[
@@ -1026,6 +1027,104 @@ ask_kept = Worker.task({
 		Ok({ db: Here(db), left: left - 1 })
 	},
 })
+
+## A list over rows that stay in the database, as Contacts has. A question puts
+## the order of its rows in a temporary table, and a scroll asks for a page of it.
+database_book : U64 -> Elem(_)
+database_book = |size| Engine.state(
+	{ ask: Rest, db: Nowhere, shown: { version: 0, total: 0, start: 0, rows: [] }, said: "" },
+	|st| Ui.vstack(
+		{ spacing: 4 },
+		[
+			Ui.button("Fill", { on_press: st.update(|book| ask_for(book, Fill(size))), size: Small }),
+			Ui.button("Edit", { on_press: st.update(|book| ask_for(book, Edit(size // 2))), size: Small }),
+			Ui.paged_list(
+				{ label: "Book", width: Fixed(420), height: Fixed(300) },
+				{
+					page: st.signal().map(|{ shown: { version, total, start, rows: held }, .. }| { question: {}, version, total, start, rows: Engine.Rows.distinct(held, |{ id, .. }| id.to_str()) }),
+					on_window: st.set_value(|book, window| ask_for(book, See(window))),
+				},
+				|entry| Ui.row({ selected: Engine.const(Unselected), on_select: Engine.does([]) }, [Ui.text(entry.item().map(|{ name, .. }| name), {})]),
+			),
+			Engine.watch_latest(
+				st.signal().map(|{ ask, .. }| ask),
+				|ask| match ask {
+					Rest => []
+					Ask(asked) => [ask_book.ask(asked)]
+				},
+				st.on_result(
+					|book, _, answer| match answer {
+						Ok({ db, shown }) => { ask: Rest, db: Here(db), shown, said: "Answered" }
+						Err(problem) => { ..book, said: Str.inspect(problem) }
+					},
+				),
+			),
+			Ui.text(st.signal().map(|{ said, .. }| said), {}),
+		],
+	),
+)
+
+BookState : { ask : [Rest, Ask(BookAsk)], db : [Nowhere, Here(Sqlite.Db)], shown : BookPage, said : Str }
+
+ask_for : BookState, BookStep -> BookState
+ask_for = |book, step| { ..book, db: Nowhere, ask: Ask({ db: book.db, step, shown: { ..book.shown, rows: [] } }) }
+
+BookStep : [Fill(U64), Edit(U64), See(Engine.Window)]
+
+BookPage : { version : U64, total : U64, start : U64, rows : List({ id : U64, name : Str }) }
+
+BookAsk : { db : [Nowhere, Here(Sqlite.Db)], step : BookStep, shown : BookPage }
+
+ask_book : Worker.Task(BookAsk, { db : Sqlite.Db, shown : BookPage }, DatabaseProblem)
+ask_book = Worker.task({
+	name: "bench/app/ask-book",
+	run!: |{ db: kept, step, shown }| {
+		db = match kept {
+			Here(open) => open
+			Nowhere => Sqlite.open_app_db!({ name: "bench" }) ? |problem| Open(problem)
+		}
+		page = answer_book!(db, step, shown) ? |problem| Query(problem)
+		Ok({ db, shown: page })
+	},
+})
+
+answer_book! : Sqlite.Db, BookStep, BookPage => Try(BookPage, Sqlite.QueryError)
+answer_book! = |db, step, shown| {
+	now = match step {
+		Fill(count) => {
+			_ = db.execute!({ sql: "CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT NOT NULL)" })?
+			_ = db.execute!({ sql: "CREATE INDEX people_name ON people (name)" })?
+			_ = db.execute!({ sql: "CREATE TEMP TABLE shown (place INTEGER PRIMARY KEY, person INTEGER NOT NULL)" })?
+			_ = db.execute!({ sql: "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?1) INSERT INTO people SELECT i, printf('Person %07d', i) FROM n", params: [Int(count.to_i64_wrap())] })?
+			put_in_order!(db, shown)?
+		}
+		Edit(id) => {
+			_ = db.execute!({ sql: "UPDATE people SET name = 'A new name' WHERE id = ?1", params: [Int(id.to_i64_wrap())] })?
+			put_in_order!(db, shown)?
+		}
+		See({ start, .. }) => { ..shown, start }
+	}
+	count = match step {
+		See(window) => window.count
+		_ => 100
+	}
+	found = db.query!({ sql: "SELECT person, name FROM shown JOIN people ON id = person WHERE place >= ?1 ORDER BY place LIMIT ?2", params: [Int(now.start.to_i64_wrap()), Int(count.to_i64_wrap())] })?
+	held = found.rows.to_list().fold(
+		[],
+		|all, cells_of| match cells_of {
+			[Int(id), Text(name)] => all.append({ id: id.to_u64_wrap(), name })
+			_ => all
+		},
+	)
+	Ok({ ..now, rows: held })
+}
+
+put_in_order! : Sqlite.Db, BookPage => Try(BookPage, Sqlite.QueryError)
+put_in_order! = |db, shown| {
+	_ = db.execute!({ sql: "DELETE FROM shown" })?
+	made = db.execute!({ sql: "INSERT INTO shown SELECT row_number() OVER (ORDER BY name, id) - 1, id FROM people" })?
+	Ok({ ..shown, version: shown.version + 1, total: made.rows_affected })
+}
 
 DatabaseProblem : [Open(Sqlite.OpenError), Query(Sqlite.QueryError)]
 
