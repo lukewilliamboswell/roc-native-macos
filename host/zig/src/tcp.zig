@@ -1,3 +1,4 @@
+const std = @import("std");
 const c = @import("zl_header");
 const wait = @import("wait.zig");
 
@@ -21,6 +22,17 @@ pub fn read(token: u64, max: u64) callconv(.c) c.RocList {
 pub fn write(token: u64, bytes: c.RocList) callconv(.c) c.RocList {
     c.zl_host_tcp_write(token, bytes);
     return finish();
+}
+
+/// `TcpHost.line!`
+pub fn line(token: u64) callconv(.c) c.RocList {
+    c.zl_host_tcp_line(token);
+    return finish();
+}
+
+/// `zl_find`
+pub fn find(text: [*c]const u8, count: u64, byte: u8) callconv(.c) u64 {
+    return std.mem.indexOfScalar(u8, text[0..@intCast(count)], byte) orelse count;
 }
 
 fn finish() c.RocList {

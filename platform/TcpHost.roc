@@ -1,4 +1,4 @@
-## The hosted functions behind `Tcp`. The three that wait are the worker
+## The hosted functions behind `Tcp`. The four that wait are the worker
 ## runtime's (`host/zig/src/tcp.zig`). An answer holds little-endian numbers and
 ## starts with a status byte, which `Tcp.roc` decodes.
 TcpHost := [].{
@@ -11,6 +11,9 @@ TcpHost := [].{
 
 	## At most this many bytes, after 0.
 	read! : U64, U64 => List(U8)
+
+	## The next line, after 0 and without its `\n` or `\r\n`.
+	line! : U64 => List(U8)
 
 	## Send every byte.
 	write! : U64, List(U8) => List(U8)

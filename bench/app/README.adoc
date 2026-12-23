@@ -74,6 +74,8 @@ roc ../../cli/main.roc observe .macos/specs/list@1000/observatory.db \
 | `database-book` | rows that stay in a database, under a list that shows a page of them
 | `databases` | databases that one job has open, up to its limit
 | `tcp-read, tcp-write` | bytes that one job reads from a server, or writes to it
+| `tcp-lines, tcp-lines-in-parts` | lines of 16 bytes that one job reads, as fast as they come or in small parts
+| `tcp-long-lines, tcp-long-lines-in-parts` | the same with lines of 1 MiB
 | `tcp-wait` | jobs that wait at once, each for a server
 | `tcp-full` | connections of one job whose servers send without end
 | `files` | files that a person gave and the page holds

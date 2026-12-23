@@ -22,7 +22,8 @@ Tcp := [].{
 		connect_timeout : [Ms(Engine.Milliseconds)] ?? Ms(5_000),
 
 		## The longest that a read waits, and that a write waits for the server to
-		## take more. A long write that moves on does not time out.
+		## take more. A long write that moves on does not time out, and nor does a
+		## long line that keeps coming.
 		io_timeout : [Ms(Engine.Milliseconds), Unlimited] ?? Ms(30_000),
 	}
 
@@ -53,6 +54,9 @@ Tcp := [].{
 	## `Closed`: the server ended and every byte was read, or the connection was
 	## closed here.
 	IoError : [Closed, Reset, TimedOut, TooLarge({ limit : U64 }), Unavailable(Cause), WrongContext]
+
+	## Why there is no next line. `TooLarge`: more than 1 MiB came without a `\n`.
+	LineError : [BadUtf8, Closed, Reset, TimedOut, TooLarge({ limit : U64 }), Unavailable(Cause), WrongContext]
 
 	## Open a connection. The host checks the grant before it looks up the name.
 	connect! : ConnectProps => Try(Connection, ConnectError)
@@ -94,6 +98,28 @@ Tcp := [].{
 			},
 		)
 
+		## Everything that the server sends, a line at a time, without the `\n` or
+		## `\r\n` that ends it. A last line needs no end. A failure is the last
+		## item. A line has at most 1 MiB before its `\n`.
+		##
+		## The host keeps what no line has given yet, so you can stop in the middle,
+		## write, and go on with `lines` or `read!`. After `BadUtf8` that is with the
+		## line behind the bad one, and after `TimedOut` no byte is lost.
+		lines : Connection -> Stream(Try(Str, LineError))
+		lines = |connection| Stream.custom(
+			Reading,
+			Err(Unknown),
+			|state| match state {
+				Ended => Err(NoMore)
+				Reading =>
+					match line_text(TcpHost.line!(connection.handle.token())) {
+						Ok(line) => Ok((Ok(line), Reading))
+						Err(Closed) => Err(NoMore)
+						Err(problem) => Ok((Err(problem), Ended))
+					}
+			},
+		)
+
 		## Close now. What `write!` sent still reaches the server. One that is
 		## closed already stays closed.
 		close! : Connection => Try({}, [WrongContext])
@@ -117,6 +143,9 @@ Tcp := [].{
 
 	decode_io : List(U8) -> Try(List(U8), IoError)
 	decode_io = |answer| io_bytes(answer)
+
+	decode_line : List(U8) -> Try(Str, LineError)
+	decode_line = |answer| line_text(answer)
 }
 
 adopt! : U64 => Tcp.Connection
@@ -166,6 +195,17 @@ io_bytes = |answer| match answer {
 	_ => crash "contract: malformed TCP answer"
 }
 
+line_text : List(U8) -> Try(Str, Tcp.LineError)
+line_text = |answer| match io_bytes(answer) {
+	Ok(bytes) => Str.from_utf8(bytes).map_err(|_| BadUtf8)
+	Err(Closed) => Err(Closed)
+	Err(Reset) => Err(Reset)
+	Err(TimedOut) => Err(TimedOut)
+	Err(TooLarge(most)) => Err(TooLarge(most))
+	Err(Unavailable(code)) => Err(Unavailable(code))
+	Err(WrongContext) => Err(WrongContext)
+}
+
 limit : List(U8) -> U64
 limit = |answer| ServiceWire.get_u64(answer, 1) ?? crash "contract: a TCP answer lacks its number"
 
@@ -192,5 +232,9 @@ expect opened([69, 2, 0xf0, 0xff, 0xff, 0xff]) == Err(Unavailable(Dns(-16)))
 expect opened([69, 0, 0, 0, 0, 0]) == Err(Unavailable(NoFixture))
 expect io_bytes([0, 7]) == Ok([7])
 expect io_bytes([0]) == Ok([])
+expect line_text([0, 'a', 'b']) == Ok("ab")
+expect line_text([0]) == Ok("")
+expect line_text([0, 0xff]) == Err(BadUtf8)
+expect line_text([75]) == Err(TimedOut)
 expect io_bytes([48]) == Err(Closed)
 expect io_bytes([76, 0, 0, 16, 0, 0, 0, 0, 0]) == Err(TooLarge({ limit: 1_048_576 }))

@@ -4,7 +4,7 @@ import Trace
 ## the same Quint capture interface for every registered model.
 CaptureModels := [].{
 	schemas : List(Trace.Schema)
-	schemas = [CaptureModels.handle_table, CaptureModels.service_requests, CaptureModels.effect_records, CaptureModels.frame_records, CaptureModels.worker_pool, CaptureModels.stream_delivery]
+	schemas = [CaptureModels.handle_table, CaptureModels.service_requests, CaptureModels.effect_records, CaptureModels.frame_records, CaptureModels.worker_pool, CaptureModels.stream_delivery, CaptureModels.tcp_connection]
 
 	stream_delivery : Trace.Schema
 	stream_delivery = {
@@ -30,6 +30,35 @@ CaptureModels := [].{
 			"full" | "finishReading" => 3
 			"take" => 2
 			"close" => 0
+			_ => return Unknown
+		}
+		if (args.len() == arity and args.all(|arg| arg >= 0)) Valid else Malformed
+	}
+
+	tcp_connection : Trace.Schema
+	tcp_connection = {
+		model: "tcp_connection",
+		constants: ["PIECE", "LINE"],
+		valid_snapshot: CaptureModels.tcp_snapshot,
+		check_action: CaptureModels.tcp_action,
+	}
+
+	## Both limits, what is kept of a receive, held for a line and searched, whether
+	## a receive is out, what is being sent, and whether macOS has no more bytes, the
+	## connection failed and it is closed.
+	tcp_snapshot : List(I64) -> Bool
+	tcp_snapshot = |args| match args {
+		[piece, line, kept, held, searched, receiving, sending, drained, failed, closed] =>
+			piece > 0 and line > 0 and [kept, held, searched, sending].all(|count| count >= 0) and [receiving, drained, failed, closed].all(|flag| [0, 1].contains(flag))
+		_ => Bool.False
+	}
+
+	tcp_action : Str, List(I64) -> [Valid, Malformed, Unknown]
+	tcp_action = |action, args| {
+		arity = match action {
+			"read" | "write" | "received" => 3
+			"lines" | "line" | "sent" => 1
+			"fails" | "stalls" | "close" => 0
 			_ => return Unknown
 		}
 		if (args.len() == arity and args.all(|arg| arg >= 0)) Valid else Malformed
@@ -299,3 +328,10 @@ expect !CaptureModels.stream_snapshot([256, 65536, 0, 0, -1, 0, 2])
 expect CaptureModels.stream_action("full", [40, 1, 65500]) == Valid
 expect CaptureModels.stream_action("take", [1]) == Malformed
 expect CaptureModels.stream_action("offer", [1]) == Unknown
+
+expect CaptureModels.tcp_snapshot([65536, 1048576, 0, 10, 10, 1, 0, 0, 0, 0])
+expect !CaptureModels.tcp_snapshot([65536, 1048576, 0, 10, 10, 2, 0, 0, 0, 0])
+expect !CaptureModels.tcp_snapshot([65536, 1048576, 0, 10, 10, 1, 0, 0, 0])
+expect CaptureModels.tcp_action("received", [40, 0, 0]) == Valid
+expect CaptureModels.tcp_action("line", []) == Malformed
+expect CaptureModels.tcp_action("open", []) == Unknown

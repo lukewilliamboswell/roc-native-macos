@@ -1104,7 +1104,7 @@ connections = |way, size| {
 	)
 }
 
-TcpProblem : [Connect(Tcp.ConnectError), Talk(Tcp.IoError)]
+TcpProblem : [Connect(Tcp.ConnectError), Talk(Tcp.IoError), Line(Tcp.LineError)]
 
 ## The answer is how many bytes the job read.
 talk : Worker.Task({ way : Bench.TcpWay, size : U64, job : U64 }, U64, TcpProblem)
@@ -1127,6 +1127,14 @@ talk = Worker.task({
 			connection = connected!("sink ${size.to_str()}")?
 			connection.write!(List.repeat('.', size)) ? |problem| Talk(problem)
 			Ok((connection.read!(1) ? |problem| Talk(problem)).len())
+		}
+		Lines({ bytes, part }) => {
+			connection = connected!("lines ${size.to_str()} ${bytes.to_str()} ${part.to_str()}")?
+			var $read = 0.U64
+			for! line in connection.lines() {
+				$read = $read + (line ? |problem| Line(problem)).count_utf8_bytes() + 1
+			}
+			Ok($read)
 		}
 		Waiting => {
 			connection = connected_to!(job, "gather ${size.to_str()}")?

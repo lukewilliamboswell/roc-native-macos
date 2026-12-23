@@ -1,5 +1,6 @@
 import Dispatch
 import HostCore
+import HostObserve
 import Network
 import RocABI
 import Synchronization
@@ -8,12 +9,32 @@ import Synchronization
 /// macOS calls back on the connection's queue. No call waits: it uses what is
 /// there and says which event to wait for.
 final class TcpConnection: ExclusiveResource, @unchecked Sendable {
-    private struct Shared {
+    /// Only the lock's holder has it, with the data and the memory in it.
+    private struct Shared: ~Copyable, @unchecked Sendable {
         var opening = TcpOpening.underWay(nil)
-        var state = TcpState()
+        var state: TcpState
+        var steps: TcpSteps
         /// The last receive, and how much of it was read.
         var received: __DispatchData?
         var taken = 0
+        /// What came for a line.
+        var lines = LineBuffer()
+
+        init(state: TcpState = TcpState()) {
+            self.state = state
+            steps = TcpSteps(record: Observe.current?.connection(), state: state)
+        }
+
+        mutating func note(_ action: String, _ args: @autoclosure () -> [Int]) { steps.note(action, args(), state) }
+
+        /// The last receive has nothing more to read.
+        mutating func holdReceived(copied: inout Int) {
+            guard state.kept > 0, let data = received else { return }
+            let rest = Bytes(data: data, start: taken, count: state.kept)
+            rest.copy(to: UnsafeMutableRawBufferPointer(start: lines.grow(by: rest.count, copied: &copied), count: rest.count))
+            copied += rest.count
+            received = nil
+        }
     }
 
     // The mutex guards all that changes. Any thread may call Network.framework
@@ -45,7 +66,7 @@ final class TcpConnection: ExclusiveResource, @unchecked Sendable {
         nw_connection_start(connection)
     }
 
-    private func changed(_ state: nw_connection_state_t, _ error: nw_error_t?) {
+    func changed(_ state: nw_connection_state_t, _ error: nw_error_t?) {
         switch state {
         case nw_connection_state_ready:
             shared.withLock { $0.opening = .open }
@@ -57,9 +78,11 @@ final class TcpConnection: ExclusiveResource, @unchecked Sendable {
                     return false
                 }
                 shared.state.fail(cause.map(TcpEnd.init) ?? .reset)
+                shared.note(isOver ? "fails" : "stalls", [])
                 return true
             }
             // A read waits for the end of a receive, and one that waits for a way back has none.
+            // A cancel ends it, and one that is asked for after the cancel ends too.
             if wasOpen, !isOver { nw_connection_cancel(connection) }
         case nw_connection_state_cancelled:
             nw_connection_set_state_changed_handler(connection, nil)
@@ -111,6 +134,8 @@ final class TcpConnection: ExclusiveResource, @unchecked Sendable {
 
     enum Read {
         case bytes(Bytes)
+        /// So many of what the line reads hold. `copyHeld` takes them.
+        case held(Int)
         case end(TcpEnd)
         case wait(OpaquePointer)
     }
@@ -118,6 +143,7 @@ final class TcpConnection: ExclusiveResource, @unchecked Sendable {
     func read(most: Int, counting work: RequestWork?) -> Read {
         let (step, bytes) = shared.withLock { shared -> (TcpState.Read, Bytes?) in
             let step = shared.state.read(most: most)
+            shared.note("read", [most] + step.numbers)
             guard case .take(let count) = step, let data = shared.received else { return (step, nil) }
             defer {
                 shared.taken += count
@@ -127,6 +153,7 @@ final class TcpConnection: ExclusiveResource, @unchecked Sendable {
         }
         switch step {
         case .take: return .bytes(bytes!)
+        case .takeHeld(let count): return .held(count)
         case .end(let end): return .end(end)
         case .receive:
             work?.count(.tcpReceive)
@@ -136,11 +163,66 @@ final class TcpConnection: ExclusiveResource, @unchecked Sendable {
         }
     }
 
+    enum Line {
+        /// A line of so many bytes and what ends it. `copyHeld` takes them.
+        case line(Int, ending: Int)
+        case tooLarge
+        case end(TcpEnd)
+        /// `isLonger`: more of the line came.
+        case wait(OpaquePointer, isLonger: Bool)
+    }
+
+    func line(counting work: RequestWork?) -> Line {
+        var copied = 0, looked = 0
+        let (step, ending) = shared.withLock { shared -> (TcpState.Line, Int) in
+            shared.holdReceived(copied: &copied)
+            // The state asks while it changes, so the two are apart.
+            var state = shared.state
+            let step = state.line { range in
+                let next = shared.lines.ending(range)
+                looked = (next ?? range.upperBound) - range.lowerBound
+                return next
+            }
+            shared.state = state
+            guard case .take(let count) = step else {
+                shared.note("line", [step.number])
+                return (step, 0)
+            }
+            shared.steps.gave(line: count)
+            let line = shared.lines.bytes(count)
+            return (step, count > 1 && line[count - 2] == UInt8(ascii: "\r") ? 2 : 1)
+        }
+        work?.count(.tcpLineCopyBytes, by: copied)
+        work?.count(.tcpLineSearchBytes, by: looked)
+        switch step {
+        case .take(let count): return .line(count - ending, ending: ending)
+        case .last(let count): return .line(count, ending: 0)
+        case .tooLarge: return .tooLarge
+        case .end(let end): return .end(end)
+        case .receive:
+            work?.count(.tcpReceive)
+            receive()
+            return .wait(readable.raw, isLonger: copied > 0)
+        case .wait: return .wait(readable.raw, isLonger: copied > 0)
+        }
+    }
+
+    /// Copy the first bytes held, and drop them with the `ending` behind them. The
+    /// state gave them to this job, so nothing changes them before.
+    func copyHeld(_ count: Int, ending: Int, to target: UnsafeMutableRawPointer?) {
+        shared.withLock { shared in
+            if count > 0 { target!.copyMemory(from: shared.lines.bytes(count).baseAddress!, byteCount: count) }
+            shared.lines.drop(count + ending)
+        }
+    }
+
     private func receive() {
         nw_connection_receive(connection, 1, UInt32(TcpState.piece)) { [self] data, _, isLast, error in
             shared.withLock { shared in
                 let count = data.map { __dispatch_data_get_size($0) } ?? 0
-                guard shared.state.received(count, isLast: isLast, failure: error.map { TcpEnd(Self.cause($0)) }), count > 0 else { return }
+                let isWanted = shared.state.received(count, isLast: isLast, failure: error.map { TcpEnd(Self.cause($0)) })
+                shared.note("received", [count, isLast ? 1 : 0, error == nil ? 0 : 1])
+                guard isWanted, count > 0 else { return }
                 shared.received = data
                 shared.taken = 0
             }
@@ -160,7 +242,12 @@ final class TcpConnection: ExclusiveResource, @unchecked Sendable {
     /// `sent` counts what macOS was given, across the calls of one write.
     func write(_ bytes: UnsafeRawBufferPointer, sent: inout Int, counting work: RequestWork?) -> Written {
         let left = bytes.count - sent
-        switch shared.withLock({ $0.state.write(left: left) }) {
+        let step = shared.withLock { shared in
+            let step = shared.state.write(left: left)
+            shared.note("write", [left] + step.numbers)
+            return step
+        }
+        switch step {
         case .done: return .all
         case .end(let end): return .end(end)
         case .send(let count):
@@ -176,7 +263,10 @@ final class TcpConnection: ExclusiveResource, @unchecked Sendable {
 
     private func send(_ piece: __DispatchData) {
         nw_connection_send(connection, piece, nw_content_context_create("write"), true) { [self] error in
-            shared.withLock { $0.state.sent(failure: error.map { TcpEnd(Self.cause($0)) }) }
+            shared.withLock { shared in
+                shared.state.sent(failure: error.map { TcpEnd(Self.cause($0)) })
+                shared.note("sent", [error == nil ? 0 : 1])
+            }
             writable.set()
             // A failure is for a read too.
             if error != nil { readable.set() }
@@ -196,8 +286,11 @@ final class TcpConnection: ExclusiveResource, @unchecked Sendable {
 
     private func end(orderly: Bool) {
         let isFirst = shared.withLock { shared in
+            guard shared.state.close() else { return false }
             shared.received = nil
-            return shared.state.close()
+            shared.lines.clear()
+            shared.note("close", [])
+            return true
         }
         guard isFirst else { return }
         if orderly { nw_connection_cancel(connection) } else { nw_connection_force_cancel(connection) }
@@ -210,5 +303,43 @@ final class TcpConnection: ExclusiveResource, @unchecked Sendable {
     private static func cause(_ error: nw_error_t) -> TcpCause {
         let code = nw_error_get_error_code(error)
         return nw_error_get_error_domain(error) == nw_error_domain_dns ? .dns(code) : .posix(code)
+    }
+}
+
+/// How a recorded step names what the state said.
+private extension TcpState.Read {
+    var numbers: [Int] {
+        switch self {
+        case .take(let count), .takeHeld(let count): [0, count]
+        case .receive: [1, 0]
+        case .wait: [2, 0]
+        case .end(.closed): [3, 0]
+        case .end: [4, 0]
+        }
+    }
+}
+
+private extension TcpState.Line {
+    var number: Int {
+        switch self {
+        case .take, .last: 0
+        case .receive: 1
+        case .wait: 2
+        case .end(.closed): 3
+        case .end: 4
+        case .tooLarge: 5
+        }
+    }
+}
+
+private extension TcpState.Write {
+    var numbers: [Int] {
+        switch self {
+        case .done: [0, 0]
+        case .send(let count): [1, count]
+        case .wait: [2, 0]
+        case .end(.closed): [3, 0]
+        case .end: [4, 0]
+        }
     }
 }

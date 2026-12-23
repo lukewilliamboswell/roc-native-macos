@@ -21,12 +21,15 @@ main =
 			refused.registration(),
 			greeting.registration(),
 			pieces.registration(),
+			answers.registration(),
+			counted.registration(),
+			cut.registration(),
 			held.registration(),
 			prepared.registration([ask_prepared.registration()]),
 		])
 
 # tag::ask[]
-Problem : [Connect(Tcp.ConnectError), Talk(Tcp.IoError)]
+Problem : [Connect(Tcp.ConnectError), Talk(Tcp.IoError), Line(Tcp.LineError)]
 
 ## Send a line and read the answer to it. An answer can come in parts, so read
 ## until its end.
@@ -101,6 +104,66 @@ pieces = Worker.task({
 
 # end::pieces[]
 
+# tag::lines[]
+## Ask one question after another, each once the answer to the one before is there.
+answers : Worker.Task(List(Str), List(Str), Problem)
+answers = Worker.task({
+	name: "roc-native-macos.fixture/tcp/answers",
+	run!: |questions| {
+		connection = Tcp.connect!({ host: "127.0.0.1", port: 47_017 }) ? |problem| Connect(problem)
+		connection.write!("echo\n".to_utf8()) ? |problem| Talk(problem)
+		var $answers = []
+		for question in questions {
+			connection.write!("${question}\r\n".to_utf8()) ? |problem| Talk(problem)
+			for! line in connection.lines() {
+				$answers = $answers.append(line ? |problem| Line(problem))
+				break
+			}
+		}
+		Ok($answers)
+	},
+})
+
+# end::lines[]
+
+## Count the lines and their bytes. A line can come in many parts.
+counted : Worker.Task(Str, List(Str), Problem)
+counted = Worker.task({
+	name: "roc-native-macos.fixture/tcp/counted",
+	run!: |asked| {
+		connection = connected!(asked)?
+		var $lines = 0.U64
+		var $bytes = 0.U64
+		for! line in connection.lines() {
+			$bytes = $bytes + (line ? |problem| Line(problem)).count_utf8_bytes()
+			$lines = $lines + 1
+		}
+		Ok(["${$lines.to_str()} lines of ${$bytes.to_str()} bytes"])
+	},
+})
+
+## The server sends a little and resets. What it sent comes before the failure.
+cut : Worker.Task({}, List(Str), Problem)
+cut = Worker.task({
+	name: "roc-native-macos.fixture/tcp/cut",
+	run!: |_| {
+		connection = connected!("reset 1000")?
+		var $bytes = 0.U64
+		var $end = "no failure"
+		for! chunk in connection.chunks() {
+			match chunk {
+				Ok(bytes) => {
+					$bytes = $bytes + bytes.len()
+				}
+				Err(problem) => {
+					$end = Str.inspect(problem)
+				}
+			}
+		}
+		Ok(["${$bytes.to_str()} bytes, then ${$end}"])
+	},
+})
+
 ## The server sends nothing, so only a stop ends the read.
 held : Worker.Task({}, List(Str), Problem)
 held = Worker.task({
@@ -130,7 +193,7 @@ ask_prepared = prepared.task({ name: "roc-native-macos.fixture/tcp/prepared/ask"
 
 # ------------------------------------------------------------------ the page
 
-Scene : [Nothing, Asking, Refused, Greeting, Pieces, Held, Preparing]
+Scene : [Nothing, Asking, Refused, Greeting, Pieces, Lines, Counted(Str), Cut, Held, Preparing]
 
 store = Engine.store(
 	Connections,
@@ -155,6 +218,10 @@ view = || Ui.vstack(
 		Ui.button("Refused", { on_press: ask_for(Refused) }),
 		Ui.button("Greeting", { on_press: ask_for(Greeting) }),
 		Ui.button("Pieces", { on_press: ask_for(Pieces) }),
+		Ui.button("Lines", { on_press: ask_for(Lines) }),
+		Ui.button("Many lines", { on_press: ask_for(Counted("lines 1000 40 700")) }),
+		Ui.button("A long line", { on_press: ask_for(Counted("lines 1 1048576 1000")) }),
+		Ui.button("Cut", { on_press: ask_for(Cut) }),
 		Ui.button("Hold", { on_press: ask_for(Held) }),
 		Ui.button("In a preparation", { on_press: ask_for(Preparing) }),
 		Ui.button("Cancel", { on_press: ask_for(Nothing) }),
@@ -172,6 +239,9 @@ plan = |scene| match scene {
 	Refused => [refused.ask({})]
 	Greeting => [greeting.ask({})]
 	Pieces => [pieces.ask(100_500)]
+	Lines => [answers.ask(["one", "", "three"])]
+	Counted(asked) => [counted.ask(asked)]
+	Cut => [cut.ask({})]
 	Held => [held.ask({})]
 	Preparing => [ask_prepared.ask({ init: Value({}), input: {} })]
 }

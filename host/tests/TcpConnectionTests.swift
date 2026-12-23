@@ -4,6 +4,7 @@ import Foundation
 @testable import HostCoreTests
 @testable import HostTestSupport
 @testable import HostWorkers
+import Network
 import RocABI
 @testable import RocHost
 import Synchronization
@@ -45,7 +46,7 @@ enum TcpConnectionTests {
             }
             installWorkerHooks()
             defer { workerRuntimeHooks = nil }
-            try check(rocWait(roc_wait_tcp_connect(.ownedBytes([]))) == [254] && rocWait(roc_wait_tcp_read(1, 1)) == [254], "The page is no job.")
+            try check(rocWait(roc_wait_tcp_connect(.ownedBytes([]))) == [254] && rocWait(roc_wait_tcp_read(1, 1)) == [254] && rocWait(roc_wait_tcp_line(1)) == [254], "The page is no job.")
             try check(rocWait(roc_wait_tcp_write(1, .ownedBytes([1]))) == [254] && roc_tcp_close(1) == 254, "The page is no job.")
         },
         // Network.framework tries each address of a name before it says that all refused.
@@ -62,6 +63,48 @@ enum TcpConnectionTests {
                 let connection = try JobTcp(port)
                 _ = connection.write([1])
                 try answers(connection.read(1), [74], "A reset is Reset.")
+            }
+        },
+        // macOS says that the connection failed while the bytes from before wait there.
+        Case("TcpConnectionTests.bytesFromBeforeAReset") {
+            try run(peer: { peer in
+                peer.write([UInt8](repeating: 1, count: 100_000))
+                usleep(50_000)
+                peer.reset()
+            }) { port in
+                let connection = try JobTcp(port)
+                usleep(150_000)
+                var bytes = 0
+                while case let answer = connection.read(65_536) {
+                    guard answer[0] == 0 else {
+                        try answers(answer, [74], "After the bytes comes the reset.")
+                        break
+                    }
+                    bytes += answer.count - 1
+                }
+                try check(bytes == 100_000, "\(bytes) of 100000 bytes came before the reset.")
+            }
+        },
+        // The host cancels an open connection that lost its way, and a read then depends
+        // on macOS to end its receive.
+        Case("TcpConnectionTests.aReadAfterTheWayIsLost") {
+            for (wait, isLine, isAsked) in [(nil, false, false), (nil, true, false), (nil, false, true), (nil, true, true),
+                                            (10_000, false, false), (10_000, true, false), (10_000, false, true), (10_000, true, true)] as [(UInt32?, Bool, Bool)] {
+                try run(peer: { peer in
+                    if !isAsked { peer.write([1, 2, 3]) }
+                    _ = peer.readAll()
+                }) { port in
+                    let connection = try JobTcp(port, wait: wait), native = try connection.native
+                    if isAsked {
+                        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(50)) { native.changed(nw_connection_state_waiting, nil) }
+                    } else {
+                        // The bytes come and nobody asks for them.
+                        usleep(50_000)
+                        native.changed(nw_connection_state_waiting, nil)
+                    }
+                    let name = "\(isLine ? "line" : "read") \(isAsked ? "before" : "after") the loss, \(wait == nil ? "without" : "with") a limit"
+                    for _ in 0..<2 { try answers(isLine ? connection.line() : connection.read(9), [74], "A \(name) did not end.") }
+                }
             }
         },
         Case("TcpConnectionTests.aReadPastItsTimeLosesNothing") {
@@ -148,6 +191,99 @@ enum TcpConnectionTests {
                 _ = try JobTcp(port)
             }
         },
+        // The peer splits its lines anywhere, and the job reads some bytes without lines.
+        Case("TcpConnectionTests.lines") {
+            let long = [UInt8](repeating: 97, count: TcpState.mostRead)
+            try run(peer: { peer in
+                peer.write(Array("one\r\n\n\r\ntw".utf8))
+                _ = peer.read(1)
+                peer.write(Array("o\nbytes and a line\n".utf8))
+                for start in stride(from: 0, to: long.count, by: 1_000) { peer.write(Array(long[start..<min(start + 1_000, long.count)])) }
+                peer.write([10])
+                peer.write(long + [97, 10])
+                _ = peer.read(1)
+                peer.write(Array("last\r".utf8))
+            }) { port in
+                let connection = try JobTcp(port, wait: 200)
+                try check(connection.line() == [0] + Array("one".utf8) && connection.line() == [0] && connection.line() == [0], "The first lines differ.")
+                try check(connection.line() == [75], "Half a line was given.")
+                _ = connection.write([1])
+                try check(connection.line() == [0] + Array("two".utf8), "The time that ran out cost a part of the line.")
+                try check(connection.read(6) == [0] + Array("bytes ".utf8) && connection.line() == [0] + Array("and a line".utf8),
+                          "A read between two lines took something else.")
+                try check(connection.line() == [0] + long, "A line of 1 MiB in small parts differs.")
+                try check(connection.line() == [76, 0, 0, 16, 0, 0, 0, 0, 0] && connection.line().first == 76, "A longer line is TooLarge.")
+                var left = long.count + 2
+                while left > 0 { left -= connection.read(UInt64(min(left, long.count))).count - 1 }
+                _ = connection.write([1])
+                try check(connection.line() == [0] + Array("last\r".utf8) && connection.line() == [72], "The last line needs no end.")
+                try check(connection.close() == 0 && [[48], [72]].contains(connection.line()), "A closed connection has no lines.")
+            }
+        },
+        // Each part is late for the line's end and in time for the part before.
+        Case("TcpConnectionTests.aLineThatKeepsComingIsNotLate") {
+            try run(peer: { peer in
+                for byte in Array("slow\n".utf8) {
+                    usleep(150_000)
+                    peer.write([byte])
+                }
+            }) { port in
+                try check(JobTcp(port, wait: 400).line() == [0] + Array("slow".utf8), "The line ended while it still came.")
+            }
+        },
+        Case("TcpConnectionTests.aBoxDroppedForTheLine") {
+            try run(peer: { peer in
+                peer.write(Array("a\n".utf8))
+                usleep(50_000)
+                peer.write(Array("b\n".utf8))
+            }) { port in
+                let connection = try JobTcp(port)
+                _ = connection.line()
+                connection.drop()
+                try check(connection.line() == [0, 98], "The line read lost its connection.")
+            }
+        },
+        Case("TcpConnectionTests.linesHoweverTheyAreSplit") {
+            var seed: UInt64 = 0x11e5
+            func draw(_ bound: Int) -> Int {
+                seed = seed &* 6364136223846793005 &+ 1
+                return Int(seed >> 32) % bound
+            }
+            for round in 0..<300 {
+                let most = [2, 8, 300][round % 3]
+                let bytes = (0..<4_000).map { _ in draw(most) == 0 ? UInt8(ascii: "\n") : UInt8(97 + draw(26)) }
+                var buffer = LineBuffer(), state = TcpState(piece: 700, mostLine: 4_000)
+                var came = 0, given: [UInt8] = [], copied = 0, looked = 0
+                while given.count < bytes.count, came < bytes.count || state.kept + state.held > 0 {
+                    if state.kept > 0 {
+                        let part = bytes[(came - state.kept)..<came]
+                        let target = buffer.grow(by: part.count, copied: &copied)
+                        part.withUnsafeBytes { target.copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
+                        copied += part.count
+                    }
+                    let step = state.line { range in
+                        let next = buffer.ending(range)
+                        looked += (next ?? range.upperBound) - range.lowerBound
+                        return next
+                    }
+                    switch step {
+                    case .take(let count), .last(let count):
+                        let line = Array(buffer.bytes(count))
+                        given += line
+                        try check(line.firstIndex(of: UInt8(ascii: "\n")) == count - 1 || given.count == bytes.count, "A line holds the end of another.")
+                        buffer.drop(count)
+                    case .receive:
+                        let count = min(1 + draw(round % 2 == 0 ? 3 : 700), bytes.count - came)
+                        came += count
+                        _ = state.received(count, isLast: came == bytes.count)
+                    default: throw ItfProblem("The line read said \(step).")
+                    }
+                    try check(buffer.count == state.held, "The buffer and the state count differently.")
+                }
+                try check(given == bytes, "Lines were lost, repeated or moved.")
+                try check(looked == bytes.count && copied <= 4 * bytes.count, "\(looked) bytes searched and \(copied) copied for \(bytes.count).")
+            }
+        },
         Case("TcpConnectionTests.aBoxDroppedForTheRead") {
             try run(peer: { peer in
                 usleep(50_000)
@@ -160,7 +296,7 @@ enum TcpConnectionTests {
         },
         Case("TcpConnectionTests.stopEndsEachWait") {
             // A stop unwinds the job, so its body keeps nothing.
-            for wait in 0..<3 {
+            for wait in 0..<4 {
                 let ended = Atomic(false)
                 let full = wait == 0 ? Listener(full: true) : nil
                 defer { full?.close() }
@@ -171,6 +307,7 @@ enum TcpConnectionTests {
                     if wait == 0 { _ = JobTcp.connect(port, patience: 60_000) }
                     let connection = try JobTcp(port, wait: nil)
                     if wait == 1 { _ = connection.read(1) }
+                    if wait == 3 { _ = connection.line() }
                     _ = connection.write([UInt8](repeating: 1, count: 32 << 20))
                 }
                 try check(wait == 0 || ended.load(ordering: .relaxed), "The peer of a stopped job saw no reset.")
@@ -319,8 +456,13 @@ private final class JobTcp {
         return rocWait(roc_wait_tcp_connect(.ownedBytes(request)))
     }
 
+    var native: TcpConnection {
+        get throws { try require(WorkerContext.task()?.pointee.thread.table.batchResource(token) as? TcpConnection, "The job has no such connection.") }
+    }
+
     func read(_ most: UInt64) -> [UInt8] { rocWait(roc_wait_tcp_read(token, most)) }
     func write(_ bytes: [UInt8]) -> [UInt8] { rocWait(roc_wait_tcp_write(token, .ownedBytes(bytes))) }
+    func line() -> [UInt8] { rocWait(roc_wait_tcp_line(token)) }
     func close() -> UInt8 { roc_tcp_close(token) }
     func drop() {
         guard let box else { return }

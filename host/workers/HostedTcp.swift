@@ -70,7 +70,10 @@ private final class TcpCall {
         case connect(TcpConnection, UnsafeMutableRawPointer)
         case read(TcpConnection, UInt64, most: Int)
         case write(TcpConnection, UInt64, RocList, sent: Int)
+        /// `begun`: the event of a look that has yet to be waited for.
+        case line(TcpConnection, UInt64, begun: OpaquePointer?)
         case answered([UInt8])
+        case listed(RocList)
         case received(TcpConnection.Bytes)
     }
 
@@ -119,8 +122,50 @@ private final class TcpCall {
         return TcpCall(.write(connection, token, bytes, sent: 0), patience: connection.patience)
     }
 
+    /// A line that has come needs no wait, and then no pin and no step of the table,
+    /// which could be one for each few bytes.
+    static func line(_ token: UInt64, in context: UnsafeMutablePointer<WorkerContext>) -> TcpCall {
+        let thread = context.pointee.thread
+        guard let connection = thread.table.batchResource(token) as? TcpConnection else {
+            _ = context.pin(token, as: .connection)
+            return TcpCall(.answered(TcpAnswer.closed))
+        }
+        switch look(at: connection, in: context) {
+        case .answer(let answer): return TcpCall(answer)
+        case .wait(let event, _):
+            _ = context.pin(token, as: .connection)
+            return TcpCall(.line(connection, token, begun: event), patience: connection.patience)
+        }
+    }
+
+    private enum Look {
+        case answer(Doing)
+        case wait(OpaquePointer, isLonger: Bool)
+    }
+
+    private static func look(at connection: TcpConnection, in context: UnsafeMutablePointer<WorkerContext>) -> Look {
+        let work = context.pointee.thread.files.work
+        switch connection.line(counting: work) {
+        case .wait(let event, let isLonger): return .wait(event, isLonger: isLonger)
+        case .tooLarge: return .answer(.answered(TcpAnswer.number(76, TcpState.mostRead)))
+        case .end(let end): return .answer(.answered(TcpAnswer.ended(end)))
+        case .line(let count, let ending):
+            work?.count(.tcpReceiveBytes, by: count + ending)
+            return .answer(.listed(held(count, ending: ending, of: connection, in: context)))
+        }
+    }
+
+    /// The bytes held go with the connection, so this comes before the end of its pin.
+    private static func held(_ count: Int, ending: Int, of connection: TcpConnection, in context: UnsafeMutablePointer<WorkerContext>) -> RocList {
+        context.list(count: 1 + count) { target in
+            target[0] = 0
+            connection.copyHeld(count, ending: ending, to: target.baseAddress! + 1)
+        }
+    }
+
     /// The event to wait for, or nil once there is an answer.
-    func next(in table: HandleTable, counting work: RequestWork?) -> OpaquePointer? {
+    func next(in context: UnsafeMutablePointer<WorkerContext>) -> OpaquePointer? {
+        let thread = context.pointee.thread, table = thread.table, work = thread.files.work
         let isLate = deadline.map { HostClock.now() >= $0 } ?? false
         switch doing {
         case .connect(let connection, let box):
@@ -143,7 +188,24 @@ private final class TcpCall {
                 case .bytes(let bytes):
                     work?.count(.tcpReceiveBytes, by: bytes.count)
                     doing = .received(bytes)
+                case .held(let count):
+                    work?.count(.tcpReceiveBytes, by: count)
+                    doing = .listed(Self.held(count, ending: 0, of: connection, in: context))
                 }
+            }
+            table.unpin(token, as: .connection)
+        case .line(let connection, let token, let begun):
+            if let begun {
+                doing = .line(connection, token, begun: nil)
+                return begun
+            }
+            switch Self.look(at: connection, in: context) {
+            case .answer(let answer): doing = answer
+            case .wait(let event, let isLonger):
+                // More of the line came, so the read moves on.
+                if isLonger { deadline = patience.map { HostClock.now() + $0 } }
+                guard isLate, !isLonger else { return event }
+                doing = .answered(TcpAnswer.ended(.timedOut))
             }
             table.unpin(token, as: .connection)
         case .write(let connection, let token, let bytes, var sent):
@@ -167,7 +229,7 @@ private final class TcpCall {
                 connection.cut()
                 table.close(token)
             }
-        case .answered, .received: break
+        case .answered, .listed, .received: break
         }
         return nil
     }
@@ -181,6 +243,7 @@ private final class TcpCall {
     func answer(in context: UnsafeMutablePointer<WorkerContext>) -> RocList {
         switch doing {
         case .answered(let bytes): return context.list(bytes)
+        case .listed(let list): return list
         case .received(let bytes):
             return context.list(count: 1 + bytes.count) { target in
                 target[0] = 0
@@ -219,11 +282,18 @@ public func tcpWrites(_ token: UInt64, _ bytes: RocList) {
     context.pointee.thread.call = TcpCall.write(resource as? TcpConnection, token, bytes)
 }
 
+@_cdecl("zl_host_tcp_line")
+public func tcpReadsLine(_ token: UInt64) {
+    guard let context = WorkerContext.task() else { return }
+    context.pointee.thread.call = TcpCall.line(token, in: context)
+    // This closes what Roc has dropped, which can be the connection of this call.
+    _ = WorkerContext.job("Tcp.lines")
+}
+
 @_cdecl("zl_host_tcp_next")
 public func tcpNext(_ milliseconds: UnsafeMutablePointer<UInt64>?) -> OpaquePointer? {
     guard let context = WorkerContext.task(), let call = context.pointee.thread.call as? TcpCall else { return nil }
-    let thread = context.pointee.thread
-    guard let event = call.next(in: thread.table, counting: thread.files.work) else { return nil }
+    guard let event = call.next(in: context) else { return nil }
     milliseconds?.pointee = call.milliseconds
     return event
 }
@@ -261,6 +331,7 @@ private func checkTcpSignatures() {
     zl_host_tcp_connect(RocList())
     zl_host_tcp_read(0, 0)
     zl_host_tcp_write(0, RocList())
+    zl_host_tcp_line(0)
     _ = zl_host_tcp_next(nil)
     _ = zl_host_tcp_answer()
 }

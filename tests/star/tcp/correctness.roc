@@ -164,6 +164,7 @@ answer_properties = |{ number, code, bytes }| {
 	eight = ServiceWire.put_u64([], number)
 	four = |source| [source].concat(ServiceWire.put_u32([], code))
 	signed = code.to_i32_wrap()
+	ascii = bytes.map(|byte| byte % 128)
 	openings = [
 		([0].concat(eight), Ok(number)),
 		([64], Err(NameNotFound)),
@@ -189,7 +190,18 @@ answer_properties = |{ number, code, bytes }| {
 		([77].concat(four(1)), Err(Unavailable(Posix(signed)))),
 		([254], Err(WrongContext)),
 	]
-	openings.all(|(answer, tag)| Tcp.decode_opened(answer) == tag) and talks.all(|(answer, tag)| Tcp.decode_io(answer) == tag)
+	lines = [
+		([0].concat(ascii), Ok(Str.from_utf8_lossy(ascii))),
+		([0, 0xff].concat(ascii), Err(BadUtf8)),
+		([48], Err(Closed)),
+		([72], Err(Closed)),
+		([74], Err(Reset)),
+		([75], Err(TimedOut)),
+		([76].concat(eight), Err(TooLarge({ limit: number }))),
+		([77].concat(four(1)), Err(Unavailable(Posix(signed)))),
+		([254], Err(WrongContext)),
+	]
+	openings.all(|(answer, tag)| Tcp.decode_opened(answer) == tag) and talks.all(|(answer, tag)| Tcp.decode_io(answer) == tag) and lines.all(|(answer, tag)| Tcp.decode_line(answer) == tag)
 }
 
 expect host_properties({ groups: [0x2001, 0xdb8, 0, 0, 1, 0, 0, 1], label: 1, form: 1, other: "" })

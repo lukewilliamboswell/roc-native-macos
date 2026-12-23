@@ -60,6 +60,7 @@ platform ""
 		"roc_wait_sleep": WaitHost.sleep!,
 		"roc_wait_stored": WaitHost.stored!,
 		"roc_wait_tcp_connect": TcpHost.connect!,
+		"roc_wait_tcp_line": TcpHost.line!,
 		"roc_wait_tcp_read": TcpHost.read!,
 		"roc_wait_tcp_write": TcpHost.write!,
 	}

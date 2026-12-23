@@ -15,7 +15,7 @@ Bench := [].{
 	Grows : [InTable, InAnswer, InResult, InRow, InCell, InSession, InJob, InStream, InWrite, InTurns]
 
 	## What a job with connections does.
-	TcpWay : [Reading, Writing, Waiting, Full]
+	TcpWay : [Reading, Writing, Waiting, Full, Lines({ bytes : U64, part : U64 })]
 
 	Config : { scenario : Scenario, size : U64 }
 
@@ -92,6 +92,10 @@ Bench := [].{
 		("tcp-write", Tcp(Writing)),
 		("tcp-wait", Tcp(Waiting)),
 		("tcp-full", Tcp(Full)),
+		("tcp-lines", Tcp(Lines({ bytes: 16, part: 65_536 }))),
+		("tcp-lines-in-parts", Tcp(Lines({ bytes: 16, part: 100 }))),
+		("tcp-long-lines", Tcp(Lines({ bytes: 1_048_576, part: 65_536 }))),
+		("tcp-long-lines-in-parts", Tcp(Lines({ bytes: 1_048_576, part: 1_000 }))),
 		("wasteful", Wasteful),
 	]
 

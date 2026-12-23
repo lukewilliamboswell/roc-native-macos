@@ -4,6 +4,7 @@
 //!     echo          send back what comes, until the client ends
 //!     greet         send a greeting and end
 //!     pieces N S    send N bytes, S at a time, each after a byte from the client
+//!     lines N L P   send N lines of L bytes with their end, P bytes at a time, and end
 //!     sink N        read N bytes and answer with one
 //!     gather N      wait until N clients have asked for this N, then answer each
 //!                   with one byte and wait for its end
@@ -11,7 +12,7 @@
 //!     flood ID      send without end
 //!     sent ID       wait until the floods with this ID can send no more, and
 //!                   answer with the bytes that they sent, in decimal, and end
-//!     reset         end with a reset
+//!     reset N       send N bytes and end with a reset
 //!
 //! `scripts/src/TcpServer.roc` starts it. It listens on 127.0.0.1 alone, on 16 ports,
 //! because macOS is slow to open many connections to one. It prints `ready` when it
@@ -84,6 +85,7 @@ fn serve(fd: c.fd_t) void {
     const verb = words.next() orelse return;
     const first = number(words.next());
     const second = number(words.next());
+    const third = number(words.next());
     if (std.mem.eql(u8, verb, "echo")) {
         var bytes: [4096]u8 = undefined;
         while (true) {
@@ -103,6 +105,17 @@ fn serve(fd: c.fd_t) void {
                 count -= part;
             }
             if (!readOne(fd)) return;
+        }
+    } else if (std.mem.eql(u8, verb, "lines")) {
+        // What is sent has at most a line for each byte of `part`, and a line can be longer.
+        var part: [65_536]u8 = undefined;
+        var at: u64 = 0;
+        const all = first * second;
+        while (at < all) {
+            const count: usize = @intCast(@min(third, part.len, all - at));
+            for (part[0..count], at..) |*byte, place| byte.* = if ((place + 1) % second == 0) '\n' else '.';
+            if (!sendAll(fd, part[0..count])) return;
+            at += count;
         }
     } else if (std.mem.eql(u8, verb, "sink")) {
         var bytes: [65_536]u8 = undefined;
@@ -143,6 +156,7 @@ fn serve(fd: c.fd_t) void {
         var text: [24]u8 = undefined;
         _ = sendAll(fd, std.fmt.bufPrint(&text, "{d}", .{before}) catch return);
     } else if (std.mem.eql(u8, verb, "reset")) {
+        if (!sendAll(fd, zeros[0..@min(first, zeros.len)])) return;
         const linger: extern struct { on: c_int, seconds: c_int } = .{ .on = 1, .seconds = 0 };
         _ = c.setsockopt(fd, c.SOL.SOCKET, c.SO.LINGER, &linger, @sizeOf(@TypeOf(linger)));
     }

@@ -51,6 +51,8 @@ comptime {
     checkExport("roc_wait_tcp_connect", tcp.connect);
     checkExport("roc_wait_tcp_read", tcp.read);
     checkExport("roc_wait_tcp_write", tcp.write);
+    checkExport("roc_wait_tcp_line", tcp.line);
+    checkExport("zl_find", tcp.find);
     checkExport("zl_drop", runtime.drop);
     checkExport("zl_current", runtime.current);
     checkExport("zl_stop_landed", runtime.stopLanded);

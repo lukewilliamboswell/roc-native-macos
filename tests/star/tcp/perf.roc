@@ -32,6 +32,13 @@ target = Star.suite([
 		run: Tcp.decode_io,
 		max_growth: Linear,
 	}),
+	Bench.workload({
+		name: "tcp-line",
+		cases: [1_024, 16_384, 262_144, 1_048_576],
+		setup: |count| [0].concat(List.repeat('a', count)),
+		run: Tcp.decode_line,
+		max_growth: Linear,
+	}),
 ])
 
 ## Labels of at most 63 bytes.

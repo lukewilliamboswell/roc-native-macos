@@ -74,6 +74,7 @@ static unsigned tcp_steps;
 void zl_host_tcp_connect(RocList request) { check(request.length == 3, "the request reaches its host"); }
 void zl_host_tcp_read(uint64_t token, uint64_t max) { check(token == 7 && max == 9, "a read names its connection and size"); }
 void zl_host_tcp_write(uint64_t token, RocList bytes) { check(token == 7 && bytes.length == 3, "a write brings its bytes"); }
+void zl_host_tcp_line(uint64_t token) { check(token == 7, "a line names its connection"); }
 zl_event *zl_host_tcp_next(uint64_t *wait_ms) {
     if (zl_current() == NULL || tcp_steps == 3 || ++tcp_steps == 3) return NULL;
     if (tcp_steps == 2) zl_event_set(peer_event);

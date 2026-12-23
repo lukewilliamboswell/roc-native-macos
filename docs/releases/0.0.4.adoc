@@ -754,6 +754,6 @@ thread, and keeps its worker until the read stalls. A stop or a timeout ends it 
 gives a file of any size 64 KiB at a time.
 
 A job can talk to a server over TCP: `Tcp.connect!` answers with a connection that
-the job reads, writes and closes, and `Grants.tcp` lists the servers. A job that waits
-for a server holds no worker. The bytes are not encrypted yet. In a spec, set
+the job reads, writes and closes, and `Grants.tcp` lists the servers. `lines` gives
+what the server sends a line at a time. A job that waits for a server holds no worker. The bytes are not encrypted yet. In a spec, set
 `(live-effects tcp)` to make connections.

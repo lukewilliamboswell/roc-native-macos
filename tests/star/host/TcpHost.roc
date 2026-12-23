@@ -9,6 +9,9 @@ TcpHost := [].{
 	read! : U64, U64 => List(U8)
 	read! = |_, _| crash "roc-star: macOS effects unavailable"
 
+	line! : U64 => List(U8)
+	line! = |_| crash "roc-star: macOS effects unavailable"
+
 	write! : U64, List(U8) => List(U8)
 	write! = |_, _| crash "roc-star: macOS effects unavailable"
 

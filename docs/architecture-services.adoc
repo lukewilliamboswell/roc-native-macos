@@ -864,7 +864,7 @@ See xref:extending.adoc#add-a-hosted-family[Add a family of hosted effects].
 === TCP connections
 
 `TcpConnection` is a connection of Network.framework, `TcpState` in `host/core` what a
-job may do with it, and `HostedTcp.swift` the hosted functions. The three that wait are
+job may do with it, and `HostedTcp.swift` the hosted functions. The four that wait are
 loops in `host/zig/src/tcp.zig`. A read goes like this:
 
 [mermaid]
@@ -891,9 +891,22 @@ sequenceDiagram
 * *No Swift frame waits.* `next` uses what has come, asks for more and names an event.
   `WorkerThread` keeps the call between two looks, and drops it when the job is stopped.
 * *A receive follows a read.* Nothing is asked for ahead, so what a connection holds in
-  the app is the rest of one receive, under 64 KiB. A failure waits for the receive that
-  is out, because it can still bring bytes from before. macOS's own buffers then fill, and TCP holds the peer
-  back. The list for Roc is made when the bytes are there, and they are copied once.
+  the app is the rest of one receive, under 64 KiB. macOS's own buffers then fill, and
+  TCP holds the peer back. The list for Roc is made when the bytes are there, and they
+  are copied once.
+* *A failure comes after the last bytes.* macOS can report that a connection failed
+  while bytes from before still wait there, and again with some of them. So a read
+  asks until a receive brings none, and only then says the failure. An open connection
+  that lost its way to the peer is the exception: the host cancels it, because a receive
+  would wait there, and macOS then drops what nobody had asked for.
+* *A line read goes on until the line is whole.* What came goes into one piece of
+  memory that doubles, which is a second copy, for lines only. A peer that sends a byte
+  at a time then costs no object for each. The search goes on from where it stopped, so
+  no byte is searched twice. A line that has come needs no wait and no pin.
+* *What no line has given stays in the host.* One call gives one line. If a call gave
+  all that had come, a job that leaves its loop would lose the lines behind it, and
+  nobody could say what is unread. The time of a line read starts again when more of
+  the line comes.
 * *A write has one piece on its way.* It gives macOS 64 KiB and waits until macOS took
   them. The connection sets no-delay, because two small writes and a read could
   otherwise wait for the peer's delayed acknowledgement. The time of a write starts
@@ -921,6 +934,12 @@ option of a connection changes that, and connections to other endpoints don't
 matter. So an app opens only a few to one server, and the bench `tcp-wait` has the
 largest number. `models/tcp_connection.qnt` has the state and
 `models/tcp_policy.qnt` the order of a connect.
+
+A capture has the steps of each connection in the
+xref:captures.adoc#capture-transitions[transitions family], with counts and never a
+byte. It names what macOS reported and when, such as `received`, `fails` and `stalls`,
+which is an open connection that lost its way to the peer. The lines that a job read
+between two other steps have one step together.
 
 [#sqlite]
 === SQLite

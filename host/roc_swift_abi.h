@@ -145,6 +145,7 @@ uint8_t roc_wait_read(void); // WaitHost.read! : {} => U8
 uint8_t roc_wait_sleep(uint64_t arg0); // WaitHost.sleep! : U64 => U8
 uint8_t roc_wait_stored(void); // WaitHost.stored! : {} => U8
 RocList roc_wait_tcp_connect(RocList arg0); // TcpHost.connect! : List(U8) => List(U8)
+RocList roc_wait_tcp_line(uint64_t arg0); // TcpHost.line! : U64 => List(U8)
 RocList roc_wait_tcp_read(uint64_t arg0, uint64_t arg1); // TcpHost.read! : U64, U64 => List(U8)
 RocList roc_wait_tcp_write(uint64_t arg0, RocList arg1); // TcpHost.write! : U64, List(U8) => List(U8)
 

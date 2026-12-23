@@ -2,13 +2,13 @@ import Foundation
 @testable import HostCore
 @testable import HostTestSupport
 
-/// Replays `models/tcp_connection.qnt` against `TcpState`, whose pieces are here
-/// as small as the model's. The driver has the two events and the two calls that
+/// Replays `models/tcp_connection.qnt` against `TcpState`, whose pieces and
+/// lines are here as small as the model's. The driver has the two events and the two calls that
 /// wait, as `TcpConnection` has them.
 @MainActor
 enum TcpConnectionModelTests {
     static let model = "tcp_connection"
-    nonisolated private static let piece = 3
+    nonisolated private static let piece = 3, line = 5
 
     static let cases: [Case] = [
         Case("TcpConnectionModelTests.seededWalk") {
@@ -21,26 +21,31 @@ enum TcpConnectionModelTests {
                 var run = Run()
                 var peerLeft = 60
                 for _ in 0..<80 {
-                    switch draw(9) {
+                    switch draw(10) {
                     case 0 where run.wants == 0: run.startRead(1 + draw(5))
-                    case 1 where run.wants > 0 && run.readable: run.lookToRead()
-                    case 2 where run.wants > 0 && draw(4) == 0: run.readTimesOut()
+                    case 1 where run.wants != 0 && run.readable: run.lookToRead()
+                    case 2 where run.wants != 0 && draw(4) == 0: run.readTimesOut()
                     case 3 where run.left < 0: run.startWrite(draw(9))
                     case 4 where run.left >= 0 && run.writable: run.lookToWrite()
                     case 5 where run.state.isReceiving:
                         let count = min(draw(piece + 1), peerLeft), last = count == 0 || draw(20) == 0
                         peerLeft -= count
-                        run.received(count, last: last, fails: draw(30) == 0)
+                        let ends = Set((0..<count).filter { _ in draw(4) == 0 })
+                        run.received(count, ends: ends, last: last, fails: draw(30) == 0)
                     case 6 where run.state.sending > 0: run.sent(fails: draw(30) == 0)
                     case 7 where draw(20) == 0 && run.state.failure == nil && !run.state.isClosed: run.fails()
                     case 8 where draw(30) == 0 && !run.state.isClosed: run.shut()
+                    case 9 where run.wants == 0: run.startLine()
                     default: break
                     }
                     let state = run.state
-                    try check(state.isClosed || run.read + state.kept == run.came, "A byte was lost or came twice: \(run)")
+                    try check(run.wants >= 0 || state.held <= line && state.searched == state.held, "A line read waits with more than a line: \(run)")
+                    try check(run.looked <= run.came, "A byte was searched twice: \(run)")
+                    try check(run.readSaid != "line" || run.breaks.contains(run.read - 1), "A line has another end than its own: \(run)")
+                    try check(state.isClosed || run.read + state.held + state.kept == run.came, "A byte was lost or came twice: \(run)")
                     try check(state.kept <= piece && !(state.isReceiving && state.kept > 0), "More than one receive was held: \(run)")
-                    try check(run.receives <= run.reads && run.cancels == (state.isClosed ? 1 : 0), "A receive without a read, or a second end: \(run)")
-                    let isOver = state.isClosed || (state.peerEnded || state.failure != nil) && !state.isReceiving
+                    try check(run.receives <= run.reads + run.more && run.cancels == (state.isClosed ? 1 : 0), "A receive without a read, or a second end: \(run)")
+                    let isOver = state.isClosed || state.isDrained && !state.isReceiving
                     try check(run.wants == 0 || run.readable || !(state.kept > 0 || isOver), "A read was not told: \(run)")
                     try check(run.left < 0 || run.writable || state.sending > 0 && !state.isClosed, "A write was not told: \(run)")
                 }
@@ -51,7 +56,9 @@ enum TcpConnectionModelTests {
             try check(state.read(most: 9) == .receive, "The read asked for nothing.")
             state.fail(.reset)
             try check(state.read(most: 9) == .wait, "The failure did not wait for the receive.")
-            try check(state.received(2, isLast: false) && state.read(most: 9) == .take(2) && state.read(most: 9) == .end(.reset), "The last bytes were lost.")
+            try check(state.received(2, isLast: false, failure: .reset) && state.read(most: 9) == .take(2), "The last bytes were lost.")
+            try check(state.read(most: 9) == .receive, "Bytes behind the failure were left with macOS.")
+            try check(state.received(0, isLast: true, failure: .reset) && state.read(most: 9) == .end(.reset), "The failure was lost.")
         },
         Case("TcpConnectionModelTests.whyItDidNotOpen") {
             let causes: [(TcpCause, TcpRefusal)] = [
@@ -96,10 +103,11 @@ enum TcpConnectionModelTests {
     ]
 
     private struct Run {
-        var state = TcpState(piece: TcpConnectionModelTests.piece)
+        var state = TcpState(piece: TcpConnectionModelTests.piece, mostLine: TcpConnectionModelTests.line)
+        var breaks: Set<Int> = []
         var came = 0, read = 0, gone = 0, left = -1, wants = 0
         var readable = false, writable = false
-        var reads = 0, receives = 0, cancels = 0
+        var reads = 0, receives = 0, cancels = 0, looked = 0, more = 0
         var readSaid = "", writeSaid = ""
 
         mutating func startRead(_ most: Int) {
@@ -107,19 +115,46 @@ enum TcpConnectionModelTests {
             look(most)
         }
 
+        mutating func startLine() {
+            reads += 1
+            lookForLine(goesOn: false)
+        }
+
         mutating func lookToRead() {
             readable = false
-            look(wants)
+            if wants < 0 { lookForLine(goesOn: true) } else { look(wants) }
+        }
+
+        private mutating func lookForLine(goesOn: Bool) {
+            wants = 0
+            var seen = 0
+            let step = state.line { [breaks, read] range in
+                let next = range.first { breaks.contains(read + $0) }.map { $0 + 1 }
+                seen = (next ?? range.upperBound) - range.lowerBound
+                return next
+            }
+            looked += seen
+            switch step {
+            case .take(let count): (read, readSaid) = (read + count, "line")
+            case .last(let count): (read, readSaid) = (read + count, "last")
+            case .tooLarge: readSaid = "too large"
+            case .end(let end): readSaid = Self.name(end)
+            case .wait: (wants, readSaid) = (-1, "waits")
+            case .receive:
+                receives += 1
+                if goesOn { more += 1 }
+                (wants, readSaid) = (-1, "receives")
+            }
         }
 
         private mutating func look(_ most: Int) {
             wants = 0
             switch state.read(most: most) {
-            case .take(let count): (read, readSaid) = (read + count, "bytes")
+            case .take(let count), .takeHeld(let count): (read, readSaid) = (read + count, "bytes")
             case .end(let end): readSaid = Self.name(end)
             case .receive:
                 receives += 1
-                (wants, readSaid) = (most, "waits")
+                (wants, readSaid) = (most, "receives")
             case .wait: (wants, readSaid) = (most, "waits")
             }
         }
@@ -136,7 +171,7 @@ enum TcpConnectionModelTests {
         private mutating func lookAt(_ rest: Int) {
             left = -1
             switch state.write(left: rest) {
-            case .send(let count): (left, writeSaid) = (rest - count, "waits")
+            case .send(let count): (left, writeSaid) = (rest - count, "sends")
             case .wait: (left, writeSaid) = (rest, "waits")
             case .done: writeSaid = "sent"
             case .end(let end):
@@ -150,8 +185,11 @@ enum TcpConnectionModelTests {
             shut()
         }
 
-        mutating func received(_ count: Int, last: Bool, fails: Bool) {
-            if state.received(count, isLast: last, failure: fails ? .reset : nil) { came += count }
+        mutating func received(_ count: Int, ends: Set<Int>, last: Bool, fails: Bool) {
+            if state.received(count, isLast: last, failure: fails ? .reset : nil) {
+                for end in ends where end < count { breaks.insert(came + end) }
+                came += count
+            }
             readable = true
         }
 
@@ -176,9 +214,7 @@ enum TcpConnectionModelTests {
         private static func name(_ end: TcpEnd) -> String {
             switch end {
             case .closed: "closed"
-            case .reset: "reset"
-            case .timedOut: "timed out"
-            case .unavailable: "unavailable"
+            case .reset, .timedOut, .unavailable: "failed"
             }
         }
 
@@ -191,6 +227,7 @@ enum TcpConnectionModelTests {
             switch step.action {
             case "init": break
             case "startRead": try startRead(int("count"))
+            case "startLine": startLine()
             case "lookToRead": lookToRead()
             case "readTimesOut": readTimesOut()
             case "startWrite": try startWrite(int("amount"))
@@ -199,10 +236,12 @@ enum TcpConnectionModelTests {
             case "received":
                 // Two of the model's choices end a receive, and one of them has no bytes.
                 let broken = try bool("broken"), last = try bool("last")
-                guard case .record(let values) = step.values, case .record(let after) = values["state"], let total = after["came"]?.int else {
+                guard case .record(let values) = step.values, case .record(let after) = values["state"], let total = after["came"]?.int,
+                      case .set(let places) = after["breaks"] else {
                     throw ItfProblem("Expected a state")
                 }
-                received(state.isClosed ? 1 : total - came, last: last, fails: broken)
+                let ends = Set(places.compactMap(\.int).map { $0 - came }.filter { $0 >= 0 })
+                received(state.isClosed ? 1 : total - came, ends: ends, last: last, fails: broken)
             case "sent": try sent(fails: bool("broken"))
             case "fails": fails()
             case "close": shut()
@@ -212,11 +251,15 @@ enum TcpConnectionModelTests {
 
         var value: ItfValue {
             .record(["state": .record([
-                "kept": .int(state.kept), "receiving": .bool(state.isReceiving), "sending": .int(state.sending),
-                "ended": .bool(state.peerEnded), "failed": .bool(state.failure != nil), "closed": .bool(state.isClosed),
-                "came": .int(came), "read": .int(read), "gone": .int(gone), "left": .int(left), "wants": .int(wants),
+                "n": .record([
+                    "kept": .int(state.kept), "held": .int(state.held), "searched": .int(state.searched),
+                    "receiving": .bool(state.isReceiving), "sending": .int(state.sending),
+                    "drained": .bool(state.isDrained), "failed": .bool(state.failure != nil), "closed": .bool(state.isClosed),
+                ]),
+                "came": .int(came), "read": .int(read), "breaks": .set(Set(breaks.map(ItfValue.int))), "gone": .int(gone), "left": .int(left), "wants": .int(wants),
                 "readable": .bool(readable), "writable": .bool(writable),
                 "reads": .int(reads), "receives": .int(receives), "cancels": .int(cancels),
+                "looked": .int(looked), "more": .int(more),
                 "readSaid": .text(readSaid), "writeSaid": .text(writeSaid),
             ])])
         }

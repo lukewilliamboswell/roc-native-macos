@@ -3,7 +3,7 @@ title: Read and write one TCP connection from two jobs
 area: network
 kind: feature
 size: S
-depends_on: ["Read lines and use TLS with `Tcp`", "Keep a TCP connection open between jobs"]
+depends_on: ["Use TLS with `Tcp`", "Keep a TCP connection open between jobs"]
 needs_roc_signals_release: no
 touches: [platform/Tcp.roc, platform/TcpHost.roc, host/core/TcpState.swift, host/effects/Tcp.swift, host/core/HandleTable.swift, host/zig/src/tcp.zig, host/tests/, models/tcp_connection.qnt, tests/apps/tcp, bench/app, docs/connections.adoc, docs/services.adoc, docs/wire-numbers.adoc]
 ---

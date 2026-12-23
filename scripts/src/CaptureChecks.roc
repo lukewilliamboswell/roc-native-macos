@@ -7,6 +7,7 @@ import SmokeBuild
 import SpecCase
 import Repo
 import SpecRun
+import TcpServer
 import Validate
 
 CaptureChecks := [].{
@@ -33,6 +34,7 @@ CaptureChecks := [].{
 		var $paths = [plain, thread, effects, thread_effects, frames, thread_frames]
 		var $worker_file = ""
 		var $stream_file = ""
+		var $line_file = ""
 		required_specs = [
 			("examples/starter", "plain"),
 			("examples/starter", "shaders"),
@@ -51,6 +53,13 @@ CaptureChecks := [].{
 			("tests/apps/worker-resources", "internal"),
 			("tests/apps/worker-waits", "naps"),
 			("tests/apps/streams", "count"),
+			("tests/apps/tcp", "greeting"),
+			("tests/apps/tcp", "pieces"),
+			("tests/apps/tcp", "lines"),
+			("tests/apps/tcp", "many-lines"),
+			("tests/apps/tcp", "long-line"),
+			("tests/apps/tcp", "cut"),
+			("tests/apps/tcp", "stop"),
 		]
 		# Build each app that has a recording to make.
 		wanted = required_specs.keep_if(|(app_dir, name)| !recorded.contains(SpecCase.metadata(root, app_dir, "tests/specs/${name}.scm").capture_path)).map(|(app_dir, _)| app_dir)
@@ -80,6 +89,9 @@ CaptureChecks := [].{
 			}
 			if app_dir == "tests/apps/streams" {
 				$stream_file = path
+			}
+			if app_name == "tcp" and name == "many-lines" {
+				$line_file = path
 			}
 			if name == "denied" or name == "after-denial" {
 				CaptureChecks.denial!(path, dir, name)?
@@ -121,6 +133,7 @@ CaptureChecks := [].{
 		CaptureChecks.frame_corruption!(dir, frames, frame_rows_sql)?
 		CaptureChecks.worker_corruption!(dir, $worker_file)?
 		CaptureChecks.stream_corruption!(dir, $stream_file)?
+		CaptureChecks.line_corruption!(dir, $line_file)?
 		Path.delete_all!(Path.utf8(dir)).map_err(|_| "Could not remove successful capture checks from ${dir}.")
 	}
 
@@ -244,7 +257,10 @@ CaptureChecks := [].{
 		spec = "tests/specs/${spec_name}.scm"
 		built = Repo.app_program(Smoke, app_dir, "src/main.roc").output
 		env = SpecCase.assets!(root, app_dir, built).append(("ROC_HOST_OBSERVE", "lossless,to=${path}"))
-		run = SpecRun.run!({ program: "${root}/${built}", dir, spec, update: Bool.False, bounds: Judged, metrics: Bool.False, failure_shot: NoFailureShot, args: [], env }) ? |_| "Could not collect a capture from ${app_dir}/${spec}."
+		run = TcpServer.during!([{ dir, spec }], || SpecRun.run!({ program: "${root}/${built}", dir, spec, update: Bool.False, bounds: Judged, metrics: Bool.False, failure_shot: NoFailureShot, args: [], env })) ? |problem| match problem {
+			NoServer(message) => message
+			_ => "Could not collect a capture from ${app_dir}/${spec}."
+		}
 		match run.outcome {
 			Passed => Ok({})
 			Failed(problems) => Err("${app_dir}/${spec} failed during capture collection.\n${Str.join_with(problems, "\n")}")
@@ -378,6 +394,14 @@ CaptureChecks := [].{
 		bad = "${dir}/lost-update.db"
 		CaptureChecks.change!(source, bad, "UPDATE transitions SET args='1 1' WHERE seq=(SELECT min(t.seq) FROM transitions t JOIN transitions f ON f.model=t.model AND f.instance=t.instance AND f.action='full' AND f.seq<t.seq WHERE t.model='stream_delivery' AND t.action='take');")?
 		CaptureChecks.refused!(bad, ["stream_delivery/", "take failed at seq", "QNT513"])
+	}
+
+	line_corruption! : Str, Str => Try({}, Str)
+	line_corruption! = |dir, source| {
+		CaptureChecks.check_rows!(source, "SELECT 'No line was read' WHERE NOT EXISTS (SELECT 1 FROM transitions WHERE model='tcp_connection' AND action='lines');")?
+		bad = "${dir}/lost-bytes.db"
+		CaptureChecks.change!(source, bad, "UPDATE transitions SET args='65537 0 0' WHERE seq=(SELECT min(seq) FROM transitions WHERE model='tcp_connection' AND action='received');")?
+		CaptureChecks.refused!(bad, ["tcp_connection/", "received failed at seq", "QNT513"])
 	}
 
 	change! : Str, Str, Str => Try({}, Str)

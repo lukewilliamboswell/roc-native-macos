@@ -302,8 +302,8 @@ when you expose a module or rename an entry.
 | Replay against the system's SQLite, with four witnesses
 
 | `models/tcp_connection.qnt` for `TcpState` in `host/core/TcpState.swift` and `TcpConnection` in `host/workers/TcpConnection.swift`
-| Every byte is read once and in order, also after a read that timed out. A receive needs a read, and at most one is held. A read or a write that could go on is told so. A connection ends once.
-| Replay only, with a seeded walk and tests against a listener
+| Every byte is read once and in order, also after a read that timed out. A line ends where the server ended it, no byte is searched twice, and a line read that waits holds at most one line. A receive needs a read, and at most one is held. A read or a write that could go on is told so. A connection ends once.
+| Actions of live connections, with a seeded walk and tests against a listener
 
 | `models/tcp_policy.qnt` for the grants in `host/core/GrantTable.swift` and the connect in `host/workers/HostedTcp.swift`
 | Each form of a grant admits what it names. The ways to write a host meet in one form. A refused connect takes no place and looks up no name.
