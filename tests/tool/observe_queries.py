@@ -1298,14 +1298,16 @@ def check_growth(capture, directory):
                 db.executemany("INSERT INTO spec_step_work VALUES (?,?,?)",
                                [(step, name, count(n)) for name, count in counts.items() if count(n)])
             # Two steps later, a job that ended before the second at one size
-            # only. The page took its answer in the second at every size.
+            # only. The page took its answer in the second at every size. Another
+            # has no answer and ended in the second.
             for step, start in ((11, 10), (12, 30)):
                 db.execute("INSERT INTO spec_steps VALUES (?,?,'list','(click)',?,1,?,?,1,'(expect-growth linear)',NULL)",
                            (step, f"tests/specs/list@{n}.scm", step, start, start + 10))
-            job = {"id": -7, "task": "'list'", "wait": "'none'", "outcome": "'ok'", "released_by": "'owner'",
-                   "ended_ns": 15 if n == 400 else 32, "alloc_calls": n}
             columns = [row[1] for row in db.execute("PRAGMA table_info(worker_jobs)")]
-            db.execute(f"INSERT INTO worker_jobs ({', '.join(columns)}) SELECT {', '.join(str(job.get(column, 0)) for column in columns)}")
+            for counted in ({"id": -7, "outcome": "'ok'", "ended_ns": 15 if n == 400 else 32, "alloc_calls": n},
+                            {"id": -8, "outcome": "'cancelled'", "ended_ns": 33, "alloc_bytes": 1000 * n}):
+                job = {"task": "'list'", "wait": "'none'", "released_by": "'owner'", **counted}
+                db.execute(f"INSERT INTO worker_jobs ({', '.join(columns)}) SELECT {', '.join(str(job.get(column, 0)) for column in columns)}")
             db.execute("INSERT INTO effects (thread_id, effect_id, request, kind, event, ts_ns, bytes, turn_id) VALUES (0,1,-7,8,'delivered',35,0,0)")
             db.commit()
 
@@ -1340,7 +1342,7 @@ def check_growth(capture, directory):
         (8, "constraint-pass"): ("grows", 1.4), (8, "fitting-size"): ("ok", 1),
         (9, "allocated-bytes"): ("ok", 0), (9, "job-allocated-bytes"): ("superlinear", 1.82), (9, "payload-bytes"): ("superlinear", 2),
         (10, "allocated-bytes"): ("ok", 0), (10, "job-allocated-bytes"): ("grows", 1),
-        (11, None): ("no work", None), (12, "job-allocations"): ("ok", 1),
+        (11, None): ("no work", None), (12, "job-allocations"): ("ok", 1), (12, "job-allocated-bytes"): ("ok", 1),
         (8, "layout-pass"): ("grows", 0.29), (8, "size-request"): ("grows", 3.25), (8, "list-reload"): ("grows", 0.29),
     }, found
     limits = [("growth 1", "view-create", 1), ("growth 2", "view-create", 1.9), ("growth 2", "attr-apply", 1.2),

@@ -18,8 +18,9 @@
     (await-work)
     (expect-growth linear (main-wake <= 2 :times size))
     (expect-visible (text "One more came of each"))
-    ; A job's own work counts in the step in which it ends. The ends come in a fixed
-    ; order, because what each costs depends on which requests are open.
+    ; A job's own work counts in the step in which the page takes its
+    ; answer. The ends come in a fixed order, because what each costs depends on
+    ; which requests are open.
     (hold-answers)
     (advance-time 60000)
     (await-work)

@@ -15,7 +15,8 @@
     (await-work)
     (expect-growth constant)
     (expect-visible (text "One more came of each"))
-    ; A job's own work counts in the step in which it ends.
+    ; A job's own work counts in the step in which the page takes its
+    ; answer.
     (advance-time 60000)
     (await-work)
     (expect-growth linear)
