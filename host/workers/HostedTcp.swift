@@ -24,6 +24,8 @@ final class TcpService: ServiceHandler {
 private enum TcpAnswer {
     static let wrongContext: [UInt8] = [254], notGranted: [UInt8] = [253], closed: [UInt8] = [48]
     static let invalidEndpoint: [UInt8] = [70]
+    /// Before the bytes of a line that the peer did not end.
+    static let unended: UInt8 = 78
 
     static func number(_ status: UInt8, _ value: Int) -> [UInt8] {
         var bytes = [status]
@@ -80,6 +82,9 @@ private final class TcpCall {
     private var doing: Doing
     private let patience: UInt64?
     private var deadline: UInt64?
+
+    /// When the host gives up a connection that lost its way.
+    private var givesUpAt: UInt64?
 
     private init(_ doing: Doing, patience: UInt64? = nil) {
         self.doing = doing
@@ -152,13 +157,16 @@ private final class TcpCall {
         case .line(let count, let ending):
             work?.count(.tcpReceiveBytes, by: count + ending)
             return .answer(.listed(held(count, ending: ending, of: connection, in: context)))
+        case .unended(let count):
+            work?.count(.tcpReceiveBytes, by: count)
+            return .answer(.listed(held(count, status: TcpAnswer.unended, of: connection, in: context)))
         }
     }
 
     /// The bytes held go with the connection, so this comes before the end of its pin.
-    private static func held(_ count: Int, ending: Int, of connection: TcpConnection, in context: UnsafeMutablePointer<WorkerContext>) -> RocList {
+    private static func held(_ count: Int, status: UInt8 = 0, ending: Int = 0, of connection: TcpConnection, in context: UnsafeMutablePointer<WorkerContext>) -> RocList {
         context.list(count: 1 + count) { target in
-            target[0] = 0
+            target[0] = status
             connection.copyHeld(count, ending: ending, to: target.baseAddress! + 1)
         }
     }
@@ -182,30 +190,36 @@ private final class TcpCall {
             } else {
                 switch connection.read(most: most, counting: work) {
                 case .wait(let event):
-                    guard isLate else { return event }
-                    doing = .answered(TcpAnswer.ended(.timedOut))
+                    guard let end = endOfWait(for: connection) else { return event }
+                    doing = .answered(TcpAnswer.ended(end))
                 case .end(let end): doing = .answered(TcpAnswer.ended(end))
                 case .bytes(let bytes):
                     work?.count(.tcpReceiveBytes, by: bytes.count)
                     doing = .received(bytes)
                 case .held(let count):
                     work?.count(.tcpReceiveBytes, by: count)
-                    doing = .listed(Self.held(count, ending: 0, of: connection, in: context))
+                    doing = .listed(Self.held(count, of: connection, in: context))
                 }
             }
             table.unpin(token, as: .connection)
         case .line(let connection, let token, let begun):
             if let begun {
-                doing = .line(connection, token, begun: nil)
-                return begun
+                // It can have lost its way before this read asked.
+                guard let end = endOfWait(for: connection) else {
+                    doing = .line(connection, token, begun: nil)
+                    return begun
+                }
+                doing = .answered(TcpAnswer.ended(end))
+                table.unpin(token, as: .connection)
+                return nil
             }
             switch Self.look(at: connection, in: context) {
             case .answer(let answer): doing = answer
             case .wait(let event, let isLonger):
                 // More of the line came, so the read moves on.
                 if isLonger { deadline = patience.map { HostClock.now() + $0 } }
-                guard isLate, !isLonger else { return event }
-                doing = .answered(TcpAnswer.ended(.timedOut))
+                guard let end = endOfWait(for: connection) else { return event }
+                doing = .answered(TcpAnswer.ended(end))
             }
             table.unpin(token, as: .connection)
         case .write(let connection, let token, let bytes, var sent):
@@ -234,10 +248,22 @@ private final class TcpCall {
         return nil
     }
 
+    /// What ends a read that found nothing, or nil while it can wait.
+    private func endOfWait(for connection: TcpConnection) -> TcpEnd? {
+        let now = HostClock.now()
+        givesUpAt = nil
+        switch connection.loss(at: now) {
+        case .none: break
+        case .quiet(let until): givesUpAt = until
+        case .over(let end): return end
+        }
+        return deadline.map { now >= $0 } == true ? .timedOut : nil
+    }
+
     /// How long the wait can last from now.
     var milliseconds: UInt64 {
-        guard let deadline else { return UInt64(ZL_NO_DEADLINE) }
-        return HostClock.elapsed(from: HostClock.now(), to: deadline) / 1_000_000 + 1
+        guard let first = givesUpAt.map({ min($0, deadline ?? .max) }) ?? deadline else { return UInt64(ZL_NO_DEADLINE) }
+        return HostClock.elapsed(from: HostClock.now(), to: first) / 1_000_000 + 1
     }
 
     func answer(in context: UnsafeMutablePointer<WorkerContext>) -> RocList {

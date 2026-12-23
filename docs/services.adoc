@@ -762,8 +762,8 @@ does a long line that keeps coming.
 failure is the last item.
 | `connection.lines()`
 | What the server sends until it ends, as a `Stream` of `Str`, a line at a time and
-without the `\n` or `\r\n` that ends it. A last line needs no end. A failure is the
-last item. A line has at most 1 MiB before its `\n`. You can stop in the middle and go
+without the `\n` or `\r\n` that ends it. It ends when the server ends after a whole
+line. A failure is the last item, and so is `Unended(bytes)`. A line has at most 1 MiB before its `\n`. You can stop in the middle and go
 on later with `lines` or `read!`: the connection keeps what no line has given.
 | `connection.close!()`
 | Closes now. It also closes when its last copy is dropped and when the job ends.
@@ -803,9 +803,13 @@ person has not answered yet.
 | Error of a read, line or write | Meaning
 
 | `Closed` | The server ended and you have read every byte, or the connection was
-closed here. A server that ended can still read what you write.
+closed here. A server that ended can still read what you write. `Closed` doesn't say
+that an answer is whole: the protocol has to, by a length or by a mark at the end.
+| `Unended(bytes)` | Only from `lines`: the server ended in the middle of a line, and
+these bytes came of it. It can be a last line whose end the server left out, or a line
+that was cut off.
 | `Reset` | The server or the network cut the connection off. You have read what
-came before it. Only when the Mac lost its way to the server can the last bytes be missing.
+came before it.
 | `TimedOut` | `io_timeout` passed. Read again, and no byte is lost. A write that
 timed out or failed closes the connection, because nobody knows how much was sent.
 | `TooLarge({ limit })` | A read asked for more than 1 MiB, or a line is longer. What

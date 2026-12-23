@@ -120,7 +120,8 @@ module tcp_connection_rules {
   }
   action capture_sent(args) = all { native.sending > 0, native' = send(native, args[0] == 1) }
   action capture_fails(args) = all { args == List(), native' = { ...native, failed: true } }
-  // An open connection lost its way to the peer. The host ends it.
+  // An open connection lost its way to the peer. A receive brings what is there, and the
+  // host ends one that brings nothing.
   action capture_stalls(args) = all { args == List(), native' = { ...native, failed: true } }
   action capture_close(args) = all { args == List(), not(native.closed), native' = shut(native) }
   action checkpoint = all { sound(native), native' = native }

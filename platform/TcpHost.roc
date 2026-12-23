@@ -12,7 +12,8 @@ TcpHost := [].{
 	## At most this many bytes, after 0.
 	read! : U64, U64 => List(U8)
 
-	## The next line, after 0 and without its `\n` or `\r\n`.
+	## The next line, after 0 and without its `\n` or `\r\n`. After 78 come the
+	## bytes of one that the peer did not end.
 	line! : U64 => List(U8)
 
 	## Send every byte.

@@ -221,6 +221,7 @@ view = || Ui.vstack(
 		Ui.button("Lines", { on_press: ask_for(Lines) }),
 		Ui.button("Many lines", { on_press: ask_for(Counted("lines 1000 40 700")) }),
 		Ui.button("A long line", { on_press: ask_for(Counted("lines 1 1048576 1000")) }),
+		Ui.button("A line without its end", { on_press: ask_for(Counted("unended 2 4 100")) }),
 		Ui.button("Cut", { on_press: ask_for(Cut) }),
 		Ui.button("Hold", { on_press: ask_for(Held) }),
 		Ui.button("In a preparation", { on_press: ask_for(Preparing) }),

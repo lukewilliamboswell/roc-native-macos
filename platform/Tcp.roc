@@ -52,11 +52,14 @@ Tcp := [].{
 	]
 
 	## `Closed`: the server ended and every byte was read, or the connection was
-	## closed here.
+	## closed here. It doesn't say that an answer is whole. A protocol has to say
+	## where one ends, by its length or by a mark.
 	IoError : [Closed, Reset, TimedOut, TooLarge({ limit : U64 }), Unavailable(Cause), WrongContext]
 
 	## Why there is no next line. `TooLarge`: more than 1 MiB came without a `\n`.
-	LineError : [BadUtf8, Closed, Reset, TimedOut, TooLarge({ limit : U64 }), Unavailable(Cause), WrongContext]
+	## `Unended`: the server ended in the middle of a line, and this is what came of
+	## it. It can be a last line, or one that was cut off.
+	LineError : [Unended(List(U8)), BadUtf8, Closed, Reset, TimedOut, TooLarge({ limit : U64 }), Unavailable(Cause), WrongContext]
 
 	## Open a connection. The host checks the grant before it looks up the name.
 	connect! : ConnectProps => Try(Connection, ConnectError)
@@ -99,8 +102,9 @@ Tcp := [].{
 		)
 
 		## Everything that the server sends, a line at a time, without the `\n` or
-		## `\r\n` that ends it. A last line needs no end. A failure is the last
-		## item. A line has at most 1 MiB before its `\n`.
+		## `\r\n` that ends it. The stream ends when the server ends after a whole
+		## line. A failure is the last item, and `Unended(bytes)` is one. A line has
+		## at most 1 MiB before its `\n`.
 		##
 		## The host keeps what no line has given yet, so you can stop in the middle,
 		## write, and go on with `lines` or `read!`. After `BadUtf8` that is with the
@@ -196,14 +200,18 @@ io_bytes = |answer| match answer {
 }
 
 line_text : List(U8) -> Try(Str, Tcp.LineError)
-line_text = |answer| match io_bytes(answer) {
-	Ok(bytes) => Str.from_utf8(bytes).map_err(|_| BadUtf8)
-	Err(Closed) => Err(Closed)
-	Err(Reset) => Err(Reset)
-	Err(TimedOut) => Err(TimedOut)
-	Err(TooLarge(most)) => Err(TooLarge(most))
-	Err(Unavailable(code)) => Err(Unavailable(code))
-	Err(WrongContext) => Err(WrongContext)
+line_text = |answer| match answer {
+	[78, .. as bytes] => Err(Unended(bytes))
+	_ =>
+		match io_bytes(answer) {
+			Ok(bytes) => Str.from_utf8(bytes).map_err(|_| BadUtf8)
+			Err(Closed) => Err(Closed)
+			Err(Reset) => Err(Reset)
+			Err(TimedOut) => Err(TimedOut)
+			Err(TooLarge(most)) => Err(TooLarge(most))
+			Err(Unavailable(code)) => Err(Unavailable(code))
+			Err(WrongContext) => Err(WrongContext)
+		}
 }
 
 limit : List(U8) -> U64
@@ -236,5 +244,6 @@ expect line_text([0, 'a', 'b']) == Ok("ab")
 expect line_text([0]) == Ok("")
 expect line_text([0, 0xff]) == Err(BadUtf8)
 expect line_text([75]) == Err(TimedOut)
+expect line_text([78, 'a']) == Err(Unended(['a']))
 expect io_bytes([48]) == Err(Closed)
 expect io_bytes([76, 0, 0, 16, 0, 0, 0, 0, 0]) == Err(TooLarge({ limit: 1_048_576 }))

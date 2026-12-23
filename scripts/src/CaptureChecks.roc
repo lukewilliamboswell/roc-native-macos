@@ -59,6 +59,7 @@ CaptureChecks := [].{
 			("tests/apps/tcp", "many-lines"),
 			("tests/apps/tcp", "long-line"),
 			("tests/apps/tcp", "cut"),
+			("tests/apps/tcp", "unended"),
 			("tests/apps/tcp", "stop"),
 		]
 		# Build each app that has a recording to make.

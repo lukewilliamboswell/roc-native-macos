@@ -85,25 +85,36 @@ enum TcpConnectionTests {
                 try check(bytes == 100_000, "\(bytes) of 100000 bytes came before the reset.")
             }
         },
-        // The host cancels an open connection that lost its way, and a read then depends
-        // on macOS to end its receive.
+        // What came before the loss comes first. Then macOS waits, and the host has to end that.
         Case("TcpConnectionTests.aReadAfterTheWayIsLost") {
-            for (wait, isLine, isAsked) in [(nil, false, false), (nil, true, false), (nil, false, true), (nil, true, true),
-                                            (10_000, false, false), (10_000, true, false), (10_000, false, true), (10_000, true, true)] as [(UInt32?, Bool, Bool)] {
+            for (wait, isLine, isAsked) in [(nil, false, false), (nil, true, true), (100, false, true), (100, true, false), (1, false, false)] as [(UInt32?, Bool, Bool)] {
                 try run(peer: { peer in
-                    if !isAsked { peer.write([1, 2, 3]) }
+                    if !isAsked { peer.write([UInt8](repeating: 1, count: 100_000)) }
                     _ = peer.readAll()
                 }) { port in
                     let connection = try JobTcp(port, wait: wait), native = try connection.native
                     if isAsked {
                         DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(50)) { native.changed(nw_connection_state_waiting, nil) }
                     } else {
-                        // The bytes come and nobody asks for them.
                         usleep(50_000)
                         native.changed(nw_connection_state_waiting, nil)
                     }
                     let name = "\(isLine ? "line" : "read") \(isAsked ? "before" : "after") the loss, \(wait == nil ? "without" : "with") a limit"
-                    for _ in 0..<2 { try answers(isLine ? connection.line() : connection.read(9), [74], "A \(name) did not end.") }
+                    var bytes = 0
+                    if isLine {
+                        var answer = connection.line()
+                        while answer == [75], wait != nil { answer = connection.line() }
+                        try answers(answer, [74], "A \(name) did not end.")
+                    }
+                    while case let answer = connection.read(65_536) {
+                        if answer == [75], wait != nil { continue }
+                        guard answer[0] == 0 else {
+                            try answers(answer, [74], "A \(name) did not end.")
+                            break
+                        }
+                        bytes += answer.count - 1
+                    }
+                    try check(bytes == (isAsked ? 0 : 100_000), "\(bytes) bytes came for a \(name).")
                 }
             }
         },
@@ -216,7 +227,7 @@ enum TcpConnectionTests {
                 var left = long.count + 2
                 while left > 0 { left -= connection.read(UInt64(min(left, long.count))).count - 1 }
                 _ = connection.write([1])
-                try check(connection.line() == [0] + Array("last\r".utf8) && connection.line() == [72], "The last line needs no end.")
+                try check(connection.line() == [78] + Array("last\r".utf8) && connection.line() == [72], "A line without its end is Unended.")
                 try check(connection.close() == 0 && [[48], [72]].contains(connection.line()), "A closed connection has no lines.")
             }
         },

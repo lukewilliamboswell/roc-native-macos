@@ -896,9 +896,14 @@ sequenceDiagram
   are copied once.
 * *A failure comes after the last bytes.* macOS can report that a connection failed
   while bytes from before still wait there, and again with some of them. So a read
-  asks until a receive brings none, and only then says the failure. An open connection
-  that lost its way to the peer is the exception: the host cancels it, because a receive
-  would wait there, and macOS then drops what nobody had asked for.
+  asks until a receive brings none, and only then says the failure. A receive
+  of an open connection that lost its way to the peer brings what came before too, and
+  then waits for a way back. macOS doesn't say that it has nothing more. So the host cancels
+  the connection once a receive has brought no byte for half a second, and the cancel ends
+  the receive. A cancel at once would drop bytes that nobody had asked for. macOS gives
+  what it has at once, so half a second is long for that, also on a busy Mac, and short for
+  a person. It only delays the failure. The time is the connection's and goes on over
+  several reads: a job with a shorter `io_timeout` hears `TimedOut` before and loses nothing.
 * *A line read goes on until the line is whole.* What came goes into one piece of
   memory that doubles, which is a second copy, for lines only. A peer that sends a byte
   at a time then costs no object for each. The search goes on from where it stopped, so

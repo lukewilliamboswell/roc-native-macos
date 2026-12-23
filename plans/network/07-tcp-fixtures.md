@@ -51,7 +51,7 @@ Each `connection` block serves the next connect to that endpoint, in order.
 | `send text "…"`, `send hex …` | Bytes the server sends. |
 | `recv text "…"`, `recv hex …` | Bytes the app must write next, compared byte for byte. |
 | `wait MS` | The server pauses, on the spec's clock. |
-| `end clean`, `reset`, `truncated` | How the connection ends. With no line, it stays open until the app closes it. |
+| `end clean`, `reset` | How the connection ends. With no line, it stays open until the app closes it. |
 
 `Tcp.Cause` gains two tags beside `NoFixture`: `FixtureExhausted`, for a connect with no block left or a read with nothing left to send, and `FixtureMismatch`, for a write that differs from the `recv` line or a `tls` line that does not fit the call. Windows reports these as `Unavailable` with the codes 160 to 163 (`roc-native-windows/host/crates/host-spec-io/src/codes.rs`), and its `unavailable CODE` takes one Win32 number where this one names the source.
 
@@ -66,7 +66,7 @@ The host plays. Under `ROC_SPEC`, `connect!` and `connect_tls!` run every real c
 - `send` gives its bytes to the receives that reads ask for, at most 64 KiB each, as Network.framework does;
 - `recv` compares bytes across arbitrary `write!` chunk boundaries (so splitting a write into 1-byte or 64 KiB calls matches identically, failing with `FixtureMismatch` on the first differing byte or EOF mismatch);
 - `wait` and `after` are points on the spec's virtual clock, which `(advance-time MS)` moves, as in the process fixtures issue. Deadlines are points on it too, so `connect timed-out` and a read that outlasts `io_timeout` fire deterministically in virtual time without real waiting;
-- `end clean` is the peer's end, `reset` answers `Reset`, and `truncated` answers `Truncated` (`connect!` rejects `tls` lines with `FixtureMismatch`, and `connect_tls!` without a `tls` line fails with `FixtureMismatch`).
+- `end clean` is the peer's end, and `reset` answers `Reset` (`connect!` rejects `tls` lines with `FixtureMismatch`, and `connect_tls!` without a `tls` line fails with `FixtureMismatch`).
 
 The Zig functions (`host/zig/src/tcp.zig`) do not know which peer they have. Swift's start function (`host/effects/Tcp.swift`) either starts a Network.framework operation or steps the script, and both end by setting the connection's event with `zl_event_set`, so the loop, the slot pin and the three wait outcomes (`0` event, `1` stop unwind, `2` deadline) are the real ones. A `wait`, an `after` or a deadline parks the job at the connection's event with a point on the spec's clock, and `(advance-time MS)` on the main thread sets the event of each job whose point has passed, which is the case "Simulate programs in a spec with process fixtures" adds to the runtime's waits. The script is stepped inside the hosted call, on the executor running the job. No socket is opened and no symbol joins the catalog.
 

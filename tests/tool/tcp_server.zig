@@ -5,6 +5,7 @@
 //!     greet         send a greeting and end
 //!     pieces N S    send N bytes, S at a time, each after a byte from the client
 //!     lines N L P   send N lines of L bytes with their end, P bytes at a time, and end
+//!     unended N L P the same without the end of the last line
 //!     sink N        read N bytes and answer with one
 //!     gather N      wait until N clients have asked for this N, then answer each
 //!                   with one byte and wait for its end
@@ -106,11 +107,11 @@ fn serve(fd: c.fd_t) void {
             }
             if (!readOne(fd)) return;
         }
-    } else if (std.mem.eql(u8, verb, "lines")) {
+    } else if (std.mem.eql(u8, verb, "lines") or std.mem.eql(u8, verb, "unended")) {
         // What is sent has at most a line for each byte of `part`, and a line can be longer.
         var part: [65_536]u8 = undefined;
         var at: u64 = 0;
-        const all = first * second;
+        const all = first * second - @intFromBool(verb[0] == 'u');
         while (at < all) {
             const count: usize = @intCast(@min(third, part.len, all - at));
             for (part[0..count], at..) |*byte, place| byte.* = if ((place + 1) % second == 0) '\n' else '.';

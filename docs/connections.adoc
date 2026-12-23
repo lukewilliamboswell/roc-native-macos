@@ -112,7 +112,9 @@ include::../tests/apps/tcp/src/main.roc[tag=ask]
 include::../tests/apps/tcp/src/main.roc[tag=pieces]
 ----
 . For a protocol of lines, such as those of mail servers and Redis, use `lines`. You
-  can leave the loop after the line you waited for and start another later.
+  can leave the loop after the line you waited for and start another later. A server that
+  ends in the middle of a line gives `Unended(bytes)`. Take them as a line only if the
+  protocol lets its last line have no end.
 +
 [source,roc]
 ----

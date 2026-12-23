@@ -193,6 +193,7 @@ answer_properties = |{ number, code, bytes }| {
 	lines = [
 		([0].concat(ascii), Ok(Str.from_utf8_lossy(ascii))),
 		([0, 0xff].concat(ascii), Err(BadUtf8)),
+		([78].concat(bytes), Err(Unended(bytes))),
 		([48], Err(Closed)),
 		([72], Err(Closed)),
 		([74], Err(Reset)),

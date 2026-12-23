@@ -31,13 +31,8 @@ Tcp := [].{
 	## `ConnectError` and `Tls(TlsError)`.
 	ConnectTlsError : [Tls(TlsError), …]
 
-	## `Truncated` is new: a TLS peer ended without saying so, so what
-	## arrived may be cut short.
-	IoError : [Truncated, …]
-
-	## With `Truncated` too.
-	LineError : [Truncated, …]
-
+	## `Closed` says that the peer ended, and not that an answer is whole.
+	## A protocol has to say where one ends, by its length or by a mark.
 	connect_tls! : ConnectProps => Try(Connection, ConnectTlsError)
 
 }
@@ -49,6 +44,8 @@ What differs from Windows:
 
 - `roots` replaces `extra_roots`, because the style guide has no `None` tag and the new names say that the Mac's authorities stay.
 - `InvalidRoots` is a tag of its own.
+- There is no `Truncated`, which Windows gives when a TLS peer ends without a
+  close_notify. macOS doesn't tell (Transport, below).
 - `start_tls!` and connections that move are network/08 and network/09.
 
 ## Transport
@@ -57,7 +54,25 @@ Network.framework carries TLS as it carries plain TCP ([TCP connections](../../d
 
 `start_tls!` was the open question, and a small program outside this tree answered it on macOS 26.3 against a local server: a framer above TCP carries the plain phase, `nw_framer_prepend_application_protocol` adds TLS to the running connection, and the data after it is protected by TLS 1.3. Bytes that arrive with the server's go-ahead are seen before the switch and can be refused. The same program showed that a refused certificate leaves the connection in `waiting` with a TLS error. It does not reach `failed`.
 
-macOS 15 is our floor, and the program has not run there. The first step of network/08 runs it on the gate's runner. None of the commits below depends on that: `connect_tls!` has TLS in its stack from the start. If adding TLS to a running connection failed on macOS 15, only network/08 would change. `start_tls!` would then answer with a tag on the systems that can't do it, or need TLS of our own above the plain connection, and that choice would be made before it is built.
+A second program asked how macOS 26.3.1 reports the end of a TLS peer. The server
+sent 1,000 bytes and ended in four ways, over TLS 1.3 and TLS 1.2, with the receives
+asked before the end and after it:
+
+| End | What the receives and the connection's states say |
+|---|---|
+| close_notify, then a FIN | the bytes, then 0 bytes with `isLast` and no error |
+| a FIN alone | the same |
+| a FIN in the middle of a record | the same |
+| a reset | the bytes, then ECONNRESET |
+
+An OpenSSL client on the same server reports the second and the third as a broken
+end. So who can end the TCP connection can cut an answer short, and the app sees
+`Closed`. A framer below TLS would see a record that was cut, but in TLS 1.3 the
+close_notify is encrypted, so it could not tell that one is missing. Commit 3 puts this
+in `docs/architecture-services.adoc`, and its meaning for an app in the doc comment
+of `connect_tls!`, `docs/services.adoc` and `docs/security.adoc`.
+
+macOS 15 is our floor, and the first program has not run there. The first step of network/08 runs it on the gate's runner. None of the commits below depends on that: `connect_tls!` has TLS in its stack from the start. If adding TLS to a running connection failed on macOS 15, only network/08 would change. `start_tls!` would then answer with a tag on the systems that can't do it, or need TLS of our own above the plain connection, and that choice would be made before it is built.
 
 ## Host work
 

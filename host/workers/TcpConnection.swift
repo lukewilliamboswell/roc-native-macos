@@ -13,6 +13,11 @@ final class TcpConnection: ExclusiveResource, @unchecked Sendable {
     private struct Shared: ~Copyable, @unchecked Sendable {
         var opening = TcpOpening.underWay(nil)
         var state: TcpState
+        /// It was open, and macOS found no way to the peer any more.
+        var isLost = false
+        /// Since the loss: when a receive has brought nothing for long enough, and whether
+        /// the host ended the connection then.
+        var quietAt: UInt64?, isGivenUp = false
         var steps: TcpSteps
         /// The last receive, and how much of it was read.
         var received: __DispatchData?
@@ -72,18 +77,14 @@ final class TcpConnection: ExclusiveResource, @unchecked Sendable {
             shared.withLock { $0.opening = .open }
         case nw_connection_state_waiting, nw_connection_state_failed:
             let isOver = state == nw_connection_state_failed, cause = error.map(Self.cause)
-            let wasOpen = shared.withLock { shared in
+            shared.withLock { shared in
                 guard shared.opening == .open else {
-                    shared.opening.stopped(cause.map(TcpRefusal.init), forGood: isOver)
-                    return false
+                    return shared.opening.stopped(cause.map(TcpRefusal.init), forGood: isOver)
                 }
+                shared.isLost = shared.isLost || !isOver
                 shared.state.fail(cause.map(TcpEnd.init) ?? .reset)
                 shared.note(isOver ? "fails" : "stalls", [])
-                return true
             }
-            // A read waits for the end of a receive, and one that waits for a way back has none.
-            // A cancel ends it, and one that is asked for after the cancel ends too.
-            if wasOpen, !isOver { nw_connection_cancel(connection) }
         case nw_connection_state_cancelled:
             nw_connection_set_state_changed_handler(connection, nil)
             return
@@ -112,6 +113,38 @@ final class TcpConnection: ExclusiveResource, @unchecked Sendable {
     private var isDeniedLocally: Bool {
         guard let path = nw_connection_copy_current_path(connection) else { return false }
         return nw_path_get_unsatisfied_reason(path) == nw_path_unsatisfied_reason_local_network_denied
+    }
+
+    /// After a loss a receive brings what came before, and then waits for a way back. macOS
+    /// doesn't say when it has nothing more. It gives what it has at once, so this is long
+    /// for that, also on a busy Mac, and short for a person. It only delays the failure:
+    /// what macOS gave before is never dropped.
+    private static let grace: UInt64 = 500_000_000
+
+    enum Loss {
+        case none
+        /// The receive that is out can bring something until then.
+        case quiet(until: UInt64)
+        /// macOS did not end the receive of a connection that the host gave up.
+        case over(TcpEnd)
+    }
+
+    /// For a read that found nothing. The time is the connection's, so that a job with a
+    /// short limit reads all that came and still hears of the failure.
+    func loss(at now: UInt64) -> Loss {
+        let (loss, givesUp) = shared.withLock { shared -> (Loss, Bool) in
+            guard shared.isLost else { return (.none, false) }
+            if let until = shared.quietAt {
+                if now < until { return (.quiet(until: until), false) }
+                if shared.isGivenUp { return (.over(shared.state.failure ?? .reset), false) }
+                shared.isGivenUp = true
+            }
+            shared.quietAt = now + Self.grace
+            return (.quiet(until: now + Self.grace), shared.isGivenUp)
+        }
+        // This ends the receive, and the read then says why the connection failed.
+        if givesUp { nw_connection_cancel(connection) }
+        return loss
     }
 
     // MARK: Reading
@@ -166,6 +199,8 @@ final class TcpConnection: ExclusiveResource, @unchecked Sendable {
     enum Line {
         /// A line of so many bytes and what ends it. `copyHeld` takes them.
         case line(Int, ending: Int)
+        /// So many bytes without the end of a line, and the peer sends no more.
+        case unended(Int)
         case tooLarge
         case end(TcpEnd)
         /// `isLonger`: more of the line came.
@@ -196,7 +231,7 @@ final class TcpConnection: ExclusiveResource, @unchecked Sendable {
         work?.count(.tcpLineSearchBytes, by: looked)
         switch step {
         case .take(let count): return .line(count - ending, ending: ending)
-        case .last(let count): return .line(count, ending: 0)
+        case .last(let count): return .unended(count)
         case .tooLarge: return .tooLarge
         case .end(let end): return .end(end)
         case .receive:
@@ -225,6 +260,7 @@ final class TcpConnection: ExclusiveResource, @unchecked Sendable {
                 guard isWanted, count > 0 else { return }
                 shared.received = data
                 shared.taken = 0
+                shared.quietAt = nil
             }
             readable.set()
         }
