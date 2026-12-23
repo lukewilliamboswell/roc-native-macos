@@ -701,15 +701,6 @@ stage_app! = |dir, project, is_example| {
 ## One compiled app's bundle.
 bundle_app! : Staged => Try({}, Str)
 bundle_app! = |{ dir, name, meta, bundle_dir, assets, has_assets, icon, .. }| {
-	if dir == "examples/counter" {
-		# Inspect the actual app after the linker's lazy archive selection.
-		symbols = capture!("nm", ["-U", "-j", "${dir}/${name}"])?
-		for symbol in symbols.split_on("\n") {
-			if symbol.starts_with("_zl_") {
-				return Err("Counter does not use workers but the linker included ${symbol} from the worker runtime.")
-			}
-		}
-	}
 	fresh!(bundle_dir)?
 	resources = "${bundle_dir}/Contents/Resources"
 	Path.create_all!(Path.utf8("${bundle_dir}/Contents/MacOS")) ? |error| "could not create ${bundle_dir}: ${Str.inspect(error)}"

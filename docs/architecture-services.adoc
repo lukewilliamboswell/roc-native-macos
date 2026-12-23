@@ -149,7 +149,11 @@ its `__DATA,__objc_classlist` entries.
 The core spec driver stays in the executable under test. Registered
 handlers interpret their own `specStep` verbs. The policy's verb table
 lets that driver name a missing grant without linking the service.
-The examples gate checks both properties on the linked Counter binary.
+That holds for an app as an author ships it, with `--opt=speed`. A dev
+program keeps all of the host, every service included. So the full gate
+builds Counter as it ships and checks both properties on that program, and
+every run checks that only a service's own module names its registration
+entry point.
 
 [#http]
 == HTTP

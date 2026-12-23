@@ -798,11 +798,24 @@ scripts! = || {
 	}
 	$problems = $problems.concat(CaptureFixtures.run!()?)
 	$problems = $problems.concat(run!("python3", ["tests/release/archive_inventory.py"])?)
+	$problems = $problems.concat(grant_entry_points!()?)
 	var $maps = []
 	for path in tracked!(["host"])?.keep_if(HostModules.is_module_map) {
 		$maps = $maps.append({ path, source: Path.read_utf8!(Path.utf8(path))? })
 	}
 	Ok($problems.concat(HostModules.module_map_problems(HostModules.clang, $maps)))
+}
+
+## A smoke run's sign that a service is about to be linked into every app:
+## who names the entry points that platform/main.roc grants them through.
+grant_entry_points! : () => Try(List(Str), _)
+grant_entry_points! = || {
+	named = Cmd.new("git").args(["grep", "-n", HostModules.grant_prefix, "--", "host", ":!host/tests", ":!host/roc_swift_abi.h"].map(OsStr.from_str)).stdin(Null).run!()?
+	if named.status != Exited(0) {
+		return Ok(["git grep found no ${HostModules.grant_prefix} under host/: ${Str.from_utf8_lossy(named.stderr_bytes)}"])
+	}
+	main = Path.read_utf8!(Path.utf8("platform/main.roc"))?
+	Ok(HostModules.grant_problems(HostModules.host, main, Str.from_utf8_lossy(named.stdout_bytes)))
 }
 
 test! : Repo.Tier, Bool, Str => Try(List(Str), _)
@@ -854,26 +867,30 @@ declaration_checks! = |tier| {
 	Ok($problems.concat(Stops.run!(tier) ? |problem| StopsStopped(problem)))
 }
 
-## Counter grants no optional services. Inspect the linked executable so
+## An app's program as an author ships it, for a check that judges what ships.
+## A dev program keeps all of the host, whatever the app grants.
+shipped! : Str => Try({ program : Str, problems : List(Str) }, _)
+shipped! = |dir| {
+	selection = VariantFiles.select_in!(dir, BuildCmd, DefaultVariant)?
+	program = "build/shipped/${dir}/${Repo.app_binary(dir.split_on("/").last() ?? "")}"
+	problems = programs!([{ entry: "${dir}/src/main.roc", output: program, flags: BuildProfile.flags(Speed) }])?
+	VariantFiles.verify!(selection)?
+	Ok({ program, problems })
+}
+
+## Counter grants no optional services. Inspect the program it ships as, so
 ## an accidental reference from any always-linked file fails the gate.
-check_counter_symbols! : Repo.Tier => Try(List(Str), _)
-check_counter_symbols! = |place| {
-	made = built_app!(place, "examples/counter")?
-	output = Cmd.new("nm").args(["-U", made.program].map(OsStr.from_str)).stdin(Null).run!()?
+check_counter_symbols! : () => Try(List(Str), _)
+check_counter_symbols! = || {
+	made = shipped!("examples/counter")?
+	if !made.problems.is_empty() {
+		return Ok(made.problems)
+	}
+	output = Cmd.new("nm").args(["-U", "-j", made.program].map(OsStr.from_str)).stdin(Null).run!()?
 	if output.status != Exited(0) {
 		return Ok(["nm failed inspecting Counter: ${Str.from_utf8_lossy(output.stderr_bytes)}"])
 	}
-	symbols = Str.from_utf8_lossy(output.stdout_bytes)
-	var $problems = []
-	for name in ["HttpTransport", "HttpService", "HttpHandler", "AudioService", "Workers", "WorkPool", "WorkHandler", "SqliteDatabase", "RocHosted", "_zl_", "roc_engine_ask", "roc_engine_forget", "roc_engine_prepare", "roc_engine_work", "roc_grant_register_"] {
-		if symbols.contains(name) {
-			$problems = $problems.append("Counter links ${name} despite declaring Grants.none")
-		}
-	}
-	if !symbols.contains("SpecSteps") {
-		$problems = $problems.append("Counter no longer links the core spec driver")
-	}
-	Ok($problems)
+	Ok(HostModules.service_problems(HostModules.host, "Counter", Str.from_utf8_lossy(output.stdout_bytes).split_on("\n")))
 }
 
 ## Each workload requires a specific app or benchmark, so use the
@@ -1098,7 +1115,9 @@ app_specs! = |kind, tier, built, link_inputs, update, colour| {
 	# Roc's run mode, which `roc build` never exercises: a run shim import
 	# the stubs lack fails this link.
 	if kind == Examples and tier == Full and !update and (only.is_empty() or only.contains("counter")) {
-		$problems = $problems.concat(check_counter_symbols!(place)?)
+		if built {
+			$problems = $problems.concat(check_counter_symbols!()?)
+		}
 		$problems = $problems.concat(capture_counter!(place)?)
 		$problems = $problems.concat(check_sentry!(place, "examples/counter", "increment", Bool.False)?)
 		$problems = $problems.concat(capture_counter_allocations!(place)?)
@@ -1130,7 +1149,14 @@ app_specs! = |kind, tier, built, link_inputs, update, colour| {
 	# Run mode generates Roc's code in memory, so a stop finds it another way.
 	if kind == Fixtures and !update and names.contains("worker-waits") and (only.is_empty() or only.contains("worker-waits")) {
 		$problems = $problems.concat(run_mode!("${Repo.fixture_apps}/worker-waits", "tests/specs/endless.scm", place)?)
-		$problems = $problems.concat(check_code_sections!(Repo.app_program(place, "${Repo.fixture_apps}/worker-waits", "src/main.roc").output)?)
+		# The full gate judges the program an author ships.
+		dir = "${Repo.fixture_apps}/worker-waits"
+		judged = if built and tier == Full {
+			shipped!(dir)?
+		} else {
+			{ program: Repo.app_program(place, dir, "src/main.roc").output, problems: [] }
+		}
+		$problems = $problems.concat(if (judged.problems.is_empty()) check_code_sections!(judged.program)? else judged.problems)
 	}
 	# The bare program must have the same menu name through both spec runners.
 	if kind == Fixtures and !update and names.contains("menus") and (only.is_empty() or only.contains("menus")) {

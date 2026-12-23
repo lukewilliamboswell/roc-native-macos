@@ -61,6 +61,58 @@ HostModules := [].{
 	page : List(Str)
 	page = ["RocABI", "HostCore", "HostObserve", "HostDrawing", "RocHost"]
 
+	grant_prefix : Str
+	grant_prefix = "roc_grant_register_"
+
+	## What is wrong with the entry points of the granted services, from the
+	## platform's root and the `path:number:line` of each host line that names
+	## one. An app links a service only for its grant when each entry point is
+	## declared in a module that no other sees and nothing else names it.
+	grant_problems : List(Module), Str, Str -> List(Str)
+	grant_problems = |modules, main, named| {
+		granted = main.split_on("\n").map(Str.trim).keep_if(|line| line.starts_with("\"${HostModules.grant_prefix}")).map(|line| line.split_on("\"").get(1) ?? "")
+		lines = named.split_on("\n").drop_if(Str.is_empty).map(
+			|found| {
+				parts = found.split_on(":")
+				{ path: parts.first() ?? "", code: Str.join_with(parts.drop_first(2), ":").trim() }
+			},
+		).drop_if(|{ code, .. }| code.starts_with("//"))
+		declares = |code, symbol| code == "@_cdecl(\"${symbol}\")"
+		misplaced = lines.drop_if(
+			|{ path, code }| {
+				holder = HostModules.owner(modules, path)
+				granted.any(|symbol| declares(code, symbol)) and !modules.any(|item| item.sees.contains(holder))
+			},
+		).map(|{ path, code }| "${path} has `${code}`. Only a module that no other sees may name a grant's entry point, to declare it, or every app links its service.")
+		missing = granted.keep_if(|symbol| !lines.any(|{ code, .. }| declares(code, symbol))).map(|symbol| "platform/main.roc grants ${symbol}, which no host source declares.")
+		none = if (granted.is_empty()) ["platform/main.roc names no ${HostModules.grant_prefix} entry point."] else []
+		none.concat(misplaced).concat(missing)
+	}
+
+	## What the symbols of a program that declares `Grants.none` show of a
+	## service, as `nm -U -j` lists them. A service is every module of the host
+	## that the page does not build on, found by its name in a Swift symbol.
+	service_problems : List(Module), Str, List(Str) -> List(Str)
+	service_problems = |modules, program, symbols| {
+		mangled = |name| "${name.count_utf8_bytes().to_str()}${name}"
+		services = modules.drop_if(|item| HostModules.page.contains(item.name)).map(|item| mangled(item.name))
+		var $problems = []
+		for part in services.concat(["_zl_", "roc_engine_ask", "roc_engine_forget", "roc_engine_prepare", "roc_engine_work", HostModules.grant_prefix]) {
+			match symbols.find_first(|symbol| symbol.contains(part)) {
+				Ok(symbol) => {
+					$problems = $problems.append("${program} declares Grants.none but links ${symbol}")
+				}
+				Err(_) => {}
+			}
+		}
+		for part in [mangled("HostCore"), "SpecSteps"] {
+			if !symbols.any(|symbol| symbol.contains(part)) {
+				$problems = $problems.append("${program} shows no symbol with ${part}, so its symbols say nothing")
+			}
+		}
+		$problems
+	}
+
 	core_suites : List(Str)
 	core_suites = ["DeclarationsTests", "GrantsModelTests", "HandleTableModelTests", "HeldEffectsModelTests", "HttpOriginTests", "HttpRequestTests", "KeyFocusModelTests", "KeymapTests", "MediaQueriesModelTests", "PendingModelTests", "ReaderTests", "SettingsTests", "SpecStepsTests", "TurnQueueModelTests", "WireTests", "WorkTests", "WorkerPoolModelTests"]
 
@@ -216,4 +268,33 @@ expect {
 		and problems([core, { name: "C", dir: "host/tests/stub" }], [map]) == 1
 		and problems([core], [{ ..map, source: "module A { module B { export * } }" }]) == 1
 		and problems([core, { name: "C", dir: "host/tests" }], [map, { ..deep, path: "host/tests/module.modulemap" }]) == 1
+}
+
+## A service declares its own entry point, and nothing else names it.
+expect {
+	main = "\t\t\"roc_grant_register_http\": Hosted.register_http!,"
+	found = |path, code| "${path}:25:${code}"
+	declared = found("host/effects/Http.swift", "@_cdecl(\"roc_grant_register_http\")")
+	said = found("host/app/Host.swift", "// roc_grant_register_http")
+	problems = |lines| HostModules.grant_problems(HostModules.host, main, Str.join_with(lines, "\n")).len()
+	problems([declared, said]) == 0
+		and problems([declared, found("host/app/Host.swift", "_ = roc_grant_register_http()")]) == 1
+		# Declared in a module that the services build on.
+		and problems([found("host/app/Host.swift", "@_cdecl(\"roc_grant_register_http\")")]) == 1
+		and problems([]) == 1
+}
+
+## Lines that `nm -U -j` listed for shipped programs. Core's declarations of
+## workers are in every program; an app that uses them also links the service.
+expect {
+	core = [
+		"_$s8HostCore12DeclarationsV10hasWorkersSbvg",
+		"_$s8HostCore18RocHostedFunctionsMp",
+		"_$s8HostCore9SpecStepsCN",
+	]
+	workers = ["_$s11HostWorkers8WorkPoolCN", "_zl_drop", "_roc_engine_work", "_roc_grant_register_workers"]
+	problems = |symbols| HostModules.service_problems(HostModules.host, "worker-waits", symbols)
+	problems(core) == []
+		and problems(core.concat(workers)) == workers.map(|symbol| "worker-waits declares Grants.none but links ${symbol}")
+		and problems([]).len() == 2
 }
