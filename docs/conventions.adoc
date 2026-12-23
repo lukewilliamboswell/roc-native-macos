@@ -225,7 +225,7 @@ so write them as `:dev N`, and compares allocations with the earlier recording.
 | `blueprint run prepare-star` | stage the test platform and hosted stub under `build/star/platform/`
 | `blueprint run test-star` | run the roc-star suite checks, campaigns and growth gates, including `menus` mount order and growth
 | `blueprint run bench-star` | run the longer CPU and allocation profiling measurements
-| `blueprint run examples` | every example's specs; `examples -- --update` refreshes the manual tables, rewrites the spec dumps and lowers their allocation bounds
+| `blueprint run examples` | every example's specs; `examples -- --update` refreshes the manual tables, rewrites the spec dumps and lowers allocation bounds that are more than twice the count
 | `blueprint run bundle` | the platform bundle, in `build/platform/` (see xref:architecture-build.adoc#the-bundle[The bundle])
 | `blueprint run release` | the release steps after the bundle: `tool, archive, record, test, notes` and `bump` (see xref:releasing.adoc#releasing[Releasing])
 | `blueprint run release-suite` | replay the examples ZIP in `build/release` with the shared release-package runner
