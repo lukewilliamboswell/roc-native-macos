@@ -501,6 +501,10 @@ its own work. A dropped sync takes all its work rows with it.
 | `database-step` | Steps of SQLite's machine in the statements of a job, in `request_work`. A statement that looks at more rows makes more steps, whether or not it gives them. They are added when the statement ends, so those of a stream that ends only after its job are left out
 | `database-prepare` | Statements that SQLite compiled for a job, in `request_work`
 | `database-row` | Rows that a job read from a database, in `request_work`
+| `tcp-receive` | Times that a job asked macOS for bytes of a connection, in `request_work`. A read of bytes that came before asks for none
+| `tcp-receive-bytes` | Bytes that the job read from connections
+| `tcp-send` | Pieces that a job gave macOS to send. One has at most 64 KiB
+| `tcp-send-bytes` | Bytes of those pieces
 | `window-close` | Windows that the host closed. No update of a window follows its close, so `idle_work` has the row, at the time of the close
 | `queue-visit` | Events and answers that the host took from the queue of turns or from a group of answers, or looked at there. An event that runs at once never waits and has none. An answer has two, however many wait with it. More for each answer when more wait means that something searches the queue for each
 | `request-bytes` | Bytes of the requests that the page sent to services and workers, without their handles. Roc encodes them on the main thread, so data that a worker could load for itself shows here. `request_work` has them for each request

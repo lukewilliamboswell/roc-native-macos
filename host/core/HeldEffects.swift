@@ -62,7 +62,7 @@ package final class HeldEffect {
 }
 
 package enum LiveEffects: CaseIterable {
-    case none, all, httpOnly, timeOnly, entropyOnly
+    case none, all, httpOnly, timeOnly, entropyOnly, tcpOnly
 
     func includes(_ kind: HeldEffect.Kind) -> Bool {
         switch (self, kind) {

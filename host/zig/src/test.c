@@ -41,10 +41,11 @@ _Noreturn void zl_host_fatal(const char *message, uint64_t length) {
 }
 
 static atomic_uint parked, resumed;
+static atomic_bool parked_for_peer;
 static _Atomic(void (*)(void)) as_it_parks;
 void zl_host_parked(void *context, uint8_t kind) {
     check(zl_current() == context, "context before a wait");
-    (void)kind;
+    if (kind == ZL_PARK_PEER) atomic_store(&parked_for_peer, true);
     void (*act)(void) = atomic_exchange(&as_it_parks, NULL);
     if (act != NULL) act();
     atomic_fetch_add(&parked, 1);
@@ -65,6 +66,21 @@ void zl_host_wait_ended(uint64_t handle, uint64_t ms) {
 zl_event *zl_host_stored_event(void) { return NULL; }
 zl_event *zl_host_read_next(void) { return NULL; }
 uint8_t zl_host_read_ended(void) { return zl_current() == NULL ? 254 : 0; }
+
+// A call of TcpHost. The peer does nothing at first, so the deadline ends that
+// wait. The second one finds a set event.
+static zl_event *peer_event;
+static unsigned tcp_steps;
+void zl_host_tcp_connect(RocList request) { check(request.length == 3, "the request reaches its host"); }
+void zl_host_tcp_read(uint64_t token, uint64_t max) { check(token == 7 && max == 9, "a read names its connection and size"); }
+void zl_host_tcp_write(uint64_t token, RocList bytes) { check(token == 7 && bytes.length == 3, "a write brings its bytes"); }
+zl_event *zl_host_tcp_next(uint64_t *wait_ms) {
+    if (zl_current() == NULL || tcp_steps == 3 || ++tcp_steps == 3) return NULL;
+    if (tcp_steps == 2) zl_event_set(peer_event);
+    *wait_ms = tcp_steps == 2 ? ZL_NO_DEADLINE : 20;
+    return peer_event;
+}
+RocList zl_host_tcp_answer(void) { return (RocList){ .length = zl_current() == NULL ? 254 : 5 }; }
 
 // The third offer of an update finds room, and the waits find a set event.
 static zl_event *room_event;
@@ -229,6 +245,15 @@ static uint8_t wait_on_a_held_clock(void *context) {
     check(zl_sleep(60000) == ZL_WAIT_DONE, "a sleep ends when the clock moves");
     atomic_store(&as_it_parks, ask_if_settled);
     check(zl_look_again(1, 0) == ZL_WAIT_DONE, "a look goes on");
+
+    // The clock stands still, and the peer's time runs.
+    peer_event = zl_event_new();
+    const RocList list = { .length = 3 };
+    const uint64_t start = milliseconds();
+    check(roc_wait_tcp_connect(list).length == 5 && tcp_steps == 3, "a call goes on until it has its answer");
+    check(milliseconds() - start >= 19 && atomic_load(&parked_for_peer), "a held clock changed the wait for a peer");
+    check(roc_wait_tcp_read(7, 9).length == 5 && roc_wait_tcp_write(7, list).length == 5, "a call answers");
+    zl_event_free(peer_event);
     return 0;
 }
 
@@ -285,6 +310,7 @@ static uint8_t race_setter(void *context) {
 
 static void waits(void) {
     check(roc_wait_sleep(1) == 254 && roc_wait_stored() == 254 && roc_wait_read() == 254, "the hosted functions refuse a caller outside a task");
+    check(roc_wait_tcp_connect((RocList){ .length = 3 }).length == 254, "a connection refuses a caller outside a task");
     check(roc_stream_emit((RocList){ .length = 3 }) == 254, "a stream's update refuses a caller outside a task");
     check(zl_start(4, 0) == 1, "start the runtime");
     zl_event *event = zl_event_new();
@@ -327,7 +353,7 @@ static void waits(void) {
     zl_event_free(race.pong);
 
     zl_hold(1);
-    handle = zl_spawn(wait_on_a_held_clock, NULL, NULL);
+    handle = zl_spawn(wait_on_a_held_clock, &tcp_steps, NULL);
     wait_for_completed(9);
     zl_drop(handle);
     zl_hold(0);

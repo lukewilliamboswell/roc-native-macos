@@ -45,6 +45,16 @@ Grants := [].{
 	sqlite : Grant
 	sqlite = GrantHost.sqlite
 
+	## Let `Tcp` reach these endpoints from a worker job. `Exact` names a host and
+	## a port, `AnyHostOn` a port on every host, and `AnyEndpoint` everything. Use
+	## the narrowest that serves. A host is a DNS name or an IP address, without a
+	## scheme or a wildcard. List at most 64. An empty list is valid and admits
+	## nothing. List `Grants.workers` too.
+	##
+	## A connection to any other endpoint fails before its name is looked up.
+	tcp : { endpoints : List([Exact(Str, U16), AnyHostOn(U16), AnyEndpoint]) } -> Grant
+	tcp = |{ endpoints }| GrantHost.tcp(endpoints)
+
 	## Why a configuration cannot be sealed. `entry` counts from 1.
 	Problem : GrantHost.Problem
 

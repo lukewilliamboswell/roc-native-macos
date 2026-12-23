@@ -34,6 +34,10 @@ grant stops the app with a message naming the grant.
 | `Grants.sqlite`
 | Permits <<sqlite,SQLite databases>> in worker jobs, so list `Grants.workers` too.
 Without this grant every open answers `NotGranted`.
+| `Grants.tcp({ endpoints: list })`
+| Permits <<tcp,TCP connections>> of worker jobs to the endpoints listed, so list
+`Grants.workers` too. An empty list admits none. Any other connect answers
+`NotGranted` before the host looks up a name.
 | `Grants.check(config)`
 | Pure validation returning `Ok({})` or `Err(problem)`. It runs no service.
 |===
@@ -53,6 +57,23 @@ non-digit. A final label that looks like a hexadecimal number, as in
 zeros. Shorthand and hexadecimal addresses, IPv6, wildcards, credentials,
 percent escapes, whitespace, non-ASCII bytes, paths (even `/`), queries
 and fragments are invalid in a declaration.
+
+=== TCP endpoints
+
+List at most 64 endpoints, and prefer the first form:
+
+* `Exact("imap.example.com", 993)` admits this host at this port.
+* `AnyHostOn(6379)` admits every host at this port, for an app whose user types the
+  name of a server.
+* `AnyEndpoint` admits every host and port.
+
+A host is a DNS name as in an HTTP origin, an IPv4 address or an IPv6 address,
+which can have brackets. Case, the last dot of a name and the ways to write an
+IPv6 address make no difference. An IPv4 address inside an IPv6 address and a
+zone such as `%en0` are invalid. `localhost` admits only `localhost`, not `127.0.0.1` or
+`::1`. A port is from 1 through 65535.
+
+=== Redirects
 
 A redirect within the same origin is followed up to the redirect limit.
 For another granted origin the app gets the 3xx response and can make a
@@ -665,6 +686,80 @@ own error carries it:
   the job has none for those in the request.
 * The answer has it twice (`Lost(Contract)`), or has more than 64 handles
   (`TooManyFiles`).
+
+[#tcp]
+== TCP
+
+`Tcp` talks to a server in a protocol other than HTTP, from a worker job. It needs
+`Grants.tcp` and `Grants.workers`. xref:connections.adoc#talk-over-tcp[Talk to a
+server over TCP] has the steps. The bytes are not encrypted, so send no secret to
+a server on another machine.
+
+[cols="2,3",options="header"]
+|===
+| Function | What it does
+
+| `Tcp.connect!({ host, port })`
+| Opens a connection. `connect_timeout` is `Ms(5_000)` unless you give another. It
+covers the lookup of the name and every address that is tried. `io_timeout` is the
+longest that a read waits, and that a write waits for the server to take more:
+`Ms(30_000)` or `Unlimited`. A long write that moves on does not time out.
+| `connection.read!(max)`
+| The next bytes, at most `max` and at most 1 MiB. It waits until there are some.
+| `connection.write!(bytes)`
+| Sends every byte. `Ok` says that macOS has them, not that the server read them.
+| `connection.chunks()`
+| What the server sends until it ends, as a `Stream` of at most 64 KiB at a time. A
+failure is the last item.
+| `connection.close!()`
+| Closes now. It also closes when its last copy is dropped and when the job ends.
+|===
+
+A server sends a stream of bytes and not messages. One read can give half of what
+a server wrote, or two answers at once.
+
+A job that waits for a server holds no worker. A connection that nobody reads
+holds the server back, and keeps less than 64 KiB in the app. Close it, and what
+`write!` sent still reaches the server. Only a job that is stopped cuts it off.
+
+The app can have 256 connections open, in one job or in several. The files and other
+handles of a job take from its 256 too. Open only a few to the same server, because
+macOS takes longer to open each further one. A connection stays in the job that opened it: a job that answers with one
+is `Lost(Contract)`. A page and a preparation get `WrongContext`.
+
+[cols="1,3",options="header"]
+|===
+| Error of `connect!` | Meaning
+
+| `NotGranted` | `Grants.tcp` does not list the host and port.
+| `InvalidEndpoint` | The host is no name or address, or the port is 0.
+| `NameNotFound` | No such name.
+| `Refused` | The machine is there, and nothing listens at the port.
+| `Unreachable` | This Mac has no way to the machine.
+| `LocalNetworkDenied` | macOS does not let the app use the local network, or the
+person has not answered yet.
+| `TimedOut` | `connect_timeout` passed.
+| `TooManyConnections({ limit })` | The app has as many as it may, or the job has no room for another handle.
+| `Unavailable(cause)` | Another failure, with macOS's number: `Posix(code)` or
+`Dns(code)`. `NoFixture` is a spec without `(live-effects tcp)`.
+|===
+
+[cols="1,3",options="header"]
+|===
+| Error of a read or write | Meaning
+
+| `Closed` | The server ended and you have read every byte, or the connection was
+closed here. A server that ended can still read what you write.
+| `Reset` | The server or the network cut the connection off.
+| `TimedOut` | `io_timeout` passed. Read again, and no byte is lost. A write that
+timed out or failed closes the connection, because nobody knows how much was sent.
+| `TooLarge({ limit })` | A read asked for more than 1 MiB.
+| `Unavailable(cause)` | Another failure, as above.
+|===
+
+The first connection to a machine on the local network makes macOS ask the person
+for permission. They can take longer than 5 seconds, so give such an address a longer
+`connect_timeout`. A connection to this Mac asks nothing.
 
 [#sqlite]
 == SQLite

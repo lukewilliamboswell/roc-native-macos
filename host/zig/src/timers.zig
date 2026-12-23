@@ -16,8 +16,9 @@ const again_ms = 10;
 
 /// A task waits for one deadline at a time, so it holds its own entries.
 pub const Entry = struct {
-    /// A `look` is a wait for what other work frees, such as a lock.
-    due_to: enum { wake, look, interrupt },
+    /// A `look` is a wait for what other work frees, such as a lock, and `peer` one
+    /// for something outside the app.
+    due_to: enum { wake, look, peer, interrupt },
     due: u64 = 0,
     /// Its place in the heap, plus one. Zero when it is not armed.
     place: usize = 0,
@@ -28,7 +29,7 @@ pub const Entry = struct {
 
     fn task(entry: *Entry) *Task {
         return switch (entry.due_to) {
-            .wake, .look => @fieldParentPtr("timer", entry),
+            .wake, .look, .peer => @fieldParentPtr("timer", entry),
             .interrupt => @fieldParentPtr("pursuit", entry),
         };
     }
@@ -130,6 +131,14 @@ pub fn armLook(task: *Task, ms: u64, tries: u64) void {
     add(&task.timer, after(ms));
 }
 
+/// End the task's wait for a peer after this time on the Mac's own clock.
+pub fn armPeer(task: *Task, ms: u64) void {
+    mutex.lock();
+    defer mutex.unlock();
+    task.timer.due_to = .peer;
+    add(&task.timer, after(ms));
+}
+
 /// The task is about to look again.
 pub fn looks(task: *Task) void {
     mutex.lock();
@@ -216,7 +225,7 @@ fn run() void {
         }
         const entry = others.first() orelse continue;
         if (entry.due > coro.now()) continue;
-        if (entry.due_to == .look) {
+        if (entry.due_to != .interrupt) {
             wake(entry);
             continue;
         }

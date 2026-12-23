@@ -185,7 +185,7 @@ The waiting draft comes first; clocks, handles, streams, Cmd, TCP and the media 
 | 193 | [Keep the latest update of a stream, and say how a stream stands](workers/06-latest-updates-and-stream-examples.md) | workers | M |  |
 | 196 | [Run an HTTP request as one task over a stream of transport events](host-refactor/16-http-request-as-a-task.md) | host-refactor | M |  |
 | 198 | [Run other programs from a worker task with `Cmd`](workers/08-run-programs-with-cmd.md) | workers | L | 3 |
-| 199 | [Open TCP and TLS connections from a worker job with `Tcp`](network/06-tcp.md) | network | L | 4 |
+| 199 | [Read lines and use TLS with `Tcp`](network/06-tcp.md) | network | L | 4 |
 | 214 | [Keep a TCP connection open between jobs](network/09-tcp-between-jobs.md) | network | S | 1 |
 | 201 | [Answer clocks, regional settings and a machine identifier with `System`](workers/07-system-facts-on-the-page.md) | workers | M | 1 |
 | 202 | [Stream PCM samples from a worker job to the audio output](media/04-pcm-stream-from-job.md) | media | L |  |

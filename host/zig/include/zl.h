@@ -110,6 +110,9 @@ void zl_event_free(zl_event *event);
 #define ZL_PARK_LOOK 2u
 // A wait for a piece of a file. The host decides when the task gives up its place.
 #define ZL_PARK_READ 3u
+// A wait for something outside the app, such as a server. No clock of the app's
+// ends it, and its deadline runs on the Mac's own time.
+#define ZL_PARK_PEER 4u
 void zl_host_parked(void *context, uint8_t kind);
 void zl_host_resumed(void *context, uint8_t kind);
 
@@ -130,6 +133,21 @@ zl_event *zl_host_read_next(void);
 // The range has ended. Returns zero, or 254 outside a job. It does not return
 // when a builder could not take the range: it unwinds the job's call.
 uint8_t zl_host_read_ended(void);
+
+// For a call of platform/TcpHost.roc by the running job. One of the first three
+// takes the arguments and begins the call. Then zl_host_tcp_next uses what has
+// come. It returns the event to wait for and for how many milliseconds, or NULL
+// when zl_host_tcp_answer has the answer.
+void zl_host_tcp_connect(RocList request);
+void zl_host_tcp_read(uint64_t token, uint64_t max);
+void zl_host_tcp_write(uint64_t token, RocList bytes);
+zl_event *zl_host_tcp_next(uint64_t *wait_ms);
+RocList zl_host_tcp_answer(void);
+
+// The hosted functions of platform/TcpHost.roc that wait.
+RocList roc_wait_tcp_connect(RocList request);
+RocList roc_wait_tcp_read(uint64_t token, uint64_t max);
+RocList roc_wait_tcp_write(uint64_t token, RocList bytes);
 
 // The hosted functions of platform/WaitHost.roc, which compiled Roc calls.
 uint8_t roc_wait_sleep(uint64_t ms);

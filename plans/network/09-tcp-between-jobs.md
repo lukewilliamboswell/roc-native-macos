@@ -3,12 +3,12 @@ title: Keep a TCP connection open between jobs
 area: network
 kind: feature
 size: S
-depends_on: ["Open TCP and TLS connections from a worker job with `Tcp`", "Move a handle between the page and a job", "Validate logs of real host runs against the Quint models"]
+depends_on: ["Read lines and use TLS with `Tcp`", "Move a handle between the page and a job", "Validate logs of real host runs against the Quint models"]
 needs_roc_signals_release: no
 touches: [platform/Tcp.roc, host/effects/Tcp.swift, host/core/TcpState.swift, host/workers/Workers.swift, host/tests/, models/tcp_connection.qnt, tests/star/tcp/, cli/Spec.roc, scripts/src/Spec.roc, tests/apps/tcp, docs/connections.adoc, docs/services.adoc, docs/specs.adoc, docs/architecture-services.adoc]
 ---
 
-A job can answer with the `Connection` it opened, the page can keep it in a cell, and a later job can take it and carry on the conversation. An app then pays for one TCP and TLS handshake across many requests, and can keep a session (a logged-in mail connection, a database protocol) alive between a person's actions. After "Open TCP and TLS connections from a worker job with `Tcp`" a connection lives in one job, and the handles issue it builds on refuses a handle that moves in a job's answer with a contract fault.
+A job can answer with the `Connection` it opened, the page can keep it in a cell, and a later job can take it and carry on the conversation. An app then pays for one TCP and TLS handshake across many requests, and can keep a session (a logged-in mail connection, a database protocol) alive between a person's actions. After "Read lines and use TLS with `Tcp`" a connection lives in one job, and the handles issue it builds on refuses a handle that moves in a job's answer with a contract fault.
 
 ## Proposed API
 

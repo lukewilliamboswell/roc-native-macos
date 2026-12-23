@@ -101,6 +101,16 @@ package protocol RocHostedFunctions {
     /// moves to Roc.
     static func hostedStored(_ arg0: RocList) -> UInt8
 
+    /// `TcpHost.boxed! : U64 => Box(U64)` (`roc_tcp_boxed`). A list argument is the
+    /// host's to release (`releaseBytes`); a list or box it returns
+    /// moves to Roc.
+    static func tcpHostBoxed(_ arg0: UInt64) -> UnsafeMutableRawPointer
+
+    /// `TcpHost.close! : U64 => U8` (`roc_tcp_close`). A list argument is the
+    /// host's to release (`releaseBytes`); a list or box it returns
+    /// moves to Roc.
+    static func tcpHostClose(_ arg0: UInt64) -> UInt8
+
 }
 
 @_cdecl("roc_job_clock_monotonic")
@@ -215,4 +225,16 @@ public func roc_task_store_export(_ arg0: UInt64, _ arg1: UInt64, _ arg2: UInt64
 public func roc_task_stored_export(_ arg0: RocList) -> UInt8 {
     guard let hosted = workerRuntimeHooks?.hosted else { fatal("`roc_task_stored` needs Grants.workers in the app's grants") }
     return hosted.hostedStored(arg0)
+}
+
+@_cdecl("roc_tcp_boxed")
+public func roc_tcp_boxed_export(_ arg0: UInt64) -> UnsafeMutableRawPointer {
+    guard let hosted = workerRuntimeHooks?.hosted else { fatal("`roc_tcp_boxed` needs Grants.workers in the app's grants") }
+    return hosted.tcpHostBoxed(arg0)
+}
+
+@_cdecl("roc_tcp_close")
+public func roc_tcp_close_export(_ arg0: UInt64) -> UInt8 {
+    guard let hosted = workerRuntimeHooks?.hosted else { fatal("`roc_tcp_close` needs Grants.workers in the app's grants") }
+    return hosted.tcpHostClose(arg0)
 }

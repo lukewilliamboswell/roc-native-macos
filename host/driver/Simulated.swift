@@ -93,20 +93,17 @@ extension Host {
             return .failed("\(step) can't count the requests, because the app asked for work before (hold-answers) and no step waited for it: put (await-work) before (hold-answers), or hold the answers before that work is asked for", nil)
         }
         guard row.indices.contains(number - 1) else {
-            let shown = row.prefix(20).enumerated().map { "\($0 + 1) \($1.held.name)" }.joined(separator: ", ")
-            let rest = row.count > 20 ? " and \(row.count - 20) more" : ""
-            let found = row.isEmpty ? "no open request that the hold covers" : "\(row.count) open request\(row.count == 1 ? "" : "s"): \(shown)\(rest)"
-            return .failed("\(step) found \(found)", nil)
+            return .failed("\(step) found \(HeldAnswerText.found(row.map(\.held.name)))", nil)
         }
         let (chosen, handler) = row[number - 1]
-        let deadline = HostClock.now() + 30_000_000_000
+        let began = HostClock.now()
         let gone = Performed.failed("\(step) waited for \(chosen.name), and the app cancelled it or its time ran out", nil)
-        let late = { Performed.failed("\(step) waited 30 s for \(chosen.name): \(handler.updatedJobSummary())", nil) }
+        let late = { Performed.failed("\(step) \(HeldAnswerText.late(for: chosen.name)): \(handler.updatedJobSummary())", nil) }
         while true {
             guard let state = handler.heldRequests()?.first(where: { $0.request.id == chosen.request.id })?.state else { return gone }
             if state == .ready { break }
             guard state != .waitsForClock else { return .failed("\(step) can't give \(chosen.name): \(Host.onlyClockIsLeftText)", nil) }
-            guard HostClock.now() < deadline else { return late() }
+            guard !HeldAnswerText.isLate(HostClock.now() - began) else { return late() }
             try? await ContinuousClock().sleep(for: .milliseconds(1))
             guard !Task.isCancelled else { return .next }
         }
@@ -188,5 +185,21 @@ extension Host {
             return nil
         }
         return .next
+    }
+}
+
+/// What `(await-work N)` says of the requests that it found.
+enum HeldAnswerText {
+    static let mostSeconds: UInt64 = 30
+    private static let mostNamed = 20
+
+    static func isLate(_ nanoseconds: UInt64) -> Bool { nanoseconds >= mostSeconds * 1_000_000_000 }
+    static func late(for name: String) -> String { "waited \(mostSeconds) s for \(name)" }
+
+    static func found(_ names: [String]) -> String {
+        guard !names.isEmpty else { return "no open request that the hold covers" }
+        let shown = names.prefix(mostNamed).enumerated().map { "\($0 + 1) \($1)" }.joined(separator: ", ")
+        let rest = names.count > mostNamed ? " and \(names.count - mostNamed) more" : ""
+        return "\(names.count) open request\(names.count == 1 ? "" : "s"): \(shown)\(rest)"
     }
 }

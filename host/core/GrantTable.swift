@@ -5,9 +5,10 @@ package enum Feature: Hashable, Sendable {
     case workers
     case audio
     case sqlite
+    case tcp
 
     /// The wire IDs start at 1 and follow this order.
-    static let allCases: [Feature] = [.http, .workers, .audio, .sqlite]
+    static let allCases: [Feature] = [.http, .workers, .audio, .sqlite, .tcp]
 
     init?(wireID: UInt8) {
         guard wireID >= 1, wireID <= Self.allCases.count else { return nil }
@@ -20,6 +21,7 @@ package enum Feature: Hashable, Sendable {
         case .workers: return "Grants.workers"
         case .audio: return "Grants.audio"
         case .sqlite: return "Grants.sqlite"
+        case .tcp: return "Grants.tcp"
         }
     }
 }
@@ -32,8 +34,9 @@ struct GrantProblem: Error, CustomStringConvertible {
 package struct GrantTable: Equatable, Sendable {
     private let features: [Feature]
     private let origins: [HttpOrigin]
+    private let endpoints: [TcpEndpoint]
 
-    package static let empty = GrantTable(features: [], origins: [])
+    package static let empty = GrantTable(features: [], origins: [], endpoints: [])
     private static let malformed = GrantProblem("the engine returned a malformed grant table")
 
     package func contains(_ feature: Feature) -> Bool { features.contains(feature) }
@@ -50,6 +53,18 @@ package struct GrantTable: Equatable, Sendable {
         guard let origin = HttpOrigin(url), origins.contains(origin) else { return false }
         guard let source else { return true }
         return HttpOrigin.authority(in: source) == origin
+    }
+
+    /// Whether a job may connect. `HostName` in the platform wrote the host as it
+    /// writes the grant's.
+    package func admits(host: String, port: UInt16) -> Bool {
+        endpoints.contains { endpoint in
+            switch endpoint {
+            case .exact(let granted, let number): granted == host && number == port
+            case .anyHost(let number): number == port
+            case .any: true
+            }
+        }
     }
 
     package enum RedirectDecision: Equatable {
@@ -81,6 +96,7 @@ package struct GrantTable: Equatable, Sendable {
         guard count <= Feature.allCases.count else { throw malformed }
         var features: [Feature] = []
         var origins: [HttpOrigin] = []
+        var endpoints: [TcpEndpoint] = []
         var previous: UInt8 = 0
         for _ in 0..<count {
             let id = try input.byte()
@@ -90,10 +106,11 @@ package struct GrantTable: Equatable, Sendable {
             let length = try input.length()
             var body = GrantReader(bytes: try input.take(length))
             if feature == .http { origins = try body.httpOrigins() }
+            if feature == .tcp { endpoints = try body.tcpEndpoints() }
             guard body.bytes.isEmpty else { throw malformed }
         }
         guard input.bytes.isEmpty else { throw malformed }
-        return GrantTable(features: features, origins: origins)
+        return GrantTable(features: features, origins: origins, endpoints: endpoints)
     }
 
     private struct GrantReader {
@@ -118,6 +135,23 @@ package struct GrantTable: Equatable, Sendable {
             return number
         }
 
+        mutating func tcpEndpoints() throws -> [TcpEndpoint] {
+            let count = try length()
+            guard count <= 64 else { throw malformed }
+            return try (0..<count).map { _ in
+                let form = try byte(), hostLength = try length()
+                guard hostLength <= 253 else { throw malformed }
+                let host = String(decoding: try take(hostLength), as: UTF8.self)
+                let port = UInt16(try byte()) | UInt16(try byte()) << 8
+                switch form {
+                case 0 where port != 0 && (host.utf8.contains(UInt8(ascii: ":")) || HttpOrigin.canonicalHost(host) == host): return .exact(host, port)
+                case 1 where port != 0 && host.isEmpty: return .anyHost(port)
+                case 2 where port == 0 && host.isEmpty: return .any
+                default: throw malformed
+                }
+            }
+        }
+
         mutating func httpOrigins() throws -> [HttpOrigin] {
             let count = try length()
             guard count <= 64 else { throw malformed }
@@ -138,6 +172,10 @@ package struct GrantTable: Equatable, Sendable {
             return origins
         }
     }
+}
+
+private enum TcpEndpoint: Equatable, Sendable {
+    case exact(String, UInt16), anyHost(UInt16), any
 }
 
 private struct HttpOrigin: Equatable, Sendable {

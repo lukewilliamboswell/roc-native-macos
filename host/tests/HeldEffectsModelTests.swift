@@ -76,6 +76,7 @@ enum HeldEffectsModelTests {
             case .all: "All"
             case .entropyOnly: "EntropyOnly"
             case .httpOnly: "HttpOnly"
+            case .tcpOnly: "TcpOnly"
             case .timeOnly: "TimeOnly"
             }
         }

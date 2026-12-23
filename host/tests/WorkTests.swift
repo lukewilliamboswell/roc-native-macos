@@ -114,7 +114,7 @@ enum WorkTests {
         Case("WorkTests.judgesEveryCounter") {
             let exempt: Set<WorkOp> = [.rocTurn, .commandBytes, .layoutPass, .textLayout, .displayForced, .analysisWake, .textDraw, .inputIgnored,
                                        .fileOpen, .fileRead, .fileReadBytes, .updateSent, .updateGiven, .updateWait, .mainWake, .wakeWithoutTurn, .windowClose, .queueVisit, .readersTested, .pictureDecode, .requestBytes, .shortcutVisit, .rowHeight,
-                                       .databaseStep, .databasePrepare, .databaseRow]
+                                       .databaseStep, .databasePrepare, .databaseRow, .tcpReceive, .tcpReceiveBytes, .tcpSend, .tcpSendBytes]
             var seed: UInt64 = 0x51ac
             for index in 0..<2048 {
                 seed = seed &* 6364136223846793005 &+ 1

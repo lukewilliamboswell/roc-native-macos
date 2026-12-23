@@ -11,6 +11,14 @@ import Synchronization
 enum StreamTests {
     static let cases: [Case] = [
         Case("StreamTests.everyUpdateInOrder", everyUpdateInOrder),
+        Case("StreamTests.heldAnswerMessages") {
+            try check(!HeldAnswerText.isLate(29_999_999_999) && HeldAnswerText.isLate(30_000_000_000), "The wait ends after 30 s.")
+            try check(HeldAnswerText.late(for: "count") == "waited 30 s for count", "The late message is another.")
+            try check(HeldAnswerText.found([]) == "no open request that the hold covers" && HeldAnswerText.found(["a"]) == "1 open request: 1 a", "A short list is wrong.")
+            let twenty = (1...20).map { "\($0) a" }.joined(separator: ", ")
+            try check(HeldAnswerText.found(Array(repeating: "a", count: 20)) == "20 open requests: \(twenty)", "Twenty are all named.")
+            try check(HeldAnswerText.found(Array(repeating: "a", count: 23)) == "23 open requests: \(twenty) and 3 more", "The rest is not counted.")
+        },
         Case("StreamTests.busyPageMakesTheJobWait", sanitizerSkip: .signalHandlerLongJump, busyPageMakesTheJobWait),
         Case("StreamTests.timeoutGivesWhatWasSent", sanitizerSkip: .signalHandlerLongJump, timeoutGivesWhatWasSent),
         Case("StreamTests.aSavingJobEndsWithoutAPage", aSavingJobEndsWithoutAPage),

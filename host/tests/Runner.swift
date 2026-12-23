@@ -138,7 +138,7 @@ enum Runner {
         roc_test_engine_reset()
         // A spec holds the clock of all worker jobs for as long as its app runs.
         zl_hold(0)
-        // And it gives jobs a clock and a seed, which an app keeps.
+        // And it gives jobs a clock and a seed, and takes their network, all of which an app keeps.
         JobTimes.giveNothing()
         // An event that the last case posted and nothing took would reach this one.
         NSApp?.discardEvents(matching: .any, before: nil)

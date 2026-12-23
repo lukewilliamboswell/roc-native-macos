@@ -6,6 +6,7 @@ import pf.Files
 import pf.Grants
 import pf.Sqlite
 import pf.System
+import pf.Tcp
 import pf.Ui
 import pf.Worker
 
@@ -27,9 +28,9 @@ main = Engine.program_store(
 		}
 	},
 	|boot| view(Bench.from_boot(boot)),
-).with_workers([cache.registration([churn.registration()]), echo.registration(), feed.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), read_whole.registration(), read_chunks.registration(), make_files.registration(), read_clocks.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration(), ask_book.registration(), named_people.registration([page_of_people.registration()])])
+).with_workers([cache.registration([churn.registration()]), echo.registration(), feed.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), read_whole.registration(), read_chunks.registration(), make_files.registration(), read_clocks.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration(), ask_book.registration(), named_people.registration([page_of_people.registration()]), talk.registration()])
 
-grants = Grants.use([Grants.workers, Grants.sqlite])
+grants = Grants.use([Grants.workers, Grants.sqlite, Grants.tcp({ endpoints: [Exact("127.0.0.1", 47_017)] })])
 
 store = Engine.store(
 	Stress,
@@ -177,6 +178,7 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	Clocks => clocks(size)
 	Database(grows) => database(grows, size)
 	DatabaseBook => database_book(size)
+	Tcp(way) => connections(way, size)
 	Tags => Ui.vstack(
 		{ spacing: 4 },
 		[
@@ -963,6 +965,87 @@ make_files = Worker.task({
 
 return_files : Worker.Task(List(File), List(File), [Unwritable])
 return_files = Worker.task({ name: "bench/app/return-files", run!: |files| Ok(files) })
+
+# ------------------------------------------------------------- connections
+
+## "Open" starts the jobs that talk to the server of the checks
+## (tests/tool/tcp_server.zig). A wait has a job for each connection, and one that
+## only computes beside them.
+connections : Bench.TcpWay, U64 -> Elem(Engine.StoreRoot(_))
+connections = |way, size| {
+	jobs_wanted = if (way == Waiting) size else 1
+	Ui.vstack(
+		{ spacing: 4 },
+		[
+			Ui.text(cells.page.round.signal().map2(cells.page.text.signal(), |count, problem| if (!problem.is_empty()) problem else if (count == jobs_wanted) "All answered" else "Not all answered"), {}),
+			Engine.watch_latest(
+				cells.page.open.signal(),
+				|open| if (!open) [] else (0.U64).until(jobs_wanted).map(|_| talk.ask({ way, size })).collect(),
+				Engine.react(
+					|_, answer| match answer {
+						Ok(_) => [cells.page.round.update(|count| count + 1)]
+						Err(problem) => [cells.page.text.set(Str.inspect(problem))]
+					},
+				),
+			),
+			Engine.watch_latest(cells.page.open.signal(), |open| if (open and way == Waiting) [echo.ask(1)] else [], Engine.react(|_, _| [])),
+		],
+	)
+}
+
+TcpProblem : [Connect(Tcp.ConnectError), Talk(Tcp.IoError)]
+
+## The answer is how many bytes the job read.
+talk : Worker.Task({ way : Bench.TcpWay, size : U64 }, U64, TcpProblem)
+talk = Worker.task({
+	name: "bench/app/talk",
+	run!: |{ way, size }| match way {
+		Reading => {
+			# A piece goes in one packet of the loopback network, so it comes in one receive.
+			connection = connected!("pieces ${size.to_str()} 16000")?
+			var $read = 0.U64
+			for! chunk in connection.chunks() {
+				$read = $read + (chunk ? |problem| Talk(problem)).len()
+				if $read % 16_000 == 0 or $read == size {
+					connection.write!(['.']) ? |problem| Talk(problem)
+				}
+			}
+			Ok($read)
+		}
+		Writing => {
+			connection = connected!("sink ${size.to_str()}")?
+			connection.write!(List.repeat('.', size)) ? |problem| Talk(problem)
+			Ok((connection.read!(1) ? |problem| Talk(problem)).len())
+		}
+		Waiting => {
+			connection = connected!("gather ${size.to_str()}")?
+			Ok((connection.read!(1) ? |problem| Talk(problem)).len())
+		}
+		Full => {
+			var $open = List.with_capacity(size)
+			for _ in (0.U64).until(size) {
+				connection = connected!("flood ${size.to_str()}")?
+				_ = connection.read!(1) ? |problem| Talk(problem)
+				$open = $open.append(connection)
+			}
+			# It answers when no flood can send more.
+			sent = connected!("sent ${size.to_str()}")?
+			_ = sent.read!(32) ? |problem| Talk(problem)
+			var $read = 0.U64
+			for connection in $open {
+				$read = $read + (connection.read!(1) ? |problem| Talk(problem)).len()
+			}
+			Ok($read)
+		}
+	},
+})
+
+connected! : Str => Try(Tcp.Connection, TcpProblem)
+connected! = |line| {
+	connection = Tcp.connect!({ host: "127.0.0.1", port: 47_017 }) ? |problem| Connect(problem)
+	connection.write!("${line}\n".to_utf8()) ? |problem| Talk(problem)
+	Ok(connection)
+}
 
 # --------------------------------------------------------------- databases
 

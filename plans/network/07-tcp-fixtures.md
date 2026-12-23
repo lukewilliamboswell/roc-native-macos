@@ -3,12 +3,12 @@ title: Replay TCP connections from fixtures in specs
 area: network
 kind: tooling
 size: M
-depends_on: ["Open TCP and TLS connections from a worker job with `Tcp`", "Simulate programs in a spec with process fixtures"]
+depends_on: ["Read lines and use TLS with `Tcp`", "Simulate programs in a spec with process fixtures"]
 needs_roc_signals_release: no
 touches: [cli/Fixture.roc, cli/MacOS.roc, cli/Spec.roc, cli/SpecRun.roc, scripts/src/Spec.roc, scripts/src/SpecRun.roc, platform/Tcp.roc, host/effects/Tcp.swift, host/core/TcpState.swift, host/driver/Spec.swift, host/driver/Simulated.swift, host/tests/, models/tcp_connection.qnt, tests/star/fixture/, tests/apps/tcp, docs/specs.adoc, docs/test.adoc, docs/tool.adoc, docs/services.adoc, docs/architecture-services.adoc]
 ---
 
-An app that talks TCP can be tested in the gate without a server. A spec names a fixture file for an endpoint, and the fixture says how the connect goes, what the server sends, what it expects the app to write and how the connection ends. After "Open TCP and TLS connections from a worker job with `Tcp`" a granted connect in a spec can only answer `Unavailable(NoFixture)`, so a spec covers the denial and nothing after it. Previously a spec held HTTP requests, timers and intervals and no other effect (`host/driver/Simulated.swift`).
+An app that talks TCP can be tested in the gate without a server. A spec names a fixture file for an endpoint, and the fixture says how the connect goes, what the server sends, what it expects the app to write and how the connection ends. After "Read lines and use TLS with `Tcp`" a granted connect in a spec can only answer `Unavailable(NoFixture)`, so a spec covers the denial and nothing after it. Previously a spec held HTTP requests, timers and intervals and no other effect (`host/driver/Simulated.swift`).
 
 ## Proposed API
 
@@ -55,7 +55,7 @@ Each `connection` block serves the next connect to that endpoint, in order.
 
 `Tcp.Cause` gains two tags beside `NoFixture`: `FixtureExhausted`, for a connect with no block left or a read with nothing left to send, and `FixtureMismatch`, for a write that differs from the `recv` line or a `tls` line that does not fit the call. Windows reports these as `Unavailable` with the codes 160 to 163 (`roc-native-windows/host/crates/host-spec-io/src/codes.rs`), and its `unavailable CODE` takes one Win32 number where this one names the source.
 
-`(live-effects tcp)` stays as "Open TCP and TLS connections from a worker job with `Tcp`" added it. `roc macos.roc record-fixtures`, from the process fixtures issue, also records the connections to the endpoints a spec's `tcp-fixture` forms name.
+`(live-effects tcp)` stays as "Read lines and use TLS with `Tcp`" added it. `roc macos.roc record-fixtures`, from the process fixtures issue, also records the connections to the endpoints a spec's `tcp-fixture` forms name.
 
 ## Host work
 

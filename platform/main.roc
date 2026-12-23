@@ -8,7 +8,7 @@ platform ""
 		[Store : st] for grants : Grants.Config,
 		main : Engine.Program(Store)
 	}
-	exposes [App, Audio, Engine, Files, Grants, Layout, Sqlite, System, SystemFacts, Ui, Wire, Worker]
+	exposes [App, Audio, Engine, Files, Grants, Layout, Sqlite, System, SystemFacts, Tcp, Ui, Wire, Worker]
 	packages { engine: "../../wt-signals-cdc3504b/engine/main.roc", time: "https://github.com/lukewilliamboswell/roc-time/releases/download/0.6.1/roc-time-BXJSgpnY5WHHL3ww6LnqE4M8K3uYU8p9G5bvvn2pdQAb.tar.zst" }
 	provides {
 		"roc_engine_ask": ask_for_host!,
@@ -30,6 +30,7 @@ platform ""
 		"roc_grant_register_audio": Hosted.register_audio!,
 		"roc_grant_register_http": Hosted.register_http!,
 		"roc_grant_register_sqlite": Hosted.register_sqlite!,
+		"roc_grant_register_tcp": Hosted.register_tcp!,
 		"roc_grant_register_workers": Hosted.register_workers!,
 		"roc_job_clock_monotonic": JobInputHost.clock_monotonic!,
 		"roc_job_clock_now": JobInputHost.clock_now!,
@@ -51,10 +52,15 @@ platform ""
 		"roc_task_size": Hosted.size!,
 		"roc_task_store": Hosted.store!,
 		"roc_task_stored": Hosted.stored!,
+		"roc_tcp_boxed": TcpHost.boxed!,
+		"roc_tcp_close": TcpHost.close!,
 		"roc_wait_look_again": WaitHost.look_again!,
 		"roc_wait_read": WaitHost.read!,
 		"roc_wait_sleep": WaitHost.sleep!,
 		"roc_wait_stored": WaitHost.stored!,
+		"roc_wait_tcp_connect": TcpHost.connect!,
+		"roc_wait_tcp_read": TcpHost.read!,
+		"roc_wait_tcp_write": TcpHost.write!,
 	}
 	targets: {
 		inputs_dir: "targets/",
@@ -80,6 +86,8 @@ import SqliteHost
 import StreamHost
 import System
 import SystemFacts
+import Tcp
+import TcpHost
 import Ui
 import WaitHost
 import Wire

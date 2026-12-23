@@ -18,6 +18,8 @@ enum ReplayModels {
         KeyFocusModelTests.model: .replay(KeyFocusModelTests.replay),
         MediaQueriesModelTests.model: .replay(MediaQueriesModelTests.replay),
         PendingModelTests.model: .replay(PendingModelTests.replay),
+        TcpConnectionModelTests.model: .replay(TcpConnectionModelTests.replay),
+        TcpPolicyModelTests.model: .replay(TcpPolicyModelTests.replay),
         TurnQueueModelTests.model: .replay(TurnQueueModelTests.replay),
         WorkerPoolModelTests.model: .replay(WorkerPoolModelTests.replay),
     ]

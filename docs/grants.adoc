@@ -34,6 +34,10 @@ grants entry 1, Grants.http, cannot be sealed: "https://example.com/" is not an 
   fixture to check this behavior and the next permitted request.
 . If your app declares background tasks, plays sound or opens a database, add
   `Grants.workers`, `Grants.audio` or `Grants.sqlite` to the same `Grants.use` list.
+  For a server that speaks another protocol than HTTP, add `Grants.tcp` with its host
+  and port, `Exact("imap.example.com", 993)`. Admit every host at a port with
+  `AnyHostOn(993)` only when the person types the name of the server, and avoid
+  `AnyEndpoint`.
   Restart the app after changing the list.
 
 See xref:services.adoc#grants[Grants] for the rules and

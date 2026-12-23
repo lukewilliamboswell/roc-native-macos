@@ -39,6 +39,10 @@ against `WorkerSchedule`. Its worker threads exist in the model only. Run
 `sqlite_db` replays streams of rows, writes and transactions against the system's
 SQLite. Run `blueprint run test-models -- sqlite_db`.
 
+`tcp_connection` replays reads, writes, timeouts and ends against `TcpState`, and
+`tcp_policy` replays connects against the sealed grants. Run
+`blueprint run test-models -- tcp_connection tcp_policy`.
+
 Validate a complete host capture with `blueprint run test-models -- validate CAPTURE.db`.
 For manual investigation of a state-only trace, first save its states and use
 `quint run` with the model's nondeterministic `step` and a monitor that advances

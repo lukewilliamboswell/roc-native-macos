@@ -8,6 +8,7 @@ let workerHandleCapacity = 256
 
 package enum HandleKind: UInt8, CaseIterable {
     case file = 1
+    case connection = 24
     case database = 84
     case rows = 87
     case kept = 88
@@ -15,6 +16,7 @@ package enum HandleKind: UInt8, CaseIterable {
     package var name: String {
         switch self {
         case .file: return "file"
+        case .connection: return "connection"
         case .database: return "database"
         case .rows: return "rows"
         case .kept: return "kept"
@@ -44,7 +46,7 @@ package enum HandleKind: UInt8, CaseIterable {
         switch self {
         case .file, .kept: return .copies
         case .database: return .moves
-        case .rows: return .stays
+        case .rows, .connection: return .stays
         }
     }
 
@@ -60,6 +62,7 @@ package enum HandleKind: UInt8, CaseIterable {
     fileprivate var count: HandleCount {
         switch self {
         case .file: return HandleCount.file
+        case .connection: return HandleCount.connection
         case .database: return HandleCount.database
         case .rows: return HandleCount.rows
         case .kept: return HandleCount.kept
@@ -78,20 +81,24 @@ package struct HandleLimits: Sendable {
     let databases: Int
     let rows: Int
     let kept: Int
+    let connections: Int
     /// The most that all tables can hold together.
     let databasesInApp: Int
+    /// What each costs is in docs/architecture-services.adoc ("TCP connections").
+    let connectionsInApp = 256
 
     /// One number for the page and each job, because they share the databases.
     private static let sharedDatabases = 16
 
     /// The rows of a statement stay in the job that reads them. A request says how
     /// many inputs the page may keep, and a job has none.
-    package static let page = HandleLimits(capacity: pageHandleCapacity, databases: 16, rows: 0, kept: pageHandleCapacity, databasesInApp: sharedDatabases)
-    package static let job = HandleLimits(capacity: workerHandleCapacity, databases: 4, rows: 16, kept: 0, databasesInApp: sharedDatabases)
+    package static let page = HandleLimits(capacity: pageHandleCapacity, databases: 16, rows: 0, kept: pageHandleCapacity, connections: 0, databasesInApp: sharedDatabases)
+    package static let job = HandleLimits(capacity: workerHandleCapacity, databases: 4, rows: 16, kept: 0, connections: workerHandleCapacity, databasesInApp: sharedDatabases)
 
     func inTable(_ kind: HandleKind) -> Int {
         switch kind {
         case .file: return capacity
+        case .connection: return connections
         case .database: return databases
         case .rows: return rows
         case .kept: return kept
@@ -102,6 +109,7 @@ package struct HandleLimits: Sendable {
         switch kind {
         case .file, .rows, .kept: return .max
         case .database: return databasesInApp
+        case .connection: return connectionsInApp
         }
     }
 }
@@ -110,7 +118,7 @@ package struct HandleLimits: Sendable {
 private final class HandleCount: Sendable {
     let open = Atomic<Int>(0), closing = Atomic<Int>(0), closed = Atomic<Int>(0)
 
-    static let file = HandleCount(), database = HandleCount(), rows = HandleCount(), kept = HandleCount()
+    static let file = HandleCount(), database = HandleCount(), rows = HandleCount(), kept = HandleCount(), connection = HandleCount()
 
     /// Count one more, unless `limit` are open.
     func take(limit: Int) -> Bool {

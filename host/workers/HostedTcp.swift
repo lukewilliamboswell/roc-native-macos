@@ -1,0 +1,266 @@
+import HostCore
+import RocABI
+import RocHost
+import class RocHost.Host
+import Synchronization
+
+@_cdecl("roc_grant_register_tcp")
+nonisolated func rocGrantRegisterTcp() -> UInt8 {
+    Grants.register(.tcp, teardownOrder: 6) { TcpService(grants: $0.grants) }
+}
+
+/// The page opens no connection, so this has no request. It keeps the grants
+/// where a job reads them.
+@MainActor
+final class TcpService: ServiceHandler {
+    let kinds: [UInt16] = []
+
+    nonisolated static let grants = Mutex(GrantTable.empty)
+
+    init(grants: GrantTable) { Self.grants.withLock { $0 = grants } }
+}
+
+/// The status bytes that `platform/Tcp.roc` reads (docs/wire-numbers.adoc).
+private enum TcpAnswer {
+    static let wrongContext: [UInt8] = [254], notGranted: [UInt8] = [253], closed: [UInt8] = [48]
+    static let invalidEndpoint: [UInt8] = [70]
+
+    static func number(_ status: UInt8, _ value: Int) -> [UInt8] {
+        var bytes = [status]
+        Wire.putU64(&bytes, UInt64(value))
+        return bytes
+    }
+
+    static func unavailable(_ status: UInt8, _ cause: TcpCause) -> [UInt8] {
+        let (source, code): (UInt8, Int32) = switch cause {
+        case .noFixture: (0, 0)
+        case .posix(let code): (1, code)
+        case .dns(let code): (2, code)
+        }
+        var bytes = [status, source]
+        Wire.putU32(&bytes, UInt32(bitPattern: code))
+        return bytes
+    }
+
+    static func refused(_ refusal: TcpRefusal) -> [UInt8] {
+        switch refusal {
+        case .nameNotFound: [64]
+        case .refused: [65]
+        case .unreachable: [66]
+        case .timedOut: [67]
+        case .localNetworkDenied: [71]
+        case .unavailable(let cause): unavailable(69, cause)
+        }
+    }
+
+    static func ended(_ end: TcpEnd) -> [UInt8] {
+        switch end {
+        case .closed: [72]
+        case .reset: [74]
+        case .timedOut: [75]
+        case .unavailable(let cause): unavailable(77, cause)
+        }
+    }
+}
+
+/// A call of `TcpHost` that waits, from its start to its answer. The worker keeps
+/// it, and a job that is stopped leaves it there. Only the job's coroutine uses it.
+private final class TcpCall {
+    private enum Doing {
+        case connect(TcpConnection, UnsafeMutableRawPointer)
+        case read(TcpConnection, UInt64, most: Int)
+        case write(TcpConnection, UInt64, RocList, sent: Int)
+        case answered([UInt8])
+        case received(TcpConnection.Bytes)
+    }
+
+    private var doing: Doing
+    private let patience: UInt64?
+    private var deadline: UInt64?
+
+    private init(_ doing: Doing, patience: UInt64? = nil) {
+        self.doing = doing
+        self.patience = patience
+        deadline = patience.map { HostClock.now() + $0 }
+    }
+
+    /// `port:u16 connect_ms:u32 has_io_timeout:u8 io_ms:u32 host:str`
+    static func connect(_ request: [UInt8], in table: HandleTable) -> TcpCall {
+        var input = Reader(request)
+        let port = input.u16(), connectMs = input.u32(), hasPatience = input.u8() == 1, ioMs = input.u32(), host = input.str()
+        guard port != 0, !host.isEmpty else { return TcpCall(.answered(TcpAnswer.invalidEndpoint)) }
+        guard TcpService.grants.withLock({ $0.admits(host: host, port: port) }) else { return TcpCall(.answered(TcpAnswer.notGranted)) }
+        guard !JobNetwork.isAbsent.load(ordering: .relaxed) else { return TcpCall(.answered(TcpAnswer.unavailable(69, .noFixture))) }
+        // The slot comes first, so a refused connect looks up nothing.
+        let connection = TcpConnection(host: host, port: port, patience: hasPatience ? UInt64(ioMs) * 1_000_000 : nil)
+        guard let box = table.mint(connection, as: .connection) else {
+            let kind = HandleKind.connection, isAppFull = kind.open >= kind.perApp
+            return TcpCall(.answered(TcpAnswer.number(68, isAppFull ? kind.perApp : table.liveCount(of: kind))))
+        }
+        connection.start()
+        return TcpCall(.connect(connection, box), patience: UInt64(connectMs) * 1_000_000)
+    }
+
+    /// `connection` is pinned until the answer, or nil when it went away.
+    static func read(_ connection: TcpConnection?, _ token: UInt64, most: UInt64, in table: HandleTable) -> TcpCall {
+        guard let connection else { return TcpCall(.answered(TcpAnswer.closed)) }
+        guard most <= UInt64(TcpState.mostRead) else {
+            table.unpin(token, as: .connection)
+            return TcpCall(.answered(TcpAnswer.number(76, TcpState.mostRead)))
+        }
+        return TcpCall(.read(connection, token, most: Int(most)), patience: connection.patience)
+    }
+
+    static func write(_ connection: TcpConnection?, _ token: UInt64, _ bytes: RocList) -> TcpCall {
+        guard let connection else {
+            bytes.releaseBytes()
+            return TcpCall(.answered(TcpAnswer.closed))
+        }
+        return TcpCall(.write(connection, token, bytes, sent: 0), patience: connection.patience)
+    }
+
+    /// The event to wait for, or nil once there is an answer.
+    func next(in table: HandleTable, counting work: RequestWork?) -> OpaquePointer? {
+        let isLate = deadline.map { HostClock.now() >= $0 } ?? false
+        switch doing {
+        case .connect(let connection, let box):
+            switch connection.opened(isLate: isLate) {
+            case .wait(let event): return event
+            case .open: doing = .answered(TcpAnswer.number(0, Int(truncatingIfNeeded: RocBoxU64.value(of: box))))
+            case .failed(let refusal):
+                table.releaseUnsent(box)
+                doing = .answered(TcpAnswer.refused(refusal))
+            }
+        case .read(let connection, let token, let most):
+            if most == 0 {
+                doing = .answered([0])
+            } else {
+                switch connection.read(most: most, counting: work) {
+                case .wait(let event):
+                    guard isLate else { return event }
+                    doing = .answered(TcpAnswer.ended(.timedOut))
+                case .end(let end): doing = .answered(TcpAnswer.ended(end))
+                case .bytes(let bytes):
+                    work?.count(.tcpReceiveBytes, by: bytes.count)
+                    doing = .received(bytes)
+                }
+            }
+            table.unpin(token, as: .connection)
+        case .write(let connection, let token, let bytes, var sent):
+            let end: TcpEnd?, before = sent
+            switch connection.write(UnsafeRawBufferPointer(start: bytes.elements, count: bytes.length), sent: &sent, counting: work) {
+            case .wait(let event):
+                // macOS took a piece, so the write moves on.
+                if sent > before { deadline = patience.map { HostClock.now() + $0 } }
+                guard isLate, sent == before else {
+                    doing = .write(connection, token, bytes, sent: sent)
+                    return event
+                }
+                end = .timedOut
+            case .end(let reason): end = reason
+            case .all: end = nil
+            }
+            table.unpin(token, as: .connection)
+            bytes.releaseBytes()
+            doing = .answered(end.map(TcpAnswer.ended) ?? [0])
+            if end != nil {
+                connection.cut()
+                table.close(token)
+            }
+        case .answered, .received: break
+        }
+        return nil
+    }
+
+    /// How long the wait can last from now.
+    var milliseconds: UInt64 {
+        guard let deadline else { return UInt64(ZL_NO_DEADLINE) }
+        return HostClock.elapsed(from: HostClock.now(), to: deadline) / 1_000_000 + 1
+    }
+
+    func answer(in context: UnsafeMutablePointer<WorkerContext>) -> RocList {
+        switch doing {
+        case .answered(let bytes): return context.list(bytes)
+        case .received(let bytes):
+            return context.list(count: 1 + bytes.count) { target in
+                target[0] = 0
+                bytes.copy(to: UnsafeMutableRawBufferPointer(rebasing: target[1...]))
+            }
+        default: fatal("a TCP call was asked for an answer that it does not have")
+        }
+    }
+}
+
+// The worker runtime asks for these between its waits (host/zig/src/tcp.zig).
+// Each returns before the coroutine lets its thread go.
+
+@_cdecl("zl_host_tcp_connect")
+public func tcpConnects(_ request: RocList) {
+    guard let context = WorkerContext.task() else { return request.releaseBytes() }
+    _ = WorkerContext.job("Tcp.connect!")
+    let bytes = request.bytes
+    request.releaseBytes()
+    let thread = context.pointee.thread
+    thread.call = TcpCall.connect(bytes, in: thread.table)
+}
+
+@_cdecl("zl_host_tcp_read")
+public func tcpReads(_ token: UInt64, _ most: UInt64) {
+    guard let context = WorkerContext.task() else { return }
+    let (_, resource) = WorkerContext.job("Tcp.read!", uses: token, as: .connection)
+    let thread = context.pointee.thread
+    thread.call = TcpCall.read(resource as? TcpConnection, token, most: most, in: thread.table)
+}
+
+@_cdecl("zl_host_tcp_write")
+public func tcpWrites(_ token: UInt64, _ bytes: RocList) {
+    guard let context = WorkerContext.task() else { return bytes.releaseBytes() }
+    let (_, resource) = WorkerContext.job("Tcp.write!", uses: token, as: .connection)
+    context.pointee.thread.call = TcpCall.write(resource as? TcpConnection, token, bytes)
+}
+
+@_cdecl("zl_host_tcp_next")
+public func tcpNext(_ milliseconds: UnsafeMutablePointer<UInt64>?) -> OpaquePointer? {
+    guard let context = WorkerContext.task(), let call = context.pointee.thread.call as? TcpCall else { return nil }
+    let thread = context.pointee.thread
+    guard let event = call.next(in: thread.table, counting: thread.files.work) else { return nil }
+    milliseconds?.pointee = call.milliseconds
+    return event
+}
+
+@_cdecl("zl_host_tcp_answer")
+public func tcpAnswer() -> RocList {
+    guard let context = WorkerContext.task(), let call = context.pointee.thread.call as? TcpCall else {
+        return WorkerContext.answer(TcpAnswer.wrongContext)
+    }
+    context.pointee.thread.call = nil
+    return call.answer(in: context)
+}
+
+extension RocHosted {
+    static func tcpHostBoxed(_ token: UInt64) -> UnsafeMutableRawPointer {
+        let context = WorkerContext.job("Tcp.connect!")
+        if let box = context.pointee.thread.table.box(token, as: .connection) { return box }
+        context.fault(.contract, "contract: a connection that Tcp opened has no box")
+    }
+
+    static func tcpHostClose(_ token: UInt64) -> UInt8 {
+        guard let context = WorkerContext.task() else { return 254 }
+        let (_, resource) = WorkerContext.job("Tcp.close!", uses: token, as: .connection)
+        guard resource != nil else { return 48 }
+        let table = context.pointee.thread.table
+        table.unpin(token, as: .connection)
+        table.close(token)
+        return 0
+    }
+}
+
+// Swift checks each exported function's C type against its declaration in
+// zl.h when this file also uses that declaration. Never call this function.
+private func checkTcpSignatures() {
+    zl_host_tcp_connect(RocList())
+    zl_host_tcp_read(0, 0)
+    zl_host_tcp_write(0, RocList())
+    _ = zl_host_tcp_next(nil)
+    _ = zl_host_tcp_answer()
+}

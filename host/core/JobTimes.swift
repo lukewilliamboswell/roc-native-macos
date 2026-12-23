@@ -37,13 +37,14 @@ package enum JobTimes {
         seedGiven.store(true, ordering: .releasing)
     }
 
-    /// Jobs read the system's clocks and generator again.
+    /// Jobs have all from the system again: its clocks, its generator and its network.
     @MainActor
     package static func giveNothing() {
         clockGiven.store(false, ordering: .releasing)
         seedGiven.store(false, ordering: .releasing)
         delivered = 0
         roots = 0
+        JobNetwork.isAbsent.store(false, ordering: .relaxed)
     }
 
     /// The key of a request that no answer asked for: input or the start did.

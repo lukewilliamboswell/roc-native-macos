@@ -7,6 +7,7 @@ package enum WorkOp: Int, CaseIterable {
     case analysisWake, textDraw, inputIgnored
     case fileOpen, fileRead, fileReadBytes, updateSent, updateGiven, updateWait, mainWake, wakeWithoutTurn, windowClose, queueVisit, readersTested, pictureDecode, requestBytes, shortcutVisit, rowHeight
     case databaseStep, databasePrepare, databaseRow
+    case tcpReceive, tcpReceiveBytes, tcpSend, tcpSendBytes
 
     package var name: String {
         switch self {
@@ -50,6 +51,10 @@ package enum WorkOp: Int, CaseIterable {
         case .databaseStep: "database-step"
         case .databasePrepare: "database-prepare"
         case .databaseRow: "database-row"
+        case .tcpReceive: "tcp-receive"
+        case .tcpReceiveBytes: "tcp-receive-bytes"
+        case .tcpSend: "tcp-send"
+        case .tcpSendBytes: "tcp-send-bytes"
         }
     }
 }
@@ -120,6 +125,12 @@ package struct WorkCounters {
     package var databasePrepare: Int64 = 0
     /// Rows read from a database.
     package var databaseRow: Int64 = 0
+    /// Times a job asked macOS for bytes of a connection, and the bytes that it read.
+    package var tcpReceive: Int64 = 0
+    package var tcpReceiveBytes: Int64 = 0
+    /// Pieces that a job gave macOS to send, and their bytes.
+    package var tcpSend: Int64 = 0
+    package var tcpSendBytes: Int64 = 0
 
     package init(rocTurn: Int64 = 0, commandBytes: Int64 = 0, viewCreate: Int64 = 0, viewRemove: Int64 = 0,
                  attrApply: Int64 = 0, refresh: Int64 = 0, arrange: Int64 = 0, layoutPass: Int64 = 0,
@@ -130,7 +141,8 @@ package struct WorkCounters {
                  fileOpen: Int64 = 0, fileRead: Int64 = 0, fileReadBytes: Int64 = 0,
                  updateSent: Int64 = 0, updateGiven: Int64 = 0, updateWait: Int64 = 0, mainWake: Int64 = 0, requestBytes: Int64 = 0,
                  wakeWithoutTurn: Int64 = 0, databaseStep: Int64 = 0, databasePrepare: Int64 = 0,
-                 databaseRow: Int64 = 0) {
+                 databaseRow: Int64 = 0, tcpReceive: Int64 = 0, tcpReceiveBytes: Int64 = 0, tcpSend: Int64 = 0,
+                 tcpSendBytes: Int64 = 0) {
         self.rocTurn = rocTurn
         self.commandBytes = commandBytes
         self.viewCreate = viewCreate
@@ -164,6 +176,10 @@ package struct WorkCounters {
         self.databaseStep = databaseStep
         self.databasePrepare = databasePrepare
         self.databaseRow = databaseRow
+        self.tcpReceive = tcpReceive
+        self.tcpReceiveBytes = tcpReceiveBytes
+        self.tcpSend = tcpSend
+        self.tcpSendBytes = tcpSendBytes
     }
 
     package subscript(op: WorkOp) -> Int64 {
@@ -209,6 +225,10 @@ package struct WorkCounters {
             case .databaseStep: databaseStep
             case .databasePrepare: databasePrepare
             case .databaseRow: databaseRow
+            case .tcpReceive: tcpReceive
+            case .tcpReceiveBytes: tcpReceiveBytes
+            case .tcpSend: tcpSend
+            case .tcpSendBytes: tcpSendBytes
             }
         }
         set {
@@ -253,6 +273,10 @@ package struct WorkCounters {
             case .databaseStep: databaseStep = newValue
             case .databasePrepare: databasePrepare = newValue
             case .databaseRow: databaseRow = newValue
+            case .tcpReceive: tcpReceive = newValue
+            case .tcpReceiveBytes: tcpReceiveBytes = newValue
+            case .tcpSend: tcpSend = newValue
+            case .tcpSendBytes: tcpSendBytes = newValue
             }
         }
     }
@@ -287,6 +311,10 @@ package final class RequestCounts: Sendable {
     private let databaseStep = Atomic<Int64>(0)
     private let databasePrepare = Atomic<Int64>(0)
     private let databaseRow = Atomic<Int64>(0)
+    private let tcpReceive = Atomic<Int64>(0)
+    private let tcpReceiveBytes = Atomic<Int64>(0)
+    private let tcpSend = Atomic<Int64>(0)
+    private let tcpSendBytes = Atomic<Int64>(0)
 
     package init() {}
 
@@ -304,6 +332,10 @@ package final class RequestCounts: Sendable {
         case .databaseStep: databaseStep.add(amount, ordering: .relaxed)
         case .databasePrepare: databasePrepare.add(amount, ordering: .relaxed)
         case .databaseRow: databaseRow.add(amount, ordering: .relaxed)
+        case .tcpReceive: tcpReceive.add(amount, ordering: .relaxed)
+        case .tcpReceiveBytes: tcpReceiveBytes.add(amount, ordering: .relaxed)
+        case .tcpSend: tcpSend.add(amount, ordering: .relaxed)
+        case .tcpSendBytes: tcpSendBytes.add(amount, ordering: .relaxed)
         default: fatal("a request does not count \(op.name)")
         }
     }
@@ -317,7 +349,9 @@ package final class RequestCounts: Sendable {
                      fileReadBytes: fileReadBytes.load(ordering: .relaxed), updateSent: updateSent.load(ordering: .relaxed),
                      updateGiven: updateGiven.load(ordering: .relaxed), updateWait: updateWait.load(ordering: .relaxed), mainWake: mainWake.load(ordering: .relaxed), requestBytes: requestBytes.load(ordering: .relaxed),
                      databaseStep: databaseStep.load(ordering: .relaxed), databasePrepare: databasePrepare.load(ordering: .relaxed),
-                     databaseRow: databaseRow.load(ordering: .relaxed))
+                     databaseRow: databaseRow.load(ordering: .relaxed),
+                     tcpReceive: tcpReceive.load(ordering: .relaxed), tcpReceiveBytes: tcpReceiveBytes.load(ordering: .relaxed),
+                     tcpSend: tcpSend.load(ordering: .relaxed), tcpSendBytes: tcpSendBytes.load(ordering: .relaxed))
     }
 
     /// The counts since the last call.
@@ -326,7 +360,9 @@ package final class RequestCounts: Sendable {
                      fileReadBytes: fileReadBytes.exchange(0, ordering: .relaxed), updateSent: updateSent.exchange(0, ordering: .relaxed),
                      updateGiven: updateGiven.exchange(0, ordering: .relaxed), updateWait: updateWait.exchange(0, ordering: .relaxed), mainWake: mainWake.exchange(0, ordering: .relaxed), requestBytes: requestBytes.exchange(0, ordering: .relaxed),
                      databaseStep: databaseStep.exchange(0, ordering: .relaxed), databasePrepare: databasePrepare.exchange(0, ordering: .relaxed),
-                     databaseRow: databaseRow.exchange(0, ordering: .relaxed))
+                     databaseRow: databaseRow.exchange(0, ordering: .relaxed),
+                     tcpReceive: tcpReceive.exchange(0, ordering: .relaxed), tcpReceiveBytes: tcpReceiveBytes.exchange(0, ordering: .relaxed),
+                     tcpSend: tcpSend.exchange(0, ordering: .relaxed), tcpSendBytes: tcpSendBytes.exchange(0, ordering: .relaxed))
     }
 }
 

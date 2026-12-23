@@ -31,7 +31,7 @@ Spec := [].{
 
 	## The counters of native work: what the windows did, and what was done for
 	## requests.
-	WorkCounter : [RocTurn, CommandBytes, ViewCreate, ViewRemove, AttrApply, Refresh, Arrange, LayoutPass, ConstraintPass, SizeRequest, FittingSize, ViewMeasure, TextLayout, WindowResize, ListReload, ListRowReload, RowMaterialize, MenuItemInsert, DisplayForced, AnalysisWake, InputIgnored, FileOpen, FileRead, FileReadBytes, UpdateSent, UpdateGiven, UpdateWait, MainWake, WindowClose, QueueVisit, ReadersTested, PictureDecode, RequestBytes, ShortcutVisit, RowHeight, DatabaseStep, DatabasePrepare, DatabaseRow]
+	WorkCounter : [RocTurn, CommandBytes, ViewCreate, ViewRemove, AttrApply, Refresh, Arrange, LayoutPass, ConstraintPass, SizeRequest, FittingSize, ViewMeasure, TextLayout, WindowResize, ListReload, ListRowReload, RowMaterialize, MenuItemInsert, DisplayForced, AnalysisWake, InputIgnored, FileOpen, FileRead, FileReadBytes, UpdateSent, UpdateGiven, UpdateWait, MainWake, WindowClose, QueueVisit, ReadersTested, PictureDecode, RequestBytes, ShortcutVisit, RowHeight, DatabaseStep, DatabasePrepare, DatabaseRow, TcpReceive, TcpReceiveBytes, TcpSend, TcpSendBytes]
 	WorkBound : [AtMost, Exact, AtLeast]
 	WorkRule : { counter : WorkCounter, bound : WorkBound, limit : U64 }
 
@@ -406,7 +406,7 @@ Spec := [].{
 	## The priority of a spoken announcement.
 	Politeness : [Polite, Assertive]
 
-	LiveEffects : [None, All, HttpOnly, TimeOnly, EntropyOnly]
+	LiveEffects : [None, All, HttpOnly, TimeOnly, EntropyOnly, TcpOnly]
 
 	## What the cost of an action may depend on: nothing, or the size the
 	## spec runs at. `observatory/queries/growth.sql` judges it. A count in the
@@ -675,6 +675,7 @@ Spec := [].{
 			HttpOnly => ["0\tlive\thttp"]
 			TimeOnly => ["0\tlive\ttime"]
 			EntropyOnly => ["0\tlive\tentropy"]
+			TcpOnly => ["0\tlive\ttcp"]
 		}
 		record = match recording {
 			NoRecording => []
@@ -1202,7 +1203,7 @@ Spec := [].{
 
 	## The kinds of handle `expect-handles` may name.
 	handle_kinds : List(Str)
-	handle_kinds = ["file", "database", "rows", "kept"]
+	handle_kinds = ["file", "connection", "database", "rows", "kept"]
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
@@ -1455,6 +1456,10 @@ known_counters = [
 	{ name: "database-step", counter: DatabaseStep, varies: ByWork },
 	{ name: "database-prepare", counter: DatabasePrepare, varies: ByWork },
 	{ name: "database-row", counter: DatabaseRow, varies: ByWork },
+	{ name: "tcp-receive", counter: TcpReceive, varies: ByWork },
+	{ name: "tcp-receive-bytes", counter: TcpReceiveBytes, varies: ByWork },
+	{ name: "tcp-send", counter: TcpSend, varies: ByWork },
+	{ name: "tcp-send-bytes", counter: TcpSendBytes, varies: ByWork },
 ]
 
 work_counter_name : Spec.WorkCounter -> Str
@@ -1930,7 +1935,8 @@ setup_form = |setup, form|
 		List([Sym("live-effects", _), Sym("http", _)], _) => Ok({ ..setup, live: HttpOnly })
 		List([Sym("live-effects", _), Sym("time", _)], _) => Ok({ ..setup, live: TimeOnly })
 		List([Sym("live-effects", _), Sym("entropy", _)], _) => Ok({ ..setup, live: EntropyOnly })
-		List([Sym("live-effects", p), ..], _) => Err({ pos: p, message: "use (live-effects), (live-effects http), (live-effects time) or (live-effects entropy)" })
+		List([Sym("live-effects", _), Sym("tcp", _)], _) => Ok({ ..setup, live: TcpOnly })
+		List([Sym("live-effects", p), ..], _) => Err({ pos: p, message: "use (live-effects), (live-effects http), (live-effects time), (live-effects entropy) or (live-effects tcp)" })
 		List([Sym("audio-clock", _), Sym("manual", _)], _) => Ok({ ..setup, audio_manual: Bool.True })
 		List([Sym("audio-clock", p), ..], _) => Err({ pos: p, message: "(audio-clock manual) renders the playback session offline, only when a (render MS) step says so" })
 		List([head, ..], _) => Err({ pos: pos_of(head), message: "unknown setup form ${show(head)}; the setup forms are worker-pool, hold-answers, initial-time, screen-size, initial-media, local-storage, session-storage, sizes, stored-file, env, database, database-pages, live-effects and audio-clock" })
@@ -4445,7 +4451,7 @@ expect {
 	source = |step| "(test \"x\" (steps ${step}))"
 	message = |step| Spec.parse(source(step)).map_ok(|_| "").map_err(|problem| problem.message)
 	Spec.parse(source("(expect-handles :file 2)")).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\thandles\n")
-		and message("(expect-handles :tcp 2)") == Err("unknown kind of handle :tcp; they are :file, :database, :rows, :kept")
+		and message("(expect-handles :tcp 2)") == Err("unknown kind of handle :tcp; they are :file, :connection, :database, :rows, :kept")
 		and message("(expect-workers :files 2)").is_err()
 		and counts_match([{ field: "file", count: 2 }], ["file 2"], "the app's open handles to be") == Ok({})
 		and counts_match([{ field: "file", count: 2 }], ["file 3"], "the app's open handles to be") == Err("expected the app's open handles to be :file 2, saw :file 3")
@@ -4475,6 +4481,7 @@ expect {
 		("(live-effects http)", "0\tlive\thttp\n"),
 		("(live-effects time)", "0\tlive\ttime\n"),
 		("(live-effects entropy)", "0\tlive\tentropy\n"),
+		("(live-effects tcp)", "0\tlive\ttcp\n"),
 		("(session-storage \"key\" \"old\") (session-storage \"key\" \"new\")", "0\tsession-storage\tkey\told\n0\tsession-storage\tkey\tnew\n"),
 	]
 	forms.all(|(form, wire)| Spec.parse(source(form)).map_ok(Spec.lower) == Ok("${prefix}${wire}${suffix}"))
@@ -4484,7 +4491,7 @@ expect {
 	["(live-effects foo)", "(live-effects http time)", "(live-effects \"http\")"].all(
 		|form|
 			Spec.parse("(test \"x\" (setup ${form}) (steps (wait 1)))").map_err(|p| p.message)
-				== Err("use (live-effects), (live-effects http), (live-effects time) or (live-effects entropy)"),
+				== Err("use (live-effects), (live-effects http), (live-effects time), (live-effects entropy) or (live-effects tcp)"),
 	)
 }
 

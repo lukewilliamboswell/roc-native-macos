@@ -7,7 +7,7 @@ enum HttpOriginTests {
     typealias Origin = (secure: Bool, host: String, port: UInt16)
 
     /// Construct an ABI response independently of the host decoder.
-    static func response(_ features: Set<Feature>, origins: [Origin] = []) -> [UInt8] {
+    nonisolated static func response(_ features: Set<Feature>, origins: [Origin] = [], endpoints: [(UInt8, String, UInt16)] = []) -> [UInt8] {
         var bytes: [UInt8] = [0]
         Wire.putU32(&bytes, UInt32(features.count))
         for (index, feature) in Feature.allCases.enumerated() where features.contains(feature) {
@@ -16,6 +16,14 @@ enum HttpOriginTests {
                 Wire.putU32(&body, UInt32(origins.count))
                 for (secure, host, port) in origins {
                     body.append(secure ? 1 : 0)
+                    Wire.putStr(&body, host)
+                    Wire.putU16(&body, port)
+                }
+            }
+            if feature == .tcp {
+                Wire.putU32(&body, UInt32(endpoints.count))
+                for (form, host, port) in endpoints {
+                    body.append(form)
                     Wire.putStr(&body, host)
                     Wire.putU16(&body, port)
                 }
@@ -43,13 +51,17 @@ enum HttpOriginTests {
     static let cases: [Case] = [
         Case("HttpOriginTests.canonicalWireTable") {
             let bytes: [UInt8] = [
-                0, 4, 0, 0, 0,
+                0, 5, 0, 0, 0,
                 1, 38, 0, 0, 0, 2, 0, 0, 0,
                 0, 9, 0, 0, 0, 49, 50, 55, 46, 48, 46, 48, 46, 49, 9, 0,
                 1, 11, 0, 0, 0, 101, 120, 97, 109, 112, 108, 101, 46, 99, 111, 109, 187, 1,
                 2, 0, 0, 0, 0,
                 3, 0, 0, 0, 0,
                 4, 0, 0, 0, 0,
+                5, 34, 0, 0, 0, 3, 0, 0, 0,
+                0, 9, 0, 0, 0, 49, 50, 55, 46, 48, 46, 48, 46, 49, 9, 0,
+                1, 0, 0, 0, 0, 124, 2,
+                2, 0, 0, 0, 0, 0, 0,
             ]
             let table = try GrantTable.decode(bytes)
             try check(Feature.allCases.allSatisfy(table.contains), "Lost a feature while decoding.")

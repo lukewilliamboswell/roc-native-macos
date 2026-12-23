@@ -60,9 +60,11 @@ The app delegate owns `Grants` for the life of the process. Before
 constructing a `Host` or evaluating `main` it calls `roc_engine_grants`.
 The pure Roc validator produces byte 1 and a UTF-8 diagnostic on failure.
 Byte 0 introduces a `u32` count and ascending sections of `feature:u8
-length:u32 body`. Features 1 to 4 denote HTTP, workers, audio and SQLite.
-Only HTTP carries a body, a `u32` count followed by tuples of a scheme
-flag, a length-prefixed host and a `u16` port. The decoder rejects unknown
+length:u32 body`. Features 1 to 5 denote HTTP, workers, audio, SQLite
+and TCP. HTTP and TCP carry a body, a `u32` count followed by tuples of a byte, a
+length-prefixed host and a `u16` port. The byte is a scheme flag for HTTP. For TCP it
+is 0 for `Exact`, 1 for `AnyHostOn` with an empty host, and 2 for `AnyEndpoint` with
+port 0 too. The decoder rejects unknown
 or repeated sections, malformed fields and trailing data.
 
 [mermaid]
@@ -815,6 +817,68 @@ holds no lock and no autorelease pool across its call into Roc, because its
 frames stay below Roc's for the whole job, and the job can wake on another
 thread. A family starts no thread of its own.
 See xref:extending.adoc#add-a-hosted-family[Add a family of hosted effects].
+
+[#tcp]
+=== TCP connections
+
+`TcpConnection` is a connection of Network.framework, `TcpState` in `host/core` what a
+job may do with it, and `HostedTcp.swift` the hosted functions. The three that wait are
+loops in `host/zig/src/tcp.zig`. A read goes like this:
+
+[mermaid]
+....
+sequenceDiagram
+    participant Roc as Job
+    participant Zig as tcp.zig
+    participant Swift as TcpCall
+    participant Net as Network.framework
+    Roc->>Zig: read!(token, max)
+    Zig->>Swift: zl_host_tcp_read
+    Zig->>Swift: zl_host_tcp_next
+    Swift->>Net: nw_connection_receive
+    Swift-->>Zig: the event to wait for
+    Note over Zig: The job gives up its place
+    Net->>Swift: bytes, on the connection's queue
+    Swift->>Zig: sets the event
+    Zig->>Swift: zl_host_tcp_next
+    Swift-->>Zig: no event
+    Zig->>Swift: zl_host_tcp_answer
+    Swift-->>Roc: a list with the bytes
+....
+
+* *No Swift frame waits.* `next` uses what has come, asks for more and names an event.
+  `WorkerThread` keeps the call between two looks, and drops it when the job is stopped.
+* *A receive follows a read.* Nothing is asked for ahead, so what a connection holds in
+  the app is the rest of one receive, under 64 KiB. A failure waits for the receive that
+  is out, because it can still bring bytes from before. macOS's own buffers then fill, and TCP holds the peer
+  back. The list for Roc is made when the bytes are there, and they are copied once.
+* *A write has one piece on its way.* It gives macOS 64 KiB and waits until macOS took
+  them. The connection sets no-delay, because two small writes and a read could
+  otherwise wait for the peer's delayed acknowledgement. The time of a write starts
+  again with each piece that macOS took.
+* *A wait for a peer is a wait for something outside the app.* `ZL_PARK_PEER` gives up
+  the place at once. The job does not count as at rest, so `(advance-time …)` can't
+  pass it. Its time is the Mac's own, also under a spec's clock.
+* *A close is orderly.* `nw_connection_cancel` still delivers what macOS took. The
+  connection of a job that was stopped, and one whose write failed, ends with
+  `nw_connection_force_cancel`, so that the peer sees a reset and not a short message.
+  A job that crashed ends like one that returned. The app's
+  place is free as soon as the close is asked for, and the slot of the job's table
+  when Roc drops the box.
+* *`waiting` is no failure.* Network.framework waits there while macOS asks the person about the
+  local network, and goes on once they agree. Only a refusal and an unknown name end the
+  connect at once. At the deadline the path says whether the local network was denied.
+* *A refused connect reaches nothing.* The order is the context, the endpoint, the
+  grant, the handle's slot and then the lookup. No proxy is used, so the endpoint of
+  the grant is the one reached.
+
+The app's limit of 256 connections comes from what they cost: each has a descriptor,
+up to one receive in the app, and the buffers of macOS. On macOS an open also takes
+longer with each connection that the app already has to the same host and port. No
+option of a connection changes that, and connections to other endpoints don't
+matter. So an app opens only a few to one server, and the bench `tcp-wait` has the
+largest number. `models/tcp_connection.qnt` has the state and
+`models/tcp_policy.qnt` the order of a connect.
 
 [#sqlite]
 === SQLite

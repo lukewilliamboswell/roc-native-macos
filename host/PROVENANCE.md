@@ -280,6 +280,24 @@ libsystem_kernel's `proc_pidinfo` gives the number of the process's threads
 with `PROC_PIDTASKINFO` and of its descriptors with `PROC_PIDLISTFDS`, declared in
 [XNU's libproc](https://github.com/apple-oss-distributions/xnu/blob/main/libsyscall/wrappers/libproc/libproc.h).
 
+## Connections
+
+A job's TCP connections are Network framework's, through its
+[C functions](https://developer.apple.com/documentation/network/nw_connection_t).
+The framework's Swift API would add many symbols that the compiler names, and
+the C functions each have a public page. The catalog cites that page and says
+what the host uses the function for. `otool -L` on our own linked host test
+runner gives the framework's install name. The runner loads no
+Swift library for it.
+
+Received bytes are a dispatch object. `dispatch_data_apply` and
+`dispatch_data_get_size` are declared in libdispatch's public
+[data.h](https://github.com/apple-oss-distributions/libdispatch/blob/main/dispatch/data.h).
+Bytes to send are copied by Swift's
+[DispatchData](https://github.com/swiftlang/swift/blob/swift-5.3-RELEASE/stdlib/public/Darwin/Dispatch/Data.swift),
+because Swift does not import the C function that creates one. `nm -u` on the
+compiled `TcpConnection.swift` lists these references.
+
 ## Stopping a job
 
 `host/zig/src/stop.zig` interrupts a stopped job with libsystem_pthread's

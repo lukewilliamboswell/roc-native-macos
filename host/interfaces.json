@@ -230,6 +230,14 @@
           "evidence": "cos (ISO C 7.12.4.5), in libSystem's libsystem_m: the scripted tone measurement (host/driver/AudioScript.swift)"
         },
         {
+          "name": "_dispatch_data_apply",
+          "evidence": "dispatch_data_apply (https://developer.apple.com/documentation/dispatch/dispatch_data_apply; apple-oss-distributions/libdispatch, dispatch/data.h), in libSystem's libdispatch: copies received bytes, which can be in several parts (host/workers/TcpConnection.swift)"
+        },
+        {
+          "name": "_dispatch_data_get_size",
+          "evidence": "dispatch_data_get_size (https://developer.apple.com/documentation/dispatch/dispatch_data_get_size; apple-oss-distributions/libdispatch, dispatch/data.h), in libSystem's libdispatch: how many bytes were received (host/workers/TcpConnection.swift)"
+        },
+        {
           "name": "_dispatch_semaphore_create",
           "evidence": "dispatch_semaphore_create (man 3 dispatch_semaphore_create), in libSystem's libdispatch: DispatchSemaphore(value:) for the audio worker's wake (host/audio/AudioAnalysis.swift)"
         },
@@ -2999,6 +3007,18 @@
           "evidence": "`type metadata accessor for Dispatch.DispatchQoS`, a declaration of Swift's Dispatch module (swiftlang/swift-corelibs-libdispatch, src/swift), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$s8Dispatch0A4DataV19_bridgeToObjectiveCSo16OS_dispatch_dataCyF",
+          "evidence": "`Dispatch.DispatchData._bridgeToObjectiveC() -> __C.OS_dispatch_data`, which the compiler calls where the host passes a DispatchData to a C function (swiftlang/swift, swift-5.3-RELEASE, stdlib/public/Darwin/Dispatch/Data.swift), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst): a piece of a write (host/workers/TcpConnection.swift)"
+        },
+        {
+          "name": "_$s8Dispatch0A4DataV5bytesACSW_tcfC",
+          "evidence": "`Dispatch.DispatchData.init(bytes: Swift.UnsafeRawBufferPointer) -> Dispatch.DispatchData` (swiftlang/swift-corelibs-libdispatch, swift-6.2-RELEASE, src/swift/Data.swift), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst): copies a piece of a write (host/workers/TcpConnection.swift)"
+        },
+        {
+          "name": "_$s8Dispatch0A4DataVMa",
+          "evidence": "`type metadata accessor for Dispatch.DispatchData` (swiftlang/swift-corelibs-libdispatch, swift-6.2-RELEASE, src/swift/Data.swift), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst): a piece of a write (host/workers/TcpConnection.swift)"
+        },
+        {
           "name": "_$s8Dispatch0A4TimeV3nowACyFZ",
           "evidence": "`static Dispatch.DispatchTime.now() -> Dispatch.DispatchTime`, a declaration of Swift's Dispatch module (swiftlang/swift-corelibs-libdispatch, src/swift), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -4737,6 +4757,94 @@
         {
           "name": "_AudioUnitRemoveRenderNotify",
           "evidence": "AudioUnitRemoveRenderNotify, the Audio Unit API (https://developer.apple.com/documentation/audiotoolbox/audiounitremoverendernotify(_:_:_:)): the measuring tap's removal (host/audio/AudioAnalysis.swift)"
+        }
+      ]
+    },
+    {
+      "name": "Network",
+      "path": "System/Library/Frameworks/Network.framework/Network.tbd",
+      "install_name": "/System/Library/Frameworks/Network.framework/Versions/A/Network",
+      "evidence": "Network, whose C functions carry the TCP connections of jobs (https://developer.apple.com/documentation/network). `otool -L` on the linked host test runner names the framework.",
+      "symbols": [
+        {
+          "name": "_nw_connection_cancel",
+          "evidence": "nw_connection_cancel (https://developer.apple.com/documentation/network/nw_connection_cancel(_:)): ends a connection once macOS has delivered what was sent (host/workers/TcpConnection.swift)"
+        },
+        {
+          "name": "_nw_connection_copy_current_path",
+          "evidence": "nw_connection_copy_current_path (https://developer.apple.com/documentation/network/nw_connection_copy_current_path(_:)): the path of a connection that did not open, to see why (host/workers/TcpConnection.swift)"
+        },
+        {
+          "name": "_nw_connection_create",
+          "evidence": "nw_connection_create (https://developer.apple.com/documentation/network/nw_connection_create(_:_:)): a connection to an endpoint (host/workers/TcpConnection.swift)"
+        },
+        {
+          "name": "_nw_connection_force_cancel",
+          "evidence": "nw_connection_force_cancel (https://developer.apple.com/documentation/network/nw_connection_force_cancel(_:)): ends the connection of a stopped job or a failed write at once (host/workers/TcpConnection.swift)"
+        },
+        {
+          "name": "_nw_connection_receive",
+          "evidence": "nw_connection_receive (https://developer.apple.com/documentation/network/nw_connection_receive(_:_:_:_:)): the next bytes, when a read finds none (host/workers/TcpConnection.swift)"
+        },
+        {
+          "name": "_nw_connection_send",
+          "evidence": "nw_connection_send (https://developer.apple.com/documentation/network/nw_connection_send(_:_:_:_:_:)): sends a piece of a write (host/workers/TcpConnection.swift)"
+        },
+        {
+          "name": "_nw_connection_set_queue",
+          "evidence": "nw_connection_set_queue (https://developer.apple.com/documentation/network/nw_connection_set_queue(_:_:)): the serial queue of a connection (host/workers/TcpConnection.swift)"
+        },
+        {
+          "name": "_nw_connection_set_state_changed_handler",
+          "evidence": "nw_connection_set_state_changed_handler (https://developer.apple.com/documentation/network/nw_connection_set_state_changed_handler(_:_:)): hears that a connection opened, waits, failed or ended (host/workers/TcpConnection.swift)"
+        },
+        {
+          "name": "_nw_connection_start",
+          "evidence": "nw_connection_start (https://developer.apple.com/documentation/network/nw_connection_start(_:)): starts a connection (host/workers/TcpConnection.swift)"
+        },
+        {
+          "name": "_nw_content_context_create",
+          "evidence": "nw_content_context_create (https://developer.apple.com/documentation/network/nw_content_context_create(_:)): the context that each send needs (host/workers/TcpConnection.swift)"
+        },
+        {
+          "name": "_nw_endpoint_create_host",
+          "evidence": "nw_endpoint_create_host (https://developer.apple.com/documentation/network/nw_endpoint_create_host(_:_:)): the host and port that an app names (host/workers/TcpConnection.swift)"
+        },
+        {
+          "name": "_nw_error_get_error_code",
+          "evidence": "nw_error_get_error_code (https://developer.apple.com/documentation/network/nw_error_get_error_code(_:)): the code of a failure (host/workers/TcpConnection.swift)"
+        },
+        {
+          "name": "_nw_error_get_error_domain",
+          "evidence": "nw_error_get_error_domain (https://developer.apple.com/documentation/network/nw_error_get_error_domain(_:)): whether a failure is of POSIX or of DNS (host/workers/TcpConnection.swift)"
+        },
+        {
+          "name": "_nw_parameters_copy_default_protocol_stack",
+          "evidence": "nw_parameters_copy_default_protocol_stack (https://developer.apple.com/documentation/network/nw_parameters_copy_default_protocol_stack(_:)): the protocols of a connection (host/workers/TcpConnection.swift)"
+        },
+        {
+          "name": "_nw_parameters_create",
+          "evidence": "nw_parameters_create (https://developer.apple.com/documentation/network/nw_parameters_create()): the parameters of a connection (host/workers/TcpConnection.swift)"
+        },
+        {
+          "name": "_nw_parameters_set_prefer_no_proxy",
+          "evidence": "nw_parameters_set_prefer_no_proxy (https://developer.apple.com/documentation/network/nw_parameters_set_prefer_no_proxy(_:_:)): reaches the endpoint that was granted and no proxy (host/workers/TcpConnection.swift)"
+        },
+        {
+          "name": "_nw_path_get_unsatisfied_reason",
+          "evidence": "nw_path_get_unsatisfied_reason (https://developer.apple.com/documentation/network/nw_path_get_unsatisfied_reason(_:)): whether the local network was denied (host/workers/TcpConnection.swift)"
+        },
+        {
+          "name": "_nw_protocol_stack_set_transport_protocol",
+          "evidence": "nw_protocol_stack_set_transport_protocol (https://developer.apple.com/documentation/network/nw_protocol_stack_set_transport_protocol(_:_:)): makes TCP the transport (host/workers/TcpConnection.swift)"
+        },
+        {
+          "name": "_nw_tcp_create_options",
+          "evidence": "nw_tcp_create_options (https://developer.apple.com/documentation/network/nw_tcp_create_options()): the options of TCP (host/workers/TcpConnection.swift)"
+        },
+        {
+          "name": "_nw_tcp_options_set_no_delay",
+          "evidence": "nw_tcp_options_set_no_delay (https://developer.apple.com/documentation/network/nw_tcp_options_set_no_delay(_:_:)): sends a small write at once (host/workers/TcpConnection.swift)"
         }
       ]
     }

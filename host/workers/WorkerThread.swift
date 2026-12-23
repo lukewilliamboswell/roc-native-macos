@@ -154,6 +154,9 @@ final class WorkerThread: @unchecked Sendable {
 
     /// What each family of hosted effects keeps for a job.
     private(set) var files: JobFiles
+    /// The call that the running job waits in, if its service keeps one here. The
+    /// type is the service's own, so that this file does not name the service.
+    var call: AnyObject?
 
     #if HOST_TEST
     /// Behave as if the system had no memory for a stack.
@@ -310,6 +313,11 @@ final class WorkerThread: @unchecked Sendable {
         context.flushAllocationDetail()
         switch kind {
         case ZL_PARK_YIELD: break
+        case ZL_PARK_PEER:
+            publishHeapUsage()
+            // First, so that nobody finds the job at rest.
+            waits.waitsElsewhere(true)
+            note(context.pointee.job, parked: true, looks: false)
         case ZL_PARK_READ:
             publishHeapUsage()
             files.parksForPiece { [self, job = context.pointee.job] parked in note(job, parked: parked, looks: false) }
@@ -326,6 +334,9 @@ final class WorkerThread: @unchecked Sendable {
         switch kind {
         case ZL_PARK_YIELD: break
         case ZL_PARK_READ: files.resumesWithPiece()
+        case ZL_PARK_PEER:
+            note(context.pointee.job, parked: false, looks: false)
+            waits.waitsElsewhere(false)
         default: note(context.pointee.job, parked: false, looks: kind == ZL_PARK_LOOK)
         }
     }
@@ -557,6 +568,7 @@ final class WorkerThread: @unchecked Sendable {
         publishHeapUsage()
         observation?.recordArenaReleased(job: context.pointee.observedJob, bytes: bytes, blocks: blocks)
         held = nil
+        call = nil
         table.discard()
         // The job can have been waiting for a busy database.
         files.finish()

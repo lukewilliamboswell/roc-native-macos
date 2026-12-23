@@ -75,8 +75,8 @@ struct CheckFailure: Error {
     let line: UInt
 }
 
-func check(_ condition: Bool, _ message: String, file: StaticString = #filePath, line: UInt = #line) throws {
-    if !condition { throw CheckFailure(message: message, file: file, line: line) }
+func check(_ condition: Bool, _ message: @autoclosure () throws -> String, file: StaticString = #filePath, line: UInt = #line) throws {
+    if !condition { throw try CheckFailure(message: message(), file: file, line: line) }
 }
 
 func require<T>(_ value: T?, _ message: String, file: StaticString = #filePath, line: UInt = #line) throws -> T {

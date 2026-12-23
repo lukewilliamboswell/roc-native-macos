@@ -1,0 +1,196 @@
+import engine.EngineHost
+import Engine
+import HostName
+import ServiceWire
+import TcpHost
+
+## Talk to a server over TCP from a worker job, in a protocol that
+## `Engine.http` doesn't speak. List `Grants.tcp` and `Grants.workers`.
+##
+## A job that waits for the server holds no worker, so other jobs run meanwhile.
+## The bytes are not encrypted.
+Tcp := [].{
+
+	ConnectProps := {
+		## A DNS name, `localhost` or an IP address.
+		host : Str,
+		port : U16,
+
+		## Covers the name lookup and every address tried. When the app first
+		## reaches an address on the local network, macOS asks the person, who can
+		## take longer than this.
+		connect_timeout : [Ms(Engine.Milliseconds)] ?? Ms(5_000),
+
+		## The longest that a read waits, and that a write waits for the server to
+		## take more. A long write that moves on does not time out.
+		io_timeout : [Ms(Engine.Milliseconds), Unlimited] ?? Ms(30_000),
+	}
+
+	## What macOS reported for a failure that has no tag of its own. `NoFixture`:
+	## a spec makes no connections unless it has `(live-effects tcp)`.
+	Cause : [Posix(I32), Dns(I32), NoFixture]
+
+	ConnectError : [
+		## `Grants.tcp` does not list this host and port.
+		NotGranted,
+
+		## The host is neither a name nor an address, or the port is 0.
+		InvalidEndpoint,
+		NameNotFound,
+		Refused,
+		Unreachable,
+
+		## The person did not let the app use the local network, or has not yet.
+		LocalNetworkDenied,
+		TimedOut,
+
+		## The job, or the app, has as many open as it may.
+		TooManyConnections({ limit : U64 }),
+		Unavailable(Cause),
+		WrongContext,
+	]
+
+	## `Closed`: the server ended and every byte was read, or the connection was
+	## closed here.
+	IoError : [Closed, Reset, TimedOut, TooLarge({ limit : U64 }), Unavailable(Cause), WrongContext]
+
+	## Open a connection. The host checks the grant before it looks up the name.
+	connect! : ConnectProps => Try(Connection, ConnectError)
+	connect! = |props| {
+		token = opened(TcpHost.connect!(connect_request(props)))?
+		Ok(adopt!(token))
+	}
+
+	## An open connection, for the job that opened it. It closes at `close!`, when
+	## its last copy is dropped, and when the job ends.
+	Connection :: { handle : EngineHost.HostHandle }.{
+
+		## The next bytes, at most `max` of them and at most 1 MiB. Waits until
+		## there are some, so the answer is empty only when `max` is 0. After
+		## `TimedOut` you can read again, and no byte is lost.
+		read! : Connection, U64 => Try(List(U8), IoError)
+		read! = |connection, max| io_bytes(TcpHost.read!(connection.handle.token(), max))
+
+		## Send every byte. `Ok` says that macOS has them, not that the server has
+		## read them. A write that fails or times out closes the connection, because
+		## nobody knows how much of it was sent.
+		write! : Connection, List(U8) => Try({}, IoError)
+		write! = |connection, bytes| io_bytes(TcpHost.write!(connection.handle.token(), bytes)).map_ok(|_| {})
+
+		## Everything that the server sends, in chunks of at most 64 KiB, until it
+		## ends. A failure is the last item.
+		chunks : Connection -> Stream(Try(List(U8), IoError))
+		chunks = |connection| Stream.custom(
+			Reading,
+			Err(Unknown),
+			|state| match state {
+				Ended => Err(NoMore)
+				Reading =>
+					match connection.read!(65_536) {
+						Ok(bytes) => Ok((Ok(bytes), Reading))
+						Err(Closed) => Err(NoMore)
+						Err(problem) => Ok((Err(problem), Ended))
+					}
+			},
+		)
+
+		## Close now. What `write!` sent still reaches the server. One that is
+		## closed already stays closed.
+		close! : Connection => Try({}, [WrongContext])
+		close! = |connection| match TcpHost.close!(connection.handle.token()) {
+			0 | 48 => Ok({})
+			254 => Err(WrongContext)
+			_ => crash "contract: malformed TCP close answer"
+		}
+
+		## Equal connections are the same open connection.
+		is_eq : Connection, Connection -> Bool
+		is_eq = |a, b| a.handle.is_eq(b.handle)
+
+		to_inspect : Connection -> Str
+		to_inspect = |_| "Connection"
+	}
+
+	## Private to the platform's tests: every answer has one tag.
+	decode_opened : List(U8) -> Try(U64, ConnectError)
+	decode_opened = |answer| opened(answer)
+
+	decode_io : List(U8) -> Try(List(U8), IoError)
+	decode_io = |answer| io_bytes(answer)
+}
+
+adopt! : U64 => Tcp.Connection
+adopt! = |token| Tcp.Connection.({ handle: EngineHost.handle_from_box(TcpHost.boxed!(token)) })
+
+## `port:u16 connect_ms:u32 has_io_timeout:u8 io_ms:u32 host:str`. A host that is
+## none is empty, so that a job of another context hears of that first.
+connect_request : Tcp.ConnectProps -> List(U8)
+connect_request = |{ host, port, connect_timeout, io_timeout }| {
+	Ms(connect_ms) = connect_timeout
+	(has_io_timeout, io_ms) = match io_timeout {
+		Ms(ms) => (1, ms.to_u32())
+		Unlimited => (0, 0)
+	}
+	[port.to_u8_wrap(), port.shr_zf_wrap(8).to_u8_wrap()]
+		|> ServiceWire.put_u32(connect_ms.to_u32())
+		|> List.append(has_io_timeout)
+		|> ServiceWire.put_u32(io_ms)
+		|> ServiceWire.put_str(HostName.any(host) ?? "")
+}
+
+opened : List(U8) -> Try(U64, Tcp.ConnectError)
+opened = |answer| match answer {
+	[0, .. as token] if token.len() == 8 => Ok(limit(answer))
+	[64] => Err(NameNotFound)
+	[65] => Err(Refused)
+	[66] => Err(Unreachable)
+	[67] => Err(TimedOut)
+	[68, ..] => Err(TooManyConnections({ limit: limit(answer) }))
+	[69, ..] => Err(Unavailable(cause(answer)))
+	[70] => Err(InvalidEndpoint)
+	[71] => Err(LocalNetworkDenied)
+	[253] => Err(NotGranted)
+	[254] => Err(WrongContext)
+	_ => crash "contract: malformed TCP connect answer"
+}
+
+io_bytes : List(U8) -> Try(List(U8), Tcp.IoError)
+io_bytes = |answer| match answer {
+	[0, .. as bytes] => Ok(bytes)
+	[48] | [72] => Err(Closed)
+	[74] => Err(Reset)
+	[75] => Err(TimedOut)
+	[76, ..] => Err(TooLarge({ limit: limit(answer) }))
+	[77, ..] => Err(Unavailable(cause(answer)))
+	[254] => Err(WrongContext)
+	_ => crash "contract: malformed TCP answer"
+}
+
+limit : List(U8) -> U64
+limit = |answer| ServiceWire.get_u64(answer, 1) ?? crash "contract: a TCP answer lacks its number"
+
+cause : List(U8) -> Tcp.Cause
+cause = |answer| {
+	code = (ServiceWire.get_u32(answer, 2) ?? crash "contract: a TCP answer lacks its code").to_i32_wrap()
+	match answer.get(1) {
+		Ok(0) => NoFixture
+		Ok(1) => Posix(code)
+		Ok(2) => Dns(code)
+		_ => crash "contract: a TCP answer names an unknown source"
+	}
+}
+
+expect {
+	props = Tcp.ConnectProps.({ host: "AB.", port: 0x0102, connect_timeout: Ms(3), io_timeout: Unlimited })
+	connect_request(props) == [2, 1, 3, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 'a', 'b']
+}
+
+expect opened([0, 1, 0, 0, 0, 0, 0, 0, 0]) == Ok(1)
+expect opened([68, 0, 1, 0, 0, 0, 0, 0, 0]) == Err(TooManyConnections({ limit: 256 }))
+expect opened([69, 1, 13, 0, 0, 0]) == Err(Unavailable(Posix(13)))
+expect opened([69, 2, 0xf0, 0xff, 0xff, 0xff]) == Err(Unavailable(Dns(-16)))
+expect opened([69, 0, 0, 0, 0, 0]) == Err(Unavailable(NoFixture))
+expect io_bytes([0, 7]) == Ok([7])
+expect io_bytes([0]) == Ok([])
+expect io_bytes([48]) == Err(Closed)
+expect io_bytes([76, 0, 0, 16, 0, 0, 0, 0, 0]) == Err(TooLarge({ limit: 1_048_576 }))

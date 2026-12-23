@@ -82,6 +82,7 @@ Hosted := [].{
 	## The status is 0 when registered or 254 outside the main-thread context.
 	register_audio! : () => U8
 	register_sqlite! : () => U8
+	register_tcp! : () => U8
 	register_http! : () => U8
 	register_workers! : () => U8
 }

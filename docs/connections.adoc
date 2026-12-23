@@ -83,6 +83,43 @@ People click and type while the database is away. Three rules keep what they did
 `roc run macos test search-select` in `examples/contacts` to see one database
 answer three searches.
 
+[specs="tests/apps/tcp/tests/specs/ask.scm, tests/apps/tcp/tests/specs/pieces.scm"]
+[#talk-over-tcp]
+== Talk to a server over TCP
+
+Use `Tcp` for a protocol that HTTP doesn't cover, such as that of a Redis server on
+this Mac. A worker job has the connection.
+
+. Name the server in the grants, and import `pf.Tcp`.
++
+[source,roc]
+----
+include::../tests/apps/tcp/src/main.roc[tag=grant]
+----
+. Connect, write a question and read until the answer is whole. The protocol says
+  where an answer ends: here, at the end of a line. Never expect one read to give
+  one answer.
++
+[source,roc]
+----
+include::../tests/apps/tcp/src/main.roc[tag=ask]
+----
+. Read a long answer with `chunks`, which goes on until the server ends.
++
+[source,roc]
+----
+include::../tests/apps/tcp/src/main.roc[tag=pieces]
+----
+. Tell the person what to do about a failure. `Refused` is often a server that isn't
+  running, and `NameNotFound` a mistyped name. After `LocalNetworkDenied`, point them
+  to Privacy & Security in System Settings.
+. Send what one question needs and close. A job waits for one thing at a time, so it
+  can't send while it reads. For a protocol whose server speaks on its own, set a
+  short `io_timeout` and write between two reads.
+
+A spec makes no connections, and `connect!` answers `Unavailable(NoFixture)`. To test
+against a real server on your Mac, set `(live-effects tcp)`.
+
 [specs="examples/releases/tests/specs/loaded.scm, examples/releases/tests/specs/superseded.scm, examples/releases/tests/specs/rate-limited.scm"]
 [#fetch-web-api]
 == Fetch from a web API

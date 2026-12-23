@@ -6,6 +6,7 @@ const runtime = @import("runtime.zig");
 const wait = @import("wait.zig");
 const jobs = @import("jobs.zig");
 const stream = @import("stream.zig");
+const tcp = @import("tcp.zig");
 const crash = @import("crash.zig");
 const timers = @import("timers.zig");
 
@@ -46,6 +47,9 @@ comptime {
     checkExport("roc_wait_look_again", jobs.lookAgain);
     checkExport("roc_wait_stored", jobs.stored);
     checkExport("roc_wait_read", jobs.read);
+    checkExport("roc_wait_tcp_connect", tcp.connect);
+    checkExport("roc_wait_tcp_read", tcp.read);
+    checkExport("roc_wait_tcp_write", tcp.write);
     checkExport("zl_drop", runtime.drop);
     checkExport("zl_current", runtime.current);
     checkExport("zl_stop_landed", runtime.stopLanded);

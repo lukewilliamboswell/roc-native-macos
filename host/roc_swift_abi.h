@@ -134,6 +134,8 @@ uint8_t roc_task_remove_stored(RocList arg0); // Hosted.remove_stored! : List(U8
 uint64_t roc_task_size(uint64_t arg0); // Hosted.size! : U64 => U64
 uint8_t roc_task_store(uint64_t arg0, uint64_t arg1, uint64_t arg2, RocList arg3); // Hosted.store! : U64, U64, U64, List(U8) => U8
 uint8_t roc_task_stored(RocList arg0); // Hosted.stored! : List(U8) => U8
+void *_Nonnull roc_tcp_boxed(uint64_t arg0); // TcpHost.boxed! : U64 => Box(U64)
+uint8_t roc_tcp_close(uint64_t arg0); // TcpHost.close! : U64 => U8
 
 // Hosted functions that wait: the worker runtime defines them (host/zig).
 uint8_t roc_stream_emit(RocList arg0); // StreamHost.emit! : List(U8) => U8
@@ -141,11 +143,15 @@ uint8_t roc_wait_look_again(uint64_t arg0, uint64_t arg1); // WaitHost.look_agai
 uint8_t roc_wait_read(void); // WaitHost.read! : {} => U8
 uint8_t roc_wait_sleep(uint64_t arg0); // WaitHost.sleep! : U64 => U8
 uint8_t roc_wait_stored(void); // WaitHost.stored! : {} => U8
+RocList roc_wait_tcp_connect(RocList arg0); // TcpHost.connect! : List(U8) => List(U8)
+RocList roc_wait_tcp_read(uint64_t arg0, uint64_t arg1); // TcpHost.read! : U64, U64 => List(U8)
+RocList roc_wait_tcp_write(uint64_t arg0, RocList arg1); // TcpHost.write! : U64, List(U8) => List(U8)
 
 // Each optional service defines its own registration symbol.
 uint8_t roc_grant_register_audio(void); // Hosted.register_audio! : {} => U8
 uint8_t roc_grant_register_http(void); // Hosted.register_http! : {} => U8
 uint8_t roc_grant_register_sqlite(void); // Hosted.register_sqlite! : {} => U8
+uint8_t roc_grant_register_tcp(void); // Hosted.register_tcp! : {} => U8
 uint8_t roc_grant_register_workers(void); // Hosted.register_workers! : {} => U8
 
 // Guarded calls. `roc_guarded_<symbol>` takes a jump point and calls the

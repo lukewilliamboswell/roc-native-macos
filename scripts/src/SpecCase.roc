@@ -12,6 +12,7 @@ import Repo
 import Spec
 import SpecFile
 import SpecRun
+import TcpServer
 
 ## Run one app's spec and keep its recording. Code that only judges a finished
 ## recording belongs in `CaptureRun` or the check script.
@@ -85,7 +86,10 @@ SpecCase := [].{
 	## because a spec supplies the storage and files that its app sees. Print
 	## each result as its run ends, and give the problems and the bounds kept.
 	run_all! : U64, List(Run), Bool => Try({ problems : List(Str), kept : List(Kept) }, _)
-	run_all! = |limit, runs, colour| {
+	run_all! = |limit, runs, colour| TcpServer.during!(runs.map(|{ dir, spec, .. }| { dir, spec }), || SpecCase.run_each!(limit, runs, colour))
+
+	run_each! : U64, List(Run), Bool => Try({ problems : List(Str), kept : List(Kept) }, _)
+	run_each! = |limit, runs, colour| {
 		began = Monotonic.now!()
 		var $problems = []
 		var $kept = []

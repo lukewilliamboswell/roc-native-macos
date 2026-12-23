@@ -744,3 +744,8 @@ Read a file's contents in a job. `read_bytes` and `read_utf8` are gone, and
 file answers `TooLarge` and is not read. A job that waits for a file holds no
 thread, and keeps its worker until the read stalls. A stop or a timeout ends it at once. `file.chunks()` is new: a `Stream` that
 gives a file of any size 64 KiB at a time.
+
+A job can talk to a server over TCP: `Tcp.connect!` answers with a connection that
+the job reads, writes and closes, and `Grants.tcp` lists the servers. A job that waits
+for a server holds no worker. The bytes are not encrypted yet. In a spec, set
+`(live-effects tcp)` to make connections.

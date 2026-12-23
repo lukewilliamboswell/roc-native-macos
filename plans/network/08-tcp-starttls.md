@@ -3,12 +3,12 @@ title: Upgrade a plain connection to TLS with `start_tls!`
 area: network
 kind: feature
 size: M
-depends_on: ["Open TCP and TLS connections from a worker job with `Tcp`", Replay TCP connections from fixtures in specs]
+depends_on: ["Read lines and use TLS with `Tcp`", Replay TCP connections from fixtures in specs]
 needs_roc_signals_release: no
 touches: [platform/Tcp.roc, platform/TcpHost.roc, platform/main.roc, host/zig/include/zl.h, host/zig/src/tcp.zig, host/bridging.h, host/effects/Tcp.swift, host/core/TcpState.swift, host/effects/TcpFramer.swift, host/roc_swift_abi.h, host/RocGlue.swift, host/interfaces.json, host/tests/, models/tcp_connection.qnt, tests/star/tcp/, cli/Fixture.roc, tests/apps/tcp, docs/connections.adoc, docs/services.adoc, docs/specs.adoc, docs/architecture-services.adoc, docs/security.adoc, docs/wire-numbers.adoc, docs/search-config.tsv]
 ---
 
-A job can start a connection in the clear, run a protocol's own negotiation and then switch it to TLS: SMTP submission on port 587, IMAP on 143, LDAP, PostgreSQL. After "Open TCP and TLS connections from a worker job with `Tcp`" a connection is plain for its whole life (`connect!`) or TLS from its first byte (`connect_tls!`), so none of those protocols can be spoken securely.
+A job can start a connection in the clear, run a protocol's own negotiation and then switch it to TLS: SMTP submission on port 587, IMAP on 143, LDAP, PostgreSQL. After "Read lines and use TLS with `Tcp`" a connection is plain for its whole life (`connect!`) or TLS from its first byte (`connect_tls!`), so none of those protocols can be spoken securely.
 
 ## Proposed API
 

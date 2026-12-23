@@ -25,20 +25,21 @@ listed prefixes are reserved. Unlisted prefixes are free.
 |===
 | Prefix | Owner or purpose
 | `roc_engine_*` | Platform root entry points exported by `platform/main.roc`.
-| `roc_grant_register_*` | Startup registration for `http, workers, audio` and `sqlite`.
+| `roc_grant_register_*` | Startup registration for `http, workers, audio, sqlite` and `tcp`.
 | `roc_task_*` | Task file effects `append, append_file, finish, mime, mint`, `open, read` and `size`. `store, stored, remove_stored` and `answer_stored` serve the stored files.
-| `roc_wait_*` | Effects that wait, defined in Zig: `sleep` and `stored`. A status byte of 254 is `WrongContext`, and 48 is `Closed`, for a handle whose resource went away.
+| `roc_wait_*` | Effects that wait, defined in Zig: `sleep`, `stored`, `tcp_connect`, `tcp_read` and `tcp_write`. A status byte of 254 is `WrongContext`, and 48 is `Closed`, for a handle whose resource went away. The TCP effects also have those of `roc_tcp_*`.
 | `roc_job_*` | Job inputs, and a job's clocks and random bytes: `clock_monotonic, clock_now` and `random_bytes`, with a status byte of 0 before the value, 108 `TooLarge` or 254 `WrongContext`.
 | `roc_stream_*` | Updates of a streaming task, defined in Zig: `emit`. A status byte of 0 is success, 144 a job that is no stream, 145 an update that is too large, and 254 `WrongContext`.
 | `roc_sqlite_*` | SQLite effects `boxed, open` and `run`. A status byte is 0 for a result, 48 `Closed`, 217 `InvalidFile`, 218 `TooManyDatabases`, 219 `Sql`, 220 `NotPrepared`, 221 `Refused`, 222 busy with the host's clock in milliseconds, 223 `FileChanged`, 224 no place yet, with 16 bytes for the next try, 253 `NotGranted` and 254 `WrongContext`.
-| `roc_cmd_*, roc_pty_*, roc_tcp_*` | Programs, interactive consoles and TCP.
+| `roc_tcp_*` | TCP effects `boxed` and `close`. The status bytes of TCP are 0 for a result, 64 `NameNotFound`, 65 `Refused`, 66 `Unreachable`, 67 a connect that `TimedOut`, 68 `TooManyConnections` with its limit, 69 a connect that is `Unavailable`, 70 `InvalidEndpoint`, 71 `LocalNetworkDenied`, 72 `Closed` by the peer, 74 `Reset`, 75 a read or write that `TimedOut`, 76 `TooLarge` with its limit, 77 a read or write that is `Unavailable`, and 253 `NotGranted`. `Unavailable` has a source, 0 `NoFixture`, 1 `Posix` or 2 `Dns`, and an `I32`.
+| `roc_cmd_*, roc_pty_*` | Programs and interactive consoles.
 | `roc_audio_*, roc_audio_decode_*, roc_device_*` | PCM output, worker audio decoding and devices.
 | `roc_system_*, roc_surface_*` | System services and drawing surfaces.
 |===
 
 The grant table has a separate `U8` feature number space. In
 `host/core/GrantTable.swift` and `platform/GrantHost.roc`, 1 is HTTP, 2 is
-workers, 3 is audio and 4 is SQLite. Other feature numbers are free. The registration
+workers, 3 is audio, 4 is SQLite and 5 is TCP. Other feature numbers are free. The registration
 status byte is 0 for success and 254 for `WrongContext`. That byte uses
 a separate encoding from the service answer tags.
 
@@ -143,15 +144,15 @@ listed tags are reserved, and unlisted tags are free.
 
 A handle kind is the `U8` in bits 16–23 of a `HandleTable` token. See
 xref:architecture-services.adoc#handle-kind-numbers[Handle token layout]
-for the slot and generation fields. Kind 0 is invalid, and kinds 1, 84, 87 and 88
-are active. The remaining listed kinds are reserved. Unlisted kinds are free.
+for the slot and generation fields. Kind 0 is invalid, and kinds 1, 24, 84, 87 and
+88 are active. The remaining listed kinds are reserved. Unlisted kinds are free.
 
 [cols="1,4",options="header"]
 |===
 | Kind | Resource
 | 0 | The handle table starts kind allocation at 1.
 | 1 | File or file builder.
-| 24 | TCP connection.
+| 24 | TCP connection, which stays in its job. A job can hold 256 and the app 256.
 | 80 | Audio stream.
 | 81 | Audio decoder.
 | 82 | HID device.

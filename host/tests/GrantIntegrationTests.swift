@@ -65,7 +65,7 @@ enum GrantIntegrationTests {
             let app = Grants()
             app.seal(HttpOriginTests.response([.workers, .audio])) {
                 Thread.detachNewThread {
-                    let replies = [rocGrantRegisterHttp(), rocGrantRegisterAudio(), rocGrantRegisterWorkers(), rocGrantRegisterSqlite()]
+                    let replies = [rocGrantRegisterHttp(), rocGrantRegisterAudio(), rocGrantRegisterWorkers(), rocGrantRegisterSqlite(), rocGrantRegisterTcp()]
                     result.withLock { $0 = replies }
                     done.signal()
                 }
@@ -74,12 +74,21 @@ enum GrantIntegrationTests {
                 _ = rocGrantRegisterAudio()
             }
             defer { workerRuntimeHooks = nil }
-            try check(result.withLock { $0 } == [254, 254, 254, 254], "An off-main callback escaped WrongContext.")
+            try check(result.withLock { $0 } == [254, 254, 254, 254, 254], "An off-main callback escaped WrongContext.")
             try check(workerRuntimeHooks != nil, "No hooks after worker registration.")
             let host = ServiceTableTests.makeHost(app.services)
             defer { host.retire() }
             try check(host.serviceTable[8] != nil && host.serviceTable[340] != nil && host.serviceTable[1] == nil,
                       "An off-main callback changed the registered services.")
+        },
+        Case("GrantIntegrationTests.tcpRegistration") {
+            defer { TcpService.grants.withLock { $0 = .empty } }
+            let app = Grants()
+            var reply: UInt8 = 255
+            app.seal(HttpOriginTests.response([.tcp], endpoints: [(1, "", 9)])) { reply = rocGrantRegisterTcp() }
+            let host = ServiceTableTests.makeHost(app.services)
+            defer { host.retire() }
+            try check(reply == 0 && TcpService.grants.withLock { $0 } == app.table, "The jobs did not get the endpoints of the app.")
         },
         Case("GrantIntegrationTests.malformed", fatalMessage: "the engine returned a malformed grant table") {
             Grants().seal([0, 0]) { fatal("ran a registration after malformed bytes") }
