@@ -47,8 +47,13 @@ enum ElementKindTests {
             Case("ElementKindTests." + fixture.name, process: assets(for: fixture.name)) { try exercise(fixture) }
         }
         for fixture in fixtures {
-            cases.append(Case("ElementKindTests.removedAttributes." + fixture.name, process: assets(for: fixture.name)) { try removedAttributesGoBack(fixture) })
-            cases.append(Case("ElementKindTests.usualWords." + fixture.name, process: assets(for: fixture.name)) { try usualWordsChangeNothing(fixture) })
+            for (name, compare) in [("removedAttributes", removedAttributesGoBack), ("usualWords", usualWordsChangeNothing)] {
+                cases.append(Case("ElementKindTests.\(name).\(fixture.name)", process: assets(for: fixture.name)) {
+                    let page = Page()
+                    defer { page.close() }
+                    try compare(fixture, page)
+                })
+            }
         }
         for fixture in fixtures {
             cases.append(Case("ElementKindTests.answersAsInItsWindow." + fixture.name, process: assets(for: fixture.name)) { try answersAsInItsWindow(fixture) })
@@ -87,7 +92,7 @@ enum ElementKindTests {
             for fixture in fixtures {
                 for (name, _) in fixture.layout + fixture.paint + fixture.model { usualKey(fixture.name, name).map { _ = named.insert($0) } }
             }
-            let keys = Set(try usualWords().keys)
+            let keys = Set(try usualWords.get().keys)
             try check(named == keys, "No fixture has the attribute of these usual words in Ui.roc, or Ui.roc has no such word: \(named.symmetricDifference(keys).sorted()).")
         })
         cases.append(Case("ElementKindTests.sharedFrameAttributes") { try sharedFrameAttributes() })
@@ -111,7 +116,7 @@ enum ElementKindTests {
     }
 
     /// The `usual` record of Ui.roc: the words that a builder doesn't send.
-    private static func usualWords() throws -> [String: String] {
+    private static let usualWords = Result { () throws -> [String: String] in
         let source = try String(contentsOf: checkout.appendingPathComponent("platform/Ui.roc"), encoding: .utf8)
         let record = try require(source.firstMatch(of: #/\nusual = \{\n([^}]*)\}/#), "Ui.roc has no record of usual words.").1
         let fields = record.matches(of: #/\t(\w+): "([^"]*)",\n/#).map { (String($0.1), String($0.2)) }
@@ -498,11 +503,11 @@ enum ElementKindTests {
     /// the other attributes of the fixture, some of which show only together, and
     /// alone, because one can hide another. Another word must show, or the
     /// comparison would pass whatever the host takes for a missing attribute.
-    private static func usualWordsChangeNothing(_ fixture: Fixture) throws {
-        let usual = try usualWords(), needed = always(fixture.name)
+    private static func usualWordsChangeNothing(_ fixture: Fixture, _ page: Page) throws {
+        let usual = try usualWords.get(), needed = always(fixture.name)
         let own = fixture.layout + fixture.paint + fixture.model
         let alone = own.filter { needed.contains($0.0) }
-        let bare = try mounted(fixture, alone)
+        let bare = try mounted(page, fixture, alone)
         var unseen: [String] = []
         for (name, given) in own.filter({ !needed.contains($0.0) }) + (bare.framed ? frame : []) {
             guard let word = usualKey(fixture.name, name).flatMap({ usual[$0] }) else { continue }
@@ -517,10 +522,10 @@ enum ElementKindTests {
                 others = others.map { $0.0 == "columns" ? columns : $0 }
             }
             var seen = false
-            for (rest, absent) in [(few, few.count == alone.count ? bare : try mounted(fixture, few)), (others, try mounted(fixture, others))] {
+            for (rest, absent) in [(few, few.count == alone.count ? bare : try mounted(page, fixture, few)), (others, try mounted(page, fixture, others))] {
                 let what = "\(fixture.name) with \(name) \(Host.quote(word))" + (rest.count == few.count ? " alone" : "")
-                try same(try mounted(fixture, rest + [(name, word)]), absent, what, "without it")
-                if !seen, let other { seen = try mounted(fixture, rest + [(name, other)]) != absent }
+                try same(try mounted(page, fixture, rest + [(name, word)]), absent, what, "without it")
+                if !seen, let other { seen = try mounted(page, fixture, rest + [(name, other)], unlike: absent) != absent }
             }
             if !seen { unseen.append(name) }
         }
@@ -530,19 +535,19 @@ enum ElementKindTests {
     /// Without one of its attributes, an element looks and measures as if it never
     /// had it. The others stay, because some show only together: a radius needs
     /// a fill.
-    private static func removedAttributesGoBack(_ fixture: Fixture) throws {
+    private static func removedAttributesGoBack(_ fixture: Fixture, _ page: Page) throws {
         let needed = always(fixture.name)
         // What a model reads is here too if Ui.roc can leave it out. A fixed frame
         // would hide what another attribute does to the size.
         let own = fixture.layout + fixture.paint + fixture.model.filter { needed.contains($0.0) || usualKey(fixture.name, $0.0) != nil }
-        let framed = try mounted(fixture, own.filter { needed.contains($0.0) }).framed
+        let framed = try mounted(page, fixture, own.filter { needed.contains($0.0) }).framed
         // Ui.tiles takes the places of its tiles as plain values, so they stay.
         let lasting: Set<String> = fixture.name == "ui-tiles" ? ["spacing", "line-spacing", "padding"] : []
         for (name, word) in own + (framed ? frame : []) where !needed.contains(name) && !lasting.contains(name) {
             let others = own.filter { $0.0 != name }
             // Each view is new and not drawn before, because AppKit moves some
             // controls from what they drew to their new state in steps.
-            let removed = try mounted(fixture, others + [(name, word)]) { element in
+            let removed = try mounted(page, fixture, others + [(name, word)]) { element in
                 element.place()
                 let buttons = element.view.map(shownButtons)
                 element.host.setAttr(element.node, name, nil)
@@ -550,7 +555,7 @@ enum ElementKindTests {
                 element.place()
                 try check(shownButtons(in: view) == buttons - 1, "The button that clears a search is there with \(buttons) buttons before and \(shownButtons(in: view)) after.")
             }
-            try same(removed, try mounted(fixture, others), "\(fixture.name) once \(name) is removed", "if it never had it")
+            try same(removed, try mounted(page, fixture, others), "\(fixture.name) once \(name) is removed", "if it never had it")
         }
     }
 
@@ -561,12 +566,61 @@ enum ElementKindTests {
         var framed: Bool
     }
 
-    /// An element on its own in a host.
+    /// The page that shows the elements of a case, one at a time. What an element
+    /// did to the window ends with that page: the next element gets a new one, or
+    /// it would show the same trace, and a comparison would miss it.
+    @MainActor private final class Page {
+        private(set) var host = HostSplitTests.makeHost()
+        private var fresh: [String] = []
+
+        init() { fresh = traces }
+
+        /// Give `look` the node that `insert` makes, and then remove it.
+        func show<Answer>(_ insert: (Host) -> Node, _ look: (Host, Node) throws -> Answer) throws -> Answer {
+            let host = host, node = insert(host)
+            defer {
+                var top = node
+                while let parent = top.parent, parent !== host.root { top = parent }
+                host.remove(top)
+                host.primaryWindow.toolbar.reconcile()
+                if traces != fresh {
+                    host.stop()
+                    self.host = HostSplitTests.makeHost()
+                    fresh = traces
+                }
+            }
+            return try look(host, node)
+        }
+
+        func close() { host.stop() }
+
+        /// What an element could leave behind in the window.
+        private var traces: [String] {
+            let window = host.primaryWindow.window, view = window.contentView
+            return [
+                "nodes \(host.nodes.count) \(host.byView.count)", "size \(window.frame.size)",
+                "content \(view.map { "\($0.frame) \($0.subviews.count) \($0.appearance?.name.rawValue ?? "")" } ?? "none")",
+                "own first responder \(window.firstResponder === window)", "initial responder \(window.initialFirstResponder != nil)",
+                "default button \(window.defaultButtonCell != nil)", "appearance \(window.appearance?.name.rawValue ?? "none")",
+                "toolbar \(window.toolbar != nil) \(window.toolbarStyle.rawValue)",
+                "title \(window.title) \(window.subtitle) \(window.titleVisibility.rawValue) \(window.titlebarAppearsTransparent)",
+                "style \(window.styleMask.rawValue) \(window.level.rawValue) \(window.collectionBehavior.rawValue)",
+                "limits \(window.minSize) \(window.maxSize) \(window.contentMinSize) \(window.contentMaxSize)",
+                "look \(window.backgroundColor.map { "\($0)" } ?? "none") \(window.isOpaque) \(window.alphaValue) \(window.isVisible)",
+                "windows on it \(window.sheets.count) \(window.childWindows?.count ?? 0)",
+                "document \(window.representedURL?.path ?? "none") \(window.isDocumentEdited)",
+            ]
+        }
+    }
+
+    /// An element on its own in a page.
     @MainActor private struct Mounted {
         let host: Host, node: Node, view: NSView?
 
         func place() {
             host.layoutResized()
+            // The window takes a toolbar's attributes here, so that it can lose them.
+            if node.name == "ui-toolbar" { host.primaryWindow.toolbar.reconcile() }
             guard let view else { return }
             // A trail shows what was drawn before, until a reset.
             if node.attrs["trail"] != nil {
@@ -580,18 +634,22 @@ enum ElementKindTests {
             view.layoutSubtreeIfNeeded()
         }
 
-        func look() throws -> Look {
+        /// It is only drawn if its size and words don't already tell it from `known`.
+        func look(unlike known: Look? = nil) throws -> Look {
             if view != nil { host.refresh(node) }
             place()
             let state = try state()
             guard let view else { return Look(answers: [], picture: nil, words: state, framed: node.item != nil) }
-            let picture = view.bitmapImageRepForCachingDisplay(in: view.bounds)
-            if let picture { view.cacheDisplay(in: view.bounds, to: picture) }
+            var look = Look(answers: [node.item?.measure(), node.item?.measure(300)], picture: nil,
+                            words: state + ["\(view.accessibilityLabel() ?? "")", "\(view.isAccessibilityEnabled())"], framed: node.item != nil)
+            if let known, look.answers != known.answers || look.words != known.words { return look }
             // Two pictures of one slider or search field can differ: the thumb
             // is still on its way, and AppKit changes the shade of the magnifier.
-            let steady = view.alphaValue > 0 && !(view is NSSlider) && !(view is NSSearchField)
-            return Look(answers: [node.item?.measure(), node.item?.measure(300)], picture: steady ? picture?.tiffRepresentation : nil,
-                        words: state + ["\(view.accessibilityLabel() ?? "")", "\(view.isAccessibilityEnabled())"], framed: node.item != nil)
+            guard view.alphaValue > 0, !(view is NSSlider), !(view is NSSearchField),
+                  let picture = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return look }
+            view.cacheDisplay(in: view.bounds, to: picture)
+            look.picture = picture.bitmapData.map { Data(bytes: $0, count: picture.bytesPerRow * picture.pixelsHigh) }
+            return look
         }
 
         /// What the host and AppKit hold for the element, which its picture and
@@ -682,23 +740,23 @@ enum ElementKindTests {
         }
     }
 
-    private static func mounted(_ fixture: Fixture, _ words: Words, after change: (Mounted) throws -> Void = { _ in }) throws -> Look {
-        let host = HostSplitTests.makeHost()
-        defer { host.stop() }
-        let node = insert(host, fixture.name, in: parent(of: fixture.name, in: host))
-        // Some elements are only complete with their children.
-        switch fixture.name {
-        case "ui-labeled":
-            _ = text(host, "Name", in: node)
-            _ = insert(host, "ui-checkbox", in: node)
-        case "ui-split", "ui-overlay": for view in ["One", "Two"] { _ = text(host, view, in: node) }
-        case "ui-status-bar": _ = text(host, "Ready", in: node)
-        default: break
+    private static func mounted(_ page: Page, _ fixture: Fixture, _ words: Words, unlike known: Look? = nil,
+                                after change: (Mounted) throws -> Void = { _ in }) throws -> Look {
+        try page.show({ insert($0, fixture.name, in: parent(of: fixture.name, in: $0)) }) { host, node in
+            // Some elements are only complete with their children.
+            switch fixture.name {
+            case "ui-labeled":
+                _ = text(host, "Name", in: node)
+                _ = insert(host, "ui-checkbox", in: node)
+            case "ui-split", "ui-overlay": for view in ["One", "Two"] { _ = text(host, view, in: node) }
+            case "ui-status-bar": _ = text(host, "Ready", in: node)
+            default: break
+            }
+            for (name, value) in words { host.setAttr(node, name, value) }
+            let element = Mounted(host: host, node: node, view: node.view)
+            try change(element)
+            return try element.look(unlike: known)
         }
-        for (name, value) in words { host.setAttr(node, name, value) }
-        let element = Mounted(host: host, node: node, view: node.view)
-        try change(element)
-        return try element.look()
     }
 
     private static func same(_ one: Look, _ other: Look, _ first: String, _ second: String) throws {
