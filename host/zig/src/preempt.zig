@@ -42,7 +42,7 @@ pub const Registers = struct {
 
 /// Roc may have this much below its stack pointer.
 const red_zone = 128;
-/// What `away` and the recording need of the job's stack.
+/// About what `away` and the recording may use of the job's stack.
 const room = 64 * 1024;
 
 /// From the handler, which found the task in Roc's code. False when the task
@@ -94,6 +94,7 @@ fn goOn() callconv(.naked) noreturn {
 
 /// What the process did at such an instruction before.
 var before: std.c.Sigaction = undefined;
+pub var installed = false;
 
 /// After the report of signals has been installed (`crash.zig`), if it is.
 pub fn init() void {
@@ -104,6 +105,7 @@ pub fn init() void {
         .flags = std.c.SA.SIGINFO | std.c.SA.ONSTACK,
     };
     if (std.c.sigaction(.ILL, &action, &before) != 0) @panic("could not install the trap that continues a job");
+    installed = true;
 }
 
 /// Any other such instruction is a fault, in Roc's code as in the host's.
@@ -116,9 +118,15 @@ fn handle(signal: std.c.SIG, info: *const std.c.siginfo_t, context: ?*anyopaque)
     };
     if (pc == @intFromPtr(&goOn)) {
         const saved: *const Registers = @ptrFromInt(registers);
-        return saved.restore(@ptrCast(machine), interrupted.bytes);
+        // The system owns x18, and nothing says that threads have the same in it.
+        const own = if (builtin.cpu.arch == .aarch64) machine.x[18];
+        saved.restore(@ptrCast(machine), interrupted.bytes);
+        if (builtin.cpu.arch == .aarch64) machine.x[18] = own;
+        return;
     }
-    if (before.flags & std.c.SA.SIGINFO != 0) return before.handler.sigaction.?(signal, info, context);
+    const plain = before.handler.handler;
+    const calls = before.flags & std.c.SA.SIGINFO != 0 and plain != std.c.SIG.DFL and plain != std.c.SIG.IGN;
+    if (calls) return before.handler.sigaction.?(signal, info, context);
     // The instruction runs again when this returns.
     _ = std.c.sigaction(signal, &before, null);
 }

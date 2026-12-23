@@ -1,5 +1,6 @@
 const std = @import("std");
 const builtin = @import("builtin");
+const preempt = @import("preempt.zig");
 
 // Says where the app was when a signal ended it (docs/architecture.adoc,
 // "When a signal ends the app"). The handler can interrupt anything, also an
@@ -31,6 +32,8 @@ fn now() u64 {
 
 /// Call once, on the main thread, before any other thread starts.
 pub fn install() callconv(.c) void {
+    // It would take the trap of a job that goes on for the end of the app.
+    if (preempt.installed) @panic("zl_report_signals called after the worker runtime started");
     while (image_count < images.len) : (image_count += 1) {
         const header = std.c._dyld_get_image_header(@intCast(image_count)) orelse break;
         images[image_count] = @ptrCast(@alignCast(header));

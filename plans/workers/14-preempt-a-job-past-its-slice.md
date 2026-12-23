@@ -131,7 +131,8 @@ Rules of the switch:
   a computing job for one at rest. The time away is not booked as waiting. It gets
   a span of its own, because the job was ready.
 - **Only the thread and vector state is copied**, never the exception state or the
-  signal mask. On x86_64 the copy has the size that both contexts have, and the
+  signal mask. On arm64 x18 stays the thread's own, because the system owns it and we know no
+  document that says each thread has the same in it. On x86_64 the copy has the size that both contexts have, and the
   routine is entered with the stack pointer as after a call (aligned to 16, less 8)
   and the direction flag clear.
 

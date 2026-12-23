@@ -67,6 +67,7 @@ __asm__(
     ".globl _jobs_start, _jobs_end, _turn_registers, _count_until, _fault\n"
     ".p2align 2\n"
     "_jobs_start:\n"
+    "nop\n"
     "_fault: udf #0\n"
     "_count_until:\n"
     "2: ldr x2, [x0]\n add x2, x2, #1\n str x2, [x0]\n ldrb w3, [x1]\n cbz w3, 2b\n ret\n"
@@ -133,7 +134,15 @@ struct job {
     zl_task *handle;
     volatile uint64_t turns;
     atomic_bool running, enough, over;
+    // The registers were right after it went on on another thread.
+    atomic_bool moved;
 };
+
+static uint64_t thread_id(void) {
+    uint64_t id;
+    check(pthread_threadid_np(NULL, &id) == 0, "read the thread's number");
+    return id;
+}
 
 static uint8_t register_job(void *context) {
     struct job *job = context;
@@ -141,7 +150,9 @@ static uint8_t register_job(void *context) {
     check(_setjmp(job->guard) == 0, "a job that nobody stopped went to its guard");
     atomic_store(&job->running, true);
     while (!atomic_load(&job->enough)) {
+        const uint64_t before = thread_id();
         turn_and_check(&seed);
+        if (thread_id() != before) atomic_store(&job->moved, true);
         check(zl_current() == job, "the job lost its coroutine");
     }
     atomic_store(&job->over, true);
@@ -195,26 +206,48 @@ static void end(struct job *job) {
 }
 
 // The switch ends in a trap. One anywhere else is still a fault, which the
-// process answers as it did before the runtime started.
+// process answers as it did before the runtime started: with the report of
+// crash.zig, or with a handler of its own.
 static uint8_t faulty_job(void *context) {
     struct job *job = context;
-    if (_setjmp(job->guard) == 0) fault();
+    atomic_store(&job->running, true);
+    if (_setjmp(job->guard) == 0) count_until(&job->turns, &job->enough), fault();
     return 0;
 }
 static void at_fault(int signal) { _Exit(signal == SIGILL ? 42 : 1); }
-static void faults(void) {
+static int fault_in_child(bool report, char *said, size_t room_to_say) {
+    int ends[2], status;
+    check(pipe(ends) == 0, "open a pipe");
     const pid_t child = fork();
     check(child >= 0, "start a child");
     if (child == 0) {
         static struct job job;
-        signal(SIGILL, at_fault);
+        dup2(ends[1], STDERR_FILENO);
+        if (report) zl_report_signals();
+        else signal(SIGILL, at_fault);
         check(zl_start(1, stack) == 1, "start the runtime");
         test_code(&jobs_start, &jobs_end);
         begin(&job, faulty_job);
+        await(&job.running, "start of a job");
+        while (test_slices(job.handle) == 0) test_slice(job.handle), usleep(20);
+        atomic_store(&job.enough, true);
         await(&job.over, "fault");
     }
-    int status;
-    check(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 42, "a fault in a job's code was no fault, but %x", status);
+    close(ends[1]);
+    size_t length = 0;
+    for (ssize_t more; length + 1 < room_to_say && (more = read(ends[0], said + length, room_to_say - 1 - length)) > 0;) length += (size_t)more;
+    said[length] = 0;
+    close(ends[0]);
+    check(waitpid(child, &status, 0) == child, "wait for the child");
+    return status;
+}
+static void faults(void) {
+    char said[8192];
+    int status = fault_in_child(false, said, sizeof said);
+    check(WIFEXITED(status) && WEXITSTATUS(status) == 42, "a fault did not reach the handler from before, but ended with %x: %s", status, said);
+    status = fault_in_child(true, said, sizeof said);
+    check(WIFSIGNALED(status) && WTERMSIG(status) == SIGILL, "a reported fault did not end by its signal, but with %x: %s", status, said);
+    check(strstr(said, "stopped on signal 4") != NULL && strstr(said, "  0 app _fault + 0") != NULL, "the report does not name the fault: %s", said);
 }
 
 // More jobs than executors, so nearly every one goes on beside another, and
@@ -249,7 +282,6 @@ static void registers(uint64_t wanted) {
     // Those without an executor can only end once the others let go.
     for (unsigned i = 0; i < sizeof many / sizeof *many; i++) atomic_store(&many[i].enough, true);
     for (unsigned i = 0; i < sizeof many / sizeof *many; i++) end(&many[i]);
-    check(moved > 0, "no job went on on another thread");
     fprintf(stderr, "switches %llu, on another thread %llu\n", (unsigned long long)all, (unsigned long long)moved);
 }
 
@@ -273,6 +305,30 @@ static uint64_t stops_among_slices(unsigned rounds) {
         for (unsigned i = 0; i < sizeof many / sizeof *many; i++) zl_drop(many[i].handle);
     }
     return gave_way;
+}
+
+// A job that gives way goes behind one that is ready, which takes its executor.
+// Then only another executor is free, so it goes on on another thread.
+static void move_each_time(void) {
+    enum { rounds = 200 };
+    static struct job always, holds, takes, moved;
+    begin(&always, host_job);
+    await(&always.running, "start of a job");
+    for (unsigned i = 0; i < rounds; i++) {
+        begin(&holds, host_job);
+        await(&holds.running, "start of a job");
+        begin(&moved, register_job);
+        await(&moved.running, "start of a job");
+        begin(&takes, host_job);
+        while (test_slices(moved.handle) == 0) test_slice(moved.handle), usleep(20);
+        await(&takes.running, "start of the job behind");
+        end(&holds);
+        await(&moved.moved, "move to another thread");
+        end(&moved);
+        end(&takes);
+    }
+    end(&always);
+    fprintf(stderr, "moved each time in %u rounds\n", rounds);
 }
 
 // Holds every executor but one, or lets a job be away while something happens.
@@ -306,6 +362,7 @@ int main(int argc, char **argv) {
     check(zl_start(executors, stack) == 1, "start the runtime");
     test_code(&jobs_start, &jobs_end);
     registers(wanted);
+    move_each_time();
     const unsigned rounds = (unsigned)(wanted / 200) + 1;
     const uint64_t among = stops_among_slices(rounds);
     fprintf(stderr, "stops %u, among %llu switches\n", rounds * (unsigned)(sizeof many / sizeof *many), (unsigned long long)among);

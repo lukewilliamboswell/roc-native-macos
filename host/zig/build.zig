@@ -7,11 +7,13 @@ pub fn build(b: *std.Build) void {
 
     const zio = b.dependency("zio", .{ .target = target, .optimize = optimize }).module("zio");
     zio.sanitize_thread = sanitize_thread;
+    // Neither this nor zio says whether it is stripped, so both follow the program
+    // that they are in. Zig 0.17.1 crashes when the two differ
+    // (https://codeberg.org/ziglang/zig/issues/31897).
     const coro = b.createModule(.{
         .root_source_file = b.path("src/coro.zig"),
         .target = target,
         .optimize = optimize,
-        .strip = true,
         .sanitize_thread = sanitize_thread,
         .imports = &.{.{ .name = "zio", .module = zio }},
     });
@@ -73,8 +75,6 @@ pub fn build(b: *std.Build) void {
             .root_source_file = b.path("src/stop.zig"),
             .target = target,
             .optimize = optimize,
-            // TODO(zig-mixed-strip)
-            .strip = true,
             .link_libc = true,
             .sanitize_thread = sanitize_thread,
             .imports = &.{
