@@ -143,16 +143,14 @@ listed tags are reserved, and unlisted tags are free.
 
 A handle kind is the `U8` in bits 16–23 of a `HandleTable` token. See
 xref:architecture-services.adoc#handle-kind-numbers[Handle token layout]
-for the slot and generation fields. Kind 0 is invalid, kinds 1, 84, 87 and 88
-are active, and kind 2 is for tests. The remaining listed kinds are reserved.
-Unlisted kinds are free.
+for the slot and generation fields. Kind 0 is invalid, and kinds 1, 84, 87 and 88
+are active. The remaining listed kinds are reserved. Unlisted kinds are free.
 
 [cols="1,4",options="header"]
 |===
 | Kind | Resource
 | 0 | The handle table starts kind allocation at 1.
 | 1 | File or file builder.
-| 2 | Probe resource in `HandleTableModelTests`, which moves and has a limit for the app.
 | 24 | TCP connection.
 | 80 | Audio stream.
 | 81 | Audio decoder.

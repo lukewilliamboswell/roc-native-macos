@@ -1095,7 +1095,7 @@ a child process, keeps its own list that `Host.stop` clears, as `TempFile` does.
 
 `HandleKind` gives each kind its rules:
 
-* `perInstance` and `perApp` limit how many can be open. A refused mint is an
+* `HandleLimits` says how many one table and the app can have open. A refused mint is an
   answer for the app, such as "too many connections". For files it is a
   `resource_limit` fault.
 * `sending` says what a handle in a message gives the other side. A file and

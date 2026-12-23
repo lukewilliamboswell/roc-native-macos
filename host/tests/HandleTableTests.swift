@@ -1,6 +1,7 @@
 import EngineStub
 import Foundation
 @testable import HostCore
+@testable import HostCoreTests
 @testable import HostObserve
 @testable import HostTestSupport
 @testable import HostWorkers
@@ -59,7 +60,7 @@ enum HandleTableTests {
 
     /// The token of a handle that Roc dropped before another hosted call.
     nonisolated private static func closedToken() -> UInt64 {
-        let box = WorkerContext.job("test").pointee.thread.table.mint(ReleaseProbe(), as: .testOnly)!
+        let box = WorkerContext.job("test").pointee.thread.table.mint(ReleaseProbe(), as: .database)!
         let token = RocBoxU64.value(of: box)
         rocDealloc(RocBoxU64.allocation(of: box), RocBoxU64.alignment)
         _ = WorkerContext.job("test")
@@ -83,7 +84,7 @@ enum HandleTableTests {
 
     static let cases: [Case] = [
         Case("HandleTableTests.pageRangeLifetime") {
-            let first = HandleTable(capacity: 1)
+            let first = HandleTable(.small(1))
             let other = HandleTable()
             let retained = PageHandleRange(other)
             defer { withExtendedLifetime(retained) {} }
@@ -154,7 +155,7 @@ enum HandleTableTests {
                     recording.registerThread("capture-worker-\(i)")
                     ready.signal()
                     run.wait()
-                    churn(HandleTable(capacity: i, record: recording.handleTable("worker-\(i)")))
+                    churn(HandleTable(.small(i), record: recording.handleTable("worker-\(i)")))
                     recording.threadExit()
                     group.leave()
                 }.start()
@@ -165,7 +166,7 @@ enum HandleTableTests {
             run.signal()
             let tick = ObserveTick(recording, window: recording.nextID())
             let turn = tick.beginTurn()
-            churn(HandleTable(capacity: 3, record: recording.handleTable("page")))
+            churn(HandleTable(.small(3), record: recording.handleTable("page")))
             tick.finishTurn(turn, engineDone: recording.now(), event: nil, handles: false, bytes: 0, layout: false)
             tick.finish()
             group.wait()
@@ -188,7 +189,7 @@ enum HandleTableTests {
         },
         Case("HandleTableTests.deferredRoutesKeepSnapshotOrder") {
             var rows: [(action: String, args: [Int64], mayWait: Bool)] = []
-            let table = HandleTable(capacity: 2) { rows.append(($0, $1, $2)) }
+            let table = HandleTable(.small(2)) { rows.append(($0, $1, $2)) }
             let first = try require(table.mint(file, as: .file), "Could not mint the first handle.")
             let last = try require(table.mint(file, as: .file), "Could not mint the last handle.")
             let token = RocBoxU64.value(of: first)
@@ -230,8 +231,8 @@ enum HandleTableTests {
             try check(table.held(RocBoxU64.value(of: next), as: .file) != nil, "The replacement token did not resolve.")
         },
         Case("HandleTableTests.fullAtCapacity") {
-            for capacity in [workerHandleCapacity, pageHandleCapacity] {
-                let table = HandleTable(capacity: capacity)
+            for limits in [HandleLimits.job, .page] {
+                let table = HandleTable(limits), capacity = limits.capacity
                 for slot in 1...capacity {
                     try check(table.mint(file, as: .file) != nil, "Failed to mint handle \(slot) of \(capacity).")
                 }
@@ -240,7 +241,7 @@ enum HandleTableTests {
         },
         Case("HandleTableTests.anOperationLooksAtTheSameSlotsHoweverManyAreHeld") {
             @MainActor func visits(holding held: Int) throws -> [Int] {
-                let table = HandleTable(capacity: pageHandleCapacity)
+                let table = HandleTable(.page)
                 for _ in 0..<held { _ = try require(table.mint(file, as: .file), "Could not mint a handle.") }
                 var counts: [Int] = [], before = table.slotVisits
                 func count() {
@@ -260,18 +261,18 @@ enum HandleTableTests {
                 }
                 // One closes when its operation ends, and one at the next call.
                 for operates in [true, false] {
-                    let box = try require(table.mint(ReleaseProbe(), as: .testOnly), "Could not mint a handle.")
+                    let box = try require(table.mint(ReleaseProbe(), as: .database), "Could not mint a handle.")
                     let token = RocBoxU64.value(of: box)
                     count()
                     if operates {
-                        try check(table.pin(token, as: .testOnly) != nil, "The operation did not begin.")
+                        try check(table.pin(token, as: .database) != nil, "The operation did not begin.")
                         count()
                     }
                     try check(table.route(RocBoxU64.allocation(of: box)), "The handle was not retired.")
                     table.closeDropped()
                     count()
                     if operates {
-                        table.unpin(token, as: .testOnly)
+                        table.unpin(token, as: .database)
                         count()
                     }
                     try check(table.liveCount == held, "The dropped handle stayed open.")
@@ -283,7 +284,7 @@ enum HandleTableTests {
         },
         Case("HandleTableTests.snapshotGrowsWithUseNotCapacity") {
             var rows: [[Int64]] = []
-            let table = HandleTable(capacity: pageHandleCapacity) { action, args, _ in if action.isEmpty { rows.append(args) } }
+            let table = HandleTable(.page) { action, args, _ in if action.isEmpty { rows.append(args) } }
             _ = try require(table.mint(file, as: .file), "Could not mint the handle.")
             table.discard()
             try check(rows == [[4096, 0, 0, 0], [4096, 1, 1, 0, 0, 0, 0, 0]], "A snapshot recorded slots that were never used: \(rows).")
@@ -314,7 +315,7 @@ enum HandleTableTests {
             let table = HandleTable()
             let box = try require(table.mint(file, as: .file), "Failed to mint a handle.")
             let token = RocBoxU64.value(of: box)
-            let other = try require(table.mint(ReleaseProbe(), as: .testOnly), "Failed to mint a non-file handle.")
+            let other = try require(table.mint(ReleaseProbe(), as: .database), "Failed to mint a non-file handle.")
             try check(table.batchFile(RocBoxU64.value(of: other)) == nil, "A batch accepted the wrong handle kind.")
             let invalidTokens: [UInt64] = [0, token & ~0xffff, (token & ~0xffff) | 65, token & 0xff_ffff]
             for invalid in invalidTokens {
@@ -338,16 +339,16 @@ enum HandleTableTests {
         },
         Case("HandleTableTests.closesTakeHalfTheThreads") {
             let probes = (0..<40).map { _ in SlowProbe() }
-            for probe in probes { HandleClosing.close(probe) }
+            try Closes.start(probes)
             for probe in probes.prefix(24) { probe.began.wait() }
             let load = HandleClosing.load
             try check((24...32).contains(load.running) && load.running + load.waiting == 40, "\(load.running) closes ran at once and \(load.waiting) waited.")
             for probe in probes { probe.mayEnd.signal() }
             for (index, probe) in probes.enumerated() where index >= 24 { try check(probe.began.wait(timeout: .now() + 5) == .success, "Close \(index) never ran.") }
-            while !HandleClosing.isIdle { usleep(1_000) }
+            Closes.wait()
         },
         Case("HandleTableTests.aKindThatStaysIsNotSent") {
-            let table = HandleTable(capacity: workerHandleCapacity), resource = ReleaseProbe()
+            let table = HandleTable(), resource = ReleaseProbe()
             let box = try require(table.mint(resource, as: .rows), "No handle.")
             let token = RocBoxU64.value(of: box)
             try check(table.send([token]) == nil && table.liveCount(of: .rows) == 1, "Rows left their job.")
@@ -359,7 +360,7 @@ enum HandleTableTests {
             defer { host.retire() }
             let pageHandles = host.pageHandles
             let resource = ReleaseProbe()
-            let box = try require(pageHandles.mint(resource, as: .testOnly), "Failed to mint a page resource.")
+            let box = try require(pageHandles.mint(resource, as: .database), "Failed to mint a page resource.")
             let token = RocBoxU64.value(of: box)
             var stub = HostSplitTests.mountStub(state: box)
             defer { stub.keys.releaseBytes() }
@@ -374,7 +375,7 @@ enum HandleTableTests {
             host.start()
             try check(resource.calls == 0, "A mounted engine lost its state handle.")
             host.stop()
-            HandleClosing.drain()
+            Closes.wait()
             let releasedAtDrop = resource.calls
             let pendingAfterDrop = pageHandles.drainReleased()
             host.stop()
@@ -382,7 +383,7 @@ enum HandleTableTests {
             let count = roc_test_engine_calls(&calls, calls.count)
             try check(releasedAtDrop == 1 && pendingAfterDrop.isEmpty,
                       "Engine drop left a released handle waiting for another turn.")
-            try check(resource.calls == 1 && pageHandles.held(token, as: .testOnly) == nil &&
+            try check(resource.calls == 1 && pageHandles.held(token, as: .database) == nil &&
                       Array(calls.prefix(count)) == [ROC_TEST_VERSION, ROC_TEST_KEYS, ROC_TEST_INIT, ROC_TEST_DROP],
                       "Repeated teardown released the resource again or kept its token.")
         },
@@ -456,17 +457,17 @@ enum HandleTableTests {
                 job.releaseBytes()
                 let table = WorkerContext.job("test").pointee.thread.table
                 func drop() -> (ReleaseProbe, UInt64) {
-                    let probe = ReleaseProbe(), box = table.mint(probe, as: .testOnly)!
+                    let probe = ReleaseProbe(), box = table.mint(probe, as: .database)!
                     let token = RocBoxU64.value(of: box)
                     rocDealloc(RocBoxU64.allocation(of: box), RocBoxU64.alignment)
                     return (probe, token)
                 }
                 let (used, token) = drop(), (other, _) = drop()
-                let (_, resource) = WorkerContext.job("test", uses: token, as: .testOnly)
+                let (_, resource) = WorkerContext.job("test", uses: token, as: .database)
                 var held = [resource === used && used.calls == 0, other.calls == 1]
                 _ = WorkerContext.job("test")
                 held.append(used.calls == 0)
-                table.unpin(token, as: .testOnly)
+                table.unpin(token, as: .database)
                 held.append(used.calls == 1)
 
                 let (waited, waits) = drop()
@@ -475,9 +476,9 @@ enum HandleTableTests {
                 held += [waited.calls == 1, table.liveCount == 0]
 
                 // A handle that left in a message is known but finds nothing.
-                let sent = ReleaseProbe(), old = table.mint(sent, as: .testOnly)!, gone = RocBoxU64.value(of: old)
+                let sent = ReleaseProbe(), old = table.mint(sent, as: .database)!, gone = RocBoxU64.value(of: old)
                 let message = table.send([gone])
-                let (_, missing) = WorkerContext.job("test", uses: gone, as: .testOnly)
+                let (_, missing) = WorkerContext.job("test", uses: gone, as: .database)
                 held += [message != nil && missing == nil && sent.calls == 0, zl_host_wait_begins(gone) == 48]
                 rocDealloc(RocBoxU64.allocation(of: old), RocBoxU64.alignment)
                 // The answer has no files. A closure here would belong to the main actor.
@@ -491,21 +492,21 @@ enum HandleTableTests {
             try check(held == Array(repeating: 1, count: 9), "A call lost its handle, or a handle stayed open: \(held).")
         },
         Case("HandleTableTests.aSlowCloseKeepsItsPlaceAndHoldsUpNoOther") {
-            let page = HandleTable(closesElsewhere: true), before = HandleKind.testOnly.open
+            let page = HandleTable(closesElsewhere: true), before = HandleKind.database.open
             let slow = SlowProbe(), other = SlowProbe()
             other.mayEnd.signal()
             for probe in [slow, other] {
-                let box = try require(page.mint(probe, as: .testOnly), "Could not mint a handle.")
+                let box = try require(page.mint(probe, as: .database), "Could not mint a handle.")
                 try check(page.route(RocBoxU64.allocation(of: box)), "The page lost its box.")
             }
             _ = page.drainReleased()
             try check(slow.began.wait(timeout: .now() + 5) == .success && other.began.wait(timeout: .now() + 5) == .success,
                       "One close waited for the other.")
-            try MainLoop.wait { HandleKind.testOnly.open == before + 1 }
+            try MainLoop.wait { HandleKind.database.open == before + 1 }
             try check(page.liveCount == 0, "The page kept a handle that closes.")
             slow.mayEnd.signal()
-            HandleClosing.drain()
-            try check(HandleKind.testOnly.open == before, "A closed resource kept its place.")
+            Closes.wait()
+            try check(HandleKind.database.open == before, "A closed resource kept its place.")
         },
         Case("HandleTableTests.aWaitForRequestsWaitsForACloseToo") {
             let page = HandleTable(closesElsewhere: true), pending = Pending(), slow = SlowProbe()
@@ -515,7 +516,7 @@ enum HandleTableTests {
             Task { await pending.settled(.requests); settled = true }
             let stopped = Task { await pending.settled(.requests); cancelled = true }
             try MainLoop.wait { pending.waiterCount == 2 }
-            let box = try require(page.mint(slow, as: .testOnly), "Could not mint a handle.")
+            let box = try require(page.mint(slow, as: .database), "Could not mint a handle.")
             _ = page.route(RocBoxU64.allocation(of: box))
             _ = page.drainReleased()
             try check(slow.began.wait(timeout: .now() + 5) == .success, "The close did not begin.")
@@ -523,10 +524,10 @@ enum HandleTableTests {
             // A close that hangs holds up no wait that is cancelled.
             stopped.cancel()
             try MainLoop.wait { cancelled }
-            try check(!settled && pending.waiterCount == 1 && HandleKind.testOnly.closing == 1, "The wait ended before the close.")
+            try check(!settled && pending.waiterCount == 1 && HandleKind.database.closing == 1, "The wait ended before the close.")
             slow.mayEnd.signal()
             try MainLoop.wait { settled }
-            try check(HandleKind.testOnly.closing == 0, "The wait ended before the close.")
+            try check(HandleKind.database.closing == 0, "The wait ended before the close.")
         },
         Case("HandleTableTests.awaitWorkWaitsForACloseAlone") {
             let host = HostSplitTests.makeHost(), page = HandleTable(closesElsewhere: true), slow = SlowProbe()
@@ -542,29 +543,29 @@ enum HandleTableTests {
                 try MainLoop.wait { endsAtOnce != nil && (host.pending.waiterCount == 1 || !ended.isEmpty) }
             }
             // The turn before let a handle go and asked for nothing.
-            let box = try require(page.mint(slow, as: .testOnly), "Could not mint a handle.")
+            let box = try require(page.mint(slow, as: .database), "Could not mint a handle.")
             _ = page.route(RocBoxU64.allocation(of: box))
             _ = page.drainReleased()
             try check(slow.began.wait(timeout: .now() + 5) == .success, "The close did not begin.")
             try check(host.pending.requests == 0 && host.pending.posted == 0, "Something else is pending.")
             try awaitWork()
-            try check(ended.isEmpty && HandleKind.testOnly.closing == 1, "The wait ended before the close: \(ended).")
-            try check(host.pending.left == "handles that close: 1 \(HandleKind.testOnly.name)", "The driver would say that this is left: \(host.pending.left).")
+            try check(ended.isEmpty && HandleKind.database.closing == 1, "The wait ended before the close: \(ended).")
+            try check(host.pending.left == "handles that close: 1 \(HandleKind.database.name)", "The driver would say that this is left: \(host.pending.left).")
             slow.mayEnd.signal()
             try MainLoop.wait { !ended.isEmpty }
-            try check(ended == [.settled] && HandleKind.testOnly.closing == 0, "The wait did not end with the close: \(ended).")
+            try check(ended == [.settled] && HandleKind.database.closing == 0, "The wait did not end with the close: \(ended).")
 
             try awaitWork()
             try check(ended == [.settled] && endsAtOnce == true, "With nothing pending, the driver waited.")
         },
         Case("HandleTableTests.aJobClosesAHandleThatRocStillHas") {
-            let table = HandleTable(), probe = ReleaseProbe(), before = HandleKind.testOnly.open
-            let box = try require(table.mint(probe, as: .testOnly), "Could not mint a handle."), token = RocBoxU64.value(of: box)
-            try check(table.box(token, as: .testOnly) == box && table.box(token, as: .file) == nil, "The table gave another box.")
+            let table = HandleTable(), probe = ReleaseProbe(), before = HandleKind.database.open
+            let box = try require(table.mint(probe, as: .database), "Could not mint a handle."), token = RocBoxU64.value(of: box)
+            try check(table.box(token, as: .database) == box && table.box(token, as: .file) == nil, "The table gave another box.")
             table.close(token)
             table.close(token)
-            try check(probe.calls == 1 && HandleKind.testOnly.open == before, "The handle did not close once.")
-            try check(table.pin(token, as: .testOnly) == nil && table.box(token, as: .testOnly) == nil, "A closed handle was found.")
+            try check(probe.calls == 1 && HandleKind.database.open == before, "The handle did not close once.")
+            try check(table.pin(token, as: .database) == nil && table.box(token, as: .database) == nil, "A closed handle was found.")
             try check(table.route(RocBoxU64.allocation(of: box)) && table.drainReleased() == [token] && probe.calls == 1, "Roc's box did not end quietly.")
         },
         Case("HandleTableTests.aStaleTokenIsAContractFault") {
@@ -581,7 +582,7 @@ enum HandleTableTests {
                     }
                 } else {
                     stub.workCall = { _, _ in
-                        _ = WorkerContext.job("test", uses: HandleTableTests.closedToken(), as: .testOnly)
+                        _ = WorkerContext.job("test", uses: HandleTableTests.closedToken(), as: .database)
                         return .empty
                     }
                 }
@@ -593,14 +594,14 @@ enum HandleTableTests {
         },
         Case("HandleTableTests.drainDuringOperation", fatalMessage: "a hosted function returned without ending its operation on a handle") {
             let table = HandleTable()
-            let box = try require(table.mint(ReleaseProbe(), as: .testOnly), "Failed to mint a handle.")
-            _ = table.pin(RocBoxU64.value(of: box), as: .testOnly)
+            let box = try require(table.mint(ReleaseProbe(), as: .database), "Failed to mint a handle.")
+            _ = table.pin(RocBoxU64.value(of: box), as: .database)
             _ = table.drainReleased()
         },
         Case("HandleTableTests.releaseUnsentDuringOperation", fatalMessage: "cannot release an unsent handle during an operation") {
             let table = HandleTable()
-            let box = try require(table.mint(ReleaseProbe(), as: .testOnly), "Failed to mint a handle.")
-            _ = table.pin(RocBoxU64.value(of: box), as: .testOnly)
+            let box = try require(table.mint(ReleaseProbe(), as: .database), "Failed to mint a handle.")
+            _ = table.pin(RocBoxU64.value(of: box), as: .database)
             table.releaseUnsent(box)
         },
         Case("HandleTableTests.drainReleasedOnce") {

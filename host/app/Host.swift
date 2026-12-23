@@ -51,7 +51,7 @@ package final class Host: NSObject {
         }
     }
     package let pending: Pending
-    let pageHandles = HandleTable(capacity: pageHandleCapacity, closesElsewhere: true, record: Observe.current?.handleTable("page"))
+    let pageHandles = HandleTable(.page, closesElsewhere: true, record: Observe.current?.handleTable("page"))
     private let pageHandleRange: PageHandleRange
     let ownership = WindowOwnership()
     weak var windowDelegate: AppDelegate?

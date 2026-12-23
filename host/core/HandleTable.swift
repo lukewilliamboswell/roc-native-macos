@@ -8,9 +8,6 @@ let workerHandleCapacity = 256
 
 package enum HandleKind: UInt8, CaseIterable {
     case file = 1
-    #if HOST_TEST
-    case testOnly = 2
-    #endif
     case database = 84
     case rows = 87
     case kept = 88
@@ -21,41 +18,14 @@ package enum HandleKind: UInt8, CaseIterable {
         case .database: return "database"
         case .rows: return "rows"
         case .kept: return "kept"
-        #if HOST_TEST
-        case .testOnly: return "test"
-        #endif
-        }
-    }
-
-    /// The most that one instance can hold at once, in a table of `capacity`
-    /// slots.
-    func perInstance(in capacity: Int) -> Int {
-        switch self {
-        case .file: return capacity
-        case .database: return capacity > workerHandleCapacity ? 16 : 4
-        // The rows of a statement stay in the job that reads them.
-        case .rows: return capacity > workerHandleCapacity ? 0 : 16
-        // The request says how many the page may keep. A job has none.
-        case .kept: return capacity > workerHandleCapacity ? capacity : 0
-        #if HOST_TEST
-        case .testOnly: return capacity > workerHandleCapacity ? 3 : 2
-        #endif
         }
     }
 
     /// The most that one job can hold.
-    package var perJob: Int { perInstance(in: workerHandleCapacity) }
+    package var perJob: Int { HandleLimits.job.inTable(self) }
 
     /// The most that all instances can hold together.
-    package var perApp: Int {
-        switch self {
-        case .file, .rows, .kept: return .max
-        case .database: return 16
-        #if HOST_TEST
-        case .testOnly: return 3
-        #endif
-        }
-    }
+    package var perApp: Int { HandleLimits.page.inApp(self) }
 
     /// What a handle sent in a message gives the other side.
     package enum Sending {
@@ -75,9 +45,6 @@ package enum HandleKind: UInt8, CaseIterable {
         case .file, .kept: return .copies
         case .database: return .moves
         case .rows: return .stays
-        #if HOST_TEST
-        case .testOnly: return .moves
-        #endif
         }
     }
 
@@ -96,9 +63,6 @@ package enum HandleKind: UInt8, CaseIterable {
         case .database: return HandleCount.database
         case .rows: return HandleCount.rows
         case .kept: return HandleCount.kept
-        #if HOST_TEST
-        case .testOnly: return HandleCount.testOnly
-        #endif
         }
     }
 
@@ -107,14 +71,46 @@ package enum HandleKind: UInt8, CaseIterable {
     }
 }
 
+/// How many handles one table can hold, and how many of a kind.
+package struct HandleLimits: Sendable {
+    /// The slots of a table, across all kinds.
+    let capacity: Int
+    let databases: Int
+    let rows: Int
+    let kept: Int
+    /// The most that all tables can hold together.
+    let databasesInApp: Int
+
+    /// One number for the page and each job, because they share the databases.
+    private static let sharedDatabases = 16
+
+    /// The rows of a statement stay in the job that reads them. A request says how
+    /// many inputs the page may keep, and a job has none.
+    package static let page = HandleLimits(capacity: pageHandleCapacity, databases: 16, rows: 0, kept: pageHandleCapacity, databasesInApp: sharedDatabases)
+    package static let job = HandleLimits(capacity: workerHandleCapacity, databases: 4, rows: 16, kept: 0, databasesInApp: sharedDatabases)
+
+    func inTable(_ kind: HandleKind) -> Int {
+        switch kind {
+        case .file: return capacity
+        case .database: return databases
+        case .rows: return rows
+        case .kept: return kept
+        }
+    }
+
+    func inApp(_ kind: HandleKind) -> Int {
+        switch kind {
+        case .file, .rows, .kept: return .max
+        case .database: return databasesInApp
+        }
+    }
+}
+
 /// Instances on different threads mint and release handles of a kind.
 private final class HandleCount: Sendable {
     let open = Atomic<Int>(0), closing = Atomic<Int>(0), closed = Atomic<Int>(0)
 
     static let file = HandleCount(), database = HandleCount(), rows = HandleCount(), kept = HandleCount()
-    #if HOST_TEST
-    static let testOnly = HandleCount()
-    #endif
 
     /// Count one more, unless `limit` are open.
     func take(limit: Int) -> Bool {
@@ -225,16 +221,11 @@ package enum HandleClosing {
         }
     }
 
-    #if HOST_TEST
-    static func drain() { queue.sync(flags: .barrier) {} }
-    static var load: (running: Int, stalled: Int, waiting: Int) { jobs.load }
-
-    /// Close a resource that no table had.
-    static func close(_ resource: ExclusiveResource) {
-        _ = HandleKind.testOnly.count.take(limit: .max)
-        close(resource, .testOnly)
+    /// How many closes have a place now, and how many wait for one.
+    static var load: (running: Int, waiting: Int) {
+        let load = jobs.load
+        return (load.running, load.waiting)
     }
-    #endif
 }
 
 /// The handles of one message between the page and a job, in order. A table
@@ -309,13 +300,11 @@ package final class HandleTable {
         var isClosable: Bool { retired && inFlight == 0 && HandleKind.of(token)?.isExclusive == true }
     }
 
-    /// Every access goes through here, so a test can count the slots that an
+    /// Every access goes through here, so `visits` counts the slots that an
     /// operation looks at.
     private struct Slots {
         private var stored: [Slot] = []
-        #if HOST_TEST
         private(set) var visits = 0
-        #endif
 
         var count: Int { stored.count }
         var indices: Range<Int> { stored.indices }
@@ -324,29 +313,21 @@ package final class HandleTable {
 
         subscript(index: Int) -> Slot {
             mutating get {
-                visit()
+                visits += 1
                 return stored[index]
             }
             _modify {
-                visit()
+                visits += 1
                 yield &stored[index]
             }
         }
-
-        private mutating func visit() {
-            #if HOST_TEST
-            visits += 1
-            #endif
-        }
     }
 
-    #if HOST_TEST
     /// How many times an operation has looked at a slot.
     var slotVisits: Int { entries.visits }
-    #endif
 
     private let table: UnsafeMutableRawPointer
-    private let capacity: Int
+    private let limits: HandleLimits
     /// The page's table belongs to the main thread, which never waits.
     private let closesElsewhere: Bool
     /// The slots minted so far. The first `fresh` of them are in use or in
@@ -368,14 +349,14 @@ package final class HandleTable {
     private var stepsSinceSnapshot: Int?
     private var tracedRetirements = 0
 
-    package init(capacity: Int = workerHandleCapacity, closesElsewhere: Bool = false, record: Record? = nil) {
-        precondition((1...pageHandleCapacity).contains(capacity))
+    package init(_ limits: HandleLimits = .job, closesElsewhere: Bool = false, record: Record? = nil) {
+        precondition((1...pageHandleCapacity).contains(limits.capacity))
         self.closesElsewhere = closesElsewhere
-        self.capacity = capacity
+        self.limits = limits
         self.record = record
-        retiredSlots.reserveCapacity(capacity)
+        retiredSlots.reserveCapacity(limits.capacity)
         var raw: UnsafeMutableRawPointer? = nil
-        let bytes = RocBoxU64.stride * capacity
+        let bytes = RocBoxU64.stride * limits.capacity
         if posix_memalign(&raw, max(RocBoxU64.alignment, 16), bytes) != 0 || raw == nil { fatal("cannot allocate a handle table") }
         table = raw!
     }
@@ -395,22 +376,22 @@ package final class HandleTable {
     }
 
     package func free(of kind: HandleKind) -> Int {
-        min(capacity - liveCount, kind.perInstance(in: capacity) - liveCount(of: kind), kind.perApp - kind.open)
+        min(limits.capacity - liveCount, limits.inTable(kind) - liveCount(of: kind), limits.inApp(kind) - kind.open)
     }
 
     package var slots: UnsafeMutableRawPointer { table }
-    package var slotBytes: Int { RocBoxU64.stride * capacity }
+    package var slotBytes: Int { RocBoxU64.stride * limits.capacity }
 
     /// Mint a unique box Roc will own, if the table, its kind and the app have room.
     /// Nil leaves `value` with the caller.
     package func mint(_ value: HostResource, as kind: HandleKind) -> UnsafeMutableRawPointer? {
         if kind.isExclusive { _ = kind.exclusive(value) }
         flushRouteTraces()
-        guard liveCount < capacity, liveCount(of: kind) < kind.perInstance(in: capacity) else {
+        guard hasRoom(for: kind) else {
             trace("mint", [Int64(kind.rawValue), -1, 0])
             return nil
         }
-        guard kind.count.take(limit: kind.perApp) else {
+        guard kind.count.take(limit: limits.inApp(kind)) else {
             trace("mintRefused", [Int64(kind.rawValue)])
             return nil
         }
@@ -494,15 +475,15 @@ package final class HandleTable {
     }
 
     package func hasRoom(for kind: HandleKind) -> Bool {
-        liveCount < capacity && liveCount(of: kind) < kind.perInstance(in: capacity)
+        liveCount < limits.capacity && liveCount(of: kind) < limits.inTable(kind)
     }
 
     package func hasRoom(for message: SentHandles) -> Bool {
         let kinds = message.kinds
         var wanted: [HandleKind: Int] = [:]
         for kind in kinds { wanted[kind, default: 0] += 1 }
-        return kinds.count <= capacity - liveCount
-            && wanted.allSatisfy { liveCount(of: $0.key) + $0.value <= $0.key.perInstance(in: capacity) }
+        return kinds.count <= limits.capacity - liveCount
+            && wanted.allSatisfy { liveCount(of: $0.key) + $0.value <= limits.inTable($0.key) }
     }
 
     /// Take a message's handles, with a new box for each in the same order.
@@ -748,11 +729,11 @@ package final class HandleTable {
         if stepsSinceSnapshot == nil {
             // The hook was installed at construction. This instance was empty
             // before its first action, which may already have mutated the table.
-            record("", [Int64(capacity), 0, 0, 0], mayWait)
+            record("", [Int64(limits.capacity), 0, 0, 0], mayWait)
         }
         record(action, args(), mayWait)
         if steps + 1 == 200 || checkpoint {
-            var state = [Int64(capacity), Int64(entries.count)]
+            var state = [Int64(limits.capacity), Int64(entries.count)]
             for index in entries.indices {
                 let slot = entries[index]
                 state.append(Int64(slot.generation))

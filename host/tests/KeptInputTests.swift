@@ -74,7 +74,7 @@ enum KeptInputTests {
         },
         Case("KeptInputTests.handlesThatMoveAreNotKept") {
             try withPage(roc_test_ending_preparation) { page in
-                let box = try require(page.host.pageHandles.mint(Moving(), as: .testOnly), "The page has no room.")
+                let box = try require(page.host.pageHandles.mint(Moving(), as: .database), "The page has no room.")
                 try check(page.keep([1], files: [RocBoxU64.value(of: box)]) == nil && page.lastTag == 11, "A handle that moves was kept.")
                 try check(page.host.pageHandles.holdsEach(of: [RocBoxU64.value(of: box)]), "The refused handle left the page.")
                 rocDealloc(RocBoxU64.allocation(of: box), RocBoxU64.alignment)

@@ -154,14 +154,12 @@ package final class FileJobs: Sendable {
         }
     }
 
-    #if HOST_TEST
     package var load: (running: Int, stalled: Int, waiting: Int) {
         state.withLock { ($0.running.count, $0.stalled, $0.waiting.values.reduce(0) { $0 + $1.count - $1.next }) }
     }
 
     /// Look for stalled jobs now, for a test that doesn't wait for the time.
     package func lookNow() { look() }
-    #endif
 
     private func advance() {
         let (started, watch) = state.withLock { state in

@@ -1,5 +1,6 @@
 import Foundation
 @testable import HostCore
+@testable import HostCoreTests
 @testable import HostObserve
 @testable import RocHost
 @testable import HostTestSupport
@@ -362,10 +363,12 @@ enum SqliteDatabaseTests {
         },
         Case("SqliteDatabaseTests.anOpenWaitsForTheDatabasesThatClose") {
             let kind = HandleKind.database
-            try check(kind.open == 0 && kind.closing == 0, "Another test left a database open.")
+            // What another case dropped counts until it has closed.
+            Closes.wait()
+            try check(kind.open == 0, "Another test left a database open.")
             let wasGranted = SqliteService.isGranted.exchange(true, ordering: .relaxed)
             defer { SqliteService.isGranted.store(wasGranted, ordering: .relaxed) }
-            let page = HandleTable(capacity: pageHandleCapacity, closesElsewhere: true), job = HandleTable(capacity: workerHandleCapacity)
+            let page = HandleTable(.page, closesElsewhere: true), job = HandleTable()
             var probes: [HandleTableTests.SlowProbe] = [], boxes: [UnsafeMutableRawPointer] = []
             for _ in 0..<kind.perApp {
                 probes.append(HandleTableTests.SlowProbe())

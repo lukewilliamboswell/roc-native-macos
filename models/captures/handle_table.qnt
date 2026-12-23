@@ -3,14 +3,14 @@
 // value of the parsed form. The first row restores a snapshot.
 module handle_table_capture {
   // The kinds of `HandleKind`, with the limits that it gives a job's table and
-  // the page's: files, a kind of the host's tests, databases, the rows of a
-  // statement and kept inputs.
+  // the page's: files, databases, the rows of a statement and kept
+  // inputs.
   import handle_table_rules(
     CAPACITY = recorded_CAPACITY,
-    LIMITS = if (recorded_CAPACITY > 256) Map(1 -> recorded_CAPACITY, 2 -> 3, 84 -> 16, 87 -> 0, 88 -> recorded_CAPACITY)
-             else Map(1 -> recorded_CAPACITY, 2 -> 2, 84 -> 4, 87 -> 16, 88 -> 0),
-    APP_LIMITS = Map(2 -> 3, 84 -> 16, 87 -> 1000000),
-    MOVES = Set(2, 84, 87),
+    LIMITS = if (recorded_CAPACITY > 256) Map(1 -> recorded_CAPACITY, 84 -> 16, 87 -> 0, 88 -> recorded_CAPACITY)
+             else Map(1 -> recorded_CAPACITY, 84 -> 4, 87 -> 16, 88 -> 0),
+    APP_LIMITS = Map(84 -> 16, 87 -> 1000000),
+    MOVES = Set(84, 87),
     STAYS = Set(87)
   ) as rules from "../handle_table"
 

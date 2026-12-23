@@ -153,7 +153,7 @@ enum PendingModelTests {
         Case("PendingModelTests.workOfOthersReachesNoRun") {
             let close = HeldClose()
             defer { close.mayEnd.signal() }
-            HandleClosing.close(close)
+            try Closes.start([close])
             var result: Result<Void, any Error>?
             MainActorFIFO.shared.post {
                 result = Result {

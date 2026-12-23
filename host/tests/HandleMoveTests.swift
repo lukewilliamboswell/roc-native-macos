@@ -1,6 +1,7 @@
 import EngineStub
 import Foundation
 @testable import HostCore
+@testable import HostCoreTests
 @testable import HostTestSupport
 @testable import HostWorkers
 import RocABI
@@ -24,16 +25,16 @@ enum HandleMoveTests {
                     for trip in 1...trips {
                         let old = try page.lastBox(), token = RocBoxU64.value(of: old), before = page.table.slotVisits
                         try page.ask([token], .returns) {
-                            try check(page.table.held(token, as: .testOnly) == nil && page.table.hasMoved(token), "The page kept what it sent.")
+                            try check(page.table.held(token, as: .database) == nil && page.table.hasMoved(token), "The page kept what it sent.")
                         }
                         page.drop(old)
                         counts.append(page.table.slotVisits - before)
-                        try check(page.table.held(RocBoxU64.value(of: try page.lastBox()), as: .testOnly) === probe && probe.calls == 0,
+                        try check(page.table.held(RocBoxU64.value(of: try page.lastBox()), as: .database) === probe && probe.calls == 0,
                                   "Trip \(trip) lost the resource.")
                         try check(page.table.liveCount == held + 1 && page.opened == 1, "Trip \(trip) left a handle behind.")
                     }
                     page.drop(try page.lastBox())
-                    HandleClosing.drain()
+                    Closes.wait()
                     try check(probe.calls == 1 && !probe.closedOnMain && page.opened == 0, "The page's drop did not close the resource once, off the main thread.")
                     return counts
                 }
@@ -50,7 +51,7 @@ enum HandleMoveTests {
                 let before = page.boxes.count
                 try page.ask([file, resource, file], .returns)
                 let kinds = page.boxes[before...].map { HandleKind.of(RocBoxU64.value(of: $0)) }
-                try check(kinds == [.file, .testOnly, .file], "The answer changed the order: \(kinds).")
+                try check(kinds == [.file, .database, .file], "The answer changed the order: \(kinds).")
                 try check(page.table.batchFile(file) === entry, "The page lost a file that it sent.")
                 var expected: [UInt8] = []
                 Wire.putU32(&expected, 3)
@@ -60,7 +61,9 @@ enum HandleMoveTests {
         },
         Case("HandleMoveTests.aRefusedRequestMovesNothing") {
             try page { page in
-                for _ in 0..<3 { try page.ask([], .opens) }
+                // One more than a job can have.
+                let count = HandleKind.database.perJob + 1
+                for _ in 0..<count { try page.ask([], .opens) }
                 let open = page.boxes.map { RocBoxU64.value(of: $0) }
                 for (tokens, stateful, fault) in [
                     ([open[0], open[0]], 0, WorkFault.handleUnavailable),
@@ -69,16 +72,16 @@ enum HandleMoveTests {
                 ] {
                     try page.ask(tokens, .returns, forState: stateful)
                     try page.expectFault(fault)
-                    try check(open.allSatisfy { page.table.held($0, as: .testOnly) != nil }, "\(fault) moved a handle.")
+                    try check(open.allSatisfy { page.table.held($0, as: .database) != nil }, "\(fault) moved a handle.")
                 }
                 try page.ask([open[0]], .returns)
                 try page.ask([open[1], open[0]], .returns)
                 try page.expectFault(.handleUnavailable)
-                try check(page.table.held(open[1], as: .testOnly) != nil && page.opened == 3, "The refusal moved a handle.")
+                try check(page.table.held(open[1], as: .database) != nil && page.opened == count, "The refusal moved a handle.")
                 // An answer that has one twice loses the job, and closes it.
                 try page.ask([open[1]], .answersTwice)
                 try page.expectFault(.contract)
-                try MainLoop.wait { page.opened == 2 }
+                try MainLoop.wait { page.opened == count - 1 }
             }
         },
         Case("HandleMoveTests.aMessageWithoutRoomClosesWhatMoved") {
@@ -157,7 +160,7 @@ enum HandleMoveTests {
                     service.work.heldAnswers = nil
                     // The old page's boxes went with it.
                     MovePage.received = []
-                    HandleClosing.drain()
+                    Closes.wait()
                     try check(probe.calls == 1 && !probe.closedOnMain && page.opened == 0,
                               "With its answer on the way (\(answered)), the resource closed \(probe.calls) times.")
                 }
@@ -188,9 +191,9 @@ enum HandleMoveTests {
                     let probe = try require(probes.withLock { $0.last }, "The job opened nothing.")
                     try end(RocBoxU64.value(of: try page.lastBox()), probe)
                     try MainLoop.wait { page.opened == 0 && page.host.pending.requests == 0 }
-                    HandleClosing.drain()
+                    Closes.wait()
                     page.drop(try page.lastBox())
-                    HandleClosing.drain()
+                    Closes.wait()
                     try check(probe.calls == 1 && !probe.closedOnMain, "\(what): closed \(probe.calls) times, on the main thread: \(probe.closedOnMain).")
                 }
                 @MainActor func runs() throws -> UInt64 {
@@ -262,8 +265,8 @@ enum HandleMoveTests {
             let service = try require(host.serviceTable[8] as? WorkService, "Missing work service.")
             service.work.schedule.limit = 1
             // What an earlier case dropped counts until it has closed.
-            HandleClosing.drain()
-            result = try body(MovePage(host: host, openedBefore: HandleKind.testOnly.open))
+            Closes.wait()
+            result = try body(MovePage(host: host, openedBefore: HandleKind.database.open))
             for box in MovePage.received { rocDealloc(RocBoxU64.allocation(of: box), RocBoxU64.alignment) }
             MovePage.received = []
         }
@@ -282,7 +285,7 @@ private struct MovePage {
 
     var table: HandleTable { host.pageHandles }
     var boxes: [UnsafeMutableRawPointer] { Self.received }
-    var opened: Int { HandleKind.testOnly.open - openedBefore }
+    var opened: Int { HandleKind.database.open - openedBefore }
     var lastAnswer: [UInt8]? { Self.answers.last }
 
     func lastBox() throws -> UnsafeMutableRawPointer { try require(boxes.last, "The page has no handle.") }
@@ -359,7 +362,7 @@ private func openingPreparation(_ job: RocList, _ handles: RocList) -> PrepareFo
     job.releaseBytes()
     let probe = MoveProbe()
     probes.withLock { $0.append(probe) }
-    return PrepareForHost(held: WorkerContext.job("test").pointee.thread.table.mint(probe, as: .testOnly), failed: false)
+    return PrepareForHost(held: WorkerContext.job("test").pointee.thread.table.mint(probe, as: .database), failed: false)
 }
 
 private func movingStub(_ bytes: RocList, _ handles: RocList) -> RocList {
@@ -378,7 +381,7 @@ private func movingStub(_ bytes: RocList, _ handles: RocList) -> RocList {
     if mode == .opens || mode == .opensForItself {
         let probe = MoveProbe(stays: mode == .opensForItself)
         probes.withLock { $0.append(probe) }
-        boxes = [WorkerContext.job("test").pointee.thread.table.mint(probe, as: .testOnly)!]
+        boxes = [WorkerContext.job("test").pointee.thread.table.mint(probe, as: .database)!]
     }
     let tokens = boxes.map { RocBoxU64.value(of: $0) } + (mode == .answersTwice ? boxes.map { RocBoxU64.value(of: $0) } : [])
     // Roc drops the boxes before the host reads the answer.
