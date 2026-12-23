@@ -9,7 +9,7 @@
     (click (button "Crash a job"))
     (await-work)
     (expect-workers :lost 1 :answered 0)
-    (hold-worker-replies)
+    (hold-answers)
     (click (button "Run 24 jobs"))
     (await-work)
     ; Each answer is taken from the queue once and finished once.

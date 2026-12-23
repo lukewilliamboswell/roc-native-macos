@@ -882,8 +882,9 @@ The wait lasts as long as a request that loads the row is open: one
   xref:captures.adoc#capture-sync-work[`input-ignored`] and in the log.
 . *Waiting happens at the edges.* URLSession delegates run on a private
   serial queue and use `MainActorFIFO` to deliver progress and results
-  in order. Worker replies use the same queue. File reads and digests post
-  their result there from their own queue, which wakes the main thread once.
+  in order. Worker replies use the same queue. File reads post
+  their result there from their own queue, which wakes the main thread once. So
+  do the digests of a request that are ready together.
   A timer sleeps off the main thread and does the same.
   A main-loop callback uses `MainActor.assumeIsolated` when its declaration
   requires `@Sendable`. A delegate delivered on a background XPC queue
@@ -1010,7 +1011,7 @@ A group also ends early when the page has no room for the handles of its next
 answer. The handles that its handlers let go are free after that, so no answer is
 lost because others came with it. An answer that comes while an AppKit callback has left something in
 the queue only takes its place, and runs when the callback has returned.
-The answers that `(hold-worker-replies)` held share turns, and so
+The answers that `(hold-answers)` held share turns, and so
 do the intervals of one `(tick-interval MS)`.
 
 A person notices at most this. A click or key waits for the task that is running

@@ -4,7 +4,7 @@
   (setup
     (local-storage "bench-scenario" "answers")
     (worker-pool 8)
-    (hold-worker-replies)
+    (hold-answers)
     (sizes "bench-size" 32 128 512))
   (steps
     (expect-visible (text "Not all answered"))

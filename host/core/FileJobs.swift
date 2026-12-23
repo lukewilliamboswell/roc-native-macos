@@ -11,6 +11,8 @@ package final class FileJob: Sendable {
     private let steps = Atomic<UInt64>(0)
     /// Where the job counts what it does, or nil when nobody asks.
     package let work: RequestWork?
+    /// The list that this job is one of. To cancel that cancels this.
+    private let list: FileJob?
 
     #if HOST_TEST
     private let onStep: (@Sendable (FileJob, UInt64) -> Void)?
@@ -18,14 +20,29 @@ package final class FileJob: Sendable {
     package init(counting work: RequestWork? = nil, onStep: (@Sendable (FileJob, UInt64) -> Void)? = nil) {
         self.work = work
         self.onStep = onStep
+        list = nil
+    }
+
+    fileprivate init(in list: FileJob) {
+        self.list = list
+        work = list.work
+        onStep = list.onStep
     }
     #else
-    package init(counting work: RequestWork? = nil) { self.work = work }
+    package init(counting work: RequestWork? = nil) {
+        self.work = work
+        list = nil
+    }
+
+    fileprivate init(in list: FileJob) {
+        self.list = list
+        work = list.work
+    }
     #endif
 
     package func cancel() { cancelled.store(true, ordering: .relaxed) }
 
-    package var isCancelled: Bool { cancelled.load(ordering: .relaxed) }
+    package var isCancelled: Bool { cancelled.load(ordering: .relaxed) || list?.isCancelled == true }
 
     /// The work calls this before each step that can block. False when it
     /// must stop.
@@ -48,6 +65,16 @@ package final class FileJob: Sendable {
 package final class FileJobs: Sendable {
     package typealias Work = @Sendable (FileJob) -> Void
 
+    /// One job, or a list of them that starts in order.
+    private struct Waiting {
+        let job: FileJob
+        let count: Int
+        /// The next of them to start.
+        var next = 0
+        /// The job at a place, and its work.
+        let make: @Sendable (Int) -> (job: FileJob, work: Work)
+    }
+
     private struct Running {
         let job: FileJob
         var progress: UInt64?
@@ -57,8 +84,8 @@ package final class FileJobs: Sendable {
     private struct State {
         var running: [UInt64: Running] = [:]
         var stalled = 0
-        var waiting: [UInt64: (job: FileJob, work: Work)] = [:]
-        /// The order of `waiting`. A withdrawn job leaves its place here.
+        var waiting: [UInt64: Waiting] = [:]
+        /// The order of `waiting`. What was withdrawn leaves its place here.
         var order: [UInt64] = []
         var first = 0
         var watching = false
@@ -78,22 +105,40 @@ package final class FileJobs: Sendable {
     }
 
     package func add(_ job: FileJob = FileJob(), _ work: @escaping Work) {
+        add(Waiting(job: job, count: 1) { _ in (job, work) })
+    }
+
+    /// Add `count` jobs that are cancelled together, with `list`. `work` is given
+    /// the place of its own. A list waits as one, so a long one costs no more to
+    /// add than a short one, and a job added after it starts after its last.
+    package func add(_ list: FileJob, count: Int, _ work: @escaping @Sendable (Int, FileJob) -> Void) {
+        guard count > 0 else { return }
+        add(Waiting(job: list, count: count) { place in (FileJob(in: list), { work(place, $0) }) })
+    }
+
+    private func add(_ waiting: Waiting) {
         state.withLock {
-            $0.waiting[job.serial] = (job, work)
-            $0.order.append(job.serial)
+            $0.waiting[waiting.job.serial] = waiting
+            $0.order.append(waiting.job.serial)
         }
         advance()
     }
 
     /// Cancel `job`. True when it had not started, and now never will.
-    package func cancel(_ job: FileJob) -> Bool {
+    package func cancel(_ job: FileJob) -> Bool { withdraw(job) > 0 }
+
+    /// Cancel `job`, or every job of a list. How many had not started, and now
+    /// never will.
+    package func withdraw(_ job: FileJob) -> Int {
         job.cancel()
-        return state.withLock { $0.waiting.removeValue(forKey: job.serial) != nil }
+        return state.withLock { state in
+            state.waiting.removeValue(forKey: job.serial).map { $0.count - $0.next } ?? 0
+        }
     }
 
     #if HOST_TEST
     package var load: (running: Int, stalled: Int, waiting: Int) {
-        state.withLock { ($0.running.count, $0.stalled, $0.waiting.count) }
+        state.withLock { ($0.running.count, $0.stalled, $0.waiting.values.reduce(0) { $0 + $1.count - $1.next }) }
     }
     #endif
 
@@ -120,16 +165,28 @@ package final class FileJobs: Sendable {
     private static func pop(_ state: inout State) -> (job: FileJob, work: Work)? {
         while state.first < state.order.count {
             let id = state.order[state.first]
-            state.first += 1
-            if state.first > 1024, state.first > state.order.count / 2 {
-                state.order.removeFirst(state.first)
-                state.first = 0
+            if let list = state.waiting[id] {
+                state.waiting[id]!.next += 1
+                let next = list.make(list.next)
+                if list.next + 1 < list.count { return next }
+                state.waiting.removeValue(forKey: id)
+                leave(&state)
+                return next
             }
-            if let next = state.waiting.removeValue(forKey: id) { return next }
+            leave(&state)
         }
         state.order.removeAll()
         state.first = 0
         return nil
+    }
+
+    /// Go past the first of `order`.
+    private static func leave(_ state: inout State) {
+        state.first += 1
+        if state.first > 1024, state.first > state.order.count / 2 {
+            state.order.removeFirst(state.first)
+            state.first = 0
+        }
     }
 
     private func finish(_ job: FileJob) {

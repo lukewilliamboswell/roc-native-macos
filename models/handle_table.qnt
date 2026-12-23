@@ -501,12 +501,24 @@ module handle_table_rules {
     all { gone.length() > 0, args == gone.foldl(List(), (flat, token) => flat.concat(ints(token))), closeDropped }
   }
 
+  // The boxes that Roc dropped since the last action, in one step.
   action capture_route(args) = {
-    val index = args[0]
+    val dropped = tokensOf(args)
+    val places = dropped.indices().map(i => dropped[i]._1)
     all {
-      args == (if (index == -1) List(-1, 0, 0) else
-        if (index.in(boxed)) ints(tokenAt(index)) else List()),
-      route(index),
+      args.length() > 0,
+      places.size() == dropped.length(),
+      dropped.indices().forall(i =>
+        dropped[i]._1.in(boxed) and not(dropped[i]._1.in(pending)) and dropped[i] == tokenAt(dropped[i]._1)),
+      slots' = slots,
+      fresh' = fresh,
+      freeSlots' = freeSlots,
+      retired' = retired.concat(dropped),
+      keepMoves,
+      opened' = opened,
+      liveCount' = liveCount,
+      releases' = releases,
+      reply' = Routed(true),
     }
   }
 

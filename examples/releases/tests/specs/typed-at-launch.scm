@@ -1,6 +1,6 @@
 ; The stored page comes after someone has typed at launch, so it stays away.
 (test "typed at launch"
-  (setup (local-storage "recent" "tools/editor") (hold-worker-replies))
+  (setup (local-storage "recent" "tools/editor") (hold-answers))
   (steps
     (fill (combo-box "Repository") "tools/editor")
     (click (button "Load"))

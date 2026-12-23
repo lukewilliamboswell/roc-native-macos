@@ -12,6 +12,6 @@
     (await-work)
     (choose "Extreme")
     ; No job may answer before the next step, however fast the Mac is.
-    (hold-worker-replies)
+    (hold-answers)
     (click (button "Draw"))
     (expect-workers :limit 1 :live 1 :running 1 :queued 7 :answered 16)))

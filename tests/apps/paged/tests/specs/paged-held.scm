@@ -13,7 +13,7 @@
     (await-work)
     (scroll 0)
     (await-work)
-    (hold-worker-replies)
+    (hold-answers)
     (at-once
       (select (list-row 701) :command)
       (press "Backspace")

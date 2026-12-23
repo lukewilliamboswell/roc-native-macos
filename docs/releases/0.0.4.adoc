@@ -41,11 +41,11 @@ a timeout while it runs. In 0.0.2 and 0.0.3 each of them ended the app.
 A recording judges the allocations of worker jobs too. A spec with `sizes` can
 fail because a job's `job-allocations` or `job-allocated-bytes` grow too fast.
 
-Specs can use `(hold-worker-replies)` to control when real worker answers
-reach the app and exercise cancellation before the next `(await-work)`.
-Write it in `setup` when the app starts jobs as it mounts. The held answers,
-and what open streams have sent, then arrive together and in the order in which the
-app asked for them.
+Specs can use `(hold-answers)` to control when the real answers of worker jobs
+and digests reach the app and exercise cancellation before the next `(await-work)`.
+Write it in `setup` when the app starts jobs as it mounts. The held answers of
+jobs, and what open streams have sent, then arrive together and in the order in
+which the app asked for them.
 
 Answers of workers, files, timers, storage and other services that are ready at the same
 time share one update of the window. Capture schema 12 adds `answers` to
@@ -693,5 +693,10 @@ A worker task can read the wall clock, mark elapsed time and draw random bytes
 with `System`. A spec gives it its own clock and seeded random bytes. They are
 the same in every run for a job that input or one answer asks for, but can
 differ for one asked for after overlapping jobs or updates of a stream, which
-`(hold-worker-replies)` settles for what it holds. `(live-effects entropy)`
+`(hold-answers)` settles for what it holds. `(live-effects entropy)`
 draws real random bytes there. Mandelbrot shows the time its jobs took.
+
+`Engine.sha256(files)` asks for the digests of many files in one request and
+answers in lists of those that are ready. It replaces `file.sha256()`. For one
+file, write `Engine.sha256([file])`. A drop of thousands of files no longer needs
+a higher `max_inflight`.

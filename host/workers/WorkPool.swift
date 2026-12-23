@@ -503,9 +503,10 @@ extension WorkService {
     /// What `await-work` does while jobs wait: a stream's job brings its next
     /// update later, and another one that waits for the clock never ends.
     var restingWork: RestingWork? {
-        // Each job holds one claim, and so does each held answer. More of them
-        // are of something else.
-        let claims = context.requests.claims - (work.heldAnswers?.count ?? 0)
+        // Each job holds one claim, and so does each answer that a spec holds.
+        // More of them are of something else.
+        let held = (work.heldAnswers?.count ?? 0) + (context.fileService()?.heldRequests ?? 0)
+        let claims = context.requests.claims - held
         guard !work.jobs.isEmpty, (1...work.jobs.count).contains(claims), isAtRest() else { return nil }
         if onlyStreamsWait { return .streams }
         return work.isClockHeld ? .waitsForClock : nil

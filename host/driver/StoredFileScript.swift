@@ -55,7 +55,8 @@ final class ScriptedSavePanels: SavePanels {
 extension FileService {
     /// The steps that answer a save, the setup form `stored-file`, the step
     /// `fail-store`, and the expectations, which report what is on the disk
-    /// for the tool to judge.
+    /// for the tool to judge. The steps that hold and release answers do so for
+    /// digests here.
     package func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed? {
         let f = line.fields, files = storedFiles
         switch line.verb {
@@ -83,6 +84,15 @@ extension FileService {
             }
             host.emit("@\(line.k) obs")
             host.emit("|\(found)")
+        case "hold-answers":
+            if held == nil { held = [] }
+            // In an app with workers, their service hears the step too.
+            return host.grants.contains(.workers) ? nil : .next
+        case "await-work":
+            let waiting = held ?? []
+            held = nil
+            for asked in waiting { asked.setGate(.whole) }
+            return nil
         case "save-file-at", "cancel-save-file", "fail-save-file":
             return answerSave(line.verb, f, host)
         case "observe-saved":

@@ -12,7 +12,7 @@
     (await-work)
     (focus (list "Records"))
     (select (list-row "Record 2"))
-    (hold-worker-replies)
+    (hold-answers)
     (at-once
       (select (list-row 301) :command)
       (press "Tab")

@@ -6,20 +6,20 @@
 (test "count"
   (setup
     (worker-pool 1)
-    (hold-worker-replies))
+    (hold-answers))
   (steps
     (click (button "Count to 256"))
     (await-work)
     (expect-visible (text "Seen: 256"))
     (expect-visible (text "Ended"))
     (expect-work (update-sent = 256) (update-given = 256) (update-wait = 0) (roc-turn = 2) (main-wake = 3))
-    (hold-worker-replies)
+    (hold-answers)
     (click (button "Count to 1024"))
     (await-work)
     (expect-visible (text "Seen: 1024"))
     (expect-visible (text "Ended"))
     (expect-work (update-sent = 1024) (update-given = 1024) (update-wait >= 1) (update-wait <= 33) (roc-turn <= 34) (main-wake <= 68))
-    (hold-worker-replies)
+    (hold-answers)
     (click (button "Count to 4096"))
     (await-work)
     (expect-visible (text "Seen: 4096"))

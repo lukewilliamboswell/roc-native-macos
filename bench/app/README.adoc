@@ -125,7 +125,8 @@ that will remove it.
   every size.
 
 * `files` stops at 4,000 files, because a page can hold 4,096.
-  `files-limit.scm` goes past that.
+  `files-limit.scm` goes past that. `digests.scm` and `digests-4000.scm` ask for
+  the digests of one drop, and hold them until all are ready.
 * `menus` stops at 256 items in each menu. An app has no more than about 200
   keys to give them, so the last 48 have none. It uses 16, 64 and 256, because
   the lists behind a menu double their capacity. Below 16 items they keep their

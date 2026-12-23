@@ -1,7 +1,8 @@
 ## Check a download against the digest its publisher supplies. A File is
-## a handle to a selection, not a path. File.sha256 asks the host to stream
-## its contents and returns only the digest. The page reads text only for
-## a bounded sum list. To add another algorithm, start at hash and Digest.
+## a handle to a selection, not a path. Engine.sha256 asks the host to stream
+## the contents of a whole drop and returns only the digests. The page reads text
+## only for a bounded sum list. To add another algorithm, start at digested and
+## Digest.
 ## logic/main.roc pins roc-parser 8.0.0 for the tested CSV encoding.
 app [grants, main] {
 	logic: "../logic/main.roc",
@@ -24,16 +25,19 @@ grants = Grants.use([Grants.workers])
 ## A report is the only job registered by the app.
 expect Grants.check(grants) == Ok({})
 
-## Check every file the page can hold at once, and one report. A request past
-## `max_inflight` is refused.
 main : Engine.Program(_)
-main = Engine.program_store({ max_inflight: 4_097 }, |_| store, |_| view()).with_workers([report.registration()])
+main = Engine.program_store({}, |_| store, |_| view()).with_workers([report.registration()])
 
 ## A fresh ID distinguishes two files with the same name. Completed rows
 ## retain only the name, size and outcome, so Clear can discard them all.
 Entries : Table(U64, Verdict.Row)
 
-Job : { id : U64, file : File }
+## Downloads that arrived one after another. The first has the ID `first`, and
+## each one after it has the next.
+Drop : { first : U64, files : List(File) }
+
+no_drop : Drop
+no_drop = { first: 0, files: [] }
 
 ## A fresh edit replaces the list, and a fresh list replaces a paste.
 Input : [Typed(Str), Reading(File), Loaded({ name : Str, index : Dict(Str, Digest) }), Broken(Str)]
@@ -49,6 +53,8 @@ store = Engine.store(
 		tally: Engine.cell(Verdict.no_files),
 		input: Engine.cell(Typed("")),
 		refused: Engine.cell(0.U64),
+		waiting: Engine.cell(no_drop),
+		asking: Engine.cell([]),
 		hashing: Engine.cell(Engine.outbox({})),
 		reporting: Engine.cell(Engine.outbox({})),
 		saving: Engine.cell(Engine.outbox({})),
@@ -69,7 +75,9 @@ cells : {
 	tally : Engine.Cell(_, Verdict.Counts),
 	input : Engine.Cell(_, Input),
 	refused : Engine.Cell(_, U64),
-	hashing : Engine.Cell(_, Engine.Outbox(List(Job))),
+	waiting : Engine.Cell(_, Drop),
+	asking : Engine.Cell(_, List(File)),
+	hashing : Engine.Cell(_, Engine.Outbox(U64)),
 	reporting : Engine.Cell(_, Engine.Outbox(List(U8))),
 	saving : Engine.Cell(_, Engine.Outbox(File)),
 	focus : Engine.Cell(_, Engine.Outbox(Engine.Command)),
@@ -87,7 +95,7 @@ view = || {
 	tally = cells.tally.signal()
 	ready = tally.map2(source, can_save)
 	board = { all: entries, source }.Signal
-	selection = { next: cells.next.signal(), board }.Signal
+	selection = { next: cells.next.signal(), board, counts: tally }.Signal
 	Ui.form(
 		{
 			on_submit: Engine.handle_by({ board, counts: tally }.Signal, |held, _| request_report(held)),
@@ -170,7 +178,20 @@ view = || {
 				},
 			),
 			Engine.on_post(cells.focus.signal(), |command| [Engine.command(command)], Engine.ignore({})),
-			Engine.on_post(cells.hashing.signal(), |jobs| jobs.map(hash), Engine.react_by({ first: cells.first.signal(), source }.Signal, |held, _, result| hash_done(held, result))),
+			# tag::file-hash[]
+			# One request at a time, for every file that waits. The request holds
+			# the files, so the page lets them go with the first answer. Clear
+			# changes `first`, and the host then stops reading them.
+			Engine.remount_on(
+				cells.first.signal(),
+				|| Engine.on_post_by(
+					cells.hashing.signal(),
+					cells.asking.signal(),
+					|files, _| [Engine.sha256(files)],
+					Engine.react_by({ board, counts: tally, waiting: cells.waiting.signal() }.Signal, digested),
+				),
+			),
+			# end::file-hash[]
 			Engine.watch_latest(input, read_list, Engine.react_by(board, |held, _, result| compare_with(held, list_done(result)))),
 			Engine.on_post(
 				cells.reporting.signal(),
@@ -319,21 +340,30 @@ is_list = |name| {
 
 ## Assign each accepted download an identity before the requests start.
 ## Only one publisher list can set the current expectations at a time.
-receive : { next : U64, board : Board }, Engine.Received -> List(Engine.Write(_))
-receive = |{ next, board }, { files, refused }| {
+receive : { next : U64, board : Board, counts : Verdict.Counts }, Engine.Received -> List(Engine.Write(_))
+receive = |{ next, board, counts }, { files, refused }| {
 	lists = files.keep_if(|file| is_list(file.name()))
-	jobs = files.drop_if(|file| is_list(file.name())).map_with_index(|file, offset| { id: next + offset, file })
-	take_list(board, lists).concat(take_downloads(next, jobs)).concat([cells.refused.set(refused), cells.message.set("")])
+	downloads = files.drop_if(|file| is_list(file.name()))
+	take_list(board, lists).concat(take_downloads(counts, { first: next, files: downloads })).concat([cells.refused.set(refused), cells.message.set("")])
 }
 
-## A drop of a list alone leaves the files as they are.
-take_downloads : U64, List(Job) -> List(Engine.Write(_))
-take_downloads = |next, jobs| if (jobs.is_empty()) [] else [
-	cells.tally.update(|counts| { ..counts, reading: counts.reading + jobs.len() }),
-	cells.entries.rows.update(|held| added(held, jobs)),
-	cells.next.set(next + jobs.len()),
-	cells.hashing.update(|box| box.post(jobs)),
-]
+## A drop of a list alone leaves the files as they are. A drop that comes while
+## the host reads an earlier one waits with those before it. A program may have
+## only so many requests at once, and nothing that the user dropped is refused.
+take_downloads : Verdict.Counts, Drop -> List(Engine.Write(_))
+take_downloads = |counts, drop| if (drop.files.is_empty()) [] else [
+	cells.tally.update(|held| { ..held, reading: held.reading + drop.files.len() }),
+	cells.entries.rows.update(|held| added(held, drop)),
+	cells.next.set(drop.first + drop.files.len()),
+].concat(if (counts.reading == 0) ask_for(drop) else [cells.waiting.update(|before| joined(before, drop))])
+
+## The post names the files by their first ID, because the request keeps it.
+ask_for : Drop -> List(Engine.Write(_))
+ask_for = |{ first, files }| [cells.asking.set(files), cells.hashing.update(|box| box.post(first))]
+
+## IDs count up, so the files of two drops have IDs in one run.
+joined : Drop, Drop -> Drop
+joined = |before, drop| if (before.files.is_empty()) drop else { ..before, files: before.files.concat(drop.files) }
 
 ## A new list takes the place of the old one before it is read.
 take_list : Board, List(File) -> List(Engine.Write(_))
@@ -345,13 +375,13 @@ take_list = |board, lists| match lists {
 
 ## Add every file in one write. The list keeps the rows it has already drawn,
 ## and a new table in the cell would make it start again.
-added : Entries, List(Job) -> Entries
-added = |held, jobs| held.apply(jobs.map(|{ id, file }| Put(id, { name: file.name(), size: file.size(), outcome: Pending })))
+added : Entries, Drop -> Entries
+added = |held, { first, files }| held.apply(files.map_with_index(|file, index| Put(first + index, { name: file.name(), size: file.size(), outcome: Pending })))
 
-## Release pending list reads. The next ID becomes the first one that counts,
-## so a late digest of a file that was cleared changes nothing.
+## Release the pending reads. The next ID becomes the first one, and the digests
+## asked for under the old one end with it.
 clear : U64 -> List(Engine.Write(_))
-clear = |next| [cells.entries.rows.set(Table.empty({})), cells.first.set(next), cells.tally.set(Verdict.no_files), cells.input.set(Typed("")), cells.refused.set(0), cells.message.set(""), cells.hashing.set(Engine.outbox({})), cells.reporting.set(Engine.outbox({})), cells.saving.set(Engine.outbox({}))]
+clear = |next| [cells.entries.rows.set(Table.empty({})), cells.first.set(next), cells.tally.set(Verdict.no_files), cells.input.set(Typed("")), cells.refused.set(0), cells.message.set(""), cells.waiting.set(no_drop), cells.asking.set([]), cells.hashing.set(Engine.outbox({})), cells.reporting.set(Engine.outbox({})), cells.saving.set(Engine.outbox({}))]
 
 refusal : U64 -> Str
 refusal = |count| match count {
@@ -360,48 +390,43 @@ refusal = |count| match count {
 	_ => "Could not open ${count.to_str()} items. Add files, not folders, and at most 4,096 files at once."
 }
 
-## Keep the ID and the name on both paths. The host can finish the files in
-## any order.
-# tag::file-hash[]
-HashFailure : { id : U64, name : Str, problem : Engine.FileError }
+## What is known when an answer comes.
+Checking : { board : Board, counts : Verdict.Counts, waiting : Drop }
 
-hash : Job -> Engine.Ask({ id : U64, name : Str, bytes : List(U8) }, HashFailure)
-hash = |{ id, file }| {
-	name = file.name()
-	file.sha256().map_ok(|bytes| { id, name, bytes }).map_err(|problem| { id, name, problem })
+## Take the results that are ready, in one write for the rows and one for the
+## count. The host can finish the files in any order. The last answer asks for
+## the files that arrived meanwhile.
+digested : Checking, U64, Try(List(Engine.Digested), [Refused]) -> List(Engine.Write(_))
+digested = |{ board: { all, source }, counts, waiting }, first, answer| {
+	asked = counts.reading - waiting.files.len()
+	ready = match answer {
+		Ok(answered) => answered.map(|{ index, digest }| { id: first + index, outcome: outcome_of(digest) })
+		Err(Refused) => (0.U64).until(asked).map(|index| { id: first + index, outcome: outcome_of(Err(Refused)) }).collect()
+	}
+	rows = with_outcomes(all, ready)
+	[
+		cells.entries.rows.update(|held| held.apply(rows.map(|{ id, row }| Put(id, row)))),
+		cells.tally.set(rows.fold(counts, |sum, { row, .. }| Verdict.settled(sum, row, source))),
+	].concat(
+		if (ready.len() == asked and !waiting.files.is_empty()) ask_for(waiting).append(cells.waiting.set(no_drop)) else [cells.asking.set([])],
+	)
 }
 
-# end::file-hash[]
-
-hash_done : { first : U64, source : Verdict.Expected }, Try({ id : U64, name : Str, bytes : List(U8) }, HashFailure) -> List(Engine.Write(_))
-hash_done = |{ first, source }, answer| {
-	failure = ReadError("Could not be read")
-	(id, name, result) = match answer {
-		Ok({ id: key, name: file, bytes }) => (key, file, Digest.from_bytes(bytes).map_ok(|digest| Hashed(digest)) ?? failure)
-		Err({ id: key, name: file, problem: TooLarge }) => (key, file, ExceedsLimit)
-		# The host reads the file that was chosen, even when it has moved. It
-		# refuses one that changed, because the digest would describe neither
-		# version. Choosing the file again takes it as it is now.
-		Err({ id: key, name: file, problem: Unreadable }) => (key, file, ReadError("Changed or unreadable"))
-		Err({ id: key, name: file, .. }) => (key, file, failure)
-	}
-	# on_post has already issued the entire batch. Release the state's
-	# last copy of the handles even when no further files are dropped.
-	released = [cells.hashing.set(Engine.outbox({}))]
-	if id < first {
-		return released
-	}
-	released.concat([
-		cells.entries.rows.update(|rows| completed(rows, id, result)),
-		cells.tally.update(|counts| Verdict.settled(counts, { name, size: 0, outcome: result }, source)),
-	])
+## The host reads the file that was chosen, even when it has moved. It refuses
+## one that changed, because the digest would describe neither version. Choosing
+## the file again takes it as it is now.
+outcome_of : Try(List(U8), Engine.FileError) -> Verdict.FileOutcome
+outcome_of = |answer| match answer {
+	Ok(bytes) => Digest.from_bytes(bytes).map_ok(|digest| Hashed(digest)) ?? ReadError("Could not be read")
+	Err(TooLarge) => ExceedsLimit
+	Err(Unreadable) => ReadError("Changed or unreadable")
+	Err(_) => ReadError("Could not be read")
 }
 
-## Apply an answer by ID, never by filename or current screen position.
-## An answer for a file that Clear removed changes nothing.
-# TODO(generic-record-write)
-completed : Entries, U64, Verdict.FileOutcome -> Entries
-completed = |entries, id, outcome| entries.update(id, |row| { ..row, outcome })
+## The rows with their results, found by ID and never by filename or current
+## screen position.
+with_outcomes : Entries, List({ id : U64, outcome : Verdict.FileOutcome }) -> List({ id : U64, row : Verdict.Row })
+with_outcomes = |entries, ready| ready.keep_oks(|{ id, outcome }| entries.get(id).map_ok(|row| { id, row: { ..row, outcome } }))
 
 ## The host bounds the actual read too, even if a file changed since selection.
 # tag::file-sums[]
@@ -503,9 +528,7 @@ expect {
 	row = { name: "Archive.zip", size: 568, outcome: Pending }
 	failed = ReadError("Could not be read")
 	both = Table.from_list([{ key: 4.U64, row }, { key: 5, row }]) ?? Table.empty({})
-	one = Table.from_list([{ key: 5.U64, row }]) ?? Table.empty({})
-	after = completed(both, 5, failed)
-	after.get(4) == Ok(row) and after.get(5) == Ok({ ..row, outcome: failed }) and completed(one, 4, failed).to_list() == one.to_list()
+	with_outcomes(both, [{ id: 5, outcome: failed }, { id: 6, outcome: failed }]) == [{ id: 5, row: { ..row, outcome: failed } }]
 }
 
 ## A failed list cannot keep a previous expectation alive.

@@ -76,6 +76,31 @@ enum FileJobTests {
             for _ in 0..<10 { ended.wait() }
             try check(ran.withLock { $0.sorted() } == Array(0..<10), "A waiting job was lost, or a withdrawn one ran.")
         },
+        Case("FileJobTests.aListWaitsAsOneInItsTurn") {
+            let jobs = FileJobs(on: queue(), places: 1, later: { _ in })
+            let gate = DispatchSemaphore(value: 0), ended = DispatchSemaphore(value: 0)
+            let ran = Mutex<[Int]>([])
+            let running = Mutex<FileJob?>(nil)
+            jobs.add { _ in gate.wait() }
+            let first = FileJob(), second = FileJob()
+            jobs.add(first, count: 3) { place, _ in ran.withLock { $0.append(place) } }
+            jobs.add { _ in ran.withLock { $0.append(10) } }
+            jobs.add(second, count: 3) { place, job in
+                running.withLock { $0 = job }
+                ran.withLock { $0.append(20 + place) }
+                ended.signal()
+                gate.wait()
+            }
+            try check(jobs.load == (1, 0, 7), "\(jobs.load)")
+            gate.signal()
+            ended.wait()
+            try check(ran.withLock { $0 } == [0, 1, 2, 10, 20], "\(ran.withLock { $0 })")
+            try check(jobs.withdraw(second) == 2 && jobs.withdraw(first) == 0, "The wrong number of jobs was withdrawn.")
+            try check(running.withLock { $0?.isCancelled } == true, "A job did not hear that its list was cancelled.")
+            gate.signal()
+            try MainLoop.wait { jobs.load == (0, 0, 0) }
+            try check(ran.withLock { $0.count } == 5, "A withdrawn job ran.")
+        },
         Case("FileJobTests.aWithdrawnJobLeavesNoPlaceToTheNext", sanitizerSkip: .reusedAddress) {
             let jobs = FileJobs(on: queue(), places: 1, later: { _ in })
             let gate = DispatchSemaphore(value: 0), ended = DispatchSemaphore(value: 0)

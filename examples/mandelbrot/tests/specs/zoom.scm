@@ -1,5 +1,5 @@
 (test "zoom"
-  (setup (worker-pool 2) (hold-worker-replies))
+  (setup (worker-pool 2) (hold-answers))
   (expect-jobs :cancelled 60)
   (steps
     (click (button "Zoom In"))

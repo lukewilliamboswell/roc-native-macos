@@ -2,7 +2,7 @@
 (test "saved"
   (setup
     (worker-pool 2)
-    (hold-worker-replies)
+    (hold-answers)
     (local-storage "mandelbrot-view" "1;-0.65;0;1.7;320;200;600"))
   (expect-jobs :cancelled 40)
   (steps

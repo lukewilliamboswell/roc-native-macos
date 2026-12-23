@@ -4,7 +4,7 @@
   (setup
     (local-storage "bench-scenario" "stream")
     (worker-pool 1)
-    (hold-worker-replies)
+    (hold-answers)
     (sizes "bench-size" 1024 4096 16384))
   (steps
     (click (button "Open"))

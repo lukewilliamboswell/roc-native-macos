@@ -696,7 +696,7 @@ examples say why. Remove that too.
 - Name: `generic-record-write`
 - Seen with: 0.1.0
 - Marked in: `bench/cells/tests/specs/cells.scm`, `docs/develop.adoc`,
-  `examples/checksum/src/main.roc`, `platform/Sqlite.roc`
+  `platform/Sqlite.roc`
 - Upstream: none found.
 
 With `--specialize=no`, a value held in a field of a generic record or tuple is
@@ -793,7 +793,7 @@ turn with `--opt=dev` over a table of small rows, with one table in the store:
 
 `Table.update` outside a store allocates nothing in any of them. So until the
 fix, an app that changes many rows in a turn does it in one `Cell.update`.
-Checksum pays for a copy with each answer (`plans/files/17-take-a-large-drop-cheaply.md`).
+So Checksum changes its table once for each list of digests, and pays for one copy with it.
 
 A speed build copies the table too, because it does not specialize either. Five
 intervals that each write three rows allocate at most these bytes in one turn:

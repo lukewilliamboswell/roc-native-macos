@@ -87,18 +87,11 @@ package final class FileService: ServiceHandler {
 
     private let context: ServiceContext
     private let window: ServiceWindow
-    /// The work of a request, or nil when only its answer is still to come.
-    private struct Read {
-        let job: FileJob
-        let jobs: FileJobs
-        let claim: Pending.Request
-
-        /// A job that never starts has nobody else to end its claim.
-        @MainActor func cancel() {
-            if jobs.cancel(job) { claim.finish() }
-        }
-    }
-    private var activeReads: [UInt64: Read?] = [:]
+    /// How to cancel the work of each request, or nil when only its answer is
+    /// still to come.
+    private var activeReads: [UInt64: (@MainActor () -> Void)?] = [:]
+    /// The digests that a spec holds, or nil when it holds none.
+    var held: [FileDigests]?
     /// Selections being opened, each with the window it goes to.
     private var selections: [(job: FileJob, owner: ObjectIdentifier, given: GivenFiles, end: () -> Void)] = []
     /// Every save that has not been answered, and the order in which those
@@ -136,6 +129,7 @@ package final class FileService: ServiceHandler {
     package func start(id: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
         if kind == 65 { return startSave(id: id, progressMS: progressMS, handles: handles, &r) }
         if kind >= 61, kind <= 63 { return startStored(id: id, kind: kind, progressMS: progressMS, handles: handles, &r) }
+        if kind == 13 { return startDigests(id: id, progressMS: progressMS, handles: handles, &r) }
         guard handles.count == 1, progressMS == 0 else { fatal("a file request expects one handle and no progress") }
         guard let request = context.requests[id]?.request else { return }
         let entry = context.resolve(handles[0])
@@ -145,11 +139,6 @@ package final class FileService: ServiceHandler {
             guard mode == 1 || mode == 2 else { fatal("read mode \(mode) is not 1 (bytes) or 2 (text)") }
             if len > maxBytes || len > Settings.current.maxFileBytes { return replyLater(request, .failed(Self.tooLarge)) }
             run(request, in: reads) { job in Self.read(entry, start, len, tag: mode == 1 ? 16 : 17, job) }
-        case 13:
-            let algorithm = r.u8(), start = r.u64(), len = r.u64()
-            guard algorithm == 1 else { fatal("digest algorithm \(algorithm) is not 1 (SHA-256)") }
-            if len > Settings.current.maxFileBytes { return replyLater(request, .failed(Self.tooLarge)) }
-            run(request, in: digests) { job in Self.sha256(entry, start, len, job) }
         case 14:
             let start = r.u64(), len = r.u64()
             if start != 0 || len != entry.size { return replyLater(request, .failed(Self.unavailable)) }
@@ -163,6 +152,44 @@ package final class FileService: ServiceHandler {
             fatal("effect kind \(Int(kind)) is not supported by this host")
         }
     }
+
+    /// Digests end when each file has its result, and until then the request
+    /// takes an answer for those that are ready.
+    package func allowsUpdates(_ kind: UInt16) -> Bool { kind == 13 }
+
+    private func startDigests(id: UInt64, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
+        guard progressMS == 0 else { fatal("a digest request expects no progress") }
+        guard let request = context.requests[id]?.request else { return }
+        let algorithm = r.u8()
+        guard algorithm == 1 else { fatal("digest algorithm \(algorithm) is not 1 (SHA-256)") }
+        let files = handles.map { FileDigests.File(entry: context.resolve($0), start: r.u64(), length: r.u64()) }
+        let asked = FileDigests(request, of: files, in: digests, limit: UInt64(Settings.current.maxFileBytes), gate: held == nil ? .open : .shut,
+                                counting: context.requests[id]?.work, observing: context.observe(id)) { [weak self] asked in
+            Self.post(asked, to: self)
+        }
+        activeReads[id] = { [requests = context.requests] in asked.cancel(claiming: requests) }
+        held?.append(asked)
+        context.requests.holdPending(request)
+        asked.start()
+        #if HOST_TEST
+        didSubmitRead?(request)
+        #endif
+    }
+
+    private nonisolated static func post(_ asked: FileDigests, to service: FileService?) {
+        MainActorFIFO.shared.post { [weak service] in
+            asked.work?.count(.mainWake)
+            guard let service, service.context.requests.contains(asked.request) else { return asked.finishClaim() }
+            let answer = asked.take()
+            if answer.last { service.activeReads.removeValue(forKey: asked.request.id) }
+            // Before the answer, whose turn can end the request.
+            if answer.more { post(asked, to: service) }
+            service.context.answer(asked.request, tag: 18, answer.body, last: answer.last)
+        }
+    }
+
+    /// Requests whose digests a spec holds.
+    package var heldRequests: Int { held?.count { context.requests.contains($0.request) } ?? 0 }
 
     /// The app's stored files (`StoredFiles`). Cancelling drops the answer.
     /// The operation still finishes, and `await-work` still waits for it.
@@ -229,7 +256,8 @@ package final class FileService: ServiceHandler {
         observation?.step(.startWork)
         let work = context.requests[request.id]?.work
         let job = FileJob(counting: work), claim = context.requests.claimWork()
-        activeReads[request.id] = Read(job: job, jobs: jobs, claim: claim)
+        // A job that never starts has nobody else to end its claim.
+        activeReads[request.id] = { if jobs.cancel(job) { claim.finish() } }
         context.requests.holdPending(request)
         jobs.add(job) { [weak self] job in
             let measurement = observation?.begin()
@@ -271,7 +299,7 @@ package final class FileService: ServiceHandler {
     package func cancel(_ id: UInt64) -> Bool {
         let saved = cancelSave(id)
         guard let read = activeReads.removeValue(forKey: id) else { return saved }
-        read?.cancel()
+        read?()
         return true
     }
 
@@ -510,7 +538,7 @@ package final class FileService: ServiceHandler {
 
     package func teardown() {
         closed = true
-        for read in activeReads.values { read?.cancel() }
+        for read in activeReads.values { read?() }
         activeReads.removeAll()
         cancelSelections()
         for save in saves.values {
@@ -581,7 +609,7 @@ extension FileService {
         }
     }
 
-    /// The range's SHA-256 digest (result tag 18), streamed through
+    /// The range's SHA-256 digest, streamed through
     /// CommonCrypto a chunk at a time, or nil when cancelled.
     nonisolated static func sha256(_ entry: FileEntry, _ start: UInt64, _ len: UInt64, _ job: FileJob) -> FileOutcome? {
         var context = CC_SHA256_CTX()
@@ -591,7 +619,7 @@ extension FileService {
         case .done:
             var digest = [UInt8](repeating: 0, count: Int(CC_SHA256_DIGEST_LENGTH))
             CC_SHA256_Final(&digest, &context)
-            return .bytes([18] + digest)
+            return .bytes(digest)
         case .cancelled: return nil
         case .unreadable: return .failed(unreadable)
         }

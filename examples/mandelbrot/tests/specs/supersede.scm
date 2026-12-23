@@ -4,7 +4,7 @@
   (expect-jobs :cancelled 20)
   (steps
     (await-work)
-    (hold-worker-replies)
+    (hold-answers)
     (choose (dropdown) "Seahorse Valley")
     (choose (dropdown) "Elephant Valley")
     (expect-announcements 1)

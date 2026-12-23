@@ -10,7 +10,7 @@
   (steps
     (await-work)
     (focus (list "Records"))
-    (hold-worker-replies)
+    (hold-answers)
     (scroll 500)
     (click (button "Read Again"))
     (select (list-row 506) :command)

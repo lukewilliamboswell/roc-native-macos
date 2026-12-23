@@ -195,7 +195,7 @@ A second `Model` machine is the declared plot's: events `dataChanged(v)`, `answe
 - With `Controlled`, a button that sets the selection moves the emphasis: a probe on the selected bar's outline finds the `Title` ink, and `mark-decode` and `layer-draw` are 0.
 - A changed row asks the job again, and the last picture stays until the next is drawn.
 - The complete app above is a fixture, so it compiles and its spec finds three bars.
-- With `(hold-worker-replies)`, three changes of the data ask two jobs, and the last one's picture is shown at the end.
+- With `(hold-answers)`, three changes of the data ask two jobs, and the last one's picture is shown at the end.
 - A plan that is refused shows its sentence, and with `Handled` the last picture stays and the app hears the error.
 - Data over 64 KiB shows the sentence for `DataTooLarge`, and no job runs.
 - A dark-appearance run probes a label and finds a light colour.

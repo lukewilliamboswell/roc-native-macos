@@ -32,7 +32,7 @@ Worst first:
 | 12 | Recorded input (`Host.swift` 378 and 390) | Not recorded | Nothing the app sees. The recorder should take a step as its input |
 | 13 | Keys chosen in System Settings (`Main.swift` 43) | Turned off, so that a spec has the same keys on every Mac | A key that a person gave to another menu item. The boot source supplies the chosen keys, none unless setup gives one with `(menu-key "Hide" "cmd+j")` |
 
-How many answers of services share a turn is one more value at the edge. The host runs the same code, with a limit of one answer in a spec, because which answers are ready together depends on the Mac. The answers that `(hold-worker-replies)` holds and the intervals of `(tick-interval MS)` arrive together, without a limit, as they do in the app. `policies` of `tests/apps/workers`, the specs of Mandelbrot and `answers` of `bench/app` cover that.
+How many answers of services share a turn is one more value at the edge. The host runs the same code, with a limit of one answer in a spec, because which answers are ready together depends on the Mac. The answers that `(hold-answers)` holds and the intervals of `(tick-interval MS)` arrive together, without a limit, as they do in the app. `policies` of `tests/apps/workers`, the specs of Mandelbrot and `answers` of `bench/app` cover that.
 
 These are edges already, and stay as sources of values: the clock and environment at mount, media queries, the time zone, storage in memory, the scripted pointer, the manual frame clock, the fixed screen and scale, held HTTP requests and timers, and the manual audio clock. The fatal alert is also one: a spec reports the message on standard error.
 

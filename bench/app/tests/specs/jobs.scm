@@ -3,7 +3,7 @@
   (setup
     (local-storage "bench-scenario" "jobs")
     (worker-pool 8)
-    (hold-worker-replies)
+    (hold-answers)
     (sizes "bench-size" 8 32 128))
   (steps
     (expect-growth linear)

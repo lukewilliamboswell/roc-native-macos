@@ -463,7 +463,7 @@ enum FileServiceTests {
     }
 
     /// The same page in a recording. `query` gives the text it expects.
-    private static func recordingFile(_ body: (Host, UInt64, (String, String) throws -> Void) throws -> Void) throws {
+    static func recordingFile(_ body: (Host, UInt64, (String, String) throws -> Void) throws -> Void) throws {
         let path = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString + ".db").path
         let session = try Observe(options: .init(lossless: true, destination: path), onFailure: { print($0) }, onLimit: {})
         defer {

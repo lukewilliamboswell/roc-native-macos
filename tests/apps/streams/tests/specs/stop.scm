@@ -3,7 +3,7 @@
 (test "stop"
   (setup
     (worker-pool 1)
-    (hold-worker-replies))
+    (hold-answers))
   (expect-jobs :cancelled 2)
   (steps
     (click (button "Never end"))

@@ -9,7 +9,7 @@
   (steps
     (await-work)
     (select (list-row "Record 2"))
-    (hold-worker-replies)
+    (hold-answers)
     (select (list-row "Record 8") :shift)
     (expect-selected (list-row "Record 5") true)
     (expect-visible (text "1 selected"))
@@ -21,7 +21,7 @@
     (expect-selected (list-row "Record 8") true)
     ; A shorter range takes out the rows past its end.
     (select (list-row "Record 2"))
-    (hold-worker-replies)
+    (hold-answers)
     (select (list-row "Record 9") :shift)
     (select (list-row "Record 4") :shift)
     (select (list-row "Record 7") :command)

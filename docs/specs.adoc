@@ -603,7 +603,8 @@ waits for these requests and their callbacks, including work the callbacks
 start. Held effects stay available for later steps. Use `(worker-pool 1)`
 to finish worker jobs in the order they started. To exercise cancellation
 or supersede a job before the app receives its answer, put
-`(hold-worker-replies)` before starting the job. An app that starts jobs
+`(hold-answers)` before starting the job. It also holds the digests that
+`Engine.sha256` asks for. An app that starts jobs
 when it mounts can have their answers before the first step, so hold those
 in xref:specs.adoc#setup[the setup]. A spec that counts cancelled jobs
 without a hold depends on the speed of the Mac, unless its jobs can't end by
@@ -615,8 +616,9 @@ ended, or is a stream's that has no more room or sleeps by the held clock. It th
 order in which the app asked for them, because which job ends first depends on the
 Mac. With an `(await-work)` between two actions, the app has the answers to the first
 before it asks for more.
-The held answers share a turn, as answers that arrive together do in the app. In a spec
-every other answer has a turn of its own. A stream can send more afterwards, and
+The held answers share a turn, as answers that arrive together do in the app. The
+digests of one request come in as few answers as can hold them, each in a turn of
+its own. In a spec every other answer has a turn of its own too. A stream can send more afterwards, and
 `(await-work)` waits for that too.
 
 With a stream open, `(await-work)` ends when nothing more can arrive: the app has all
@@ -638,9 +640,9 @@ answer automatically.
 | `(tick-interval MS)` | ticks every live interval of that period, at the clock's time and in one turn; fails when there is none
 | `(fire-timer MS)` | fires the first pending timer of that delay early, at the clock's time
 | `(advance-time MS)` | adds non-negative milliseconds to the virtual clock, then fires due one-shot timers and answers `Timeout` to due HTTP requests in issue order. It also moves <<job-time,the time of worker jobs>>, all in one jump. The step first lets each job run until it waits or ends, for up to 30 seconds
-| `(hold-worker-replies)` | delays acceptance of real worker answers until the next `await-work` and requires `Grants.workers`. Before the first action or `await-work` it belongs in the setup
+| `(hold-answers)` | delays acceptance of the real answers of worker jobs and digests until the next `await-work`. Before the first action or `await-work` it belongs in the setup
 | `(database-pages "name" N)` | lets the app's database of that name grow to `N` pages from its next statement, so a spec can fill the disk and make room again
-| `(await-work)` | releases held worker answers and waits up to 30 seconds for worker jobs, file operations, audio loads and their callbacks, for handles that close and for messages of workers that are on their way. When that takes longer, the message names what is left
+| `(await-work)` | releases held answers and waits up to 30 seconds for worker jobs, file operations, audio loads and their callbacks, for handles that close and for messages of workers that are on their way. When that takes longer, the message names what is left
 |===
 
 A delay runs from the time the app issued the effect. Answers use the
@@ -704,7 +706,7 @@ depends on which arrived last or on how the updates fell into turns. A job that
 the page asks for only once several have answered is asked for by whichever
 answers last, so its random bytes differ too, such as the id in a report on two
 scans. A spec that needs such a job to read the same holds the answers with
-`(hold-worker-replies)`, which gives what it holds in one turn. That covers what
+`(hold-answers)`, which gives what it holds in one turn. That covers what
 a stream sent before the release, so a spec holds again for what it sends
 afterwards.
 
@@ -962,7 +964,7 @@ changing the compiler and record the bounds with the profile that ships.
 | Setup | Does
 
 | `(worker-pool N)` | at most `N` jobs, from 1 to 31, that compute at once, so a spec runs alike on any machine
-| `(hold-worker-replies)` | holds the answers of worker jobs from before the app mounts, and again from each reload, until the next `(await-work)`
+| `(hold-answers)` | holds the answers of worker jobs and digests from before the app mounts, and again from each reload, until the next `(await-work)`
 | `(initial-media "QUERY" true)` | sets a declared media query to `true` or `false` at boot. Omitted queries start false. Declare each at most once
 | `(screen-size W H)` | sets the virtual screen’s available content size in points before the window mounts
 | `(initial-time MS)` | the virtual clock at mount, in milliseconds since 1970 (0 by default); the boot facts and held timer and interval ticks read it

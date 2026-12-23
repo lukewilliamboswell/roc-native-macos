@@ -153,8 +153,8 @@ final class WorkService: ServiceHandler {
                 fatal("spec input: pool takes a count from 1 to \(WorkerSchedule.maxLimit)")
             }
             work.schedule.limit = n
-        case "hold-worker-replies":
-            guard line.fields.isEmpty else { return .failed("hold-worker-replies takes no arguments", nil) }
+        case "hold-answers":
+            guard line.fields.isEmpty else { return .failed("hold-answers takes no arguments", nil) }
             if work.heldAnswers == nil { work.heldAnswers = HeldAnswers() }
         case "await-work" where work.heldAnswers != nil:
             // The group is the same on any Mac (docs/specs.adoc, "Effects").

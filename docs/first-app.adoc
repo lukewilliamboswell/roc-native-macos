@@ -120,7 +120,7 @@ include::../tests/apps/http/src/main.roc[tag=http-watch]
 ----
 
 Files and storage:: Files reach the app as handles, never bytes:
-`Ui.file_button` and `Ui.drop_zone` deliver `File`s, which `sha256`,
+`Ui.file_button` and `Ui.drop_zone` deliver `File`s, which `Engine.sha256`,
 `read_utf8`, `read_bytes` and `Files.save_file` act on. Local storage is
 `UserDefaults`: declare the keys in
 `Engine.program_store({ storage_keys: ["todos"] }, ...)`, read them at boot

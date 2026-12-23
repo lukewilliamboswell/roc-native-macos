@@ -222,13 +222,14 @@ CaptureModels := [].{
 	handle_action : Str, List(I64) -> [Valid, Malformed, Unknown]
 	handle_action = |action, args| {
 		arity = match action {
-			"mint" | "receive" | "route" | "releaseUnsent" => 3
+			"mint" | "receive" | "releaseUnsent" => 3
 			"unpin" => 4
 			"mintRefused" => 1
 			"held" | "pin" => 5
 			"update" => 6
 			"discard" => 0
 			"receiveRefused" => return Valid
+			"route" => return if (!args.is_empty() and args.len() % 3 == 0) Valid else Malformed
 			"send" | "sendRefused" | "drainReleased" | "closeDropped" => return if (args.len() % 3 == 0) Valid else Malformed
 			_ => return Unknown
 		}
@@ -241,7 +242,8 @@ expect CaptureModels.handle_snapshot([4096, 1, 1, 0, 0, 0, 1, 1, 0])
 expect !CaptureModels.handle_snapshot([1, 1, 1, 0, 0, 0, 1, 1])
 expect !CaptureModels.handle_snapshot([4096, 1, 1, 0, 0, 0])
 expect !CaptureModels.handle_snapshot([1, 2, 1, 0, 0, 0, 1, 0, 0, 0, 2, 0])
-expect CaptureModels.handle_action("route", [0, 1, 1]) == Valid
+expect CaptureModels.handle_action("route", [0, 1, 1, 4, 2, 1]) == Valid
+expect CaptureModels.handle_action("route", []) == Malformed
 expect CaptureModels.handle_action("drainReleased", [0, 1]) == Malformed
 expect CaptureModels.handle_action("invented", []) == Unknown
 

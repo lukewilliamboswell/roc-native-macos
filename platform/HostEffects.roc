@@ -13,8 +13,14 @@ HostEffects := [].{
 	## Ask for the whole file's native URL. A range has no URL of its own.
 	object_url = FileInternal.File.object_url
 
-	## Stream a file or range into a SHA-256 digest.
-	sha256 = FileInternal.File.sha256
+	## One file's result. `index` is its place in the list that was asked for.
+	Digested : FileInternal.Digested
+
+	## Ask for the SHA-256 digest of every file or range. The results come in
+	## lists, in the order in which the files finish, until each file has
+	## answered once. No files answer once, with an empty list.
+	sha256 : List(FileInternal.File) -> Engine.Ask(List(Digested), [Refused])
+	sha256 = FileInternal.sha256
 
 	## Read a file or range as bytes, subject to [ReadProps] and the host limit.
 	read_bytes = FileInternal.File.read_bytes

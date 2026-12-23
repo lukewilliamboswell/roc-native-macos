@@ -26,7 +26,7 @@
     ; worker answers with runs of ids, so the page pays the same for any range.
     (mark-metrics)
     ; Judge the gesture alone, before the answer.
-    (hold-worker-replies)
+    (hold-answers)
     (select (list-row 100000) :shift)
     ; A highlight moves nothing, so the window is not measured for it.
     (expect-work (layout-pass = 0) (fitting-size = 0))

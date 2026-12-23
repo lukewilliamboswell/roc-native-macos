@@ -10,7 +10,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-136 plans: 33 small, 66 medium, 37 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+137 plans: 34 small, 66 medium, 37 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
@@ -57,10 +57,10 @@ says how to add one. A plan that adds a service or a view adds these:
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
-| 3. Engine 0.10.0, grants, observatory | 9 | 4 | 2 | 3 |
+| 3. Engine 0.10.0, grants, observatory | 10 | 4 | 3 | 3 |
 | 4. Apps and native UI | 21 | 7 | 8 | 6 |
 | 5. Files, desktop and security | 34 | 8 | 22 | 4 |
-| 6. Workers, network and media | 40 | 7 | 21 | 12 |
+| 6. Workers, network and media | 40 | 8 | 20 | 12 |
 | 7. Visualization and Harbourline | 32 | 7 | 13 | 12 |
 
 ### 1. Ground: toolchain, gate, tests, manual
@@ -92,6 +92,7 @@ The engine upgrade is the one large change everything after it assumes. Grants a
 | 271 | [Show new code when it is saved, and release the state of the old code](tooling/07-remount-when-the-code-changes.md) | tooling | M |  |
 | 287 | [Draw the vector pictures of an app on the picture queue](foundation/21-draw-vector-pictures-on-the-queue.md) | foundation | S |  |
 | 286 | [Name a damaged picture when an app is built](tooling/19-check-packaged-pictures.md) | tooling | S |  |
+| 295 | [Let a post wait for a free request slot](foundation/25-let-a-post-wait-for-a-slot.md) | foundation | M |  |
 
 ### 4. Apps and native UI
 
@@ -186,8 +187,8 @@ The waiting draft comes first; clocks, handles, streams, Cmd, TCP and the media 
 | 210 | [Keep the book of Contacts in SQLite](network/05-sqlite-between-jobs.md) | network | M | 1 |
 | 193 | [Keep the latest update of a stream, and show streams in the examples](workers/06-latest-updates-and-stream-examples.md) | workers | M |  |
 | 196 | [Run an HTTP request as one task over a stream of transport events](host-refactor/16-http-request-as-a-task.md) | host-refactor | M |  |
-| 281 | [Take a drop of thousands of files cheaply](files/17-take-a-large-drop-cheaply.md) | files | M |  |
 | 293 | [Release one held answer in a spec and keep the others](tooling/20-release-one-held-answer.md) | tooling | S |  |
+| 294 | [Show the first digests of a drop within a frame](files/17-show-the-first-digests-in-time.md) | files | S |  |
 | 198 | [Run other programs from a worker task with `Cmd`](workers/08-run-programs-with-cmd.md) | workers | L | 3 |
 | 199 | [Open TCP and TLS connections from a worker job with `Tcp`](network/06-tcp.md) | network | L | 3 |
 | 201 | [Answer clocks, regional settings and a machine identifier with `System`](workers/07-system-facts-on-the-page.md) | workers | M | 1 |

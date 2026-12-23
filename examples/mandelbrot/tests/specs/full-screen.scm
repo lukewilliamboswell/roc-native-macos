@@ -1,5 +1,5 @@
 (test "full screen hides the controls and keeps the plot interactive"
-  (setup (worker-pool 2) (hold-worker-replies) (screen-size 960 640))
+  (setup (worker-pool 2) (hold-answers) (screen-size 960 640))
   (expect-jobs :cancelled 20)
   (steps
     (expect-visible (button "Zoom In"))

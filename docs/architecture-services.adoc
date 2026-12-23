@@ -227,6 +227,15 @@ wait. Reads (`SERVICE_FX` 11)
 and digests (13) run there in 64 KiB chunks using `pread`. They check the
 host's byte limit before starting. Selections are opened one after another, and closed
 files are closed the same way, each with eight spares of its own.
+
+A request for digests names a list of files (`FileDigests`). The list waits in
+`FileJobs` as one, so a drop of thousands adds no more to the queue than one
+file, and the next request starts after its last file. The first result that is
+ready asks the main thread to take it, and others join until it does. An answer
+holds at most 256 results, and the rest come in a later pass, so input runs in
+between. The last answer ends the request. Cancel drops the files that wait at
+once and stops the others at their next step.
+
 Cancelling the main-actor request task answers it at once, even while a call
 is stuck, and sets an atomic flag the blocking loop checks between chunks. The resumed task checks cancellation and the request
 ticket before answering. The handle table stays on the main thread.
@@ -302,7 +311,7 @@ descriptor has two costs. A volume cannot be ejected while the app holds a
 file on it, and reading a file that iCloud Drive has yet to download takes
 a place in `FileJobs` until it arrives
 (link:https://developer.apple.com/documentation/technotes/tn3150-getting-ready-for-data-less-files[TN3150]).
-Digests:: `sha256` is streamed through CommonCrypto (`CC_SHA256_Init`,
+Digests:: Each file is streamed through CommonCrypto (`CC_SHA256_Init`,
 `_Update`, `_Final`, in libcommonCrypto, which libSystem re-exports), so the
 range is never held whole. CommonCrypto rather than CryptoKit: three C
 symbols in a library already linked, against a new Swift framework.
@@ -364,8 +373,8 @@ user nothing of them, because nothing is lost with them, and after two seconds
 the app ends without them. Every end of a spec waits in the same way, also after a
 failed step.
 
-Each read, digest, URL request or save carries one handle in the service
-envelope. The body describes the byte range and any parameters such as a
+Each read, URL request or save carries one handle in the service
+envelope, and a request for digests one for each file. The body describes each byte range and any parameters such as a
 read limit or suggested file name. `host/effects/Files.swift` validates
 the handle and range before using the resource. The service kinds and
 answer tags are listed in xref:wire-numbers.adoc#allocating-wire-numbers[Wire numbers].

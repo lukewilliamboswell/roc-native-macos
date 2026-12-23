@@ -560,11 +560,12 @@ package final class HandleTable {
     /// the table or the owner leaves the turn or job.
     package func flushRouteTraces(mayWait: Bool = true) {
         guard record != nil else { return }
-        while tracedRetirements < retiredSlots.count {
-            let index = retiredSlots[tracedRetirements]
-            tracedRetirements += 1
-            trace("route", Self.traceToken(entries[index].token), mayWait: mayWait)
-        }
+        let dropped = retiredSlots[tracedRetirements...]
+        guard !dropped.isEmpty else { return }
+        // One step for all of them. A snapshot follows a number of steps, and its
+        // size follows the table, so a step for each would cost more in a large one.
+        tracedRetirements = retiredSlots.count
+        trace("route", dropped.flatMap { Self.traceToken(entries[$0].token) }, mayWait: mayWait)
     }
 
     private func slot(_ token: UInt64, as kind: HandleKind) -> Int? {

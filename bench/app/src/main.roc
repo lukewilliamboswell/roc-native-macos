@@ -1016,6 +1016,7 @@ held_files = |size| Ui.vstack(
 	[
 		Ui.file_button("Hold files…", { on_files: Engine.handle(|given| [cells.files.pile.update(|pile| with_files(pile, given))]) }),
 		Ui.button("Read one", { enabled: Engine.const(Bool.True), on_press: Engine.handle_by(cells.files.pile.signal(), |pile, _| [cells.files.reading.set(last_of(pile))]) }),
+		digested_files(size),
 		command("Release one", [cells.files.pile.update(without_last)]),
 		command("Release all", [cells.files.pile.set(no_files)]),
 		Engine.watch_changes(
@@ -1035,6 +1036,28 @@ held_files = |size| Ui.vstack(
 		Ui.text(cells.files.pile.signal().map(|pile| Bench.held_text(pile.count, size)), {}),
 		Ui.text(cells.files.pile.signal().map(|pile| "${pile.refused.to_str()} refused"), {}),
 	],
+)
+
+## The digests of every file that a person gives, in one request.
+digested_files = |size| Engine.state(
+	{ asking: [], digested: 0.U64 },
+	|st| Ui.hstack(
+		{},
+		[
+			Ui.file_button("Digest files…", { on_files: st.set_value(|now, given| { ..now, asking: given.files }) }),
+			Engine.watch_changes(
+				st.signal().map(|{ asking, .. }| asking),
+				|files| [Engine.sha256(files)],
+				st.on_result(
+					|now, _, answer| match answer {
+						Ok(results) => { ..now, digested: now.digested + results.count_if(|result| result.digest.is_ok()) }
+						Err(Refused) => now
+					},
+				),
+			),
+			Ui.text(st.signal().map(|{ digested, .. }| if (digested == size) "All digested" else "Not all digested"), {}),
+		],
+	),
 )
 
 ## What a page of stored files keeps, in the scenario and not in the store. A

@@ -155,8 +155,8 @@ as it was then. It still reads after the file is renamed, moved, put in
 the Trash or replaced by a new one. If the file is changed in place, a read
 answers `Err(Unreadable)`, so an answer never mixes two versions. Ask the
 user for the file again to read it as it is now. The app keeps each file
-open, so a disk cannot be ejected while the app holds one of its files. On a file: `sha256` streams a digest;
-`read_bytes` and `read_utf8` read it, up to 256 MiB (`TooLarge`
+open, so a disk cannot be ejected while the app holds one of its files. `Engine.sha256(files)` streams the digests of
+many files in one request (xref:files.adoc#work-with-files[an example]). On a file: `read_bytes` and `read_utf8` read it, up to 256 MiB (`TooLarge`
 past that); `slice` narrows it to a range; `object_url` gives a `file://` URL
 of the whole file where it is now (`Unavailable` for a range, or when the
 file was deleted, replaced or changed). A file button opens its panel on

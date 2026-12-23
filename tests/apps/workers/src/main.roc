@@ -330,14 +330,15 @@ lab = || {
 				cells.report.signal(),
 				|r|
 					match r {
-						Done(info) => [info.report.sha256()]
+						Done(info) => [Engine.sha256([info.report])]
 						NoReport => []
 					},
 				Engine.react(
 					|_, res|
 						match res {
-							Ok(bytes) => [cells.digest.set(hex(bytes))]
-							Err(e) => [cells.digest.set("unavailable (${Str.inspect(e)})")]
+							Ok([{ digest: Ok(bytes), .. }]) => [cells.digest.set(hex(bytes))]
+							Ok([{ digest: Err(e), .. }]) => [cells.digest.set("unavailable (${Str.inspect(e)})")]
+							_ => [cells.digest.set("refused")]
 						},
 				),
 			),

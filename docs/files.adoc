@@ -32,11 +32,13 @@ draws only the rows near those in sight. See xref:lists.adoc#show-rows-in-a-tabl
 include::../examples/checksum/src/main.roc[tag=receive-files]
 ----
 
-Each `File` is a handle. Ask the host for the digest and keep the row ID
-with the request so answers can arrive in any order. The host streams the
-file without copying it into page memory. The page receives 32 digest
-bytes or an error. The default ceiling is 256 MiB per file. Above the
-ceiling a hash request returns `TooLarge` before reading the file.
+Each `File` is a handle. Ask the host for the digests of a whole drop in one
+request. The host streams the files without copying them into page memory. The
+results come in lists, in the order in which the files finish, until each file
+has answered once. A result holds the file's place in the list, and 32 digest
+bytes or an error. Change the rows once for each list, not once for each result.
+The default ceiling is 256 MiB per file. A file above the ceiling answers
+`TooLarge` and is not read.
 
 [source,roc]
 ----
@@ -45,7 +47,7 @@ include::../examples/checksum/src/main.roc[tag=file-hash]
 
 For a checksum list the page needs the text. Set an explicit read limit
 and handle invalid text and oversized input before replacing the index.
-`file.read_utf8` and `file.sha256` call the corresponding `Engine` functions.
+`file.read_utf8` calls the `Engine` function of that name.
 The page can hold 4,096 files. Release handles once you have the answers,
 because each one keeps a file open.
 A handle is released when nothing holds it any more. A shorter list
@@ -58,10 +60,14 @@ replaced. If its contents change in place, a read answers `Unreadable`.
 Checksum then says so in the row, and choosing the file again checks it as
 it is now.
 
-Ask about as many files as the page holds, and set the program's `max_inflight`
-to at least that many, because the engine answers `Refused` to requests past
-it. Its default is 32. The host reads four files and hashes four at a time, and
-the rest wait their turn. A file on a network volume that stops answering holds
+A request for digests can name every file that the page holds. Reads are a
+request for each file, and the engine answers `Refused` to those past the
+program's `max_inflight`, which is 32 unless you set it. A user can drop files
+again before the first digests arrive. Checksum keeps those files in order and
+asks for all of them when the request that runs has ended, so it never has a
+second one to be refused. Do the same for every request that a user's action
+makes and that can still run when the action is repeated. The host reads four
+files and hashes four at a time, and the rest wait their turn. A file on a network volume that stops answering holds
 its place for one to two seconds, and then the next file goes ahead. A request
 that is cancelled, or whose element goes away, ends at once. If twelve files
 are stuck at the same time, later requests of the same kind wait until one

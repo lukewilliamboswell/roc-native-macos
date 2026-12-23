@@ -163,13 +163,14 @@ view = || {
 			Engine.watch_latest(
 				selected,
 				|s| match s {
-					Picked(f) => [f.sha256()]
+					Picked(f) => [Engine.sha256([f])]
 					Nothing => []
 				},
 				Engine.react(
 					|_, result| match result {
-						Ok(bytes) => [cells.digest.set(hex(bytes))]
-						Err(e) => [cells.digest.set("unavailable (${Str.inspect(e)})")]
+						Ok([{ digest: Ok(bytes), .. }]) => [cells.digest.set(hex(bytes))]
+						Ok([{ digest: Err(e), .. }]) => [cells.digest.set("unavailable (${Str.inspect(e)})")]
+						_ => [cells.digest.set("refused")]
 					},
 				),
 			),

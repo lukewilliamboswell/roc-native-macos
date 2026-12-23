@@ -192,7 +192,7 @@ enum HandleTableTests {
             let first = try require(table.mint(file, as: .file), "Could not mint the first handle.")
             let last = try require(table.mint(file, as: .file), "Could not mint the last handle.")
             let token = RocBoxU64.value(of: first)
-            // Two mints and 197 lookups leave the first route at step 200.
+            // Two mints and 197 lookups leave the route at step 200.
             for _ in 0..<197 { _ = table.held(token, as: .file) }
             let before = rows.count
             try check(table.route(RocBoxU64.allocation(of: last)), "Could not retire the last handle.")
@@ -201,13 +201,13 @@ enum HandleTableTests {
 
             table.flushRouteTraces(mayWait: false)
             let recorded = rows.dropFirst(before)
-            try check(recorded.map(\.action) == ["route", "", "route"], "Routes and their checkpoint were reordered.")
-            try check(recorded.map(\.args) == [[1, 1, 1], [2, 2, 1, 1, 0, 1, 1, 1, 0, 1, 2, 0, 1], [0, 1, 1]],
-                      "The checkpoint should only include the retirement before it.")
+            try check(recorded.map(\.action) == ["route", ""], "Routes and their checkpoint were reordered.")
+            try check(recorded.map(\.args) == [[1, 1, 1, 0, 1, 1], [2, 2, 1, 1, 0, 1, 1, 1, 0, 1, 2, 0, 1, 0]],
+                      "The boxes that Roc dropped together are not one step in their order.")
             try check(recorded.allSatisfy { !$0.mayWait }, "The crash flush allowed recorder back-pressure.")
 
             table.discard()
-            try check(rows.dropFirst(before).map(\.action) == ["route", "", "route", "discard", ""],
+            try check(rows.dropFirst(before).map(\.action) == ["route", "", "discard", ""],
                       "Discard re-recorded an already flushed route.")
         },
         Case("HandleTableTests.mintedTokenResolves") {

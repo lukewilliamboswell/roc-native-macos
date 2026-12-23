@@ -7,7 +7,7 @@
   (setup
     (local-storage "bench-scenario" "streams")
     (worker-pool 4)
-    (hold-worker-replies)
+    (hold-answers)
     (sizes "bench-size" 8 16 32))
   (steps
     (click (button "Open"))
@@ -20,7 +20,7 @@
     (expect-visible (text "One more came of each"))
     ; A job's own work counts in the step in which it ends. The ends come in a fixed
     ; order, because what each costs depends on which requests are open.
-    (hold-worker-replies)
+    (hold-answers)
     (advance-time 60000)
     (await-work)
     (expect-growth linear (main-wake <= 2 :times size))

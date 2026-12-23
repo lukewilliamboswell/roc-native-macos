@@ -346,7 +346,7 @@ Spec := [].{
 		TickInterval(I64),
 		FireTimer(I64),
 		AdvanceTime(I64),
-		HoldWorkerReplies,
+		HoldAnswers,
 		DatabasePages(Str, I64),
 		AwaitWork,
 		SetMedia(Str, Bool),
@@ -423,7 +423,7 @@ Spec := [].{
 	## The setup gives the worker count, virtual time in Unix milliseconds,
 	## local and session storage pairs, environment pairs, databases by name and the
 	## pages they can grow to, live effects, and offline audio mode.
-	Setup : { pool : U64, hold_replies : Bool, time : I64, storage : List((Str, Str)), stored : List((Str, Str)), session : List((Str, Str)), env : List((Str, Str)), databases : List((Str, Str)), database_pages : List((Str, I64)), media : List((Str, Bool)), live : LiveEffects, audio_manual : Bool, screen : [DefaultScreen, Screen(I64, I64)], sizes : Sizes }
+	Setup : { pool : U64, hold_answers : Bool, time : I64, storage : List((Str, Str)), stored : List((Str, Str)), session : List((Str, Str)), env : List((Str, Str)), databases : List((Str, Str)), database_pages : List((Str, I64)), media : List((Str, Bool)), live : LiveEffects, audio_manual : Bool, screen : [DefaultScreen, Screen(I64, I64)], sizes : Sizes }
 
 	## A parsed spec, and whether it is a demo, `(demo …)`, rather than a
 	## test, `(test …)`.
@@ -473,7 +473,7 @@ Spec := [].{
 		kind = if (demo) "demo" else "test"
 		match rest {
 			[Text(name, _), .. as sections] => {
-				var $setup = { pool: 0, hold_replies: Bool.False, time: 0, storage: [], stored: [], session: [], env: [], databases: [], database_pages: [], media: [], live: None, audio_manual: Bool.False, screen: DefaultScreen, sizes: Once }
+				var $setup = { pool: 0, hold_answers: Bool.False, time: 0, storage: [], stored: [], session: [], env: [], databases: [], database_pages: [], media: [], live: None, audio_manual: Bool.False, screen: DefaultScreen, sizes: Once }
 				var $steps = []
 				var $limits = []
 				var $jobs = []
@@ -548,8 +548,8 @@ Spec := [].{
 				}
 				# Jobs that the mount starts may answer before any step runs.
 				first_wait = $steps.find_first(|step| acts(step.op) or step.op == AwaitWork).map_ok(|step| step.number) ?? U64.highest
-				match $steps.find_first(|step| step.op == HoldWorkerReplies) {
-					Ok(step) if step.number < first_wait => return Err({ pos: step.pos, message: "(hold-worker-replies) before the first action or (await-work) comes too late for jobs that start with the app, so write it in the setup" })
+				match $steps.find_first(|step| step.op == HoldAnswers) {
+					Ok(step) if step.number < first_wait => return Err({ pos: step.pos, message: "(hold-answers) before the first action or (await-work) comes too late for jobs that start with the app, so write it in the setup" })
 					_ => {}
 				}
 				match $limits.find_first(|limit| limit.place.starts_with("growth ")) {
@@ -691,7 +691,7 @@ Spec := [].{
 				},
 			)
 			.concat(if (setup.pool > 0) ["0\tpool\t${setup.pool.to_str()}"] else [])
-			.concat(if (setup.hold_replies) ["0\thold-worker-replies"] else [])
+			.concat(if (setup.hold_answers) ["0\thold-answers"] else [])
 			.concat(setup.storage.map(|(key, value)| "0\tlocal-storage\t${escape(key)}\t${escape(value)}"))
 			.concat(setup.stored.map(|(key, path)| "0\tstored-file\t${escape(key)}\t${escape(path)}"))
 			.concat(setup.session.map(|(key, value)| "0\tsession-storage\t${escape(key)}\t${escape(value)}"))
@@ -1205,7 +1205,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-worker-replies", "await-work", "database-pages", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1392,7 +1392,7 @@ acts : Spec.Op -> Bool
 acts = |op|
 	match op {
 		Press(_) | Focus(_) => Bool.True
-		HoldWorkerReplies | AwaitWork | DatabasePages(_, _) | MarkMetrics | MarkAvTiming | Phase(_) | Stats | Window | RequireMetal | RequireAvTiming => Bool.False
+		HoldAnswers | AwaitWork | DatabasePages(_, _) | MarkMetrics | MarkAvTiming | Phase(_) | Stats | Window | RequireMetal | RequireAvTiming => Bool.False
 		_ => !observes(op)
 	}
 
@@ -1865,8 +1865,8 @@ setup_form = |setup, form|
 	match form {
 		List([Sym("worker-pool", _), Int(n, _)], _) if n >= 1 and n <= 31 => Ok({ ..setup, pool: n.to_u64_wrap() })
 		List([Sym("worker-pool", p), ..], _) => Err({ pos: p, message: "(worker-pool N) takes a count from 1 to 31" })
-		List([Sym("hold-worker-replies", _)], _) => Ok({ ..setup, hold_replies: Bool.True })
-		List([Sym("hold-worker-replies", p), ..], _) => Err({ pos: p, message: "(hold-worker-replies) takes no arguments" })
+		List([Sym("hold-answers", _)], _) => Ok({ ..setup, hold_answers: Bool.True })
+		List([Sym("hold-answers", p), ..], _) => Err({ pos: p, message: "(hold-answers) takes no arguments" })
 		List([Sym("initial-time", _), Int(ms, _)], _) => Ok({ ..setup, time: ms })
 		List([Sym("initial-time", p), ..], _) => Err({ pos: p, message: "(initial-time MS) takes milliseconds since 1970" })
 		List([Sym("screen-size", _), Int(w, _), Int(h, _)], _) if w >= 1 and h >= 1 => Ok({ ..setup, screen: Screen(w, h) })
@@ -1921,7 +1921,7 @@ setup_form = |setup, form|
 		List([Sym("live-effects", p), ..], _) => Err({ pos: p, message: "use (live-effects), (live-effects http), (live-effects time) or (live-effects entropy)" })
 		List([Sym("audio-clock", _), Sym("manual", _)], _) => Ok({ ..setup, audio_manual: Bool.True })
 		List([Sym("audio-clock", p), ..], _) => Err({ pos: p, message: "(audio-clock manual) renders the playback session offline, only when a (render MS) step says so" })
-		List([head, ..], _) => Err({ pos: pos_of(head), message: "unknown setup form ${show(head)}; the setup forms are worker-pool, hold-worker-replies, initial-time, screen-size, initial-media, local-storage, session-storage, sizes, stored-file, env, database, database-pages, live-effects and audio-clock" })
+		List([head, ..], _) => Err({ pos: pos_of(head), message: "unknown setup form ${show(head)}; the setup forms are worker-pool, hold-answers, initial-time, screen-size, initial-media, local-storage, session-storage, sizes, stored-file, env, database, database-pages, live-effects and audio-clock" })
 		other => Err({ pos: pos_of(other), message: "a setup form is a list, such as (worker-pool 1)" })
 	}
 
@@ -2225,10 +2225,10 @@ step_form = |form, number, source_bytes| {
 		("fire-timer", _) => return usage("(fire-timer MS), a timer's delay")
 		("advance-time", [Int(ms, _)]) if ms >= 0 => AdvanceTime(ms)
 		("advance-time", _) => return usage("(advance-time MS), MS is a non-negative 64-bit integer")
-		("hold-worker-replies", []) => HoldWorkerReplies
+		("hold-answers", []) => HoldAnswers
 		("database-pages", [Text(name, at), Int(pages, _)]) if pages >= 1 => DatabasePages(database_name(name, at)?, pages)
 		("database-pages", _) => return usage(database_pages_usage)
-		("hold-worker-replies", _) => return usage("(hold-worker-replies)")
+		("hold-answers", _) => return usage("(hold-answers)")
 		("await-work", []) => AwaitWork
 		("await-work", _) => return usage("(await-work)")
 		("set-media", [Text(query, qp), Sym(value, bp)]) => SetMedia(media_query(query, qp)?, boolean(value, bp)?)
@@ -3296,7 +3296,7 @@ lowered = |op|
 		TickInterval(ms) => ["tick-interval", ms.to_str()]
 		FireTimer(ms) => ["fire-timer", ms.to_str()]
 		AdvanceTime(ms) => ["advance-time", ms.to_str()]
-		HoldWorkerReplies => ["hold-worker-replies"]
+		HoldAnswers => ["hold-answers"]
 		DatabasePages(name, pages) => ["database-pages", name, pages.to_str()]
 		AwaitWork => ["await-work"]
 		SetMedia(query, matches) => ["set-media", query, if (matches) "true" else "false"]
@@ -4931,28 +4931,28 @@ expect {
 }
 
 expect {
-	source = "(test \"work\" (steps (expect-work (view-create >= 1))\n  (click\n\t(button \"+\"))\n (hold-worker-replies) (await-work) (expect-work (view-create = 0))))"
+	source = "(test \"work\" (steps (expect-work (view-create >= 1))\n  (click\n\t(button \"+\"))\n (hold-answers) (await-work) (expect-work (view-create = 0))))"
 	Spec.parse(source).map_ok(
 		|parsed| (
 			Spec.lower(parsed),
 			Spec.lower_observed(parsed, { digest: "", out: "", failure_shot: NoFailureShot, metrics: Bool.False, file: "a\tb\\c.scm" }),
 		),
 	) == Ok((
-		"roc-spec 1\n0\ttime\t0\n1\twork\n2\tclick\t1\tbutton\t+\n3\thold-worker-replies\n4\tawait-work\n5\twork\n",
-		"roc-spec 1\n0\ttime\t0\n0\tspec-source\ta\\tb\\\\c.scm\twork\n1\tmetrics\t0\t0\tmount\t(expect-work (view-create >= 1))\n2\tclick\t1\tbutton\t+\n3\thold-worker-replies\n4\tawait-work\n5\tmetrics\t2\t3\t(click\\n\\t(button \"+\"))\t(expect-work (view-create = 0))\n",
+		"roc-spec 1\n0\ttime\t0\n1\twork\n2\tclick\t1\tbutton\t+\n3\thold-answers\n4\tawait-work\n5\twork\n",
+		"roc-spec 1\n0\ttime\t0\n0\tspec-source\ta\\tb\\\\c.scm\twork\n1\tmetrics\t0\t0\tmount\t(expect-work (view-create >= 1))\n2\tclick\t1\tbutton\t+\n3\thold-answers\n4\tawait-work\n5\tmetrics\t2\t3\t(click\\n\\t(button \"+\"))\t(expect-work (view-create = 0))\n",
 	))
 }
 
 ## A hold in the setup starts before the app does, and a step can start one later.
 expect {
 	setup = |form, steps| Spec.parse("(test \"x\" (setup ${form}) (steps ${steps}))")
-	held = setup("(hold-worker-replies) (worker-pool 2)", "(click (button \"+\")) (await-work)").map_ok(Spec.lower)
-	late = setup("(worker-pool 2)", "\n(expect-visible (text \"a\")) (hold-worker-replies) (click (button \"+\"))").map_err(|problem| problem.pos)
-	held == Ok("roc-spec 1\n0\ttime\t0\n0\tpool\t2\n0\thold-worker-replies\n1\tclick\t1\tbutton\t+\n2\tawait-work\n")
+	held = setup("(hold-answers) (worker-pool 2)", "(click (button \"+\")) (await-work)").map_ok(Spec.lower)
+	late = setup("(worker-pool 2)", "\n(expect-visible (text \"a\")) (hold-answers) (click (button \"+\"))").map_err(|problem| problem.pos)
+	held == Ok("roc-spec 1\n0\ttime\t0\n0\tpool\t2\n0\thold-answers\n1\tclick\t1\tbutton\t+\n2\tawait-work\n")
 		and late == Err({ line: 2, column: 29 })
-		and setup("(worker-pool 2)", "(click (button \"+\")) (hold-worker-replies)").is_ok()
-		and setup("(worker-pool 2)", "(await-work) (hold-worker-replies)").is_ok()
-		and setup("(hold-worker-replies 1)", "(await-work)").is_err()
+		and setup("(worker-pool 2)", "(click (button \"+\")) (hold-answers)").is_ok()
+		and setup("(worker-pool 2)", "(await-work) (hold-answers)").is_ok()
+		and setup("(hold-answers 1)", "(await-work)").is_err()
 }
 
 expect {

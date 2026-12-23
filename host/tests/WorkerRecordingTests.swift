@@ -63,7 +63,7 @@ enum WorkerRecordingTests {
     }
 
     private static func driveHeldReplies() throws {
-        let spec = SpecSteps("roc-spec 1\n0\tpool\t2\n0\thold-worker-replies\n1\thold-worker-replies\n2\tawait-work\n")
+        let spec = SpecSteps("roc-spec 1\n0\tpool\t2\n0\thold-answers\n1\thold-answers\n2\tawait-work\n")
         let hold = spec.lines[2], wait = spec.lines[3]
         installWorkerHooks()
         defer { workerRuntimeHooks = nil }

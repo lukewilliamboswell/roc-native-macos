@@ -60,7 +60,7 @@ dropped update only closes it, on the job's thread. A handle that moves stays re
   queued, the job never waits, and the page sees numbers that only grow, the last
   one sent among them.
 - `update-sent` less `update-given` is the number that `Latest` dropped. A spec with
-  `(hold-worker-replies)` sends 1,000 updates and expects one given, and a stream of
+  `(hold-answers)` sends 1,000 updates and expects one given, and a stream of
   files expects no file left open.
 - `bench/app` gets `stream-latest`: the release after 1,024, 4,096 and 16,384 updates
   is `constant`.

@@ -1,6 +1,6 @@
 ; Only the last view is drawn. Each key replaces the bands of the view before.
 (test "keyboard"
-  (setup (worker-pool 2) (hold-worker-replies))
+  (setup (worker-pool 2) (hold-answers))
   (expect-jobs :cancelled 160)
   (steps
     (expect-visible (text "Centre -0.65, 0   ·   1×"))

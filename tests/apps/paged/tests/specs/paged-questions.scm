@@ -13,7 +13,7 @@
     (select (list-row 2))
     (expect-allocations-at-most :dev 92)
     (mark-metrics)
-    (hold-worker-replies)
+    (hold-answers)
     (select (list-row 4) :shift)
     (expect-allocations-at-most :dev 509)
     (await-work)

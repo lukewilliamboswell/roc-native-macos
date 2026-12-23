@@ -84,18 +84,6 @@ FileInternal := [].{
 			},
 		)
 
-		## Ask the host for a 32-byte SHA-256 digest without copying the file
-		## into the UI heap.
-		sha256 : File -> Engine.Ask(List(U8), FileError)
-		sha256 = |file| ask_file(
-			file,
-			{
-				kind: 13,
-				payload: range_payload([1], file, 0),
-				read: file_answer(18, |bytes| if (bytes.len() == 32) Ok(bytes) else bad_answer("SHA-256 needs 32 bytes")),
-			},
-		)
-
 		## A native file URL for the whole file. A byte range has no URL of its own.
 		object_url : File -> Engine.Ask(Str, FileError)
 		object_url = |file| ask_file(
@@ -247,6 +235,31 @@ FileInternal := [].{
 	## `Unavailable`: the host could not supply the result. `Refused`: the
 	## request was not admitted or the host could not run it.
 	FileError : [Unreadable, TooLarge, InvalidUtf8, Unavailable, Refused, OutsideFile]
+
+	## One file's result. `index` is its place in the list that was asked for.
+	Digested : { index : U64, digest : Try(List(U8), FileError) }
+
+	## Ask for the 32-byte SHA-256 digest of every file or range, without copying
+	## one into the UI heap. The results come in lists, in the order in which the
+	## files finish, until each file has answered once. A file that has none says
+	## why in its own result. No files answer once, with an empty list.
+	sha256 : List(File) -> Engine.Ask(List(Digested), [Refused])
+	sha256 = |files| {
+		var $payload = List.with_capacity(1 + 16 * files.len()).append(1)
+		for file in files {
+			$payload = ServiceWire.put_u64(ServiceWire.put_u64($payload, file.start), file.len)
+		}
+		EngineHost.service_ask(
+			{
+				kind: 13,
+				payload: $payload,
+				handles: files.map(|file| file.blob),
+				policy: { dispose: Cancel, supersede: Cancel, keep_current: Allow, delivery: Subscription, exclusive: 0 },
+				local_refusal: None,
+			},
+			digests_answer(files.len()),
+		)
+	}
 
 	StoreError : [KeyTooLong, DiskFull, Unreadable, Unavailable, Refused]
 	StoredError : [KeyTooLong, Missing, TooManyHandles, Unavailable, Refused]
@@ -515,7 +528,7 @@ decode_files = |bytes, handles| {
 		return Err(HandleCountMismatch)
 	}
 	var $rest = refused.rest
-	var $files = []
+	var $files = List.with_capacity(handles.len())
 	for handle in handles {
 		row = decode_snapshot($rest, handle)?
 		$rest = row.rest
@@ -557,6 +570,49 @@ file_answer = |expected, decode| |outcome| match outcome {
 	Answered({ tag: 13, payload: [4], handles: [] }) => Err(Refused)
 	Answered({ tag, payload, handles: [] }) if tag == expected => decode(payload)
 	_ => bad_answer("wrong outcome for a file read")
+}
+
+## A list of digests, whether or not it is the last.
+digests_answer : U64 -> (EngineHost.ServiceOutcome -> Try(List(FileInternal.Digested), [Refused]))
+digests_answer = |asked| |outcome| match outcome {
+	Refused => Err(Refused)
+	Answered({ tag: 18, payload, handles: [] }) | Update({ tag: 18, payload, handles: [] }) => Ok(decode_digests(payload, asked))
+	_ => bad_answer("wrong outcome for digests")
+}
+
+## For each file its place in the list, then 0 and 32 bytes, or a reason. A digest
+## is a part of the answer and has no copy of its own.
+decode_digests : List(U8), U64 -> List(FileInternal.Digested)
+decode_digests = |bytes, asked| {
+	var $results = List.with_capacity(bytes.len() // 37)
+	var $at = 0.U64
+	while $at < bytes.len() {
+		{ value, rest } = get_u32({ bytes, offset: $at }) ?? bad_answer("a digest needs its place")
+		index = value.to_u64()
+		if index >= asked {
+			return bad_answer("a digest is of file ${index.to_str()} of ${asked.to_str()}")
+		}
+		start = rest.offset + 1
+		digest = match bytes.get(rest.offset) {
+			Ok(0) if start + 32 <= bytes.len() => Ok(bytes.sublist({ start, len: 32 }))
+			Ok(1) => Err(Unreadable)
+			Ok(2) => Err(TooLarge)
+			_ => bad_answer("a digest needs 32 bytes or a known reason")
+		}
+		$results = $results.append({ index, digest })
+		$at = if (digest.is_ok()) start + 32 else start
+	}
+	$results
+}
+
+expect {
+	digest = List.repeat(7.U8, 32)
+	answer = [2, 0, 0, 0, 1, 0, 0, 0, 0, 0].concat(digest).concat([1, 0, 0, 0, 2])
+	results = [{ index: 2, digest: Err(Unreadable) }, { index: 0, digest: Ok(digest) }, { index: 1, digest: Err(TooLarge) }]
+	read = digests_answer(3)
+	read(Update({ tag: 18, payload: answer, handles: [] })) == Ok(results)
+		and read(Answered({ tag: 18, payload: [], handles: [] })) == Ok([])
+		and read(Refused) == Err(Refused)
 }
 
 stored_request = |kind, payload, handles| {

@@ -443,8 +443,10 @@ module service_requests_rules {
     delivered(args, args[1] != 7),
   }
   action capture_fileAnswer(args) = all {
-    Set(11, 13, 14).contains(origin[3]) and Set(13, 16, 17, 18, 19).contains(args[1]) and args[2] == 1,
-    delivered(args, Set(16, 17, 18).contains(args[1])),
+    Set(11, 13, 14).contains(origin[3]) and Set(13, 16, 17, 18, 19).contains(args[1]),
+    // Only digests come in several answers, and the work ends before the last.
+    args[2] == 1 or (origin[3] == 13 and args[1] == 18),
+    delivered(args, args[2] == 1 and Set(16, 17, 18).contains(args[1])),
   }
   action capture_storageAnswer(args) = all {
     Set(2, 17).contains(origin[3]) and Set(3, 4).contains(args[1]) and args[2] == 1,
