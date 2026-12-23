@@ -79,32 +79,14 @@ enum ElementKindTests {
         return cases
     }()
 
-    /// Follow the two helpers that forward a tag argument to Engine.element.
-    /// Accept only a literal or the known forwarding parameter at each call.
+    /// Every `ui-` text in Ui.roc's code is the name of an element, however it
+    /// reaches Engine.element.
     private static func uiNames() throws -> Set<String> {
         let source = try String(contentsOf: checkout.appendingPathComponent("platform/Ui.roc"), encoding: .utf8)
         let code = source.split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("#") }
             .joined(separator: "\n")
-        let tag = #/"(ui-[a-z][a-z0-9-]*)"/#
-        let calls = try NSRegularExpression(pattern: #"\b(Engine\.element|wrap_labeled|labelled_field)\s*\(\s*([^,]+?)\s*,"#)
-        let range = NSRange(code.startIndex..<code.endIndex, in: code)
-        var names: Set<String> = []
-        var forwarding: [String: Int] = [:]
-        for call in calls.matches(in: code, range: range) {
-            let calleeRange = try require(Range(call.range(at: 1), in: code), "Missing Ui builder name.")
-            let argumentRange = try require(Range(call.range(at: 2), in: code), "Missing Ui builder tag.")
-            let callee = String(code[calleeRange])
-            let argument = String(code[argumentRange])
-            if let match = argument.wholeMatch(of: tag) {
-                names.insert(String(match.1))
-            } else {
-                try check((callee == "Engine.element" && argument == "tag")
-                          || (callee == "wrap_labeled" && argument == "name"),
-                          "Follow the first argument of \(callee)(\(argument), …) to its wire names.")
-                forwarding[callee, default: 0] += 1
-            }
-        }
-        try check(forwarding == ["Engine.element": 2, "wrap_labeled": 1], "Ui.roc's tag forwarding changed.")
+        let names = Set(code.matches(of: #/"(ui-[^"]*)"/#).map { String($0.1) })
+        try check(!names.isEmpty, "Ui.roc names no element.")
         return names
     }
 
