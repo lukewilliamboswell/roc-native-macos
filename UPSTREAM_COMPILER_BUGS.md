@@ -1677,6 +1677,25 @@ in a record first, as in the fourth test, so
 `table.fold(table, |kept, key, row| …)` is right. The scaling gate
 `table-walk-scaling` there holds that in every kind of build.
 
+A cell has kept a second holder of its value in every case measured so far, and
+that hides the defect. These are updates of a cell in dev and size builds without
+specialization. The update before each one had made the value. The first engine is
+that of roc-signals 8bb5db11. The second, a787eebd, writes a store in place:
+
+| In the update of a cell | Engine that copies | Engine that writes in place |
+|---|---|---|
+| `f(list, list)`, for a list in a store or in a local state | right | right |
+| `list.fold(list, …)`, in a store or in a local state | right | right |
+| `r.items.fold(r, …)` that writes `items`, for a record in a store | right | right |
+| a fold of `drop_if` over the list that it starts from, in a store or in a local state | right | right |
+| `Table.fold` with `remove`, for a table in a store | right | right |
+| `f(table, table)`, for a table in a store | right | wrong in dev and size |
+| `g(r.table, r)`, where `r` is made in the update around the table of a store | right | wrong in dev, right in size |
+
+Not measured in an update: `speed --specialize=no`, and the values of `Rows`,
+selections, answers and posts. So an app must not rely on the second holder. A
+value that a function has just made, or one in a worker's job, has none.
+
 Nothing can protect a function of the app that gets one value twice, or a fold
 over a plain list or dictionary. The marked section of the manual tells authors
 how to write those.
@@ -1688,7 +1707,8 @@ ship. Take them up again when the pinned compiler has the fix.
 - **An engine that writes a large list or table of a store in place.** With it,
   "Clear Completed" in To-Do left completed tasks in the list. So a write to a
   store still copies (see "An unspecialized build copies a list written through a
-  generic record").
+  generic record"). A second such engine was put aside for the two wrong results in
+  the table of updates.
 - **Keyed writes that own their table.** In size and `speed --specialize=no` a caller that
   holds the text of a row keeps its hold on the table that it gives to a write, so
   each write copies the table (a form of roc-lang/roc#13624). With the change,
