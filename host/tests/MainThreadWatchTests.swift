@@ -111,13 +111,13 @@ enum MainThreadWatchTests {
             try check(2 * (counts[.waiting] ?? 0) > 30, "A thread at a semaphore was read as \(counts).")
         },
         Case("MainThreadWatchTests.queuedReadsAsWorking") {
-            // The load outranks the watched thread on every core for a tenth
-            // of a second. A round in which it got a core anyway proves
-            // nothing, so another follows.
-            for _ in 0..<5 {
+            // The load outranks the watched thread on every core. A round in
+            // which it got a core anyway proves nothing, so another follows.
+            // Each round costs its length on every core.
+            for _ in 0..<3 {
                 let release = DispatchSemaphore(value: 0)
                 let group = DispatchGroup()
-                let end = HostClock.now() + 120_000_000
+                let end = HostClock.now() + 40_000_000
                 // It starts before the load, which could otherwise hold it back.
                 let queued = watchedThread(.background) {
                     while HostClock.now() < end {}
@@ -140,14 +140,14 @@ enum MainThreadWatchTests {
                 var counts: [MainThreadWatch.State: Int] = [:]
                 var samples = 0
                 let (from, before) = (HostClock.now(), try used())
-                while HostClock.now() + 10_000_000 < end {
+                while HostClock.now() + 5_000_000 < end {
                     counts[ObserveSampler.threadState(queued), default: 0] += 1
                     samples += 1
                     Thread.sleep(forTimeInterval: 0.002)
                 }
                 let (elapsed, cpu) = (Int64(HostClock.now() - from), try used() - before)
                 group.wait()
-                guard samples >= 5, elapsed >= 40_000_000, 2 * cpu < elapsed else { continue }
+                guard samples >= 5, elapsed >= 20_000_000, 2 * cpu < elapsed else { continue }
                 try check(2 * (counts[.working] ?? 0) > samples, "A thread that was queued for a core was read as \(counts).")
                 return
             }
