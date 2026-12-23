@@ -47,6 +47,11 @@ import src/TestCost
 ## runs each time: only the compilers keep what they built. A run ends with
 ## each stage's time.
 ##
+## `--update` writes what a stage records, says so, and runs no more of the
+## stage than writing takes, so it is not a check: `manual` and `tool` only
+## generate their files, the spec stages run their specs to record them, and
+## `matrix` builds each app once.
+##
 ## - `pins`: only the scripts pin a compiler, and they pin `roc-stable`
 ##   (`roc-policy check` and `roc-policy check-pins` check the repository
 ##   policy, script shebangs, headers and package URLs). The `TODO(name)`
@@ -62,14 +67,15 @@ import src/TestCost
 ##   (`Spec.parse`), on any system, demos (`(demo …)`) included, and none has
 ##   an allocation bound for a build that no check makes.
 ## - `manual`: the chapter table, chapter headers, included chapters, task
-##   examples and manual links (`manual --update` writes the index includes).
+##   examples and manual links (`manual --update` only writes the index
+##   includes).
 ## - `glue`: the committed glue in host/ is what `glue/SwiftGlue.roc`
 ##   generates with the `roc` on PATH (`scripts/build.roc -- glue --check`).
 ## - `build`: `scripts/build.roc`, with the pinned release as `roc`: the host
 ##   (reused when its fingerprint matches), the linker inputs and every
 ##   example and fixture app.
 ## - `tool`: `cli/Bundle.roc` and `cli/Queries.roc` match what
-##   `scripts/src/Release.roc` generates (`tool --update` writes them), the shared modules under
+##   `scripts/src/Release.roc` generates (`tool --update` only writes them), the shared modules under
 ##   `scripts/src/` match the tool's, no spec that `init` gives to a new
 ##   app expects the example's name, `roc test` on the tool, and the
 ##   tool's variant selection tests and Checksum bundle metadata.
@@ -109,8 +115,8 @@ import src/TestCost
 ##   `interpreter` (which builds only for the native target) for the other
 ##   Mac targets, `x64v1mac` among them: linked, and run too where this Mac
 ##   runs them (`x64v1mac` under Rosetta, or on an Intel Mac). Its programs
-##   go to `build/matrix/`. `matrix --update` rewrites the apps' dumps from
-##   each one's first build that runs.
+##   go to `build/matrix/`. `matrix --update` builds only each app's first
+##   build that runs and rewrites its dumps from it.
 ## - `bundle`: the platform bundle from the inputs `build` made, and an
 ##   author's first steps against it with the app tool: `init`,
 ##   `build`, `test` and `star --check` the starter app
@@ -237,9 +243,13 @@ main! = |raw_args| {
 	}
 	print_times!($spent)
 	name = match chosen.tier {
+		_ if chosen.update => "update"
 		Smoke => "smoke check"
 		Bench => "bench check"
 		Full => "check"
+	}
+	if chosen.update {
+		note!("\nNot a check: this run recorded with --update. Run it without --update to check.")
 	}
 	if chosen.tier != Full {
 		note!("\nNot the gate. This run left out:\n  ${Str.join_with(Repo.not_run(chosen.tier, chosen.stages), "\n  ")}\nRun `blueprint run check` for the gate.\n")
@@ -375,14 +385,17 @@ run_stage! = |stage, tier, update, colour|
 			}
 		}
 		"fmt" => fmt!(colour)
-		"tool" => tool!(update)
+		"tool" => if (update) update_tool!() else tool!()
 		"scripts" => scripts!()
 		"specs" => specs!()
-		"manual" => {
-			problems = manual!(update)?.concat(run!("python3", ["-B", "tests/tool/manual.py"])?)
-			# The renderer would name the same faults again.
-			if (problems.is_empty() and !update) render_manual!() else Ok(problems)
-		}
+		"manual" =>
+			if update {
+				update_manual!()
+			} else {
+				problems = manual!()?.concat(run!("python3", ["-B", "tests/tool/manual.py"])?)
+				# The renderer would name the same faults again.
+				if (problems.is_empty()) render_manual!() else Ok(problems)
+			}
 		"glue" => run!("roc-stable", ["scripts/build.roc", "--", "glue", "--check"])
 		"build" => if (tier == Full) build!() else dev_build!()
 		"host-tests" => {
@@ -492,18 +505,38 @@ fmt! = |colour| {
 	Ok(sources_fmt.concat(scripts))
 }
 
+## Write a generated file unless it is current already, and say which.
+regenerate! : Str, Str => Try({}, _)
+regenerate! = |path, text| {
+	if Path.read_utf8!(Path.utf8(path)) == Ok(text) {
+		note!("${path} is already current")
+	} else {
+		Path.write_utf8!(Path.utf8(path), text)?
+		note!("wrote ${path}")
+	}
+	Ok({})
+}
+
+## `cli/Bundle.roc`, from the tracked files of the scaffolds' examples.
+bundle_module! : () => Try(Str, _)
+bundle_module! = || Ok(Release.development_bundle(tracked!(Release.template_dirs)?))
+
+## Generate the tool's embedded modules, and nothing else.
+update_tool! : () => Try(List(Str), _)
+update_tool! = || {
+	regenerate!("cli/Bundle.roc", bundle_module!()?)?
+	regenerate!("cli/Queries.roc", Release.query_module(query_sources!()?))?
+	Ok([])
+}
+
 ## Check the generated tool modules, the shared sources and the tool tests.
-tool! : Bool => Try(List(Str), _)
-tool! = |update| {
+tool! : () => Try(List(Str), _)
+tool! = || {
 	var $problems = []
-	files = tracked!(Release.template_dirs)?
-	generated = Release.development_bundle(files)
-	if update {
-		Path.write_utf8!(Path.utf8("cli/Bundle.roc"), generated)?
-		note!("wrote cli/Bundle.roc")
-	} else if Path.read_utf8!(Path.utf8("cli/Bundle.roc"))? != generated {
+	if Path.read_utf8!(Path.utf8("cli/Bundle.roc"))? != bundle_module!()? {
 		$problems = $problems.append("cli/Bundle.roc is not what scripts/src/Release.roc generates for this checkout (a file of ${Str.join_with(Release.template_dirs, " or ")} may have been added, removed or changed): run `blueprint run check -- tool --update` and review the diff")
 	}
+	files = tracked!(Release.template_dirs)?
 	for example in Release.template_dirs {
 		for path in files.keep_if(|file| file.starts_with("${example}/") and file.ends_with(".scm")) {
 			match Release.names_own_app(example, Path.read_utf8!(Path.utf8(path))?) {
@@ -514,11 +547,7 @@ tool! = |update| {
 			}
 		}
 	}
-	queries = Release.query_module(query_sources!()?)
-	if update {
-		Path.write_utf8!(Path.utf8("cli/Queries.roc"), queries)?
-		note!("wrote cli/Queries.roc")
-	} else if Path.read_utf8!(Path.utf8("cli/Queries.roc")) != Ok(queries) {
+	if Path.read_utf8!(Path.utf8("cli/Queries.roc")) != Ok(Release.query_module(query_sources!()?)) {
 		$problems = $problems.append("cli/Queries.roc differs from observatory/queries/: run `blueprint run check -- tool --update` and review the diff")
 	}
 	for name in Repo.shared_modules {
@@ -604,9 +633,35 @@ fix_exists! = |fix|
 		Err(_) => Ok(fix.starts_with("plans/") and !fix.contains("..") and Path.is_file!(Path.utf8(fix)) ?? Bool.False)
 	}
 
+## Write the chapter includes of `docs/index.adoc` from the chapter table
+## and the chapters present. Without the table or the marker there is nothing
+## to write, and the check says why.
+update_manual! : () => Try(List(Str), _)
+update_manual! = || {
+	paths = tracked!([])?.keep_if(Manual.is_chapter)
+	var $present = []
+	for path in paths {
+		if Path.exists!(Path.utf8(path))? {
+			$present = $present.append(path)
+		}
+	}
+	table = Manual.read_table(Path.read_utf8!(Path.utf8("docs/conventions.adoc"))?)
+	if !table.problems.is_empty() {
+		return Ok(table.problems)
+	}
+	index = Path.read_utf8!(Path.utf8("docs/index.adoc"))?
+	match Manual.update_index(table.rows, { present: $present, index }) {
+		Err(MissingIncludesMarker) => manual!()
+		Ok(generated) => {
+			regenerate!("docs/index.adoc", generated)?
+			Ok([])
+		}
+	}
+}
+
 ## Check the manual using repository text and the same view of files as fmt.
-manual! : Bool => Try(List(Str), _)
-manual! = |update| {
+manual! : () => Try(List(Str), _)
+manual! = || {
 	var $files = []
 	for path in tracked!([])? {
 		local = Path.utf8(path)
@@ -633,26 +688,7 @@ manual! = |update| {
 		}
 	}
 	evidence = Cmd.new("python3").args(["-I", "scripts/docs.py", "--evidence"]).capture!()?
-	input = { files: $files, evidence, stages: Repo.stages, tracked_specs: $tracked_specs }
-	if !update {
-		return Ok(Manual.check(input))
-	}
-	table = Manual.read_table(Manual.content($files, "docs/conventions.adoc"))
-	if !table.problems.is_empty() {
-		return Ok(table.problems)
-	}
-	present = $files.map(|file| file.path).keep_if(Manual.is_chapter)
-	index = Manual.content($files, "docs/index.adoc")
-	match Manual.update_index(table.rows, { present, index }) {
-		Err(MissingIncludesMarker) => Ok(Manual.check(input))
-		Ok(generated) => {
-			if generated != index {
-				Path.write_utf8!(Path.utf8("docs/index.adoc"), generated)?
-				note!("wrote docs/index.adoc")
-			}
-			Ok(Manual.check({ ..input, files: $files.map(|file| if (file.path == "docs/index.adoc") { ..file, text: generated } else file) }))
-		}
-	}
+	Ok(Manual.check({ files: $files, evidence, stages: Repo.stages, tracked_specs: $tracked_specs }))
 }
 
 build! : () => Try(List(Str), _)
@@ -976,12 +1012,10 @@ examples! = |tier, update, colour| {
 		Ok(table) => table
 		Err(problem) => return Ok(CaptureRun.none([problem]))
 	}
-	if rendered_table != manual {
-		if !update {
-			return Ok(CaptureRun.none(["Update the generated example tables with `blueprint run examples -- --update`."]))
-		}
-		Path.write_utf8!(path, rendered_table)?
-		note!("wrote docs/examples.adoc")
+	if update {
+		regenerate!("docs/examples.adoc", rendered_table)?
+	} else if rendered_table != manual {
+		return Ok(CaptureRun.none(["Update the generated example tables with `blueprint run examples -- --update`."]))
 	}
 	app_specs!(Examples, tier, update, colour)
 }
@@ -1775,8 +1809,8 @@ spec_stdin! = |tier| {
 ## A build for a target this Mac runs (natively, or `x64v1mac` under
 ## Rosetta) also runs the app's specs; the others are linked only. A link
 ## is where a library call the catalog does not own fails. With `update`,
-## an app's first build that runs rewrites its specs' dumps, and every
-## later build is judged against them.
+## only each app's first build that runs is made, to rewrite its specs'
+## dumps.
 matrix! : Bool, Bool => Try(List(Str), _)
 matrix! = |update, colour| {
 	root = Env.cwd!()?.display()
@@ -1790,7 +1824,12 @@ matrix! = |update, colour| {
 	builds = Repo.matrix(machine)
 	native = machine.native
 	Path.create_all!(Path.utf8("build/matrix"))?
-	planned = Repo.matrix_apps.map(|subject| (subject, if (subject.every_target) builds else builds.keep_if(|build| build.target == native)))
+	planned = Repo.matrix_apps.map(
+		|subject| {
+			each = if (subject.every_target) builds else builds.keep_if(|build| build.target == native)
+			(subject, if (update) each.keep_if(|build| build.run).take_first(1) else each)
+		},
+	)
 	total = planned.fold(0, |sum, (_, each)| sum + each.len())
 	note!("Building ${Repo.matrix_apps.len().to_str()} apps ${total.to_str()} ways")
 	start = Monotonic.now!()
@@ -1798,7 +1837,6 @@ matrix! = |update, colour| {
 	var $problems = []
 	for (subject, each) in planned {
 		dir = "${root}/${subject.dir}"
-		var $recording = update
 		for build in each {
 			$index = $index + 1
 			flags = Repo.matrix_flags(build)
@@ -1812,7 +1850,7 @@ matrix! = |update, colour| {
 				var $failed = []
 				var $recorded = Bool.False
 				for spec in subject.specs {
-					{ outcome: result, .. } = SpecRun.run!({ program, dir, spec, update: $recording, bounds: Judged, metrics: Bool.False, failure_shot: NoFailureShot, args: [], env: [] })?
+					{ outcome: result, .. } = SpecRun.run!({ program, dir, spec, update, bounds: Judged, metrics: Bool.False, failure_shot: NoFailureShot, args: [], env: [] })?
 					match result {
 						Failed(problems) => {
 							$failed = $failed.append("${spec}: ${Str.join_with(problems, "\n  ")}")
@@ -1823,7 +1861,6 @@ matrix! = |update, colour| {
 						_ => {}
 					}
 				}
-				$recording = Bool.False
 				if ($failed.is_empty()) Ok(if ($recorded) "SAVE" else "PASS") else Err(Str.join_with($failed, "\n  "))
 			} else {
 				Ok("LINK")

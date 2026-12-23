@@ -2,6 +2,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import os
+import platform
 import plistlib
 import re
 import shutil
@@ -63,14 +64,19 @@ def link_engine(repo, root):
 
 
 def check_document_type(repo, root, launcher):
-    # The full gate has already built the platform. A standalone tool
-    # check on a clean Mac needs the same local inputs.
-    targets = repo / "platform/targets"
-    if not (targets / "arm64mac/libhost.a").is_file() or not (targets / "macos-sysroot").is_dir():
-        if sys.platform != "darwin":
+    # Bring this Mac's host up to date with the incremental build. It keeps a
+    # host that the full gate compiled from clean.
+    target = "x64mac" if platform.machine() == "x86_64" else "arm64mac"
+    if sys.platform == "darwin":
+        subprocess.run(
+            ["roc-stable", "scripts/build.roc", "--", "--platform", "--native"],
+            env=os.environ | {"ROC": "roc"}, check=True,
+        )
+    else:
+        targets = repo / "platform/targets"
+        if not (targets / target / "libhost.a").is_file() or not (targets / "macos-sysroot").is_dir():
             print("Checksum bundle needs the built Mac platform. Skipping on this system.")
             return
-        subprocess.run(["roc-stable", "scripts/build.roc", "--", "--platform"], check=True)
 
     source = repo / "examples/checksum"
     root = root / "checkout"
@@ -82,7 +88,7 @@ def check_document_type(repo, root, launcher):
         shutil.copytree(source / directory, app / directory)
     shutil.copyfile(source / "macos.json", app / "macos.json")
     subprocess.run(
-        [launcher, "build", "--target", "arm64mac", "--profile", "dev"],
+        [launcher, "build", "--target", target, "--profile", "dev"],
         cwd=app, check=True,
     )
     with (app / "Checksum.app/Contents/Info.plist").open("rb") as stream:
