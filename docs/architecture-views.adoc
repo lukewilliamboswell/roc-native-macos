@@ -361,10 +361,27 @@ AppKit drops the marked text of a field that is disabled, so the host commits
 it as an edit just before a batch disables the field.
 
 A host write guards against callbacks. A rewrite saves and restores
-`typingAttributes`, clears the editor's Undo actions and scrolls the
+`typingAttributes` and scrolls the
 selection into view. Search fields also receive `didChangeText()` and a
 cell update to keep the clear button in sync. A combo box finishes
 selecting its item before the host corrects a refused choice.
+
+An app can answer an edit with another text, for example with capitals or with
+a space after every fourth digit. `TextCorrection` writes that answer so that Undo
+goes back past the edit and its correction together. A correction of the same
+length in UTF-16 units is not recorded, because every range in the history still
+fits. For another length the host first takes back the edits that led to it, then
+writes the app's text as one step. Without this, Undo would bring back a text
+that the app corrects again, and the user could never get past it. The
+controls of a window share one history, and to take back a step of another
+control and redo it would move the caret there or end a composition. The host
+therefore takes edits back only in the control that has the focus. One event can
+edit two controls, as a drag from one text area to another does, and Undo takes a
+whole event back. So the host also checks which texts a step changed, and redoes
+it if it reached another control. In both cases it writes only the corrected
+control and drops that control's steps. It drops them as well when the app writes a text that answers no
+edit, and when the control leaves the page. Steps of an event that isn't over go
+when AppKit closes its group. The steps of the other controls stay.
 
 The token editor distinguishes committed `TokenText` objects from
 plain strings in the borrowed editor. `tokens`, `completions` and

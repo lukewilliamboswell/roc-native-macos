@@ -4171,6 +4171,10 @@
           "evidence": "NSSearchPathForDirectoriesInDomains (https://developer.apple.com/documentation/foundation/nssearchpathfordirectoriesindomains(_:_:_:)), the Application Support directory used by host/observe/ObserveOutput.swift"
         },
         {
+          "name": "_NSUndoManagerDidCloseUndoGroupNotification",
+          "evidence": "Foundation's NSUndoManagerDidCloseUndoGroupNotification, posted after an undo manager closes an undo group (https://developer.apple.com/documentation/foundation/nsnotification/name-swift.struct/nsundomanagerdidcloseundogroup), observed by host/elements/TextCorrection.swift to drop a control's Undo steps"
+        },
+        {
           "name": "_OBJC_CLASS_$_NSBundle",
           "evidence": "the Objective-C class NSBundle (https://developer.apple.com/documentation/foundation/nsbundle)"
         },

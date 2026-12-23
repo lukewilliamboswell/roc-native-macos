@@ -91,7 +91,10 @@ enum TextFieldModelTests {
 
         func changeText(_ text: String) throws {
             let editor = try editor()
-            editor.string = text
+            let all = NSRange(location: 0, length: editor.string.utf16.count)
+            // As AppKit does, so that Undo gets a step. `notifyChange` reports it.
+            try check(editor.shouldChangeText(in: all, replacementString: text), "The editor refused the text.")
+            editor.textStorage?.replaceCharacters(in: all, with: text)
             select(Selection(text.utf16.count), in: editor)
         }
 

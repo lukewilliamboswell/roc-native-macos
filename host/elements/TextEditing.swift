@@ -84,6 +84,8 @@ final class TextEditing {
     /// What Undo or Redo left, until the app has it. An input method can start
     /// to compose over it first.
     private var undone: (text: String, range: NSRange?)?
+    /// What the app heard since the control last showed the app's text.
+    private var unsettled: [String] = []
     private weak var focusedEditor: NSTextView?
     private var selectingItem = false
     private var checkingMark = false
@@ -153,6 +155,8 @@ final class TextEditing {
         toldText = value
         undone = nil
         focusedEditor = active
+        let heard = unsettled
+        unsettled = []
         guard let active else {
             if let field, !matches(field.stringValue) { field.stringValue = value }
             return
@@ -162,9 +166,14 @@ final class TextEditing {
         let replacing = !matches(oldText)
         if replacing {
             let saved = active.typingAttributes
-            active.string = value
+            // Any other text is the app's own, and Undo can't take that back.
+            let corrected = heard.last?.utf8.elementsEqual(oldText.utf8) == true
+                && TextCorrection(editor: active, heard: heard).show(value)
+            if !corrected {
+                active.string = value
+                ForgottenSteps.drop(of: active)
+            }
             active.typingAttributes = saved
-            active.undoManager?.removeAllActions()
             if let search = field as? NSSearchField {
                 active.didChangeText()
                 search.cell?.stringValue = value
@@ -184,6 +193,11 @@ final class TextEditing {
         if target != active.selectedRange() { active.setSelectedRange(target) }
         if replacing || selection != target { active.scrollRangeToVisible(target) }
         toldRange = active.selectedRange()
+    }
+
+    /// The control leaves, and Undo can't show what a step of it would change.
+    func retire() {
+        if let editor { ForgottenSteps.drop(of: editor) }
     }
 
     /// The app's value waits for the person's edit.
@@ -248,6 +262,7 @@ final class TextEditing {
 
     private func tell(_ text: String, range: NSRange?, host: Host, event: Host.EventKind = .action) {
         toldText = text
+        unsettled.append(text)
         let range = range ?? NSRange(location: text.utf16.count, length: 0)
         toldRange = range
         if hasSelection {
@@ -316,7 +331,8 @@ extension Host {
 
     func forgetTextControl(_ node: Node) {
         let id = ObjectIdentifier(node)
-        guard textControls.removeValue(forKey: id) != nil else { return }
+        guard let control = textControls.removeValue(forKey: id) else { return }
+        control.retire()
         dirtyText.remove(id)
     }
 

@@ -503,6 +503,12 @@ the app disables its field. An Undo in a token field just before a composition
 reaches the app. A field that gets the focus back right after a composition no
 longer reports a selection that nobody made.
 
+When the app changes what was typed, for example to capitals, Undo and Redo now
+go past the change. Before, the change removed every step. When the app wrote a
+text into a text area, the other text areas of the window lost their Undo steps
+too. They keep them now. A text area that leaves the page takes its steps along,
+so that no Undo seems to do nothing.
+
 `Ui.status_text` and `Ui.announce` tell VoiceOver about a change without
 moving focus. Specs gain `expect-announcement` and `expect-announcements`.
 

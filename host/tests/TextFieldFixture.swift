@@ -17,6 +17,8 @@ final class TextFieldFixture {
     private var stub: EngineStubResults
     private var replies = [RocList]()
     private var nextReplies = [RocList]()
+    /// The app's text for each edit, in the turn of that edit.
+    var answer: ((String) -> String)?
     var window: NSWindow { host.primaryWindow.window }
     var editor: NSTextView? { editing.editor }
 
@@ -46,6 +48,15 @@ final class TextFieldFixture {
         }
         host = HostSplitTests.makeHost()
         stub = HostSplitTests.mountStub(batch: batch)
+        // `eventCall` can only set the reply to the next turn.
+        stub.eventCommands = { _, _, payload, commands in
+            MainActor.assumeIsolated {
+                guard let fixture = TextFieldFixture.current, let answer = fixture.answer else { return }
+                let text = String(decoding: payload.bytes, as: UTF8.self), value = answer(text)
+                // The engine sends a value only if it isn't the edit's.
+                commands.pointee = value == text ? .empty : fixture.reply(fixture.attributes(value, nil, false))
+            }
+        }
         stub.eventCall = { _, handler, payload in
             MainActor.assumeIsolated {
                 if let fixture = TextFieldFixture.current {

@@ -5,6 +5,195 @@ import AppKit
 
 @MainActor
 enum TextEditingTests {
+    /// Apps that change what is typed, by a text of the same length or another.
+    private static let corrections: [(name: String, keys: [String], app: (String) -> String)] = [
+        ("capitals", ["a", "b", "c"], { $0.uppercased() }),
+        ("no digits", ["a", "1", "b"], { $0.filter { !$0.isNumber } }),
+        ("groups of three", ["1", "2", "3", "4", "5"], { text in
+            var grouped = ""
+            for (index, digit) in text.filter({ $0 != "-" }).enumerated() {
+                if index > 0, index % 3 == 0 { grouped += "-" }
+                grouped.append(digit)
+            }
+            return grouped
+        }),
+        ("no space first", [" ", "a", "b"], { String($0.drop { $0 == " " }) }),
+        ("emoji", ["🙃", ":", ")", "y"], { $0.replacingOccurrences(of: ":)", with: "🙂🙂") }),
+    ]
+
+    private static func type(_ text: String, in editor: NSTextView) {
+        editor.insertText(text, replacementRange: editor.selectedRange())
+    }
+
+    /// An edit whose turn comes after its event. To wait for the end of the
+    /// event would run the turn too, so the group is the test's.
+    private static func inEvent(_ editor: NSTextView, _ edit: () -> Void) throws {
+        let undo = try require(editor.undoManager, "The editor has no undo manager.")
+        undo.groupsByEvent = false
+        undo.beginUndoGrouping()
+        edit()
+        undo.endUndoGrouping()
+        undo.groupsByEvent = true
+    }
+
+    /// Undo reaches the empty field and Redo the last text, and the app always
+    /// has the text that the control shows.
+    private static func undoGoesBackPastCorrections() throws {
+        for kind in ["ui-text-field", "ui-text-area"] {
+            for (name, keys, app) in corrections {
+                let f = try TextFieldFixture(kind: kind, value: "", selection: nil, edited: true)
+                defer { f.stop() }
+                let editor = try f.focus()
+                f.answer = app
+                for (waits, steps, events) in [(false, false, true), (false, true, true), (true, false, true), (true, true, true), (false, false, false), (true, true, false)] {
+                    // The app's own text drops the steps of the order before.
+                    f.apply(value: "")
+                    try check(editor.string == "" && editor.undoManager?.canUndo == false, "\(kind), \(name): the field kept its history.")
+                    if waits { f.holdTurns() }
+                    for key in keys {
+                        // A key is an event of its own. An input method or a script can send several in one.
+                        if events && waits { try inEvent(editor) { type(key, in: editor) } } else { type(key, in: editor) }
+                        if steps { editor.breakUndoCoalescing() }
+                        if events { try MainLoop.wait(until: { waits || editor.undoManager?.groupingLevel == 0 }) }
+                    }
+                    try f.settle()
+                    let what = "\(kind), \(name), \(waits ? "late" : "at once"), \(steps ? "in steps" : "in one go"), \(events ? "an event each" : "one event")"
+                    let typed = editor.string
+                    try check(typed == app(keys.joined()), "\(what): the control shows \(typed) after \(f.events.map(\.payload)).")
+                    let undo = try require(editor.undoManager, "\(what): no undo manager.")
+                    for (direction, wanted) in [("Undo", ""), ("Redo", typed)] {
+                        var count = 0
+                        while direction == "Undo" ? undo.canUndo : undo.canRedo, count < 12 {
+                            if direction == "Undo" { undo.undo() } else { undo.redo() }
+                            try f.settle()
+                            count += 1
+                            let shown = editor.string
+                            try check(shown == app(shown) && f.node.attrs["value"] == shown,
+                                      "\(what): after \(direction) the control shows \(shown) and the app has \(f.node.attrs["value"] ?? "").")
+                        }
+                        try check(editor.string == wanted && count < 12, "\(what): \(direction) ends at \(editor.string) after \(count) steps.")
+                    }
+                }
+            }
+        }
+    }
+
+    /// Two controls of one window that send their edits, each with its id.
+    private static func fields(_ controls: [(kind: String, id: UInt32)]) -> [UInt8] {
+        var batch: [UInt8] = [0]
+        for (kind, id) in controls {
+            batch += AlertTests.elem(kind, id, in: 0) + AlertTests.attr("value", "", at: id) + [11]
+            Wire.putU32(&batch, id)
+            Wire.putU32(&batch, id)
+            Wire.putStr(&batch, "input")
+            batch.append(0)
+            Wire.putU32(&batch, 64)
+        }
+        return batch
+    }
+
+    /// A step of a control that is gone would be an Undo that does nothing.
+    private static func aRemovedControlTakesItsStepsAlong() throws {
+        let stays: UInt32 = 10, leaves: UInt32 = 11
+        for kind in ["ui-text-field", "ui-text-area"] {
+            // The control can leave in the event of the last edit or after it.
+            // That event can have edited the control that stays too.
+            for (order, open) in [([stays, leaves], []), ([leaves, stays], []), ([stays, leaves], [leaves]),
+                                  ([stays, leaves], [stays, leaves]), ([leaves, stays], [leaves, stays])] {
+                try AlertTests.withHost { host in
+                    host.apply(fields([("ui-text-area", stays), (kind, leaves)]))
+                    for id in order {
+                        try check(host.primaryWindow.focus(host.node(id)), "The control did not take the focus.")
+                        let editor = try require(host.textEditing(host.node(id))?.editor, "The control has no editor.")
+                        editor.insertText("typed", replacementRange: editor.selectedRange())
+                        if open.contains(id) { continue }
+                        try MainLoop.wait { host.pending.posted == 0 && editor.undoManager?.groupingLevel == 0 }
+                    }
+                    let area = try require(host.textEditing(host.node(stays))?.editor, "The area has no editor.")
+                    host.apply([0] + AlertTests.remove(leaves))
+                    let undo = try require(area.undoManager, "The area has no undo manager.")
+                    try MainLoop.wait { host.pending.posted == 0 && undo.groupingLevel == 0 }
+                    try check(undo.canUndo && area.string == "typed", "\(kind): the area that stays lost its history.")
+                    undo.undo()
+                    try MainLoop.wait { host.pending.posted == 0 }
+                    try check(area.string == "" && !undo.canUndo,
+                              "\(kind): after one Undo the area shows \(area.string), and more steps are \(undo.canUndo ? "left" : "gone").")
+                }
+            }
+        }
+    }
+
+    /// The text areas of a window share one history. A late correction finds
+    /// another area's step last, and an app's own text drops only its area's. One
+    /// event can edit both.
+    private static func aCorrectionLeavesTheOtherControlsHistory() throws {
+        let first: UInt32 = 10, second: UInt32 = 11
+        for (late, events, back) in [(true, true, false), (false, true, false), (true, false, false), (false, false, false),
+                                     (true, true, true), (true, false, true)] {
+            try AlertTests.withHost { host in
+                host.apply(fields([("ui-text-area", first), ("ui-text-area", second)]))
+                AlertTests.answer = { event in
+                    event.node == first && late ? [0] + AlertTests.attr("value", "corrected", at: first) : []
+                }
+                @MainActor func area(_ id: UInt32) throws -> NSTextView {
+                    try require((host.node(id).view as? NSScrollView)?.documentView as? NSTextView, "Missing text area.")
+                }
+                let one = try area(first), other = try area(second)
+                try check(one.undoManager === other.undoManager, "The areas share no history.")
+                if late { host.afterInput {} }
+                let undo = try require(other.undoManager, "The area has no undo manager.")
+                for (editor, text) in [(one, "one"), (other, "other")] {
+                    try check(host.primaryWindow.window.makeFirstResponder(editor), "The area did not take the focus.")
+                    if events { try inEvent(editor) { type(text, in: editor) } } else { type(text, in: editor) }
+                }
+                // Undo is only tried in the control that the person is in.
+                if back { try check(host.primaryWindow.window.makeFirstResponder(one), "The area did not take the focus.") }
+                if late || events { try MainLoop.wait { host.pending.posted == 0 } }
+                if !late { host.apply([0] + AlertTests.attr("value", "corrected", at: first)) }
+                try check(one.string == "corrected" && other.string == "other", "The areas show \(one.string) and \(other.string).")
+                try MainLoop.wait { undo.groupingLevel == 0 && host.pending.posted == 0 }
+                try check(one.string == "corrected" && other.string == "other", "Later the areas show \(one.string) and \(other.string).")
+                try check(undo.canUndo, "The other area lost its history.")
+                undo.undo()
+                try MainLoop.wait { host.pending.posted == 0 }
+                try check(one.string == "corrected" && other.string == "" && !undo.canUndo,
+                          "Undo left \(one.string) and \(other.string).")
+                let heard = AlertTests.events.map { "\($0.node) " + String(decoding: $0.payload, as: UTF8.self) }
+                try check(heard == ["10 one", "11 other", "11 "], "The app heard \(heard).")
+            }
+        }
+    }
+
+    /// The person can be in another area when a late correction comes. The caret
+    /// and a composition there stay as they are.
+    private static func aLateCorrectionLeavesTheOtherControlAlone() throws {
+        let first: UInt32 = 10, second: UInt32 = 11
+        for composes in [false, true] {
+            for typed in ["", "other text"] {
+                try AlertTests.withHost { host in
+                    host.apply(fields([("ui-text-area", first), ("ui-text-area", second)]))
+                    AlertTests.answer = { $0.node == first ? [0] + AlertTests.attr("value", "corrected", at: first) : [] }
+                    let one = try require(host.textEditing(host.node(first))?.editor, "Missing text area.")
+                    let other = try require(host.textEditing(host.node(second))?.editor, "Missing text area.")
+                    host.afterInput {}
+                    try check(host.primaryWindow.focus(host.node(first)), "The area did not take the focus.")
+                    try inEvent(one) { type("one", in: one) }
+                    try check(host.primaryWindow.focus(host.node(second)), "The area did not take the focus.")
+                    if typed != "" { try inEvent(other) { type(typed, in: other) } }
+                    let caret = NSRange(location: min(3, typed.utf16.count), length: 0)
+                    other.setSelectedRange(caret)
+                    if composes { other.setMarkedText("ni", selectedRange: NSRange(location: 2, length: 0), replacementRange: caret) }
+                    let (text, range, marked) = (other.string, other.selectedRange(), other.markedRange())
+                    try MainLoop.wait { host.pending.posted == 0 }
+                    let what = "\(composes ? "composing" : "a caret") in \"\(typed)\""
+                    try check(one.string == "corrected", "\(what): the first area shows \(one.string).")
+                    try check(other.string == text && other.selectedRange() == range && other.markedRange() == marked,
+                              "\(what): the correction left \(other.string), \(other.selectedRange()) and the mark \(other.markedRange()).")
+                }
+            }
+        }
+    }
+
     static let cases: [Case] = [
         Case("TextEditingTests.scalarAndUTF16Boundaries") {
             let text = "a😀e\u{0301}b"
@@ -80,7 +269,7 @@ enum TextEditingTests {
                     try check(f.events.isEmpty && editor.string == "axybc", "\(kind) lost text that the app had not heard.")
                     try f.settle()
                     try check(f.events.map(\.payload) == ["axbc", "axybc"], "\(kind) must send each edit in its own turn.")
-                    try check(editor.string == shown && editor.undoManager?.canUndo == (shown == "axybc"),
+                    try check(editor.string == shown && editor.undoManager?.canUndo == true,
                               "\(kind) shows \(editor.string) and not \(shown).")
                 }
             }
@@ -167,6 +356,10 @@ enum TextEditingTests {
                           "\(kind): the app did not hear Redo: \(f.events).")
             }
         },
+        Case("TextEditingTests.undoGoesBackPastCorrections") { try undoGoesBackPastCorrections() },
+        Case("TextEditingTests.aCorrectionLeavesTheOtherControlsHistory") { try aCorrectionLeavesTheOtherControlsHistory() },
+        Case("TextEditingTests.aLateCorrectionLeavesTheOtherControlAlone") { try aLateCorrectionLeavesTheOtherControlAlone() },
+        Case("TextEditingTests.aRemovedControlTakesItsStepsAlong") { try aRemovedControlTakesItsStepsAlong() },
         Case("TextEditingTests.rewritePreservesStyleAndClearsUndo") {
             let f = try TextFieldFixture(kind: "ui-text-area", value: "abc", selection: nil)
             defer { f.stop() }
@@ -176,6 +369,7 @@ enum TextEditingTests {
             editor.typingAttributes = [.font: font, .foregroundColor: color]
             f.respond(value: "abcd")
             editor.insertText("d", replacementRange: NSRange(location: 3, length: 0))
+            try MainLoop.wait { editor.undoManager?.groupingLevel == 0 }
             try check(editor.undoManager?.canUndo == true, "Accepting a native edit should leave Undo intact.")
             for text in ["", "other"] {
                 f.apply(value: text)
