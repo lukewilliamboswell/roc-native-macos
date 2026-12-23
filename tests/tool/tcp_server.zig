@@ -13,8 +13,9 @@
 //!                   answer with the bytes that they sent, in decimal, and end
 //!     reset         end with a reset
 //!
-//! `scripts/src/TcpServer.roc` starts it. It listens on 127.0.0.1 alone and prints
-//! `ready` when it does, or `taken` when another program has the port. It ends when
+//! `scripts/src/TcpServer.roc` starts it. It listens on 127.0.0.1 alone, on 16 ports,
+//! because macOS is slow to open many connections to one. It prints `ready` when it
+//! does, or `taken` when another program has one of the ports. It ends when
 //! its standard input does, so it never outlives the check that started it.
 const std = @import("std");
 const c = std.c;
@@ -29,7 +30,18 @@ var next_flood: std.atomic.Value(usize) = .init(0);
 
 pub fn main() !void {
     (try std.Thread.spawn(.{}, endWithInput, .{})).detach();
-    const port = 47_017;
+    var listeners: [16]c.fd_t = undefined;
+    for (&listeners, 0..) |*listener, index| listener.* = try listen(@intCast(47_017 + index)) orelse {
+        _ = c.write(1, "taken\n", 6);
+        return;
+    };
+    for (listeners[1..]) |listener| (try std.Thread.spawn(.{ .stack_size = 256 << 10 }, accept, .{listener})).detach();
+    _ = c.write(1, "ready\n", 6);
+    accept(listeners[0]);
+}
+
+/// Null when another program has the port.
+fn listen(port: u16) !?c.fd_t {
     const listener = c.socket(c.AF.INET, c.SOCK.STREAM, 0);
     var on: c_int = 1;
     _ = c.setsockopt(listener, c.SOL.SOCKET, c.SO.REUSEADDR, &on, @sizeOf(c_int));
@@ -37,14 +49,15 @@ pub fn main() !void {
     // The server of the stage before can take a moment to go.
     var tries: usize = 0;
     while (c.bind(listener, @ptrCast(&address), @sizeOf(c.sockaddr.in)) != 0) : (tries += 1) {
-        if (tries == 20) {
-            _ = c.write(1, "taken\n", 6);
-            return;
-        }
+        if (tries == 20) return null;
         sleepMs(50);
     }
     if (c.listen(listener, 256) != 0) return error.NoListener;
-    _ = c.write(1, "ready\n", 6);
+    return listener;
+}
+
+fn accept(listener: c.fd_t) void {
+    var on: c_int = 1;
     while (true) {
         const fd = c.accept(listener, null, null);
         if (fd < 0) continue;

@@ -30,7 +30,7 @@ main = Engine.program_store(
 	|boot| view(Bench.from_boot(boot)),
 ).with_workers([cache.registration([churn.registration()]), echo.registration(), count_people.registration(), make_people.registration(), feed.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), read_whole.registration(), read_chunks.registration(), make_files.registration(), read_clocks.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration(), ask_book.registration(), named_people.registration([page_of_people.registration()]), talk.registration()])
 
-grants = Grants.use([Grants.workers, Grants.sqlite, Grants.tcp({ endpoints: [Exact("127.0.0.1", 47_017)] })])
+grants = Grants.use([Grants.workers, Grants.sqlite, Grants.tcp({ endpoints: (0.U16).until(16).map(|server| Exact("127.0.0.1", 47_017 + server)).collect() })])
 
 store = Engine.store(
 	Stress,
@@ -1054,7 +1054,7 @@ connections = |way, size| {
 			Ui.text(cells.page.round.signal().map2(cells.page.text.signal(), |count, problem| if (!problem.is_empty()) problem else if (count == jobs_wanted) "All answered" else "Not all answered"), {}),
 			Engine.watch_latest(
 				cells.page.open.signal(),
-				|open| if (!open) [] else (0.U64).until(jobs_wanted).map(|_| talk.ask({ way, size })).collect(),
+				|open| if (!open) [] else (0.U64).until(jobs_wanted).map(|job| talk.ask({ way, size, job })).collect(),
 				Engine.react(
 					|_, answer| match answer {
 						Ok(_) => [cells.page.round.update(|count| count + 1)]
@@ -1070,10 +1070,10 @@ connections = |way, size| {
 TcpProblem : [Connect(Tcp.ConnectError), Talk(Tcp.IoError)]
 
 ## The answer is how many bytes the job read.
-talk : Worker.Task({ way : Bench.TcpWay, size : U64 }, U64, TcpProblem)
+talk : Worker.Task({ way : Bench.TcpWay, size : U64, job : U64 }, U64, TcpProblem)
 talk = Worker.task({
 	name: "bench/app/talk",
-	run!: |{ way, size }| match way {
+	run!: |{ way, size, job }| match way {
 		Reading => {
 			# A piece goes in one packet of the loopback network, so it comes in one receive.
 			connection = connected!("pieces ${size.to_str()} 16000")?
@@ -1092,13 +1092,13 @@ talk = Worker.task({
 			Ok((connection.read!(1) ? |problem| Talk(problem)).len())
 		}
 		Waiting => {
-			connection = connected!("gather ${size.to_str()}")?
+			connection = connected_to!(job, "gather ${size.to_str()}")?
 			Ok((connection.read!(1) ? |problem| Talk(problem)).len())
 		}
 		Full => {
 			var $open = List.with_capacity(size)
 			for _ in (0.U64).until(size) {
-				connection = connected!("flood ${size.to_str()}")?
+				connection = connected_to!($open.len(), "flood ${size.to_str()}")?
 				_ = connection.read!(1) ? |problem| Talk(problem)
 				$open = $open.append(connection)
 			}
@@ -1115,8 +1115,14 @@ talk = Worker.task({
 })
 
 connected! : Str => Try(Tcp.Connection, TcpProblem)
-connected! = |line| {
-	connection = Tcp.connect!({ host: "127.0.0.1", port: 47_017 }) ? |problem| Connect(problem)
+connected! = |line| connected_to!(0, line)
+
+## The server has 16 ports. macOS opens each further connection to one port more
+## slowly, and one that gave up would leave the jobs that wait for it waiting.
+connected_to! : U64, Str => Try(Tcp.Connection, TcpProblem)
+connected_to! = |number, line| {
+	port = 47_017 + (number % 16).to_u16_wrap()
+	connection = Tcp.connect!({ host: "127.0.0.1", port, connect_timeout: Ms(30_000) }) ? |problem| Connect(problem)
 	connection.write!("${line}\n".to_utf8()) ? |problem| Talk(problem)
 	Ok(connection)
 }

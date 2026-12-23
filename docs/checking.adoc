@@ -193,9 +193,9 @@ an app with no test specs fails the stage. Record changes with
 `blueprint run check -- fixtures --update` and review the dumps.
 
 A spec with `(live-effects tcp)` talks to `tests/tool/tcp_server.zig` on
-`127.0.0.1:47017`. The first line of a connection says what the server does. The
+`127.0.0.1`, at the ports 47017 to 47032. The first line of a connection says what the server does. The
 stages build and start it when they run such a spec, and stop at once with the name of
-the process if another has the port. To run one by hand, start `build/tcp-server` in
+the process if another has one of the ports. To run one by hand, start `build/tcp-server` in
 another terminal. It ends when its input does.
 
 A fixture used only to test build options belongs under `tests/matrix/`.
