@@ -10,7 +10,7 @@
     (expect-audio-status :state "Stopped" :position 0 :duration 22000 :track 2 :ended 0)
     (mark-metrics)
     (click (button "Play"))
-    (expect-allocations-at-most :dev 196)
+    (expect-allocations-at-most :dev 179)
     (render 1000)
     (expect-audio-status :state "Playing" :position 1000 :track 2 :analysis true)
     (frame)

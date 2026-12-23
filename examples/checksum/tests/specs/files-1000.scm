@@ -6,8 +6,8 @@
   (steps
     (mark-metrics)
     (drop "tests/fixtures/Guide.txt" :times 1000)
-    (expect-allocations-at-most :dev 1822)
-    (expect-allocated-bytes-at-most :dev 2759849)
+    (expect-allocations-at-most :dev 1728)
+    (expect-allocated-bytes-at-most :dev 2751024)
     (mark-metrics)
     (await-work)
     (expect-metric-delta turns 4)

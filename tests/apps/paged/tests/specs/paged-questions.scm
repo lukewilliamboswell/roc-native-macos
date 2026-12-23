@@ -11,7 +11,7 @@
     ; holds then costs about one allocation, and the worker's request the rest.
     (mark-metrics)
     (select (list-row 2))
-    (expect-allocations-at-most :dev 92)
+    (expect-allocations-at-most :dev 90)
     (mark-metrics)
     (hold-answers)
     (select (list-row 4) :shift)
