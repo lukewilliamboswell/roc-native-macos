@@ -80,6 +80,9 @@ package final class MetalSetup {
     }
 
     package private(set) static var shared = MetalSetup { try MetalRenderer.make() }
+    /// Surfaces use `setup` from now on.
+    static func use(_ setup: MetalSetup) { shared = setup }
+
     /// The setup, and then each shader of the app.
     nonisolated static let queue = DispatchQueue(label: "roc-native-macos.metal", qos: .userInitiated, attributes: .concurrent)
 
@@ -90,11 +93,13 @@ package final class MetalSetup {
     private var compiles = 0
     private var settling: [CheckedContinuation<Void, Never>] = []
 
-    init(_ make: @escaping @Sendable () throws -> MetalRenderer?) { self.make = make }
+    /// Makes each layer that a surface shows its frames on.
+    let makeLayer: () -> CAMetalLayer
 
-    #if HOST_TEST
-    static func installForTest(_ setup: MetalSetup) { shared = setup }
-    #endif
+    init(makeLayer: @escaping () -> CAMetalLayer = { CAMetalLayer() }, _ make: @escaping @Sendable () throws -> MetalRenderer?) {
+        self.makeLayer = makeLayer
+        self.make = make
+    }
 
     package var renderer: MetalRenderer? {
         if case .ready(let renderer) = state { return renderer }
@@ -875,9 +880,12 @@ final class MetalSurface {
     /// The app's shader programs, shared by the surfaces that draw now.
     let programs: ShaderPrograms
 
-    /// A Metal layer over `host`.
-    init(_ renderer: MetalRenderer, over host: CALayer, makeLayer: @escaping () -> CAMetalLayer = { CAMetalLayer() }) {
+    /// A Metal layer over `host`. `fault` says why the GPU failed a frame, on
+    /// any thread, or nil when it drew it.
+    init(_ renderer: MetalRenderer, over host: CALayer, makeLayer: @escaping () -> CAMetalLayer,
+         fault: @escaping @Sendable (MTLCommandBuffer) -> String? = MetalSurface.fault) {
         self.renderer = renderer
+        self.fault = fault
         programs = ShaderPrograms.acquire(renderer)
         self.makeLayer = makeLayer
         let layer = makeLayer()
@@ -887,6 +895,13 @@ final class MetalSurface {
             stage.addSublayer(layer)
             host.addSublayer(stage)
         }
+    }
+
+    private let fault: @Sendable (MTLCommandBuffer) -> String?
+
+    nonisolated static func fault(_ done: MTLCommandBuffer) -> String? {
+        guard done.status == .error else { return nil }
+        return done.error.map { $0.localizedDescription } ?? "the GPU failed the frame"
     }
 
     private static func withoutActions(_ change: () -> Void) {
@@ -986,10 +1001,6 @@ final class MetalSurface {
     /// Frames on their way to the screen.
     var awaiting: Int { outlet.pending == nil ? 0 : 1 }
     private var frameNumber = 0
-    #if HOST_TEST
-    /// The GPU fails the next frame with this error.
-    var failureForTest: String?
-    #endif
     /// The last frames' presented time less the refresh they targeted, in
     /// seconds, newest last: how long after its display-link target a frame
     /// reaches the glass.
@@ -1060,14 +1071,9 @@ final class MetalSurface {
         let printing = Settings.current.surfaceTiming
         let size = (target.width, target.height)
         inFlight += 1
-        #if HOST_TEST
-        let failure = failureForTest
-        failureForTest = nil
-        #else
-        let failure: String? = nil
-        #endif
+        let fault = fault
         commands.addCompletedHandler { @Sendable [weak self] done in
-            let failed = done.status == .error ? (done.error.map { $0.localizedDescription } ?? "the GPU failed the frame") : failure
+            let failed = fault(done)
             let gpu = FrameRecords.gpuDuration(start: done.gpuStartTime, end: done.gpuEndTime)
             frame?.step(.gpuPosted)
             MainActorFIFO.shared.post { [weak self] in

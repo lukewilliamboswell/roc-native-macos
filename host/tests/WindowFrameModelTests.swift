@@ -591,7 +591,7 @@ enum WindowFrameModelTests {
                                       _ run: (Host, [DrawingSurface], HeldSetup) throws -> Void) throws {
         let held = given ?? HeldSetup()
         let setup = MetalSetup.shared, renderer = SurfaceRenderer.choice, clock = FrameClock.shared, manual = clock.manual
-        MetalSetup.installForTest(MetalSetup {
+        MetalSetup.use(MetalSetup {
             held.wait()
             return try make()
         })
@@ -602,7 +602,7 @@ enum WindowFrameModelTests {
             SurfaceRenderer.choice = renderer
             if given == nil {
                 held.release()
-                MetalSetup.installForTest(setup)
+                MetalSetup.use(setup)
             }
         }
         try withPresentationHost { host, _, _ in
@@ -1103,21 +1103,22 @@ enum WindowFrameModelTests {
             }
         },
         Case("WindowFrameModelTests.metalDrawsAgainAfterOcclusion") {
+            guard let made = try SurfaceMetalTests.readyRenderer() else { return }
             try withPresentationHost { host, window, app in
                 let renderer = SurfaceRenderer.choice
                 SurfaceRenderer.choice = .metal
-                let layers = HeldLayers()
-                DrawingSurface.makeLayerForTest = layers.make
+                let layers = HeldLayers(), setup = MetalSetup.shared
+                MetalSetup.use(MetalSetup(makeLayer: layers.make) { made })
                 defer {
                     SurfaceRenderer.choice = renderer
-                    DrawingSurface.makeLayerForTest = nil
+                    MetalSetup.use(setup)
                 }
                 mountWindow(host, child: "ui-surface")
                 host.apply([0] + attr("pacing", "display", 2))
                 let surface = try require(host.node(2).view as? DrawingSurface, "Missing native drawing surface.")
                 surface.setFrameSize(NSSize(width: 40, height: 30))
                 host.primaryWindow.shown()
-                guard try SurfaceMetalTests.readyRenderer() != nil else { return }
+                try MainLoop.wait { !MetalSetup.shared.isMaking }
                 try check(surface.metal != nil, "The visible surface did not choose Metal.")
                 // The display's own ticks may come between the test's.
                 @MainActor func sendFrame(_ time: Double) throws {
@@ -1286,7 +1287,7 @@ enum WindowFrameModelTests {
         Case("WindowFrameModelTests.aSurfaceGoesBeforeMetalIsSetUp") {
             let held = HeldSetup()
             let before = MetalSetup.shared
-            defer { MetalSetup.installForTest(before) }
+            defer { MetalSetup.use(before) }
             weak var gone: DrawingSurface?
             try autoreleasepool {
                 try withHeldSetup({ nil }, held: held) { host, surfaces, _ in

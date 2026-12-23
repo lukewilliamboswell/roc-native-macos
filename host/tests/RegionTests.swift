@@ -81,8 +81,8 @@ enum RegionTests {
         }, "A region's accessibility value must be read-only and the region must have no actions.")
         try check(host.primaryWindow.form(host.node(1)).0.contains(":regions 2"), "The surface dump needs its region count.")
         try check(host.locate("surface", "Plot", in: host.root).nodes.first === host.node(1), "The surface locator lost the plot.")
-        var notifications = 0
-        view.onAccessibilityLayoutChanged = { notifications += 1 }
+        let posted = view.accessibilityLayoutPosts
+        var notifications: Int { view.accessibilityLayoutPosts - posted }
 
         let changed = "a\tFirst\t=14\t10 20 30 15"
         host.apply([0] + attr("regions", changed + "\n" + second) + attr("details", "Total 14"))
@@ -136,8 +136,8 @@ enum RegionTests {
         host.apply(mount + attr("label", "Plot") + attr("regions", sample))
         let view = try surface(host)
         let original = children(view).first
-        var notifications = 0
-        view.onAccessibilityLayoutChanged = { notifications += 1 }
+        let posted = view.accessibilityLayoutPosts
+        var notifications: Int { view.accessibilityLayoutPosts - posted }
 
         let renamed = "a\tJanuary\t=10\t10 20 30 15"
         host.apply([0] + attr("regions", renamed))
@@ -161,8 +161,8 @@ enum RegionTests {
         try checkFrame(parts[0], in: view, local: NSRect(x: 10, y: 20, width: 30, height: 15))
         try checkFrame(parts[1], in: view, local: NSRect(x: 40, y: 35, width: 0, height: 10))
 
-        var notifications = 0
-        view.onAccessibilityLayoutChanged = { notifications += 1 }
+        let posted = view.accessibilityLayoutPosts
+        var notifications: Int { view.accessibilityLayoutPosts - posted }
         host.apply([0] + attr("space", "fit 100 100"))
         try check(notifications == 1, "A new space that moves the parts should post once.")
         try checkFrame(parts[0], in: view, local: NSRect(x: 60, y: 20, width: 30, height: 15))

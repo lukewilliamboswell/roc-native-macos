@@ -91,7 +91,7 @@ This is a step of its own, apart from the table. The build of the tests sets `HO
 | Read private state, or set up a case | No condition. The storage stays `private`, and a small internal reader beside it gives a test the value. State that a test sets has an internal function that says what happened, which the code of the app calls too. Swift checks each access to storage that another file can reach while the app runs, and drops most of those checks for private storage. A helper that needs no private state moves to `host/tests/` |
 | Call a hook that a test set | Edges that exist. `SavePanels` answers for the save panel, and gains the open panel. The body of a test's `FileJob` holds between two steps. In `AudioAnalysis`, a test calls the render callback later in place of holding its entry, and one closure given at `init` holds inside a run, off the audio thread |
 | Count what the code does | Plain integers under the locks that are held already, in every build. A count that a bench or a query judges goes into the capture together with it. One that only a host test judges stays out, as `HandleTable.slotVisits` does. One that nothing needs is removed. The allocation sampler records frees, so `TestHeapFrees` goes |
-| Take another path, or make something fail | `MetalSetup`, `FrameScreen` and `FrameImage` exist. A `URLProtocol` never answers. Sheets and alerts have `SheetPresenting`, as popovers have `PopoverPresenting`. The call that makes a coroutine is a value, so it can fail. The runner starts the worker threads itself |
+| Take another path, or make something fail | A `URLProtocol` never answers. Sheets and alerts have `SheetPresenting`, as popovers have `PopoverPresenting`. The call that makes a coroutine is a value, so it can fail. The runner starts the worker threads itself |
 
 ### One build
 
@@ -105,10 +105,9 @@ The development host and the host tests share the objects of the host's modules,
 
 ### Order
 
-Each lands alone, with the suites that it touches. Step 1, the observatory and
-`Audio`, and step 2, `HandleTable`, are done.
+Each lands alone, with the suites that it touches. Done: the observatory
+and `Audio` (1), `HandleTable` (2), and `SurfaceMetal` and `Drawing` (3).
 
-3. `SurfaceMetal`, `Drawing`.
 4. `AudioAnalysis`.
 5. `FileService`, `Files`, `Http`.
 6. `Runtime`, `ZigRuntime`, `Host.apply`.

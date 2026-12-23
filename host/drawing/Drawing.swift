@@ -498,11 +498,9 @@ package final class DrawingSurface: NSView {
     private var surfaceAccessibility = SurfaceAccessibility()
     private var descriptionDetails: String?
     package var regionCount: Int { surfaceAccessibility.count }
-    #if HOST_TEST
-    var onAccessibilityLayoutChanged: (() -> Void)?
-    /// Makes the layers of the next Metal surface.
-    static var makeLayerForTest: (() -> CAMetalLayer)?
-    #endif
+    private var layoutPosts = 0
+    /// How often this surface told AppKit that its accessible parts moved or changed.
+    var accessibilityLayoutPosts: Int { layoutPosts }
     // A label may be truncated, repeated or changed while this view is alive.
     private var coreGraphicsID: Int64?
 
@@ -672,9 +670,7 @@ package final class DrawingSurface: NSView {
     package func postAccessibilityLayoutChanged() {
         guard window != nil else { return }
         NSAccessibility.post(element: self, notification: .layoutChanged)
-        #if HOST_TEST
-        onAccessibilityLayoutChanged?()
-        #endif
+        layoutPosts += 1
     }
 
     /// Draw a new frame at the next repaint.
@@ -1087,11 +1083,7 @@ package final class DrawingSurface: NSView {
                 updateShaders()
                 return
             }
-            #if HOST_TEST
-            let made = MetalSurface(renderer, over: layer, makeLayer: DrawingSurface.makeLayerForTest ?? { CAMetalLayer() })
-            #else
-            let made = MetalSurface(renderer, over: layer)
-            #endif
+            let made = MetalSurface(renderer, over: layer, makeLayer: MetalSetup.shared.makeLayer)
             made.onShaderFault = { [weak self] why in self?.shaderFault(why) }
             made.onFirstShown = { [weak self] in self?.needsDisplay = true }
             metal = made

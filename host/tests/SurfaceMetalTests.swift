@@ -190,7 +190,8 @@ enum SurfaceMetalTests {
     }
 
     /// Runs nothing on a Mac without a Metal device.
-    private static func withSurface(manual: Bool, crowded: Bool = false, _ body: (MetalSurface, HeldLayers) throws -> Void) throws {
+    /// The GPU fails the first `failing` frames.
+    private static func withSurface(manual: Bool, crowded: Bool = false, failing: Int = 0, _ body: (MetalSurface, HeldLayers) throws -> Void) throws {
         let clock = FrameClock.shared
         let before = clock.manual
         clock.use(manual: manual)
@@ -199,7 +200,14 @@ enum SurfaceMetalTests {
         layers.crowded = crowded
         defer { for layer in layers.all { layer.end() } }
         guard let renderer = try readyRenderer() else { return }
-        let surface = MetalSurface(renderer, over: CALayer(), makeLayer: layers.make)
+        let left = Mutex(failing)
+        let surface = MetalSurface(renderer, over: CALayer(), makeLayer: layers.make) { done in
+            let fails = left.withLock { left in
+                defer { left = max(0, left - 1) }
+                return left > 0
+            }
+            return fails ? "the test's fault" : MetalSurface.fault(done)
+        }
         defer { surface.remove(mayWait: false) }
         surface.layout(width: 40, height: 30, scale: 2)
         try body(surface, layers)
@@ -318,12 +326,11 @@ enum SurfaceMetalTests {
             try? FileManager.default.removeItem(atPath: path)
         }
         var ran = false
-        try withSurface(manual: false) { surface, layers in
+        try withSurface(manual: false, failing: 1) { surface, layers in
             ran = true
             let tick = ObserveTick(session, window: 0)
             tick.paint = true
             let observed = FrameRecords.Draw(tick, timing: .init(label: "fixture", time: 0.125, link: nil))
-            surface.failureForTest = "the test's fault"
             try check(draw(surface, observed: observed), "The frame was not drawn.")
             tick.finish()
             try MainLoop.wait { surface.inFlight == 0 }
@@ -368,8 +375,7 @@ enum SurfaceMetalTests {
 
     private static func aFailedFrameArrivesOnce() throws {
         for manual in [false, true] {
-            try withSurface(manual: manual) { surface, layers in
-                surface.failureForTest = "the test's fault"
+            try withSurface(manual: manual, failing: 1) { surface, layers in
                 try check(draw(surface), "The first frame was not drawn.")
                 try MainLoop.wait { surface.inFlight == 0 }
                 try check(surface.awaiting == 0, "A frame that the GPU failed is still on its way.")
