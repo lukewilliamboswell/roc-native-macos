@@ -32,6 +32,23 @@ This is separate from the copies in `UPSTREAM_COMPILER_BUGS.md`. Those cost byte
 | One row whose item changed | Yes, over the holes of that row's template. |
 | A keyed selection | No. The site's index finds the rows. It then tests the template's holes in each of them. |
 
+## A write also passes every cell before its own
+
+The scan is not the only cost that follows the size of an app. A store is a record of cells, and `Cells.map2` in `engine/Core.roc` keeps their values as nested pairs: the first cell beside a pair of the second and all the rest. A write of a cell takes apart and rebuilds each pair around it, so it costs one step for each cell that stands before it in the record. A read of a cell follows the same pairs.
+
+In a dev build each step of a write is one allocation of about 290 bytes. The benches show it. `bench/app` got one more cell for its database scenario, which the other scenarios never use, and the bounds of these benches rose:
+
+| Bench | Allocations with the cell | and with eight more before all others |
+|---|---|---|
+| `list`, a selection | 87 to 88 | 96 |
+| `paged`, a range | 247 to 248 | 256 |
+| `far-paged`, a range | 152 to 153 | 161 |
+| `range-300`, a click that writes two cells | 124 to 126 | 142 |
+
+With the new cell at the end of the record, `list` and `range-300` pass their old bounds. `paged` doesn't, because it writes the cell that was last and now has one more pair around it. So the order in which an app lists its cells decides what a click costs, and an app can't know that.
+
+The index below does not change this. A write must cost the same wherever its cell stands and however many cells the store has. Choose the store's shape in roc-signals by measuring. It has to keep what `map2` gives: the record builder, a group of cells inside another, and a type for each cell.
+
 ## What the engine keeps
 
 **A block keeps an index from each layer or cell to the positions of its readers.** It is built once, when the block has mounted, and is not written again:
@@ -76,6 +93,7 @@ In roc-signals:
 - A new case changes one row's item in a site whose template has many holes. The count must not follow the number of holes.
 - A new case writes a cell that one hole of each row reads. The count must follow the rows, and not rows times holes.
 - A case that writes several cells read by overlapping readers checks that each runs once and in order.
+- A write and a read of the first and of the last cell, in stores of 8, 64 and 200 cells, must allocate the same and take the same number of steps. An app's cells are fixed when it is built, so each size is a store of its own.
 - The fuzz targets compare the indexed pass with the scan, which stays in the code for narrow blocks: the same commands, evaluations and final page.
 
 In this repository:
@@ -87,7 +105,8 @@ In this repository:
 ## Performance
 
 - **What can grow:** Readers in one block, holes in a row template, rows,
-  layers and cells. A write of a fixed size must not depend on the width of any
+  layers and cells, both those that a write changes and those that only stand
+  before them in the store. A write of a fixed size must not depend on the width of any
   block. What the index costs is in "What it costs".
 - **Record:** Counter's specs for ordinary use, and the breadth and depth
   scenarios in `bench/app` at three widths each, with one for many texts in one
@@ -109,6 +128,7 @@ efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 ## Done when
 
 - A write to one cell tests the same number of readers at every width in the roc-signals gates and in `bench/app`.
+- A write to a cell costs the same wherever the cell stands in the store, and however many cells the store has.
 - The commands of every existing spec and fuzz example are the same bytes as before.
 - roc-signals' complexity budget no longer allows the width of a block under "Write a local state" and "Write a store cell".
 - Its captures show that it is efficient, as "Performance" asks: the pull
