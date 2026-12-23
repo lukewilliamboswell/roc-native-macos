@@ -432,6 +432,8 @@ enum WorkerWaitTests {
             host.apply([0] + start(2, id: 1) + start(1, id: 2), layout: false)
             try wait("The jobs did not wait: \(service.updatedJobSummary())") { service.isAtRest() }
             try check(service.moveClock(by: 20), "The clock did not move.")
+            let said = try StreamTests.give(1, host)
+            try check(said == "(await-work 1) can't give wait: \(Host.onlyClockIsLeftText)", "One answer gave another reason: \(said ?? "none")")
             let line = SpecSteps("roc-spec 1\n1\tawait-work\n").lines[0]
             guard case .later(let work) = service.specStep(line, host: host) else { throw ItfProblem("Await-work did not wait for the jobs.") }
             var why: String?

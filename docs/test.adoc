@@ -260,6 +260,10 @@ the deadline and verify that finishing cancels the interval.
 (expect-visible (text "Time's up"))
 ----
 
+A slow search can end after a newer one. To test that your app keeps the newer results,
+hold the answers of the jobs and give the second one first with `(await-work 2)`. See
+xref:specs.adoc#give-one-held-answer[Give one held answer].
+
 For a spec that calls a loopback server, set `(live-effects http)` to use
 real HTTP while keeping timers on the virtual clock.
 

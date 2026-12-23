@@ -83,6 +83,9 @@ AskForHost roc_test_keeping_job(RocBox state, RocList job, RocList handles);
 RocList roc_test_napping_job(RocList job, RocList handles);
 // Sends the numbers below the last four bytes of its input, each as four bytes.
 RocList roc_test_sending_job(RocList job, RocList handles);
+// The job of input 1 computes until roc_test_busy_ends(true). The others send.
+RocList roc_test_busy_or_sending_job(RocList job, RocList handles);
+void roc_test_busy_ends(bool ends);
 void roc_test_naps_begin(uint64_t ms);
 // Looks every 20 ms until roc_test_looks_find.
 RocList roc_test_looking_job(RocList job, RocList handles);

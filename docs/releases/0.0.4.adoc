@@ -60,7 +60,8 @@ Specs can use `(hold-answers)` to control when the real answers of worker jobs
 and digests reach the app and exercise cancellation before the next `(await-work)`.
 Write it in `setup` when the app starts jobs as it mounts. The held answers of
 jobs, and what open streams have sent, then arrive together and in the order in
-which the app asked for them.
+which the app asked for them. `(await-work N)` gives one of them and keeps the others,
+so that a spec can let a newer request overtake a slow one.
 
 Answers of workers, files, timers, storage and other services that are ready at the same
 time share one update of the window. Capture schema 12 adds `answers` to

@@ -72,6 +72,52 @@ extension Host {
         for op in WorkOp.allCases where work[op] > 0 { emit("|step \(op.name) \(work[op])") }
     }
 
+    /// The requests whose answers this spec holds, in the order in which the app
+    /// asked, or nil when it holds none.
+    private func heldRow() -> [(held: HeldRequest, by: any ServiceHandler)]? {
+        let held = serviceTable.handlers.compactMap { handler in handler.heldRequests().map { $0.map { (held: $0, by: handler) } } }
+        return held.isEmpty ? nil : held.joined().sorted { $0.held.request.id < $1.held.request.id }
+    }
+
+    /// One hold can go on through several `hold-answers`.
+    func holdBegins() {
+        if heldRow() == nil { held?.holdBegins() }
+    }
+
+    /// `(await-work N)`: wait for one held answer, give it to the app and keep the
+    /// others (docs/specs.adoc, "Effects").
+    func giveHeldAnswer(_ number: Int) async -> Performed {
+        let step = "(await-work \(number))"
+        guard let row = heldRow() else { return .failed("\(step) gives one held answer, and no (hold-answers) is on", nil) }
+        guard held?.holdCameLate != true else {
+            return .failed("\(step) can't count the requests, because the app asked for work before (hold-answers) and no step waited for it: put (await-work) before (hold-answers), or hold the answers before that work is asked for", nil)
+        }
+        guard row.indices.contains(number - 1) else {
+            let shown = row.prefix(20).enumerated().map { "\($0 + 1) \($1.held.name)" }.joined(separator: ", ")
+            let rest = row.count > 20 ? " and \(row.count - 20) more" : ""
+            let found = row.isEmpty ? "no open request that the hold covers" : "\(row.count) open request\(row.count == 1 ? "" : "s"): \(shown)\(rest)"
+            return .failed("\(step) found \(found)", nil)
+        }
+        let (chosen, handler) = row[number - 1]
+        let deadline = HostClock.now() + 30_000_000_000
+        let gone = Performed.failed("\(step) waited for \(chosen.name), and the app cancelled it or its time ran out", nil)
+        let late = { Performed.failed("\(step) waited 30 s for \(chosen.name): \(handler.updatedJobSummary())", nil) }
+        while true {
+            guard let state = handler.heldRequests()?.first(where: { $0.request.id == chosen.request.id })?.state else { return gone }
+            if state == .ready { break }
+            guard state != .waitsForClock else { return .failed("\(step) can't give \(chosen.name): \(Host.onlyClockIsLeftText)", nil) }
+            guard HostClock.now() < deadline else { return late() }
+            try? await ContinuousClock().sleep(for: .milliseconds(1))
+            guard !Task.isCancelled else { return .next }
+        }
+        specSteps?.measureAgain()
+        switch await handler.giveHeld(chosen.request, host: self) {
+        case .given: return .next
+        case .gone: return gone
+        case .late: return late()
+        }
+    }
+
     /// The effect steps, or nil for a verb that is not one.
     func performEffect(_ line: SpecSteps.Line) -> Performed? {
         guard let held else { return nil }

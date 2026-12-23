@@ -21,6 +21,9 @@ enum StreamTests {
         Case("StreamTests.aWakeWithAnUpdateIsNotIdle", sanitizerSkip: .signalHandlerLongJump, aWakeWithAnUpdateIsNotIdle),
         Case("StreamTests.aWaitThatDoesNotMatterWakesNobody", aWaitThatDoesNotMatterWakesNobody),
         Case("StreamTests.aReleaseGoesByTheRequests", sanitizerSkip: .signalHandlerLongJump, aReleaseGoesByTheRequests),
+        Case("StreamTests.aSpecGivesOneHeldAnswer", sanitizerSkip: .signalHandlerLongJump, aSpecGivesOneHeldAnswer),
+        Case("StreamTests.aHeldAnswerNeedsNoOther", sanitizerSkip: .signalHandlerLongJump, aHeldAnswerNeedsNoOther),
+        Case("StreamTests.aLateHoldCountsNothing", aLateHoldCountsNothing),
         Case("StreamTests.oneTurnAFrame", oneTurnAFrame),
         Case("StreamTests.manyStreamsShareTheirPasses", manyStreamsShareTheirPasses),
     ]
@@ -303,6 +306,120 @@ enum StreamTests {
             try check(given.map(\.1) == updates, "An update was lost, repeated or late: \(given.map(\.1.count))")
             host.apply([0] + ServiceTableTests.cancel(3), layout: false)
             try wait("A job did not stop: \(service.updatedJobSummary())") { service.work.schedule.leaving == 0 && host.pending.requests == 0 }
+        }
+    }
+
+    /// The step `(await-work N)`: nil when it went on, or its message.
+    static func give(_ number: Int, _ host: Host, during: () -> Void = {}) throws -> String? {
+        var began = false, result: Host.Performed?
+        Task {
+            // Nothing else runs on the main thread before the step's first wait.
+            began = true
+            result = await host.giveHeldAnswer(number)
+        }
+        try wait("The step did not begin.") { began }
+        during()
+        try wait("The step did not end.") { result != nil }
+        if case .failed(let message, _)? = result { return message }
+        return nil
+    }
+
+    /// The page asks for a job, a stream that stays open, the digests of more files
+    /// than one answer takes, and another job. Each can be given first, and the
+    /// others stay held until their own step.
+    private static func aSpecGivesOneHeldAnswer() throws {
+        try withStream(0) { host, service in
+            try wait("The first stream did not end.") { host.pending.requests == 0 }
+            try check(give(1, host) == "(await-work 1) gives one held answer, and no (hold-answers) is on", "A step gave an answer that nothing held.")
+            let files = try require(host.fileService, "Missing file service.")
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: url) }
+            try Data([1, 2, 3, 4]).write(to: url)
+            let count = FileDigests.perAnswer + 1
+            service.work.schedule.limit = 4
+            for first in 0..<4 {
+                service.work.heldAnswers = HeldAnswers()
+                files.held = []
+                try check(give(1, host) == "(await-work 1) found no open request that the hold covers", "An empty row was not told.")
+                let entry = try require(FileEntry.open(url.path).file, "Missing file entry.")
+                let box = try require(host.pageHandles.mint(entry, as: .file), "Missing file handle.")
+                let handles = [UInt64](repeating: RocBoxU64.value(of: box), count: count)
+                let base = UInt64(first * 4 + 2)
+                var digests: [UInt8] = [1]
+                for _ in 0..<count {
+                    Wire.putU64(&digests, 0)
+                    Wire.putU64(&digests, 4)
+                }
+                var asked: [UInt8] = [0]
+                asked += request(base, updates: 0, streams: false)
+                asked += request(base + 1, updates: .max)
+                asked += ServiceTableTests.effect(base + 2, kind: 13, handles: handles, body: digests)
+                asked += request(base + 3, updates: 0, streams: false)
+                host.apply(asked, layout: false)
+                host.pageHandles.releaseUnsent(box)
+                try check(give(5, host) == "(await-work 5) found 4 open requests: 1 send, 2 send, 3 file digests, 4 send", "A wrong number has another message.")
+                @MainActor func received(from before: Int) -> [UInt64] { ServiceTableTests.received.dropFirst(before).map(\.id) }
+                var before = ServiceTableTests.received.count
+                try check(give(first + 1, host) == nil, "Request \(first + 1) was not given.")
+                let answers = first == 2 ? 2 : 1
+                try check(received(from: before) == Array(repeating: base + UInt64(first), count: answers),
+                          "Request \(first + 1) alone was to be given, and the page got \(received(from: before)).")
+                // The stream is still open, and the job of another one has left the row.
+                let left = first == 1 ? "4 open requests" : "3 open requests"
+                try check(give(9, host)?.contains(left) == true, "The row has the wrong length.")
+                // The app cancels the first one that is left.
+                host.apply([0] + ServiceTableTests.cancel(first == 0 ? base + 1 : base), layout: false)
+                before = ServiceTableTests.received.count
+                try check(give(first == 1 ? 3 : 2, host) == nil, "The last request was not given.")
+                let last = first == 3 ? base + 2 : base + 3
+                try check(Set(received(from: before)) == [last], "The last request alone was to be given, and the page got \(received(from: before)).")
+                service.work.heldAnswers = nil
+                for asked in files.held ?? [] { asked.setGate(.open) }
+                files.held = nil
+                if first != 0 { host.apply([0] + ServiceTableTests.cancel(base + 1), layout: false) }
+                try wait("A job did not stop: \(service.updatedJobSummary())") { service.work.schedule.leaving == 0 && host.pending.requests == 0 }
+            }
+        }
+    }
+
+    /// A full stream is given while another job computes. That job is then
+    /// cancelled during the step that waits for it, which says so.
+    private static func aHeldAnswerNeedsNoOther() throws {
+        roc_test_busy_ends(false)
+        defer { roc_test_busy_ends(true) }
+        try withStream(1, job: roc_test_busy_or_sending_job) { host, service in
+            service.work.schedule.limit = 2
+            service.work.heldAnswers = HeldAnswers()
+            host.apply([0] + request(2, updates: .max), layout: false)
+            let given = try give(2, host)
+            try check(given == nil && ServiceTableTests.received.map(\.id) == [2], "The full stream was not given: \(given ?? "none")")
+            let said = try give(1, host) { host.apply([0] + ServiceTableTests.cancel(1), layout: false) }
+            try check(said == "(await-work 1) waited for send, and the app cancelled it or its time ran out", "The step gave another reason: \(said ?? "none")")
+            roc_test_busy_ends(true)
+            host.apply([0] + ServiceTableTests.cancel(2), layout: false)
+            try wait("A job did not stop: \(service.updatedJobSummary())") { service.work.schedule.leaving == 0 && host.pending.requests == 0 }
+        }
+    }
+
+    /// It depends on the Mac whether a job that was asked for before the hold is
+    /// still open, so the hold can't number the requests, also when it has ended.
+    private static func aLateHoldCountsNothing() throws {
+        try withStream(0) { host, service in
+            let ledger = HeldEffects()
+            host.held = ledger
+            host.apply([0] + request(2, updates: 0, streams: false), layout: false)
+            try wait("The jobs did not end.") { host.pending.requests == 0 }
+            host.holdBegins()
+            service.work.heldAnswers = HeldAnswers()
+            let said = try give(1, host)
+            try check(said?.contains("put (await-work) before (hold-answers)") == true, "A late hold counted: \(said ?? "none")")
+            service.work.heldAnswers = nil
+            ledger.awaitedWork()
+            host.holdBegins()
+            service.work.heldAnswers = HeldAnswers()
+            host.apply([0] + request(3, updates: 0, streams: false), layout: false)
+            let given = try give(1, host)
+            try check(given == nil && ServiceTableTests.received.last?.id == 3, "The answer was not given: \(given ?? "none")")
         }
     }
 

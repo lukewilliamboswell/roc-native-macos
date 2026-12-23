@@ -1,10 +1,11 @@
 ; A picture has 60 pieces, one for each of 20 bands in 3 passes. Pieces that arrive
 ; together share a turn, so 6 streams never cost more turns than their pieces and
 ; ends. A key that comes while a picture is drawn has a turn of its own, and that
-; turn stays small because a stream is asked for with a few numbers.
+; turn stays small because a stream is asked for with a few numbers. So has one that
+; comes when the coarse picture is there and the sharper bands are not.
 (test "stream"
   (setup (worker-pool 4))
-  (expect-jobs :cancelled 6)
+  (expect-jobs :cancelled 11)
   (steps
     (await-work)
     (expect-work (update-sent = 60) (update-given = 60) (update-wait = 0) (roc-turn <= 66))
@@ -15,6 +16,14 @@
     (press "ArrowRight" :heard true)
     (expect-allocations-at-most :dev 2417)
     (expect-work (roc-turn = 1) (update-given = 0))
+    ; The key and the coarse picture have a turn each, and nothing sharper is there.
+    ; Pan again.
+    (await-work 1)
+    (expect-work (roc-turn = 2) (update-given = 20))
+    (expect-visible (text "Sharpening…"))
+    (press "ArrowRight" :heard true)
+    (expect-work (roc-turn = 1) (update-given = 0))
+    (expect-visible (text "Drawing preview…"))
     (await-work)
     (expect-text (dropdown) "")
     (expect-visible (text "Drawn in 3 passes and 0 ms of work"))

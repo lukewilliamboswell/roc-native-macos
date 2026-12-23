@@ -10,7 +10,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-138 plans: 36 small, 66 medium, 36 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+137 plans: 35 small, 66 medium, 36 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
@@ -59,7 +59,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 3. Engine 0.10.0, grants, observatory | 10 | 4 | 4 | 2 |
 | 4. Apps and native UI | 21 | 7 | 8 | 6 |
 | 5. Files, desktop and security | 33 | 8 | 21 | 4 |
-| 6. Workers, network and media | 42 | 10 | 20 | 12 |
+| 6. Workers, network and media | 41 | 9 | 20 | 12 |
 | 7. Visualization and Harbourline | 32 | 7 | 13 | 12 |
 
 ### 1. Ground: toolchain, gate, tests, manual
@@ -185,7 +185,6 @@ The waiting draft comes first; clocks, handles, streams, Cmd, TCP and the media 
 | 210 | [Keep the book of Contacts in SQLite](network/05-sqlite-between-jobs.md) | network | M | 1 |
 | 193 | [Keep the latest update of a stream, and say how a stream stands](workers/06-latest-updates-and-stream-examples.md) | workers | M |  |
 | 196 | [Run an HTTP request as one task over a stream of transport events](host-refactor/16-http-request-as-a-task.md) | host-refactor | M |  |
-| 293 | [Release one held answer in a spec and keep the others](tooling/20-release-one-held-answer.md) | tooling | S |  |
 | 294 | [Show the first digests of a drop within a frame](files/17-show-the-first-digests-in-time.md) | files | S |  |
 | 198 | [Run other programs from a worker task with `Cmd`](workers/08-run-programs-with-cmd.md) | workers | L | 3 |
 | 199 | [Open TCP and TLS connections from a worker job with `Tcp`](network/06-tcp.md) | network | L | 3 |

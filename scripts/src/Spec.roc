@@ -349,6 +349,7 @@ Spec := [].{
 		HoldAnswers,
 		DatabasePages(Str, I64),
 		AwaitWork,
+		AwaitAnswer(I64),
 		SetMedia(Str, Bool),
 		ExpectMediaSubscriptions(Str, I64),
 		ExpectPendingEffects(I64),
@@ -547,7 +548,7 @@ Spec := [].{
 					return Err({ pos, message: "the ${kind} has no (steps …) section" })
 				}
 				# Jobs that the mount starts may answer before any step runs.
-				first_wait = $steps.find_first(|step| acts(step.op) or step.op == AwaitWork).map_ok(|step| step.number) ?? U64.highest
+				first_wait = $steps.find_first(|step| acts(step.op) or awaits(step.op)).map_ok(|step| step.number) ?? U64.highest
 				match $steps.find_first(|step| step.op == HoldAnswers) {
 					Ok(step) if step.number < first_wait => return Err({ pos: step.pos, message: "(hold-answers) before the first action or (await-work) comes too late for jobs that start with the app, so write it in the setup" })
 					_ => {}
@@ -981,7 +982,7 @@ Spec := [].{
 			if acts(step.op) {
 				$acting = { text: step.text, pos: step.pos }
 			}
-			if acts(step.op) or step.op == AwaitWork {
+			if acts(step.op) or awaits(step.op) {
 				$measuring = Bool.False
 			}
 			if is_work_expectation(step.op) {
@@ -1386,13 +1387,21 @@ bounded_source = |source, limit| {
 	Str.from_utf8_lossy(bytes.take_first($end)).concat(suffix)
 }
 
+## A step that lets requests go on, so what they do then can be measured again.
+awaits : Spec.Op -> Bool
+awaits = |op|
+	match op {
+		AwaitWork | AwaitAnswer(_) => Bool.True
+		_ => Bool.False
+	}
+
 ## An action starts a new work measurement. Observations and control steps
 ## retain the last action's source location.
 acts : Spec.Op -> Bool
 acts = |op|
 	match op {
 		Press(_) | Focus(_) => Bool.True
-		HoldAnswers | AwaitWork | DatabasePages(_, _) | MarkMetrics | MarkAvTiming | Phase(_) | Stats | Window | RequireMetal | RequireAvTiming => Bool.False
+		HoldAnswers | AwaitWork | AwaitAnswer(_) | DatabasePages(_, _) | MarkMetrics | MarkAvTiming | Phase(_) | Stats | Window | RequireMetal | RequireAvTiming => Bool.False
 		_ => !observes(op)
 	}
 
@@ -2232,7 +2241,8 @@ step_form = |form, number, source_bytes| {
 		("database-pages", _) => return usage(database_pages_usage)
 		("hold-answers", _) => return usage("(hold-answers)")
 		("await-work", []) => AwaitWork
-		("await-work", _) => return usage("(await-work)")
+		("await-work", [Int(n, _)]) if n >= 1 => AwaitAnswer(n)
+		("await-work", _) => return usage("(await-work) or (await-work N), N counting the held requests from 1")
 		("set-media", [Text(query, qp), Sym(value, bp)]) => SetMedia(media_query(query, qp)?, boolean(value, bp)?)
 		("set-media", _) => return usage("(set-media \"QUERY\" true|false)")
 		("expect-media-subscriptions", [Text(query, qp), Int(count, _)]) if count >= 0 => ExpectMediaSubscriptions(media_query(query, qp)?, count)
@@ -3301,6 +3311,7 @@ lowered = |op|
 		HoldAnswers => ["hold-answers"]
 		DatabasePages(name, pages) => ["database-pages", name, pages.to_str()]
 		AwaitWork => ["await-work"]
+		AwaitAnswer(n) => ["await-work", n.to_str()]
 		SetMedia(query, matches) => ["set-media", query, if (matches) "true" else "false"]
 		ExpectMediaSubscriptions(query, _) => ["media-subscriptions", query]
 		ExpectPendingEffects(_) => ["effects"]
@@ -4955,6 +4966,8 @@ expect {
 		and setup("(worker-pool 2)", "(click (button \"+\")) (hold-answers)").is_ok()
 		and setup("(worker-pool 2)", "(await-work) (hold-answers)").is_ok()
 		and setup("(hold-answers 1)", "(await-work)").is_err()
+		and setup("(hold-answers)", "(await-work 2)").map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n0\thold-answers\n1\tawait-work\t2\n")
+		and ["(await-work 0)", "(await-work -1)", "(await-work 1 2)"].all(|step| setup("(hold-answers)", step).is_err())
 }
 
 expect {

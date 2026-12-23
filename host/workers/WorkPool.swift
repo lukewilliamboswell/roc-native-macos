@@ -3,6 +3,7 @@ import HostCore
 import HostObserve
 import RocABI
 import RocHost
+import class RocHost.Host
 
 /// One job in flight, on the main thread.
 @MainActor
@@ -316,6 +317,40 @@ extension WorkService {
         }
     }
 
+    /// A stream is ready once it has no more room, or once it sleeps and no other job
+    /// can go on, because what it sent until then is the same on any Mac. A full one
+    /// needs no look at the others: only the page's read lets it go on.
+    func heldRequests() -> [HeldRequest]? {
+        guard let held = work.heldAnswers else { return nil }
+        if !heedWaits().isEmpty { pumpWork() }
+        let atRest = isAtRest()
+        return work.requested.values.map { job in
+            let isFull = job.stream?.isFull == true && work.schedule.isAsleep(job.id)
+            let state: HeldRequest.State = if held.answers[job.id] != nil || isFull {
+                .ready
+            } else if !atRest {
+                .underWay
+            } else if restsForPage(job) {
+                .ready
+            } else {
+                work.isClockHeld && !job.looks ? .waitsForClock : .underWay
+            }
+            return HeldRequest(request: job.request, name: job.task, state: state)
+        }
+    }
+
+    func giveHeld(_ request: ServiceRequest, host: Host) async -> HeldRequest.End {
+        guard let job = work.requested[request.id] else { return .gone }
+        host.answeringTogether(limit: .max) {
+            if let outcome = work.heldAnswers?.remove(job) {
+                answer(job, outcome, .deliver)
+            } else {
+                takeUpdates(of: job)
+            }
+        }
+        return .given
+    }
+
     // MARK: Streams
 
     /// Take a stream's updates at its next turn. While a spec holds the answers
@@ -348,11 +383,13 @@ extension WorkService {
     /// moves, or, while a spec holds the answers, until the page has read. What it
     /// sent before has been read, unless the spec holds that.
     private var onlyStreamsWait: Bool {
-        work.jobs.allSatisfy { id, job in
-            guard let stream = job.stream, work.schedule.isAsleep(id) else { return false }
-            if work.heldAnswers != nil, stream.isFull { return true }
-            return work.isClockHeld && !job.looks && (work.heldAnswers != nil || !stream.hasUnread)
-        }
+        work.jobs.values.allSatisfy(restsForPage)
+    }
+
+    private func restsForPage(_ job: WorkJob) -> Bool {
+        guard let stream = job.stream, work.schedule.isAsleep(job.id) else { return false }
+        if work.heldAnswers != nil, stream.isFull { return true }
+        return work.isClockHeld && !job.looks && (work.heldAnswers != nil || !stream.hasUnread)
     }
 
     enum HoldEnd { case held, waitsForClock, timedOut }
@@ -514,7 +551,7 @@ extension WorkService {
     var restingWork: RestingWork? {
         // Each job holds one claim, and so does each answer that a spec holds.
         // More of them are of something else.
-        let held = (work.heldAnswers?.count ?? 0) + (context.fileService()?.heldRequests ?? 0)
+        let held = (work.heldAnswers?.count ?? 0) + (context.fileService()?.heldRequests()?.count ?? 0)
         let claims = context.requests.claims - held
         guard !work.jobs.isEmpty, (1...work.jobs.count).contains(claims), isAtRest() else { return nil }
         if onlyStreamsWait { return .streams }

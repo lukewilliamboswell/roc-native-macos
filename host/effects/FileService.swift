@@ -188,8 +188,22 @@ package final class FileService: ServiceHandler {
         }
     }
 
-    /// Requests whose digests a spec holds.
-    package var heldRequests: Int { held?.count { context.requests.contains($0.request) } ?? 0 }
+    /// The step that gives the digests of one waits for them itself.
+    package func heldRequests() -> [HeldRequest]? {
+        held?.filter { context.requests.contains($0.request) }.map { HeldRequest(request: $0.request, name: "file digests", state: .ready) }
+    }
+
+    /// One request can have several answers, and this gives them all.
+    package func giveHeld(_ request: ServiceRequest, host: Host) async -> HeldRequest.End {
+        guard let index = held?.firstIndex(where: { $0.request.id == request.id }), let asked = held?.remove(at: index) else { return .gone }
+        asked.setGate(.whole)
+        let ended = await Host.withinTimeout { [requests = context.requests] in
+            while requests.contains(request), !Task.isCancelled {
+                try? await ContinuousClock().sleep(for: .milliseconds(1))
+            }
+        }
+        return !ended ? .late : asked.isTaken ? .given : .gone
+    }
 
     /// The app's stored files (`StoredFiles`). Cancelling drops the answer.
     /// The operation still finishes, and `await-work` still waits for it.

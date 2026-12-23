@@ -327,6 +327,7 @@ extension Host {
                         host.failureScreenshot()
                         host.endSpec(1)
                     }
+                    host.held?.awaitedWork()
                 case .failed(let message, let located):
                     host.emit("@\(line.k) fail \(message)")
                     if let located {
@@ -1212,6 +1213,11 @@ extension Host {
             }
         default:
             if let done = drawingStep(line) { return done }
+            if line.verb == "await-work", let number = f.first {
+                guard f.count == 1, let number = Int(number), number > 0 else { return .failed("await-work takes the number of a request", nil) }
+                return .later { [self] in await giveHeldAnswer(number) }
+            }
+            if line.verb == "hold-answers" { holdBegins() }
             if let done = serviceSpecStep(line) { return done }
             if let done = performEffect(line) { return done }
             fatal("spec input: unknown step \(line.verb); this host and the macos.roc tool are from different releases")

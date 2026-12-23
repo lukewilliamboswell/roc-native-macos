@@ -101,7 +101,22 @@ package final class HeldEffects {
     package private(set) var issued: [HeldEffect] = []
     private(set) var staged: (url: String, payload: [UInt8])?
 
+    /// The last request for a job or digests, and the last one that a step waited for.
+    private var lastWork: UInt64 = 0, lastAwaited: UInt64 = 0
+    /// The app asked for work before `hold-answers`, and no step waited for it. It
+    /// depends on the Mac whether such a request is still open.
+    package private(set) var holdCameLate = false
+
     package init(clock: SpecClock = SpecClock()) { self.clock = clock }
+
+    /// 8 and 184 are the jobs, and 13 is digests (docs/wire-numbers.adoc).
+    package func asked(id: UInt64, kind: UInt16) {
+        if [8, 13, 184].contains(kind) { lastWork = id }
+    }
+
+    package func awaitedWork() { lastAwaited = lastWork }
+
+    package func holdBegins() { holdCameLate = lastWork > lastAwaited }
 
     package func stage(url: String, payload: [UInt8]) -> String? {
         guard staged == nil else { return "an answer is already staged, and no run-effect has used it" }

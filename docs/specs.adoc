@@ -612,14 +612,15 @@ without a hold depends on the speed of the Mac, unless its jobs can't end by
 themselves. Workers still execute the
 jobs. A held answer keeps no worker busy, and its job can't time out any more. The
 app can still cancel it. A stream's job sends until it has the most that can be
-unread, and waits. The next `(await-work)` waits until every job has
+unread, and waits. The next `(await-work)` without a number waits until every job has
 ended, or is a stream's that has no more room or sleeps by the held clock. It then gives the app the held answers, and what each open stream has sent, in the
 order in which the app asked for them, because which job ends first depends on the
 Mac. With an `(await-work)` between two actions, the app has the answers to the first
 before it asks for more.
-The held answers share a turn, as answers that arrive together do in the app. The
-digests of one request come in as few answers as can hold them, each in a turn of
-its own. In a spec every other answer has a turn of its own too. A stream can send more afterwards, and
+
+The answers that `(await-work)` gives together share a turn, as answers that arrive
+together do in the app. The digests of one request come in as few answers as can hold
+them, each in a turn of its own. In a spec every other answer has a turn of its own too. A stream can send more afterwards, and
 `(await-work)` waits for that too.
 
 With a stream open, `(await-work)` ends when nothing more can arrive: the app has all
@@ -641,8 +642,9 @@ answer automatically.
 | `(tick-interval MS)` | ticks every live interval of that period, at the clock's time and in one turn; fails when there is none
 | `(fire-timer MS)` | fires the first pending timer of that delay early, at the clock's time
 | `(advance-time MS)` | adds non-negative milliseconds to the virtual clock, then fires due one-shot timers and answers `Timeout` to due HTTP requests in issue order. It also moves <<job-time,the time of worker jobs>>, all in one jump. The step first lets each job run until it waits or ends, for up to 30 seconds
-| `(hold-answers)` | delays acceptance of the real answers of worker jobs and digests until the next `await-work`. Before the first action or `await-work` it belongs in the setup
+| `(hold-answers)` | delays acceptance of the real answers of worker jobs and digests until the next `(await-work)` without a number. Before the first action or `await-work` it belongs in the setup
 | `(database-pages "name" N)` | lets the app's database of that name grow to `N` pages from its next statement, so a spec can fill the disk and make room again
+| `(await-work N)` | gives the app the answer of the `N`th open request that `hold-answers` covers, and <<give-one-held-answer,keeps the others held>>. It waits up to 30 seconds for that one
 | `(await-work)` | releases held answers and waits up to 30 seconds for worker jobs, file operations, audio loads and their callbacks, for handles that close and for messages of workers that are on their way. When that takes longer, the message names what is left
 |===
 
@@ -679,6 +681,43 @@ app cancels it at zero.
     (expect-text (text "#1: Could not connect to the server.") "#1: Could not connect to the server.")
     (expect-pending-effects 0)))
 ----
+
+[#give-one-held-answer]
+=== Give one held answer
+
+To let a later request overtake an earlier one, give one held answer with
+`(await-work N)`:
+
+[source,scheme]
+----
+(hold-answers)
+(fill (text-field) "a")     ; the slow search
+(fill (text-field) "ab")    ; the newer one
+(await-work 2)              ; only the newer one is answered
+(expect-visible (text "Results for ab"))
+(await-work)                ; now the slow one, and the hold ends
+(expect-visible (text "Results for ab"))
+----
+
+`N` counts the open requests of the hold, from 1, in the order in which the app
+asked. Jobs and digests count together. One that is answered or cancelled leaves the
+row, and those after it move up. The step waits for that request alone, until it has
+its answer or its stream has no more room, and gives the app all that it has. A stream
+that sleeps by the held clock is given once no other job can go on. Given again before
+the clock moves, it has nothing new. The others stay held, and so does what the app asks
+for next. When there is no such request, the message lists the open ones with their
+tasks. The step also fails when the app cancels the request during the wait. A `Timeout`
+that `(advance-time …)` brings is never held.
+
+Begin the hold before the app asks. When it asked for work before `(hold-answers)` and
+no `(await-work)` came between, the Mac's speed decides what is still open, so
+`(await-work N)` fails and says so.
+
+`(hold-answers)` doesn't hold the answers of files and storage. If the app starts a job
+or a digest when such an answer comes, its place in the row, or whether it is there
+yet, depends on the Mac. Let the app finish loading with `(await-work)` first, then hold
+and act. If the action itself loads a file, give all the answers together with a plain
+`(await-work)`.
 
 [#job-time]
 === Worker jobs and time
@@ -965,7 +1004,7 @@ changing the compiler and record the bounds with the profile that ships.
 | Setup | Does
 
 | `(worker-pool N)` | at most `N` jobs, from 1 to 31, that compute at once, so a spec runs alike on any machine
-| `(hold-answers)` | holds the answers of worker jobs and digests from before the app mounts, and again from each reload, until the next `(await-work)`
+| `(hold-answers)` | holds the answers of worker jobs and digests from before the app mounts, and again from each reload, until the next `(await-work)` without a number
 | `(initial-media "QUERY" true)` | sets a declared media query to `true` or `false` at boot. Omitted queries start false. Declare each at most once
 | `(screen-size W H)` | sets the virtual screen’s available content size in points before the window mounts
 | `(initial-time MS)` | the virtual clock at mount, in milliseconds since 1970 (0 by default); the boot facts and held timer and interval ticks read it

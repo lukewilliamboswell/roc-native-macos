@@ -4,6 +4,7 @@
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static EngineStubCall calls[4096];
@@ -282,12 +283,24 @@ RocList roc_test_napping_job(RocList job, RocList handles) {
     return roc_test_copy_bytes((RocList){ .elements = answer, .length = sizeof(answer) });
 }
 
-RocList roc_test_sending_job(RocList job, RocList handles) {
+static RocList send_updates(uint32_t wanted) {
     unsigned char answer[5] = {0};
-    uint32_t wanted = take_index(job);
     for (uint32_t next = 0; next < wanted; ++next) {
         if (roc_stream_emit(roc_test_copy_bytes((RocList){ .elements = &next, .length = sizeof(next) })) != 0) abort();
     }
+    return roc_test_copy_bytes((RocList){ .elements = answer, .length = sizeof(answer) });
+}
+
+RocList roc_test_sending_job(RocList job, RocList handles) { return send_updates(take_index(job)); }
+
+// The job of input 1 computes until it may end. The others send.
+static atomic_bool busy_ends;
+void roc_test_busy_ends(bool ends) { atomic_store(&busy_ends, ends); }
+RocList roc_test_busy_or_sending_job(RocList job, RocList handles) {
+    unsigned char answer[5] = {0};
+    uint32_t wanted = take_index(job);
+    if (wanted != 1) return send_updates(wanted);
+    while (!atomic_load(&busy_ends)) usleep(1000);
     return roc_test_copy_bytes((RocList){ .elements = answer, .length = sizeof(answer) });
 }
 

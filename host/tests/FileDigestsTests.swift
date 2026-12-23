@@ -11,7 +11,7 @@ enum FileDigestsTests {
 
     /// A page and a request for the digests of `count` files, whose work starts
     /// when `body` lets it.
-    private static func asking(_ count: Int, _ body: (Host, FileService, _ entry: () -> FileEntry?) throws -> Void) throws {
+    private static func asking(_ count: Int, isHeld: Bool = false, _ body: (Host, FileService, _ entry: () -> FileEntry?) throws -> Void) throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: url) }
         try contents.write(to: url)
@@ -26,6 +26,7 @@ enum FileDigestsTests {
             }
             let handle = try require(box, "Missing file handle.")
             files.queue.suspend()
+            if isHeld { files.held = [] }
             host.apply([0] + request(1, Array(repeating: RocBoxU64.value(of: handle), count: count)), layout: false)
             // Only the request holds the file from now on.
             host.pageHandles.releaseUnsent(handle)
@@ -51,6 +52,14 @@ enum FileDigestsTests {
     }
 
     static let cases: [Case] = [
+        Case("FileDigestsTests.aSpecHearsThatTheyWereCancelled") {
+            try asking(1, isHeld: true) { host, files, _ in
+                let said = try StreamTests.give(1, host) { host.apply([0] + ServiceTableTests.cancel(1), layout: false) }
+                finish(files)
+                try MainLoop.wait { host.pending.requests == 0 }
+                try check(said == "(await-work 1) waited for file digests, and the app cancelled it or its time ran out", "The step gave another reason: \(said ?? "none")")
+            }
+        },
         Case("FileDigestsTests.theResultsComeInOrderAndInputComesBetween") {
             let count = 2 * FileDigests.perAnswer + 1
             try asking(count) { host, files, entry in

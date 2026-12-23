@@ -78,6 +78,8 @@ final class FileDigests: Sendable {
     /// Runs on any thread when an answer is ready, or when the work of a
     /// cancelled request has ended.
     private let wake: @Sendable (FileDigests) -> Void
+    /// The page has had an answer.
+    @MainActor private(set) var isTaken = false
     /// Held while the files of a cancelled request are still being read.
     @MainActor private var claim: Pending.Request?
 
@@ -172,6 +174,7 @@ final class FileDigests: Sendable {
 
     /// The next answer for the page, on the wake for it.
     @MainActor func take() -> Answer {
+        isTaken = true
         let (answer, end) = state.withLock { state in
             let body = state.ready.removeFirst()
             state.posted = false

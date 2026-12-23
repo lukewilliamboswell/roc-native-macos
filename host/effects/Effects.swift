@@ -33,6 +33,11 @@ package protocol ServiceHandler: RequestOwner {
     func moveClock(by milliseconds: UInt64) -> Bool
     /// End what is past its deadline.
     func endOverdue()
+    /// The open requests of this service whose answers a spec holds, in any order.
+    /// Nil when it holds none here.
+    func heldRequests() -> [HeldRequest]?
+    /// Give the page the answer of one that is ready, and keep the others held.
+    func giveHeld(_ request: ServiceRequest, host: Host) async -> HeldRequest.End
     /// Whether a spec holds this kind for its steps to answer.
     func holds(_ kind: UInt16) -> Bool
     /// Handle a service's spec setup line or step. Return nil for another
@@ -44,7 +49,25 @@ package protocol ServiceHandler: RequestOwner {
 /// now, or jobs that only the held clock can bring to an end.
 package enum RestingWork { case streams, waitsForClock }
 
+/// A request that waits for a spec to give its answer.
+package struct HeldRequest {
+    package enum State { case ready, underWay, waitsForClock }
+    /// Nothing waits for one that is gone: it was cancelled or its time ran out.
+    package enum End { case given, gone, late }
+
+    let request: ServiceRequest
+    /// What a message calls it.
+    let name: String
+    let state: State
+
+    package init(request: ServiceRequest, name: String, state: State) {
+        (self.request, self.name, self.state) = (request, name, state)
+    }
+}
+
 extension ServiceHandler {
+    package func heldRequests() -> [HeldRequest]? { nil }
+    package func giveHeld(_ request: ServiceRequest, host: Host) async -> HeldRequest.End { .gone }
     package func start(id: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
         fatal("effect kind \(Int(kind)) is not supported by this host")
     }
@@ -251,6 +274,7 @@ extension Host {
         requests.begin(id, kind: kind, handler: handler, allowsUpdates: allowsUpdates, watches: watches) { ticket in
             Observe.current.map { EffectObservation($0, id: id, kind: kind, request: ticket, allowsUpdates: allowsUpdates) }
         }
+        held?.asked(id: id, kind: kind)
         requests[id]?.work?.count(.requestBytes, by: r.remaining)
         handler.start(id: id, kind: kind, progressMS: progressMS, handles: handles, &r)
         guard r.done else { fatal("effect kind \(Int(kind)) has trailing bytes") }
