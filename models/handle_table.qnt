@@ -16,9 +16,11 @@ module handle_table_rules {
   const CAPACITY: int
   // The most of each kind that one table holds.
   const LIMITS: int -> int
-  // The most that all tables hold together, for each kind in MOVES. A kind that the
-  // app does not limit has a number above any table's.
+  // The most that all tables hold together, for each kind in MOVES and each
+  // other kind that the app limits.
   const APP_LIMITS: int -> int
+  // What APP_LIMITS gives for a kind in MOVES that the app does not limit.
+  pure val NO_LIMIT = 1000000
   // The kinds that have one holder at a time. The others copy.
   const MOVES: Set[int]
   // Those in MOVES that never leave their table in a message.
@@ -442,7 +444,7 @@ module handle_table_rules {
 
   // A capture has one table, so what the second instance holds is unknown.
   action capture_mintRefused(args) = all {
-    args[0].in(MOVES.exclude(STAYS)) and mintIndex(args[0]) != -1,
+    args[0].in(LIMITED) and APP_LIMITS.get(args[0]) < NO_LIMIT and mintIndex(args[0]) != -1,
     unchanged,
     reply' = Refused,
   }
@@ -489,7 +491,7 @@ module handle_table_rules {
   action capture_receive(args) = {
     val after = placed(List({ kind: args[0], value: 1, resource: releases.keys().size() + 1 }))
     all {
-      args[0].in(MOVES) and hasRoom(List(args[0])) and args == List(args[0], after.tokens[0]._1, after.tokens[0]._2),
+      args[0].in(MOVES.exclude(STAYS)) and hasRoom(List(args[0])) and args == List(args[0], after.tokens[0]._1, after.tokens[0]._2),
       slots' = after.slots,
       fresh' = after.fresh,
       freeSlots' = after.free,

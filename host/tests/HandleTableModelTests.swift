@@ -42,6 +42,27 @@ enum HandleTableModelTests {
     nonisolated private static let modelKinds: [HandleKind: Int] = [.file: 1, .database: 2]
 
     static let cases: [Case] = [
+        // A kind that the check of recordings lacks would fail the first recording that has one.
+        Case("HandleTableModelTests.recordingsKnowEachKind") {
+            let driver = try String(contentsOf: URL(fileURLWithPath: "models/captures/handle_table.qnt"), encoding: .utf8)
+            let kinds = HandleKind.allCases.sorted { $0.rawValue < $1.rawValue }
+            func limits(_ of: HandleLimits) -> String {
+                let each = kinds.map { kind in
+                    let most = of.inTable(kind)
+                    return "\(kind.rawValue) -> \(most == of.capacity && (kind == .file || kind == .kept) ? "recorded_CAPACITY" : String(most))"
+                }
+                return "Map(\(each.joined(separator: ", ")))"
+            }
+            func set(_ found: [HandleKind]) -> String { "Set(\(found.map { String($0.rawValue) }.joined(separator: ", ")))" }
+            let exclusive = kinds.filter(\.isExclusive)
+            // A kind that moves and has no limit in the app has NO_LIMIT of the model.
+            let inApp = kinds.filter { $0.isExclusive || $0.perApp < .max }.map { "\($0.rawValue) -> \(min($0.perApp, 1_000_000))" }.joined(separator: ", ")
+            let expected = ["if (recorded_CAPACITY > \(HandleLimits.job.capacity)) \(limits(.page))", "else \(limits(.job))", "APP_LIMITS = Map(\(inApp))",
+                            "MOVES = \(set(exclusive))", "STAYS = \(set(kinds.filter { $0.sending == .stays }))"]
+            for part in expected {
+                try check(driver.contains(part), "models/captures/handle_table.qnt differs from HandleKind and HandleLimits. It has no \"\(part)\".")
+            }
+        },
         Case("HandleTableModelTests.batchLookupIncludesOnlyFilesBeforeDrain") {
             let table = HandleTable(.small(2))
             let file = Resource(1), other = Resource(2)

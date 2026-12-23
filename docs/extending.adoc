@@ -143,7 +143,8 @@ resource, such as a database.
 . Take the resource's number from
   xref:wire-numbers.adoc#wire-handle-kinds[Handle kinds] and add its case to
   `HandleKind`, with its limits and what sending it means. Add its name to
-  `Spec.handle_kinds` too. If the kind moves, make the resource an
+  `Spec.handle_kinds` too, and its number and limits to
+  `models/captures/handle_table.qnt`. A host test fails while the two differ. If the kind moves, make the resource an
   `ExclusiveResource`. Its `close()` runs once, when its holder lets go of it or
   the job is stopped. It can run on another thread than the one that opened it
   (xref:architecture-services.adoc#where-close-runs[where a resource closes]).
