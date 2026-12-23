@@ -173,7 +173,10 @@ package enum WorkBudget {
     /// (docs/checking.adoc, "Watch a running app's budget").
     package static let layout: [WorkOp] = [.constraintPass, .sizeRequest]
     /// Work that no change in the app asks for. It has rows of its own.
-    package static let idle: [WorkOp] = layout + [.analysisWake, .textDraw]
+    package static let idle: [WorkOp] = layout + ofNoUpdate
+    /// Work whose moment the app doesn't choose, so neither an update nor a
+    /// step of a spec counts it.
+    package static let ofNoUpdate: [WorkOp] = [.analysisWake, .textDraw]
 
     package struct Finding: Equatable {
         package let op: WorkOp

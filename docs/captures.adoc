@@ -708,13 +708,14 @@ Multiple assertions about the same action have separate rows.
 |===
 
 `spec_step_work` joins through `step_id`, and holds `op` and `count` for
-each native counter that moved. The `spec_step_spans` table joins the same
-way. It gives each phase's duration in `duration_ns` for `engine`,
-`apply` and `layout`. These durations describe main-thread work. The
-`spec_steps` query displays GDI and USER handle counts as zero on macOS.
-All three tables use the same dropped-step count in
-`measurement_status`. A dropped measurement loses the action row,
-counters and timings together.
+each native counter that moved. It leaves out `analysis-wake` and
+`text-draw`, which can fall inside a step in one run and after it in
+another. The `spec_step_spans` table joins the same way. It gives each
+phase's duration in `duration_ns` for `engine`, `apply` and `layout`.
+These durations describe main-thread work. The `spec_steps` query
+displays GDI and USER handle counts as zero on macOS. All three tables
+use the same dropped-step count in `measurement_status`. A dropped
+measurement loses the action row, counters and timings together.
 
 The capture includes the spec's literal action and expectation text.
 The test name is limited to 128 UTF-8 bytes. The path, action and

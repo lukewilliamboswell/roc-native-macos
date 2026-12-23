@@ -124,7 +124,7 @@ package final class Observe: Sendable {
             specEngineNs - start.engine, specApplyNs - start.apply, specLayoutNs - start.layout,
         ], [ObserveRecord.message(file), ObserveRecord.label(test), ObserveRecord.message(text),
             ObserveRecord.message(expectation)])
-        for op in WorkOp.allCases where work[op] > 0 {
+        for op in WorkOp.allCases where work[op] > 0 && !WorkBudget.ofNoUpdate.contains(op) {
             Wire.putI64(&row.bytes, Int64(op.rawValue))
             Wire.putI64(&row.bytes, work[op])
         }

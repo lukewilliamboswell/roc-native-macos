@@ -156,6 +156,28 @@ enum WindowOwnershipModelTests {
             }
             try check(service.wakes >= 3, "The turns never asked the service for its work.")
         },
+        Case("WindowOwnershipModelTests.stepLeavesOutWorkOfNoUpdate") {
+            let path = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+                .appendingPathComponent(UUID().uuidString + ".db").path
+            let recording = try Observe(options: .init(lossless: true, destination: path), onFailure: { print($0) }, onLimit: {})
+            defer {
+                recording.writer.stop()
+                try? FileManager.default.removeItem(atPath: path)
+            }
+            var work = WorkCounters()
+            for op in WorkOp.allCases { work[op] = 1 }
+            recording.recordSpecStep(from: recording.beginSpecStep(), file: "a.scm", test: "a", line: 1, column: 1,
+                                     text: "(click)", expectation: "(expect-growth constant)", work: work)
+            try check(recording.writer.stop() == .complete, "Could not finish the capture.")
+            let db = try SqliteLibrary(path: path, flags: SqliteLibrary.reader)
+            for (sql, expected) in [
+                ("SELECT COUNT(*) FROM spec_step_work WHERE op IN ('analysis-wake', 'text-draw')", 0),
+                ("SELECT COUNT(*) FROM spec_step_work", WorkOp.allCases.count - 2),
+            ] {
+                let row = try db.prepare(sql)
+                try check(try row.step() && row.integer(0) == Int64(expected), "Expected \(expected) from \(sql).")
+            }
+        },
         Case("WindowOwnershipModelTests.documentRoutingAndLayout") {
             try AlertTests.withHost { host in
                 host.apply(twoDocuments())
