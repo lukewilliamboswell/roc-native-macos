@@ -12,11 +12,11 @@
 // the app's text makes the compiler count the app's lines from 1, so an
 // error names the line the app wrote.
 //
-// Compiling runs off the main thread (Metal's own completion queue) and its
-// result comes back to the main thread; until then the surface keeps
-// drawing with its last good stage, or none. A spec waits for it, so a spec
+// Compiling runs off the main thread (`MetalSetup.queue`) and its result
+// comes back to the main thread; until then the surface keeps drawing with
+// its last good stage, or none. A spec's next step waits for it, so a spec
 // draws the same frames everywhere. Programs are cached by their whole
-// source (header, params and the app's text) while the renderer lives.
+// source (header, params and the app's text) while a surface draws with Metal.
 // Nothing here calls the engine: a surface reports its status through its
 // `shader` event, which the host delivers after the frame, on the main run
 // loop (docs/architecture-media.adoc, "Surface shaders").
@@ -93,9 +93,7 @@ enum ShaderOutcome: Sendable {
     case pending(ShaderCompile)
 }
 
-/// One compile. A person's runs on Metal's own queue, and its outcome
-/// arrives on the main thread; a spec's compiles at once, on the main
-/// thread, so a spec draws the same frames everywhere.
+/// One compile, off the main thread. Its outcome arrives on it.
 @MainActor
 final class ShaderCompile {
     /// The outcome, once there is one (main thread).
@@ -103,31 +101,24 @@ final class ShaderCompile {
     /// Called on the main thread once it is done.
     var finished: [() -> Void] = []
 
-    init(_ stage: ShaderStage, source: String, params: [String], renderer: MetalRenderer, now: Bool) {
+    init(_ stage: ShaderStage, source: String, params: [String], renderer: MetalRenderer) {
         let program = ShaderSource.program(stage, source, params: params)
         let lines = ShaderSource.appLines(source)
         let device = renderer.device
         let vertex = renderer.fullVertex
-        if now {
+        MetalSetup.shared.compile({
             do {
-                outcome = ShaderCompile.link(try device.makeLibrary(source: program, options: nil), stage, params, device: device, vertex: vertex)
+                return ShaderCompile.link(try device.makeLibrary(source: program, options: nil), stage, params, device: device, vertex: vertex)
             } catch {
-                outcome = .failed(ShaderSource.errors(stage, error.localizedDescription, appLines: lines))
+                return ShaderOutcome.failed(ShaderSource.errors(stage, error.localizedDescription, appLines: lines))
             }
-            return
-        }
-        device.makeLibrary(source: program, options: nil) { @Sendable [weak self] library, error in
-            // Metal's queue: make the pipeline here too, then hand it over.
-            let made = library.map { ShaderCompile.link($0, stage, params, device: device, vertex: vertex) }
-                ?? .failed(ShaderSource.errors(stage, error.map { $0.localizedDescription } ?? "it did not compile", appLines: lines))
-            MainActorHop.post { [weak self] in
-                guard let self else { return }
-                self.outcome = made
-                let calls = self.finished
-                self.finished = []
-                for call in calls { call() }
-            }
-        }
+        }, done: { [weak self] made in
+            guard let self else { return }
+            self.outcome = made
+            let calls = self.finished
+            self.finished = []
+            for call in calls { call() }
+        })
     }
 
     /// A compiled library's stage as a pipeline.
@@ -455,7 +446,23 @@ struct ShaderRequest {
     }
 }
 
-extension MetalRenderer {
+/// Each shader stage's program by its whole source.
+@MainActor
+final class ShaderPrograms {
+    /// The programs, kept while a surface holds them.
+    private static weak var live: ShaderPrograms?
+    private let renderer: MetalRenderer
+    private var programs: [String: ShaderOutcome] = [:]
+
+    static func acquire(_ renderer: MetalRenderer) -> ShaderPrograms {
+        if let live, live.renderer === renderer { return live }
+        let made = ShaderPrograms(renderer)
+        live = made
+        return made
+    }
+
+    private init(_ renderer: MetalRenderer) { self.renderer = renderer }
+
     /// A stage's program for `source` and `params`: ready, failed, or
     /// compiling (call again when it finishes).
     func program(_ stage: ShaderStage, _ source: String, params: [String]) -> ShaderOutcome {
@@ -470,11 +477,7 @@ extension MetalRenderer {
             }
             return known
         }
-        let compile = ShaderCompile(stage, source: source, params: params, renderer: self, now: Settings.current.frames == .manual)
-        if let done = compile.outcome {
-            programs[key] = done
-            return done
-        }
+        let compile = ShaderCompile(stage, source: source, params: params, renderer: renderer)
         programs[key] = .pending(compile)
         return .pending(compile)
     }

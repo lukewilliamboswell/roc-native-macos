@@ -423,6 +423,11 @@ A spec with `(renderer metal)` no longer waits for the Mac's screen, which
 could take a second for a frame while it was locked. Its frames go to an image,
 so `presented_ns` is NULL for each `(frame)` step.
 A display-paced surface draws again after its display was away.
+An app no longer waits for Metal when its first display-paced surface opens.
+The surface draws with Core Graphics until Metal is ready. With a shader it shows
+its background until the shader has compiled. A compiled shader is kept while any
+surface draws with Metal. If Metal can't be set up, the surfaces stay with Core
+Graphics and `on_shader` hears `Fallback`.
 
 New: `Ui.tooltip`, `Ui.link`, and the `Help` bezel.
 

@@ -224,7 +224,7 @@ extension Host {
                     break
                 case .failed(let reason, _):
                     fatal("spec input: \(reason)")
-                case .wait, .awaitWork, .handedOver, .skipped:
+                case .wait, .awaitWork, .handedOver, .later, .skipped:
                     fatal("spec input: setup \(line.verb) returned a step-only result")
                 }
             }
@@ -258,8 +258,13 @@ extension Host {
                         steps.capturedWorkStart = Observe.current?.beginSpecStep()
                     }
                 }
-                switch host.perform(line) {
-                case .next: break
+                var performed = host.perform(line)
+                while case .later(let work) = performed {
+                    performed = await work()
+                    guard !Task.isCancelled else { return }
+                }
+                switch performed {
+                case .next, .later: break
                 case .wait(let ms):
                     do { try await ContinuousClock().sleep(for: .seconds(ms / 1000)) }
                     catch { return }
@@ -357,7 +362,7 @@ extension Host {
                 window.contentView?.layoutSubtreeIfNeeded()
                 if window.isVisible, window.viewsNeedDisplay { window.displayIfNeeded() }
             }
-            if host.pending.posted == 0, host.canTurn() { return host }
+            if host.pending.posted == 0, FrameClock.shared.isSettled, host.canTurn() { return host }
         }
         return nil
     }
@@ -387,6 +392,8 @@ extension Host {
         case wait(Double)
         case awaitWork
         case handedOver
+        /// Known when this has run, which does not hold the main thread.
+        case later(@MainActor () async -> Performed)
         case skipped(String)
         case failed(String, Located?)
     }

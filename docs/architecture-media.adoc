@@ -178,11 +178,28 @@ A Metal surface adds one `CAMetalLayer` over its view's layer. It is a
 plain layer rather than an `MTKView`, because the frame clock already paces
 it, and so it costs one QuartzCore class in the linker catalog. Its textures
 and the layer are released when the surface stops ticking: when it is
-removed or hidden, or when its pacing becomes `OnDemand`. The device, queue
-and pipeline states are shared while any surface renders with Metal, and
-released with the last one. The shaders are Metal source in that file,
-compiled when the first surface needs them (`makeLibrary(source:options:)`),
-so the host build has no Metal step.
+removed or hidden, or when its pacing becomes `OnDemand`. The shaders are
+Metal source in that file, compiled at run time
+(`makeLibrary(source:options:)`), so the host build has no Metal step.
+
+*The first half second.* Finding the device and compiling the shaders can take
+half a second, most of it spent waiting for macOS. `MetalSetup` does it once
+for the process, on a queue of its own. It starts when the first surface with
+`display` pacing is in a window, unless Core Graphics is the chosen renderer,
+as it is in a spec by default.
+Surfaces without a shader draw with Core Graphics until it ends, and change to
+Metal between two frames, with the same picture. The trail goes on: the last
+Core Graphics frame is the first image that Metal fades. The view keeps that
+frame until a Metal frame has been on its screen. A surface with a shader shows only its background until
+its shader has compiled, because its scene without the shader can look like
+something else. Its first frame is then its own picture, and `on_shader`
+hears nothing before. If the Mac has no device, or the setup
+fails, the surfaces stay with Core Graphics. Those with a shader report
+`fallback` and draw their scenes without it. A failure
+is also one sentence on standard error. The renderer then stays for the
+process's life. Only a spec's `(renderer …)`, `(require-metal)` and
+`(bench-surfaces …)` steps wait for the setup, without holding the main
+thread. The capture has it as the span `metal-setup`.
 
 The frame clock also says where finished frames go (`FrameScreen`). At the
 display's pace that is the layer's next drawable. With a stepped clock it is
@@ -321,18 +338,18 @@ Deferred:
 `float` a param in the app's order, `#line 1 "warp"` (or `"composite"`),
 the app's text, `#line 1 "roc-entry"`, and `roc_stage`, a fragment function
 that fills a `Frame`, calls the app's function and holds its result to a
-premultiplied colour. It is compiled with
-`makeLibrary(source:options:completionHandler:)`, so off the main thread,
-and linked into a pipeline with the renderer's `roc_full_vertex` (a
-four-vertex strip, compiled with the other shaders) on Metal's queue; the
-outcome is handed to the main thread. A spec compiles at once, on the main
-thread, so its frames do not depend on timing. Programs are cached in the
-renderer by stage, params and source while it lives, failures included. A
+premultiplied colour. It is compiled off the
+main thread, on the queue of `MetalSetup`, and linked there into a pipeline
+with the renderer's `roc_full_vertex` (a four-vertex strip). The outcome is
+handed to the main thread. A spec's next step waits for it, so its frames do
+not depend on timing. The surfaces that draw with Metal share their programs
+by stage, params and source, failures included, until the last one stops. A
 compile error's `FILE:LINE:COL: error: MESSAGE` lines name the app's line
 when `FILE` is the stage and its line is within the app's text; anything
 else is line 0. A stage that fails keeps its last good program; a param
 problem (more than 16, a bad or repeated name) and a source over 64 KiB
-fail the stage without compiling.
+fail the stage without compiling. The capture has each compile as the span
+`shader-compile`.
 
 *Inputs.* Each frame binds, to the fragment stage:
 
@@ -354,8 +371,8 @@ calls the engine.
 *Status.* After the attributes change (once per turn, or at the next frame)
 and whenever the renderer changes, the surface works out its status:
 `fallback` without Metal, `running` when every stage asked for has a
-program, `failed` with the errors otherwise, and nothing new while a
-compile is pending or a display-paced surface is off the clock. A change is
+program, `failed` with the errors otherwise, and nothing new while the
+setup or a compile is pending or a display-paced surface is off the clock. A change is
 sent as the `shader` event on the next pass of the main run loop
 (`DispatchQueue.main.async`), never from inside a turn or a frame.
 

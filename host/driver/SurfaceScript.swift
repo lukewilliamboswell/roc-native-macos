@@ -50,25 +50,26 @@ extension Host {
             guard let chosen = SurfaceRenderer.named(f.first ?? "") else { return .failed("renderer is metal, cg or auto, not \(f.first ?? "")", nil) }
             SurfaceRenderer.choice = chosen
             for s in allSurfaces() { s.updateRenderer() }
+            if chosen != .cg { return .later { await Host.metalReady() } }
         case "require-metal":
             // The rest of the spec needs a GPU: without one (or with
             // `ROC_SURFACE_RENDERER=cg`, to check this) the run ends here,
             // and the tool judges nothing after it.
             let forced = Settings.current.surfaceRenderer == "cg"
-            guard MetalRenderer.device != nil, !forced else {
-                return .skipped(forced ? "ROC_SURFACE_RENDERER=cg" : "no Metal device")
+            if forced { return .skipped("ROC_SURFACE_RENDERER=cg") }
+            return .later {
+                let ready = await Host.metalReady()
+                guard case .next = ready else { return ready }
+                return MetalSetup.shared.renderer == nil ? .skipped("no Metal device") : .next
             }
         case "bench-surfaces":
             // N frames of a trail at three sizes with each renderer,
             // reported on standard error and never judged.
             let n = Int(f.first ?? "") ?? 100
-            DrawingSurface.bench(frames: n) { say($0) }
-            // And each surface running shaders, its own frame, GPU time alone.
-            for s in allSurfaces() {
-                for (w, h) in [(1600, 1000), (2560, 1664), (2880, 1800)] {
-                    guard let (mean, most) = s.benchShaders(frames: n, width: w, height: h) else { continue }
-                    say("bench shaders \"\(s.label)\" \(w)x\(h) px: gpu \(SpecSteps.decimal(mean, 2)) ms mean, \(SpecSteps.decimal(most, 2)) ms most a frame")
-                }
+            return .later { [self] in
+                let ready = await Host.metalReady()
+                if case .next = ready { benchSurfaces(n) }
+                return ready
             }
         case "probe":
             // The colour a surface shows at a point, from its top-left, in
@@ -91,6 +92,23 @@ extension Host {
             return nil
         }
         return .next
+    }
+
+    /// Wait for the setup of Metal, which a Mac without a device ends too.
+    private static func metalReady() async -> Performed {
+        await MetalSetup.shared.done()
+        return MetalSetup.shared.failure.map { .failed("Metal could not be set up: \($0)", nil) } ?? .next
+    }
+
+    private func benchSurfaces(_ n: Int) {
+        DrawingSurface.bench(frames: n) { say($0) }
+        // And each surface running shaders, its own frame, GPU time alone.
+        for s in allSurfaces() {
+            for (w, h) in [(1600, 1000), (2560, 1664), (2880, 1800)] {
+                guard let (mean, most) = s.benchShaders(frames: n, width: w, height: h) else { continue }
+                say("bench shaders \"\(s.label)\" \(w)x\(h) px: gpu \(SpecSteps.decimal(mean, 2)) ms mean, \(SpecSteps.decimal(most, 2)) ms most a frame")
+            }
+        }
     }
 
     /// A source's change redraws the on-demand surfaces that read it.

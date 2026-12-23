@@ -535,6 +535,7 @@ package final class DrawingSurface: NSView {
     private var shaderFrames: UInt32 = 0
     private var reported: String?
     private var shadersDirty = false
+    private var awaitsSetup = false
     /// Reports the shader status (`none`, `running`, `fallback`, or
     /// `failed` and an error a line) as the `shader` event's payload.
     package var onShaderStatus: ((String) -> Void)?
@@ -722,7 +723,14 @@ package final class DrawingSurface: NSView {
 
     private func drawFrame(_ timing: SurfaceFrameTiming, observed: FrameRecords.Draw?) {
         produce(timing, observed: observed)
-        needsDisplay = true
+        if frames > 0 { needsDisplay = true }
+    }
+
+    /// A surface with a shader starts with its own picture. Until Metal and
+    /// the shader are ready it shows its background, because the scene
+    /// without the shader can look like something else.
+    private var awaitsShader: Bool {
+        frames == 0 && displayPaced && SurfaceRenderer.mayUseMetal && shaderWord == "pending"
     }
 
     /// The new frame, if one is due. A surface on the frame clock draws
@@ -747,12 +755,14 @@ package final class DrawingSurface: NSView {
     /// Draw one logical frame for this clock sample.
     private func produce(_ timing: SurfaceFrameTiming, observed: FrameRecords.Draw? = nil) {
         settleShaders()
+        guard !awaitsShader else { return }
         let time = timing.time
         let steps = DrawingSurface.resolve(marks, at: time)
         if let metal {
             // A frame the GPU is too far behind for is skipped; the next
             // covers its time.
             guard render(steps, with: metal, timing: timing, observed: observed) else { return }
+            releaseHistory()
             snapshotIfDue(at: time)
         } else {
             if timing.link != nil { _ = AVTiming.shared.frame(timing, metal: false) }
@@ -967,9 +977,9 @@ package final class DrawingSurface: NSView {
         }
         guard let metal else {
             // Core Graphics: the marks and the trail alone. A display-paced
-            // surface that would draw with Metal but is off the clock
-            // (hidden, or not yet in a window) says nothing new.
-            if !displayPaced || ticking || !SurfaceRenderer.usesMetal { report("fallback") }
+            // surface that will draw with Metal, but is hidden, not yet in
+            // a window or ahead of the setup, says nothing new.
+            if !displayPaced || !SurfaceRenderer.mayUseMetal { report("fallback") }
             return
         }
         var pending = false
@@ -984,7 +994,7 @@ package final class DrawingSurface: NSView {
                 shaderErrors[stage] = [ShaderError(stage: stage, line: 0, column: 0, message: problem)]
                 continue
             }
-            switch metal.renderer.program(stage, source, params: shaders.names) {
+            switch metal.programs.program(stage, source, params: shaders.names) {
             case let .ready(program):
                 set(stage, program)
                 shaderErrors[stage] = nil
@@ -992,7 +1002,6 @@ package final class DrawingSurface: NSView {
                 // The last good program keeps drawing.
                 shaderErrors[stage] = errors
             case let .pending(compile):
-                // A spec's compiles are never pending.
                 pending = true
                 compile.finished.append { [weak self] in self?.updateShaders() }
             }
@@ -1054,19 +1063,44 @@ package final class DrawingSurface: NSView {
         metal?.layout(width: Double(bounds.width), height: Double(bounds.height), scale: drawingScale)
     }
 
+    /// Start the setup of Metal, and change to it when it is done.
+    private func prepareMetal() {
+        let setup = MetalSetup.shared
+        setup.start()
+        guard setup.isMaking, !awaitsSetup else { return }
+        awaitsSetup = true
+        setup.whenFinished { [weak self] in
+            guard let self else { return }
+            awaitsSetup = false
+            if window != nil { updateRenderer() }
+        }
+    }
+
     /// Draw with Metal while display-paced, on the frame clock and Metal is
     /// chosen and there; with Core Graphics otherwise.
     package func updateRenderer() {
-        let wants = ticking && SurfaceRenderer.usesMetal
+        if displayPaced, window != nil, SurfaceRenderer.mayUseMetal { prepareMetal() }
+        let wants = ticking && SurfaceRenderer.mayUseMetal
         if wants, metal == nil {
+            guard let renderer = MetalSetup.shared.renderer, let layer else {
+                updateShaders()
+                return
+            }
             #if HOST_TEST
-            metal = MetalSurface.make(over: layer, makeLayer: DrawingSurface.makeLayerForTest ?? { CAMetalLayer() })
+            let made = MetalSurface(renderer, over: layer, makeLayer: DrawingSurface.makeLayerForTest ?? { CAMetalLayer() })
             #else
-            metal = MetalSurface.make(over: layer)
+            let made = MetalSurface(renderer, over: layer)
             #endif
-            metal?.onShaderFault = { [weak self] why in self?.shaderFault(why) }
-            releaseHistory()
+            made.onShaderFault = { [weak self] why in self?.shaderFault(why) }
+            made.onFirstShown = { [weak self] in self?.needsDisplay = true }
+            metal = made
             layoutMetal()
+            if trail != nil, bitmaps.count == 2, case .some = current {
+                // The trail goes on from the last frame, which is in the
+                // bitmap that the next one would not have drawn into.
+                made.target?.inherit(bitmaps[1 - next], width: historySize.width, height: historySize.height,
+                                      points: CGSize(width: Double(historySize.width) / historyScale, height: Double(historySize.height) / historyScale))
+            }
             needsDisplay = true
         } else if !wants, let old = metal {
             old.remove(mayWait: host?.isRetired == false)
@@ -1077,7 +1111,7 @@ package final class DrawingSurface: NSView {
     }
 
     /// Which renderer draws this surface.
-    var rendererName: String { metal == nil ? "core graphics" : "metal (\(MetalRenderer.device?.name ?? ""))" }
+    var rendererName: String { metal == nil ? "core graphics" : "metal (\(metal?.renderer.device.name ?? ""))" }
 
     package override func layout() {
         super.layout()
@@ -1098,10 +1132,7 @@ package final class DrawingSurface: NSView {
     /// Supply the latest frame when AppKit draws this view into a spec PNG.
     /// A surface before its first frame has no image to draw.
     private func withLayerFrame(_ use: (CGImage) -> Void) -> Bool {
-        if let metal {
-            guard let target = metal.target, target.hasHistory else { return true }
-            return target.withFrameImage(use)
-        }
+        if let target = metal?.target, target.hasHistory { return target.withFrameImage(use) }
         if trail != nil {
             produceIfDue()
             if let current { use(current) }
@@ -1133,13 +1164,14 @@ package final class DrawingSurface: NSView {
     }
 
     /// With a trail the layer shows the latest history bitmap; without one,
-    /// `draw(_:)` draws the frame at the backing scale.
-    package override var wantsUpdateLayer: Bool { !capturing && (trail != nil || metal != nil) }
+    /// `draw(_:)` draws the frame at the backing scale. It also draws the
+    /// background of a surface that has no frame yet.
+    package override var wantsUpdateLayer: Bool { !capturing && !awaitsShader && (trail != nil || metal != nil) }
 
     package override func updateLayer() {
-        if metal != nil {
+        if let metal {
             // The Metal layer above shows the frame.
-            layer?.contents = nil
+            if metal.hasShown { layer?.contents = nil }
             return
         }
         produceIfDue()
@@ -1311,7 +1343,7 @@ package final class DrawingSurface: NSView {
         // overlay's `_CFObject` conformance, which the catalog does not own.
         var hasImage = false
         if case .some = current { hasImage = true }
-        let held = metal.map { $0.target?.hasHistory ?? false } ?? hasImage
+        let held = hasImage || metal?.target?.hasHistory == true
         let history = trail == nil ? "" : " :trail \(held ? "held" : "empty")"
         let shading = shaderWord.map { " :shader \($0)" } ?? ""
         let top = topOffset.map { " :top-offset \(Int($0.rounded()))" } ?? ""
@@ -1417,12 +1449,17 @@ package final class FrameClock {
         for s in ticking { s.tick(at: manualTime, manualUsesUptime: manualUsesUptime) }
     }
 
-    /// Wait, without holding the main thread, until the frames of the last
-    /// step have arrived. The next step then finds every surface ready, and
-    /// none skips a frame.
+    /// Wait, without holding the main thread, until the shaders are compiled
+    /// and the frames of the last step have arrived. The next step then finds
+    /// every surface ready, and none skips a frame.
     package func settled() async {
+        await MetalSetup.shared.settled()
         guard manual else { return }
         for s in ticking { await s.framesSettled() }
+    }
+
+    package var isSettled: Bool {
+        MetalSetup.shared.isSettled && (!manual || ticking.allSatisfy { $0.metal?.isSettled != false })
     }
 
     /// Frames from the display from here on (`clock:display`), or from

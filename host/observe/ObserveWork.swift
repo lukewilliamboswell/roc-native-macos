@@ -85,6 +85,24 @@ package struct ObservedEffect: Sendable {
     }
 }
 
+extension Observe {
+    /// Work of the host's own away from the main thread, which no request
+    /// asked for.
+    package enum HostSpan: String, Sendable {
+        case metalSetup = "metal-setup"
+        case shaderCompile = "shader-compile"
+    }
+
+    package func measure<T>(_ span: HostSpan, _ work: () throws -> T) rethrows -> T {
+        let start = now()
+        defer {
+            let row = ObserveRecord([Observe.threadID(), start, nextID(), 0, now()], [span.rawValue])
+            writer.record(.spans, row.bytes)
+        }
+        return try work()
+    }
+}
+
 extension ObserveTick {
     /// Record a pass even when the dirty check chose the cheap path.
     @discardableResult

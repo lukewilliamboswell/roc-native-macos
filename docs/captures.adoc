@@ -796,8 +796,11 @@ a call that was not made, or had not ended when the page retired.
 
 `spans` measures work away from the main thread. `span` is `effect-job`
 for a file operation or HTTP transfer, including work that finishes after
-cancellation, and `roc-work` for one guarded call. A worker job can make
-several such calls. `arg` gives the effect ID. `thread_id`, `start_ns` and `end_ns` give
+cancellation, `roc-work` for one guarded call, `metal-setup` for making the
+renderer of drawing surfaces, and `shader-compile` for one stage of an app's
+shader. A worker job can make
+several such calls. `arg` gives the effect ID, or 0 for `metal-setup` and
+`shader-compile`, which no effect asked for. `thread_id`, `start_ns` and `end_ns` give
 the reporting thread and time interval.
 
 [#capture-allocations]

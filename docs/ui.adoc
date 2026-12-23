@@ -692,9 +692,17 @@ most 32 bytes; there are at most 16, and a source of a stage is at most
 64 KiB.
 
 *Compiling and errors.* A source compiles the first time a surface draws
-with it, off the main thread, and the result is kept for the app's life,
-keyed by the whole source, so switching back is immediate. Until it is
-ready the surface keeps drawing its last good stage, or none. `on_shader`
+with it, off the main thread. The result is kept, keyed by the whole source,
+while any surface draws with Metal, so switching back is immediate. When the
+last one is hidden or removed, the results go too, and the next surface
+compiles its sources again. Until it is
+ready the surface keeps drawing its last good stage, or none. A surface that
+has drawn nothing yet shows its background until then, so that it starts with
+its own picture. The first time on a Mac, that can take half a second. If
+the Mac has a GPU but Metal can't be set up, one sentence on standard error
+says why. Every surface then draws with Core Graphics until the app quits, and
+`on_shader` hears `Fallback`.
+`on_shader`
 hears what the stages are doing, each time it changes:
 
 [source,roc]

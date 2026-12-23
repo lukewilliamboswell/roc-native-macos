@@ -1,5 +1,6 @@
 import AppKit
 import EngineStub
+import Synchronization
 @testable import HostCore
 @testable import HostDrawing
 @testable import HostTestSupport
@@ -562,16 +563,77 @@ enum WindowFrameModelTests {
         try run(host, window, app)
     }
 
+    /// A setup of Metal that ends only when the test lets it.
+    private final class HeldSetup: Sendable {
+        private let gate = DispatchSemaphore(value: 0)
+        private let count = Atomic(0)
+        var runs: Int { count.load(ordering: .sequentiallyConsistent) }
+
+        func release() { gate.signal() }
+        func wait() {
+            count.wrappingAdd(1, ordering: .sequentiallyConsistent)
+            gate.wait()
+        }
+    }
+
+    private static func hasContents(_ surface: DrawingSurface) -> Bool {
+        if case .some = surface.layer?.contents { return true }
+        return false
+    }
+
+    /// Two surfaces with a trail on a stepped clock, the second with a
+    /// shader, in a window, and a setup of Metal that waits. The setup stays installed
+    /// when the test gives its own hold.
+    private static func withHeldSetup(_ make: @escaping @Sendable () throws -> MetalRenderer?, held given: HeldSetup? = nil,
+                                      _ run: (Host, [DrawingSurface], HeldSetup) throws -> Void) throws {
+        let held = given ?? HeldSetup()
+        let setup = MetalSetup.shared, renderer = SurfaceRenderer.choice, clock = FrameClock.shared, manual = clock.manual
+        MetalSetup.installForTest(MetalSetup {
+            held.wait()
+            return try make()
+        })
+        SurfaceRenderer.choice = .metal
+        clock.use(manual: true)
+        defer {
+            clock.use(manual: manual)
+            SurfaceRenderer.choice = renderer
+            if given == nil {
+                held.release()
+                MetalSetup.installForTest(setup)
+            }
+        }
+        try withPresentationHost { host, _, _ in
+            var batch = [UInt8(0)] + element("ui-window", 1, 0) + element("ui-vstack", 4, 1)
+            for id: UInt32 in [2, 3] {
+                batch += element("ui-surface", id, 4) + attr("width", "fixed:40", id) + attr("height", "fixed:30", id)
+                batch += attr("scene", "fill adaptive:ff0000:ff0000 rect 20 20 10 10", id) + attr("trail", "trail 100 1 0 0 0", id)
+                batch += attr("pacing", "display", id)
+            }
+            batch += attr("shader-composite", "float4 composite(Frame f, Params p) { return sample(f, f.uv); }", 3)
+            host.apply(batch)
+            host.primaryWindow.shown()
+            host.primaryWindow.window.contentView?.layoutSubtreeIfNeeded()
+            let surfaces = try [2, 3].map { try require(host.node($0).view as? DrawingSurface, "Missing surface \($0).") }
+            try check(surfaces.allSatisfy(\.ticking), "The surfaces are not on the clock.")
+            try check(surfaces.allSatisfy { $0.bounds.size == NSSize(width: 40, height: 30) }, "The surfaces have the sizes \(surfaces.map(\.bounds.size)).")
+            try run(host, surfaces, held)
+        }
+    }
+
+    private static func listen(_ name: String, handler: UInt32, on node: UInt32) -> [UInt8] {
+        var command: [UInt8] = [11]
+        Wire.putU32(&command, node)
+        Wire.putU32(&command, handler)
+        Wire.putStr(&command, name)
+        command.append(0)
+        Wire.putU32(&command, 0)
+        return command
+    }
+
     private static func mountWindow(_ host: Host, startupSize: String = "fit", startupState: String = "normal",
                                     child: String = "ui-vstack") {
-        var listen: [UInt8] = [11]
-        Wire.putU32(&listen, 1)
-        Wire.putU32(&listen, 7)
-        Wire.putStr(&listen, "window-state")
-        listen.append(0)
-        Wire.putU32(&listen, 0)
         var batch = [UInt8(0)] + element("ui-window", 1, 0) + attr("startup-size", startupSize, 1)
-        batch += attr("startup-state", startupState, 1) + listen + element(child, 2, 1)
+        batch += attr("startup-state", startupState, 1) + listen("window-state", handler: 7, on: 1) + element(child, 2, 1)
         batch += attr("width", "fixed:320", 2) + attr("height", "fixed:240", 2)
         host.apply(batch)
     }
@@ -1052,10 +1114,8 @@ enum WindowFrameModelTests {
                 let surface = try require(host.node(2).view as? DrawingSurface, "Missing native drawing surface.")
                 surface.setFrameSize(NSSize(width: 40, height: 30))
                 host.primaryWindow.shown()
-                guard surface.metal != nil else {
-                    try check(MetalRenderer.device == nil, "The visible surface did not choose Metal.")
-                    return
-                }
+                guard try SurfaceMetalTests.readyRenderer() != nil else { return }
+                try check(surface.metal != nil, "The visible surface did not choose Metal.")
                 // The display's own ticks may come between the test's.
                 @MainActor func sendFrame(_ time: Double) throws {
                     try MainLoop.wait {
@@ -1099,6 +1159,130 @@ enum WindowFrameModelTests {
                 defer { clock.use(manual: false) }
                 try check(surface.metal?.awaiting == 0, "The stepped clock waits for a frame of the display.")
             }
+        },
+        Case("WindowFrameModelTests.surfacesDrawWhileMetalIsSetUp") {
+            guard let renderer = try SurfaceMetalTests.readyRenderer() else { return }
+            try withHeldSetup({ renderer }) { host, surfaces, held in
+                // The trail of a figure that is no longer in the scene.
+                for surface in surfaces { surface.tick(at: 1) }
+                for (id, _) in surfaces.enumerated() { host.apply([0] + attr("scene", "fill adaptive:0000ff:0000ff rect 0 0 10 10", UInt32(id + 2))) }
+                for surface in surfaces { surface.tick(at: 1.1) }
+                try check(surfaces.allSatisfy { $0.metal == nil } && surfaces[0].frames == 2, "The surface did not draw while Metal was set up.")
+                try check(surfaces[1].frames == 0 && surfaces[1].shaderWord == "pending", "The surface drew before its shader was ready.")
+                try check(!surfaces[1].wantsUpdateLayer, "The surface does not show its background.")
+                let points = [(5.0, 5.0), (25.0, 25.0), (29.0, 21.0), (38.0, 5.0)]
+                let before = points.map { surfaces[0].probe($0.0, $0.1) }
+                try check(before[1][3] > 20 && before[1][3] < 80, "The picture has no trail to hand over: \(before).")
+                surfaces[0].updateLayer()
+                try check(hasContents(surfaces[0]), "The view does not show what Core Graphics drew.")
+                held.release()
+                try MainLoop.wait { surfaces.allSatisfy { $0.metal != nil } }
+                surfaces[0].updateLayer()
+                try check(hasContents(surfaces[0]), "The view dropped its picture before Metal had one.")
+                try check(held.runs == 1, "Two surfaces set Metal up \(held.runs) times.")
+                try check(MetalSetup.shared.renderer === surfaces[1].metal?.renderer, "The surfaces do not share the renderer.")
+                surfaces[0].tick(at: 1.1)
+                try check(surfaces[0].frames == 3, "The surface did not draw with Metal.")
+                let after = points.map { surfaces[0].probe($0.0, $0.1) }
+                let unlike = zip(before, after).contains { zip($0, $1).contains { abs($0 - $1) > 2 } }
+                try check(!unlike, "The picture changed with the renderer, from \(before) to \(after).")
+                try MainLoop.wait { surfaces[0].metal?.hasShown == true }
+                surfaces[0].updateLayer()
+                try check(!hasContents(surfaces[0]), "The view kept the old picture under Metal's.")
+                try MainLoop.wait { surfaces[1].shaderWord == "running" }
+                surfaces[1].tick(at: 1.2)
+                try check(surfaces[1].frames == 1, "The surface did not draw with its shader.")
+            }
+        },
+        // The setup ends only when the test lets it, so nothing here can wait for it.
+        Case("WindowFrameModelTests.theAppRunsWhileMetalIsSetUp") {
+            guard let renderer = try SurfaceMetalTests.readyRenderer() else { return }
+            try withHeldSetup({ renderer }) { host, surfaces, held in
+                host.apply([0] + listen("shader", handler: 7, on: 3) + listen("hover", handler: 8, on: 3))
+                let window = host.primaryWindow
+                let middle = surfaces[1].convert(NSPoint(x: 20, y: 15), to: nil)
+                for (round, word) in ["enter", "leave", "enter"].enumerated() {
+                    if word == "enter" { window.pointer(at: middle) } else { window.pointerLeft() }
+                    try check(reportWords.count == round + 1 && reportWords.last == word && reports.last?.handler == 8,
+                              "The surface did not take the pointer while Metal was set up: \(reportWords).")
+                    surfaces[1].tick(at: Double(round + 1))
+                    MainLoop.turn()
+                }
+                try check(MetalSetup.shared.isMaking, "The setup ended before the test let it.")
+                try check(surfaces[1].frames == 0, "The surface drew a frame before its shader was ready.")
+                try check(!reports.contains { $0.handler == 7 }, "The app heard of the shader before its outcome: \(reportWords).")
+                held.release()
+                try MainLoop.wait { reports.contains { $0.handler == 7 } }
+                surfaces[1].tick(at: 4)
+                let heard = reports.filter { $0.handler == 7 }.map { String(decoding: $0.payload, as: UTF8.self) }
+                try check(heard == ["running"], "The app heard \(heard) of the shader.")
+                try check(surfaces[1].frames == 1, "The first frame did not have the shader.")
+            }
+        },
+        Case("WindowFrameModelTests.surfacesDrawWithoutMetal") {
+            for failure in [nil, "the test's fault"] {
+                try withHeldSetup({
+                    if let failure { throw MetalRenderer.Failure(failure) }
+                    return nil
+                }) { _, surfaces, held in
+                    held.release()
+                    try MainLoop.wait { !MetalSetup.shared.isMaking }
+                    try check(MetalSetup.shared.failure == failure, "The setup lost why it failed.")
+                    try check(surfaces[1].shaderWord == "fallback", "The surface did not say that its shader can't run.")
+                    for surface in surfaces { surface.tick(at: 1) }
+                    try check(surfaces.allSatisfy { $0.metal == nil && $0.frames == 1 }, "The surfaces stopped without Metal.")
+                }
+            }
+        },
+        Case("WindowFrameModelTests.aSurfaceGoesWhileItsShaderCompiles") {
+            guard let renderer = try SurfaceMetalTests.readyRenderer() else { return }
+            weak var gone: DrawingSurface?
+            var isSuspended = false
+            defer { if isSuspended { MetalSetup.queue.resume() } }
+            try autoreleasepool {
+                try withHeldSetup({ renderer }) { host, surfaces, held in
+                    let setup = MetalSetup.shared
+                    host.apply([0] + listen("shader", handler: 7, on: 3))
+                    // The setup that runs still ends, and the compile waits.
+                    try MainLoop.wait { held.runs == 1 }
+                    MetalSetup.queue.suspend()
+                    isSuspended = true
+                    held.release()
+                    try MainLoop.wait { surfaces[1].metal != nil }
+                    try check(!setup.isSettled && surfaces[1].shaderWord == "pending", "The shader is not compiling.")
+                    gone = surfaces[1]
+                    var remove = [UInt8(0), 5]
+                    Wire.putU32(&remove, 3)
+                    host.apply(remove)
+                    MetalSetup.queue.resume()
+                    isSuspended = false
+                    try MainLoop.wait { setup.isSettled }
+                    MainLoop.turn()
+                    try check(!reports.contains { $0.handler == 7 }, "A removed surface told the app of its shader: \(reportWords).")
+                    surfaces[0].tick(at: 1)
+                    try check(surfaces[0].frames == 1, "The surface that stayed does not draw.")
+                }
+            }
+            try MainLoop.wait { gone == nil }
+        },
+        Case("WindowFrameModelTests.aSurfaceGoesBeforeMetalIsSetUp") {
+            let held = HeldSetup()
+            let before = MetalSetup.shared
+            defer { MetalSetup.installForTest(before) }
+            weak var gone: DrawingSurface?
+            try autoreleasepool {
+                try withHeldSetup({ nil }, held: held) { host, surfaces, _ in
+                    gone = surfaces[1]
+                    var remove = [UInt8(0), 5]
+                    Wire.putU32(&remove, 3)
+                    host.apply(remove)
+                    try check(surfaces[1].window == nil && !surfaces[1].ticking, "The removed surface is still on the clock.")
+                }
+            }
+            // The page is gone too, and the setup ends after both.
+            held.release()
+            try MainLoop.wait { !MetalSetup.shared.isMaking }
+            try MainLoop.wait { gone == nil }
         },
         Case("WindowFrameModelTests.rejectsFixedFullScreenStartup", fatalMessage: "a FixedSize window cannot open in FullScreen") {
             HostSplitTests.makeHost().apply([0] + element("ui-window", 1, 0)

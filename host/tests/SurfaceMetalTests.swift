@@ -180,6 +180,15 @@ enum SurfaceMetalTests {
         Case("SurfaceMetalTests.keepsThePictureUntilAFreshLayerShows") { try keepsThePictureUntilAFreshLayerShows() },
     ]
 
+    /// The process's renderer when its setup has ended, or nil on a Mac
+    /// without a Metal device.
+    static func readyRenderer() throws -> MetalRenderer? {
+        MetalSetup.shared.start()
+        try MainLoop.wait { !MetalSetup.shared.isMaking }
+        try check(MetalSetup.shared.failure == nil, "The setup of Metal failed: \(MetalSetup.shared.failure ?? "").")
+        return MetalSetup.shared.renderer
+    }
+
     /// Runs nothing on a Mac without a Metal device.
     private static func withSurface(manual: Bool, crowded: Bool = false, _ body: (MetalSurface, HeldLayers) throws -> Void) throws {
         let clock = FrameClock.shared
@@ -189,7 +198,8 @@ enum SurfaceMetalTests {
         let layers = HeldLayers()
         layers.crowded = crowded
         defer { for layer in layers.all { layer.end() } }
-        guard let surface = MetalSurface.make(over: CALayer(), makeLayer: layers.make) else { return }
+        guard let renderer = try readyRenderer() else { return }
+        let surface = MetalSurface(renderer, over: CALayer(), makeLayer: layers.make)
         defer { surface.remove(mayWait: false) }
         surface.layout(width: 40, height: 30, scale: 2)
         try body(surface, layers)

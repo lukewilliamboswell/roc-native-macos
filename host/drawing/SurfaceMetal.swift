@@ -22,10 +22,10 @@
 // next figure. Rendering is 4x multisampled and resolved into the texture.
 //
 // The shaders are source in this file, compiled once with
-// `makeLibrary(source:options:)` when the first surface needs them, so the
-// host build has no Metal step. The pipelines are kept while a surface
-// renders with Metal and released with the last one. Everything here runs
-// on the main thread; a frame never calls the engine.
+// `makeLibrary(source:options:)`, so the host build has no Metal step. The
+// device and its pipelines are made once for the process, on a queue of
+// their own (`MetalSetup`). Until they are there, surfaces draw with Core
+// Graphics. Frames are drawn on the main thread and never call the engine.
 
 import AppKit
 import HostCore
@@ -57,28 +57,153 @@ package enum SurfaceRenderer {
         return nil
     }
 
-    /// Whether a display-paced surface draws with Metal now: chosen and a
-    /// device exists. `metal` without a device falls back to Core Graphics.
-    @MainActor static var usesMetal: Bool { choice != .cg && MetalRenderer.device != nil }
+    /// Whether a display-paced surface draws with Metal, now or when its
+    /// setup is done. `metal` without a device falls back to Core Graphics.
+    @MainActor static var mayUseMetal: Bool { choice != .cg && MetalSetup.shared.mayBeReady }
+}
+
+// MARK: - The setup
+
+/// Makes the process's one renderer, away from the main thread: finding the
+/// device and compiling the shaders can take half a second. It starts with
+/// the first display-paced surface in a window that may draw with Metal, and
+/// nobody waits for it but a spec's step that asks for Metal.
+@MainActor
+package final class MetalSetup {
+    private enum State: Sendable {
+        case idle
+        case making
+        case ready(MetalRenderer)
+        /// This Mac has no Metal device.
+        case absent
+        case failed(String)
+    }
+
+    package private(set) static var shared = MetalSetup { try MetalRenderer.make() }
+    /// The setup, and then each shader of the app.
+    nonisolated static let queue = DispatchQueue(label: "roc-native-macos.metal", qos: .userInitiated, attributes: .concurrent)
+
+    private let make: @Sendable () throws -> MetalRenderer?
+    private var state = State.idle
+    private var finished: [() -> Void] = []
+    /// The app's shaders that are compiling.
+    private var compiles = 0
+    private var settling: [CheckedContinuation<Void, Never>] = []
+
+    init(_ make: @escaping @Sendable () throws -> MetalRenderer?) { self.make = make }
+
+    #if HOST_TEST
+    static func installForTest(_ setup: MetalSetup) { shared = setup }
+    #endif
+
+    package var renderer: MetalRenderer? {
+        if case .ready(let renderer) = state { return renderer }
+        return nil
+    }
+
+    var isMaking: Bool {
+        if case .making = state { return true }
+        return false
+    }
+
+    var mayBeReady: Bool {
+        switch state {
+        case .idle, .making, .ready: return true
+        case .absent, .failed: return false
+        }
+    }
+
+    /// Why there is no renderer although the Mac has a device.
+    package var failure: String? {
+        if case .failed(let why) = state { return why }
+        return nil
+    }
+
+    package func start() {
+        guard case .idle = state else { return }
+        state = .making
+        let make = make, session = Observe.current
+        MetalSetup.queue.async {
+            let work: () -> State = {
+                do {
+                    guard let renderer = try make() else { return .absent }
+                    return .ready(renderer)
+                } catch {
+                    return .failed(String(describing: error))
+                }
+            }
+            let made: State
+            if let session { made = session.measure(.metalSetup, work) } else { made = work() }
+            MainActorHop.post { [self] in finish(made) }
+        }
+    }
+
+    private func finish(_ made: State) {
+        state = made
+        if let failure { fputs("roc-native-macos: drawing surfaces use Core Graphics, because \(failure)\n", __stderrp) }
+        let calls = finished
+        finished = []
+        for call in calls { call() }
+        resumeSettled()
+    }
+
+    /// Call when the setup that is running has ended.
+    func whenFinished(_ call: @escaping () -> Void) { finished.append(call) }
+
+    /// Run a shader's compile off the main thread, and `done` on it.
+    func compile<Made: Sendable>(_ work: @escaping @Sendable () -> Made, done: @escaping @MainActor @Sendable (Made) -> Void) {
+        compiles += 1
+        let session = Observe.current
+        MetalSetup.queue.async {
+            let made: Made
+            if let session { made = session.measure(.shaderCompile, work) } else { made = work() }
+            MainActorHop.post { [self] in
+                done(made)
+                compiles -= 1
+                resumeSettled()
+            }
+        }
+    }
+
+    /// Nothing that a frame needs is still being made. A setup that no
+    /// surface will draw with does not count.
+    var isSettled: Bool { compiles == 0 && !(isMaking && SurfaceRenderer.choice != .cg) }
+
+    func settled() async {
+        while !isSettled {
+            await withCheckedContinuation { settling.append($0) }
+        }
+    }
+
+    /// The setup has ended. This starts it when no surface has.
+    package func done() async {
+        start()
+        while isMaking {
+            await withCheckedContinuation { settling.append($0) }
+        }
+    }
+
+    private func resumeSettled() {
+        let waiting = settling
+        settling = []
+        for continuation in waiting { continuation.resume() }
+    }
 }
 
 // MARK: - The device and its pipelines
 
-/// The device, its queue and the pipeline states, while any surface renders
-/// with Metal.
-@MainActor
-package final class MetalRenderer {
-    /// The system's default device, looked up once (nil on a Mac or a
-    /// virtual machine without one).
-    package static let device: MTLDevice? = MTLCreateSystemDefaultDevice()
+/// The device, its queue and the pipeline states. Nothing in it changes, and
+/// Metal lets every thread use each of them.
+package final class MetalRenderer: @unchecked Sendable {
+    struct Failure: Error, CustomStringConvertible {
+        let description: String
+        init(_ description: String) { self.description = description }
+    }
 
-    /// The pipelines, kept while a surface holds them.
-    private static weak var live: MetalRenderer?
+    static let samples = 4
+    static let colorFormat = MTLPixelFormat.bgra8Unorm
 
-    nonisolated static let samples = 4
-    nonisolated static let colorFormat = MTLPixelFormat.bgra8Unorm
-
-    let device: MTLDevice
+    package let device: MTLDevice
     let queue: MTLCommandQueue
     /// The previous frame as a textured quad.
     let image: MTLRenderPipelineState
@@ -92,34 +217,28 @@ package final class MetalRenderer {
     let paint: MTLDepthStencilState
     /// The full-surface quad a shader stage draws (SurfaceShaders.swift).
     let fullVertex: MTLFunction
-    /// Each shader stage's program by its whole source, while the renderer
-    /// lives (SurfaceShaders.swift).
-    var programs: [String: ShaderOutcome] = [:]
 
-    /// The renderer in use, or a new one.
-    static func acquire() -> MetalRenderer? {
-        if let live { return live }
-        guard let device else { return nil }
-        let made = MetalRenderer(device: device)
-        live = made
-        return made
+    /// The renderer of the system's default device, or nil on a Mac or a
+    /// virtual machine without one.
+    static func make() throws -> MetalRenderer? {
+        try MTLCreateSystemDefaultDevice().map { try MetalRenderer(device: $0) }
     }
 
-    private init(device: MTLDevice) {
+    private init(device: MTLDevice) throws {
         self.device = device
-        guard let queue = device.makeCommandQueue() else { fatal("the Metal device made no command queue") }
+        guard let queue = device.makeCommandQueue() else { throw Failure("the Metal device made no command queue") }
         self.queue = queue
-        guard let library = try? device.makeLibrary(source: MetalRenderer.shaders, options: nil) else {
-            fatal("the drawing surface's Metal shaders did not compile")
-        }
-        func function(_ name: String) -> MTLFunction {
-            guard let f = library.makeFunction(name: name) else { fatal("the Metal shaders have no \(name)") }
+        let library: MTLLibrary
+        do { library = try device.makeLibrary(source: MetalRenderer.shaders, options: nil) }
+        catch { throw Failure("their Metal shaders did not compile: \(error.localizedDescription)") }
+        func function(_ name: String) throws -> MTLFunction {
+            guard let f = library.makeFunction(name: name) else { throw Failure("the Metal shaders have no \(name)") }
             return f
         }
-        func pipeline(_ vertex: String, _ fragment: String, writes: Bool) -> MTLRenderPipelineState {
+        func pipeline(_ vertex: String, _ fragment: String, writes: Bool) throws -> MTLRenderPipelineState {
             let d = MTLRenderPipelineDescriptor()
-            d.vertexFunction = function(vertex)
-            d.fragmentFunction = function(fragment)
+            d.vertexFunction = try function(vertex)
+            d.fragmentFunction = try function(fragment)
             d.rasterSampleCount = MetalRenderer.samples
             d.stencilAttachmentPixelFormat = .stencil8
             let c = d.colorAttachments[0]!
@@ -134,16 +253,14 @@ package final class MetalRenderer {
             } else {
                 c.writeMask = []
             }
-            guard let made = try? device.makeRenderPipelineState(descriptor: d) else {
-                fatal("a drawing surface's Metal pipeline (\(vertex), \(fragment)) failed")
-            }
-            return made
+            do { return try device.makeRenderPipelineState(descriptor: d) }
+            catch { throw Failure("the Metal pipeline of \(vertex) and \(fragment) failed: \(error.localizedDescription)") }
         }
-        fullVertex = function("roc_full_vertex")
-        image = pipeline("image_vertex", "image_fragment", writes: true)
-        mark = pipeline("shape_vertex", "solid_fragment", writes: false)
-        cover = pipeline("shape_vertex", "solid_fragment", writes: true)
-        func state(_ compare: MTLCompareFunction, front: MTLStencilOperation, back: MTLStencilOperation) -> MTLDepthStencilState {
+        fullVertex = try function("roc_full_vertex")
+        image = try pipeline("image_vertex", "image_fragment", writes: true)
+        mark = try pipeline("shape_vertex", "solid_fragment", writes: false)
+        cover = try pipeline("shape_vertex", "solid_fragment", writes: true)
+        func state(_ compare: MTLCompareFunction, front: MTLStencilOperation, back: MTLStencilOperation) throws -> MTLDepthStencilState {
             let d = MTLDepthStencilDescriptor()
             let f = MTLStencilDescriptor()
             f.stencilCompareFunction = compare
@@ -153,13 +270,13 @@ package final class MetalRenderer {
             b.depthStencilPassOperation = back
             d.frontFaceStencil = f
             d.backFaceStencil = b
-            guard let s = device.makeDepthStencilState(descriptor: d) else { fatal("the Metal device made no stencil state") }
+            guard let s = device.makeDepthStencilState(descriptor: d) else { throw Failure("the Metal device made no stencil state") }
             return s
         }
-        always = state(.always, front: .keep, back: .keep)
-        winding = state(.always, front: .incrementWrap, back: .decrementWrap)
-        union = state(.always, front: .replace, back: .replace)
-        paint = state(.notEqual, front: .zero, back: .zero)
+        always = try state(.always, front: .keep, back: .keep)
+        winding = try state(.always, front: .incrementWrap, back: .decrementWrap)
+        union = try state(.always, front: .replace, back: .replace)
+        paint = try state(.notEqual, front: .zero, back: .zero)
     }
 
     /// Points to clip space: `view` is (2 / width, -2 / height) in points.
@@ -391,7 +508,36 @@ final class MetalTarget {
     private let stencil: MTLTexture
     /// The texture holding the latest frame, and whether it is history.
     private(set) var latest = 0
-    var hasHistory = false
+    private(set) var hasHistory = false
+    /// The last frame that Core Graphics drew, for the first trail here.
+    private struct Inherited {
+        let texture: MTLTexture
+        /// The points it covers.
+        let width: Double
+        let height: Double
+    }
+    private var inherited: Inherited?
+
+    /// Forget the trail.
+    func clear() {
+        hasHistory = false
+        inherited = nil
+    }
+
+    /// Go on from the frame in `bitmap`, premultiplied sRGB with its top row
+    /// first and no space between rows, which covers `points`.
+    func inherit(_ bitmap: CGContext, width: Int, height: Int, points: CGSize) {
+        guard let data = bitmap.data else { return }
+        let d = MTLTextureDescriptor()
+        d.pixelFormat = .rgba8Unorm
+        d.width = width
+        d.height = height
+        d.usage = .shaderRead
+        guard let texture = renderer.device.makeTexture(descriptor: d) else { return }
+        let region = MTLRegion(origin: MTLOrigin(x: 0, y: 0, z: 0), size: MTLSize(width: width, height: height, depth: 1))
+        texture.replace(region: region, mipmapLevel: 0, withBytes: data, bytesPerRow: width * 4)
+        inherited = Inherited(texture: texture, width: points.width, height: points.height)
+    }
 
     init(renderer: MetalRenderer, width: Int, height: Int, scale: Double) {
         self.renderer = renderer
@@ -468,11 +614,12 @@ final class MetalTarget {
             encoder.setDepthStencilState(renderer.always)
             MetalTarget.bind(encoder, shaders, params: shaders.warpParams, image: frames[latest])
             encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
-        } else if let trail, hasHistory {
+        } else if let trail, hasHistory || inherited != nil {
+            let previous = inherited ?? Inherited(texture: frames[latest], width: pointsWide, height: pointsHigh)
             // The previous frame's corners in clip space, with their texture coordinates.
             var quad: [Float] = []
             for (u, v) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
-                let x = u * pointsWide, y = v * pointsHigh
+                let x = u * previous.width, y = v * previous.height
                 let px = trail.a * x + trail.c * y + trail.tx, py = trail.b * x + trail.d * y + trail.ty
                 quad += [Float(px / pointsWide * 2 - 1), Float(1 - py / pointsHigh * 2), Float(u), Float(v)]
             }
@@ -480,7 +627,7 @@ final class MetalTarget {
             encoder.setRenderPipelineState(renderer.image)
             encoder.setDepthStencilState(renderer.always)
             quad.withUnsafeBytes { encoder.setVertexBytes($0.baseAddress!, length: $0.count, index: 0) }
-            encoder.setFragmentTexture(frames[latest], index: 0)
+            encoder.setFragmentTexture(previous.texture, index: 0)
             encoder.setFragmentBytes(&alpha, length: 4, index: 0)
             encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         }
@@ -524,6 +671,7 @@ final class MetalTarget {
         }
         latest = target
         hasHistory = true
+        inherited = nil
         return commands
     }
 
@@ -580,8 +728,28 @@ protocol FrameScreen: AnyObject {
 protocol FrameImage {
     var texture: MTLTexture { get }
     /// Show the image when `commands` has drawn it. `arrived` runs once, on
-    /// any thread, with the time it appeared, or 0 if it never did.
-    func show(after commands: MTLCommandBuffer, arrived: @escaping @Sendable (Double) -> Void)
+    /// any thread.
+    func show(after commands: MTLCommandBuffer, arrived: @escaping @Sendable (FrameArrival) -> Void)
+}
+
+/// How a frame's way to its screen ended.
+enum FrameArrival: Sendable {
+    case never
+    /// It is on a screen that has no time of its own.
+    case shown
+    /// It reached the glass at this time.
+    case presented(Double)
+
+    var isShown: Bool {
+        if case .never = self { return false }
+        return true
+    }
+
+    /// 0 when it has none.
+    var time: Double {
+        if case .presented(let time) = self { return time }
+        return 0
+    }
 }
 
 /// The Mac's display, through the surface's layer. `nextDrawable` waits when
@@ -592,8 +760,9 @@ final class DisplayScreen: FrameScreen {
         let drawable: CAMetalDrawable
         var texture: MTLTexture { drawable.texture }
 
-        func show(after commands: MTLCommandBuffer, arrived: @escaping @Sendable (Double) -> Void) {
-            drawable.addPresentedHandler { @Sendable in arrived($0.presentedTime) }
+        func show(after commands: MTLCommandBuffer, arrived: @escaping @Sendable (FrameArrival) -> Void) {
+            // The time is 0 when the display never showed it.
+            drawable.addPresentedHandler { @Sendable in arrived($0.presentedTime > 0 ? .presented($0.presentedTime) : .never) }
             commands.present(drawable)
         }
     }
@@ -627,8 +796,8 @@ final class SteppedScreen: FrameScreen {
     private struct Image: FrameImage {
         let texture: MTLTexture
 
-        func show(after commands: MTLCommandBuffer, arrived: @escaping @Sendable (Double) -> Void) {
-            commands.addCompletedHandler { @Sendable _ in arrived(0) }
+        func show(after commands: MTLCommandBuffer, arrived: @escaping @Sendable (FrameArrival) -> Void) {
+            commands.addCompletedHandler { @Sendable in arrived($0.status == .error ? .never : .shown) }
         }
     }
 
@@ -703,14 +872,13 @@ final class MetalSurface {
     private(set) var outlet: FrameOutlet
     private(set) var target: MetalTarget?
 
-    /// A Metal layer over `host`, or nil without a device.
-    static func make(over host: CALayer?, makeLayer: @escaping () -> CAMetalLayer = { CAMetalLayer() }) -> MetalSurface? {
-        guard let renderer = MetalRenderer.acquire(), let host else { return nil }
-        return MetalSurface(renderer, makeLayer, over: host)
-    }
+    /// The app's shader programs, shared by the surfaces that draw now.
+    let programs: ShaderPrograms
 
-    private init(_ renderer: MetalRenderer, _ makeLayer: @escaping () -> CAMetalLayer, over host: CALayer) {
+    /// A Metal layer over `host`.
+    init(_ renderer: MetalRenderer, over host: CALayer, makeLayer: @escaping () -> CAMetalLayer = { CAMetalLayer() }) {
         self.renderer = renderer
+        programs = ShaderPrograms.acquire(renderer)
         self.makeLayer = makeLayer
         let layer = makeLayer()
         outlet = FrameOutlet(FrameClock.shared.screen(on: layer, device: renderer.device), layer)
@@ -800,7 +968,7 @@ final class MetalSurface {
     }
 
     /// Forget the trail.
-    func clear() { target?.hasHistory = false }
+    func clear() { target?.clear() }
 
     /// Frames committed and not yet finished on the GPU (main thread).
     private(set) var inFlight = 0
@@ -811,6 +979,10 @@ final class MetalSurface {
     /// Called on the main thread when the GPU fails a frame that ran a
     /// shader (the system's GPU watchdog stops one that runs too long).
     var onShaderFault: ((String) -> Void)?
+    /// Whether a frame has been on its screen. Until then the view keeps
+    /// what Core Graphics drew.
+    private(set) var hasShown = false
+    var onFirstShown: (() -> Void)?
     /// Frames on their way to the screen.
     var awaiting: Int { outlet.pending == nil ? 0 : 1 }
     private var frameNumber = 0
@@ -833,7 +1005,7 @@ final class MetalSurface {
 
     private var observation: (session: Observe, surface: Int64)?
 
-    private var isSettled: Bool { inFlight == 0 && awaiting == 0 }
+    var isSettled: Bool { inFlight == 0 && awaiting == 0 }
     private var settling: [CheckedContinuation<Void, Never>] = []
 
     /// Every frame so far is drawn and on its screen.
@@ -868,15 +1040,15 @@ final class MetalSurface {
         frameNumber += 1
         let number = frameNumber, outlet = outlet
         if let image {
-            // When the frame reached the glass (0 if it never did): how far
-            // behind its target frames appear, and AVTiming's record.
+            // When the frame reached the glass: how far behind its target
+            // frames appear, and AVTiming's record.
             let aimed = aim
             outlet.pending = number
-            image.show(after: commands) { @Sendable [weak self] at in
+            image.show(after: commands) { @Sendable [weak self] arrival in
                 frame?.step(.presentedPosted)
                 MainActorFIFO.shared.post { [weak self] in
-                    frame?.presented(at: at)
-                    self?.arrived(number, on: outlet, at: at, aimed: aimed, timing: timing)
+                    frame?.presented(at: arrival.time)
+                    self?.arrived(number, on: outlet, arrival, aimed: aimed, timing: timing)
                 }
             }
         } else {
@@ -905,7 +1077,7 @@ final class MetalSurface {
                 if failed != nil {
                     // The frame isn't shown, and a report may not come. The
                     // capture has one only if it does.
-                    self.arrived(number, on: outlet, at: 0, aimed: nil, timing: timed)
+                    self.arrived(number, on: outlet, .never, aimed: nil, timing: timed)
                 }
                 self.resumeSettled()
                 if let failed, shaded { self.onShaderFault?(failed) }
@@ -958,16 +1130,23 @@ final class MetalSurface {
         }
     }
 
-    /// A frame reached its screen, or never will (`at` 0). Only the first
-    /// report of a frame counts.
-    func arrived(_ number: Int, on outlet: FrameOutlet, at: Double, aimed: Double?, timing: Int) {
+    /// A frame reached its screen, or never will. Only the first report of a
+    /// frame counts.
+    func arrived(_ number: Int, on outlet: FrameOutlet, _ arrival: FrameArrival, aimed: Double?, timing: Int) {
         guard outlet.pending == number else { return }
         outlet.pending = nil
         outlet.doubt = nil
+        let at = arrival.time
         if timing != 0 { AVTiming.shared.presented(timing, at: at) }
         guard outlet === self.outlet else { return }
-        if at > 0 { outlet.hasShown = true }
-        if at > 0, let outgoing {
+        if arrival.isShown {
+            outlet.hasShown = true
+            if !hasShown {
+                hasShown = true
+                onFirstShown?()
+            }
+        }
+        if arrival.isShown, let outgoing {
             MetalSurface.withoutActions(outgoing.discard)
             self.outgoing = nil
         }
@@ -995,7 +1174,7 @@ final class MetalSurface {
         reportedAt = now
     }
 
-    /// Off the view: the layer, the textures and (with the last surface) the pipelines go.
+    /// Off the view: the layer, the textures and (with the last surface) the app's shader programs go.
     func remove(mayWait: Bool) {
         if let observation {
             observation.session.frames.retire(observation.surface, mayWait: mayWait)
@@ -1070,7 +1249,7 @@ extension DrawingSurface {
             }
             let cg = Double(HostClock.elapsed(from: began, to: HostClock.now())) / 1_000_000 / Double(frames)
             var line = "bench \(px)x\(py) px: core graphics \(SpecSteps.decimal(cg, 2)) ms"
-            if let renderer = MetalRenderer.acquire() {
+            if let renderer = MetalSetup.shared.renderer {
                 let target = MetalTarget(renderer: renderer, width: px, height: py, scale: scale)
                 began = HostClock.now()
                 var last: MTLCommandBuffer?

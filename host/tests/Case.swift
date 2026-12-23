@@ -211,6 +211,11 @@ struct ChildRun: Sendable {
 
 @MainActor
 enum MainLoop {
+    /// Lets the main thread do what waits for it.
+    static func turn() {
+        _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.005))
+    }
+
     static func wait(until done: () -> Bool) throws {
         let deadline = Date().addingTimeInterval(5)
         while !done(), Date() < deadline {
