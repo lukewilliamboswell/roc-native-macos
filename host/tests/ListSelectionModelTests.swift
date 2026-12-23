@@ -1244,10 +1244,11 @@ enum ListSelectionModelTests {
     private static func longListsMeasureOnlyVisibleRows() throws {
         for total in [1_000, 30_000, 1_000_000] {
             try witness([("engineWindow", 0, total), ("finish", 0, total)]) { run in
-                try check(!run.box.responds(to: #selector(NSTableViewDelegate.tableView(_:heightOfRow:))),
-                          "A height for every row is a pass over the list.")
                 run.giveHeight()
                 try run.perform("scroll", total - 1)
+                // AppKit asks for the heights near the rows that it shows.
+                let heights = run.host.primaryWindow.work.rowHeight
+                try check(heights < 4_000, "\(total) rows asked for \(heights) heights.")
                 try check(run.box.rowViewRequests < 400, "\(total) rows asked for \(run.box.rowViewRequests) row views.")
                 let row = run.box.visibleRowRange().lowerBound
                 let view = run.box.table.view(atColumn: 0, row: row, makeIfNecessary: true)

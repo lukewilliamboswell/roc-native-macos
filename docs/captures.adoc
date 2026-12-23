@@ -507,6 +507,7 @@ its own work. A dropped sync takes all its work rows with it.
 | `readers-tested` | Changing texts, attributes and nested parts of the page that the engine went over to find those that a write reaches. It goes over all of a block or a row with 32 or fewer of them. A larger one has an index, so the count follows the readers of the write and not the width of the page
 | `picture-decode` | Pictures of assets that were decoded because a view drew them. AppKit decides when a view draws, so `idle_work` has the row, and the step of a spec that made it draw has the count
 | `shortcut-visit` | Shortcuts of a window that the host went over to mount or release one, or to find those that hear a key. A key goes over the ones that listen for its chord in its own window, from the newest, until one hears it
+| `row-height` | Times AppKit asked a list or an outline for the height of a row. It asks for the rows near those in sight, so the count doesn't follow the length of the list
 |===
 
 The counters describe host operations. `constraint-pass` and
@@ -528,7 +529,7 @@ work, so `sync_work` leaves it out and `idle_work` records it. Each
 start of the next, or to the window's close. The first one covers the
 window's setup, before any turn. It gives the window, the time it ended,
 one of `constraint-pass`, `size-request`, `analysis-wake`, `text-draw`,
-`file-open`, `wake-without-turn`, `window-close` and `picture-decode`, and its positive count. The sentry does not judge these
+`file-open`, `wake-without-turn`, `window-close`, `picture-decode` and `row-height`, and its positive count. The sentry does not judge these
 rows, because a live resize can do any amount of this work. In a window
 at rest, a large count shows a control that never settles.
 

@@ -6,6 +6,17 @@ import AppKit
 
 /// The layout rules in AppKit's own views: scroll bars, windows and right to
 /// left.
+/// A window on a screen with `scale` pixels to a point.
+final class ScaledWindow: NSWindow {
+    private var scale: CGFloat = 1
+    override var backingScaleFactor: CGFloat { scale }
+
+    convenience init(_ scale: CGFloat, width: CGFloat, height: CGFloat) {
+        self.init(contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: [], backing: .buffered, defer: true)
+        self.scale = scale
+    }
+}
+
 @MainActor
 enum LayoutPlacementTests {
     static let cases: [Case] = [
@@ -17,7 +28,10 @@ enum LayoutPlacementTests {
         Case("LayoutPlacementTests.fixedHeightCutsItsContent", process: .own) { try fixedHeightCutsItsContent() },
         Case("LayoutPlacementTests.onlyAnotherEnvironmentMeasuresAgain") { try onlyAnotherEnvironmentMeasuresAgain() },
         Case("LayoutPlacementTests.newControlSizeMovesOnlyTheControl") { try newControlSizeMovesOnlyTheControl() },
+        Case("LayoutPlacementTests.barThatComesAndGoesSettles") { try barThatComesAndGoesSettles() },
+        Case("LayoutPlacementTests.firstWindowAsksOnlyWhatDiffers") { try firstWindowAsksOnlyWhatDiffers() },
         Case("LayoutPlacementTests.scrolledTilesKeepNoItems") { try scrolledTilesKeepNoItems() },
+        Case("LayoutPlacementTests.rowsInSightAskTheirWindowOnce") { try rowsInSightAskTheirWindowOnce() },
     ]
 
     private static func elem(_ name: String, _ id: UInt32, in parent: UInt32) -> [UInt8] { AlertTests.elem(name, id, in: parent) }
@@ -92,6 +106,65 @@ enum LayoutPlacementTests {
         }
     }
 
+    /// Content that fits beside a bar, and does not fit without one.
+    private static func barThatComesAndGoesSettles() throws {
+        let area = RoomScrollView(frame: NSRect(x: 0, y: 0, width: 300, height: 100)), content = NSView()
+        area.hasVerticalScroller = true
+        area.autohidesScrollers = true
+        area.scrollerStyle = .legacy
+        area.documentView = content
+        var placed = 0
+        func place() {
+            area.settle {
+                placed += 1
+                content.setFrameSize(NSSize(width: area.room.width, height: area.room.width * 0.345))
+            }
+        }
+        area.onRoom = place
+        place()
+        let settled = content.frame.width
+        try check(settled < 300 && placed <= 5, "The content is \(settled) wide of 300 after \(placed) placements.")
+        placed = 0
+        for _ in 0..<4 { area.tile() }
+        try check(placed == 0 && content.frame.width == settled, "The settled content was placed \(placed) times more.")
+        // More room is there for the taking.
+        area.setFrameSize(NSSize(width: 300, height: 200))
+        place()
+        try check(content.frame.width == 300, "The content is \(content.frame.width) wide in a taller area.")
+    }
+
+    /// AppKit answers for some controls in another way outside a window. A
+    /// cell is measured there first, because its row needs a height.
+    private static func firstWindowAsksOnlyWhatDiffers() throws {
+        var asked = [0, 0]
+        let views = [NSView(), NSView()], items = (0..<2).map { at in
+            LayoutItem(.leaf { _ in
+                asked[at] += 1
+                return LayoutAnswer(width: 40, height: 20)
+            })
+        }
+        for (view, item) in zip(views, items) { item.view = view }
+        items[1].asksWindow = true
+        let row = LayoutItem(.stack(LayoutStack(vertical: false))), rowView = NSView()
+        row.view = rowView
+        rowView.holdSubviews(views)
+        row.hold(items)
+        let cell = RegionCell(frame: NSRect(x: 0, y: 0, width: 200, height: 30))
+        cell.hold(rowView, row, alignment: .natural, width: 200)
+        try check(asked == [0, 0], "The cell was measured before it joined a window.")
+        @MainActor func join(_ scale: CGFloat) -> [Int] {
+            let window = ScaledWindow(scale, width: 300, height: 100)
+            let before = asked
+            window.contentView?.addSubview(cell)
+            cell.layoutSubtreeIfNeeded()
+            return zip(asked, before).map { $0 - $1 }
+        }
+        let first = join(1), same = join(1), other = join(2)
+        try check(first[0] > 0 && first[1] == first[0], "In its first window, the cell asked its controls \(first) times.")
+        try check(same == [0, 0], "In another window of the same scale, the cell asked its controls \(same) times.")
+        try check(other[0] > 0 && other[1] > 0, "In a window of another scale, the cell asked its controls \(other) times.")
+    }
+
     private static func pageLeavesRoomForItsScrollBar() throws {
         try AlertTests.withHost { host in
             host.apply(commandBatch(
@@ -154,8 +227,12 @@ enum LayoutPlacementTests {
             try check(cut.clipsToBounds && line.clipsToBounds, "Content that is too tall draws over its neighbour.")
             try check(host.node(2).item?.overflow?.has == 30 && host.node(4).item?.overflow == nil, "The wrong box has too little room.")
             try check(!host.node(1).view!.clipsToBounds && whole.clipsToBounds == Surface().clipsToBounds, "A view with room for its content cuts it.")
-            try check(host.toldOverflow.count == 2 && host.toldOverflow.allSatisfy { $0.hasSuffix(" height") },
-                      "The author was told of \(host.toldOverflow.sorted()).")
+            for (id, told) in [2: true, 4: false, 6: true] as [UInt32: Bool] {
+                try check(host.node(id).toldOverflow == (false, told), "The author was told of view \(id): \(host.node(id).toldOverflow).")
+            }
+            // Another view in the same place has a sentence of its own.
+            host.apply(commandBatch(box(8, in: 1, "fixed:200", "fixed:30"), lines(20, 9, in: 8)))
+            try check(host.node(8).toldOverflow.down, "The author was not told of a second box.")
             let item = try require(host.node(2).item, "Missing the box's item.")
             for _ in 0..<3 { Host.applyFrame(item) }
             try check(Host.overflowed.count == 1, "Three placements listed the box \(Host.overflowed.count) times.")
@@ -258,5 +335,45 @@ enum LayoutPlacementTests {
                 try check(held == shown && held < 40, "After scrolling over \(seen.count) tiles, \(held) have items and \(shown) have views.")
             }
         }
+    }
+
+    /// Each row that scrolls into sight is measured once, when its cell is in
+    /// the window, so its checkbox is asked once. Its text is not AppKit's to measure.
+    private static func rowsInSightAskTheirWindowOnce() throws {
+        let wasInstalled = LayoutCounts.installed
+        defer { if !wasInstalled { LayoutCounts.remove() } }
+        LayoutCounts.install()
+        @MainActor func perRow(_ control: String) throws -> (rows: Int64, asked: Int64) {
+            var result: (rows: Int64, asked: Int64) = (0, 0)
+            try AlertTests.withHost(deferredWindow: false) { host in
+                var batch = [UInt8(0)] + elem("ui-list", 1, in: 0) + attr("width", "fixed:200", at: 1) + attr("height", "fixed:100", at: 1)
+                for row in 0..<60 as Range<UInt32> {
+                    let id = 1_000 + 5 * row
+                    batch += elem("ui-row", id, in: 1) + elem("ui-hstack", id + 1, in: id) + elem("ui-text", id + 2, in: id + 1)
+                        + text("Row \(row)", id + 3, in: id + 2) + elem(control, id + 4, in: id + 1)
+                    if control == "ui-text" { batch += text("On", 5_000 + row, in: id + 4) }
+                }
+                host.apply(batch)
+                let list = try require(host.node(1).view as? ListBox, "Missing the list.")
+                place(host)
+                try MainLoop.wait { host.pending.posted == 0 }
+                let asked = host.primaryWindow.work.viewMeasure
+                @MainActor func inSight() -> Set<UInt32> { Set((0..<60).filter { host.node(1_004 + 5 * $0).view?.window != nil }) }
+                let before = inSight()
+                var seen = before
+                for row in stride(from: 0, through: 59, by: 3) {
+                    list.table.scrollRowToVisible(row)
+                    list.table.layoutSubtreeIfNeeded()
+                    try MainLoop.wait { host.pending.posted == 0 }
+                    seen.formUnion(inSight())
+                }
+                result = (Int64(seen.count - before.count), host.primaryWindow.work.viewMeasure - asked)
+            }
+            return result
+        }
+        let plain = try perRow("ui-text"), checkbox = try perRow("ui-checkbox")
+        try check(plain.rows > 40 && checkbox.rows == plain.rows, "Only \(plain.rows) and \(checkbox.rows) rows came into sight.")
+        try check(plain.asked == 0 && checkbox.asked == checkbox.rows,
+                  "\(checkbox.rows) rows measured their checkbox \(checkbox.asked) times, and rows with text alone measured \(plain.asked) times.")
     }
 }

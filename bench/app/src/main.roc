@@ -147,6 +147,8 @@ scenario : Config -> Elem(Engine.StoreRoot(_))
 scenario = |{ scenario: chosen, size }| match chosen {
 	Rows => list_rows()
 	TableRows => table_rows()
+	Heights(InSight) => Ui.vstack({ spacing: 4, align: Fill, width: Fill }, [add_page(), heights_in_sight()])
+	Heights(Whole) => Ui.vstack({ spacing: 4, align: Fill, width: Fill }, [add_page(), heights_whole()])
 	Paged => paged_rows(size)
 	Outline => outline_rows()
 	Tiles => tile_rows()
@@ -417,6 +419,25 @@ list_rows = || {
 		],
 	)
 }
+
+add_page : () -> Elem(Engine.StoreRoot(_))
+add_page = || command("Add a page", [cells.items.rows.update(Bench.add_page)])
+
+## Rows whose text wraps in the width that the list has.
+heights_in_sight : () -> Elem(Engine.StoreRoot(_))
+heights_in_sight = || Ui.table_list(
+	{ label: "Bench heights", height: Fixed(420), sort: Engine.const(Unsorted) },
+	Rows(cells.items.rows),
+	{ query: cells.page.query.signal(), plan: Bench.plan },
+	|key, item| Ui.table_row({}, [Ui.text(key.map2(item.signal(), Bench.lines), { overflow: Wrap, width: Fill })]),
+)
+
+## The same rows in a list that has all of them.
+heights_whole : () -> Elem(Engine.StoreRoot(_))
+heights_whole = || Ui.list(
+	{ label: "Bench heights", height: Fixed(420) },
+	rows(|key, item| Ui.row({ selected: Engine.const(Unselected), on_select: Engine.does([]) }, [Ui.text(key.map2(item.signal(), Bench.lines), { overflow: Wrap, width: Fill })])),
+)
 
 ## Three columns, a sort, and a selection of many rows.
 table_rows : () -> Elem(Engine.StoreRoot(_))

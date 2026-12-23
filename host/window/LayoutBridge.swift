@@ -10,8 +10,10 @@ import HostObserve
 /// cell, a tile or a status bar.
 @MainActor
 protocol LayoutRegion: NSView {
-    /// Where the page's controls were measured.
+    /// Where the page's controls were measured, or nil outside a window.
     var measuredIn: LayoutEnvironment? { get set }
+    /// Some controls have another answer now, which the page has not asked for.
+    func layoutForgotten(_ root: LayoutItem)
     /// The page's answer changed. Place it again, in a new size if needed.
     func layoutChanged(_ root: LayoutItem)
 }
@@ -19,7 +21,13 @@ protocol LayoutRegion: NSView {
 /// A leaf that knows its own size better than its AppKit class does.
 @MainActor
 protocol LayoutMeasuring: NSView {
+    /// Whether the answer is made of AppKit's own, so that the window counts.
+    var asksWindow: Bool { get }
     func layoutAnswer(width: Double?) -> LayoutAnswer
+}
+
+extension LayoutMeasuring {
+    var asksWindow: Bool { false }
 }
 
 /// What AppKit's answer for a control depends on besides the control. It is
@@ -28,23 +36,33 @@ struct LayoutEnvironment: Equatable {
     let scale: CGFloat
     let direction: NSUserInterfaceLayoutDirection
 
+    /// Nil outside a window.
     @MainActor
-    init(_ view: NSView) {
-        scale = view.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+    init?(_ view: NSView) {
+        guard let window = view.window else { return nil }
+        scale = window.backingScaleFactor
         direction = view.userInterfaceLayoutDirection
     }
 }
 
 extension LayoutRegion {
     /// Ask every control again if this region joined a window that differs
-    /// from where they were measured, or if its window changed.
+    /// from where they were measured, or if its window changed. In its first
+    /// window, ask only those whose answer differs outside one.
     func checkEnvironment(_ item: LayoutItem?) {
-        guard window != nil, let item else { return }
-        let now = LayoutEnvironment(self), before = measuredIn
+        guard let now = LayoutEnvironment(self), let item else { return }
+        let before = measuredIn
         measuredIn = now
-        guard let before, before != now else { return }
-        item.forgetAll()
-        (window?.contentView as? ContentView)?.windowHost?.layoutAsked(item)
+        if let before {
+            guard before != now else { return }
+            item.forgetAll()
+        } else if !item.forgetForWindow() { return }
+        layoutForgotten(item)
+    }
+
+    func layoutForgotten(_ root: LayoutItem) {
+        needsLayout = true
+        (window?.contentView as? ContentView)?.windowHost?.layoutAsked(root)
     }
 }
 
@@ -55,33 +73,45 @@ class RoomScrollView: NSScrollView {
     /// Places the content again when the room changed by itself, such as with
     /// another style of scroll bar.
     var onRoom: (() -> Void)?
-    /// The room that the content was last placed in.
+    /// The room inside the bars when the content was last placed.
     private var placedIn: NSSize?
     private var settling = false
+    /// What a bar that came has left, for as long as the content settles.
+    private var kept = unlimited
+    private static let unlimited = NSSize(width: CGFloat.infinity, height: CGFloat.infinity)
 
-    var room: NSSize {
+    /// The room inside the bars that AppKit shows now.
+    private var inside: NSSize {
         let size = contentView.bounds.size, insets = contentView.contentInsets
         return NSSize(width: size.width - insets.left - insets.right, height: size.height - insets.top - insets.bottom)
     }
 
-    /// Run `place` until the scroll bars leave the room as it was. Each of the
-    /// two bars can come once.
+    /// The room to place the content in.
+    var room: NSSize { NSSize(width: min(inside.width, kept.width), height: min(inside.height, kept.height)) }
+
+    /// Run `place` until the scroll bars leave the room as it was. Content can
+    /// need a bar only in the room without one, such as a picture that is
+    /// lower when it is narrower. So once a bar has come, its room stays free
+    /// even if it goes again. Each side can then grow once and shrink once.
     func settle(_ place: () -> Void) {
-        let outer = settling
+        guard !settling else { return place() }
         settling = true
-        defer { settling = outer }
-        for _ in 0..<3 {
-            let before = room, size = documentView?.frame.size
-            placedIn = before
+        defer { settling = false }
+        kept = Self.unlimited
+        while true {
+            let before = room, open = inside, size = documentView?.frame.size
             place()
             if documentView?.frame.size != size { tile() }
+            if inside.width < open.width { kept.width = inside.width }
+            if inside.height < open.height { kept.height = inside.height }
             if room == before { break }
         }
+        placedIn = inside
     }
 
     override func tile() {
         super.tile()
-        if !settling, let placedIn, placedIn != room { onRoom?() }
+        if !settling, let placedIn, placedIn != inside { onRoom?() }
     }
 }
 
@@ -149,6 +179,7 @@ extension Host {
             return self.ask(view, width: width)
         })
         item.view = view
+        item.asksWindow = (view as? any LayoutMeasuring)?.asksWindow ?? true
         if let label = view as? Label { item.lineHeight = { [weak label] in label?.lineHeight ?? 0 } }
         item.growsTaller = !(view is NSControl)
         item.hidden = view.isHidden
@@ -214,7 +245,7 @@ extension Host {
             // It was placed in another container, or has a frame of its own.
             child.item.changedInside()
             settle(child.view, child.item)
-            if LayoutEnvironment(child.view) != LayoutEnvironment(view) { resized.append(child.item) }
+            if let from = LayoutEnvironment(child.view), let to = LayoutEnvironment(view), from != to { resized.append(child.item) }
         }
         if holds == nil { view.holdSubviews(children.map(\.view)) } else { holds?.append((view, children.map(\.view))) }
         let items = children.map(\.item)
@@ -246,6 +277,8 @@ extension Host {
         let answer = item.measure()
         view.setFrameSize(NSSize(width: answer.width, height: answer.height))
         view.layoutSubtreeIfNeeded()
+        // A control that AppKit measures can have another answer in the window.
+        if view.window == nil { _ = item.forgetForWindow() }
     }
 
     private func controlWindow(of view: NSView) -> WindowHost {
@@ -347,22 +380,49 @@ extension Host {
     /// their own length. Some fit again once the window has its size.
     static var overflowed: [WeakItem] = []
 
-    /// Tell the author once for each path whose content is cut off.
+    /// Tell the author once for each view whose content is cut off, and once
+    /// for all rows of a list where the same view in the row is.
     func reportOverflow() {
         guard !Self.overflowed.isEmpty else { return }
-        let items = Self.overflowed
-        Self.overflowed = []
-        for case let item? in items.map(\.item) { item.isListed = false }
-        guard Observe.current != nil || WorkSentry.current != nil else { return }
-        for case let item? in items.map(\.item) {
-            guard let overflow = item.overflow, let view = item.view as? NSView, let node = byView[ObjectIdentifier(view)],
-                  let path = SyncChanges.path(to: node) else { continue }
-            let side = overflow.down ? "height" : "width"
-            guard toldOverflow.insert(path + " " + side).inserted else { continue }
-            func points(_ value: Double) -> String { String(Int(value.rounded(.up))) }
-            let line = "The content of \(path) is cut off: it needs \(points(overflow.needs)) points of \(side) and has \(points(overflow.has))."
+        guard Observe.current != nil || WorkSentry.current != nil else {
+            for item in Self.overflowed { item.item?.isListed = false }
+            return Self.overflowed = []
+        }
+        for line in overflowSentences() {
             Observe.current?.log("notice", line)
             WorkSentry.current?.tell(line)
+        }
+    }
+
+    func overflowSentences() -> [String] {
+        let items = Self.overflowed.compactMap(\.item)
+        Self.overflowed = []
+        for item in items { item.isListed = false }
+        var found: [(place: String, node: Node, overflow: LayoutOverflow, rows: Set<ObjectIdentifier>)] = [], known: [String: Int] = [:]
+        for item in items {
+            guard let overflow = item.overflow, let view = item.view as? NSView, let node = byView[ObjectIdentifier(view)],
+                  overflow.down ? !node.toldOverflow.down : !node.toldOverflow.across else { continue }
+            if overflow.down { node.toldOverflow.down = true } else { node.toldOverflow.across = true }
+            guard let path = SyncChanges.path(to: node) else { continue }
+            let place = path + (overflow.down ? " down" : " across")
+            // The rows of a list are alike, and more of them come with a scroll.
+            var row = node, list = node.parent
+            while let above = list, !(above.view is any RowContainer) { (row, list) = (above, above.parent) }
+            guard let list else {
+                found.append((path, node, overflow, []))
+                continue
+            }
+            if let at = known[place], found[at].node === list { found[at].rows.insert(ObjectIdentifier(row)) }
+            guard list.toldRows.insert(place).inserted else { continue }
+            known[place] = found.count
+            found.append((path, list, overflow, [ObjectIdentifier(row)]))
+        }
+        return found.compactMap { place, node, overflow, rows in
+            guard let id = route(node) else { return nil }
+            func points(_ value: Double) -> String { String(Int(value.rounded(.up))) }
+            let what = rows.isEmpty ? "The content of node \(id) (\(place)) is cut off"
+                : "The content of \(place) is cut off in \(rows.count == 1 ? "a row" : "\(rows.count) rows") of node \(id)"
+            return "\(what): it needs \(points(overflow.needs)) points of \(overflow.down ? "height" : "width") and has \(points(overflow.has))."
         }
     }
 }
@@ -414,6 +474,12 @@ class RegionView: NSView, LayoutRegion {
 
     func layoutChanged(_ root: LayoutItem) {
         if let onChange { onChange() } else { place() }
+    }
+
+    func layoutForgotten(_ root: LayoutItem) {
+        needsLayout = true
+        // What is inside changes nothing around a region of a fixed size.
+        if !isFixed { (window?.contentView as? ContentView)?.windowHost?.layoutAsked(root) }
     }
 
     override func layout() {
@@ -472,14 +538,23 @@ final class PageView: RoomScrollView {
     }
 }
 
-/// A list's cell. AppKit asks for the row's height through one constraint,
-/// a minimum, because every cell of a row is as tall as the tallest.
+/// A list's cell. It says how high its content has to be, and gets the height
+/// of the tallest cell in its row.
 @MainActor
 class RegionCell: NSTableCellView, LayoutRegion {
     private(set) var item: LayoutItem?
     var measuredIn: LayoutEnvironment?
     private var alignment = NSTextAlignment.natural
-    private lazy var tall = heightAnchor.constraint(greaterThanOrEqualToConstant: 16)
+    /// The height that the content needs at the cell's width, or 0 before the
+    /// table asked.
+    private(set) var height: CGFloat = 0
+    /// Hears of another height.
+    var onHeight: (() -> Void)?
+    /// Hears that the app changed what is in the cell, or that the cell knows its
+    /// height for the first time.
+    var onContent: (() -> Void)?
+    /// Whether the table looks at this cell's height in its next layout.
+    var checksHeight = false
     private static let inset = 4.0
 
     nonisolated override var isFlipped: Bool { true }
@@ -493,7 +568,8 @@ class RegionCell: NSTableCellView, LayoutRegion {
         measuredIn = LayoutEnvironment(self)
         if frame.width == 0 { setFrameSize(NSSize(width: width, height: frame.height)) }
         holdSubviews([view])
-        fit()
+        height = 0
+        onHeight?()
         needsLayout = true
     }
 
@@ -511,13 +587,7 @@ class RegionCell: NSTableCellView, LayoutRegion {
         item?.region = nil
         item = nil
         holdSubviews([])
-        tall.isActive = false
-    }
-
-    /// The height of the content at the cell's width.
-    var contentHeight: Double {
-        guard let item else { return 0 }
-        return item.measure(contentWidth(item)).height + 2 * Self.inset
+        height = 0
     }
 
     private func contentWidth(_ item: LayoutItem) -> Double {
@@ -525,20 +595,31 @@ class RegionCell: NSTableCellView, LayoutRegion {
         return alignment == .natural ? item.width.clamp(room) : item.measure(offered: room).width
     }
 
-    private func fit() {
-        let height = CGFloat(contentHeight)
-        if tall.constant != height { tall.constant = height }
-        if !tall.isActive { tall.isActive = true }
+    /// Say how high the content has to be.
+    func measure() {
+        guard let item else { return }
+        // The next window has to ask again for what is asked outside one.
+        if window == nil { measuredIn = nil }
+        let scale = window?.backingScaleFactor ?? 2
+        let needs = ((CGFloat(item.measure(contentWidth(item)).height) + 2 * Self.inset) * scale).rounded(.up) / scale
+        guard needs != height else { return }
+        if height == 0 { onContent?() }
+        height = needs
+        onHeight?()
     }
 
     func layoutChanged(_ root: LayoutItem) {
-        fit()
+        onContent?()
+        measure()
         place()
     }
 
+    /// The cell's own layout measures and places, and tells the row's height.
+    func layoutForgotten(_ root: LayoutItem) { needsLayout = true }
+
     override func layout() {
         super.layout()
-        if item != nil { fit() }
+        measure()
         place()
     }
 

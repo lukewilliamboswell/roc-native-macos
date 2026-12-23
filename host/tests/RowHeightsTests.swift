@@ -1,0 +1,417 @@
+import AppKit
+@testable import HostCore
+@testable import HostObserve
+@testable import HostTestSupport
+@testable import RocHost
+
+@MainActor
+enum RowHeightsTests {
+    private static let styles = ["large-title", "title1", "title2", "title3", "headline", "subheadline", "body", "callout", "footnote",
+                                 "caption1", "caption2"]
+    private static let columns = "many\nname\t150\t40\t400\tleading\tresizable\tunsortable\tName\n"
+        + "city\t110\t40\t180\tleading\tresizable\tunsortable\tCity"
+
+    /// A list or an outline of `count` rows with two texts each: 1000 and 2000
+    /// more than the row's index.
+    private static func rows(_ kind: String, _ count: UInt32, columns: String, style: (UInt32) -> String = { _ in "caption1" }) -> [UInt8] {
+        var batch: [UInt8] = [0] + AlertTests.elem(kind, 10, in: 0) + AlertTests.attr("columns", columns, at: 10)
+            + AlertTests.attr("height", "fixed:200", at: 10)
+        for index in 0..<count {
+            let row = 100 + index
+            batch += AlertTests.elem(kind == "ui-list" ? "ui-row" : "ui-outline-row", row, in: 10)
+            if kind != "ui-list" { batch += AlertTests.attr("depth", "0", at: row) + AlertTests.attr("disclosure", "leaf", at: row) }
+            batch += AlertTests.elem("ui-text", 1000 + index, in: row) + AlertTests.attr("text-style", style(index), at: 1000 + index)
+                + AlertTests.text("Élodie Fleury", 3000 + index, in: 1000 + index)
+            if columns == Self.columns {
+                batch += AlertTests.elem("ui-text", 2000 + index, in: row) + AlertTests.attr("text-style", "caption1", at: 2000 + index)
+                    + AlertTests.text("Lisbon", 4000 + index, in: 2000 + index)
+            }
+        }
+        return batch
+    }
+
+    private static func setText(_ value: String, at id: UInt32) -> [UInt8] {
+        var bytes: [UInt8] = [12]
+        Wire.putU32(&bytes, id)
+        Wire.putStr(&bytes, value)
+        return bytes
+    }
+
+    private static func table(_ host: Host) throws -> NSTableView {
+        let view = host.node(10).view
+        return try require((view as? ListBox)?.table ?? (view as? OutlineBox)?.table, "Missing the table.")
+    }
+
+    private static func settle(_ table: NSTableView) { table.window?.contentView?.layoutSubtreeIfNeeded() }
+
+    /// Every text of the rows that AppKit made has the height that it needs.
+    private static func fits(_ host: Host, _ table: NSTableView, _ what: String) throws {
+        let shown = table.rows(in: table.visibleRect)
+        try check(shown.length > 0, "\(what), no row is in sight.")
+        for index in shown.location..<shown.location + shown.length {
+            for id in [1000, 2000].map({ UInt32($0 + index) }) {
+                guard let label = host.nodes[id]?.view as? Label, let item = host.node(id).item else { continue }
+                let needs = item.measure(Double(label.frame.width)).height
+                try check(Double(label.frame.height) >= needs,
+                          "\(what), the text of row \(index) needs \(needs) points and has \(label.frame.height) in a row of \(table.rect(ofRow: index).height).")
+            }
+        }
+    }
+
+    private static func rowFollowsItsCells(_ kind: String, _ columns: String) throws {
+        try AlertTests.withHost { host in
+            host.apply(rows(kind, 40, columns: columns))
+            let table = try table(host)
+            settle(table)
+            try fits(host, table, "At first")
+            let low = table.rect(ofRow: 1).height
+            host.apply([0] + AlertTests.attr("text-style", "large-title", at: 1001))
+            settle(table)
+            try fits(host, table, "With a larger font")
+            let high = table.rect(ofRow: 1).height
+            try check(high > low && table.rowView(atRow: 1, makeIfNecessary: false)?.frame.height == high, "The row stayed \(high) points high.")
+            host.apply([0] + AlertTests.attr("text-style", "caption1", at: 1001))
+            settle(table)
+            try check(table.rect(ofRow: 1).height == low, "The row stayed \(table.rect(ofRow: 1).height) points high after its text became smaller.")
+            // A text that wraps needs as many lines as fit its column.
+            host.apply(commandBatch(AlertTests.attr("overflow", "wrap", at: 1002),
+                                    setText(String(repeating: "Élodie Fleury ", count: 40), at: 3002)))
+            settle(table)
+            try fits(host, table, "With a text that wraps")
+            let wrapped = table.rect(ofRow: 2).height
+            try check(wrapped > 2 * low, "The wrapped text got \(wrapped) points.")
+            let width = table.tableColumns[0].width
+            table.tableColumns[0].width = width / 2
+            settle(table)
+            try fits(host, table, "In another column")
+            try check(table.tableColumns[0].width == width || table.rect(ofRow: 2).height > wrapped,
+                      "The narrower text got \(table.rect(ofRow: 2).height) points after \(wrapped).")
+        }
+    }
+
+    private static func placeStaysInSight(_ kind: String) throws {
+        try AlertTests.withHost { host in
+            host.apply(rows(kind, 200, columns: "one") { styles[Int($0) % styles.count] })
+            let table = try table(host), clip = try require(table.enclosingScrollView?.contentView, "Missing the clip.")
+            settle(table)
+            for row in [150, 40, 199] {
+                table.scrollRowToVisible(row)
+                settle(table)
+                try fits(host, table, "At row \(row)")
+                try check(table.visibleRect.insetBy(dx: 0, dy: -1).contains(table.rect(ofRow: row)), "Row \(row) is out of sight after a scroll to it.")
+            }
+            // The rows that come from above are measured then, and none in
+            // sight moves by more than the scroll.
+            table.scrollRowToVisible(100)
+            settle(table)
+            for step in 0..<30 {
+                let top = table.rows(in: table.visibleRect).location, before = table.rect(ofRow: top).minY - clip.bounds.minY
+                clip.scroll(to: NSPoint(x: 0, y: clip.bounds.minY - 30))
+                table.enclosingScrollView?.reflectScrolledClipView(clip)
+                settle(table)
+                let moved = table.rect(ofRow: top).minY - clip.bounds.minY - before
+                try check(abs(moved - 30) < 0.5, "In step \(step), row \(top) moved by \(moved) points and not by 30.")
+            }
+        }
+    }
+
+    /// The column became narrower while rows were out of sight. They come back with
+    /// the height that they had, and need another one.
+    private static func returningRowsMoveNothing(_ kind: String) throws {
+        try AlertTests.withHost { host in
+            var batch = rows(kind, 60, columns: "one") + AlertTests.attr("width", "fixed:500", at: 10)
+            for index: UInt32 in 0..<60 {
+                batch += AlertTests.attr("overflow", "wrap", at: 1000 + index)
+                    + setText(String(repeating: "Élodie Fleury ", count: 8 + Int(index % 5)), at: 3000 + index)
+            }
+            host.apply(batch)
+            let table = try table(host), clip = try require(table.enclosingScrollView?.contentView, "Missing the clip.")
+            settle(table)
+            for row in [15, 25, 40] {
+                table.scrollRowToVisible(row)
+                settle(table)
+            }
+            host.apply([0] + AlertTests.attr("width", "fixed:220", at: 10))
+            settle(table)
+            try fits(host, table, "In the narrower list")
+            for step in 0..<40 {
+                let top = table.rows(in: table.visibleRect).location, before = table.rect(ofRow: top).minY - clip.bounds.minY
+                clip.scroll(to: NSPoint(x: 0, y: clip.bounds.minY - 20))
+                table.enclosingScrollView?.reflectScrolledClipView(clip)
+                settle(table)
+                let moved = table.rect(ofRow: top).minY - clip.bounds.minY - before
+                try check(abs(moved - 20) < 0.5, "In step \(step), row \(top) moved by \(moved) points and not by 20.")
+                try fits(host, table, "In step \(step)")
+            }
+        }
+    }
+
+    /// A filter leaves other rows in a scrolled list and shows them from the top.
+    /// No row that was in sight already is kept in place then.
+    private static func filterShowsTheTop(_ kind: String) throws {
+        try AlertTests.withHost { host in
+            host.apply(rows(kind, 200, columns: "one") { styles[Int($0) % styles.count] })
+            let table = try table(host), clip = try require(table.enclosingScrollView?.contentView, "Missing the clip.")
+            settle(table)
+            let top = clip.bounds.minY
+            for (target, first) in [(120, 100), (60, 101)] as [(Int, UInt32)] {
+                table.scrollRowToVisible(target)
+                settle(table)
+                try check(clip.bounds.minY > top, "The list did not scroll.")
+                // Every other row above goes, and those in sight stay.
+                var batch: [[UInt8]] = []
+                for row: UInt32 in 0..<50 { batch.append(AlertTests.remove(first + 2 * row)) }
+                if kind == "ui-list" { batch.append(AlertTests.attr("filter", "Row \(target)", at: 10)) }
+                host.apply(commandBatch(batch.flatMap { $0 }))
+                // An outline has no filter, so the test takes it to the top.
+                if kind != "ui-list" {
+                    clip.scroll(to: NSPoint(x: clip.bounds.minX, y: top))
+                    table.enclosingScrollView?.reflectScrolledClipView(clip)
+                }
+                for _ in 0..<2 {
+                    settle(table)
+                    try check(clip.bounds.minY == top, "The list left its top for \(clip.bounds.minY).")
+                }
+            }
+        }
+    }
+
+    /// Content that grows within its largest height gets a higher row, so nothing
+    /// of it is cut off meanwhile.
+    private static func growingContentIsNotCutOff() throws {
+        WorkSentry.start()
+        try AlertTests.withHost { host in
+            var batch: [UInt8] = [0] + AlertTests.elem("ui-list", 10, in: 0) + AlertTests.attr("height", "fixed:300", at: 10)
+            for index: UInt32 in 0..<3 {
+                batch += AlertTests.elem("ui-row", 100 + index, in: 10) + AlertTests.elem("ui-vstack", 400 + index, in: 100 + index)
+                    + AlertTests.elem("ui-box", 200 + index, in: 400 + index)
+                    + AlertTests.attr("height", "at-most:100", at: 200 + index) + AlertTests.elem("ui-box", 300 + index, in: 200 + index)
+                    + AlertTests.attr("padding", "0 0 0 0", at: 200 + index) + AlertTests.attr("padding", "0 0 0 0", at: 300 + index)
+                    + AlertTests.attr("width", "fixed:40", at: 300 + index) + AlertTests.attr("height", "fixed:20", at: 300 + index)
+            }
+            host.apply(batch)
+            let table = try table(host)
+            settle(table)
+            try check(host.node(10).toldRows.isEmpty, "The author was told of rows that have room.")
+            let box = try require(host.node(201).view, "Missing the content.")
+            let low = table.rect(ofRow: 1).height, content = box.frame.height
+            host.apply([0] + AlertTests.attr("height", "fixed:60", at: 301))
+            settle(table)
+            try check(table.rect(ofRow: 1).height == low + 40, "The row is \(table.rect(ofRow: 1).height) points high after \(low).")
+            try check(box.frame.height == content + 40, "The content is \(box.frame.height) points high after \(content).")
+            try check(host.node(201).toldOverflow == (false, false) && host.node(10).toldRows.isEmpty, "The author was told that content is cut off: \(host.node(10).toldRows), \(String(describing: host.node(201).item?.overflow)).")
+            host.apply([0] + AlertTests.attr("height", "fixed:160", at: 301))
+            settle(table)
+            try check(!host.node(10).toldRows.isEmpty, "The author was not told of content that is cut off.")
+        }
+    }
+
+    /// The first row in sight grows by more than the room below the row that a
+    /// person types in.
+    private static func editedRowStaysInSight() throws {
+        try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
+            var batch: [UInt8] = [0] + AlertTests.elem("ui-list", 10, in: 0) + AlertTests.attr("height", "fixed:200", at: 10)
+            for index: UInt32 in 0..<40 {
+                batch += AlertTests.elem("ui-row", 100 + index, in: 10) + AlertTests.elem("ui-vstack", 200 + index, in: 100 + index)
+                    + AlertTests.elem("ui-box", 300 + index, in: 200 + index) + AlertTests.attr("height", "fixed:4", at: 300 + index)
+                    + AlertTests.elem("ui-editable-text", 1000 + index, in: 200 + index) + AlertTests.attr("value", "Name", at: 1000 + index)
+            }
+            host.apply(batch)
+            host.primaryWindow.window.orderFrontRegardless()
+            defer { host.primaryWindow.window.orderOut(nil) }
+            let table = try table(host), clip = try require(table.enclosingScrollView?.contentView, "Missing the clip.")
+            settle(table)
+            for start in [0, 10] {
+                if start > 0 {
+                    clip.scroll(to: NSPoint(x: 0, y: table.rect(ofRow: start).minY))
+                    table.enclosingScrollView?.reflectScrolledClipView(clip)
+                    settle(table)
+                }
+                let shown = table.rows(in: table.visibleRect), row = shown.location + shown.length - 2
+                let field = try require(host.node(UInt32(1000 + row)).view as? EditableLabel, "Missing the text.")
+                try check(host.primaryWindow.focus(host.node(UInt32(1000 + row))) && field.editor != nil, "The text did not open.")
+                settle(table)
+                let before = table.rect(ofRow: row).minY - clip.bounds.minY
+                host.apply([0] + AlertTests.attr("height", "fixed:150", at: UInt32(300 + shown.location + 1)))
+                settle(table)
+                try check(field.editor != nil, "The edit ended when a row above grew.")
+                let after = table.rect(ofRow: row).minY - clip.bounds.minY
+                try check(abs(after - before) < 1, "The edited row moved from \(before) to \(after).")
+                field.end()
+            }
+        }
+    }
+
+    /// A picture is lower beside a scroll bar. Rows that fit only then would show
+    /// the bar and hide it without end.
+    private static func barThatComesAndGoesSettles(_ kind: String) throws {
+        try AlertTests.withHost { host in
+            var batch: [UInt8] = [0] + AlertTests.elem(kind, 10, in: 0) + AlertTests.attr("height", "fixed:200", at: 10)
+                + AlertTests.attr("width", "fixed:300", at: 10)
+            for row: UInt32 in [100, 101] {
+                batch += AlertTests.elem(kind == "ui-list" ? "ui-row" : "ui-outline-row", row, in: 10)
+                if kind != "ui-list" { batch += AlertTests.attr("depth", "0", at: row) + AlertTests.attr("disclosure", "leaf", at: row) }
+                batch += AlertTests.elem("ui-box", row + 100, in: row) + AlertTests.attr("width", "fill", at: row + 100)
+            }
+            host.apply(batch)
+            let table = try table(host), area = try require(table.enclosingScrollView, "Missing the scroll area.")
+            area.scrollerStyle = .legacy
+            settle(table)
+            var ratio = 0.2, kept = 0
+            let pictures = try [200, 201].map { try require(host.node($0).item, "Missing the picture.") }
+            for picture in pictures {
+                picture.wraps = true
+                picture.content = .leaf { width in LayoutAnswer(width: width ?? 40, height: (width ?? 40) * ratio) }
+            }
+            while ratio < 0.5 {
+                for top in LayoutItem.changed(pictures) { (top.root.region as? any LayoutRegion)?.layoutChanged(top.root) }
+                /// AppKit's questions in each of six rounds.
+                var asked: [Int64] = []
+                for _ in 0..<6 {
+                    let before = host.primaryWindow.work.rowHeight
+                    settle(table)
+                    area.tile()
+                    asked.append(host.primaryWindow.work.rowHeight - before)
+                }
+                try check(asked[0] <= 40 && asked[2...].allSatisfy { $0 == 0 }, "At \(ratio), AppKit asked for \(asked) heights of two rows.")
+                if !area.autohidesScrollers { kept += 1 }
+                let bar = area.verticalScroller?.isHidden == false
+                try check(bar || table.frame.height <= area.contentView.bounds.height, "At \(ratio), rows out of sight have no bar.")
+                ratio += 0.005
+            }
+            try check(kept > 0, "No height made the bar come and go.")
+        }
+    }
+
+    /// Until its cells are measured, a list takes its rows for higher than they are.
+    /// The bar that comes for that goes again.
+    private static func shortListHasNoBar(_ kind: String) throws {
+        for count: UInt32 in [6, 8] {
+            try AlertTests.withHost { host in
+                host.apply([0] + AlertTests.elem(kind, 10, in: 0) + AlertTests.attr("height", "fixed:200", at: 10))
+                let table = try table(host), area = try require(table.enclosingScrollView, "Missing the scroll area.")
+                area.scrollerStyle = .legacy
+                table.rowHeight = 60
+                var batch: [UInt8] = [0]
+                for row in 100..<100 + count {
+                    batch += AlertTests.elem(kind == "ui-list" ? "ui-row" : "ui-outline-row", row, in: 10)
+                    if kind != "ui-list" { batch += AlertTests.attr("depth", "0", at: row) + AlertTests.attr("disclosure", "leaf", at: row) }
+                    batch += AlertTests.elem("ui-box", row + 100, in: row) + AlertTests.attr("height", "fixed:4", at: row + 100)
+                }
+                host.apply(batch)
+                area.tile()
+                for _ in 0..<3 { settle(table) }
+                let last = table.rect(ofRow: Int(count) - 1).maxY
+                try check(last < 190, "The rows need \(last) points.")
+                try check(area.verticalScroller?.isHidden != false, "A bar stays beside \(count) rows that need \(last) points.")
+            }
+        }
+    }
+
+    /// Rows made from a template have no ids of their own.
+    private static func cutRowsShareOneSentence() throws {
+        try AlertTests.withHost { host in
+            var template: [UInt8] = []
+            func element(_ name: String, _ attrs: [(String, String)], children: UInt8) {
+                template += [1, 0]
+                Wire.putStr(&template, "")
+                Wire.putStr(&template, name)
+                template += [0, UInt8(attrs.count)]
+                for (key, value) in attrs {
+                    template.append(0)
+                    for word in ["", key, value] { Wire.putStr(&template, word) }
+                }
+                template.append(children)
+            }
+            element("ui-row", [], children: 1)
+            element("ui-text", [("height", "fixed:6")], children: 1)
+            template.append(2)
+            Wire.putStr(&template, "Name")
+            template.append(0)
+            var batch: [UInt8] = [0] + AlertTests.elem("ui-list", 10, in: 0) + AlertTests.attr("height", "fixed:200", at: 10) + [7]
+            Wire.putU32(&batch, 1)
+            Wire.putU32(&batch, UInt32(template.count))
+            batch += template
+            for id: UInt32 in 100..<400 {
+                batch.append(1)
+                for field in [id, 10, 0, 1] { Wire.putU32(&batch, field) }
+            }
+            host.apply(batch)
+            /// Report again what the first layout has found.
+            @MainActor func sentences() throws -> [String] {
+                for row in host.node(10).children {
+                    guard let text = row.children.first, let item = text.item, item.overflow != nil else { continue }
+                    text.toldOverflow = (false, false)
+                    Host.overflowed.append(Host.WeakItem(item: item))
+                }
+                try check(!Host.overflowed.isEmpty, "No text is cut off.")
+                return host.overflowSentences()
+            }
+            let table = try table(host)
+            settle(table)
+            host.node(10).toldRows = []
+            let first = try sentences()
+            try check(first.count == 1 && first[0].hasPrefix("The content of ui-vstack/ui-list/ui-row/ui-text is cut off in ")
+                      && first[0].contains(" rows of node 10: it needs ") && first[0].hasSuffix(" points of height and has 6."),
+                      "The author was told \(first).")
+            table.scrollRowToVisible(250)
+            settle(table)
+            let more = try sentences()
+            try check(more.isEmpty, "A scroll told the author \(more) again.")
+        }
+    }
+
+    /// Whether some of a text's marks are outside its own height, on a screen
+    /// of each scale.
+    private static func textIsWholeAtItsOwnHeight() throws {
+        func ink(_ label: Label, _ size: NSSize, _ scale: CGFloat) throws -> Int {
+            label.setFrameSize(size)
+            let image = try require(NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int((size.height * scale).rounded(.up)), bitsPerSample: 8,
+                samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0), "No bitmap.")
+            image.size = size
+            label.cacheDisplay(in: label.bounds, to: image)
+            let data = try require(image.bitmapData, "The bitmap has no data.")
+            var sum = 0
+            for index in stride(from: 3, to: image.bytesPerRow * image.pixelsHigh, by: 4) { sum += Int(data[index]) }
+            return sum
+        }
+        try AlertTests.withHost { host in
+            for scale in [1, 2] as [CGFloat] {
+                let window = ScaledWindow(scale, width: 700, height: 400)
+                for style in styles {
+                    let label = Label(labelWithString: "Élodie Fleury gjpqy ÅÇ")
+                    label.font = Host.font(["text-style": style])
+                    window.contentView?.addSubview(label)
+                    let own = label.layoutAnswer(width: nil), width = CGFloat(own.width.rounded(.up))
+                    let drawn = try ink(label, NSSize(width: width, height: CGFloat(own.height)), scale)
+                    let whole = try ink(label, NSSize(width: width, height: CGFloat(own.height) + 20), scale)
+                    // AppKit's own height can cut the faintest edge of a letter,
+                    // which is less than one dark pixel in the whole text.
+                    try check(whole - drawn < 255, "At \(own.height) points, \(style) shows \(drawn) of \(whole) at scale \(scale).")
+                    label.removeFromSuperview()
+                }
+            }
+        }
+    }
+
+    static let cases: [Case] = [
+        Case("RowHeightsTests.rowFollowsItsCells") { try rowFollowsItsCells("ui-list", columns) },
+        Case("RowHeightsTests.plainRowFollowsItsContent") { try rowFollowsItsCells("ui-list", "one") },
+        Case("RowHeightsTests.outlineRowFollowsItsCells") { try rowFollowsItsCells("ui-outline", columns) },
+        Case("RowHeightsTests.placeStaysInSight") { try placeStaysInSight("ui-list") },
+        Case("RowHeightsTests.outlinePlaceStaysInSight") { try placeStaysInSight("ui-outline") },
+        Case("RowHeightsTests.returningRowsMoveNothing") { try returningRowsMoveNothing("ui-list") },
+        Case("RowHeightsTests.returningOutlineRowsMoveNothing") { try returningRowsMoveNothing("ui-outline") },
+        Case("RowHeightsTests.filterShowsTheTop") { try filterShowsTheTop("ui-list") },
+        Case("RowHeightsTests.outlineFilterShowsTheTop") { try filterShowsTheTop("ui-outline") },
+        Case("RowHeightsTests.growingContentIsNotCutOff", process: .own) { try growingContentIsNotCutOff() },
+        Case("RowHeightsTests.editedRowStaysInSight") { try editedRowStaysInSight() },
+        Case("RowHeightsTests.barThatComesAndGoesSettles") { try barThatComesAndGoesSettles("ui-list") },
+        Case("RowHeightsTests.outlineBarThatComesAndGoesSettles") { try barThatComesAndGoesSettles("ui-outline") },
+        Case("RowHeightsTests.shortListHasNoBar") { try shortListHasNoBar("ui-list") },
+        Case("RowHeightsTests.shortOutlineHasNoBar") { try shortListHasNoBar("ui-outline") },
+        Case("RowHeightsTests.cutRowsShareOneSentence") { try cutRowsShareOneSentence() },
+        Case("RowHeightsTests.textIsWholeAtItsOwnHeight") { try textIsWholeAtItsOwnHeight() },
+    ]
+}

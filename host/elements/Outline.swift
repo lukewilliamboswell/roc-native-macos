@@ -2,8 +2,22 @@ import AppKit
 import HostCore
 
 @MainActor
-final class OutlineTable: NSOutlineView {
+final class OutlineTable: NSOutlineView, RowTable {
     weak var outline: OutlineBox?
+    let heights = RowHeights()
+
+    override func layout() {
+        super.layout()
+        settleHeights { super.layout() }
+    }
+
+    override func scrollRowToVisible(_ row: Int) {
+        super.scrollRowToVisible(row)
+        keepInSight(row)
+    }
+
+    func height(ofRow row: Int) -> CGFloat { item(atRow: row).flatMap { outline?.height(of: $0) } ?? rowHeight }
+    func measured() {}
 
     /// AppKit asks for no layout when a reload leaves the table's size as it
     /// was, and would make the rows only when it draws.
@@ -135,7 +149,6 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
         table.addTableColumn(column)
         table.outlineTableColumn = column
         table.headerView = nil
-        table.usesAutomaticRowHeights = true
         table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
         table.allowsColumnReordering = false
         table.allowsEmptySelection = true
@@ -151,6 +164,11 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
     }
 
     required init?(coder: NSCoder) { fatal("OutlineBox is not archived") }
+
+    override func tile() {
+        // Columns keep their widths beside a bar, so the rows keep their heights.
+        if hasColumns { super.tile() } else { table.heights.keepBar(in: self, table) { super.tile() } }
+    }
 
     func configure(_ owner: Node) {
         guard self.owner == nil else { return }
@@ -323,13 +341,21 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
         guard let index else { return nil }
         refreshFocusLoop()
         let id = ObjectIdentifier(row)
-        if let held = cells[id] { return held[index] }
+        if let held = cells[id] {
+            if let cell = held[index] as? RegionCell { table.heights.arrive(cell, in: table) }
+            return held[index]
+        }
 
         // Column rows have no wrapper view of their own.
         host.realize(row)
         cells[id] = (0..<max(columns.count, 1)).map { _ in
             let cell = OutlineCell()
             cell.outline = self
+            cell.onHeight = { [weak self, weak cell] in
+                if let self, let cell { table.heights.check(cell, in: table) }
+            }
+            cell.onContent = { [weak self] in self?.table.heights.contentChanged() }
+            table.heights.arrive(cell, in: table)
             return cell
         }
         refreshCell(row)
@@ -337,6 +363,16 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
     }
 
     func isRealized(_ row: Node) -> Bool { cells[ObjectIdentifier(row)] != nil }
+
+    func outlineView(_ outlineView: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat {
+        ownerWindow?.work.rowHeight += 1
+        return height(of: item) ?? table.rowHeight
+    }
+
+    fileprivate func height(of item: Any) -> CGFloat? {
+        guard let row = item as? Node, let held = cells[ObjectIdentifier(row)] else { return nil }
+        return table.tallest(of: held)
+    }
 
     func refreshCell(_ row: Node) {
         guard let host, let held = cells[ObjectIdentifier(row)] else { return }

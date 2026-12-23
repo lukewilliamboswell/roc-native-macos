@@ -1,0 +1,167 @@
+import AppKit
+import HostCore
+
+/// The heights of a table's rows. The layout of the host knows them, so AppKit
+/// doesn't work them out with constraints: such a row would keep the height
+/// that it had first, whatever its cells need later. AppKit asks for the rows
+/// near those it shows, and keeps each answer until it is told of another. A
+/// new row is measured once its cells are in the window, where the controls
+/// give the answer that lasts.
+@MainActor
+final class RowHeights {
+    /// The least height of a row.
+    static let least: CGFloat = 16
+    private var changed: [RegionCell] = []
+    /// AppKit has just put these in a row, which wasn't in sight before.
+    private var arrived: [RegionCell] = []
+    /// The rows without cells have another height.
+    private var othersChanged = false
+    /// The row that a scroll has to leave in sight.
+    fileprivate var wanted: (row: Int, of: Int)?
+    /// The rows are being told of their heights, and the scroll follows.
+    private(set) var isMoving = false
+
+    /// The table asked for the cell, so its row is new or comes back.
+    func arrive(_ cell: RegionCell, in table: NSTableView) {
+        arrived.append(cell)
+        check(cell, in: table)
+    }
+
+    /// The cell needs another height.
+    func check(_ cell: RegionCell, in table: NSTableView) {
+        guard !cell.checksHeight else { return }
+        cell.checksHeight = true
+        changed.append(cell)
+        table.needsLayout = true
+    }
+
+    func checkOthers() { othersChanged = true }
+
+    /// Tell AppKit which rows need another height. The rows that this brings
+    /// in sight can need another one too.
+    fileprivate func settle(_ table: RowTable, layout: () -> Void) {
+        while !changed.isEmpty {
+            let cells = changed
+            changed.removeAll(keepingCapacity: true)
+            var rows = IndexSet(), new = IndexSet()
+            for cell in arrived where cell.superview != nil {
+                let row = table.row(for: cell)
+                if row >= 0 { new.insert(row) }
+            }
+            arrived.removeAll(keepingCapacity: true)
+            for cell in cells {
+                cell.checksHeight = false
+                // A row that is out of sight again is checked when it returns.
+                if cell.superview != nil { cell.measure() }
+            }
+            table.measured()
+            for cell in cells {
+                let row = table.row(for: cell)
+                if row >= 0, table.rect(ofRow: row).height - table.intercellSpacing.height != table.height(ofRow: row) { rows.insert(row) }
+            }
+            if othersChanged { rows = IndexSet(integersIn: 0..<table.numberOfRows) }
+            othersChanged = false
+            guard !rows.isEmpty else { continue }
+            tell(table, rows, new: new)
+            layout()
+        }
+        wanted = nil
+    }
+
+    /// The row that a person works in stays where it is, or else the first one
+    /// that was in sight already. So a row above it that grows, such as one that
+    /// a scroll up has just brought in, moves nothing in sight.
+    private func tell(_ table: NSTableView, _ rows: IndexSet, new: IndexSet) {
+        let clip = table.enclosingScrollView?.contentView
+        let range = table.rows(in: table.visibleRect), shown = range.location..<range.location + range.length
+        let used = focusedRow(of: table).flatMap { shown.contains($0) ? $0 : nil }
+        let kept = used ?? shown.first { !new.contains($0) } ?? shown.lowerBound
+        let y = shown.isEmpty ? 0 : table.rect(ofRow: kept).minY
+        isMoving = true
+        // AppKit would move the rows there over time.
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(0)
+        table.noteHeightOfRows(withIndexesChanged: rows)
+        CATransaction.commit()
+        if let wanted, wanted.of == table.numberOfRows {
+            table.scrollRowToVisible(wanted.row)
+        } else if !shown.isEmpty, kept < table.numberOfRows, let clip {
+            let moved = table.rect(ofRow: kept).minY - y
+            // At the top, a row that comes in front of the others is in sight.
+            let top = clip.constrainBoundsRect(NSRect(origin: NSPoint(x: clip.bounds.minX, y: -.greatestFiniteMagnitude), size: clip.bounds.size)).minY
+            if moved != 0, used != nil || clip.bounds.minY > top {
+                clip.scroll(to: clip.constrainBoundsRect(clip.bounds.offsetBy(dx: 0, dy: moved)).origin)
+            }
+        }
+        isMoving = false
+        if let clip { table.enclosingScrollView?.reflectScrolledClipView(clip) }
+    }
+
+    private func focusedRow(of table: NSTableView) -> Int? {
+        guard let view = table.window?.firstResponder as? NSView, view !== table, view.isDescendant(of: table) else { return nil }
+        let row = table.row(for: view)
+        return row < 0 ? nil : row
+    }
+
+    // MARK: The scroll bar
+
+    /// What decides whether the rows need the bar, besides their heights.
+    private struct Room: Equatable {
+        let size: NSSize
+        let rows: Int
+        let contents: Int
+    }
+    /// Counts what the app changed in the cells, and the cells whose heights
+    /// were an estimate until now.
+    private var contents = 0
+    private var barCame: Room?
+
+    func contentChanged() { contents += 1 }
+
+    /// A bar that takes room makes the columns narrower, and a row can be lower
+    /// then, such as one with a picture. The rows then fit without the bar, but
+    /// not without its room. So a bar stays that has come and would go again,
+    /// until the app or the person changes something.
+    func keepBar(in area: NSScrollView, _ table: NSTableView, _ tile: () -> Void) {
+        let room = Room(size: area.frame.size, rows: table.numberOfRows, contents: contents)
+        let wasShown = area.scrollerStyle == .legacy && area.verticalScroller?.isHidden == false
+        if let barCame, barCame != room {
+            self.barCame = nil
+            area.autohidesScrollers = true
+        }
+        tile()
+        guard area.scrollerStyle == .legacy, let bar = area.verticalScroller else { return }
+        if !wasShown, !bar.isHidden { barCame = room }
+        if wasShown, bar.isHidden, barCame == room {
+            area.autohidesScrollers = false
+            tile()
+        }
+    }
+}
+
+/// A table whose rows are as high as `RowHeights` says.
+@MainActor
+protocol RowTable: NSTableView {
+    var heights: RowHeights { get }
+    /// What the cells of a row need, or the height of a row without cells.
+    func height(ofRow row: Int) -> CGFloat
+    /// New cells know their heights now.
+    func measured()
+}
+
+extension RowTable {
+    func settleHeights(_ layout: () -> Void) { heights.settle(self, layout: layout) }
+
+    /// The rows near `row` are measured only once they are in sight, so look
+    /// again then.
+    func keepInSight(_ row: Int) {
+        heights.wanted = (row, numberOfRows)
+        needsLayout = true
+    }
+
+    /// What the tallest cell needs, or nil if none has been measured.
+    func tallest(of cells: [NSTableCellView]) -> CGFloat? {
+        let tallest = cells.reduce(0) { max($0, ($1 as? RegionCell)?.height ?? 0) }
+        return tallest > 0 ? max(tallest, RowHeights.least) : nil
+    }
+}

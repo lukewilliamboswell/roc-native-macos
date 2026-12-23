@@ -18,6 +18,8 @@ final class RadioButton: InputButton {
 
 @MainActor
 final class RadioGroup: NSView, LayoutMeasuring {
+    /// AppKit measures the buttons.
+    var asksWindow: Bool { true }
     var vertical = true { didSet { needsLayout = true } }
     private static let spacing = 8.0
     private(set) var buttons: [RadioButton] = []

@@ -167,6 +167,9 @@ package final class LayoutItem {
     package var lineHeight: (() -> Double)?
     /// Whether the host made the native view crop its content for that.
     package var cropped = false
+    /// Whether AppKit answers for the control. Outside a window it does not know
+    /// the pixels of the screen, and its answer can be another one.
+    package var asksWindow = false
     /// Whether the host has this item in its list of overflows to report.
     package var isListed = false
     /// Whether the region gives this page one size, whatever it needs.
@@ -633,11 +636,24 @@ package final class LayoutItem {
 
     /// Forget every answer inside, after a change that all controls can feel.
     package func forgetAll() {
+        forget()
+        for child in children { child.forgetAll() }
+    }
+
+    /// Forget the answers that a window can change, and what followed from
+    /// them. Tell whether there were any.
+    package func forgetForWindow() -> Bool {
+        var found = isLeaf && asksWindow
+        for child in children where child.forgetForWindow() { found = true }
+        if found { forget() }
+        return found
+    }
+
+    private func forget() {
         natural = nil
         fitted = nil
         widthMatters = nil
         takesHeight = nil
         stale = true
-        for child in children { child.forgetAll() }
     }
 }

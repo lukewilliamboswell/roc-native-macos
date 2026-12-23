@@ -198,8 +198,22 @@ struct ListPlace {
 }
 
 @MainActor
-final class ListTable: NSTableView {
+final class ListTable: NSTableView, RowTable {
     fileprivate weak var list: ListBox?
+    let heights = RowHeights()
+
+    override func layout() {
+        super.layout()
+        settleHeights { super.layout() }
+    }
+
+    override func scrollRowToVisible(_ row: Int) {
+        super.scrollRowToVisible(row)
+        keepInSight(row)
+    }
+
+    func height(ofRow row: Int) -> CGFloat { list?.height(ofRow: row) ?? rowHeight }
+    func measured() { list?.measured() }
 
     /// AppKit asks for no layout when a reload leaves the table's size as it
     /// was, and would make the rows only when it draws.
@@ -585,7 +599,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     private var liveWheelScroll = false
     private var reportInput: (origin: NSPoint, cause: ObserveRunLoop.DeferredInput)?
     /// A placeholder row's height: the first drawn row's.
-    private var estimate = 0.0
+    private var estimate: CGFloat = 0
 
     init(host: Host) {
         self.host = host
@@ -594,7 +608,6 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         column.resizingMask = .autoresizingMask
         table.addTableColumn(column)
         table.headerView = nil
-        table.usesAutomaticRowHeights = true
         table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
         table.style = .inset
         table.dataSource = self
@@ -876,10 +889,15 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         if !dispatchingWheel { wheelInput = nil }
     }
 
+    override func tile() {
+        // Columns keep their widths beside a bar, so the rows keep their heights.
+        if hasColumns { super.tile() } else { listTable.heights.keepBar(in: self, table) { super.tile() } }
+    }
+
     override func reflectScrolledClipView(_ clip: NSClipView) {
         super.reflectScrolledClipView(clip)
         let visible = visibleRowRange()
-        if !quiet, let field = editedField, let row = editedRow,
+        if !quiet, !listTable.heights.isMoving, let field = editedField, let row = editedRow,
            let index = rowModel.index(of: row), !visible.contains(index) {
             field.end()
         }
@@ -1298,13 +1316,21 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         guard let node = rowNode else { return placeholder() }
         refreshFocusLoop()
         let key = ObjectIdentifier(node)
-        if let held = cells[key], held.section == section { return held.views[index] }
+        if let held = cells[key], held.section == section {
+            if let cell = held.views[index] as? RegionCell { listTable.heights.arrive(cell, in: table) }
+            return held.views[index]
+        }
 
         if host?.shownView(node) == nil { host?.realize(node) }
         var views: [NSTableCellView] = []
         for _ in 0..<(section ? 1 : max(columns.count, 1)) {
             let cell = FocusListCell()
             cell.list = self
+            cell.onHeight = { [weak self, weak cell] in
+                if let self, let cell { listTable.heights.check(cell, in: table) }
+            }
+            cell.onContent = { [weak self] in self?.listTable.heights.contentChanged() }
+            listTable.heights.arrive(cell, in: table)
             views.append(cell)
         }
         cells[key] = (node, section, views)
@@ -1354,13 +1380,27 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
                 cell.textField = content.view as? EditableLabel
             }
         }
-        if rowModel.windowed, estimate == 0, contents.contains(where: { $0 != nil }) {
-            var height = 16.0
-            for cell in held.views where !cell.subviews.isEmpty {
-                height = max(height, (cell as? RegionCell)?.contentHeight ?? 0)
-            }
+    }
+
+    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
+        ownerWindow?.work.rowHeight += 1
+        return height(ofRow: row)
+    }
+
+    fileprivate func height(ofRow row: Int) -> CGFloat {
+        let held = rowModel.node(at: row).flatMap { cells[ObjectIdentifier($0)] }
+        return held.flatMap { listTable.tallest(of: $0.views) } ?? (estimate > 0 ? estimate : table.rowHeight)
+    }
+
+    /// The first row that is drawn gives the height of those not loaded.
+    fileprivate func measured() {
+        guard rowModel.windowed, estimate == 0 else { return }
+        for row in visibleRowRange() {
+            guard let node = rowModel.node(at: row), let held = cells[ObjectIdentifier(node)],
+                  let height = listTable.tallest(of: held.views) else { continue }
             estimate = height
-            table.rowHeight = CGFloat(height)
+            table.rowHeight = height
+            return listTable.heights.checkOthers()
         }
     }
 
@@ -1991,14 +2031,12 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 
     static let placeholderID = NSUserInterfaceItemIdentifier("placeholder")
 
-    /// A row outside the window, until the window reaches it: an empty
-    /// cell as high as the rows drawn.
+    /// A row outside the window, until the window reaches it: an empty cell.
     private func placeholder() -> NSView {
         let cell = NSTableCellView()
         cell.identifier = ListBox.placeholderID
         // VoiceOver reads the row's position. Say why it has no text.
         cell.setAccessibilityLabel("Loading")
-        cell.heightAnchor.constraint(equalToConstant: CGFloat(estimate > 0 ? estimate : 24)).isActive = true
         return cell
     }
 

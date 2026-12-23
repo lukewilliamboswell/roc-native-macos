@@ -169,8 +169,6 @@ package final class Host: NSObject {
     /// cell measures it.
     var realizing = false
     var sizePosted = false
-    /// The paths whose cut content the author has been told of.
-    var toldOverflow: Set<String> = []
     /// Scroll areas and lists that their window has not made room for yet.
     var opened: [Box] = []
     var inputMonitor: Any?

@@ -546,6 +546,9 @@ about the size that they are shown. A picture can appear a moment after its
 window, and its place and label are there from the start. `picture-decode` counts
 the decodes.
 
+The counter `row-height` counts the heights of rows that AppKit asks a list or an
+outline for, and `(expect-work …)` can bound it.
+
 `Stop` while a source loads no longer leaves playback at `Loading` for good, and
 `Pause` and `Resume` then act in the order in which they came. The window stays
 responsive while an audio engine starts or stops.
@@ -713,6 +716,8 @@ where the old result was an accident of AppKit:
 * A window whose every height is fixed can't be made taller than its content.
 * A window is as tall as its text needs at the window's new width, also while
   the user makes it narrower.
+* A row of a list or an outline follows its content when that becomes taller
+  or lower. It used to keep its first height and cut off a larger text.
 * Content that needs more than its `Fixed` or largest height is cropped, and
   `dev` names the element. It could cover the next view before.
 * A popover taller than the screen scrolls.

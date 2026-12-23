@@ -50,6 +50,9 @@ enum ElementKindTests {
             cases.append(Case("ElementKindTests.removedAttributes." + fixture.name, process: assets(for: fixture.name)) { try removedAttributesGoBack(fixture) })
             cases.append(Case("ElementKindTests.usualWords." + fixture.name, process: assets(for: fixture.name)) { try usualWordsChangeNothing(fixture) })
         }
+        for fixture in fixtures {
+            cases.append(Case("ElementKindTests.answersAsInItsWindow." + fixture.name, process: assets(for: fixture.name)) { try answersAsInItsWindow(fixture) })
+        }
         for kind in SizedKind.allCases {
             cases.append(Case("ElementKindTests.reportsItsSize." + kind.rawValue, process: assets(for: kind.rawValue)) { try reportsItsSize(kind) })
         }
@@ -428,6 +431,31 @@ enum ElementKindTests {
         host.syncWindows()
         try check(item.measure() != before, "\(name) still has the size \(before) after a change that gives it another.")
         try checkMeasured(host, node, "after its change")
+    }
+
+    /// A control that is measured before it joins a window, as in a new cell,
+    /// has the size there that AppKit gives it in the window.
+    private static func answersAsInItsWindow(_ fixture: Fixture) throws {
+        let all = fixture.layout, natural = fixture.layout.filter { $0.0 != "size" }
+        for (words, scale) in [(all, 1), (all, 2), (natural, 1), (natural, 2)] as [([(String, String)], CGFloat)] {
+            let host = HostSplitTests.makeHost()
+            defer { host.stop() }
+            let node = insert(host, fixture.name, in: parent(of: fixture.name, in: host))
+            for (name, value) in words { host.setAttr(node, name, value) }
+            guard let view = node.view, let item = node.item, case .leaf = item.content else { return }
+            view.removeFromSuperview()
+            item.forgetAll()
+            let region = RegionView(frame: NSRect(x: 0, y: 0, width: 400, height: 200))
+            region.hold(view, item)
+            let outside = [item.measure(), item.measure(200)]
+            let window = ScaledWindow(scale, width: 400, height: 200)
+            window.contentView?.addSubview(region)
+            region.layoutSubtreeIfNeeded()
+            let joined = [item.measure(), item.measure(200)]
+            item.forgetAll()
+            try check(joined == [item.measure(), item.measure(200)],
+                      "\(fixture.name) kept \(joined) from outside its window (\(outside)), and it is \(item.measure()). AppKit answers for it, so it has to say that it asks its window.")
+        }
     }
 
     /// The attributes that Ui.roc always sends, because without one there is

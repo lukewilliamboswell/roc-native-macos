@@ -9,7 +9,7 @@ import pf.Ui
 ## (setup (local-storage "bench-scenario" "list") (sizes "bench-size" 1000 8000 64000))
 ## ```
 Bench := [].{
-	Scenario : [Rows, TableRows, Paged, Outline, Tiles, Breadth, Depth, Readers, Resize, LongText, MixedText, WrappedText, Tags, Combo, Handles, FormFields, Grid, Views, Windows, Sheet, Popover, Images, Surface, Churn, Jobs, Clocks, Answers, Kept, Streams([OneLong, ManyShort]), Memory([Limited, Free]), Timers, Inserts, Menus, Shortcuts, Keymaps, Files, StoreFile, StoreMany, ReadFile, Database(Grows), DatabaseBook, Wasteful]
+	Scenario : [Rows, TableRows, Heights([InSight, Whole]), Paged, Outline, Tiles, Breadth, Depth, Readers, Resize, LongText, MixedText, WrappedText, Tags, Combo, Handles, FormFields, Grid, Views, Windows, Sheet, Popover, Images, Surface, Churn, Jobs, Clocks, Answers, Kept, Streams([OneLong, ManyShort]), Memory([Limited, Free]), Timers, Inserts, Menus, Shortcuts, Keymaps, Files, StoreFile, StoreMany, ReadFile, Database(Grows), DatabaseBook, Wasteful]
 
 	## What a database scenario has more of.
 	Grows : [InTable, InAnswer, InResult, InRow, InCell, InSession, InJob, InStream, InWrite, InTurns]
@@ -29,6 +29,8 @@ Bench := [].{
 	names = [
 		("list", Rows),
 		("table", TableRows),
+		("heights", Heights(InSight)),
+		("heights-whole", Heights(Whole)),
 		("paged", Paged),
 		("outline", Outline),
 		("tiles", Tiles),
@@ -117,6 +119,17 @@ Bench := [].{
 
 	change_all : Engine.Table(U64, U64) -> Engine.Table(U64, U64)
 	change_all = |table| table.update_all(|_, value| value + 1)
+
+	## A hundred rows after the last one.
+	add_page : Engine.Table(U64, U64) -> Engine.Table(U64, U64)
+	add_page = |table| {
+		start = table.len()
+		start.until(start + 100).fold(table, |rows, key| rows.insert(key, 0))
+	}
+
+	## A row that changed has several lines, and any other fits on one or two.
+	lines : U64, U64 -> Str
+	lines = |key, value| if (value == 0) "${Bench.label(key, value)} wraps when its list has not enough room for all of these words on one line, which needs more than a thousand points and so takes two lines in a narrower window" else "${Bench.label(key, value)}\n${Bench.prose(200)}"
 
 	## Rows that arrive one at a time must not copy the table for each.
 	inserted : U64 -> Engine.Table(U64, U64)
@@ -251,6 +264,7 @@ Bench := [].{
 }
 
 expect Bench.prose(200).count_utf8_bytes() == 200
+expect Bench.add_page(Bench.inserted(3)).len() == 103
 expect Bench.inserted(3).to_list() == [{ key: 0, row: 0 }, { key: 1, row: 1 }, { key: 2, row: 2 }]
 expect {
 	keys = (0.U64).until(208).fold([], |all, index| all.append(Bench.menu_key(index)))

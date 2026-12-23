@@ -5,7 +5,7 @@ package enum WorkOp: Int, CaseIterable {
     case rocTurn, commandBytes, viewCreate, viewRemove, attrApply, refresh, arrange
     case layoutPass, constraintPass, sizeRequest, fittingSize, viewMeasure, textLayout, windowResize, listReload, listRowReload, rowMaterialize, menuItemInsert, displayForced
     case analysisWake, textDraw, inputIgnored
-    case fileOpen, fileRead, fileReadBytes, updateSent, updateGiven, updateWait, mainWake, wakeWithoutTurn, windowClose, queueVisit, readersTested, pictureDecode, requestBytes, shortcutVisit
+    case fileOpen, fileRead, fileReadBytes, updateSent, updateGiven, updateWait, mainWake, wakeWithoutTurn, windowClose, queueVisit, readersTested, pictureDecode, requestBytes, shortcutVisit, rowHeight
     case databaseStep, databasePrepare, databaseRow
 
     package var name: String {
@@ -46,6 +46,7 @@ package enum WorkOp: Int, CaseIterable {
         case .pictureDecode: "picture-decode"
         case .requestBytes: "request-bytes"
         case .shortcutVisit: "shortcut-visit"
+        case .rowHeight: "row-height"
         case .databaseStep: "database-step"
         case .databasePrepare: "database-prepare"
         case .databaseRow: "database-row"
@@ -111,6 +112,8 @@ package struct WorkCounters {
     /// Document key handlers that the host went over to mount or release one,
     /// or to find those that hear a key (`ShortcutIndex`).
     package var shortcutVisit: Int64 = 0
+    /// Times AppKit asked for the height of a row.
+    package var rowHeight: Int64 = 0
     /// Steps of SQLite's machine in the app's statements.
     package var databaseStep: Int64 = 0
     /// Statements of the app that SQLite compiled.
@@ -202,6 +205,7 @@ package struct WorkCounters {
             case .pictureDecode: pictureDecode
             case .requestBytes: requestBytes
             case .shortcutVisit: shortcutVisit
+            case .rowHeight: rowHeight
             case .databaseStep: databaseStep
             case .databasePrepare: databasePrepare
             case .databaseRow: databaseRow
@@ -245,6 +249,7 @@ package struct WorkCounters {
             case .pictureDecode: pictureDecode = newValue
             case .requestBytes: requestBytes = newValue
             case .shortcutVisit: shortcutVisit = newValue
+            case .rowHeight: rowHeight = newValue
             case .databaseStep: databaseStep = newValue
             case .databasePrepare: databasePrepare = newValue
             case .databaseRow: databaseRow = newValue
@@ -397,7 +402,7 @@ package enum WorkBudget {
     /// (docs/checking.adoc, "Watch a running app's budget").
     package static let layout: [WorkOp] = [.constraintPass, .sizeRequest]
     /// Work that no change in the app asks for. It has rows of its own.
-    package static let idle: [WorkOp] = layout + ofNoUpdate + [.fileOpen, .pictureDecode]
+    package static let idle: [WorkOp] = layout + ofNoUpdate + [.fileOpen, .pictureDecode, .rowHeight]
     /// Work whose moment the app doesn't choose, so neither an update nor a
     /// step of a spec counts it.
     package static let ofNoUpdate: [WorkOp] = [.analysisWake, .textDraw, .wakeWithoutTurn]
