@@ -99,6 +99,7 @@ with `--opt=speed --specialize=no`. Each exits 139 with `SIGSEGV` in
 | App | Failing command |
 |---|---|
 | Audio fixture | `cd tests/apps/audio && roc build src/main.roc --output=audio` |
+| Workers fixture | `cd tests/apps/workers && roc build src/main.roc --opt=speed --specialize=yes --output=workers`, and the same with `--opt=size` |
 | HTTP fixture | `roc build --no-cache --opt=speed --specialize=yes tests/apps/effects/src/main.roc --output=build/http-specialized` |
 | Worker resources fixture | `cd tests/apps/worker-resources && roc build src/main.roc --output=workers` |
 | Contacts | `roc build --no-cache --jobs=2 examples/contacts/src/main.roc --output=build/contacts` |
@@ -154,6 +155,10 @@ fifth cell gets three.
 | `nightly-2026-12-04-d94aa74`, `--opt=speed`, with `--specialize=yes` | right |
 | `nightly-2026-12-21-7b8f42a`, `--opt=speed`, with `--specialize=yes` | right |
 | `nightly-2026-12-22-a966966`, `--opt=speed`, with `--specialize=yes` | right |
+
+The suite `block-readers` of roc-signals, whose clicks write through such a list too,
+crashes in the build that gives the wrong value here, and passes with
+`--specialize=no`. That it is the same defect is not proven.
 
 It was fixed between the nightlies of 30 November and 4 December 2026, probably
 by [roc#13663](https://github.com/roc-lang/roc/pull/13663), which was merged on
