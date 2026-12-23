@@ -44,22 +44,32 @@ does, and the handler always returns.
 
 "Limit" is the size of the pool: the cores but one, from 1 to 8.
 
-- **The first slice.** Jobs start in the order in which they were asked for. A job that
-  starts, and one that wakes from a wait, runs for up to 10 ms. Both kinds wait for that
-  slice in one queue, in the order in which they became ready. So one that wakes again and
-  again, such as a job that reads a file in small pieces, passes nobody who came before.
-- **After it.** A job that is not done gives way when others need the thread. Its age is
-  when it started, also after a wait. The oldest of these jobs, as many as the limit, have
-  threads and are never interrupted. The others wait, and take over in the order of their age.
+- **One line.** A job takes its place in line when the page asks for it, and keeps that place
+  while it waits in the pool. It takes a new one at the end of the line whenever it wakes from
+  a wait. The line gives first slices of up to 10 ms, in order. So a job that wakes again and
+  again, such as one that reads a file in small pieces, passes nobody who came before.
+- **After the first slice** a job has a thread only while it is among the oldest of its kind, as
+  many as the limit. Its age is its first place in line. These jobs are never interrupted. The
+  others give way, also when nobody waits for the thread at that moment, which leaves a core to
+  the page. They take over in the order of their age.
 - **Threads.** `limit + 1` jobs compute at most. The oldest have all but one of these
   threads, and first slices have what is left, always at least one. A Mac with two cores has
   a limit of 1. There the oldest job computes on one thread, and first slices come one after
   another on the other.
-- **Starts.** Below the limit a waiting job starts at once, as today. At the limit one more
-  starts only when no job is in its first slice since its start. So a queue of short jobs
-  starts nothing extra, and nothing starts when nothing waits.
+- **Starts.** Jobs start in the order in which they were asked for. Below the limit a waiting
+  job starts at once, as today. At the limit one more starts only when no job is in its first
+  slice since its start. So a queue of short jobs starts nothing extra, and nothing starts
+  when nothing waits.
+- **Prepared states.** A job whose state a busy worker holds waits for that worker, as today.
+  A later job whose state is held by an idle worker no longer starts before an earlier one.
+  Otherwise a run of such jobs could keep the earlier one waiting for good. The later
+  job's state is kept: the earlier one takes over the state that has been idle the longest only if no
+  job waits for that one, and gets a new worker otherwise.
+- **`forget`** of a state that is let go runs the app's code, so it is in line like any job.
+  Its place, and its age, are those of the moment when the pool asked for it. After its slice its
+  worker leaves its place in the pool, so a long one holds up no job and no start.
 - **Long jobs alone.** Up to the limit they are never interrupted. Above it each is
-  interrupted once after it starts and once for each older job that wakes and computes past
+  interrupted once after its first slice and once for each older job that wakes and computes past
   its slice. They end in about the order in which they came, as today.
 - A job is switched out only where its next instruction is in Roc's own code
   (`isRoc` in `host/zig/src/stop.zig`). There is no host frame above the guard
@@ -75,13 +85,25 @@ does, and the handler always returns.
   which is no executor.
 - **Stop, cancel and timeout.** A job without a thread needs no signal and no turn. It
   unwinds at once. A timeout counts from the request on the clock of the waits, as today,
-  so it includes the time in either queue and is not the time on a thread.
+  so it includes the time in the pool, in line and past its slice, and is not the time on a thread.
 - **Quit.** `on_quit: Finish` waits for the request, not for a thread, so it waits for a job
   that gave way as for any other.
 
-**The bound.** The wait for a first slice is at most one slice for each job before it in the
-queue, plus the time in which the last of them is in host code. No job that comes later
-delays it. A job past its slice waits only for older ones, so it starves only if as many as
+**The bound.** Nobody in line is passed by a job that came later. While a job still waits in
+the pool, one that was asked for before it is in line or in its first slice, or the main thread
+has a turn due that starts the next. So the wait for a first slice is at most, for each job
+that was asked for or woke before it and has not had its slice:
+
+- its slice of 10 ms, and the time until it gives way. That is up to one more slice for a job in
+  a long call of the host, which then no longer counts. It is as long as the call when all
+  threads that can be lent are;
+- above the limit, one turn of the main thread for its start. A job that woke later can take
+  the free thread in that time, and then its slice is added.
+
+A start also waits while the stopped jobs that have not ended, and the jobs in their first
+slice, are `2 * limit + 1` together. A job
+whose prepared state another holds waits for that one to end, which can itself be
+past its slice. A job past its slice waits only for older ones, so it starves only if as many as
 the limit never end. Those hold up the long jobs behind them today too, but no longer the
 short ones.
 
@@ -184,16 +206,25 @@ third step below checks it in the compiled code.
 order by age, so a job without a thread waits on a signal of its own (`coro.Signal`), as in
 any other wait. A job asks for its turn when it starts, when it wakes and when it gives way.
 
+- **The place comes from outside.** One counter gives the places. The main thread takes one when
+  the page asks for a job or a state is let go, and the order carries it to the worker. Whoever
+  ends a wait takes one for the job that wakes.
 - **One lock.** The turns are under the lock of the timer thread, which the start and the
   end of most waits take already. So no count is read apart from what it counts, and no wake-up
   can come between a look and a sleep.
-- **No walk over the jobs.** The queue of first slices and the jobs past their slice are
-  two heaps, in the order of arrival and of age. A turn costs a few steps in one. A stop takes
+- **No walk over the jobs.** The line and the jobs past their slice are
+  two heaps, in the order of place and of age. A turn costs a few steps in one. A stop takes
   its job out by its place. Only the jobs on threads are looked at one by one, and there are
   `2 * limit + 1` at most.
-- **A free executor.** A job that wakes needs one for a moment, to ask for its turn. Of the
-  `2 * limit + 2` executors `limit + 1` compute and `limit` are for long calls of the host,
-  so one is always free.
+- **A job is put in line by whoever wakes or starts it**, under the lock, and its coroutine
+  goes on only when it has its turn. If it had to run first to ask for one, zio could leave it
+  in the queue of a thread whose job computes, for up to 20 ms. The one that frees a thread also
+  wakes the next job, which that thread then takes. When a job that computes on wakes another
+  and a thread is free, the timer thread sends the wake-up, through the queue that all threads
+  share.
+- **A free executor.** Of the `2 * limit + 2` executors `limit + 1` compute and `limit` are for
+  long calls of the host and for stopped jobs. The last one is given to nobody. A stopped job
+  without a thread unwinds there.
 - **The timer** has an entry for each first slice. When it is over, the job counts as past its
   slice. If more than the limit are past theirs, the youngest on a thread is asked to give
   way. `want` holds the number of its run, so a late signal finds another and does nothing.
@@ -202,10 +233,25 @@ any other wait. A job asks for its turn when it starts, when it wakes and when i
   Nobody is asked while all have room, and the timer does not wake for the jobs past their
   slice.
 - **The pool hears** that a job is past its slice as it hears of a wait: `WaitBoard` has one
-  entry for each job, and sends a message only while a job waits to start.
-- **Where no job gives way** (Intel, `roc main.roc`, the interpreter) every turn is granted at
-  once. The rule for starts is the same. A job there is in its first slice until it waits or
-  ends, so the pool starts as many as today.
+  entry for each job, and sends a message only while a job waits to start. A state that is let
+  go has an entry too.
+- **Each note carries the number of its run.** A run begins with each order and each wake. The
+  timer thread says "past", and the job says that it waits, so the two can come in either order.
+  The pool takes "past" only for the run that it knows and while that run does not wait.
+  Otherwise a job that sleeps would count as one that computes, and `advance-time` would wait
+  for it, or the slice of a new run would count as over and one job more would start.
+- **A job that woke is reported at once**, and not when it has a thread. Otherwise it would
+  look as if it still waited, and a spec's clock could move.
+- **Where no job gives way** (Intel, `roc main.roc`, the interpreter) the same line gives the
+  threads, but a job keeps its thread until it waits or ends. `2 * limit + 1` compute at most,
+  and the last executor is given to nobody. So jobs that wake can never fill every thread. Any
+  more of them wait in line, where today they take the last thread too.
+  Below the limit a job starts as today. Above it no more than one job starts, when none is
+  still in its first run and all that compute leave a thread free. A job that naps once and
+  then computes would otherwise let the next one start, again and again. This takes the place of the
+  rule of four resumes, and a waiting job still starts while others wake again and again.
+  What stays is that jobs that never end can hold all the threads that there are to give. Only
+  giving way can end that.
 
 **The page comes first.** `limit + 1` threads can now want every core. A plain new thread has
 the default quality of service, whoever starts it, and zio sets no other. That is below the
@@ -284,31 +330,46 @@ Each step decides whether the next one is worth taking.
 
 ## Modelling
 
-Two models, because the main thread and the timer thread each decide a part.
+**`worker_turns.qnt`** has the whole line: the jobs in the pool, those that woke and the
+states that are let go, with the notes that the main thread has not read. It has a limit of 1
+and of 2, each with slices and without. Its invariants:
 
-**`worker_turns.qnt`** has the jobs that started and who has a thread. Its invariants:
-
-- `invFirstSlices`: while a job waits for a first slice all `limit + 1` threads compute, and
+- `invInOrder`: nobody in line is passed by one with a later place;
+- `invPoolWaitsForEarlier`: a job waits in the pool only for one that was asked for before it and
+  has not had its first slice, for a turn of the main thread that is due, or for stopped jobs.
+  Without slices it can also wait for one above the limit;
+- `invFewStart`: no more jobs than the limit are in their first slice since their start;
+- `invFirstSlices`: while a job is in line all threads compute, and with slices
   one of them gives a first slice or is about to;
-- `invInOrder`: first slices come in the order of arrival, and no more jobs pass one than
-  were before it when it came;
+- `invSeenAgrees`: once the pool has read its notes it is right about each job;
 - `invOldestRun`: past their slice, the oldest have the threads. One case is left: a job
   that comes back from a long call of the host can find two first slices in its place. It
   waits for one to end, and no other first slice comes before it;
 - `invOldestIsLeft` and `invAloneIsLeft`: no job among the oldest is asked to give way, and
   none is while all have room;
-- `invThreads`: no more compute than there are threads for, and one executor is never lent.
+- `invThreads`: no more compute than there are threads for, and one executor is given to nobody.
 
-**`worker_pool.qnt`** gets the start rule. A job past its slice leaves its place, as one
-that waits does. This replaces the rule of four resumes. New invariants:
+**`worker_pool.qnt`** has the rules for prepared states, stops and answers. It gets the start
+rule, with slices and without, and jobs start strictly in order. A worker's wait and its run are
+in its entry, so a state that is let go has them too. The timer's judgement that a job is past its
+slice and its note are two steps, so every other step can come between them. New invariants:
 
 - `invPlaceKept`: a job that gave way keeps its worker, and with it the instance;
 - `invWaitsForAFirstSlice`: whatever runs, a waiting job waits only for a first slice, for the
-  holder of its state, or for workers that let go.
+  holder of its state or for stopped workers, and without slices for one above the limit;
+- `invStartsLeaveAThread`: without slices no more jobs start than leave a thread free;
+- `invWaitsAgree` now also holds for the run and for a job past its slice.
 
-With today's start rule the witness runs `longJobsHoldNothingUpTest` and
-`wokenJobsHoldNothingUpTest` fail. Each invariant of the turns failed for at
-least one of five faults that were put into the model on purpose.
+Witness runs show a note that comes after its job began to wait, after it woke and after the
+worker took another job. With today's start rule `longJobsHoldNothingUpTest` and
+`wokenJobsHoldNothingUpTest` fail. In the turns, order
+and age are measured apart from the rule that they judge. Each of eight faults put into
+the turns on purpose broke at least one invariant, and each of five in the pool failed a
+witness.
+
+A search found one more rule. A job past its slice counts for no place, but when so many jobs
+wait already that the next one is counted, it counts again. So the pool also shrinks when a job
+begins to wait.
 
 The switch and a late signal stay with the tests of `preempt.zig`. A model would have to
 assume what they show.
@@ -332,26 +393,44 @@ loosened. The host's code behind the clock is the same in the app.
 
 `(advance-time …)` first waits until every job waits or has ended, so today no spec can let
 time pass while a job computes, and `(await-work)` waits for that job too. Both steps get
-`:computing N`: they wait until exactly N jobs have neither ended nor begun a wait. Then
-`advance-time` moves the clock, and waits until each job that was asked has given way or
-ended, and until each turn and each start that follows has been given. After 30 seconds
-the step fails and names the jobs. This also lets a spec reach the timeout of a job that
-computes without `(live-effects time)`.
+`:computing N`, where N counts the jobs that have started and neither ended nor wait. A job in the
+pool's queue does not count. Both wait for one state, in which nothing can change
+until the clock moves or a job that computes ends. In one look:
+
+- no slice and no wait is due by the clock, and no job is asked to give way;
+- each started job is on a thread in its slice or past it, waits for a turn that cannot be given
+  now, or waits in a hosted function;
+- the main thread has read the board and no pump is queued. No worker starts or
+  leaves. No job waits that may start;
+- what `isAtRest` asks today of claims, handles that close and updates.
+
+`await-work :computing N` waits for this state with N jobs. `advance-time MS :computing N` does the
+same, moves the clock, and waits for this state again, now with any number: the end of a slice can
+start another job. The next `(await-work :computing N)` checks the number, so a spec has one
+before each exact count. A step that has waited for 30 seconds fails and names the jobs.
+`advance-time` also fails when one of the N jobs that it counted ends by itself before the step
+does, because N was then true only by luck. This also lets a spec reach the timeout of a job that computes without
+`(live-effects time)`.
 
 What it costs, and what a spec cannot show:
 
 - The N jobs must be sure to compute still. That takes jobs without an end, which the spec
   cancels. With a job that only takes long, the count would depend on the Mac.
 - Such a job uses a core for real until its cancel, for a few milliseconds a step.
+- It must only compute. One that sends updates, or frees what another looks for, never lets the
+  rest settle.
+- When one jump passes both a slice and a timeout, `:preempted` can be 0 or 1. The spec of a
+  timeout moves the clock in two jumps, or does not state the number.
 - A job in a long call of the host cannot give way, so the step waits for the call to end.
-  The threads that are lent for it are left to the host tests, as is the real timer.
+  A thread is lent after a whole slice by the same clock, so none is in a spec. That is
+  left to the host tests, as is the real timer.
 
 The specs, in `tests/apps/workers` with `(worker-pool 1)`:
 
-- *Step by step.* Two endless jobs and then short ones are sent. The first runs and the rest
-  are queued. After 10 ms the second starts too, and after 10 more the short ones pass it. They
-  all answer while both still compute. Each step has its exact `:started`, `:running` and
-  `:queued`, and `:preempted` is 1.
+- *Step by step.* Two endless jobs and then short ones are sent. With `:computing 1` the first
+  runs and the rest are queued. After 10 ms the second starts too, so 2 compute. After 10 more
+  the short ones pass it, and all answer while both still compute. Each step has its exact
+  `:started`, `:running` and `:queued`, and `:preempted` is 1.
 - *A job alone* is never preempted, however far the clock moves.
 - *A timeout* of a job that computes, and one of a job that waits for its turn.
 
@@ -387,14 +466,15 @@ Thread Sanitizer without signals.
 
 **The bench.** A scenario `behind` in `bench/app`: long jobs fill the pool, twice as many
 again wait behind them, and then 8, 32 and 128 short ones are sent. It judges, for each short
-job, the slices of others that it waited for. They are at most the number of jobs before it. The long jobs still compute when the last short
-one has answered. With today's start rule it fails, because no short job answers before a long
+job, the slices of others that it waited for, and counts the workers that started. The slices
+are at most two for each job before it. The long jobs still compute when the last short one has
+answered. With today's start rule it fails, because no short job answers before a long
 one ends.
 
 The scenario also sends input to the page all the while. Each input has its own turn, in order
-and with the same commands, whether the pool is empty or full. How long an input waited for its turn is read from the captures by the queries
-`input_latency` and `turns`, against the targets that `targets` holds already. There is no
-table of times.
+and with the same commands, whether the pool is empty or full. How long an input waited for its
+turn is read from the captures by the queries `input_latency` and `turns`, against the targets
+that `targets` holds already. There is no table of times.
 
 A scenario `spin` runs 4, 16 and 64 long jobs alone. It judges the switches, at most two for
 each job, and none for as many jobs as the limit.
@@ -456,7 +536,7 @@ arriving. No code is added to Checksum. One Checksum spec shows it, and the spec
 - **What can grow:** Long jobs, jobs that wait to start, and jobs that wake often. A turn must cost a few steps in a heap whatever their number, and a long job alone no switch.
 - **Record:** The specs of `tests/apps/workers` above, and the scenarios `behind` and `spin` in `bench/app`. `bench/waits`, whose waits and stops must cost no more than before.
 - **Expected cost:** One entry of the timer for each start and each wake-up that computes for 10 ms. One switch for each job above the limit, with one signal and one trap. A message to the main thread for each job that is past its slice while others wait to start, and one extra instance for each of those that then start. A job's allocations are unchanged. No page turns or commands.
-- **Look for:** Signals that are refused again and again for one job. A switch while all have room. A timer that wakes for a job past its slice. A short job that waits for more slices than there were jobs before it.
+- **Look for:** Signals that are refused again and again for one job. A switch while all have room. A timer that wakes for a job past its slice. A short job that waits for more slices than the bound gives.
 - **Queries:** `growth`, `workers` (preemptions, refusals and time without a thread of each task), `resources` (`wakeups`, `threads_os`), `transitions` (`preempt`, `resume`, `asked`, `given`) and `compare`.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
@@ -467,7 +547,8 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] The switch passes with C jobs, and with real Roc code in a dev build and in a speed build, on arm64.
 - [ ] The three conditions of step 3 hold, each by its check.
 - [ ] `models/worker_turns.qnt` and `models/worker_pool.qnt` hold the rules with the invariants above, and captures of the specs are accepted.
-- [ ] A waiting job gets its first slice after at most one slice for each job before it, also on a pool of one. The bench `behind` shows it, and fails with today's start rule.
+- [ ] A waiting job gets its first slice within the bound that "Behaviour" gives, which depends only on the jobs before it, also on a pool of one. The bench `behind` shows it, and fails with today's start rule.
+- [ ] Where no job gives way, jobs that wake never fill every thread.
 - [ ] The oldest long jobs keep their threads, and long jobs answer in about today's order.
 - [ ] A preempted job keeps its instance, and its time away is recorded as ready and not as waiting.
 - [ ] Under `roc main.roc`, in an interpreter and on Intel no job gives way, and the manual says so.
