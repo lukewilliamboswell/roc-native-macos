@@ -5,7 +5,7 @@ kind: refactor
 size: L
 depends_on: []
 needs_roc_signals_release: no
-touches: [host/core/Settings.swift, host/driver/, host/app/, host/window/, host/elements/, host/effects/, host/drawing/, host/abi/Engine.swift, host/tests/, cli/Spec.roc, scripts/src/HostModules.roc, tests/apps/, docs/conventions.adoc, docs/test.adoc, docs/specs.adoc, docs/architecture.adoc]
+touches: [host/driver/, host/app/, host/window/, host/elements/, host/effects/, host/drawing/, host/abi/, host/audio/, host/core/, host/observe/, host/workers/, host/tests/, cli/Spec.roc, scripts/build.roc, scripts/host_tests.roc, scripts/src/, tests/apps/, docs/conventions.adoc, docs/test.adoc, docs/specs.adoc, docs/architecture.adoc]
 ---
 
 A spec that passes shows that the app works for the person who uses it. Today the host asks "is this a spec?" in the middle of its own work and takes another path, so specs pass over code that users run. After this change only the [edges](../../docs/conventions.adoc#test-what-you-fly) differ, and the compiler refuses a new branch.
@@ -36,7 +36,7 @@ How many answers of services share a turn is one more value at the edge. The hos
 
 These are edges already, and stay as sources of values: the clock and environment at mount, media queries, the time zone, storage in memory, the scripted pointer, the manual frame clock, the fixed screen and scale, held HTTP requests and timers, and the manual audio clock. The fatal alert is also one: a spec reports the message on standard error.
 
-The host tests have branches of their own: 57 `HOST_TEST` conditions in 24 files under `host/`, so a test compiles another host than the one that ships. Most add a counter, a hook or a helper for one test. Replace each with a value that the test supplies through a source, or with a package function that the product uses too. Then the tests and the development host can share one build of the modules.
+The host tests have branches of their own, so they run another host than the one that ships. [The host that the tests run](#the-host-that-the-tests-run) removes them.
 
 A key press takes the same path for a menu item, and still differs in these ways:
 
@@ -82,6 +82,22 @@ struct Edges {
 
 Do this one row at a time, in the order of the table. Each removes its branch and adds the spec that was not possible before.
 
+## The host that the tests run
+
+This is a step of its own, apart from the table, and can come first. The build of the tests sets `HOST_TEST`, which is the condition of 75 places in 27 files under `host/`:
+
+| What the places do | Count | Where | In their place |
+|---|---|---|---|
+| Call a hook that a test set | 19 | `FileService`, `AudioAnalysis`, `Signposts`, `FileJobs`, `Drawing`, `Alerts` | A source that the test supplies, such as the file panels, or an event that the product records too |
+| Count what the code does | 20 | `HandleTable`, `WorkerSchedule`, `AudioAnalysis`, `LayoutCounts`, `FilesInFlight`, `Runtime` | A work counter in the recording where an app's author can use it. Otherwise a collection that counts, given by the test |
+| Take another path, or make something fail | 13 | `SurfaceMetal`, `Http`, `WorkerThread`, `Sheets`, `Alerts`, `Drawing`, `SqliteDatabase`, `ZigRuntime` | A source that answers with the failure: the layer, the transport, the memory for a stack |
+| Add a kind of handle that no app has | 7 | `HandleTable` | The kinds that ship. The table takes its limits as values, so a test can give small ones |
+| Read private state, or set up a case | 16 | `ObserveWriter`, `Observe`, `ObserveSampler`, `WaitBoard`, `AudioAnalysis`, `Files` and others | `@testable import` reads internal state already, so most need no condition. A set-up helper moves to `host/tests/` |
+
+Begin with the places that take another path, because there a test can pass over code that ships. The audio callback and the worker's scheduler run where a check of every call has a cost, so give them a source that the compiler removes when nothing supplies one, and show in a recording that they allocate nothing more.
+
+Afterwards nothing sets `HOST_TEST`, and the host's own code is compiled once for the development host and the host tests. That needs one set of options for both, so this step also decides whether a development host is optimized, and gives it `-enable-testing`. The host tests link the same objects as an app, without `Main.swift`. The sanitizers and a release keep builds of their own.
+
 ## The check
 
 `SpecSteps` and the spec's sources move to a module of their own, `HostDriver`. It imports `RocHost`, and `RocHost` does not import it, so product code that names a spec does not compile. `HostModules.host` already holds each module to the imports in its `sees` list. There is no list of exceptions. The module comes with the last row, since it cannot be split off before.
@@ -116,7 +132,8 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 
 - [ ] Each row of the table is gone, or is an edge that supplies a value.
 - [ ] `host/driver/` is a module that `RocHost` does not import.
-- [ ] No source under `host/` outside `host/tests/` names `HOST_TEST`.
+- [ ] No source under `host/` outside `host/tests/` names `HOST_TEST`, and no script sets it.
+- [ ] A smoke run compiles each module of the host once, and the host tests and the apps link the same objects.
 - [ ] No spec brings a window to the front of a person's screen or takes keyboard focus.
 - [ ] An app cannot tell a spec from a launch by its boot facts.
 - [ ] A shortcut in a popover is judged by the popover's own window, and a spec shows it with the key of Close Window.
