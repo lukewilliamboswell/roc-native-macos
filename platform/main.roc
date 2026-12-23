@@ -9,7 +9,7 @@ platform ""
 		main : Engine.Program(Store)
 	}
 	exposes [App, Audio, Engine, Files, Grants, Layout, Sqlite, System, SystemFacts, Ui, Wire, Worker]
-	packages { engine: "../../wt-signals-b952219b/engine/main.roc", time: "https://github.com/lukewilliamboswell/roc-time/releases/download/0.6.1/roc-time-BXJSgpnY5WHHL3ww6LnqE4M8K3uYU8p9G5bvvn2pdQAb.tar.zst" }
+	packages { engine: "../../wt-signals-5d398b0d/engine/main.roc", time: "https://github.com/lukewilliamboswell/roc-time/releases/download/0.6.1/roc-time-BXJSgpnY5WHHL3ww6LnqE4M8K3uYU8p9G5bvvn2pdQAb.tar.zst" }
 	provides {
 		"roc_engine_ask": ask_for_host!,
 		"roc_engine_collect": collect_for_host,

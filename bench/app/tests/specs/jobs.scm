@@ -5,8 +5,6 @@
     (worker-pool 8)
     (hold-worker-replies)
     (sizes "bench-size" 8 32 128))
-  (limits
-    (growth 3 :allocated-bytes 1.3 :fix "plans/workers/18-gather-answers-in-proportion.md"))
   (steps
     (expect-growth linear)
     (expect-visible (text "None asked"))
