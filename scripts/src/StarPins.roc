@@ -27,6 +27,7 @@ StarPins := [].{
 	suite : Str -> Bool
 	suite = |path|
 		match path.split_on("/") {
+			["tests", "star", _, "fixed.roc"] => Bool.True
 			["tests", "star", _, name] | ["examples", _, "tests", "star", name] => name == "correctness.roc" or name == "perf.roc"
 			_ => Bool.False
 		}
@@ -36,7 +37,8 @@ StarPins := [].{
 	## Every suite among the repository's files: a family of `tests/star/`, and
 	## an example's own, which runs in the example's directory. `host` holds
 	## stand-ins for the platform's effects. Any other folder needs properties,
-	## and growth ceilings only when its work can grow.
+	## growth ceilings only when its work can grow, and `fixed.roc` only for a
+	## property that has the same work whatever its input is.
 	suites : List(Str) -> Try(List(Suite), Str)
 	suites = |paths| {
 		var $found = []
@@ -93,8 +95,10 @@ expect {
 		and !StarPins.matches("# star: platform \"${url}\"\napp [target] { star: platform \"old\" }", url)
 }
 
-## Only a suite's two roots name the runner.
+## Only a suite's roots name the runner. An example's suite has no fixed cases
+## of its own, because its author's `macos.roc star` knows two roots.
 expect StarPins.suite("tests/star/future/correctness.roc") and StarPins.suite("examples/music/tests/star/perf.roc") and !StarPins.suite("tests/star/host/Hosted.roc")
+	and StarPins.suite("tests/star/ui/fixed.roc") and !StarPins.suite("examples/music/tests/star/fixed.roc")
 
 expect StarPins.suites(["examples/todos/tests/star/correctness.roc", "tests/star/host/Hosted.roc", "tests/star/ui/correctness.roc", "tests/star/ui/perf.roc", "examples/todos/main.roc"])
 	== Ok([

@@ -633,7 +633,8 @@ the program above.
   `tests/apps/sqlite/src/main.roc`, `tests/apps/stored-files/src/main.roc`,
   `tests/apps/streams/src/main.roc`, `tests/apps/surface/src/main.roc`,
   `tests/apps/windows/src/main.roc`,
-  `tests/apps/worker-waits/src/main.roc`, `tests/apps/workers/src/main.roc`
+  `tests/apps/worker-waits/src/main.roc`, `tests/apps/workers/src/main.roc`,
+  `tests/star/ui/BuilderCost.roc`
 - Upstream: no issue found.
   [roc#13549](https://github.com/roc-lang/roc/pull/13549), merged on 2026-11-26
   and not in 0.1.0, evaluates such a value once.

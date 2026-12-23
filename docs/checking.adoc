@@ -201,7 +201,9 @@ Use `blueprint run check -- matrix --update` to record its dumps.
 == Check pure Roc with roc-star
 
 Put a repository suite in `tests/star/<family>/`, with `correctness.roc`
-for properties and `perf.roc` for workloads. The package header reader in
+for properties, `perf.roc` for workloads and `fixed.roc` for a property whose
+work is the same whatever its input is, such as a check of what each builder
+costs. The package header reader in
 `scripts`, the release suite validator in `release`, the date type check in `packages`,
 and the window and split word checks in `collections` have no performance workloads.
 The `controls` family checks choice keys and whole numbers and measures the
@@ -242,7 +244,9 @@ it builds the suites with `--opt=dev`, in a fraction of the time that a program
 with coverage instrumentation takes. So every property needs at least one fixed
 case, and the run names one that has none. When a campaign finds a fault, add
 its input to `examples` with the fix, and every later smoke run replays it.
-The third command runs longer CPU and allocation profiles.
+A property in `fixed.roc` runs only there, once, in the smoke run and the full
+gate, and no campaign repeats it. The third command runs longer CPU and
+allocation profiles.
 
 Each suite's corpus and reports are in `build/star/<suite>/.roc-star/`. A
 property that passed keeps its `report.json`, `summary.md` and `run.log`, and a

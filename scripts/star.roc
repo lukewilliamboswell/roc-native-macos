@@ -108,23 +108,27 @@ passed = |problems| match problems.first() {
 
 ## Replay each property's fixed cases and explore each model, in programs
 ## without the instrumentation that only a campaign uses. `roc build` finishes
-## such a program in a fraction of the time.
+## such a program in a fraction of the time. The properties of a suite's
+## `fixed.roc` run here alone, once, because another input would repeat them.
 fixed_cases! : List(StarPins.Suite), U64, Str => Try({}, Str)
 fixed_cases! = |suites, width, suffix| {
-	name = "replay${suffix}"
-	passed(Programs.build!("roc", width, suites.map(|suite| { entry: entry(suite, "correctness.roc"), output: "build/star/${suite.name}/${name}", flags: BuildProfile.flags(Dev) }))?)?
+	roots = [{ file: "correctness.roc", name: "replay${suffix}" }, { file: "fixed.roc", name: "fixed${suffix}" }]
+	programs = suites.map(|suite| roots.keep_if(|root| suite.files.contains(root.file)).map(|root| { entry: entry(suite, root.file), output: "build/star/${suite.name}/${root.name}", flags: BuildProfile.flags(Dev) })).join()
+	passed(Programs.build!("roc", width, programs)?)?
 	var $work = []
 	var $cases = []
 	for suite in suites {
 		dir = "build/star/${suite.name}"
-		{ program, lines } = targets!(suite, name)?
 		reports = "${dir}/cases"
 		var $steps = [Jobs.step("rm", ["-rf", reports]), Jobs.step("mkdir", ["-p", reports])]
-		for line in lines {
-			args = case_args(line) ? |_| "Unknown roc-star target ${Str.inspect(line)} in ${suite.name}."
-			$steps = $steps.append(at(dir, program, args))
-			if !line.contains("\t") {
-				$cases = $cases.append({ suite: suite.name, target: line, report: "${reports}/${line}/report.json" })
+		for root in roots.keep_if(|one| suite.files.contains(one.file)) {
+			{ program, lines } = targets!(suite, root.name)?
+			for line in lines {
+				args = case_args(line) ? |_| "Unknown roc-star target ${Str.inspect(line)} in ${suite.name}."
+				$steps = $steps.append(at(dir, program, args))
+				if !line.contains("\t") {
+					$cases = $cases.append({ suite: suite.name, target: line, report: "${reports}/${line}/report.json" })
+				}
 			}
 		}
 		$work = $work.append({ name: suite.name, steps: $steps.append(Jobs.step("find", trim_args(reports))) })

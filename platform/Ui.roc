@@ -3247,7 +3247,7 @@ Labeled(ctx) : { tag : Engine.Tag, label : Signal(ctx, Str), placement : Ui.Labe
 ## visible one the stack has the requested frame, and the control fills it.
 control_attrs : Labeled(ctx), U64 -> List(Engine.Attr(ctx))
 control_attrs = |labeled, more| {
-	named = add_focus(List.with_capacity(5 + more), labeled.focus_name)
+	named = add_focus(List.with_capacity(more + (if (labeled.placement == Hidden and labeled.frame == NaturalFrame) 2 else 5)), labeled.focus_name)
 	match labeled.placement {
 		Hidden => {
 			with_label = named.append(Engine.attr_s("label", labeled.label.map(Ui.label_attr_word)))
@@ -4107,6 +4107,25 @@ expect {
 	direct == mapped
 		and Str.from_utf8_lossy(direct).contains("regular\none.otf\nOne")
 		and static_text_attrs({ ..props, font: SystemFont }, 0).len() + 1 == static_text_attrs(props, 0).len()
+}
+
+## A builder and its `_s` form send the same attributes, here with every prop
+## different from its default.
+expect {
+	sent = |view| {
+		(_, commands, _) = (ProgramCore.driver(Engine.program(view)).init)([])
+		commands
+	}
+	v = Ui.VStackProps.{ spacing: 3, padding: All(4), align: Fill, distribution: FillEqually, width: Fill, height: Fixed(30), squeeze: Resist }
+	h = Ui.HStackProps.{ spacing: 3, padding: All(4), align: Fill, distribution: FillEqually, width: Fill, height: Fixed(30), squeeze: Resist }
+	b = Ui.BoxProps.{ fill: Orange, border: Line({ color: Separator, width: 2 }), radius: 3, padding: All(4), width: Fill, height: Fixed(30), squeeze: Resist }
+	i = Ui.ImageProps.{ description: Described("Star"), color: Orange, style: Headline, scale: Large, width: Fill, height: Fixed(30), squeeze: Resist }
+	a = Ui.AssetImageProps.{ description: Described("Map"), scaling: Stretch, width: Fill, height: Fixed(30), squeeze: Resist }
+	sent(|| Ui.vstack(v, [])) == sent(|| Ui.vstack_s(Engine.const(v), []))
+		and sent(|| Ui.hstack(h, [])) == sent(|| Ui.hstack_s(Engine.const(h), []))
+		and sent(|| Ui.box(b, Ui.empty())) == sent(|| Ui.box_s(Engine.const(b), Ui.empty()))
+		and sent(|| Ui.image("star", i)) == sent(|| Ui.image_s("star", Engine.const(i)))
+		and sent(|| Ui.asset_image("map.png", a)) == sent(|| Ui.asset_image_s("map.png", Engine.const(a)))
 }
 
 ## Several windows mount under one outer container in declaration order.
