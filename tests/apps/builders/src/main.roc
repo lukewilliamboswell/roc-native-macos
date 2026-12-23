@@ -1213,7 +1213,7 @@ usual_samples = |varying| {
 }
 
 ## Every second row has a large text and a wide box. A row that scrolls into sight
-## can use the views of a row that left, and must show none of its props.
+## is mounted then, while a row of the other kind leaves, and shows its own props.
 unlike_rows : () -> Elem(Engine.StoreRoot(_))
 unlike_rows = ||
 	Ui.list(

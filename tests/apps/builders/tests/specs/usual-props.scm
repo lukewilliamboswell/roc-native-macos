@@ -1,77 +1,83 @@
-; A builder doesn't send a prop that is the usual one, and the host then draws
-; the same as when it is sent.
-(test "a usual prop looks the same sent and left out"
+; A builder doesn't send a prop that is the usual one. AppKit then tells the same
+; about each view as when it is sent. ElementKindTests compares how they look.
+(test "a usual prop is the same sent and left out"
   (setup
     (local-storage "gallery-page" "usual-props"))
   (steps
-    (expect-dump (window :width 360 :height 473
-                   (vstack :views 1
-                     (vstack :views 3
-                       (checkbox "Send every prop" :checked #f)
-                       (text "Large when sent")
-                       (group-box "Samples"
-                         (vstack :views 12
-                           (text "Plain text")
-                           (hstack :views 3
-                             (image star.fill)
-                             (asset-image mark.png :pixels 1024x1024 :width 40 :height 40)
-                             (box
-                               (text "In a box")))
-                           (button "Press")
-                           (link "Follow")
-                           (checkbox "Check" :checked #f)
-                           (switch "Switch" :checked #f)
-                           (text-field "")
-                           (search-field "")
-                           (dropdown "One" :items ("One" "Two"))
-                           (slider :value 3.0)
-                           (stepper "Stepper" :value 3 :min 0 :max 10)
-                           (date-picker "Date" :date 2028-02-29)))))))
+    (expect-accessibility (window "builders" :enabled #f
+                            (scroll-area :enabled #f
+                              (check-box "Send every prop" :value 0)
+                              (static-text :value "Large when sent")
+                              (group "Samples" :enabled #f
+                                (static-text :value "Plain text")
+                                (static-text :value "In a box")
+                                (button "Press")
+                                (link "Follow")
+                                (check-box "Check" :value 0)
+                                (button "Switch" :value 0)
+                                (text-field "Field" :value "" :focused #t)
+                                (text-field "Search" :value "")
+                                (pop-up-button "Choice" :value "One")
+                                (slider "Slider" :value 3
+                                  (value-indicator :value 3 :enabled #f))
+                                (incrementor "Stepper" :value 3
+                                  (button :enabled #f)
+                                  (button :enabled #f))
+                                (date-time-area "Date" :value "2028-02-29"
+                                  (incrementor :value 0.5
+                                    (button :enabled #f)
+                                    (button :enabled #f)))
+                                (static-text :value "Samples")))))
     (toggle (checkbox "Send every prop"))
-    (expect-dump (window :width 360 :height 485
-                   (vstack :views 1
-                     (vstack :views 3
-                       (checkbox "Send every prop" :checked #t)
-                       (text "Large when sent" :font-size 24)
-                       (group-box "Samples"
-                         (vstack :views 12
-                           (text "Plain text")
-                           (hstack :views 3
-                             (image star.fill)
-                             (asset-image mark.png :pixels 1024x1024 :width 40 :height 40)
-                             (box
-                               (text "In a box")))
-                           (button "Press")
-                           (link "Follow")
-                           (checkbox "Check" :checked #f)
-                           (switch "Switch" :checked #f)
-                           (text-field "")
-                           (search-field "")
-                           (dropdown "One" :items ("One" "Two"))
-                           (slider :value 3.0)
-                           (stepper "Stepper" :value 3 :min 0 :max 10)
-                           (date-picker "Date" :date 2028-02-29)))))))
+    ; The page did send the props.
+    (expect-tree (text "Large when sent") (text "Large when sent" :font-size 24))
+    (expect-accessibility (window "builders" :enabled #f
+                            (scroll-area :enabled #f
+                              (check-box "Send every prop" :value 1 :focused #t)
+                              (static-text :value "Large when sent")
+                              (group "Samples" :enabled #f
+                                (static-text :value "Plain text")
+                                (static-text :value "In a box")
+                                (button "Press")
+                                (link "Follow")
+                                (check-box "Check" :value 0)
+                                (button "Switch" :value 0)
+                                (text-field "Field" :value "")
+                                (text-field "Search" :value "")
+                                (pop-up-button "Choice" :value "One")
+                                (slider "Slider" :value 3
+                                  (value-indicator :value 3 :enabled #f))
+                                (incrementor "Stepper" :value 3
+                                  (button :enabled #f)
+                                  (button :enabled #f))
+                                (date-time-area "Date" :value "2028-02-29"
+                                  (incrementor :value 0.5
+                                    (button :enabled #f)
+                                    (button :enabled #f)))
+                                (static-text :value "Samples")))))
     (toggle (checkbox "Send every prop"))
-    (expect-dump (window :width 360 :height 473
-                   (vstack :views 1
-                     (vstack :views 3
-                       (checkbox "Send every prop" :checked #f)
-                       (text "Large when sent")
-                       (group-box "Samples"
-                         (vstack :views 12
-                           (text "Plain text")
-                           (hstack :views 3
-                             (image star.fill)
-                             (asset-image mark.png :pixels 1024x1024 :width 40 :height 40)
-                             (box
-                               (text "In a box")))
-                           (button "Press")
-                           (link "Follow")
-                           (checkbox "Check" :checked #f)
-                           (switch "Switch" :checked #f)
-                           (text-field "")
-                           (search-field "")
-                           (dropdown "One" :items ("One" "Two"))
-                           (slider :value 3.0)
-                           (stepper "Stepper" :value 3 :min 0 :max 10)
-                           (date-picker "Date" :date 2028-02-29)))))))))
+    (expect-tree (text "Large when sent") (text "Large when sent"))
+    (expect-accessibility (window "builders" :enabled #f
+                            (scroll-area :enabled #f
+                              (check-box "Send every prop" :value 0 :focused #t)
+                              (static-text :value "Large when sent")
+                              (group "Samples" :enabled #f
+                                (static-text :value "Plain text")
+                                (static-text :value "In a box")
+                                (button "Press")
+                                (link "Follow")
+                                (check-box "Check" :value 0)
+                                (button "Switch" :value 0)
+                                (text-field "Field" :value "")
+                                (text-field "Search" :value "")
+                                (pop-up-button "Choice" :value "One")
+                                (slider "Slider" :value 3
+                                  (value-indicator :value 3 :enabled #f))
+                                (incrementor "Stepper" :value 3
+                                  (button :enabled #f)
+                                  (button :enabled #f))
+                                (date-time-area "Date" :value "2028-02-29"
+                                  (incrementor :value 0.5
+                                    (button :enabled #f)
+                                    (button :enabled #f)))
+                                (static-text :value "Samples")))))))

@@ -247,7 +247,7 @@ extension WindowHost {
         }
     }
 
-    private static func nativeAlert(_ node: Node, buttons: [Node]) -> NSAlert {
+    static func nativeAlert(_ node: Node, buttons: [Node]) -> NSAlert {
         let alert = NSAlert()
         alert.messageText = node.alertMessage
         alert.informativeText = node.attrs["detail"] ?? ""
@@ -262,13 +262,17 @@ extension WindowHost {
         return alert
     }
 
-    private func showAlert(_ entry: AlertPresentations.Presentation, buttons: [Node], host: Host, with presenter: any SheetPresenting) {
-        let alert = Self.nativeAlert(entry.node, buttons: buttons)
-        entry.nativeAlert = alert
-        entry.keyEquivalents = buttons.enumerated().map { index, node in
+    static func alertKeys(_ buttons: [Node]) -> [String] {
+        buttons.enumerated().map { index, node in
             if node.attrs["role"] == "cancel" { return "\u{1b}" }
             return index == 0 ? "\r" : ""
         }
+    }
+
+    private func showAlert(_ entry: AlertPresentations.Presentation, buttons: [Node], host: Host, with presenter: any SheetPresenting) {
+        let alert = Self.nativeAlert(entry.node, buttons: buttons)
+        entry.nativeAlert = alert
+        entry.keyEquivalents = Self.alertKeys(buttons)
         entry.endSheet = { [weak self, alert] in
             guard let self else { return }
             presenter.end(alert.window, on: window)

@@ -1,5 +1,6 @@
-; The views of a row that left are used for rows of the other kind.
-(test "a view that is used again keeps no prop of the row before"
+; The list mounts a row as it scrolls into sight. Rows of the two kinds leave and
+; come at the same time, and each shows its own props.
+(test "a row that scrolls into sight shows its own props"
   (setup
     (local-storage "gallery-page" "unlike-rows"))
   (steps

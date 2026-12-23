@@ -475,9 +475,12 @@ signal is always sent, because it can become the usual word again; a constant
 counts as a fixed value. An `_s` builder works its props out once a write and sends
 the attributes that changed.
 
-`ElementKindTests.usualWords` draws each kind of view with a usual word and without
-the attribute, and fails if they differ. The spec `usual-props` of
-`tests/apps/builders` compares whole views in the same way.
+`ElementKindTests.usualWords` makes each kind of element with a usual word and
+without the attribute, and fails if they differ in how they look, in their size
+or in what the host holds for them. It does this beside other attributes and
+alone, and fails too if another word for the attribute makes no difference. The
+spec `usual-props` of `tests/apps/builders` compares what AppKit tells about a
+page of views in the same way.
 The words come from one pure
 function per type in `Ui.roc`, each with `expect`s. The host parses each
 value into its AppKit setting; a word outside the grammar is a fatal error.

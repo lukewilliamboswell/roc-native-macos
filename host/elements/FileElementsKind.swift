@@ -8,7 +8,9 @@ final class FileElementsKind: ElementHandler, ElementKind {
     func make(_ n: Node) -> NSView? {
         guard let host else { return nil }
         if n.name == "ui-file-button" {
-            return NSButton(title: "", target: self, action: #selector(pickFiles(_:)))
+            let button = NSButton(title: "", target: self, action: #selector(pickFiles(_:)))
+            button.bezelStyle = .push
+            return button
         }
         let zone = DropZoneView()
         zone.host = host

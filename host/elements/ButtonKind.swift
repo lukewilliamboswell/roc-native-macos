@@ -27,7 +27,9 @@ final class ButtonKind: ElementHandler, ElementKind {
     static let names = ["ui-button"]
 
     func make(_ n: Node) -> NSView? {
-        return InputButton(title: "", target: self, action: #selector(pressed(_:)))
+        let button = InputButton(title: "", target: self, action: #selector(pressed(_:)))
+        button.bezelStyle = .push
+        return button
     }
 
     func set(_ n: Node, _ name: String, _ value: String?) -> Bool {
