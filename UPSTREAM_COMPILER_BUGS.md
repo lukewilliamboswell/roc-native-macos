@@ -871,7 +871,7 @@ defect here is gone.
 
 - Name: `generic-closure-write`
 - Seen with: 0.1.0, nightly-2026-12-21-7b8f42a
-- Marked in: `scripts/check_all.roc`
+- Marked in: nothing
 - Upstream: none found with these programs.
   [roc#14072](https://github.com/roc-lang/roc/issues/14072), open, describes
   the same kind of copy.

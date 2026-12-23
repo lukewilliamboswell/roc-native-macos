@@ -1403,9 +1403,10 @@ capture_waits_work! = |root| {
 				if small.job != medium.job or medium.job != large.job {
 					$problems = $problems.append("bench/waits ${name}: a job's work depends on how many there are: ${small.job}; ${medium.job}; ${large.job}")
 				}
-				# No answer may copy what the engine holds for every request.
-				# TODO(generic-closure-write)
-				if large.answer_bytes > small.answer_bytes + 80 * (large.jobs - small.jobs) {
+				# No answer may copy what the engine holds for every request. It
+				# copies the path to its own request in an index, which gets two
+				# steps longer when four times as many wait.
+				if medium.answer_bytes > small.answer_bytes + 256 or large.answer_bytes > medium.answer_bytes + 256 {
 					$problems = $problems.append("bench/waits ${name}: an answer allocates more the more jobs wait: ${small.answer_bytes.to_str()}, ${medium.answer_bytes.to_str()}, ${large.answer_bytes.to_str()} bytes")
 				}
 				for { what, a, b, c } in [

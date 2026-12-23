@@ -395,6 +395,10 @@ has every handle in it. A request with more than 64 handles answers
 encoded answers `NotSent(TooDeep)` or `NotSent(NanKeys)`, so `TooDeep` and `NanKeys`
 are now about the answer alone. An app that matches every error needs the new case.
 
+A file or database that an app holds for a request is released with that
+request's answer. Before, it stayed open until every other request of the same
+`Engine.watch` had been answered too.
+
 Text in a label that is being edited is no longer lost. A click on a control,
 a menu command, one of the app's shortcuts, closing the window and quitting
 end the edit, and `on_commit` runs before their own handlers. In every earlier

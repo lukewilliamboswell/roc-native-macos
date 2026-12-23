@@ -29,10 +29,9 @@ The `bench` stage records each spec and compares the recordings:
   most jobs that compute need one. On a busy machine a stop takes longer, and may
   send more.
 * What the page allocates and sends for one more job does not rise.
-* The bytes that an answer allocates rise by at most 80 for each job that waits
-  (`alloc_bytes` in `turns`). An answer that overtakes others still copies the
-  site's list of requests, 32 bytes each, because of `generic-closure-write` in
-  `UPSTREAM_COMPILER_BUGS.md`. The engine's table of requests is not copied.
+* The bytes that an answer allocates rise by at most 256 when four times as many
+  jobs wait (`alloc_bytes` in `turns`). An answer copies only the path to its own
+  request in the site's index, and that path gets two steps of 72 bytes longer.
 
 Only counts are compared. The check prints the threads that jobs ran on but does
 not judge them, because the runtime starts `2 * limit + 2` whatever the jobs do.

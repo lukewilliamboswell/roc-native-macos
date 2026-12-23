@@ -15,4 +15,4 @@
     (expect-metric-delta-at-most rows_created 0)
     (expect-metric-delta-at-most patches_emitted 100)
     (expect-allocations-at-most :dev 153)
-    (expect-allocated-bytes-at-most :dev 47591)))
+    (expect-allocated-bytes-at-most :dev 47607)))
