@@ -63,6 +63,22 @@ enum ListGestureTests {
                 host.apply([0] + AlertTests.attr("kind", "section", at: firstRow + 1))
             }
         },
+        Case("ListGestureTests.headingInADragKeepsItsColumn") {
+            // The heading's one cell stands in the first column until AppKit can
+            // give it the whole row.
+            var shown: [[Bool]] = []
+            try drag(columns: true, from: 1, to: 3, sends: ["only 2", "extend 3"]) { host in
+                host.apply([0] + AlertTests.attr("kind", "section", at: firstRow + 1) + AlertTests.remove(firstRow + 3_001))
+                guard let table = (host.node(list).view as? ListBox)?.table else { return }
+                shown.append((0..<table.numberOfColumns).map { table.view(atColumn: $0, row: 1, makeIfNecessary: false)?.subviews.isEmpty == false })
+            }
+            try check(shown == Array(repeating: [true, false], count: 3), "The columns that show the heading are \(shown).")
+        },
+        Case("ListGestureTests.clickOnARowThatBecomesAHeading") {
+            try drag(from: 1, to: 1, sends: []) { host in
+                host.apply([0] + AlertTests.attr("kind", "section", at: firstRow + 1))
+            }
+        },
         Case("ListGestureTests.clickOnARowThatLeaves") {
             try drag(from: 1, to: 1, sends: []) { host in
                 host.apply([0] + AlertTests.attr("view-order", "2", at: list) + AlertTests.attr("view-rows", String(total - 1), at: list)
@@ -146,7 +162,7 @@ enum ListGestureTests {
         },
     ]
 
-    private static func withList(selection: String = "many", listens: Bool = true, keys: Bool = false, _ run: (Host, ListBox) throws -> Void) throws {
+    private static func withList(selection: String = "many", columns: Bool = false, listens: Bool = true, keys: Bool = false, _ run: (Host, ListBox) throws -> Void) throws {
         try AlertTests.withHost(deferredWindow: !keys, nativeKeys: keys) { host in
             var batch: [UInt8] = [0] + AlertTests.elem("ui-list", list, in: 0)
             for (name, value) in [("label", "Rows"), ("selection", selection), ("height", "fixed:200"), ("window-start", "0"),
@@ -154,7 +170,11 @@ enum ListGestureTests {
                 batch += AlertTests.attr(name, value, at: list)
             }
             if listens { batch += listen("gesture", at: list) }
-            for index in 0..<UInt32(held) { batch += row(firstRow + index) }
+            if columns {
+                batch += AlertTests.attr("columns", "many\nname\t110\t40\t180\tleading\tresizable\tunsortable\tName\n"
+                                         + "city\t110\t40\t180\tleading\tresizable\tunsortable\tCity", at: list)
+            }
+            for index in 0..<UInt32(held) { batch += columns ? cells(firstRow + index) : row(firstRow + index) }
             // A press on a titled window that isn't key only activates it, and this
             // one stays hidden.
             host.primaryWindow.window.styleMask = [.borderless]
@@ -164,6 +184,12 @@ enum ListGestureTests {
             try MainLoop.wait { host.pending.posted == 0 }
             AlertTests.events.removeAll()
             try run(host, box)
+        }
+    }
+
+    private static func cells(_ id: UInt32) -> [UInt8] {
+        [1_000, 3_000].reduce(AlertTests.elem("ui-row", id, in: list) + AlertTests.attr("selected", "false", at: id)) { bytes, place in
+            bytes + AlertTests.elem("ui-text", id + place, in: id) + AlertTests.text("Row \(id)", id + place + 1_000, in: id + place)
         }
     }
 
@@ -193,10 +219,18 @@ enum ListGestureTests {
     }
 
     /// Press a row, let `change` run as a turn while AppKit follows the mouse, and
-    /// release at another row or at the same one.
-    private static func drag(selection: String = "many", from first: Int, to last: Int, sends wanted: [String],
+    /// release at another row or at the same one. The turn can find the pointer at
+    /// that row, on its way there or still at the press, and the list sends the same.
+    private static func drag(selection: String = "many", columns: Bool = false, from first: Int, to last: Int, sends wanted: [String],
                              _ change: @escaping @MainActor (Host) -> Void = { _ in }) throws {
-        try withList(selection: selection) { host, box in
+        for reached in first == last ? [first] : [last, (first + last) / 2, first] {
+            try drag(selection: selection, columns: columns, from: first, to: last, reached: reached, sends: wanted, change)
+        }
+    }
+
+    private static func drag(selection: String, columns: Bool, from first: Int, to last: Int, reached: Int, sends wanted: [String],
+                             _ change: @escaping @MainActor (Host) -> Void) throws {
+        try withList(selection: selection, columns: columns) { host, box in
             // The rows are measured as they are drawn, so ask for the place late. The
             // release keeps the place of the last drag, because the row can be gone.
             var place = NSPoint.zero
@@ -211,8 +245,8 @@ enum ListGestureTests {
                 MainActor.assumeIsolated {
                     step += 1
                     switch step {
-                    case 1 where first != last, 4 where first != last:
-                        if let event = mouse(.leftMouseDragged, last) { NSApp.postEvent(event, atStart: false) }
+                    case 1 where reached != first, 4 where first != last:
+                        if let event = mouse(.leftMouseDragged, step == 1 ? reached : last) { NSApp.postEvent(event, atStart: false) }
                     case 2:
                         MainActorHop.post {
                             changed = tracking
@@ -233,7 +267,7 @@ enum ListGestureTests {
             box.table.mouseDown(with: press)
             tracking = false
             try check(changed, "The turn did not arrive while AppKit followed the mouse: step \(step).")
-            try expect(wanted)
+            try expect(wanted, "The turn found the pointer at row \(reached).")
         }
     }
 
@@ -257,9 +291,9 @@ enum ListGestureTests {
     }
 
     /// The gestures sent, which are numbered from the first of the list on.
-    private static func expect(_ wanted: [String]) throws {
+    private static func expect(_ wanted: [String], _ when: String = "") throws {
         let words = AlertTests.events.map { String(decoding: $0.payload, as: UTF8.self).split(separator: " ", maxSplits: 2).map(String.init) }
-        try check(words.map { $0.last ?? "" } == wanted, "The list sent \(words) in place of \(wanted).")
+        try check(words.map { $0.last ?? "" } == wanted, "The list sent \(words) in place of \(wanted). \(when)")
         let numbers = words.compactMap { $0.first.flatMap { Int($0) } }
         try check(zip(numbers, numbers.dropFirst()).allSatisfy { $1 == $0 + 1 }, "The gestures are numbered \(numbers).")
     }

@@ -1087,6 +1087,12 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         case .none:
             break
         }
+        if tracksMouse, !replace.isEmpty {
+            // AppKit forgets a drag when the row under the press is taken out.
+            reloadsAfterTracking = true
+            refresh = refresh.union(replace)
+            replace = []
+        }
         if !replace.isEmpty || !refresh.isEmpty {
             rememberFocusedRow()
             refreshFocusLoop()
@@ -1298,6 +1304,9 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         if hasColumns, let anchor = table.rowView(atRow: row, makeIfNecessary: false) {
             bindAnchor(anchor, to: rowNode)
         }
+        // A row that became a heading during a drag is shown column by column
+        // until AppKit can give it the whole row.
+        if section, let tableColumn, tableColumn !== tableView.tableColumns.first(where: { !$0.isHidden }) { return nil }
         guard let node = rowNode else { return placeholder() }
         refreshFocusLoop()
         let key = ObjectIdentifier(node)
@@ -1728,7 +1737,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         }
         // A click means its row, wherever that is now.
         if let press, highlighted.count == 1, highlighted.first == press.index {
-            guard let pressed else { return ignoreClick() }
+            guard let pressed, !isSectionHeader(at: pressed) else { return ignoreClick() }
             return send("only", at: ListPlace(pressed, in: rowModel))
         }
         // Only the two ends count, so look for a row from each.
