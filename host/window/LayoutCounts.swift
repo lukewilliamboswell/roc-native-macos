@@ -15,7 +15,7 @@ enum LayoutCounts {
     /// such as a new view, a popover's page or a list cell, counts here.
     private weak static var updating: WindowHost?
     /// The counts of a native window that has no `WindowHost` yet.
-    private static var opening: WorkCounters?
+    private static var opening: (work: WorkCounters, sizes: SizeRequests)?
 
     #if HOST_TEST
     static weak var watched: NSView?
@@ -46,10 +46,13 @@ enum LayoutCounts {
         guard installed else { return make() }
         let outer = (updating, opening)
         updating = nil
-        opening = WorkCounters()
+        opening = (WorkCounters(), SizeRequests())
         defer { (updating, opening) = outer }
         let window = make()
-        if let opening { window.work.add(opening) }
+        if let opening {
+            window.work.add(opening.work)
+            window.sizeRequests.add(opening.sizes)
+        }
         return window
     }
 
@@ -88,7 +91,24 @@ enum LayoutCounts {
         #if HOST_TEST
         if window == nil, opening == nil { unowned += 1 }
         #endif
-        if let window { window.work[op] += 1 } else { opening?[op] += 1 }
+        if let window {
+            window.work[op] += 1
+            if op == .sizeRequest { window.sizeRequests.add(view, of: element(of: view, in: window)) }
+        } else {
+            opening?.work[op] += 1
+            if op == .sizeRequest { opening?.sizes.add(view, of: nil) }
+        }
+    }
+
+    /// AppKit keeps views of its own inside a control.
+    private static func element(of view: NSView, in window: WindowHost) -> Node? {
+        guard let host = window.host else { return nil }
+        var next: NSView? = view
+        while let view = next {
+            if let node = host.byView[ObjectIdentifier(view)] { return node }
+            next = view.superview
+        }
+        return nil
     }
 
     /// AppKit or an app's native code can call these methods off the main

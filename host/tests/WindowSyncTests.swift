@@ -377,6 +377,10 @@ enum WindowSyncTests {
                 // Setting the window up is idle work too: no turn has run yet.
                 ("SELECT SUM(count) FROM idle_work WHERE op='size-request' AND window_id=\(host.primaryWindow.observationID) AND end_ns<(SELECT end_ns FROM syncs WHERE is_mount=1)", String(setup.sizeRequest)),
                 ("SELECT SUM(count) FROM idle_work WHERE op='size-request' AND window_id=\(host.primaryWindow.observationID) AND end_ns>(SELECT end_ns FROM syncs WHERE is_mount=1)", "3"),
+                // Every request has the view that asked.
+                ("SELECT (SELECT SUM(count) FROM size_requests WHERE sync_id IS NOT NULL)=(SELECT SUM(count) FROM sync_work WHERE op='size-request')", "1"),
+                ("SELECT (SELECT SUM(count) FROM size_requests WHERE sync_id IS NULL)=(SELECT SUM(count) FROM idle_work WHERE op='size-request')", "1"),
+                ("SELECT count FROM size_requests WHERE sync_id IS NULL AND path LIKE '%ui-text' AND view<>'' AND end_ns>(SELECT end_ns FROM syncs WHERE is_mount=1)", "3"),
                 ("SELECT rows_recorded=(SELECT COUNT(*) FROM idle_work) FROM measurement_status WHERE family='idle_work' AND status='complete'", "1"),
             ] {
                 let found = try query(db, sql)

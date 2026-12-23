@@ -54,12 +54,12 @@ main! = |raw_args| {
 	}
 	set = (if (revision.is_empty()) CaptureTimes.nearest!(run.profile) else CaptureTimes.set!(revision, run.profile)) ? |message| Failed(message)
 	var $judged = []
-	for item in run.runs {
-		$judged = $judged.append(CaptureTimes.judge!(set, item)?)
+	for (item, said) in run.runs.map2(CaptureTimes.judgements!(run.runs)?, |item, said| (item, said)) {
+		$judged = $judged.append(CaptureTimes.judge!(set, item, said)?)
 	}
 	CaptureTimes.print!(set, $judged)?
-	broken = $judged.map(|item| item.broken).join()
-	if (broken.is_empty()) Ok({}) else stop!(Str.join_with(broken, "\n"))
+	unjudged = $judged.map(|item| CaptureTimes.unjudged(item).map(|text| "${CaptureTimes.shown(item.run)}: ${text}")).join()
+	if (unjudged.is_empty()) Ok({}) else stop!("Not judged:\n${Str.join_with(unjudged, "\n")}")
 }
 
 stop! : Str => Try({}, _)

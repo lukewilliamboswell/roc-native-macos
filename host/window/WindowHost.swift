@@ -52,6 +52,8 @@ final class WindowHost {
     #endif
     var syncChanges = SyncChanges()
     var work = WorkCounters()
+    /// The size requests in `work` that no update has taken yet.
+    var sizeRequests = SizeRequests()
     private static var activeFrameNames: Set<String> = []
     private let frameStorage: LocalStorage?
     private var frameName: String?
@@ -88,17 +90,20 @@ final class WindowHost {
     private var pendingWork = WorkCounters()
     /// What was drawn since the last row of idle work.
     private var drawing = WorkCounters()
+    private var pendingSizeRequests = SizeRequests()
     private var activeWork: WorkSpan?
 
     /// A pass takes the work since the last sync and collects its own refresh
     /// and layout. AppKit may start another pass synchronously inside it.
     final class WorkSpan {
         fileprivate var counts: WorkCounters
+        fileprivate(set) var sizeRequests: SizeRequests
         fileprivate(set) var changes: SyncChanges
         fileprivate let outer: WorkSpan?
 
-        fileprivate init(_ counts: WorkCounters, _ changes: SyncChanges, outer: WorkSpan?) {
+        fileprivate init(_ counts: WorkCounters, _ sizeRequests: SizeRequests, _ changes: SyncChanges, outer: WorkSpan?) {
             self.counts = counts
+            self.sizeRequests = sizeRequests
             self.changes = changes
             self.outer = outer
         }
@@ -664,8 +669,10 @@ final class WindowHost {
         workBaseline = work
         if let activeWork {
             activeWork.counts.add(delta)
+            activeWork.sizeRequests.add(sizeRequests.take())
         } else {
             pendingWork.add(delta)
+            pendingSizeRequests.add(sizeRequests.take())
         }
     }
 
@@ -673,8 +680,8 @@ final class WindowHost {
     /// each frame of a live resize. No change caused it, so the next update
     /// is not charged for it. Work kept from a turn that deferred its layout
     /// stays for that update.
-    func takeIdleWork() -> WorkCounters {
-        let kept = pendingWork
+    func takeIdleWork() -> (work: WorkCounters, sizes: SizeRequests) {
+        let kept = pendingWork, keptSizes = pendingSizeRequests.take()
         collectWork()
         var idle = drawing
         drawing = WorkCounters()
@@ -682,7 +689,9 @@ final class WindowHost {
             idle[op] = pendingWork[op] - kept[op]
             pendingWork[op] = kept[op]
         }
-        return idle
+        let sizes = pendingSizeRequests
+        pendingSizeRequests = keptSizes
+        return (idle, sizes)
     }
 
     /// Add work that belongs to no update, now or later.
@@ -705,7 +714,7 @@ final class WindowHost {
 
     func beginSyncWork() -> WorkSpan {
         collectWork()
-        let span = WorkSpan(pendingWork, takeSyncChanges(), outer: activeWork)
+        let span = WorkSpan(pendingWork, pendingSizeRequests.take(), takeSyncChanges(), outer: activeWork)
         pendingWork = WorkCounters()
         activeWork = span
         return span

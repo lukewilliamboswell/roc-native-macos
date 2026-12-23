@@ -44,7 +44,10 @@ enum ObserveSchema {
             rasters_queued INTEGER NOT NULL DEFAULT 0,
             forced_display_ns INTEGER NOT NULL DEFAULT 0,
             run_loop_id INTEGER NOT NULL DEFAULT 0,
-            suspended_ns INTEGER NOT NULL DEFAULT 0
+            suspended_ns INTEGER NOT NULL DEFAULT 0,
+            cpu_ns INTEGER NOT NULL DEFAULT 0,
+            suspended_cpu_ns INTEGER NOT NULL DEFAULT 0,
+            dispatched INTEGER NOT NULL DEFAULT 0 CHECK (dispatched IN (0, 1))
         );
 
         CREATE TABLE surface_frames (
@@ -85,7 +88,9 @@ enum ObserveSchema {
             coalesced INTEGER NOT NULL CHECK (coalesced IN (0, 1)),
             alloc_bytes INTEGER NOT NULL,
             alloc_calls INTEGER NOT NULL,
-            effect_id INTEGER NOT NULL
+            effect_id INTEGER NOT NULL,
+            cpu_ns INTEGER NOT NULL,
+            engine_cpu_ns INTEGER NOT NULL
         );
 
         CREATE TABLE logs (
@@ -207,10 +212,22 @@ enum ObserveSchema {
             count INTEGER NOT NULL
         );
 
+        CREATE TABLE size_requests (
+            id INTEGER PRIMARY KEY,
+            thread_id INTEGER NOT NULL REFERENCES threads (id),
+            window_id INTEGER NOT NULL,
+            sync_id INTEGER REFERENCES syncs (id),
+            end_ns INTEGER NOT NULL,
+            path TEXT NOT NULL,
+            view TEXT NOT NULL,
+            count INTEGER NOT NULL
+        );
+        CREATE INDEX size_requests_by_sync ON size_requests (sync_id);
+
         CREATE TABLE findings (
             id INTEGER PRIMARY KEY,
             sync_id INTEGER NOT NULL REFERENCES syncs (id),
-            kind TEXT NOT NULL CHECK (kind IN ('per-node', 'whole-redraw', 'paint-in-sync', 'slow')),
+            kind TEXT NOT NULL CHECK (kind IN ('per-node', 'whole-redraw', 'paint-in-sync')),
             op TEXT NOT NULL,
             value INTEGER NOT NULL,
             per_node INTEGER NOT NULL
@@ -453,9 +470,33 @@ enum ObserveSchema {
         );
         CREATE INDEX arena_released_by_job ON arena_released (job_id);
 
+        CREATE TABLE main_thread (
+            id INTEGER PRIMARY KEY,
+            start_ns INTEGER NOT NULL,
+            end_ns INTEGER NOT NULL,
+            wait_ns INTEGER NOT NULL,
+            tick_id INTEGER NOT NULL,
+            turn_id INTEGER NOT NULL,
+            turn_kind TEXT NOT NULL,
+            working_ns INTEGER NOT NULL,
+            waiting_ns INTEGER NOT NULL,
+            engine_waiting_ns INTEGER NOT NULL,
+            recorder_ns INTEGER NOT NULL,
+            unseen_ns INTEGER NOT NULL
+        );
+        CREATE INDEX main_thread_by_start ON main_thread (start_ns);
+
+        CREATE TABLE input_waits (
+            id INTEGER PRIMARY KEY,
+            start_ns INTEGER NOT NULL,
+            end_ns INTEGER NOT NULL,
+            cpu_ns INTEGER NOT NULL
+        );
+        CREATE INDEX input_waits_by_start ON input_waits (start_ns);
+
         CREATE TABLE spec_rules (
             id INTEGER PRIMARY KEY,
-            rule TEXT NOT NULL CHECK (rule IN ('limit', 'jobs')),
+            rule TEXT NOT NULL CHECK (rule IN ('limit', 'jobs', 'digest')),
             place TEXT NOT NULL,
             measure TEXT NOT NULL,
             most REAL NOT NULL CHECK (most > 0),

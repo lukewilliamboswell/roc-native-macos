@@ -156,8 +156,8 @@ a pull request.
     this step needs Node.js, after `npm ci --prefix models`;
   - the chapter includes in `docs/index.adoc` from the chapter table
     and the files present, via `blueprint run check -- manual --update`;
-  - `scripts/src/{BuildProfile,Icon,Meta,Spec,SpecRun}.roc` are byte-identical copies of
-    `cli/{BuildProfile,Icon,Meta,Spec,SpecRun}.roc`: change those, then copy.
+  - `scripts/src/{BuildProfile,Icon,Meta,Spec,SpecFile,SpecRun}.roc` are byte-identical copies of
+    `cli/{BuildProfile,Icon,Meta,Spec,SpecFile,SpecRun}.roc`: change those, then copy.
 - **The engine is not patched here.** It is roc-signals' engine package,
   named in `platform/main.roc`, so a change it needs is made in roc-signals
   and taken with a release.

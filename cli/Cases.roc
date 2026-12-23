@@ -9,8 +9,10 @@ import App
 import BuildProfile
 import Command
 import ObserveRun
+import Judge
 import Observing
 import Spec
+import SpecFile
 import SpecRun
 import SpecOutput
 import VariantFiles
@@ -102,26 +104,26 @@ Cases := [].{
 		for path in $cases {
 			spec = path.display()
 			run = { program: executable, dir: root, spec, update, bounds, metrics, failure_shot, args: [], env }
-			{ capture, result: { outcome, reported, shots, stderr } } = run_one!(run, path, observing)?
-			(finished, measurements) = match outcome {
-				Passed => (Bool.True, [])
-				Measured(lines) => (Bool.True, lines)
-				_ => (Bool.False, [])
+			first = judged_run!(run, path, observing)?
+			# Only a wait that the recording could not explain runs again, and
+			# only when nothing else failed.
+			{ capture, judged, result: { outcome, reported, shots, stderr } } = if (first.judged.unsure) judged_run!(run, path, observing)? else first
+			measurements = match outcome {
+				Measured(lines) => lines
+				_ => []
 			}
-			judged = if !capture.is_empty() and finished {
-				ObserveRun.findings!(capture) ? |problem| ObserveFailed(problem)
-			} else {
-				{ froze: Bool.False, lines: [] }
-			}
-			# A CI Mac is shared, so there a time only warns.
-			froze = judged.froze and (Env.var_str!(OsStr.from_str("CI")) ?? "").is_empty()
 			for line in budget_lines(observing, stderr) {
 				Stderr.line!(line)?
 			}
 			match outcome {
-				Passed | Measured(_) if froze => {
+				Passed | Measured(_) if !judged.problems.is_empty() => {
 					Stdout.line!("FAIL ${spec}")?
-					Stdout.line!("  It froze. Fix the cause, or give the turn a limit that names its fix.")?
+					for problem in judged.problems {
+						Stdout.line!("  ${problem}")?
+					}
+					if judged.findings.any(|item| item.kind == "freeze" and judged.problems.contains(item.text)) {
+						Stdout.line!("  Fix the cause, or give the turn a limit that names its fix.")?
+					}
 					for line in measurements {
 						Stdout.line!("  ${line}")?
 					}
@@ -137,19 +139,26 @@ Cases := [].{
 				Updated => Stdout.line!("SAVE ${spec}")?
 				Failed(problems) => {
 					Stdout.line!("FAIL ${spec}")?
-					for problem in problems {
+					for problem in problems.concat(judged.problems) {
 						Stdout.line!("  ${problem}")?
 					}
 					$failed = $failed.append(spec)
 				}
 			}
-			if !capture.is_empty() {
-				Stdout.line!("  Observatory: ${capture}")?
-				for line in judged.lines {
-					Stdout.line!("  ${line}")?
+			if first.judged.unsure {
+				for problem in first.judged.problems {
+					Stdout.line!("  Ran once more, because the first recording could not tell: ${problem}")?
 				}
 			}
-			if SpecRun.source_file(spec) != spec {
+			if !capture.is_empty() {
+				Stdout.line!("  Observatory: ${capture}")?
+				for item in judged.findings {
+					if item.verdict != "look" and !judged.problems.contains(item.text) {
+						Stdout.line!("  ${item.verdict}: ${item.text}")?
+					}
+				}
+			}
+			if SpecFile.source_file(spec) != spec {
 				$sized = $sized.append({ spec, capture })
 			}
 			for shot in shots {
@@ -165,7 +174,7 @@ Cases := [].{
 			for runs in $sized.chunks_of(3) {
 				match runs {
 					[small, medium, large] if ![small, medium, large].any(|run| run.capture.is_empty()) => {
-						file = SpecRun.source_file(small.spec)
+						file = SpecFile.source_file(small.spec)
 						problems = ObserveRun.growth!(file, { small: small.capture, medium: medium.capture, large: large.capture }) ? |problem| ObserveFailed(problem)
 						for problem in problems {
 							Stdout.line!("  ${problem}")?
@@ -177,7 +186,7 @@ Cases := [].{
 							$failed = $failed.append(file)
 						}
 					}
-					[{ spec, .. }, ..] => Stdout.line!("  ${SpecRun.source_file(spec)}: its growth was not judged. Add `--observe` to record and compare its sizes.")?
+					[{ spec, .. }, ..] => Stdout.line!("  ${SpecFile.source_file(spec)}: its growth was not judged. Add `--observe` to record and compare its sizes.")?
 					[] => {}
 				}
 			}
@@ -223,13 +232,27 @@ expect {
 	) and budget_lines(Unrecorded, log).is_empty()
 }
 
+## Run a spec and judge its recording. One that stopped early says where.
+judged_run! : SpecRun.Run, Path.Path, Observing.Observing => Try({ capture : Str, judged : Judge.Judgement, result : SpecRun.Result }, _)
+judged_run! = |run, path, observing| {
+	{ capture, result } = run_one!(run, path, observing)?
+	nothing = { findings: [], problems: [], unsure: Bool.False }
+	judged = match result.outcome {
+		_ if capture.is_empty() => nothing
+		Updated => nothing
+		Passed | Measured(_) => ObserveRun.judge!({ capture, spec: path.display(), finished: Bool.True }) ? |problem| ObserveFailed(problem)
+		Failed(_) => ObserveRun.judge!({ capture, spec: path.display(), finished: Bool.False }) ?? nothing
+	}
+	Ok({ capture, judged, result })
+}
+
 ## Parse the source before touching an earlier capture, then run that same source.
 run_one! : SpecRun.Run, Path.Path, Observing.Observing => Try({ capture : Str, result : SpecRun.Result }, _)
 run_one! = |run, path, observing| {
 	{ source, parsed: loaded } = SpecRun.load!(path.display())?
 	parsed = match loaded {
 		Ok(good) => good
-		Err(problem) => return Ok({ capture: "", result: { outcome: Failed([SpecRun.located(run.spec, problem)]), reported: [], shots: [], stderr: "" } })
+		Err(problem) => return Ok({ capture: "", result: { outcome: Failed([SpecFile.located(run.spec, problem)]), reported: [], shots: [], stderr: "" } })
 	}
 	relative = SpecRun.spec_output(path)?
 	spec_path = Path.absolute!(path)?
@@ -274,7 +297,7 @@ record! = |run, path, source, parsed, observing, directory, relative| {
 	for old in $previous {
 		Path.delete!(old)?
 	}
-	setting = match Observing.host_variable(Observing.with_destination(observing, capture)) {
+	setting = match Observing.host_variable(Observing.for_judging(Observing.with_destination(observing, capture))) {
 		Set(value) => value
 		Cleared => ""
 	}
@@ -287,7 +310,7 @@ record! = |run, path, source, parsed, observing, directory, relative| {
 	report = "${run.spec}: the observatory did not complete the recording at ${capture}"
 	problems = match result.outcome {
 		Failed(lines) => lines.append(report)
-		_ => [report].concat(SpecRun.tail(result.stderr))
+		_ => [report].concat(SpecFile.tail(result.stderr))
 	}
 	Ok({ capture: if (present) capture else "", result: { ..result, outcome: Failed(problems) } })
 }
@@ -405,7 +428,7 @@ select! = |specs, names| {
 			$filenames = $filenames.append(filename)
 		}
 	}
-	known = SpecRun.names($filenames).map(|file| file.drop_suffix(".scm"))
+	known = SpecFile.names($filenames).map(|file| file.drop_suffix(".scm"))
 	picked = Command.select_specs(names, known)?
 	if picked.is_empty() {
 		return Err(NoSpecsInDir(specs))
@@ -441,7 +464,7 @@ validate! = |paths, named| {
 					}
 					Ok(_) => {}
 					Err(problem) => {
-						$problems = $problems.append(SpecRun.located(spec, problem))
+						$problems = $problems.append(SpecFile.located(spec, problem))
 					}
 				}
 			Err(_) => {

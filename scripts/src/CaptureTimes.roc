@@ -5,12 +5,17 @@ import cli.Path
 import cli.Stdout
 import Spec
 import SpecCase
-import SpecRun
+import SpecFile
 
-## What findings.sql says about each recording, and rises.sql against a
-## recording of an earlier commit. The queries judge. This runs them, adds up
-## their verdicts and prints them.
+## What the tool's judge says about each recording, and rises.sql against a
+## recording of an earlier commit. This adds up their verdicts and prints them.
 CaptureTimes := [].{
+
+	## A finding of `macos.roc observe --judge`.
+	Finding : { verdict : Str, kind : Str, place : Str, turn_id : Str, measured : Str, times : Str, text : Str }
+
+	## What the tool said of one recording.
+	Judgement : { findings : List(Finding), problems : List(Str), unsure : Bool }
 
 	## A row of rises.sql.
 	Rise : { verdict : Str, change : Str, turn_id : Str, what : Str, text : Str }
@@ -18,11 +23,11 @@ CaptureTimes := [].{
 	## The recordings of one commit and build profile. `accepted` is whether
 	## this commit has kept its own set, which accepts the work that rose.
 	Kept : { path : Str, commit : Str, found : Bool, accepted : Bool }
-	Earlier : [NothingKept, New, NotComparable(Str), Compared(List(Rise))]
+	Earlier : [NothingKept, New, NotComparable(Str), OtherSchema({ was : Str, is : Str }), Compared(List(Rise))]
 
-	## `broken` says why a recording could not be judged. `first` holds the
-	## failures of a first recording when the spec passed on running again.
-	Judged : { run : SpecCase.Recording, findings : List(SpecRun.Finding), earlier : Earlier, broken : List(Str), first : List(Str) }
+	## `broken` says why a recording could not be judged. `first` holds what
+	## a first recording was not sure of, when the spec ran once more.
+	Judged : { run : SpecCase.Recording, findings : List(Finding), problems : List(Str), unsure : Bool, earlier : Earlier, broken : List(Str), first : List(Str) }
 
 	rises : Judged -> List(Rise)
 	rises = |{ earlier, .. }| match earlier {
@@ -30,13 +35,26 @@ CaptureTimes := [].{
 		_ => []
 	}
 
-	## The freezes that no limit accepts, and every time that rose. A freeze
-	## that is not new still fails until a limit names its fix. gate.sql
-	## fails the rows for native work.
+	## What the tool's judge fails, and every time that rose.
 	times : Judged -> List(Str)
 	times = |judged|
-		SpecRun.frozen(judged.findings).map(|item| item.text)
-			.concat(CaptureTimes.rises(judged).keep_if(|rise| rise.verdict == "fails" and rise.change != "more work").map(|rise| rise.text))
+		judged.problems.concat(CaptureTimes.rises(judged).keep_if(|rise| rise.verdict == "fails" and rise.change != "more work").map(|rise| rise.text))
+
+	## What fails a run for these recordings. An update accepts the counts it
+	## changes, as a kept set does, and nothing else.
+	failures : List(Judged), { accepted : Bool, update : Bool } -> { sure : List(Str), rises : List(Str) }
+	failures = |judged, { accepted, update }| {
+		each = |texts| judged.map(|item| texts(item).map(|text| "${CaptureTimes.shown(item.run)}: ${text}")).join()
+		{ sure: each(|item| item.broken).concat(each(CaptureTimes.times)), rises: if (accepted or update) [] else each(CaptureTimes.work) }
+	}
+
+	## Why the recording can't be read or trusted. A finding is no such reason.
+	unjudged : Judged -> List(Str)
+	unjudged = |{ findings, problems, broken, .. }| broken.concat(problems.drop_if(|text| findings.any(|item| item.text == text)))
+
+	## Whether the recording is whole, so that other queries can read it.
+	is_whole : Judged -> Bool
+	is_whole = |judged| CaptureTimes.unjudged(judged).is_empty()
 
 	## The counts of work that rose.
 	work : Judged -> List(Str)
@@ -59,7 +77,7 @@ CaptureTimes := [].{
 
 	## The spec's file, whichever of its sizes this run had.
 	source_path : SpecCase.Recording -> Str
-	source_path = |run| "${run.example}/${SpecRun.source_file(run.spec)}"
+	source_path = |run| "${run.example}/${SpecFile.source_file(run.spec)}"
 
 	git! : List(Str) => Try(Str, Str)
 	git! = |args| Cmd.new("git").args(args.map(OsStr.from_str)).capture!().map_ok(Str.trim).map_err(|_| "git ${Str.join_with(args, " ")} failed.")
@@ -127,10 +145,10 @@ CaptureTimes := [].{
 		}
 		schema = "SELECT value FROM metadata WHERE key = 'schema_version';"
 		match (SpecCase.query!(before, schema), SpecCase.query!(run.capture_path, schema)) {
-			(Ok(a), Ok(b)) if a != b => return Ok(Ok(NotComparable("the capture schema changed")))
+			(Ok(a), Ok(b)) if a != b => return Ok(Ok(OtherSchema({ was: a.first() ?? "missing", is: b.first() ?? "missing" })))
 			_ => {}
 		}
-		sql = Path.read_utf8!(Path.utf8("observatory/queries/rises.sql"))?
+		sql = Str.join_with([Path.read_utf8!(Path.utf8("observatory/queries/targets.sql"))?, Path.read_utf8!(Path.utf8("observatory/queries/rises.sql"))?], "\n")
 		Ok(
 			match SpecCase.query!(before, "ATTACH '${run.capture_path.replace_each("'", "''")}' AS other;\n${sql}") {
 				Ok(rows) => CaptureTimes.compared(rows)
@@ -160,25 +178,62 @@ CaptureTimes := [].{
 		Ok(Compared($rises))
 	}
 
-	judge! : Kept, SpecCase.Recording => Try(Judged, _)
-	judge! = |set, run| {
-		source = Path.read_utf8!(Path.utf8(CaptureTimes.source_path(run)))?
-		sql = Path.read_utf8!(Path.utf8("observatory/queries/findings.sql"))?
-		found = match SpecCase.query!(run.capture_path, sql) {
-			Ok(rows) => SpecRun.findings(rows)
-			Err(message) => Err("findings.sql failed (${message})")
+	## Ask the app tool, which judges `test --observe` in the same way.
+	judgements! : List(SpecCase.Recording) => Try(List(Judgement), _)
+	judgements! = |runs| {
+		if runs.is_empty() {
+			return Ok([])
 		}
+		root = Env.cwd!()?.display()
+		folder = Path.utf8("${root}/build/query-pack")
+		Path.create_all!(folder)?
+		pairs = runs.map(|run| [run.capture_path, "${root}/${run.example}/${run.spec}"]).join()
+		output = Cmd.new("roc").cwd(folder).args(["${root}/cli/main.roc", "--", "observe", "--judge"].concat(pairs).map(OsStr.from_str)).run!()?
+		rows = Str.from_utf8_lossy(output.stdout_bytes).split_on("\n")
+		missing = "The app tool did not judge it (${Str.from_utf8_lossy(output.stderr_bytes).trim()})."
+		Ok(runs.map(|run| CaptureTimes.judgement(rows, run.capture_path, missing)))
+	}
+
+	## The rows of one recording, which end with its verdict. Without that
+	## row nothing is known, so it fails.
+	judgement : List(Str), Str, Str -> Judgement
+	judgement = |rows, capture, missing| {
+		var $found = []
+		var $problems = []
+		var $verdict = ""
+		for text in rows {
+			match text.split_on("\t") {
+				[path, "finding", verdict, kind, place, turn_id, measured, multiple, said] if path == capture => {
+					$found = $found.append({ verdict, kind, place, turn_id, measured, times: multiple, text: said })
+				}
+				[path, "problem", said] if path == capture => {
+					$problems = $problems.append(said)
+				}
+				[path, "judged", verdict] if path == capture => {
+					$verdict = verdict
+				}
+				_ => {}
+			}
+		}
+		agrees = ($verdict == "passed" and $problems.is_empty()) or (["failed", "unsure"].contains($verdict) and !$problems.is_empty())
+		{ findings: $found, problems: if (agrees) $problems else $problems.append(missing), unsure: $verdict == "unsure" }
+	}
+
+	judge! : Kept, SpecCase.Recording, Judgement => Try(Judged, _)
+	judge! = |set, run, { findings, problems, unsure }| {
+		source = Path.read_utf8!(Path.utf8(CaptureTimes.source_path(run)))?
 		earlier = CaptureTimes.compare!(set, run, source)?
-		problem = |result| match result {
+		broken = match earlier {
 			Err(message) => ["${message}, so ${run.capture_path} was not judged"]
 			Ok(_) => []
 		}
-		Ok({ run, findings: found ?? [], earlier: earlier ?? NotComparable("it could not be read"), broken: problem(found).concat(problem(earlier)), first: [] })
+		Ok({ run, findings, problems, unsure, earlier: earlier ?? NotComparable("it could not be read"), broken, first: [] })
 	}
 
-	## CI has no kept set and a slower, shared Mac, so there times only warn.
-	warns_only! : () => Bool
-	warns_only! = || (Env.var_str!(OsStr.from_str("CI")) ?? "") != ""
+	## Each text once, with the number of specs that said it.
+	counted : List(Str) -> List(Str)
+	counted = |texts| texts.fold([], |seen, text| if (seen.contains(text)) seen else seen.append(text))
+		.map(|text| "  ${texts.count_if(|other| other == text).to_str()} specs: ${text}")
 
 	print! : Kept, List(Judged) => Try({}, _)
 	print! = |set, judged| {
@@ -191,6 +246,12 @@ CaptureTimes := [].{
 				_ => []
 			},
 		)
+		schemas = judged.map(
+			|item| match item.earlier {
+				OtherSchema({ was, is }) => ["schema ${was} before and ${is} now, so no rise was judged. This run is the new baseline when it is kept"]
+				_ => []
+			},
+		).join()
 		first_of = |texts| match texts {
 			[first, .. as rest] => [": ${first}${more(rest)}"]
 			[] => []
@@ -199,8 +260,7 @@ CaptureTimes := [].{
 		looks = judged.map(|item| CaptureTimes.rises(item).keep_if(|rise| rise.verdict == "look").map(|rise| (CaptureTimes.shown(item.run), rise))).join()
 		# Most specs leave out the same counters, so each list prints once.
 		unshared = looks.keep_if(|(_, rise)| rise.change == "other counters").map(|(_, rise)| rise.what)
-		counters = unshared.fold([], |seen, what| if (seen.contains(what)) seen else seen.append(what))
-			.map(|what| "  ${unshared.count_if(|other| other == what).to_str()} specs: ${what}")
+		counters = CaptureTimes.counted(unshared)
 		findings_of = |verdict| named(|item| item.findings.keep_if(|finding| finding.verdict == verdict).map(|finding| ": ${finding.text}"))
 		worst_first = judged.sort_with(|a, b| if (CaptureTimes.furthest(a) > CaptureTimes.furthest(b)) Before else if (CaptureTimes.furthest(a) < CaptureTimes.furthest(b)) After else Same)
 		missed = worst_first.map(|item| first_of(item.findings.keep_if(|finding| finding.kind != "limit").map(|finding| finding.text)).map(|text| "  ${CaptureTimes.shown(item.run)}${text}")).join()
@@ -212,11 +272,12 @@ CaptureTimes := [].{
 			},
 		)
 		if set.found {
-			Stdout.line!("Compared ${compared_count.to_str()} of ${judged.len().to_str()} specs with ${set.path}: ${fresh.len().to_str()} new, ${unlike.len().to_str()} not comparable, ${gone.len().to_str()} gone.")?
+			Stdout.line!("Compared ${compared_count.to_str()} of ${judged.len().to_str()} specs with ${set.path}: ${fresh.len().to_str()} new, ${(unlike.len() + schemas.len()).to_str()} not comparable, ${gone.len().to_str()} gone.")?
 		} else {
 			Stdout.line!("No earlier recordings to compare with, at ${set.path} or for an earlier commit.")?
 		}
 		for (title, lines) in [
+			("Not comparable, because the capture schema changed", CaptureTimes.counted(schemas)),
 			("Not comparable", unlike),
 			("New, with no earlier recording", if (compared_count == 0) [] else fresh),
 			("Gone", gone),
@@ -226,8 +287,9 @@ CaptureTimes := [].{
 			("As slow in ${set.commit}, and still to fix", rises_of("known")),
 			("Requests answered in another order, or another number of jobs ran", looks.keep_if(|(_, rise)| rise.change != "other counters").map(|(name, rise)| "  ${name}: ${rise.text}")),
 			("Counters that are not in both recordings, so not compared", counters),
-			("Failed at first, then passed when it ran again", named(|item| item.first.map(|text| ": ${text}"))),
-			("Fails on this Mac, and only warns on CI", named(|item| CaptureTimes.times(item).map(|text| ": ${text}"))),
+			("Not sure at first, so the spec ran once more", named(|item| item.first.map(|text| ": ${text}"))),
+			("Over a limit, which only warns on CI", findings_of("over")),
+			("Fails", named(|item| CaptureTimes.times(item).map(|text| ": ${text}"))),
 			("No longer near a freeze, so remove the limit", findings_of("unneeded")),
 		] {
 			if !lines.is_empty() {
@@ -245,7 +307,7 @@ CaptureTimes := [].{
 			return Ok([])
 		}
 		kept = (Path.list!(Path.utf8(set.path)) ?? []).map(|path| path.display().split_on("/").last() ?? "")
-		stem = |name| SpecRun.source_file("${name.drop_suffix(".db")}.scm")
+		stem = |name| SpecFile.source_file("${name.drop_suffix(".db")}.scm")
 		for path in (CaptureTimes.git!(["ls-tree", "-r", "--name-only", set.commit, "--", "examples", "bench", "tests/apps"]) ?? "").split_on("\n").keep_if(|line| line.ends_with(".scm")) {
 			if !(Path.exists!(Path.utf8(path))?) {
 				match path.split_first("/tests/specs/") {
@@ -339,14 +401,35 @@ CaptureTimes := [].{
 }
 
 expect {
-	freeze = { verdict: "fails", kind: "freeze", place: "event 7", turn_id: "9", measured: "whole turn", times: "12", text: "freeze" }
-	work_row = { ..freeze, kind: "work" }
-	rise = |verdict, change, turn_id, what| { verdict, change, turn_id, what, text: "${change} ${what}" }
-	judged = |findings, rows| { run: { example: "a", spec: "b", capture_path: "" }, findings, earlier: Compared(rows), broken: [], first: [] }
-	both = |findings, rows| (CaptureTimes.times(judged(findings, rows)), CaptureTimes.work(judged(findings, rows)))
-	both([freeze, work_row, { ..freeze, verdict: "accepted" }, { ..freeze, verdict: "look", kind: "miss" }], []) == (["freeze"], [])
-		and both([freeze], [rise("known", "still slow", "9", "whole turn")]) == (["freeze"], [])
-		and both([], [rise("fails", "more work", "9", "allocations"), rise("fails", "new miss", "9", "whole turn"), rise("fails", "slower", "9", "main thread"), rise("look", "other order", "", "")]) == (["new miss whole turn", "slower main thread"], ["more work allocations"])
+	rise = |verdict, change, what| { verdict, change, turn_id: "9", what, text: "${change} ${what}" }
+	work_row = { verdict: "fails", kind: "work", place: "event 7", turn_id: "9", measured: "attr-apply", times: "2", text: "work" }
+	judged = |problems, rows| { run: { example: "a", spec: "b", capture_path: "" }, findings: [work_row], problems, unsure: Bool.False, earlier: Compared(rows), broken: [], first: [] }
+	both = |problems, rows| (CaptureTimes.times(judged(problems, rows)), CaptureTimes.work(judged(problems, rows)))
+	both(["freeze", "work"], []) == (["freeze", "work"], [])
+		and CaptureTimes.is_whole(judged(["work"], [])) and !CaptureTimes.is_whole(judged(["work", "gaps"], []))
+		and CaptureTimes.unjudged({ ..judged(["work", "gaps"], []), broken: ["no rises"] }) == ["no rises", "gaps"]
+		and both(["freeze"], [rise("known", "still slow", "whole turn")]) == (["freeze"], [])
+		and both([], [rise("fails", "more work", "allocations"), rise("fails", "new miss", "whole turn"), rise("fails", "slower", "main thread"), rise("look", "other order", "")]) == (["new miss whole turn", "slower main thread"], ["more work allocations"])
+}
+
+## An update run fails for what any run does, but for counts that rose.
+expect {
+	rise = { verdict: "fails", change: "more work", turn_id: "9", what: "allocations", text: "more" }
+	item = { run: { example: "a", spec: "b", capture_path: "" }, findings: [], problems: ["Its app crashed.", "freeze"], unsure: Bool.False, earlier: Compared([rise]), broken: ["not read"], first: [] }
+	sure = ["a/b: not read", "a/b: Its app crashed.", "a/b: freeze"]
+	CaptureTimes.failures([item], { accepted: Bool.False, update: Bool.True }) == { sure, rises: [] }
+		and CaptureTimes.failures([item], { accepted: Bool.True, update: Bool.False }) == { sure, rises: [] }
+		and CaptureTimes.failures([item], { accepted: Bool.False, update: Bool.False }) == { sure, rises: ["a/b: more"] }
+}
+expect {
+	found = "a.db\tfinding\tfails\tfreeze\tevent 7\t9\twhole turn\t12\tfreeze at event 7"
+	said = |rows| CaptureTimes.judgement(rows, "a.db", "missing").problems
+	said([found, "a.db\tproblem\tfreeze at event 7", "a.db\tjudged\tfailed", "b.db\tproblem\tother"]) == ["freeze at event 7"]
+		and said(["a.db\tjudged\tpassed"]) == []
+		and said(["b.db\tjudged\tpassed"]) == ["missing"]
+		and said(["a.db\tjudged\tfailed"]) == ["missing"]
+		and said(["a.db\tproblem\tx", "a.db\tjudged\tpassed"]) == ["x", "missing"]
+		and CaptureTimes.judgement(["a.db\tproblem\tx", "a.db\tjudged\tunsure"], "a.db", "missing") == { findings: [], problems: ["x"], unsure: Bool.True }
 }
 expect {
 	row = |cells| Str.join_with(["complete", "ok"].concat(cells), "\t")

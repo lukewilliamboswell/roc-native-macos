@@ -34,8 +34,8 @@ final class ObserveDatabase: ObserveSink {
         try transaction {
             try db.execute(ObserveSchema.create)
             for (key, value) in [
-                ("schema_version", "9"), ("platform", "macos"), ("pressure", options.lossless ? "wait" : "drop"),
-                ("platform_tables", "surface_frames,audio_clicks,idle_work,spec_rules,handle_samples"),
+                ("schema_version", "10"), ("platform", "macos"), ("pressure", options.lossless ? "wait" : "drop"),
+                ("platform_tables", "surface_frames,audio_clicks,idle_work,spec_rules,main_thread,input_waits,size_requests,handle_samples"),
                 ("work_counters", WorkOp.allCases.map(\.name).joined(separator: ",")),
                 ("detail", options.detail.rawValue), ("sqlite_version", SqliteLibrary.version),
                 ("clock_source", "clock_gettime_nsec_np(CLOCK_UPTIME_RAW)"), ("clock_origin_ns", String(origin)),
@@ -264,13 +264,14 @@ final class ObserveDatabase: ObserveSink {
         case .ticks:
             // The tick is complete only after every turn has returned.
             var numbers = [thread, at]
-            for _ in 0..<20 { numbers.append(try record.integer()) }
+            for _ in 0..<23 { numbers.append(try record.integer()) }
             try insert("""
                 INSERT OR REPLACE INTO ticks(id,thread_id,window_id,kind,start_ns,end_ns,turn_ns,apply_ns,
                     sync_ns,layout_ns,paint_ns,effects_started,effects_completed,alloc_bytes,alloc_calls,
-                    free_calls,live_bytes,peak_live_bytes,turns,command_bytes,arrange_ns,forced_display_ns,run_loop_id,suspended_ns)
-                VALUES(?3,?1,?4,?23,?2,?5,?6,?7,?8,?9,CASE WHEN ?23='paint' THEN ?5-?2 ELSE 0 END,
-                       ?10,?11,?14,?15,?16,?17,?18,?12,?13,?19,?20,?21,?22)
+                    free_calls,live_bytes,peak_live_bytes,turns,command_bytes,arrange_ns,forced_display_ns,run_loop_id,suspended_ns,
+                    cpu_ns,suspended_cpu_ns,dispatched)
+                VALUES(?3,?1,?4,?26,?2,?5,?6,?7,?8,?9,CASE WHEN ?26='paint' THEN ?5-?2 ELSE 0 END,
+                       ?10,?11,?14,?15,?16,?17,?18,?12,?13,?19,?20,?21,?22,?23,?24,?25)
                 """, numbers, [try record.text()])
         case .turns:
             let tick = try record.integer()
@@ -278,11 +279,11 @@ final class ObserveDatabase: ObserveSink {
             let tickStart = try record.integer()
             try ensureTick(tick, thread, window, tickStart)
             var numbers = [thread, at, tick]
-            for _ in 0..<11 { numbers.append(try record.integer()) }
+            for _ in 0..<13 { numbers.append(try record.integer()) }
             try insert("""
                 INSERT INTO turns(id,tick_id,thread_id,kind,node,handler,start_ns,end_ns,engine_ns,apply_ns,
-                    payload_bytes,command_bytes,coalesced,alloc_bytes,alloc_calls,effect_id)
-                VALUES(?4,?3,?1,?15,?5,?6,?2,?7,?8,?9,?10,?11,?12,?13,?14,CASE WHEN ?5=4294967295 AND ?15 IN ('handles','effect-answer') THEN ?6 ELSE 0 END)
+                    payload_bytes,command_bytes,coalesced,alloc_bytes,alloc_calls,effect_id,cpu_ns,engine_cpu_ns)
+                VALUES(?4,?3,?1,?17,?5,?6,?2,?7,?8,?9,?10,?11,?12,?13,?14,CASE WHEN ?5=4294967295 AND ?17 IN ('handles','effect-answer') THEN ?6 ELSE 0 END,?15,?16)
                 """, numbers, [try record.text()])
         case .syncs:
             var numbers = [thread, at]
@@ -306,16 +307,33 @@ final class ObserveDatabase: ObserveSink {
             if options.sentry {
                 // Derive every finding from the same committed facts as the
                 // live check. A sync, its work and all findings share a fate.
-                let findings = WorkBudget.judge(work, changed: numbers[8], removed: numbers[10], views: views, duration: numbers[5] - at,
+                let findings = WorkBudget.judge(work, changed: numbers[8], removed: numbers[10], views: views,
                                                 mount: numbers[12] != 0)
                 for finding in findings {
                     try insert("INSERT INTO findings(sync_id,kind,op,value,per_node) VALUES(?1,?4,?5,?2,?3)",
-                               [numbers[2], finding.value, finding.allowance], [finding.kind, finding.name])
+                               [numbers[2], finding.value, finding.allowance], ["per-node", finding.op.name])
                 }
             }
         case .idleWork:
             try insert("INSERT INTO idle_work(thread_id,end_ns,id,window_id,count,op) VALUES(?1,?2,?3,?4,?5,?6)",
                        [thread, at, record.integer(), record.integer(), record.integer()], [record.text()])
+        case .sizeRequests:
+            let numbers = [thread, at, try record.integer(), try record.integer(), try record.integer(), try record.integer()]
+            try insert("INSERT INTO size_requests(thread_id,end_ns,id,window_id,sync_id,count,path,view) VALUES(?1,?2,?3,?4,NULLIF(?5,0),?6,?7,?8)",
+                       numbers, [try record.text(), try record.text()])
+        case .mainThread:
+            let id = try record.integer()
+            var numbers = [id, at]
+            for _ in 0..<4 { numbers.append(try record.integer()) }
+            let kind = ObserveTick.TurnKind(rawValue: UInt8(clamping: try record.integer()))?.name ?? ""
+            for _ in 0..<5 { numbers.append(try record.integer()) }
+            try insert("""
+                INSERT INTO main_thread(id,start_ns,end_ns,wait_ns,tick_id,turn_id,working_ns,waiting_ns,engine_waiting_ns,recorder_ns,unseen_ns,turn_kind)
+                VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)
+                """, numbers, [kind])
+        case .inputWaits:
+            try insert("INSERT INTO input_waits(id,start_ns,end_ns,cpu_ns) VALUES(?1,?2,?3,?4)",
+                       [try record.integer(), at, try record.integer(), try record.integer()])
         case .specRules:
             try insert("INSERT INTO spec_rules(id,rule,place,measure,most,fix) VALUES(?1,?2,?3,?4,CAST(?5 AS REAL),?6)",
                        [try record.integer()], [try record.text(), try record.text(), try record.text(), try record.text(), try record.text()])
@@ -493,6 +511,7 @@ final class ObserveDatabase: ObserveSink {
             try insert("UPDATE recorder_health SET output_bytes=?1", [outputBytes])
         }
         deferringCompletion = false
+        closeLog()
         if limited { throw ObserveFinalOutputLimit() }
     }
 
@@ -507,6 +526,7 @@ final class ObserveDatabase: ObserveSink {
             try writeIncompleteState(state)
             if state == .recorderFailed { try db.execute("UPDATE recorder_health SET writer_failed=1;") }
         }
+        closeLog()
     }
 
     func finish(_ final: ObserveFinal, deferCompletion: Bool = false) throws {
@@ -599,6 +619,12 @@ final class ObserveDatabase: ObserveSink {
                 """, [final.committed, final.batches, Int64(final.peakBytes), outputBytes,
                       omitted, state == .outputLimit ? 1 : 0, failed, activeNs, max(0, duration - activeNs), final.waits, final.waitNanoseconds])
         }
+        if !deferringCompletion { closeLog() }
         if state != final.state { throw ObserveFinalOutputLimit() }
     }
+
+    /// A file in WAL mode cannot be opened to read without its log beside
+    /// it. Move the log into the finished capture, so that a copy of the one
+    /// file is whole. A reader that has it open keeps the log.
+    private func closeLog() { try? db.execute("PRAGMA journal_mode = DELETE") }
 }

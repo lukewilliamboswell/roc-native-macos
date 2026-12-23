@@ -31,6 +31,7 @@ import src/Stops
 import src/Upstream
 import src/Spec
 import src/SpecCase
+import src/SpecFile
 import src/SpecRun
 import src/Release
 import src/Files
@@ -146,7 +147,7 @@ main! = |raw_args| {
 	colour = { out: colour!(1), err: colour!(2) }
 	var $problems = []
 	var $recorded = []
-	var $summary = CaptureRun.empty
+	var $writer_ns = 0.U64
 	var $judged = []
 	var $rises = []
 	var $measured = Bool.False
@@ -198,24 +199,18 @@ main! = |raw_args| {
 			$measured = batch.problems.is_empty()
 		}
 		recorded = batch.ran
-		checked = CaptureRun.check!(recorded, if (stage == "bench") Unlimited else Limited(TestCost.spec))?
-		# Queries for individual workloads use these same recordings.
-		# Diagnose an incomplete recording before querying its measurements.
-		extra = if checked.problems.is_empty() and !chosen.update {
-			check_workloads!(recorded)?
-		} else {
-			[]
-		}
 		# A spec that failed stopped early, so its times say nothing more.
 		finished = recorded.drop_if(|run| batch.problems.any(|problem| problem.contains("${run.example.split_on("/").last() ?? ""}/${run.spec}: ")))
-		judged = if (chosen.update) [] else judge_times!(chosen.tier, set, finished)?
+		judged = judge_times!(chosen.tier, set, finished)?
+		# Queries for individual workloads use these same recordings.
+		# Diagnose an incomplete recording before querying its measurements.
+		extra = if (chosen.update or judged.any(|item| !CaptureTimes.is_whole(item))) [] else check_workloads!(recorded)?
 		$judged = $judged.concat(judged)
-		each = |texts| judged.map(|item| texts(item).map(|text| "${CaptureTimes.shown(item.run)}: ${text}")).join()
-		rises = if (set.accepted) [] else each(CaptureTimes.work)
+		{ sure, rises } = CaptureTimes.failures(judged, { accepted: set.accepted, update: chosen.update })
 		$rises = $rises.concat(rises)
-		late = if (CaptureTimes.warns_only!()) [] else each(CaptureTimes.times)
-		found = batch.problems.concat(checked.problems).concat(extra).concat(each(|item| item.broken)).concat(late).concat(rises)
-		$summary = CaptureRun.merge($summary, checked)
+		cost = CaptureRun.costs!(recorded, if (stage == "bench") Unlimited else Limited(TestCost.spec))
+		$writer_ns = $writer_ns + cost.writer_ns
+		found = batch.problems.concat(cost.problems).concat(extra).concat(sure).concat(rises)
 		$recorded = $recorded.concat(recorded)
 		result = Repo.paint(if (skipped) "SKIPPED" else if (found.is_empty()) "passed" else "failed", colour.out)
 		ms = Monotonic.elapsed!(start).to_millis()
@@ -224,7 +219,7 @@ main! = |raw_args| {
 		$problems = $problems.concat(found.map(|problem| "${stage}: ${problem}"))
 	}
 	if record {
-		note!("Observatory: ${$recorded.len().to_str()} specs, ${($summary.writer_ns // 1_000_000).to_str()} ms of writer work, ${$summary.check_ms.to_str()} ms checking captures.")
+		note!("Observatory: ${$recorded.len().to_str()} specs, ${($writer_ns // 1_000_000).to_str()} ms of writer work.")
 		CaptureTimes.print!(set, $judged)?
 		misplaced = CaptureRun.inventory!($recorded)?
 		$problems = $problems.concat(misplaced)
@@ -262,33 +257,30 @@ main! = |raw_args| {
 	}
 }
 
-## Judge each recording. A time that fails must repeat when the spec runs on
-## its own, twice at most, because a busy Mac makes any turn slower. The first
-## recording is kept and its failures are printed even when a later one
-## passes. Counts repeat, so a rise in work alone runs nothing again.
+## Judge each recording. A spec runs again, once, only when all that fails it
+## is a wait of which its recording saw too little to tell the cause. If the
+## second one cannot tell either, the spec fails.
 judge_times! : Repo.Tier, CaptureTimes.Kept, List(SpecCase.Recording) => Try(List(CaptureTimes.Judged), _)
 judge_times! = |tier, set, runs| {
 	var $all = []
-	for run in runs {
-		first = CaptureTimes.judge!(set, run)?
-		failed = CaptureTimes.times(first)
-		var $judged = first
-		if !failed.is_empty() and !CaptureTimes.warns_only!() {
+	for (run, said) in runs.map2(CaptureTimes.judgements!(runs)?, |run, said| (run, said)) {
+		first = CaptureTimes.judge!(set, run, said)?
+		judged = if first.unsure {
 			path = CaptureRun.keep_first!(run)?
-			var $left = 2
-			while $left > 0 and $judged.broken.is_empty() and !CaptureTimes.times($judged).is_empty() {
-				$left = $left - 1
-				again = record_again!(tier, run)?
-				$judged = match again {
-					Ok({}) => CaptureTimes.judge!(set, run)?
-					Err(problem) => { ..$judged, broken: ["it failed when it ran again: ${problem}"] }
+			match record_again!(tier, run)? {
+				Ok({}) => match CaptureTimes.judgements!([run])? {
+					[again] => {
+						second = CaptureTimes.judge!(set, run, again)?
+						{ ..second, first: first.problems.map(|text| "${text}, in ${path}") }
+					}
+					_ => first
 				}
+				Err(problem) => { ..first, broken: ["it failed when it ran again: ${problem}"] }
 			}
-			if CaptureTimes.times($judged).is_empty() {
-				$judged = { ..$judged, first: failed.map(|text| "${text}, in ${path}") }
-			}
+		} else {
+			first
 		}
-		$all = $all.append($judged)
+		$all = $all.append(judged)
 	}
 	Ok($all)
 }
@@ -305,8 +297,7 @@ record_again! = |tier, run| {
 			Err(problem) => [problem]
 		}
 	}
-	all = problems.concat(CaptureRun.check!([run], if (run.example.starts_with("bench/")) Unlimited else Limited(TestCost.spec))?.problems)
-	Ok(if (all.is_empty()) Ok({}) else Err(Str.join_with(all, "\n  ")))
+	Ok(if (problems.is_empty()) Ok({}) else Err(Str.join_with(problems, "\n  ")))
 }
 
 ## Each stage's time, then the slowest host suites when they ran. The
@@ -555,7 +546,7 @@ tool! = |update| {
 query_sources! : () => Try(List({ filename : Str, sql : Str }), _)
 query_sources! = || {
 	var $files = []
-	for path in tracked!(["observatory/queries"])?.keep_if(|path| path.ends_with(".sql") and path != "observatory/queries/gate.sql") {
+	for path in tracked!(["observatory/queries"])?.keep_if(|path| path.ends_with(".sql")) {
 		sql = Path.read_utf8!(Path.utf8(path))?
 		$files = $files.append({ filename: path.drop_prefix("observatory/queries/"), sql })
 	}
@@ -753,7 +744,7 @@ clear_slowest! = || {
 scripts! : () => Try(List(Str), _)
 scripts! = || {
 	var $problems = []
-	for script in Repo.scripts {
+	for script in tracked!(["scripts/*.roc"])?.drop_if(|path| path.starts_with("scripts/src/")) {
 		$problems = $problems.concat(run!("roc-stable", ["test", script])?)
 	}
 	$problems = $problems.concat(CaptureFixtures.run!()?)
@@ -855,10 +846,9 @@ check_workloads! = |runs| {
 		$problems = $problems.concat(run!("python3", ["tests/tool/observe_queries.py", "--workers", capture])?)
 	}
 	# Hovers and their timers fill all three, whichever size ran.
-	for run in runs.keep_if(|run| run.example == "bench/app" and SpecRun.source_file(run.spec) == "tests/specs/grid.scm").take_first(1) {
+	for run in runs.keep_if(|run| run.example == "bench/app" and SpecFile.source_file(run.spec) == "tests/specs/grid.scm").take_first(1) {
 		work_queries!(run.capture_path)?
 	}
-	$problems = $problems.concat(CaptureRun.growth!(runs)?)
 	if runs.any(|run| run.example == "bench/waits") {
 		$problems = $problems.concat(capture_waits_work!(cwd)?)
 	}
@@ -866,8 +856,8 @@ check_workloads! = |runs| {
 }
 
 ## The benches under `bench/`: build each one, then run its specs. A spec
-## with `sizes` runs once at each, and `CaptureRun.growth!` judges how its
-## counts grow from one recording to the next.
+## with `sizes` runs once at each, and the tool judges how its counts grow
+## from one recording to the next.
 bench! : Repo.Tier, Bool, Bool => Try(CaptureRun.Stage, _)
 bench! = |tier, update, colour| {
 	dirs = tracked!(["bench"])?.keep_if(|path| path.ends_with("/src/main.roc")).map(|path| path.drop_suffix("/src/main.roc"))
@@ -876,7 +866,7 @@ bench! = |tier, update, colour| {
 	if !unbuilt.is_empty() {
 		return Ok(CaptureRun.none(unbuilt))
 	}
-	names! = |dir| SpecRun.names(names_in!("${dir}/${Repo.specs}")).map(|file| "${Repo.specs}/${file}")
+	names! = |dir| SpecFile.names(names_in!("${dir}/${Repo.specs}")).map(|file| "${Repo.specs}/${file}")
 	var $specs = []
 	for dir in dirs {
 		$specs = $specs.concat(SpecRun.tests!(dir, names!(dir)).map(|spec| { dir, spec }))
@@ -1020,7 +1010,7 @@ app_specs! = |kind, tier, update, colour| {
 	var $ran = []
 	for example in names.keep_if(|name| only.is_empty() or only.contains(name)) {
 		dir = "${parent}/${example}"
-		specs = SpecRun.tests!(dir, SpecRun.names(names_in!("${dir}/${Repo.specs}")).map(|file| "${Repo.specs}/${file}")).map(|name| { example, name, parent })
+		specs = SpecRun.tests!(dir, SpecFile.names(names_in!("${dir}/${Repo.specs}")).map(|file| "${Repo.specs}/${file}")).map(|name| { example, name, parent })
 		if specs.is_empty() {
 			$problems = $problems.append("Add a test spec under ${dir}/${Repo.specs}/ before running this app in the gate.")
 		}
@@ -1413,16 +1403,14 @@ check_sentry! = |app_path, program, spec, expensive| {
 			"SELECT status FROM measurement_status WHERE family='findings';",
 			"SELECT COUNT(*) FROM findings WHERE kind='per-node';",
 			"SELECT COUNT(*) FROM findings f JOIN syncs s ON f.sync_id=s.id WHERE f.kind='per-node' AND f.op='attr-apply' AND f.value=320 AND f.per_node=256 AND s.changed=16 AND s.is_mount=0;",
-			# Validate duration findings against the recorded time, which can vary with machine load.
-			"SELECT COUNT(*) FROM syncs s WHERE (s.is_mount=0 AND s.end_ns-s.start_ns>16000000) != (SELECT COUNT(*) FROM findings f WHERE f.sync_id=s.id AND f.kind='slow' AND f.value=s.end_ns-s.start_ns);",
-			"SELECT COUNT(*) FROM findings WHERE kind NOT IN ('per-node','slow');",
+			"SELECT COUNT(*) FROM findings WHERE kind!='per-node';",
 			"PRAGMA foreign_key_check;",
 		],
 		"\n",
 	)
 	count = if (expensive) "1" else "0"
 	read = allocation_query!(path, sql)?
-	if read != "complete\n${count}\n${count}\n0\n0\n" {
+	if read != "complete\n${count}\n${count}\n0\n" {
 		return Ok(["unexpected budget findings for ${program} in ${path}: ${Str.inspect(read)}"])
 	}
 	Path.delete_all!(work)?
@@ -1591,9 +1579,11 @@ check_capture_queries! = |capture| {
 			"transition_at.sql" => ".parameter set @seq 10\n"
 			_ => ""
 		}
+		# The file with the targets makes a table, and reports nothing.
+		limits = if (["findings.sql", "rises.sql"].contains(filename)) "${Path.read_utf8!(Path.utf8("observatory/queries/targets.sql"))?}\n" else ""
 		# Read the setup and report in one batch. Discard the settings
 		# messages so the report begins with its own header.
-		script = ".output /dev/null\n.dbconfig dqs_dml off\n.dbconfig dqs_ddl off\n.output\n${setup}${sql}"
+		script = ".output /dev/null\n.dbconfig dqs_dml off\n.dbconfig dqs_ddl off\n.output\n${limits}${setup}${sql}"
 		args = ["-init", "/dev/null", "-batch", "-bail", "-readonly", "-header", "-ascii", capture]
 		output = Cmd.new("sqlite3").args(args.map(OsStr.from_str)).stdin(Bytes(script.to_utf8())).run!()?
 		report = Str.from_utf8_lossy(output.stdout_bytes)
@@ -1601,7 +1591,13 @@ check_capture_queries! = |capture| {
 		if output.status != Exited(0) or !detail.is_empty() {
 			$problems = $problems.append("observatory query ${filename} failed against ${capture} (sqlite3 ${Str.inspect(output.status)}): ${detail}")
 		}
-		match evidence_problem(report) {
+		evidence = match filename {
+			"targets.sql" => Err(Fine)
+			# These rows are rules that failed, and there must be none.
+			"checks.sql" => if (report.is_empty()) Err(Fine) else Ok("a check that failed")
+			_ => evidence_problem(report)
+		}
+		match evidence {
 			Ok(problem) => {
 				$problems = $problems.append("observatory query ${filename} gave ${problem} against ${capture}")
 			}
@@ -1636,6 +1632,8 @@ check_tool_queries! = |capture| {
 		name = match filename {
 			"transition_at.sql" => "--seq"
 			"rises.sql" => "compare"
+			"targets.sql" => "findings"
+			"checks.sql" => "--judge"
 			_ => filename.drop_suffix(".sql")
 		}
 		if listing.status != Exited(0) or !listed.contains(name) {
@@ -1678,7 +1676,7 @@ builder_variants! = |update| {
 			edited = run_with!(command.args(args.append("--update").map(OsStr.from_str)), "roc run macos test --config ${variant} --update ${name}")?
 			$problems = $problems.concat(edited)
 		}
-		outcome = run_with!(command.args(args.append("--observe=lossless,sentry").map(OsStr.from_str)), "roc run macos test --config ${variant} ${name}")
+		outcome = run_with!(command.args(args.append("--observe").map(OsStr.from_str)), "roc run macos test --config ${variant} ${name}")
 		match outcome {
 			Ok(problems) => {
 				$problems = $problems.concat(problems)

@@ -781,16 +781,17 @@ accepted_rules = Fuzz.target_with({
 	generator: Fuzz.map2(Fuzz.u8, Fuzz.u64, |raw, count| { raw, count }),
 	test: |{ raw, count }| {
 		pick = |names| names.get(raw.to_u64() % names.len()) ?? ""
-		(place, outcome) = (pick(Spec.limit_places), pick(Spec.job_outcomes))
-		growth = place == "growth"
-		measure = pick(if (growth) Spec.growth_measures else Spec.limit_measures)
+		outcome = pick(Spec.job_outcomes)
+		growth = count % 2 == 1
+		number = (1 + count % 1000).to_str()
+		(place, measure) = if (growth) ("growth ${number}", pick(Spec.growth_measures)) else ("${pick(Spec.limit_places)} ${number}", pick(Spec.limit_measures))
 		(setup, last) = if (growth) ("(setup (sizes \"n\" 1 4 16)) ", " (expect-growth linear)") else ("", "")
-		(turn, most) = (1 + count % 1000, 11 + count % 500)
-		source = |ceiling, comment| "(test \"rules\"\n${comment}${setup}(limits (${place} ${turn.to_str()} :${measure} ${ceiling} :fix \"plans/a/b.md\")) (expect-jobs :${outcome} ${turn.to_str()}) (steps (wait 1)${last}))"
+		most = 11 + count % 500
+		source = |ceiling, comment| "(test \"rules\"\n${comment}${setup}(limits (${place} :${measure} ${ceiling} :fix \"plans/a/b.md\")) (expect-jobs :${outcome} ${number}) (steps (wait 1)${last}))"
 		match Spec.parse(source(most.to_str(), "")) {
 			Ok(parsed) => {
-				sent = Spec.lower_observed(parsed, { out: "", failure_shot: NoFailureShot, metrics: Bool.False, file: "rules.scm" })
-				rules = "0\tlimit\t${place} ${turn.to_str()}\t${measure}\t${most.to_str()}.0\tplans/a/b.md\n0\texpect-jobs\t${outcome}\t${turn.to_str()}\n"
+				sent = Spec.lower_observed(parsed, { digest: "", out: "", failure_shot: NoFailureShot, metrics: Bool.False, file: "rules.scm" })
+				rules = "0\tlimit\t${place}\t${measure}\t${most.to_str()}.0\tplans/a/b.md\n0\texpect-jobs\t${outcome}\t${number}\n"
 				if !sent.contains(rules) or Spec.lower(parsed).contains("0\tlimit") or (!growth and sent.replace_each(rules, "") != Spec.lower(parsed)) {
 					crash "a recording lost what its spec accepts"
 				}

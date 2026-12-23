@@ -65,7 +65,7 @@ HostModules := [].{
 	core_suites = ["DeclarationsTests", "GrantsModelTests", "HandleTableModelTests", "HeldEffectsModelTests", "HttpOriginTests", "HttpRequestTests", "KeyFocusModelTests", "KeymapTests", "MediaQueriesModelTests", "PendingModelTests", "ReaderTests", "SettingsTests", "SpecStepsTests", "TurnQueueModelTests", "WireTests", "WorkTests", "WorkerPoolModelTests"]
 
 	observe_suites : List(Str)
-	observe_suites = ["EffectRecordsModelTests", "FrameRecordsModelTests", "FrameRecordsTests", "ObserveDetailLaneModelTests", "ObserveSummaryTests", "ObserveThreadsModelTests", "ObserveWriterModelTests", "SqliteLibraryTests"]
+	observe_suites = ["EffectRecordsModelTests", "FrameRecordsModelTests", "FrameRecordsTests", "MainThreadWatchTests", "ObserveDetailLaneModelTests", "ObserveSummaryTests", "ObserveThreadsModelTests", "ObserveWriterModelTests", "SqliteLibraryTests"]
 
 	## A test file is compiled again when a module it imports has a new
 	## top-level name, so a suite belongs beside the lowest module it needs.

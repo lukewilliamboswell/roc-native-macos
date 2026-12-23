@@ -1075,11 +1075,7 @@ Repo := [].{
 	## `scripts/src/` (a script cannot import a module outside its own
 	## directory): `check`'s tool stage fails when a copy differs.
 	shared_modules : List(Str)
-	shared_modules = ["BuildProfile.roc", "Icon.roc", "Meta.roc", "Spec.roc", "SpecRun.roc"]
-
-	## Every script, whose `expect`s the scripts stage runs.
-	scripts : List(Str)
-	scripts = ["scripts/check_all.roc", "scripts/build.roc", "scripts/link_inputs.roc", "scripts/bundle.roc", "scripts/release.roc", "scripts/record_demos.roc", "scripts/workflow.roc", "scripts/audio_fixtures.roc", "scripts/lower_spec.roc", "scripts/run.roc", "scripts/host_tests.roc", "scripts/models.roc", "scripts/star.roc"]
+	shared_modules = ["BuildProfile.roc", "Icon.roc", "Meta.roc", "Spec.roc", "SpecFile.roc", "SpecRun.roc"]
 
 	## Files that would pin a compiler for the whole repository, which the
 	## model forbids: only the scripts' headers name one.

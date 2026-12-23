@@ -17,6 +17,7 @@ import src/Bundle
 import src/Meta
 import src/Repo
 import src/Spec
+import src/SpecFile
 import src/SpecRun
 import src/Tar
 import src/Release
@@ -309,9 +310,9 @@ record_apps! = |top, work, version, dependencies, url, served| {
 		app_dir = "${top}/examples/${app_name}"
 		spec_dir = "${app_dir}/tests/specs"
 		var $specs = []
-		for name in SpecRun.names(names_in!(spec_dir) ?? []) {
+		for name in SpecFile.names(names_in!(spec_dir) ?? []) {
 			spec = "tests/specs/${name}"
-			parsed = Spec.parse(read!("${app_dir}/${spec}")?) ? |problem| SpecRun.located("${path} [${name}]", problem)
+			parsed = Spec.parse(read!("${app_dir}/${spec}")?) ? |problem| SpecFile.located("${path} [${name}]", problem)
 			match Release.portable_case(path, spec, parsed) {
 				Ok(portable) => {
 					$specs = $specs.append({ name: name.drop_suffix(".scm"), portable })
@@ -354,7 +355,7 @@ record_case! = |path, cwd, exe, name, portable| {
 	judged = Spec.judge(portable, run, Reported(Dev))
 	if !judged.problems.is_empty() {
 		first = judged.problems.first() ? |_| "${label} failed judgment"
-		return Err(SpecRun.located(label, first))
+		return Err(SpecFile.located(label, first))
 	}
 	note!("release: recorded ${label}")
 	Ok({ name, args, stdin, stdout, stderr, exit_code: 0 })
@@ -460,7 +461,7 @@ test! = |root, dir, binaries, require_fixtures, nightly_report| {
 		# A bare program finds its assets in the spec directory. A bundled
 		# program uses its own copy in Contents/Resources.
 		bundled = if (has_bundle) [{ exe: in_app, label: "${project.output}.app" }] else []
-		cases = SpecRun.tests!(project.dir, SpecRun.names(names_in!("${project.dir}/tests/specs") ?? []).map(|file| "tests/specs/${file}"))
+		cases = SpecRun.tests!(project.dir, SpecFile.names(names_in!("${project.dir}/tests/specs") ?? []).map(|file| "tests/specs/${file}"))
 		if cases.is_empty() {
 			$failed = $failed.append("${project.output} has no spec")
 		}

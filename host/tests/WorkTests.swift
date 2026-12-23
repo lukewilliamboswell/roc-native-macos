@@ -41,7 +41,6 @@ enum WorkTests {
                 seed = seed &* 6364136223846793005 &+ 1
                 let changed = Int64((seed >> 24) % 64)
                 let limit = max(256, changed * 16)
-                let duration = 16_000_000 + Int64(seed % 3) - 1
                 var work = WorkCounters()
                 var expected: [WorkBudget.Finding] = []
                 for op in WorkOp.allCases where !WorkBudget.layout.contains(op) {
@@ -53,37 +52,34 @@ enum WorkTests {
                         expected.append(.init(op: op, value: value, allowance: allowance))
                     }
                 }
-                if duration > 16_000_000 {
-                    expected.append(.init(op: nil, value: duration, allowance: 16_000_000))
-                }
                 let mount = index % 4 == 0
                 let removed = changed / 3
-                let result = WorkBudget.judge(work, changed: changed - removed, removed: removed, views: 0, duration: duration, mount: mount)
+                let result = WorkBudget.judge(work, changed: changed - removed, removed: removed, views: 0, mount: mount)
                 try check(result == (mount ? [] : expected), "Incorrect budget findings at case \(index).")
             }
             var all = WorkCounters()
             for op in WorkOp.allCases { all[op] = Int64.max }
-            try check(WorkBudget.judge(all, changed: .max, views: .max, duration: 0, mount: false).isEmpty, "The allowance overflowed.")
+            try check(WorkBudget.judge(all, changed: .max, views: .max, mount: false).isEmpty, "The allowance overflowed.")
             all.viewRemove = 1000
-            try check(WorkBudget.judge(all, changed: 0, views: 0, duration: 16_000_001, mount: false).count == 14,
+            try check(WorkBudget.judge(all, changed: 0, views: 0, mount: false).count == 13,
                       "A relayout without changed nodes did not check every budget.")
             // Both of AppKit's counters follow the window. Only size
             // requests also follow the number of changes.
             var passes = WorkCounters()
             passes.constraintPass = 457
             passes.sizeRequest = 1801
-            let found = WorkBudget.judge(passes, changed: 100, views: 50, duration: 0, mount: false)
+            let found = WorkBudget.judge(passes, changed: 100, views: 50, mount: false)
             try check(found == [.init(op: .constraintPass, value: 457, allowance: 456),
                                 .init(op: .sizeRequest, value: 1801, allowance: 1800)], "Incorrect layout findings: \(found).")
             // A removed node counts as a changed one.
-            let removed = WorkBudget.judge(passes, changed: 60, removed: 40, views: 50, duration: 0, mount: false)
+            let removed = WorkBudget.judge(passes, changed: 60, removed: 40, views: 50, mount: false)
             try check(removed == found, "Removed nodes were not counted: \(removed).")
             // A value equal to its allowance is not over it.
             passes.constraintPass = 456
             passes.sizeRequest = 1800
-            let equal = WorkBudget.judge(passes, changed: 100, views: 50, duration: 0, mount: false)
+            let equal = WorkBudget.judge(passes, changed: 100, views: 50, mount: false)
             try check(equal.isEmpty, "Work equal to its allowance was reported: \(equal).")
-            try check(WorkBudget.judge(passes, changed: 0, views: 0, duration: 0, mount: true).isEmpty, "A mount was judged.")
+            try check(WorkBudget.judge(passes, changed: 0, views: 0, mount: true).isEmpty, "A mount was judged.")
         },
         // Counts that specs recorded, and a larger removal at the same rate.
         Case("WorkTests.judgesRecordedLayout") {
@@ -93,7 +89,7 @@ enum WorkTests {
                 work.constraintPass = passes
                 work.sizeRequest = sizes
                 work.viewRemove = viewsRemoved
-                return WorkBudget.judge(work, changed: changed, removed: removed, views: views, duration: 0, mount: false)
+                return WorkBudget.judge(work, changed: changed, removed: removed, views: views, mount: false)
             }
             let sort = judge(changed: 101, views: 62, passes: 162, sizes: 864)
             try check(sort.isEmpty, "Sorting rows was reported: \(sort).")
@@ -116,7 +112,7 @@ enum WorkTests {
             func judge(_ writes: Int64) -> [WorkBudget.Finding] {
                 var work = WorkCounters()
                 work.attrApply = writes
-                return WorkBudget.judge(work, changed: 187, removed: 4, views: 170, duration: 0, mount: false)
+                return WorkBudget.judge(work, changed: 187, removed: 4, views: 170, mount: false)
             }
             try check(judge(623).isEmpty, "Building twelve rows was reported: \(judge(623)).")
             let repeated = judge(1847)
@@ -135,7 +131,7 @@ enum WorkTests {
                             if removes { work.viewRemove = size }
                             work[op] = value
                             return WorkBudget.judge(work, changed: removes ? 1 : size, removed: removes ? size : 0,
-                                                    views: removes ? 1 : size, duration: 0, mount: mount)
+                                                    views: removes ? 1 : size, mount: mount)
                         }
                         let label = "\(op.name) for \(size) nodes \(removes ? "removed" : "added")"
                         try check(judge(2 * size).isEmpty, "A healthy update was reported: \(label).")
@@ -145,12 +141,12 @@ enum WorkTests {
                 }
             }
         },
-        Case("WorkTests.slowAndCounterOnOneLine") {
+        Case("WorkTests.heldAfterOneLine") {
             var limiter = WorkBudget.Limiter()
-            try check(limiter.report(at: 0, count: 2, slow: true) == 0, "Lost the first budget line.")
-            try check(limiter.report(at: 1_000_000_000, count: 3, slow: true) == 0, "Counted a visible slow finding.")
-            try check(limiter.report(at: 1_000_000_001, count: 2, slow: true) == nil, "Printed two lines.")
-            try check(limiter.report(at: 2_000_000_000, count: 1, slow: true) == 3, "Lost held findings.")
+            try check(limiter.report(at: 0, count: 2) == 0, "Lost the first budget line.")
+            try check(limiter.report(at: 1_000_000_000, count: 3) == 1, "Lost the finding that the first line left out.")
+            try check(limiter.report(at: 1_000_000_001, count: 2) == nil, "Printed two lines.")
+            try check(limiter.report(at: 2_000_000_000, count: 1) == 4, "Lost held findings.")
         },
         Case("WorkTests.heldFindings") {
             var limiter = WorkBudget.Limiter()
@@ -160,13 +156,12 @@ enum WorkTests {
             for index in 0..<2048 {
                 time += UInt64(index % 9) * 50_000_000
                 let count = index % 12
-                let slow = index % 5 < 2 && count > 0
-                let line = limiter.report(at: time, count: count, slow: slow)
+                let line = limiter.report(at: time, count: count)
                 let due = last.map { time >= $0 + 1_000_000_000 } ?? true
                 if count > 0 && due {
                     try check(line == held, "The next budget line lost findings at \(index).")
                     last = time
-                    held = max(0, count - (slow ? 2 : 1))
+                    held = count - 1
                 } else {
                     try check(line == nil, "Budget lines were closer than one second at \(index).")
                     held += count

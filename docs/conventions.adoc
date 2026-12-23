@@ -32,7 +32,7 @@ the Xcode tools. The stages run in the order shown.
 | `manual` | the chapter map, headers, index includes, task evidence, manual references and the preparation of the PDFs (`manual --update` writes the index includes). When these pass, `scripts/docs.py` builds the site and the two PDFs in `build/manual/`, because only the renderer knows what it accepts, and prints how much of the renderer's limit each PDF uses.
 | `glue` | the committed glue is what `glue/SwiftGlue.roc` generates with the `roc` on PATH (`build -- glue --check`)
 | `build` | `scripts/build.roc` with the `roc` on PATH
-| `tool` | `cli/Bundle.roc` and `cli/Queries.roc` match the Music and Counter templates and `observatory/queries/` (`tool --update` writes both), `scripts/src/{BuildProfile,Icon,Meta,Spec,SpecRun}.roc` copy the tool's, `roc test cli/main.roc`, and every test in `tests/tool/launcher/` runs with the compiled tool. They exercise variant selection and a conflicting universal build. The launcher builds Checksum against the local platform and checks its document type in `Info.plist`
+| `tool` | `cli/Bundle.roc` and `cli/Queries.roc` match the Music and Counter templates and `observatory/queries/` (`tool --update` writes both), `scripts/src/{BuildProfile,Icon,Meta,Spec,SpecFile,SpecRun}.roc` copy the tool's, `roc test cli/main.roc`, and every test in `tests/tool/launcher/` runs with the compiled tool. They exercise variant selection and a conflicting universal build. The launcher builds Checksum against the local platform and checks its document type in `Info.plist`
 | `host-tests` | Native Zig runtime tests through `zl.h` and Swift host unit tests with a stub engine in plain, Thread Sanitizer and Address Sanitizer builds (xref:checking.adoc#testing-the-host[Testing the host])
 | `test` | `roc test` on `platform/main.roc`, every fixture app and every example (its `src/main.roc`, with the starter's logic package), plus negative checks for app declarations and host behavior
 | `star` | `roc check` and `roc test` on all roc-star suites, including `controls` for choice and slider words and `ui` for accessibility labels, plus each property's fixed cases, seeded correctness campaigns and growth ceilings where the runner is available (xref:checking.adoc#check-pure-roc[Check pure Roc with roc-star])
@@ -51,21 +51,20 @@ and the separate negative sentry test are excluded. These stages share
 the previous one to finish reading its captures. Each test must leave one
 nonempty database there. Extra, missing and duplicate paths fail the run.
 
-The gate records with `lossless,sentry`. It checks SQLite integrity and
-foreign keys, final state `complete`, a clean shutdown and pressure mode
-`wait`. It rejects writer failures, output limits, gaps, omitted events and
-partial families. Ticks, turns, syncs, their native work, findings, logs and
-allocation totals must be complete.
-There must be a mount turn and a mount sync. A per-node budget finding, a
-crash or a failed expectation fails the check.
+The gate asks `roc run macos observe --judge` about every recording, and
+`test --observe` asks the same judge. An author, an agent and the gate
+therefore get the same answer, and a rule for a spec's recording belongs
+there and nowhere else. xref:specs.adoc#judge-a-recording[Judge a recording]
+lists what it checks.
 
-A test that deliberately ends worker jobs unsuccessfully declares each
-outcome and its exact count with xref:specs.adoc#expect-jobs[`expect-jobs`].
-An expected worker crash covers a single crash log on that job's thread
-and turn. An unexpected outcome or an unmet expectation fails.
+The gate alone checks what an app's author cannot break: that every spec left
+one recording, that the exit summary agrees with it, and that screenshots have
+the right format. It holds each spec to
+xref:conventions.adoc#fast-tests[this repository's limit for a test]. It also compares the recordings with those of an earlier
+commit, as described below, and an author does that with `compare`.
 
 `models` reads these same recordings. Run alone, it records its required
-fixtures. Recorder work and check time are diagnostics. When `star` measured
+fixtures. The time that the recorder worked is a diagnostic. When `star` measured
 Music, the gate also compares the allocation count of the lyrics parser with
 the whole turn that reads the same file, and prints both.
 
@@ -73,28 +72,29 @@ Every run, a smoke run too, tries each of the observatory's queries on the
 recordings of Counter and of a worker, also when it reuses them. A query that
 fails, writes a message or leaves its evidence empty fails the check.
 
-The gate also judges every recording with two of these queries.
-`findings` reports what is over its xref:captures.adoc#time-targets[time target],
-and `rises` compares the recording with one of an earlier commit. The
-`verdict` column of each decides:
+The judge reads `findings` for what is over its
+xref:captures.adoc#time-targets[time target]. In the gate, `rises` compares the
+recording with one of an earlier commit. The `verdict` column of each decides:
 
 [cols="1,3",options="header"]
 |===
 | Fails | When
 
-| A freeze | It is over ten times its target, unless a
+| A freeze | It is over its freeze time, unless a
   xref:specs.adoc#limits[limit] in the spec accepts it. An old freeze needs one
   as a new one does.
+| A limit | The turn that it names never ran.
+| The app stopped | A turn began and never ended.
 | More work | A count of a turn, or the bytes it allocates, rose by over a
-  tenth. The answers of each
-  kind of effect are counted together. When requests were answered in
-  another order, all the answers are one group, which fails when a count rose by
-  over a tenth in more than half of them and in their sum, or when the sum more
-  than doubled. Allocated bytes must have risen in every one of them.
+  tenth. An answer to an effect is compared with the answer to the same
+  request. When answers arrived in another order, one fails when it
+  xref:captures.adoc#time-targets[more than doubled]. Allocated bytes then fail
+  only when every answer rose, or when their sum more than doubled.
 | A new miss | A turn that was within its target takes at least twice it.
 | A slower turn | A turn over its target takes more than twice as long as
   before.
-| No evidence | A query failed, or either recording lost what it needs.
+| No evidence | A query failed, either recording lost what it needs, or the
+  spec changed after its recording.
 |===
 
 A miss that is not new is only printed. A limit names the plan, the issue or
@@ -102,14 +102,16 @@ the section of `UPSTREAM_COMPILER_BUGS.md` that will fix its cause, and the
 `specs` stage fails when that does not exist. The run tells you when a freeze
 is gone, so that you can remove its limit.
 
-When a time fails, the spec runs again on its own, twice at most, and passes
-when the failure does not repeat, because a busy Mac makes any turn slower. The
-first recording stays in `build/observatory-first/`. The run prints what failed
-in it and runs that spec again next time. A freeze that comes and goes is still
-a freeze.
+A time leaves out what other programs took from the processor, but not a wait for
+the system, such as for memory or the window server. When too little was seen of
+a long wait to tell who caused it, and nothing else failed, the spec runs once
+more on its own, and fails if that recording cannot tell either. The run
+names each spec that ran once more, and what was not sure. The first recording
+stays in `build/observatory-first/`.
 
-CI has no earlier recordings and shares its Macs, so times there only print. The
-bounds in specs are its guard.
+A freeze without a limit fails on CI too. A freeze over its limit fails there
+only over twice the limit, because CI Macs are slower. CI has no earlier
+recordings, so it judges no rises.
 
 Whoever lands a change keeps the recordings of a whole run with
 `blueprint run captures -- keep`, after the commit. All worktrees share the
@@ -125,8 +127,10 @@ with an older set now and then, with `captures -- compare COMMIT`, to see small
 rises add up. Delete the sets you no longer need.
 
 The run lists a spec with no earlier recording as new and one that no longer
-exists as gone. It lists one whose steps, turns or capture schema changed as
-not comparable, with the reason. When the host gains a counter, the run names it
+exists as gone. It lists one whose steps or turns changed as not comparable,
+with the reason. The first run after a change of the capture schema compares
+nothing. It says so, still judges every finding, and is the new baseline once
+you keep it. When the host gains a counter, the run names it
 and compares the others. The next kept set has it.
 
 See xref:checking.adoc#read-a-failed-capture-check[Read a failed capture check].
@@ -630,7 +634,7 @@ outside. Behind an edge, a spec and a person run the same code.
 |===
 | Edge | When a person uses the app | In a spec
 
-| Input | AppKit's events and the pointer | A step sends the control's action or a key
+| Input | AppKit's events and the pointer | A step sends the control's action or a key, in a pass of the run loop of its own
 | Time | The Mac's clock and time zone | A clock that steps move, in UTC
 | Frames | The display paces and shows them | The `frame` step paces them, and an image takes them
 | Drawing | The display draws a changed window at its next refresh | Each visible window draws what is pending before the next step

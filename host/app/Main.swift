@@ -50,9 +50,20 @@ struct Main {
     }
 }
 
-/// A native action can attach input only while AppKit dispatches its event.
+/// The recording needs to know when AppKit asks for an event, and which event
+/// it dispatches.
 @MainActor
 private final class CaptureApplication: NSApplication {
+    override func nextEvent(matching mask: NSEvent.EventTypeMask, until expiration: Date?, inMode mode: RunLoop.Mode,
+                            dequeue deqFlag: Bool) -> NSEvent? {
+        guard let session = Observe.current, let loop = session.runLoop else {
+            return super.nextEvent(matching: mask, until: expiration, inMode: mode, dequeue: deqFlag)
+        }
+        return loop.askingForEvent(now: session.now) {
+            super.nextEvent(matching: mask, until: expiration, inMode: mode, dequeue: deqFlag)
+        }
+    }
+
     override func sendEvent(_ event: NSEvent) {
         if let session = Observe.current, let loop = session.runLoop {
             loop.dispatching(event, at: session.now()) { super.sendEvent(event) }

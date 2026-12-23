@@ -125,6 +125,7 @@ package final class ObserveDetailLane: @unchecked Sendable {
     private let condition = NSCondition()
     private let capacity: Int
     private let lossless: Bool
+    private let watch: MainThreadWatch
     private let wake: @Sendable () -> Void
     private let closed = Atomic(false)
     private var allocated = 0
@@ -140,10 +141,12 @@ package final class ObserveDetailLane: @unchecked Sendable {
     private var waits: Int64 = 0
     private var waitNanoseconds: Int64 = 0
 
-    init(capacity: Int, lossless: Bool, wake: @escaping @Sendable () -> Void = {}) {
+    init(capacity: Int, lossless: Bool, watch: MainThreadWatch = MainThreadWatch(),
+         wake: @escaping @Sendable () -> Void = {}) {
         precondition(capacity > 0 && capacity.isMultiple(of: Self.chunkBytes))
         self.capacity = capacity / Self.chunkBytes
         self.lossless = lossless
+        self.watch = watch
         self.wake = wake
     }
 
@@ -206,7 +209,7 @@ package final class ObserveDetailLane: @unchecked Sendable {
                 wake()
                 condition.lock()
             } else {
-                condition.wait()
+                watch.waitForRecorder { condition.wait() }
             }
         }
         return false

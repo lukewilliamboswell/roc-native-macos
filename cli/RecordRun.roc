@@ -12,6 +12,7 @@ import Command
 import Record
 import Spec
 import SpecOutput
+import SpecFile
 import SpecRun
 import VariantFiles
 
@@ -112,7 +113,7 @@ record! = |options, parsed, program, root, directory, relative, capture| {
 	}
 	{ problems, .. } = Spec.judge(parsed, host_run, Spec.bounds(Dev))
 	match problems.first() {
-		Ok(problem) => return Err(failure(Command.quote(SpecRun.located(options.spec, problem))))
+		Ok(problem) => return Err(failure(Command.quote(SpecFile.located(options.spec, problem))))
 		Err(_) => {}
 	}
 	summary = Record.read_completion(printed) ? |_| failure("the app did not report a completed recording")

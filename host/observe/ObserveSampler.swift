@@ -239,11 +239,17 @@ final class ObserveSampleQueue: @unchecked Sendable {
 }
 
 enum ObserveSampler {
-    static func start(writer: ObserveWriter, registry: ObserveThreadRegistry, origin: UInt64) {
+    static func start(_ session: Observe, registry: ObserveThreadRegistry, port: mach_port_t) {
+        let writer = session.writer
+        let origin = session.origin
         let thread = Thread {
+            var next: UInt64 = 0
             while !writer.samples.isClosed {
                 let began = HostClock.now()
-                autoreleasepool {
+                let (ended, sleep) = session.watch.look(at: Int64(began - origin)) { threadState(port) }
+                ended.forEach(session.recordMainThread)
+                if began >= next { autoreleasepool {
+                    next = began + 100_000_000
                     let memory = processMemory()
                     let threads = registry.sample {
                         Int64(HostClock.now() - origin)
@@ -254,19 +260,36 @@ enum ObserveSampler {
                         systemThreads: systemThreads(), wakeups: wakeups(), openFiles: openFiles(),
                         handles: HandleKind.allCases.map { ($0, $0.open) },
                         gauges: writer.gauges.read(), recorderBytes: buffers.bytes, backlog: buffers.backlog))
-                }
-                let elapsed = HostClock.now() - began
-                if elapsed < 100_000_000 {
-                    Thread.sleep(forTimeInterval: Double(100_000_000 - elapsed) / 1_000_000_000)
-                }
+                } }
+                let now = HostClock.now()
+                let elapsed = Int64(now - began)
+                if elapsed < sleep { session.watch.sleep(sleep - elapsed, atMost: Int64(next) - Int64(now)) }
             }
         }
         thread.name = "roc-observe-sampler"
-        thread.qualityOfService = .userInitiated
+        // It must look at a busy main thread, so it runs at that priority.
+        thread.qualityOfService = .userInteractive
         thread.start()
     }
 
     static func threadTime(_ port: mach_port_t) -> (user: Int64, system: Int64)? {
+        guard let info = basicInfo(port) else { return nil }
+        func nanoseconds(_ time: time_value_t) -> Int64 {
+            Int64(time.seconds) * 1_000_000_000 + Int64(time.microseconds) * 1_000
+        }
+        return (nanoseconds(info.user_time), nanoseconds(info.system_time))
+    }
+
+    /// See docs/captures.adoc, "What the main thread waited for".
+    static func threadState(_ port: mach_port_t) -> MainThreadWatch.State {
+        switch basicInfo(port)?.run_state {
+        case TH_STATE_RUNNING: .working
+        case TH_STATE_WAITING, TH_STATE_UNINTERRUPTIBLE: .waiting
+        default: .unknown
+        }
+    }
+
+    private static func basicInfo(_ port: mach_port_t) -> thread_basic_info? {
         var info = thread_basic_info()
         let words = MemoryLayout<thread_basic_info>.size / MemoryLayout<integer_t>.size
         var count = mach_msg_type_number_t(words)
@@ -275,11 +298,7 @@ enum ObserveSampler {
                 thread_info(port, thread_flavor_t(THREAD_BASIC_INFO), $0, &count)
             }
         }
-        guard status == KERN_SUCCESS else { return nil }
-        func nanoseconds(_ time: time_value_t) -> Int64 {
-            Int64(time.seconds) * 1_000_000_000 + Int64(time.microseconds) * 1_000
-        }
-        return (nanoseconds(info.user_time), nanoseconds(info.system_time))
+        return status == KERN_SUCCESS ? info : nil
     }
 
     static func systemThreads() -> Int64 {

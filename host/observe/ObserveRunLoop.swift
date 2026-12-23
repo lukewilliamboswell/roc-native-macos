@@ -77,8 +77,22 @@ package final class ObserveRunLoop {
         }
     }
 
-    private struct Pass {
+    /// Time in which the main thread did not look at input, from one look to
+    /// the next. AppKit looks when it asks for an event, and between the
+    /// passes of the run loop in which it waits for one.
+    struct InputWait: Equatable {
         let start: Int64
+        let end: Int64
+        let cpu: Int64
+    }
+
+    /// A frame at 60 Hz. Input that waits less has nothing to judge.
+    static let shortestWait: Int64 = 16_000_000
+
+    struct Pass {
+        let start: Int64
+        /// Processor time, read when the pass opens and closes.
+        var cpu: Int64
         var woke = false
         var dispatched = false
         var heldTurn = false
@@ -87,9 +101,13 @@ package final class ObserveRunLoop {
     private struct Loop {
         let nested: Bool
         let resumesOuterPass: Bool
+        let asked: Bool
+        let looks: Bool
         let parent: Int64
         let parentSuspendedNs: Int64
+        let parentSuspendedCPU: Int64
         let entered: Int64
+        let enteredCPU: Int64
     }
 
     struct Dispatch {
@@ -107,7 +125,10 @@ package final class ObserveRunLoop {
 
     private static let pendingLimit = 64
     private let origin: UInt64
-    private let writePass: (Int64, Int64, Int64, Bool) -> Void
+    private let writePass: (Pass, Int64, Int64, Bool) -> Void
+    private let writeWait: (InputWait, Bool) -> Void
+    private let readCPU: () -> Int64
+    private let watch: MainThreadWatch
     private let writeInput: (Input, Bool) -> Void
     private var dispatch: Dispatch?
 
@@ -149,19 +170,32 @@ package final class ObserveRunLoop {
 
     private var observer: CFRunLoopObserver?
     private var pass: Pass?
+    private var waiting: (start: Int64, cpu: Int64)? {
+        didSet {
+            if let waiting { watch.waitOpened(at: waiting.start) } else { watch.waitClosed() }
+        }
+    }
+    /// AppKit asks for an event, and has not run its loop for it yet.
+    private var asking = false
     private var loops: [Loop] = []
     private var openTicks = 0
     private(set) var runLoopID: Int64 = 0
     private(set) var suspendedNs: Int64 = 0
+    private(set) var suspendedCPU: Int64 = 0
     private var lastRunLoopID: Int64 = 0
     private var seen: [ObjectIdentifier: SeenEvent] = [:]
     private var inputs: [Int64: Input] = [:]
     private(set) var stopped = false
 
-    init(origin: UInt64, writePass: @escaping (Int64, Int64, Int64, Bool) -> Void,
+    init(origin: UInt64, watch: MainThreadWatch = MainThreadWatch(), readCPU: @escaping () -> Int64 = HostClock.threadCPU,
+         writePass: @escaping (Pass, Int64, Int64, Bool) -> Void,
+         writeWait: @escaping (InputWait, Bool) -> Void = { _, _ in },
          writeInput: @escaping (Input, Bool) -> Void) {
+        self.readCPU = readCPU
+        self.watch = watch
         self.origin = origin
         self.writePass = writePass
+        self.writeWait = writeWait
         self.writeInput = writeInput
     }
 
@@ -184,21 +218,64 @@ package final class ObserveRunLoop {
         CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
     }
 
+    package func askingForEvent(now: () -> Int64, _ ask: () -> NSEvent?) -> NSEvent? {
+        guard !stopped else { return ask() }
+        look(at: now())
+        let outer = asking
+        asking = true
+        defer {
+            asking = outer
+            look(at: now())
+        }
+        return ask()
+    }
+
+    /// AppKit handles events itself while it tracks a drag, a menu or a modal
+    /// window, whoever started that loop.
+    private var tracksEvents: Bool {
+        guard let mode = RunLoop.main.currentMode?.rawValue else { return false }
+        return mode == "NSEventTrackingRunLoopMode" || mode == "NSModalPanelRunLoopMode"
+    }
+
+    /// Input waited until now. A sleep in which an event can arrive ends the
+    /// wait and starts no other.
+    private func look(at: Int64, sleeps: Bool = false, mayWait: Bool = true) {
+        guard !stopped else { return }
+        let cpu = readCPU()
+        if let waiting, at - waiting.start >= Self.shortestWait {
+            writeWait(InputWait(start: waiting.start, end: at, cpu: cpu - waiting.cpu), mayWait)
+        }
+        waiting = sleeps ? nil : (at, cpu)
+    }
+
+    private var loopLooks: Bool { loops.last?.looks ?? true }
+
     func activity(_ activity: Activity, at: Int64, mayWait: Bool = true) {
         guard !stopped else { return }
+        switch activity {
+        case .entry, .exit: break
+        case .afterWaiting, .beforeTimers: if loopLooks { look(at: at) }
+        case .beforeWaiting: if loopLooks { look(at: at, sleeps: true) }
+        case .stop: look(at: at, sleeps: true, mayWait: mayWait)
+        }
         switch activity {
         case .entry:
             // AppKit fetches events in top-level CF invocations and
             // dispatches them between those invocations. An entry during
             // a running host tick can still be nested at CF depth zero.
             let nested = !loops.isEmpty || openTicks > 0 || dispatch?.runLoopID == runLoopID
-            loops.append(Loop(nested: nested, resumesOuterPass: nested && pass != nil, parent: runLoopID,
-                              parentSuspendedNs: suspendedNs, entered: at))
+            loops.append(Loop(nested: nested, resumesOuterPass: nested && pass != nil,
+                              asked: asking, looks: asking || tracksEvents, parent: runLoopID,
+                              parentSuspendedNs: suspendedNs, parentSuspendedCPU: suspendedCPU,
+                              entered: at, enteredCPU: readCPU()))
+            asking = false
+            if loopLooks { look(at: at) }
             if nested {
                 close(at)
                 lastRunLoopID += 1
                 runLoopID = lastRunLoopID
                 suspendedNs = 0
+                suspendedCPU = 0
             } else if pass?.dispatched == true {
                 // AppKit can poll again several times after dispatch before
                 // it prepares the window and reaches its true pre-sleep boundary.
@@ -206,7 +283,7 @@ package final class ObserveRunLoop {
             }
         case .afterWaiting:
             close(at)
-            pass = Pass(start: at, woke: true)
+            pass = Pass(start: at, cpu: readCPU(), woke: true)
         case .beforeTimers:
             // The first timers after a wake or at the start of another
             // top-level fetch can belong to the pass already open. A later
@@ -215,16 +292,20 @@ package final class ObserveRunLoop {
                 pass?.woke = false
             } else {
                 close(at)
-                pass = Pass(start: at)
+                pass = Pass(start: at, cpu: readCPU())
             }
         case .beforeWaiting:
             close(at, atWaitingBoundary: true)
         case .exit:
-            guard let loop = loops.popLast(), loop.nested else { return }
+            guard let loop = loops.popLast() else { return }
+            asking = loop.asked
+            if loop.looks { look(at: at) }
+            guard loop.nested else { return }
             close(at)
             runLoopID = loop.parent
             suspendedNs = loop.parentSuspendedNs + (at - loop.entered)
-            if loop.resumesOuterPass { pass = Pass(start: at) }
+            suspendedCPU = loop.parentSuspendedCPU + (readCPU() - loop.enteredCPU)
+            if loop.resumesOuterPass { pass = Pass(start: at, cpu: readCPU()) }
         case .stop:
             stopped = true
             if let observer {
@@ -258,7 +339,8 @@ package final class ObserveRunLoop {
     }
 
     private func openPass(at: Int64) {
-        if !stopped, pass == nil { pass = Pass(start: at) }
+        if !stopped, waiting == nil { waiting = (at, readCPU()) }
+        if !stopped, pass == nil { pass = Pass(start: at, cpu: readCPU()) }
     }
 
     /// Only the type, window id and clock values leave the main thread.
@@ -382,9 +464,12 @@ package final class ObserveRunLoop {
     }
 
     private func close(_ at: Int64, atWaitingBoundary: Bool = false, mayWait: Bool = true) {
-        if let pass {
+        if var pass {
             self.pass = nil
-            if pass.heldTurn || at - pass.start > 100_000 { writePass(pass.start, at, runLoopID, mayWait) }
+            if pass.heldTurn || at - pass.start > 100_000 {
+                pass.cpu = readCPU() - pass.cpu
+                writePass(pass, at, runLoopID, mayWait)
+            }
         }
         // An event can enter the queue in one loop and start its turn in
         // another. Once delivery begins, its pass owns the timing milestones.

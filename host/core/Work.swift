@@ -160,7 +160,6 @@ package struct WorkCounters {
 
 /// The same rules apply to a live pass and to its row in the writer.
 package enum WorkBudget {
-    package static let frame: Int64 = 16_000_000
     static let judged: [WorkOp] = [
         .viewCreate, .viewRemove, .attrApply, .refresh, .arrange,
         .fittingSize, .windowResize, .listReload, .listRowReload, .rowMaterialize, .menuItemInsert,
@@ -172,15 +171,12 @@ package enum WorkBudget {
     package static let idle: [WorkOp] = layout + [.analysisWake, .textDraw]
 
     package struct Finding: Equatable {
-        package let op: WorkOp?
+        package let op: WorkOp
         package let value: Int64
         package let allowance: Int64
-
-        package var kind: String { op == nil ? "slow" : "per-node" }
-        package var name: String { op?.name ?? "duration-ns" }
     }
 
-    package static func judge(_ work: WorkCounters, changed: Int64, removed: Int64 = 0, views: Int64, duration: Int64, mount: Bool) -> [Finding] {
+    package static func judge(_ work: WorkCounters, changed: Int64, removed: Int64 = 0, views: Int64, mount: Bool) -> [Finding] {
         guard !mount else { return [] }
         func sum(_ a: Int64, _ b: Int64) -> Int64 { a > .max - b ? .max : a + b }
         let nodes = sum(changed, removed)
@@ -201,14 +197,11 @@ package enum WorkBudget {
                 findings.append(Finding(op: op, value: work[op], allowance: allowance))
             }
         }
-        if duration > frame {
-            findings.append(Finding(op: nil, value: duration, allowance: frame))
-        }
         return findings
     }
 
-    /// A line reports the worst counter and a slow duration together.
-    /// Count only findings that the reader did not see.
+    /// A line reports the worst counter. Count only findings that the reader
+    /// did not see.
     package struct Limiter {
         private var last: UInt64?
         private var held = 0
@@ -218,7 +211,7 @@ package enum WorkBudget {
             self.held = held
         }
 
-        package mutating func report(at now: UInt64, count: Int, slow: Bool) -> Int? {
+        package mutating func report(at now: UInt64, count: Int) -> Int? {
             guard count > 0 else { return nil }
             if let last, now < last || now - last < 1_000_000_000 {
                 held += count
@@ -226,7 +219,7 @@ package enum WorkBudget {
             }
             let previous = held
             last = now
-            held = max(0, count - (slow ? 2 : 1))
+            held = count - 1
             return previous
         }
     }

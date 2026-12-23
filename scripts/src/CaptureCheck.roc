@@ -1,7 +1,5 @@
 ## Pure checks shared by the gate, its examples and the roc-star suites.
 CaptureCheck := [].{
-	RuleViolation : { rule : Str, detail : Str }
-	SpecMetadata : { example : Str, spec : Str, capture_path : Str }
 
 	## Whether a Markdown file has a second-level heading with GitHub's
 	## anchor `anchor`.
@@ -13,9 +11,6 @@ CaptureCheck := [].{
 				Str.from_utf8_lossy(kept).replace_each(" ", "-") == anchor
 			},
 		)
-
-	problem : SpecMetadata, RuleViolation -> Str
-	problem = |meta, row| "${meta.example}/${meta.spec} failed the ${row.rule} check (${row.detail}) in ${meta.capture_path}."
 
 	## A stale file or two runs targeting the same path must not satisfy a
 	## missing recording. Report each path once, including duplicate paths.

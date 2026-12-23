@@ -211,7 +211,7 @@
         },
         {
           "name": "_clock_gettime_nsec_np",
-          "evidence": "clock_gettime_nsec_np (apple-oss-distributions/Libc, gen/clock_gettime.3), the monotonic clock in host/observe/Observe.swift and ObserveWriter.swift"
+          "evidence": "clock_gettime_nsec_np (apple-oss-distributions/Libc, gen/clock_gettime.3), the monotonic clock and, with CLOCK_THREAD_CPUTIME_ID, the CPU time of the calling thread (man 3 clock_gettime) in host/core/HostClock.swift"
         },
         {
           "name": "_close",

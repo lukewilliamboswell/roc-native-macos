@@ -84,7 +84,10 @@ extension ObserveFamily {
         case .specSteps: "spec_steps"
         case .input: "input"
         case .idleWork: "idle_work"
+        case .sizeRequests: "size_requests"
         case .specRules: "spec_rules"
+        case .mainThread: "main_thread"
+        case .inputWaits: "input_waits"
         }
     }
 }

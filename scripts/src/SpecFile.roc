@@ -1,0 +1,118 @@
+import Spec
+
+## A spec's file and what is said about it, without effects: the names of its
+## runs, the digest that a recording keeps, and the words for its problems.
+##
+## `scripts/src/SpecFile.roc` is a byte-identical copy of `cli/SpecFile.roc`,
+## and `check` fails when the two differ. Change this one, then copy it.
+SpecFile := [].{
+
+	## What a recording keeps to tell whether its spec has changed since: all
+	## that the host is given of it. A dump or a bound that `--update` rewrites
+	## is no part of that, because it changes nothing in the recording.
+	digest : Spec.Parsed -> Str
+	digest = |parsed| {
+		given = Spec.lower_options(parsed, { out: "", failure_shot: NoFailureShot, metrics: Bool.False, recording: NoRecording }, Capture({ file: "", detail: Measurements, digest: "" }))
+		Crypto.SHA256.hash(given.to_utf8()).to_hex()
+	}
+
+	## The file a run's spec is in, without the size its name may end with.
+	source_file : Str -> Str
+	source_file = |run|
+		match sized(run) {
+			Ok({ path, .. }) => path
+			Err(Whole) => run
+		}
+
+	## The size a run's name ends with, or 0 for a spec that has none.
+	run_size : Str -> I64
+	run_size = |run| sized(run).map_ok(|named| named.size) ?? 0
+
+	## Parse the spec that a run names, at the run's size.
+	parse : Str, Str -> Try(Spec.Parsed, Spec.Problem)
+	parse = |run, source|
+		match sized(run) {
+			Ok({ size, .. }) => Spec.parse(source).map_ok(|spec| Spec.at_size(spec, size))
+			Err(Whole) => Spec.parse(source)
+		}
+
+	## What a tab-separated row of `growth.sql` found wrong with a sized spec.
+	growth_problem : Str, Str -> Try(Str, [Fine])
+	growth_problem = |spec, row|
+		match row.split_on("\t") {
+			[_, _, "ok", ..] | [_, _, "accepted", ..] => Err(Fine)
+			[_, _, "no work", step, line, action, ..] => Ok("${spec}:${line}: ${action} did nothing at one of its sizes, so its cost says nothing (growth step ${step})")
+			[_, _, "unneeded", step, line, _, _, count, ..] => Ok("${spec}:${line}: ${count} no longer grows at growth step ${step}, so remove its limit")
+			[_, evidence, "not comparable", step, _, action, ..] => Ok("${spec}: its three recordings are not complete runs of the same steps at three sizes, at growth step ${step} (${action}; ${evidence})")
+			[_, _, _, step, line, action, declared, count, small, medium, large, growth] => Ok("${spec}:${line}: ${action} should be ${declared}, but ${count} went ${small}, ${medium}, ${large} (growth ${growth}, growth step ${step})")
+			_ => Ok("${spec}: unexpected growth row ${Str.inspect(row)}")
+		}
+
+	## A problem as `file:line:col: message`.
+	located : Str, Spec.Problem -> Str
+	located = |spec, { pos, message }| "${spec}:${pos.line.to_str()}:${pos.column.to_str()}: ${message}"
+
+	## The last lines the app wrote on standard error, to say why it stopped.
+	tail : Str -> List(Str)
+	tail = |stderr| {
+		lines = stderr.trim().split_on("\n").keep_if(|line| !line.is_empty())
+		if lines.is_empty() {
+			[]
+		} else {
+			["  the app's standard error ended:"].concat(lines.take_last(12).map(|line| "    ${line}"))
+		}
+	}
+
+	## The specs among a directory's file names, sorted.
+	names : List(Str) -> List(Str)
+	names = |files| files.keep_if(|name| name.ends_with(".scm")).sort_with(compare)
+}
+
+## A run's file and its size, when its name ends with `@` and a number.
+sized : Str -> Try({ path : Str, size : I64 }, [Whole])
+sized = |run| {
+	parts = run.drop_suffix(".scm").split_on("@")
+	match parts {
+		[.. as before, last] if !before.is_empty() and !last.is_empty() and last.to_utf8().all(|byte| byte >= '0' and byte <= '9') => {
+			size = I64.from_str(last) ? |_| Whole
+			Ok({ path: "${Str.join_with(before, "@")}.scm", size })
+		}
+		_ => Err(Whole)
+	}
+}
+
+expect sized("tests/specs/list@1000.scm") == Ok({ path: "tests/specs/list.scm", size: 1000 })
+expect ["tests/specs/list.scm", "a@b/list.scm", "list@.scm"].all(|run| SpecFile.source_file(run) == run)
+
+expect SpecFile.growth_problem("list.scm", "complete\tevery family is complete\tok\t1\t9\t(click)\tconstant\tattr-apply\t1\t1\t2\t0.0") == Err(Fine)
+expect SpecFile.growth_problem("list.scm", "complete\tevery family is complete\tgrows\t2\t9\t(click)\tconstant\tattr-apply\t10\t40\t160\t1.0") == Ok("list.scm:9: (click) should be constant, but attr-apply went 10, 40, 160 (growth 1.0, growth step 2)")
+
+compare : Str, Str -> [Before, Same, After]
+compare = |a, b| compare_bytes(a.to_utf8(), b.to_utf8())
+
+compare_bytes : List(U8), List(U8) -> [Before, Same, After]
+compare_bytes = |a, b|
+	match (a, b) {
+		([], []) => Same
+		([], _) => Before
+		(_, []) => After
+		([x, .. as xs], [y, .. as ys]) => if (x < y) Before else if (x > y) After else compare_bytes(xs, ys)
+	}
+
+expect SpecFile.names(["b.scm", "a.scm", "notes.txt"]) == ["a.scm", "b.scm"]
+
+expect SpecFile.located("tests/specs/a.scm", { pos: { line: 3, column: 5 }, message: "expected one (button \"+\"), saw none" }) == "tests/specs/a.scm:3:5: expected one (button \"+\"), saw none"
+
+## What `--update` writes leaves the digest as it was, and a changed step, size
+## or limit does not.
+expect {
+	spec = |{ dump, most, bound }| "(test \"a\" (setup (sizes \"n\" 1 2 4)) (limits (event 1 :whole-turn ${most} :fix \"a.md\"))\n  (steps (click (button \"n\")) (expect-growth linear) (expect-dump ${dump}) (expect-allocations-at-most ${bound})))"
+	digest = |source, size| Spec.parse(source).map_ok(|parsed| SpecFile.digest(Spec.at_size(parsed, size)))
+	before = { dump: "_", most: "20", bound: "9" }
+	ran = digest(spec(before), 1)
+	ran.is_ok()
+		and digest(spec({ ..before, dump: "\n\n(window :width 361 (text \"1\"))", bound: "7" }), 1) == ran
+		and digest(spec({ ..before, most: "21" }), 4) != digest(spec(before), 4)
+		and digest(spec(before), 2) != ran
+		and digest(spec(before).replace_each("(button", "(link"), 1) != ran
+}

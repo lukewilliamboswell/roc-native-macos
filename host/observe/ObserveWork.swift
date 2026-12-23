@@ -125,6 +125,16 @@ extension Observe {
     }
 }
 
+extension Observe {
+    /// Which views asked for a new size in an update, or outside one.
+    package func recordSizeRequests(window: Int64, sync: Int64 = 0, at: Int64, _ askers: [(path: String, view: String, count: Int64)]) {
+        for asker in askers {
+            let row = ObserveRecord([ui, at, nextID(), window, sync, asker.count], [asker.path, asker.view])
+            writer.record(.sizeRequests, row.bytes)
+        }
+    }
+}
+
 /// One limiter across windows and reloads. When there is no SQLite session
 /// a local sequence still identifies the pass in a live diagnostic.
 @MainActor
@@ -140,20 +150,13 @@ package final class WorkSentry {
 
     package func report(id: Int64?, changed: Int, removed: Int, mount: Bool, paths: [String], duration: Int64, views: Int64, work: WorkCounters) {
         if id == nil { sequence += 1 }
-        let findings = WorkBudget.judge(work, changed: Int64(changed), removed: Int64(removed), views: views, duration: duration, mount: mount)
-        guard !findings.isEmpty,
-              let held = limiter.report(at: HostClock.now(), count: findings.count, slow: duration > WorkBudget.frame) else { return }
-        // A count is incomparable with nanoseconds. Name the largest
-        // counter, and always include the pass duration.
+        let findings = WorkBudget.judge(work, changed: Int64(changed), removed: Int64(removed), views: views, mount: mount)
+        guard let worst = findings.max(by: { $0.value < $1.value }),
+              let held = limiter.report(at: HostClock.now(), count: findings.count) else { return }
         var line = "roc-native-macos: budget: sync \(id ?? sequence) changed \(changed) node"
         if changed != 1 { line += "s" }
-        var worst: WorkBudget.Finding?
-        for finding in findings where finding.op != nil && finding.value > (worst?.value ?? 0) { worst = finding }
-        if let worst {
-            line += ", \(worst.name) \(ObserveSummary.grouped(worst.value)) (allowed \(ObserveSummary.grouped(worst.allowance)))"
-        }
+        line += ", \(worst.op.name) \(ObserveSummary.grouped(worst.value)) (allowed \(ObserveSummary.grouped(worst.allowance)))"
         line += ", \(ObserveSummary.milliseconds(duration))"
-        if duration > WorkBudget.frame { line += " (allowed 16 ms)" }
         if held != 0 { line += ", \(held) held back" }
         if !paths.isEmpty { line += "  " + paths.joined(separator: ", ") }
         ObserveReport.stderr(line + "\n")

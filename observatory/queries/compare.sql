@@ -135,21 +135,15 @@ busy AS (
     GROUP BY side
 ),
 -- The counters that both recordings have. A recording names its counters in
--- metadata, so one it names and has no row for is zero. For a recording that
--- names none, only a counter with a row is sure to be recorded.
-lists (side, names) AS (
-    SELECT 'before', (SELECT ',' || value || ',' FROM main.metadata WHERE key = 'work_counters')
-    UNION ALL SELECT 'after', (SELECT ',' || value || ',' FROM other.metadata WHERE key = 'work_counters')
-),
-seen (side, op) AS (
-    SELECT DISTINCT 'before', op FROM main.sync_work
-    UNION ALL SELECT DISTINCT 'after', op FROM other.sync_work
-),
+-- metadata, so one it names and has no row for is zero.
 gaps (op, gap) AS (
-    SELECT o.op, CASE WHEN l.names IS NULL THEN 'not known ' ELSE 'not recorded ' END || l.side
-    FROM (SELECT DISTINCT op FROM seen) AS o CROSS JOIN lists AS l
-    WHERE CASE WHEN l.names IS NULL THEN NOT EXISTS (SELECT 1 FROM seen AS s WHERE s.side = l.side AND s.op = o.op)
-        ELSE instr(l.names, ',' || o.op || ',') = 0 END
+    SELECT o.op, 'not recorded ' || l.side
+    FROM (SELECT op FROM main.sync_work UNION SELECT op FROM other.sync_work) AS o
+    CROSS JOIN (
+        SELECT 'before' AS side, (SELECT value FROM main.metadata WHERE key = 'work_counters') AS names
+        UNION ALL SELECT 'after', (SELECT value FROM other.metadata WHERE key = 'work_counters')
+    ) AS l
+    WHERE COALESCE(instr(',' || l.names || ',', ',' || o.op || ','), 0) = 0
 ),
 a AS (
     SELECT
@@ -297,3 +291,43 @@ SELECT e.evidence_status, e.evidence_reason, r.*
 FROM evidence AS e
 LEFT JOIN report AS r ON 1
 ORDER BY ABS(r.change_ms) DESC;
+
+-- 4. Which views asked for a new size more often, or less often. sync_id is
+-- empty between updates, so in_updates tells the two apart.
+WITH
+side_evidence (side, status, omitted, reason) AS (
+    SELECT 'a', m.status, m.omitted_events, m.reason
+    FROM (SELECT 1) LEFT JOIN main.measurement_status AS m ON m.family = 'size_requests'
+    UNION ALL
+    SELECT 'b', m.status, m.omitted_events, m.reason
+    FROM (SELECT 1) LEFT JOIN other.measurement_status AS m ON m.family = 'size_requests'
+),
+evidence AS (
+    SELECT
+        CASE
+            WHEN SUM(status IS NULL OR status NOT IN ('complete', 'partial')) > 0 THEN 'not known'
+            WHEN SUM(status = 'partial') > 0 THEN 'partial: ' || SUM(omitted) || ' omitted'
+            ELSE 'complete'
+        END AS evidence_status,
+        group_concat(side || ' size_requests=' || COALESCE(status || CASE WHEN reason <> '' THEN ' (' || reason || ')' ELSE '' END, 'no status row'), '; ') AS evidence_reason
+    FROM side_evidence
+),
+both_sides (side, path, view, in_updates, count) AS (
+    SELECT 'a', path, view, sync_id IS NOT NULL, count FROM main.size_requests
+    UNION ALL
+    SELECT 'b', path, view, sync_id IS NOT NULL, count FROM other.size_requests
+),
+report AS (
+    SELECT path, view, in_updates,
+        SUM(CASE WHEN side = 'a' THEN count ELSE 0 END) AS a_requests,
+        SUM(CASE WHEN side = 'b' THEN count ELSE 0 END) AS b_requests
+    FROM both_sides
+    GROUP BY path, view, in_updates
+    HAVING a_requests <> b_requests
+    ORDER BY ABS(b_requests - a_requests) DESC, path, view, in_updates
+    LIMIT 20
+)
+SELECT e.evidence_status, e.evidence_reason, r.*
+FROM evidence AS e
+LEFT JOIN report AS r ON 1
+ORDER BY ABS(r.b_requests - r.a_requests) DESC, r.path, r.view, r.in_updates;

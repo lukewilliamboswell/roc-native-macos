@@ -10,7 +10,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-138 plans: 30 small, 70 medium, 38 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+139 plans: 30 small, 71 medium, 38 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
@@ -35,7 +35,7 @@ a row that the app no longer has selected.
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
-| 3. Engine 0.10.0, grants, observatory | 8 | 2 | 4 | 2 |
+| 3. Engine 0.10.0, grants, observatory | 9 | 2 | 5 | 2 |
 | 4. Apps and native UI | 20 | 6 | 8 | 6 |
 | 5. Files, desktop and security | 34 | 7 | 23 | 4 |
 | 6. Workers, network and media | 44 | 8 | 22 | 14 |
@@ -63,6 +63,7 @@ The engine upgrade is the one large change everything after it assumes. Grants a
 |---|---|---|---|---|
 | 275 | [Keep a selection by row, so it survives a search and stays cheap](collections/16-selection-ranges.md) | collections | L | 1 |
 | 260 | [Count the work of each request in the capture](observatory/18-count-the-work-of-each-request.md) | observatory | M | 17 |
+| 283 | [Charge the app for the time its own threads and waits take](observatory/19-charge-the-app-for-its-own-threads.md) | observatory | M |  |
 | 52 | [Adopt roc-automation's shared nightly workflow and show its badges](foundation/09-shared-nightly.md) | foundation | S | 1 |
 | 59 | [Take an author's first steps in the nightly suite with the release's tool](foundation/10-first-steps-in-suite.md) | foundation | S |  |
 | 61 | [Replay recorded command streams in the host's tests, and mutate them](tooling/06-replay-and-mutate-command-streams.md) | tooling | M |  |

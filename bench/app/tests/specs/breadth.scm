@@ -6,12 +6,12 @@
     (local-storage "bench-scenario" "breadth")
     (sizes "bench-size" 32 128 512))
   (limits
-    (event 2 :whole-turn 25 :fix "plans/foundation/14-lay-out-only-what-changed.md")
-    (event 3 :whole-turn 30 :fix "plans/foundation/14-lay-out-only-what-changed.md")
-    (event 4 :whole-turn 42 :fix "plans/foundation/14-lay-out-only-what-changed.md")
-    (event 5 :whole-turn 40 :fix "plans/foundation/14-lay-out-only-what-changed.md")
-    (event 6 :whole-turn 50 :fix "plans/foundation/14-lay-out-only-what-changed.md")
-    (event 7 :whole-turn 37 :fix "plans/foundation/14-lay-out-only-what-changed.md")
+    (event 2 :whole-turn 12 :fix "plans/foundation/14-lay-out-only-what-changed.md")
+    (event 3 :whole-turn 13 :fix "plans/foundation/14-lay-out-only-what-changed.md")
+    (event 4 :whole-turn 15 :fix "plans/foundation/14-lay-out-only-what-changed.md")
+    (event 5 :whole-turn 15 :fix "plans/foundation/14-lay-out-only-what-changed.md")
+    (event 6 :whole-turn 16 :fix "plans/foundation/14-lay-out-only-what-changed.md")
+    (event 7 :whole-turn 13 :fix "plans/foundation/14-lay-out-only-what-changed.md")
     (growth 2 :allocated-bytes 1.1 :fix "UPSTREAM_COMPILER_BUGS.md#an-unspecialized-build-copies-a-list-written-through-a-generic-record")
     (growth 2 :view-measure 1.1 :fix "plans/foundation/14-lay-out-only-what-changed.md"))
   (steps

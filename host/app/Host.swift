@@ -544,7 +544,7 @@ package final class Host: NSObject {
             @MainActor func prepare() {
                 if let event, let delivery = event.service { finishDelivery(delivery, payload: event.payload) }
             }
-            let turn = tick?.beginTurn(preparing: prepare)
+            let turn = tick?.beginTurn(ObserveTick.turnKind(event, handles: handles), preparing: prepare)
             if tick == nil { prepare() }
             probes.report(at: turn?.uptime) { $0.turnBegan(kind, at: $1) }
             if let owner = eventWindow ?? activeWindow {
@@ -558,6 +558,8 @@ package final class Host: NSObject {
                 callEngine(call)
             }
             probes.report { $0.engineReturned(batchBytes: batch.count, at: $1) }
+            let engineCPU = tick.map { _ in HostClock.threadCPU() }
+            tick?.engineReturned()
             let observedEnd = tick.map { tick in
                 if let captureProbe, captureProbe.session === tick.session { return captureProbe.engineDone }
                 return tick.session.now()
@@ -573,7 +575,7 @@ package final class Host: NSObject {
             let ended = tick.map { _ in HostClock.now() }
             if let tick, let turn, let observedEnd, let ended {
                 let applied = captureProbe?.session === tick.session ? captureProbe?.appliedAt : nil
-                tick.finishTurn(turn, engineDone: observedEnd, event: event, handles: handles, bytes: batch.count,
+                tick.finishTurn(turn, engineDone: observedEnd, engineCPU: engineCPU, event: event, handles: handles, bytes: batch.count,
                                 layout: layout, totals: totals, appliedAt: applied, endedAt: ended)
             }
             probes.report(at: ended) { $0.turnEnded(at: $1) }
@@ -616,13 +618,15 @@ package final class Host: NSObject {
     /// begins. A running turn's own work belongs to its update instead.
     func recordIdleWork(of window: WindowHost, turnBegan: Bool = false) {
         guard turnBegan || turnDepth == 0 else { return }
-        var idle = window.takeIdleWork()
+        var (idle, sizes) = window.takeIdleWork()
         if window === documentWindows.first ?? closingWindow {
             collectServiceWork()
             idle.add(serviceWork)
             serviceWork = WorkCounters()
         }
-        (observation?.session ?? Observe.current)?.recordIdle(window: window.observationID, work: idle)
+        guard let session = observation?.session ?? Observe.current else { return }
+        session.recordIdle(window: window.observationID, work: idle)
+        if !sizes.isEmpty { session.recordSizeRequests(window: window.observationID, at: session.now(), sizes.rows) }
     }
 
     private func callEngine(_ call: () -> [UInt8]) -> [UInt8] {

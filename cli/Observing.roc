@@ -63,6 +63,15 @@ Observing := [].{
 			}
 		}
 
+	## What judging a spec's recording needs, whatever else the author chose.
+	## A run that keeps no file is not judged.
+	for_judging : Observing.Observing -> Observing.Observing
+	for_judging = |observing|
+		match observing {
+			Recorded({ to: NoFile, .. }) | Unrecorded => observing
+			Recorded(settings) => Recorded({ ..settings, pressure: Wait, sentry: Judged })
+		}
+
 	## Supply a destination only when the author left it to the tool.
 	with_destination : Observing.Observing, Str -> Observing.Observing
 	with_destination = |observing, path|
@@ -167,6 +176,8 @@ expect Observing.parse("") == Err(EmptySettings)
 expect Observing.parse("loseless") == Err(UnknownSetting("loseless"))
 expect Observing.host_variable(Unrecorded) == Cleared
 expect Observing.host_variable(Recorded(Observing.default)) == Set("1")
+expect Observing.host_variable(Observing.for_judging(Recorded(Observing.default))) == Set("lossless,sentry")
+expect Observing.parse("signposts,to=none").map_ok(|settings| Observing.for_judging(Recorded(settings))) == Observing.parse("signposts,to=none").map_ok(|settings| Recorded(settings))
 expect Observing.host_variable(Recorded({ detail: Full, pressure: Wait, max_mib: 512, to: At("--a, b,") })) == Set("full,lossless,max=512,to=--a, b,")
 expect Observing.parse("full,sample=1,buffer=1") == Ok({ detail: Full, sample_rate: 1, detail_buffer: MiB(1) })
 expect Observing.parse("buffer=4096,sample=1000000,full,to=x,buffer=0") == Ok({ detail: Full, sample_rate: 1_000_000, detail_buffer: MiB(4096), to: At("x,buffer=0") })

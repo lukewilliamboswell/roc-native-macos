@@ -290,8 +290,19 @@ keep working and share the recorder's measurements.
 
 `roc run macos test --observe` fails a spec whose recording has a freeze. A
 spec accepts one until its cause is fixed with `(limits …)`. A test that ends
-worker jobs badly declares them with `(expect-jobs …)`. A `; capture:` comment
-in a spec is an error. Capture schema 7 keeps both in `spec_rules`.
+worker jobs badly declares them with `(expect-jobs …)`, and `test --observe`
+fails when others end badly. It also fails a spec whose app crashed, whose
+update did too much native work or whose recording lost anything, so it always
+records with `lossless` and `sentry`. A `; capture:` comment
+in a spec is an error. Capture schema 10 keeps both in `spec_rules`.
+The times it judges are processor time and waits, and leave out the processor
+time that other programs took. The table `size_requests` names the views that ask
+for a new size.
+Many short turns in a row are a freeze too when input waits a second for all of
+them. The table `input_waits` holds how long the app did not look at input.
+An app that hangs, exits or crashes fails with the turn it stopped in.
+`roc run macos observe --judge CAPTURE SPEC` judges a recording by itself, and a
+capture of another schema is refused with a sentence.
 
 A worker job can wait with `System.sleep!`. While it waits it holds no worker
 and no thread, so other jobs run. `ROC_WORKERS` and a spec's `worker-pool` now

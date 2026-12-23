@@ -175,6 +175,11 @@ extension Host {
                 if !reloading {
                     Observe.current?.specRule("limit", place: line.fields[0], measure: line.fields[1], most: line.fields[2], fix: line.fields[3])
                 }
+            case "spec-digest":
+                guard line.fields.count == 1 else { fatal("spec input: spec-digest expects a digest") }
+                if !reloading {
+                    Observe.current?.specRule("digest", place: "", measure: line.fields[0], most: "1", fix: "")
+                }
             case "expect-jobs":
                 guard line.fields.count == 2, let count = Int(line.fields[1]), count > 0 else {
                     fatal("spec input: expect-jobs expects an outcome and a count")
@@ -328,16 +333,25 @@ extension Host {
         }
     }
 
+    /// A person acts once the app looks at its input, and AppKit looks between
+    /// two passes of the run loop. So each step gets a pass of its own.
+    static func nextPass() async {
+        await withCheckedContinuation { next in MainActorHop.post { next.resume() } }
+    }
+
     /// The entire engine can reload while callbacks run. Settle layout and
     /// any work it posts before observing the current windows. A person acts
     /// on a window that is drawn, and AppKit finishes some views, such as the
     /// background of a selected row, only once they are.
-    private static func settleSpec(_ currentHost: () -> Host?, steps: SpecSteps) async -> Host? {
+    static func settleSpec(_ currentHost: () -> Host?, steps: SpecSteps,
+                           pass: @MainActor () async -> Void = nextPass) async -> Host? {
         while !Task.isCancelled, let host = currentHost(), host.specSteps === steps, host.canTurn() {
             await FrameClock.shared.settled()
             await host.pending.settled(.posted)
+            await pass()
             guard !Task.isCancelled else { return nil }
             guard host.canTurn() else { continue }
+            // A turn that ran in that pass is laid out here too.
             for owner in host.windows {
                 let window = owner.window
                 window.contentView?.layoutSubtreeIfNeeded()

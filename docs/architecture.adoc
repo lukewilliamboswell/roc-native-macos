@@ -871,7 +871,9 @@ A writer swaps the buffers under that mutex, broadcasts on the shared
 one transaction per batch through prepared statements. The connection
 uses WAL with `synchronous=NORMAL`, a 250 ms busy timeout and
 `checkpoint_fullfsync=OFF`. A reader can inspect committed batches
-during the run. A sudden loss of power can cost recent commits.
+during the run. A sudden loss of power can cost recent commits. The last
+commit is followed by a change to `journal_mode=DELETE`, because a file in WAL
+mode cannot be opened to read without its log.
 
 When the active buffer fills, the default policy counts a drop and its
 sequence range. With `lossless` a producer signals the writer and waits

@@ -14,6 +14,7 @@ import cli.Stdout
 import src/BuildProfile
 import src/Demo
 import src/Spec
+import src/SpecFile
 import src/SpecRun
 
 ## Record the README's animated tiles, `docs/images/<example>.gif`, from the
@@ -99,7 +100,7 @@ demo_of! = |name| {
 	app_dir = "examples/${name}"
 	specs = (Path.list!(Path.utf8("${app_dir}/tests/specs")) ?? []).keep_oks(|path| Path.filename(path).map_ok(Path.display))
 	var $demos = []
-	for spec in SpecRun.names(specs).map(|file| "tests/specs/${file}") {
+	for spec in SpecFile.names(specs).map(|file| "tests/specs/${file}") {
 		if SpecRun.is_demo!("${app_dir}/${spec}") {
 			$demos = $demos.append(spec)
 		}

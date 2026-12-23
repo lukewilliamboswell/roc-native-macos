@@ -312,8 +312,10 @@ MacOS :: [].{
 				\\the profile and each spec's measurements. Use --profile speed --metrics
 				\\to set allocation bounds.
 				\\Use --observe to record one capture per spec under .macos/specs/.
-				\\A spec then fails when a turn freezes and no limit in the spec
-				\\accepts it, unless CI is set.
+				\\A spec then fails when its recording does: when a turn freezes and no
+				\\limit accepts it, when an update does too much native work, when worker
+				\\jobs end in ways that expect-jobs does not name, or when events were lost.
+				\\The settings lossless and sentry are always on for this.
 				\\It combines with --metrics and chooses the destination for each spec.
 				\\It also prints where the app froze.
 				\\Use --observe=signposts to include Instruments intervals, or --observe=signposts,to=none for intervals alone.
@@ -335,6 +337,7 @@ MacOS :: [].{
 				\\Use `${Command.tool_name} test` to run test specs.
 			"observe" =>
 				\\Usage: ${Command.tool_name} observe CAPTURE [QUERY | compare OTHER | --seq SEQ]
+				\\       ${Command.tool_name} observe --judge CAPTURE SPEC [CAPTURE SPEC…]
 				\\       ${Command.tool_name} observe --list
 				\\
 				\\Read a finished observatory capture with sqlite3 on PATH.

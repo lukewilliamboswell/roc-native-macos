@@ -18,6 +18,7 @@ package final class Observe: Sendable {
     private let counter = Atomic<Int64>(0)
     private let workerThreads = Mutex<Set<Int64>>([])
     fileprivate let uiTurn = Atomic<Int64>(0)
+    var watch: MainThreadWatch { writer.watch }
 
     @MainActor private var frameRecords: FrameRecords?
     @MainActor package var frames: FrameRecords {
@@ -35,9 +36,13 @@ package final class Observe: Sendable {
     }
 
     @MainActor func makeRunLoop() -> ObserveRunLoop {
-        let runLoop = ObserveRunLoop(origin: origin, writePass: { [unowned self] start, end, runLoopID, mayWait in
-            let row = ObserveRecord([ui, start, nextID(), 0, end] + Array(repeating: 0, count: 15) + [runLoopID, 0], ["poll"])
+        let runLoop = ObserveRunLoop(origin: origin, watch: watch, writePass: { [unowned self] pass, end, runLoopID, mayWait in
+            let row = ObserveRecord([ui, pass.start, nextID(), 0, end] + Array(repeating: 0, count: 15) +
+                                    [runLoopID, 0, pass.cpu, 0, pass.dispatched ? 1 : 0], ["poll"])
             writer.record(.ticks, row.bytes, mayWait: mayWait)
+        }, writeWait: { [unowned self] wait, mayWait in
+            let row = ObserveRecord([ui, wait.start, nextID(), wait.end, wait.cpu])
+            writer.record(.inputWaits, row.bytes, mayWait: mayWait)
         }, writeInput: { [unowned self] input, mayWait in
             let row = ObserveRecord([
                 ui, input.received, input.id, input.window, input.message,
@@ -199,7 +204,16 @@ package final class Observe: Sendable {
             throw error
         }
         _ = registry.registerThread(ui, name: "ui", port: pthread_mach_thread_np(pthread_self())) { 0 }
-        ObserveSampler.start(writer: writer, registry: registry, origin: origin)
+        ObserveSampler.start(self, registry: registry, port: pthread_mach_thread_np(pthread_self()))
+    }
+
+    func recordMainThread(_ span: MainThreadWatch.Span) {
+        let work = span.work
+        let row = ObserveRecord([ui, span.start, nextID(), span.end, work.wait, work.tick, work.turn, work.kind,
+                                 span.working, span.waiting, span.engineWaiting, span.recorder, span.unseen])
+        // Neither the sampler nor a page that is quitting may wait here, and
+        // the buffer is full just when the main thread waits for it.
+        writer.recordLater(.mainThread, row.bytes)
     }
 
     @MainActor package func endAllocationWorkload() {
@@ -224,6 +238,7 @@ package final class Observe: Sendable {
                 }
             }
         }
+        watch.close().forEach(recordMainThread)
         let state = writer.stop(crashed: crashed, diagnostic: diagnostic)
         // A spec can finish while a lossless size limit is still being
         // reported. Its own successful exit must not hide that failure.
@@ -385,6 +400,9 @@ package final class ObserveTick {
     package var forcedDisplayNs: Int64 = 0
     private let runLoopID: Int64
     private let suspendedAtStart: Int64
+    private let suspendedCPUAtStart: Int64
+    private let cpuAtStart: Int64
+    private let outerTick: Int64
     package var paint = false
     package var input: Int64?
     var engineNs: Int64 = 0
@@ -406,48 +424,63 @@ package final class ObserveTick {
         self.start = session.now()
         self.runLoopID = session.runLoop?.beginTick(at: start) ?? 0
         self.suspendedAtStart = session.runLoop?.suspendedNs ?? 0
+        self.suspendedCPUAtStart = session.runLoop?.suspendedCPU ?? 0
+        self.outerTick = session.watch.exchangeTick(id)
+        self.cpuAtStart = HostClock.threadCPU()
     }
 
     package func finish() {
+        let cpu = HostClock.threadCPU() - cpuAtStart
+        _ = session.watch.exchangeTick(outerTick)
         session.recordSpecPhases(engine: engineNs, apply: applyNs, layout: layoutNs)
         session.runLoop?.finishTick()
         let heap = session.writer.heapUsage()
         let suspended = (session.runLoop?.suspendedNs ?? 0) - suspendedAtStart
+        let suspendedCPU = (session.runLoop?.suspendedCPU ?? 0) - suspendedCPUAtStart
         let row = ObserveRecord([
             session.ui, start, id, window, session.now(), engineNs, applyNs, syncNs,
             layoutNs, effectsStarted, effectsCompleted, turns, commands,
-            allocations.allocatedBytes, allocations.allocs, allocations.frees, heap.live, heap.peak, arrangeNs, forcedDisplayNs, runLoopID, suspended,
+            allocations.allocatedBytes, allocations.allocs, allocations.frees, heap.live, heap.peak, arrangeNs, forcedDisplayNs, runLoopID,
+            suspended, cpu, suspendedCPU, 0,
         ], [activity?.rawValue ?? (paint ? "paint" : window == 0 ? "other" : "deliver")])
         session.writer.record(.ticks, row.bytes)
         session.flushPageDetail()
     }
 
-    package func beginTurn(preparing: @MainActor () -> Void = {}) -> Turn {
+    package func beginTurn(_ kind: TurnKind = .event, preparing: @MainActor () -> Void = {}) -> Turn {
         session.beginAllocations()
         let next = session.nextID()
         let previous = session.uiTurn.exchange(next, ordering: .relaxed)
+        let outer = session.watch.exchangeTurn(.init(id: next, kind: Int64(kind.rawValue), engine: true))
         preparing()
         let uptime = HostClock.now()
         session.runLoop?.beginTurn(at: Int64(HostClock.elapsed(from: session.origin, to: uptime)), input: input)
-        return Turn(id: next, previous: previous, uptime: uptime, syncAtStart: syncNs)
+        return Turn(id: next, previous: previous, outer: outer, uptime: uptime, cpu: HostClock.threadCPU(), syncAtStart: syncNs)
     }
+
+    /// The rest of the turn applies commands and updates windows.
+    package func engineReturned() { session.watch.engineReturned() }
 
     package struct Turn {
         package let id: Int64
         let previous: Int64
+        let outer: MainThreadWatch.Turn
         package let uptime: UInt64
+        let cpu: Int64
         let syncAtStart: Int64
     }
 
-    package func finishTurn(_ turn: Turn, engineDone: Int64, event: QueuedEvent?, handles: Bool, bytes: Int,
+    package func finishTurn(_ turn: Turn, engineDone: Int64, engineCPU: Int64? = nil, event: QueuedEvent?, handles: Bool, bytes: Int,
                     layout: Bool, totals: [UInt8: CommandTotals] = [:],
                     appliedAt: Int64? = nil, endedAt: UInt64 = HostClock.now()) {
+        let cpu = HostClock.threadCPU()
         let began = Int64(HostClock.elapsed(from: session.origin, to: turn.uptime))
         let end = Int64(HostClock.elapsed(from: session.origin, to: endedAt))
         let tally = session.finishAllocations()
         allocations += tally
         session.recordAllocations(tally, thread: session.ui, turn: turn.id, started: began)
         session.uiTurn.store(turn.previous, ordering: .relaxed)
+        _ = session.watch.exchangeTurn(turn.outer)
         let elapsed = engineDone - began
         // A live probe has the exact end of application. Tests can also
         // drive a tick directly, without a probe or a window.
@@ -461,6 +494,7 @@ package final class ObserveTick {
             session.ui, began, id, window, start, turn.id, Int64(event?.node ?? 0),
             Int64(event?.handler ?? 0), end, elapsed, applied, Int64(event?.payload.count ?? 0),
             Int64(bytes), layout ? 0 : 1, tally.allocatedBytes, tally.allocs,
+            cpu - turn.cpu, (engineCPU ?? cpu) - turn.cpu,
         ], [Self.kind(event, handles: handles)])
         // Nested layouts can finish their own turn first. Keep each batch's
         // opcodes behind its parent, even across a buffer swap or a cutoff.

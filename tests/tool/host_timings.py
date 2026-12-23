@@ -23,6 +23,10 @@ WALL_TIMESTAMPS = {
     "host/effects/TimerService.swift": {
         "let timestamp = Int64(Date().timeIntervalSince1970 * 1000)",
     },
+    # AppKit gives this override its own deadline, which passes through.
+    "host/app/Main.swift": {
+        "override func nextEvent(matching mask: NSEvent.EventTypeMask, until expiration: Date?, inMode mode: RunLoop.Mode,",
+    },
     # AppKit's event queue and run-loop wait take an absolute deadline.
     "host/tests/RunLoopPassesModelTests.swift": {
         "let event = NSApp.nextEvent(matching: .leftMouseDragged, until: Date().addingTimeInterval(1),",

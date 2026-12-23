@@ -416,20 +416,21 @@ Spec := [].{
 	Parsed : { name : Str, demo : Bool, setup : Setup, limits : List(Limit), jobs : List(ExpectedJobs), steps : List(Step) }
 
 	## What a spec accepts in its recording until `fix` lands. `place` is a
-	## turn, such as `event 4`, or a growth step, such as `growth 2`. `measure`
-	## is what it accepts there, and `most` the largest multiple of a time's
-	## target, or the steepest growth of a count.
+	## turn, such as `event 4`, the kind of turn that filled an input wait, such
+	## as `event`, or a growth step, such as `growth 2`. `measure` is what it
+	## accepts there, and `most` the largest multiple of a time's target, or
+	## the steepest growth of a count.
 	Limit : { place : Str, measure : Str, most : Dec, fix : Str, pos : Pos }
 
 	## How many worker jobs of the recording end in another way than well.
 	ExpectedJobs : { outcome : Str, count : I64 }
 
-	## Turns by their kind in a recording, and the steps whose growth is judged.
+	## Turns by their kind in a recording.
 	limit_places : List(Str)
-	limit_places = ["mount", "event", "handles", "effect-answer", "opportunity", "private", "growth"]
+	limit_places = ["mount", "event", "handles", "effect-answer", "opportunity", "private"]
 
-	## What findings.sql measures of a turn. A wait outside the app belongs to
-	## no turn, so no limit accepts it.
+	## What findings.sql measures of a turn. An input wait belongs to no one
+	## turn, so its limit names a kind and no number.
 	limit_measures : List(Str)
 	limit_measures = ["engine-and-roc", "whole-turn", "mount-or-window", "main-thread"]
 
@@ -624,23 +625,23 @@ Spec := [].{
 	input_limit = 1_048_576
 
 	## Keep as much source information as the host's input limit allows.
-	lower_observed : Parsed, { out : Str, failure_shot : FailureShot, metrics : Bool, file : Str } -> Str
-	lower_observed = |parsed, { out, failure_shot, metrics, file }| {
+	lower_observed : Parsed, { out : Str, failure_shot : FailureShot, metrics : Bool, file : Str, digest : Str } -> Str
+	lower_observed = |parsed, { out, failure_shot, metrics, file, digest }| {
 		options = { out, failure_shot, metrics, recording: NoRecording }
 		for detail in [FullSource, Positions, Identity] {
-			input = Spec.lower_options(parsed, options, Capture({ file, detail }))
+			input = Spec.lower_options(parsed, options, Capture({ file, detail, digest }))
 			if input.count_utf8_bytes() <= Spec.input_limit {
 				return input
 			}
 		}
 		# The bare work verb is shorter than the ordinary metrics verb.
-		Spec.lower_options(parsed, options, Capture({ file, detail: Measurements }))
+		Spec.lower_options(parsed, options, Capture({ file, detail: Measurements, digest }))
 	}
 
 	LowerOptions : { out : Str, failure_shot : FailureShot, metrics : Bool, recording : [NoRecording, Recording({ format : Str, width : U32 })] }
 	WorkDetail : [FullSource, Positions, Identity, Measurements]
 
-	lower_options : Parsed, LowerOptions, [NoCapture, Capture({ file : Str, detail : WorkDetail })] -> Str
+	lower_options : Parsed, LowerOptions, [NoCapture, Capture({ file : Str, detail : WorkDetail, digest : Str })] -> Str
 	lower_options = |{ name, setup, limits, jobs, steps, .. }, { out, failure_shot, metrics, recording }, capture| {
 		live = match setup.live {
 			None => []
@@ -671,15 +672,16 @@ Spec := [].{
 			.concat(live)
 			.concat(if (setup.audio_manual) ["0\taudio-clock\tmanual"] else [])
 		source = match capture {
-			Capture({ file, detail }) if detail != Measurements and steps.any(|step| is_work_expectation(step.op)) =>
+			Capture({ file, detail, .. }) if detail != Measurements and steps.any(|step| is_work_expectation(step.op)) =>
 				["0\tspec-source\t${escape(bounded_source(file, 16_384))}\t${escape(bounded_source(name, 128))}"]
 			_ => []
 		}
 		# The recording keeps what the spec accepts, so it can be judged alone.
 		accepted = match capture {
 			NoCapture => []
-			Capture(_) =>
-				limits.map(|limit| "0\tlimit\t${limit.place}\t${limit.measure}\t${limit.most.to_str()}\t${escape(limit.fix)}")
+			Capture({ digest, .. }) =>
+				(if (digest.is_empty()) [] else ["0\tspec-digest\t${digest}"])
+					.concat(limits.map(|limit| "0\tlimit\t${limit.place}\t${limit.measure}\t${limit.most.to_str()}\t${escape(limit.fix)}"))
 					.concat(jobs.map(|{ outcome, count }| "0\texpect-jobs\t${outcome}\t${count.to_str()}"))
 		}
 		var $lines = head.concat(source).concat(accepted)
@@ -1548,55 +1550,63 @@ shot_key = |name| {
 
 limit_example = "(event 4 :whole-turn 25 :fix \"OWNER/REPO#12\")"
 
+growth_example = "(growth 2 :allocations 1.2 :fix \"OWNER/REPO#12\")"
+
 limit_form : Spec.Sx -> Try(List(Spec.Limit), Spec.Problem)
-limit_form = |form|
-	match form {
-		List([Sym(kind, pos), Int(number, _), .. as fields], _) if Spec.limit_places.contains(kind) and number >= 1 => {
-			growth = kind == "growth"
-			measures = if (growth) Spec.growth_measures else Spec.limit_measures
-			var $fix = ""
-			var $most = []
-			var $rest = fields
-			while !$rest.is_empty() {
-				match $rest {
-					[Sym(":fix", _), Text(fix, fix_pos), .. as after] => {
-						if !$fix.is_empty() or !names_fix(fix) {
-							return Err({ pos: fix_pos, message: ":fix names one fix: \"OWNER/REPO#N\", a .md file, or \"FILE.md#section\"" })
-						}
-						$fix = fix
-						$rest = after
-					}
-					[Sym(key, key_pos), ceiling, .. as after] if key.starts_with(":") and key != ":fix" => {
-						measure = key.drop_prefix(":")
-						if !measures.contains(measure) {
-							return Err({ pos: key_pos, message: "unknown measure ${key}; a limit of a ${if (growth) "growth step" else "turn"} takes ${Str.join_with(measures.map(|name| ":${name}"), ", ")}" })
-						}
-						most = match ceiling {
-							Int(n, _) => Dec.from_str(n.to_str()) ?? 0
-							Sym(text, _) if text.to_utf8().all(|b| (b >= '0' and b <= '9') or b == '.') => Dec.from_str(text) ?? 0
-							_ => 0
-						}
-						if most <= (if (growth) 0 else 10) {
-							return Err({ pos: pos_of(ceiling), message: if (growth) "the steepest growth must be a number over 0" else "a ceiling is a multiple of the time target over 10, because that is where a freeze starts" })
-						}
-						if $most.any(|known| known.measure == measure) {
-							return Err({ pos: key_pos, message: "${key} is given twice" })
-						}
-						$most = $most.append({ measure, most })
-						$rest = after
-					}
-					[other, ..] => return Err({ pos: pos_of(other), message: "a limit takes a measure with its ceiling and a :fix, as in ${limit_example}" })
-					[] => {}
-				}
-			}
-			if $fix.is_empty() or $most.is_empty() {
-				return Err({ pos, message: "a limit needs a measure with its ceiling and a :fix, as in ${limit_example}" })
-			}
-			fix = $fix
-			Ok($most.map(|{ measure, most }| { place: "${kind} ${number.to_str()}", measure, most, fix, pos }))
-		}
-		other => Err({ pos: pos_of(other), message: "a limit starts with a turn or a growth step and its number, as in ${limit_example}; they are ${Str.join_with(Spec.limit_places, ", ")}" })
+limit_form = |form| {
+	parts = match form {
+		List([Sym("growth", pos), Int(number, _), .. as fields], _) if number >= 1 =>
+			Ok({ place: "growth ${number.to_str()}", pos, fields, measures: Spec.growth_measures, judges: Growth })
+		List([Sym(kind, pos), Int(number, _), .. as fields], _) if Spec.limit_places.contains(kind) and number >= 1 =>
+			Ok({ place: "${kind} ${number.to_str()}", pos, fields, measures: Spec.limit_measures, judges: Time })
+		other => Err({ pos: pos_of(other), message: "a limit starts with a turn and its number, as in ${limit_example}, or with a growth step and its number, as in ${growth_example}; the turns are ${Str.join_with(Spec.limit_places, ", ")}" })
 	}
+	{ place, pos, fields, measures, judges } = parts?
+	var $fix = ""
+	var $most = []
+	var $rest = fields
+	while !$rest.is_empty() {
+		match $rest {
+			[Sym(":fix", _), Text(fix, fix_pos), .. as after] => {
+				if !$fix.is_empty() or !names_fix(fix) {
+					return Err({ pos: fix_pos, message: ":fix names one fix: \"OWNER/REPO#N\", a .md file, or \"FILE.md#section\"" })
+				}
+				$fix = fix
+				$rest = after
+			}
+			[Sym(key, key_pos), ceiling, .. as after] if key.starts_with(":") and key != ":fix" => {
+				measure = key.drop_prefix(":")
+				if !measures.contains(measure) {
+					return Err({ pos: key_pos, message: "unknown measure ${key}; a limit of ${place} takes ${Str.join_with(measures.map(|name| ":${name}"), ", ")}" })
+				}
+				most = match ceiling {
+					Int(n, _) => Dec.from_str(n.to_str()) ?? 0
+					Sym(text, _) if text.to_utf8().all(|b| (b >= '0' and b <= '9') or b == '.') => Dec.from_str(text) ?? 0
+					_ => 0
+				}
+				(least, wanted) = match judges {
+					Growth => (0, "the steepest growth must be a number over 0")
+					Time => (10, "a ceiling is a multiple of the time target over 10, because that is where a freeze starts")
+				}
+				if most <= least {
+					return Err({ pos: pos_of(ceiling), message: wanted })
+				}
+				if $most.any(|known| known.measure == measure) {
+					return Err({ pos: key_pos, message: "${key} is given twice" })
+				}
+				$most = $most.append({ measure, most })
+				$rest = after
+			}
+			[other, ..] => return Err({ pos: pos_of(other), message: "a limit takes a measure with its ceiling and a :fix, as in ${limit_example}" })
+			[] => {}
+		}
+	}
+	if $fix.is_empty() or $most.is_empty() {
+		return Err({ pos, message: "a limit needs a measure with its ceiling and a :fix, as in ${limit_example}" })
+	}
+	fix = $fix
+	Ok($most.map(|{ measure, most }| { place, measure, most, fix, pos }))
+}
 
 names_fix : Str -> Bool
 names_fix = |word| {
@@ -4457,7 +4467,7 @@ expect {
 	Spec.parse(source).map_ok(
 		|parsed| (
 			Spec.lower(parsed),
-			Spec.lower_observed(parsed, { out: "", failure_shot: NoFailureShot, metrics: Bool.False, file: "a\tb\\c.scm" }),
+			Spec.lower_observed(parsed, { digest: "", out: "", failure_shot: NoFailureShot, metrics: Bool.False, file: "a\tb\\c.scm" }),
 		),
 	) == Ok((
 		"roc-spec 1\n0\ttime\t0\n1\tmetrics\n2\tclick\t1\tbutton\t+\n3\thold-worker-replies\n4\tawait-work\n5\tmetrics\n",
@@ -4486,7 +4496,7 @@ expect {
 	match Spec.parse(source) {
 		Err(_) => Bool.False
 		Ok(parsed) => {
-			input = Spec.lower_observed(parsed, { file: "repeat.scm", out: "", metrics: Bool.False, failure_shot: NoFailureShot })
+			input = Spec.lower_observed(parsed, { digest: "", file: "repeat.scm", out: "", metrics: Bool.False, failure_shot: NoFailureShot })
 			lines = input.split_on("\n")
 			input.count_utf8_bytes() < 20 * 1024
 				and Spec.lower(parsed).count_utf8_bytes() < 2048
@@ -4522,7 +4532,7 @@ expect {
 	match Spec.parse(source) {
 		Err(_) => Bool.False
 		Ok(parsed) => {
-			input = Spec.lower_observed(parsed, { file: "repeat.scm", out: "", metrics: Bool.False, failure_shot: NoFailureShot })
+			input = Spec.lower_observed(parsed, { digest: "", file: "repeat.scm", out: "", metrics: Bool.False, failure_shot: NoFailureShot })
 			input.count_utf8_bytes() <= Spec.input_limit
 				and input.split_on("\n").contains("130\twork\t193\t1")
 		}
@@ -4540,7 +4550,7 @@ expect {
 				Err(_) => Bool.False
 				Ok(parsed) => {
 					plain = Spec.lower(parsed)
-					observed = Spec.lower_observed(parsed, { file: "many.scm", out: "", metrics: Bool.False, failure_shot: NoFailureShot })
+					observed = Spec.lower_observed(parsed, { digest: "", file: "many.scm", out: "", metrics: Bool.False, failure_shot: NoFailureShot })
 					plain.count_utf8_bytes() == 296_914
 						and observed.count_utf8_bytes() <= Spec.input_limit
 						and (
@@ -4570,7 +4580,7 @@ expect {
 				Err(_) => Bool.False
 				Ok(parsed) => {
 					plain = Spec.lower(parsed)
-					observed = Spec.lower_observed(parsed, { file: "limit.scm", out: "", metrics: Bool.False, failure_shot: NoFailureShot })
+					observed = Spec.lower_observed(parsed, { digest: "", file: "limit.scm", out: "", metrics: Bool.False, failure_shot: NoFailureShot })
 					plain.count_utf8_bytes() == Spec.input_limit
 						and observed == plain.replace_each("2\tmetrics\n", "2\twork\n")
 				}
@@ -4853,7 +4863,7 @@ expect {
 	match Spec.parse(source) {
 		Err(_) => Bool.False
 		Ok(parsed) => {
-			wire = Spec.lower_observed(parsed, { out: "", failure_shot: NoFailureShot, metrics: Bool.False, file: "fields.scm" })
+			wire = Spec.lower_observed(parsed, { digest: "", out: "", failure_shot: NoFailureShot, metrics: Bool.False, file: "fields.scm" })
 			parsed.steps.first().map_ok(|step| step.text) == Ok("(fill (secure-field) \"[redacted]\")")
 				and wire.contains("secure-field#\t1\tfixture-only\n")
 				and wire.split_on("fixture-only").len() == 2
@@ -5149,7 +5159,7 @@ expect {
 	lines = "0\tlimit\tevent 4\twhole-turn\t25.0\tplans/a/01-b.md\n0\tlimit\tevent 4\tmain-thread\t30.0\tplans/a/01-b.md\n0\tlimit\tgrowth 2\tallocations\t1.2\to/r#12\n0\texpect-jobs\ttimeout\t1\n0\texpect-jobs\tcancelled\t8\n"
 	match Spec.parse(source) {
 		Ok(parsed) => {
-			sent = |size| Spec.lower_observed(Spec.at_size(parsed, size), { out: "", failure_shot: NoFailureShot, metrics: Bool.False, file: "x.scm" })
+			sent = |size| Spec.lower_observed(Spec.at_size(parsed, size), { digest: "", out: "", failure_shot: NoFailureShot, metrics: Bool.False, file: "x.scm" })
 			sent(16).contains(lines) and !sent(4).contains("limit") and !Spec.lower(parsed).contains("limit")
 		}
 		Err(_) => Bool.False
@@ -5165,7 +5175,9 @@ expect [
 	"(limits (event 7 :whole-turn 10 :fix \"a.md\"))",
 	"(limits (event 7 :whole-turn -40 :fix \"a.md\"))",
 	"(limits (event 7 :whole-turn 1.2.3 :fix \"a.md\"))",
-	"(limits (event 7 :outside-the-app 40 :fix \"a.md\"))",
+	"(limits (event 7 :input-wait 40 :fix \"a.md\"))",
+	"(limits (event :whole-turn 40 :fix \"a.md\"))",
+	"(limits (event :input-wait 40 :fix \"a.md\"))",
 	"(limits (event 7 :whole-turn 40 :whole-turn 50 :fix \"a.md\"))",
 	"(limits (event 7 :whole-turn 40 :fix \"a.md\" :fix \"b.md\"))",
 	"(limits (event 7 :whole-turn 40 :fix \"a.md\") (event 07 :whole-turn 50 :fix \"a.md\"))",
@@ -5197,7 +5209,7 @@ expect {
 expect {
 	source = "(test \"rows\" (setup (sizes \"n\" 10 40 160)) (steps (click (button \"+\")) (expect-growth constant)))"
 	Spec.parse(source).map_ok(
-		|parsed| Spec.lower_observed(Spec.at_size(parsed, 40), { out: "", failure_shot: NoFailureShot, metrics: Bool.False, file: "rows@40.scm" }),
+		|parsed| Spec.lower_observed(Spec.at_size(parsed, 40), { digest: "", out: "", failure_shot: NoFailureShot, metrics: Bool.False, file: "rows@40.scm" }),
 	) == Ok("roc-spec 1\n0\ttime\t0\n0\tlocal-storage\tn\t40\n0\tspec-source\trows@40.scm\trows\n1\tclick\t1\tbutton\t+\n2\tmetrics\t1\t51\t(click (button \"+\"))\t(expect-growth constant)\n")
 }
 

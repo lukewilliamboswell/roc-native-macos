@@ -369,6 +369,7 @@ extension WindowHost {
                                       bytes: changes.bytes, changed: changes.changed, structure: changes.structure,
                                       removed: changes.removed, full: full, mount: changes.mount, arrange: arrange,
                                       layout: layout, paths: changes.paths.joined(separator: "\n"), views: heldViews, work: counts)
+            if let tick, let id { tick.session.recordSizeRequests(window: observationID, sync: id, at: end, span.sizeRequests.rows) }
             WorkSentry.current?.report(id: id, changed: changes.changed, removed: changes.removed, mount: changes.mount, paths: changes.paths,
                                         duration: end - started, views: heldViews, work: counts)
         }

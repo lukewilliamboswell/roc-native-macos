@@ -3,6 +3,7 @@ import cli.Duration
 import cli.OsStr
 import cli.Path
 import Spec
+import SpecFile
 
 ## Run one spec (`Spec.roc`) against a built program: lower its steps into
 ## standard input, run the program from the app's directory, and judge what it
@@ -18,39 +19,6 @@ SpecRun := [].{
 	## failed, one line per problem, or with `metrics` what it measured, one
 	## line per step that expects a metric and one for the whole run.
 	Outcome : [Passed, Updated, Failed(List(Str)), Measured(List(Str))]
-
-	## A row of findings.sql, read with sqlite3 -tabs. `text` says all of it
-	## in one line.
-	Finding : { verdict : Str, kind : Str, place : Str, turn_id : Str, measured : Str, times : Str, text : Str }
-
-	## The rows of findings.sql, or why they cannot be trusted. A recording
-	## with incomplete evidence can hide a freeze.
-	findings : List(Str) -> Try(List(Finding), Str)
-	findings = |rows| {
-		var $found = []
-		if rows.is_empty() {
-			return Err("findings.sql returned nothing")
-		}
-		for row in rows {
-			match row.split_on("\t") {
-				[status, reason, ..] if status != "complete" => return Err("its evidence is ${status} (${reason})")
-				[_, _, "", ..] => {}
-				[_, _, verdict, "limit", place, _, _, measured, _, _, _, _, _, detail] => {
-					$found = $found.append({ verdict, kind: "limit", place, turn_id: "", measured, times: "0", text: "${place}, ${measured}: ${detail}" })
-				}
-				[_, _, verdict, finding, place, turn_id, _, measured, value, target, times, mostly, _, detail] => {
-					short = detail.split_on(", first ").first() ?? detail
-					$found = $found.append({ verdict, kind: finding, place, turn_id, measured, times, text: "${finding} at ${place}: ${measured} ${value} of ${target}, mostly ${mostly} (${short})" })
-				}
-				_ => return Err("findings.sql returned the row ${Str.inspect(row)}")
-			}
-		}
-		Ok($found)
-	}
-
-	## The freezes that no limit accepts.
-	frozen : List(Finding) -> List(Finding)
-	frozen = |found| found.keep_if(|item| item.kind == "freeze" and item.verdict == "fails")
 
 	## How to run it: the program, the app's directory it runs from, the
 	## spec's path relative to that directory, whether to rewrite its dumps
@@ -68,40 +36,12 @@ SpecRun := [].{
 			_ => [path]
 		}
 
-	## The file a run's spec is in, without the size its name may end with.
-	source_file : Str -> Str
-	source_file = |run|
-		match sized(run) {
-			Ok({ path, .. }) => path
-			Err(Whole) => run
-		}
-
-	## The size a run's name ends with, or 0 for a spec that has none.
-	run_size : Str -> I64
-	run_size = |run| sized(run).map_ok(|named| named.size) ?? 0
-
 	## Read a run's spec, and parse it at the run's size.
 	load! : Str => Try({ source : Str, parsed : Try(Spec.Parsed, Spec.Problem) }, _)
 	load! = |run| {
-		source = Path.read_utf8!(Path.utf8(SpecRun.source_file(run)))?
-		parsed = match sized(run) {
-			Ok({ size, .. }) => Spec.parse(source).map_ok(|spec| Spec.at_size(spec, size))
-			Err(Whole) => Spec.parse(source)
-		}
-		Ok({ source, parsed })
+		source = Path.read_utf8!(Path.utf8(SpecFile.source_file(run)))?
+		Ok({ source, parsed: SpecFile.parse(run, source) })
 	}
-
-	## What a tab-separated row of `growth.sql` found wrong with a sized spec.
-	growth_problem : Str, Str -> Try(Str, [Fine])
-	growth_problem = |spec, row|
-		match row.split_on("\t") {
-			[_, _, "ok", ..] | [_, _, "accepted", ..] => Err(Fine)
-			[_, _, "no work", step, line, action, ..] => Ok("${spec}:${line}: ${action} did nothing at one of its sizes, so its cost says nothing (growth step ${step})")
-			[_, _, "unneeded", step, line, _, _, count, ..] => Ok("${spec}:${line}: ${count} no longer grows at growth step ${step}, so remove its limit")
-			[_, evidence, "not comparable", step, _, action, ..] => Ok("${spec}: its three recordings are not complete runs of the same steps at three sizes, at growth step ${step} (${action}; ${evidence})")
-			[_, _, _, step, line, action, declared, count, small, medium, large, growth] => Ok("${spec}:${line}: ${action} should be ${declared}, but ${count} went ${small}, ${medium}, ${large} (growth ${growth}, growth step ${step})")
-			_ => Ok("${spec}: unexpected growth row ${Str.inspect(row)}")
-		}
 
 	## Parse a spec file, for `--check`: its problem as `file:line:col: …`.
 	check! : Str, Str => Try({}, Str)
@@ -109,7 +49,7 @@ SpecRun := [].{
 		source = Path.read_utf8!(Path.utf8("${dir}/${spec}")) ? |_| "${spec}: could not be read"
 		match Spec.parse(source) {
 			Ok(_) => Ok({})
-			Err(problem) => Err(SpecRun.located(spec, problem))
+			Err(problem) => Err(SpecFile.located(spec, problem))
 		}
 	}
 
@@ -183,7 +123,7 @@ SpecRun := [].{
 					Refused(result) => Ok(Ended(SpecRun.finish!(run, result, out)?))
 					Launched(child) => Ok(Started({ run, path, source, parsed, out, child }))
 				}
-			Err(problem) => Ok(Ended(refused(SpecRun.located(run.spec, problem))))
+			Err(problem) => Ok(Ended(refused(SpecFile.located(run.spec, problem))))
 		}
 	}
 
@@ -237,7 +177,7 @@ SpecRun := [].{
 						file = "${Spec.ShotName.to_str(name)}.png"
 						if frames.contains(file.with_ascii_lowercased()) {
 							problem = { pos: step.pos, message: "the screenshot would replace a demo frame at ${out}/${file}" }
-							return Ok(Refused(refused(SpecRun.located(spec, problem))))
+							return Ok(Refused(refused(SpecFile.located(spec, problem))))
 						}
 					}
 					_ => {}
@@ -248,7 +188,7 @@ SpecRun := [].{
 		# An explicit observatory sink is passed through the launch environment.
 		observe = env.any(|(key, setting)| key == "ROC_HOST_OBSERVE" and spec_capture(setting))
 		input = if observe {
-			Spec.lower_observed(parsed, { out: setup_out, failure_shot, metrics, file: spec })
+			Spec.lower_observed(parsed, { out: setup_out, failure_shot, metrics, file: spec, digest: SpecFile.digest(parsed) })
 		} else {
 			Spec.lower_with(parsed, { out: setup_out, failure_shot, metrics, recording: NoRecording })
 		}
@@ -291,7 +231,7 @@ SpecRun := [].{
 			},
 		)
 		if metrics and output.status == Exited(0) and run.done {
-			return Ok({ outcome: Measured(Spec.measure(parsed, run).map(|{ pos, text }| SpecRun.located(spec, { pos, message: text }))), reported: [], shots, stderr })
+			return Ok({ outcome: Measured(Spec.measure(parsed, run).map(|{ pos, text }| SpecFile.located(spec, { pos, message: text }))), reported: [], shots, stderr })
 		}
 		(judged, wrote) = if update and output.status == Exited(0) and run.done {
 			rewritten = Spec.update(source, parsed, run, bounds)
@@ -303,7 +243,7 @@ SpecRun := [].{
 						Path.write_utf8!(path, rewritten)?
 						(again, Bool.True)
 					}
-					Err(problem) => return Ok({ outcome: Failed([SpecRun.located(spec, { ..problem, message: "could not record the updated spec because ${problem.message}" })]), reported: [], shots, stderr })
+					Err(problem) => return Ok({ outcome: Failed([SpecFile.located(spec, { ..problem, message: "could not record the updated spec because ${problem.message}" })]), reported: [], shots, stderr })
 				}
 			}
 		} else {
@@ -315,38 +255,19 @@ SpecRun := [].{
 			Exited(code) => ["${spec}: the app exited with code ${code.to_str()}"]
 			Signaled(signal) => ["${spec}: the app stopped on signal ${signal.to_str()}"]
 		}
-		all = problems.map(|problem| SpecRun.located(spec, problem)).concat(stopped)
+		all = problems.map(|problem| SpecFile.located(spec, problem)).concat(stopped)
 		outcome = if all.is_empty() {
 			if (wrote) Updated else Passed
 		} else {
-			Failed(all.concat(SpecRun.tail(stderr)))
+			Failed(all.concat(SpecFile.tail(stderr)))
 		}
-		Ok({ outcome, reported: reported.map(|line| SpecRun.located(spec, line)), shots, stderr })
+		Ok({ outcome, reported: reported.map(|line| SpecFile.located(spec, line)), shots, stderr })
 	}
 
 	## The app starts in its own directory. A launcher such as Roc can
 	## take its own arguments before the host's.
 	arguments : List(Str) -> List(Str)
 	arguments = |prefix| prefix.concat(["--spec", "."])
-
-	## A problem as `file:line:col: message`.
-	located : Str, Spec.Problem -> Str
-	located = |spec, { pos, message }| "${spec}:${pos.line.to_str()}:${pos.column.to_str()}: ${message}"
-
-	## The last lines the app wrote on standard error, to say why it stopped.
-	tail : Str -> List(Str)
-	tail = |stderr| {
-		lines = stderr.trim().split_on("\n").keep_if(|line| !line.is_empty())
-		if lines.is_empty() {
-			[]
-		} else {
-			["  the app's standard error ended:"].concat(lines.take_last(12).map(|line| "    ${line}"))
-		}
-	}
-
-	## The specs among a directory's file names, sorted.
-	names : List(Str) -> List(Str)
-	names = |files| files.keep_if(|name| name.ends_with(".scm")).sort_with(compare)
 
 	## Whether the spec at `path` is a demo, `(demo …)`: a recording with
 	## real effects and real waits, which `test` and the check parse but never
@@ -375,25 +296,6 @@ SpecRun := [].{
 
 refused : Str -> SpecRun.Result
 refused = |problem| { outcome: Failed([problem]), reported: [], shots: [], stderr: "" }
-
-## A run's file and its size, when its name ends with `@` and a number.
-sized : Str -> Try({ path : Str, size : I64 }, [Whole])
-sized = |run| {
-	parts = run.drop_suffix(".scm").split_on("@")
-	match parts {
-		[.. as before, last] if !before.is_empty() and !last.is_empty() and last.to_utf8().all(|byte| byte >= '0' and byte <= '9') => {
-			size = I64.from_str(last) ? |_| Whole
-			Ok({ path: "${Str.join_with(before, "@")}.scm", size })
-		}
-		_ => Err(Whole)
-	}
-}
-
-expect sized("tests/specs/list@1000.scm") == Ok({ path: "tests/specs/list.scm", size: 1000 })
-expect ["tests/specs/list.scm", "a@b/list.scm", "list@.scm"].all(|run| SpecRun.source_file(run) == run)
-
-expect SpecRun.growth_problem("list.scm", "complete\tevery family is complete\tok\t1\t9\t(click)\tconstant\tattr-apply\t1\t1\t2\t0.0") == Err(Fine)
-expect SpecRun.growth_problem("list.scm", "complete\tevery family is complete\tgrows\t2\t9\t(click)\tconstant\tattr-apply\t10\t40\t160\t1.0") == Ok("list.scm:9: (click) should be constant, but attr-apply went 10, 40, 160 (growth 1.0, growth step 2)")
 
 ## Clear screenshot PNGs, preserving the frames listed by a demo's index.
 ## Leave the observatory database in place and never follow redirected directories.
@@ -424,18 +326,6 @@ clear_shots! = |dir, out| {
 	}
 }
 
-compare : Str, Str -> [Before, Same, After]
-compare = |a, b| compare_bytes(a.to_utf8(), b.to_utf8())
-
-compare_bytes : List(U8), List(U8) -> [Before, Same, After]
-compare_bytes = |a, b|
-	match (a, b) {
-		([], []) => Same
-		([], _) => Before
-		(_, []) => After
-		([x, .. as xs], [y, .. as ys]) => if (x < y) Before else if (x > y) After else compare_bytes(xs, ys)
-	}
-
 # The destination consumes the rest of the setting, including commas.
 spec_capture : Str -> Bool
 spec_capture = |setting| {
@@ -454,12 +344,8 @@ spec_capture = |setting| {
 expect ["1", "summary", "summary,to=some,to=none", "signposts,to=./none"].all(spec_capture)
 expect ["", "0", "signposts,to=none", "to=none"].all(|setting| !spec_capture(setting))
 
-expect SpecRun.names(["b.scm", "a.scm", "notes.txt"]) == ["a.scm", "b.scm"]
-
 ## The built app gets the spec argument, and Roc forwards it to the app.
 expect [SpecRun.arguments([]), SpecRun.arguments(["src/main.roc"])] == [["--spec", "."], ["src/main.roc", "--spec", "."]]
-
-expect SpecRun.located("tests/specs/a.scm", { pos: { line: 3, column: 5 }, message: "expected one (button \"+\"), saw none" }) == "tests/specs/a.scm:3:5: expected one (button \"+\"), saw none"
 
 ## Recording the host's menu bar replaces the placeholder and keeps surrounding source.
 expect {
@@ -479,7 +365,7 @@ expect {
 	malformed = Spec.read_run("@1 obs\n|(menu-bar (menu \"Edit\" (item \"Copy\" :key \"win+c\")))\n@done\n")
 	match Spec.parse(source) {
 		Ok(parsed) => {
-			problems = Spec.judge(parsed, changed, Judged).problems.map(|problem| SpecRun.located("tests/specs/menu.scm", problem))
+			problems = Spec.judge(parsed, changed, Judged).problems.map(|problem| SpecFile.located("tests/specs/menu.scm", problem))
 			problems == ["tests/specs/menu.scm:2:3: at menu-bar/Edit entry 1: expected (item \"Copy\" :key \"cmd+c\"), saw (item \"Copy\" :key \"ctrl+c\")"]
 				and Spec.update(source, parsed, malformed, Judged) == source
 				and !Spec.judge(parsed, malformed, Judged).problems.is_empty()
@@ -495,7 +381,7 @@ expect {
 	malformed = Spec.read_run("@1 obs\n|subscriptions x\n@done\n")
 	match Spec.parse(source) {
 		Ok(parsed) => {
-			problems = |run| Spec.judge(parsed, run, Judged).problems.map(|problem| SpecRun.located("tests/specs/media.scm", problem))
+			problems = |run| Spec.judge(parsed, run, Judged).problems.map(|problem| SpecFile.located("tests/specs/media.scm", problem))
 			problems(passed) == []
 				and problems(failed) == ["tests/specs/media.scm:2:3: expected 2 media subscriptions for \"(inverted-colors: inverted)\", saw 1"]
 				and problems(malformed) == ["tests/specs/media.scm:2:3: the host did not report a valid media subscription count"]
@@ -611,12 +497,4 @@ expect {
 expect {
 	["(expand)", "(collapse (outline-row 0))", "(expand (outline-row))", "(expect-expanded (outline-row 1) 1)", "(expand (within (outline \"\") (outline-row 1)))"].all(|bad|
 		Spec.parse("(test \"bad\" (steps ${bad}))").is_err())
-}
-
-expect {
-	freeze = "complete\tok\tfails\tfreeze\tevent 7\t9\t\twhole turn\t200.0 ms\t16 ms\t12.5\tlayout\t9.0\t4 allocations, first a, b"
-	SpecRun.findings(["complete\tok${Str.repeat("\t", 12)}"]) == Ok([])
-		and SpecRun.findings([freeze]) == Ok([{ verdict: "fails", kind: "freeze", place: "event 7", turn_id: "9", measured: "whole turn", times: "12.5", text: "freeze at event 7: whole turn 200.0 ms of 16 ms, mostly layout (4 allocations)" }])
-		and [("freeze", "fails"), ("freeze", "accepted"), ("miss", "look"), ("work", "fails")].map(|(kind, verdict)| SpecRun.frozen([{ verdict, kind, place: "", turn_id: "", measured: "", times: "", text: "" }]).len()) == [1, 0, 0, 0]
-		and [["partial: 3 omitted\twhy${Str.repeat("\t", 12)}"], [freeze, "other"], []].all(|rows| SpecRun.findings(rows).is_err())
 }

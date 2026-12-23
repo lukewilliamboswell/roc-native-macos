@@ -492,7 +492,7 @@ run. A spec ends after its last step, through the same teardown as quitting.
 | `(expect-tab-order LOC …)` | the window's complete key-view loop contains the given controls, in order. Supply at least one locator
 | `(expect-media-subscriptions "QUERY" N)` | exactly `N` subscriptions to that declared query are active
 | `(expect-workers …)` | the worker pool's counts it names, such as `:answered 8`, are these
-| `(expect-handles :file N)` | the page and its workers hold this many open files and builders together
+| `(expect-handles :file N)` | the page and its workers hold this many open files and builders together. A file counts until nothing in the app holds it any more, so a small drop shows that the app lets go of its files
 | `(expect-dump (window …))` | exactly one document window is open and it matches this tree (xref:specs.adoc#dumps[Dumps])
 | `(expect-menu-bar (menu-bar …))` | the bar has these menus, items and shortcuts in order (xref:specs.adoc#menu-bar-dumps[Menu bars])
 | `(expect-tree LOC (kind …))` | the one node LOC finds is this tree, or the complete window dump when LOC names a window
@@ -739,7 +739,10 @@ as it reads any stored value and prepares that much data. Each size is at
 least double the one before. Four times apart shows growth well. A list
 doubles its room when it is full, so choose sizes that sit alike between two
 doublings, such as 8, 32 and 128. With 8, 24 and 72, the last size is just past
-a doubling, and work in proportion looks steeper than it is. The runs
+a doubling, and work in proportion looks steeper than it is. A list can also
+start with room for many items. More items then cost it no bytes until the room
+is full. When bytes read as growth, record larger sizes too. If each added item
+costs the same there, start with a size that fills the room. The runs
 are named `contacts@100`, `contacts@400` and `contacts@1600`, so do not end a
 spec's own filename with `@` and a number. A step gives that many files with
 `:times size`. `--update` leaves these specs as
@@ -875,9 +878,10 @@ using the virtual clock. Live timers and intervals report real wall time.
 A limit accepts a freeze in the spec's recording, or a cost that grows too
 fast, until its cause is fixed. `roc run macos test --observe` prints the
 freezes of each recording and fails a spec that has one without a limit. With
-the variable `CI` set it only prints them, because CI Macs are shared. It fails
-a spec whose cost grows too fast there as well. The recording keeps the limits,
-so `observe CAPTURE findings` and `observe CAPTURE growth` apply them too.
+the variable `CI` set, a freeze over its limit only prints until it is over
+twice that limit, because CI Macs are slower. A cost that grows too fast fails
+there as well. The recording keeps the limits, so `observe CAPTURE findings` and
+`observe CAPTURE growth` apply them too.
 
 `limits` comes once in a test, before `steps`:
 
@@ -899,32 +903,60 @@ so `observe CAPTURE findings` and `observe CAPTURE growth` apply them too.
   `:mount-or-window`, and `:main-thread` for the rest of the turn's tick. The
   ceiling is the most it may take, as a multiple of its
   xref:captures.adoc#time-targets[time target]. It must be over 10, where a
-  freeze starts. Leave room for a busy Mac. One turn can have several measures,
-  each with its ceiling.
+  freeze starts. Give the multiple that the turn takes, without room for a
+  slower Mac, because the judge allows twice the ceiling. One turn can have
+  several measures, each with its ceiling.
 | `:fix "OWNER/REPO#12"` | What will fix it: an issue, a Markdown file, or a
   section of one, such as `"BUGS.md#slow-rows"`. The cause and the reason to
   accept it belong there.
 |===
 
-A limit accepts only the measure it names, and none accepts a wait `outside the
-app`. A freeze over its ceiling still has the verdict `fails`.
-A limit that no turn needs any more is `unneeded`, so remove it. In a spec
-that runs at three sizes, only the recording of the largest has the limits, so
-the same freeze at a smaller size still fails.
-
-A limit can also accept a count that grows faster than an `expect-growth` step
-declares. Name the step by its number among the spec's growth steps, as
-`observe growth` prints it, and give each count the steepest growth it may have:
+No limit accepts an `input wait`. Make the spec small enough that the app looks at
+input again in time, and let the plan or the issue that fixes the cause say what
+the larger one showed. A count that grows faster than an
+`expect-growth` step declares belongs to that step. Its limit names the step by
+its number among the spec's growth steps, as `observe growth` prints it, and
+gives each count the steepest growth it may have:
 
 ----
 (limits
+  (event 4 :whole-turn 25 :fix "OWNER/REPO#12")
   (growth 2 :command-bytes 1.1 :allocations 1 :fix "OWNER/REPO#12"))
 ----
 
-It accepts only the counts it names: a counter that `expect-work` knows,
-`allocations`, `allocated-bytes` or `payload-bytes`. A count that grows faster
-than its ceiling still fails, and so does a limit for a count that no longer
-grows.
+A limit accepts only what it names. When the engine and the rest of a turn both
+freeze, each needs its own. A limit on growth takes a counter that `expect-work` knows,
+`allocations`, `allocated-bytes` or `payload-bytes`. A freeze over its ceiling
+still has the verdict `fails`, and so does a count that grows faster than its
+ceiling. A limit that nothing needs any more is `unneeded`, so remove it: the
+spec fails when its count no longer grows. A limit whose turn never ran fails
+the spec too. In a spec that runs at three sizes, only the recording of the
+largest has the limits, so the same freeze at a smaller size still fails.
+
+[#judge-a-recording]
+== Judge a recording
+
+`roc run macos test --observe` judges the recording of every spec that passed,
+and the spec fails when its recording does. `observe --judge CAPTURE SPEC`
+judges one again in the same way, and as many pairs of both as you name. Give a
+size of a spec as `list@1000.scm`. When you name all three, it judges how the
+counts grow too, and otherwise it says that it did not. The platform's own check gate uses this command.
+
+[cols="1,3",options="header"]
+|===
+| What fails | When
+
+| Time | A turn or a wait for input freezes, and no <<limits,limit>> accepts it.
+| Work | An update did more native work than what changed needs
+  (xref:captures.adoc#capture-findings[Budget findings]), or a count grows
+  faster than the spec says.
+| Worker jobs | They ended in other ways than <<expect-jobs,`expect-jobs`>>
+  says.
+| The app | It crashed, an `expect` in it failed, or it did not start or shut
+  down cleanly.
+| The recording | It is damaged or lost events, or the steps, the setup or the
+  limits of its spec have changed since.
+|===
 
 [#expect-jobs]
 == Worker jobs that end badly
@@ -937,9 +969,10 @@ before `steps`:
 ----
 
 The outcomes are `:lost-crash`, `:lost-memory`, `:failed`, `:timeout` and
-`:cancelled`. The recording keeps the counts in `spec_rules`, and the
-xref:conventions.adoc#the-check-gate[check gate] of the platform compares them
-with the jobs that ran.
+`:cancelled`. The recording keeps the counts in `spec_rules`, and
+<<judge-a-recording,its judge>> compares them with the jobs that ran, so run
+the spec with `--observe`. A job that crashed as expected does not count as a
+crash of the app.
 
 [#surfaces-and-audio]
 == Drawing surfaces and audio

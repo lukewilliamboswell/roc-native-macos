@@ -4,7 +4,7 @@ import Synchronization
 
 enum ObserveFamily: UInt8, CaseIterable, Sendable {
     case threads, ticks, turns, logs, transitions, allocTotals, arenaReleased, samples
-    case syncs, commands, effects, workerJobs, spans, surfaceFrames, audioClicks, allocations, specSteps, input, idleWork, specRules
+    case syncs, commands, effects, workerJobs, spans, surfaceFrames, audioClicks, allocations, specSteps, input, idleWork, specRules, mainThread, inputWaits, sizeRequests
 }
 
 enum ObserveWriterState: String, Sendable {
@@ -217,6 +217,8 @@ final class ObserveBuffer {
     private(set) var ending: ObserveWriterState?
     private(set) var stoppedSequence: Int64 = 0
     private(set) var sealed = false
+    /// Rows that found the buffer full. They go first into the next one.
+    private var late: [(family: ObserveFamily, payload: [UInt8])] = []
 
     init(capacity: Int, quitReserve: Int = 0) {
         precondition(quitReserve >= 0 && capacity - quitReserve >= ObserveBatch.headerSize)
@@ -231,7 +233,27 @@ final class ObserveBuffer {
         draining.deallocate()
     }
 
-    var hasBatch: Bool { used != 0 || gaps.contains { $0 != nil } }
+    var hasBatch: Bool { used != 0 || !late.isEmpty || gaps.contains { $0 != nil } }
+
+    /// Take a row without waiting for room and without losing it. Only for
+    /// rows that are few and small, since nothing bounds how many are kept.
+    func appendLater(_ family: ObserveFamily, _ payload: [UInt8]) {
+        guard ending == nil || ending == .complete, !sealed else { return }
+        late.append((family, payload))
+        placeLate()
+    }
+
+    private func placeLate() {
+        while let row = late.first, ObserveBatch.headerSize + row.payload.count <= capacity - quitReserve - used {
+            row.payload.withUnsafeBytes { put(row.family, $0) }
+            late.removeFirst()
+        }
+    }
+
+    private func loseLate() {
+        for row in late { drop(row.family, count: 1) }
+        late = []
+    }
 
     func append(_ family: ObserveFamily, _ payload: UnsafeRawBufferPointer, wait: Bool, finalTally: Bool = false) -> Append {
         if ending == .recorderFailed {
@@ -253,7 +275,11 @@ final class ObserveBuffer {
             Self.count(family, sequence, in: &gaps[index])
             return .dropped
         }
+        put(family, payload)
+        return .appended
+    }
 
+    private func put(_ family: ObserveFamily, _ payload: UnsafeRawBufferPointer) {
         sequence += 1
         let frame = active + used
         // Serialize to byte offsets since frames need not be aligned.
@@ -265,12 +291,11 @@ final class ObserveBuffer {
         if let bytes = payload.baseAddress, !payload.isEmpty {
             (frame + ObserveBatch.headerSize).copyMemory(from: bytes, byteCount: payload.count)
         }
-        used += length
+        used += ObserveBatch.headerSize + payload.count
         publishBacklog()
         peakBytes = max(peakBytes, used)
         activeCount += 1
         Self.count(family, sequence, in: &accepted[Int(family.rawValue)])
-        return .appended
     }
 
     func countWait() { waits += 1 }
@@ -321,6 +346,7 @@ final class ObserveBuffer {
         activeCount = 0
         Swift.swap(&accepted, &inFlight)
         for index in gaps.indices { gaps[index] = nil }
+        placeLate()
         return batch
     }
 
@@ -375,6 +401,7 @@ final class ObserveBuffer {
     }
 
     func outputLimit() {
+        loseLate()
         if ending == nil { stoppedSequence = sequence }
         if ending != .appCrashed && ending != .recorderFailed { ending = .outputLimit }
         // Rows accepted while the limiting transaction ran are now gaps.
@@ -392,6 +419,7 @@ final class ObserveBuffer {
     func fail() {
         if ending == nil { stoppedSequence = sequence }
         ending = .recorderFailed
+        loseLate()
         sealed = true
         // These assigned ranges never reached a successful COMMIT.
         // Save them separately from the (now closed) producer buffers so
@@ -472,6 +500,7 @@ package final class ObserveWriter: @unchecked Sendable {
     package let detailLane: ObserveDetailLane?
     package let gauges = ObserveGauges()
     let samples = ObserveSampleQueue()
+    let watch = MainThreadWatch()
     private let registry: ObserveThreadRegistry
     let lossless: Bool
     private var started = false
@@ -504,8 +533,9 @@ package final class ObserveWriter: @unchecked Sendable {
         self.registry = registry
         buffer = ObserveBuffer(capacity: capacity, quitReserve: quitReserve)
         let signal = self.signal
+        let watch = self.watch
         detailLane = detailCapacity.map { bytes in
-            ObserveDetailLane(capacity: bytes, lossless: lossless, wake: signal.notify)
+            ObserveDetailLane(capacity: bytes, lossless: lossless, watch: watch, wake: signal.notify)
         }
         let thread = Thread { [self] in
             let (final, error, limited) = autoreleasepool { run(makeSink) }
@@ -591,12 +621,20 @@ package final class ObserveWriter: @unchecked Sendable {
                 pthread_cond_signal(condition)
                 waiting += 1
                 let before = HostClock.now()
-                pthread_cond_wait(condition, mutex)
+                watch.waitForRecorder { pthread_cond_wait(condition, mutex) }
                 buffer.waitNanoseconds += Int64(HostClock.now() - before)
                 waiting -= 1
                 if waiting == 0, buffer.ending != nil { pthread_cond_broadcast(condition) }
             }
         }
+    }
+
+    /// Record a row that must neither wait for the writer nor be lost.
+    func recordLater(_ family: ObserveFamily, _ payload: [UInt8]) {
+        pthread_mutex_lock(mutex)
+        defer { pthread_mutex_unlock(mutex) }
+        buffer.appendLater(family, payload)
+        pthread_cond_signal(condition)
     }
 
     /// Distinguish a detector that heard no clicks from a disabled detector.

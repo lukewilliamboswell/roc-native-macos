@@ -42,12 +42,17 @@ struct SyncChanges {
 
     @MainActor
     mutating func addPath(to node: Node) {
-        guard paths.count < 8 else { return }
+        guard paths.count < 8, let path = Self.path(to: node) else { return }
+        if !paths.contains(path) { paths.append(path) }
+    }
+
+    @MainActor
+    static func path(to node: Node) -> String? {
         var names: [String] = []
         var cursor: Node? = node
         while let current = cursor {
             if let name = current.name {
-                guard Self.isElementName(name) else { return }
+                guard isElementName(name) else { return nil }
                 names.append(name)
             }
             cursor = current.parent
@@ -57,8 +62,7 @@ struct SyncChanges {
             if !path.isEmpty { path += "/" }
             path += name
         }
-        guard !path.isEmpty else { return }
-        if !paths.contains(path) { paths.append(path) }
+        return path.isEmpty ? nil : path
     }
 
     // Only element names from platform/Ui.roc can enter a capture.

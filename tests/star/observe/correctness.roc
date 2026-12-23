@@ -71,10 +71,10 @@ path_roundtrip : { capture : Str, other : Str } -> Bool
 path_roundtrip = |{ capture, other: compared }| {
 	args = Observe.sqlite_args({ capture, query_file: "compare.sql", reading: Compare({ other: compared }) })
 	match args {
-		["-batch", "-bail", "-readonly", "-header", "-column", "-cmd", attach, path, ".read compare.sql"] => {
+		["-batch", "-bail", "-readonly", "-header", "-column", "-cmd", attach, "-cmd", setup, path, ".read compare.sql"] => {
 			literal = attach.drop_prefix("ATTACH '").drop_suffix("' AS other")
 			parts = literal.split_on("''")
-			attach.starts_with("ATTACH '") and attach.ends_with("' AS other")
+			setup.starts_with(".read ") and setup.ends_with("targets.sql") and attach.starts_with("ATTACH '") and attach.ends_with("' AS other")
 				and parts.all(|part| !part.contains("'"))
 				and valid_path(compared, Str.join_with(parts, "'"))
 				and valid_path(capture, path)
@@ -93,7 +93,7 @@ valid_path = |original, actual|
 
 pack_matches : () -> Bool
 pack_matches = || {
-	names = Observe.queries.map(Observe.query_name).concat(["compare", "growth", "rises", "transition_at"])
+	names = Observe.queries.map(Observe.query_name).concat(["checks", "compare", "growth", "rises", "targets", "transition_at"])
 	entries = Queries.all
 	entries.len() == names.len()
 		and names.all(|name| entries.keep_if(|entry| entry.name == name and entry.filename == "${name}.sql" and !entry.sql.is_empty()).len() == 1)

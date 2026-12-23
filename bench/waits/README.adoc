@@ -16,7 +16,7 @@ threads back.
 
 [source,shell]
 ----
-blueprint run check -- --smoke bench
+blueprint run check -- --bench bench
 ----
 
 The `bench` stage records each spec and compares the recordings:

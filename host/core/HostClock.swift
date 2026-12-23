@@ -4,6 +4,10 @@ package enum HostClock {
     /// Monotonic nanoseconds since boot, excluding time spent asleep.
     package static func now() -> UInt64 { clock_gettime_nsec_np(CLOCK_UPTIME_RAW) }
 
+    /// Processor time the calling thread has used, in nanoseconds. It stands
+    /// still while the thread waits, sleeps or is queued for a processor.
+    package static func threadCPU() -> Int64 { Int64(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) }
+
     package static func elapsed(from start: UInt64, to end: UInt64) -> UInt64 {
         end >= start ? end - start : 0
     }

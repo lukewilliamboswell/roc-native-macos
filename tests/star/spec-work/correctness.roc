@@ -72,7 +72,7 @@ agrees = |{ counter, expected, actual }| {
 			run = Spec.read_run("@3 obs\n|native-work\n${rows}@done\n")
 			problems = Spec.judge(parsed, run, Judged).problems
 			normal = Spec.lower(parsed).split_on("\n")
-			capture = Spec.lower_observed(parsed, { file: "test.scm", out: "", metrics: Bool.False, failure_shot: NoFailureShot }).split_on("\n")
+			capture = Spec.lower_observed(parsed, { digest: "", file: "test.scm", out: "", metrics: Bool.False, failure_shot: NoFailureShot }).split_on("\n")
 			normal_steps = normal.keep_if(|row| row.starts_with("1\t") or row.starts_with("2\t") or row.starts_with("3\t"))
 			captured_steps = capture.keep_if(|row| row.starts_with("1\t") or row.starts_with("2\t") or row.starts_with("3\t"))
 			failed_bounds = [(count <= limit, "<="), (count == limit, "="), (count >= limit, ">=")]

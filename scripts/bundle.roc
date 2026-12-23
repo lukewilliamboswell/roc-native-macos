@@ -16,6 +16,7 @@ import src/Bundle
 import src/Release
 import src/Repo
 import src/Spec
+import src/SpecFile
 import src/SpecRun
 
 ## The `bundle` task: the platform bundle an app author's header names.
@@ -289,7 +290,7 @@ observed_specs! = |root, dir| {
 	}
 	specs_dir = "${app_dir}/tests/specs"
 	paths = Path.list!(Path.utf8(specs_dir)) ? |_| "could not list the starter specs"
-	specs = SpecRun.names(paths.keep_oks(Path.filename).map(Path.display))
+	specs = SpecFile.names(paths.keep_oks(Path.filename).map(Path.display))
 	for file in specs {
 		if !SpecRun.is_demo!("${specs_dir}/${file}") {
 			name = file.drop_suffix(".scm")

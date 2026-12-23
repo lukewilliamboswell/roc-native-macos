@@ -254,7 +254,7 @@ enum TokenFieldModelTests {
                 let window = f.host.primaryWindow, before = window.work
                 try f.type(text)
                 let work = WorkCounters.delta(from: before, to: window.work)
-                let found = WorkBudget.judge(work, changed: 1, views: window.work.liveViews, duration: 0, mount: false)
+                let found = WorkBudget.judge(work, changed: 1, views: window.work.liveViews, mount: false)
                 try check(found.isEmpty, "Typing \(text) in a popover gave \(found).")
                 passes += work.constraintPass
             }

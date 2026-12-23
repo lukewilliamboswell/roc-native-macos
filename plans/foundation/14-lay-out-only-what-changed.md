@@ -25,9 +25,9 @@ Mounts and changes in `bench/app` show it. Each of these scenarios froze the win
 | `form` | 16, 64 and 256 fields with labels | 525 |
 | `popover` | 16, 64 and 256 texts in a popover | 269 |
 
-Mounting `churn` is not a freeze at this size, but showing its rows again is. `breadth` and `form` took many seconds, and so did `timers` at 256 rows, so their benches now stop at half of that, where the turns still are at or near a freeze. Their `event` limits name this plan.
+Mounting `churn` is not a freeze at this size, but showing its rows again is. `breadth` and `form` took many seconds, so their benches now stop at half of that, where the turns still are at or near a freeze. Their `event` limits name this plan.
 
-One changed row also makes AppKit measure every view of the page again, at each size and not only the largest. `depth`, `images`, `sheet` and `timers` show that too, though none of them freezes for it. In `timers` all the timers but one fire together, and the turn of each measures the whole page, so that count follows the square of the rows. A `growth` limit for `:view-measure` names this plan in each of the eight scenarios.
+One changed row also makes AppKit measure every view of the page again, at each size and not only the largest. `depth`, `images`, `sheet` and `timers` show that too, though none of them freezes for it. In `timers` all the timers but one fire together, and the turn of each measures the whole page, so that count follows the square of the rows. At 256 timers these turns held input back until the last of them had run, far past the freeze time, which made the spec the slowest of the bench. The spec of that step, `timers-together`, runs at 16, 32 and 64 until this plan lands. A `growth` limit for `:view-measure` names this plan in each of the eight scenarios.
 
 ## The change
 
@@ -109,7 +109,7 @@ Nothing is cut off in silence.
 ## Performance
 
 - **What can grow:** the views of a page, how deep they are nested, the text in a label that wraps, and the frames of a resize. The cost of a change may depend on what moves, never on the views that stay.
-- **Sizes:** This change runs `breadth` at 64, 256 and 1,024, `churn` at 32, 128 and 512, and `form` and `timers` at 16, 64 and 256, and none of them needs a limit for a freeze.
+- **Sizes:** This change runs `breadth` at 64, 256 and 1,024, `churn` at 32, 128 and 512, `form` at 16, 64 and 256, and `timers-together` at 64, 128 and 256, and none of them needs a limit for a freeze.
 - **Record:** `breadth`, `churn`, `form`, `popover`, `depth`, `images`, `sheet` and `timers` in `bench/app` at their three sizes, and the `resize` scenario this plan adds. For ordinary use, the specs of Music and Contacts, which hold the most kinds of container, and Checksum's `files-32` and `files-1000`, whose drop draws 12 new list rows.
 - **Expected cost:** changing one text is `constant` in `view-measure`, `size-request`, `constraint-pass`, `arrange` and `allocations`. Mounting is `linear` in each, with at most two answers for a view in a pass. A page at rest measures nothing. No turn in these scenarios is a freeze at any size.
 - **Look for:** an answer forgotten that is still true, a question that goes further up than the first container whose size stays the same, a control that AppKit measures again with nothing changed, and a frame set to the value it had.
@@ -123,7 +123,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] When the timers of `timers` fire together, the views measured grow in proportion to the rows.
 - [ ] Mounting grows by at most the slope the bench allows, from 256 to 4,096 rows.
 - [ ] `churn` in `bench/app` runs at 32, 128 and 512 rows again. It was made smaller only because its middle size froze as well, in mounting and in changing one row.
-- [ ] No limit in `bench/app/tests/specs/` names this plan, whether for a `mount`, an `event` or a `growth` step.
+- [ ] No limit in `bench/app/tests/specs/` names this plan, whether for a `mount`, an `event` or a `growth` step. `timers-together` runs at 64, 128 and 256 rows, and when its timers fire, input waits less than its freeze time.
 - [ ] The drops in Checksum's `files-32` and `files-1000` do the same layout work, and drawing their 12 rows takes less than one frame. Today that layout asks for 1,500 sizes and is most of the turn.
 - [ ] No use of `NSStackView`, `NSGridView` or `Frames.swift` is left in the host.
 - [ ] No page, sheet or popover cuts content off without scrolling or a message.

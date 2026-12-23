@@ -22,7 +22,7 @@ and `macos.json`:
 | `dev --bundle [--config NAME] [METADATA FLAGS]` | build and start a native development app at `.macos/dev/<name>.app` on a Mac. Command-R rebuilds and relaunches it. Accepts the metadata flags from `run` and `--observe` (xref:develop.adoc#develop-inside-the-bundle[Develop inside the bundle]).
 | `test [--observe[=SETTINGS]] [NAME...]` | run the app's `expect` tests, then build the app for this Mac and run its specs. Use `--skip-expects` to run the specs alone or `--specs DIR` to pick a directory in place of `tests/specs/`. Use `--check` on any system to type-check the source, run the expects, check `macos.json` and the icon, and parse specs. See xref:test.adoc#run-app-tests[Run an app's tests].
 | `record SPEC [--format FORMAT] [--width N]` | build the app for this Mac and record a `(demo …)` spec with real waits. Use `--format gif` for a looping GIF (the default) or `--format png` for individual frames and `frames.txt`. The content width defaults to 800 pixels and accepts 16 through 3840. See xref:test.adoc#record-a-demo[Record a demo].
-| `observe CAPTURE [QUERY]` | Read a finished SQLite capture on any system using `sqlite3` from `PATH`. Also accepts `compare OTHER, growth MEDIUM LARGE, --seq SEQ` and `observe --list` (xref:captures.adoc#query-pack[The query pack])
+| `observe CAPTURE [QUERY]` | Read a finished SQLite capture on any system using `sqlite3` from `PATH`. Also accepts `compare OTHER`, `growth MEDIUM LARGE`, `--seq SEQ`, `observe --list`, and `observe --judge CAPTURE SPEC` to judge a spec's recording as `test --observe` does (xref:captures.adoc#query-pack[The query pack])
 | `star` | run the app's roc-star suites on Apple silicon Macs, Linux x64 or Windows x64. On Intel Macs, run `roc check` and `roc test` on both suite files. See xref:test.adoc#fuzz-the-logic[Check the logic with roc-star].
 | `package` | Build, sign and zip the app as `dist/<name>-<version>.zip` on any system. `--sign` and `--notarize` sign it with a Developer ID, and `--target` packages one Mac's build as `dist/<name>-<version>-<target>.zip` (see xref:ship.adoc#ship-your-app[Ship your app])
 | `ci package, ci release` | what the release workflow runs: package the app as the secrets allow, and attach the zip to the pushed tag's GitHub release (see xref:ship.adoc#automate[Let GitHub release it])
@@ -336,8 +336,9 @@ as one argument if a destination contains spaces.
   With `to=none`, it leaves any earlier capture in place and prints no path.
   The name is the filename without `.scm`. It accepts `--metrics` alongside
   `--observe` and exits with an error if the recording cannot complete.
-  A spec fails when its recording has a freeze that no
-  xref:specs.adoc#limits[limit] accepts, unless `CI` is set.
+  A spec also fails when its recording does, as
+  xref:specs.adoc#judge-a-recording[Judge a recording] says. `test` therefore
+  always adds `lossless` and `sentry` to the settings of a run that keeps a file.
   Use `--check` and `--update` in separate invocations. With no `--observe`,
   `test` clears
   `ROC_HOST_OBSERVE` before starting the app.

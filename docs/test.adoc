@@ -158,7 +158,8 @@ before starting another. If an interrupted run leaves an empty
 `.observe.lock` directory beside the database, remove that directory
 only after the tool and its app have both stopped. The directories under
 `.macos` used for captures must be real directories.
-Use `--observe=lossless` to wait for the recorder when its buffer fills.
+`test` always records with `lossless` and `sentry`, and the spec fails when its
+recording does. See xref:specs.adoc#judge-a-recording[Judge a recording].
 You can combine recording with `--metrics`. An incomplete recording fails
 the spec in either mode.
 See xref:observatory.adoc#check-a-capture[Check that a capture is complete]

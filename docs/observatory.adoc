@@ -140,8 +140,8 @@ event, and `mostly` says where its time went:
   show a long list with a windowed one.
 * `AppKit and system` is time between the app's own work.
 
-An empty report is a good result. A `miss` just over its target can come
-from a busy Mac, so record it again before you change the app. The
+An empty report is a good result. What other programs took from the processor
+is not counted, so you can record while the Mac is busy. The
 xref:captures.adoc#time-targets[time targets] explain each limit.
 
 To check that a change helped, or that it did not make something else
@@ -378,13 +378,12 @@ allocations or views created, that grew by more than a tenth. Counts hardly
 vary between runs, so look for the cause in your change. Allocations depend on
 the build profile, so build both versions with the same one. `new miss` and
 `slower` are times, and `still slow` is a turn that took over twice its target
-before and still does. `other order` means that the app's requests were answered
-in another order, so all the answers are compared as one group. The
-jobs of each worker task are compared too, unless another number of them ran.
+before and still does. An answer to an effect is compared with the answer to
+the same request, and `other order` means that answers arrived in another one.
+The jobs of each worker task are compared too, unless another number of them ran.
 `other counters` names each kind of native work that one recording has and the
 other does not, because another version of the platform made it. That work is
-not compared. A recording from an older version does not say what it counts, so
-work that it has no row for is `not known`.
+not compared.
 
 A row whose `verdict` is `fails` needs its cause found, unless you meant the
 count to rise. `known` is a turn that was as slow before. `findings` judges a

@@ -10,6 +10,7 @@ enum FrameRecordsTests {
         Case("FrameRecordsTests.forcedCompletion") { try forcedCompletion() },
         Case("FrameRecordsTests.timestamps") { try timestamps() },
         Case("FrameRecordsTests.pendingSurfaces") { try pendingSurfaces() },
+        Case("FrameRecordsTests.aFinishedCaptureIsOneFile") { try aFinishedCaptureIsOneFile() },
     ]
 
     private static func arrivalOrder() throws {
@@ -68,6 +69,23 @@ enum FrameRecordsTests {
             try check(FrameRecords.gpuDuration(start: start, end: end) == nil,
                       "An unavailable GPU duration must be NULL.")
         }
+    }
+
+    /// The capture alone, without the log beside it, opens to read.
+    private static func aFinishedCaptureIsOneFile() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let session = try Observe(options: .init(lossless: true, destination: folder.appendingPathComponent("made.db").path),
+                                  onFailure: { print($0) }, onLimit: {})
+        session.stop()
+        let copy = folder.appendingPathComponent("copy.db").path
+        try FileManager.default.copyItem(atPath: session.output.path, toPath: copy)
+        let db = try SqliteLibrary(path: copy, flags: SqliteLibrary.reader)
+        let state = try db.prepare("SELECT value FROM metadata WHERE key = 'final_state'")
+        try check(try state.step() && state.text(0) == "complete", "The copy is not a finished capture.")
+        let mode = try db.prepare("PRAGMA journal_mode")
+        try check(try mode.step() && mode.text(0) == "delete", "The finished capture still needs its log.")
     }
 
     private static func pendingSurfaces() throws {

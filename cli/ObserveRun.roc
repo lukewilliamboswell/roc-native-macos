@@ -1,10 +1,14 @@
 import cli.Cmd
+import cli.Env
 import cli.OsStr
 import cli.Path
 import cli.Random
 import cli.Stdout
+import Command
+import Judge
 import Observe
 import Queries
+import SpecFile
 import SpecRun
 
 ## Materialize the standard SQL files and read a capture with sqlite3.
@@ -13,6 +17,7 @@ ObserveRun := [].{
 	run! = |invocation|
 		match invocation {
 			ListOnly => Stdout.line!(query_list).map_err(|err| QueryFailed({ query: "--list", exit_code: 1, stderr: Str.inspect(err) }))
+			Judge(pairs) => ObserveRun.judge_all!(pairs)
 			Inspect({ capture, reading }) => {
 				primary = check_file!(capture, CaptureNotFound(capture))?
 				captures = match reading {
@@ -31,29 +36,65 @@ ObserveRun := [].{
 			}
 		}
 
-	## What a spec's recording says that `test --observe` should tell, one
-	## line each: the freezes, what the spec's limits accept, and the limits
-	## that can go. `froze` is whether a freeze has no limit. A recording that
-	## lost events says that it was not judged.
-	findings! : Str => Try({ froze : Bool, lines : List(Str) }, Observe.Error)
-	findings! = |capture| {
+	## Judge a spec's recording. A recording that cannot be read is a problem
+	## of its spec, and the others are still judged.
+	judge! : { capture : Str, spec : Str, finished : Bool } => Try(Judge.Judgement, Observe.Error)
+	judge! = |{ capture, spec, finished }| {
 		write_queries!([check_file!(capture, CaptureNotFound(capture))?])?
 		verify_capture!(capture, One(Findings))?
-		args = ["-batch", "-bail", "-readonly", "-noheader", "-tabs", Observe.file_arg(capture), ".read ${Observe.queries_dir}/findings.sql"]
-		output = run_sqlite!(Cmd.new("sqlite3").args(args.map(OsStr.from_str)), "findings")?
-		rows = Str.from_utf8_lossy(output.stdout_bytes).drop_suffix("\n").split_on("\n")
-		Ok(
-			match SpecRun.findings(rows) {
-				Ok(found) => {
-					froze: !SpecRun.frozen(found).is_empty(),
-					lines: found.keep_if(|item| item.verdict != "look").map(|item| "${item.verdict}: ${item.text}"),
-				}
-				Err(problem) => { froze: Bool.False, lines: ["Its times were not judged, because ${problem}."] }
-			},
-		)
+		loaded = SpecRun.load!(spec) ? |_| MissingSpec(capture)
+		parsed = loaded.parsed ? |problem| BadSpec(SpecFile.located(spec, problem))
+		digest = "SELECT measure FROM spec_rules WHERE rule='digest';"
+		read! = |last| {
+			args = ["-batch", "-bail", "-readonly", "-noheader", "-tabs"].concat(Observe.targets_args).concat([Observe.file_arg(capture), last])
+			output = run_sqlite!(Cmd.new("sqlite3").args(args.map(OsStr.from_str)), "findings")?
+			text = Str.from_utf8_lossy(output.stdout_bytes).drop_suffix("\n")
+			Ok(if (text.is_empty()) [] else text.split_on("\n"))
+		}
+		recorded = Str.join_with(read!(digest)?, " ")
+		checks = read!(".read ${Observe.queries_dir}/checks.sql")?
+		rows = read!(".read ${Observe.queries_dir}/findings.sql")?
+		shared = !(Env.var_str!(OsStr.from_str("CI")) ?? "").is_empty()
+		Ok(Judge.judge(rows, { spec: SpecFile.digest(parsed), recorded, checks, shared, finished }))
 	}
 
-	## Judge a spec's recordings at its three sizes, for `test --observe`.
+	## Judge each recording. The three of a spec that has sizes are also judged
+	## together, and what grew too fast fails the largest.
+	judge_all! : List({ capture : Str, spec : Str }) => Try({}, Observe.Error)
+	judge_all! = |pairs| {
+		sized = Observe.sizes(pairs)
+		unsized = Observe.unsized(pairs)
+		var $failed = 0.U64
+		for { capture, spec } in pairs {
+			alone = match ObserveRun.judge!({ capture, spec, finished: Bool.True }) {
+				Ok(found) => found
+				Err(SqliteMissing) => return Err(SqliteMissing)
+				Err(QueryFilesFailed(why)) => return Err(QueryFilesFailed(why))
+				Err(problem) => { findings: [], problems: [Command.explain_observe(problem)], unsure: Bool.False }
+			}
+			grown = match sized.find_first(|{ large, .. }| large == capture) {
+				Ok({ file, small, medium, large }) => match ObserveRun.growth!(file, { small, medium, large }) {
+					Ok(found) => found
+					Err(problem) => [Command.explain_observe(problem)]
+				}
+				Err(_) => []
+			}
+			judged = if (grown.is_empty()) alone else { ..alone, problems: alone.problems.concat(grown), unsure: Bool.False }
+			if !judged.problems.is_empty() {
+				$failed = $failed + 1
+			}
+			skipped = match unsized.find_first(|item| item.capture == capture) {
+				Ok({ count, .. }) => ["${capture}\tskipped\tIts growth was not judged, because ${count.to_str()} of its spec's three sizes ${if (count == 1) "is" else "are"} here."]
+				Err(_) => []
+			}
+			for line in skipped.concat(Judge.lines(capture, judged)) {
+				Stdout.line!(line) ? |err| QueryFailed({ query: "findings", exit_code: 1, stderr: Str.inspect(err) })
+			}
+		}
+		if ($failed == 0) Ok({}) else Err(JudgedToFail($failed))
+	}
+
+	## Judge a spec's recordings at its three sizes.
 	growth! : Str, { small : Str, medium : Str, large : Str } => Try(List(Str), Observe.Error)
 	growth! = |spec, { small, medium, large }| {
 		reading = Growth({ medium, large })
@@ -61,7 +102,7 @@ ObserveRun := [].{
 		verify_capture!(small, reading)?
 		args = ["-batch", "-bail", "-readonly", "-noheader", "-tabs"].concat(Observe.setup_args(reading)).concat([Observe.file_arg(small), ".read ${Observe.queries_dir}/growth.sql"])
 		output = run_sqlite!(Cmd.new("sqlite3").args(args.map(OsStr.from_str)), "growth")?
-		Ok(Str.from_utf8_lossy(output.stdout_bytes).split_on("\n").drop_if(Str.is_empty).keep_oks(|row| SpecRun.growth_problem(spec, row)))
+		Ok(Str.from_utf8_lossy(output.stdout_bytes).split_on("\n").drop_if(Str.is_empty).keep_oks(|row| SpecFile.growth_problem(spec, row)))
 	}
 }
 
@@ -85,6 +126,8 @@ query_list =
 	\\compare OTHER  How did timings and work change between captures?
 	\\growth MEDIUM LARGE
 	\\               Which steps cost more than their size allows, over three sizes?
+	\\--judge CAPTURE SPEC
+	\\               Is a spec's recording whole, and does all in it pass?
 	\\--seq SEQ      What were the ten transitions before this sequence?
 
 check_file! : Str, Observe.Error => Try(Path.Path, Observe.Error)
@@ -133,7 +176,7 @@ publish_query! = |temp, path, sql| {
 	Path.rename!(temp, path)
 }
 
-capture_schema = "9"
+capture_schema = "10"
 
 ## Check both schema versions before presenting any report. Missing metadata
 ## and unreadable databases produce sqlite3's own error.
@@ -158,7 +201,8 @@ verify_capture! = |capture, reading| {
 		}
 	}
 	if versions != expected {
-		return Err(QueryFailed({ query: "schema_version", exit_code: 1, stderr: "Expected capture schema ${capture_schema}, found ${Str.join_with(versions.split_on("\n"), ", ")}" }))
+		found = versions.split_on("\n").find_first(|version| version != capture_schema) ?? "missing"
+		return Err(OtherSchema({ found, wanted: capture_schema }))
 	}
 	Ok({})
 }

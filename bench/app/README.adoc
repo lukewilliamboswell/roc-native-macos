@@ -8,7 +8,7 @@ and link:../../docs/specs.adoc#growth[Growth] for the spec steps.
 
 [source,shell]
 ----
-blueprint run check -- --smoke bench
+blueprint run check -- --bench bench
 ----
 
 To work on one scenario, run its spec from this directory.
@@ -87,10 +87,17 @@ that will remove it.
   changing that many is a freeze in the engine. The change that makes a new view
   cheap (`plans/foundation/15-cost-of-a-new-view.md`) takes it back to 100, 400
   and 1,600.
-* `breadth` stops at 512 texts, `churn` at 192 rows, and `form` and `timers` at
-  128 for now, because a larger page takes many seconds. The change that lays
-  out only what moved (`plans/foundation/14-lay-out-only-what-changed.md`)
-  raises them.
+* `breadth` stops at 512 texts, `churn` at 192 rows, and `form` at 128 for now,
+  because a larger page takes many seconds. The change that lays out only what
+  moved (`plans/foundation/14-lay-out-only-what-changed.md`) raises them.
+* `timers` starts at 64. Two of the lists that `Toggle` fills start with room for
+  2,560 bytes. One outgrows it between 16 and 20 rows and the other between 40
+  and 64, so from fewer rows a doubling comes at one size and not at another.
+* `timers-together` runs at 16, 32 and 64 for now. When more intervals are due
+  together, their turns keep input waiting past a freeze, which no limit
+  accepts. The change that lays out only what moved makes each turn cheap, and
+  `plans/workers/15-deliver-answers-in-batches.md` lets input in between. Then
+  it can run at the sizes of `timers`.
 * `windows` stops at 48 windows. More is rare in an app, and AppKit then spends
   most of the turn ordering them, once for each window
   (`plans/foundation/18-order-windows-as-a-group.md`). It uses 3, 12 and 48,
@@ -105,8 +112,8 @@ that will remove it.
   the lists behind a menu double their capacity. Below 16 items they keep their
   smallest one, so 12, 48 and 192 read as growth in `Toggle`, although the
   bytes for each added item level off.
-* `form` and `timers` start at 8, because the storage behind a page has a
-  smallest size and does not grow below that.
+* `form` starts at 8, because the storage behind a page has a smallest size and
+  does not grow below that.
 
 == Add a scenario
 

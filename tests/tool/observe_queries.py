@@ -11,6 +11,8 @@ def reports(db, name, limits=None):
     if limits is not None:
         db.execute("DELETE FROM spec_rules")
         db.executemany("INSERT INTO spec_rules (rule, place, measure, most, fix) VALUES ('limit', ?, ?, ?, 'a.md')", limits)
+    if name in ("findings", "rises"):
+        db.executescript("DROP TABLE IF EXISTS temp.targets; DROP TABLE IF EXISTS temp.rooms;" + Path("observatory/queries/targets.sql").read_text(encoding="utf-8"))
     source = Path(f"observatory/queries/{name}.sql").read_text(encoding="utf-8")
     statement = ""
     result = []
@@ -399,18 +401,18 @@ def check_run_loop(capture):
                 other.execute("UPDATE ticks SET suspended_ns = 0 WHERE id = 7")
                 other.commit()
             db.execute("ATTACH DATABASE ? AS other", (str(comparison),))
-            _, totals, _ = reports(db, "compare")
+            _, totals, *_ = reports(db, "compare")
             busy = next(r for r in totals if r["stat"] == "busy_ms")
             assert (busy["a"], busy["b"]) == (22, 42), busy
 
             for schema in ("main", "other"):
                 db.execute(f"DELETE FROM {schema}.ticks WHERE kind <> 'poll'")
-            _, totals, _ = reports(db, "compare")
+            _, totals, *_ = reports(db, "compare")
             busy = next(r for r in totals if r["stat"] == "busy_ms")
             assert (busy["a"], busy["b"], busy["change"]) == (0, 0, 0), busy
 
             db.execute("DELETE FROM other.ticks")
-            _, totals, _ = reports(db, "compare")
+            _, totals, *_ = reports(db, "compare")
             busy = next(r for r in totals if r["stat"] == "busy_ms")
             assert (busy["a"], busy["b"], busy["change"]) == (0, None, None), busy
             db.commit()
@@ -469,8 +471,8 @@ def controlled_capture(capture, path, duration, allocation_status):
         capture.backup(db)
         # Simulate a pair of earlier captures without paint instrumentation.
         db.execute("DELETE FROM measurement_status WHERE family = 'paint'")
-        db.execute("UPDATE ticks SET end_ns = start_ns + ?", (duration,))
-        db.execute("UPDATE turns SET end_ns = start_ns + ?, alloc_bytes = 512, alloc_calls = 4", (duration,))
+        db.execute("UPDATE ticks SET end_ns = start_ns + ?1, cpu_ns = ?1", (duration,))
+        db.execute("UPDATE turns SET end_ns = start_ns + ?1, cpu_ns = ?1, engine_cpu_ns = MIN(engine_ns, ?1), alloc_bytes = 512, alloc_calls = 4", (duration,))
         db.execute(
             "UPDATE measurement_status SET status = ?, reason = '' WHERE family = 'alloc_totals'",
             (allocation_status,),
@@ -502,7 +504,7 @@ def check_sync_omissions(before, after):
     with closing(sqlite3.connect(before)) as db:
         db.row_factory = sqlite3.Row
         db.execute("ATTACH DATABASE ? AS other", (str(after),))
-        _, totals, _ = reports(db, "compare")
+        _, totals, *_ = reports(db, "compare")
         total = {row["stat"]: row for row in totals}
         for name, omitted in (("syncs", 4), ("sync_work", 6), ("sync_work_per_sync", 9), ("turns_per_s", 18)):
             row = total[name]
@@ -517,12 +519,12 @@ def first_event(db):
 
 
 def set_turn(db, turn, milliseconds, engine=0, schema="main"):
-    """Give the turn its time and its tick no other work."""
+    """Give the turn its work and its tick no other."""
     end = turn["start_ns"] + round(milliseconds * MS)
-    db.execute(f"UPDATE {schema}.turns SET end_ns=?, engine_ns=? WHERE id=?", (end, round(engine * MS), turn["id"]))
+    db.execute(f"UPDATE {schema}.turns SET end_ns=?, engine_ns=?, cpu_ns=?, engine_cpu_ns=? WHERE id=?", (end, round(engine * MS), round(milliseconds * MS), round(engine * MS), turn["id"]))
     db.execute(
-        f"UPDATE {schema}.ticks SET start_ns=?, end_ns=?, suspended_ns=0, turns=1 WHERE id=?",
-        (turn["start_ns"], end, turn["tick_id"]),
+        f"UPDATE {schema}.ticks SET start_ns=?, end_ns=?, cpu_ns=?, suspended_ns=0, suspended_cpu_ns=0, turns=1 WHERE id=?",
+        (turn["start_ns"], end, round(milliseconds * MS), turn["tick_id"]),
     )
 
 
@@ -554,15 +556,63 @@ def check_findings(capture, directory):
 
         limit = [("event 1", "whole-turn", 20)]
         assert found(300, limits=limit) == [("accepted", "freeze", "whole turn")]
-        assert found(321, limits=limit) == [("fails", "freeze", "whole turn")], "a limit has a ceiling"
+        assert found(640, limits=limit) == [("accepted", "freeze", "whole turn")], "a ceiling leaves room for a slower core"
+        assert found(641, limits=limit) == [("over", "freeze", "whole turn")]
+        assert found(1281, limits=limit) == [("fails", "freeze", "whole turn")], "twice the ceiling fails anywhere"
         assert found(100, limits=limit) == [("look", "miss", "whole turn")], "a near freeze still needs its limit"
         assert found(70, limits=limit)[-1] == ("unneeded", "limit", "whole turn")
         assert found(300, limits=[("event 11", "whole-turn", 20)])[0] == ("fails", "freeze", "whole turn")
+        found(6, limits=[("event 11", "whole-turn", 20)])
+        assert [(r["verdict"], r["finding"]) for r in reports(db, "findings")[0] if r["place"] == "event 11"] == [("fails", "limit")]
+
+        # A turn that took a second, of which the thread worked 20 ms.
+        def waited(working=0, waiting=0, recorder=0, unseen=0, engine=None, limits=()):
+            found(1000)
+            db.execute("UPDATE turns SET cpu_ns=? WHERE id=?", (20 * MS, turn["id"]))
+            db.execute("UPDATE ticks SET cpu_ns=? WHERE id=?", (20 * MS, turn["tick_id"]))
+            db.execute("DELETE FROM main_thread")
+            if engine:
+                took, held = engine
+                db.execute("UPDATE turns SET engine_ns=?, engine_cpu_ns=? WHERE id=?", (took * MS, 20 * MS, turn["id"]))
+            for number, id in enumerate((turn["id"], 0), 1):
+                db.execute("INSERT INTO main_thread VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)", (
+                    number, turn["start_ns"], turn["start_ns"] + 1000 * MS, turn["tick_id"], id, "event" if id else "",
+                    working * MS, waiting * MS, held * MS if engine else 0, recorder * MS, unseen * MS))
+            (rows,) = reports(db, "findings", limits)
+            return [(row["verdict"], row["finding"]) for row in rows if row["place"] == "event 1" or row["measured"] == "main thread"]
+
+        assert waited(working=1000) == [("look", "miss")], "time in which another program ran is no work of the app"
+        assert waited(working=20, waiting=980) == [("fails", "freeze")]
+        assert waited(working=20, waiting=980, limits=[("event 1", "whole-turn", 40)]) == [("accepted", "freeze")]
+        assert waited(working=700, recorder=300) == [("look", "miss")], "a wait for the recorder is not the app's"
+        assert waited(working=700, unseen=300) == [("unsure", "freeze")]
+        assert waited(working=700, waiting=200, unseen=100) == [("fails", "freeze")], "what was seen is enough"
+        assert waited(working=900, unseen=100) == [("look", "miss")], "what was not seen is too little"
+
+        # The engine worked for 20 ms, and the layout after it waited for 90.
+        def measured(**seen):
+            waited(**seen)
+            return [(r["verdict"], r["measured"]) for r in reports(db, "findings")[0] if r["place"] == "event 1" and r["finding"] != "limit"]
+
+        assert measured(working=910, waiting=90, engine=(110, 0)) == [("look", "whole turn")], "layout waited, and another program held up the engine"
+        assert measured(working=910, waiting=90, engine=(110, 90)) == [("fails", "engine and Roc")], "the engine waited"
+        assert measured(working=880, waiting=30, unseen=90, engine=(110, 0)) == [("unsure", "engine and Roc")], "what was not seen can be the engine's"
+        assert measured(working=840, waiting=30, unseen=130, engine=(60, 0)) == [("unsure", "whole turn")], "a short engine does not hide a turn that may be a freeze"
+
+        # A turn that never ended has no row of its own.
+        db.execute("UPDATE metadata SET value='app_crashed' WHERE key='final_state'")
+        db.execute("UPDATE main_thread SET turn_id=99999999, start_ns=9e15, end_ns=9e15+1000000000")
+        count = db.execute("SELECT COUNT(*) FROM turns WHERE kind='event'").fetchone()[0]
+        (rows,) = reports(db, "findings", ())
+        assert [r["place"] for r in rows if r["finding"] == "stopped"] == [f"event {count + 1}"], rows
+        db.execute("UPDATE metadata SET value='complete' WHERE key='final_state'")
+        db.execute("DELETE FROM main_thread")
+        assert not [r for r in reports(db, "findings")[0] if r["finding"] == "stopped"]
 
         # The rest of a turn's tick is judged on its own, and its limit covers it.
         def rest(limits=()):
             set_turn(db, turn, 6)
-            db.execute("UPDATE ticks SET end_ns=start_ns+? WHERE id=?", (1100 * MS, turn["tick_id"]))
+            db.execute("UPDATE ticks SET end_ns=start_ns+?1, cpu_ns=?1 WHERE id=?2", (1100 * MS, turn["tick_id"]))
             (rows,) = reports(db, "findings", limits)
             return [(row["verdict"], row["finding"], row["turn_id"]) for row in rows if row["measured"] == "main thread"]
 
@@ -572,24 +622,122 @@ def check_findings(capture, directory):
         assert rest(tick) == [("accepted", "freeze", turn["id"])]
         set_turn(db, turn, 6)
         assert found(300, 280, tick)[0] == ("fails", "freeze", "engine and Roc"), "a tick's limit accepts no freeze of a turn"
-        assert found(300, 280, limit)[0] == ("fails", "freeze", "engine and Roc")
+        assert found(300, 280, limit) == [("fails", "freeze", "engine and Roc"), ("unneeded", "limit", "whole turn")]
+        # A freeze in the engine and another after it need a limit each.
+        engine = [("event 1", "engine-and-roc", 50)]
+        assert found(750, 450) == [("fails", "freeze", "engine and Roc"), ("fails", "freeze", "whole turn")]
+        assert found(750, 450, limit) == [("fails", "freeze", "engine and Roc"), ("accepted", "freeze", "whole turn")], "a limit on the turn accepts no freeze of its engine"
+        assert found(750, 450, engine) == [("fails", "freeze", "whole turn"), ("accepted", "freeze", "engine and Roc")]
+        assert found(750, 450, limit + engine) == [("accepted", "freeze", "engine and Roc"), ("accepted", "freeze", "whole turn")]
+        assert found(610, 450, engine) == [("accepted", "freeze", "engine and Roc")], "what is left of the turn is no freeze"
+        assert [r["value"] for r in reports(db, "findings")[0] if r["measured"] == "main thread"] == [], "a turn with two rows is taken off its tick once"
         set_turn(db, turn, 6)
 
+        # Five slow turns in a row freeze the app, though each is only a miss.
+        def row_of_turns(count, milliseconds):
+            db.execute("DELETE FROM turns WHERE id >= 7000000")
+            set_turn(db, turn, milliseconds)
+            columns = [row[1] for row in db.execute("PRAGMA table_info(turns)")]
+            for number in range(1, count):
+                changed = {"id": f"{7000000 + number}", "start_ns": f"start_ns+{number}", "end_ns": f"end_ns+{number}"}
+                db.execute(f"INSERT INTO turns ({', '.join(columns)}) SELECT {', '.join(changed.get(c, c) for c in columns)} FROM turns WHERE id=?", (turn["id"],))
+            took = count * milliseconds * MS
+            db.execute("UPDATE ticks SET end_ns=start_ns+?1, cpu_ns=?1, turns=?2 WHERE id=?3", (took, count, turn["tick_id"]))
+            return [(r["verdict"], r["value"]) for r in reports(db, "findings")[0] if r["measured"] == "main thread"]
+
+        assert row_of_turns(8, 150) == [("fails", "1200.0 ms")]
+        assert row_of_turns(6, 150) == [], "each of these is listed on its own"
+        row_of_turns(1, 6)
+
+        # Sixty turns of 20 ms, each too short to be seen, in one tick that was.
+        def seen_tick(working=0, waiting=0, unseen=0, ran=600):
+            row_of_turns(60, 20)
+            db.execute("UPDATE turns SET cpu_ns=? WHERE tick_id=?", (ran * MS // 60, turn["tick_id"]))
+            db.execute("UPDATE ticks SET cpu_ns=? WHERE id=?", (ran * MS, turn["tick_id"]))
+            db.execute("DELETE FROM main_thread")
+            db.execute("INSERT INTO main_thread VALUES (1, ?, ?, 0, ?, 0, '', ?, ?, 0, 0, ?)",
+                       (turn["start_ns"], turn["start_ns"] + 1200 * MS, turn["tick_id"], working * MS, waiting * MS, unseen * MS))
+            (rows,) = reports(db, "findings", ())
+            return [r["verdict"] for r in rows if r["measured"] == "main thread"]
+
+        assert seen_tick(working=1200) == ["look"], "another program ran for half of it"
+        assert seen_tick(working=600, waiting=600) == ["fails"]
+        assert seen_tick(working=600, unseen=600) == ["unsure"]
+        db.execute("DELETE FROM main_thread")
+        row_of_turns(1, 6)
+
         poll = db.execute("SELECT id, start_ns, end_ns FROM ticks WHERE kind='poll' ORDER BY start_ns DESC LIMIT 1").fetchone()
-        db.execute("UPDATE ticks SET end_ns=start_ns+? WHERE id=?", (1100 * MS, poll["id"]))
-        (rows,) = reports(db, "findings")
-        assert [(r["verdict"], r["finding"]) for r in rows if r["measured"] == "outside the app"] == [("fails", "freeze")], rows
-        every = [(place, count, 1000)
-                 for place in {row["place"].removeprefix("run loop after ") for row in rows if row["place"]}
-                 for count in ("engine-and-roc", "whole-turn", "mount-or-window", "main-thread", "outside-the-app")]
-        (rows,) = reports(db, "findings", every)
-        assert [r["verdict"] for r in rows if r["measured"] == "outside the app" and r["finding"] == "freeze"] == ["fails"], "no limit accepts a wait outside the app"
-        db.execute("UPDATE ticks SET end_ns=? WHERE id=?", (poll["end_ns"], poll["id"]))
+        columns = [row[1] for row in db.execute("PRAGMA table_info(ticks)")]
+        turns = [row[1] for row in db.execute("PRAGMA table_info(turns)")]
+        late = 7 * 10**15
+
+        # Input waits while short ticks follow each other. waits cuts the same
+        # work into that many waits, with a look at input between them.
+        def waited_for(count, milliseconds=3, waits=1, kind="effect-answer", app=1.0, ran=1.0, seen=0.0, limits=()):
+            db.execute("DELETE FROM ticks WHERE id >= 7000000")
+            db.execute("DELETE FROM turns WHERE id >= 7000000")
+            db.execute("DELETE FROM input_waits")
+            db.execute("DELETE FROM main_thread")
+            each, work = milliseconds * MS, round(milliseconds * MS * app)
+            for number in range(count):
+                start = late + number * each
+                tick = {"id": 7000000 + number, "start_ns": start, "end_ns": start + work, "cpu_ns": round(work * ran), "suspended_ns": 0,
+                        "suspended_cpu_ns": 0, "turns": 1, "kind": "'deliver'", "run_loop_id": 0}
+                run = {"id": 7000000 + number, "tick_id": 7000000 + number, "start_ns": start, "end_ns": start + work, "cpu_ns": round(work * ran), "engine_ns": 0,
+                       "engine_cpu_ns": 0, "kind": f"'{kind}'"}
+                db.execute(f"INSERT INTO ticks ({', '.join(columns)}) SELECT {', '.join(str(tick.get(c, c)) for c in columns)} FROM ticks WHERE id=?", (turn["tick_id"],))
+                db.execute(f"INSERT INTO turns ({', '.join(turns)}) SELECT {', '.join(str(run.get(c, c)) for c in turns)} FROM turns WHERE id=?", (turn["id"],))
+            total = count * each // waits
+            for number in range(waits):
+                start = late + number * total
+                db.execute("INSERT INTO input_waits VALUES (?, ?, ?, ?)", (number + 1, start, start + total, round(total * ran)))
+                db.execute("INSERT INTO main_thread VALUES (?, ?, ?, ?, 0, 0, '', ?, ?, 0, 0, 0)",
+                           (number + 1, start, start + total, start, round(total * (1 - seen)), round(total * seen)))
+            (rows,) = reports(db, "findings", limits)
+            return [(r["verdict"], r["finding"], r["place"]) for r in rows if r["measured"] == "input wait"]
+
+        assert waited_for(400) == [("fails", "freeze", "400 effect-answer turns from effect-answer 1")]
+        assert waited_for(50) == [("look", "miss", "50 effect-answer turns from effect-answer 1")]
+        assert waited_for(400, waits=100) == [], "the app looked at input between them"
+        assert waited_for(400, ran=0.8) == [("look", "miss", "400 effect-answer turns from effect-answer 1")], "another program ran for the rest"
+        assert waited_for(400, ran=0.8, seen=0.2)[0][0] == "fails", "the app waited for the rest"
+        assert waited_for(8, 150)[0][:2] == ("fails", "freeze"), "eight misses in a row are one freeze"
+        assert waited_for(6, 150) == [], "each of these is listed on its own"
+        assert waited_for(1, 1200) == [], "one long turn is listed on its own"
+        assert waited_for(400, app=0.3)[0][2].startswith("run loop after"), "AppKit filled most of it"
+        assert waited_for(100, app=0.3) == [], "AppKit alone is no miss"
+        accepts = [("effect-answer 1", "main-thread", 12)]
+        assert waited_for(400, limits=accepts)[0][:2] == ("fails", "freeze"), "no limit accepts an input wait"
+        waited_for(0)
+
+        # Layout that goes on without a cause: 14 passes of 72 ms each.
+        def loops(milliseconds, dispatched=0, count=14):
+            db.execute("DELETE FROM ticks WHERE id >= 5000000")
+            late = 8 * 10**15
+            changed = {"id": "5000000+?1", "start_ns": f"{late}+?1*{80 * MS}", "end_ns": f"{late}+?1*{80 * MS}+?2", "cpu_ns": "?2", "dispatched": "?3"}
+            for number in range(count):
+                db.execute(
+                    f"INSERT INTO ticks ({', '.join(columns)}) SELECT {', '.join(changed.get(column, column) for column in columns)} FROM ticks WHERE id=?4",
+                    (number, milliseconds * MS, dispatched if number % 3 == 0 else 0, poll["id"]))
+            return [(r["verdict"], r["finding"]) for r in reports(db, "findings")[0] if r["measured"] == "unasked passes"]
+
+        assert loops(72) == [("fails", "freeze")]
+        assert loops(40) == [("look", "miss")]
+        assert loops(16) == [], "an animation draws in short passes"
+        assert loops(72, dispatched=1) == [("look", "miss")] * 4, "each input starts the count again"
+        assert loops(1300, count=1) == [], "its input wait reports it"
+        loops(1, count=0)
 
         sync = db.execute("SELECT id FROM syncs ORDER BY id LIMIT 1").fetchone()["id"]
         db.execute("INSERT INTO findings (id, sync_id, kind, op, value, per_node) VALUES (1000000, ?, 'per-node', 'attr-apply', 300, 256)", (sync,))
         (rows,) = reports(db, "findings")
         assert [(r["verdict"], r["sync_id"]) for r in rows if r["finding"] == "work"] == [("fails", sync)], rows
+        db.execute("UPDATE findings SET op='size-request' WHERE id=1000000")
+        db.execute("DELETE FROM size_requests WHERE sync_id=?", (sync,))
+        for number, view, count in [(1, "NSTextField", 40), (2, "NSButtonCell", 260)]:
+            db.execute("INSERT INTO size_requests SELECT ?, thread_id, window_id, id, end_ns, 'ui-vstack/ui-text', ?, ? FROM syncs WHERE id=?", (9000000 + number, view, count, sync))
+        (row,) = [r for r in reports(db, "findings")[0] if r["finding"] == "work"]
+        assert row["detail"].endswith("most asked by NSButtonCell in ui-vstack/ui-text (260)"), row["detail"]
 
         for family, status, expected in [("findings", "not_recorded", "complete"), ("turns", "partial", "partial: 0 omitted"), ("ticks", "unavailable", "not known")]:
             db.execute("UPDATE measurement_status SET status='complete' WHERE family IN ('findings', 'turns', 'ticks')")
@@ -675,70 +823,69 @@ def check_rises(capture, directory):
         db.execute("UPDATE main.metadata SET value=? WHERE key='work_counters'", (",".join(name for name in listed if name != "view-measure"),))
         assert rows(None) == {reload, ("look", "other counters", "view-measure (not recorded before)")}
         assert left_out("view-measure (not recorded before)") == 7
-        db.execute("DELETE FROM main.metadata WHERE key='work_counters'")
-        unknown = "list-reload (not known before), view-measure (not known before)"
-        assert rows(None) == {("look", "other counters", unknown)}
-        assert left_out(unknown) == 0
-        db.execute("INSERT INTO main.sync_work (sync_id, op, count) VALUES (?, 'list-reload', 1)", (update,))
-        assert rows(None) == {reload, ("look", "other counters", "view-measure (not known before)")}, "a row shows that the counter was recorded"
-        db.execute("INSERT INTO main.metadata (key, value) VALUES ('work_counters', ?)", (",".join(listed),))
+        db.execute("UPDATE main.metadata SET value=? WHERE key='work_counters'", (",".join(listed),))
         for schema in ("main", "other"):
             db.execute(f"DELETE FROM {schema}.sync_work WHERE op IN ('list-reload', 'view-measure')")
             db.execute(f"UPDATE {schema}.syncs SET start_ns=?, end_ns=? WHERE id=?", (*times, update))
 
-        # Two answers of one kind and one of another, in the same order.
+        # The event asks for two effects of one kind and one of another.
         answers = [row["id"] for row in db.execute("SELECT id FROM main.turns WHERE kind='event' ORDER BY start_ns, id LIMIT 3 OFFSET 1")]
         assert len(answers) == 3, "Counter must have recorded four events"
         for schema in ("main", "other"):
             db.execute(f"DELETE FROM {schema}.effects")
             for effect, (answer, kind) in enumerate(zip(answers, (11, 13, 13))):
-                db.execute(f"UPDATE {schema}.turns SET kind='effect-answer', alloc_calls=100 WHERE id=?", (answer,))
-                for row, event in ((effect, "requested"), (effect + 10, "delivered")):
-                    db.execute(
-                        f"INSERT INTO {schema}.effects (id, thread_id, effect_id, kind, event, ts_ns, bytes, turn_id) "
-                        f"SELECT ?, thread_id, ?, ?, ?, start_ns, 0, id FROM {schema}.turns WHERE id=?",
-                        (row, 1000000 + effect, kind, event, answer),
-                    )
+                db.execute(f"UPDATE {schema}.turns SET kind='effect-answer', alloc_calls=100, effect_id=? WHERE id=?", (1000000 + effect, answer))
+                db.execute(
+                    f"INSERT INTO {schema}.effects (thread_id, effect_id, kind, event, ts_ns, bytes, turn_id) "
+                    f"SELECT thread_id, ?, ?, 'requested', start_ns + ?, 0, id FROM {schema}.turns WHERE id=?",
+                    (1000000 + effect, kind, effect, turn["id"]),
+                )
 
         def answered(*calls):
             for answer, count in zip(answers, calls):
                 db.execute("UPDATE other.turns SET alloc_calls=? WHERE id=?", (count, answer))
             return {(row["verdict"], row["change"], row["place"]) for row in reports(db, "rises")[0]} - {(None, None, None)}
 
-        assert answered(100, 150, 50) == set(), "answers of one kind are counted together"
-        assert answered(150, 100, 100) == {("fails", "more work", "effect-answers of kind 11")}
-        order = ("look", "other order", "all effect-answers")
+        def arrive(*effects):
+            for answer, effect in zip(answers, effects):
+                db.execute("UPDATE other.turns SET effect_id=? WHERE id=?", (1000000 + effect, answer))
 
-        def swap(first, second):
-            """The later recording answers these requests in the other order."""
-            for old, new in ((first, 0), (second, first), (0, second)):
-                db.execute("UPDATE other.effects SET effect_id=? WHERE effect_id=? AND event='delivered'", (new, old))
+        def rose(place):
+            return ("fails", "more work", place)
 
-        swap(1000001, 1000002)
-        assert answered(100, 100, 100) == {order}, "answers of one kind have an order too"
-        assert answered(100, 250, 100) == {order}
-        assert answered(100, 120, 120) == {order, ("fails", "more work", "most effect-answers")}
-        assert answered(50, 100, 150) == {order}, "another order moves work between answers"
-        assert answered(80, 111, 111) == {order}, "the sum stays"
-        swap(1000001, 1000002)
-        db.execute("UPDATE other.effects SET effect_id=effect_id+7")
-        assert answered(100, 100, 100) == set(), "an earlier command moves every request's number and changes no order"
-        db.execute("UPDATE other.effects SET kind=CASE turn_id WHEN ? THEN 13 WHEN ? THEN 11 ELSE kind END", answers[:2])
+        assert answered(100, 150, 50) == {rose("effect-answer 2")}, "each answer has its own count"
+        order = ("look", "other order", "effect answers")
+        arrive(1, 0, 2)
         assert answered(100, 100, 100) == {order}
-        assert answered(100, 150, 100) == {order}, "another order can change an answer's work"
-        assert answered(300, 100, 100) == {order}, "one answer can gain what another order moves to it"
-        assert answered(100, 10000, 100) == {order, ("fails", "more work", "all effect-answers")}
-        assert answered(120, 120, 120) == {order, ("fails", "more work", "most effect-answers")}, "work that every answer gained fails in any order"
+        assert answered(150, 100, 100) == {order}, "another order can change an answer's work"
+        assert answered(300, 100, 100) == {order, rose("effect-answer 1 (before, effect-answer 2)")}
+        assert answered(120, 120, 120) == {order, rose("the middle effect-answer")}, "work that every answer gained fails in any order"
 
         def copied(*sizes):
-            db.execute("UPDATE other.turns SET alloc_calls=100")
-            for answer, before, after in zip(answers, (10000, 20000, 60000), sizes):
-                db.execute("UPDATE main.turns SET alloc_calls=100, alloc_bytes=? WHERE id=?", (before, answer))
-                db.execute("UPDATE other.turns SET alloc_bytes=? WHERE id=?", (after, answer))
-            return {(row["what"], row["place"]) for row in reports(db, "rises")[0] if row["verdict"] == "fails" and row["place"] in ("most effect-answers", "all effect-answers")}
+            for answer, before_bytes, after_bytes in zip(answers, (10000, 20000, 60000), sizes):
+                db.execute("UPDATE main.turns SET alloc_bytes=? WHERE id=?", (before_bytes, answer))
+                db.execute("UPDATE other.turns SET alloc_bytes=? WHERE id=?", (after_bytes, answer))
+            return answered(100, 100, 100) - {order}
 
         assert copied(10000, 40000, 70000) == set(), "another order changes how much the answers copy"
-        assert copied(14000, 24000, 64000) == {("allocated-bytes", "most effect-answers")}, "every answer copied more"
+        assert copied(10000, 20000, 140000) == set(), "one answer can copy what all share"
+        assert copied(14000, 24000, 64000) == {rose("all effect-answers")}, "every answer copied more"
+        assert copied(10000, 20000, 160000) == {rose("all effect-answers")}, "the answers copied more than twice as much"
+        for schema in ("main", "other"):
+            db.execute(f"UPDATE {schema}.turns SET alloc_bytes=0")
+        # The effects of two kinds change places and take their work with them.
+        db.execute("UPDATE main.turns SET alloc_calls=700 WHERE id=?", (answers[0],))
+        assert answered(100, 700, 100) == {order}
+        db.execute("UPDATE main.turns SET alloc_calls=100")
+        answered(100, 100, 100)
+        for answer, before_ms, after_ms in ((answers[0], 40, 2), (answers[1], 2, 40)):
+            slow = db.execute("SELECT id, tick_id, start_ns FROM main.turns WHERE id=?", (answer,)).fetchone()
+            set_turn(db, slow, before_ms, schema="main")
+            set_turn(db, slow, after_ms, schema="other")
+        found = {(verdict, change) for verdict, change, _ in answered(100, 100, 100)}
+        assert found == {order[:2], ("known", "still slow")}, found
+        arrive(0, 1, 2)
+        assert ("fails", "new miss", "effect-answer 2") in answered(100, 100, 100), "the same request became slow"
 
         db.execute("UPDATE other.measurement_status SET status='partial', omitted_events=2 WHERE family='alloc_totals'")
         (found,) = reports(db, "rises")
@@ -770,17 +917,27 @@ def check_query_growth(capture, directory):
                     (turns, source),
                 )
 
-            # Every turn is slow and has an update. Every pass is long. The turns
+            # Every turn is slow and has an update. Input waits for every pass. The turns
             # share one tick, or each has a slow tick of its own.
             start = f"{1000 * MS}*i"
             owner = str(tick) if one_tick else "2000000+i"
             if not one_tick:
-                copies("ticks", tick, {"id": owner, "start_ns": start, "end_ns": f"{start}+{200 * MS}"})
-            copies("turns", first_event(db)["id"], {"id": "1000000+i", "tick_id": owner, "start_ns": start, "end_ns": f"{start}+{20 * MS}", "engine_ns": "0"})
+                copies("ticks", tick, {"id": owner, "start_ns": start, "end_ns": f"{start}+{200 * MS}", "cpu_ns": f"{200 * MS}"})
+            # Every second turn of a comparison answers the one before it.
+            answer = {} if name == "findings" else {
+                "kind": "CASE i % 2 WHEN 0 THEN 'effect-answer' ELSE kind END", "effect_id": "CASE i % 2 WHEN 0 THEN 3000000+i ELSE 0 END",
+            }
+            copies("turns", first_event(db)["id"], {"id": "1000000+i", "tick_id": owner, "start_ns": start, "end_ns": f"{start}+{20 * MS}", "cpu_ns": f"{20 * MS}", "engine_ns": "0", **answer})
+            if answer:
+                db.execute(
+                    "INSERT INTO effects (thread_id, effect_id, kind, event, ts_ns, bytes, turn_id) "
+                    "SELECT thread_id, 2000001+id, 8, 'requested', start_ns, 0, id FROM turns WHERE id > 1000000 AND kind='event'"
+                )
             sync = db.execute("SELECT id FROM syncs ORDER BY id DESC LIMIT 1").fetchone()["id"]
             copies("syncs", sync, {"id": "1000000+i", "tick_id": owner, "start_ns": f"{start}+1", "end_ns": f"{start}+2"})
             poll = db.execute("SELECT id FROM ticks WHERE kind='poll' LIMIT 1").fetchone()["id"]
-            copies("ticks", poll, {"id": "1000000+i", "start_ns": f"{2000 * MS}*i", "end_ns": f"{2000 * MS}*i+{1500 * MS}"})
+            copies("ticks", poll, {"id": "1000000+i", "start_ns": f"{2000 * MS}*i", "end_ns": f"{2000 * MS}*i+{1500 * MS}", "cpu_ns": f"{1500 * MS}"})
+            db.execute("INSERT INTO input_waits (id, start_ns, end_ns, cpu_ns) SELECT id+4000000, start_ns, end_ns, cpu_ns FROM ticks WHERE kind='poll' AND id > 1000000")
             db.execute("INSERT INTO findings (sync_id, kind, op, value, per_node) SELECT id, 'per-node', 'attr-apply', 300, 256 FROM syncs")
             db.commit()
             db.execute("ATTACH DATABASE ? AS other", (str(path),))
@@ -812,7 +969,7 @@ def check_query_growth(capture, directory):
 
 
 def check_worker_capture(path):
-    """Work on another thread is not the page's, and its answers are compared by kind."""
+    """Work on another thread is not the page's, and each answer is compared with its own."""
     with TemporaryDirectory(dir="build") as tmp, closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as source:
         later = Path(tmp) / "later.db"
         with closing(sqlite3.connect(later)) as db:
@@ -834,16 +991,13 @@ def check_worker_capture(path):
 
         assert not {row for row in rises() if row[0] == "fails"}
         with closing(sqlite3.connect(later)) as db:
-            kind, turn = db.execute(
-                "SELECT MIN(e.kind), t.id FROM turns AS t JOIN effects AS e ON e.turn_id=t.id AND e.event='delivered' "
-                "WHERE t.kind='effect-answer' GROUP BY t.id ORDER BY t.id LIMIT 1"
-            ).fetchone()
+            (turn,) = db.execute("SELECT id FROM turns WHERE kind='effect-answer' ORDER BY start_ns, id LIMIT 1").fetchone()
             db.execute("UPDATE turns SET alloc_calls=100000 WHERE id=?", (turn,))
             db.commit()
             task = db.execute("SELECT task FROM worker_jobs WHERE outcome='ok' ORDER BY id LIMIT 1").fetchone()
             assert task, "the capture must have a job that ended well"
             (task,) = task
-        assert ("fails", "more work", f"effect-answers of kind {kind}") in rises()
+        assert ("fails", "more work", "effect-answer 1") in rises()
 
         def job(sql):
             with closing(sqlite3.connect(later)) as db:
@@ -873,7 +1027,7 @@ def check_comparison(capture, directory):
         check_turns(db, False)
         check_mounts(db, False)
         db.execute("ATTACH DATABASE ? AS other", (str(after),))
-        distributions, totals, _handlers = reports(db, "compare")
+        distributions, totals, *_ = reports(db, "compare")
     distribution = {(row["metric"], row["stat"]): row for row in distributions}
     for metric in ("tick", "turn"):
         for stat in ("p50_ms", "p95_ms", "max_ms"):

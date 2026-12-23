@@ -49,14 +49,15 @@ check the path that starts with a live AppKit event.
 [#read-a-failed-capture-check]
 == Read a failed capture check
 
-Read the app, spec, rule and database path in the failure. For example,
+Read the app, the spec and what failed. For example,
 a regression can produce a line like this one.
 
 [source,text]
 ----
-examples/counter/tests/specs/increment.scm failed the per-node check (sync 9 attr-apply 320 exceeds 256) in /work/build/observatory/examples+counter+increment.db.
+examples: examples/counter/tests/specs/increment.scm: work at event 3: attr-apply 320 of 256, mostly per-node (1 changed nodes)
 ----
 
+Its recording is `build/observatory/<app>+<spec>.db`, with `+` for each `/`.
 Open the file before rerunning a spec stage. The next run clears
 `build/observatory/`. From the checkout, inspect the capture's health
 first, then list the failing rules and the work at each sync.
@@ -66,16 +67,18 @@ first, then list the failing rules and the work at each sync.
 ----
 db=build/observatory/examples+counter+increment.db
 roc run macos observe "$db" health
-/usr/bin/sqlite3 -readonly -cmd '.dbconfig dqs_dml off' -cmd '.dbconfig dqs_ddl off' "$db" < observatory/queries/gate.sql
+roc run macos observe --judge "$db" examples/counter/tests/specs/increment.scm
 roc run macos observe "$db" syncs
 ----
 
-For a `per-node` finding, look up the sync number and compare the named
-operation with the number of changed nodes. For a `worker` row, check the
-job's outcome against the spec's xref:specs.adoc#expect-jobs[`expect-jobs`].
+For a `work` finding, find its turn in `syncs` and compare the named
+operation with the number of changed nodes. When worker jobs ended in another
+way than expected, check their outcomes against the spec's xref:specs.adoc#expect-jobs[`expect-jobs`].
 
 A failure that names a freeze, a new miss, a slower turn or more work comes
 from the `findings` query and from `compare`, which an app author uses too.
+What other programs took from the processor is not counted, so running the spec
+again on a quiet Mac gives the same answer.
 
 // cli: observe
 [source,sh]
@@ -298,8 +301,8 @@ Start the app with `roc run macos dev`. A pass after mount gets at
 least 256 operations of each judged kind, or 16 for each node that the
 update changes or removes if that is larger. The host judges view creation and
 removal, attribute writes, refresh, arrangement, fitting measurements,
-window resizes, list and row reloads, and row materialization. It
-also reports any pass longer than 16 ms, even with no changed nodes.
+window resizes, list and row reloads, and row materialization.
+It judges only work. `findings` judges time.
 
 Attribute writes get 8 for each node, not 16. The healthy update that
 writes most for each node, in this repository's specs, needs about 4. So
@@ -347,10 +350,9 @@ roc run macos observe .macos/specs/wasteful/observatory.db syncs
 Find the `attr-apply` row with a value of 320. The benchmark repeats
 a paint-only write without forcing another layout. The `examples`
 stage checks that Counter's ordinary increments stay within the work
-allowance. This is a count of operations per changed node. A slow
-machine can also record a `slow` finding when a pass really takes more
-than 16 ms. See xref:captures.adoc#capture-findings[Budget findings]
-for the two kinds of rows.
+allowance. This is a count of operations per changed node, so a slow
+machine gets the same result. See
+xref:captures.adoc#capture-findings[Budget findings].
 
 [stage=examples]
 [#check-instruments]

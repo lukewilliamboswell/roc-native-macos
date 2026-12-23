@@ -17,6 +17,7 @@ enum RunLoopPassesModelTests {
         Case("RunLoopPassesModelTests.heldButtonInput") { try heldButtonInput() },
         Case("RunLoopPassesModelTests.sliderDragInput") { try sliderDragInput() },
         Case("RunLoopPassesModelTests.followingNativeDispatch") { try followingNativeDispatch() },
+        Case("RunLoopPassesModelTests.inputWaits") { try inputWaits() },
     ]
 
     private static let unit: Int64 = 50_000
@@ -77,9 +78,9 @@ enum RunLoopPassesModelTests {
                                                         timestamp: 0, windowNumber: 0, context: nil, subtype: 0,
                                                         data1: 0, data2: 0), "Missing model dispatch event")
         var frames: [ObserveRunLoop.Dispatch?] = []
-        let loop = ObserveRunLoop(origin: origin, writePass: { start, end, scope, _ in
-            passes.append(.list([stamp(start), stamp(end), .int(Int(scope)),
-                                 .int(ticks.hostTime(start: start, end: end, owner: scope))]))
+        let loop = ObserveRunLoop(origin: origin, writePass: { pass, end, scope, _ in
+            passes.append(.list([stamp(pass.start), stamp(end), .int(Int(scope)),
+                                 .int(ticks.hostTime(start: pass.start, end: end, owner: scope))]))
         }, writeInput: { input, _ in
             inputs.insert(.list([
                 .int(Int(input.id)), stamp(input.received), .int(Int(input.osTimeMs ?? 0) - 1),
@@ -589,6 +590,84 @@ enum RunLoopPassesModelTests {
                       "The continuous slider did not attach the tracked drag timestamp to its delivery.")
             try check(try !rows.step(), "A later action duplicated the slider's tracked drag.")
         }
+    }
+
+    private static func inputWaits() throws {
+        let ms: Int64 = 1_000_000
+        func waits(_ steps: (ObserveRunLoop) -> Void) -> [ObserveRunLoop.InputWait] {
+            var found: [ObserveRunLoop.InputWait] = []
+            var cpu: Int64 = 0
+            let loop = ObserveRunLoop(origin: origin, readCPU: { cpu += ms; return cpu }, writePass: { _, _, _, _ in },
+                                      writeWait: { wait, _ in found.append(wait) }, writeInput: { _, _ in })
+            steps(loop)
+            return found
+        }
+        func times(_ found: [ObserveRunLoop.InputWait]) -> [[Int64]] { found.map { [$0.start / ms, $0.end / ms] } }
+
+        /// AppKit runs the loop to wait for an event, as NSApplication.run does.
+        func ask(_ loop: ObserveRunLoop, from: Int64, to: Int64, _ body: () -> Void) {
+            var clock = [from * ms, to * ms]
+            _ = loop.askingForEvent(now: { clock.removeFirst() }) {
+                loop.activity(.entry, at: from * ms)
+                body()
+                loop.activity(.exit, at: to * ms)
+                return nil
+            }
+        }
+
+        let busy = waits { loop in
+            ask(loop, from: 0, to: 300) {
+                for pass: Int64 in 0..<3 { loop.activity(.beforeTimers, at: pass * 100 * ms) }
+                loop.activity(.beforeWaiting, at: 300 * ms)
+            }
+        }
+        try check(times(busy) == [[0, 100], [100, 200], [200, 300]], "AppKit looks between passes that do not sleep: \(busy)")
+        try check(busy.allSatisfy { $0.cpu > 0 }, "A wait has no processor time.")
+
+        let asleep = waits { loop in
+            ask(loop, from: 0, to: 5_030) {
+                loop.activity(.beforeTimers, at: 0)
+                loop.activity(.beforeWaiting, at: 1 * ms)
+                loop.activity(.afterWaiting, at: 5_000 * ms)
+                loop.activity(.beforeWaiting, at: 5_030 * ms)
+            }
+        }
+        try check(times(asleep) == [[5_000, 5_030]], "Sleep in which an event can arrive counted: \(asleep)")
+
+        // Code that runs the loop itself takes no event, asleep or not.
+        let spinning = waits { loop in
+            ask(loop, from: 0, to: 500) {
+                loop.activity(.beforeTimers, at: 0)
+                loop.beginTick(at: 0)
+                loop.activity(.entry, at: 10 * ms)
+                loop.activity(.beforeTimers, at: 10 * ms)
+                loop.activity(.beforeWaiting, at: 20 * ms)
+                loop.activity(.afterWaiting, at: 400 * ms)
+                loop.activity(.exit, at: 410 * ms)
+                loop.finishTick()
+                loop.activity(.beforeWaiting, at: 500 * ms)
+            }
+        }
+        try check(times(spinning) == [[0, 500]], "A loop that takes no event looked like one that does: \(spinning)")
+
+        // A panel, a drag or a resize asks for events from inside a tick.
+        let modal = waits { loop in
+            ask(loop, from: 0, to: 2_000) {
+                loop.activity(.beforeTimers, at: 0)
+                loop.beginTick(at: 0)
+                for event: Int64 in 0..<4 {
+                    let at = 20 + event * 400
+                    ask(loop, from: at, to: at + 380) {
+                        loop.activity(.beforeTimers, at: at * ms)
+                        loop.activity(.beforeWaiting, at: at * ms)
+                        loop.activity(.afterWaiting, at: (at + 380) * ms)
+                    }
+                }
+                loop.finishTick()
+                loop.activity(.beforeWaiting, at: 1_600 * ms)
+            }
+        }
+        try check(times(modal) == [[0, 20], [400, 420], [800, 820], [1_200, 1_220]], "A panel was one long wait: \(modal)")
     }
 
     private static func followingNativeDispatch() throws {

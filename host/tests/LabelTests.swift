@@ -155,7 +155,7 @@ enum LabelTests {
                 return window.work.textDraw - start
             }
             _ = window.takeIdleWork()
-            let first = try draw(), idle = window.takeIdleWork().textDraw
+            let first = try draw(), idle = window.takeIdleWork().work.textDraw
             try check(idle == first, "Drawing \(first) characters left \(idle) in the idle work.")
             let again = laidOut { label.invalidateIntrinsicContentSize() }
             try check(again == 0, "Measuring what was drawn laid out \(again) characters.")

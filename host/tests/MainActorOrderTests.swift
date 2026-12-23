@@ -95,6 +95,26 @@ enum MainActorOrderTests {
     }
 
     static let cases: [Case] = [
+        Case("MainActorOrderTests.stepFollowsTheLayoutOfItsPass") {
+            let host = HostSplitTests.makeHost()
+            defer { host.stop() }
+            let steps = SpecSteps("roc-spec 1\n")
+            host.specSteps = steps
+            defer { host.specSteps = nil }
+            let view = try require(host.primaryWindow.window.contentView, "The window has no content.")
+            var passes = 0
+            var pending: Bool?
+            Task { @MainActor in
+                // Something moves in the pass that the step waits for.
+                let settled = await Host.settleSpec({ host }, steps: steps) {
+                    passes += 1
+                    view.needsLayout = true
+                }
+                pending = settled === host ? view.needsLayout : true
+            }
+            try wait { pending != nil }
+            try check(pending == false && passes == 1, "A step began in a window that its own pass had left to lay out.")
+        },
         Case("MainActorOrderTests.pageSettlesAcrossBatches") {
             let host = HostSplitTests.makeHost()
             defer { host.stop() }

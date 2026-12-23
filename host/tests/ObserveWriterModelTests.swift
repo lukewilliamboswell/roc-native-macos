@@ -26,6 +26,8 @@ enum ObserveWriterModelTests {
         Case("ObserveWriterModelTests.noWaitThreadDropsUnderWaitTest") { try fillBuffer(lossless: true) },
         Case("ObserveWriterModelTests.peakDuringFinalDrain") { try peakDuringFinalDrain() },
         Case("ObserveWriterModelTests.quitTallyDoesNotWait") { try quitTallyDoesNotWait() },
+        Case("ObserveWriterModelTests.lateRowIsKept") { try lateRow(crashed: false) },
+        Case("ObserveWriterModelTests.lateRowIsKeptInACrash") { try lateRow(crashed: true) },
         Case("ObserveWriterModelTests.pageCrashLogDoesNotWait") { try pageCrashLog() },
         Case("ObserveWriterModelTests.crashBehindWriterTest") { try crashDeadline() },
         Case("ObserveWriterModelTests.threeProducersDrop") { try stress(lossless: false) },
@@ -345,6 +347,28 @@ enum ObserveWriterModelTests {
         try check(writer.stop() == .complete && sink.snapshot.gaps.isEmpty, "Shutdown lost allocation data.")
         try check(sink.snapshot.rows.first(where: { $0.family == .allocTotals })?.payload == tally,
                   "Missing or truncated final tally.")
+    }
+
+    private static func lateRow(crashed: Bool) throws {
+        let sink = Sink(.block)
+        let told = DispatchSemaphore(value: 0)
+        let writer = try blockWriter(lossless: true, sink: sink, report: ObserveReport(path: "/test.db", write: { _ in told.signal() }))
+        defer { sink.resume.signal(); writer.stop() }
+        let before = HostClock.now()
+        writer.recordLater(.mainThread, [7])
+        writer.recordLater(.mainThread, [8])
+        try check(HostClock.now() - before < 1_000_000_000 && writer.waitingProducers == 0, "A late row waited for the writer.")
+        let stop = DispatchGroup()
+        DispatchQueue.global().async(group: stop) { writer.stop(crashed: crashed) }
+        // A crash prints the path at once, while the first transaction runs.
+        if crashed { try check(told.wait(timeout: .now() + 5) == .success, "The writer never heard of the crash.") }
+        sink.resume.signal()
+        try check(stop.wait(timeout: .now() + 5) == .success, "The writer did not finish.")
+        let snapshot = sink.snapshot
+        try check(snapshot.rows.filter { $0.family == .mainThread }.map(\.payload) == [[7], [8]] && snapshot.gaps.isEmpty,
+                  "A full buffer lost a row that was to come later: \(snapshot.rows), \(snapshot.gaps).")
+        let sequences = snapshot.rows.map(\.sequence)
+        try check(sequences == sequences.sorted() && Set(sequences).count == sequences.count, "Late rows broke the sequence: \(sequences).")
     }
 
     private static func pageCrashLog() throws {

@@ -2,10 +2,11 @@
 :form: reference
 :audience: author
 
-A macOS observatory file uses SQLite schema version 8. SQLite 3.8.2 or
+A macOS observatory file uses SQLite schema version 10. SQLite 3.8.2 or
 later can read the file, regardless of which macOS version wrote it.
 During recording, read the database in place so SQLite can see its
-write-ahead log. Close the app before copying the file. See
+write-ahead log. Close the app before copying the file: it then puts the log
+into the capture, and the one file is whole. See
 xref:observatory.adoc#record-a-session[Record a session] for an example.
 
 Times and durations are integer nanoseconds. Timestamps start at session
@@ -30,13 +31,13 @@ also records text written in the spec.
 [cols="1,3",options="header"]
 |===
 | Key | Meaning
-| `schema_version, platform` | `9` and `macos`
+| `schema_version, platform` | `10` and `macos`
 | `detail` | `summary, standard` or `full`
 | `alloc_sample_rate` | Sampling denominator for small Roc blocks
 | `alloc_sample_always_bytes` | Smallest request that always qualifies, 65,536 bytes
 | `alloc_workload_cutoff_ns` | At `full` detail, the capture-relative timestamp immediately before final app or spec teardown, when recorded
 | `deferred_indexes` | At `full` detail, `pending` until the address index has been built, then `built`
-| `platform_tables` | Additional macOS tables, with commas between them: `surface_frames`, `audio_clicks`, `idle_work`, `spec_rules` and `handle_samples`
+| `platform_tables` | Additional macOS tables, `surface_frames`, `audio_clicks`, `idle_work`, `spec_rules`, `main_thread`, `input_waits`, `size_requests` and `handle_samples`, joined by commas
 | `work_counters` | The names of the counters this host records in `sync_work` and `idle_work`, joined by commas. A recorder from before this key does not write it
 | `pressure` | `drop` counts losses when the writer falls behind. `wait` waits for space and can increase measured durations.
 | `sqlite_version` | System SQLite version used for writing
@@ -123,8 +124,9 @@ query, the tool shows `health`, `summary` and `findings`. Use
 Each report uses its query name as the SQL filename in
 `observatory/queries/`, with a `.sql` extension. The sequence lookup
 (`--seq SEQ`) uses `transition_at.sql`, and `compare` also runs
-`rises.sql`. Pass the other capture path as `OTHER` when running `compare`,
-and the captures of the two larger sizes when running `growth`.
+`rises.sql`. `findings` and `rises.sql` need `targets.sql` loaded first. Pass
+the other capture path as `OTHER` when running `compare`, and the captures of
+the two larger sizes when running `growth`.
 
 [cols="1,3",options="header"]
 |===
@@ -295,6 +297,9 @@ nested loop can interrupt one of those phases.
 | `rasters_queued` | Reserved count, currently zero
 | `arrange_ns` | Time refreshing the owners of changed views, included in `sync_ns`
 | `forced_display_ns` | Time spent forcing a display during this tick, zero when the bench driver did not request one
+| `cpu_ns` | Processor time that the main thread used during the operation
+| `suspended_cpu_ns` | The part of `cpu_ns` that nested run loops used. Zero for a `poll`.
+| `dispatched` | One for a `poll` that handled an AppKit event, and zero for the others
 |===
 
 [#capture-input]
@@ -470,7 +475,7 @@ AppKit's other automatic layout and display is outside these counts.
 The host counts these two, `view-measure`, `text-layout` and `text-draw` only while a spec, a
 recording or the sentry runs. `roc run macos dev` turns the sentry on. A
 plain launch and `signposts,to=none` never install the counting. Each
-count passes the call straight on to AppKit and allocates nothing.
+count passes the call straight on to AppKit.
 A view in no window yet, such as a popover's page before it opens, counts
 for the window that holds its node. Work a turn causes while it applies
 its commands counts for the update that follows, even if a later turn
@@ -486,6 +491,22 @@ one of `constraint-pass`, `size-request`, `analysis-wake` and `text-draw`, and i
 positive count. The sentry does not judge these
 rows, because a live resize can do any amount of this work. In a window
 at rest, a large count shows a control that never settles.
+
+`size_requests` says which views asked. It has a row for each kind of asker in an
+update, and for each between two updates.
+
+[cols="1,3",options="header"]
+|===
+| Column | Meaning
+| `sync_id` | The update, or empty between updates
+| `window_id, end_ns` | The window, and when the update or the time between updates ended
+| `path` | Where the first such element is in the page, such as `ui-vstack/ui-list`. Empty for a view that belongs to no element yet
+| `view` | The class of the view that asked. In a list this can be a cell or a view of AppKit's own.
+| `count` | How often views of that class asked, in elements of that kind
+|===
+
+`findings` names the view that asked most, and `compare` the askers whose count
+changed.
 
 In a spec, each visible window draws what is pending before the next step, as
 it has by the time a person acts. AppKit adds some views, such as the
@@ -517,7 +538,6 @@ referencing `syncs.id`. Mounts are exempt.
 |===
 | `kind` | `op` | `value` | `per_node`
 | `per-node` | The name from `sync_work` | Operations counted | The allowance, as xref:checking.adoc#watch-a-budget[the budget] sets it
-| `slow` | `duration-ns` | `end_ns - start_ns` | The limit of 16,000,000 nanoseconds
 |===
 
 Only values strictly above the limit produce a finding. The schema
@@ -528,44 +548,71 @@ counts lost syncs. With the sentry off the status is `not_recorded`.
 
 The `findings` query lists the `per-node` rows as `work`. It judges time
 itself, from the turns and ticks, so it needs no sentry and also covers
-mounts and the time AppKit spends outside the app's own work.
+mounts and the time for which input had to wait.
 
 [#time-targets]
 === Time targets
 
-`findings` compares each turn with what a person notices. A turn has one
-row, for the measure furthest over its target.
+`findings` compares each turn with what a person notices. A turn that is no
+freeze has one row, for the measure furthest over its target. A freeze has a
+row for each measure that froze. The whole turn then counts without the freeze
+of its engine, so each row names time of its own, and a limit on one accepts
+nothing of the other. `targets.sql` holds the
+numbers, for this query and for `rises`.
 
-[cols="1,1,3",options="header"]
+[cols="1,1,1,3",options="header"]
 |===
-| Measured | Target | What it covers
-| engine and Roc | 10 ms | The app's handlers and the engine, before the window changes
-| whole turn | 16 ms | One frame at 60 Hz, with commands applied and views laid out
-| mount or window | 100 ms | A mount or reload, or a turn that opens a window
-| main thread | 100 ms | A tick, less a slow turn already listed for it
-| outside the app | 1,000 ms | A run loop pass, less its host ticks
+| Measured | Target | Freeze | What it covers
+| engine and Roc | 10 ms | 100 ms | The app's handlers and the engine, before the window changes
+| whole turn | 16 ms | 160 ms | One frame at 60 Hz, with commands applied and views laid out
+| mount or window | 100 ms | 1,000 ms | A mount or reload, or a turn that opens a window
+| main thread | 100 ms | 1,000 ms | A tick, less a slow turn already listed for it
+| input wait | 100 ms | 1,000 ms | All that ran from one look at input to the next, less what is already listed
+| unasked passes | 100 ms | 1,000 ms | Run loop passes of over 16 ms each that no input or tick asked for, added up until one is asked for. Layout that never settles shows here. A pass of over 1,000 ms is reported as an input wait.
 |===
 
-A `miss` is over its target. A `freeze` is over ten times its target, or
-over the target itself outside the app. The targets are the same on every
-Mac, so a slower or busier one has more misses.
+An xref:captures.adoc#input-waits[input wait] catches many short turns that run
+one after another. A person waits for all of them, although each is fast.
+`place` says what filled it, such as `400 effect-answer turns from effect-answer
+2`. When AppKit filled it, such as while it opens a window, only a freeze is
+listed. A miss that is already listed is taken off a tick or an input wait only
+while the rest stays under a freeze. Seven turns of 150 ms in a row are a
+freeze.
 
+A time is the processor time that the main thread used, and the time that it
+waited for something else, such as a lock or a file. Time in which the thread
+was ready and another program had the processor is left out, and so is a wait
+for the recorder. A wait for the system counts, whoever caused it: on a Mac that
+is short of memory, or whose window server is busy, the app is slower for a
+person too. xref:captures.adoc#main-thread[`main_thread`] tells the two kinds of
+waiting apart, and which waits were the engine's.
+
+A `miss` is over its target, and a `freeze` over its freeze time.
 `verdict` says what to do. A freeze `fails`, unless a
-xref:specs.adoc#limits[limit] in the recording's spec accepts it. A miss is worth a
-`look`. Native work out of proportion to its change `fails` too.
+xref:specs.adoc#limits[limit] in the recording's spec accepts it. Over that
+limit its verdict is `over`, which only warns on a CI Mac, and over twice the
+limit it `fails` everywhere. `unsure` means that the recording saw too little
+of a wait to tell its cause. A miss is worth a `look`. Native work out of
+proportion to its change `fails` too.
 
-`compare` calls it more work when a count rose by over a tenth and by at least
+`rises` calls it more work when a count rose by over a tenth and by at least
 10 allocations, 1,024 allocated bytes, 64 command bytes or one native operation.
 A turn that repeats the same work allocates exactly the same bytes, so a
 smaller rise is real too, and only not worth a look.
 
-`compare` counts the answers of each kind of effect together. When requests were
-answered in another order, it takes all the answers as one group. The group fails
-when a count rose by over a tenth in more than half of the answers and in their
-sum, or when the sum more than doubled. The smallest answer of one recording is compared
-with the smallest of the other, the next with the next, and so on. What an answer
-copies depends on the answers before it, so another order also changes the sum of
-allocated bytes. There, every answer must have risen by at least 1,024 bytes.
+The finding `stopped` names the turn that was running when the app crashed,
+exited or was ended because it hung. Such a turn has no row in `turns`.
+
+`rises` compares an answer to an effect with the answer to the same request in
+the other recording: the same kind of effect, asked for by the same turn. When
+answers arrived in another order, the work of one can depend on which came
+before it. An answer then fails only when it more than doubled, and when the
+answers put in order of size more than doubled at its size too. Work that every
+answer gained shows in the one in the middle, which fails for a tenth. What an
+answer copies depends on the answers before it, so another order also changes
+how many bytes they allocate. There, all the answers fail together: when every
+one rose by at least 1,024 bytes and their sum by over a tenth, or when their
+sum more than doubled.
 
 `place` names a turn by its kind and order, such as `event 3` for the
 app's third event. It stays the same when you repeat the same actions,
@@ -581,12 +628,63 @@ recording can be judged without the spec's file. Another recording has no rows.
 |===
 | Column | Meaning
 | `rule` | `limit` for a xref:specs.adoc#limits[limit], or `jobs` for
-  xref:specs.adoc#expect-jobs[expected jobs]
-| `place` | The turn that a limit covers, such as `event 4`, and empty for jobs
-| `measure` | What a limit accepts there, or the outcome of the jobs
-| `most` | The ceiling of a limit, or the number of jobs
-| `fix` | What will remove the limit, and empty for jobs
+  xref:specs.adoc#expect-jobs[expected jobs], or `digest` for what the host was given of the spec
+| `place` | What a limit covers: a turn, such as `event 4`, or a growth step,
+  such as `growth 2`.
+  Empty for the others
+| `measure` | What a limit accepts there, the outcome of the jobs, or the SHA-256
+  of the spec's setup, limits and steps when it ran
+| `most` | The ceiling of a limit, the steepest growth it allows, or the number of jobs
+| `fix` | What will remove the limit, and empty for the others
 |===
+
+[#input-waits]
+== How long input waited
+
+`input_waits` has a row for each time over 16 ms in which the main thread did
+not look at input. The app looks when AppKit asks for an event. While AppKit
+waits for one, the app also looks between two passes of the run loop, whether
+or not it sleeps between them. A row therefore ends with its pass, however soon
+the next one starts, and sleep in which an event can arrive is not part of it.
+A panel, a menu or a drag asks for events itself, so it is not one long row.
+Code that runs the run loop without asking for events takes no input. All its
+passes, and its sleep, belong to one row.
+
+[cols="1,3",options="header"]
+|===
+| Column | Meaning
+| `start_ns, end_ns` | From one look at input to the next
+| `cpu_ns` | Processor time that the main thread used in between
+|===
+
+A spec gives each step its own pass, as a person gives one input at a time.
+
+[#main-thread]
+== What the main thread waited for
+
+The sampler looks at the main thread 20 ms after a turn, a tick or an input wait
+began, and every 5 ms from then on. While the app is idle it does not look.
+`main_thread` has a row for each turn, tick and input wait that lasts so long,
+and another for every half second that it goes on, so the recording of an app
+that hangs shows where. A tick has a row even when each turn in it is short.
+
+[cols="1,3",options="header"]
+|===
+| Column | Meaning
+| `wait_ns` | When the xref:captures.adoc#input-waits[input wait] began, in the row of an input wait, and zero otherwise
+| `tick_id, turn_id, turn_kind` | The tick, in the row of a tick. The tick, the turn and its kind, in the row of a turn. Zero and empty otherwise.
+| `working_ns` | Time in which the thread ran, or was ready to run
+| `waiting_ns` | Time in which it waited for something else
+| `engine_waiting_ns` | The part of `waiting_ns` in which the engine and Roc ran
+| `recorder_ns` | Time in which it waited for the recorder, in a lossless recording
+| `unseen_ns` | Time in which the sampler ran too late to look
+|===
+
+macOS reports a thread that is ready but queued for a processor as running, and
+one that is blocked as waiting. Apple does not document how it reports a queued
+thread. This was observed on macOS 26.3.1, and the host tests
+`queuedReadsAsWorking` and `blockedReadsAsWaiting` fail on a version that
+reports either in another way.
 
 [#capture-spec-work]
 == Measured spec steps
@@ -807,7 +905,7 @@ it cannot queue, even in lossless mode. Look for `samples` in `gaps` and
 | `workers_running` | Worker slots assigned a job
 | `threads_live` | Recorder-registered threads alive at the sample time
 | `threads_os` | All threads of the process
-| `wakeups` | Times that a timer or another interrupt has woken a thread of the process since it started. The sampler itself adds about ten a second
+| `wakeups` | Times that a timer or another interrupt has woken a thread of the process since it started. The sampler itself adds about ten a second while the app is idle, up to 50 while it works in short pieces, and 200 in long work
 | `fds_open` | Open descriptors of the process: files, sockets, pipes and queues
 | `gdi_handles, user_handles, raster_backlog, storage_queued` | Windows counters, zero on macOS
 |===
