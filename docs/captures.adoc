@@ -591,8 +591,8 @@ numbers, for this query and for `rises`.
 | mount or window | 100 ms | 1,000 ms | A mount or reload, or a turn that opens a window or closes one
 | main thread | 100 ms | 1,000 ms | A tick, less a slow turn already listed for it
 | input wait | 100 ms | 1,000 ms | All that ran from one look at input to the next, less what is already listed
-| run loop pass | 100 ms | 1,000 ms | What AppKit and the system did in one pass besides its ticks, such as drawing a window. A pass that is part of an input wait of over 1,000 ms is reported there instead.
-| unasked passes | 100 ms | 1,000 ms | Run loop passes of over 16 ms each that no input or tick asked for, added up for as long as the main thread is busy for half of the time or more. Layout that never settles shows here, also while a timer runs, and so does a wait that returns again and again. A pass that is part of an input wait of over 1,000 ms is reported there instead.
+| run loop pass | 100 ms | 1,000 ms | What AppKit and the system did in one pass besides its ticks, such as drawing a window. What a pass shares with an input wait of over 1,000 ms is reported there instead. Only processor time counts here. A pass that waits, or is held up by the app's own threads, shows once its input wait is over 1,000 ms.
+| unasked passes | 100 ms | 1,000 ms | Run loop passes of over 16 ms each that no input or tick asked for, added up until the main thread rests for more than half of the time and something asks for a pass. Layout that never settles shows here, also while a timer runs, and so does a wait that returns again and again. When passes that something asked for come between them without rest, as in a long scroll, the unasked ones still add up, because nothing asked for that work. What a pass shares with an input wait of over 1,000 ms is reported there instead.
 |===
 
 A turn that closes a window waits for the window server. AppKit asks it several

@@ -1292,51 +1292,6 @@ sql_findings =
 	\\largest_tick AS MATERIALIZED (
 	\\    SELECT id, part, ns FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY id ORDER BY ns DESC, part) AS rn FROM tick_parts) WHERE rn = 1
 	\\),
-	\\-- The longest tick bounds how far back one that overlaps a pass can start.
-	\\longest (ns) AS (SELECT MAX(end_ns - start_ns) FROM whole_ticks),
-	\\passes AS MATERIALIZED (
-	\\    SELECT p.id, p.start_ns, p.end_ns, p.dispatched,
-	\\        MAX(p.cpu_ns - COALESCE(SUM(t.cpu_ns - t.suspended_cpu_ns), 0), 0) AS cpu, COUNT(t.id) AS ticks
-	\\    FROM ticks AS p LEFT JOIN ticks AS t ON t.start_ns < p.end_ns AND t.start_ns >= p.start_ns - (SELECT ns FROM longest) AND t.end_ns > p.start_ns
-	\\        AND t.kind <> 'poll' AND +t.thread_id = p.thread_id AND +t.run_loop_id = p.run_loop_id
-	\\    WHERE p.kind = 'poll' GROUP BY p.id
-	\\),
-	\\-- A pass waited for its part of what was seen of each input wait in it. The
-	\\-- passes in one wait are a run loop that takes no input.
-	\\pass_waits AS MATERIALIZED (
-	\\    SELECT p.id, MAX(MIN(w.end_ns - w.start_ns, w.cpu_ns + COALESCE(s.waited, 0) + MAX(w.end_ns - w.start_ns - COALESCE(s.known, 0), 0))
-	\\            > (SELECT freeze_ns FROM targets WHERE measure = 'input wait')) AS listed,
-	\\        CAST(SUM(s.waited * MAX(MIN(p.end_ns, w.end_ns) - MAX(p.start_ns, w.start_ns), 0) * 1.0 / MAX(w.end_ns - w.start_ns, 1)) AS INTEGER) AS held,
-	\\        CAST(SUM(s.own * MAX(MIN(p.end_ns, w.end_ns) - MAX(p.start_ns, w.start_ns), 0) * 1.0 / MAX(w.end_ns - w.start_ns, 1)) AS INTEGER) AS held_own
-	\\    FROM passes AS p CROSS JOIN input_waits AS w ON w.start_ns < p.end_ns AND w.end_ns > p.start_ns
-	\\        AND w.start_ns >= COALESCE((SELECT MAX(start_ns) FROM input_waits WHERE start_ns <= p.start_ns), p.start_ns)
-	\\    LEFT JOIN seen_waits AS s ON s.wait_ns = MAX(1, w.start_ns)
-	\\    WHERE NOT p.dispatched AND p.ticks = 0 GROUP BY p.id
-	\\),
-	\\asked AS MATERIALIZED (
-	\\    SELECT p.*, COALESCE(w.listed, 0) AS listed, COALESCE(w.held, 0) AS held, COALESCE(w.held_own, 0) AS held_own,
-	\\        SUM(p.end_ns - p.start_ns) OVER (ORDER BY p.start_ns, p.id ROWS UNBOUNDED PRECEDING) - (p.end_ns - p.start_ns) AS busy_before
-	\\    FROM passes AS p LEFT JOIN pass_waits AS w ON w.id = p.id
-	\\),
-	\\-- AppKit can go on laying out a window that nothing changes, or wait again and
-	\\-- again. Such a pass has no input and no tick. Each one is short, so they are
-	\\-- added up for as long as the main thread is busy for half of the time or
-	\\-- more, also with passes in between that something asked for. A pass in
-	\\-- an input wait that is a freeze is reported there instead.
-	\\unasked_passes AS MATERIALIZED (
-	\\    SELECT id, start_ns, end_ns, busy_before, listed, held, held_own, MIN(end_ns - start_ns, cpu + held) AS cost
-	\\    FROM asked WHERE NOT dispatched AND ticks = 0
-	\\),
-	\\stretches AS MATERIALIZED (
-	\\    SELECT *, SUM(rested) OVER (ORDER BY start_ns, id ROWS UNBOUNDED PRECEDING) AS stretch FROM (
-	\\        SELECT *, start_ns - LAG(start_ns, 1, start_ns) OVER (ORDER BY start_ns, id) > 2 * (busy_before - LAG(busy_before, 1, busy_before) OVER (ORDER BY start_ns, id)) AS rested
-	\\        FROM unasked_passes WHERE cost > (SELECT target_ns FROM targets WHERE measure = 'whole turn')
-	\\            AND NOT listed
-	\\    )
-	\\),
-	\\unasked AS MATERIALIZED (
-	\\    SELECT MIN(id) AS id, MAX(end_ns) AS end_ns, SUM(cost) AS took, COUNT(*) AS n, SUM(held) AS held, SUM(held_own) AS held_own FROM stretches GROUP BY stretch
-	\\),
 	\\-- Input waits for all that runs between two looks at it, however short each
 	\\-- part is. A tick that a panel keeps open can span many waits. Waits never
 	\\-- overlap, so the last that starts before a tick or a turn is the first it is in.
@@ -1376,6 +1331,61 @@ sql_findings =
 	\\    FROM costed_waits AS w JOIN targets AS g ON g.measure = 'input wait'
 	\\    WHERE rest > target_ns OR MIN(thawed_total, thawed + unseen) > freeze_ns
 	\\),
+	\\-- The longest tick bounds how far back one that overlaps a pass can start.
+	\\longest (ns) AS (SELECT MAX(end_ns - start_ns) FROM whole_ticks),
+	\\passes AS MATERIALIZED (
+	\\    SELECT p.id, p.start_ns, p.end_ns, p.end_ns - p.start_ns AS total, p.dispatched OR COUNT(t.id) > 0 AS asked,
+	\\        MAX(p.cpu_ns - COALESCE(SUM(t.cpu_ns - t.suspended_cpu_ns), 0), 0) AS cpu
+	\\    FROM ticks AS p LEFT JOIN ticks AS t ON t.start_ns < p.end_ns AND t.start_ns >= p.start_ns - (SELECT ns FROM longest) AND t.end_ns > p.start_ns
+	\\        AND t.kind <> 'poll' AND +t.thread_id = p.thread_id AND +t.run_loop_id = p.run_loop_id
+	\\    WHERE p.kind = 'poll' GROUP BY p.id
+	\\),
+	\\-- The passes in one wait are a run loop that takes no input. What a wait that
+	\\-- is reported as a freeze shares with a pass is listed there. Of each other
+	\\-- wait, a pass has its part of what no freeze in it answers for. A sampler
+	\\-- that is on time does not see the first 20 ms of a wait and the last 5, so
+	\\-- only what is more than that counts as unseen.
+	\\pass_waits AS MATERIALIZED (
+	\\    SELECT id, SUM(CASE WHEN listed THEN shared ELSE 0 END) AS listed,
+	\\        CAST(SUM(CASE WHEN listed THEN 0 ELSE held * part END) AS INTEGER) AS held,
+	\\        CAST(SUM(CASE WHEN listed THEN 0 ELSE held_own * part END) AS INTEGER) AS held_own,
+	\\        CAST(SUM(CASE WHEN listed THEN 0 ELSE unseen * part END) AS INTEGER) AS unseen
+	\\    FROM (
+	\\        SELECT *, MIN(1.0, 1.0 * shared / MAX(total, 1)) AS part FROM (
+	\\            SELECT p.id, MIN(p.end_ns, w.end_ns) - MAX(p.start_ns, w.start_ns) AS shared, COALESCE(j.at_most > j.freeze, 0) AS listed,
+	\\                COALESCE(c.thawed_total, w.end_ns - w.start_ns) AS total, COALESCE(c.held, s.waited, 0) AS held, COALESCE(c.held_own, s.own, 0) AS held_own,
+	\\                MAX(COALESCE(c.unseen, w.end_ns - w.start_ns - COALESCE(s.known, 0)) - 25000000, 0) AS unseen
+	\\            FROM passes AS p CROSS JOIN input_waits AS w ON w.start_ns < p.end_ns AND w.end_ns > p.start_ns
+	\\                AND w.start_ns >= COALESCE((SELECT MAX(start_ns) FROM input_waits WHERE start_ns <= p.start_ns), p.start_ns)
+	\\            LEFT JOIN seen_waits AS s ON s.wait_ns = MAX(1, w.start_ns) LEFT JOIN costed_waits AS c ON c.id = w.id LEFT JOIN judged_waits AS j ON j.id = w.id
+	\\        )
+	\\    ) GROUP BY id
+	\\),
+	\\rest_passes AS MATERIALIZED (
+	\\    SELECT p.*, MAX(p.total - COALESCE(w.listed, 0), 0) AS rest, CAST(p.cpu * MAX(1 - 1.0 * COALESCE(w.listed, 0) / MAX(p.total, 1), 0) AS INTEGER) AS rest_cpu,
+	\\        COALESCE(w.held, 0) AS held, COALESCE(w.held_own, 0) AS held_own, COALESCE(w.unseen, 0) AS unseen,
+	\\        SUM(p.total) OVER (ORDER BY p.start_ns, p.id ROWS UNBOUNDED PRECEDING) - p.total AS busy_before,
+	\\        SUM(p.asked) OVER (ORDER BY p.start_ns, p.id ROWS UNBOUNDED PRECEDING) AS asked_before
+	\\    FROM passes AS p LEFT JOIN pass_waits AS w ON w.id = p.id
+	\\),
+	\\-- AppKit can go on laying out a window that nothing changes, or wait again and
+	\\-- again. Such a pass has no input and no tick. Each one is short, so they are
+	\\-- added up until the main thread rests for more than half of the time and
+	\\-- something asks for a pass. A timer alone does not start the sum again.
+	\\unasked_passes AS MATERIALIZED (
+	\\    SELECT *, MIN(rest, rest_cpu + held) AS cost, MIN(rest, rest_cpu + held + unseen) AS most_cost FROM rest_passes WHERE NOT asked
+	\\),
+	\\stretches AS MATERIALIZED (
+	\\    SELECT *, SUM(starts) OVER (ORDER BY start_ns, id ROWS UNBOUNDED PRECEDING) AS stretch FROM (
+	\\        SELECT *, asked_before > LAG(asked_before, 1, asked_before) OVER (ORDER BY start_ns, id)
+	\\                AND start_ns - LAG(start_ns, 1, start_ns) OVER (ORDER BY start_ns, id) > 2 * (busy_before - LAG(busy_before, 1, busy_before) OVER (ORDER BY start_ns, id)) AS starts
+	\\        FROM unasked_passes WHERE most_cost > (SELECT target_ns FROM targets WHERE measure = 'whole turn')
+	\\    )
+	\\),
+	\\unasked AS MATERIALIZED (
+	\\    SELECT MIN(id) AS id, MAX(end_ns) AS end_ns, SUM(CASE WHEN cost > (SELECT target_ns FROM targets WHERE measure = 'whole turn') THEN cost ELSE 0 END) AS took,
+	\\        SUM(most_cost) AS at_most, COUNT(*) AS n, SUM(held) AS held, SUM(held_own) AS held_own FROM stretches GROUP BY stretch
+	\\),
 	\\-- What filled the wait: the kind of turn that took longest, or AppKit and
 	\\-- the system when that took longer.
 	\\wait_kinds AS MATERIALIZED (
@@ -1395,15 +1405,12 @@ sql_findings =
 	\\    FROM wait_fills WHERE rn = 1
 	\\),
 	\\judged_passes AS MATERIALIZED (
-	\\    SELECT g.measure, u.*, g.target_ns AS target, g.freeze_ns AS freeze FROM unasked AS u JOIN targets AS g ON g.measure = 'unasked passes' WHERE took > target_ns
+	\\    SELECT g.measure, u.*, g.target_ns AS target, g.freeze_ns AS freeze FROM unasked AS u JOIN targets AS g ON g.measure = 'unasked passes' WHERE took > target_ns OR at_most > freeze_ns
 	\\    UNION ALL
 	\\    -- AppKit lays out and draws after the ticks of a pass, and no turn has
 	\\    -- that time.
-	\\    SELECT g.measure, p.id, p.end_ns, p.cpu, 1, 0, 0, g.target_ns, g.freeze_ns FROM asked AS p JOIN targets AS g ON g.measure = 'run loop pass'
-	\\    WHERE (p.dispatched OR p.ticks > 0) AND p.cpu > g.target_ns
-	\\        AND NOT EXISTS (SELECT 1 FROM input_waits AS w WHERE w.start_ns < p.end_ns AND w.end_ns > p.start_ns
-	\\            AND w.start_ns >= COALESCE((SELECT MAX(start_ns) FROM input_waits WHERE start_ns <= p.start_ns), p.start_ns)
-	\\            AND +w.id IN (SELECT id FROM judged_waits WHERE at_most > freeze))
+	\\    SELECT g.measure, p.id, p.end_ns, p.rest_cpu, p.rest_cpu, 1, 0, 0, g.target_ns, g.freeze_ns FROM rest_passes AS p JOIN targets AS g ON g.measure = 'run loop pass'
+	\\    WHERE p.asked AND p.rest_cpu > g.target_ns
 	\\),
 	\\-- The last turn before each of these passes and waits.
 	\\before (measure, id, at_ns, nth) AS MATERIALIZED (
@@ -1426,7 +1433,7 @@ sql_findings =
 	\\    FROM long_ticks JOIN largest_tick AS l USING (id)
 	\\    UNION ALL
 	\\    -- No place, because no limit accepts these passes or an input wait.
-	\\    SELECT NULL, 'run loop after ' || COALESCE(n.place, 'the start'), n.id, NULL, p.measure, p.took, p.took, p.target, p.freeze, p.held, p.held_own, 'AppKit and system', p.took,
+	\\    SELECT NULL, 'run loop after ' || COALESCE(n.place, 'the start'), n.id, NULL, p.measure, p.took, p.at_most, p.target, p.freeze, p.held, p.held_own, 'AppKit and system', p.took,
 	\\        CASE p.measure WHEN 'run loop pass' THEN 'layout, drawing and other work besides the ticks of pass '
 	\\            ELSE p.n || ' passes that no input, turn or answer asked for, from pass ' END || p.id
 	\\    FROM judged_passes AS p JOIN before AS b ON b.id = p.id AND b.measure = p.measure LEFT JOIN named AS n ON n.nth = b.nth

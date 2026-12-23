@@ -580,8 +580,10 @@ and the thread on standard error, and a failed spec shows them.
 
 `findings` now charges the app when its own threads keep the main thread from a
 core, and `mostly` names them. Before, it took them for another program. Short
-passes of the run loop that wait again and again are added up, and a timer no
-longer starts the sum of `unasked passes` again. A turn that another turn
+passes of the run loop that wait again and again are added up. The sum of
+`unasked passes` starts again only when the app rested and something asked for a
+pass, so a timer no longer hides layout without end. Time of such a pass that
+nobody saw can make it `unsure`. A turn that another turn
 interrupts is no longer `unsure`. In capture schema 13 `worker_jobs` has the
 processor time of a job in `cpu_ns`, `workers` shows it as `cpu_ms`, and
 `main_thread` has `own_threads_ns`, `engine_own_threads_ns` and `suspended_ns`.

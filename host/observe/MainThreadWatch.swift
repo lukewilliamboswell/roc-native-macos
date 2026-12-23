@@ -104,10 +104,11 @@ final class MainThreadWatch: Sendable {
             }
             open.unseen += elapsed - seen
             open.end = now
-            if open.suspended == (span?.suspended ?? 0) {
+            if open.suspended == (span?.suspended ?? 0), open.unseen == (span?.unseen ?? 0) {
                 charge(&open, at: now, times: times, cores: cores)
             } else {
-                // What the thread used here belongs to the work inside.
+                // What the thread used here belongs to the work inside, or to
+                // time in which nobody saw whether it waited.
                 settle(open, at: now, times: times)
             }
             if ended == nil, now - open.start >= longest {
@@ -127,7 +128,7 @@ final class MainThreadWatch: Sendable {
             let elapsed = now - mark.at
             guard elapsed > 0 else { return }
             let working = open.working - mark.working
-            let share = min(1, Double(times.others - mark.times.others) / Double(elapsed * cores))
+            let share = min(1, max(0, Double(times.others - mark.times.others) / Double(elapsed * cores)))
             // Below zero, time that was still missing before arrived in the mean time.
             let own = Double(working - (times.main - mark.times.main)) * share
             let engine = working > 0 ? own * Double(engineWorking - mark.engineWorking) / Double(working) : 0
@@ -167,12 +168,20 @@ final class MainThreadWatch: Sendable {
         }
 
         /// Shares no storage, so the main thread never has to copy its own.
-        var copy: Open {
-            var copy = Open()
+        /// The lock is held here, so it only says when `copy` has too little room.
+        func fill(_ copy: inout Open) -> Bool {
+            guard entries.count <= copy.entries.capacity, suspended.count <= copy.suspended.capacity else { return false }
             copy.wait = wait
+            copy.entries.removeAll(keepingCapacity: true)
             copy.entries.append(contentsOf: entries)
+            copy.suspended.removeAll(keepingCapacity: true)
             copy.suspended.append(contentsOf: suspended)
-            return copy
+            return true
+        }
+
+        mutating func grow() {
+            entries.reserveCapacity(2 * entries.capacity)
+            suspended.reserveCapacity(2 * suspended.capacity)
         }
 
         var isEmpty: Bool { wait == 0 && entries.isEmpty }
@@ -190,7 +199,7 @@ final class MainThreadWatch: Sendable {
     /// Each is followed as a whole, so many short turns add up in their tick,
     /// and many short ticks in their input wait. What another suspends or
     /// holds up goes on being followed.
-    private let progress = Mutex((wait: Progress(), stack: [Progress]()))
+    private let progress = Mutex((wait: Progress(), stack: [Progress](), open: Open()))
     private let cores: Int64
 
     init(cores: Int = ProcessInfo.processInfo.activeProcessorCount) { self.cores = Int64(max(1, cores)) }
@@ -261,22 +270,23 @@ final class MainThreadWatch: Sendable {
     /// next look. `times` is asked for whenever something is open, since the
     /// time from its start is compared.
     func look(at now: Int64, read: () -> State, times: () -> Times = { Times() }) -> (ended: [Span], sleep: Int64) {
-        let open = self.open.withLock { $0.copy }
-        let used = open.isEmpty ? Times() : times()
-        let suspended = open.suspended.last ?? 0
-        var state: State?
-        func seen(engine: Bool) -> Seen {
-            let main = state ?? read()
-            state = main
-            return switch main {
-            case .working: engine ? .engineWorking : .working
-            case .waiting: recorder.load(ordering: .relaxed) ? .recorder : engine ? .engineWaiting : .waiting
-            case .unknown: .unknown
+        progress.withLock { progress in
+            while !self.open.withLock({ $0.fill(&progress.open) }) { progress.open.grow() }
+            let open = progress.open
+            let used = open.isEmpty ? Times() : times()
+            let suspended = open.suspended.last ?? 0
+            var state: State?
+            func seen(engine: Bool) -> Seen {
+                let main = state ?? read()
+                state = main
+                return switch main {
+                case .working: engine ? .engineWorking : .working
+                case .waiting: recorder.load(ordering: .relaxed) ? .recorder : engine ? .engineWaiting : .waiting
+                case .unknown: .unknown
+                }
             }
-        }
-        // A tick and an input wait are in the engine when their last turn is.
-        let inEngine = open.entries.last { $0.work.turn != 0 }?.engine ?? false
-        return progress.withLock { progress in
+            // A tick and an input wait are in the engine when their last turn is.
+            let inEngine = open.entries.last { $0.work.turn != 0 }?.engine ?? false
             var looks = [progress.wait.look(at: now, on: Work(wait: open.wait), times: used, cores: cores) { seen(engine: inEngine) }]
             for index in 0..<max(open.entries.count, progress.stack.count) {
                 if index == progress.stack.count { progress.stack.append(Progress()) }

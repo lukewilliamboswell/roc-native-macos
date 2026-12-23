@@ -794,12 +794,12 @@ def check_findings(capture, directory):
 
         # Layout that goes on without a cause: 14 passes of 72 ms each. Every
         # third can have been asked for. Then passes that wait as long.
-        def loops(milliseconds, dispatched=0, count=14, measured="unasked passes", every=80, waits=0, own=0, looks=1):
+        def loops(milliseconds, dispatched=0, count=14, measured="unasked passes", every=80, waits=0, own=0, unseen=0, other=0, looks=1):
             db.execute("DELETE FROM ticks WHERE id >= 5000000")
             db.execute("DELETE FROM input_waits")
             db.execute("DELETE FROM main_thread")
             late = 8 * 10**15
-            changed = {"id": "5000000+?1", "start_ns": f"{late}+?1*{every * MS}", "end_ns": f"{late}+?1*{every * MS}+?2", "cpu_ns": f"?2-{(waits + own) * MS}", "dispatched": "?3"}
+            changed = {"id": "5000000+?1", "start_ns": f"{late}+?1*{every * MS}", "end_ns": f"{late}+?1*{every * MS}+?2", "cpu_ns": f"?2-{(waits + own + unseen + other) * MS}", "dispatched": "?3"}
             for number in range(count):
                 db.execute(
                     f"INSERT INTO ticks ({', '.join(columns)}) SELECT {', '.join(changed.get(column, column) for column in columns)} FROM ticks WHERE id=?4",
@@ -807,8 +807,12 @@ def check_findings(capture, directory):
                 each = milliseconds * MS // looks
                 for look in range(looks):
                     start = late + number * every * MS + look * each
-                    db.execute("INSERT INTO input_waits (start_ns, end_ns, cpu_ns) VALUES (?, ?, ?)", (start, start + each, (milliseconds - waits - own) * MS // looks))
-                    saw(db, None, start, start + each, wait=start, working=(milliseconds - waits) * MS // looks, own_threads=own * MS // looks, waiting=waits * MS // looks)
+                    db.execute("INSERT INTO input_waits (start_ns, end_ns, cpu_ns) VALUES (?, ?, ?)", (start, start + each, (milliseconds - waits - own - unseen - other) * MS // looks))
+                    saw(db, None, start, start + each, wait=start, working=(milliseconds - waits - unseen) * MS // looks,
+                        own_threads=own * MS // looks, waiting=waits * MS // looks, unseen=unseen * MS // looks)
+            return passes(measured)
+
+        def passes(measured="unasked passes"):
             return [(r["verdict"], r["finding"]) for r in reports(db, "findings")[0] if r["measured"] == measured]
 
         assert loops(72) == [("fails", "freeze")]
@@ -816,13 +820,38 @@ def check_findings(capture, directory):
         assert loops(16) == [], "an animation draws in short passes"
         assert loops(72, dispatched=1) == [("look", "miss")]
         assert loops(72, dispatched=1, count=21) == [("fails", "freeze")], "a timer does not start the count again"
-        assert loops(72, every=200) == [], "the app rests between them"
+        assert loops(40, every=100, count=30) == [("fails", "freeze")], "layout without end is a freeze, also with rest"
+        assert loops(72, dispatched=1, every=200) == [("look", "miss")] * 4, "the app rests, and something asks for a pass"
         assert loops(30, waits=28, every=35, count=40) == [("fails", "freeze")], "short waits add up"
-        assert loops(30, waits=28, every=200, count=40) == [], "the app rests between the waits"
+        assert loops(30, waits=28, every=200, count=40) == [("fails", "freeze")], "nothing asked for these waits"
+        assert loops(30, waits=28, dispatched=1, every=200, count=40) == [], "the app rests between the waits"
+        assert loops(72, unseen=40, count=25) == [("unsure", "freeze")], "nobody saw whether they waited"
+        # Another program has the cores, and the sampler is on time.
+        assert loops(18, unseen=16, every=20, count=60) == [], "each wait is too short to be seen"
+        assert loops(30, unseen=5, other=11, every=32, count=60) == [], "the end of each wait is not seen"
         assert loops(30, own=28, every=35, count=40) == [("fails", "freeze")], "the app's own threads held them up"
         assert loops(1300, count=1) == [], "its input wait reports it"
         assert loops(1300, count=1, looks=2) == [("fails", "freeze")], "it looked at input half way, so no input wait is a freeze"
         assert loops(1300, waits=1200, count=1, looks=2) == [("fails", "freeze")]
+        # An input wait that is a freeze has only the part of a pass in it.
+        loops(1300, count=1)
+        db.execute("UPDATE input_waits SET end_ns=end_ns-?1, cpu_ns=cpu_ns-?1", (200 * MS,))
+        db.execute("UPDATE main_thread SET end_ns=end_ns-?1, working_ns=working_ns-?1", (200 * MS,))
+        assert passes() == [("look", "miss")], "the rest of the pass is in no input wait"
+        # One wait of 1,900 ms has a turn of 1,000 ms, which is listed, and
+        # five passes. Without the turn it is no freeze, so the passes count.
+        assert loops(180, count=5, every=180) == [("look", "miss")]
+        start = 8 * 10**15
+        db.execute("DELETE FROM input_waits")
+        db.execute("DELETE FROM main_thread")
+        db.execute("INSERT INTO input_waits (start_ns, end_ns, cpu_ns) VALUES (?, ?, ?)", (start - 1000 * MS, start + 900 * MS, 1900 * MS))
+        saw(db, None, start - 1000 * MS, start + 900 * MS, wait=start - 1000 * MS, working=1900 * MS)
+        db.execute("UPDATE turns SET start_ns=? WHERE id=?", (start - 1000 * MS, turn["id"]))
+        set_turn(db, {**turn, "start_ns": start - 1000 * MS}, 1000)
+        assert passes("input wait") == [] and passes("whole turn")[0] == ("fails", "freeze")
+        assert passes() == [("look", "miss")], "what the turn left of the wait is still there"
+        db.execute("UPDATE turns SET start_ns=? WHERE id=?", (turn["start_ns"], turn["id"]))
+        set_turn(db, turn, 6)
         # Drawing that an input or a turn led to counts by the pass.
         assert loops(150, dispatched=1, count=1, measured="run loop pass") == [("look", "miss")]
         assert loops(90, dispatched=1, measured="run loop pass") == [], "each pass counts by itself"

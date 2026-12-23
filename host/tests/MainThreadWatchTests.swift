@@ -128,6 +128,16 @@ enum MainThreadWatchTests {
             let span = try require(watch.close().first, "The turn has no span.")
             try check(span.own == 95 * ms && span.suspended == 105 * ms, "Unexpected \(span)")
         },
+        // The thread runs while the sampler is late, and was held up before.
+        Case("MainThreadWatchTests.lateLookKeepsTheCharge") {
+            let watch = MainThreadWatch(cores: 1)
+            watch.beginTurn(5, kind: 2)
+            for at in Array(stride(from: Int64(0), through: 80 * ms, by: Int(5 * ms))) + [140 * ms] {
+                _ = watch.look(at: at, read: { .working }, times: { .init(main: max(0, at - 80 * ms), others: min(at, 80 * ms)) })
+            }
+            let span = try require(watch.close().first, "The turn has no span.")
+            try check(span.own == 80 * ms && span.unseen == 50 * ms, "Unexpected \(span)")
+        },
         Case("MainThreadWatchTests.otherProcessesAreNotCharged") {
             func others() -> Int64 {
                 // The reading thread is left out by itself, so no other is named.
