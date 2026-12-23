@@ -217,11 +217,8 @@ enum MainThreadWatchTests {
             let release = DispatchSemaphore(value: 0)
             let blocked = watchedThread { release.wait() }
             defer { release.signal() }
-            try MainLoop.wait { ObserveSampler.threadState(blocked) == .waiting }
-            for _ in 0..<30 {
-                let state = ObserveSampler.threadState(blocked)
-                try check(state == .waiting, "A thread that stayed blocked was read as \(state).")
-            }
+            // It can wait for a moment on its way there too, and then run again.
+            try MainLoop.wait { (0..<30).allSatisfy { _ in ObserveSampler.threadState(blocked) == .waiting } }
         },
         Case("MainThreadWatchTests.aQueuedThreadReadsAsWorking") {
             // Work of the lowest priority runs on some of the cores at most.
@@ -253,25 +250,27 @@ enum MainThreadWatchTests {
     /// A thread that only counts, so it stands still only when no core runs it.
     private final class Counter: Sendable {
         private let count = Atomic<Int>(0)
+        private let lowered = Atomic<Bool>(false)
         private let stopped = Atomic<Bool>(false)
         private let port = Atomic<mach_port_t>(0)
 
         init() {
             let thread = Thread { [self] in
                 port.store(pthread_mach_thread_np(pthread_self()), ordering: .relaxed)
-                count.add(1, ordering: .relaxed)
                 // Lowered only now, so a busy Mac doesn't keep it from beginning.
                 pthread_set_qos_class_self_np(QOS_CLASS_BACKGROUND, 0)
+                lowered.store(true, ordering: .releasing)
                 while !stopped.load(ordering: .relaxed) { count.add(1, ordering: .relaxed) }
             }
             thread.start()
         }
 
         /// The state that macOS gives while the count stands still on both
-        /// sides of the question, or nil when the thread ran or has not begun.
+        /// sides of the question, or nil when the thread ran or does not have
+        /// its low priority yet. Its port is there once it has.
         func stateInQueue() -> MainThreadWatch.State? {
+            guard lowered.load(ordering: .acquiring) else { return nil }
             let before = count.load(ordering: .relaxed)
-            guard before > 0 else { return nil }
             let start = HostClock.now()
             let state = ObserveSampler.threadState(port.load(ordering: .relaxed))
             while HostClock.elapsed(from: start, to: HostClock.now()) < 100_000 {}

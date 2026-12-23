@@ -245,13 +245,21 @@ host! = |hosts, mode| {
 		current = Build.accepts_host({ found, fingerprint, development: mode == Development })
 		if current {
 			note!("build: ${library} is current (host fingerprint ${fingerprint})")
+			copies!(target)?
 		} else {
 			dir = if (mode == Development) Build.development_dir(target) else Build.objects_dir(target)
 			made = if (mode == Development) development else fingerprint
-			HostRecord.replace!(record, made, || compile!(target, sources, dir, library, mode))?
+			# The record speaks for the copies too.
+			HostRecord.replace!(
+				record,
+				made,
+				|| {
+					compile!(target, sources, dir, library, mode)?
+					copies!(target)
+				},
+			)?
 			note!("build: ${library}, host fingerprint ${made}")
 		}
-		copies!(target)?
 	}
 	Ok(audit_note)
 }
@@ -347,10 +355,12 @@ reproduce! = || {
 		HostRecord.replace!(
 			"platform/${Build.host_fingerprint_file(target)}",
 			fingerprint,
-			|| Path.copy!(Path.utf8(first_path), Path.utf8(library)).map_err(|error| "could not install ${library}: ${Str.inspect(error)}"),
+			|| {
+				Path.copy!(Path.utf8(first_path), Path.utf8(library)) ? |error| "could not install ${library}: ${Str.inspect(error)}"
+				copies!(target)
+			},
 		)?
 		note!("build: the ${target.roc} host is reproducible: both builds are sha256 ${first}; installed as ${library}, host fingerprint ${fingerprint}")
-		copies!(target)?
 	}
 	Ok({})
 }
@@ -640,6 +650,13 @@ engine! = |check| {
 build_apps! : Str, List((Str, Str)) => Try({}, Str)
 build_apps! = |roc, apps| {
 	engine_checkout!()?
+	machine = (Cmd.new("uname").args(["-m"]).capture!() ?? "").trim()
+	for target in Build.native_targets(machine) {
+		library = "platform/${Build.host_library(target)}"
+		if HostRecord.read!({ library, record: "platform/${Build.host_fingerprint_file(target)}" }).is_empty() {
+			return Err("${library} is missing, or was left by a build that stopped: run `blueprint run build -- --platform --native` first")
+		}
+	}
 	var $staged = []
 	for (parent, name) in apps {
 		$staged = $staged.append(stage_app!("${parent}/${name}", name, parent == "examples")?)
