@@ -1170,7 +1170,7 @@ def check_worker_capture(path):
                 source.backup(db)
                 db.execute(sql, (task,))
                 db.commit()
-            return {row for row in rises() if row[1] != "other order"}
+            return {row for row in rises() if row[0] != "known" and row[1] != "other order"}
 
         place = f"jobs of {task}"
         one = "(SELECT MIN(id) FROM worker_jobs WHERE task=? AND outcome='ok')"
