@@ -1318,8 +1318,8 @@ enum ListSelectionModelTests {
         }
     }
 
-    /// Canary: a highlight, the number of selected rows and the name of an
-    /// order move nothing, so the window is not measured for them.
+    /// Canary: a highlight, the number of selected rows, a new question and the
+    /// name of an order move nothing, so the window is not measured for them.
     private static func selectionMeasuresNothing() throws {
         try witness([("engineMany", 0, 5_000), ("engineWindow", 0, 5_000), ("finish", 0, 5_000)]) { run in
             let count = AlertTests.attr("selected-count", "1", at: 10)
@@ -1332,7 +1332,12 @@ enum ListSelectionModelTests {
                 let after = run.host.primaryWindow.work
                 return [after[.layoutPass] - work[.layoutPass], after[.fittingSize] - work[.fittingSize]]
             }
-            for (name, change) in [("selected row", selected), ("number of selected rows", count), ("order", order)] {
+            // The engine puts a new question in the place of the last one.
+            let question = AlertTests.elem("ui-list-question", 90, in: 10)
+            var next: [UInt8] = [5]
+            Wire.putU32(&next, 90)
+            next += AlertTests.elem("ui-list-question", 91, in: 10)
+            for (name, change) in [("selected row", selected), ("number of selected rows", count), ("order", order), ("first question", question), ("question", next)] {
                 let found = passes(change)
                 try check(found == [0, 0], "A changed \(name) laid out the window: \(found).")
             }

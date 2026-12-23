@@ -151,6 +151,12 @@ extension Host {
         mark(n, .layout)
     }
 
+    /// Note that `child` came or went. A list takes in a new question and moves
+    /// nothing for it, so the window is not measured.
+    func markChildren(_ n: Node, changed child: Node) {
+        if child.name == "ui-list-question" { markState(n) } else { markChildren(n, structure: true) }
+    }
+
     /// Note that `n`'s view has state to take in, such as which rows are
     /// selected, that can't move or resize anything. It is refreshed once in
     /// the pass, and the window is not measured for it.

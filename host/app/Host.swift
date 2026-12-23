@@ -1474,7 +1474,7 @@ package final class Host: NSObject {
         }
         if trackingWrites { n.walk(recordNodeWrite) }
         (p.view as? RowContainer)?.rowModel.inserted(n, in: p)
-        markChildren(p, structure: true)
+        markChildren(p, changed: n)
     }
 
     private func tileDefersView(_ node: Node) -> Bool {
@@ -1520,7 +1520,7 @@ package final class Host: NSObject {
         window?.toolbar.mark(parent)
         n.detach()
         forget(n, in: window)
-        if let parent { markChildren(parent, structure: true) }
+        if let parent { markChildren(parent, changed: n) }
     }
 
     /// Give a list row that has none its views, with every attribute and
