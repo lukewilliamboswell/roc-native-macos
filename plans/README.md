@@ -184,7 +184,7 @@ The waiting draft comes first; clocks, handles, streams, Cmd, TCP and the media 
 | 237 | [Ask a prepared state by handle, without encoding its input again](workers/16-ask-a-prepared-state-by-handle.md) | workers | M | 2 |
 | 191 | [Give HTTP a `NotGranted` tag, header rules and redirects a spec can drive](network/03-http-grant-checks.md) | network | M |  |
 | 210 | [Keep the book of Contacts in SQLite](network/05-sqlite-between-jobs.md) | network | M | 1 |
-| 193 | [Keep the latest update of a stream, and show streams in the examples](workers/06-latest-updates-and-stream-examples.md) | workers | M |  |
+| 193 | [Keep the latest update of a stream, and say how a stream stands](workers/06-latest-updates-and-stream-examples.md) | workers | M |  |
 | 196 | [Run an HTTP request as one task over a stream of transport events](host-refactor/16-http-request-as-a-task.md) | host-refactor | M |  |
 | 293 | [Release one held answer in a spec and keep the others](tooling/20-release-one-held-answer.md) | tooling | S |  |
 | 294 | [Show the first digests of a drop within a frame](files/17-show-the-first-digests-in-time.md) | files | S |  |

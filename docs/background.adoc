@@ -122,50 +122,52 @@ include::../tests/apps/workers/src/main.roc[tag=lines-question]
 Run `roc run macos test file` in `tests/apps/workers` to ask two questions
 of one file.
 
-[specs="examples/mandelbrot/tests/specs/home.scm"]
-=== Split a computation across jobs
+[specs="examples/mandelbrot/tests/specs/stream.scm"]
+[#show-a-result-while-it-is-worked-out]
+=== Show a result while it is worked out
 
-Open `examples/mandelbrot`, choose a place and zoom in. Each horizontal
-band of the picture can be calculated independently. The page draws a
-coarse view first and then requests finer bands for the same view.
+Open `examples/mandelbrot`, choose a place and zoom in. A coarse picture comes at
+once and sharpens in two passes. Pan before it is done, and the new view starts at
+once.
 
-// Last frame of a 704-point recording after choosing Seahorse Valley and
-// awaiting work. Keep the full Retina screenshot out of the PDF payload.
 ifndef::backend-pdf[]
-image::images/mandelbrot-guide.png[Mandelbrot showing Seahorse Valley after all forty jobs finish]
+image::images/mandelbrot-guide.png[Mandelbrot showing Seahorse Valley after its last pass]
 endif::[]
 
-link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/mandelbrot.png[See Seahorse Valley after all forty jobs finish].
+link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/mandelbrot.png[See Seahorse Valley after its last pass].
 
-Define one task for a band. Give it the coordinates and row range it
-needs. Merge adjacent pixels of the same colour into runs, then join
-matching runs on consecutive rows. The worker sends back the rectangle
-coordinates and palette entries. It can compute these values without
-access to a window or a drawing surface.
-
-Each pass has 20 bands. Five `Ui.surface` layers share one rectangle so
-the bands stay aligned when you resize the window. The first layer
-draws bands 1, 6, 11 and 16, the second draws 2, 7, 12 and 17, and so on.
-That spreads a busy region across layers. When a band arrives, only its
-layer changes. Even one rectangle per pixel would take at most 12,800
-rectangles and 51,200 path points on a layer.
+A worker task answers once, at the end. A streaming task sends updates while it runs.
+This one gets its share of the picture, draws one band after the other and sends each as
+soon as it is done.
 
 [source,roc]
 ----
 include::../examples/mandelbrot/src/main.roc[tag=band-task]
 ----
 
+Keep the input small, because the page encodes it in the turn of the click. This one says
+which bands to draw, and the worker works out where they are. Then choose what goes in an
+update:
+
+* Send something that the page can show by itself, such as one band in one pass.
+* Send what the page draws and not what the job computed. The job here merges the
+  points of one colour into rectangles, so the page never sees a point.
+* Keep it small. The page decodes all that are ready in one turn, and one
+  update can have at most 64 KiB. For more, put the data in a `File` and
+  answer a task with it, because an update can't hold one.
+
 Declare `Grants.workers` and register the task once with the program.
-Every worker instance can then look up the same task by name.
 
 [source,roc]
 ----
 include::../examples/mandelbrot/src/main.roc[tag=band-register]
 ----
 
-Split the rows into bands and request one job per band. Keep a serial
-number for the current view. When the user pans or zooms, advance that
-number, clear the old drawing and start the coarse pass again.
+Then split the work into streams. Here one stream draws the coarse picture, which
+takes a moment. The window shows the picture in five `Ui.surface` layers, and each
+layer has a stream that sharpens its bands. The five run side by side, and one
+answer changes one layer only. Pieces of one stream come in order, and pieces of
+different streams don't.
 
 [source,roc]
 ----
@@ -177,38 +179,40 @@ include::../examples/mandelbrot/src/main.roc[tag=band-plan]
 sequenceDiagram
     participant Page
     participant Pool as Worker pool
-    Page->>Pool: Request coarse bands for view 1
-    Pool-->>Page: First band for view 1
-    Note over Page: Zoom to view 2
-    Page->>Pool: Cancel outstanding jobs for view 1
-    Page->>Pool: Request coarse bands for view 2
-    Pool-->>Page: Late answer for view 1
-    Note over Page: Ignore the earlier serial
-    Pool-->>Page: Coarse bands for view 2
-    Page->>Pool: Request full bands for view 2
-    Pool-->>Page: Full bands for view 2
+    Page->>Pool: One stream for the preview, five for the layers
+    Pool-->>Page: The whole picture, coarse
+    Pool-->>Page: Some bands, sharper
+    Note over Page: Pan
+    Page->>Pool: Stop the open streams
+    Page->>Pool: Six streams for the new view
+    Pool-->>Page: The new picture, coarse
 ----
 
-Use `Engine.watch_latest` with `on_cancel: Stop` so the worker pool can
-stop computing bands for an old view.
+Watch the view with `Engine.watch_latest`. A new view then stops the streams of the
+one before, and what they had sent never reaches the app.
 
 [source,roc]
 ----
 include::../examples/mandelbrot/src/main.roc[tag=band-watch]
 ----
 
-A job may already have answered by the time cancellation
-reaches the pool. Check the serial before counting a band or drawing
-it. Once all the coarse bands arrive, start the full pass.
+The reaction gets every piece that came since the last time in one list, and writes the
+table once for all of them. Two things need care when several streams fill one picture:
+
+* A sharp piece can come before the coarse one of the same band, from another stream.
+  `paint` keeps the sharper one.
+* Each stream ends by itself, with `Ended` or an `Err`. The app counts the open ones to
+  know when the picture is done, and an `Err` counts as an end too. What that stream sent
+  before stays on screen, so the app says that a part is missing.
 
 [source,roc]
 ----
 include::../examples/mandelbrot/src/main.roc[tag=band-answer]
 ----
 
-Run `roc run macos test home supersede` in `examples/mandelbrot` to
-check both an uninterrupted drawing and a change of view. For task
-inputs, cancellations and failures, see xref:services.adoc#workers[Workers].
+Run `roc run macos test home stream supersede` in `examples/mandelbrot` to check a
+whole drawing, a key while one is drawn, and a change of view. For how a stream ends
+and how fast it can send, see xref:services.adoc#streaming-tasks[Streaming tasks].
 
 [specs="tests/apps/workers/tests/specs/draw.scm"]
 [#show-progress]

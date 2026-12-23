@@ -1,6 +1,7 @@
 # Mandelbrot
 
-Explore the Mandelbrot set. Zoom into a place, pan with the arrow keys, or
+Explore the Mandelbrot set. A coarse picture comes at once and sharpens while you
+look. Zoom into a place, pan with the arrow keys, or
 raise the detail to trace finer structures. Press + or − to zoom and Command-0
 to return Home. The app remembers your last view.
 
@@ -16,7 +17,11 @@ roc run macos test
 roc run macos star
 ```
 
-[Do slow work off the main thread](https://lukewilliamboswell.github.io/roc-native-macos/background.html#slow-work-off-main-thread)
+[Show a result while it is worked out](https://lukewilliamboswell.github.io/roc-native-macos/background.html#show-a-result-while-it-is-worked-out)
+
+One stream draws the coarse picture, and then one stream for each of the five layers
+sharpens it. With a stream for each of the 20 bands, the first bands would be sharp
+while the last ones are still blank, because only a few streams run at once.
 
 Enter full screen to hide the control strip. The keyboard shortcuts still work.
 See [Change the layout in full screen](https://lukewilliamboswell.github.io/roc-native-macos/windows.html#full-screen-layout).

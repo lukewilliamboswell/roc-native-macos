@@ -14,37 +14,53 @@ import pf.Ui
 import pf.Worker
 import pf.Wire
 
-## The page asks workers to draw bands. See render_site for cancellation
-## and drawn for the checks that keep an older view off the screen.
+## The page asks workers to draw. See render_site for what stops an old view, and
+## paint for what keeps a sharp band from a coarser one.
 grants = Grants.use([Grants.workers])
 
 # tag::band-task[]
-## A band job returns same-colour rectangles coalesced from pixel runs.
-## The page draws them. To draw another fractal, replace Bands.render.
-BandInput : { slice : Bands.Band, serial : U64, pass : Pass }
+## What one stream draws: every `every`th band from `first` on, once for each of
+## `cells`. A cell is the side of a sample: 5 draws one point for each 5 by 5 points
+## of the picture, and 1 draws every point. The worker works out the bands, so the
+## page sends a few numbers and its turn stays short.
+Share : { view : View.Data, first : U32, every : U32, cells : List(U32) }
 
 ## The page builds native marks from these bytes. Keeping the palette on
 ## the page lets workers return only coordinates and colour indices.
-BandAnswer : { patches : Wire.Bytes, index : U32, serial : U64, pass : Pass, took_ms : U64 }
+Drawn : { index : U32, cell : U32, patches : Wire.Bytes, took_ms : U64 }
 
-## The preview samples every other row and column before the full pass.
-Pass : [Coarse, Full]
-
-## A request describes one strip. The worker can finish it without any
-## shared state or UI calls, so several strips can run at once. Its loops never
-## call the host or wait, and a cancel stops them all the same.
-band : Worker.Task(BandInput, BandAnswer, Worker.Never)
-band = Worker.task({
-	name: "roc-native-macos.example/mandelbrot/band",
-	run!: |{ slice, serial, pass }| {
-		drawn = timed!(|| Wire.Bytes.from_list(Runs.pack(Runs.patches(Bands.render(slice)))))
-		Ok({ patches: drawn.value, index: slice.index, serial, pass, took_ms: drawn.took_ms })
-	},
-	on_cancel: Stop,
+## Send each band as soon as it is drawn, coarse ones first. To draw another
+## fractal, replace Bands.render. The loops never call the host or wait, and a new
+## view stops them all the same.
+draw : Worker.StreamTask(Share, Drawn, Worker.Never)
+draw = Worker.stream({
+	name: "roc-native-macos.example/mandelbrot/draw",
+	run!: |share| Ok(
+		Stream.from_iter(pieces_of(share).iter()).map!(
+			|{ band, cell }| {
+				drawn = timed!(|| Wire.Bytes.from_list(Runs.pack(Runs.patches(Bands.render(band)))))
+				Ok({ index: band.index, cell, patches: drawn.value, took_ms: drawn.took_ms })
+			},
+		),
+	),
 })
 
+## Every pass covers the same rectangle of the plane, with fewer points if coarse.
+pieces_of : Share -> List({ band : Bands.Band, cell : U32 })
+pieces_of = |{ view, first, every, cells: sizes }|
+	sizes.fold(
+		[],
+		|pieces, cell| {
+			height = view.height // cell
+			bands = Bands.split({ height, bands: band_count, view: View.{ ..view, width: view.width // cell, height } })
+			pieces.concat(bands.keep_if(|band| band.index % every == first).map(|band| { band, cell }))
+		},
+	)
+
+# end::band-task[]
+
 ## Run one piece of a job's work and say how long it took. The job takes the
-## marks itself, so the time that it waited for a worker, and that its answer
+## marks itself, so the time that it waited for a worker, and that its update
 ## took to reach the page, are not in it.
 timed! : (() => a) => { value : a, took_ms : U64 }
 timed! = |work!| {
@@ -57,11 +73,9 @@ timed! = |work!| {
 	{ value, took_ms }
 }
 
-# end::band-task[]
-
 # tag::band-register[]
-## Register the task once in the program. Every job uses that same
-## registration, with different rows and view coordinates as its input.
+## Register the task once in the program. Every stream uses that same
+## registration, with its own share of the picture as input.
 main : Engine.Program(_)
 main =
 	Engine.program_store(
@@ -80,36 +94,37 @@ main =
 			page(),
 		),
 	)
-		.with_workers([band.registration()])
+		.with_workers([draw.registration()])
 
 # end::band-register[]
 
-## The serial identifies the view even if a user pans away and back.
-RenderJob : { view : View, serial : U64, pass : Pass }
-
-## An idle page has no outstanding work to ask for.
-Job : [Idle, Render(RenderJob)]
-
-## At full size each job covers ten rows of 320 pixels.
+## At full size each band has ten rows of 320 pixels.
 band_count : U32
 band_count = 20
+
+## The sides of a sample in each pass. Each divides the rows of a band evenly.
+preview : U32
+preview = 5
+
+sharper : List(U32)
+sharper = [2, 1]
+
+## Every band is drawn once in each pass.
+piece_count : U32
+piece_count = band_count * (1 + sharper.len().to_u32_wrap())
 
 ## Save the view, so relaunching never depends on old worker replies.
 storage_key = "mandelbrot-view"
 
 ## Each row stores a completed band by index. Arrival order is irrelevant.
-## The done count tracks progress within the current pass.
 store = Engine.store(
 	Mandelbrot,
 	{
 		view: Engine.cell(View.home),
 		place: Engine.cell("Home"),
 		serial: Engine.cell(0.U64),
-		job: Engine.cell(Idle),
 		bands: Engine.table(blank),
-		done: Engine.cell(0.U32),
-		spent: Engine.cell(0.U64),
-		band_failed: Engine.cell(Bool.False),
+		progress: Engine.cell(just_asked),
 		presented: Engine.cell(Normal),
 	}.Engine.Cells,
 )
@@ -123,39 +138,34 @@ cells : {
 	view : Engine.Cell(_, View),
 	place : Engine.Cell(_, Str),
 	serial : Engine.Cell(_, U64),
-	job : Engine.Cell(_, Job),
 	bands : Engine.Cell(_, Table(U32, Drawing)),
-	done : Engine.Cell(_, U32),
-	spent : Engine.Cell(_, U64),
-	band_failed : Engine.Cell(_, Bool),
+	progress : Engine.Cell(_, Progress),
 	presented : Engine.Cell(_, Ui.WindowState),
 }
 cells = store.cells()
 
-## The serial and pass identify a band's scene. Unchanged layers can skip
-## serializing and applying their marks when another band arrives.
-Drawing := { version : [Blank, Painted(U64, Pass)], marks : List(Ui.Mark) }.{
+## What a band shows. A new view clears each band in the turn of the click, so an
+## equal cell is the same drawing, and unchanged layers skip serializing their marks
+## when another band arrives.
+Drawing := { cell : U32, marks : List(Ui.Mark) }.{
 	is_eq : Drawing, Drawing -> Bool
-	is_eq = |a, b| a.version == b.version
+	is_eq = |a, b| a.cell == b.cell
 }
 
-## An unanswered band contributes no marks.
+## Coarser than any pass, so the first piece of a band always replaces it.
 blank_drawing : Drawing
-blank_drawing = { version: Blank, marks: [] }
+blank_drawing = { cell: U32.highest, marks: [] }
 
-## Give every strip its permanent row before asking for work.
+## Every band has its row before anything is drawn.
 blank : Table(U32, Drawing)
 blank = Table.from_list((0.U32).until(band_count).map(|index| { key: index, row: blank_drawing }).collect()) ?? crash "Duplicate plot stripe."
 
-## Reset the rows in place so the views stay mounted when the view changes.
-clear_bands : Table(U32, Drawing) -> Table(U32, Drawing)
-clear_bands = |bands| {
-	var $cleared = bands
-	for index in (0.U32).until(band_count) {
-		$cleared = $cleared.update(index, |_| blank_drawing)
-	}
-	$cleared
-}
+## `drawn` counts the pieces on screen and `open` the streams that still send. `spent`
+## is the time that workers took for the pieces.
+Progress : { drawn : U32, open : U32, spent : U64, failed : Bool }
+
+just_asked : Progress
+just_asked = { drawn: 0, open: stream_count, spent: 0, failed: Bool.False }
 
 ## A saved view has the same plot dimensions as Home. Its place is
 ## recovered from the coordinates, so a custom zoom can still be saved.
@@ -166,90 +176,87 @@ start = |boot| {
 	store
 		.with_initial(cells.view, view)
 		.with_initial(cells.place, place_of(view))
-		.with_initial(cells.job, Render({ view, serial: 0, pass: Coarse }))
 }
 
 # tag::band-watch[]
-## The render signal describes one pass. A new view replaces the pass and
-## watch_latest cancels every outstanding request from the previous plan.
+## A new view stops the streams of the one before and starts its own. What they
+## had sent never reaches `received` then, so nothing has to check for it.
 render_site : () -> Elem(Engine.StoreRoot(_))
-render_site = ||
-	Engine.watch_latest(
-		cells.job.signal(),
-		plan_bands,
-		Engine.react_by({ current: cells.job.signal(), done: cells.done.signal() }.Signal, drawn),
-	)
+render_site = || Engine.watch_latest(cells.view.signal(), plan, Engine.react(received))
 
 # end::band-watch[]
 
 # tag::band-plan[]
-## Ask once per band. Both passes cover the same rectangle of the plane.
-plan_bands : Job -> List(Engine.Ask(BandAnswer, Worker.Error(Worker.Never)))
-plan_bands = |job|
-	match job {
-		Idle => []
-		Render({ view, serial, pass }) => {
-			sized = if (pass == Coarse) { ..view, width: 160, height: 100 } else view
-			Bands.split({ height: sized.height, bands: band_count, view: sized })
-				.map(|slice| band.ask({ slice, serial, pass }))
-		}
-	}
+## The first stream draws the whole preview, which takes a moment. Then each layer
+## has a stream that sharpens its bands: all of them in one pass, then in the next.
+plan : View -> List(Engine.Ask(Worker.Frame(Drawn), Worker.StreamError(Worker.Never)))
+plan = |view| shares(View.data(view)).map(|share| draw.ask(share))
+
+shares : View.Data -> List(Share)
+shares = |view|
+	[{ view, first: 0, every: 1, cells: [preview] }].concat(
+		(0.U32).until(layer_count).map(|layer| { view, first: layer, every: layer_count, cells: sharper }).collect(),
+	)
+
+## One for the preview and one for each layer.
+stream_count : U32
+stream_count = 1 + layer_count
 
 # end::band-plan[]
 
 # tag::band-answer[]
-## Check the serial and pass before painting, even if a reply raced with
-## cancellation. Replace one stripe at a time so Full sharpens Coarse.
-drawn : { current : Job, done : U32 }, Job, Try(BandAnswer, Worker.Error(Worker.Never)) -> List(Engine.Write(_))
-drawn = |{ current, done }, issued, result|
-	match (current, issued, result) {
-		(Render(active), Render(_), Ok(answer)) if same_pass(active, answer.serial, answer.pass) => {
-			[
-				cells.bands.update(|bands| bands.update(answer.index, |_| { version: Painted(answer.serial, answer.pass), marks: marks(answer) })),
-				cells.done.set(if (done + 1 == band_count and active.pass == Coarse) 0 else done + 1),
-				cells.spent.update(|ms| ms + answer.took_ms),
-			].concat(if (done + 1 == band_count) next_pass(active) else [])
+## An answer has all pieces that came since the last one, so many of them cost one
+## turn and one write of the table.
+received : View, Try(Worker.Frame(Drawn), Worker.StreamError(Worker.Never)) -> List(Engine.Write(_))
+received = |_, answer| {
+	progress = cells.progress.update(|before| advance(before, answer))
+	match answer {
+		Ok(Updates(pieces)) => [cells.bands.update(|bands| paint(bands, pieces)), progress]
+		_ => [progress]
+	}
+}
+
+## A stream ends once, with `Ended` or an error. The picture is done when all have
+## ended. What a stream sent before an error stays on screen.
+advance : Progress, Try(Worker.Frame(Drawn), Worker.StreamError(Worker.Never)) -> Progress
+advance = |progress, answer|
+	match answer {
+		Ok(Updates(pieces)) => {
+			..progress,
+			drawn: progress.drawn + pieces.len().to_u32_wrap(),
+			spent: pieces.fold(progress.spent, |sum, piece| sum + piece.took_ms),
 		}
-		(Render(active), Render(asked), Err(_)) if same_pass(active, asked.serial, asked.pass) =>
-			[cells.job.set(Idle), cells.band_failed.set(Bool.True)]
-		_ => []
+		Ok(Ended) => { ..progress, open: progress.open - 1 }
+		Err(_) => { ..progress, open: progress.open - 1, failed: Bool.True }
 	}
 
-## The preview and the full picture have the same serial but different passes.
-same_pass : RenderJob, U64, Pass -> Bool
-same_pass = |active, serial, pass| active.serial == serial and active.pass == pass
+## Streams run side by side, so a layer can be ahead of the preview. Keep the
+## sharper piece.
+paint : Table(U32, Drawing), List(Drawn) -> Table(U32, Drawing)
+paint = |bands, pieces| {
+	sharper_ones = pieces.keep_if(|piece| piece.cell < (bands.get(piece.index) ?? blank_drawing).cell)
+	bands.apply(sharper_ones.map(|piece| Put(piece.index, { cell: piece.cell, marks: marks(piece) })))
+}
 
 # end::band-answer[]
 
-## Wait for all preview answers before spending worker time on fine detail.
-next_pass : RenderJob -> List(Engine.Write(_))
-next_pass = |active|
-	if active.pass == Coarse {
-		[cells.job.set(Render({ ..active, pass: Full }))]
-	} else {
-		[cells.job.set(Idle)]
-	}
-
-## A changed view has no valid bands, even if the old pass was complete.
+## A changed view has no valid bands, and its streams have still to send.
 redraw : View, Str, U64 -> List(Engine.Write(_))
 redraw = |view, place, serial| [
 	cells.view.set(view),
 	cells.place.set(place),
 	cells.serial.set(serial + 1),
-	cells.job.set(Render({ view, serial: serial + 1, pass: Coarse })),
-	cells.bands.update(clear_bands),
-	cells.done.set(0),
-	cells.spent.set(0),
-	cells.band_failed.set(Bool.False),
+	cells.bands.set(blank),
+	cells.progress.set(just_asked),
 ]
 
-## Each preview pixel is a 2 × 2 tile in the full image. Overdraw a
-## quarter cell at each rectangle's trailing edges so Core Graphics cannot
+## A sample fills a square of `cell` points in the full image. Overdraw a
+## quarter point at each rectangle's trailing edges so Core Graphics cannot
 ## expose the background at fractional-pixel joins. Sample centres keep
 ## their assigned colours, and marks stop at the edges of the image.
-marks : BandAnswer -> List(Ui.Mark)
-marks = |{ patches, pass, .. }| {
-	scale = if (pass == Coarse) 2.F64 else 1.F64
+marks : Drawn -> List(Ui.Mark)
+marks = |{ patches, cell, .. }| {
+	scale = cell.to_f64()
 	Runs.map_packed(
 		patches.to_list(),
 		|patch| {
@@ -322,8 +329,9 @@ page : () -> Elem(Engine.StoreRoot(_))
 page = || {
 	view = cells.view.signal()
 	at = { view, serial: cells.serial.signal() }.Signal
-	progress = { job: cells.job.signal(), failed: cells.band_failed.signal(), spent: cells.spent.signal() }.Signal
-	working = cells.job.signal().map(|job| job != Idle)
+	progress = cells.progress.signal()
+	working = progress.map(|now| now.open > 0)
+	has_blank = cells.bands.signal().map(|bands| bands.fold(Bool.False, |found, _, drawing| found or drawing == blank_drawing))
 	Ui.vstack(
 		{ align: Fill, spacing: 10, padding: Each({ bottom: 12 }), width: AtLeast(640), height: Fill },
 		[
@@ -367,9 +375,9 @@ page = || {
 				[
 					Ui.text(view.map(coordinates), { style: Caption1, color: SecondaryLabel, design: MonospacedDigits, squeeze: Yield }),
 					Ui.spacer(),
-					Engine.when(working, || Ui.progress_bar(cells.done.signal().map(|n| Determinate({ completed: n.to_u64(), total: band_count.to_u64() })), { label: "Render progress", width: Fixed(96) }), || Ui.empty()),
-					# Bands arrive too often to read progress aloud. Speak once per finished picture.
-					Ui.status_text(progress.map(status), { announcement: Quiet, text: { style: Caption1, design: MonospacedDigits } }),
+					Engine.when(working, || Ui.progress_bar(progress.map(|now| Determinate({ completed: now.drawn.to_u64(), total: piece_count.to_u64() })), { label: "Render progress", width: Fixed(96) }), || Ui.empty()),
+					# Pieces arrive too often to read progress aloud. Speak once per finished picture.
+					Ui.status_text(progress.map2(has_blank, status), { announcement: Quiet, text: { style: Caption1, design: MonospacedDigits } }),
 				],
 			),
 			Engine.when(
@@ -391,9 +399,7 @@ page = || {
 				progress.map2(
 					cells.serial.signal(),
 					|state, serial|
-						if (state.job == Idle and !state.failed)
-							{ seq: serial + 1, text: status(state) }
-						else { seq: serial, text: "" },
+						if (state.open == 0) { seq: serial + 1, text: status(state, Bool.False) } else { seq: serial, text: "" },
 				),
 			),
 			render_site(),
@@ -453,32 +459,47 @@ coordinates = |view| {
 	"Centre ${view.cx.to_str()}, ${view.cy.to_str()}   ·   ${rounded}×"
 }
 
-## Count both passes in the final message and distinguish a failed job. The
-## time that the jobs took is what a person tuning the detail watches.
-status : { job : Job, failed : Bool, spent : U64 } -> Str
-status = |{ job, failed, spent }|
+## Say what the picture is, and whether part of it is missing. The time that the
+## workers took is what a person tuning the detail watches.
+status : Progress, Bool -> Str
+status = |{ open, spent, failed, .. }, has_blank|
 	if failed {
-		"A band could not be drawn."
+		"Part of the picture could not be drawn."
+	} else if open == 0 {
+		"Drawn in ${(1 + sharper.len()).to_str()} passes and ${spent.to_str()} ms of work"
+	} else if has_blank {
+		"Drawing preview…"
 	} else {
-		match job {
-			Render({ pass: Coarse, .. }) => "Drawing preview…"
-			Render({ pass: Full, .. }) => "Sharpening…"
-			Idle => "Drawn by ${(2 * band_count).to_str()} jobs in ${spent.to_str()} ms of work"
-		}
+		"Sharpening…"
 	}
 
-expect status({ job: Idle, failed: Bool.False, spent: 84 }) == "Drawn by 40 jobs in 84 ms of work"
+## The picture is done when the last stream has ended, also when one failed.
+expect {
+	piece = { index: 3.U32, cell: preview, patches: Wire.Bytes.from_list([]), took_ms: 84 }
+	drawn = advance({ ..just_asked, open: 2 }, Ok(Updates([piece])))
+	half = advance(drawn, Ok(Ended))
+	half == { drawn: 1, open: 1, spent: 84, failed: Bool.False }
+		and status(half, Bool.True) == "Drawing preview…"
+		and status(half, Bool.False) == "Sharpening…"
+		and status(advance(half, Ok(Ended)), Bool.False) == "Drawn in 3 passes and 84 ms of work"
+		and advance(half, Err(Timeout)) == { drawn: 1, open: 0, spent: 84, failed: Bool.True }
+}
 
 ## The worker task only needs the workers grant.
 expect Grants.check(grants) == Ok({})
 
-## Older serials and answers from the previous pass cannot paint.
+## A band only gets sharper, in whatever order its pieces come.
 expect {
-	active = { view: View.home, serial: 4, pass: Full }
-	at = { current: Render(active), done: 0 }
-	patches = Wire.Bytes.from_list([])
-	old_view = drawn(at, Render({ ..active, serial: 3 }), Ok({ patches, index: 0, pass: Full, serial: 3, took_ms: 0 }))
-	old_pass = drawn(at, Render({ ..active, pass: Coarse }), Ok({ patches, index: 0, pass: Coarse, serial: 4, took_ms: 0 }))
-	current_band = drawn(at, Render(active), Ok({ patches, index: 0, pass: Full, serial: 4, took_ms: 0 }))
-	old_view.is_empty() and old_pass.is_empty() and !current_band.is_empty()
+	piece = |cell| { index: 3.U32, cell, patches: Wire.Bytes.from_list([]), took_ms: 0 }
+	after = |answers| answers.fold(blank, paint).get(3).map_ok(|drawing| drawing.cell)
+	after([[piece(preview), piece(1)]]) == Ok(1)
+		and after([[piece(preview)], [piece(1)]]) == Ok(1)
+		and after([[piece(1)], [piece(preview)]]) == Ok(1)
+}
+
+## The streams together draw each band once in each pass.
+expect {
+	pieces = shares(View.data(View.home)).fold([], |all, share| all.concat(pieces_of(share)))
+	pieces.len() == piece_count.to_u64()
+		and pieces.all(|piece| pieces.count_if(|other| other.cell == piece.cell and other.band.index == piece.band.index) == 1)
 }

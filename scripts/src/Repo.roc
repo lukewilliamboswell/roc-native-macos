@@ -733,7 +733,6 @@ Repo := [].{
 		{ name: "Worker.resource", fixture: "worker-resources", reason: "The resource fixture checks that changes to input start a new job." },
 		{ name: "Worker.resource_when", fixture: "worker-resources", reason: "The resource fixture checks that empty input clears a job’s answer." },
 		{ name: "Worker.status", fixture: "worker-resources", reason: "The resource fixture checks the statuses of a completed and a skipped job." },
-		{ name: "Worker.stream", fixture: "streams", reason: "The streams fixture counts the updates of a job that sends faster than the page reads, and stops one." },
 	]
 
 	## Modules whose public builders and services need example or fixture coverage.

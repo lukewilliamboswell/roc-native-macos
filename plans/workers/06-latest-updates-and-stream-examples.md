@@ -1,37 +1,24 @@
 ---
-title: Keep the latest update of a stream, and show streams in the examples
+title: Keep the latest update of a stream, and say how a stream stands
 area: workers
 kind: feature
 size: M
 depends_on: []
 needs_roc_signals_release: no
-touches: [platform/Worker.roc, platform/WorkerRuntime.roc, platform/StreamHost.roc, glue/SwiftGlue.roc, host/zig/src/stream.zig, host/zig/include/zl.h, host/workers/StreamQueue.swift, host/workers/WorkerThread.swift, host/workers/WorkPool.swift, host/workers/WorkerWaits.swift, host/effects/WorkService.swift, models/stream_delivery.qnt, host/tests/StreamDeliveryModelTests.swift, host/tests/StreamTests.swift, tests/star/services/, tests/apps/streams/, bench/app/, examples/mandelbrot/, docs/services.adoc, docs/background.adoc, docs/architecture-services.adoc]
+touches: [platform/Worker.roc, platform/WorkerRuntime.roc, platform/StreamHost.roc, glue/SwiftGlue.roc, host/zig/src/stream.zig, host/zig/include/zl.h, host/workers/StreamQueue.swift, host/workers/WorkerThread.swift, host/workers/WorkPool.swift, host/workers/WorkerWaits.swift, host/effects/WorkService.swift, models/stream_delivery.qnt, host/tests/StreamDeliveryModelTests.swift, host/tests/StreamTests.swift, tests/star/services/, tests/apps/streams/, bench/app/, docs/services.adoc, docs/architecture-services.adoc]
 ---
 
 `Worker.stream` sends a job's updates to the page, all of them and in order
 ([Streaming tasks](../../docs/services.adoc#streaming-tasks),
-[Streams](../../docs/architecture-services.adoc#streams)). Two parts are left, in this order.
+[Streams](../../docs/architecture-services.adoc#streams)). `keep: Latest`, files in
+updates and `Streaming` wait for the first app that needs one of them. What follows is
+their design until then. An app shows better than a plan what they should be.
 
-1. Mandelbrot draws with streams. It needs nothing new.
-2. `keep: Latest`, files in updates and `Streaming` wait for the first app that needs
-   one of them. What follows is their design until then. An app shows better than a
-   plan what they should be.
-
-## Mandelbrot streams its bands
-
-`examples/mandelbrot/` draws a coarse picture at once and sharpens it in passes, one
-stream for each band. An update is one pass over a band, sent as runs of one colour. It
-uses the stream as it is, which keeps all updates. A pan stops the streams and starts
-new ones.
-
-- `Worker.stream` leaves the fixture-only list in `scripts/src/Repo.roc`, because an
-  example uses it.
-- A spec bounds the turns, and keeps each one within about 10 ms. It pans and presses a
-  key while bands arrive, and each gets its turn at once.
-- The change says where the API was awkward in the app's code. That decides whether
-  `Streaming` is worth adding.
-- `docs/background.adoc` gets a how-to: what to put in an update, and where large data
-  goes.
+Mandelbrot is the first example that streams, and needs none of the three.
+- It must have every update.
+- Its reaction folds the updates into the app's own table, so the newest one alone would
+  be of no use. It counts the open streams in one cell, because one watch asks for six.
+  `Streaming` stands for one stream and would not remove that count.
 
 ## Keep the latest, and files in updates
 
@@ -101,7 +88,7 @@ Its streams differ in three ways, and the choices here would help there too.
 
 - **What can grow:** updates a second, bytes an update, files in updates, updates in a
   stream's life, and open streams.
-- **Record:** Mandelbrot's drawing spec, the specs of `tests/apps/streams`, and
+- **Record:** the specs of `tests/apps/streams`, and
   `stream-latest` in `bench/app`.
 - **Expected cost:** under `Latest` the page decodes one update a frame, and the
   dropped ones never reach it. The `Streaming` record, the queue and the wait of a
@@ -118,6 +105,5 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] However fast a job sends under `Latest`, the page has one update a frame and the
   job never waits. A dropped update's files are closed.
 - [ ] The model, its replay, the roc-star suites and the bench pass.
-- [ ] Mandelbrot streams. Its spec bounds the turns, and input gets its turn between bands.
 - [ ] The first app that needs `Latest`, files in updates or `Streaming` uses it.
 - [ ] Its captures show that it is efficient, as "Performance" asks.

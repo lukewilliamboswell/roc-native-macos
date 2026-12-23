@@ -1,7 +1,8 @@
-; Only the last place is drawn. Each choice replaces the bands of the one before.
+; Only the last place is drawn. Each choice replaces the streams of the one before.
+; Jobs read the real clock, so that the picture for the manual shows a real time.
 (test "places"
-  (setup (worker-pool 2) (hold-answers))
-  (expect-jobs :cancelled 100)
+  (setup (worker-pool 2) (hold-answers) (live-effects time))
+  (expect-jobs :cancelled 30)
   (steps
     (choose (dropdown) "Elephant Valley")
     (expect-text (dropdown) "Elephant Valley")
@@ -15,5 +16,5 @@
     (await-work)
     (expect-text (dropdown) "Seahorse Valley")
     (expect-text (segmented) "600")
-    (expect-workers :answered 40 :lost 0)
+    (expect-workers :answered 6 :lost 0)
     (screenshot "readme")))

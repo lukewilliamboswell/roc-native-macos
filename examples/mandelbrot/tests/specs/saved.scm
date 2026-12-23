@@ -4,7 +4,7 @@
     (worker-pool 2)
     (hold-answers)
     (local-storage "mandelbrot-view" "1;-0.65;0;1.7;320;200;600"))
-  (expect-jobs :cancelled 40)
+  (expect-jobs :cancelled 12)
   (steps
     (expect-text (segmented) "600")
     (expect-visible (text "Centre -0.65, 0   ·   2×"))
@@ -15,4 +15,4 @@
     (await-work)
     (expect-text (segmented) "100")
     (expect-visible (text "Centre -0.65, 0   ·   4×"))
-    (expect-visible (text "Drawn by 40 jobs in 0 ms of work"))))
+    (expect-visible (text "Drawn in 3 passes and 0 ms of work"))))

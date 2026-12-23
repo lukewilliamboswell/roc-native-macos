@@ -1,6 +1,6 @@
 (test "the dark plot reaches the title bar without covering the controls"
   (setup (worker-pool 2) (hold-answers))
-  (expect-jobs :cancelled 20)
+  (expect-jobs :cancelled 6)
   (steps
     (click (button "Zoom In"))
     (window-size 901 701)
@@ -32,7 +32,7 @@
                        (hstack :views 4
                          (text "Centre -0.65, 0   ·   2×" :color secondary-label :design monospaced-digits :text-style caption1)
                          (spacer)
-                         (progress "Render progress" 0/20)
+                         (progress "Render progress" 0/60)
                          (status-text "Drawing preview…" :design monospaced-digits :text-style caption1))
                        (shortcut)))))
     (await-work)

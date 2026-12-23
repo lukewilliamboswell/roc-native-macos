@@ -33,7 +33,8 @@ needs more is `Lost(OutOfMemory)`, and the app and its other jobs go on. The
 `Worker.stream` makes a task that sends updates to the page while it runs. The page
 gets all that are ready in one turn, at most one turn a frame, and a job that is too
 fast waits. See xref:../services.adoc#streaming-tasks[Streaming tasks]. Specs bound
-`update-sent`, `update-given` and `update-wait`.
+`update-sent`, `update-given` and `update-wait`. Mandelbrot draws with it: a coarse
+picture comes at once and sharpens.
 
 A crash in a preparation costs only the job that needed it. So do a cancel and
 a timeout while it runs. In 0.0.2 and 0.0.3 each of them ended the app.
