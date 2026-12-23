@@ -125,7 +125,8 @@ module row_window_rules {
     val end = state.held.start + state.held.count
     val near = (state.held.start > 0 and first < state.held.start + over / 2)
       or (end < state.total and first + shown > end - over / 2)
-    val want = clamp({ start: max(first - over, 0), count: shown + 2 * over }, state.total)
+    val from = max(first - over, 0)
+    val want = clamp({ start: from, count: first + shown + over - from }, state.total)
     val canDraw = state.rows.length() > 0 or state.nextStart >= state.total
     val send = state.windowed and canDraw and shown > 0 and near and want != state.asked
     // The row of a waiting click stays in what the list asks for, because a
@@ -182,6 +183,18 @@ module row_window_rules {
   val invOneRowOneNode = state.rows.foldl(Set(), (ids, id) => ids.union(Set(id))).size() == state.rows.length()
   val invOneRequestPerPass = state.request == empty or
     (state.request.count > 0 and state.request == state.asked and state.request != state.previousAsked)
+  // What the list asks for has an overscan on both sides of the rows in sight,
+  // of 20 rows or of as many as are in sight, and nothing beyond it.
+  val invOneOverscanEachSide = state.request == empty or state.pending != -1 or {
+    val first = state.visible.start
+    val last = first + state.visible.count
+    val over = max(state.visible.count, 20)
+    val end = state.request.start + state.request.count
+    and {
+      state.request.start <= max(first - 20, 0), state.request.start >= first - over,
+      end >= min(last + 20, state.total), end <= last + over,
+    }
+  }
   val invReloadOrPatch = not(state.finished) or
     (if (state.windowed) state.change == "reload" or state.change == "refresh"
      else if (state.changes > 64 or state.cleared or (state.presenter == "Tiles" and state.changes > 0)) state.change == "reload"
@@ -196,13 +209,15 @@ module row_window_rules {
     a == b or (a.item != b.item and a.node != b.node))) and state.itemOwner.forall(b =>
     b.node == rowAt(state.rows, state.held, b.index))
   val allInvariants = and {
-    invVisibleFromGeometry, invOneViewOneItem, invWindowInBounds, invVisibleInTable, invOneRowOneNode, invOneRequestPerPass, invReloadOrPatch, invPendingInTable,
+    invVisibleFromGeometry, invOneViewOneItem, invWindowInBounds, invVisibleInTable, invOneRowOneNode, invOneRequestPerPass, invOneOverscanEachSide, invReloadOrPatch, invPendingInTable,
   }
 
   action mount = begin.then(engineWindow(0)).then(engineCount(200)).then(inserted(0, 65)).then(finish)
   run scrollPastWindowTest = init.then(mount).then(scroll(65)).then(resize(8)).then(report)
     .expect(state.request == { start: 45, count: 48 } and allInvariants)
     .then(report).expect(state.request == empty)
+  run firstRequestAtTheTopTest = init.then(begin).then(engineWindow(0)).then(engineCount(200)).then(inserted(0, 16)).then(finish)
+    .then(resize(8)).then(report).expect(state.request == { start: 0, count: 28 } and allInvariants)
   run filterShrinksUnderScrollTest = init.then(mount).then(scroll(90)).then(resize(8))
     .then(selectPlaceholder(90)).then(begin).then(cleared).then(engineWindow(80)).then(engineCount(10)).then(finish)
     .expect(state.change == "reload" and state.pending == -1 and state.visible.count == 0 and allInvariants)

@@ -10,7 +10,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-137 plans: 35 small, 66 medium, 36 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+137 plans: 34 small, 67 medium, 36 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
@@ -58,8 +58,8 @@ says how to add one. A plan that adds a service or a view adds these:
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. Engine 0.10.0, grants, observatory | 10 | 4 | 4 | 2 |
 | 4. Apps and native UI | 21 | 7 | 8 | 6 |
-| 5. Files, desktop and security | 33 | 8 | 21 | 4 |
-| 6. Workers, network and media | 41 | 9 | 20 | 12 |
+| 5. Files, desktop and security | 34 | 8 | 22 | 4 |
+| 6. Workers, network and media | 40 | 8 | 20 | 12 |
 | 7. Visualization and Harbourline | 32 | 7 | 13 | 12 |
 
 ### 1. Ground: toolchain, gate, tests, manual
@@ -155,6 +155,7 @@ Files before desktop: the pasteboard and drag issues use the file types the file
 | 168 | [Build menu bar apps that have no Dock icon](desktop/10-menu-bar-apps.md) | desktop | M |  |
 | 169 | [Show a popover from a status item](desktop/11-status-item-popover.md) | desktop | M |  |
 | 282 | [Check held files, their readers and their descriptors with a model](files/16-check-held-files-with-a-model.md) | files | M |  |
+| 297 | [Take a drop of 4,096 files in less time](files/19-take-a-large-drop-in-time.md) | files | M |  |
 | 292 | [Report how far a file's digest has come](files/18-digest-progress.md) | files | S |  |
 | 170 | [Save changes back to a file the user opened](files/08-save-back-to-opened-file.md) | files | M |  |
 | 171 | [Find out what a Mac App Store submission needs from the tool and the host](security/08-mac-app-store.md) | security | M |  |
@@ -185,7 +186,6 @@ The waiting draft comes first; clocks, handles, streams, Cmd, TCP and the media 
 | 210 | [Keep the book of Contacts in SQLite](network/05-sqlite-between-jobs.md) | network | M | 1 |
 | 193 | [Keep the latest update of a stream, and say how a stream stands](workers/06-latest-updates-and-stream-examples.md) | workers | M |  |
 | 196 | [Run an HTTP request as one task over a stream of transport events](host-refactor/16-http-request-as-a-task.md) | host-refactor | M |  |
-| 294 | [Show the first digests of a drop within a frame](files/17-show-the-first-digests-in-time.md) | files | S |  |
 | 198 | [Run other programs from a worker task with `Cmd`](workers/08-run-programs-with-cmd.md) | workers | L | 3 |
 | 199 | [Open TCP and TLS connections from a worker job with `Tcp`](network/06-tcp.md) | network | L | 3 |
 | 201 | [Answer clocks, regional settings and a machine identifier with `System`](workers/07-system-facts-on-the-page.md) | workers | M | 1 |

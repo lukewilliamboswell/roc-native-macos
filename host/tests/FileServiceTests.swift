@@ -106,16 +106,16 @@ enum FileServiceTests {
         },
         Case("FileServiceTests.lastHolderClosesTheDescriptor") {
             // An earlier case's files can still be closing.
-            drain(FileEntry.closing)
+            drain(HandleClosing.files)
             let before = openDescriptors()
             var entries = (0..<100).compactMap { _ in FileEntry.open("host/tests/corpus/todos-declarations.bin").file }
             try check(entries.count == 100 && openDescriptors() == before + 100, "Each held file must hold one descriptor.")
             let gate = DispatchSemaphore(value: 0)
-            FileEntry.closing.add { _ in gate.wait() }
+            HandleClosing.files.add { _ in gate.wait() }
             entries.removeAll()
             try check(openDescriptors() == before + 100, "The main thread closed the files itself.")
             gate.signal()
-            drain(FileEntry.closing)
+            drain(HandleClosing.files)
             try check(openDescriptors() == before, "Released files left descriptors open.")
             try check(FileEntry.open("host/tests/corpus").file == nil && openDescriptors() == before,
                       "A folder opened as a file or kept its descriptor.")
@@ -201,7 +201,7 @@ enum FileServiceTests {
             try ServiceTableTests.recording(.core) { host in
                 let files = try require(host.fileService, "Missing file service.")
                 host.root.listeners["drop"] = (handler: 7, kind: 2, policies: 0)
-                drain(FileEntry.closing)
+                drain(HandleClosing.files)
                 let before = openDescriptors()
                 let reached = DispatchSemaphore(value: 0), gate = DispatchSemaphore(value: 0)
                 let path = "host/tests/corpus/todos-declarations.bin"
@@ -216,7 +216,7 @@ enum FileServiceTests {
                 try MainLoop.wait { host.pending.posted == 0 }
                 var calls = [EngineStubCall](repeating: ROC_TEST_ASK, count: 32)
                 let count = roc_test_engine_calls(&calls, calls.count)
-                drain(FileEntry.closing)
+                drain(HandleClosing.files)
                 try check(!calls.prefix(count).contains(ROC_TEST_HANDLES) && openDescriptors() == before,
                           "A closed window's files were opened or delivered.")
             }

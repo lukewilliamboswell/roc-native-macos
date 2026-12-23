@@ -122,7 +122,7 @@ package final class FileJobs: Sendable {
     /// Add `count` jobs that are cancelled together, with `list`. `work` is given
     /// the place of its own. A list waits as one, so a long one costs no more to
     /// add than a short one, and a job added after it starts after its last.
-    package func add(_ list: FileJob, count: Int, _ work: @escaping @Sendable (Int, FileJob) -> Void) {
+    package func add(_ list: FileJob = FileJob(), count: Int, _ work: @escaping @Sendable (Int, FileJob) -> Void) {
         guard count > 0 else { return }
         add(Waiting(job: list, count: count) { place in (FileJob(in: list), { work(place, $0) }) })
     }
@@ -157,6 +157,9 @@ package final class FileJobs: Sendable {
     package var load: (running: Int, stalled: Int, waiting: Int) {
         state.withLock { ($0.running.count, $0.stalled, $0.waiting.values.reduce(0) { $0 + $1.count - $1.next }) }
     }
+
+    /// How many entries wait, where a list is one, for a test of what an add costs.
+    package var entries: Int { state.withLock { $0.waiting.count } }
 
     /// Look for stalled jobs now, for a test that doesn't wait for the time.
     package func lookNow() { look() }

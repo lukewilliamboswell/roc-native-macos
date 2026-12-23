@@ -184,11 +184,36 @@ extension HandleKind {
 /// The system has 64 threads for work that blocks. Closes of all kinds together
 /// take at most half of them, and the rest wait in order.
 package enum HandleClosing {
-    /// The last holder gave the resource up, so the queue is its only owner.
-    private struct Closing: @unchecked Sendable { let kind: HandleKind, resource: HostResource }
+    /// The last holder gave the resource up, so the queue is its only owner. Or
+    /// it is of a kind that copies, which any thread can hold.
+    fileprivate struct Closing: @unchecked Sendable { let kind: HandleKind, resource: HostResource }
 
     private static let queue = DispatchQueue(label: "roc-native-macos.handles.closing", qos: .userInitiated, attributes: .concurrent)
     private static let jobs = FileJobs(on: queue, places: 24, spares: 8)
+
+    /// Closes the files that the main thread lets go. On a network volume, closing
+    /// a file can wait for the server. There can be thousands, so add them as one
+    /// list. Each has a job of its own, so one whose server is gone holds back no
+    /// other. Keep no other reference to them, or the main thread can be the last
+    /// holder.
+    package static let files = FileJobs(on: DispatchQueue(label: "roc-native-macos.files.closing", qos: .userInitiated, attributes: .concurrent), places: 1)
+
+    /// What is still to be let go of, by its place in the list.
+    private final class Leaving: Sendable {
+        private let items: Mutex<[Closing?]>
+
+        init(_ items: consuming [Closing?]) { self.items = Mutex(items) }
+
+        func take(_ place: Int) -> Closing? { items.withLock { $0[place].take() } }
+    }
+
+    /// Let go of what the page shared, in `files`.
+    fileprivate static func letGo(_ items: consuming [Closing?]) {
+        let count = items.count
+        guard count > 0 else { return }
+        let leaving = Leaving(items)
+        files.add(count: count) { place, _ in _ = leaving.take(place) }
+    }
 
     fileprivate static func close(_ resource: HostResource, _ kind: HandleKind) {
         let closing = Closing(kind: kind, resource: resource)
@@ -239,7 +264,7 @@ package final class SentHandles: @unchecked Sendable {
 
     package let count: Int
     /// Only the table that receives the message changes this, once.
-    private var items: [Item]
+    fileprivate private(set) var items: [Item]
 
     fileprivate init(_ items: [Item]) {
         self.items = items
@@ -557,7 +582,7 @@ package final class HandleTable {
         // One step for all of them. A snapshot follows a number of steps, and its
         // size follows the table, so a step for each would cost more in a large one.
         tracedRetirements = retiredSlots.count
-        trace("route", dropped.flatMap { Self.traceToken(entries[$0].token) }, mayWait: mayWait)
+        trace("route", Self.traceTokens(dropped.lazy.map { [self] in entries[$0].token }), mayWait: mayWait)
     }
 
     private func slot(_ token: UInt64, as kind: HandleKind) -> Int? {
@@ -609,17 +634,44 @@ package final class HandleTable {
         guard retiredMoving > 0 else { return }
         flushRouteTraces()
         let tokens = releaseRetired { $0.isClosable }
-        if !tokens.isEmpty { trace("closeDropped", tokens.flatMap(Self.traceToken)) }
+        if !tokens.isEmpty { trace("closeDropped", Self.traceTokens(tokens)) }
     }
 
     /// Release the retired slots that `ready` accepts, in retirement order.
     private func releaseRetired(_ ready: (Slot) -> Bool) -> [UInt64] {
-        let indexes = retiredSlots.filter { ready(entries[$0]) }
+        var indexes: [Int] = []
+        var moving = 0
+        retiredSlots.removeAll { index in
+            let slot = entries[index]
+            let isReady = ready(slot)
+            if isReady {
+                indexes.append(index)
+            } else if HandleKind.of(slot.token)?.isExclusive == true {
+                moving += 1
+            }
+            return isReady
+        }
         guard !indexes.isEmpty else { return [] }
-        retiredSlots.removeAll { ready(entries[$0]) }
         tracedRetirements = retiredSlots.count
-        retiredMoving = retiredSlots.count { HandleKind.of(entries[$0].token)?.isExclusive == true }
-        return indexes.map { release($0) }
+        retiredMoving = moving
+        let shared = closesElsewhere ? sharedResources(at: indexes) : []
+        let tokens = indexes.map { release($0) }
+        // The slots have let go, so this list is all that the page holds.
+        HandleClosing.letGo(consume shared)
+        return tokens
+    }
+
+    /// The resources in these slots that others can hold too. The files of a kept
+    /// input follow it, so that each of them also closes in a job of its own.
+    private func sharedResources(at indexes: [Int]) -> [HandleClosing.Closing?] {
+        var shared: [HandleClosing.Closing?] = []
+        for index in indexes {
+            guard let resource = entries[index].resource, let kind = HandleKind.of(entries[index].token), !kind.isExclusive else { continue }
+            shared.append(HandleClosing.Closing(kind: kind, resource: resource))
+            guard let input = resource as? KeptPreparationInput else { continue }
+            for file in input.files.items { shared.append(HandleClosing.Closing(kind: file.kind, resource: file.resource)) }
+        }
+        return shared
     }
 
     /// Resolve tokens emitted in the current batch or worker answer. Roc
@@ -699,7 +751,7 @@ package final class HandleTable {
         flushRouteTraces()
         guard operations == 0 else { fatal("a hosted function returned without ending its operation on a handle") }
         let tokens = releaseRetired { _ in true }
-        trace("drainReleased", tokens.flatMap(Self.traceToken))
+        trace("drainReleased", Self.traceTokens(tokens))
         return tokens
     }
 
@@ -756,9 +808,18 @@ package final class HandleTable {
 
     /// A file in a message changes nothing here, so the records leave it out.
     private static func traceMoving(_ tokens: [UInt64]) -> [Int64] {
-        tokens.filter { HandleKind.of($0)?.isExclusive == true }.flatMap(traceToken)
+        traceTokens(tokens.filter { HandleKind.of($0)?.isExclusive == true })
     }
 
+    /// In one list, because a batch can release every handle of the page.
+    private static func traceTokens(_ tokens: some Collection<UInt64>) -> [Int64] {
+        var args: [Int64] = []
+        args.reserveCapacity(tokens.count * 3)
+        for token in tokens { args += traceToken(token) }
+        return args
+    }
+
+    @inline(__always)
     private static func traceToken(_ token: UInt64) -> [Int64] {
         [Int64(token & 0xffff) - 1, Int64(token >> 24), Int64((token >> 16) & 0xff)]
     }

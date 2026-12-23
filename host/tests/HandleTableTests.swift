@@ -39,6 +39,54 @@ enum HandleTableTests {
         deinit { ended.count.add(1, ordering: .relaxed) }
     }
 
+    /// A file whose server is gone.
+    private final class StuckProbe: HostResource, Sendable {
+        let gate: Gate
+
+        final class Gate: Sendable { let began = DispatchSemaphore(value: 0), mayEnd = DispatchSemaphore(value: 0) }
+
+        init(_ gate: Gate) { self.gate = gate }
+
+        deinit {
+            gate.began.signal()
+            gate.mayEnd.wait()
+        }
+    }
+
+    /// Let go of 51 files of which the first can't close, or of an input that is
+    /// the last holder of them.
+    @MainActor private static func closeBehindAStuckFile(inInput: Bool) throws {
+        let table = HandleTable(.page, closesElsewhere: true), ended = SharedProbe.Ended(), gone = StuckProbe.Gate()
+        defer { gone.mayEnd.signal() }
+        func mint(_ resource: HostResource, as kind: HandleKind) throws -> UnsafeMutableRawPointer {
+            try require(table.mint(resource, as: kind), "Could not mint a handle.")
+        }
+        func retire(_ box: UnsafeMutableRawPointer) throws {
+            try check(table.route(RocBoxU64.allocation(of: box)), "The handle was not retired.")
+        }
+        var boxes = [try mint(StuckProbe(gone), as: .file)]
+        for _ in 0..<50 { boxes.append(try mint(SharedProbe(ended), as: .file)) }
+        if inInput {
+            let files = try require(table.send(boxes.map { RocBoxU64.value(of: $0) }), "The files were not sent.")
+            let input = try mint(KeptPreparationInput(bytes: [], files: files), as: .kept)
+            for box in boxes { try retire(box) }
+            _ = table.drainReleased()
+            boxes = [input]
+        }
+        for box in boxes { try retire(box) }
+        _ = table.drainReleased()
+        gone.began.wait()
+        try check(ended.count.load(ordering: .relaxed) == 0, "Two files closed at once.")
+        // The first look sees where the close is, and the second that it hasn't moved.
+        HandleClosing.files.lookNow()
+        HandleClosing.files.lookNow()
+        let done = DispatchSemaphore(value: 0)
+        HandleClosing.files.add { _ in done.signal() }
+        done.wait()
+        let closed = ended.count.load(ordering: .relaxed)
+        try check(closed == 50, "\(closed) of 50 files closed behind one that can't.")
+    }
+
     /// Files have no limit for the app, so several threads can do this at once.
     nonisolated private static func churn(_ table: HandleTable) {
         let ended = SharedProbe.Ended()
@@ -337,6 +385,26 @@ enum HandleTableTests {
             try check(pageHandles.drainReleased() == [token], "The page did not drain the released token.")
             try check(pageHandles.batchFile(token) == nil, "The page batch path resolved a drained token.")
         },
+        Case("HandleTableTests.thePageLetsGoOfItsFilesInOneList") {
+            let table = HandleTable(.page, closesElsewhere: true), ended = SharedProbe.Ended()
+            let gate = DispatchSemaphore(value: 0)
+            HandleClosing.files.add { _ in gate.wait() }
+            let before = HandleClosing.files.entries
+            for _ in 0..<1_000 {
+                let box = try require(table.mint(SharedProbe(ended), as: .file), "Could not mint a handle.")
+                try check(table.route(RocBoxU64.allocation(of: box)), "The handle was not retired.")
+            }
+            try check(table.drainReleased().count == 1_000 && table.liveCount == 0, "The handles were not released.")
+            let lists = HandleClosing.files.entries - before
+            try check(lists == 1 && ended.count.load(ordering: .relaxed) == 0, "The files took \(lists) entries, and the main thread closed \(ended.count.load(ordering: .relaxed)).")
+            gate.signal()
+            let done = DispatchSemaphore(value: 0)
+            HandleClosing.files.add { _ in done.signal() }
+            done.wait()
+            try check(ended.count.load(ordering: .relaxed) == 1_000, "A file stayed open.")
+        },
+        Case("HandleTableTests.aFileThatCannotCloseHoldsBackNoOther") { try closeBehindAStuckFile(inInput: false) },
+        Case("HandleTableTests.aFileOfAKeptInputHoldsBackNoOther") { try closeBehindAStuckFile(inInput: true) },
         Case("HandleTableTests.closesTakeHalfTheThreads") {
             let probes = (0..<40).map { _ in SlowProbe() }
             try Closes.start(probes)

@@ -191,14 +191,15 @@ enum FileDigestsTests {
             ]
             for (name, end) in ends {
                 // Four files have a place and wait for a thread, and 96 have none.
+                // The page lets go of all of them before those four run.
                 try asking(100) { host, files, entry in
                     end(host)
                     try check(files.digests.load.waiting == 0, "A file of a \(name) request still waited.")
-                    try check(entry() == nil, "A \(name) request kept a file that no work was reading.")
+                    try MainLoop.wait { entry() == nil }
                     try check(host.pending.requests == 1, "A \(name) request forgot the files that had started.")
                     finish(files)
                     try MainLoop.wait { host.pending.requests == 0 }
-                    try check(ServiceTableTests.received.isEmpty && entry() == nil, "A \(name) request answered or kept a file.")
+                    try check(ServiceTableTests.received.isEmpty, "A \(name) request answered.")
                 }
                 // Every result is ready, and the page has taken none.
                 try asking(100) { host, files, entry in

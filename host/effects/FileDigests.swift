@@ -30,6 +30,7 @@ final class FileDigests: Sendable {
 
     private struct State {
         /// The files that have not started. One that has is held by its work alone.
+        /// Those of a cancelled request leave one by one, on `HandleClosing.files`.
         var files: [File?]
         /// Files without a result.
         var left: Int
@@ -188,13 +189,18 @@ final class FileDigests: Sendable {
     /// Files that wait are dropped now, and the others at their next step.
     @MainActor func cancel(claiming requests: Requests) {
         let dropped = jobs.withdraw(list)
-        let (working, outcome) = state.withLock { state in
+        let (count, working, outcome) = state.withLock { state in
             state.cancelled = true
-            state.files = []
             state.ready = []
             state.left -= dropped
+            // Once every file has its result, none is left to let go of.
+            let count = dropped > 0 || state.left > 0 ? state.files.count : 0
             // Without a file that waited, the last one that ran records the end.
-            return (state.left > 0, dropped > 0 && state.left == 0 ? state.outcome : nil)
+            return (count, state.left > 0, dropped > 0 && state.left == 0 ? state.outcome : nil)
+        }
+        HandleClosing.files.add(count: count) { [self] place, _ in
+            // The file leaves the list under the lock, and closes outside it.
+            _ = state.withLock { $0.files[place].take() }
         }
         recordEnd(outcome)
         if working { claim = requests.claimWork() }

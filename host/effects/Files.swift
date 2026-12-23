@@ -133,14 +133,10 @@ package final class FileEntry: HostResource, Sendable {
     }
     #endif
 
-    /// Closes what the main thread lets go. On a network volume, closing a
-    /// file can wait for the server.
-    static let closing = FileJobs(on: DispatchQueue(label: "roc-native-macos.files.closing", qos: .userInitiated, attributes: .concurrent), places: 1)
-
     deinit {
         guard descriptor >= 0 else { return }
         if Thread.isMainThread {
-            Self.closing.add { [descriptor] _ in Darwin.close(descriptor) }
+            HandleClosing.files.add { [descriptor] _ in Darwin.close(descriptor) }
         } else {
             Darwin.close(descriptor)
         }

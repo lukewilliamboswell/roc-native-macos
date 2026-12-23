@@ -24,7 +24,8 @@ value and can ask again, so they are refused as today.
 
 - **Order.** Posts wait in one queue for the program, in the order in which they
   were made. A free slot goes to the first of them before a new request can take
-  it, so a post never waits for one that came later.
+  it, so a post never waits for one that came later. An exclusive request that
+  waits holds its key, so a second one is still answered `Busy`.
 - **What is sent.** The plan runs in the turn of the post, as it does today, and
   its requests wait. The request then says what the user asked for, also when the
   state has changed since. A plan with several requests may have some of them
@@ -41,31 +42,71 @@ value and can ask again, so they are refused as today.
 
 | What happens | What becomes of a waiting post |
 |---|---|
-| Its part of the page goes away | The same as for one in flight: a file or worker request is dropped and counts as cancelled, and an HTTP request is kept and answered to the nearest part that remains |
+| Its part of the page goes away | The same as for one in flight. A request that is kept, such as a save or an HTTP request, goes on waiting and is answered to the nearest part that remains. Any other is dropped |
 | Reload | Dropped with the page, as those in flight are |
-| Quit | Quit waits for a post that saves or stores a file, sent or not, and within the same deadlines. Others are dropped |
+| Quit | Quit waits for a post that saves or stores a file, sent or not, and within the same deadlines. Turns go on meanwhile, because an answer has to free a slot for the next. Others are dropped |
 
 The files that a waiting request names stay open, and they count towards the
-4,096 that a page can hold. That count is the bound of the queue for files. For
-posts without a file, the user's own actions are the bound. A handler that posts
-again in each of its own answers has at most one waiting.
+4,096 that a page can hold.
 
 ## What roc-signals has to give
 
 1. `FxCore.admit` gets a third outcome beside admitted and refused: waiting. The
-   site says whether its requests may wait.
-2. A queue of the requests that wait. An id is given when the request is sent,
-   because the host refuses ids that are out of order.
-3. When an answer or a cancel frees a slot, the same turn sends the first that
-   waits. The number in flight then doesn't fall to zero while posts wait, so
-   `await-work` needs no new rule.
-4. Dropping what waits when its scope goes away, without a search of the queue.
-5. The number of waiting requests, by kind, in what a turn reports to its host.
-   Without it the host can't know that a save still waits when the user quits.
-6. The rule in `design.md` that every queue has a bound and says what happens
-   there, in the words above.
+   site says whether its requests may wait. The request gets a ticket, which no
+   host sees, and the site knows it by the ticket for its whole life. Its id is
+   given when it is sent, because the host refuses ids that are out of order.
+2. The requests that wait are a dictionary by ticket, and each entry names the
+   ones before and after it. So adding one, sending the first and dropping one
+   from the middle cost the same at every length. The ids that a site reports, and
+   what asks whether a request is in flight, must know a ticket too.
+3. The queue is served once, at the end of each turn, until the table is full. A
+   new request is admitted only while those in flight and those that wait are
+   together below the limit, so none takes a slot that is owed. The number in flight
+   then doesn't fall to zero while posts wait, and `await-work` needs no new rule.
+4. The exclusive keys in use, by requests in flight and by those that wait, are an
+   index by key. Today a key is found by a pass over the table, which only the
+   table's limit keeps cheap.
+5. Subscriptions are counted apart and take none of the slots of other requests. A
+   subscription can go on for good, so posts could otherwise wait behind them for
+   good. Each of the two kinds may have `max_inflight`, so no app loses
+   subscriptions that it has today, and admission is still a count and a
+   comparison. A subscription over the limit is answered `Refused` at once, also
+   from a post, and the log says in a sentence that the app has too many open.
+   `live` and `expect-pending-effects` go on counting both kinds. The table can then
+   hold twice `max_inflight`, so work out again what `max_breadth` has to be.
+6. The queue has a bound of 65,536 requests, far above what a person can cause. It
+   stops a loop in an app, such as a handler that posts twice for each answer. The
+   app then ends with `resource_limit` and a sentence that names the site and says
+   that it posts without end. No post is dropped in silence. `design.md` states the
+   bound, the bytes that a waiting request holds, and rule 5 in "Boundedness".
+7. A gauge `waiting` and the counters `waited` and `dropped`. `issued` still counts
+   what was sent, so its law stays. A request dropped before it was sent isn't
+   `cancelled`, because no `CANCEL` was sent for it. Two laws hold after every
+   turn: `next = issued + refused + 1`, and `waited = waiting + dropped + sent after
+   waiting`. A property test checks both.
+8. Two commands to the host. One says that a request began to wait: the name of
+   the file that `QuitWait` shows, its ticket and its kind. The other says that it
+   stopped, with its request id if it was sent. A request that waits and is sent in
+   one turn needs neither. The browser and Windows accept both.
+9. `Drain` works out how deep a chain of refusals goes from ids that rise in the
+   order of its queue. Check that this holds with tickets, and correct its comment. An
+   `expect` shows that a handler that posts again at each `Refused` ends at depth 64.
 
-The host then counts what waits in `QuitWait` and records it.
+More tests: a full set of subscriptions leaves every slot to posts, and one that
+ends or is cancelled frees none.
+
+An HTTP request without a timeout can also hold a slot for a long time. When a post
+has waited for ten seconds, the host logs a sentence that names the post and what is
+in flight.
+
+In the host, a waiting save is an item of `InFlight`, which `QuitWait` reads. It
+begins in the turn of the post and keeps its id when the request is sent. So the
+count isn't zero in between, and "Quit Anyway" still knows the item. The first
+command also says whether the request saves: a worker request with `on_quit: Finish`
+does, and `Keep` alone doesn't tell. When the page has ended and no more turns come,
+the host lets go of what still waits.
+
+The host records what waits, and the query `effects` shows it.
 
 ## How a spec shows it
 
@@ -80,7 +121,7 @@ wait, so `effects` shows how long it waited.
 1. Build the queue in roc-signals, with its `expect` tests and its model of
    requests, and take the release.
 2. Count waiting saves and stores in `QuitWait`. Add a host test that quits with
-   a save that waits.
+   a save that waits, and one with more than 32 saves.
 3. Record the wait, and extend the query `effects` and `service_requests.qnt`.
 4. Add the expectation, and a spec in `tests/apps/workers` for the order, for a
    part of the page that goes away and for reload.

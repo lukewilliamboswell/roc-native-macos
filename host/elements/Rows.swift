@@ -252,7 +252,7 @@ final class RowModel {
         let nearEnd = end < total && visible.upperBound > end - over / 2
         guard nearTop || nearEnd else { return nil }
         let first = max(visible.lowerBound - over, 0)
-        let want = RowWindow(start: first, count: min(visible.count + 2 * over, total - first))
+        let want = RowWindow(start: first, count: min(visible.upperBound + over, total) - first)
         guard asked != want else { return nil }
         asked = want
         return want

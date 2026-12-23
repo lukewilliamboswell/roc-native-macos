@@ -12,6 +12,7 @@ enum RowWindowModelTests {
     static let model = "row_window"
     static let cases: [Case] = [
         Case("RowWindowModelTests.scrollPastWindowTest") { try scrollPastWindow() },
+        Case("RowWindowModelTests.firstRequestAtTheTopTest") { try firstRequestAtTheTop() },
         Case("RowWindowModelTests.filterShrinksUnderScrollTest") { try filterShrinksUnderScroll() },
         Case("RowWindowModelTests.staleWindowAnswerTest") { try staleWindowAnswer() },
         Case("RowWindowModelTests.replacedAnswerIsAskedForAgain") { try replacedAnswerIsAskedForAgain() },
@@ -472,6 +473,18 @@ enum RowWindowModelTests {
         try check(run.presenter.request == RowWindow(start: 45, count: 48), "Wrong overscan.")
         run.report()
         try check(run.presenter.request == nil, "An identical request was sent twice.")
+    }
+
+    /// No row is above the first, and that asks for no more of them below.
+    private static func firstRequestAtTheTop() throws {
+        let run = Run()
+        run.engineWindow(0)
+        run.engineCount(200)
+        run.inserted(at: 0, amount: 16)
+        run.finish()
+        run.resize(8)
+        run.report()
+        try check(run.presenter.request == RowWindow(start: 0, count: 28), "The top asked for \(String(describing: run.presenter.request)).")
     }
 
     private static func filterShrinksUnderScroll() throws {

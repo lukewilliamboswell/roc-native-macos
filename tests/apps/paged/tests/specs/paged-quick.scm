@@ -85,6 +85,6 @@
     (await-work)
     (expect-visible (text "1 selected"))
     (expect-selected (list-row 62) true)
-    ; One page served all the presses. The first five were for the steps before.
-    (expect-workers :answered 6)
+    ; Two pages served all the presses. The first five were for the steps before.
+    (expect-workers :answered 7)
     (expect-work (input-ignored = 0))))

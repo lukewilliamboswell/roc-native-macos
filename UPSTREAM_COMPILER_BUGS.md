@@ -1838,6 +1838,10 @@ it, take the `growth 3` limit out of the spec and run it in `bench/app`:
 roc run macos test --profile dev --observe select-all
 ```
 
+A longer list costs more. When 4,096 rows or files go at once, the stack grows to
+327,680 bytes, and all its steps together allocate 652,800. A table that is copied
+costs that once more each time an old copy is freed.
+
 We have no smaller program. In those we tried, compiled code freed the lists,
 and not the walk.
 

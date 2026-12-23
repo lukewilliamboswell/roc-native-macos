@@ -19,7 +19,7 @@
     (expect-metric-delta-at-most derived_calls_into_roc 4)
     (expect-metric-delta-at-most patches_emitted 4)
     ; TODO(slow-lambda-sets)
-    (expect-allocations-at-most :dev 116)
+    (expect-allocations-at-most :dev 106)
     (expect-selected (list-row 1) false)
     (expect-selected (list-row 3) true)
     (click (button "Change one"))
