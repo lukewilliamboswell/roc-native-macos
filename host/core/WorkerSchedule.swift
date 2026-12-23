@@ -170,6 +170,10 @@ package struct WorkerSchedule {
     package var running: Int { jobs.count - waiting }
     /// Jobs that wait in a hosted function and count towards no limit.
     package var asleep: Int { parked }
+    /// Whether it matters now that a job begins or ends a wait: a place can come
+    /// free for a waiting job, and a woken job can take the pool above its limit
+    /// while a worker has nothing to do.
+    package var heedsWaits: Bool { waiting > 0 || workers.count > max(limit, running) }
     /// Whether a pump passed the job over before it got a worker.
     package func hasWaited(_ id: JobID) -> Bool {
         guard let job = jobs[id] else { return false }

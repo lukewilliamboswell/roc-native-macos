@@ -19,7 +19,8 @@ package protocol ServiceHandler: RequestOwner {
     /// The optional worker pool receives releases after applying a batch.
     func releaseStates(_ tokens: [UInt64])
     var jobsInFlight: Int { get }
-    var jobSummary: String { get }
+    /// What the jobs do, for a message, after a look at where each one is.
+    func updatedJobSummary() -> String
     /// Add and clear the work counted since the last call that no update caused.
     func takeWork(into work: inout WorkCounters)
     /// Whether nothing goes on but by the clock.
@@ -53,7 +54,7 @@ extension ServiceHandler {
     package func teardown() {}
     package func releaseStates(_ tokens: [UInt64]) {}
     package var jobsInFlight: Int { 0 }
-    package var jobSummary: String { "" }
+    package func updatedJobSummary() -> String { "" }
     package func takeWork(into work: inout WorkCounters) {}
     package func isAtRest() -> Bool { true }
     package var waitsForClock: Bool { false }

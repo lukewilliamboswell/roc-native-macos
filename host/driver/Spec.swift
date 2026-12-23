@@ -302,7 +302,7 @@ extension Host {
                     guard !Task.isCancelled else { return }
                     if ended != .settled, host.canTurn() {
                         let why = ended == .waitsForClock ? Host.onlyClockIsLeftText : "worker jobs or file operations were still in flight after 30 s"
-                        host.emit("@\(line.k) fail \(why): \(host.serviceTable[8]?.jobSummary ?? "no worker pool")")
+                        host.emit("@\(line.k) fail \(why): \(host.serviceTable[8]?.updatedJobSummary() ?? "no worker pool")")
                         host.failureScreenshot()
                         host.endSpec(1)
                     }

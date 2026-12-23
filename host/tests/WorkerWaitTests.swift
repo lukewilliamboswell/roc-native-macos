@@ -13,6 +13,7 @@ enum WorkerWaitTests {
         Case("WorkerWaitTests.manyWaitOnFewThreads", manyWaitOnFewThreads),
         Case("WorkerWaitTests.shortWaitsShareMessages", shortWaitsShareMessages),
         Case("WorkerWaitTests.answerBringsItsWaits", answerBringsItsWaits),
+        Case("WorkerWaitTests.aJobAfterAnUnheardWaitStarts", aJobAfterAnUnheardWaitStarts),
         Case("WorkerWaitTests.aHeldClockAloneEndsWaits", aHeldClockAloneEndsWaits),
         Case("WorkerWaitTests.awaitWorkSaysThatOnlyTheClockIsLeft", awaitWorkSaysThatOnlyTheClockIsLeft),
         Case("WorkerWaitTests.aLookGoesOnWhileTheClockIsHeld", aLookGoesOnWhileTheClockIsHeld),
@@ -65,12 +66,18 @@ enum WorkerWaitTests {
         return ServiceTableTests.effect(id ?? UInt32(index) + 1, kind: 8, body: body)
     }
 
-    private static func wait(_ why: String, until done: () -> Bool) throws {
+    private static func wait(_ why: @autoclosure () -> String, until done: () -> Bool) throws {
         let began = HostClock.now()
         while !done(), HostClock.now() - began < 60_000_000_000 {
             _ = CFRunLoopRunInMode(.defaultMode, 0.005, true)
         }
-        try check(done(), why)
+        if !done() { try check(false, why()) }
+    }
+
+    /// The jobs that wait, also those that nobody told the main thread about.
+    private static func asleep(_ service: WorkService) -> Int {
+        service.heedWaits()
+        return service.work.schedule.asleep
     }
 
     /// In 200 ms. A thread that polls does so every time, and what else happens
@@ -89,17 +96,17 @@ enum WorkerWaitTests {
         try withService { host, service in
             roc_test_waits_begin()
             host.apply([0] + (0..<crowd).flatMap { start($0) }, layout: false)
-            try wait("Not every job could wait at once: \(service.jobSummary)") { service.work.schedule.asleep == crowd }
+            try wait("Not every job could wait at once: \(service.updatedJobSummary())") { asleep(service) == crowd }
             let threads = ObserveSampler.systemThreads()
             try check(threads > 0 && threads < 40, "\(crowd) waiting jobs held \(threads) threads.")
             let crowded = wakeups()
             // A set can come before a job parks again, so wake them in any order.
             for index in (0..<crowd).reversed() { roc_test_wake(UInt32(index)) }
-            try wait("A job that was woken did not answer: \(service.jobSummary)") { ServiceTableTests.received.count == crowd }
+            try wait("A job that was woken did not answer: \(service.updatedJobSummary())") { ServiceTableTests.received.count == crowd }
             let answer = Wire.serviceAnswer(tag: 10, [0, 0, 0, 0, 0], handleCount: 0, last: true)
             try check(ServiceTableTests.received.allSatisfy { $0.bytes == answer }
                       && Set(ServiceTableTests.received.map(\.id)).count == crowd, "A job got another answer.")
-            try wait("A worker above the limit stayed: \(service.jobSummary)") {
+            try wait("A worker above the limit stayed: \(service.updatedJobSummary())") {
                 service.work.schedule.live <= service.work.schedule.limit && service.work.schedule.leaving == 0
             }
             try check(service.work.schedule.counts.answered == crowd && host.pending.requests == 0, "A job was lost.")
@@ -111,41 +118,63 @@ enum WorkerWaitTests {
         }
     }
 
-    /// The main thread can get a job's answer before the message about its waits.
+    /// Nobody is queued when a job begins to wait, so the main thread hears
+    /// nothing. The next job must find the place that this one left.
+    private static func aJobAfterAnUnheardWaitStarts() throws {
+        try withService { host, service in
+            service.work.schedule.limit = 1
+            roc_test_waits_begin()
+            host.apply([0] + start(0), layout: false)
+            service.pumpWork()
+            let began = HostClock.now()
+            while service.work.waits.isEmpty, HostClock.now() - began < 60_000_000_000 { usleep(1_000) }
+            try check(service.work.waits.messages == 0 && service.work.schedule.asleep == 0, "A wait that changes nothing sent a message.")
+            host.apply([0] + start(1) + start(2), layout: false)
+            // The third job starts on the message of the second one's wait.
+            try wait("A queued job did not start: \(service.updatedJobSummary())") { service.work.schedule.waiting == 0 }
+            for index in 0..<3 { roc_test_wake(UInt32(index)) }
+            try wait("A job did not answer: \(service.updatedJobSummary())") { ServiceTableTests.received.count == 3 }
+            roc_test_waits_end()
+        }
+    }
+
+    /// A job's answer can come before the main thread knows of its waits.
     private static func answerBringsItsWaits() throws {
         try withService { host, service in
             roc_test_waits_begin()
             host.apply([0] + start(0), layout: false)
             service.pumpWork()
             let began = HostClock.now()
-            while service.work.waits.messages == 0, HostClock.now() - began < 60_000_000_000 { usleep(1_000) }
-            try check(service.work.schedule.asleep == 0, "The main thread took the message early.")
+            while service.work.waits.isEmpty, HostClock.now() - began < 60_000_000_000 { usleep(1_000) }
+            try check(service.work.schedule.asleep == 0, "The main thread took the change early.")
             let worker = try require(service.work.workers.values.first, "No worker started.")
             service.workerReplied(worker, .answered(.max, .lost(0, "")))
             try check(service.work.schedule.asleep == 1, "The answer overtook the wait.")
             roc_test_wake(0)
-            try wait("The job did not answer: \(service.jobSummary)") { ServiceTableTests.received.count == 1 }
+            try wait("The job did not answer: \(service.updatedJobSummary())") { ServiceTableTests.received.count == 1 }
             roc_test_waits_end()
         }
     }
 
-    /// The main thread is busy while two jobs wait again and again. What it
-    /// then has to do must not depend on how often they did.
+    /// Two jobs wait again and again, and no job is queued. What the main thread
+    /// has to do must not depend on how often they wait. A third job is queued
+    /// while the main thread is busy, and all their waits share one message.
     private static func shortWaitsShareMessages() throws {
-        // A job that only yields keeps its place, so it sends nothing.
-        for (ms, naps, most) in [(UInt64(0), 5_000, 0), (1, 60, 1)] {
+        // A job that only yields keeps its place, so it sends nothing either.
+        for (ms, naps, third, messages) in [(UInt64(0), 5_000, false, 0), (1, 60, false, 0), (1, 60, true, 1)] {
             try withService(job: roc_test_napping_job) { host, service in
                 roc_test_naps_begin(ms)
                 // The naps are the last bytes of a job's input.
-                host.apply([0] + start(naps, id: 1) + start(naps, id: 2), layout: false)
+                host.apply([0] + start(naps, id: 1) + start(naps, id: 2) + (third ? start(naps, id: 3) : []), layout: false)
                 service.pumpWork()
                 let began = HostClock.now()
                 while roc_test_napped() < 2, HostClock.now() - began < 60_000_000_000 { usleep(1_000) }
                 try check(roc_test_napped() == 2, "The jobs did not end.")
-                try check(service.work.waits.messages <= most,
+                try check(service.work.waits.messages == messages,
                           "\(naps) waits of \(ms) ms sent the main thread \(service.work.waits.messages) messages.")
-                try wait("A job did not answer: \(service.jobSummary)") { ServiceTableTests.received.count == 2 }
-                try check(service.work.schedule.counts.answered == 2 && service.work.schedule.asleep == 0, "A wait stayed: \(service.jobSummary)")
+                let jobs = third ? 3 : 2
+                try wait("A job did not answer: \(service.updatedJobSummary())") { ServiceTableTests.received.count == jobs }
+                try check(service.work.schedule.counts.answered == jobs && service.work.schedule.asleep == 0, "A wait stayed: \(service.updatedJobSummary())")
             }
         }
     }
@@ -159,23 +188,23 @@ enum WorkerWaitTests {
             roc_test_naps_begin(20)
             host.apply([0] + start(2, id: 1) + start(1, id: 2, timeout: 30), layout: false)
             try check(!service.isAtRest(), "A job that is still to start was at rest.")
-            try wait("The jobs did not wait: \(service.jobSummary)") { service.isAtRest() }
+            try wait("The jobs did not wait: \(service.updatedJobSummary())") { service.isAtRest() }
             service.work.waits.waitsElsewhere(true)
             try check(!service.isAtRest() && !service.waitsForClock, "A job that waits for the disk was at rest.")
             service.work.waits.waitsElsewhere(false)
             usleep(50_000)
             try check(service.moveClock(by: 19) && service.isAtRest() && service.waitsForClock && roc_test_napped() == 0,
-                      "A wait ended before its time: \(service.jobSummary)")
+                      "A wait ended before its time: \(service.updatedJobSummary())")
             try check(service.moveClock(by: 1), "The clock did not move.")
             let moved = HostClock.now()
             while HostClock.now() - moved < 30_000_000 {
                 try check(!service.isAtRest(), "The jobs were at rest before the main thread knew where they are.")
             }
-            try wait("The jobs did not go on: \(service.jobSummary)") { service.isAtRest() }
+            try wait("The jobs did not go on: \(service.updatedJobSummary())") { service.isAtRest() }
             try check(ServiceTableTests.received.map(\.id) == [2] && service.work.schedule.asleep == 1, "The second wait of a job ended with its first.")
             try check(!service.moveClock(by: .max) && service.isAtRest(), "The clock moved further than it can.")
             try check(service.moveClock(by: 20), "The clock did not move.")
-            try wait("A job did not answer: \(service.jobSummary)") { ServiceTableTests.received.count == 2 }
+            try wait("A job did not answer: \(service.updatedJobSummary())") { ServiceTableTests.received.count == 2 }
         }
     }
 
@@ -187,7 +216,7 @@ enum WorkerWaitTests {
             service.work.heldAnswers = HeldAnswers()
             roc_test_naps_begin(20)
             host.apply([0] + start(2, id: 1) + start(1, id: 2), layout: false)
-            try wait("The jobs did not wait: \(service.jobSummary)") { service.isAtRest() }
+            try wait("The jobs did not wait: \(service.updatedJobSummary())") { service.isAtRest() }
             try check(service.moveClock(by: 20), "The clock did not move.")
             let line = SpecSteps("roc-spec 1\n1\tawait-work\n").lines[0]
             guard case .later(let work) = service.specStep(line, host: host) else { throw ItfProblem("Await-work did not wait for the jobs.") }
@@ -195,7 +224,7 @@ enum WorkerWaitTests {
             Task { @MainActor in
                 if case .failed(let message, _) = await work() { why = message } else { why = "" }
             }
-            try wait("Await-work did not end: \(service.jobSummary)") { why != nil }
+            try wait("Await-work did not end: \(service.updatedJobSummary())") { why != nil }
             try check(why?.hasPrefix(Host.onlyClockIsLeftText) == true && service.work.heldAnswers?.count == 1,
                       "Await-work gave another reason: \(why ?? "none")")
         }
@@ -207,14 +236,14 @@ enum WorkerWaitTests {
             defer { zl_hold(0) }
             roc_test_looks_begin()
             host.apply([0] + start(0), layout: false)
-            try wait("The job never came to rest: \(service.jobSummary)") { service.isAtRest() }
+            try wait("The job never came to rest: \(service.updatedJobSummary())") { service.isAtRest() }
             let looks = roc_test_looks()
             service.work.lastChange = zl_mark()
             try check(!service.isAtRest(), "The job was at rest before it looked again.")
-            try wait("The job never came to rest again: \(service.jobSummary)") { service.isAtRest() }
+            try wait("The job never came to rest again: \(service.updatedJobSummary())") { service.isAtRest() }
             try check(roc_test_looks() > looks, "The job did not look again.")
             roc_test_looks_find()
-            try wait("The job did not answer: \(service.jobSummary)") { ServiceTableTests.received.count == 1 }
+            try wait("The job did not answer: \(service.updatedJobSummary())") { ServiceTableTests.received.count == 1 }
         }
     }
 
@@ -227,14 +256,14 @@ enum WorkerWaitTests {
                 let id = UInt32(index) + 1, timesOut = index % 2 == 1
                 host.apply([0] + start(index, timeout: timesOut ? 5 : 0), layout: false)
                 service.pumpWork()
-                try check(service.work.schedule.running == 1, "No thread was left for job \(id): \(service.jobSummary)")
+                try check(service.work.schedule.running == 1, "No thread was left for job \(id): \(service.updatedJobSummary())")
                 if !timesOut { host.apply([0] + ServiceTableTests.cancel(id), layout: false) }
-                try wait("Job \(id) did not end: \(service.jobSummary)") {
+                try wait("Job \(id) did not end: \(service.updatedJobSummary())") {
                     service.work.schedule.running == 0 && service.work.schedule.leaving == 0
                 }
             }
             try check(service.work.schedule.counts.stopped == count && service.work.schedule.counts.timedOut == count / 2
-                      && ServiceTableTests.received.count == count / 2, "A stop was lost: \(service.jobSummary)")
+                      && ServiceTableTests.received.count == count / 2, "A stop was lost: \(service.updatedJobSummary())")
         }
     }
 
@@ -244,13 +273,13 @@ enum WorkerWaitTests {
             let count = 100
             struct Seen { weak var worker: WorkerThread? }
             host.apply([0] + (0..<count).flatMap { start($0) }, layout: false)
-            try wait("Not every job could wait: \(service.jobSummary)") { service.work.schedule.asleep == count }
+            try wait("Not every job could wait: \(service.updatedJobSummary())") { asleep(service) == count }
             let seen = service.work.workers.values.map { Seen(worker: $0) }
             // Some are cancelled, and the host goes with the rest.
             host.apply([0] + (0..<count / 2).flatMap { ServiceTableTests.cancel(UInt32($0) + 1) }, layout: false)
-            try wait("A cancelled job kept its thread: \(service.jobSummary)") { service.work.schedule.leaving == 0 }
+            try wait("A cancelled job kept its thread: \(service.updatedJobSummary())") { service.work.schedule.leaving == 0 }
             try check(service.work.schedule.counts.stopped == count / 2 && service.work.schedule.asleep == count / 2,
-                      "A cancel stopped another job: \(service.jobSummary)")
+                      "A cancel stopped another job: \(service.updatedJobSummary())")
             host.stop()
             try wait("A stopped worker did not end.") { seen.allSatisfy { $0.worker == nil } }
             try check(ServiceTableTests.received.isEmpty, "A stopped job answered.")
@@ -275,7 +304,7 @@ enum WorkerWaitTests {
             let fault = Wire.serviceAnswer(tag: 11, [WorkFault.appCrash.rawValue], handleCount: 0, last: true)
             for id in 1...2 {
                 host.apply([0] + start(Int(ROC_TEST_CRASHES), id: UInt32(id), preparing: true), layout: false)
-                try wait("Job \(id) had no answer: \(service.jobSummary)") { ServiceTableTests.received.count == id }
+                try wait("Job \(id) had no answer: \(service.updatedJobSummary())") { ServiceTableTests.received.count == id }
                 try check(ServiceTableTests.received[id - 1].bytes == fault && service.work.schedule.counts.lost == id, "Job \(id) was not lost.")
             }
             try check(preparations() == 2, "A preparation that crashed left a state.")
@@ -287,16 +316,16 @@ enum WorkerWaitTests {
         try withService(preparation: roc_test_ending_preparation) { host, service in
             host.apply([0] + start(Int(ROC_TEST_ENDLESS), id: 1, preparing: true), layout: false)
             service.pumpWork()
-            try wait("The preparation did not begin: \(service.jobSummary)") { preparations() == 1 }
+            try wait("The preparation did not begin: \(service.updatedJobSummary())") { preparations() == 1 }
             host.apply([0] + ServiceTableTests.cancel(1), layout: false)
-            try wait("The stopped preparation did not end: \(service.jobSummary)") { service.work.schedule.leaving == 0 }
+            try wait("The stopped preparation did not end: \(service.updatedJobSummary())") { service.work.schedule.leaving == 0 }
             host.apply([0] + start(Int(ROC_TEST_ENDLESS), id: 2, timeout: 200, preparing: true), layout: false)
             service.pumpWork()
-            try wait("The preparation did not time out: \(service.jobSummary)") {
+            try wait("The preparation did not time out: \(service.updatedJobSummary())") {
                 ServiceTableTests.received.count == 1 && service.work.schedule.leaving == 0
             }
             try check(service.work.schedule.counts.stopped == 2 && service.work.schedule.counts.timedOut == 1
-                      && service.work.schedule.counts.lost == 0, "A stop was lost: \(service.jobSummary)")
+                      && service.work.schedule.counts.lost == 0, "A stop was lost: \(service.updatedJobSummary())")
             try prepareAgain(host, service)
         }
     }
@@ -306,9 +335,9 @@ enum WorkerWaitTests {
         let answers = ServiceTableTests.received.count, before = preparations()
         for more in 1...2 {
             host.apply([0] + start(Int(ROC_TEST_PREPARES), id: UInt32(90 + more), preparing: true), layout: false)
-            try wait("The next job did not run: \(service.jobSummary)") { ServiceTableTests.received.count == answers + more }
+            try wait("The next job did not run: \(service.updatedJobSummary())") { ServiceTableTests.received.count == answers + more }
         }
-        try check(service.work.schedule.counts.answered == 2 && preparations() == before + 1, "The next job was lost: \(service.jobSummary)")
+        try check(service.work.schedule.counts.answered == 2 && preparations() == before + 1, "The next job was lost: \(service.updatedJobSummary())")
     }
 
     private static func preparations() -> Int {

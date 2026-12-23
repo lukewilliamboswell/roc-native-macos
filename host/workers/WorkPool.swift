@@ -103,6 +103,9 @@ final class WorkPool {
     /// The app is about to end, so the jobs that wait never start.
     var closed = false
 
+    /// Whether a wait can change what the pool does. A closed one places no job.
+    var heedsWaits: Bool { !closed && schedule.heedsWaits }
+
     init() { schedule.record = Observe.current?.workerPool() }
 
     /// Wait until no job runs or waits for a worker. False when that takes
@@ -169,7 +172,21 @@ extension WorkService {
     /// Hand waiting jobs to workers, as the schedule decides.
     func pumpWork() {
         guard !halted, !work.closed else { return }
-        perform(work.schedule.pump())
+        heedWaits()
+        let commands = work.schedule.pump()
+        work.waits.listen(work.heedsWaits)
+        perform(commands)
+    }
+
+    /// Bring the schedule up to where the jobs are.
+    @discardableResult
+    func heedWaits() -> [WaitBoard.Change] {
+        let changes = work.waits.take()
+        for change in changes { apply(change) }
+        work.waits.listen(work.heedsWaits)
+        // A job that went on can free what another one looks for.
+        if !changes.allSatisfy(\.onlyLooked) { work.lastChange = zl_mark() }
+        return changes
     }
 
     /// Carry out what the schedule decided, in order.
@@ -217,12 +234,9 @@ extension WorkService {
     func workerReplied(_ worker: WorkerThread, _ reply: WorkerReply) {
         // A worker notes its waits before it replies, but their message can come
         // later than this one.
-        let changes = work.waits.take()
-        for change in changes { apply(change) }
-        // An answer or an end can free what a waiting job looks for.
-        var changed = !changes.allSatisfy(\.onlyLooked)
-        if case .waits = reply {} else { changed = true }
-        if changed { work.lastChange = zl_mark() }
+        let changes = heedWaits()
+        // So can an answer or an end.
+        if case .waits = reply {} else { work.lastChange = zl_mark() }
         switch reply {
         case .retired:
             if let stopped = work.stoppedJobs.removeValue(forKey: worker.seq) {
@@ -414,7 +428,14 @@ extension WorkService {
             work.lastChange = zl_mark()
             return false
         }
-        return settled && work.waits.isTaken && work.schedule.running == work.schedule.asleep
+        // Nobody told the main thread of a wait that did not matter to it. One that
+        // begins now is of a job that runs, and one that ended is not settled.
+        // The pump takes the board again and can start a job, so this decides by
+        // what it knew before, and then asks whether that still holds.
+        let changes = heedWaits()
+        let rested = settled && changes.allSatisfy(\.onlyLooked) && work.schedule.running == work.schedule.asleep
+        if !changes.isEmpty { pumpWork() }
+        return rested && work.schedule.running == work.schedule.asleep
     }
 
     /// Whether only the clock can end what the page waits for.

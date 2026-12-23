@@ -97,7 +97,8 @@ enum WorkServiceTests {
                 host.apply([0] + ServiceTableTests.effect(1, kind: 8, body: body), layout: false)
                 service.stopStarting()
                 try MainLoop.wait { !service.work.pumpQueued }
-                try check(service.work.schedule.waiting == 1 && service.work.schedule.counts.started == 0, "A job started: \(service.jobSummary)")
+                try check(service.work.schedule.waiting == 1 && service.work.schedule.counts.started == 0, "A job started: \(service.updatedJobSummary())")
+                try check(service.work.schedule.heedsWaits && !service.work.heedsWaits, "The pool heeds a wait whose place no job can take.")
             }
         },
     ]
@@ -188,9 +189,9 @@ enum WorkServiceTests {
                       "A job was lost.")
             try check(counts.answered == answered && counts.timedOut == timedOut && counts.lost == 0
                       && answered > 0 && timedOut > 0 && counts.stopped > threads,
-                      "The pool's counts disagree with the page, or the run missed a case: \(service.jobSummary)")
+                      "The pool's counts disagree with the page, or the run missed a case: \(service.updatedJobSummary())")
             try check(schedule.live <= threads && counts.started == schedule.live + counts.stopped,
-                      "The pool lost a worker: \(service.jobSummary)")
+                      "The pool lost a worker: \(service.updatedJobSummary())")
 
             // Teardown finds every thread inside a job.
             try fill()

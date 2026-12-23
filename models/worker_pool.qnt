@@ -83,6 +83,14 @@ module worker_pool_machine {
     }, mode, w, j)
   }
 
+  // Whether it matters to the pool that a job begins or ends a wait. A place
+  // can come free for a job in the queue, and a woken job can take the pool
+  // above its limit while a worker has nothing to do.
+  pure def heeds(p: Pool): bool = or {
+    p.queue.length() > 0,
+    p.workers.keys().size() > p.limit and p.workers.keys().exists(w => p.workers.get(w).job == 0),
+  }
+
   // First each job whose state an idle worker holds, in order.
   pure def askAll(p: Pool): Pool = p.queue.foldl(p, (q, j) => {
     val able = holdersOf(q, q.jobs.get(j).key).filter(w => q.workers.get(w).job == 0 and mayStart(q))
@@ -186,9 +194,15 @@ module worker_pool_machine {
   var wrong: Set[str]
   // A transition that can make a job placeable, with no pump since.
   var pumpDue: bool
+  // The pool asks to be told of waits only while it heeds them, so a job that
+  // reads a file a piece at a time does not wake the main thread for each.
+  // Told says that a message is on its way, which reads the mail and pumps.
+  var listens: bool
+  var told: bool
 
   action open(limit, cap) = all {
     pool' = fresh(limit, cap), threads' = Map(), answers' = Map(), revokedJobs' = Set(), wrong' = Set(), pumpDue' = false,
+    listens' = true, told' = false,
   }
 
   // The host carries the commands out before anything else happens.
@@ -204,6 +218,7 @@ module worker_pool_machine {
   }
   action main(after, due) = all {
     pool' = after, pumpDue' = due, threads' = carryOut(threads, after.out),
+    listens' = if (due) listens else heeds(after), told' = (due and told),
   }
   val current = { ...pool, out: Set() }
   action quiet = all { answers' = answers, revokedJobs' = revokedJobs, wrong' = wrong }
@@ -216,7 +231,8 @@ module worker_pool_machine {
     main(submitted(current, j, key, finish), true),
     answers' = answers.put(j, 0), revokedJobs' = revokedJobs, wrong' = wrong,
   }
-  action pump = all { not(pool.closed), main(pumped(current), false), quiet }
+  // It reads all mail first, whoever asked for the pump.
+  action pump = all { not(pool.closed), threads.keys().forall(w => threads.get(w).mail == List()), main(pumped(current), false), quiet }
   action cancel(j) = all {
     j.in(pool.jobs.keys()), not(pool.jobs.get(j).finishing),
     main(cancelled(current, j), true), finishJob(j),
@@ -253,7 +269,7 @@ module worker_pool_machine {
         pool' = after, pumpDue' = (pumpDue or inPool), threads' = carryOut(rested, after.out),
         answers' = if (sent) answers.setBy(t.job, n => n + 1) else answers,
         wrong' = if (sent and t.job.in(revokedJobs)) wrong.union(Set("cancelled")) else wrong,
-        revokedJobs' = revokedJobs,
+        revokedJobs' = revokedJobs, listens' = listens, told' = told,
       }
     },
   }
@@ -267,20 +283,21 @@ module worker_pool_machine {
         else if (t.mail[0] == "parked") parkedJob(current, t.job)
         else resumedJob(current, t.job)
       all {
-        pool' = after, pumpDue' = true, quiet,
+        pool' = after, pumpDue' = true, listens' = true, told' = told, quiet,
         threads' = carryOut(threads.set(w, { ...t, mail: t.mail.slice(1, t.mail.length()) }), after.out),
       }
     },
   }
   action left(w) = all {
     w.in(threads.keys()), threads.get(w).gone, threads.get(w).phase != 4, threads.get(w).mail == List(),
-    pool' = leftPool(current), pumpDue' = true, threads' = threads.mapRemove(w), quiet,
+    pool' = leftPool(current), pumpDue' = true, threads' = threads.mapRemove(w), listens' = listens, told' = told, quiet,
   }
 
   // The worker's own coroutine.
   action worker(w, phase, after) = all {
     w.in(threads.keys()), threads.get(w).phase == phase,
     threads' = threads.set(w, after), pool' = pool, pumpDue' = pumpDue, quiet,
+    listens' = listens, told' = (told or (listens and after.mail.length() > threads.get(w).mail.length())),
   }
   action admit(w) = all { w.in(threads.keys()), not(threads.get(w).stop),
     worker(w, 1, { ...threads.get(w), phase: 2 }) }
@@ -317,7 +334,7 @@ module worker_pool_machine {
     all {
       w.in(threads.keys()), t.stop, not(t.gone), not(t.asleep),
       threads' = threads.set(w, { ...t, gone: true }),
-      pool' = pool, pumpDue' = pumpDue, quiet,
+      pool' = pool, pumpDue' = pumpDue, listens' = listens, told' = told, quiet,
     }
   }
 
@@ -374,12 +391,15 @@ module worker_pool_machine {
     not(mayStart(pool)) or (if (holders != Set()) holders.subseteq(busy)
       else pool.idle.length() == 0 and pool.workers.keys().exists(w => pool.workers.get(w).forgetting))
   })
+  // A wait that matters is never left unread.
+  val invWaitsAreHeard = pumpDue or pool.closed or told or not(heeds(pool))
+    or threads.keys().forall(w => threads.get(w).mail == List())
   val invNothingAfterTeardown = pool.closed implies
     pool.jobs.keys() == Set() and pool.workers.keys() == Set() and pool.queue == List()
   val invCountersAgree = pool.closed or pool.counts.started == pool.workers.keys().size() + pool.counts.stopped + pool.counts.retired
   val allInvariants = and {
     invOneOutcome, invNoAnswerAfterCancel, invSlots, invRoomForWoken, invLeavingAgrees, invWaitsAgree, invPlacesAgree, invWorkersAgree, invHeldState,
-    invReleasedStateGoes, invStoppedWorkerLeftPool, invNoStarvedQueue, invNothingAfterTeardown, invCountersAgree,
+    invReleasedStateGoes, invStoppedWorkerLeftPool, invNoStarvedQueue, invWaitsAreHeard, invNothingAfterTeardown, invCountersAgree,
   }
 }
 
@@ -432,7 +452,7 @@ module worker_pool_rules {
   def matches(data) = encode(native) == data
   action become(after) = all {
     native' = { ...after, out: Set() }, machine::pool' = machine::pool, machine::threads' = machine::threads,
-    machine::pumpDue' = machine::pumpDue, machine::quiet,
+    machine::pumpDue' = machine::pumpDue, machine::listens' = machine::listens, machine::told' = machine::told, machine::quiet,
   }
   def running(j) = native.jobs.keys().contains(j) and not(machine::isWaiting(native, j))
   def live(j) = native.jobs.keys().contains(j) and not(native.jobs.get(j).finishing)
@@ -560,6 +580,16 @@ module worker_pool {
 
   action naps(w) = admit(w).then(park(w)).then(deliverWait(w))
   action wakes(w) = wake(w).then(deliverWait(w))
+
+  run queuedJobHearsOfAWaitTest = open(1, 1)
+    .then(submit(1, 0, false)).then(submit(2, 0, false)).then(pump).then(admit(1)).then(park(1))
+    .expect(told and allInvariants)
+
+  // Nobody was queued when the first job began to wait, so nobody was told.
+  run laterJobFindsAnUnheardWaitTest = open(1, 1)
+    .then(submit(1, 0, false)).then(pump).then(admit(1)).then(park(1)).expect(not(told) and allInvariants)
+    .then(submit(2, 0, false)).then(deliverWait(1)).then(pump)
+    .expect(pool.jobs.get(2).worker == 2 and allInvariants)
 
   run queuedJobStartsWhileOtherSleepsTest = open(1, 1)
     .then(submit(1, 0, false)).then(submit(2, 0, false)).then(pump).expect(pool.queue == List(2))

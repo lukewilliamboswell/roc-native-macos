@@ -85,7 +85,7 @@ extension Host {
                 // Jobs compute in real time, so let each get to its wait first.
                 let deadline = HostClock.now() + 30_000_000_000
                 while let pool = serviceTable[8], !pool.isAtRest() {
-                    guard HostClock.now() < deadline else { return .failed("a worker job still ran after 30 s, so the time cannot advance: \(pool.jobSummary)", nil) }
+                    guard HostClock.now() < deadline else { return .failed("a worker job still ran after 30 s, so the time cannot advance: \(pool.updatedJobSummary())", nil) }
                     try? await ContinuousClock().sleep(for: .milliseconds(1))
                     guard !Task.isCancelled else { return .next }
                 }

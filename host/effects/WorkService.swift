@@ -13,7 +13,10 @@ final class WorkService: ServiceHandler {
     init(_ context: ServiceContext) { self.context = context }
 
     var jobsInFlight: Int { work.requested.count }
-    var jobSummary: String { work.summary }
+    func updatedJobSummary() -> String {
+        heedWaits()
+        return work.summary
+    }
     var pageHandles: HandleTable { context.pageHandles }
 
     func takeWork(into counts: inout WorkCounters) {
@@ -155,6 +158,7 @@ final class WorkService: ServiceHandler {
                 return .awaitWork
             }
         case "workers" where line.k > 0:
+            heedWaits()
             let schedule = work.schedule, counts = work.counts
             host.emit("@\(line.k) obs")
             for (name, count) in [("limit", schedule.limit), ("live", schedule.live), ("running", schedule.running), ("waiting", schedule.asleep), ("queued", schedule.waiting), ("started", counts.started), ("answered", counts.answered), ("lost", counts.lost), ("stopped", counts.stopped), ("timed-out", counts.timedOut), ("dropped", counts.dropped), ("peak-mib", work.memory.peakMib)] {

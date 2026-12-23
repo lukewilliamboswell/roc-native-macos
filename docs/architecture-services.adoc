@@ -527,8 +527,12 @@ What the main thread hears:: A job can wait thousands of times a second. The
 main thread needs to know only where each job is now, so `WaitBoard` keeps one
 change for a job, and all changes share one message. Whatever the jobs did
 meanwhile, one message makes at most two transitions for each job and then fills
-the free places once. A change is there before its job answers, and each reply
-of a worker first takes the changes, so an answer never overtakes a wait.
+the free places once. While no job is queued and no worker is idle above the
+limit, a wait changes nothing for the main thread, so there is no message. A job
+that reads a large file a piece at a time then never wakes it. The main thread
+takes the changes before it places a job, before it handles a worker's reply and
+before it says whether the pool is at rest. So a job that is queued later finds
+the place that a waiting job left, and an answer never overtakes a wait.
 `sleep!(0)` only yields: the job stays ready to run, keeps
 its place in the pool and sends nothing.
 What blocks a thread:: The effects that read a file or write a builder block while the disk works. Neither a

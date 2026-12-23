@@ -301,6 +301,17 @@ enum WorkerPoolModelTests {
         }
     }
 
+    /// Whether the pool has nothing to do however its running jobs wait and wake.
+    private static func ignoresWaits(_ before: WorkerSchedule) -> Bool {
+        var schedule = before, commands: [Command] = []
+        for job in before.view.jobs {
+            guard let worker = job.worker else { continue }
+            if !before.isAsleep(job.id) { schedule.parked(job.id, on: worker) }
+            commands += schedule.pump() + schedule.resumed(job.id, on: worker) + schedule.pump()
+        }
+        return commands.isEmpty
+    }
+
     /// How often a walk took the pool above its limit and let a worker go.
     private static var retired = 0
 
@@ -383,7 +394,10 @@ enum WorkerPoolModelTests {
                 schedule.left()
                 scan.leaving -= 1
             default:
+                let heeded = schedule.heedsWaits
                 (got, want) = (schedule.pump(), scan.pump())
+                try check(heeded || !schedule.heedsWaits, "Seed \(seed), step \(step): a pump made waits matter that did not before.")
+                if !schedule.heedsWaits { try check(ignoresWaits(schedule), "Seed \(seed), step \(step): a wait mattered that the pool does not heed.") }
             }
             reached.reach(action)
             try check(Set(got) == Set(want) && got.count == want.count, "Seed \(seed), step \(step): \(action) gave \(got), not \(want).")
