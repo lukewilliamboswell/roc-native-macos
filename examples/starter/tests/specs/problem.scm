@@ -5,6 +5,8 @@
   (limits
     (event 3 :whole-turn 25 :fix "plans/foundation/16-open-and-close-a-panel.md"))
   (steps
+    ; The song is open, so its length shows.
+    (await-work)
     (choose (segmented) "Editor")
     (click (button "New"))
     (fill (text-area) "{\"version\": 1, \"id\": \"builtin.scope\", \"name\": \"Scope\", \"background\": \"#020A04\", \"layers\": [{\"type\": \"waveform\", \"colors\": [\"#39FF7A\"], \"size\": 1200, \"thickness\": 20, \"opacity\": 100}]}")

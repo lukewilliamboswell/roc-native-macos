@@ -291,7 +291,8 @@ output reports; the offset is for what an output does not report, such as
 a Bluetooth speaker or a TV, so keep one per `Status.output` and send it
 when the output changes (the starter's EQ panel does, under Picture sync).
 `Close` lets go of the file and the audio engine. Commands take effect in
-the order they are sent: a seek after a load seeks the new source.
+the order they are sent: a seek after a load seeks the new source. While a
+source is `Loading`, `Play`, `Resume`, `Pause`, `Stop` and `Seek` wait for it.
 Events:: `Audio.events()` delivers `Loaded({ track, duration_ms, frames,
 sample_rate, channels })`, `Failed({ track, error })` and `Ended({ track })`,
 up to 64 waiting while the app is busy. `Ended` is natural completion,
@@ -300,20 +301,25 @@ completion of what came before, so an `Ended` never names an older source.
 An error is recoverable (load another file): `Unsupported(why)` for a format
 the decoder does not play (Core Audio's `typ?` or `fmt?`) or a slice,
 `Corrupt(why)` for a file that is not the audio it claims to be, and
-`Output(why)` when the audio output cannot start.
+`Output(why)` when the audio output cannot start. The last can follow `Loaded`:
+the file then stays, `Stopped` where playback would have begun, and `Play`
+tries again.
 Status:: `Audio.status({ every_ms })` delivers `{ track, generation, state,
 position_ms, duration_ms, volume, latency_ms, visual_offset_ms, output, eq }` when it subscribes, on
 every change, and every `every_ms` (16 to 60,000; the starter uses 200, five
 a second) while playing; only the newest waits. `state` is `Idle, Loading`,
-`Stopped, Playing, Paused` or `Ended`. Times are milliseconds on the
+`Stopped, Playing, Paused` or `Ended`. It is `Loading` while the file opens and
+while the audio output starts. When macOS stops the output, as it does when
+another device has another sample rate or channel count, playback is `Paused`
+where it was, and `Play` goes on with the output there is. Times are milliseconds on the
 source's timeline: `position_ms` is where playback has rendered to, and a
 sample is heard `latency_ms` after it: the output's latency as Core Audio
 reports it (the device's and its stream's, 21 ms on a MacBook Air's
 speakers), which the measurements a surface reads already allow for.
 `visual_offset_ms` is the `VisualOffset` that applies, and `output` the
 device playing, `{ name, uid }`: its name as Sound settings show it and its
-Core Audio UID, which stays the same across launches (both empty under a
-spec's manual clock). `generation` changes with every load, seek, stop and
+Core Audio UID, which stays the same across launches (both empty while no output
+runs and under a spec's manual clock). `generation` changes with every load, seek, stop and
 restart, as a drawing surface's reset signal.
 EQ:: Ten one-octave bands centred at `Audio.band_centres_hz`, 32, 64, 125,
 250, 500, 1000, 2000, 4000, 8000 and 16,000 Hz. `Gain({ band, db })` sets

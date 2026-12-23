@@ -78,12 +78,14 @@ Audio := [].{
 		Close,
 	]
 
-	## Why a source does not play, each recoverable: load another.
+	## Why a source does not play, each recoverable. Load another, or after
+	## `Output` send `Play` to try again.
 	##
 	## - `Unsupported(why)`: a format the decoder does not play, or a slice
 	##   of a file rather than a whole one.
 	## - `Corrupt(why)`: the file is not the audio it claims to be.
-	## - `Output(why)`: the audio output could not start.
+	## - `Output(why)`: the audio output could not start. The file stays
+	##   loaded and is `Stopped` where playback would have begun.
 	Error : [Unsupported(Str), Corrupt(Str), Output(Str)]
 
 	## A source that opened: its length in milliseconds and in frames at its
@@ -95,9 +97,16 @@ Audio := [].{
 	## what came before, so an `Ended` always names the current source.
 	Event : [Loaded(Loaded), Failed({ track : U64, error : Error }), Ended({ track : U64 })]
 
-	## The transport: nothing loaded (`Idle`, also after a failure or
-	## `Close`), opening a file, or loaded and stopped, playing, paused or
-	## played to the end.
+	## The transport:
+	##
+	## - `Idle`: nothing is loaded, also after `Close` and after a file that
+	##   did not open.
+	## - `Loading`: the file opens, or the audio output starts. `Play`,
+	##   `Resume`, `Pause`, `Stop` and `Seek` wait for it, in order.
+	## - `Stopped`, `Playing`, `Paused` and `Ended`: a file is loaded. When
+	##   macOS stops the output, as it does when another device has another
+	##   sample rate or channel count, playback is `Paused` where it was, and
+	##   `Play` goes on with the output there is.
 	State : [Idle, Loading, Stopped, Playing, Paused, Ended]
 
 	## The EQ as it applies: `gains_db` has one gain per band of
@@ -110,7 +119,7 @@ Audio := [].{
 	## output's reported latency), which the measurements a surface reads
 	## already allow for, and `visual_offset_ms` the `VisualOffset` that
 	## applies. `output` is the device playing (its name, and its UID, which
-	## stays the same across launches), both empty before the session starts
+	## stays the same across launches), both empty while no output runs
 	## or under a spec's manual clock.
 	## `generation` changes with every load, seek, stop and restart: a
 	## drawing surface's `reset` signal, so its trails start again.

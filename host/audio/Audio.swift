@@ -31,9 +31,9 @@ final class AudioService: ServiceHandler, TimingAudio {
     // MARK: Settings
 
     /// The EQ's band centres in Hz (an ISO octave graphic EQ).
-    static let centres: [Float] = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
+    nonisolated static let centres: [Float] = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
     /// Each band's width, in octaves.
-    static let bandwidth: Float = 1
+    nonisolated static let bandwidth: Float = 1
     /// Band gains are clamped to ±12 dB, the preamp to -24…+12 dB, and the
     /// volume to 0…1. A value that is not a number leaves the setting as it was.
     static let gainRange: ClosedRange<Float> = -12...12
@@ -42,8 +42,8 @@ final class AudioService: ServiceHandler, TimingAudio {
     /// is bypassed (it keeps its gain, reported, for a later source).
     static let usableShare: Float = 0.45
     /// The manual clock's output format, for `audio:manual`.
-    static let manualRate: Double = 48000
-    static let manualChunk: AVAudioFrameCount = 1024
+    nonisolated static let manualRate: Double = 48000
+    nonisolated static let manualChunk: AVAudioFrameCount = 1024
 
     // MARK: State (main thread only)
 
@@ -55,12 +55,18 @@ final class AudioService: ServiceHandler, TimingAudio {
             rescheduleFeeds()
         }
     }
-    private var engine: AVAudioEngine?
-    private var player = AVAudioPlayerNode()
-    private var eq = AudioService.makeEq()
-    private var connected: AVAudioFormat?
+    private var graph: PlaybackGraph?
+    private var outputWatch: NSObjectProtocol?
+    /// The graph that is being started for the current load.
+    private(set) var starting: GraphStart?
     private var file: AVAudioFile?
     private var loadingRequest: Pending.Request?
+    /// The same load or start, for a spec's `render`, which waits for nothing
+    /// else of the page.
+    let loads = Pending()
+    /// What the app asked of the transport while a source loads. Each runs,
+    /// in this order, once the source is ready.
+    private var waiting: [Transport] = []
     /// The session's own copy of the file's entry: the backing stays
     /// reachable while it is scheduled, whatever Roc does with the handle.
     private var entry: FileEntry?
@@ -73,7 +79,6 @@ final class AudioService: ServiceHandler, TimingAudio {
     private var cursor: Int64 = 0
     /// The frame the current schedule starts at.
     private var segmentStart: Int64 = 0
-    private var wantsPlay = false
     private var endedGeneration: UInt64 = .max
     private(set) var volume: Float = 1
     private(set) var gains = [Float](repeating: 0, count: AudioService.centres.count)
@@ -118,7 +123,7 @@ final class AudioService: ServiceHandler, TimingAudio {
     }
 
     /// A flat 10-band EQ of one-octave parametric bands at `centres`.
-    static func makeEq() -> AVAudioUnitEQ {
+    nonisolated static func makeEq() -> AVAudioUnitEQ {
         let eq = AVAudioUnitEQ(numberOfBands: AudioService.centres.count)
         for (i, band) in eq.bands.enumerated() {
             band.filterType = .parametric
@@ -162,15 +167,15 @@ final class AudioService: ServiceHandler, TimingAudio {
             case .found(let path): load(track: t, entry: nil) { path }
             case .missing(let why): refuse(track: t, why)
             }
-        case 2: play()
-        case 3: if state == .paused { play() }
-        case 4: pause()
-        case 5: stop()
-        case 6: seek(ms: r.u64())
+        case 2: transport(.play)
+        case 3: transport(.resume)
+        case 4: transport(.pause)
+        case 5: transport(.stop)
+        case 6: transport(.seek(ms: r.u64()))
         case 7: // Volume
             let v = Float(bitPattern: r.u32())
             if !v.isNaN { volume = min(max(v, 0), 1) }
-            engine?.mainMixerNode.outputVolume = volume
+            graph?.engine.mainMixerNode.outputVolume = volume
             publishStatus()
         case 8: // Gain
             let b = Int(r.u8()), db = Float(bitPattern: r.u32())
@@ -204,6 +209,13 @@ final class AudioService: ServiceHandler, TimingAudio {
     /// The EQ as set: a change takes effect at the next render and never
     /// touches the schedule, so the playhead stays where it is.
     private func applyEq() {
+        setEq()
+        publishStatus()
+    }
+
+    /// Give the graph's EQ the settings. A new graph gets them when it is ready.
+    private func setEq() {
+        guard let eq = graph?.eq else { return }
         let rate = Float(file?.processingFormat.sampleRate ?? 44100)
         for (i, band) in eq.bands.enumerated() {
             band.gain = gains[i]
@@ -211,20 +223,13 @@ final class AudioService: ServiceHandler, TimingAudio {
         }
         eq.globalGain = preamp
         eq.bypass = bypass
-        publishStatus()
     }
 
     /// A load that cannot start: the source is let go of, as a new load
     /// does, and the app learns why it is unsupported.
     private func refuse(track t: UInt64, _ why: String) {
-        newGeneration()
-        player.stop()
+        letGo()
         track = t
-        file = nil
-        entry = nil
-        cursor = 0
-        wantsPlay = false
-        pendingMs = nil
         state = .idle
         publishStatus()
         failed(t, .unsupported, why)
@@ -234,23 +239,16 @@ final class AudioService: ServiceHandler, TimingAudio {
     /// (`e`, held while it is the source), or an asset (no entry). `path`
     /// runs on the file queue. It is nil when the file has gone.
     private func load(track t: UInt64, entry e: FileEntry?, path: @escaping @Sendable () -> String?) {
-        newGeneration()
-        player.stop()
+        letGo()
         track = t
-        file = nil
-        entry = nil
-        cursor = 0
-        wantsPlay = false
-        pendingMs = nil
-        let gen = generation
         state = .loading
         entry = e
         anchor()
         publishStatus()
         // Opening reads the header, off the main thread.
         guard let reads = context.fileService()?.reads else { fatal("audio needs the file service") }
-        let claim = context.requests.claimWork()
-        loadingRequest = claim
+        let gen = generation
+        let claim = beginLoading()
         reads.add { [weak self] _ in
             let result: (AVAudioFile?, (tag: AudioFailure, why: String))
             if let path = path() {
@@ -265,33 +263,18 @@ final class AudioService: ServiceHandler, TimingAudio {
             }
             // Behind the status that the page has yet to hear.
             MainActorFIFO.shared.post {
-                defer { claim.finish() }
-                guard let self, self.generation == gen else { return }
-                self.loadingRequest = nil
-                self.loaded(gen, result.0, result.1)
+                guard let self, self.generation == gen, self.context.canTurn() else { return claim.finish() }
+                self.opened(result.0, result.1)
             }
         }
     }
 
-    /// The opened file, if its load is still the current one.
-    private func loaded(_ gen: UInt64, _ opened: AVAudioFile?, _ failure: (tag: AudioFailure, why: String)) {
-        guard gen == generation, state == .loading, context.canTurn() else { return }
-        guard let f = opened, f.length > 0 else {
-            state = .idle
-            entry = nil
-            publishStatus()
-            failed(track, failure.tag, failure.why)
-            return
-        }
-        do { try prepare(f.processingFormat) } catch {
-            state = .idle
-            entry = nil
-            publishStatus()
-            failed(track, .output, AudioService.describe(error))
-            return
-        }
+    /// The file of the current load is open, so the page can show how long it
+    /// is. It plays once a graph for its format runs.
+    private func opened(_ opened: AVAudioFile?, _ failure: (tag: AudioFailure, why: String)) {
+        guard let f = opened, f.length > 0 else { return loadFailed(failure.tag, failure.why) }
         file = f
-        applyEq()
+        setEq()
         let format = f.processingFormat
         var bytes: [UInt8] = [0]
         Wire.putU64(&bytes, track)
@@ -300,10 +283,109 @@ final class AudioService: ServiceHandler, TimingAudio {
         Wire.putU32(&bytes, UInt32(format.sampleRate))
         Wire.putU32(&bytes, format.channelCount)
         event(bytes)
-        cursor = pendingMs.map { min(Int64((Double($0) * format.sampleRate / 1000).rounded(.down)), f.length) } ?? 0
-        pendingMs = nil
+        publishStatus()
+        if canPlay(f) { return ready() }
+        startGraph(for: f)
+    }
+
+    /// Start a graph for `f` away from the main thread: the first one loads
+    /// the audio system, and each waits for the output device.
+    private func startGraph(for f: AVAudioFile) {
+        let gen = generation
+        starting = GraphStart(format: f.processingFormat, manual: manual) { [weak self] in
+            guard let self, self.generation == gen, self.context.canTurn(), let result = self.starting?.take() else { return }
+            self.starting = nil
+            switch result {
+            case .started(let graph):
+                self.use(graph)
+                self.ready()
+            case .failed(let why): self.loadFailed(.output, why)
+            }
+        }
+    }
+
+    /// Play through `new` from now on. A source of another format gets an
+    /// engine, a player and an EQ of its own: its node times start at zero
+    /// again, and nothing the old graph scheduled or rendered can reach the
+    /// new one.
+    private func use(_ new: PlaybackGraph) {
+        stopGraph()
+        graph = new
+        let id = ObjectIdentifier(new)
+        outputWatch = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: new.engine, queue: nil) { @Sendable [weak self] _ in
+            // On a queue of the engine's, which must not tear it down.
+            MainActorFIFO.shared.post { [weak self] in
+                guard let self, self.context.canTurn(), let graph = self.graph, ObjectIdentifier(graph) == id else { return }
+                self.pauseIfStopped()
+            }
+        }
+        new.engine.mainMixerNode.outputVolume = volume
+        refreshClickCapture()
+        updateAnalysis()
+    }
+
+    /// The system stops an engine whose output changes or goes away. Playback
+    /// pauses where it was, and `Play` starts a new graph. Apple promises a
+    /// notice only for a change of format, so each status and sample looks too.
+    private func pauseIfStopped() {
+        guard let graph, !graph.engine.isRunning else { return }
+        if state == .playing {
+            cursor = frame()
+            newGeneration()
+            state = .paused
+        }
+        stopGraph()
+        anchor()
+        publishStatus()
+    }
+
+    private func loadFailed(_ error: AudioFailure, _ why: String) {
+        finishLoading()
+        cursor = waitingCursor
+        waiting.removeAll()
+        // An open file stays the source, so a later Play can try again.
+        if file == nil {
+            entry = nil
+            state = .idle
+        } else {
+            state = .stopped
+        }
+        publishStatus()
+        failed(track, error, why)
+    }
+
+    private func beginLoading() -> Pending.Request {
+        let claim = context.requests.claimWork()
+        loadingRequest = claim
+        loads.begin(.posted)
+        return claim
+    }
+
+    private func finishLoading() {
+        guard let claim = loadingRequest else { return }
+        loadingRequest = nil
+        end(claim)
+    }
+
+    private func end(_ claim: Pending.Request) {
+        claim.finish()
+        loads.end(.posted)
+    }
+
+    /// The source can play. The page hears of it before it hears what the
+    /// commands that waited for it did.
+    private func ready() {
+        // A command can begin another start, which has a claim of its own.
+        // This one ends after it, so that nobody sees a gap between them.
+        let claim = loadingRequest
+        loadingRequest = nil
+        defer { if let claim { end(claim) } }
+        setEq()
         state = .stopped
-        if wantsPlay { play() } else { publishStatus() }
+        publishStatus()
+        let commands = waiting
+        waiting.removeAll()
+        for command in commands { transport(command) }
     }
 
     #if HOST_TEST
@@ -311,78 +393,107 @@ final class AudioService: ServiceHandler, TimingAudio {
     /// subscription still uses its live scheduling and answer path.
     func playForSubscriptionTest() { state = .playing }
 
+    /// What the system does when the output goes away.
+    func loseOutputForTest(notice: Bool) {
+        guard let engine = running?.engine else { return }
+        engine.stop()
+        guard notice else { return }
+        nonisolated(unsafe) let sender = engine
+        DispatchQueue.global().async {
+            NotificationCenter.default.post(name: .AVAudioEngineConfigurationChange, object: sender)
+        }
+    }
+
     func prepareOfflineForTest(_ format: AVAudioFormat) throws {
         precondition(manual)
-        try prepare(format)
+        use(try PlaybackGraph(format: format, manual: true))
     }
     #endif
 
-    /// The engine running with the player and the EQ connected at the
-    /// source's format (the EQ runs at the source's rate).
-    ///
-    /// A source of another format gets a new engine, player and EQ (with the
-    /// same settings): its node times start at zero again, and nothing the
-    /// old graph scheduled or rendered can reach the new one.
-    private func prepare(_ format: AVAudioFormat) throws {
-        if self.engine != nil, connected != format {
-            stopGraph()
-            self.engine = nil
-            player = AVAudioPlayerNode()
-            eq = AudioService.makeEq()
+    private enum Transport {
+        case play, resume, pause, stop
+        case seek(ms: UInt64)
+    }
+
+    /// A command waits for a source that is loading. It acts on what the
+    /// commands before it left, so none can be merged with another.
+    private func transport(_ command: Transport) {
+        guard state != .loading else {
+            waiting.append(command)
+            return publishStatus()
         }
-        let engine: AVAudioEngine
-        if let e = self.engine {
-            engine = e
-        } else {
-            engine = AVAudioEngine()
-            engine.attach(player)
-            engine.attach(eq)
-            if manual {
-                guard let out = AVAudioFormat(standardFormatWithSampleRate: AudioService.manualRate, channels: 2) else { fatal("audio: no manual rendering format") }
-                try engine.enableManualRenderingMode(.offline, format: out, maximumFrameCount: AudioService.manualChunk)
-            } else {
-                AudioOutput.choose(for: engine)
+        switch command {
+        case .play: play()
+        case .resume: if state == .paused { play() }
+        case .pause: pause()
+        case .stop: stop()
+        case .seek(let ms): seek(ms: ms)
+        }
+    }
+
+    /// Where the commands that wait for the source will leave the playhead.
+    private var waitingCursor: Int64 {
+        waiting.reduce(cursor) { at, command in
+            switch command {
+            case .seek(let ms): target(ms)
+            case .stop: 0
+            case .play, .resume, .pause: at
             }
-            engine.connect(player, to: eq, format: format)
-            engine.connect(eq, to: engine.mainMixerNode, format: format)
-            connected = format
-            self.engine = engine
         }
-        engine.mainMixerNode.outputVolume = volume
-        if !engine.isRunning {
-            engine.prepare()
-            try engine.start()
-        }
-        measureOutput()
-        updateAnalysis()
+    }
+
+    /// The graph, if it still runs. The system stops an engine whose output
+    /// device goes away.
+    private var running: PlaybackGraph? { graph.flatMap { $0.engine.isRunning ? $0 : nil } }
+    var canRender: Bool { running != nil }
+
+    /// Whether `f` can play through the graph as it is. A graph of another
+    /// format stays when the start of its successor fails.
+    private func canPlay(_ f: AVAudioFile) -> Bool {
+        guard let running else { return false }
+        return running.manual == manual && running.format == f.processingFormat
+    }
+
+    /// Play from `cursor` through a new graph, as the old one has stopped.
+    private func restart(_ f: AVAudioFile) {
+        newGeneration()
+        _ = beginLoading()
+        state = .loading
+        waiting = [.play]
+        anchor()
+        publishStatus()
+        startGraph(for: f)
     }
 
     private func play() {
         switch state {
-        case .loading: wantsPlay = true
         case .stopped, .ended, .paused:
             guard let f = file else { return }
             if state == .ended { cursor = 0 }
+            guard canPlay(f) else { return restart(f) }
             if state != .paused {
                 newGeneration()
                 schedule(from: cursor)
             }
             if cursor >= f.length { finish(generation); return }
-            ensureRunning()
             startPlayer(from: cursor)
             state = .playing
             anchor()
             publishStatus()
             rescheduleFeeds()
-        case .playing, .idle: break
+        case .playing:
+            // The engine has stopped, and the page has yet to hear of it.
+            guard let f = file, !canPlay(f) else { return }
+            cursor = frame()
+            restart(f)
+        case .idle, .loading: break
         }
     }
 
     private func pause() {
-        if state == .loading { wantsPlay = false; return }
         guard state == .playing else { return }
         cursor = frame()
-        player.pause()
+        graph?.player.pause()
         state = .paused
         anchor()
         publishStatus()
@@ -392,40 +503,48 @@ final class AudioService: ServiceHandler, TimingAudio {
     private func stop() {
         if state == .idle { return }
         newGeneration()
-        player.stop()
+        graph?.player.stop()
         cursor = 0
-        wantsPlay = false
-        if state != .loading { state = file == nil ? .idle : .stopped }
+        state = .stopped
         anchor()
         publishStatus()
     }
 
-    /// Close the file and stop the graph. A later track can reuse the engine.
-    private func close() {
+    /// Leave the source, and everything asked of it.
+    private func letGo() {
         newGeneration()
-        player.stop()
-        stopGraph()
+        graph?.player.stop()
+        waiting.removeAll()
         file = nil
         entry = nil
         cursor = 0
-        wantsPlay = false
+    }
+
+    /// Close the file and stop the graph.
+    private func close() {
+        letGo()
+        stopGraph()
         state = .idle
         anchor()
         publishStatus()
+    }
+
+    private func target(_ ms: UInt64) -> Int64 {
+        min(Int64((Double(ms) * sampleRate / 1000).rounded(.down)), durationFrames)
     }
 
     /// Seek to `ms`, clamped to the source's duration. Playing keeps
     /// playing, paused stays paused, and a stopped or ended transport stays
     /// stopped there.
     private func seek(ms: UInt64) {
-        let length = file?.length ?? 0
-        let target = min(Int64((Double(ms) * sampleRate / 1000).rounded(.down)), length)
+        let length = durationFrames, target = target(ms)
         switch state {
-        case .idle: return
-        case .loading:
-            pendingMs = ms
-            return
+        case .idle, .loading: return
         case .playing:
+            if let f = file, !canPlay(f) {
+                cursor = target
+                return restart(f)
+            }
             newGeneration()
             schedule(from: target)
             if target >= length { finish(generation); return }
@@ -441,13 +560,11 @@ final class AudioService: ServiceHandler, TimingAudio {
         anchor()
         publishStatus()
     }
-    /// A seek made while the source was loading, applied once it is open.
-    private var pendingMs: UInt64?
 
     /// Replace the schedule with the source from `start` to its end.
     private func schedule(from start: Int64) {
+        guard let player = graph?.player, let f = file else { return }
         player.stop()
-        guard let f = file else { return }
         segmentStart = start
         cursor = start
         let frames = f.length - start
@@ -459,16 +576,23 @@ final class AudioService: ServiceHandler, TimingAudio {
             // this completion still counts.
             MainActorFIFO.shared.post { [weak self] in
                 guard let self, self.context.canTurn() else { return }
-                self.finish(gen)
+                self.completed(gen)
             }
         }
+    }
+
+    /// The player is done with a schedule. That may be because its engine has
+    /// stopped, and then the source has not ended.
+    func completed(_ gen: UInt64) {
+        pauseIfStopped()
+        finish(gen)
     }
 
     /// Natural completion, accepted once, for the current generation only.
     private func finish(_ gen: UInt64) {
         guard gen == generation, endedGeneration != gen, state == .playing || state == .paused || state == .stopped, let f = file else { return }
         endedGeneration = gen
-        player.stop()
+        graph?.player.stop()
         cursor = f.length
         state = .ended
         anchor()
@@ -480,32 +604,34 @@ final class AudioService: ServiceHandler, TimingAudio {
     }
 
     private func newGeneration() {
-        loadingRequest?.finish()
-        loadingRequest = nil
+        finishLoading()
+        starting?.cancel()
+        starting = nil
         generation += 1
         endedGeneration = .max
-    }
-
-    private func ensureRunning() {
-        guard let engine, !engine.isRunning else { return }
-        do {
-            engine.prepare()
-            try engine.start()
-            updateAnalysis()
-        } catch {
-            failed(track, .output, AudioService.describe(error))
-        }
     }
 
     // MARK: The timeline
 
     /// The source frame playback has rendered to: while playing, the
     /// player's own timeline (which pauses hold) after the segment start.
+    /// While a source loads, it is where the waiting commands will leave it.
     func frame() -> Int64 {
+        if state == .loading { return waitingCursor }
         guard state == .playing, let f = file else { return cursor }
-        guard let nt = player.lastRenderTime, nt.isSampleTimeValid || nt.isHostTimeValid, let pt = player.playerTime(forNodeTime: nt) else { return segmentStart }
-        return min(max(segmentStart + pt.sampleTime, segmentStart), f.length)
+        guard let player = running?.player else {
+            // A stopped engine has no render time. It played on from the last
+            // one that was read, at the source's rate.
+            let since = manual ? 0 : Double(HostClock.elapsed(from: seen.at, to: HostClock.now())) / 1_000_000_000
+            return min(seen.frame + Int64(since * sampleRate), f.length)
+        }
+        guard let nt = player.lastRenderTime, nt.isSampleTimeValid || nt.isHostTimeValid, let pt = player.playerTime(forNodeTime: nt) else { return seen.frame }
+        seen = (min(max(segmentStart + pt.sampleTime, segmentStart), f.length), HostClock.now())
+        return seen.frame
     }
+
+    /// The frame that playback was last seen at, and when.
+    private var seen: (frame: Int64, at: UInt64) = (0, 0)
 
     func ms(_ frames: Int64) -> UInt64 {
         guard let rate = file?.processingFormat.sampleRate, rate > 0 else { return 0 }
@@ -524,20 +650,7 @@ final class AudioService: ServiceHandler, TimingAudio {
     /// latency (21.2 ms there): the time from an IO cycle's output time
     /// stamp to the sound leaving the device. The safety offset and the IO
     /// buffer come before the time stamp, so neither is added.
-    var outputLatency: Double { manual ? 0 : max(engine?.outputNode.presentationLatency ?? 0, deviceLatency) }
-    /// The output device's latency plus its stream's, in seconds, as Core
-    /// Audio last reported it (`measureOutput`).
-    private var deviceLatency = 0.0
-
-    /// Ask Core Audio for the output device's latency again: when the
-    /// engine starts, and when its configuration changes (another device).
-    private func measureOutput() {
-        defer { refreshClickCapture() }
-        guard let engine, !manual else { deviceLatency = 0; return }
-        let l = AudioOutput.latency(AudioOutput.device(of: engine))
-        deviceLatency = l.rate > 0 ? Double(l.device + l.stream) / l.rate : 0
-    }
-
+    var outputLatency: Double { manual ? 0 : max(graph?.engine.outputNode.presentationLatency ?? 0, graph?.device?.latency ?? 0) }
     /// Where the player last started: the node time and the source frame.
     private var started: (node: Int64, source: Int64)?
 
@@ -549,13 +662,14 @@ final class AudioService: ServiceHandler, TimingAudio {
     /// Start (or resume) the player at a known node time, so every rendered
     /// frame has a known place on the source timeline.
     private func startPlayer(from source: Int64) {
+        seen = (source, HostClock.now())
         if let now = renderedNodeFrames(), sampleRate > 0 {
             let at = now + (manual ? 0 : AudioService.startLead)
             started = (at, source)
-            player.play(at: AVAudioTime(sampleTime: at, atRate: sampleRate))
+            graph?.player.play(at: AVAudioTime(sampleTime: at, atRate: sampleRate))
         } else {
             started = nil
-            player.play()
+            graph?.player.play()
         }
     }
 
@@ -578,11 +692,11 @@ final class AudioService: ServiceHandler, TimingAudio {
     /// at the output's rate, converted (exact, since each source has an
     /// engine of its own whose times start at zero).
     private func renderedNodeFrames() -> Int64? {
-        guard let engine, engine.isRunning else { return nil }
+        guard let graph = running else { return nil }
         if manual, sampleRate > 0 {
-            return Int64((Double(engine.manualRenderingSampleTime) * sampleRate / AudioService.manualRate).rounded(.down))
+            return Int64((Double(graph.engine.manualRenderingSampleTime) * sampleRate / AudioService.manualRate).rounded(.down))
         }
-        guard let t = player.lastRenderTime, t.isSampleTimeValid else { return nil }
+        guard let t = graph.player.lastRenderTime, t.isSampleTimeValid else { return nil }
         return t.sampleTime
     }
 
@@ -610,7 +724,7 @@ final class AudioService: ServiceHandler, TimingAudio {
     func takeTimedClicks() -> [TimedClick] { analysis.takeTimedClicks() }
 
     func updateAnalysis() {
-        guard consumed, engine?.isRunning == true else {
+        guard consumed, let eq = running?.eq else {
             tapped = false
             analysis.stop()
             return
@@ -634,7 +748,10 @@ final class AudioService: ServiceHandler, TimingAudio {
     /// selected by a live graph might not yet have touched its raw context.
     private func stopGraph(mayWaitForCapture: Bool = true) {
         tapped = false
-        analysis.stopGraph { engine?.stop() }
+        if let outputWatch { NotificationCenter.default.removeObserver(outputWatch) }
+        outputWatch = nil
+        analysis.stopGraph { graph?.engine.stop() }
+        graph = nil
         if capturesClicks { AVTiming.shared.drainAudioClicks(to: Observe.current, mayWait: mayWaitForCapture) }
     }
 
@@ -652,6 +769,7 @@ final class AudioService: ServiceHandler, TimingAudio {
         leaseTimer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
+                self.followDevice()
                 let drained = self.capturesClicks && AVTiming.shared.drainAudioClicks(to: Observe.current)
                 let consumed = self.consumed
                 if !consumed || (self.capturesClicks && !self.tapped && HostClock.elapsed(from: self.nativeLease, to: HostClock.now()) >= 1_000_000_000) {
@@ -727,7 +845,7 @@ final class AudioService: ServiceHandler, TimingAudio {
     /// The output device, for the timing report: its name, its
     /// presentation latency as AVAudioEngine reports it, and Core Audio's parts.
     func outputReport() -> String {
-        guard let engine, !manual else { return "manual clock" }
+        guard let engine = graph?.engine, !manual else { return "manual clock" }
         let d = AudioOutput.device(of: engine)
         let l = AudioOutput.latency(d)
         let rate = l.rate > 0 ? l.rate : 48000
@@ -741,6 +859,11 @@ final class AudioService: ServiceHandler, TimingAudio {
     /// How far before the window wanted the drawn one was, in ms: more
     /// than half a hop when the measurement wanted was not made yet.
     private(set) var drawnShort = 0.0
+
+    /// Take the name and latency of a device that the engine has moved to.
+    private func followDevice() {
+        if graph?.findDevice() == true { refreshClickCapture() }
+    }
 
     // MARK: Subscriptions
 
@@ -787,6 +910,7 @@ final class AudioService: ServiceHandler, TimingAudio {
                 do { try await clock.sleep(until: deadline) } catch { return }
                 guard !Task.isCancelled, let self, let feed, !feed.cancelled else { return }
                 self.context.woke(feed.request)
+                self.pauseIfStopped()
                 guard !self.manual, self.state == .playing else { return }
                 deadline = max(deadline, clock.now).advanced(by: interval)
                 if feed.kind == 342 {
@@ -801,6 +925,7 @@ final class AudioService: ServiceHandler, TimingAudio {
     }
 
     func publishStatus() {
+        pauseIfStopped()
         if state != .playing { rescheduleFeeds() }
         guard feeds.contains(where: { $0.kind == 342 }) else { return }
         let bytes = statusBytes()
@@ -869,6 +994,7 @@ final class AudioService: ServiceHandler, TimingAudio {
 
     /// Fixed transport fields, ten EQ gains, then two UTF-8 device names.
     func statusBytes() -> [UInt8] {
+        followDevice()
         var bytes: [UInt8] = []
         Wire.putU64(&bytes, track)
         Wire.putU64(&bytes, generation)
@@ -888,14 +1014,8 @@ final class AudioService: ServiceHandler, TimingAudio {
         bytes.append(bypass ? 1 : 0)
         Wire.putU32(&bytes, preamp.bitPattern)
         for gain in gains { Wire.putU32(&bytes, gain.bitPattern) }
-        var name = "", uid = ""
-        if let engine, !manual {
-            let d = AudioOutput.device(of: engine)
-            name = AudioOutput.name(d)
-            uid = AudioOutput.uid(d)
-        }
-        Wire.putStr(&bytes, name)
-        Wire.putStr(&bytes, uid)
+        Wire.putStr(&bytes, graph?.device?.name ?? "")
+        Wire.putStr(&bytes, graph?.device?.uid ?? "")
         return bytes
     }
 
@@ -920,20 +1040,17 @@ final class AudioService: ServiceHandler, TimingAudio {
     // MARK: Teardown (quit and reload)
 
     func teardown() {
-        newGeneration()
+        letGo()
         leaseTimer?.invalidate(); leaseTimer = nil
-        player.stop()
         // Teardown must finish even if the capture writer has stalled.
         stopGraph(mayWaitForCapture: false)
-        engine = nil
-        file = nil
-        entry = nil
         for feed in feeds {
             feed.cancelled = true
             context.requests.stopTask(feed.request)
         }
         feeds.removeAll()
         state = .idle
+        loads.cancelAllWaiters()
         surfaceSources.unregister()
     }
 
@@ -943,7 +1060,7 @@ final class AudioService: ServiceHandler, TimingAudio {
     /// would have pulled them, then publish what changed.
     func render(ms: Int) {
         guard manual else { fatal("script: audio:render needs audio:manual first") }
-        guard let engine, engine.isRunning else { fatal("script: audio:render before a source is loaded") }
+        guard let engine = running?.engine else { fatal("script: audio:render before a source can play") }
         guard let out = AVAudioPCMBuffer(pcmFormat: engine.manualRenderingFormat, frameCapacity: AudioService.manualChunk) else { fatal("audio: no render buffer") }
         var left = Int((Double(ms) * AudioService.manualRate / 1000).rounded())
         rendered.removeAll(keepingCapacity: true)

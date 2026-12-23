@@ -4,6 +4,8 @@
 ; picture does not depend on the analysis tap's timing.
 (test "fallback"
   (steps
+    ; The song is open, so its length shows.
+    (await-work)
     (renderer cg)
     (click (button "Plasma Weave"))
     (frame 100)

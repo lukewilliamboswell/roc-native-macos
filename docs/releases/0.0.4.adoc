@@ -510,6 +510,16 @@ about the size that they are shown. A picture can appear a moment after its
 window, and its place and label are there from the start. `picture-decode` counts
 the decodes.
 
+`Stop` while a source loads no longer leaves playback at `Loading` for good, and
+`Pause` and `Resume` then act in the order in which they came. The window stays
+responsive while the first audio engine starts.
+
+When macOS stops the sound output, for example because another device has
+another sample rate, playback is `Paused` where it was, and `Play` goes on with
+the output there is. After `Failed(Output(…))` a loaded file is `Stopped` and no
+longer `Idle`, and `Play` tries again. In a spec, `(render MS)` waits for a
+source that is `Loading`.
+
 New: `Ui.tooltip`, `Ui.link`, and the `Help` bezel.
 
 New: `Ui.disclosure`, `Ui.group_box`.

@@ -99,6 +99,7 @@ package struct ObservedEffect: Sendable {
 extension Observe {
     /// Work away from the main thread that belongs to no request.
     package enum HostSpan: String, Sendable {
+        case audioStart = "audio-start"
         case metalSetup = "metal-setup"
         case shaderCompile = "shader-compile"
         case pictureDecode = "picture-decode"

@@ -889,13 +889,14 @@ xref:captures.adoc#capture-launch[the app's start] on it. `span` is `effect-job`
 for a file operation or HTTP transfer, including work that finishes after
 cancellation, `roc-work` for one guarded call, `metal-setup` for making the
 renderer of drawing surfaces, `shader-compile` for one stage of an app's
-shader, `picture-decode` for a picture of an asset, `database-busy` for the time
-that a job waited for a database that another connection kept busy, and
-`database-close` for one close of a database, which can write its log back. A
-worker job can make several such calls. `arg` gives the effect ID. For
-`picture-decode` it is the length of the file in bytes, and for any other span
-that no effect asked for it is 0. `thread_id`, `start_ns` and `end_ns` give
-the reporting thread and time interval.
+shader, `picture-decode` for a picture of an asset, `audio-start` for making and
+starting an audio engine, `database-busy` for the time that a job waited for a
+database that another connection kept busy, and `database-close` for one close of
+a database, which can write its log back. A worker job can make several such
+calls. `arg` gives the effect ID. For `picture-decode` it is the length of the
+file in bytes, and for any other span that no effect asked for it is 0.
+`thread_id`, `start_ns` and `end_ns` give the reporting thread and time
+interval.
 
 [#capture-launch]
 === How the app started

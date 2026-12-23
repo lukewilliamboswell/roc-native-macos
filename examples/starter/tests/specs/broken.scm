@@ -6,6 +6,8 @@
   (limits
     (event 4 :whole-turn 25 :fix "plans/foundation/16-open-and-close-a-panel.md"))
   (steps
+    ; The song is open, so its length shows.
+    (await-work)
     (require-metal)
     (renderer metal)
     (choose "Editor")

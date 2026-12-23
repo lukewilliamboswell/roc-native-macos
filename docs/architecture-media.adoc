@@ -503,11 +503,36 @@ measurements run at the source's rate and the mixer converts to the
 output's. A source of another format gets a fresh engine, player and EQ
 (with the same settings), so node times start at zero again and nothing the
 old graph scheduled can reach the new one.
+Starting:: The first engine loads the audio system, and every start waits for
+the output device. So a `GraphStart` makes the graph and starts it on a serial
+queue. Apple's documentation asks for no particular thread, and doesn't say
+what happens when calls to one engine overlap. So a graph has one user at a
+time: the queue until it runs, and then the main thread, which takes it once.
+The graph isn't `Sendable`, so the compiler checks that nobody else uses it.
+The page hears `Loaded` as soon as the file is open, and the session stays
+`Loading` until the graph runs. Transport commands wait in the order in which
+they came and then run one by one. Volume and EQ are settings, which the graph
+gets when it is ready. A load, a `Close` or the end of the page cancels the
+start, and the queue stops a graph that nobody took. If a start fails, the open
+file stays, stopped where the waiting commands would have left the playhead. The
+next `Play` starts a graph for it, also when a graph of another format still
+runs.
+A changed output:: The system stops the engine when the channel count or sample
+rate of its output changes, and posts `AVAudioEngineConfigurationChange` on a
+queue of the engine's own. Apple promises that notice for no other reason, so
+each status, each measurement and each completion also looks whether the engine
+still runs. In both cases the session pauses on the main thread at the frame
+that playback had reached, and lets go of the graph. A stopped engine has no
+render time, so the frame follows from the last one that was read and the time
+since. With the notice that is the place where the sound stopped. Without it,
+the place can be too late by up to one status interval. A `Play` or `Seek` that
+comes first starts a new graph as well. The name, UID and latency of a device
+are read once, when the graph comes to it.
 Loading:: `Load` copies the file's entry, and `LoadAsset` resolves its path
 with the asset lookup (`Assets.lookup`, the one `Ui.asset_image` uses, here
 reporting rather than stopping on a name outside `assets/` or a missing
-file). Both open the `AVAudioFile` on the file jobs' queue. A main-actor
-task keeps the result only if no later command superseded it. Core Audio's status codes name the error (`typ?` and `fmt?` are
+file). Both open the `AVAudioFile` on the file jobs' queue. The main thread
+keeps the result only if no later load or `Close` superseded it. Core Audio's status codes name the error (`typ?` and `fmt?` are
 `Unsupported`, anything else `Corrupt`).
 Generations:: Every load, seek, stop and restart is a new generation. Each
 scheduled segment's `.dataPlayedBack` completion captures its generation and

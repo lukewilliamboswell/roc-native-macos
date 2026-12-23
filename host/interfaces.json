@@ -4615,6 +4615,10 @@
       "evidence": "AVFAudio, /System/Library/Frameworks/AVFAudio.framework/Versions/A/AVFAudio (https://developer.apple.com/documentation/avfaudio): the playback session (host/audio/Audio.swift). Its classes exist on arm64 and x86_64 alike.",
       "symbols": [
         {
+          "name": "_AVAudioEngineConfigurationChangeNotification",
+          "evidence": "the notification AVAudioEngineConfigurationChangeNotification, which says that the engine stopped because its output changed (https://developer.apple.com/documentation/avfaudio/avaudioengineconfigurationchangenotification)"
+        },
+        {
           "name": "_OBJC_CLASS_$_AVAudioEngine",
           "evidence": "the Objective-C class AVAudioEngine (https://developer.apple.com/documentation/avfaudio/avaudioengine)"
         },

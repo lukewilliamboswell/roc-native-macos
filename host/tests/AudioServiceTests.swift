@@ -106,8 +106,7 @@ enum AudioServiceTests {
                                      "Missing test format.")
             try audio.prepareOfflineForTest(format)
             audio.updateAnalysis()
-            // Close retains the engine for a later track. A timing mark
-            // after close must not report a stopped graph as measured.
+            // A timing mark after close must not report a stopped graph as measured.
             host.apply([0] + Services.command(340, body: [13]), layout: false)
             audio.manual = false
             AVTiming.shared.mark()
@@ -118,7 +117,168 @@ enum AudioServiceTests {
         try check(try status.step() && status.text(0) == "not_recorded", "Timing was requested but no real output ran.")
     }
 
+    /// Load a file of one second and send `commands`, all in one batch, so
+    /// that each comes while the source loads.
+    private static func load(_ name: String = "clicks.wav", then commands: [[UInt8]], _ body: @MainActor (Host, AudioService) throws -> Void) throws {
+        try Services.recording { host in
+            let audio = try require(host.serviceTable[343] as? AudioService, "Missing audio service.")
+            audio.manual = true
+            try open(name, then: commands, in: host)
+            try body(host, audio)
+        }
+    }
+
+    private static func open(_ name: String, then commands: [[UInt8]] = [], in host: Host) throws {
+        let entry = try require(FileEntry.open("tests/apps/audio/tests/fixtures/" + name).file, "Missing audio fixture.")
+        let box = try require(host.pageHandles.mint(entry, as: .file), "Missing file token.")
+        var load: [UInt8] = [0]
+        for value in [7, 0, entry.size] { Wire.putU64(&load, value) }
+        var batch = [UInt8(0)] + Services.command(340, handles: [RocBoxU64.value(of: box)], body: load)
+        for command in commands { batch += Services.command(340, body: command) }
+        host.apply(batch, layout: false)
+        host.pageHandles.releaseUnsent(box)
+    }
+
+    private static func send(_ commands: [[UInt8]], to host: Host) {
+        host.apply([0] + commands.flatMap { Services.command(340, body: $0) }, layout: false)
+    }
+
+    private static func seek(_ ms: UInt64) -> [UInt8] {
+        var bytes: [UInt8] = [6]
+        Wire.putU64(&bytes, ms)
+        return bytes
+    }
+
+    private static func expect(_ audio: AudioService, _ state: AudioState, at position: UInt64, line: UInt = #line) throws {
+        let at = audio.ms(audio.frame())
+        try check(audio.state == state && at == position, "Expected \(state) at \(position) ms, not \(audio.state) at \(at) ms.", line: line)
+    }
+
+    /// Run `body` while the graph of a loaded file starts. It can't finish
+    /// until `body` resumes the queue.
+    private static func whileStarting(_ body: @MainActor (Host, AudioService) throws -> Void) throws {
+        GraphStart.queue.suspend()
+        var held = true
+        defer { if held { GraphStart.queue.resume() } }
+        try load(then: []) { host, audio in
+            try MainLoop.wait { audio.starting != nil }
+            held = false
+            try body(host, audio)
+        }
+    }
+
     static let cases: [Case] = [
+        Case("AudioServiceTests.commandsWaitInOrderForTheSource") {
+            let play: [UInt8] = [2], resume: [UInt8] = [3], pause: [UInt8] = [4], stop: [UInt8] = [5]
+            let seek: [UInt8] = [6, 200, 0, 0, 0, 0, 0, 0, 0]
+            let expected: [([[UInt8]], AudioState, UInt64)] = [
+                ([], .stopped, 0),
+                ([seek], .stopped, 200),
+                ([play, seek, pause], .paused, 200),
+                ([play, pause, resume], .playing, 0),
+                ([pause, resume], .stopped, 0),
+                ([play, seek, stop], .stopped, 0),
+                ([stop, play], .playing, 0),
+            ]
+            for (commands, state, position) in expected {
+                try load(then: commands + [[7, 0, 0, 0, 63]]) { host, audio in // Volume 0.5
+                    try check(audio.state == .loading, "A command ended the load.")
+                    try MainLoop.wait { host.pending.requests == 0 }
+                    try check(audio.state == state && audio.ms(audio.frame()) == position && audio.volume == 0.5,
+                              "\(commands) left \(audio.state) at \(audio.ms(audio.frame())) ms, volume \(audio.volume).")
+                }
+            }
+        },
+        Case("AudioServiceTests.aStartThatNobodyWantsStops") {
+            try whileStarting { host, audio in
+                let start = try require(audio.starting, "Nothing starts.")
+                // Play, Close
+                host.apply([0] + Services.command(340, body: [2]) + Services.command(340, body: [13]), layout: false)
+                let closed = audio.state == .idle && audio.starting == nil && host.pending.requests == 0
+                GraphStart.queue.resume()
+                try check(closed, "Close waited for the engine.")
+                GraphStart.queue.sync {}
+                try flush()
+                try check(start.take() == nil && audio.state == .idle, "A closed source came back.")
+            }
+            // The page goes away while the engine starts, and just after.
+            for started in [false, true] {
+                try whileStarting { host, audio in
+                    let start = try require(audio.starting, "Nothing starts.")
+                    if started {
+                        GraphStart.queue.resume()
+                        GraphStart.queue.sync {}
+                    }
+                    host.stop()
+                    if !started { GraphStart.queue.resume() }
+                    GraphStart.queue.sync {}
+                    try flush()
+                    try check(audio.starting == nil && start.take() == nil && audio.state == .idle, "An engine reached a page that has gone.")
+                }
+            }
+        },
+        Case("AudioServiceTests.theLengthIsKnownBeforeTheEngineRuns") {
+            try whileStarting { host, audio in
+                let known = audio.state == .loading && audio.ms(audio.durationFrames) == 1000
+                GraphStart.queue.resume()
+                try check(known, "The page waited for the engine to hear how long the file is.")
+            }
+        },
+        // An engine of another format still runs when the start fails.
+        Case("AudioServiceTests.aFailedStartKeepsThePlaceAndPlayTriesAgain") {
+            try load(then: []) { host, audio in
+                try MainLoop.wait { host.pending.requests == 0 }
+                GraphStart.failure.withLock { $0 = "no output" }
+                try open("tones-48000.wav", then: [[2], seek(200), [4]], in: host)
+                try MainLoop.wait { host.pending.requests == 0 }
+                try expect(audio, .stopped, at: 200)
+                send([[2]], to: host)
+                try check(audio.state == .loading, "Play used an engine of another format.")
+                try expect(audio, .loading, at: 200)
+                try MainLoop.wait { host.pending.requests == 0 }
+                audio.render(ms: 100)
+                try expect(audio, .playing, at: 300)
+            }
+        },
+        Case("AudioServiceTests.anOutputThatGoesAwayPausesPlayback") {
+            enum Finds { case notice, status, completion, play }
+            for first in [Finds.notice, .status, .completion, .play] {
+                try load(then: [[2]]) { host, audio in
+                    try MainLoop.wait { host.pending.requests == 0 }
+                    audio.render(ms: 200)
+                    try expect(audio, .playing, at: 200)
+                    audio.loseOutputForTest(notice: first == .notice)
+                    switch first {
+                    case .notice: try MainLoop.wait { audio.state != .playing }
+                    case .status: audio.publishStatus()
+                    // The player lets go of its schedule, which is no end.
+                    case .completion: audio.completed(audio.generation)
+                    case .play: break
+                    }
+                    if first != .play { try expect(audio, .paused, at: 200) }
+                    send([[2]], to: host)
+                    try expect(audio, .loading, at: 200)
+                    try MainLoop.wait { host.pending.requests == 0 }
+                    try flush()
+                    audio.render(ms: 100)
+                    try expect(audio, .playing, at: 300)
+                }
+            }
+        },
+        // The engine dies after the file opens and before the source is
+        // ready, so the Play that waited begins another start.
+        Case("AudioServiceTests.aSecondStartIsStillWork") {
+            try load(then: []) { host, audio in
+                try MainLoop.wait { host.pending.requests == 0 }
+                send([[2]], to: host)
+                audio.loseOutputForTest(notice: true)
+                send([seek(200)], to: host)
+                try check(audio.state == .loading && host.pending.requests == 1 && audio.loads.posted == 1, "A start is not counted once.")
+                try MainLoop.wait { audio.state != .loading }
+                try check(host.pending.requests == 0 && audio.loads.posted == 0, "A start that has ended still counts.")
+                try expect(audio, .playing, at: 200)
+            }
+        },
         Case("AudioServiceTests.liveStatusTaskDeliversAndStopsWhileSleeping") {
             try Services.recording { host in
                 let audio = try require(host.serviceTable[342] as? AudioService, "Missing audio service.")

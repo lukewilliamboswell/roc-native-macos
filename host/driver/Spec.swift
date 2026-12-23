@@ -436,6 +436,26 @@ extension Host {
         }
     }
 
+    /// Whether `wait` ended in time. It must end when it is cancelled.
+    package static func withinTimeout(_ duration: Duration = .seconds(30), _ wait: @escaping @MainActor @Sendable () async -> Void) async -> Bool {
+        let clock = ContinuousClock()
+        let deadline = clock.now + duration
+        return await withTaskGroup(of: Bool.self) { group in
+            group.addTask {
+                await wait()
+                return !Task.isCancelled
+            }
+            group.addTask {
+                do { try await clock.sleep(until: deadline) }
+                catch {}
+                return false
+            }
+            let settled = await group.next() ?? false
+            group.cancelAll()
+            return settled
+        }
+    }
+
     /// Returns once worker jobs wait for the held clock and for nothing else.
     private func onlyClockIsLeft() async -> WorkEnd {
         while serviceTable[8]?.waitsForClock != true {

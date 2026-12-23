@@ -6,6 +6,8 @@
 ; allocations are bounded.
 (test "presets"
   (steps
+    ; The song is open, so its length shows.
+    (await-work)
     (click (button "Scope"))
     (frame)
     (mark-metrics)

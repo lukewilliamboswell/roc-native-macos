@@ -50,7 +50,7 @@ package final class Host: NSObject {
             trackingWrites = trackingWork || Signposts.active
         }
     }
-    let pending: Pending
+    package let pending: Pending
     let pageHandles = HandleTable(capacity: pageHandleCapacity, closesElsewhere: true, record: Observe.current?.handleTable("page"))
     private let pageHandleRange: PageHandleRange
     let ownership = WindowOwnership()

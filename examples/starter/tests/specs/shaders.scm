@@ -8,6 +8,8 @@
 ; two differently, so the probes allow 3.
 (test "shaders"
   (steps
+    ; The song is open, so its length shows.
+    (await-work)
     (require-metal)
     (renderer metal)
     (frame 100)

@@ -24,7 +24,20 @@ extension AudioService {
         case "render" where line.k > 0:
             guard manual else { return .failed("render needs (audio-clock manual) in the spec's setup", nil) }
             guard let ms = Int(f.first ?? ""), ms > 0 else { return .failed("render needs milliseconds", nil) }
-            render(ms: ms)
+            // The source can still be opening, or its engine starting. The
+            // page may play it only once it hears that it is there.
+            return .later { [self, weak host] in
+                let loaded = await Host.withinTimeout { [self, weak host] in
+                    repeat {
+                        await loads.settled(.posted)
+                        await host?.pending.settled(.posted)
+                    } while state == .loading && !Task.isCancelled
+                }
+                guard loaded else { return .failed("the source was still loading after 30 s", nil) }
+                guard canRender else { return .failed("render has nothing to play: no source is loaded", nil) }
+                render(ms: ms)
+                return .next
+            }
         case "require-av-timing":
             // The rest plays to the real output and draws at the display's
             // pace, so it is judged only when ROC_AV_TIMING=1 asks for it.
