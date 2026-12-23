@@ -176,6 +176,25 @@ enum FileDigestsTests {
                 try steps(2, "effect startWork post resultPosted cancelEffect")
             }
         },
+        // A cancel ends the request before it reaches the digests. Without a wake,
+        // the read would count when the last thread lets go of the request.
+        Case("FileDigestsTests.aReadThatEndsWithTheCancelCountsThere") {
+            let entry = try require(FileEntry.open("host/tests/corpus/todos-declarations.bin").file, "Missing test file.")
+            let total = RequestCounts(), known = RequestCounts(), jobs = FileJobs(on: .main, places: 1)
+            let late = Mutex<Int64>(0), requests = Requests(pending: Pending())
+            let work = RequestWork(total: total, known: known) { part, counts in
+                if part == .afterEnd { late.withLock { $0 += counts.fileRead } }
+            }
+            let asked = FileDigests(ServiceRequest(id: 1), of: [.init(entry: entry, start: 0, length: 1)], in: jobs, limit: 1, gate: .shut,
+                                    counting: work, observing: nil) { _ in }
+            asked.start()
+            work.end()
+            try MainLoop.wait { jobs.load.running == 0 && jobs.load.waiting == 0 }
+            try check(total.read().fileRead == 1 && known.read().fileRead == 0, "The file was not read after the request's end.")
+            asked.cancel(claiming: requests)
+            try check(known.read().fileRead == 1, "The step that cancelled lacks the read, so another one could have it.")
+            try check(late.withLock { $0 } == 1, "The recording could end before it has the read.")
+        },
         Case("FileDigestsTests.noFilesHaveOneEmptyAnswer") {
             try ServiceTableTests.recording(.core) { host in
                 host.apply([0] + request(1, []), layout: false)

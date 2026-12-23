@@ -291,12 +291,11 @@ final class WorkerThread: @unchecked Sendable {
     func offer(_ update: UnsafeRawBufferPointer, at time: JobTime?) -> (answer: UInt8, room: OpaquePointer?) {
         guard let (order, queue) = streaming else { return (144, nil) }
         guard update.count <= StreamQueue.mostBytes else { return (145, nil) }
-        switch queue.offer(update, at: time) {
+        switch queue.offer(update, at: time, counting: order.work) {
         case .full:
             order.work?.count(.updateWait)
             return (0, queue.room.raw)
         case .queued(let isFirst):
-            order.work?.count(.updateSent)
             if isFirst, waits.noteUpdates(of: order.id) { reply(self, .board) }
             return (0, nil)
         }

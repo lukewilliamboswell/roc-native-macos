@@ -381,7 +381,7 @@ package final class RequestWork: Sendable {
     private let total: RequestCounts?
     private let known: RequestCounts?
     /// What `known` lacks because the main thread hasn't heard of it.
-    private let unheard = RequestCounts()
+    private let unheard: RequestCounts?
     private let preparing = Atomic(false)
     private let ended = Atomic(false)
     private let record: Record?
@@ -393,6 +393,7 @@ package final class RequestWork: Sendable {
     package init(total: RequestCounts? = nil, known: RequestCounts? = nil, record: Record? = nil) {
         self.total = total
         self.known = known
+        unheard = known.map { _ in RequestCounts() }
         self.record = record
     }
 
@@ -428,12 +429,14 @@ package final class RequestWork: Sendable {
             heard()
             known.count(op, by: amount)
         case .requestBytes, .updateGiven: known.count(op, by: amount)
-        default: unheard.count(op, by: amount)
+        default: unheard?.count(op, by: amount)
         }
     }
 
     /// The main thread knows what was done for the request until now.
-    package func heard() { known?.add(unheard.take()) }
+    package func heard() {
+        if let known, let unheard { known.add(unheard.take()) }
+    }
 
     /// The job prepares a state until it says otherwise. That depends on the
     /// pool, so what it reads then is a part of its own.

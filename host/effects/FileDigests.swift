@@ -203,7 +203,13 @@ final class FileDigests: Sendable {
             _ = state.withLock { $0.files[place].take() }
         }
         recordEnd(outcome)
-        if working { claim = requests.claimWork() }
+        if working {
+            claim = requests.claimWork()
+        } else {
+            // No wake comes that would tell the step and the recording of the last reads.
+            work?.heard()
+            work?.recordLate()
+        }
     }
 
     /// The main thread has heard that no file of a cancelled request is read

@@ -837,13 +837,14 @@ expected view-create = 0 for (click (button "+")), saw 12 (moved: view-create 12
 when the main thread hears of it, with an answer, an update or the end of the
 request, for the action that is running then. What another thread has done for a
 request that has yet to answer is in no action, because that would depend on how
-fast it is. So an action answers for what an earlier one left running, and for
-what was heard of between the last assertion and the action itself. When the
-spec ends, the tool checks the last assertions again, with what requests did
-since. That includes a request that has yet to answer. Put `(await-work)` before
-the assertion, and all of the work is in it. A file read that was cancelled is
-part of what `(await-work)` waits for, until the call to the system has
-returned.
+fast it is. A cancel, and each update of a stream, brings all that was done by
+then, which depends on the Mac. So an action answers for what an earlier one
+left running, and for what was heard of between the last assertion and the
+action itself. When the spec ends, the tool checks the last assertions again,
+with what requests did since. That includes a request that has yet to answer.
+Put `(await-work)` before the assertion, and all of the work is in it. A file
+read that was cancelled is part of what `(await-work)` waits for, until the call
+to the system has returned.
 
 [source,scheme]
 ----

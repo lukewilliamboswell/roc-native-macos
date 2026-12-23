@@ -74,16 +74,20 @@ final class StreamQueue: Sendable {
     }
 
     /// Add an update, or leave it with the job, which waits for `room` and offers
-    /// it again.
-    func offer(_ update: UnsafeRawBufferPointer, at time: JobTime? = nil) -> Offer {
+    /// it again. `work` counts it before the page can take it.
+    func offer(_ update: UnsafeRawBufferPointer, at time: JobTime? = nil, counting work: RequestWork? = nil) -> Offer {
         state.withLock { state in
             // The page has gone. The job is about to be stopped, or saves.
-            if state.isClosed { return .queued(isFirst: false) }
+            if state.isClosed {
+                work?.count(.updateSent)
+                return .queued(isFirst: false)
+            }
             guard state.fits(update.count) else {
                 state.wanted = update.count
                 note(&state, "full", [update.count, state.queued.count, state.queued.bytes])
                 return .full
             }
+            work?.count(.updateSent)
             state.wanted = nil
             if state.framed.isEmpty { Wire.putU32(&state.framed, 0) }
             Wire.putU32(&state.framed, UInt32(update.count))
