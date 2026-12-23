@@ -137,6 +137,23 @@ package protocol ExclusiveResource: HostResource {
     /// time: a worker closes on its own coroutine, and `HandleClosing` closes
     /// what the page or a message had.
     func close()
+
+    /// A job gives the resource away in its answer. End what cannot leave the
+    /// job with it. A resource that cannot leave closes with the job, which is lost.
+    func leaveJob() -> Leaving
+}
+
+/// Whether a resource leaves its job, or a sentence that says why it cannot.
+package enum Leaving: Equatable {
+    case leaves
+    /// The app gave it away too soon.
+    case notYet(String)
+    /// The host could not end what the resource was doing.
+    case failed(String)
+}
+
+extension ExclusiveResource {
+    package func leaveJob() -> Leaving { .leaves }
 }
 
 extension HandleKind {
@@ -423,6 +440,17 @@ package final class HandleTable {
             guard let kind = HandleKind.of(token), let index = slot(token, as: kind) else { return false }
             return entries[index].resource != nil && seen.insert(index).inserted
         }
+    }
+
+    /// Whether these handles can leave the job that has them. The job is over
+    /// when one cannot, whatever the others ended before.
+    package func leaving(_ tokens: [UInt64]) -> Leaving {
+        for token in tokens {
+            guard let kind = HandleKind.of(token), kind.sending == .moves, let resource = batchResource(token) else { continue }
+            let leaving = kind.exclusive(resource).leaveJob()
+            if leaving != .leaves { return leaving }
+        }
+        return .leaves
     }
 
     /// Put handles in a message, all or none. A file gives access and stays

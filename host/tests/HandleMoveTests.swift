@@ -171,6 +171,14 @@ enum HandleMoveTests {
                 try check(probes.withLock { $0.map(\.calls) } == [1], "The refused state did not close what it held.")
             }
         },
+        Case("HandleMoveTests.aResourceCanRefuseToLeaveItsJob") {
+            try page { page in
+                let id = page.start([], .opensForItself)
+                try MainLoop.wait { page.host.request(id) == nil && page.opened == 0 }
+                try page.expectFault(.contract)
+                try check(page.boxes.isEmpty && probes.withLock { $0.map(\.calls) } == [1], "The page got what the job must keep, or it did not close.")
+            }
+        },
         Case("HandleMoveTests.aDroppedMessageClosesOnce") {
             try page { page in
                 /// Send a new resource with a request, end that request, and
@@ -324,12 +332,17 @@ private struct MovePage {
     }
 }
 
-private enum Mode: UInt8 { case opens = 1, returns, answersTwice, neverEnds }
+private enum Mode: UInt8 { case opens = 1, returns, answersTwice, neverEnds, opensForItself }
 
 private final class MoveProbe: ExclusiveResource, Sendable {
     private let closes = Atomic<Int>(0), onMain = Atomic<Bool>(false)
     var calls: Int { closes.load(ordering: .acquiring) }
     var closedOnMain: Bool { onMain.load(ordering: .acquiring) }
+    private let stays: Bool
+
+    init(stays: Bool = false) { self.stays = stays }
+
+    func leaveJob() -> Leaving { stays ? .notYet("a test's resource stays") : .leaves }
 
     func close() {
         if Thread.isMainThread { onMain.store(true, ordering: .releasing) }
@@ -362,8 +375,8 @@ private func movingStub(_ bytes: RocList, _ handles: RocList) -> RocList {
         boxes = (0..<handles.length).map { elements[$0] }
         rocDealloc(handles.elements! - Int(ROC_BOX_U64_LIST_HEADER_BYTES), RocBoxU64.alignment)
     }
-    if mode == .opens {
-        let probe = MoveProbe()
+    if mode == .opens || mode == .opensForItself {
+        let probe = MoveProbe(stays: mode == .opensForItself)
         probes.withLock { $0.append(probe) }
         boxes = [WorkerContext.job("test").pointee.thread.table.mint(probe, as: .testOnly)!]
     }

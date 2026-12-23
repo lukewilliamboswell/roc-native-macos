@@ -182,7 +182,7 @@ The waiting draft comes first; clocks, handles, streams, Cmd, TCP and the media 
 | 189 | [Let a surface's shaders read textures of the app's own](media/09-shader-textures.md) | media | M |  |
 | 237 | [Ask a prepared state by handle, without encoding its input again](workers/16-ask-a-prepared-state-by-handle.md) | workers | M | 2 |
 | 191 | [Give HTTP a `NotGranted` tag, header rules and redirects a spec can drive](network/03-http-grant-checks.md) | network | M |  |
-| 210 | [Keep a SQLite database open between jobs](network/05-sqlite-between-jobs.md) | network | M | 1 |
+| 210 | [Keep the book of Contacts in SQLite](network/05-sqlite-between-jobs.md) | network | M | 1 |
 | 193 | [Stream updates from a worker task to the page](workers/06-stream-updates-from-a-worker-task.md) | workers | L | 6 |
 | 195 | [Give a job its clocks and random bytes, pinned in specs](workers/04-job-clocks-and-random-bytes.md) | workers | M | 1 |
 | 196 | [Run an HTTP request as one task over a stream of transport events](host-refactor/16-http-request-as-a-task.md) | host-refactor | M |  |

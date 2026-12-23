@@ -1,6 +1,8 @@
 import engine.EngineHost
+import engine.WireCodec
 import Engine
 import FileInternal
+import HandleWire
 import ServiceWire
 import SqliteHost
 import WaitHost
@@ -179,8 +181,11 @@ Sqlite := [].{
 		open!([2] |> ServiceWire.put_u64(token) |> ServiceWire.put_u64(start) |> ServiceWire.put_u64(len))
 	}
 
-	## An open database. It closes at `close!`, when its last copy is dropped,
-	## and when the job that opened it ends.
+	## An open database, which one job or the page has at a time. A job can answer
+	## with it, and a request can take it to the next job. Every other copy is then
+	## `Closed`, and so is a stream of rows that a job left halfway. On the page no
+	## statement runs. It closes at `close!`, when its last copy is dropped, and
+	## when a job that has it ends without giving it back.
 	Db :: { handle : EngineHost.HostHandle }.{
 
 		## Run one read-only statement and copy its rows.
@@ -260,6 +265,24 @@ Sqlite := [].{
 		## Equal databases are the same open database.
 		is_eq : Db, Db -> Bool
 		is_eq = |a, b| a.handle.is_eq(b.handle)
+
+		encoder_for : encoding -> (Db, state -> Try(state, err))
+			where [encoding.encode_handle : encoding, { attachment : HandleWire.Attachment, metadata : List(WireCodec.Field) }, state -> Try(state, err)]
+		encoder_for = |encoding| {
+			Encoding : encoding
+			|db, state| Encoding.encode_handle(encoding, { attachment: HandleWire.attach(db.handle, []), metadata: [] }, state)
+		}
+
+		parser_for : encoding -> (state -> Try({ value : Db, rest : state }, err))
+			where [encoding.parse_handle : encoding, { fields : List(WireCodec.FieldKind), state : state } -> Try({ value : { attachment : HandleWire.Attachment, metadata : List(WireCodec.Field) }, rest : state }, err), encoding.invalid_value : encoding, state -> err]
+		parser_for = |encoding| {
+			Encoding : encoding
+			|state| {
+				{ value: { attachment, metadata: _ }, rest } = Encoding.parse_handle(encoding, { fields: [], state })?
+				{ handle, reach: _ } = HandleWire.take(attachment, db_kind) ? |_| Encoding.invalid_value(encoding, rest)
+				Ok({ value: { handle }, rest })
+			}
+		}
 
 		to_inspect : Db -> Str
 		to_inspect = |_| "Db"
@@ -437,6 +460,10 @@ add = |before, now| match before {
 
 rows_request : Str, List(Sqlite.Cell) -> List(U8)
 rows_request = |sql, params| [8] |> ServiceWire.put_str(sql) |> put_cells(params)
+
+## The host's kind for a database, `HandleKind.database`.
+db_kind : U8
+db_kind = 84
 
 ## Where the next piece of a stream is. `Fails` is what comes after the last row.
 After : [Start, Next({ handle : EngineHost.HostHandle, number : U64 }), Fails(Sqlite.QueryError), Ended]

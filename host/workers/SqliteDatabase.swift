@@ -33,11 +33,17 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
 
     private let db: OpaquePointer
     private let valueLimit: Int
-    /// The file, when SQLite reads it without locks.
-    private let still: FileEntry?
+    /// The file that a person picked, and whether SQLite reads it without locks.
+    /// Closing a descriptor of a file can end the locks that SQLite has on it, so
+    /// this one stays open as long as the database.
+    private let picked: FileEntry?
+    private let isStill: Bool
     /// The databases that keep no write-ahead log, which the console says once.
     private static let withoutLog = Mutex(Set<String>())
     private let readOnly: Bool
+    private let room: AppDatabases.Room?
+    /// The pages of `room` that SQLite knows.
+    private var pages = 0
     /// Where the statements count what they do. The job that has the connection
     /// can change, and nobody has it while it closes on the closing queue.
     private let counts: () -> RequestWork?
@@ -66,16 +72,16 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
 
     /// `stop` is called while a statement runs and ends it with a value other
     /// than 0. It has no context, because the job that uses the connection
-    /// can change. The database can grow to `pages`. SQLite reads a `still` file
+    /// can change. The database can grow into `room`. SQLite reads a file that `isStill`
     /// without locks and makes no file beside it, so each answer from it is given
     /// only while the file is the one that was opened.
-    init(path: String, readOnly: Bool, still: FileEntry? = nil, maxRows: Int = 100_000, pages: Int? = nil,
+    init(path: String, readOnly: Bool, picked: FileEntry? = nil, isStill: Bool = false, maxRows: Int = 100_000, room: AppDatabases.Room? = nil,
          counts: @escaping () -> RequestWork? = { WorkerContext.current?.pointee.thread.files.work },
          stop: @escaping @convention(c) (UnsafeMutableRawPointer?) -> Int32) throws(Failure) {
         guard sqlite3_threadsafe() != 0 else { fatal("this Mac's SQLite was built without thread safety, so no job can use it") }
         let mode = readOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE
         var opened: OpaquePointer?
-        let status = sqlite3_open_v2(still == nil ? path : Self.stillURI(path), &opened, mode | SQLITE_OPEN_FULLMUTEX | (still == nil ? 0 : SQLITE_OPEN_URI), nil)
+        let status = sqlite3_open_v2(isStill ? Self.stillURI(path) : path, &opened, mode | SQLITE_OPEN_FULLMUTEX | (isStill ? SQLITE_OPEN_URI : 0), nil)
         guard status == SQLITE_OK, let opened else {
             defer { sqlite3_close_v2(opened) }
             throw Self.failure(opened, status)
@@ -84,7 +90,9 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
         self.readOnly = readOnly
         self.maxRows = maxRows
         self.counts = counts
-        self.still = still
+        self.picked = picked
+        self.isStill = isStill
+        self.room = room
         _ = sqlite3_limit(db, SQLITE_LIMIT_LENGTH, Int32(Self.maxBytes))
         _ = sqlite3_limit(db, SQLITE_LIMIT_SQL_LENGTH, 1 << 20)
         _ = sqlite3_limit(db, SQLITE_LIMIT_VARIABLE_NUMBER, 32_766)
@@ -100,7 +108,6 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
                 // The system's build syncs no commit in this mode unless asked,
                 // and its syncs stop at the drive's own cache unless asked.
                 try execute("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA fullfsync=ON")
-                if let pages { try execute("PRAGMA max_page_count=\(pages)") }
                 let mode = try journalMode()
                 if mode != "wal", Self.withoutLog.withLock({ $0.insert(path).inserted }) {
                     fputs("roc-native-macos: \(path) keeps no write-ahead log (its journal mode is \(mode)), so its readers and its writer wait for each other\n", __stderrp)
@@ -116,7 +123,12 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
 
     private func authorize() { sqlite3_set_authorizer(db, Self.authorize, Unmanaged.passUnretained(self).toOpaque()) }
 
-    private var isChanged: Bool { still.map { !$0.isUnchanged } ?? false }
+    /// Another program wrote to a file that is read without locks, or to a log
+    /// that it made beside it. A file without a name has no log.
+    private var isChanged: Bool {
+        guard isStill, let picked else { return false }
+        return !picked.isUnchanged || picked.currentPath().map { !FileEntry.hasEmptyLog(at: $0) } ?? false
+    }
 
     private func journalMode() throws(Failure) -> String {
         let sql: StaticString = "PRAGMA journal_mode"
@@ -152,6 +164,20 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
             return
         }
         _ = session.measure(.databaseClose) { sqlite3_close_v2(db) }
+    }
+
+    /// The next holder begins without a statement that is halfway. A transaction
+    /// is a scope of its job. One that SQLite did not undo when the job ended it
+    /// keeps every other connection from writing, so it is undone now or the
+    /// database closes.
+    func leaveJob() -> Leaving {
+        for rows in streams { end(rows) }
+        if mustUndo {
+            do throws(Failure) { _ = try rollback() } catch {
+                return .failed("SQLite could not undo a transaction, so a database closed that the job's answer has")
+            }
+        }
+        return transaction == .none ? .leaves : .notYet("a job's answer has a database with a transaction that the job did not end")
     }
 
     #if HOST_TEST
@@ -193,6 +219,7 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
                 // A failure can undo the transaction. A later statement would
                 // then commit by itself.
                 if transaction == .undone { throw .refused(.undone) }
+                try lookAtRoom()
                 switch request {
                 case 0: return try query(&input)
                 case 1: return try change(&input)
@@ -338,6 +365,14 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
         return [0]
     }
 
+    private func lookAtRoom() throws(Failure) {
+        guard let room else { return }
+        let now = room.pages.load(ordering: .relaxed)
+        guard now != pages else { return }
+        try executeAsHost("PRAGMA max_page_count=\(now)")
+        pages = now
+    }
+
     private func executeAsHost(_ sql: String) throws(Failure) {
         isHost = true
         defer { isHost = false }
@@ -356,6 +391,7 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
         do throws(Failure) {
             if mustUndo { _ = try rollback() }
             if transaction == .undone { throw .refused(.undone) }
+            try lookAtRoom()
             let statement = try prepare(input.text())
             let rows = SqliteRows(statement, of: self)
             streams.append(rows)
@@ -630,6 +666,7 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
         case SQLITE_FUNCTION:
             let name = second.map { String(cString: $0).lowercased() } ?? ""
             allowed = name != "load_extension" && name != "fts3_tokenizer"
+        case SQLITE_PRAGMA where database.isHost: allowed = true
         case SQLITE_PRAGMA:
             let name = first.map { String(cString: $0).lowercased() } ?? ""
             allowed = name == "user_version" || metadata.contains(name) || second == nil && settings.contains(name)

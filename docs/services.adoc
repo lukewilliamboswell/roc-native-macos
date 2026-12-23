@@ -545,7 +545,8 @@ bound to `?1`, `?2` and on. All of the rows are kept or none.
 of `body!` is `User(problem)`.
 | `db.close!()`
 | Closes the database now. It also closes when its last copy is dropped and when
-the job ends.
+a job ends that does not answer with it (<<sqlite-between-jobs,Keep a database
+between jobs>>).
 |===
 
 A cell is `Null`, `Int(I64)`, `Real(F64)`, `Text(Str)` or `Blob(List(U8))`, and
@@ -567,7 +568,7 @@ database opens on the page or in a preparation: the answer there is
 |===
 | Error | Meaning
 
-| `Closed` | The database was closed before.
+| `Closed` | The database was closed before, or this copy of it was sent away.
 | `NotPrepared({ sqlite, error })` | This Mac's SQLite could not compile the
 statement: a misspelling, a table that is not there, or SQL that its version
 lacks. `sqlite` is that version.
@@ -597,6 +598,28 @@ its tables. It can read `foreign_keys`, `synchronous`, `fullfsync`,
 `schema_version`, `page_count`, `page_size` and `data_version`, and ask for `table_info`, `table_xinfo`, `index_list`, `index_info`,
 `index_xinfo` and `foreign_key_list`. `VACUUM` works. `VACUUM INTO` is
 `Forbidden`, because it writes another file.
+
+[specs="tests/apps/sqlite/tests/specs/kept.scm"]
+[#sqlite-between-jobs]
+=== Keep a database between jobs
+
+A job can answer with its `Db`, the page keeps it in a cell, and the next request
+takes it to another job. So an app opens its database once, and a temporary table
+of one job is there for the next. xref:connections.adoc#keep-a-database-open[Keep a
+database open between jobs] has the steps.
+
+* A `Db` moves, as <<workers,every handle of its kind>> does. One job at a time has it. A
+  request with a copy that was sent before is `NotSent(HandleUnavailable)`.
+* A stream that the job left halfway ends. Its rest is `Closed`.
+* A transaction stays in its job. A job that answers with a `Db` whose
+  transaction it has not ended is `Lost(Contract)`. If SQLite itself could not undo
+  one, which is rare, the job is `Lost(Internal)`. The database closes in both cases.
+* A job that is stopped, crashes or answers without the `Db` closes it, wherever
+  it was opened. An `Err` answers without it too, unless the error carries it.
+  So answer `Ok` with the `Db` and the failure of the statement beside it.
+* Nothing runs on the page. There, every function of `Db` answers `WrongContext`.
+* A request can take at most 4 databases, and all that the page keeps count for
+  the app's 16.
 
 [specs="tests/apps/sqlite/tests/specs/copy.scm, tests/apps/sqlite/tests/specs/streams.scm, tests/apps/sqlite/tests/specs/transactions.scm"]
 [#sqlite-stream]
@@ -643,8 +666,8 @@ happens beside it depends on its journal mode, which the file itself says:
 * A file in write-ahead mode has its newest commits in a second file, whose name
   ends in `-wal`. A copy or an attachment often comes without it, or with an empty
   one. Then the host reads the file as it is and makes nothing beside it. Commits
-  that were only in the missing file are not there. If another program then changes the file, each
-  statement answers `FileChanged`.
+  that were only in the missing file are not there. If another program then changes the file,
+  or commits to a new `-wal` file beside it, each statement answers `FileChanged`.
 * If the `-wal` file has commits, SQLite reads both. It then needs a `-shm` file
   too, and makes one in the same folder if there is none. In a folder where the app may not write,
   the open answers `Sql` with code 14.

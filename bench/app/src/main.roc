@@ -26,7 +26,7 @@ main = Engine.program_store(
 		}
 	},
 	|boot| view(Bench.from_boot(boot)),
-).with_workers([cache.registration([churn.registration()]), echo.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), make_files.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration()])
+).with_workers([cache.registration([churn.registration()]), echo.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), make_files.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration()])
 
 grants = Grants.use([Grants.workers, Grants.sqlite])
 
@@ -49,6 +49,7 @@ store = Engine.store(
 		handles: { held: Engine.cell([]), asked: Engine.cell({ round: 0.U64, files: [] }) }.Engine.Cells,
 		files: { pile: Engine.cell(no_files), reading: Engine.cell(NoFile), storing: Engine.cell(NoFile), saving: Engine.cell(NoFile), stored: Engine.cell(0.U64) }.Engine.Cells,
 		asked_database: Engine.cell(NoStep),
+		kept_database: Engine.cell({ db: Nowhere, left: 0.U64 }),
 	}.Engine.Cells,
 )
 
@@ -72,6 +73,7 @@ cells : {
 	handles : { held : Engine.Cell(_, List(File)), asked : Engine.Cell(_, { round : U64, files : List(File) }) },
 	files : { pile : Engine.Cell(_, Pile), reading : Engine.Cell(_, [NoFile, ReadIt(File)]), storing : Engine.Cell(_, [NoFile, ReadIt(File)]), saving : Engine.Cell(_, [NoFile, ReadIt(File)]), stored : Engine.Cell(_, U64) },
 	asked_database : Engine.Cell(_, [NoStep, Filling, Asking]),
+	kept_database : Engine.Cell(_, KeptDatabase),
 }
 cells = store.cells()
 
@@ -700,7 +702,8 @@ database = |grows, size| Ui.vstack(
 	{ spacing: 4 },
 	[
 		command("Fill", [cells.asked_database.set(Filling)]),
-		command("Ask", [cells.asked_database.set(Asking)]),
+		command("Ask", [if (grows == InTurns) cells.kept_database.set({ db: Nowhere, left: size }) else cells.asked_database.set(Asking)]),
+		Engine.watch_latest(cells.kept_database.signal(), |kept| if (kept.left == 0) [] else [ask_kept.ask(kept)], Engine.react(kept_answered)),
 		Engine.watch_latest(
 			cells.asked_database.signal(),
 			|step| match step {
@@ -736,6 +739,28 @@ database = |grows, size| Ui.vstack(
 		Ui.text(cells.page.text.signal(), {}),
 	],
 )
+
+## The database that the page keeps, and how many questions are left. Each answer
+## brings the database back and asks the next one.
+KeptDatabase : { db : [Nowhere, Here(Sqlite.Db)], left : U64 }
+
+kept_answered = |_, answer| match answer {
+	Ok(kept) => [cells.kept_database.set(kept), cells.page.text.set("${kept.left.to_str()} questions left")]
+	Err(problem) => [cells.page.text.set(Str.inspect(problem))]
+}
+
+ask_kept : Worker.Task(KeptDatabase, KeptDatabase, DatabaseProblem)
+ask_kept = Worker.task({
+	name: "bench/app/ask-kept",
+	run!: |{ db: kept, left }| {
+		db = match kept {
+			Here(open) => open
+			Nowhere => Sqlite.open_app_db!({ name: "bench" }) ? |problem| Open(problem)
+		}
+		_ = db.query!({ sql: "SELECT name FROM people WHERE id = ?1", params: [Int(left.to_i64_wrap())] }) ? |problem| Query(problem)
+		Ok({ db: Here(db), left: left - 1 })
+	},
+})
 
 DatabaseProblem : [Open(Sqlite.OpenError), Query(Sqlite.QueryError)]
 
@@ -831,7 +856,7 @@ ask_open! = |db, grows, size| match grows {
 		people = (0.U64).until(size).map(|n| [Int((n + 1_000_000).to_i64_wrap()), Text("A new person")])
 		Ok(db.execute_each!({ sql: "INSERT INTO people VALUES (?1, ?2)", rows: people })?.rows_affected)
 	}
-	InSession | InAnswer | InJob => {
+	InSession | InAnswer | InJob | InTurns => {
 		for n in (0.U64).until(size) {
 			_ = db.query!({ sql: "SELECT name FROM people WHERE id = ?1", params: [Int(n.to_i64_wrap())] })?
 		}

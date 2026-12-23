@@ -23,8 +23,7 @@ final class SqliteService: ServiceHandler {
     init() { Self.isGranted.store(true, ordering: .relaxed) }
 
     /// `database` puts a file where one of the app's own databases goes, before
-    /// the app starts. `database-pages` says how much room the disk has for one,
-    /// from its next open.
+    /// the app starts. `database-pages` says how much room the disk has for one.
     func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed? {
         let f = line.fields
         switch line.verb {
@@ -35,7 +34,7 @@ final class SqliteService: ServiceHandler {
             return .next
         case "database-pages":
             guard f.count == 2, AppDatabases.isName(f[0]), let pages = Int(f[1]), pages > 0 else { return .failed("database-pages needs a name and a positive number", nil) }
-            AppDatabases.rooms.withLock { $0[f[0]] = pages }
+            AppDatabases.room(for: f[0]).pages.store(pages, ordering: .relaxed)
             return .next
         default: return nil
         }
@@ -44,9 +43,23 @@ final class SqliteService: ServiceHandler {
 
 /// Where the app's own databases are.
 enum AppDatabases {
-    /// How many pages the disk has room for, by database. One that is not here
-    /// can grow until the disk itself is full.
-    static let rooms = Mutex<[String: Int]>([:])
+    /// The room that the disk has for a database. Every connection to it looks here
+    /// before a statement, because the room can change while it is open.
+    final class Room: Sendable {
+        /// 0 lets the database grow until the disk itself is full.
+        let pages = Atomic<Int>(0)
+    }
+
+    private static let rooms = Mutex<[String: Room]>([:])
+
+    static func room(for name: String) -> Room {
+        rooms.withLock { rooms in
+            if let room = rooms[name] { return room }
+            let room = Room()
+            rooms[name] = room
+            return room
+        }
+    }
 
     private static let ephemeral = TemporaryPath.folderOfRun("databases")
 
@@ -212,18 +225,27 @@ extension FileEntry {
     /// there. A program that holds it for itself alone looks the same, so the host
     /// looks for a change after each statement.
     /// This reads the header through the entry's own descriptor: closing another
-    /// one would end the locks that this process has on the file.
+    /// one can end the locks that this process has on the file.
     func isStillDatabase(at path: String, counting work: RequestWork? = nil) -> Bool {
-        func isMissing(_ end: String) -> Bool {
-            var info = stat()
-            return stat(path + end, &info) != 0 && __error().pointee == ENOENT
-        }
-        var header = [UInt8](repeating: 0, count: 20), log = stat()
+        var header = [UInt8](repeating: 0, count: 20)
         let count = header.withUnsafeMutableBytes { self.read(into: $0, at: 0) }
         work?.count(.fileRead)
         work?.count(.fileReadBytes, by: max(count, 0))
         guard count == 20, header.withUnsafeBytes(SqliteDatabase.isWriteAhead) else { return false }
-        return isMissing("-wal") || stat(path + "-wal", &log) == 0 && log.st_size == 0 && isMissing("-shm")
+        return Self.isMissing(path + "-wal") || Self.hasEmptyLog(at: path) && Self.isMissing(path + "-shm")
+    }
+
+    /// Whether the log beside a database has no commits, or is not there. A program
+    /// commits to it first, and the database itself changes later. A log that
+    /// cannot be looked at can have some.
+    static func hasEmptyLog(at path: String) -> Bool {
+        var log = stat()
+        return stat(path + "-wal", &log) == 0 ? log.st_size == 0 : __error().pointee == ENOENT
+    }
+
+    private static func isMissing(_ path: String) -> Bool {
+        var info = stat()
+        return stat(path, &info) != 0 && __error().pointee == ENOENT
     }
 }
 
@@ -308,14 +330,14 @@ struct JobDatabases {
                 do { try FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true) } catch {
                     // SQLite then says why it cannot open the file.
                 }
-                database = try connect(path, readOnly: false, pages: AppDatabases.rooms.withLock { $0[name] })
+                database = try connect(path, readOnly: false, room: AppDatabases.room(for: name))
             case 2:
                 guard let file = table.batchFile(input.u64()), input.u64() == 0, input.u64() == file.size,
                       !file.isTemporary, let path = file.currentPath() else {
                     return [SqliteAnswer.invalidFile]
                 }
                 let isStill = file.isStillDatabase(at: path, counting: work)
-                database = try connect(path, readOnly: true, still: isStill ? file : nil)
+                database = try connect(path, readOnly: true, picked: file, isStill: isStill)
                 guard file.isFile(at: path) else {
                     database.close()
                     return [SqliteAnswer.invalidFile]
@@ -338,8 +360,8 @@ struct JobDatabases {
         return answer
     }
 
-    private func connect(_ path: String, readOnly: Bool, still: FileEntry? = nil, pages: Int? = nil) throws(SqliteDatabase.Failure) -> SqliteDatabase {
-        try SqliteDatabase(path: path, readOnly: readOnly, still: still, pages: pages) { _ in
+    private func connect(_ path: String, readOnly: Bool, picked: FileEntry? = nil, isStill: Bool = false, room: AppDatabases.Room? = nil) throws(SqliteDatabase.Failure) -> SqliteDatabase {
+        try SqliteDatabase(path: path, readOnly: readOnly, picked: picked, isStill: isStill, room: room) { _ in
             WorkerContext.current?.pointee.stop.pointee.load(ordering: .relaxed) ?? 0 == 0 ? 0 : 1
         }
     }

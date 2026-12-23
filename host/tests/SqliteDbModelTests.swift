@@ -14,6 +14,8 @@ enum SqliteDbModelTests {
         ("rowsOfAnUndoneTransactionStayTest", [("begin", nil), ("write", nil), ("openStream", nil), ("rollback", nil), ("read", 0)], 2),
         ("nothingRunsAfterAnUndoTest", [("begin", nil), ("write", nil), ("failWrite", nil), ("write", nil), ("commit", nil), ("write", nil), ("openStream", nil)], 2),
         ("closeEndsStreamsTest", [("openStream", nil), ("close", nil), ("read", 0)], 0),
+        ("aMoveEndsStreamsTest", [("openStream", nil), ("leave", nil), ("read", 0), ("write", nil), ("openStream", nil)], 2),
+        ("aTransactionDoesNotMoveTest", [("begin", nil), ("leave", nil), ("write", nil), ("openStream", nil)], 0),
     ]
 
     static let cases: [Case] = witnesses.map { name, steps, shown in
@@ -92,6 +94,12 @@ enum SqliteDbModelTests {
                 if request([2, 0]).first == 0 { saved = before }
             case "commit": _ = request([3])
             case "rollback": _ = request([4])
+            case "leave":
+                guard isOpen else { return answer = "closed" }
+                guard database.leaveJob() != .leaves else { return answer = "left" }
+                database.close()
+                isOpen = false
+                answer = "refused"
             case "close":
                 database.close()
                 isOpen = false

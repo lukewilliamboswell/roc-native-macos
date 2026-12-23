@@ -404,6 +404,13 @@ final class WorkerThread: @unchecked Sendable {
                 : table.batchResource(token) != nil || table.hasMoved(token)
             guard isKnown else { return contractLost("contract: a job's answer names a handle that is closed or an unfinished file") }
         }
+        switch table.leaving(tokens) {
+        case .leaves: break
+        case .notYet(let why): return contractLost("contract: \(why)")
+        case .failed(let why):
+            discard()
+            return .lost(WorkFault.internal.rawValue, "internal: \(why)")
+        }
         guard let given = table.send(tokens) else {
             return contractLost("contract: a job's answer has a handle twice, or one that it had given away")
         }

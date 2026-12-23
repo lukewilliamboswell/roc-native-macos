@@ -39,6 +39,30 @@ send it to a job and open it with `Sqlite.open_readonly_file!`.
 
 Run `roc run macos test visit file` in `tests/apps/sqlite` to see both.
 
+[specs="tests/apps/sqlite/tests/specs/kept.scm"]
+[#keep-a-database-open]
+== Keep a database open between jobs
+
+An app that searches as a person types asks its database often. Open it once and
+let the page keep it, so that no question pays for an open.
+
+. Give the task the `Db` in its input and answer with it.
++
+[source,roc]
+----
+include::../tests/apps/sqlite/src/main.roc[tag=keep]
+----
+. Keep the `Db` of each answer in a cell, and send that one with the next
+  request. One job at a time has it, so let a new question wait until the answer
+  is there, and then ask only the newest one.
+. When a request ends without an answer, open the database again. The one that it
+  took is closed.
+. To read while a long write runs, keep two: one for the writes and one for the
+  questions. A temporary table is only on the connection that made it, so ask
+  about it there.
+
+Run `roc run macos test kept` in `tests/apps/sqlite` to see it.
+
 [specs="examples/releases/tests/specs/loaded.scm, examples/releases/tests/specs/superseded.scm, examples/releases/tests/specs/rate-limited.scm"]
 [#fetch-web-api]
 == Fetch from a web API

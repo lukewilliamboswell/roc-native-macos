@@ -70,13 +70,20 @@ module sqlite_db {
       { ...answered(keepAll(state), "ok"), transaction: "none", version: state.saved }
     else { ...answered(state, "ok"), transaction: "none" }
 
-  action close = state' = {
-    ...answered(state, "ok"), open: false, transaction: "none",
-    streams: state.streams.foldl(List(), (done, one) => done.append({ ...one, left: 0, held: false }))
+  pure def endAll(s: State): State = {
+    ...s, streams: s.streams.foldl(List(), (done, one) => done.append({ ...one, left: 0, held: false }))
   }
 
+  action close = state' = { ...answered(endAll(state), "ok"), open: false, transaction: "none" }
+
+  // The job answers with the database. One in a transaction loses the job, and
+  // so the database.
+  action leave = if (state.open and state.transaction == "none")
+    state' = answered(endAll(state), "left")
+    else state' = { ...answered(endAll(state), if (state.open) "refused" else "closed"), open: false, transaction: "none" }
+
   action step = any {
-    openStream, write, failWrite, begin, commit, rollback,
+    openStream, write, failWrite, begin, commit, rollback, leave,
     nondet i = state.streams.indices().oneOf()
     read(i),
     nondet i = state.streams.indices().oneOf()
@@ -92,7 +99,9 @@ module sqlite_db {
   val invUndoneKeepsNothing = state.transaction == "undone" implies state.version == state.saved
   val invClosedEndsAll = state.open or (state.transaction == "none" and
     state.streams.indices().forall(i => state.streams[i].left == 0))
-  val allInvariants = and { invRowsStay, invStatementHasRows, invUndoneKeepsNothing, invClosedEndsAll }
+  val invNoTransactionCrossesMove = state.answer == "left" implies (state.transaction == "none" and
+    state.streams.indices().forall(i => state.streams[i].left == 0))
+  val allInvariants = and { invRowsStay, invStatementHasRows, invUndoneKeepsNothing, invClosedEndsAll, invNoTransactionCrossesMove }
 
   run writeWhileReadingTest = init
     .then(openStream).then(write).then(openStream).then(read(0)).expect(state.shown == 1)
@@ -112,4 +121,13 @@ module sqlite_db {
   run closeEndsStreamsTest = init
     .then(openStream).then(close).then(read(0))
     .expect(state.answer == "closed" and allInvariants)
+
+  run aMoveEndsStreamsTest = init
+    .then(openStream).then(leave).expect(state.answer == "left")
+    .then(read(0)).expect(state.answer == "closed")
+    .then(write).expect(state.answer == "ok" and state.open and allInvariants)
+
+  run aTransactionDoesNotMoveTest = init
+    .then(begin).then(leave).expect(state.answer == "refused")
+    .then(write).expect(state.answer == "closed" and allInvariants)
 }

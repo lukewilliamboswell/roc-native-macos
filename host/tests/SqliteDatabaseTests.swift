@@ -6,6 +6,7 @@ import Foundation
 @testable import HostWorkers
 import RocABI
 import SQLite3
+import Synchronization
 
 /// Requests as `platform/Sqlite.roc` writes them, against the system's SQLite.
 @MainActor
@@ -65,7 +66,7 @@ enum SqliteDatabaseTests {
     /// Run `body` on an open connection, and close it.
     static func with(_ path: String = ":memory:", readOnly: Bool = false, still: FileEntry? = nil, maxRows: Int = 100_000, counting work: RequestWork? = nil, stop: @escaping @convention(c) (UnsafeMutableRawPointer?) -> Int32 = { _ in 0 },
                              _ body: (Connection) throws -> Void) throws {
-        let database = try SqliteDatabase(path: path, readOnly: readOnly, still: still, maxRows: maxRows, counts: { work }, stop: stop)
+        let database = try SqliteDatabase(path: path, readOnly: readOnly, picked: still, isStill: still != nil, maxRows: maxRows, counts: { work }, stop: stop)
         defer { database.close() }
         try body(Connection(database: database))
     }
@@ -265,6 +266,31 @@ enum SqliteDatabaseTests {
                 } catch SqliteDatabase.Failure.fileChanged {}
             }
         },
+        // The page keeps the database between two jobs, and the owner's commit
+        // stays in the log beside the file for as long as the owner has it open.
+        Case("SqliteDatabaseTests.aStillFileWithANewLogGivesNoRows") {
+            try temporary { path in
+                try with(path) { db in _ = db.run(execute("CREATE TABLE t (a)")) }
+                let copy = path + " copy.db"
+                try FileManager.default.copyItem(atPath: path, toPath: copy)
+                defer { for end in ["", "-wal", "-shm"] { unlink(copy + end) } }
+                guard case .opened(let file) = FileEntry.open(copy) else { return try check(false, "The copy did not open.") }
+                try with(copy, readOnly: true, still: file) { db in
+                    let count = query("SELECT count(*) FROM t")
+                    try check(db.database.leaveJob() == .leaves, "The database stayed in its job.")
+                    var owner: OpaquePointer?
+                    try check(sqlite3_open(copy, &owner) == SQLITE_OK, "The owner did not open.")
+                    defer { sqlite3_close(owner) }
+                    // One that only reads makes an empty log.
+                    try check(sqlite3_exec(owner, "SELECT count(*) FROM t", nil, nil, nil) == SQLITE_OK, "The owner did not read.")
+                    try expect(db.run(count), result(["count(*)"], [[.int(0)]]))
+                    try check(sqlite3_exec(owner, "INSERT INTO t VALUES (1)", nil, nil, nil) == SQLITE_OK, "The owner did not write.")
+                    try check(file.isUnchanged, "The commit is in the file itself.")
+                    try expect(db.run(count), [223])
+                    try expect(db.open("SELECT a FROM t").1, [223])
+                }
+            }
+        },
         Case("SqliteDatabaseTests.aWriteLeavesTheRowsThatAreRead") {
             try temporary { path in
                 try with(path) { db in
@@ -402,6 +428,47 @@ enum SqliteDatabaseTests {
                 try expect(db.run(query("SELECT id FROM t")), result(["id"], [[.int(3)]]))
                 try check(db.database.number("SELECT count(*) FROM t") == 1 && db.database.transaction == .none, "The write was not kept.")
             }
+        },
+        // A page can keep a database for a long time, and nobody else writes to
+        // it while it has a transaction.
+        Case("SqliteDatabaseTests.noTransactionLeavesWithTheDatabase") {
+            try temporary { path in
+                try with(path) { other in
+                    try expect(other.run(execute("CREATE TABLE t (id INTEGER)")), changed(0, last: 0))
+                    let database = try SqliteDatabase(path: path, readOnly: false, counts: { nil }) { _ in 0 }, db = Connection(database: database)
+                    @MainActor func begin(_ id: Int64) throws {
+                        try expect(db.run([2, 0]), [0, 1])
+                        try expect(db.run(execute("INSERT INTO t VALUES (?1)", [.int(id)])), changed(1, last: 1))
+                    }
+                    try begin(1)
+                    guard case .notYet = database.leaveJob() else { return try check(false, "A database left its job in a transaction.") }
+                    database.breakCompiler(true)
+                    try check(db.run([4]).first != 0, "The transaction was undone.")
+                    database.breakCompiler(false)
+                    try check(database.leaveJob() == .leaves, "A database stayed after its transaction was undone.")
+                    try expect(other.run(execute("INSERT INTO t VALUES (2)")), changed(1, last: 1))
+                    try expect(db.run([2, 0]), [0, 1])
+                    database.breakCompiler(true)
+                    try check(db.run([4]).first != 0, "The transaction was undone.")
+                    guard case .failed = database.leaveJob() else { return try check(false, "A database left its job with the lock of a writer.") }
+                    try check(other.run(execute("INSERT INTO t VALUES (3)")).first == 222, "The other connection wrote beside a transaction.")
+                    database.close()
+                    try expect(other.run(execute("INSERT INTO t VALUES (3)")), changed(1, last: 2))
+                    try expect(other.run(query("SELECT id FROM t")), result(["id"], [[.int(2)], [.int(3)]]))
+                }
+            }
+        },
+        Case("SqliteDatabaseTests.anOpenDatabaseGetsItsRoom") {
+            let room = AppDatabases.Room()
+            let database = try SqliteDatabase(path: ":memory:", readOnly: false, room: room, counts: { nil }) { _ in 0 }
+            defer { database.close() }
+            let db = Connection(database: database), large = execute("INSERT INTO t VALUES (?1)", [.blob([UInt8](repeating: 1, count: 100_000))])
+            try expect(db.run(execute("CREATE TABLE t (b BLOB)")), changed(0, last: 0))
+            room.pages.store(8, ordering: .relaxed)
+            try check(db.run(large).starts(with: [219, UInt8(SQLITE_FULL)]), "A full disk took a row.")
+            room.pages.store(100, ordering: .relaxed)
+            try expect(db.run(large), changed(1, last: 1))
+            try expect(db.run(execute("PRAGMA max_page_count=1000")), [221, 4])
         },
         Case("SqliteDatabaseTests.aRecordingHasEachWaitAndClose") {
             let directory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)

@@ -30,6 +30,9 @@ main =
 			transactions.registration(),
 			filled.registration(),
 			write_large.registration(),
+			keep.registration(),
+			ask_kept.registration(),
+			endless_kept.registration(),
 		])
 
 Problem : [Open(Sqlite.OpenError), Query(Sqlite.QueryError)]
@@ -368,6 +371,49 @@ prepared = Worker.preparation({
 
 ask_prepared = prepared.task({ name: "roc-native-macos.fixture/sqlite/prepared/ask", run!: |opened, _| Ok([opened]) })
 
+## What a job answers with when the page keeps its database.
+Kept : { db : Sqlite.Db, lines : List(Str) }
+
+## Open a database for the jobs to come, and leave a stream halfway.
+keep : Worker.Task({}, Kept, Problem)
+keep = Worker.task({
+	name: "roc-native-macos.fixture/sqlite/keep",
+	run!: |_| {
+		db = Sqlite.open_memory!() ? |problem| Open(problem)
+		_ = db.execute!({ sql: "CREATE TEMP TABLE asked (note TEXT)" }) ? |problem| Query(problem)
+		numbers = db.rows({ sql: "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 600) SELECT i FROM n" })
+		first = match Stream.next!(numbers) {
+			One({ item: Ok(row), .. }) => Str.inspect(row)
+			_ => "No row"
+		}
+		Ok({ db, lines: ["Kept after ${first}"] })
+	},
+})
+
+# tag::keep[]
+## The temporary table is on this connection alone, so its rows show that each
+## job has the same one.
+ask_kept : Worker.Task(Sqlite.Db, Kept, Problem)
+ask_kept = Worker.task({
+	name: "roc-native-macos.fixture/sqlite/ask-kept",
+	run!: |db| {
+		_ = db.execute!({ sql: "INSERT INTO asked VALUES ('A question')" }) ? |problem| Query(problem)
+		found = db.query!({ sql: "SELECT count(*) FROM asked" }) ? |problem| Query(problem)
+		Ok({ db, lines: ["Asked ${Str.inspect(found.rows)}"] })
+	},
+})
+
+# end::keep[]
+
+endless_kept : Worker.Task(Sqlite.Db, Kept, Problem)
+endless_kept = Worker.task({
+	name: "roc-native-macos.fixture/sqlite/endless-kept",
+	run!: |db| {
+		found = db.query!({ sql: "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n" }) ? |problem| Query(problem)
+		Ok({ db, lines: [Str.inspect(found.rows)] })
+	},
+})
+
 # ------------------------------------------------------------------ the page
 
 Scene : [Nothing, Visiting, Reading(Engine.File), Cells, Refusals, Limits, Endless, Preparing, Copying, Streaming, Transacting, Filling(U64), Writing]
@@ -377,6 +423,14 @@ Scene : [Nothing, Visiting, Reading(Engine.File), Cells, Refusals, Limits, Endle
 ## busy one is stopped.
 Beside : [Nobody, FirstLook, SecondLook, Transaction]
 
+## The database that the page keeps, the copy that it sent last, and what it
+## asks now.
+Keeping : { db : Place, sent : Place, ask : KeptAsk }
+
+Place : [Nowhere, Here(Sqlite.Db)]
+
+KeptAsk : [Rest, Keep, AskIt(Sqlite.Db), Endlessly(Sqlite.Db)]
+
 store = Engine.store(
 	Databases,
 	{
@@ -384,6 +438,7 @@ store = Engine.store(
 		asked: Engine.cell(0.U64),
 		told: Engine.cell([]),
 		beside: Engine.cell(Nobody),
+		keeping: Engine.cell({ db: Nowhere, sent: Nowhere, ask: Rest }),
 	}.Engine.Cells,
 )
 
@@ -393,6 +448,7 @@ cells : {
 	asked : Engine.Cell(_, U64),
 	told : Engine.Cell(_, List(Str)),
 	beside : Engine.Cell(_, Beside),
+	keeping : Engine.Cell(_, Keeping),
 }
 cells = store.cells()
 
@@ -407,7 +463,7 @@ view = ||
 			Ui.button("Limits", { on_press: ask_for(Limits) }),
 			Ui.button("In a preparation", { on_press: ask_for(Preparing) }),
 			Ui.button("Endless query", { on_press: ask_for(Endless) }),
-			Ui.button("Cancel", { on_press: Engine.handle(|_| asking(Nothing).append(cells.beside.set(Nobody))) }),
+			Ui.button("Cancel", { on_press: Engine.handle(|_| asking(Nothing).append(cells.beside.set(Nobody)).append(cells.keeping.update(|kept| { ..kept, ask: Rest }))) }),
 			Ui.file_button(
 				"Open a database",
 				{
@@ -427,12 +483,39 @@ view = ||
 			Ui.button("Write a large note", { on_press: ask_for(Writing) }),
 			Ui.button("Hold a transaction", { on_press: Engine.handle(|_| [cells.beside.set(Transaction)]) }),
 			Ui.button("Write beside a writer", { on_press: Engine.handle(|_| [cells.beside.set(FirstLook)]) }),
+			Ui.button("Keep a database", { on_press: Engine.handle(|_| [cells.keeping.update(|kept| { ..kept, ask: Keep })]) }),
+			Ui.button("Ask it", { on_press: Engine.handle(|_| [cells.keeping.update(|kept| send(kept, kept.db, |db| AskIt(db)))]) }),
+			Ui.button("Ask it without end", { on_press: Engine.handle(|_| [cells.keeping.update(|kept| send(kept, kept.db, |db| Endlessly(db)))]) }),
+			Ui.button("Ask the copy that was sent", { on_press: Engine.handle(|_| [cells.keeping.update(|kept| send(kept, kept.sent, |db| AskIt(db)))]) }),
+			Ui.button("Let it go", { on_press: Engine.handle(|_| [cells.keeping.set({ db: Nowhere, sent: Nowhere, ask: Rest })]) }),
 			Ui.text(cells.told.signal().map(|lines| Str.join_with(lines, "\n")), { overflow: Wrap }),
 			Engine.watch_latest(cells.scene.signal().map2(cells.asked.signal(), |scene, asked| { scene, asked }), |{ scene, .. }| plan(scene), Engine.react(answered)),
+			Engine.watch_latest(cells.keeping.signal().map(|kept| kept.ask), keeping, Engine.react(given_back)),
 			Engine.watch_latest(cells.beside.signal().map(holder), |holds| holding(holds), Engine.react(answered)),
 			Engine.watch_latest(cells.beside.signal(), |beside| if (beside == Nobody or beside == Transaction) [] else [look.ask({}).map_ok(|_| beside)], Engine.react(looked)),
 		],
 	)
+
+send : Keeping, Place, (Sqlite.Db -> KeptAsk) -> Keeping
+send = |kept, from, ask| match from {
+	Nowhere => kept
+	Here(db) => { ..kept, sent: Here(db), ask: ask(db) }
+}
+
+keeping : KeptAsk -> List(Engine.Ask(Kept, Worker.Error(Problem)))
+keeping = |ask| match ask {
+	Rest => []
+	Keep => [keep.ask({})]
+	AskIt(db) => [ask_kept.ask(db)]
+	Endlessly(db) => [endless_kept.ask(db)]
+}
+
+## The answer brings the database back.
+given_back : _, Try(Kept, Worker.Error(Problem)) -> List(Engine.Write(_))
+given_back = |_, result| match result {
+	Ok({ db, lines }) => [cells.keeping.update(|kept| { ..kept, db: Here(db), ask: Rest }), cells.told.set(lines)]
+	Err(problem) => [cells.keeping.update(|kept| { ..kept, ask: Rest }), cells.told.set([Str.inspect(problem)])]
+}
 
 ask_for = |scene| Engine.handle(|_| asking(scene))
 
