@@ -344,7 +344,7 @@ procedure = |table, name, symbol, args, ret| {
 		_ =>
 			\\    package static func ${camel(name)}Guarded(${guarded_params}) -> ${ret_swift}? {
 			\\        var out: ${ret_swift} = ${zero}
-			\\        return roc_guarded_${symbol}(jump, &out${call_args}) ? out : nil
+			\\        return roc_guarded_${symbol}(jump, &out${call_args}) ? .some(out) : .none
 			\\    }
 	}
 	Ok(

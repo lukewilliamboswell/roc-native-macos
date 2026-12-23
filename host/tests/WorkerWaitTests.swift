@@ -16,6 +16,8 @@ enum WorkerWaitTests {
         Case("WorkerWaitTests.stopEndsEndlessJobs", sanitizerSkip: .signalHandlerLongJump, stopEndsEndlessJobs),
         Case("WorkerWaitTests.stopEndsEachWait", stopEndsEachWait),
         Case("WorkerWaitTests.onlyTheJobOfATaskWaits", onlyTheJobOfATaskWaits),
+        Case("WorkerWaitTests.crashedPreparationLosesOnlyTheJob", crashedPreparationLosesOnlyTheJob),
+        Case("WorkerWaitTests.stopEndsPreparations", sanitizerSkip: .signalHandlerLongJump, stopEndsPreparations),
         Case("WorkerWaitTests.noStackLosesOnlyTheJob", noStackLosesOnlyTheJob),
     ]
 
@@ -27,12 +29,14 @@ enum WorkerWaitTests {
     #endif
 
     private static func withService(job: @escaping @convention(c) (RocList, RocList) -> RocList = roc_test_waiting_job,
+                                    preparation: @escaping @convention(c) (RocList, RocList) -> RocBox? = roc_test_waiting_preparation,
                                     _ body: (Host, WorkService) throws -> Void) throws {
         installWorkerHooks()
         defer { workerRuntimeHooks = nil }
         try ServiceTableTests.recording(configure: {
             $0.workCall = job
-            $0.prepareCall = roc_test_waiting_preparation
+            $0.prepareCall = preparation
+            $0.askCall = roc_test_keeping_job
         }) { host in
             let service = try require(host.serviceTable[8] as? WorkService, "Missing work service.")
             service.work.schedule.limit = 2
@@ -191,6 +195,55 @@ enum WorkerWaitTests {
             try wait("The preparation waited.") { ServiceTableTests.received.count == 1 }
             try check(roc_test_preparation_status() == 254 && service.work.schedule.asleep == 0, "A preparation may not wait.")
         }
+    }
+
+    /// A preparation that ends early leaves no state, also not for a job that
+    /// asks for the same one.
+    private static func crashedPreparationLosesOnlyTheJob() throws {
+        try withService(preparation: roc_test_ending_preparation) { host, service in
+            let fault = Wire.serviceAnswer(tag: 11, [WorkFault.appCrash.rawValue], handleCount: 0, last: true)
+            for id in 1...2 {
+                host.apply([0] + start(Int(ROC_TEST_CRASHES), id: UInt32(id), preparing: true), layout: false)
+                try wait("Job \(id) had no answer: \(service.jobSummary)") { ServiceTableTests.received.count == id }
+                try check(ServiceTableTests.received[id - 1].bytes == fault && service.work.schedule.counts.lost == id, "Job \(id) was not lost.")
+            }
+            try check(preparations() == 2, "A preparation that crashed left a state.")
+            try prepareAgain(host, service)
+        }
+    }
+
+    private static func stopEndsPreparations() throws {
+        try withService(preparation: roc_test_ending_preparation) { host, service in
+            host.apply([0] + start(Int(ROC_TEST_ENDLESS), id: 1, preparing: true), layout: false)
+            service.pumpWork()
+            try wait("The preparation did not begin: \(service.jobSummary)") { preparations() == 1 }
+            host.apply([0] + ServiceTableTests.cancel(1), layout: false)
+            try wait("The stopped preparation did not end: \(service.jobSummary)") { service.work.schedule.leaving == 0 }
+            host.apply([0] + start(Int(ROC_TEST_ENDLESS), id: 2, timeout: 200, preparing: true), layout: false)
+            service.pumpWork()
+            try wait("The preparation did not time out: \(service.jobSummary)") {
+                ServiceTableTests.received.count == 1 && service.work.schedule.leaving == 0
+            }
+            try check(service.work.schedule.counts.stopped == 2 && service.work.schedule.counts.timedOut == 1
+                      && service.work.schedule.counts.lost == 0, "A stop was lost: \(service.jobSummary)")
+            try prepareAgain(host, service)
+        }
+    }
+
+    /// The next job prepares a state of its own, and the one after it uses that.
+    private static func prepareAgain(_ host: Host, _ service: WorkService) throws {
+        let answers = ServiceTableTests.received.count, before = preparations()
+        for more in 1...2 {
+            host.apply([0] + start(Int(ROC_TEST_PREPARES), id: UInt32(90 + more), preparing: true), layout: false)
+            try wait("The next job did not run: \(service.jobSummary)") { ServiceTableTests.received.count == answers + more }
+        }
+        try check(service.work.schedule.counts.answered == 2 && preparations() == before + 1, "The next job was lost: \(service.jobSummary)")
+    }
+
+    private static func preparations() -> Int {
+        var calls = [EngineStubCall](repeating: ROC_TEST_VERSION, count: 256)
+        let count = roc_test_engine_calls(&calls, calls.count)
+        return calls[..<count].count { $0 == ROC_TEST_PREPARE }
     }
 
     private static func noStackLosesOnlyTheJob() throws {

@@ -352,6 +352,8 @@ Engine.watch_latest(cells.text.signal(), |text| [count.ask(text)], Engine.react(
 * `Worker.preparation` and its `task`s share an expensive first step: a
   worker that prepared an input may keep the state and answer later
   questions over the same input from it.
+  A preparation that crashes or is stopped leaves no state, and the next job
+  prepares again.
 
 What a job may do:: Compute, and call the job effects on the files its
 input holds: `file.read!(range), file.contents!()` and

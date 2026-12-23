@@ -169,6 +169,21 @@ RocList roc_test_endless_job(RocList job, RocList handles) {
     for (volatile uint64_t turns = 0;; ++turns) {}
 }
 
+RocBox roc_test_ending_preparation(RocList job, RocList handles) {
+    static const uint8_t message[] = "a preparation of a test";
+    uint32_t end = take_index(job);
+    RocBox state = roc_alloc(8, 8);
+    if (end == ROC_TEST_CRASHES) roc_crashed(message, sizeof(message) - 1);
+    if (end == ROC_TEST_ENDLESS) (void)roc_test_endless_job(job, handles);
+    return state;
+}
+
+AskForHost roc_test_keeping_job(RocBox state, RocList job, RocList handles) {
+    unsigned char answer[5] = {0};
+    (void)take_index(job);
+    return (AskForHost){ .held = state, .out = roc_test_copy_bytes((RocList){ .elements = answer, .length = sizeof(answer) }) };
+}
+
 static _Atomic(uint64_t) nap_ms;
 static atomic_uint napped;
 void roc_test_naps_begin(uint64_t ms) {

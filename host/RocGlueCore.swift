@@ -139,7 +139,7 @@ package enum Roc {
     /// Roc either way.
     package static func eventForHostGuarded(_ jump: UnsafeMutablePointer<jmp_buf>, _ arg0: RocBox?, _ arg1: RocList, _ arg2: RocList, _ arg3: UInt32, _ arg4: UInt32, _ arg5: RocList) -> EventForHost? {
         var out: EventForHost = EventForHost()
-        return roc_guarded_roc_engine_event(jump, &out, arg0, arg1, arg2, arg3, arg4, arg5) ? out : nil
+        return roc_guarded_roc_engine_event(jump, &out, arg0, arg1, arg2, arg3, arg4, arg5) ? .some(out) : .none
     }
 
     /// `grants_for_host` (`roc_engine_grants`). Every refcounted argument (list or box)
@@ -157,7 +157,7 @@ package enum Roc {
     /// Roc either way.
     package static func grantsForHostGuarded(_ jump: UnsafeMutablePointer<jmp_buf>) -> RocList? {
         var out: RocList = RocList()
-        return roc_guarded_roc_engine_grants(jump, &out) ? out : nil
+        return roc_guarded_roc_engine_grants(jump, &out) ? .some(out) : .none
     }
 
     /// `handles_for_host` (`roc_engine_handles`). Every refcounted argument (list or box)
@@ -175,7 +175,7 @@ package enum Roc {
     /// Roc either way.
     package static func handlesForHostGuarded(_ jump: UnsafeMutablePointer<jmp_buf>, _ arg0: RocBox?, _ arg1: RocList, _ arg2: RocList, _ arg3: UInt32, _ arg4: UInt32, _ arg5: RocList, _ arg6: RocList) -> HandlesForHost? {
         var out: HandlesForHost = HandlesForHost()
-        return roc_guarded_roc_engine_handles(jump, &out, arg0, arg1, arg2, arg3, arg4, arg5, arg6) ? out : nil
+        return roc_guarded_roc_engine_handles(jump, &out, arg0, arg1, arg2, arg3, arg4, arg5, arg6) ? .some(out) : .none
     }
 
     /// `init_for_host` (`roc_engine_init`). Every refcounted argument (list or box)
@@ -193,7 +193,7 @@ package enum Roc {
     /// Roc either way.
     package static func initForHostGuarded(_ jump: UnsafeMutablePointer<jmp_buf>, _ arg0: RocList) -> InitForHost? {
         var out: InitForHost = InitForHost()
-        return roc_guarded_roc_engine_init(jump, &out, arg0) ? out : nil
+        return roc_guarded_roc_engine_init(jump, &out, arg0) ? .some(out) : .none
     }
 
     /// `keys_for_host` (`roc_engine_keys`). Every refcounted argument (list or box)
@@ -211,7 +211,7 @@ package enum Roc {
     /// Roc either way.
     package static func keysForHostGuarded(_ jump: UnsafeMutablePointer<jmp_buf>) -> RocList? {
         var out: RocList = RocList()
-        return roc_guarded_roc_engine_keys(jump, &out) ? out : nil
+        return roc_guarded_roc_engine_keys(jump, &out) ? .some(out) : .none
     }
 
     /// `register_grants_for_host!` (`roc_engine_register_grants`). Every refcounted argument (list or box)
@@ -246,7 +246,7 @@ package enum Roc {
     /// Roc either way.
     package static func versionForHostGuarded(_ jump: UnsafeMutablePointer<jmp_buf>) -> UInt32? {
         var out: UInt32 = UInt32()
-        return roc_guarded_roc_engine_version(jump, &out) ? out : nil
+        return roc_guarded_roc_engine_version(jump, &out) ? .some(out) : .none
     }
 
 }

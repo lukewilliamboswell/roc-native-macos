@@ -29,6 +29,7 @@ main =
 			fill_alone.registration(),
 			fill_within.registration(),
 			filled.registration([read_filled.registration(), size_filled.registration()]),
+			ending.registration([use_ending.registration(), use_ending_soon.registration()]),
 		])
 
 Problem : [WrongContext, NotWritten]
@@ -133,6 +134,26 @@ read_kept = kept.task({
 	},
 })
 
+## A preparation that stops in the middle, with a file half written.
+ending : Worker.Preparation([Crashes, NeverEnds, Prepares], Engine.File, Problem)
+ending = Worker.preparation({
+	name: "roc-native-macos.fixture/worker-waits/ending",
+	prepare!: |end| {
+		out = Files.build!({ name: "ending.txt" })
+		out.append!("Half".to_utf8()).map_err(|_| NotWritten)?
+		match end {
+			Crashes => crash "a preparation that crashes"
+			NeverEnds => out.append!(turn(2).to_str().to_utf8()).map_err(|_| NotWritten)?
+			Prepares => {}
+		}
+		Ok(out.finish!())
+	},
+})
+
+use_ending = ending.task({ name: "roc-native-macos.fixture/worker-waits/ending/use", run!: |file, _| Ok(file.size()) })
+
+use_ending_soon = ending.task({ name: "roc-native-macos.fixture/worker-waits/ending/use-soon", run!: |file, _| Ok(file.size()), timeout: Ms(100) })
+
 ## A list of this many MiB.
 bytes_of : U64 -> List(U8)
 bytes_of = |mib| List.repeat(1.U8, mib * 1_048_576)
@@ -170,7 +191,7 @@ read_filled = filled.task({ name: "roc-native-macos.fixture/worker-waits/filled/
 size_filled = filled.task({ name: "roc-native-macos.fixture/worker-waits/filled/size", run!: |held, _| Ok(held.bytes.len()), memory_limit: Mib(4) })
 
 ## What the page asks for.
-Scene : [Nothing, Naps, CountBesideNaps, OneNap, Timed, Preparing, Endless, EndlessTimed, Writing, Reading(Engine.File), Holding, Keeping, LettingGo, Filling, FillingAlone, FillingWithin, PreparingBytes({ init : U64, input : U64 }), SizingBytes]
+Scene : [Nothing, Naps, CountBesideNaps, OneNap, Timed, Preparing, Endless, EndlessTimed, Writing, Reading(Engine.File), Holding, Keeping, LettingGo, Filling, FillingAlone, FillingWithin, PreparingBytes({ init : U64, input : U64 }), SizingBytes, Ending([Crashes, NeverEnds, Prepares]), EndingSoon]
 
 Answer : [Napped, Counted, Written(Engine.File)]
 
@@ -214,6 +235,10 @@ view = ||
 			Ui.button("Prepare 5 MiB", { on_press: ask_for(PreparingBytes({ init: 5, input: 0 })) }),
 			Ui.button("Add 4 MiB to the 5", { on_press: ask_for(PreparingBytes({ init: 5, input: 4 })) }),
 			Ui.button("Use the 5 with a limit of 4", { on_press: ask_for(SizingBytes) }),
+			Ui.button("Crash in a preparation", { on_press: ask_for(Ending(Crashes)) }),
+			Ui.button("Endless preparation", { on_press: ask_for(Ending(NeverEnds)) }),
+			Ui.button("Endless preparation with a timeout", { on_press: ask_for(EndingSoon) }),
+			Ui.button("Prepare the same", { on_press: ask_for(Ending(Prepares)) }),
 			Ui.button("Cancel", { on_press: ask_for(Nothing) }),
 			Ui.text(cells.naps.signal().map(|n| "Naps: ${n.to_str()}"), {}),
 			Ui.text(cells.told.signal(), {}),
@@ -247,6 +272,8 @@ plan = |scene| match scene {
 	FillingWithin => [fill_within.ask(16).map_ok(|_| Napped)]
 	PreparingBytes(asked) => [read_filled.ask(asked).map_ok(|_| Napped)]
 	SizingBytes => [size_filled.ask({ init: 5, input: 0 }).map_ok(|_| Napped)]
+	Ending(end) => [use_ending.ask({ init: end, input: 0.U64 }).map_ok(|_| Napped)]
+	EndingSoon => [use_ending_soon.ask({ init: NeverEnds, input: 0.U64 }).map_ok(|_| Napped)]
 	Preparing => [wake.ask({ init: 1, input: 2 }).map_ok(|_| Napped)]
 }
 
@@ -262,6 +289,7 @@ answered = |_, result| match result {
 	Err(Failed(WrongContext)) => [cells.told.set("Wrong context")]
 	Err(Failed(NotWritten)) => [cells.told.set("The file was not written")]
 	Err(Timeout) => [cells.told.set("Timed out")]
+	Err(Lost(AppCrash)) => [cells.told.set("Crashed")]
 	Err(Lost(OutOfMemory)) => [cells.told.set("Out of memory")]
 	Err(_) => [cells.told.set("Lost")]
 }

@@ -22,6 +22,9 @@ needs more is `Lost(OutOfMemory)`, and the app and its other jobs go on. The
 `workers` report shows each task's largest peak beside its limit, and
 `(expect-workers :peak-mib-at-most N)` bounds it in a spec.
 
+A crash in a preparation costs only the job that needed it. So do a cancel and
+a timeout while it runs. In 0.0.2 and 0.0.3 each of them ended the app.
+
 A recording judges the allocations of worker jobs too. A spec with `sizes` can
 fail because a job's `job-allocations` or `job-allocated-bytes` grow too fast.
 

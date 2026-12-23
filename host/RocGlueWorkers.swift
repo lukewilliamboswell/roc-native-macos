@@ -19,7 +19,7 @@ nonisolated extension Roc {
     /// Roc either way.
     package static func askForHostGuarded(_ jump: UnsafeMutablePointer<jmp_buf>, _ arg0: RocBox?, _ arg1: RocList, _ arg2: RocList) -> AskForHost? {
         var out: AskForHost = AskForHost()
-        return roc_guarded_roc_engine_ask(jump, &out, arg0, arg1, arg2) ? out : nil
+        return roc_guarded_roc_engine_ask(jump, &out, arg0, arg1, arg2) ? .some(out) : .none
     }
 
     /// `forget_for_host` (`roc_engine_forget`). Every refcounted argument (list or box)
@@ -54,7 +54,7 @@ nonisolated extension Roc {
     /// Roc either way.
     package static func prepareForHostGuarded(_ jump: UnsafeMutablePointer<jmp_buf>, _ arg0: RocList, _ arg1: RocList) -> RocBox?? {
         var out: RocBox? = nil
-        return roc_guarded_roc_engine_prepare(jump, &out, arg0, arg1) ? out : nil
+        return roc_guarded_roc_engine_prepare(jump, &out, arg0, arg1) ? .some(out) : .none
     }
 
     /// `work_for_host!` (`roc_engine_work`). Every refcounted argument (list or box)
@@ -72,7 +72,7 @@ nonisolated extension Roc {
     /// Roc either way.
     package static func workForHostGuarded(_ jump: UnsafeMutablePointer<jmp_buf>, _ arg0: RocList, _ arg1: RocList) -> RocList? {
         var out: RocList = RocList()
-        return roc_guarded_roc_engine_work(jump, &out, arg0, arg1) ? out : nil
+        return roc_guarded_roc_engine_work(jump, &out, arg0, arg1) ? .some(out) : .none
     }
 
 }
