@@ -420,7 +420,7 @@ Spec := [].{
 	## as `event`, or a growth step, such as `growth 2`. `measure` is what it
 	## accepts there, and `most` the largest multiple of a time's target, or
 	## the steepest growth of a count.
-	Limit : { place : Str, measure : Str, most : Dec, fix : Str, pos : Pos }
+	Limit : { place : Str, measure : Str, most : Dec, most_pos : Pos, fix : Str, pos : Pos }
 
 	## How many worker jobs of the recording end in another way than well.
 	ExpectedJobs : { outcome : Str, count : I64 }
@@ -875,7 +875,47 @@ Spec := [].{
 	bounds = |profile| if (profile == Speed) Judged else Reported(profile)
 
 	## Mismatches and measured bounds, each located at its step.
-	Judgment : { problems : List(Problem), reported : List(Problem) }
+	Judgment : { problems : List(Problem), reported : List(Problem), held : List(Held) }
+
+	## An allocation bound that a run kept: where its number is written, and
+	## what the run counted.
+	Held : { pos : Pos, name : Str, most : I64, count : I64 }
+
+	## The bounds that every one of these runs of a spec kept, each with the
+	## highest count. A run that stopped or was skipped says nothing of a bound.
+	highest : List(List(Held)) -> List(Held)
+	highest = |runs|
+		(runs.first() ?? []).keep_oks(
+			|bound| {
+				counts = runs.keep_oks(|run| run.find_first(|other| other.pos == bound.pos).map_ok(|other| other.count))
+				if (counts.len() == runs.len()) Ok({ ..bound, count: counts.max() ?? bound.count }) else Err(NotKept)
+			},
+		)
+
+	## The bounds that let a count grow unnoticed: more than a tenth, and more
+	## than 10, above the highest that these runs of a spec counted.
+	loose : List(List(Held)) -> List(Held)
+	loose = |runs| Spec.highest(runs).keep_if(|{ most, count, .. }| most - count > 10 and (most - count) * 10 > count)
+
+	## Write numbers of a spec anew, each where its position says.
+	rewrite : Str, List({ pos : Pos, to : Str }) -> Str
+	rewrite = |source, numbers| {
+		bytes = source.to_utf8()
+		edits = numbers.map(
+			|{ pos, to }| {
+				start = offset_of(bytes, pos)
+				{ start, end: number_end(bytes, start), text: to }
+			},
+		)
+		apply_edits(bytes, edits.sort_with(|a, b| if (a.start < b.start) Before else if (a.start > b.start) After else Same))
+	}
+
+	## Write the ceilings of a spec's limits anew.
+	rewrite_limits : Str, List({ place : Str, measure : Str, to : Str }) -> Str
+	rewrite_limits = |source, ceilings| {
+		limits = Spec.parse(source).map_ok(|parsed| parsed.limits) ?? []
+		Spec.rewrite(source, ceilings.keep_oks(|new| limits.find_first(|limit| limit.place == new.place and limit.measure == new.measure).map_ok(|limit| { pos: limit.most_pos, to: new.to })))
+	}
 
 	## Compare the run with the spec and report heap measurements when requested.
 	judge : Parsed, Run, Bounds -> Judgment
@@ -888,7 +928,7 @@ Spec := [].{
 				$by_step = $by_step.set(step, Ok(lines)) ?? $by_step
 			}
 		}
-		var $result = { problems: [], reported: [] }
+		var $result = { problems: [], reported: [], held: [] }
 		var $mark = Err(NoMark)
 		var $acting = mount_source
 		for step in steps {
@@ -909,13 +949,16 @@ Spec := [].{
 				$mark = seen.map_ok(counters_of).map_err(|_| NoMark)
 			}
 			match bound_of(step.op, bounds_mode) {
-				Ok({ name, cap: AtMost(most, _), .. }) => {
-					held = match seen {
+				Ok({ name, cap: AtMost(most, pos), .. }) => {
+					kept = match seen {
 						Ok(lines) => metric_delta(name, lines, $mark, |d| d <= most, "at most ${most.to_str()}")
 						Err(Missing) => expectation(step.op, seen, $mark)
 					}
-					match held {
-						Ok({}) => {}
+					match kept {
+						Ok({}) => {
+							(count, _) = change(name, counters_of(seen ?? []), $mark)
+							$result = { ..$result, held: $result.held.append({ pos, name, most, count }) }
+						}
 						Err(message) => {
 							$result = { ..$result, problems: $result.problems.append({ pos: step.pos, message }) }
 						}
@@ -1035,13 +1078,7 @@ Spec := [].{
 				_ => {}
 			}
 		}
-		var $out = []
-		var $at = 0.U64
-		for edit in $edits {
-			$out = $out.concat(bytes.sublist({ start: $at, len: edit.start - $at })).concat(edit.text.to_utf8())
-			$at = edit.end
-		}
-		Str.from_utf8_lossy($out.concat(bytes.drop_first($at)))
+		apply_edits(bytes, $edits)
 	}
 
 	## The lowered steps with one more, a `metrics` observation after the
@@ -1602,7 +1639,7 @@ limit_form = |form| {
 				if $most.any(|known| known.measure == measure) {
 					return Err({ pos: key_pos, message: "${key} is given twice" })
 				}
-				$most = $most.append({ measure, most })
+				$most = $most.append({ measure, most, most_pos: pos_of(ceiling) })
 				$rest = after
 			}
 			[other, ..] => return Err({ pos: pos_of(other), message: "a limit takes a measure with its ceiling and a :fix, as in ${limit_example}" })
@@ -1613,7 +1650,7 @@ limit_form = |form| {
 		return Err({ pos, message: "a limit needs a measure with its ceiling and a :fix, as in ${limit_example}" })
 	}
 	fix = $fix
-	Ok($most.map(|{ measure, most }| { place, measure, most, fix, pos }))
+	Ok($most.map(|{ measure, most, most_pos }| { place, measure, most, most_pos, fix, pos }))
 }
 
 names_fix : Str -> Bool
@@ -3576,7 +3613,19 @@ offset_of = |bytes, pos| {
 	$r.at
 }
 
-## The end of an integer token, including any sign.
+## The source with each edit made. They are in the order of the source.
+apply_edits : List(U8), List({ start : U64, end : U64, text : Str }) -> Str
+apply_edits = |bytes, edits| {
+	var $out = []
+	var $at = 0.U64
+	for edit in edits {
+		$out = $out.concat(bytes.sublist({ start: $at, len: edit.start - $at })).concat(edit.text.to_utf8())
+		$at = edit.end
+	}
+	Str.from_utf8_lossy($out.concat(bytes.drop_first($at)))
+}
+
+## The end of a number, including any sign.
 number_end : List(U8), U64 -> U64
 number_end = |bytes, at| {
 	var $i = at
@@ -4140,6 +4189,28 @@ expect {
 expect {
 	after = "@3 obs\n|heap allocations 130\n|heap deallocations 130\n@4 obs\n|heap allocated_bytes 99999\n@5 obs\n|heap allocations 130\n|heap deallocations 130\n"
 	Spec.parse(alloc).map_ok(|p| Spec.update(alloc, p, alloc_run(after), Judged)) == Ok(alloc.replace_each("at-most 40)", "at-most 30)"))
+}
+
+## A bound is loose more than a tenth and more than 10 above the highest count
+## of a spec's runs. A smaller size that counts less, and a run that stopped
+## before the bound, make nothing loose.
+expect {
+	source = "(test \"loose\" (steps (expect-allocations-at-most :dev 111) (expect-allocated-bytes-at-most :dev 1100)))"
+	ran = |allocations, bytes| Spec.parse(source).map_ok(|p| Spec.judge(p, Spec.read_run("@1 obs\n|heap allocations ${allocations}\n@2 obs\n|heap allocated_bytes ${bytes}\n@done\n"), Reported(Dev)).held) ?? []
+	loose = |runs| Spec.loose(runs).map(|{ name, most, count, .. }| (name, most, count))
+	loose([ran("100", "1000")]) == [("allocations", 111, 100)]
+		and loose([ran("101", "999")]) == [("allocated_bytes", 1100, 999)]
+		and loose([ran("2", "3"), ran("50", "1100"), ran("9", "9")]) == [("allocations", 111, 50)]
+		and loose([ran("2", "3"), ran("112", "3")]) == [("allocated_bytes", 1100, 3)]
+		and loose([ran("2", "3"), []]) == []
+		and Spec.rewrite(source, Spec.highest([ran("7", "8"), ran("9", "6")]).map(|{ pos, count, .. }| { pos, to: count.to_str() })) == source.replace_each("111", "9").replace_each("1100", "8")
+}
+
+## A lowered limit keeps everything else as it was written.
+expect {
+	source = "(test \"x\" (setup (sizes \"n\" 1 4 16)) (limits (growth 1 :allocations 1.7 :allocated-bytes 2 :fix \"a.md\") ; 1.7\n (growth 2 :allocations 1.7 :fix \"a.md\")) (steps (wait 1) (expect-growth constant) (wait 1) (expect-growth constant)))"
+	Spec.rewrite_limits(source, [{ place: "growth 2", measure: "allocations", to: "1.2" }, { place: "growth 1", measure: "allocated-bytes", to: "1.5" }, { place: "growth 3", measure: "allocations", to: "1" }])
+		== source.replace_each("bytes 2", "bytes 1.5").replace_each("2 :allocations 1.7", "2 :allocations 1.2")
 }
 
 ## Every ratcheted heap bound is judged under speed and reported under dev or size.

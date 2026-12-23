@@ -1127,6 +1127,8 @@ def check_growth(capture, directory):
                                [(step, name, count(n)) for name, count in counts.items() if count(n)])
             db.commit()
 
+    lower_to = {}
+
     def judge(small, medium, large, limits=()):
         with closing(sqlite3.connect(paths[large])) as db:
             db.execute("DELETE FROM spec_rules")
@@ -1137,6 +1139,8 @@ def check_growth(capture, directory):
             db.execute("ATTACH DATABASE ? AS medium", (paths[medium],))
             db.execute("ATTACH DATABASE ? AS large", (paths[large],))
             (rows,) = reports(db, "growth")
+            lower_to.clear()
+            lower_to.update({(row["step"], row["count"]): (row["ceiling"], row["lower_to"]) for row in rows if row["lower_to"]})
             return {(row["step"], row["count"]): (row["verdict"], row["growth"]) for row in rows}
 
     found = judge(100, 400, 1600)
@@ -1154,10 +1158,13 @@ def check_growth(capture, directory):
         (8, "layout-pass"): ("grows", 0.29), (8, "size-request"): ("grows", 3.25), (8, "list-reload"): ("grows", 0.29),
     }, found
     limits = [("growth 1", "view-create", 1), ("growth 2", "view-create", 1.9), ("growth 2", "attr-apply", 1.2),
+              ("growth 2", "arrange", 3), ("growth 4", "attr-apply", 1), ("growth 7", "list-reload", 2.1),
               ("growth 9", "arrange", 1), ("event 1", "whole-turn", 40)]
     limited = judge(100, 400, 1600, limits)
     assert {key: verdict for key, (verdict, _) in limited.items() if found.get(key, ("",))[0] != verdict} == {
-        (1, "view-create"): "accepted", (9, "arrange"): "unneeded"}, limited
+        (1, "view-create"): "accepted", (2, "arrange"): "accepted", (4, "attr-apply"): "loose",
+        (7, "list-reload"): "loose", (9, "arrange"): "unneeded"}, limited
+    assert lower_to == {(4, "attr-apply"): (1, 0.9), (7, "list-reload"): (2.1, 1.9)}, lower_to
     assert (2, "view-create") in limited and limited[2, "view-create"][0] == "superlinear", "it grows faster than its ceiling"
     # A step that did nothing at one size says nothing about its cost.
     with closing(sqlite3.connect(paths[100])) as db:

@@ -222,6 +222,8 @@ sizes such as 16, 64 and 256, and passes at larger ones.
 | `superlinear` | A `linear` step whose count grows faster than the size.
 | `accepted` | One of those two, within the ceiling of a
   xref:specs.adoc#limits[limit] of the spec.
+| `loose` | The same, but the ceiling is more than 0.2 above the growth.
+  `lower_to` is the ceiling to write.
 | `unneeded` | A limit for a count that no longer grows. Remove it.
 | `no work` | The step did nothing at one of the sizes, so its cost says nothing.
 | `not comparable` | A capture is incomplete, or the three are not the same

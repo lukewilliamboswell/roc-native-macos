@@ -10,6 +10,7 @@ import Icon
 import Jobs
 import Repo
 import Spec
+import SpecFile
 import SpecRun
 
 ## Run one app's spec and keep its recording. Code that only judges a finished
@@ -71,19 +72,23 @@ SpecCase := [].{
 
 	Verdict : Try([Passed, Recorded], Str)
 
+	## The bounds that a run of a spec file kept, whichever of its sizes it had.
+	Kept : { file : Str, held : List(Spec.Held) }
+
 	run! : Run => Try(Verdict, _)
 	run! = |run| {
 		started = SpecCase.start!(run)?
-		SpecCase.end!(run, started)
+		SpecCase.end!(run, started).map_ok(|ended| ended.verdict)
 	}
 
 	## Run specs at most `limit` at once. They share only their program,
 	## because a spec supplies the storage and files that its app sees. Print
-	## each result as its run ends, and give the problems.
-	run_all! : U64, List(Run), Bool => Try(List(Str), _)
+	## each result as its run ends, and give the problems and the bounds kept.
+	run_all! : U64, List(Run), Bool => Try({ problems : List(Str), kept : List(Kept) }, _)
 	run_all! = |limit, runs, colour| {
 		began = Monotonic.now!()
 		var $problems = []
+		var $kept = []
 		var $ended = 0
 		var $waiting = runs
 		var $running = []
@@ -101,7 +106,8 @@ SpecCase := [].{
 					$still = $still.append((run, child, started))
 				} else {
 					ms = Monotonic.elapsed!(started).to_millis()
-					verdict = SpecCase.end!(run, child)?
+					{ verdict, held } = SpecCase.end!(run, child)?
+					$kept = $kept.append({ file: "${run.dir}/${SpecFile.source_file(run.spec)}", held })
 					$ended = $ended + 1
 					name = "${run.dir}/${run.spec}"
 					label = match verdict {
@@ -124,7 +130,7 @@ SpecCase := [].{
 			}
 		}
 		Stdout.line!("Summary: ${(runs.len() - $problems.len()).to_str()} passed, ${$problems.len().to_str()} failed in ${Repo.millis(Monotonic.elapsed!(began).to_millis())}")?
-		Ok($problems)
+		Ok({ problems: $problems, kept: $kept })
 	}
 
 	is_running! : [Unbuilt(Str), Begun([Ended(SpecRun.Result), Started(SpecRun.Running)])] => Bool
@@ -161,10 +167,10 @@ SpecCase := [].{
 		Ok(Begun(SpecRun.start!({ program: runner, dir: app_dir, spec, update: how == Update, bounds, metrics: how != RunMode and metrics, failure_shot: NoFailureShot, args, env: env.concat(assets).concat(observe) }, Path.utf8("${app_dir}/${spec}"))?))
 	}
 
-	end! : Run, [Unbuilt(Str), Begun([Ended(SpecRun.Result), Started(SpecRun.Running)])] => Try(Verdict, _)
+	end! : Run, [Unbuilt(Str), Begun([Ended(SpecRun.Result), Started(SpecRun.Running)])] => Try({ verdict : Verdict, held : List(Spec.Held) }, _)
 	end! = |{ dir, spec, how, .. }, started| {
-		{ outcome, shots, stderr, .. } = match started {
-			Unbuilt(problem) => return Ok(Err(problem))
+		{ outcome, held, shots, stderr, .. } = match started {
+			Unbuilt(problem) => return Ok({ verdict: Err(problem), held: [] })
 			Begun(Ended(result)) => result
 			Begun(Started(running)) => SpecRun.end!(running)?
 		}
@@ -174,18 +180,18 @@ SpecCase := [].{
 			if how != RunMode {
 				match SpecCase.check_peak!(recording.capture_path, stderr) {
 					Ok({}) => {}
-					Err(message) => return Ok(Err(message))
+					Err(message) => return Ok({ verdict: Err(message), held: [] })
 				}
 			}
 			for shot in shots {
 				match check_screenshot!(dir, shot) {
 					Ok({}) => {}
-					Err(problem) => return Ok(Err(problem))
+					Err(problem) => return Ok({ verdict: Err(problem), held: [] })
 				}
 				if is_surface_shot(dir, spec) {
 					match check_surface_screenshot!("${dir}/${shot.path}") {
 						Ok({}) => {}
-						Err(problem) => return Ok(Err(problem))
+						Err(problem) => return Ok({ verdict: Err(problem), held: [] })
 					}
 				}
 
@@ -198,15 +204,16 @@ SpecCase := [].{
 				}
 			}
 		}
-		match outcome {
+		verdict = match outcome {
 			Measured(lines) => {
 				Stdout.line!(Str.join_with(lines.map(|line| "${dir}/${line}"), "\n"))?
-				Ok(Ok(Passed))
+				Ok(Passed)
 			}
-			Passed => Ok(Ok(Passed))
-			Updated => Ok(Ok(Recorded))
-			Failed(problems) => Ok(Err(Str.join_with(problems, "\n  ")))
+			Passed => Ok(Passed)
+			Updated => Ok(Recorded)
+			Failed(problems) => Err(Str.join_with(problems, "\n  "))
 		}
+		Ok({ verdict, held })
 	}
 }
 

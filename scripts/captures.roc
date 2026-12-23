@@ -57,7 +57,7 @@ main! = |raw_args| {
 	for (item, said) in run.runs.map2(CaptureTimes.judgements!(run.runs)?, |item, said| (item, said)) {
 		$judged = $judged.append(CaptureTimes.judge!(set, item, said)?)
 	}
-	CaptureTimes.print!(set, $judged)?
+	CaptureTimes.print!(set, $judged, CaptureTimes.loose([], $judged))?
 	unjudged = $judged.map(|item| CaptureTimes.unjudged(item).map(|text| "${CaptureTimes.shown(item.run)}: ${text}")).join()
 	{ sure, .. } = CaptureTimes.failures($judged, { accepted: Bool.True, update: Bool.False })
 	if !unjudged.is_empty() {

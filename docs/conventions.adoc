@@ -798,6 +798,11 @@ named count grows faster than its ceiling, and when it no longer grows, so the
 change that fixes the cause also removes the limit. A change never adds a
 limit for growth that it brings itself.
 
+A check ends with its loose bounds: allocation bounds and limits on growth far
+above what it counted, under which a count could rise unnoticed. Its last line
+gives their number. They don't fail the check, but none may be left when a
+change lands. The command under the list lowers them all, and never raises one.
+
 Add a scenario to `bench/app` rather than a new app, so that all of them
 share one build. `bench/app/README.adoc` lists the scenarios.
 Pure Roc code has its growth checked by a roc-star suite, in

@@ -157,6 +157,7 @@ main! = |raw_args| {
 	var $recorded = []
 	var $writer_ns = 0.U64
 	var $judged = []
+	var $kept = []
 	var $rises = []
 	var $measured = Bool.False
 	var $spent = []
@@ -207,6 +208,7 @@ main! = |raw_args| {
 			$measured = batch.problems.is_empty()
 		}
 		recorded = batch.ran
+		$kept = $kept.concat(batch.kept)
 		# A spec that failed stopped early, so its times say nothing more.
 		finished = recorded.drop_if(|run| batch.problems.any(|problem| problem.contains("${run.example.split_on("/").last() ?? ""}/${run.spec}: ")))
 		judged = judge_times!(chosen.tier, set, finished)?
@@ -226,9 +228,14 @@ main! = |raw_args| {
 		note!("== ${stage}: ${result} in ${Repo.millis(ms)}")
 		$problems = $problems.concat(found.map(|problem| "${stage}: ${problem}"))
 	}
+	lowered = if (chosen.update) CaptureTimes.lower!($kept, $judged)? else []
+	for file in lowered {
+		note!("SAVE ${file}, with lower bounds")
+	}
+	slack = if (chosen.update) [] else CaptureTimes.loose($kept, $judged)
 	if record {
 		note!("Observatory: ${$recorded.len().to_str()} specs, ${($writer_ns // 1_000_000).to_str()} ms of writer work.")
-		CaptureTimes.print!(set, $judged)?
+		CaptureTimes.print!(set, $judged, slack)?
 		misplaced = CaptureRun.inventory!($recorded)?
 		$problems = $problems.concat(misplaced)
 		if $measured {
@@ -256,15 +263,20 @@ main! = |raw_args| {
 	if chosen.tier != Full {
 		note!("\nNot the gate. This run left out:\n  ${Str.join_with(Repo.not_run(chosen.tier, chosen.stages), "\n  ")}\nRun `blueprint run check` for the gate.\n")
 	}
+	loose = match slack.len() {
+		0 => ""
+		1 => ", with 1 loose bound to lower"
+		count => ", with ${count.to_str()} loose bounds to lower"
+	}
 	if $problems.is_empty() {
-		note!("${name}: ${Repo.paint("passed", colour.out)} (${Str.join_with(chosen.stages, ", ")})")
+		note!("${name}: ${Repo.paint("passed", colour.out)} (${Str.join_with(chosen.stages, ", ")})${loose}")
 		Ok({})
 	} else {
 		warn!("\n${Repo.paint("Failed", colour.err)}")
 		for problem in $problems {
 			warn!("  ${problem}")
 		}
-		warn!("${name}: ${Repo.paint("failed", colour.err)} with ${$problems.len().to_str()} problems")
+		warn!("${name}: ${Repo.paint("failed", colour.err)} with ${$problems.len().to_str()} problems${loose}")
 		Err(Exit(1))
 	}
 }
@@ -922,13 +934,14 @@ bench! = |tier, update, colour| {
 	var $problems = []
 	metrics = measuring!()
 	runs = $specs.map(|{ dir, spec }| spec_case(dir, spec, Repo.program_tier(tier, update), if (update) Update else Built, metrics))
-	$problems = SpecCase.run_all!(Jobs.machine!().light, runs, colour)?
+	done = SpecCase.run_all!(Jobs.machine!().light, runs, colour)?
+	$problems = done.problems
 	if tier == Full and !update {
 		$problems = $problems.concat(check_sentry!("bench/app", "app", "sentry/wasteful", Bool.True)?)
 		$problems = $problems.concat(allocation_rates!()?)
 		$problems = $problems.concat(run!("python3", ["tests/tool/host_timings.py", "--bench"])?)
 	}
-	Ok({ problems: $problems, ran: $specs.map(|{ dir, spec }| SpecCase.metadata(root, dir, spec)) })
+	Ok({ problems: $problems, ran: $specs.map(|{ dir, spec }| SpecCase.metadata(root, dir, spec)), kept: done.kept })
 }
 
 ## Eight jobs, each on a worker of its own, at each rate the recorder can
@@ -1074,7 +1087,8 @@ app_specs! = |kind, tier, update, colour| {
 	metrics = measuring!()
 	runs = $cases.map(|{ example, name, .. }| spec_case("${parent}/${example}", name, Repo.program_tier(tier, update), if (update) Update else Built, metrics))
 	$ran = runs.map(|{ dir, spec, .. }| SpecCase.metadata(cwd, dir, spec))
-	$problems = $problems.concat(SpecCase.run_all!(Jobs.machine!().light, runs, colour)?)
+	done = SpecCase.run_all!(Jobs.machine!().light, runs, colour)?
+	$problems = $problems.concat(done.problems)
 	# Roc's run mode, which `roc build` never exercises: a run shim import
 	# the stubs lack fails this link.
 	if kind == Examples and tier == Full and !update and (only.is_empty() or only.contains("counter")) {
@@ -1122,7 +1136,7 @@ app_specs! = |kind, tier, update, colour| {
 		$problems = $problems.concat(checked.problems)
 		$ran = $ran.concat(checked.ran)
 	}
-	Ok({ problems: $problems, ran: $ran })
+	Ok({ problems: $problems, ran: $ran, kept: done.kept })
 }
 
 ## Run the same measured Counter spec as the tool. Its first metric follows
@@ -1755,7 +1769,7 @@ builder_variants! = |update| {
 	if created {
 		Path.delete!(local)?
 	}
-	Ok({ problems: $problems, ran: $ran })
+	Ok({ problems: $problems, ran: $ran, kept: [] })
 }
 
 ## The real program reads a bounded pipe, resolves its fixtures relative to

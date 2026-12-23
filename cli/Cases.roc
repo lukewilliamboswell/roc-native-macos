@@ -101,13 +101,16 @@ Cases := [].{
 		var $failed = []
 		var $reported = 0.U64
 		var $sized = []
+		var $kept = []
+		var $steep = []
 		for path in $cases {
 			spec = path.display()
 			run = { program: executable, dir: root, spec, update, bounds, metrics, failure_shot, args: [], env }
 			first = judged_run!(run, path, observing)?
 			# Only a wait that the recording could not explain runs again, and
 			# only when nothing else failed.
-			{ capture, judged, result: { outcome, reported, shots, stderr } } = if (first.judged.unsure) judged_run!(run, path, observing)? else first
+			{ capture, judged, result: { outcome, reported, held, shots, stderr } } = if (first.judged.unsure) judged_run!(run, path, observing)? else first
+			$kept = $kept.append({ file: SpecFile.source_file(spec), held: first.result.held }).append({ file: SpecFile.source_file(spec), held })
 			measurements = match outcome {
 				Measured(lines) => lines
 				_ => []
@@ -175,7 +178,8 @@ Cases := [].{
 				match runs {
 					[small, medium, large] if ![small, medium, large].any(|run| run.capture.is_empty()) => {
 						file = SpecFile.source_file(small.spec)
-						problems = ObserveRun.growth!(file, { small: small.capture, medium: medium.capture, large: large.capture }) ? |problem| ObserveFailed(problem)
+						{ problems, loose } = ObserveRun.growth!(file, { small: small.capture, medium: medium.capture, large: large.capture }) ? |problem| ObserveFailed(problem)
+						$steep = $steep.concat(loose.map(|limit| "  ${file}: ${limit.text}"))
 						for problem in problems {
 							Stdout.line!("  ${problem}")?
 						}
@@ -198,6 +202,20 @@ Cases := [].{
 			Stdout.line!("Measured ${total.to_str()} specs. Keep the same spec names and directory when rerunning with `--profile speed --metrics` to measure allocation bounds or `--profile speed --update` to lower them.")?
 			return Ok({})
 		}
+		var $loose = []
+		for { file, runs } in SpecRun.by_file($kept) {
+			if !update {
+				$loose = $loose.concat(Spec.loose(runs).map(|bound| "  ${SpecFile.loose_bound(file, bound)}"))
+			} else if SpecRun.lower!(file, runs)? {
+				Stdout.line!("SAVE ${file}")?
+			}
+		}
+		if !$loose.is_empty() {
+			Stdout.line!("Loose bounds, which a count could rise under unnoticed: ${$loose.len().to_str()}\n${Str.join_with($loose, "\n")}\n  To lower them, run `${Command.tool_name} test --profile ${profile_name} --update` with the same spec names and directory.")?
+		}
+		if !$steep.is_empty() {
+			Stdout.line!("Loose limits on growth, for you to lower in the spec: ${$steep.len().to_str()}\n${Str.join_with($steep, "\n")}")?
+		}
 		if !$failed.is_empty() {
 			return Err(CasesFailed({ failed: $failed, total }))
 		}
@@ -208,7 +226,12 @@ Cases := [].{
 		} else {
 			""
 		}
-		Stdout.line!("${summary}${skipped}")
+		slack = match $loose.len() + $steep.len() {
+			0 => ""
+			1 => " 1 bound is loose."
+			count => " ${count.to_str()} bounds are loose."
+		}
+		Stdout.line!("${summary}${slack}${skipped}")
 	}
 }
 
@@ -252,7 +275,7 @@ run_one! = |run, path, observing| {
 	{ source, parsed: loaded } = SpecRun.load!(path.display())?
 	parsed = match loaded {
 		Ok(good) => good
-		Err(problem) => return Ok({ capture: "", result: { outcome: Failed([SpecFile.located(run.spec, problem)]), reported: [], shots: [], stderr: "" } })
+		Err(problem) => return Ok({ capture: "", result: { outcome: Failed([SpecFile.located(run.spec, problem)]), reported: [], held: [], shots: [], stderr: "" } })
 	}
 	relative = SpecRun.spec_output(path)?
 	spec_path = Path.absolute!(path)?

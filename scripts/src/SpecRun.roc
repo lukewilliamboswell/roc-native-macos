@@ -53,8 +53,9 @@ SpecRun := [].{
 		}
 	}
 
-	## The result of the run and the measurements of any bounds it did not judge.
-	Result : { outcome : Outcome, reported : List(Str), shots : List(Shot), stderr : Str }
+	## The result of the run, the measurements of any bounds it did not judge,
+	## and the bounds that it kept when everything held.
+	Result : { outcome : Outcome, reported : List(Str), held : List(Spec.Held), shots : List(Shot), stderr : Str }
 
 	## A saved image and its expected size in backing pixels.
 	Shot : { path : Str, width : U32, height : U32 }
@@ -231,7 +232,7 @@ SpecRun := [].{
 			},
 		)
 		if metrics and output.status == Exited(0) and run.done {
-			return Ok({ outcome: Measured(Spec.measure(parsed, run).map(|{ pos, text }| SpecFile.located(spec, { pos, message: text }))), reported: [], shots, stderr })
+			return Ok({ outcome: Measured(Spec.measure(parsed, run).map(|{ pos, text }| SpecFile.located(spec, { pos, message: text }))), reported: [], held: [], shots, stderr })
 		}
 		(judged, wrote) = if update and output.status == Exited(0) and run.done {
 			rewritten = Spec.update(source, parsed, run, bounds)
@@ -243,13 +244,13 @@ SpecRun := [].{
 						Path.write_utf8!(path, rewritten)?
 						(again, Bool.True)
 					}
-					Err(problem) => return Ok({ outcome: Failed([SpecFile.located(spec, { ..problem, message: "could not record the updated spec because ${problem.message}" })]), reported: [], shots, stderr })
+					Err(problem) => return Ok({ outcome: Failed([SpecFile.located(spec, { ..problem, message: "could not record the updated spec because ${problem.message}" })]), reported: [], held: [], shots, stderr })
 				}
 			}
 		} else {
 			(parsed, Bool.False)
 		}
-		{ problems, reported } = Spec.judge(judged, run, bounds)
+		{ problems, reported, held } = Spec.judge(judged, run, bounds)
 		stopped = match output.status {
 			Exited(0) => []
 			Exited(code) => ["${spec}: the app exited with code ${code.to_str()}"]
@@ -261,7 +262,33 @@ SpecRun := [].{
 		} else {
 			Failed(all.concat(SpecFile.tail(stderr)))
 		}
-		Ok({ outcome, reported: reported.map(|line| SpecFile.located(spec, line)), shots, stderr })
+		Ok({ outcome, reported: reported.map(|line| SpecFile.located(spec, line)), held: if (all.is_empty()) held else [], shots, stderr })
+	}
+
+	## The bounds that the runs of each spec file kept, a list for each run.
+	by_file : List({ file : Str, held : List(Spec.Held) }) -> List({ file : Str, runs : List(List(Spec.Held)) })
+	by_file = |kept|
+		kept.fold([], |files, { file, .. }| if (files.contains(file)) files else files.append(file))
+			.map(|file| { file, runs: kept.keep_if(|run| run.file == file).map(|run| run.held) })
+
+	## Lower each allocation bound of the spec at `path` to the highest that
+	## its runs counted, and say whether that changed it. One size's count
+	## would not hold at the others, so this comes after the last of them.
+	lower! : Str, List(List(Spec.Held)) => Try(Bool, _)
+	lower! = |path, runs| {
+		numbers = Spec.highest(runs).keep_if(|{ most, count, .. }| count < most).map(|{ pos, count, .. }| { pos, to: count.to_str() })
+		SpecRun.rewrite!(path, |source| Spec.rewrite(source, numbers))
+	}
+
+	## Write a spec anew when `change` makes a difference to it.
+	rewrite! : Str, (Str -> Str) => Try(Bool, _)
+	rewrite! = |path, change| {
+		source = Path.read_utf8!(Path.utf8(path))?
+		changed = change(source)
+		if changed != source {
+			Path.write_utf8!(Path.utf8(path), changed)?
+		}
+		Ok(changed != source)
 	}
 
 	## The app starts in its own directory. A launcher such as Roc can
@@ -295,7 +322,7 @@ SpecRun := [].{
 }
 
 refused : Str -> SpecRun.Result
-refused = |problem| { outcome: Failed([problem]), reported: [], shots: [], stderr: "" }
+refused = |problem| { outcome: Failed([problem]), reported: [], held: [], shots: [], stderr: "" }
 
 ## Clear screenshot PNGs, preserving the frames listed by a demo's index.
 ## Leave the observatory database in place and never follow redirected directories.

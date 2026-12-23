@@ -268,6 +268,10 @@ an import fixture. CSV export includes contacts hidden by the search.
 `--profile dev|size|speed`. Run `test --profile speed` to judge
 allocation bounds.
 
+`roc run macos test` lists allocation bounds and limits on growth that are far
+above what it counted, with the number to write. `--update` lowers an
+allocation bound also in a spec that runs at three sizes.
+
 `roc run macos test` takes spec names, `--specs DIR` and `--skip-expects`.
 `test --check` now type-checks the app, runs its `expect`s and checks
 `macos.json` and the icon, on any system.

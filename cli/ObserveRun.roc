@@ -75,9 +75,9 @@ ObserveRun := [].{
 			grown = match sized.find_first(|{ large, .. }| large == capture) {
 				Ok({ file, small, medium, large }) => match ObserveRun.growth!(file, { small, medium, large }) {
 					Ok(found) => { found, unread: [] }
-					Err(problem) => { found: [], unread: [Command.explain_observe(problem)] }
+					Err(problem) => { found: { problems: [], loose: [] }, unread: [Command.explain_observe(problem)] }
 				}
-				Err(_) => { found: [], unread: [] }
+				Err(_) => { found: { problems: [], loose: [] }, unread: [] }
 			}
 			whole = if (grown.unread.is_empty()) alone else { ..alone, problems: alone.problems.concat(grown.unread), unsure: Bool.False }
 			judged = Judge.with_growth(whole, grown.found)
@@ -96,14 +96,15 @@ ObserveRun := [].{
 	}
 
 	## Judge a spec's recordings at its three sizes.
-	growth! : Str, { small : Str, medium : Str, large : Str } => Try(List(Str), Observe.Error)
+	growth! : Str, { small : Str, medium : Str, large : Str } => Try({ problems : List(Str), loose : List(SpecFile.LooseLimit) }, Observe.Error)
 	growth! = |spec, { small, medium, large }| {
 		reading = Growth({ medium, large })
 		write_queries!([])?
 		verify_capture!(small, reading)?
 		args = ["-batch", "-bail", "-readonly", "-noheader", "-tabs"].concat(Observe.setup_args(reading)).concat([Observe.file_arg(small), ".read ${Observe.queries_dir}/growth.sql"])
 		output = run_sqlite!(Cmd.new("sqlite3").args(args.map(OsStr.from_str)), "growth")?
-		Ok(Str.from_utf8_lossy(output.stdout_bytes).split_on("\n").drop_if(Str.is_empty).keep_oks(|row| SpecFile.growth_problem(spec, row)))
+		rows = Str.from_utf8_lossy(output.stdout_bytes).split_on("\n").drop_if(Str.is_empty)
+		Ok({ problems: rows.keep_oks(|row| SpecFile.growth_problem(spec, row)), loose: rows.keep_oks(SpecFile.loose_limit) })
 	}
 }
 

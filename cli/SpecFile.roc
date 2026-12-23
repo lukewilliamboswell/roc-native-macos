@@ -44,15 +44,29 @@ SpecFile := [].{
 			Err(Whole) => Spec.parse(source)
 		}
 
+	## A limit on growth far above what was recorded, and what to write.
+	LooseLimit : { place : Str, measure : Str, to : Str, text : Str }
+
+	loose_limit : Str -> Try(LooseLimit, [Fine])
+	loose_limit = |row|
+		match row.split_on("\t") {
+			[_, _, "loose", step, _, _, _, count, _, _, _, growth, ceiling, to] => Ok({ place: "growth ${step}", measure: count, to, text: "the limit of ${count} at growth step ${step} is ${ceiling}, and it grew by ${growth}, so write ${to}" })
+			_ => Err(Fine)
+		}
+
+	## An allocation bound far above what was counted, and what to write.
+	loose_bound : Str, Spec.Held -> Str
+	loose_bound = |spec, { pos, name, most, count }| SpecFile.located(spec, { pos, message: "the bound of ${name} is ${most.to_str()}, and the most counted was ${count.to_str()}, so write ${count.to_str()}" })
+
 	## What a tab-separated row of `growth.sql` found wrong with a sized spec.
 	growth_problem : Str, Str -> Try(Str, [Fine])
 	growth_problem = |spec, row|
 		match row.split_on("\t") {
-			[_, _, "ok", ..] | [_, _, "accepted", ..] => Err(Fine)
+			[_, _, "ok", ..] | [_, _, "accepted", ..] | [_, _, "loose", ..] => Err(Fine)
 			[_, _, "no work", step, line, action, ..] => Ok("${spec}:${line}: ${action} did nothing at one of its sizes, so its cost says nothing (growth step ${step})")
 			[_, _, "unneeded", step, line, _, _, count, ..] => Ok("${spec}:${line}: ${count} no longer grows at growth step ${step}, so remove its limit")
 			[_, evidence, "not comparable", step, _, action, ..] => Ok("${spec}: its three recordings are not complete runs of the same steps at three sizes, at growth step ${step} (${action}; ${evidence})")
-			[_, _, _, step, line, action, declared, count, small, medium, large, growth] => Ok("${spec}:${line}: ${action} should be ${declared}, but ${count} went ${small}, ${medium}, ${large} (growth ${growth}, growth step ${step})")
+			[_, _, _, step, line, action, declared, count, small, medium, large, growth, ..] => Ok("${spec}:${line}: ${action} should be ${declared}, but ${count} went ${small}, ${medium}, ${large} (growth ${growth}, growth step ${step})")
 			_ => Ok("${spec}: unexpected growth row ${Str.inspect(row)}")
 		}
 
@@ -93,7 +107,14 @@ expect sized("tests/specs/list@1000.scm") == Ok({ path: "tests/specs/list.scm", 
 expect ["tests/specs/list.scm", "a@b/list.scm", "list@.scm"].all(|run| SpecFile.source_file(run) == run)
 
 expect SpecFile.growth_problem("list.scm", "complete\tevery family is complete\tok\t1\t9\t(click)\tconstant\tattr-apply\t1\t1\t2\t0.0") == Err(Fine)
-expect SpecFile.growth_problem("list.scm", "complete\tevery family is complete\tgrows\t2\t9\t(click)\tconstant\tattr-apply\t10\t40\t160\t1.0") == Ok("list.scm:9: (click) should be constant, but attr-apply went 10, 40, 160 (growth 1.0, growth step 2)")
+expect SpecFile.growth_problem("list.scm", "complete\tevery family is complete\tgrows\t2\t9\t(click)\tconstant\tattr-apply\t10\t40\t160\t1.0\t\t") == Ok("list.scm:9: (click) should be constant, but attr-apply went 10, 40, 160 (growth 1.0, growth step 2)")
+expect {
+	row = |verdict| "complete\tevery family is complete\t${verdict}\t2\t9\t(click)\tconstant\tattr-apply\t10\t40\t160\t1.0\t1.7\t1.1"
+	SpecFile.growth_problem("list.scm", row("loose")) == Err(Fine)
+		and SpecFile.loose_limit(row("accepted")) == Err(Fine)
+		and SpecFile.loose_limit(row("loose")) == Ok({ place: "growth 2", measure: "attr-apply", to: "1.1", text: "the limit of attr-apply at growth step 2 is 1.7, and it grew by 1.0, so write 1.1" })
+}
+expect SpecFile.loose_bound("a.scm", { pos: { line: 3, column: 40 }, name: "allocations", most: 90, count: 50 }) == "a.scm:3:40: the bound of allocations is 90, and the most counted was 50, so write 50"
 
 compare : Str, Str -> [Before, Same, After]
 compare = |a, b| compare_bytes(a.to_utf8(), b.to_utf8())

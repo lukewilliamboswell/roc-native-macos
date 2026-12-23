@@ -9,10 +9,10 @@ import TestCost
 ## own temporary directory and cannot supply recordings to a later check.
 CaptureRun := [].{
 
-	Stage : { problems : List(Str), ran : List(SpecCase.Recording) }
+	Stage : { problems : List(Str), ran : List(SpecCase.Recording), kept : List(SpecCase.Kept) }
 
 	none : List(Str) -> Stage
-	none = |problems| { problems, ran: [] }
+	none = |problems| { problems, ran: [], kept: [] }
 
 	## Every run starts with an empty directory.
 	prepare! : () => Try({}, _)

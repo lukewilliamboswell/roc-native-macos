@@ -1,3 +1,5 @@
+import SpecFile
+
 ## What checks.sql and findings.sql say about a recording, and what fails for
 ## it. A spec that `test` ran and one that the check gate ran are both judged
 ## here, by the same rules.
@@ -49,16 +51,15 @@ Judge := [].{
 		{ findings: $found, problems: broken.concat(failing.map(|item| item.text)), unsure: broken.is_empty() and !failing.is_empty() and failing.all(|item| item.verdict == "unsure") }
 	}
 
-	## What grew too fast over a spec's three sizes fails the largest. It is a
-	## finding, because its recording is sound.
-	with_growth : Judgement, List(Str) -> Judgement
-	with_growth = |alone, grown|
-		if grown.is_empty() {
-			alone
-		} else {
-			rows = grown.map(|text| { verdict: "fails", kind: "growth", place: "", turn_id: "", measured: "", times: "", text })
-			{ findings: alone.findings.concat(rows), problems: alone.problems.concat(grown), unsure: Bool.False }
-		}
+	## What a spec's three sizes say together is about the largest. What grew
+	## too fast fails it, and is a finding because its recording is sound. A
+	## loose limit is only a finding, whose `times` is the ceiling to write.
+	with_growth : Judgement, { problems : List(Str), loose : List(SpecFile.LooseLimit) } -> Judgement
+	with_growth = |alone, { problems, loose }| {
+		grown = problems.map(|text| { verdict: "fails", kind: "growth", place: "", turn_id: "", measured: "", times: "", text })
+		findings = alone.findings.concat(grown).concat(loose.map(|{ place, measure, to, text }| { verdict: "loose", kind: "growth", place, turn_id: "", measured: measure, times: to, text }))
+		{ findings, problems: alone.problems.concat(problems), unsure: alone.unsure and problems.is_empty() }
+	}
 
 	fails : Finding, Bool -> Bool
 	fails = |{ verdict, .. }, shared| verdict == "fails" or verdict == "unsure" or (verdict == "over" and !shared)
@@ -130,6 +131,9 @@ expect {
 }
 expect {
 	alone = { findings: [], problems: [], unsure: Bool.True }
-	Judge.with_growth(alone, []) == alone
-		and Judge.lines("c.db", Judge.with_growth(alone, ["It grew."])) == ["c.db\tfinding\tfails\tgrowth\t\t\t\t\tIt grew.", "c.db\tproblem\tIt grew.", "c.db\tjudged\tfailed"]
+	limit = { place: "growth 2", measure: "attr-apply", to: "1.1", text: "It is loose." }
+	loose = Judge.with_growth(alone, { problems: [], loose: [limit] })
+	Judge.with_growth(alone, { problems: [], loose: [] }) == alone
+		and Judge.lines("c.db", Judge.with_growth(alone, { problems: ["It grew."], loose: [] })) == ["c.db\tfinding\tfails\tgrowth\t\t\t\t\tIt grew.", "c.db\tproblem\tIt grew.", "c.db\tjudged\tfailed"]
+		and Judge.lines("c.db", { ..loose, unsure: Bool.False }) == ["c.db\tfinding\tloose\tgrowth\tgrowth 2\t\tattr-apply\t1.1\tIt is loose.", "c.db\tjudged\tpassed"]
 }

@@ -1484,6 +1484,11 @@ sql_growth =
 	\\-- The other verdicts are:
 	\\--
 	\\--   accepted        one of those two, within the ceiling of a limit
+	\\--   loose           the same, but the ceiling is more than 0.2 above the
+	\\--                   growth, so that the count could grow faster unnoticed.
+	\\--                   lower_to is the ceiling to write. It leaves 0.05 or
+	\\--                   more, because three recordings cannot tell whether
+	\\--                   the next ones count the same
 	\\--   unneeded        a limit for a count that no longer grows
 	\\--   no work         a step that did nothing at some size, so its cost says
 	\\--                   nothing
@@ -1641,12 +1646,13 @@ sql_growth =
 	\\                ELSE added > 1.15 END
 	\\    FROM levels
 	\\),
-	\\report (step, line, action, declared, name, small, medium, large, growth, verdict) AS (
+	\\report (step, line, action, declared, name, small, medium, large, growth, ceiling, verdict) AS (
 	\\    SELECT p.step, p.line, p.action, substr(p.declared, 16, length(p.declared) - 16),
-	\\           s.name, s.small, s.medium, s.large, round(g.growth, 2),
+	\\           s.name, s.small, s.medium, s.large, round(g.growth, 2), m.most,
 	\\           CASE
 	\\               WHEN NOT p.matched THEN 'not comparable'
 	\\               WHEN p.step IN (SELECT step FROM idle) THEN 'no work'
+	\\               WHEN g.over AND round(m.most - round(g.growth, 2), 2) > 0.2 THEN 'loose'
 	\\               WHEN g.over AND round(g.growth, 2) <= m.most THEN 'accepted'
 	\\               WHEN g.over AND p.declared LIKE '(expect-growth constant%' THEN 'grows'
 	\\               WHEN g.over THEN 'superlinear'
@@ -1658,20 +1664,21 @@ sql_growth =
 	\\    LEFT JOIN limits AS m ON m.step = g.step AND m.name = g.name
 	\\    UNION ALL
 	\\    SELECT m.step, COALESCE(p.line, 0), COALESCE(p.action, 'no such growth step'), COALESCE(substr(p.declared, 16, length(p.declared) - 16), ''),
-	\\           m.name, NULL, NULL, NULL, NULL, 'unneeded'
+	\\           m.name, NULL, NULL, NULL, NULL, m.most, 'unneeded'
 	\\    FROM limits AS m LEFT JOIN plan AS p ON p.step = m.step
 	\\    WHERE COALESCE(p.matched, 1) AND m.step NOT IN (SELECT step FROM idle)
 	\\      AND NOT EXISTS (SELECT 1 FROM grown AS g WHERE g.step = m.step AND g.name = m.name AND g.over)
 	\\    UNION ALL
-	\\    SELECT 0, 0, 'no expect-growth step was recorded', '', NULL, NULL, NULL, NULL, NULL, 'not comparable'
+	\\    SELECT 0, 0, 'no expect-growth step was recorded', '', NULL, NULL, NULL, NULL, NULL, NULL, 'not comparable'
 	\\    WHERE NOT EXISTS (SELECT 1 FROM steps)
 	\\)
 	\\SELECT e.evidence_status, e.evidence_reason, r.verdict, r.step, r.line,
 	\\       replace(replace(r.action, char(10), ' '), char(9), ' ') AS action,
-	\\       r.declared, r.name AS count, r.small, r.medium, r.large, r.growth
+	\\       r.declared, r.name AS count, r.small, r.medium, r.large, r.growth,
+	\\       r.ceiling, CASE r.verdict WHEN 'loose' THEN ((CAST(round(r.growth * 100) AS INTEGER) + 4) / 10 + 1) / 10.0 END AS lower_to
 	\\FROM evidence AS e
 	\\LEFT JOIN report AS r ON 1
-	\\ORDER BY r.verdict IN ('ok', 'accepted'), r.verdict = 'ok', r.step, r.growth DESC;
+	\\ORDER BY r.verdict IN ('ok', 'accepted', 'loose'), r.verdict = 'ok', r.step, r.growth DESC;
 	\\
 
 sql_health =

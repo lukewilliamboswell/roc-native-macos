@@ -173,7 +173,8 @@ tests/specs/increment.scm:11:5: at window/vstack#1/vstack#1/hstack#3/button#2: e
 matches with what the app shows now, a node a line from where the tree
 starts. A tree that matches stays as you wrote it, with its `_`. Write
 `(expect-dump _)` for it to fill in, and review the change before you commit
-it. With `--profile speed`, `--update` can also lower allocation bounds.
+it. `--update` also lowers allocation bounds: those given with `:dev` in a dev
+build, and the others with `--profile speed`.
 
 A progress control's tree includes its label followed by its state, as in
 `(progress "Render progress" 3/8)` and `(spinner "Request" busy)`.
@@ -750,8 +751,9 @@ is full. When bytes read as growth, record larger sizes too. If each added item
 costs the same there, start with a size that fills the room. The runs
 are named `contacts@100`, `contacts@400` and `contacts@1600`, so do not end a
 spec's own filename with `@` and a number. A step gives that many files with
-`:times size`. `--update` leaves these specs as
-they are, because a count from one size would not hold at another.
+`:times size`. `--update` leaves the trees of these specs as
+they are, because a tree from one size would not hold at another. It lowers an
+allocation bound to the highest count of the three.
 
 A spec with `sizes` has at least one `expect-growth`, and the other way round.
 Either alone is refused.
@@ -843,6 +845,11 @@ profile judges the other expectations, including work counters and
   allocation bounds alongside the current dumps. Review the diff
   before committing it. A run that exceeds a bound fails and reports
   what it measured.
+. *Tighten a loose bound.* A bound far above the count hides an increase. `test`
+  lists each one that is more than a tenth, and more than 10, above the count,
+  with the number to write and the command that writes them all. In a spec with
+  xref:specs.adoc#growth[sizes] the highest count decides. A loose bound never
+  fails a run.
 
 The Roc compiler and profile affect these counts. Measure again when
 changing the compiler and record the bounds with the profile that ships.
@@ -936,7 +943,9 @@ freeze, each needs its own. A limit on growth takes a counter that `expect-work`
 `job-allocated-bytes`. A freeze over its ceiling
 still has the verdict `fails`, and so does a count that grows faster than its
 ceiling. A limit that nothing needs any more is `unneeded`, so remove it: the
-spec fails when its count no longer grows. A limit whose turn never ran fails
+spec fails when its count no longer grows. A limit on growth is `loose` when its
+ceiling is more than 0.2 above the growth. `test --observe` lists it with the
+ceiling to write. That is advice and fails nothing. A limit whose turn never ran fails
 the spec too. In a spec that runs at three sizes, only the recording of the
 largest has the limits, so the same freeze at a smaller size still fails.
 

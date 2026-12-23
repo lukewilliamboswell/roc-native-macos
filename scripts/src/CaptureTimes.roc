@@ -6,6 +6,7 @@ import cli.Stdout
 import Spec
 import SpecCase
 import SpecFile
+import SpecRun
 
 ## What the tool's judge says about each recording, and rises.sql against a
 ## recording of an earlier commit. This adds up their verdicts and prints them.
@@ -59,6 +60,42 @@ CaptureTimes := [].{
 	## The counts of work that rose.
 	work : Judged -> List(Str)
 	work = |judged| CaptureTimes.rises(judged).keep_if(|rise| rise.verdict == "fails" and rise.change == "more work").map(|rise| rise.text)
+
+	## The bounds and the limits on growth that a count could rise under
+	## unnoticed, each with its spec's file, and the ceiling to write for a limit.
+	loose : List(SpecCase.Kept), List(Judged) -> List({ file : Str, text : Str })
+	loose = |kept, judged|
+		SpecRun.by_file(kept).map(|{ file, runs }| Spec.loose(runs).map(|bound| { file, text: SpecFile.loose_bound(file, bound) })).join()
+			.concat(judged.map(|item| CaptureTimes.loose_limits(item).map(|finding| { file: CaptureTimes.source_path(item.run), text: "${CaptureTimes.source_path(item.run)}: ${finding.text}" })).join())
+
+	loose_limits : Judged -> List(Finding)
+	loose_limits = |{ findings, .. }| findings.keep_if(|finding| finding.verdict == "loose")
+
+	## Lower what these runs left room for, and give the files that changed.
+	lower! : List(SpecCase.Kept), List(Judged) => Try(List(Str), _)
+	lower! = |kept, judged| {
+		var $files = []
+		for { file, runs } in SpecRun.by_file(kept) {
+			if SpecRun.lower!(file, runs)? {
+				$files = $files.append(file)
+			}
+		}
+		for item in judged {
+			limits = CaptureTimes.loose_limits(item).map(|{ place, measured, times: to, .. }| { place, measure: measured, to })
+			file = CaptureTimes.source_path(item.run)
+			if !limits.is_empty() and SpecRun.rewrite!(file, |source| Spec.rewrite_limits(source, limits))? {
+				$files = $files.append(file)
+			}
+		}
+		Ok($files)
+	}
+
+	## The list of loose bounds, which ends with the command that lowers them.
+	loose_text : List({ file : Str, text : Str }) -> Str
+	loose_text = |bounds| {
+		stages = [("examples", "examples/"), ("fixtures", "tests/apps/"), ("bench", "bench/")].keep_if(|(_, parent)| bounds.any(|{ file, .. }| file.starts_with(parent))).map(|(stage, _)| stage)
+		"Loose bounds, which a count could rise under unnoticed: ${bounds.len().to_str()}\n${Str.join_with(bounds.map(|{ text, .. }| "  ${text}"), "\n")}\n  To lower them, run `blueprint run check -- ${Str.join_with(stages, " ")} --update`."
+	}
 
 	furthest : Judged -> F64
 	furthest = |item| item.findings.map(|finding| F64.from_str(finding.times) ?? 0).max() ?? 0
@@ -235,8 +272,8 @@ CaptureTimes := [].{
 	counted = |texts| texts.fold([], |seen, text| if (seen.contains(text)) seen else seen.append(text))
 		.map(|text| "  ${texts.count_if(|other| other == text).to_str()} specs: ${text}")
 
-	print! : Kept, List(Judged) => Try({}, _)
-	print! = |set, judged| {
+	print! : Kept, List(Judged), List({ file : Str, text : Str }) => Try({}, _)
+	print! = |set, judged, slack| {
 		more = |rows| if (rows.is_empty()) "" else " and ${rows.len().to_str()} more"
 		named = |choose| judged.map(|item| choose(item).map(|text| "  ${CaptureTimes.shown(item.run)}${text}")).join()
 		fresh = named(|item| if (item.earlier == New) [""] else [])
@@ -295,6 +332,9 @@ CaptureTimes := [].{
 			if !lines.is_empty() {
 				Stdout.line!("${title}: ${lines.len().to_str()}\n${Str.join_with(lines, "\n")}")?
 			}
+		}
+		if !slack.is_empty() {
+			Stdout.line!(CaptureTimes.loose_text(slack))?
 		}
 		Ok({})
 	}
@@ -461,4 +501,16 @@ expect {
 	spec = |rules, ms| "; why\n(test \"a\" ${rules}\n  ; note\n  (steps (wait ${ms})))\n"
 	limits = "(limits (event 1 :whole-turn 20 :fix \"a.md\"))"
 	CaptureTimes.same_steps(spec("", "1"), spec(limits, "1")) and !CaptureTimes.same_steps(spec("", "1"), spec("", "2"))
+}
+
+## A bound is loose over all the runs of its spec, and a limit on growth in the
+## largest. The command names the stages that ran them.
+expect {
+	at = |line, most, count| { pos: { line, column: 3 }, name: "allocations", most, count }
+	run = { example: "bench/app", spec: "tests/specs/list@64.scm", capture_path: "a.db" }
+	limit = { verdict: "loose", kind: "growth", place: "growth 2", turn_id: "", measured: "attr-apply", times: "1.1", text: "It is loose." }
+	judged = { run, findings: [limit, { ..limit, verdict: "accepted" }], problems: [], unsure: Bool.False, earlier: NothingKept, broken: [], first: [] }
+	found = CaptureTimes.loose([{ file: "examples/a/b.scm", held: [at(1, 90, 80), at(2, 90, 10)] }, { file: "examples/a/b.scm", held: [at(1, 90, 10), at(2, 90, 20)] }], [judged])
+	found.map(|{ file, .. }| file) == ["examples/a/b.scm", "bench/app/tests/specs/list.scm"]
+		and CaptureTimes.loose_text(found) == "Loose bounds, which a count could rise under unnoticed: 2\n  examples/a/b.scm:2:3: the bound of allocations is 90, and the most counted was 20, so write 20\n  bench/app/tests/specs/list.scm: It is loose.\n  To lower them, run `blueprint run check -- examples bench --update`."
 }
