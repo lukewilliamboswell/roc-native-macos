@@ -246,22 +246,22 @@ final class WorkerThread: @unchecked Sendable {
 
     /// The job is about to let its thread go. One that only yields stays ready
     /// to run, so it keeps its place in the pool.
-    func parked(yields: Bool) {
+    func parked(_ kind: UInt32) {
         timing?.wait()
         // Another producer may need the chunk before this job runs again.
         context.flushAllocationDetail()
-        if !yields { note(parked: true) }
+        if kind != ZL_PARK_YIELD { note(parked: true, looks: kind == ZL_PARK_LOOK) }
     }
 
     /// The job runs again, on this thread.
-    func resumed(yields: Bool) {
+    func resumed(_ kind: UInt32) {
         noteThread()
         timing?.run(on: thread)
-        if !yields { note(parked: false) }
+        if kind != ZL_PARK_YIELD { note(parked: false, looks: kind == ZL_PARK_LOOK) }
     }
 
-    private func note(parked: Bool) {
-        if waits.note(context.pointee.job, on: seq, parked: parked) { reply(self, .waits) }
+    private func note(parked: Bool, looks: Bool) {
+        if waits.note(context.pointee.job, on: seq, parked: parked, looks: looks) { reply(self, .waits) }
     }
 
     /// The thread in the recording. It changes when the job wakes.

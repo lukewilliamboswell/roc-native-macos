@@ -24,6 +24,11 @@ main =
 			prepared.registration([ask_prepared.registration()]),
 			hold.registration(),
 			look.registration(),
+			held.registration(),
+			copied.registration(),
+			read_while_written.registration(),
+			transactions.registration(),
+			filled.registration(),
 		])
 
 Problem : [Open(Sqlite.OpenError), Query(Sqlite.QueryError)]
@@ -154,6 +159,155 @@ hold = Worker.task({
 	},
 })
 
+## Hold the database in a transaction for an hour.
+held : Worker.Task({}, List(Str), Problem)
+held = Worker.task({
+	name: "roc-native-macos.fixture/sqlite/held",
+	run!: |_| {
+		db = Sqlite.open_app_db!({ name: "visits" }) ? |problem| Open(problem)
+		db.transaction!(
+			|open| {
+				create_schema!(open) ? |problem| Query(problem)
+				_ = open.execute!({ sql: "INSERT INTO visits (note) VALUES ('Never kept')" }) ? |problem| Query(problem)
+				_ = System.sleep!(3_600_000)
+				Ok([])
+			},
+		).map_err(
+			|problem| match problem {
+				Db(error) => Query(error)
+				User(error) => error
+			},
+		)
+	},
+})
+
+## With a transaction and a stream open, take this many MiB, and then an hour.
+filled : Worker.Task(U64, List(Str), Problem)
+filled = Worker.task({
+	name: "roc-native-macos.fixture/sqlite/filled",
+	memory_limit: Mib(8),
+	run!: |mib| {
+		db = Sqlite.open_app_db!({ name: "visits" }) ? |problem| Open(problem)
+		create_schema!(db) ? |problem| Query(problem)
+		db.transaction!(
+			|open| {
+				_ = open.execute!({ sql: "INSERT INTO visits (note) VALUES ('Never kept')" }) ? |problem| Query(problem)
+				numbers = open.rows({ sql: "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 600) SELECT i FROM n" })
+				var $read = 0.U64
+				for! _ in numbers {
+					if $read == 0 {
+						bytes = List.repeat(1.U8, mib * 1_048_576)
+						_ = System.sleep!(3_600_000)
+						$read = bytes.len()
+					}
+				}
+				Ok([$read.to_str()])
+			},
+		).map_err(
+			|problem| match problem {
+				Db(error) => Query(error)
+				User(error) => error
+			},
+		)
+	},
+})
+
+## Read one table to its end and write each row to another one.
+copied : Worker.Task({}, List(Str), Problem)
+copied = Worker.task({
+	name: "roc-native-macos.fixture/sqlite/copied",
+	run!: |_| {
+		db = Sqlite.open_app_db!({ name: "copies" }) ? |problem| Open(problem)
+		_ = db.execute!({ sql: "CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT)" }) ? |problem| Query(problem)
+		_ = db.execute!({ sql: "CREATE TABLE copies (id INTEGER PRIMARY KEY, name TEXT)" }) ? |problem| Query(problem)
+		people = (1.U64).to(1000).map(|n| [Int(n.to_i64_wrap()), Text("Person ${n.to_str()}")])
+		added = db.execute_each!({ sql: "INSERT INTO people VALUES (?1, ?2)", rows: people }) ? |problem| Query(problem)
+		var $read = 0.U64
+		for! item in db.rows({ sql: "SELECT id, name FROM people ORDER BY id" }) {
+			row = item ? |problem| Query(problem)
+			$read = $read + 1
+			# The first write keeps the rest of the rows, and this one is in another table.
+			if $read % 500 == 0 {
+				_ = db.execute!({ sql: "INSERT INTO copies VALUES (?1, ?2)", params: row }) ? |problem| Query(problem)
+			}
+		}
+		found = db.query!({ sql: "SELECT * FROM copies" }) ? |problem| Query(problem)
+		Ok(["${added.rows_affected.to_str()} added, ${$read.to_str()} read", Str.inspect(found.rows)])
+	},
+})
+
+## Streams that meet a write, another stream, a close and their own limit.
+read_while_written : Worker.Task({}, List(Str), Problem)
+read_while_written = Worker.task({
+	name: "roc-native-macos.fixture/sqlite/read-while-written",
+	run!: |_| {
+		db = Sqlite.open_memory!() ? |problem| Open(problem)
+		_ = db.execute!({ sql: "CREATE TABLE n (i INTEGER PRIMARY KEY)" }) ? |problem| Query(problem)
+		_ = db.execute_each!({ sql: "INSERT INTO n VALUES (?1)", rows: (1.U64).to(600).map(|i| [Int(i.to_i64_wrap())]) }) ? |problem| Query(problem)
+		all = db.rows({ sql: "SELECT i FROM n ORDER BY i" })
+
+		var $kept = 0.U64
+		for! item in all {
+			_ = item ? |problem| Query(problem)
+			if $kept == 0 {
+				_ = db.execute!({ sql: "DELETE FROM n WHERE i > 300" }) ? |problem| Query(problem)
+			}
+			$kept = $kept + 1
+		}
+
+		# Each reads the statement again.
+		var $pairs = 0.U64
+		for! _ in all {
+			for! _ in all.take_first(2) {
+				$pairs = $pairs + 1
+			}
+		}
+
+		var $open = []
+		var $most = "no limit"
+		while $most == "no limit" {
+			match Stream.next!(all) {
+				One({ item: Ok(_), rest }) => {
+					$open = $open.append(rest)
+				}
+				One({ item: Err(problem), .. }) => {
+					$most = Str.inspect(problem)
+				}
+				_ => {
+					$most = "no row"
+				}
+			}
+		}
+
+		_ = db.close!()
+		last = $open.last() ? |_| Query(Closed)
+		end = last.fold!(Str.inspect("no item"), |_, item| Str.inspect(item.map_ok(|_| {})))
+		Ok(["${$kept.to_str()} rows beside a write", "${$pairs.to_str()} rows of inner streams", "${$open.len().to_str()} open: ${$most}", "After the close: ${end}"])
+	},
+})
+
+## What a transaction keeps.
+transactions : Worker.Task({}, List(Str), Problem)
+transactions = Worker.task({
+	name: "roc-native-macos.fixture/sqlite/transactions",
+	run!: |_| {
+		db = Sqlite.open_memory!() ? |problem| Open(problem)
+		_ = db.execute!({ sql: "CREATE TABLE n (i INTEGER PRIMARY KEY)" }) ? |problem| Query(problem)
+		add! = |open, i| open.execute!({ sql: "INSERT INTO n VALUES (?1)", params: [Int(i)] })
+		kept = db.transaction!(|open| add!(open, 1))
+		left = db.transaction!(
+			|open| {
+				_ = add!(open, 2)?
+				add!(open, 1)
+			},
+		)
+		nested = db.transaction!(|open| Ok(open.transaction!(|_| Ok({})).map_err(|_| "Refused")))
+		half = db.execute_each!({ sql: "INSERT INTO n VALUES (?1)", rows: [3, 4, 1].iter().map(|i| [Int(i)]) })
+		found = db.query!({ sql: "SELECT i FROM n" }) ? |problem| Query(problem)
+		Ok([Str.inspect(kept.map_ok(|_| {})), Str.inspect(left.map_ok(|_| {})), Str.inspect(nested), Str.inspect(half.map_ok(|_| {})), Str.inspect(found.rows)])
+	},
+})
+
 ## Wait until the database has a note.
 look : Worker.Task({}, {}, Problem)
 look = Worker.task({
@@ -186,12 +340,12 @@ ask_prepared = prepared.task({ name: "roc-native-macos.fixture/sqlite/prepared/a
 
 # ------------------------------------------------------------------ the page
 
-Scene : [Nothing, Visiting, Reading(Engine.File), Cells, Refusals, Limits, Endless, Preparing]
+Scene : [Nothing, Visiting, Reading(Engine.File), Cells, Refusals, Limits, Endless, Preparing, Copying, Streaming, Transacting, Filling(U64)]
 
 ## A job that writes beside one that keeps the database busy. The first look
 ## finds the busy one, the second answers while the other waits, and then the
 ## busy one is stopped.
-Beside : [Nobody, FirstLook, SecondLook]
+Beside : [Nobody, FirstLook, SecondLook, Transaction]
 
 store = Engine.store(
 	Databases,
@@ -223,7 +377,7 @@ view = ||
 			Ui.button("Limits", { on_press: ask_for(Limits) }),
 			Ui.button("In a preparation", { on_press: ask_for(Preparing) }),
 			Ui.button("Endless query", { on_press: ask_for(Endless) }),
-			Ui.button("Cancel", { on_press: ask_for(Nothing) }),
+			Ui.button("Cancel", { on_press: Engine.handle(|_| asking(Nothing).append(cells.beside.set(Nobody))) }),
 			Ui.file_button(
 				"Open a database",
 				{
@@ -235,11 +389,17 @@ view = ||
 					),
 				},
 			),
+			Ui.button("Copy", { on_press: ask_for(Copying) }),
+			Ui.button("Streams", { on_press: ask_for(Streaming) }),
+			Ui.button("Transactions", { on_press: ask_for(Transacting) }),
+			Ui.button("Fill 1 MiB", { on_press: ask_for(Filling(1)) }),
+			Ui.button("Fill 16 MiB", { on_press: ask_for(Filling(16)) }),
+			Ui.button("Hold a transaction", { on_press: Engine.handle(|_| [cells.beside.set(Transaction)]) }),
 			Ui.button("Write beside a writer", { on_press: Engine.handle(|_| [cells.beside.set(FirstLook)]) }),
 			Ui.text(cells.told.signal().map(|lines| Str.join_with(lines, "\n")), { overflow: Wrap }),
 			Engine.watch_latest(cells.scene.signal().map2(cells.asked.signal(), |scene, asked| { scene, asked }), |{ scene, .. }| plan(scene), Engine.react(answered)),
-			Engine.watch_latest(cells.beside.signal().map(|beside| beside != Nobody), |holds| if (holds) [hold.ask({})] else [], Engine.react(answered)),
-			Engine.watch_latest(cells.beside.signal(), |beside| if (beside == Nobody) [] else [look.ask({}).map_ok(|_| beside)], Engine.react(looked)),
+			Engine.watch_latest(cells.beside.signal().map(holder), |holds| holding(holds), Engine.react(answered)),
+			Engine.watch_latest(cells.beside.signal(), |beside| if (beside == Nobody or beside == Transaction) [] else [look.ask({}).map_ok(|_| beside)], Engine.react(looked)),
 		],
 	)
 
@@ -256,6 +416,10 @@ plan = |scene| match scene {
 	Refusals => [refusals.ask({})]
 	Limits => [limits.ask({})]
 	Endless => [endless.ask({})]
+	Copying => [copied.ask({})]
+	Streaming => [read_while_written.ask({})]
+	Transacting => [transactions.ask({})]
+	Filling(mib) => [filled.ask(mib)]
 	Preparing => [ask_prepared.ask({ init: {}, input: {} })]
 }
 
@@ -264,10 +428,25 @@ answered = |_, result| [
 	cells.told.set(
 		match result {
 			Ok(lines) => lines
+			Err(Failed(Query(StillBusy({ waited_ms })))) => ["Busy for ${(waited_ms // 1000).to_str()} seconds"]
 			Err(problem) => [Str.inspect(problem)]
 		},
 	),
 ]
+
+holder : Beside -> [None, Writer, Sleeper]
+holder = |beside| match beside {
+	Nobody => None
+	Transaction => Sleeper
+	_ => Writer
+}
+
+holding : [None, Writer, Sleeper] -> List(Engine.Ask(List(Str), Worker.Error(Problem)))
+holding = |holds| match holds {
+	None => []
+	Writer => [hold.ask({})]
+	Sleeper => [held.ask({})]
+}
 
 looked : _, Try(Beside, Worker.Error(Problem)) -> List(Engine.Write(_))
 looked = |_, result| match result {

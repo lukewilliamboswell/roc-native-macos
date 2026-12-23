@@ -2,7 +2,7 @@
 ; job past its timeout is stopped and answered Timeout.
 (test "policies"
   (setup
-    (worker-pool 2))
+    (worker-pool 2) (live-effects time))
   (expect-jobs :cancelled 1 :timeout 1)
   (steps
     (choose "Lab")

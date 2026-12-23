@@ -13,6 +13,8 @@ enum WorkerWaitTests {
         Case("WorkerWaitTests.manyWaitOnFewThreads", manyWaitOnFewThreads),
         Case("WorkerWaitTests.shortWaitsShareMessages", shortWaitsShareMessages),
         Case("WorkerWaitTests.answerBringsItsWaits", answerBringsItsWaits),
+        Case("WorkerWaitTests.aHeldClockAloneEndsWaits", aHeldClockAloneEndsWaits),
+        Case("WorkerWaitTests.aLookGoesOnWhileTheClockIsHeld", aLookGoesOnWhileTheClockIsHeld),
         Case("WorkerWaitTests.stopEndsEndlessJobs", sanitizerSkip: .signalHandlerLongJump, stopEndsEndlessJobs),
         Case("WorkerWaitTests.stopEndsEachWait", stopEndsEachWait),
         Case("WorkerWaitTests.onlyTheJobOfATaskWaits", onlyTheJobOfATaskWaits),
@@ -144,6 +146,49 @@ enum WorkerWaitTests {
                 try wait("A job did not answer: \(service.jobSummary)") { ServiceTableTests.received.count == 2 }
                 try check(service.work.schedule.counts.answered == 2 && service.work.schedule.asleep == 0, "A wait stayed: \(service.jobSummary)")
             }
+        }
+    }
+
+    /// After a move the main thread stays busy here, so the jobs cannot be at
+    /// rest until it has heard from them, whatever they do meanwhile.
+    private static func aHeldClockAloneEndsWaits() throws {
+        try withService(job: roc_test_napping_job) { host, service in
+            service.holdClock()
+            defer { zl_hold(0) }
+            roc_test_naps_begin(20)
+            host.apply([0] + start(2, id: 1) + start(1, id: 2, timeout: 30), layout: false)
+            try check(!service.isAtRest(), "A job that is still to start was at rest.")
+            try wait("The jobs did not wait: \(service.jobSummary)") { service.isAtRest() }
+            usleep(50_000)
+            try check(service.moveClock(by: 19) && service.isAtRest() && service.waitsForClock && roc_test_napped() == 0,
+                      "A wait ended before its time: \(service.jobSummary)")
+            try check(service.moveClock(by: 1), "The clock did not move.")
+            let moved = HostClock.now()
+            while HostClock.now() - moved < 30_000_000 {
+                try check(!service.isAtRest(), "The jobs were at rest before the main thread knew where they are.")
+            }
+            try wait("The jobs did not go on: \(service.jobSummary)") { service.isAtRest() }
+            try check(ServiceTableTests.received.map(\.id) == [2] && service.work.schedule.asleep == 1, "The second wait of a job ended with its first.")
+            try check(!service.moveClock(by: .max) && service.isAtRest(), "The clock moved further than it can.")
+            try check(service.moveClock(by: 20), "The clock did not move.")
+            try wait("A job did not answer: \(service.jobSummary)") { ServiceTableTests.received.count == 2 }
+        }
+    }
+
+    private static func aLookGoesOnWhileTheClockIsHeld() throws {
+        try withService(job: roc_test_looking_job) { host, service in
+            service.holdClock()
+            defer { zl_hold(0) }
+            roc_test_looks_begin()
+            host.apply([0] + start(0), layout: false)
+            try wait("The job never came to rest: \(service.jobSummary)") { service.isAtRest() }
+            let looks = roc_test_looks()
+            service.work.lastChange = zl_mark()
+            try check(!service.isAtRest(), "The job was at rest before it looked again.")
+            try wait("The job never came to rest again: \(service.jobSummary)") { service.isAtRest() }
+            try check(roc_test_looks() > looks, "The job did not look again.")
+            roc_test_looks_find()
+            try wait("The job did not answer: \(service.jobSummary)") { ServiceTableTests.received.count == 1 }
         }
     }
 

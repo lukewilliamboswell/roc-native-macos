@@ -451,6 +451,19 @@ The time that a job waits counts towards its timeout.
 Deadlines:: One thread keeps the deadlines of all waits. A timer of zio's
 fires only when the thread that set it is free, so a job that computes would
 delay another job's sleep.
+The clock:: Waits and timeouts read `zl_clock`, which is the Mac's own clock until
+the harness holds it (`zl_hold`). It then moves only by `zl_skip`, so a slow Mac
+ends no wait and no timeout, and an app's wait of an hour runs through the same code
+in no time. `(advance-time …)` first waits until no job can go on by itself
+(`WorkService.isAtRest`). It then moves this clock, fires the page's timers and ends the
+jobs that are overdue, in this order, so a job that such a timer asks for starts
+at the new time.
+Looks for a lock:: `zl_look_again` is no wait for time: what other work frees ends
+it. So it runs on the Mac's own clock even when the other one is held, and two jobs
+that write to one database take turns in a spec too. How long a job has looked is
+read from `zl_clock`. The timer of a wait is armed before the main thread hears that the
+job waits, so it can move the clock at once. The jobs are at rest once each of these has looked again
+after the last thing that another job did, or that closed.
 No lost wake-up:: Whoever ends a wait first publishes the reason, such as the
 stop flag, and then raises the job's `Signal`. The job clears the signal, looks
 for a reason, and waits if it finds none. Two orders are possible. If the raise
@@ -643,8 +656,21 @@ functions. A request and an answer are bytes. The host writes a result cell by
 cell in the layout that `platform/Sqlite.roc` reads with plain functions, so rows
 do not go through the codec of worker messages.
 
-* *No statement outlives a call.* So a stop, a move and a close find a connection
-  at rest.
+* *Only a stream's statement outlives a call.* `SqliteRows` is a handle of its
+  own, and the database knows its streams and ends them when it closes. Both
+  belong to one job, so no two threads use them at once.
+* *A write moves the streams to files first.* SQLite leaves open what a statement
+  that is halfway sees of a write on its own connection, and a connection that
+  reads an old state cannot begin to write. So before a write, a transaction or
+  a rollback, the host reads the rest of each open stream into a temporary file,
+  a piece at a time. This happens once for a stream.
+* *Nothing runs in a transaction that SQLite undid.* Some failures, such as a full
+  disk, undo it at once, and a later statement would then commit by itself. The
+  host looks (`sqlite3_get_autocommit`) and answers `RolledBack` until the job
+  ends its transaction.
+* *A rollback can fail too.* The database then takes no request until a new try has
+  undone the transaction, and answers why (`mustUndo`). A write would otherwise be
+  accepted that nobody commits.
 * *A stop reaches a running statement.* SQLite calls a progress handler every
   1,000 steps of its machine, and the handler reads the stop flag of the job on
   this thread. It has no pointer to a job, because the connection can go to
@@ -653,10 +679,10 @@ do not go through the codec of worker messages.
   would leave Swift's array behind.
 * *Nobody sleeps in SQLite.* Its own busy timeout would hold the thread. The host
   answers at once that the database is busy, and when, and `Sqlite.roc` waits with
-  `WaitHost.sleep!`, which holds no worker, and asks again. SQLite also reads the
+  `WaitHost.look_again!`, which holds no worker, and asks again. SQLite also reads the
   tables' definitions as it compiles a statement, so that can find it busy too.
 * *A picked file that is at rest stays alone.* A database in write-ahead mode
-  without its log opens with `immutable=1`, so SQLite makes no `-shm` beside a
+  without commits in its log opens with `immutable=1`, so SQLite makes no `-shm` beside a
   person's file. The host reads the header through the descriptor that it has,
   because closing another one would end every lock of this process on the file.
   SQLite takes no lock on such a file, so after each statement the host compares
@@ -853,7 +879,7 @@ a child process, keeps its own list that `Host.stop` clears, as `TempFile` does.
   answer for the app, such as "too many connections". For files it is a
   `resource_limit` fault.
 * `sending` says what a handle in a message gives the other side. A file
-  copies access. Every other kind moves
+  copies access. The rows of a statement stay in their job. Every other kind moves
   (<<handle-moves,A handle that moves changes tables>>).
 * A stale token is a contract fault. Its slot is free only after Roc dropped the
   box, so the mistake is in the module that made the call.
@@ -878,6 +904,11 @@ Where `close()` runs depends on who had it last:
 | A message that no table took | On the closing queue
 |===
 
+The closing queue runs at most 32 closes at once, for all kinds together, and the
+rest wait in order (`HandleTableTests.closesTakeHalfTheThreads`). Each takes a thread
+of the system's shared pool, which has 64 of them for such work. While others wait, up to 8 that hang give their
+places to the next ones after one or two seconds.
+
 So `close()` never runs on the main thread, and no lock is held while it runs. It
 can take its time, as a database does when it writes its log back. The handle is
 gone before `close()` starts, so an app can open the same database again while
@@ -887,16 +918,12 @@ must not use the table.
 `(await-work)` in a spec waits until nothing closes, so `(expect-handles …)` after
 it counts what is really open.
 
-A close on the queue takes a thread of the system's shared pool, which has 64 of
-them for such work. So the limits for the app of all kinds that move must stay
-at 32 or less together (`HandleTableTests.closesCannotTakeEveryThread`).
-
 A resource counts for the app's limit until its `close()` has ended. So slow
 closes cannot pile up beyond the limit, and an app that opens faster than it
 closes gets the refusal of the limit. On the queue one that hangs holds up no
 other.
 
-Only a kind that moves has a `close()` (`ExclusiveResource`). A file is shared, so
+Only a kind that moves, or stays in its job, has a `close()` (`ExclusiveResource`). A file is shared, so
 it closes with its last holder, in its `deinit`.
 
 [#handle-moves]

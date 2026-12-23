@@ -199,6 +199,25 @@ RocList roc_test_napping_job(RocList job, RocList handles) {
     return roc_test_copy_bytes((RocList){ .elements = answer, .length = sizeof(answer) });
 }
 
+static atomic_bool lookers_find;
+static atomic_uint looks;
+void roc_test_looks_begin(void) {
+    atomic_store(&lookers_find, false);
+    atomic_store(&looks, 0);
+}
+void roc_test_looks_find(void) { atomic_store(&lookers_find, true); }
+uint32_t roc_test_looks(void) { return atomic_load(&looks); }
+
+RocList roc_test_looking_job(RocList job, RocList handles) {
+    unsigned char answer[5] = {0};
+    take_index(job);
+    for (uint64_t tries = 0; !atomic_load(&lookers_find); ++tries) {
+        roc_wait_look_again(20, tries);
+        atomic_fetch_add(&looks, 1);
+    }
+    return roc_test_copy_bytes((RocList){ .elements = answer, .length = sizeof(answer) });
+}
+
 // Called on the page, or as a preparation: neither may wait.
 RocBox roc_test_waiting_preparation(RocList job, RocList handles) {
     atomic_store(&preparation_status, wait_for(take_index(job)));

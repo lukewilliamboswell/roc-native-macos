@@ -12,6 +12,8 @@ final class WaitBoard: Sendable {
         var parked: Bool
         /// It has parked and resumed since the main thread last looked.
         var turned = false
+        /// It only looked again for what other work frees, and did not find it.
+        var onlyLooked: Bool
     }
 
     private struct State {
@@ -23,15 +25,16 @@ final class WaitBoard: Sendable {
 
     /// Whether the caller must tell the main thread to take the changes.
     @inline(never)
-    func note(_ job: WorkerSchedule.JobID, on worker: WorkerSchedule.WorkerID, parked: Bool) -> Bool {
+    func note(_ job: WorkerSchedule.JobID, on worker: WorkerSchedule.WorkerID, parked: Bool, looks: Bool = false) -> Bool {
         state.withLock { state in
             if let place = state.places[job] {
                 state.changes[place].parked = parked
                 state.changes[place].turned = true
+                if !looks { state.changes[place].onlyLooked = false }
                 return false
             }
             state.places[job] = state.changes.count
-            state.changes.append(Change(job: job, worker: worker, parked: parked))
+            state.changes.append(Change(job: job, worker: worker, parked: parked, onlyLooked: looks))
             guard state.changes.count == 1 else { return false }
             state.messages += 1
             return true
@@ -44,6 +47,9 @@ final class WaitBoard: Sendable {
             return state.changes
         }
     }
+
+    /// Whether the main thread knows where every job is.
+    var isTaken: Bool { state.withLock { $0.changes.isEmpty } }
 
     #if HOST_TEST
     /// The messages that the main thread was sent.

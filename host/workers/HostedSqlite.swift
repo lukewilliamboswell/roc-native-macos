@@ -70,7 +70,7 @@ extension RocHosted {
 
     static func sqliteHostBoxed(_ token: UInt64) -> UnsafeMutableRawPointer {
         let context = WorkerContext.job("Sqlite.open")
-        if let box = context.pointee.thread.table.box(token, as: .database) { return box }
+        if let box = context.pointee.thread.table.box(token, as: HandleKind.of(token) ?? .database) { return box }
         context.fault(.contract, "contract: a database that Sqlite opened has no box")
     }
 
@@ -79,7 +79,12 @@ extension RocHosted {
             request.releaseBytes()
             return WorkerContext.answer([SqliteAnswer.wrongContext])
         }
-        let answer = context.runDatabase(token, UnsafeRawBufferPointer(start: request.elements, count: request.length))
+        let bytes = UnsafeRawBufferPointer(start: request.elements, count: request.length)
+        let answer = HandleKind.of(token) == .rows ? context.readRows(token, bytes) : context.runDatabase(token, bytes)
+        guard let answer else {
+            request.releaseBytes()
+            context.fault(.contract, "contract: a stream of Sqlite rows went back to an earlier place; read db.rows again from its start")
+        }
         request.releaseBytes()
         return context.list(answer)
     }
@@ -91,7 +96,7 @@ enum SqliteAnswer {
 
 extension UnsafeMutablePointer where Pointee == WorkerContext {
     /// Run one request on an open database. Request 5 closes it.
-    fileprivate func runDatabase(_ token: UInt64, _ request: UnsafeRawBufferPointer) -> [UInt8] {
+    fileprivate func runDatabase(_ token: UInt64, _ request: UnsafeRawBufferPointer) -> [UInt8]? {
         let (_, resource) = WorkerContext.job("Sqlite", uses: token, as: .database)
         guard let database = resource as? SqliteDatabase else { return [SqliteAnswer.closed] }
         let table = pointee.thread.table
@@ -101,20 +106,58 @@ extension UnsafeMutablePointer where Pointee == WorkerContext {
             return [0]
         }
         defer { table.unpin(token, as: .database) }
+        if request.first == 8 { return openRows(of: database, request) }
         return database.run(request)
+    }
+
+    /// Request 8: the first piece of a statement's rows, after the token for
+    /// the rest of them, or 0 when it is all.
+    private func openRows(of database: SqliteDatabase, _ request: UnsafeRawBufferPointer) -> [UInt8] {
+        let kind = HandleKind.rows, table = pointee.thread.table
+        var full = [SqliteAnswer.tooMany]
+        Wire.putU64(&full, UInt64(kind.open >= kind.perApp ? kind.perApp : kind.perJob))
+        guard table.free(of: kind) > 0 else { return full }
+        let (rows, piece) = database.open(request)
+        guard piece.first == 0 else { return piece }
+        var token: UInt64 = 0
+        if let rows {
+            guard let box = table.mint(rows, as: kind) else {
+                rows.close()
+                return full
+            }
+            token = RocBoxU64.value(of: box)
+        }
+        var answer: [UInt8] = [0]
+        Wire.putU64(&answer, token)
+        return answer + piece.dropFirst()
+    }
+
+    /// The next piece. Nil means that the job read it before.
+    fileprivate func readRows(_ token: UInt64, _ request: UnsafeRawBufferPointer) -> [UInt8]? {
+        let (_, resource) = WorkerContext.job("Sqlite.rows", uses: token, as: .rows)
+        guard let rows = resource as? SqliteRows else { return [SqliteAnswer.closed] }
+        defer { pointee.thread.table.unpin(token, as: .rows) }
+        var input = SqliteInput(bytes: request)
+        return rows.piece(input.u64())
     }
 }
 
 extension FileEntry {
-    /// A database in write-ahead mode without its log beside it, such as a copy
-    /// or an attachment. SQLite cannot open it to read without making files
-    /// there. No program has it open now, because one would have made the log.
+    /// A database in write-ahead mode without commits in a log beside it, such as
+    /// a copy or an attachment. SQLite cannot open it to read without making files
+    /// there. A program that holds it for itself alone looks the same, so the host
+    /// looks for a change after each statement.
     /// This reads the header through the entry's own descriptor: closing another
     /// one would end the locks that this process has on the file.
     func isStillDatabase(at path: String) -> Bool {
+        func isMissing(_ end: String) -> Bool {
+            var info = stat()
+            return stat(path + end, &info) != 0 && __error().pointee == ENOENT
+        }
         var header = [UInt8](repeating: 0, count: 20), log = stat()
         let count = header.withUnsafeMutableBytes { self.read(into: $0, at: 0) }
-        return count == 20 && header.withUnsafeBytes(SqliteDatabase.isWriteAhead) && stat(path + "-wal", &log) != 0 && __error().pointee == ENOENT
+        guard count == 20, header.withUnsafeBytes(SqliteDatabase.isWriteAhead) else { return false }
+        return isMissing("-wal") || stat(path + "-wal", &log) == 0 && log.st_size == 0 && isMissing("-shm")
     }
 }
 

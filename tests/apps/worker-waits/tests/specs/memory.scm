@@ -5,6 +5,7 @@
   (expect-jobs :lost-memory 1)
   (steps
     (click (button "Pass the memory limit"))
+    (advance-time 1)
     (await-work)
     (expect-visible (text "Out of memory"))
     (expect-visible (text "Naps: 1"))

@@ -1,8 +1,7 @@
-import Dispatch
-import HostCore
+import Foundation
 import Synchronization
 
-/// A piece of blocking file work, and whether it still moves.
+/// A piece of work that blocks, such as on a file, and whether it still moves.
 package final class FileJob: Sendable {
     private static let made = Atomic<UInt64>(0)
 
@@ -11,17 +10,17 @@ package final class FileJob: Sendable {
     private let cancelled = Atomic(false)
     private let steps = Atomic<UInt64>(0)
     /// Where the job counts what it does, or nil when nobody asks.
-    let work: RequestWork?
+    package let work: RequestWork?
 
-    init(counting work: RequestWork? = nil) { self.work = work }
+    package init(counting work: RequestWork? = nil) { self.work = work }
 
-    func cancel() { cancelled.store(true, ordering: .relaxed) }
+    package func cancel() { cancelled.store(true, ordering: .relaxed) }
 
-    var isCancelled: Bool { cancelled.load(ordering: .relaxed) }
+    package var isCancelled: Bool { cancelled.load(ordering: .relaxed) }
 
     /// The work calls this before each step that can block. False when it
     /// must stop.
-    func next() -> Bool {
+    package func next() -> Bool {
         steps.add(1, ordering: .relaxed)
         return !isCancelled
     }
@@ -29,7 +28,7 @@ package final class FileJob: Sendable {
     fileprivate var progress: UInt64 { steps.load(ordering: .relaxed) }
 }
 
-/// Runs file work on a concurrent queue, a few jobs at a time and in the
+/// Runs work that blocks on a concurrent queue, a few jobs at a time and in the
 /// order given. The system can't interrupt a call that waits for a volume
 /// that is gone, so a job that has stopped moving gives its place to the next
 /// one and keeps a spare until its call returns.
@@ -58,7 +57,7 @@ package final class FileJobs: Sendable {
     private let later: @Sendable (@escaping @Sendable () -> Void) -> Void
     private let state = Mutex(State())
 
-    init(on queue: DispatchQueue, places: Int, spares: Int = 8, later: (@Sendable (@escaping @Sendable () -> Void) -> Void)? = nil) {
+    package init(on queue: DispatchQueue, places: Int, spares: Int = 8, later: (@Sendable (@escaping @Sendable () -> Void) -> Void)? = nil) {
         self.queue = queue
         self.places = places
         self.spares = spares
@@ -74,13 +73,13 @@ package final class FileJobs: Sendable {
     }
 
     /// Cancel `job`. True when it had not started, and now never will.
-    func cancel(_ job: FileJob) -> Bool {
+    package func cancel(_ job: FileJob) -> Bool {
         job.cancel()
         return state.withLock { $0.waiting.removeValue(forKey: job.serial) != nil }
     }
 
     #if HOST_TEST
-    var load: (running: Int, stalled: Int, waiting: Int) {
+    package var load: (running: Int, stalled: Int, waiting: Int) {
         state.withLock { ($0.running.count, $0.stalled, $0.waiting.count) }
     }
     #endif

@@ -1,6 +1,7 @@
 import AppKit
 import HostCore
 import HostObserve
+import RocABI
 import RocHost
 
 /// One job in flight, on the main thread.
@@ -13,7 +14,7 @@ final class WorkJob {
     let handles: SentHandles
     let prepared: (key: PrepKey, prepare: [UInt8], handles: SentHandles)?
     let memoryLimit: Int
-    private let performed = HostClock.now()
+    private let performed = zl_clock()
     let timing: WorkerJobTiming?
     /// Where the job counts what it does, or nil when nobody asks.
     let work: RequestWork?
@@ -21,7 +22,7 @@ final class WorkJob {
     /// its worker still owes its native completion to await-work.
     var finishingClaim: Pending.Request?
 
-    var elapsedMS: UInt64 { HostClock.elapsed(from: performed, to: HostClock.now()) / 1_000_000 }
+    var elapsedMS: UInt64 { HostClock.elapsed(from: performed, to: zl_clock()) / 1_000_000 }
     func end(after milliseconds: UInt32) -> UInt64 { performed + UInt64(milliseconds) * 1_000_000 }
 
     init(request: ServiceRequest, task: String, payload: [UInt8], handles: SentHandles, prepared: (key: PrepKey, prepare: [UInt8], handles: SentHandles)?,
@@ -57,6 +58,12 @@ final class WorkPool {
     var workers: [WorkerSchedule.WorkerID: WorkerThread] = [:]
     let waits = WaitBoard()
     let memory = JobMemory()
+    /// The mark of the last thing that can have freed what a job looks for.
+    var lastChange = zl_mark()
+    /// How many resources had closed at that mark.
+    var lastClosed = 0
+    /// The clock of the jobs stands still until a spec moves it.
+    var isClockHeld = false
     // A stopped worker can still be running. Keep its timing until its
     // coroutine ends or the host tears down, independently of the wire id.
     // Until then `await-work` waits for it too.
@@ -156,6 +163,10 @@ extension WorkService {
         // later than this one.
         let changes = work.waits.take()
         for change in changes { apply(change) }
+        // An answer or an end can free what a waiting job looks for.
+        var changed = !changes.allSatisfy(\.onlyLooked)
+        if case .waits = reply {} else { changed = true }
+        if changed { work.lastChange = zl_mark() }
         switch reply {
         case .retired:
             if let stopped = work.stoppedJobs.removeValue(forKey: worker.seq) {
@@ -293,21 +304,61 @@ extension WorkService {
     /// Set the pool's timer for the earliest deadline. A later one than it
     /// is set for costs one early firing at most.
     private func setTimer() {
-        guard let deadline = work.schedule.nextDeadline else {
+        guard !work.isClockHeld, let deadline = work.schedule.nextDeadline else {
             work.timer?.invalidate()
             work.timer = nil
             return
         }
         if work.timer != nil, work.timerDeadline <= deadline { return }
         work.timer?.invalidate()
-        let wait = HostClock.elapsed(from: HostClock.now(), to: deadline)
+        let wait = HostClock.elapsed(from: zl_clock(), to: deadline)
         let timer = Timer(timeInterval: HostClock.seconds(wait), repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated { self?.endOverdue(at: HostClock.now()) }
+            MainActor.assumeIsolated { self?.endOverdue(at: zl_clock()) }
         }
         RunLoop.main.add(timer, forMode: .common)
         work.timer = timer
         work.timerDeadline = deadline
     }
+
+    /// Whether no job can go on until the held clock moves: each waits, and none
+    /// starts, ends or closes something. A job that looks for what another
+    /// one may free has looked since that one last did anything.
+    func isAtRest() -> Bool {
+        // First, because a wait that ends is on the board before it counts as settled.
+        let settled = zl_settled(work.lastChange) != 0
+        guard !work.pumpQueued, context.requests.outstanding.posted == 0, work.stoppedJobs.isEmpty, HandleClosing.isIdle else {
+            work.lastChange = zl_mark()
+            return false
+        }
+        // One can have closed since the last call. The count comes before the mark,
+        // so another that ends in between is seen the next time.
+        let closed = HandleClosing.closed
+        guard closed == work.lastClosed else {
+            work.lastClosed = closed
+            work.lastChange = zl_mark()
+            return false
+        }
+        return settled && work.waits.isTaken && work.schedule.running == work.schedule.asleep + (work.heldReplies?.count ?? 0)
+    }
+
+    /// Whether only the clock can end what the page waits for.
+    var waitsForClock: Bool {
+        // Each job holds one claim, so more of them are of something else.
+        guard work.isClockHeld, (1...max(1, work.jobs.count)).contains(context.requests.outstanding.claims), !work.jobs.isEmpty else { return false }
+        return isAtRest()
+    }
+
+    func holdClock() {
+        work.isClockHeld = true
+        zl_hold(1)
+    }
+
+    func moveClock(by milliseconds: UInt64) -> Bool {
+        work.lastChange = zl_mark()
+        return zl_skip(milliseconds) != 0
+    }
+
+    func endOverdue() { endOverdue(at: zl_clock()) }
 
     /// Stop each job whose deadline has passed, wherever it is, and answer
     /// `Timeout` for those the page still waits for.

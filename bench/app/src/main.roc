@@ -788,6 +788,22 @@ ask_open! = |db, grows, size| match grows {
 			),
 		)
 	}
+	# A stream that a write meets, so half of it comes from a file.
+	InStream => {
+		var $rows = 0.U64
+		for! item in db.rows({ sql: "SELECT a.id, a.name FROM people AS a, people AS b LIMIT ?1", params: [Int(size.to_i64_wrap())] }) {
+			_ = item?
+			$rows = $rows + 1
+			if $rows == size // 2 {
+				_ = db.execute!({ sql: "UPDATE people SET name = 'Someone' WHERE id = 1" })?
+			}
+		}
+		Ok($rows)
+	}
+	InWrite => {
+		people = (0.U64).until(size).map(|n| [Int((n + 1_000_000).to_i64_wrap()), Text("A new person")])
+		Ok(db.execute_each!({ sql: "INSERT INTO people VALUES (?1, ?2)", rows: people })?.rows_affected)
+	}
 	InSession | InAnswer | InJob => {
 		for n in (0.U64).until(size) {
 			_ = db.query!({ sql: "SELECT name FROM people WHERE id = ?1", params: [Int(n.to_i64_wrap())] })?

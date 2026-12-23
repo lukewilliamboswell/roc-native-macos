@@ -138,6 +138,7 @@ extension Host {
         requests.specWork = steps.requestWork
         held = HeldEffects(clock: steps.clock)
         setUp(steps, reloading: reloading)
+        if let live = held?.live, live != .all, live != .timeOnly { serviceTable[8]?.holdClock() }
         if !reloading, steps.workSource != nil || steps.lines.contains(where: { $0.verb == "work" }) {
             steps.capturedWorkStart = Observe.current?.beginSpecStep()
         }
@@ -278,10 +279,11 @@ extension Host {
                     await host.finishSpec()
                 case .awaitWork:
                     steps.measureAgain()
-                    let settled = await host.awaitWorkOrTimeout()
+                    let ended = await host.awaitWorkOrTimeout()
                     guard !Task.isCancelled else { return }
-                    if !settled, host.canTurn() {
-                        host.emit("@\(line.k) fail worker jobs or file operations were still in flight after 30 s: \(host.serviceTable[8]?.jobSummary ?? "no worker pool")")
+                    if ended != .settled, host.canTurn() {
+                        let why = ended == .waitsForClock ? "worker jobs wait for time to pass, and only advance-time moves the clock" : "worker jobs or file operations were still in flight after 30 s"
+                        host.emit("@\(line.k) fail \(why): \(host.serviceTable[8]?.jobSummary ?? "no worker pool")")
                         host.failureScreenshot()
                         host.endSpec(1)
                     }
@@ -387,24 +389,36 @@ extension Host {
         return nil
     }
 
-    func awaitWorkOrTimeout(_ duration: Duration = .seconds(30)) async -> Bool {
-        if pending.requests == 0, pending.posted == 0 { return true }
+    enum WorkEnd { case settled, waitsForClock, timedOut }
+
+    func awaitWorkOrTimeout(_ duration: Duration = .seconds(30)) async -> WorkEnd {
+        if pending.requests == 0, pending.posted == 0 { return .settled }
         let clock = ContinuousClock()
         let deadline = clock.now + duration
-        return await withTaskGroup(of: Bool.self) { group in
+        return await withTaskGroup(of: WorkEnd.self) { group in
             group.addTask { [pending] in
                 await pending.settled(.all)
-                return !Task.isCancelled
+                return Task.isCancelled ? .timedOut : .settled
             }
             group.addTask {
                 do { try await clock.sleep(until: deadline) }
                 catch {}
-                return false
+                return .timedOut
             }
-            let settled = await group.next() ?? false
+            group.addTask { await self.onlyClockIsLeft() }
+            let end = await group.next() ?? .timedOut
             group.cancelAll()
-            return settled
+            return end
         }
+    }
+
+    /// Returns once worker jobs wait for the held clock and for nothing else.
+    private func onlyClockIsLeft() async -> WorkEnd {
+        while serviceTable[8]?.waitsForClock != true {
+            do { try await ContinuousClock().sleep(for: .milliseconds(5)) }
+            catch { return .timedOut }
+        }
+        return .waitsForClock
     }
 
     package enum Performed {

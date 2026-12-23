@@ -81,7 +81,20 @@ extension Host {
             guard f.count == 1, let ms = Int64(f[0]), ms >= 0 else {
                 return .failed("advance-time needs a non-negative 64-bit integer", nil)
             }
-            if let problem = held.advanceTime(by: ms, deliver: deliverHeld) { return .failed(problem, nil) }
+            return .later { [self] in
+                // Jobs compute in real time, so let each get to its wait first.
+                let deadline = HostClock.now() + 30_000_000_000
+                while let pool = serviceTable[8], !pool.isAtRest() {
+                    guard HostClock.now() < deadline else { return .failed("a worker job still ran after 30 s, so the time cannot advance: \(pool.jobSummary)", nil) }
+                    try? await ContinuousClock().sleep(for: .milliseconds(1))
+                    guard !Task.isCancelled else { return .next }
+                }
+                // A job that the page asks for in one of these turns starts at the new time.
+                guard serviceTable[8]?.moveClock(by: UInt64(ms)) ?? true else { return .failed("advance-time moves the clock of worker jobs by at most 146 years in all", nil) }
+                if let problem = held.advanceTime(by: ms, deliver: deliverHeld) { return .failed(problem, nil) }
+                serviceTable[8]?.endOverdue()
+                return .next
+            }
         case "run-effect":
             guard let k = Int(f.first ?? "") else {
                 return .failed("there is no effect #\(f.first ?? "") yet: the app has issued \(held.issued.count)", nil)

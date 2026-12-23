@@ -2,7 +2,7 @@
 ; Then as many wait four times each. The three holds specs differ only in
 ; size.
 (test "holds-256"
-  (setup (worker-pool 4) (local-storage "waits-jobs" "256"))
+  (setup (worker-pool 4) (live-effects time) (local-storage "waits-jobs" "256"))
   (expect-jobs :cancelled 256)
   (steps
     (click (button "Stop jobs that hold a file"))

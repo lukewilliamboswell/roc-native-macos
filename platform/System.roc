@@ -11,8 +11,8 @@ System := [].{
 	## a loop of these holds back the jobs that are queued. The page
 	## and a worker preparation get `WrongContext` at once.
 	##
-	## A cancelled job stops waiting at once. In a spec the wait takes real
-	## time, and the spec's virtual clock does not move.
+	## A cancelled job stops waiting at once. In a spec only
+	## `(advance-time …)` ends the wait.
 	sleep! : U64 => Try({}, [WrongContext])
 	sleep! = |ms| match WaitHost.sleep!(ms.min(4_294_967_295)) {
 		0 => Ok({})

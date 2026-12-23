@@ -85,6 +85,9 @@ package final class Requests {
     /// Work that can outlive a wire flight, or starts from a command.
     package func claimWork() -> Pending.Request { Pending.Request(pending) }
 
+    /// Callbacks that are still to run, and claims that are still held.
+    package var outstanding: (posted: Int, claims: Int) { (pending.posted, pending.requests) }
+
     package func holdPending(_ request: ServiceRequest) {
         guard let flight = flights[request.id], flight.request == request, !flight.holdsPending else { return }
         pending.begin(.requests)

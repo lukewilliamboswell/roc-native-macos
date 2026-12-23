@@ -28,8 +28,9 @@ include::../tests/apps/sqlite/src/main.roc[tag=visit]
   cheapest answer, because the rows cross to the page in one piece. Ask for the next ones
   by the key of the last row, `WHERE id > ?1 ORDER BY id LIMIT 100`, which costs
   the same anywhere in the table when the key has an index.
-. Write many rows with one statement when you can. Each `execute!` commits by
-  itself and waits for the disk.
+. Write many rows with `execute_each!`, and changes that belong together in one
+  `transaction!`. Each `execute!` outside of one commits by itself and waits for the
+  disk. Read a long result in the job with `rows`.
 . Tell the person what failed. For a full disk, a damaged file or a database that
   stays busy, say what the app could not do and keep what they typed.
 

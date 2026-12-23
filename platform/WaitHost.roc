@@ -9,4 +9,10 @@ WaitHost := [].{
 	## Wait at least this many milliseconds. Answers 0, or 254 at once when
 	## the caller may not wait.
 	sleep! : U64 => U8
+
+	## Wait this many milliseconds before another look for what other work
+	## frees, such as a lock. The second number is how often the caller has
+	## looked for it since it first had to wait. This is the Mac's own time,
+	## even in a spec, because only that work ends the wait. Answers as `sleep!`.
+	look_again! : U64, U64 => U8
 }

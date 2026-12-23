@@ -72,6 +72,24 @@ void zl_yield(void);
 // Waits at least ms milliseconds. Zero lets the ready tasks go first.
 uint8_t zl_sleep(uint64_t ms);
 
+// Waits ms milliseconds of the Mac's own time, even while the clock is held, for
+// a caller that then looks again for what other work frees, such as a lock. tries
+// is how often it has looked for the same thing since it first had to wait.
+uint8_t zl_look_again(uint64_t ms, uint64_t tries);
+
+// The clock of the waits and of the timeouts of jobs, in nanoseconds. It stands
+// still while the Mac is asleep, and from zl_hold(1) until zl_hold(0). zl_skip
+// moves it ahead, which ends the waits that are due by then. It answers 0 and
+// moves nothing when that is over a century ahead. Any thread may call these.
+uint64_t zl_clock(void);
+void zl_hold(uint8_t on);
+uint8_t zl_skip(uint64_t ms);
+
+// Whether every task whose wait has ended has gone on, and every task in
+// zl_look_again has looked after the call of zl_mark that answered since.
+uint64_t zl_mark(void);
+uint8_t zl_settled(uint64_t since);
+
 // Waits until the event is set, and clears it. One task at a time may wait
 // for an event. A zero deadline looks without waiting.
 uint8_t zl_event_wait(zl_event *event, uint64_t deadline_ms);
@@ -84,9 +102,13 @@ void zl_event_free(zl_event *event);
 
 // Defined by the host. A waiting task calls them on its coroutine: the first
 // before it lets its thread go, the second on the thread that it resumes on.
-// yields is 1 for a sleep of zero, whose task stays ready to run.
-void zl_host_parked(void *context, uint8_t yields);
-void zl_host_resumed(void *context, uint8_t yields);
+// ZL_PARK_YIELD is a sleep of zero, whose task stays ready to run. ZL_PARK_LOOK
+// is a zl_look_again after one in which the task did not find what it wants.
+#define ZL_PARK_WAIT 0u
+#define ZL_PARK_YIELD 1u
+#define ZL_PARK_LOOK 2u
+void zl_host_parked(void *context, uint8_t kind);
+void zl_host_resumed(void *context, uint8_t kind);
 
 // Defined by the host, for a hosted function that waits. handle is the token
 // of the handle it waits on, which stays open until the second call, or zero.
@@ -98,6 +120,7 @@ void zl_host_wait_ended(uint64_t handle);
 
 // The hosted functions of platform/WaitHost.roc, which compiled Roc calls.
 uint8_t roc_wait_sleep(uint64_t ms);
+uint8_t roc_wait_look_again(uint64_t ms, uint64_t tries);
 
 #define ZL_STAT_YIELDS 0u
 #define ZL_STAT_MIGRATIONS 1u

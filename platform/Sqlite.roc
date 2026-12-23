@@ -58,8 +58,7 @@ Sqlite := [].{
 		}
 	}
 
-	## `Truncated`: at least one more row exists. Ask for the rows after the
-	## last one's key.
+	## `Truncated`: at least one more row exists. `rows` reads all of them.
 	QueryResult : { columns : List(Str), rows : Rows, completeness : [Complete, Truncated] }
 
 	## One read-only statement. `params` bind to ?1, ?2 and on. Never write a
@@ -69,6 +68,13 @@ Sqlite := [].{
 
 	## One statement with no result columns. `params` bind to ?1, ?2 and on.
 	ExecuteProps := { sql : Str, params : List(Cell) ?? [] }
+
+	## One statement with no result columns, run once for each item of `rows`,
+	## whose cells bind to ?1, ?2 and on.
+	ExecuteEachProps := { sql : Str, rows : Iter(List(Cell)) }
+
+	## One read-only statement. `params` bind to ?1, ?2 and on.
+	RowsProps := { sql : Str, params : List(Cell) ?? [] }
 
 	## The row ID is the connection's last one. An insert changes it.
 	Changes : { rows_affected : U64, last_insert_rowid : I64 }
@@ -97,6 +103,10 @@ Sqlite := [].{
 		## A TEXT value or a column's name is not UTF-8.
 		BadUtf8,
 		RowTooLarge({ limit : U64 }),
+
+		## A failure, such as a full disk, made SQLite undo the whole
+		## transaction, so nothing more runs in it.
+		RolledBack,
 	]
 
 	OpenError : [NotGranted, WrongContext, InvalidFile, TooManyDatabases({ limit : U64 }), StillBusy({ waited_ms : U64 }), FileChanged, Sql(SqlError)]
@@ -116,6 +126,9 @@ Sqlite := [].{
 		## Another program changed the picked file while it was being read.
 		## Close the database and open the file again.
 		FileChanged,
+
+		## The job reads this many streams of rows already.
+		TooManyStreams({ limit : U64 }),
 
 		## The statement is sound, and SQLite failed to run it.
 		Sql(SqlError),
@@ -173,19 +186,59 @@ Sqlite := [].{
 		## Run one read-only statement and copy its rows.
 		query! : Db, QueryProps => Try(QueryResult, QueryError)
 		query! = |db, { sql, params, max_rows }| {
-			bytes = run!(db, [0] |> ServiceWire.put_u32(max_rows) |> ServiceWire.put_str(sql) |> put_cells(params))?
-			decode_rows(bytes).map_err(
-				|failure| match failure {
-					BadUtf8 => Refused(BadUtf8)
-					Malformed => crash "contract: malformed SQLite rows"
-				},
-			)
+			read_rows(run!(db, [0] |> ServiceWire.put_u32(max_rows) |> ServiceWire.put_str(sql) |> put_cells(params))?, Sqlite.decode_rows)
 		}
 
 		## Run one statement that has no result columns.
 		execute! : Db, ExecuteProps => Try(Changes, QueryError)
 		execute! = |db, { sql, params }|
 			run!(db, [1] |> ServiceWire.put_str(sql) |> put_cells(params)).map_ok(decode_changes)
+
+		## Run one statement for many rows. All of them are kept or none, in a
+		## transaction of its own. Inside `transaction!` that one decides.
+		execute_each! : Db, ExecuteEachProps => Try(Changes, QueryError)
+		execute_each! = |db, { sql, rows: each }| {
+			begun = run!(db, [2, 1])?
+			changes = match send_rows!(db, sql, each) {
+				Ok(all) => all
+				Err(problem) => {
+					if begun == [1] {
+						_ = run!(db, [4])
+					}
+					return Err(problem)
+				}
+			}
+			if (begun == [1]) commit!(db).map_ok(|_| changes) else Ok(changes)
+		}
+
+		## Every row of a read-only statement, in order, however many there are.
+		## They are the rows as they were when the first was read, whatever is
+		## written meanwhile. The host reads ahead by at most 256 rows, so
+		## memory does not grow with the result.
+		##
+		## An item is a row, or the failure that ended the stream. The statement
+		## starts with the first item, and ends with the last one, when the
+		## stream is dropped and at the end of the job.
+		rows : Db, RowsProps -> Stream(Try(Row, QueryError))
+		rows = |db, { sql, params }| {
+			request = [8] |> ServiceWire.put_str(sql) |> put_cells(params)
+			Stream.custom(Unopened, Err(Unknown), |state| next_row!(db, request, state))
+		}
+
+		## Keep all that `body!` writes if it answers `Ok`, and none of it if it
+		## answers `Err`, or if the job stops. No other connection writes
+		## meanwhile. A transaction inside another is `Forbidden`.
+		transaction! : Db, (Db => Try(a, err)) => Try(a, [Db(QueryError), User(err)])
+		transaction! = |db, body!| {
+			_ = run!(db, [2, 0]) ? |problem| Db(problem)
+			match body!(db) {
+				Ok(value) => commit!(db).map_ok(|_| value).map_err(|problem| Db(problem))
+				Err(problem) => {
+					_ = run!(db, [4])
+					Err(User(problem))
+				}
+			}
+		}
 
 		## Close the database now. One that is closed already stays closed.
 		close! : Db => Try({}, [WrongContext])
@@ -215,6 +268,16 @@ Sqlite := [].{
 
 	decode_rows : List(U8) -> Try(QueryResult, [Malformed, BadUtf8])
 	decode_rows = |bytes| {
+		{ result, ending } = decode_some(bytes)?
+		match ending {
+			Whole => Ok(result)
+			BadText => Err(BadUtf8)
+		}
+	}
+
+	## The rows before the first text that is not UTF-8.
+	decode_some : List(U8) -> Try({ result : QueryResult, ending : [Whole, BadText] }, [Malformed, BadUtf8])
+	decode_some = |bytes| {
 		completeness = match bytes.get(0) {
 			Ok(0) => Complete
 			Ok(1) => Truncated
@@ -237,14 +300,19 @@ Sqlite := [].{
 		while $rows.len() < height {
 			var $row = List.with_capacity(width)
 			while $row.len() < width {
-				{ cell, after } = read_cell(bytes, $at)?
-				$row = $row.append(cell)
-				$at = after
+				match read_cell(bytes, $at) {
+					Ok({ cell, after }) => {
+						$row = $row.append(cell)
+						$at = after
+					}
+					Err(BadUtf8) => return Ok({ result: { columns: $columns, rows: Rows.from_list($rows), completeness }, ending: BadText })
+					Err(Malformed) => return Err(Malformed)
+				}
 			}
 			$rows = $rows.append($row)
 		}
 		if $at == bytes.len() {
-			Ok({ columns: $columns, rows: Rows.from_list($rows), completeness })
+			Ok({ result: { columns: $columns, rows: Rows.from_list($rows), completeness }, ending: Whole })
 		} else {
 			Err(Malformed)
 		}
@@ -297,11 +365,123 @@ open! = |request| match opened(patiently!(|| SqliteHost.open!(request))?) {
 run! : Sqlite.Db, List(U8) => Try(List(U8), Sqlite.QueryError)
 run! = |db, request| answer(patiently!(|| SqliteHost.run!(db.handle.token(), request))?)
 
+commit! : Sqlite.Db => Try({}, Sqlite.QueryError)
+commit! = |db| match run!(db, [3]) {
+	Ok(_) => Ok({})
+	Err(problem) => {
+		_ = run!(db, [4])
+		Err(problem)
+	}
+}
+
+## What one hosted call takes or gives.
+piece_rows : U64
+piece_rows = 256
+
+piece_bytes : U64
+piece_bytes = 262_144
+
+## Send the rows in pieces. No rows still have the statement checked.
+send_rows! : Sqlite.Db, Str, Iter(List(Sqlite.Cell)) => Try(Sqlite.Changes, Sqlite.QueryError)
+send_rows! = |db, sql, rows| {
+	head = ServiceWire.put_str([6], sql)
+	var $request = head
+	var $count = 0.U64
+	var $changes = Err(NoneYet)
+	for row in rows {
+		$request = put_cells($request, row)
+		$count = $count + 1
+		if $count == piece_rows or $request.len() >= piece_bytes {
+			$changes = Ok(add($changes, decode_changes(run!(db, $request)?)))
+			$request = head
+			$count = 0
+		}
+	}
+	match $changes {
+		Ok(all) if $count == 0 => Ok(all)
+		_ => Ok(add($changes, decode_changes(run!(db, $request)?)))
+	}
+}
+
+add : Try(Sqlite.Changes, [NoneYet]), Sqlite.Changes -> Sqlite.Changes
+add = |before, now| match before {
+	Ok(all) => { ..now, rows_affected: all.rows_affected + now.rows_affected }
+	Err(NoneYet) => now
+}
+
+## A stream of rows: the piece that came last, the place in it, and where the
+## next one is.
+Reading : [Unopened, Piece({ rows : List(Sqlite.Row), at : U64, after : After }), Ended]
+
+After : [All, Next({ handle : EngineHost.HostHandle, number : U64 }), Fails(Sqlite.QueryError)]
+
+next_row! : Sqlite.Db, List(U8), Reading => Try((Try(Sqlite.Row, Sqlite.QueryError), Reading), [NoMore])
+next_row! = |db, request, state| {
+	var $state = state
+	while True {
+		piece = match $state {
+			Unopened => first_piece!(db, request)
+			Ended => return Err(NoMore)
+			Piece({ rows, at, after }) => match rows.get(at) {
+				Ok(row) => return Ok((Ok(row), Piece({ rows, at: at + 1, after })))
+				Err(_) => match after {
+					All => return Err(NoMore)
+					Next(next) => next_piece!(next)
+					Fails(problem) => Err(problem)
+				}
+			}
+		}
+		$state = match piece {
+			Ok(reading) => reading
+			Err(problem) => return Ok((Err(problem), Ended))
+		}
+	}
+}
+
+## The answer has the token for the rest, or 0 when this is all.
+first_piece! : Sqlite.Db, List(U8) => Try(Reading, Sqlite.QueryError)
+first_piece! = |db, request| {
+	bytes = run!(db, request)?
+	after = match number(bytes, 0) {
+		0 => All
+		token => Next({ handle: EngineHost.handle_from_box(SqliteHost.boxed!(token)), number: 1 })
+	}
+	piece(bytes.drop_first(8), after)
+}
+
+next_piece! : { handle : EngineHost.HostHandle, number : U64 } => Try(Reading, Sqlite.QueryError)
+next_piece! = |{ handle, number: at }| {
+	bytes = answer(SqliteHost.run!(handle.token(), ServiceWire.put_u64([], at)))?
+	piece(bytes, Next({ handle, number: at + 1 }))
+}
+
+piece : List(U8), After -> Try(Reading, Sqlite.QueryError)
+piece = |bytes, next| {
+	{ result, ending } = read_rows(bytes, Sqlite.decode_some)?
+	after = match ending {
+		BadText => Fails(Refused(BadUtf8))
+		Whole => match result.completeness {
+			Complete => All
+			Truncated => next
+		}
+	}
+	Ok(Piece({ rows: result.rows.to_list(), at: 0, after }))
+}
+
+read_rows : List(U8), (List(U8) -> Try(a, [Malformed, BadUtf8])) -> Try(a, Sqlite.QueryError)
+read_rows = |bytes, decode| decode(bytes).map_err(
+	|failure| match failure {
+		BadUtf8 => Refused(BadUtf8)
+		Malformed => crash "contract: malformed SQLite rows"
+	},
+)
+
 ## Ask again while another connection writes. The host has done nothing then.
 patiently! : (() => List(U8)) => Try(List(U8), [StillBusy({ waited_ms : U64 })])
 patiently! = |ask!| {
 	var $pause = 1.U64
 	var $since = Err(NotYet)
+	var $tries = 0.U64
 	while True {
 		bytes = ask!()
 		now = match busy_at(bytes) {
@@ -313,7 +493,8 @@ patiently! = |ask!| {
 		if waited_ms >= busy_ms {
 			return Err(StillBusy({ waited_ms: waited_ms }))
 		}
-		_ = WaitHost.sleep!($pause.min(busy_ms - waited_ms))
+		_ = WaitHost.look_again!($pause, $tries)
+		$tries = $tries + 1
 		$since = Ok(since)
 		$pause = ($pause * 2).min(50)
 	}
@@ -346,6 +527,7 @@ answer : List(U8) -> Try(List(U8), Sqlite.QueryError)
 answer = |bytes| match bytes {
 	[0, .. as result] => Ok(result)
 	[48] => Err(Closed)
+	[218, .. as rest] => Err(TooManyStreams({ limit: number(rest, 0) }))
 	[219, .. as rest] => Err(Sql(sql_error(rest)))
 	[220, .. as rest] => Err(NotPrepared({ sqlite: version(ServiceWire.get_u32(rest, 0) ?? crash "contract: missing SQLite version"), error: sql_error(rest.drop_first(4)) }))
 	[221, .. as rest] => Err(Refused(refusal(rest)))
@@ -363,6 +545,7 @@ refusal = |bytes| match bytes {
 	[4] => Forbidden
 	[5] => BadUtf8
 	[6, .. as rest] => RowTooLarge({ limit: number(rest, 0) })
+	[7] => RolledBack
 	_ => crash "contract: unknown SQLite refusal"
 }
 
@@ -448,6 +631,13 @@ expect {
 	Sqlite.decode_rows(head.concat([3, 1, 0, 0, 0, 255])) == Err(BadUtf8)
 }
 
+## A stream gives the rows before such a text, and then the refusal.
+expect {
+	head = [0] |> ServiceWire.put_u32(1) |> ServiceWire.put_u32(2) |> ServiceWire.put_str("x")
+	bytes = Sqlite.put_cell(head, Int(7)).concat([3, 1, 0, 0, 0, 255])
+	Sqlite.decode_some(bytes) == Ok({ result: { columns: ["x"], rows: Sqlite.Rows.from_list([[Int(7)]]), completeness: Complete }, ending: BadText })
+}
+
 ## A database's name cannot leave the app's folder.
 expect ["", "a b", "../x", "a/b", "é", "a.db", "Book", Str.repeat("a", 65)].all(|text| Sqlite.DbName.from_str(text) == Err(InvalidName))
 
@@ -466,6 +656,8 @@ expect opened([218] |> ServiceWire.put_u64(16)) == Err(TooManyDatabases({ limit:
 
 expect [217, 223, 253, 254].map(|status| opened([status])) == [Err(InvalidFile), Err(FileChanged), Err(NotGranted), Err(WrongContext)]
 
+expect answer([218] |> ServiceWire.put_u64(16)) == Err(TooManyStreams({ limit: 16 }))
+
 ## Each answer a statement can give.
 expect answer([48]) == Err(Closed) and answer([223]) == Err(FileChanged) and answer([254]) == Err(WrongContext) and answer([0, 9]) == Ok([9])
 
@@ -475,7 +667,7 @@ expect
 	answer(([220] |> ServiceWire.put_u32(3_043_002) |> ServiceWire.put_u32(1)).concat("no such table: x".to_utf8()))
 		== Err(NotPrepared({ sqlite: { major: 3, minor: 43, patch: 2 }, error: { code: 1, message: "no such table: x" } }))
 
-expect [0, 1, 2, 4, 5].map(|reason| answer([221, reason])) == [NotOneStatement, NotAQuery, ReturnsRows, Forbidden, BadUtf8].map(|reason| Err(Refused(reason)))
+expect [0, 1, 2, 4, 5, 7].map(|reason| answer([221, reason])) == [NotOneStatement, NotAQuery, ReturnsRows, Forbidden, BadUtf8, RolledBack].map(|reason| Err(Refused(reason)))
 
 expect answer([221, 3] |> ServiceWire.put_u64(2) |> ServiceWire.put_u64(1)) == Err(Refused(WrongParameterCount({ expected: 2, given: 1 })))
 

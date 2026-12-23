@@ -13,3 +13,12 @@ pub fn sleep(ms: u64) callconv(.c) u8 {
     c.zl_host_wait_ended(0);
     return 0;
 }
+
+/// `WaitHost.look_again!`
+pub fn lookAgain(ms: u64, tries: u64) callconv(.c) u8 {
+    const refusal = c.zl_host_wait_begins(0);
+    if (refusal != 0) return refusal;
+    _ = wait.lookAgain(ms, tries);
+    c.zl_host_wait_ended(0);
+    return 0;
+}

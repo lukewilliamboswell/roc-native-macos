@@ -70,6 +70,11 @@ AskForHost roc_test_keeping_job(RocBox state, RocList job, RocList handles);
 // A job that sleeps as many times as its index says, for `ms` each time.
 RocList roc_test_napping_job(RocList job, RocList handles);
 void roc_test_naps_begin(uint64_t ms);
+// Looks every 20 ms until roc_test_looks_find.
+RocList roc_test_looking_job(RocList job, RocList handles);
+void roc_test_looks_begin(void);
+void roc_test_looks_find(void);
+uint32_t roc_test_looks(void);
 uint32_t roc_test_napped(void);
 void roc_test_waits_begin(void);
 void roc_test_wake(uint32_t index);

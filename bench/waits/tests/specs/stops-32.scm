@@ -1,7 +1,7 @@
 ; 28 jobs wait and 4 compute without end, and one turn stops them. Then as
 ; many wait four times each. The three stops specs differ only in size.
 (test "stops-32"
-  (setup (worker-pool 5) (local-storage "waits-jobs" "32"))
+  (setup (worker-pool 5) (live-effects time) (local-storage "waits-jobs" "32"))
   (expect-jobs :cancelled 32)
   (steps
     (click (button "Stop waiting and endless jobs"))

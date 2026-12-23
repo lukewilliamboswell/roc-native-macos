@@ -17,6 +17,7 @@ main =
 		.with_workers([
 			nap.registration(),
 			short_nap.registration(),
+			long_nap.registration(),
 			count.registration(),
 			endless.registration(),
 			endless_timed.registration(),
@@ -46,6 +47,9 @@ nap! = |ms| {
 
 short_nap : Worker.Task(U64, U64, Problem)
 short_nap = Worker.task({ name: "roc-native-macos.fixture/worker-waits/short-nap", run!: nap!, timeout: Ms(50) })
+
+long_nap : Worker.Task(U64, U64, Problem)
+long_nap = Worker.task({ name: "roc-native-macos.fixture/worker-waits/long-nap", run!: nap!, timeout: Ms(5000) })
 
 ## A job that only computes.
 count : Worker.Task(U64, U64, Problem)
@@ -191,9 +195,9 @@ read_filled = filled.task({ name: "roc-native-macos.fixture/worker-waits/filled/
 size_filled = filled.task({ name: "roc-native-macos.fixture/worker-waits/filled/size", run!: |held, _| Ok(held.bytes.len()), memory_limit: Mib(4) })
 
 ## What the page asks for.
-Scene : [Nothing, Naps, CountBesideNaps, OneNap, Timed, Preparing, Endless, EndlessTimed, Writing, Reading(Engine.File), Holding, Keeping, LettingGo, Filling, FillingAlone, FillingWithin, PreparingBytes({ init : U64, input : U64 }), SizingBytes, Ending([Crashes, NeverEnds, Prepares]), EndingSoon]
+Scene : [Nothing, Naps, CountBesideNaps, OneNap, Timed, Later, Overdue, Preparing, Endless, EndlessTimed, Writing, Reading(Engine.File), Holding, Keeping, LettingGo, Filling, FillingAlone, FillingWithin, PreparingBytes({ init : U64, input : U64 }), SizingBytes, Ending([Crashes, NeverEnds, Prepares]), EndingSoon]
 
-Answer : [Napped, Counted, Written(Engine.File)]
+Answer : [Napped, Counted, Woken, Written(Engine.File)]
 
 store = Engine.store(
 	Waits,
@@ -221,6 +225,7 @@ view = ||
 			Ui.button("Count beside four naps", { on_press: ask_for(CountBesideNaps) }),
 			Ui.button("One nap", { on_press: ask_for(OneNap) }),
 			Ui.button("Nap past the timeout", { on_press: ask_for(Timed) }),
+			Ui.button("Nap five seconds from now", { on_press: ask_for(Later) }),
 			Ui.button("Nap in a preparation", { on_press: ask_for(Preparing) }),
 			Ui.button("Endless job", { on_press: ask_for(Endless) }),
 			Ui.button("Endless job with a timeout", { on_press: ask_for(EndlessTimed) }),
@@ -259,6 +264,8 @@ plan = |scene| match scene {
 	CountBesideNaps => List.repeat(napping(minute), 4).append(count.ask(1_000).map_ok(|_| Counted))
 	OneNap => [napping(minute)]
 	Timed => [short_nap.ask(minute).map_ok(|_| Napped)]
+	Later => [Engine.timer(5000).map_ok(|_| Woken).map_err(|_| Failed(NotWritten))]
+	Overdue => [long_nap.ask(minute).map_ok(|_| Napped)]
 	Endless => [endless.ask(2).map_ok(|_| Counted)]
 	EndlessTimed => [endless_timed.ask(2).map_ok(|_| Counted)]
 	Writing => [write_large.ask(64).map_ok(|file| Written(file))]
@@ -285,6 +292,7 @@ answered = |_, result| match result {
 	Ok(Napped) => [cells.naps.update(|n| n + 1)]
 	# Four jobs still wait. Leaving the scene stops them.
 	Ok(Counted) => [cells.scene.set(Nothing), cells.told.set("Counted")]
+	Ok(Woken) => [cells.scene.set(Overdue)]
 	Ok(Written(file)) => [cells.scene.set(Reading(file))]
 	Err(Failed(WrongContext)) => [cells.told.set("Wrong context")]
 	Err(Failed(NotWritten)) => [cells.told.set("The file was not written")]

@@ -460,6 +460,16 @@ file, and a file that a job or a response made, answer `InvalidFile`. See
 | `db.execute!({ sql, params })`
 | Runs one statement without result columns, and answers `{ rows_affected,
 last_insert_rowid }`.
+| `db.rows({ sql, params })`
+| Every row of a statement that only reads, as a `Stream(Try(Row, QueryError))`.
+See <<sqlite-stream,Read or write many rows>>.
+| `db.execute_each!({ sql, rows })`
+| Runs one statement once for each item of the `Iter` in `rows`, whose cells are
+bound to `?1`, `?2` and on. All of the rows are kept or none.
+| `db.transaction!(body!)`
+| Keeps all that `body!` writes when it answers `Ok`, and nothing when it answers
+`Err` or the job stops. A failure of the database is `Db(problem)`, and the error
+of `body!` is `User(problem)`.
 | `db.close!()`
 | Closes the database now. It also closes when its last copy is dropped and when
 the job ends.
@@ -490,7 +500,10 @@ lacks. `sqlite` is that version.
 statement, it writes in `query!`, it returns rows in `execute!`, the number of
 `params` is wrong, a row is over 16 MiB, or a text is not UTF-8. `Forbidden` is
 `ATTACH`, a transaction statement, code from SQL (`load_extension`,
-`fts3_tokenizer`) or a `PRAGMA` that is not on the list below.
+`fts3_tokenizer`), a transaction inside another or a `PRAGMA` that is not on the
+list below. `RolledBack` means that a failure, such as a full disk, undid the
+whole transaction. Nothing more runs in it.
+| `TooManyStreams({ limit })` | The job reads 16 streams of rows already. Other jobs have their own 16.
 | `StillBusy({ waited_ms })` | Another connection was writing for 10 seconds. The
 job waited without holding a worker, and the statement did nothing. `waited_ms` is
 the time that passed.
@@ -510,6 +523,40 @@ its tables. It can read `foreign_keys`, `synchronous`, `fullfsync`,
 `index_xinfo` and `foreign_key_list`. `VACUUM` works. `VACUUM INTO` is
 `Forbidden`, because it writes another file.
 
+[specs="tests/apps/sqlite/tests/specs/copy.scm, tests/apps/sqlite/tests/specs/streams.scm, tests/apps/sqlite/tests/specs/transactions.scm"]
+[#sqlite-stream]
+=== Read or write many rows
+
+`query!` is for the rows that a window shows. A job that goes through more than
+that reads a stream:
+
+[source,roc]
+----
+for! item in db.rows({ sql: "SELECT id, name FROM people ORDER BY id" }) {
+	row = item ? |problem| Query(problem)
+	...
+}
+----
+
+An item is a row or, as the last item, the failure that ended the stream. The host
+reads at most 256 rows ahead, and SQLite sorts a large result in a temporary file, so
+memory does not grow with the result. The
+statement starts when the first item is read, and starts again if the stream is
+read again. It ends after the last item, when the stream is dropped, when the
+database closes and at the end of the job. The rest of a stream is then `Closed`.
+
+* The rows are those at the time of the first item. A write by the same job does
+  not change them. Before its first write, the host puts all the rows that are still
+  to come in a temporary file, however many there are. When you need no more of a
+  long stream, end it before you write. If the file cannot be made, such as on a full
+  disk, the write goes on and the stream ends with `Sql` and code 10.
+* `query!` on the same `Db` also sees that state while a stream is open: what this job
+  writes is there, and what other jobs wrote since the first item is not.
+* While a stream is read, the write-ahead log cannot start again, and the writes of
+  other jobs make its file grow. Read a stream to its end without long waits in between.
+* `execute_each!` takes its rows 256 at a time. When a row fails, none is kept.
+  Inside `transaction!` the rows before it stay until `body!` answers `Err`.
+
 [#sqlite-picked]
 === A database from elsewhere
 
@@ -517,11 +564,11 @@ its tables. It can read `foreign_keys`, `synchronous`, `fullfsync`,
 happens beside it depends on its journal mode, which the file itself says:
 
 * A file in write-ahead mode has its newest commits in a second file, whose name
-  ends in `-wal`. A copy or an attachment often comes without it. Then the host
-  reads the file as it is and makes nothing beside it. Commits that were only in
-  the missing file are not there. If another program then changes the file, each
+  ends in `-wal`. A copy or an attachment often comes without it, or with an empty
+  one. Then the host reads the file as it is and makes nothing beside it. Commits
+  that were only in the missing file are not there. If another program then changes the file, each
   statement answers `FileChanged`.
-* If the `-wal` file is there, SQLite reads both. It then needs a `-shm` file
+* If the `-wal` file has commits, SQLite reads both. It then needs a `-shm` file
   too, and makes one in the same folder if there is none. In a folder where the app may not write,
   the open answers `Sql` with code 14.
 * A file in another mode needs nothing beside it. While its owner writes, a query
@@ -538,7 +585,8 @@ happens beside it depends on its journal mode, which the file itself says:
   wait for each other. One connection writes at a time. On a disk that cannot keep
   such a log, a line on the console says so.
 * A commit survives a crash and a loss of power: it waits until the disk has the
-  data. So each `execute!` that writes takes some milliseconds.
+  data. So each `execute!` that writes takes some milliseconds, and many of them in
+  one `transaction!` take little more than one.
 * The files are in `~/Library/Application Support/<bundle identifier>/databases`.
   In a spec they are in a temporary folder, which starts empty and goes at the
   end. `ROC_STORAGE_SUITE` names another folder.

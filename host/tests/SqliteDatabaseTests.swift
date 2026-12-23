@@ -3,6 +3,7 @@ import Foundation
 @testable import RocHost
 @testable import HostTestSupport
 @testable import HostWorkers
+import RocABI
 import SQLite3
 
 /// Requests as `platform/Sqlite.roc` writes them, against the system's SQLite.
@@ -10,7 +11,7 @@ import SQLite3
 enum SqliteDatabaseTests {
     enum Cell { case null, int(Int64), real(Double), text(String), blob([UInt8]) }
 
-    private static func put(_ bytes: inout [UInt8], _ cells: [Cell]) {
+    fileprivate static func put(_ bytes: inout [UInt8], _ cells: [Cell]) {
         Wire.putU32(&bytes, UInt32(cells.count))
         for cell in cells { put(&bytes, cell) }
     }
@@ -71,6 +72,12 @@ enum SqliteDatabaseTests {
     struct Connection {
         let database: SqliteDatabase
         func run(_ request: [UInt8]) -> [UInt8] { request.withUnsafeBytes(database.run) }
+        @MainActor func open(_ sql: String, _ cells: [Cell] = []) -> (SqliteRows?, [UInt8]) {
+            var request: [UInt8] = [8]
+            Wire.putStr(&request, sql)
+            SqliteDatabaseTests.put(&request, cells)
+            return request.withUnsafeBytes(database.open)
+        }
         func takeWork() -> SqliteDatabase.Work { database.takeWork() }
     }
 
@@ -198,15 +205,40 @@ enum SqliteDatabaseTests {
                     try expect(db.run(query("SELECT a FROM t")), result(["a"], [[.int(1)]]))
                     for end in ["-wal", "-shm"] { try check(!FileManager.default.fileExists(atPath: copy + end), "A \(end) file appeared beside the copy.") }
                 }
-                try Data().write(to: URL(fileURLWithPath: copy + "-wal"))
-                try check(!file.isStillDatabase(at: copy), "A database with a log can change.")
+            }
+        },
+        Case("SqliteDatabaseTests.aLogWithCommitsNeedsAFolderToWriteIn") {
+            try temporary { path in
+                try with(path) { db in _ = db.run(execute("CREATE TABLE t (a)")) }
+                let folder = path + ".folder", copy = folder + "/copy.db"
+                try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: false)
+                defer {
+                    chmod(folder, 0o700)
+                    for end in ["", "-wal", "-shm"] { unlink(copy + end) }
+                    rmdir(folder)
+                }
+                try FileManager.default.copyItem(atPath: path, toPath: copy)
+                guard case .opened(let file) = FileEntry.open(copy) else { return try check(false, "The copy did not open.") }
+                // SQLite leaves an empty log beside a closed database.
+                for (log, isStill) in [(Data(), true), (Data([1]), false)] {
+                    chmod(folder, 0o700)
+                    try log.write(to: URL(fileURLWithPath: copy + "-wal"))
+                    chmod(folder, 0o500)
+                    try check(file.isStillDatabase(at: copy) == isStill, "A log of \(log.count) bytes was misread.")
+                    do {
+                        try with(copy, readOnly: true, still: isStill ? file : nil) { db in try expect(db.run(query("SELECT a FROM t")), result(["a"], [])) }
+                        try check(isStill, "SQLite read a log without its index.")
+                    } catch let failure as SqliteDatabase.Failure {
+                        try check(!isStill && SqliteDatabase.answer(failure).starts(with: [219, UInt8(SQLITE_CANTOPEN)]), "\(failure)")
+                    }
+                }
             }
         },
         Case("SqliteDatabaseTests.aStillFileThatChangesGivesNoRows") {
             try temporary { path in
                 try with(path) { db in
                     _ = db.run(execute("CREATE TABLE t (a)"))
-                    _ = db.run(execute("INSERT INTO t VALUES (1)"))
+                    _ = db.run(execute("INSERT INTO t WITH n(i) AS (VALUES (1) UNION ALL SELECT i + 1 FROM n WHERE i < 300) SELECT i FROM n"))
                 }
                 // The system's SQLite leaves the log beside a closed database.
                 let copy = path + " copy.db"
@@ -215,17 +247,161 @@ enum SqliteDatabaseTests {
                 guard case .opened(let file) = FileEntry.open(copy) else { return try check(false, "The copy did not open.") }
                 try check(file.isStillDatabase(at: copy), "The copy has a log.")
                 try with(copy, readOnly: true, still: file) { db in
-                    try expect(db.run(query("SELECT count(*) FROM t")), result(["count(*)"], [[.int(1)]]))
+                    try expect(db.run(query("SELECT count(*) FROM t")), result(["count(*)"], [[.int(300)]]))
+                    let (rows, _) = db.open("SELECT a FROM t")
                     var owner: OpaquePointer?
                     try check(sqlite3_open(copy, &owner) == SQLITE_OK, "The owner did not open.")
                     defer { sqlite3_close(owner) }
                     try check(sqlite3_exec(owner, "INSERT INTO t VALUES (2); PRAGMA wal_checkpoint(TRUNCATE)", nil, nil, nil) == SQLITE_OK, "The owner did not write.")
                     for sql in ["SELECT count(*) FROM t", "SELECT nothing FROM t"] { try expect(db.run(query(sql)), [223]) }
+                    try expect(rows?.piece(1) ?? [], [223])
+                    try expect(rows?.piece(2) ?? [], [48])
                 }
                 // It opens when SQLite finds nothing wrong, and gives no rows then either.
                 do {
                     try with(copy, readOnly: true, still: file) { db in try expect(db.run(query("SELECT a FROM t")), [223]) }
                 } catch SqliteDatabase.Failure.fileChanged {}
+            }
+        },
+        Case("SqliteDatabaseTests.aWriteLeavesTheRowsThatAreRead") {
+            try temporary { path in
+                try with(path) { db in
+                    try fill(db, 1000)
+                    let sql = "SELECT id AS n FROM t ORDER BY id"
+                    let (rows, first) = db.open(sql), (other, _) = db.open("SELECT count(*) AS n FROM t")
+                    try check(other == nil, "One row was not all of it.")
+                    let (second, _) = db.open(sql)
+                    try expect(first, numbers(1...256, more: true))
+                    try expect(db.run(execute("DELETE FROM t WHERE id > 100")), changed(900, last: 1000))
+                    try expect(db.run(execute("DROP TABLE t")), changed(0, last: 1000))
+                    for stream in [rows, second] {
+                        guard let stream else { return try check(false, "No stream.") }
+                        try expect(stream.piece(1) ?? [], numbers(257...512, more: true))
+                        try check(stream.piece(1) == nil, "An old place was read again.")
+                        try expect(stream.piece(2) ?? [], numbers(513...768, more: true))
+                    }
+                    try expect(rows?.piece(3) ?? [], numbers(769...1000))
+                    try expect(rows?.piece(4) ?? [], [48])
+                }
+            }
+        },
+        Case("SqliteDatabaseTests.anotherWriterLeavesTheRowsAndThenTheJobWrites") {
+            try temporary { path in
+                try with(path) { db in
+                    try fill(db, 300)
+                    try with(path) { other in
+                        let (rows, _) = db.open("SELECT id AS n FROM t ORDER BY id")
+                        try expect(other.run(execute("DELETE FROM t WHERE id > 1")), changed(299, last: 0))
+                        // The connection reads an old state, which it gives up to write.
+                        try expect(db.run(execute("INSERT INTO t VALUES (7, 'x')")), changed(1, last: 7))
+                        try expect(rows?.piece(1) ?? [], numbers(257...300))
+                    }
+                }
+            }
+        },
+        // The log starts again only when nothing reads an old state in it.
+        Case("SqliteDatabaseTests.aLongReadMakesTheLogGrow") {
+            try temporary { path in
+                try with(path) { db in
+                    try fill(db, 300)
+                    func log() -> Int { ((try? FileManager.default.attributesOfItem(atPath: path + "-wal"))?[.size] as? Int) ?? 0 }
+                    // More pages than the 1,000 after which SQLite writes the log back.
+                    @MainActor func write() throws { try check(db.run(execute("INSERT INTO t (name) VALUES (zeroblob(4300000))")).first == 0, "No write.") }
+                    try with(path, readOnly: true) { reader in
+                        let (rows, _) = reader.open("SELECT id FROM t")
+                        for _ in 1...3 { try write() }
+                        try check(log() > 12_000_000, "The log is only \(log()) bytes beside a reader.")
+                        rows?.close()
+                    }
+                    try write()
+                    try write()
+                    try check(log() < 6_000_000, "The log kept \(log()) bytes after the reader had gone.")
+                }
+            }
+        },
+        Case("SqliteDatabaseTests.aWriteGoesOnWhenTheRowsCannotBeKept") {
+            try with { db in
+                try fill(db, 300)
+                let (rows, first) = db.open("SELECT id AS n FROM t ORDER BY id")
+                try expect(first, numbers(1...256, more: true))
+                let folder = getenv("TMPDIR").map { String(cString: $0) }
+                setenv("TMPDIR", "/no/such/folder", 1)
+                defer { if let folder { setenv("TMPDIR", folder, 1) } else { unsetenv("TMPDIR") } }
+                try expect(db.run(execute("DELETE FROM t")), changed(300, last: 300))
+                try check(rows?.piece(1)?.starts(with: [219, UInt8(SQLITE_IOERR)]) == true, "The stream did not say that its rows are lost.")
+                try expect(rows?.piece(2) ?? [], [48])
+            }
+        },
+        Case("SqliteDatabaseTests.aTransactionThatCannotBeUndoneTakesNoWrite") {
+            try with { db in
+                try expect(db.run(execute("CREATE TABLE t (id INTEGER)")), changed(0, last: 0))
+                try expect(db.run([2, 0]), [0, 1])
+                try expect(db.run(execute("INSERT INTO t VALUES (1)")), changed(1, last: 1))
+                db.database.breakCompiler(true)
+                for request in [[4], execute("INSERT INTO t VALUES (2)"), [4], [2, 0]] as [[UInt8]] {
+                    try check(![0, 221].contains(db.run(request).first), "A database went on inside a transaction that was to end.")
+                }
+                try check(db.open("SELECT id FROM t").1.first != 0, "A stream read what was to be undone.")
+                db.database.breakCompiler(false)
+                try expect(db.run(execute("INSERT INTO t VALUES (3)")), changed(1, last: 1))
+                try expect(db.run(query("SELECT id FROM t")), result(["id"], [[.int(3)]]))
+                try check(db.database.number("SELECT count(*) FROM t") == 1 && db.database.transaction == .none, "The write was not kept.")
+            }
+        },
+        Case("SqliteDatabaseTests.aCloseEndsItsStreams") {
+            let database = try SqliteDatabase(path: ":memory:", readOnly: false) { _ in 0 }
+            let db = Connection(database: database)
+            try fill(db, 300)
+            let (rows, _) = db.open("SELECT id FROM t")
+            database.close()
+            try expect(rows?.piece(1) ?? [], [48])
+            rows?.close()
+        },
+        Case("SqliteDatabaseTests.aStreamEndsWithItsFailure") {
+            try with { db in
+                // The third row's number is too large for abs().
+                let sql = "WITH n(i) AS (VALUES (1), (2), (3)) SELECT abs(CASE i WHEN 3 THEN -9223372036854775808 ELSE i END) AS n FROM n"
+                for keeps in [false, true] {
+                    let (rows, first) = db.open(sql)
+                    try expect(first, numbers(1...2, more: true))
+                    if keeps { try check(db.run(execute("CREATE TABLE t (a)")).first == 0, "No table.") }
+                    try check(rows?.piece(1)?.starts(with: [219, UInt8(SQLITE_ERROR)]) == true, "The failure was lost.")
+                }
+                let (none, answer) = db.open("DELETE FROM t")
+                try check(none == nil && answer == [221, 1], "A write gave rows.")
+                let busy = SqliteDatabase.Failure.sql(code: SQLITE_BUSY, message: "")
+                try check(SqliteDatabase.answer(busy).first == 222 && SqliteDatabase.answer(busy, asksAgain: false) == [219, 5, 0, 0, 0], "A stream asks again.")
+            }
+        },
+        Case("SqliteDatabaseTests.aTransactionIsKeptOrNot") {
+            try with { db in
+                try fill(db, 0)
+                let count = query("SELECT count(*) AS n FROM t")
+                for (end, kept) in [([4], 0), ([3], 1)] as [([UInt8], Int64)] {
+                    try expect(db.run([2, 0]), [0, 1])
+                    try expect(db.run([2, 0]), [221, 4])
+                    try expect(db.run([2, 1]), [0, 0])
+                    try expect(db.run(execute("INSERT INTO t VALUES (1, 'x')")), changed(1, last: 1))
+                    try expect(db.run(end), [0])
+                    try expect(db.run(count), result(["n"], [[.int(kept)]]))
+                }
+                // SQLite undoes the transaction itself, and nothing after it is kept.
+                try expect(db.run([2, 0]), [0, 1])
+                try check(db.run(execute("INSERT OR ROLLBACK INTO t VALUES (1, 'x')")).first == 219, "A key came twice.")
+                for request in [execute("INSERT INTO t VALUES (2, 'x')"), count, [3]] { try expect(db.run(request), [221, 7]) }
+                try expect(db.run(count), result(["n"], [[.int(1)]]))
+            }
+        },
+        Case("SqliteDatabaseTests.oneStatementTakesManyRows") {
+            try with { db in
+                try fill(db, 0)
+                _ = db.takeWork()
+                var request: [UInt8] = [6]
+                Wire.putStr(&request, "INSERT INTO t VALUES (?1, ?2)")
+                for id in 1...3 as ClosedRange<Int64> { put(&request, [.int(id), .text("n\(id)")]) }
+                try expect(db.run(request), changed(3, last: 3))
+                try check(db.takeWork().prepares == 1, "The statement was compiled for each row.")
+                try expect(db.run(query("SELECT name FROM t WHERE id = 2")), result(["name"], [[.text("n2")]]))
             }
         },
         Case("SqliteDatabaseTests.aDamagedFileDoesNotOpen") {
@@ -242,6 +418,17 @@ enum SqliteDatabaseTests {
             }
         },
     ]
+
+    /// A table of the numbers from 1.
+    private static func fill(_ db: Connection, _ count: Int64) throws {
+        try check(db.run(execute("CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT)")).first == 0, "No table.")
+        let numbers = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?1) INSERT INTO t SELECT i, 'x' FROM n WHERE i <= ?1"
+        try check(db.run(execute(numbers, [.int(count)])).first == 0, "No rows.")
+    }
+
+    private static func numbers(_ range: ClosedRange<Int64>, more: Bool = false) -> [UInt8] {
+        result(["n"], range.map { [.int($0)] }, truncated: more)
+    }
 
     private static func temporary(_ body: (String) throws -> Void) throws {
         let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path

@@ -55,6 +55,8 @@ roc ../../cli/main.roc observe .macos/specs/list@1000/observatory.db \
 | `database-answer` | rows of five columns that a job answers and the page gets
 | `database-rows, database-columns, database-bytes` | rows, columns and bytes in a cell of one result
 | `database-statements` | statements that one job runs
+| `database-stream` | rows that a job reads as a stream, half of them after a write
+| `database-write` | rows that one statement writes
 | `databases` | databases that one job has open, up to its limit
 | `files` | files that a person gave and the page holds
 | `timers` | running intervals

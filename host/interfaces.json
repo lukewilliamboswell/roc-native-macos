@@ -935,6 +935,10 @@
           "evidence": "sqlite3_finalize, SQLite's public C interface (https://www.sqlite.org/c3ref/finalize.html)"
         },
         {
+          "name": "_sqlite3_get_autocommit",
+          "evidence": "sqlite3_get_autocommit, SQLite's public C interface (https://www.sqlite.org/c3ref/get_autocommit.html)"
+        },
+        {
           "name": "_sqlite3_last_insert_rowid",
           "evidence": "sqlite3_last_insert_rowid, SQLite's public C interface (https://www.sqlite.org/c3ref/last_insert_rowid.html)"
         },

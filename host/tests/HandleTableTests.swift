@@ -336,6 +336,24 @@ enum HandleTableTests {
             try check(pageHandles.drainReleased() == [token], "The page did not drain the released token.")
             try check(pageHandles.batchFile(token) == nil, "The page batch path resolved a drained token.")
         },
+        Case("HandleTableTests.closesTakeHalfTheThreads") {
+            let probes = (0..<40).map { _ in SlowProbe() }
+            for probe in probes { HandleClosing.close(probe) }
+            for probe in probes.prefix(24) { probe.began.wait() }
+            let load = HandleClosing.load
+            try check((24...32).contains(load.running) && load.running + load.waiting == 40, "\(load.running) closes ran at once and \(load.waiting) waited.")
+            for probe in probes { probe.mayEnd.signal() }
+            for (index, probe) in probes.enumerated() where index >= 24 { try check(probe.began.wait(timeout: .now() + 5) == .success, "Close \(index) never ran.") }
+            while !HandleClosing.isIdle { usleep(1_000) }
+        },
+        Case("HandleTableTests.aKindThatStaysIsNotSent") {
+            let table = HandleTable(capacity: workerHandleCapacity), resource = ReleaseProbe()
+            let box = try require(table.mint(resource, as: .rows), "No handle.")
+            let token = RocBoxU64.value(of: box)
+            try check(table.send([token]) == nil && table.liveCount(of: .rows) == 1, "Rows left their job.")
+            table.close(token)
+            try check(resource.calls == 1 && table.liveCount(of: .rows) == 0, "The rows did not close.")
+        },
         Case("HandleTableTests.pageDropDrainsFinalHandle") {
             let host = HostSplitTests.makeHost()
             defer { host.retire() }
@@ -522,11 +540,6 @@ enum HandleTableTests {
             try check(probe.calls == 1 && HandleKind.testOnly.open == before, "The handle did not close once.")
             try check(table.pin(token, as: .testOnly) == nil && table.box(token, as: .testOnly) == nil, "A closed handle was found.")
             try check(table.route(RocBoxU64.allocation(of: box)) && table.drainReleased() == [token] && probe.calls == 1, "Roc's box did not end quietly.")
-        },
-        Case("HandleTableTests.closesCannotTakeEveryThread") {
-            // The system has 64 threads for work that blocks.
-            let most = HandleKind.allCases.filter { $0.sending == .moves }.map(\.perApp).reduce(0, +)
-            try check(most <= 32, "\(most) closes can run at once.")
         },
         Case("HandleTableTests.aStaleTokenIsAContractFault") {
             installWorkerHooks()

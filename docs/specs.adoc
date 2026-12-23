@@ -496,7 +496,7 @@ run. A spec ends after its last step, through the same teardown as quitting.
 | `(expect-tab-order LOC …)` | the window's complete key-view loop contains the given controls, in order. Supply at least one locator
 | `(expect-media-subscriptions "QUERY" N)` | exactly `N` subscriptions to that declared query are active
 | `(expect-workers …)` | the worker pool's counts it names, such as `:answered 8`, are these
-| `(expect-handles :file N :database N)` | the page and its workers hold this many open files and builders, or databases, together. Name one kind or both. A file counts until nothing in the app holds it any more, so a small drop shows that the app lets go of its files
+| `(expect-handles :file N :database N :rows N)` | the page and its workers hold this many open files and builders, databases, or streams of a database's rows, together. Name at least one kind. A file counts until nothing in the app holds it any more, so a small drop shows that the app lets go of its files
 | `(expect-dump (window …))` | exactly one document window is open and it matches this tree (xref:specs.adoc#dumps[Dumps])
 | `(expect-menu-bar (menu-bar …))` | the bar has these menus, items and shortcuts in order (xref:specs.adoc#menu-bar-dumps[Menu bars])
 | `(expect-tree LOC (kind …))` | the one node LOC finds is this tree, or the complete window dump when LOC names a window
@@ -617,7 +617,7 @@ answer automatically.
 | `(run-effect N)` | answers effect `N`, which must be pending: an HTTP request with the staged answer, a timer by firing it at the clock's time
 | `(tick-interval MS)` | ticks every live interval of that period, at the clock's time; fails when there is none
 | `(fire-timer MS)` | fires the first pending timer of that delay early, at the clock's time
-| `(advance-time MS)` | adds non-negative milliseconds to the virtual clock, then fires due one-shot timers and answers `Timeout` to due HTTP requests in issue order
+| `(advance-time MS)` | adds non-negative milliseconds to the virtual clock, then fires due one-shot timers and answers `Timeout` to due HTTP requests in issue order. It also moves <<job-time,the time of worker jobs>>, all in one jump. The step first lets each job run until it waits or ends, for up to 30 seconds
 | `(hold-worker-replies)` | delays acceptance of real worker answers until the next `await-work` and requires `Grants.workers`. Before the first action or `await-work` it belongs in the setup
 | `(await-work)` | releases held worker answers and waits up to 30 seconds for worker jobs, file operations, audio loads and their callbacks
 |===
@@ -655,6 +655,17 @@ app cancels it at zero.
     (expect-text (text "#1: Could not connect to the server.") "#1: Could not connect to the server.")
     (expect-pending-effects 0)))
 ----
+
+[#job-time]
+=== Worker jobs and time
+
+Worker jobs compute for real, and time passes for them only by `(advance-time …)`:
+`System.sleep!`, a task's `timeout` and the 10 seconds after which `Sqlite`
+answers `StillBusy` never end because the Mac is slow. One step is one
+jump, so a job that sleeps twice needs two. `(await-work)` fails at once when
+only sleeping jobs are left. A job that computes without end never lets the
+clock move, so give a spec of its timeout `(live-effects time)`, which runs all of this on
+the real clock.
 
 [#work-metrics]
 == Work metrics
@@ -899,9 +910,9 @@ changing the compiler and record the bounds with the profile that ships.
 | `(sizes "key" SMALL MEDIUM LARGE)` | runs the spec once at each of three sizes, with the size in local storage (xref:specs.adoc#growth[Growth])
 | `(session-storage "key" "value")` | a pair in session storage at mount. Use strings for both fields. If a key repeats, the last value wins
 | `(env "KEY" "VALUE")` | sets a boot value for an app variable named in `env_vars`, including an empty string
-| `(live-effects)` | runs HTTP requests, timers and intervals for real
+| `(live-effects)` | runs HTTP requests, timers, intervals and the time of worker jobs for real
 | `(live-effects http)` | runs HTTP requests for real and keeps timers and intervals virtual
-| `(live-effects time)` | runs timers and intervals on the real clock and keeps HTTP requests held
+| `(live-effects time)` | runs timers, intervals and <<job-time,the time of worker jobs>> on the real clock and keeps HTTP requests held
 | `(audio-clock manual)` | renders the playback session offline on a manual clock, which only `(render MS)` moves (xref:specs.adoc#surfaces-and-audio[Drawing surfaces and audio])
 |===
 

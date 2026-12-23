@@ -1,7 +1,7 @@
 ; A stop ends a job that never allocates or calls the host. Each one here would
 ; keep a thread, and a pool for one job has only four of them.
 (test "endless"
-  (setup (worker-pool 1))
+  (setup (worker-pool 1) (live-effects time))
   (expect-jobs :timeout 3 :cancelled 3)
   (steps
     (click (button "Endless job with a timeout"))

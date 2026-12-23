@@ -146,12 +146,12 @@ enum MainActorOrderTests {
             let host = HostSplitTests.makeHost()
             defer { host.stop() }
             let request = host.requests.claimWork()
-            var settled: Bool?
+            var settled: Host.WorkEnd?
             Task { @MainActor in settled = await host.awaitWorkOrTimeout(.milliseconds(50)) }
             try wait { host.pending.waiterCount == 1 || settled != nil }
             try check(host.pending.waiterCount == 1, "The request did not suspend the driver.")
             try wait { settled != nil }
-            try check(settled == false && host.pending.waiterCount == 0 && host.pending.requests == 1,
+            try check(settled == .timedOut && host.pending.waiterCount == 0 && host.pending.requests == 1,
                       "The deadline did not remove only the waiter.")
             request.finish()
             try check(host.pending.requests == 0, "A request could not finish after the waiter timed out.")

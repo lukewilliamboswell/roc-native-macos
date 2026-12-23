@@ -7,7 +7,7 @@ import Synchronization
 /// request it is; the file is removed when the last one goes, and every
 /// one left is removed at quit.
 package final class TempFile: Sendable {
-    let path: String
+    package let path: String
 
     private struct Registry {
         var serial = 0

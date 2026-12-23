@@ -12,7 +12,7 @@ Bench := [].{
 	Scenario : [Rows, TableRows, Paged, Outline, Tiles, Breadth, Depth, LongText, MixedText, WrappedText, Tags, Combo, Handles, FormFields, Grid, Windows, Sheet, Popover, Images, Surface, Churn, Jobs, Memory([Limited, Free]), Timers, Inserts, Menus, Files, Database(Grows), Wasteful]
 
 	## What a database scenario has more of.
-	Grows : [InTable, InAnswer, InResult, InRow, InCell, InSession, InJob]
+	Grows : [InTable, InAnswer, InResult, InRow, InCell, InSession, InJob, InStream, InWrite]
 
 	Config : { scenario : Scenario, size : U64 }
 
@@ -62,6 +62,8 @@ Bench := [].{
 		("database-bytes", Database(InCell)),
 		("database-statements", Database(InSession)),
 		("databases", Database(InJob)),
+		("database-stream", Database(InStream)),
+		("database-write", Database(InWrite)),
 		("wasteful", Wasteful),
 	]
 

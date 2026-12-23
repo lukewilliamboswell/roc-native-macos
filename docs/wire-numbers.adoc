@@ -150,6 +150,7 @@ Unlisted kinds are free.
 | 82 | HID device.
 | 83 | `Cmd` or `Pty` process.
 | 84 | SQLite database, which moves. A job can hold 4, the page 16 and the app 16.
+| 87 | The rows of an open SQLite statement, which stay in their job. A job can hold 16 and the app 16.
 | 85 | Serial port.
 | 86 | Raster image.
 |===

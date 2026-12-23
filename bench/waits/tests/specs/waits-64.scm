@@ -1,7 +1,7 @@
 ; 64 jobs wait at once on a pool of four, and one turn stops them. Then as many
 ; wait four times each. The three waits specs differ only in size.
 (test "waits-64"
-  (setup (worker-pool 4) (local-storage "waits-jobs" "64"))
+  (setup (worker-pool 4) (live-effects time) (local-storage "waits-jobs" "64"))
   (expect-jobs :cancelled 64)
   (steps
     (click (button "Stop waiting jobs"))

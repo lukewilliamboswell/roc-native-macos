@@ -118,37 +118,63 @@ pub fn eventSet(event: ?*c.zl_event) callconv(.c) void {
 }
 
 pub fn eventWait(event: ?*c.zl_event, deadline_ms: u64) callconv(.c) u8 {
-    return wait("zl_event_wait requires a worker coroutine", Event.of(event), deadline_ms);
+    return wait("zl_event_wait requires a worker coroutine", .{ .event = Event.of(event), .ms = deadline_ms });
 }
 
 pub fn sleep(ms: u64) callconv(.c) u8 {
-    return wait("zl_sleep requires a worker coroutine", null, ms);
+    return wait("zl_sleep requires a worker coroutine", .{ .ms = ms });
 }
 
-fn wait(comptime misuse: []const u8, event: ?*Event, ms: u64) u8 {
+pub fn lookAgain(ms: u64, tries: u64) callconv(.c) u8 {
+    return wait("zl_look_again requires a worker coroutine", .{ .ms = @max(ms, 1), .tries = tries });
+}
+
+const Wait = struct {
+    event: ?*Event = null,
+    ms: u64,
+    /// Set for a wait between two looks for the same thing.
+    tries: ?u64 = null,
+
+    fn kind(what: Wait) u8 {
+        if (what.tries) |tries| return if (tries == 0) c.ZL_PARK_WAIT else c.ZL_PARK_LOOK;
+        return if (what.event == null and what.ms == 0) c.ZL_PARK_YIELD else c.ZL_PARK_WAIT;
+    }
+};
+
+fn wait(comptime misuse: []const u8, what: Wait) u8 {
     const task = runtime.running() orelse @panic(misuse);
     if (task.stopped.load(.acquire)) return c.ZL_WAIT_STOPPED;
-    if (event) |e| {
+    if (what.event) |e| {
         if (e.take()) return c.ZL_WAIT_DONE;
-        if (ms == 0) return c.ZL_WAIT_DEADLINE;
+        if (what.ms == 0) return c.ZL_WAIT_DEADLINE;
         e.attach(task);
     }
 
-    const yields = event == null and ms == 0;
-    c.zl_host_parked(task.context, @intFromBool(yields));
+    // The timer first: once the host has the job as parked, its clock can move.
+    const kind = what.kind();
+    if (kind != c.ZL_PARK_YIELD) {
+        task.expired.store(false, .monotonic);
+        if (what.tries) |tries| {
+            timers.armLook(task, what.ms, tries);
+        } else if (what.ms != c.ZL_NO_DEADLINE) {
+            timers.arm(task, what.ms);
+        }
+    }
+    c.zl_host_parked(task.context, kind);
     task.offThread();
-    const cause: u8 = if (yields) yield: {
+    var fired = false;
+    const cause: u8 = if (kind == c.ZL_PARK_YIELD) yield: {
         coro.yieldBehind();
         break :yield if (task.stopped.load(.acquire)) c.ZL_WAIT_STOPPED else c.ZL_WAIT_DONE;
-    } else park(task, event, ms);
+    } else park(task, what.event, &fired);
     task.onThread();
-    c.zl_host_resumed(task.context, @intFromBool(yields));
+    if (what.tries != null) timers.looks(task);
+    c.zl_host_resumed(task.context, kind);
+    if (fired) timers.goesOn();
     return cause;
 }
 
-fn park(task: *Task, event: ?*Event, ms: u64) u8 {
-    task.expired.store(false, .monotonic);
-    if (ms != c.ZL_NO_DEADLINE) timers.arm(task, ms);
+fn park(task: *Task, event: ?*Event, fired: *bool) u8 {
     const cause: u8 = while (true) {
         // Clear the signal before looking, so one that comes after the look
         // ends the wait below. A signal left over from an earlier wait costs
@@ -161,7 +187,7 @@ fn park(task: *Task, event: ?*Event, ms: u64) u8 {
         if (task.expired.load(.acquire)) break if (event == null) c.ZL_WAIT_DONE else c.ZL_WAIT_DEADLINE;
         task.signal.wait();
     };
-    if (ms != c.ZL_NO_DEADLINE) timers.disarm(task);
+    fired.* = timers.disarm(task);
     if (event) |e| e.detach(task);
     return cause;
 }

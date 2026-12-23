@@ -14,7 +14,9 @@ the core spec driver. `Engine.http` reaches only the origins listed in
 need `Grants.workers` and audio needs `Grants.audio`.
 
 `Sqlite` opens databases in a worker job: the app's own, one in memory, or a file
-that a person picked, which it only reads. It needs `Grants.sqlite`. See
+that a person picked, which it only reads. `query!` answers what a window shows,
+`rows` streams a result of any length, and `transaction!` and `execute_each!` write
+many rows at once. It needs `Grants.sqlite`. See
 xref:../connections.adoc#keep-data-in-sqlite[Keep an app's data in SQLite].
 
 `memory_limit: Mib(n)` on a worker task bounds the memory of one job. A job that
@@ -232,6 +234,9 @@ In a spec, `(advance-time)` now fires timers that fall due. Drop any
 `(fire-timer)` for a timer that already fired. `(live-effects http)` and
 `(live-effects time)` run one kind of effect for real, and
 `(session-storage)` seeds session storage.
+
+Only `(advance-time)` ends a worker job's `System.sleep!` or `timeout` in a spec. Add the
+step where a spec waited for one, or run the spec with `(live-effects time)`.
 
 `env_vars` and `Engine.boot_env` read declared environment variables at
 launch. Specs set those values with `(env "KEY" "VALUE")` in setup.

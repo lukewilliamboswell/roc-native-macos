@@ -290,6 +290,10 @@ when you expose a module or rename an entry.
 | At rest, native presentation has live content and an attached anchor. A dismissal request goes to the app once while awaiting an answer. Removal and owner retirement close silently. Each content view has a single holder.
 | Replay only, with a seeded walk and native AppKit checks
 
+| `models/sqlite_db.qnt` for `SqliteDatabase` and `SqliteRows` in `host/workers/SqliteDatabase.swift`
+| A stream shows the table as it was when it began, whatever is written, rolled back or undone meanwhile. Nothing runs in a transaction that SQLite undid. A close ends every stream.
+| Replay against the system's SQLite, with four witnesses
+
 | `models/date_picker.qnt` for `CivilPicker` in `host/elements/Pickers.swift`
 | The displayed date is the engine's value clamped to non-inverted native bounds. Attribute writes are silent and edits dispatch within the current limits. Ignoring an edit leaves the display unchanged.
 | Replay only, with four witnesses, a seeded walk and native AppKit checks

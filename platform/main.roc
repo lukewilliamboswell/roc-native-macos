@@ -39,6 +39,7 @@ platform ""
 		"roc_task_open": Hosted.open!,
 		"roc_task_read": Hosted.read!,
 		"roc_task_size": Hosted.size!,
+		"roc_wait_look_again": WaitHost.look_again!,
 		"roc_wait_sleep": WaitHost.sleep!,
 	}
 	targets: {

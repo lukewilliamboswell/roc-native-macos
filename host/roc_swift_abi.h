@@ -114,6 +114,7 @@ RocList roc_task_read(uint64_t arg0, uint64_t arg1, uint64_t arg2); // Hosted.re
 uint64_t roc_task_size(uint64_t arg0); // Hosted.size! : U64 => U64
 
 // Hosted functions that wait: the worker runtime defines them (host/zig).
+uint8_t roc_wait_look_again(uint64_t arg0, uint64_t arg1); // WaitHost.look_again! : U64, U64 => U8
 uint8_t roc_wait_sleep(uint64_t arg0); // WaitHost.sleep! : U64 => U8
 
 // Each optional service defines its own registration symbol.

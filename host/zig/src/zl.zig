@@ -6,6 +6,7 @@ const runtime = @import("runtime.zig");
 const wait = @import("wait.zig");
 const jobs = @import("jobs.zig");
 const crash = @import("crash.zig");
+const timers = @import("timers.zig");
 
 pub const std_options_debug_io = std.Io.failing;
 pub const std_options_debug_threaded_io = null;
@@ -29,11 +30,18 @@ comptime {
     checkExport("zl_wake", runtime.wake);
     checkExport("zl_cancel", runtime.cancel);
     checkExport("zl_sleep", wait.sleep);
+    checkExport("zl_clock", timers.clock);
+    checkExport("zl_hold", timers.hold);
+    checkExport("zl_skip", timers.skip);
+    checkExport("zl_mark", timers.mark);
+    checkExport("zl_settled", timers.settled);
+    checkExport("zl_look_again", wait.lookAgain);
     checkExport("zl_event_new", wait.eventNew);
     checkExport("zl_event_free", wait.eventFree);
     checkExport("zl_event_set", wait.eventSet);
     checkExport("zl_event_wait", wait.eventWait);
     checkExport("roc_wait_sleep", jobs.sleep);
+    checkExport("roc_wait_look_again", jobs.lookAgain);
     checkExport("zl_drop", runtime.drop);
     checkExport("zl_current", runtime.current);
     checkExport("zl_stop_landed", runtime.stopLanded);

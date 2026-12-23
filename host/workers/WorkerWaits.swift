@@ -11,13 +11,13 @@ private let wrongContext: UInt8 = 254
 private let closed: UInt8 = 48
 
 @_cdecl("zl_host_parked")
-public func workerParked(_ context: UnsafeMutableRawPointer?, _ yields: UInt8) {
-    context?.assumingMemoryBound(to: WorkerContext.self).pointee.thread.parked(yields: yields != 0)
+public func workerParked(_ context: UnsafeMutableRawPointer?, _ kind: UInt8) {
+    context?.assumingMemoryBound(to: WorkerContext.self).pointee.thread.parked(UInt32(kind))
 }
 
 @_cdecl("zl_host_resumed")
-public func workerResumed(_ context: UnsafeMutableRawPointer?, _ yields: UInt8) {
-    context?.assumingMemoryBound(to: WorkerContext.self).pointee.thread.resumed(yields: yields != 0)
+public func workerResumed(_ context: UnsafeMutableRawPointer?, _ kind: UInt8) {
+    context?.assumingMemoryBound(to: WorkerContext.self).pointee.thread.resumed(UInt32(kind))
 }
 
 /// Only a task's job may wait. A preparation may not, nor may the page. The

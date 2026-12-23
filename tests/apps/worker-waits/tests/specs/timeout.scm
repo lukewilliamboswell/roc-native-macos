@@ -4,6 +4,8 @@
   (expect-jobs :timeout 1)
   (steps
     (click (button "Nap past the timeout"))
-    (await-work)
+    (advance-time 49)
+    (expect-workers :timed-out 0 :waiting 1)
+    (advance-time 1)
     (expect-visible (text "Timed out"))
     (expect-workers :timed-out 1 :stopped 1 :lost 0)))

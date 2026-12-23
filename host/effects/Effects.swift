@@ -20,6 +20,16 @@ package protocol ServiceHandler: RequestOwner {
     var jobSummary: String { get }
     /// Add and clear the work counted since the last call that no update caused.
     func takeWork(into work: inout WorkCounters)
+    /// Whether nothing goes on but by the clock.
+    func isAtRest() -> Bool
+    /// Whether the page waits only for what the held clock ends.
+    var waitsForClock: Bool { get }
+    /// From now on the clock of the waits and timeouts of jobs moves only by
+    /// `moveClock`, which answers false when that is too far.
+    func holdClock()
+    func moveClock(by milliseconds: UInt64) -> Bool
+    /// End what is past its deadline.
+    func endOverdue()
     /// Whether a spec holds this kind for its steps to answer.
     func holds(_ kind: UInt16) -> Bool
     /// Handle a service's spec setup line or step. Return nil for another
@@ -42,6 +52,11 @@ extension ServiceHandler {
     package var jobsInFlight: Int { 0 }
     package var jobSummary: String { "" }
     package func takeWork(into work: inout WorkCounters) {}
+    package func isAtRest() -> Bool { true }
+    package var waitsForClock: Bool { false }
+    package func holdClock() {}
+    package func moveClock(by milliseconds: UInt64) -> Bool { true }
+    package func endOverdue() {}
     package func holds(_ kind: UInt16) -> Bool { false }
     package func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed? { nil }
 }

@@ -1,7 +1,7 @@
 ; A job reads 64 MiB again and again. The stop comes while the host reads, ends
 ; the job when the read returns, and leaves the thread and the page as they were.
 (test "reading"
-  (setup (worker-pool 2))
+  (setup (worker-pool 2) (live-effects time))
   (expect-jobs :cancelled 1)
   (steps
     (click (button "Read a large file"))

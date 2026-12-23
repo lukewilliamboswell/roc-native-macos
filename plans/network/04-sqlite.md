@@ -12,18 +12,15 @@ A worker job can open a SQLite database, run parameterised statements and transa
 
 ## What is done and what is left
 
-The opens, `query!`, `execute!`, `close!`, the grant, handle kind 84 and the bench
-scenarios are done. The manual describes them, in
-[SQLite](../../docs/services.adoc#sqlite). A result's rows are `Sqlite.Rows`, which
-cross to the page as one piece of bytes, because plain rows cost about 6 times as
-many allocations on the page and 13 times as many in the job.
+The module, its grant, its handles, the bench scenarios and `models/sqlite_db.qnt`
+are done. The manual describes them, in [SQLite](../../docs/services.adoc#sqlite)
+and [its host side](../../docs/architecture-services.adoc#sqlite). A result's rows
+are `Sqlite.Rows`, which cross to the page as one piece of bytes, because plain rows
+cost about 6 times as many allocations on the page and 13 times as many in the job.
 
-Left, in two changes:
-
-1. `transaction!`, `execute_each!`, `rows` and `models/sqlite_db.qnt`.
-2. The spec forms `database` and `database-pages`, the `database-` counts, and two
-   records in the capture: how long each close took, and how often and how long a job
-   waited for a busy database.
+Left: the spec forms `database` and `database-pages`, the `database-` counts, and two
+records in the capture: how long each close took, and how often and how long a job
+waited for a busy database.
 
 ## Proposed API
 
@@ -177,8 +174,8 @@ people = |db| db.rows({ sql: "SELECT name, id, city FROM people ORDER BY name, i
 
 The open statement is a handle of its own (kind 87, not sent in a message, at most 16 for a job). It ends when the stream is read to its end, when Roc drops the stream, at the database's close, and when the job's call returns. So a stream that the job keeps in a value that lives longer gives `Closed` from then on. Each piece has a number, so an old state of the stream that is asked again gives the same answer or a contract fault, and never skips rows.
 
-- *What a write shows.* A stream gives the rows as they were when its first piece was read. SQLite leaves open what a statement sees of a write on its own connection, so the host notes which tables each open statement reads (the authorizer names them) and which tables a write changes, triggers and foreign keys included. A write to another table goes ahead, so an import can read one table and write another. Before a write to a table that a stream reads, the host reads the rest of that stream into a temporary file, a piece at a time, and the stream continues from there. The write is never refused, and memory stays at one piece.
-- *A long read holds the log.* While a statement is open, the write-ahead log cannot be reset, so other jobs' writes make it grow. The bench holds a stream open beside a writer and shows the size of the log. The manual says to read a stream to its end without waits in between, and to write what is slow to a file first.
+- *What a write shows.* A stream gives the rows as they were when its first piece was read. SQLite leaves open what a statement sees of a write on its own connection. So before a write the host reads the rest of each open stream into a temporary file, a piece at a time, and the stream continues from there. It does this for a write to another table too: a virtual table such as FTS5 reads tables that no authorizer names for the statement, and a connection that reads an old state cannot begin to write at all. The write is never refused, memory stays at one piece, and each stream moves once.
+- *A long read holds the log.* While a statement is open, the write-ahead log cannot be reset, so other jobs' writes make it grow. A host test holds a stream open beside a writer and checks the size of the log. The manual says to read a stream to its end without waits in between, and to write what is slow to a file first.
 - *A stop reaches a long step.* The progress handler runs every 1,000 operations, also while a step has no row to give. So a stop ends a query that computes for minutes.
 
 Each has a test: a write to the table that is read and to another one, a log that a held stream makes grow and that is reset after it, a stream dropped halfway, one kept for a later job, and a stop inside a step without rows.
@@ -191,7 +188,7 @@ Each has a test: a write to the table that is read and to another one, a log tha
 
 The library is the system's SQLite, `/usr/lib/libsqlite3.dylib`, as the Windows host links `winsqlite3.dll`. The platform bundles nothing for it. Its version and build options are the system's and vary with the user's macOS, and macOS 15 is the oldest this host runs on.
 
-"Link the system's SQLite and add its functions to the linker catalog" (`observatory/01`) created the `libsqlite3` entry in `host/interfaces.json` with `/usr/lib/libsqlite3.dylib`, Apple's Mac Technology Overview evidence, and 17 recorder functions. This module calls 32 functions from `host/workers/SqliteDatabase.swift`—sharing 14 symbols with `observatory/01` (`sqlite3_open_v2`, `sqlite3_close_v2`, `sqlite3_prepare_v2`, `sqlite3_step`, `sqlite3_finalize`, `sqlite3_bind_null`, `sqlite3_bind_int64`, `sqlite3_column_type`, `sqlite3_column_int64`, `sqlite3_column_text`, `sqlite3_errmsg`, `sqlite3_extended_errcode`, `sqlite3_exec`, `sqlite3_threadsafe`) and adding 18 new symbols (`sqlite3_bind_double`, `sqlite3_bind_text64`, `sqlite3_bind_blob64`, `sqlite3_bind_parameter_count`, `sqlite3_column_count`, `sqlite3_column_name`, `sqlite3_column_double`, `sqlite3_column_blob`, `sqlite3_column_bytes`, `sqlite3_stmt_readonly`, `sqlite3_changes`, `sqlite3_total_changes`, `sqlite3_last_insert_rowid`, `sqlite3_limit`, `sqlite3_set_authorizer`, `sqlite3_progress_handler`, `sqlite3_libversion_number`, `sqlite3_stmt_status`), bringing the `libsqlite3` catalog total to 35 symbols. `transaction!` adds a 36th, `sqlite3_get_autocommit`. The wait for a busy database is the platform's own, so nothing calls `sqlite3_busy_timeout`. Each symbol's evidence is its page in sqlite.org's C interface reference (zero Apple SDK `.tbd` or header material). None is variadic. Swift cannot call `sqlite3_config` or `sqlite3_db_config`, so every setting this module needs is made with one of the calls above or with a PRAGMA.
+"Link the system's SQLite and add its functions to the linker catalog" (`observatory/01`) created the `libsqlite3` entry in `host/interfaces.json` with `/usr/lib/libsqlite3.dylib`, Apple's Mac Technology Overview evidence, and 17 recorder functions. This module calls 32 functions from `host/workers/SqliteDatabase.swift`—sharing 14 symbols with `observatory/01` (`sqlite3_open_v2`, `sqlite3_close_v2`, `sqlite3_prepare_v2`, `sqlite3_step`, `sqlite3_finalize`, `sqlite3_bind_null`, `sqlite3_bind_int64`, `sqlite3_column_type`, `sqlite3_column_int64`, `sqlite3_column_text`, `sqlite3_errmsg`, `sqlite3_extended_errcode`, `sqlite3_exec`, `sqlite3_threadsafe`) and adding 18 new symbols (`sqlite3_bind_double`, `sqlite3_bind_text64`, `sqlite3_bind_blob64`, `sqlite3_bind_parameter_count`, `sqlite3_column_count`, `sqlite3_column_name`, `sqlite3_column_double`, `sqlite3_column_blob`, `sqlite3_column_bytes`, `sqlite3_stmt_readonly`, `sqlite3_changes`, `sqlite3_total_changes`, `sqlite3_last_insert_rowid`, `sqlite3_limit`, `sqlite3_set_authorizer`, `sqlite3_progress_handler`, `sqlite3_libversion_number`, `sqlite3_stmt_status`), bringing the `libsqlite3` catalog total to 35 symbols. `transaction!` added a 36th, `sqlite3_get_autocommit`, and `execute_each!` uses `sqlite3_reset` of `observatory/01`. The wait for a busy database is the platform's own, so nothing calls `sqlite3_busy_timeout`. Each symbol's evidence is its page in sqlite.org's C interface reference (zero Apple SDK `.tbd` or header material). None is variadic. Swift cannot call `sqlite3_config` or `sqlite3_db_config`, so every setting this module needs is made with one of the calls above or with a PRAGMA.
 
 The host cannot choose the build, so each thing the module needs is had at run time, and checked where a build could lack it:
 

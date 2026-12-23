@@ -37,14 +37,17 @@ _Noreturn void zl_host_fatal(const char *message, uint64_t length) {
 }
 
 static atomic_uint parked, resumed;
-void zl_host_parked(void *context, uint8_t yields) {
+static _Atomic(void (*)(void)) as_it_parks;
+void zl_host_parked(void *context, uint8_t kind) {
     check(zl_current() == context, "context before a wait");
-    (void)yields;
+    (void)kind;
+    void (*act)(void) = atomic_exchange(&as_it_parks, NULL);
+    if (act != NULL) act();
     atomic_fetch_add(&parked, 1);
 }
-void zl_host_resumed(void *context, uint8_t yields) {
+void zl_host_resumed(void *context, uint8_t kind) {
     check(zl_current() == context, "context after a wait");
-    (void)yields;
+    (void)kind;
     atomic_fetch_add(&resumed, 1);
 }
 uint8_t zl_host_wait_begins(uint64_t handle) {
@@ -190,6 +193,18 @@ static uint8_t count_steps(void *context) {
     return atomic_fetch_add(&steps, 1) + 1 < *(unsigned *)context;
 }
 
+// The host can act as soon as it hears that a task waits.
+static void move_the_clock(void) { check(zl_skip(60000) == 1, "the clock did not move"); }
+static void ask_if_settled(void) { check(zl_settled(zl_mark()) == 0, "a task that is to look again counted as settled"); }
+static uint8_t wait_on_a_held_clock(void *context) {
+    (void)context;
+    atomic_store(&as_it_parks, move_the_clock);
+    check(zl_sleep(60000) == ZL_WAIT_DONE, "a sleep ends when the clock moves");
+    atomic_store(&as_it_parks, ask_if_settled);
+    check(zl_look_again(1, 0) == ZL_WAIT_DONE, "a look goes on");
+    return 0;
+}
+
 enum { sleepers = 10000 };
 static atomic_uint stopped;
 static uint8_t sleep_until_stopped(void *context) {
@@ -283,6 +298,12 @@ static void waits(void) {
     zl_event_free(race.ping);
     zl_event_free(race.pong);
 
+    zl_hold(1);
+    handle = zl_spawn(wait_on_a_held_clock, NULL, NULL);
+    wait_for_completed(9);
+    zl_drop(handle);
+    zl_hold(0);
+
     static zl_task *asleep[sleepers];
     const unsigned before = atomic_load(&parked);
     for (unsigned i = 0; i < sleepers; i++) {
@@ -295,7 +316,7 @@ static void waits(void) {
         // The owner may leave first.
         zl_drop(asleep[i]);
     }
-    wait_for_completed(8 + sleepers);
+    wait_for_completed(9 + sleepers);
     check(atomic_load(&stopped) == sleepers, "every sleeper was stopped");
     check(atomic_load(&parked) == atomic_load(&resumed), "every wait resumed");
 }
