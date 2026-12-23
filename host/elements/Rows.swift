@@ -158,7 +158,8 @@ final class RowModel {
         let again: (@MainActor @Sendable () -> Void)?
         let isKey: Bool
         var state = State.waits
-        var step: InputStep?
+        /// The queue owns it until it has run, and it owns this gesture.
+        weak var step: InputStep?
         weak var row: Node?
         weak var target: Node?
 

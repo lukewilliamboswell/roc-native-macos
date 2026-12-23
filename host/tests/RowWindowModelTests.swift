@@ -20,6 +20,7 @@ enum RowWindowModelTests {
         Case("RowWindowModelTests.bulkReloadTest") { try bulkReload() },
         Case("RowWindowModelTests.seededWalk") { try seededWalk() },
         Case("RowWindowModelTests.queuedSelectionFollowsOnlyItsArrivedRow") { try queuedSelectionFollowsOnlyItsArrivedRow() },
+        Case("RowWindowModelTests.gestureLetsGoOfTheRowThatItKept") { try gestureLetsGoOfTheRowThatItKept() },
         Case("RowWindowModelTests.nativeViewport") { try nativeViewport() },
         Case("RowWindowModelTests.widenChangesWindowTest") { try widenChangesWindow() },
         Case("RowWindowModelTests.recycleWhileWindowMovesTest") { try recycleWhileWindowMoves() },
@@ -102,8 +103,17 @@ enum RowWindowModelTests {
         func reportWindow(_ window: RowWindow?, for owner: Node) { request = window }
         func ignoreWaitingGesture() { ignored += 1 }
         var posts: Posts?
-        func keepPlace(_ gesture: @escaping @MainActor @Sendable () -> Void) -> InputStep? { InputStep(waits: true, gesture) }
-        func release(_ step: InputStep) { posts?.gestures.append(step.body) }
+        /// `TurnQueue` keeps a step until it has run.
+        private var places: [InputStep] = []
+        func keepPlace(_ gesture: @escaping @MainActor @Sendable () -> Void) -> InputStep? {
+            let step = InputStep(waits: true, gesture)
+            places.append(step)
+            return step
+        }
+        func release(_ step: InputStep) {
+            places.removeAll { $0 == step }
+            posts?.gestures.append(step.body)
+        }
     }
 
     @MainActor
@@ -652,6 +662,31 @@ enum RowWindowModelTests {
         run.rowModel.endWait()
         run.posts.drain()
         try check(run.presenter.ignored == 2, "A click whose list left its window left no trace.")
+    }
+
+    /// A range remembers the row that was clicked while it reads to the end of a
+    /// block, and that row can leave the list before the range is made.
+    private static func gestureLetsGoOfTheRowThatItKept() throws {
+        for arrives in [true, false] {
+            let run = Run()
+            run.mount()
+            weak var clicked: Node?
+            var ran = 0
+            do {
+                let row = try require(run.rowModel.node(at: 0), "The list holds no row.")
+                clicked = row
+                run.rowModel.requestRange(65...66) { if row.name == "ui-row" { ran += 1 } }
+            }
+            run.engineWindow(65)
+            while !run.owner.children.isEmpty { run.removed(at: 0) }
+            run.inserted(at: 0, amount: 4)
+            if arrives { run.finish() } else { run.rowModel.endWait() }
+            try check(clicked != nil, "The gesture that waits lost the row.")
+            run.posts.drain()
+            run.finish()
+            try check(ran == (arrives ? 1 : 0) && run.presenter.ignored == 1 - ran, "The gesture ran \(ran) times.")
+            try check(clicked == nil, "A gesture that \(arrives ? "ran" : "was given up") kept its row in memory.")
+        }
     }
 
     private static func nativeViewport() throws {
