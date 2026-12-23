@@ -64,6 +64,11 @@ final class WaitBoard: Sendable {
         return true
     }
 
+    /// Whether the main thread has yet to hear a message about this. A job
+    /// changes the board before it posts, so the main thread's queue may not have
+    /// the message yet.
+    var isMessageOnItsWay: Bool { state.withLock { $0.isTold } }
+
     /// The stream of `job` has an update to take, and had none before. The answer
     /// is that of `note`.
     @inline(never)

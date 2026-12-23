@@ -462,8 +462,8 @@ extension WorkService {
     func isAtRest() -> Bool {
         // First, because a wait that ends is on the board before it counts as settled.
         let settled = zl_settled(work.lastChange) != 0
-        guard !work.pumpQueued, context.requests.outstanding.posted == 0, work.stoppedJobs.isEmpty, HandleClosing.isIdle,
-              work.waits.noneElsewhere else {
+        guard !work.pumpQueued, work.stoppedJobs.isEmpty, work.waits.noneElsewhere, !work.waits.isMessageOnItsWay,
+              context.requests.isQuiet else {
             work.lastChange = zl_mark()
             return false
         }
@@ -496,7 +496,7 @@ extension WorkService {
     var restingWork: RestingWork? {
         // Each job holds one claim, and so does each held answer. More of them
         // are of something else.
-        let claims = context.requests.outstanding.claims - (work.heldAnswers?.count ?? 0)
+        let claims = context.requests.claims - (work.heldAnswers?.count ?? 0)
         guard !work.jobs.isEmpty, (1...work.jobs.count).contains(claims), isAtRest() else { return nil }
         if onlyStreamsWait { return .streams }
         return work.isClockHeld ? .waitsForClock : nil

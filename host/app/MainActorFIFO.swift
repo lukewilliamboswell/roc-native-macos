@@ -37,6 +37,7 @@ package final class MainActorFIFO: Sendable {
     @MainActor private var running = false
     @MainActor private var ends: [Job] = []
     @MainActor private var after: [Job] = []
+    @MainActor private var idle: [Job] = []
     /// What the last end of a shared turn took, at most half of `share`.
     @MainActor private var reserve: UInt64 = 0
 
@@ -65,6 +66,16 @@ package final class MainActorFIFO: Sendable {
     /// Do `body` when the pass that runs now has ended, or else the next one,
     /// whatever its jobs are and however many wait behind it.
     @MainActor package func afterPass(_ body: @escaping Job) { after.append(body) }
+
+    /// Whether no job waits and no pass runs. A thread that posted is heard here
+    /// from then on, so nothing that it sent is still on its way.
+    package var isIdle: Bool { pending.withLock { !$0.scheduled } }
+
+    /// Do `body` once, when the queue is idle.
+    @MainActor package func whenIdle(_ body: @escaping Job) {
+        guard !isIdle else { return body() }
+        idle.append(body)
+    }
 
     @MainActor private func drain() {
         if next == batch.count {
@@ -101,6 +112,9 @@ package final class MainActorFIFO: Sendable {
             state.scheduled = left || !state.jobs.isEmpty
             return state.scheduled
         }
-        if more { MainActorHop.nextPass { self.drain() } }
+        if more { return MainActorHop.nextPass { self.drain() } }
+        let ready = idle
+        idle = []
+        for body in ready { body() }
     }
 }

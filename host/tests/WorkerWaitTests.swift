@@ -5,6 +5,7 @@ import Foundation
 @testable import HostTestSupport
 @testable import HostWorkers
 @testable import RocHost
+import Synchronization
 
 /// Real jobs that wait in a hosted function, on the real worker runtime.
 @MainActor
@@ -15,6 +16,7 @@ enum WorkerWaitTests {
         Case("WorkerWaitTests.answerBringsItsWaits", answerBringsItsWaits),
         Case("WorkerWaitTests.aJobAfterAnUnheardWaitStarts", aJobAfterAnUnheardWaitStarts),
         Case("WorkerWaitTests.aHeldClockAloneEndsWaits", aHeldClockAloneEndsWaits),
+        Case("WorkerWaitTests.aMessageOnItsWayIsNoRest", aMessageOnItsWayIsNoRest),
         Case("WorkerWaitTests.awaitWorkSaysThatOnlyTheClockIsLeft", awaitWorkSaysThatOnlyTheClockIsLeft),
         Case("WorkerWaitTests.aLookGoesOnWhileTheClockIsHeld", aLookGoesOnWhileTheClockIsHeld),
         Case("WorkerWaitTests.stopEndsEndlessJobs", sanitizerSkip: .signalHandlerLongJump, stopEndsEndlessJobs),
@@ -205,6 +207,39 @@ enum WorkerWaitTests {
             try check(!service.moveClock(by: .max) && service.isAtRest(), "The clock moved further than it can.")
             try check(service.moveClock(by: 20), "The clock did not move.")
             try wait("A job did not answer: \(service.updatedJobSummary())") { ServiceTableTests.received.count == 2 }
+        }
+    }
+
+    /// The one job sleeps, so all that is left is what somebody sent.
+    private static func aMessageOnItsWayIsNoRest() throws {
+        try withService(job: roc_test_napping_job) { host, service in
+            service.holdClock()
+            defer { zl_hold(0) }
+            roc_test_naps_begin(20)
+            host.apply([0] + start(1, id: 1), layout: false)
+            try wait("The job did not sleep: \(service.updatedJobSummary())") { service.isAtRest() }
+            // Another thread has sent something, and the main thread has yet to run it.
+            let sent = DispatchSemaphore(value: 0), arrived = Atomic<Bool>(false)
+            Thread.detachNewThread {
+                MainActorFIFO.shared.post { arrived.store(true, ordering: .relaxed) }
+                sent.signal()
+            }
+            sent.wait()
+            try check(!service.isAtRest() && service.restingWork == nil, "A message was on its way, and all was at rest.")
+            try wait("The message kept the job from its rest.") { service.isAtRest() }
+            try check(arrived.load(ordering: .relaxed) && service.restingWork == .waitsForClock, "The rest began before the message arrived.")
+            // Its worker has changed the board and has yet to post the message.
+            let board = service.work.waits, worker = try require(service.work.workers.keys.first, "The job has no worker.")
+            _ = board.listen(true)
+            try check(board.note(1, on: worker, parked: true), "The change sends no message.")
+            for _ in 0..<3 {
+                try check(!service.isAtRest(), "The worker was about to send a message, and all was at rest.")
+                usleep(5_000)
+            }
+            _ = board.takeUpdated(arrives: true)
+            try wait("The message kept the job from its rest: \(service.updatedJobSummary())") { service.isAtRest() }
+            try check(service.moveClock(by: 20), "The clock did not move.")
+            try wait("The job did not answer: \(service.updatedJobSummary())") { ServiceTableTests.received.count == 1 }
         }
     }
 

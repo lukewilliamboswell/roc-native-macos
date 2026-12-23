@@ -107,8 +107,11 @@ package final class Requests {
     /// Work that can outlive a wire flight, or starts from a command.
     package func claimWork() -> Pending.Request { Pending.Request(pending) }
 
-    /// Callbacks that are still to run, and claims that are still held.
-    package var outstanding: (posted: Int, claims: Int) { (pending.posted, pending.requests) }
+    /// Claims that are still held.
+    package var claims: Int { pending.requests }
+
+    /// Whether nothing is under way that holds no claim (`Pending.isQuiet`).
+    package var isQuiet: Bool { pending.isQuiet }
 
     package func holdPending(_ request: ServiceRequest) {
         guard let flight = flights[request.id], !flight.holdsPending else { return }

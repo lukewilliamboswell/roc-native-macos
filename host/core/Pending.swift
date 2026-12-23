@@ -14,7 +14,9 @@ package struct WorkSet: Sendable {
 
 /// Work owned by one page. A suspended waiter is claimed once, on the main
 /// actor, by completion, cancellation or retirement. A wait for requests also
-/// waits until nothing closes (`HandleClosing`), which no page owns.
+/// waits until nothing closes (`HandleClosing`) and no job of the main thread's
+/// queue is left (`MainActorFIFO`), such as a message of a worker. No page owns
+/// those.
 @MainActor
 package final class Pending {
 
@@ -29,7 +31,13 @@ package final class Pending {
     private var waiters: [UInt64: Waiter] = [:]
     private var nextID: UInt64 = 0
     private var retired = false
-    private var isWatchingClosing = false
+    private var isWatchingClosing = false, isWatchingQueue = false
+
+    /// What is under way that no page owns, as one look finds it.
+    private struct Others {
+        let closes = !HandleClosing.isIdle, queued = !MainActorFIFO.shared.isIdle
+        var areIdle: Bool { !closes && !queued }
+    }
 
     var waiterCount: Int { waiters.count }
 
@@ -55,17 +63,30 @@ package final class Pending {
     /// any moment. So one look decides both: when a waiter stays because of a
     /// close, this asks to hear of its end, also if it has ended by then.
     private func resumeSettled() {
-        let closes = !HandleClosing.isIdle
-        for (id, waiter) in waiters where isSettled(waiter.kinds, closes: closes) {
+        let others = Others()
+        for (id, waiter) in waiters where isSettled(waiter.kinds, others) {
             cancelWaiter(id)
         }
-        guard closes, !waiters.isEmpty, !isWatchingClosing else { return }
-        isWatchingClosing = true
-        HandleClosing.whenIdle { [weak self] in
-            self?.isWatchingClosing = false
-            self?.resumeSettled()
+        guard !waiters.isEmpty else { return }
+        if others.closes, !isWatchingClosing {
+            isWatchingClosing = true
+            HandleClosing.whenIdle { [weak self] in
+                self?.isWatchingClosing = false
+                self?.resumeSettled()
+            }
+        }
+        if others.queued, !isWatchingQueue {
+            isWatchingQueue = true
+            MainActorFIFO.shared.whenIdle { [weak self] in
+                self?.isWatchingQueue = false
+                self?.resumeSettled()
+            }
         }
     }
+
+    /// Whether no callback, close or message is under way. A worker's job that
+    /// waits is none of these, so it does not count.
+    package var isQuiet: Bool { posted == 0 && Others().areIdle }
 
     /// What `settled(.all)` still waits for, for the message when it takes too long.
     package var left: String {
@@ -74,15 +95,16 @@ package final class Pending {
         if requests > 0 { parts.append("worker jobs, file operations or audio loads: \(requests)") }
         if posted > 0 { parts.append("callbacks: \(posted)") }
         if !closing.isEmpty { parts.append("handles that close: \(closing.joined(separator: ", "))") }
+        if posted == 0, !MainActorFIFO.shared.isIdle { parts.append("messages to the main thread") }
         return parts.isEmpty ? "nothing any more" : parts.joined(separator: "; ")
     }
 
     /// Whether `settled` has nothing to wait for. Ask this and not the counts,
-    /// which miss what closes.
-    package func isSettled(_ kinds: WorkSet) -> Bool { isSettled(kinds, closes: !HandleClosing.isIdle) }
+    /// which miss what closes and what is on its way.
+    package func isSettled(_ kinds: WorkSet) -> Bool { isSettled(kinds, Others()) }
 
-    private func isSettled(_ kinds: WorkSet, closes: Bool) -> Bool {
-        (!kinds.contains(.posted) || posted == 0) && (!kinds.contains(.requests) || requests == 0 && !closes)
+    private func isSettled(_ kinds: WorkSet, _ others: Others) -> Bool {
+        (!kinds.contains(.posted) || posted == 0) && (!kinds.contains(.requests) || requests == 0 && others.areIdle)
     }
 
     package func settled(_ kinds: WorkSet) async {

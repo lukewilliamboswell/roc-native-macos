@@ -195,6 +195,28 @@ enum MainActorOrderTests {
             request.finish()
             try check(host.pending.requests == 0, "A request could not finish after the waiter timed out.")
         },
+        Case("MainActorOrderTests.awaitWorkWaitsForAMessageOnItsWay") {
+            let host = HostSplitTests.makeHost()
+            defer { host.stop() }
+            let record = Record()
+            var ended: Host.WorkEnd?, early: Bool?
+            // The first job holds the queue, so what another thread sends then stays
+            // on its way.
+            MainActorFIFO.shared.post {
+                let sent = DispatchSemaphore(value: 0)
+                Thread.detachNewThread {
+                    MainActorFIFO.shared.post { record.receive(1) }
+                    sent.signal()
+                }
+                sent.wait()
+                Task { @MainActor in ended = await host.awaitWorkOrTimeout() }
+                try? wait { ended != nil || host.pending.waiterCount == 1 }
+                early = ended != nil || host.pending.waiterCount != 1 || !record.arrivals.isEmpty
+            }
+            try wait { ended != nil }
+            try check(early == false, "The driver did not wait for the message.")
+            try check(ended == .settled && record.arrivals == [1], "The wait ended before the message: \(record.arrivals).")
+        },
         Case("MainActorOrderTests.retirementSkipsPostedWork") {
             let host = HostSplitTests.makeHost()
             let request = host.requests.claimWork()
