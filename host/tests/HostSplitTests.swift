@@ -287,7 +287,8 @@ enum HostSplitTests {
                       completions.count == 1 && completions.first === fresh,
                       "The last move did not hand off completion once after the pending reload.")
         },
-        Case("HostSplitTests.developmentBundleReloadStopsBeforeExiting") {
+        // A rebuild ends the app, which closes the store of the process for good.
+        Case("HostSplitTests.developmentBundleReloadStopsBeforeExiting", process: .own) {
             let mode = AppDelegate.reloadMode(development: true, bundlePath: "/dev/Example.app",
                                               infoDictionary: ["RocDevelopmentVariables": true])
             try check(mode?.title == "Rebuild and Reload", "The development bundle did not offer rebuild.")
@@ -329,7 +330,8 @@ enum HostSplitTests {
             try check(statuses == [82] && events == [fromBatch, ack, nextSend] && host.turnQueue.retired,
                       "Rebuild did not flush and drop before requesting exit 82.")
         },
-        Case("HostSplitTests.aRebuildTakesNoTurnWhileACallEnds") {
+        // As above, it ends the app.
+        Case("HostSplitTests.aRebuildTakesNoTurnWhileACallEnds", process: .own) {
             let stub = mountStub()
             defer { stub.keys.releaseBytes() }
             roc_test_engine_set_results(stub)
