@@ -20,7 +20,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-59 plans: 16 small, 24 medium, 19 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+58 plans: 15 small, 24 medium, 19 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
@@ -52,7 +52,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 4. Apps and native UI | 1 | 0 | 1 | 0 |
 | 5. Files, desktop and security | 10 | 4 | 6 | 0 |
 | 6. Workers, network and media | 22 | 4 | 10 | 8 |
-| 7. Visualization and Harbourline | 8 | 5 | 1 | 2 |
+| 7. Visualization and Harbourline | 7 | 4 | 1 | 2 |
 | 8. Before a release | 2 | 2 | 0 | 0 |
 | 9. Special charts, if the user wants them | 16 | 1 | 6 | 9 |
 
@@ -148,8 +148,7 @@ A chart comes first, in steps that land one by one. The forms wait for nothing.
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
 | 304 | [Draw bar and line charts with Charts](pure-roc/32-charts.md) | pure-roc | L | 9 |
-| 220 | [Port the pure half of Forms: checks, masks, numbers, date ranges and undo](pure-roc/19-forms-logic.md) | pure-roc | L | 5 |
-| 265 | [Add a number field to Forms](pure-roc/26-forms-number-field.md) | pure-roc | S |  |
+| 220 | [Port the pure half of Forms: checks, masks, date ranges and undo](pure-roc/19-forms-logic.md) | pure-roc | L | 4 |
 | 266 | [Add a masked text field to Forms](pure-roc/27-forms-masked-text-field.md) | pure-roc | S |  |
 | 267 | [Add date range and date and time fields to Forms](pure-roc/28-forms-date-fields.md) | pure-roc | S |  |
 | 268 | [Offer matches as a person types with Forms.suggestions](pure-roc/29-forms-suggestions.md) | pure-roc | M |  |

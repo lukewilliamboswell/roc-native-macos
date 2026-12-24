@@ -1,14 +1,14 @@
 ---
-title: "Port the pure half of Forms: checks, masks, numbers, date ranges and undo"
+title: "Port the pure half of Forms: checks, masks, date ranges and undo"
 area: pure-roc
 kind: feature
 size: L
 depends_on: ["Name packages in the platform and document how an app uses one", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
-touches: [platform/Forms.roc, platform/FormsValidation.roc, platform/FormsMask.roc, platform/FormsNumber.roc, platform/FormsDateRange.roc, platform/FormsChoice.roc, platform/FormsHistory.roc, platform/main.roc, platform/test.roc, tests/star/forms, docs/data.adoc, examples/contacts, docs/controls.adoc, docs/search-config.tsv]
+touches: [platform/Forms.roc, platform/FormsValidation.roc, platform/FormsMask.roc, platform/FormsDateRange.roc, platform/FormsChoice.roc, platform/FormsHistory.roc, platform/main.roc, platform/test.roc, tests/star/forms, docs/data.adoc, examples/contacts, docs/controls.adoc, docs/search-config.tsv]
 ---
 
-An app can validate a whole form and get every error at once, format a phone number as it is typed, parse `1.234,50` or `2*(40+2.5)` into an exact decimal, resolve "last quarter" to two dates, rank options against what the user typed, and keep a bounded undo history. All of that is decision logic that needs no control. Today an author writes each by hand: `examples/contacts` matches its search with a lowercase substring test (`examples/contacts/src/main.roc`, `plan`). In `roc-native-windows`, the seven `Forms` modules total 8,109 lines mixing this logic with Fluent controls. This issue copies the pure logic from `roc-native-windows`; sharing it between the two platforms is later work. The plans from "Add a number field to Forms" on add the controls, one kind of field each. Labels, messages and unsaved work need no builder: see [Say what is wrong in a form](../../docs/controls.adoc#say-what-is-wrong-in-a-form). A date here is `roc-time`'s `GregorianDate`: the platform defines no date type.
+An app can validate a whole form and get every error at once, format a phone number as it is typed, resolve "last quarter" to two dates, rank options against what the user typed, and keep a bounded undo history. All of that is decision logic that needs no control. Today an author writes each by hand: `examples/contacts` matches its search with a lowercase substring test (`examples/contacts/src/main.roc`, `plan`). In `roc-native-windows`, the seven `Forms` modules total 8,109 lines mixing this logic with Fluent controls. This issue copies the pure logic from `roc-native-windows`; sharing it between the two platforms is later work. The plans from "Add a masked text field to Forms" on add the controls, one kind of field each. Numbers are left out, because no app needs more than `U64.from_str`. Labels, messages and unsaved work need no builder: see [Say what is wrong in a form](../../docs/controls.adoc#say-what-is-wrong-in-a-form). A date here is `roc-time`'s `GregorianDate`: the platform defines no date type.
 
 ## Proposed API
 
@@ -45,16 +45,6 @@ Forms := [].{
 	apply_mask : MaskPattern, { text : Str, action : [Typing, Deleting] } -> MaskResult
 	reconcile_mask_edit : MaskPattern, MaskEdit -> MaskResult
 
-	NumberFormat : [Plain, Grouping, Currency, Percent]
-	NumberValue := { raw : Str, parsed : [NoValue, Parsed(Dec)] }
-	NumberParseError : [Empty, InvalidSyntax, UnbalancedParens, DivisionByZero, Overflow, NonFinite, OutOfBounds({ min : Dec, max : Dec })]
-	NumberParseProps := { locale : Format.Region ?? Format.en_us, scale : U8 ?? 2, min : [NoMin, Min(Dec)] ?? NoMin, max : [NoMax, Max(Dec)] ?? NoMax, clamp : [RejectOutOfBounds, ClampToBounds] ?? RejectOutOfBounds }
-	StepProps := { locale : Format.Region ?? Format.en_us, step : Dec, min : [NoMin, Min(Dec)] ?? NoMin, max : [NoMax, Max(Dec)] ?? NoMax }
-	LocaleNumberSpec := { locale : Format.Region }
-	parse_number : Str, NumberParseProps -> Try(NumberValue, NumberParseError)
-	format_number : NumberValue, { format : NumberFormat, spec : LocaleNumberSpec } -> Str
-	step_number : NumberValue, StepProps -> Try(NumberValue, NumberParseError)
-
 	## Two dates with `start` on or before `end`, both included.
 	DateRange := { start : GregorianDate, end : GregorianDate }
 	DateRangePreset : [Today, Yesterday, Last7Days, Last30Days, ThisMonth, LastMonth, MonthToDate, PreviousMonth, QuarterToDate, YearToDate, CustomDays({ key : Str, label : Str, days : U32 }), CustomRange({ key : Str, label : Str, range : DateRange })]
@@ -90,13 +80,11 @@ match checked.to_try() {
 }
 ```
 
-The types and decision rules follow `roc-native-windows` (`roc-native-windows/platform/FormsValidation.roc:46-442`, `roc-native-windows/platform/FormsMask.roc:67-210`, `roc-native-windows/platform/FormsNumber.roc:99-402`, `roc-native-windows/platform/FormsDateRange.roc:18-253`, `roc-native-windows/platform/FormsChoice.roc:162-329`, `roc-native-windows/platform/FormsHistory.roc:41-336`). The signatures change where they break this repository's style:
+The types and decision rules follow `roc-native-windows` (`roc-native-windows/platform/FormsValidation.roc:46-442`, `roc-native-windows/platform/FormsMask.roc:67-210`, `roc-native-windows/platform/FormsDateRange.roc:18-253`, `roc-native-windows/platform/FormsChoice.roc:162-329`, `roc-native-windows/platform/FormsHistory.roc:41-336`). The signatures change where they break this repository's style:
 
-- `roc-native-windows` checks take four or five positional strings (`required : Str, Str, Str, Str -> Check(Str)` at `roc-native-windows/platform/FormsValidation.roc:124`), and `min_len`, `date_on_or_after`, `visible_feedback`, `apply_mask`, and `format_number` take 3–4 positional or adjacent same-type arguments. Here each uses a subject plus a named record (e.g., `date_on_or_after : FieldRef, { minimum : GregorianDate, value : GregorianDate } -> Check(GregorianDate)`), and the record builder still aggregates every field's errors through `Check.map2` (`>= 2` fields). The same record grouping applies to `reconcile_mask_edit` (`MaskEdit`) and `step_number` (`StepProps`).
+- `roc-native-windows` checks take four or five positional strings (`required : Str, Str, Str, Str -> Check(Str)` at `roc-native-windows/platform/FormsValidation.roc:124`), and `min_len`, `date_on_or_after`, `visible_feedback`, and `apply_mask` take 3–4 positional or adjacent same-type arguments. Here each uses a subject plus a named record (e.g., `date_on_or_after : FieldRef, { minimum : GregorianDate, value : GregorianDate } -> Check(GregorianDate)`), and the record builder still aggregates every field's errors through `Check.map2` (`>= 2` fields). The same record grouping applies to `reconcile_mask_edit` (`MaskEdit`).
 - `optional` uses `[Absent, Present(a)]` instead of `[None, Some(a)]`. `undo_label` uses `[NothingToUndo, Label(Str)]` instead of `[None, Label(Str)]`.
 - `apply_mask`'s `Bool` becomes `[Typing, Deleting]`, and `MaskResult.complete` becomes `[Incomplete, Complete]`.
-- `LocaleNumberSpec` holds the user's `Format.Region`. `Format` has whole numbers and decimals. This change adds percent, currency, and reading a number in the signs and digits of a region.
-- Numeric fields, expressions, and stepping use Roc's builtin `Dec` directly, rounding to `scale` with a function of its own (`{ value : Dec, scale : U8, mode : [HalfEven, HalfUp, Down, Up, Truncate] } -> Try(Dec, [ScaleOutOfRange, Overflow])`, with `scale` at most 18), and checking divisors and bounds so overflow and division by zero return `NumberParseError` rather than trapping.
 - `classify_undo_key` and keyboard-chord helpers are not ported: on macOS, Undo and Redo are Edit menu commands with Command-Z and Shift-Command-Z in `Ui.menu_bar`.
 
 Dates drop `roc-native-windows`'s `FluentPickers` (`roc-native-windows/platform/FluentPickers.roc:15-131`, `:280-311`):
@@ -112,8 +100,6 @@ What is written here is what `roc-time` has no word for: `DateRange`, the ten na
 `UndoStack` defaults to `max_depth: 100` entries (clamped to `>= 1`), evicting the oldest entry in `O(1)` amortized time when full; pushing clears the redo tail, and `is_dirty` is `False` iff the active revision equals `saved_revision`.
 
 `wizard_next_step` aggregates every `FieldError` on the active step via `Check.map2`, returns `Blocked({ step, errors })` if `Invalid`, `Advance` if `Valid` and `index + 1 < total`, and `Finish` only on the final step when `Valid`.
-
-`parse_number` rejects empty input (`Empty`), unbalanced parentheses (`UnbalancedParens`), division by zero in arithmetic expressions (`DivisionByZero`), `Dec`/scale overflow (`Overflow`), non-finite literals (`NonFinite`), and out-of-bounds values (`OutOfBounds`, or clamps when `clamp: ClampToBounds`).
 
 `apply_mask` and `reconcile_mask_edit` operate on Unicode scalars, clamp caret offsets to `[0, scalar_len]`, never delete or overwrite mask literals, and reject empty or unmatched-escape patterns (`MaskError`).
 
@@ -131,34 +117,33 @@ roc-star: a new family `tests/star/forms/`. `roc-native-windows` has no suite fo
 
 - `Check`: combining checks via record builder reports the concatenation of their `FieldError`s in field order; `to_try` is `Ok` iff there are none; `map` over a valid check applies the function and over an invalid one preserves errors.
 - Masks: `apply_mask` is idempotent on its own output; literals remain at their pattern indices; a `Complete` output satisfies `matches_mask`; `reconcile_mask_edit` keeps `caret` in `[0, scalar_len]` and never deletes a literal.
-- Numbers: `parse_number(format_number(v))` round-trips for every preset locale and scale; `ClampToBounds` keeps values inside `[min, max]`; `step_number` up then down returns to the start away from bounds; `a op b` expressions evaluate cleanly without dividing by zero; no arbitrary UTF-8 input crashes `parse_number`.
 - Date ranges: `from_bounds` orders `start <= end`; `parse_date_range(to_text(r))` round-trips; `ThisMonth` starts on day 1 and ends on `days_in_month`; `QuarterToDate` starts on Jan 1, Apr 1, Jul 1, or Oct 1; `DateRange.days` equals `1 +` the count of `add_days(1)` steps from `start` to `end`, checked across years 1..9999.
 - Choice: `fuzzy_score` is `NoMatch` iff query characters are not a case-insensitive subsequence; `filter_options` returns descending scores up to `limit`; `resolve_pasted_tags` deduplicates and stays within `max`.
 - `UndoStack` as a `Model` machine (`pushed`, `pushedCoalesced`, `undone`, `redone`, `markedSaved`, `cleared`): `undone` then `redone` restores `current`; push clears redo; stack length never exceeds `max_depth` (default `100`); `is_dirty` is false iff at `saved_revision`.
 - The wizard as a `Model` machine: step index stays in `[0, total - 1]`, `Blocked` keeps every `FieldError` from the current step's `Check`, and `Finish` occurs only on the final valid step.
 
-`perf.roc`: `filter_options` `Linear` in options for 64 to 16,384 at a fixed `limit`; `apply_mask` `Linear` in input length; `parse_number` `Linear` in digits; combining `n` checks `Linear` in `n`; `UndoStack.push` `Constant` in history length once at `max_depth`.
+`perf.roc`: `filter_options` `Linear` in options for 64 to 16,384 at a fixed `limit`; `apply_mask` `Linear` in input length; combining `n` checks `Linear` in `n`; `UndoStack.push` `Constant` in history length once at `max_depth`.
 
 ## Tests
 
-The pure halves' `expect`s come with them (with `##` doc comments) and run in the gate's `test` stage, including negative tests for `parse_number` (`Empty`, `DivisionByZero`, `UnbalancedParens`, `Overflow`), `compile_mask`, `parse_date_range`, and `DateRange.days` across leap years and years 1..9999. No spec is needed.
+The pure halves' `expect`s come with them (with `##` doc comments) and run in the gate's `test` stage, including negative tests for `compile_mask`, `parse_date_range`, and `DateRange.days` across leap years and years 1..9999. No spec is needed.
 
 ## Documentation
 
-- `docs/data.adoc`, a new section "Forms" (reference): `Check` and its record builder, `ValidationMode` and `FormMeta`, masks and preset patterns, exact decimals and locale-aware parsing, date ranges and presets over `roc-time`, option ranking, bounded undo history (`max_depth: 100`), and wizard step validation.
+- `docs/data.adoc`, a new section "Forms" (reference): `Check` and its record builder, `ValidationMode` and `FormMeta`, masks and preset patterns, date ranges and presets over `roc-time`, option ranking, bounded undo history (`max_depth: 100`), and wizard step validation.
 - `docs/controls.adoc`: two how-tos, ported from `roc-native-windows/docs/guide-forms-and-formatting.adoc`: `[#validate-record-errors]` "Validate a record and report every error", and `[#rank-options]` "Rank options against what the user typed" (`[specs=…]` and `include::` from `examples/contacts`).
 - `docs/search-config.tsv`: `term` rows for `Forms` pure types and functions.
-- Release note: "New module `Forms` (logic): checks, masks, decimal parsing, date ranges, option ranking and undo history."
+- Release note: "New module `Forms` (logic): checks, masks, date ranges, option ranking and undo history."
 
 ## Examples
 
 Contacts (`examples/contacts`) ranks its search with `Forms.fuzzy_score` in the job that reads its book, over the names alone, so typing "jsm" finds "Jane Smith" and the best matches come first. The job fills `shown` in the order of the scores, and the page asks for rows as before. The matching moves to `examples/contacts/logic/` with a `tests/star/correctness.roc`. The reader learns how a score orders matches and where the cut-off sits. This fits "Polish contacts into an address book".
 
-Contacts' phone mask arrives with "Add a masked text field to Forms", and Harbourline's investment form with the number field and the suggestions.
+Contacts' phone mask arrives with "Add a masked text field to Forms", and Harbourline's investment form with the suggestions.
 
 ## Decisions
 
-- **Keep logic and controls in the same seven `Forms*` modules**: Follow `roc-native-windows`'s module split so `Forms.number_field` sits beside `Forms.parse_number` rather than splitting into `FormsLogic`.
+- **Keep logic and controls in the same `Forms*` modules**: Follow `roc-native-windows`'s module split so a masked field sits beside `Forms.apply_mask` rather than splitting into `FormsLogic`.
 - **Keep `DateRange` and presets in `FormsDateRange` for now**: Define ranges and relative presets here because `roc-time` `0.6.1` has none, and move them upstream only if `roc-time` adopts them later.
 - **Compute `DateRange.days` via `GregorianDate.to_civil_day` (with fallback verified by `expect`)**: Call the day-count method on the returned `CivilDay` value (or `PosixBoundary` day count if `CivilDay` is opaque/unexported), verified by compile-time `expect`s across years 1..9999 in `FormsDateRange.roc`.
 
@@ -174,9 +159,9 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 
 ## Acceptance Criteria
 
-- [ ] `Forms`, `FormsValidation`, `FormsMask`, `FormsNumber`, `FormsDateRange`, `FormsChoice`, and `FormsHistory` are exposed/integrated in `platform/main.roc` and `platform/test.roc` using record builders (`Check.map2`), `GregorianDate`, `FieldRef`, closed tag unions (zero `[Some, None]` or `Bool` options), and typed errors.
-- [ ] `UndoStack` enforces `max_depth` (`>= 1`, default `100`) in `O(1)` amortized push; `wizard_next_step` aggregates every field error on the active step; `parse_number` and `apply_mask` handle empty, non-finite, division-by-zero, overflow, and multi-byte scalar inputs without crashing.
-- [ ] `tests/star/forms/{correctness,perf}.roc` pass under `macos.roc star`, covering `Check`, `Mask`, `Number`, `DateRange`, `Choice`, `UndoStack` `Model`, wizard `Model`, `Linear` `filter_options`, `Linear` mask/number/check, and `Constant` capped undo push.
+- [ ] `Forms`, `FormsValidation`, `FormsMask`, `FormsDateRange`, `FormsChoice`, and `FormsHistory` are exposed/integrated in `platform/main.roc` and `platform/test.roc` using record builders (`Check.map2`), `GregorianDate`, `FieldRef`, closed tag unions (zero `[Some, None]` or `Bool` options), and typed errors.
+- [ ] `UndoStack` enforces `max_depth` (`>= 1`, default `100`) in `O(1)` amortized push; `wizard_next_step` aggregates every field error on the active step; `apply_mask` handles empty and multi-byte scalar inputs without crashing.
+- [ ] `tests/star/forms/{correctness,perf}.roc` pass under `macos.roc star`, covering `Check`, `Mask`, `DateRange`, `Choice`, `UndoStack` `Model`, wizard `Model`, `Linear` `filter_options`, `Linear` mask/check, and `Constant` capped undo push.
 - [ ] Module `expect`s (with `##` doc comments), `examples/contacts/logic/` + its `tests/star/correctness.roc`, `docs/data.adoc`, `docs/controls.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 

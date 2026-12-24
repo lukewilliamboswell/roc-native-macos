@@ -3,7 +3,7 @@ title: Offer matches as a person types with Forms.suggestions
 area: pure-roc
 kind: feature
 size: M
-depends_on: ["Port the pure half of Forms: checks, masks, numbers, date ranges and undo", "Ask a prepared state by handle, without encoding its input again", "Check pure Roc with roc-star correctness and performance suites"]
+depends_on: ["Port the pure half of Forms: checks, masks, date ranges and undo", "Ask a prepared state by handle, without encoding its input again", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
 touches: [platform/Declared.roc, platform/Forms.roc, platform/FormsChoice.roc, platform/test.roc, tests/star/forms, tests/apps/builders, bench/app, examples/business-dashboard, docs/data.adoc, docs/controls.adoc, docs/background.adoc, docs/search-config.tsv]
 ---

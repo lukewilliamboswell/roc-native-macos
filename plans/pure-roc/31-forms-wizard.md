@@ -3,7 +3,7 @@ title: Lead a person through steps with Forms.wizard
 area: pure-roc
 kind: feature
 size: S
-depends_on: ["Port the pure half of Forms: checks, masks, numbers, date ranges and undo"]
+depends_on: ["Port the pure half of Forms: checks, masks, date ranges and undo"]
 needs_roc_signals_release: no
 touches: [platform/Forms.roc, platform/FormsValidation.roc, platform/test.roc, tests/star/forms, tests/apps/builders, docs/data.adoc, docs/controls.adoc, docs/search-config.tsv]
 ---

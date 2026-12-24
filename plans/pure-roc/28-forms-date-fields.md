@@ -3,7 +3,7 @@ title: Add date range and date and time fields to Forms
 area: pure-roc
 kind: feature
 size: S
-depends_on: ["Port the pure half of Forms: checks, masks, numbers, date ranges and undo", "Check pure Roc with roc-star correctness and performance suites"]
+depends_on: ["Port the pure half of Forms: checks, masks, date ranges and undo", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
 touches: [platform/Forms.roc, platform/FormsDateRange.roc, platform/test.roc, tests/star/forms, tests/apps/builders, docs/data.adoc, docs/controls.adoc, docs/search-config.tsv]
 ---
