@@ -83,8 +83,14 @@ enum OpenRequestsTests {
         },
         Case("OpenRequestsTests.requestsOutliveThePage") {
             let queue = OpenRequests()
+            let disk = DispatchQueue(label: "OpenRequestsTests.retired", attributes: .concurrent)
             try ServiceTableTests.recording(.files) { host in
                 try service(of: host).queue = queue
+                let files = try require(host.fileService, "Missing file service.")
+                files.opening = FileJobs(on: disk, places: 1)
+                // The file is still being opened when the page goes.
+                disk.suspend()
+                defer { disk.resume() }
                 host.apply([0] + subscribe(1))
                 queue.add([URL(fileURLWithPath: file)] + links("a"))
                 try MainLoop.wait { host.fileService?.openSelections == 1 }
