@@ -1332,7 +1332,7 @@ extension Host {
         "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse",
         "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "drop", "files", "move", "sweep", "scroll",
         "drag-divider", "increment", "decrement", "set-date", "set-time", "slide", "pick", "choose-at", "drop-at", "files-at", "scroll-at",
-        "close-window",
+        "close-window", "window-size",
     ]
 
     /// Asks for the menu as AppKit does for a click, and chooses from it. Without
