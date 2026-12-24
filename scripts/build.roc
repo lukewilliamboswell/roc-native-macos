@@ -358,6 +358,7 @@ reproduce! = || {
 			"platform/${Build.host_fingerprint_file(target)}",
 			fingerprint,
 			|| {
+				Path.create_all!(Path.utf8("platform/targets/${target.roc}")) ? |error| "could not create platform/targets/${target.roc}: ${Str.inspect(error)}"
 				Path.copy!(Path.utf8(first_path), Path.utf8(library)) ? |error| "could not install ${library}: ${Str.inspect(error)}"
 				copies!(target)
 			},
