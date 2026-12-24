@@ -11,8 +11,11 @@
     (expect-visible (within (window "Contacts") (button "Stop")))
     (await-work)
     (expect-absent (within (window "Contacts") (text "Printing…")))
-    (print-to-pdf)
+    ; The panel is on the card, so the directory still takes a click.
     (activate-window (window "Contacts"))
+    (select (list-row "Ada Bell"))
+    (await-work)
+    (print-to-pdf)
     (expect-visible (text "Printing…"))
     (expect-absent (button "Stop"))
     (hold-answers)

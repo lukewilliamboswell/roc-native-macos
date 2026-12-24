@@ -60,6 +60,9 @@ package final class Host: NSObject {
     var documentWindows: [WindowHost] { ownership.windows }
     var isMultiWindow: Bool { ownership.mode == .multiWindow }
     var activeWindow: WindowHost? { ownership.active }
+    /// The window that a command of the menu bar or a status item is for. A key can have
+    /// waited, and the person can have gone to another window since.
+    var commandWindow: WindowHost? { keyTaker ?? activeWindow }
     /// The window that work without one of its own counts for, also when all are hidden.
     var countedWindow: WindowHost? { eventWindow ?? activeWindow ?? documentWindows.first }
     // The final turn can still flush its work counters after closing the last
@@ -80,6 +83,8 @@ package final class Host: NSObject {
     private(set) weak var inputHeard: WindowHost?
     /// The key that waited and has its turn now.
     weak var keyGiven: PendingKey?
+    /// The window that gets a key now which waited or came to another one. Never a sheet.
+    weak var keyTaker: WindowHost?
     /// How many things the person has done in the windows of the app.
     var lastInput: UInt64 = 0
     private(set) lazy var editedPlaces = EditedPlaces(self)
@@ -572,7 +577,9 @@ package final class Host: NSObject {
               textInput: TextInput? = nil, edit: ControlEdit? = nil, event kind: EventKind = .action, order: EventOrder = .immediate,
               passesGestures: Bool = false, asksRows: Bool = false) {
         guard canTurn() else { return }
-        if kind == .action, windowEvent == nil { personActs(in: sheetID.flatMap(sheetWindow) ?? nodes[node].flatMap(window(of:))) }
+        let source = kind == .action && windowEvent == nil ? nodes[node].flatMap(appElement(of:)) : nil
+        let front = source == nil ? nil : commandWindow
+        if kind == .action, windowEvent == nil { personActs(in: sheetID.flatMap(sheetWindow) ?? front ?? nodes[node].flatMap(window(of:))) }
         if kind == .action { endDrafts() }
         let order: EventOrder = committingDrafts ? .nextTurn : order
         var event = QueuedEvent(node: node, handler: handler, payload: payload, sheetID: sheetID,
@@ -581,8 +588,9 @@ package final class Host: NSObject {
             // The app decides about its windows without waiting for a row.
             event.isAction = kind == .action
             event.asksRows = passesGestures || asksRows
-            event.fromStatusItem = kind == .action && windowEvent == nil && nodes[node].map(isInStatusItem) == true
-            if windowEvent == nil, !passesGestures { event.window = (origin(of: event) ?? activeWindow).map(ObjectIdentifier.init) }
+            event.isAppCommand = source != nil
+            event.fromStatusItem = source == "ui-status-item"
+            if windowEvent == nil, !passesGestures { event.window = (front ?? origin(of: event) ?? activeWindow).map(ObjectIdentifier.init) }
             event.input = observeInput(in: event.window, queued: order == .nextTurn)
         }
         switch order {
@@ -724,8 +732,10 @@ package final class Host: NSObject {
         return origin(of: event)
     }
 
+    /// The window that an event is from. What its turn asks for opens there.
     private func origin(of event: QueuedEvent) -> WindowHost? {
         if let id = event.sheetID { return sheetWindow(id: id) }
+        if event.isAppCommand, let front = windows.first(where: { ObjectIdentifier($0) == event.window }) ?? activeWindow { return front }
         return nodes[event.node].flatMap(window(of:))
     }
 
@@ -1039,18 +1049,26 @@ package final class Host: NSObject {
         }
     }
 
-    /// A choice in the menu of a status item, or a press of it.
-    private func isInStatusItem(_ node: Node) -> Bool {
+    /// The menu bar or the status item that has the node. They belong to the app and
+    /// not to the window that declares them.
+    private func appElement(of node: Node) -> String? {
         var cursor: Node? = node
-        while let current = cursor, current.name != "ui-status-item" { cursor = current.parent }
-        return cursor != nil
+        while let current = cursor {
+            if current.name == "ui-menu-bar" || current.name == "ui-status-item" { return current.name }
+            cursor = current.parent
+        }
+        return nil
     }
 
-    /// Whether the menu bar and the app's status items wait for a sheet or an alert.
+    /// Whether the menu bar and the app's status items wait for a sheet or an alert, of
+    /// the window that a command is for or of the one that declares them.
     func refusesCommands(at node: Node) -> Bool {
-        guard let owner = window(of: node) ?? activeWindow else { return documentWindows.isEmpty }
-        return owner.sheetOwner != nil || owner.attachedSheet != nil
-            || owner.drivenSheet != nil || owner.drivenAlert != nil || owner.alertFocusHeld
+        let owners = [commandWindow, window(of: node)].compactMap { $0 }
+        if owners.isEmpty { return documentWindows.isEmpty }
+        return owners.contains { owner in
+            owner.sheetOwner != nil || owner.attachedSheet != nil
+                || owner.drivenSheet != nil || owner.drivenAlert != nil || owner.alertFocusHeld
+        }
     }
 
     /// The engine id an event at `node` is routed through: the nearest node

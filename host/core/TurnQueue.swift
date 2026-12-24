@@ -111,6 +111,9 @@ package struct QueuedEvent: Equatable {
     package var asksRows = false
     /// One thing that a person did, such as a press of an alert's button.
     package var isAction = false
+    /// From the menu bar or a status item. These belong to the app, so `window` is the
+    /// one that was in front then, and not the one that declares them.
+    package var isAppCommand = false
     /// Chosen in a status item, so what its turn opens goes in front of other apps.
     package var fromStatusItem = false
 

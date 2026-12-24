@@ -2286,6 +2286,10 @@ menus between View and Window. The declaration takes no space in the
 window. The newest mounted bar supplies the app commands. Removing it
 restores the previous bar, or the standard bar.
 
+A command belongs to the app and not to the window that declares the bar. A panel for files or
+for printing that it opens is on the window in front, or on the one where the person pressed its key. While that window or the one that declares the
+bar has a sheet or an alert, the app's commands are dimmed.
+
 The `application` slot adds items after About. Roc reserves the name
 `app`. The `file` slot inserts before Close Window, `edit` after
 Select All, `view` before Enter Full Screen, `window` after Zoom and

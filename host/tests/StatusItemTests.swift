@@ -76,6 +76,22 @@ enum StatusItemTests {
                 }
             }
         },
+        // The person used window 2, went to another app and then to the item.
+        Case("StatusItemTests.aChoiceFromAnotherAppIsForTheWindowUsedLast") {
+            try AlertTests.withHost { host in
+                host.apply(FilePanelsModelTests.twoWindows() + item(500, in: 1))
+                let owner = try require(host.window(of: host.node(FilePanelsModelTests.window(2))), "Missing window.")
+                host.ownership.activate(owner)
+                host.personLeavesApp()
+                var asked: WindowHost?
+                AlertTests.answer = { [unowned host] _ in
+                    asked = host.eventWindow
+                    return []
+                }
+                choose(try open(try native(host, 500)))
+                try check(asked === owner, "The choice was for \(asked == nil ? "no window" : "window 1").")
+            }
+        },
         Case("StatusItemTests.theOpenMenuClosesBeforeItsItemGoes") {
             for reloads in [false, true] {
                 try AlertTests.withHost { host in

@@ -1907,7 +1907,8 @@ enum WindowOwnershipModelTests {
             return .record([
                 "mode": mode(table.mode), "initialMode": mode(initialMode), "modeAccepted": .bool(modeAccepted),
                 "mounted": .list(mounted), "sequence": .int(created.count), "mainWindow": .int(ordinal(table.active?.windowID)),
-                "activated": .int(ordinal(table.lastActivated?.windowID)), "settled": .bool(settled), "exited": .bool(lifecycle.exiting),
+                "activated": .int(ordinal(table.lastActivated?.windowID)), "lastMain": .int(ordinal(table.lastMain?.windowID)),
+                "settled": .bool(settled), "exited": .bool(lifecycle.exiting),
                 "queued": .list(queued.map { eventValue($0) }), "attempted": eventValue(attempted), "delivered": eventValue(delivered),
                 "teardown": .list(teardown), "dirtyWindows": numbers(dirtyWindows), "dirtyBeforeSync": numbers(dirtyBeforeSync),
                 "measured": .list(measured.map { .int(ordinal($0)) }), "guardOn": .bool(lifecycle.guardOn),

@@ -1062,6 +1062,9 @@ xref:../files.adoc#read-a-folder[Read a folder].
 
 A drop on a `Ui.drop_zone` now ends an edit that is still open before the app gets the files.
 
+A panel that a command of the menu bar opens is now on the window in front, and no longer on the one that
+declares the bar.
+
 An app can print a document of headings, paragraphs and tables, with the new module `Print` and
 `Grants.print`. The person chooses the printer and the paper in the print panel, or saves a PDF. A worker job
 describes a long one with `Print.build!`, and `with_progress` says when the person has pressed Print and which

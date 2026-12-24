@@ -462,7 +462,7 @@ on the file queue, and the audio player opens a loaded file in the same
 places as a read; the browser's limit of 16
 ranges per handle does not apply.
 Panels:: `PanelQueue` is one queue of the requests that ask the user: picks (59), folders (60), saves (65) and <<printing,prints>> (216),
-in the order in which they were made. After the turn, each opens as a sheet of the window that asked, or waits
+in the order in which they were made. After the turn, each opens as a sheet of the window that asked (for a command of the menu bar or a status item, the one that was in front, or that was main last while another app is), or waits
 for the panel there. The one that ends lets the next in from a later turn, because
 AppKit can drop a sheet that is queued while another ends. When a window closes, its panel answers
 as Cancel does and the requests that wait move to the active window. The body of a pick is

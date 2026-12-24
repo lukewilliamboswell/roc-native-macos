@@ -12,14 +12,17 @@ final class WindowOwnership {
 
     private(set) var mode: Mode?
     private(set) var windows: [WindowHost] = []
+    /// The main window, unless another app is in front.
     private(set) weak var lastActivated: WindowHost?
+    /// The shown window that was main last. The person comes back to it from another app.
+    private(set) weak var lastMain: WindowHost?
     /// How many of them the page hides.
     private(set) var hidden = 0
     /// The window that commands and new questions go to. A hidden one gets none.
     var active: WindowHost? {
-        guard lastActivated == nil, let first = firstShown,
-              let shown = first.tabs?.selectedWindow, shown !== first.window else { return lastActivated ?? firstShown }
-        return window(for: shown) ?? first
+        guard lastActivated == nil, let usual = lastMain ?? firstShown,
+              let shown = usual.tabs?.selectedWindow, shown !== usual.window else { return lastActivated ?? lastMain ?? firstShown }
+        return window(for: shown) ?? usual
     }
 
     private var firstShown: WindowHost? { hidden == 0 ? windows.first : windows.first(where: \.isPresented) }
@@ -36,7 +39,7 @@ final class WindowOwnership {
         guard owner.isPresented != shown, window(for: owner.identity) === owner else { return }
         owner.isPresented = shown
         hidden += shown ? -1 : 1
-        if !shown { resign(owner) }
+        if !shown { leave(owner) }
     }
 
     @discardableResult
@@ -55,7 +58,7 @@ final class WindowOwnership {
 
     func remove(_ owner: WindowHost) {
         guard let index = windows.firstIndex(where: { $0 === owner }) else { return }
-        resign(owner)
+        leave(owner)
         windows.remove(at: index)
         if !owner.isPresented { hidden -= 1 }
     }
@@ -64,11 +67,17 @@ final class WindowOwnership {
     func activate(_ owner: WindowHost) -> Bool {
         guard lastActivated !== owner, owner.isPresented, window(for: owner.identity) === owner else { return false }
         lastActivated = owner
+        lastMain = owner
         return true
     }
 
     func resign(_ owner: WindowHost) {
         if lastActivated === owner { lastActivated = nil }
+    }
+
+    private func leave(_ owner: WindowHost) {
+        resign(owner)
+        if lastMain === owner { lastMain = nil }
     }
 
     func window(for identity: WindowIdentity) -> WindowHost? {

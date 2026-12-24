@@ -251,7 +251,7 @@ extension Host {
             let previous = keptInput
             keptInput = input
             keyGiven = key
-            give(front)
+            commands(for: front) { give(front) }
             keptInput = previous
         }, in: ObjectIdentifier(owner)))
         post {}
@@ -338,7 +338,19 @@ extension Host {
         return true
     }
 
+    /// The app's commands that `body` runs are for this window.
+    private func commands(for window: NSWindow, _ body: () -> Void) {
+        let previous = keyTaker
+        keyTaker = owner(of: window).map { $0.sheetOwner ?? $0 }
+        body()
+        keyTaker = previous
+    }
+
     private func give(_ event: NSEvent, to window: NSWindow) {
+        commands(for: window) { giveNow(event, to: window) }
+    }
+
+    private func giveNow(_ event: NSEvent, to window: NSWindow) {
         guard let event = event.sent(to: window) else {
             if event.type == .keyDown { ignore("keydown", .surfaceUnavailable, in: nil) }
             return

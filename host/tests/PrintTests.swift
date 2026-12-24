@@ -64,6 +64,38 @@ enum PrintTests {
         ServiceTableTests.received.contains { $0.id == id && $0.bytes == Wire.serviceAnswer(tag: UInt16(bytes[0]), Array(bytes.dropFirst()), handleCount: 0, last: true) }
     }
 
+    /// Window 1 declares a command with the key Command-J.
+    private static func twoWindowsWithACommand(_ host: Host) throws -> (WindowHost, WindowHost) {
+        var batch: [UInt8] = FilePanelsModelTests.twoWindows()
+        batch += AlertTests.elem("ui-menu-bar", 500, in: FilePanelsModelTests.window(1))
+        batch += AlertTests.elem("ui-menu", 501, in: 500)
+        batch += AlertTests.attr("title", "Front Tests", at: 501)
+        batch += AlertTests.elem("ui-menu-item", 502, in: 501)
+        batch += AlertTests.attr("title", "Print", at: 502)
+        batch += AlertTests.attr("keymap-down", "pa----P1:j", at: 502)
+        batch += WindowOwnershipModelTests.listener(502, handler: 91, type: "select")
+        host.apply(batch)
+        let owners = try [1, 2].map { try require(host.window(of: host.node(FilePanelsModelTests.window($0))), "Missing window \($0).") }
+        return (owners[0], owners[1])
+    }
+
+    /// A sheet on window 2, with a shortcut that has the key of the command.
+    private static func openSheet(on host: Host) {
+        var batch: [UInt8] = [0] + AlertTests.elem("ui-sheet", 510, in: FilePanelsModelTests.window(2))
+        batch += AlertTests.elem("ui-vstack", 511, in: 510)
+        batch += AlertTests.elem("ui-shortcut", 512, in: 511)
+        batch += AlertTests.attr("keymap-down", "pa----P1:j", at: 512)
+        batch += InputOrderTests.listen("keydown", at: 512, kind: 4, policies: 16)
+        host.apply(batch)
+    }
+
+    private static func commandJ(in window: NSWindow) throws -> NSEvent {
+        let event = try require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                                 characters: "j", charactersIgnoringModifiers: "j", isARepeat: false, keyCode: 38), "No key event.")
+        try check(event.window === window, "The key is not for its window.")
+        return event
+    }
+
     /// How far the page was told that this print of four pages is.
     private static func reports(_ id: UInt64) -> [ProgressReport] {
         let known = [ProgressReport(done: 0, total: nil)] + (1...4).map { ProgressReport(done: UInt64($0), total: 4) }
@@ -121,6 +153,60 @@ enum PrintTests {
 
         nonisolated override func draw(_ rect: NSRect) {
             if !refused.load(ordering: .relaxed) { super.draw(rect) }
+        }
+    }
+
+    private static func aKeyOfTheAppAsksInItsWindow() throws {
+        _ = KeyWindowApplication.shared
+        Menus.buildStandardBar(delegate: AppDelegate(spec: nil, reloadMode: nil))
+        for (waits, sheet) in [(true, false), (true, true), (false, false), (false, true)] {
+            try ServiceTableTests.recording(firstEventBatch: [0] + request(902, "Front", text("a"))) { host in
+                let panels = try require(host.printService?.printPanels as? ScriptedPrintPanels, "A host test could open a print panel.")
+                let (first, second) = try twoWindowsWithACommand(host)
+                let key = try commandJ(in: first.window)
+                host.ownership.activate(first)
+                var gesture: InputStep?
+                if waits {
+                    host.requests.begin(901, kind: 0, handler: nil, allowsUpdates: false)
+                    host.loads[11] = Set(host.requests.open(since: 0))
+                    gesture = try require(host.keepPlace(of: try require(host.node(11).view, "Missing view.")) {}, "The gesture has no place.")
+                    try check(host.keepKey(key, in: first), "The key did not wait.")
+                }
+                host.ownership.activate(second)
+                if sheet {
+                    openSheet(on: host)
+                    try check(second.attachedSheet != nil || second.drivenSheet != nil, "Window 2 has no sheet.")
+                }
+                if let gesture {
+                    host.release(gesture)
+                } else {
+                    // Quick Look's panel gives its keys to the window that asked for it.
+                    try check(host.takeKey(key, forWindow: first), "Window 1 took no key.")
+                }
+                try MainLoop.wait { panels.open.count == 1 }
+                try check(panels.open[0].window === first.window, "The panel is not on the window of the key (waits: \(waits), sheet: \(sheet)).")
+                try check(panels.end(.canceled), "No panel was open.")
+                try MainLoop.wait { answered(902, [248, 2]) }
+            }
+        }
+    }
+
+    private static func aSheetInFrontDimsTheCommands() throws {
+        _ = KeyWindowApplication.shared
+        Menus.buildStandardBar(delegate: AppDelegate(spec: nil, reloadMode: nil))
+        ServiceTableTests.answersOnly = false
+        try ServiceTableTests.recording { host in
+            let (_, second) = try twoWindowsWithACommand(host)
+            let item = try require(host.menuMirror.item(host.node(502)), "Missing native menu item.")
+            host.ownership.activate(second)
+            try check(host.menuMirror.validateMenuItem(item), "The command is dimmed without a sheet.")
+            openSheet(on: host)
+            try check(!host.menuMirror.validateMenuItem(item), "The command isn't dimmed under a sheet of the window in front.")
+            let sheet = try require(host.window(of: host.node(511)), "Missing sheet.")
+            let before = ServiceTableTests.received.count
+            try check(host.key(try commandJ(in: sheet.window)) == nil, "The sheet didn't hear its shortcut.")
+            let heard = ServiceTableTests.received.dropFirst(before).map(\.id)
+            try check(heard == [512], "The app heard \(heard).")
         }
     }
 
@@ -333,6 +419,28 @@ enum PrintTests {
                 try MainLoop.wait { items().isEmpty }
             }
         },
+        Case("PrintTests.aMenuCommandAsksInTheWindowInFront") {
+            // Window 1 declares the bar, or the app does.
+            for (parent, front) in [(1, 1), (1, 2), (0, 2)] {
+                try ServiceTableTests.recording(firstEventBatch: [0] + request(1, "Front", text("a"))) { host in
+                    let panels = try require(host.printService?.printPanels as? ScriptedPrintPanels, "A host test could open a print panel.")
+                    let bar = AlertTests.elem("ui-menu-bar", 500, in: parent == 0 ? 1 : FilePanelsModelTests.window(parent)) + AlertTests.elem("ui-menu", 501, in: 500)
+                    let item = AlertTests.attr("title", "Front Tests", at: 501) + AlertTests.elem("ui-menu-item", 502, in: 501) + AlertTests.attr("title", "Print", at: 502)
+                    host.apply(FilePanelsModelTests.twoWindows() + bar + item + WindowOwnershipModelTests.listener(502, handler: 91, type: "select"))
+                    let owner = try require(host.window(of: host.node(FilePanelsModelTests.window(front))), "Missing window.")
+                    host.ownership.activate(owner)
+                    let command = try require(host.menuMirror.item(host.node(502)), "Missing native menu item."), menu = try require(command.menu, "The item has no menu.")
+                    menu.performActionForItem(at: menu.index(of: command))
+                    try MainLoop.wait { panels.open.count == 1 }
+                    try check(panels.open[0].window === owner.window, "The panel is not on window \(front), which is in front.")
+                    try check(panels.end(.canceled), "No panel was open.")
+                    try MainLoop.wait { answered(1, [248, 2]) }
+                }
+            }
+        },
+        // The person pressed the key in window 1 and has gone to window 2 since.
+        Case("PrintTests.aKeyOfTheAppAsksInItsWindow", process: .own) { try aKeyOfTheAppAsksInItsWindow() },
+        Case("PrintTests.aSheetInFrontDimsTheCommands", process: .own) { try aSheetInFrontDimsTheCommands() },
         Case("PrintTests.aRemovedWindowWaitsForItsPanel") {
             try ServiceTableTests.recording { host in
                 let panels = try require(host.printService?.printPanels as? ScriptedPrintPanels, "A host test could open a print panel.")

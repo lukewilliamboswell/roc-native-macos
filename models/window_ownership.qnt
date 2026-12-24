@@ -146,7 +146,7 @@ module window_ownership_rules {
   type Teardown = { windowID: int, kind: str }
   type Ownership = {
     mode: str, initialMode: str, modeAccepted: bool, mounted: List[OwnedWindow],
-    sequence: int, mainWindow: int, activated: int, settled: bool, exited: bool,
+    sequence: int, mainWindow: int, activated: int, lastMain: int, settled: bool, exited: bool,
     queued: List[WindowEvent], attempted: WindowEvent, delivered: WindowEvent,
     teardown: List[Teardown], dirtyWindows: Set[int], dirtyBeforeSync: Set[int], measured: List[int],
     guardOn: bool, terminationPending: bool, pendingAsk: WindowEvent,
@@ -161,7 +161,7 @@ module window_ownership_rules {
   val noEvent = { kind: "", windowID: 0, generation: 0 }
   val initialOwnership: Ownership = {
     mode: "", initialMode: "", modeAccepted: true, mounted: List(), sequence: 0,
-    mainWindow: 0, activated: 0, settled: false, exited: false,
+    mainWindow: 0, activated: 0, lastMain: 0, settled: false, exited: false,
     queued: List(), attempted: noEvent, delivered: noEvent,
     teardown: List(), dirtyWindows: Set(), dirtyBeforeSync: Set(), measured: List(),
     guardOn: false, terminationPending: false, pendingAsk: noEvent,
@@ -211,6 +211,7 @@ module window_ownership_rules {
     val endedSheet = if (w.sheet) endedAlert.append({ windowID: id, kind: "sheet" }) else endedAlert
     { ...o, mounted: remaining, settled: false, dirtyWindows: o.dirtyWindows.exclude(Set(id)),
       activated: if (o.activated == id) 0 else o.activated,
+      lastMain: if (o.lastMain == id) 0 else o.lastMain,
       mainWindow: if (o.mainWindow != id) o.mainWindow else firstShown(remaining),
       teardown: endedSheet.append({ windowID: id, kind: "window" }) }
   }
@@ -232,8 +233,9 @@ module window_ownership_rules {
     val w = follow(changed)
     val now = ownership.mounted.foldl(List(), (items, current) => items.append(if (current.windowID == w.windowID) w else current))
     val activated = if (not(w.shown) and ownership.activated == w.windowID) 0 else ownership.activated
-    updateOwnership({ ...nextOwnership, mounted: now, activated: activated,
-      mainWindow: if (activated == 0) firstShown(now) else activated })
+    val lastMain = if (not(w.shown) and ownership.lastMain == w.windowID) 0 else ownership.lastMain
+    updateOwnership({ ...nextOwnership, mounted: now, activated: activated, lastMain: lastMain,
+      mainWindow: if (lastMain == 0) firstShown(now) else lastMain })
   }
 
   action startWindows(mode) = all {
@@ -262,15 +264,15 @@ module window_ownership_rules {
     val w = owned(ownership, declaration)
     val queued = if (ownership.activated == w.windowID) ownership.queued
       else ownership.queued.append(event(w, "activate"))
-    updateOwnership({ ...nextOwnership, mainWindow: w.windowID, activated: w.windowID, queued: queued }),
+    updateOwnership({ ...nextOwnership, mainWindow: w.windowID, activated: w.windowID, lastMain: w.windowID, queued: queued }),
   }
 
+  // Another app comes to the front, or another window. The main window stays the one
+  // that commands are for.
   action resignMain(declaration) = all {
     canChangeWindows, liveDeclarations.contains(declaration),
     val w = owned(ownership, declaration)
-    val resigned = ownership.activated == w.windowID
-    updateOwnership({ ...nextOwnership, activated: if (resigned) 0 else ownership.activated,
-      mainWindow: if (resigned) firstShown(ownership.mounted) else ownership.mainWindow }),
+    updateOwnership({ ...nextOwnership, activated: if (ownership.activated == w.windowID) 0 else ownership.activated }),
   }
 
   action close(declaration) = all {
@@ -843,6 +845,11 @@ module window_ownership {
     .then(windowDidBecomeMain(1)).then(setWindowHidden(1, true)).expect(ownership.mainWindow == 2 and ownership.activated == 0)
     .then(setWindowHidden(2, true)).then(settleWindows).expect(allInvariants and ownership.mainWindow == 0 and not(ownership.exited))
     .then(setWindowHidden(1, false)).expect(allInvariants and ownership.mainWindow == 1)
+
+  run commandsFromAnotherAppTest = init.then(startWindows("MultiWindow"))
+    .then(windowDidBecomeMain(2)).then(resignMain(2)).expect(allInvariants and ownership.mainWindow == 2 and ownership.activated == 0)
+    .then(setWindowHidden(2, true)).expect(allInvariants and ownership.mainWindow == 1)
+    .then(setWindowHidden(2, false)).expect(allInvariants and ownership.mainWindow == 1)
 
   run hidingWaitsForSheetTest = init.then(startWindows("MultiWindow"))
     .then(sheet(1, true)).then(setWindowHidden(1, true)).expect(owned(ownership, 1).shown)
