@@ -103,7 +103,6 @@ fn goOn() callconv(.naked) noreturn {
 
 /// What the process did at such an instruction before.
 var before: std.c.Sigaction = undefined;
-pub var installed = false;
 
 /// After the report of signals has been installed (`crash.zig`), if it is.
 pub fn init() void {
@@ -114,7 +113,6 @@ pub fn init() void {
         .flags = std.c.SA.SIGINFO | std.c.SA.ONSTACK,
     };
     if (std.c.sigaction(.ILL, &action, &before) != 0) @panic("could not install the trap that continues a job");
-    installed = true;
 }
 
 /// Any other such instruction is a fault, in Roc's code as in the host's.

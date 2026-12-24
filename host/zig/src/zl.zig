@@ -9,9 +9,9 @@ const stream = @import("stream.zig");
 const tcp = @import("tcp.zig");
 const cmd = @import("cmd.zig");
 const folder = @import("folder.zig");
-const crash = @import("crash.zig");
 const timers = @import("timers.zig");
 const stop = @import("stop.zig");
+const Table = @import("waits_table.zig").Table;
 
 pub const std_options_debug_io = std.Io.failing;
 pub const std_options_debug_threaded_io = null;
@@ -28,8 +28,6 @@ fn hostPanic(message: []const u8, _: ?usize) noreturn {
 }
 
 comptime {
-    checkExport("zl_report_signals", crash.install);
-    checkExport("zl_recorded", crash.setRecorded);
     checkExport("zl_start", runtime.start);
     checkExport("zl_spawn", runtime.spawn);
     checkExport("zl_wake", runtime.wake);
@@ -51,23 +49,7 @@ comptime {
     checkExport("zl_event_free", wait.eventFree);
     checkExport("zl_event_set", wait.eventSet);
     checkExport("zl_event_wait", wait.eventWait);
-    checkExport("roc_wait_sleep", jobs.sleep);
-    checkExport("roc_stream_emit", stream.emit);
-    checkExport("roc_wait_look_again", jobs.lookAgain);
-    checkExport("roc_wait_stored", jobs.stored);
-    checkExport("roc_wait_read", jobs.read);
-    checkExport("roc_wait_tcp_connect", tcp.connect);
-    checkExport("roc_wait_tcp_read", tcp.read);
-    checkExport("roc_wait_tcp_write", tcp.write);
-    checkExport("roc_wait_tcp_line", tcp.line);
-    checkExport("roc_wait_cmd_output", cmd.output);
-    checkExport("roc_wait_cmd_read", cmd.read);
-    checkExport("roc_wait_cmd_line", cmd.line);
-    checkExport("roc_wait_cmd_write", cmd.write);
-    checkExport("roc_wait_cmd_wait", cmd.wait);
-    checkExport("roc_wait_folder_open", folder.open);
-    checkExport("roc_wait_folder_entries", folder.entries);
-    checkExport("roc_wait_folder_more", folder.more);
+    checkExport("zl_waits", waitsTable);
     checkExport("zl_find", tcp.find);
     checkExport("zl_drop", runtime.drop);
     checkExport("zl_current", runtime.current);
@@ -88,6 +70,31 @@ comptime {
             .visibility = .hidden,
         });
     }
+}
+
+/// Roc's calls of the functions that wait come through `waits.zig`.
+const table: Table = .{
+    .roc_wait_sleep = jobs.sleep,
+    .roc_stream_emit = stream.emit,
+    .roc_wait_look_again = jobs.lookAgain,
+    .roc_wait_stored = jobs.stored,
+    .roc_wait_read = jobs.read,
+    .roc_wait_tcp_connect = tcp.connect,
+    .roc_wait_tcp_read = tcp.read,
+    .roc_wait_tcp_write = tcp.write,
+    .roc_wait_tcp_line = tcp.line,
+    .roc_wait_cmd_output = cmd.output,
+    .roc_wait_cmd_read = cmd.read,
+    .roc_wait_cmd_line = cmd.line,
+    .roc_wait_cmd_write = cmd.write,
+    .roc_wait_cmd_wait = cmd.wait,
+    .roc_wait_folder_open = folder.open,
+    .roc_wait_folder_entries = folder.entries,
+    .roc_wait_folder_more = folder.more,
+};
+
+fn waitsTable() callconv(.c) ?*const c.waits_table {
+    return @ptrCast(&table);
 }
 
 fn checkExport(comptime name: []const u8, comptime function: anytype) void {

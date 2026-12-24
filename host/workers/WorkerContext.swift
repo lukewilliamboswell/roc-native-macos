@@ -22,6 +22,7 @@ nonisolated func rocGrantRegisterWorkers() -> UInt8 {
 @MainActor
 func installWorkerHooks() {
     precondition(Thread.isMainThread && workerRuntimeHooks == nil)
+    waits_install(zl_waits())
     JobSystem.markOrigin = zl_clock()
     JobTimes.waits = { zl_clock() }
     workerRuntimeHooks = WorkerRuntimeHooks(

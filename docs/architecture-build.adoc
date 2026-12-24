@@ -124,6 +124,7 @@ runs on it. The typed heap, handles and guarded calls stay with the instance.
 flowchart LR
     Swift[Swift sources and generated glue] --> Objects[Swift objects]
     Zig[Zig sources] --> Runtime[libzl.a]
+    Crash[crash.zig] --> Runtime
     Zio[zio] --> Runtime
     Objects --> Tool[libtool]
     Runtime --> Tool
@@ -150,7 +151,11 @@ operation in a Swift-only inline function using `__atomic_*` builtins.
 Zig can import the record layouts and procedures without `<stdatomic.h>`
 or `_Atomic` parameter types.
 
-`libtool -static -D` puts `zl_zcu.o` alongside the Swift objects. The
+`libtool -static -D` puts the three members of `libzl.a` alongside the Swift
+objects. `zl_zcu.o` is the runtime. Every app links the other two, which have
+headers of their own and name nothing of the runtime: `crash.o` is
+xref:architecture.adoc#signals[the report of a signal], and `waits.o` defines the
+functions that wait by the names that Roc calls. The
 linker extracts an archive member only to resolve a reference. The page
 uses `RocGlueCore.swift`. Worker procedures live in `RocGlueWorkers.swift`.
 `RocGlueHosted.swift` defines the callback symbols Roc references even
@@ -161,7 +166,16 @@ zero-initialized storage.
 before the first worker starts. Without registration the page allocator
 has no reference to the worker context or to `zl_current`. This separation
 lets an app that grants no workers keep the coroutine runtime out of its
-executable. The build checks the linked
+executable. The compiled Roc code of every app names hosted functions that only a
+job calls, because `roc_engine_work` is part of every app. So `RocGlueHosted.swift` and
+`waits.o` define them all, and reach the workers through a table that the
+grant fills in.
+
+One name of a service in an object that every app links would
+undo this, so each build of the host refuses that
+(`HostModules.import_problems`), and a function for Roc in the runtime's own
+object (`HostModules.runtime_problems`). A page object asks the service through
+`ServiceHandler`. The examples stage checks the linked
 Counter executable with `nm -U` for any defined `zl_*` symbol.
 Only apps with `Grants.workers` register those hooks. The object audit checks `Runtime.o` and
 `RocGlueCore.o` separately for imports of the worker context, hosted

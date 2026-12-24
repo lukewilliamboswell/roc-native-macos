@@ -92,7 +92,7 @@ error, not a silent skip.
 | `host/elements/` | `ElementRegistry.swift`, one `*Kind.swift` per native element kind, shared control helpers in `ControlLook.swift` and the specialised views and models they use.
 | `host/effects/` | Dispatch and the HTTP, timer, storage, file, worker and window handlers.
 | `host/workers/` | Worker instances in `WorkerThread.swift` and `WorkerContext.swift`, their pool in `WorkPool.swift`, and one `Hosted*.swift` per family of hosted effects.
-| `host/zig/` | The coroutine runtime, its zio dependency and the `zl.h` C interface.
+| `host/zig/` | The coroutine runtime, its zio dependency and the `zl.h` C interface. The report of a signal (`crash.h`) and the functions that wait, as Roc names them (`waits.h`), are objects of their own.
 | `host/drawing/` | Drawing surfaces, Metal rendering, shaders and surface sources.
 | `host/audio/` | Audio output, analysis, surface sources and audio/video timing.
 | `host/driver/` | Spec step dispatch and delivery of simulated replies, scripts, dumps and bench instrumentation.
@@ -191,7 +191,7 @@ removed when that change lands.
 . Keep `RocGlueCore.swift, RocGlueWorkers.swift, RocGlueHosted.swift`
   and `roc_swift_abi.h`
   at `host/`, where the glue generator writes them. `bridging.h`
-  includes the Roc ABI and the worker runtime's `zl.h`. Keep
+  includes the Roc ABI, and the `zl.h`, `waits.h` and `crash.h` of `host/zig/`. Keep
   `interfaces.json` and `PROVENANCE.md` there too, since the linker-input
   fingerprint names them by path.
 . Limit `HostCore` to Foundation, Synchronization and generated glue.
@@ -632,6 +632,9 @@ loaded at launch, so a function of a library loaded later is only an address.
 A function without a symbol gets the nearest name before it, with a large
 offset. The worker runtime's own handler for its stacks comes first and passes on
 every signal that isn't about them.
+
+An app without workers has this report too, so `crash.zig` is an object of its own
+and needs nothing of the worker runtime.
 
 [#effects-and-threads]
 == Effects and threads

@@ -4,6 +4,7 @@
 #define ROC_NATIVE_MACOS_BRIDGING_H
 
 #include "roc_swift_abi.h"
+#include "zig/include/crash.h"
 #include "zig/include/zl.h"
 #include <copyfile.h>
 #include <errno.h>

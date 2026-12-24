@@ -838,7 +838,7 @@ package final class ObserveWriter: @unchecked Sendable {
                     writing = true
                     let limited = try sink.write(detached)
                     writing = false
-                    zl_recorded(taken)
+                    crash_recorded(taken)
 
                     pthread_mutex_lock(mutex)
                     buffer.didCommit()

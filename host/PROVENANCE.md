@@ -301,8 +301,8 @@ library export for it.
 ## The Zig worker runtime
 
 The pinned Zig compiler builds this repository's `host/zig` sources and the
-zio revision named in `host/zig/build.zig.zon`. The resulting `libzl.a` member
-joins the Swift objects in `libhost.a`, and the same undefined-symbol audit
+zio revision named in `host/zig/build.zig.zon`. The members of the resulting `libzl.a`
+join the Swift objects in `libhost.a`, and the same undefined-symbol audit
 checks the combined archive for each architecture. The Zig build uses the
 headers shipped with Zig to compile the runtime. The platform ships the
 compiled host archive, without those headers.

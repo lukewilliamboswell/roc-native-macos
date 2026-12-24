@@ -21,7 +21,7 @@ enum Runner {
         installFatalHandler()
         #if !HOST_TEST_SANITIZED
         // A case that crashes says where, as an app does. A sanitizer has its own report.
-        zl_report_signals()
+        crash_report_signals()
         #endif
         // Whole lines, because several processes write to one place.
         setvbuf(__stdoutp, nil, _IOLBF, 0)

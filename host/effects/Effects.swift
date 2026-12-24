@@ -56,6 +56,10 @@ package protocol ServiceHandler: RequestOwner {
     var watchedEnded: Bool { get }
     /// What the page waits for, if all of it are jobs that rest. Nil otherwise.
     var restingWork: RestingWork? { get }
+    /// Whether a job gives way to others after its slice in this program.
+    var givesWay: Bool { get }
+    /// The clock of the waits and timeouts of jobs, in nanoseconds.
+    func clock() -> UInt64
     /// From now on the clock of the waits and timeouts of jobs moves only by
     /// `moveClock`, which answers false when that is too far.
     func holdClock()
@@ -123,6 +127,8 @@ extension ServiceHandler {
     package func watchComputing() {}
     package var watchedEnded: Bool { false }
     package var restingWork: RestingWork? { nil }
+    package var givesWay: Bool { false }
+    package func clock() -> UInt64 { HostClock.now() }
     package func holdClock() {}
     package func moveClock(by milliseconds: UInt64) -> Bool { true }
     package func endOverdue() {}

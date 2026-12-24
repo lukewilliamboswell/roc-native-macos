@@ -32,6 +32,12 @@ static void check(bool ok, const char *message) {
     }
 }
 
+void roc_crashed(const uint8_t *message, size_t length) {
+    fwrite(message, 1, length, stderr);
+    fputc('\n', stderr);
+    fflush(stderr);
+    _Exit(74);
+}
 _Noreturn void zl_host_fatal(const char *message, uint64_t length) {
     fputs("roc-native-macos: the worker runtime stopped: ", stderr);
     fwrite(message, 1, length, stderr);
@@ -750,6 +756,11 @@ static void stops(unsigned races, unsigned strays) {
 }
 
 int main(int argc, char **argv) {
+    if (argc == 2 && strcmp(argv[1], "ungranted") == 0) {
+        (void)roc_wait_read();
+        check(false, "a function that waits must end an app without the grant");
+    }
+    waits_install(zl_waits());
     if (argc == 1) {
         stress();
     } else if (argc == 2 && strcmp(argv[1], "waits") == 0) {

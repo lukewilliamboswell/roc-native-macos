@@ -200,7 +200,7 @@ enum ListGestureTests {
             }
         },
         Case("ListGestureTests.showWaitsOnceForAnAppThatDoesNotAnswer") {
-            try withList(ordered: false, keys: true) { host, box in
+            try withList(ordered: false, keys: true, services: .builtIn) { host, box in
                 try check(host.primaryWindow.window.makeFirstResponder(box.table), "Could not focus the list.")
                 zl_hold(1)
                 defer { zl_hold(0) }
@@ -529,7 +529,7 @@ enum ListGestureTests {
     }
 
     private static func decisionEnds(_ end: End) throws {
-        try withList(ordered: false) { host, box in
+        try withList(ordered: false, services: .builtIn) { host, box in
             let requests = host.requests
             @MainActor func open() -> Bool { host.loads[list] != nil }
             switch end {
@@ -599,7 +599,7 @@ enum ListGestureTests {
     }
 
     private static func rowOfAKeyComes(_ end: Arrival) throws {
-        try withList(ordered: false, keys: true) { host, box in
+        try withList(ordered: false, keys: true, services: .builtIn) { host, box in
             try check(host.primaryWindow.window.makeFirstResponder(box.table), "Could not focus the list.")
             if end == .limit { zl_hold(1) }
             defer { if end == .limit { zl_hold(0) } }
@@ -659,8 +659,8 @@ enum ListGestureTests {
         return bytes
     }
 
-    private static func withList(ordered: Bool = true, selection: String = "many", columns: Bool = false, listens: Bool = true, keys: Bool = false, menu: Bool = false, windowed: Bool = true, rows: Int = total, _ run: (Host, ListBox) throws -> Void) throws {
-        try AlertTests.withHost(services: .files, deferredWindow: !keys, nativeKeys: keys) { host in
+    private static func withList(ordered: Bool = true, selection: String = "many", columns: Bool = false, listens: Bool = true, keys: Bool = false, menu: Bool = false, windowed: Bool = true, rows: Int = total, services: ServiceRegistry = .files, _ run: (Host, ListBox) throws -> Void) throws {
+        try AlertTests.withHost(services: services, deferredWindow: !keys, nativeKeys: keys) { host in
             var batch: [UInt8] = [0] + AlertTests.elem("ui-list", list, in: 0)
             for (name, value) in [("label", "Rows"), ("selection", selection), ("height", "fixed:200")]
                 + (windowed ? [("window-start", "0"), ("view-rows", String(rows))] : []) + (ordered ? [("view-order", "1")] : []) {

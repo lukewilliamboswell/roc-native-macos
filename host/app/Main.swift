@@ -8,7 +8,7 @@ import RocABI
 struct Main {
     static func main() {
         let launched = HostClock.now()
-        zl_report_signals()
+        crash_report_signals()
         installFatalHandler()
         OpenFiles.raiseLimit()
         let bundle = Bundle.main

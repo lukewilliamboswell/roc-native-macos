@@ -553,15 +553,19 @@ Build := [].{
 	thread_affine : List(Str)
 	thread_affine = ["__objc_autoreleasePoolPush", "_objc_autoreleasePoolPush", "_os_unfair_lock_lock", "_pthread_getspecific", "_pthread_self", "_OBJC_CLASS_$_NSThread"]
 
-	## The Zig compiler emits a single member, even for a stripped library.
+	## The members of the Zig library: the worker runtime, and two that every app
+	## links, for the report of a signal and for the functions that wait.
+	zig_members : List(Str)
+	zig_members = ["zl_zcu.o", "crash.o", "waits.o"]
+
 	archive_members : List(Str), U64, Str -> Try({}, Str)
 	archive_members = |objects, expected, dir| {
 		if objects.len() != expected {
 			return Err("Swift produced ${objects.len().to_str()} objects for ${expected.to_str()} host sources in ${dir}, but the host build requires one object per source.")
 		}
 		for object in objects {
-			if object.with_ascii_lowercased() == "zl_zcu.o" {
-				return Err("Rename the Swift source that produces ${object} because the worker runtime reserves zl_zcu.o.")
+			if Build.zig_members.contains(object.with_ascii_lowercased()) {
+				return Err("Rename the Swift source that produces ${object} because the Zig library has a member of that name.")
 			}
 		}
 		Ok({})
@@ -1472,7 +1476,7 @@ expect {
 expect {
 	Build.archive_members(["App.o"], 1, "out") == Ok({})
 		and Build.archive_members([], 1, "out").is_err()
-		and Build.archive_members(["ZL_Zcu.o"], 1, "out").is_err()
+		and ["ZL_Zcu.o", "Crash.o", "Waits.o"].all(|name| Build.archive_members([name], 1, "out").is_err())
 }
 
 ## No Swift frame may park. Only the frames beneath Roc must avoid thread-local state.

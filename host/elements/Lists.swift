@@ -2096,9 +2096,12 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             decide()
         }
         guard undecided != nil else { return isUndecided = false }
-        undecidedUntil = zl_clock() + Self.longestDecision
+        undecidedUntil = jobClock() + Self.longestDecision
         endDecision(after: Self.longestDecision)
     }
+
+    /// The clock of the jobs that answer gestures, which a spec moves.
+    private func jobClock() -> UInt64 { host?.serviceTable[8]?.clock() ?? HostClock.now() }
 
     private func endDecision(after time: UInt64) {
         undecidedTimer?.invalidate()
@@ -2126,7 +2129,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     /// gesture then finds that the selection still waits.
     func endOverdueDecision() {
         guard undecided != nil, let host else { return }
-        let now = zl_clock()
+        let now = jobClock()
         // The timer and this clock don't have to agree.
         guard now >= undecidedUntil else { return endDecision(after: undecidedUntil - now) }
         (ownerWindow ?? host.primaryWindow).work.gestureOverdue += 1

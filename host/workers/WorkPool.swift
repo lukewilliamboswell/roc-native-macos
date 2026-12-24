@@ -650,6 +650,9 @@ extension WorkService {
         return true
     }
 
+    var givesWay: Bool { zl_gives_way() != 0 }
+    func clock() -> UInt64 { zl_clock() }
+
     func endOverdue() { endOverdue(at: zl_clock()) }
 
     /// Stop each job whose deadline has passed, wherever it is, and answer

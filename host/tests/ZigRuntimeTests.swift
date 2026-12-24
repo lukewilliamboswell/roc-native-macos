@@ -38,7 +38,7 @@ enum ZigRuntimeTests {
         },
         // The worker runtime has its own handler, which passes the signal on.
         signal("aSignalInACoroutine", reports: "on a thread without a name") {
-            zl_recorded(HostClock.now())
+            crash_recorded(HostClock.now())
             zl_wake(zl_spawn({ _ in roc_test_bad_store(); return 0 }, nil, nil), zl_place(), 1)
         },
         Case("ZigRuntimeTests.runtimeHooks", process: .own) {

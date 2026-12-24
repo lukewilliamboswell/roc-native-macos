@@ -95,10 +95,8 @@ HostModules := [].{
 	## that the page does not build on, found by its name in a Swift symbol.
 	service_problems : List(Module), Str, List(Str) -> List(Str)
 	service_problems = |modules, program, symbols| {
-		mangled = |name| "${name.count_utf8_bytes().to_str()}${name}"
-		services = modules.drop_if(|item| HostModules.page.contains(item.name)).map(|item| mangled(item.name))
 		var $problems = []
-		for part in services.concat(["_zl_", "roc_engine_ask", "roc_engine_forget", "roc_engine_prepare", "roc_engine_work", HostModules.grant_prefix]) {
+		for part in service_names(modules) {
 			match symbols.find_first(|symbol| symbol.contains(part)) {
 				Ok(symbol) => {
 					$problems = $problems.append("${program} declares Grants.none but links ${symbol}")
@@ -113,6 +111,36 @@ HostModules := [].{
 		}
 		$problems
 	}
+
+	## What makes every app link a service, from the `nm -A -u -j` lines of the
+	## objects. The linker takes a whole object for one name in it, so no object
+	## that the page builds on may import a name of a service. Neither may what is
+	## beside the worker runtime in the Zig archive. Only a worker's objects refer
+	## to the glue that enters Roc in a job.
+	import_problems : List(Module), List(Str) -> List(Str)
+	import_problems = |modules, lines| {
+		names = service_names(modules)
+		lines.keep_if(
+			|line| {
+				path = line.split_on(": ").first() ?? ""
+				everywhere = HostModules.page.any(|name| path.contains("/${name}/")) or (path.contains(".a:") and !path.ends_with(":zl_zcu.o"))
+				everywhere and !path.ends_with("/RocGlueWorkers.o") and names.any(|name| line.contains(name))
+			},
+		).map(
+			|line| {
+				parts = line.split_on(": ")
+				object = (parts.first() ?? "").split_on("/").last() ?? ""
+				"${object} imports ${parts.last() ?? ""}, so every app would link that service. Ask for it through ServiceHandler."
+			},
+		)
+	}
+
+	## What the worker runtime defines for Roc, from the `nm -A -U -j` lines of
+	## the Zig library. The compiled code of an app that never calls such a
+	## function can name it, because the platform gives `roc_engine_work` the
+	## effects of a job in every app.
+	runtime_problems : List(Str) -> List(Str)
+	runtime_problems = |lines| lines.keep_if(|line| line.contains(":zl_zcu.o: _roc_")).map(|line| "The worker runtime defines ${line.split_on(": ").last() ?? ""}, so an app without workers whose code names it would link all of it. Define it in host/zig/src/waits.zig.")
 
 	core_suites : List(Str)
 	core_suites = ["CmdProcessModelTests", "ControlEditTests", "DeclarationsTests", "GrantsModelTests", "HandleTableModelTests", "HeldEffectsModelTests", "HttpOriginTests", "HttpRequestTests", "KeyFocusModelTests", "KeymapTests", "LayoutRulesTests", "MediaQueriesModelTests", "PendingModelTests", "ReaderTests", "RunFolderTests", "SettingsTests", "ShortcutIndexTests", "SpecStepsTests", "TcpConnectionModelTests", "TcpPolicyModelTests", "TurnQueueModelTests", "WireTests", "WorkTests", "WorkerPoolModelTests"]
@@ -283,6 +311,30 @@ expect {
 		# Declared in a module that the services build on.
 		and problems([found("host/app/Host.swift", "@_cdecl(\"roc_grant_register_http\")")]) == 1
 		and problems([]) == 1
+}
+
+## What the names of the services' symbols contain.
+service_names : List(HostModules.Module) -> List(Str)
+service_names = |modules| {
+	modules.drop_if(|item| HostModules.page.contains(item.name)).map(|item| mangled(item.name)).concat(["_zl_", "zig_probe_stack", "roc_engine_ask", "roc_engine_forget", "roc_engine_prepare", "roc_engine_work", HostModules.grant_prefix])
+}
+
+## A module's name in a Swift symbol.
+mangled : Str -> Str
+mangled = |name| "${name.count_utf8_bytes().to_str()}${name}"
+
+expect {
+	problems = |line| HostModules.import_problems(HostModules.host, [line]).len()
+	# The list's clock made every app link the worker runtime.
+	problems("build/host-arm64mac/RocHost/Lists.o: _zl_clock") == 1
+		and problems("build/host-arm64mac/HostObserve/ObserveWriter.o: _$s11HostWorkers8WorkPoolCN") == 1
+		and problems("build/zig/lib/libzl.a:crash.o: _zl_host_fatal") == 1
+		and problems("build/host-arm64mac/RocHost/Main.o: _crash_report_signals") == 0
+		and problems("build/host-arm64mac/HostWorkers/WorkPool.o: _zl_clock") == 0
+		and problems("build/host-arm64mac/HostCore/RocGlueWorkers.o: _roc_engine_work") == 0
+		and problems("build/zig/lib/libzl.a:zl_zcu.o: _zl_host_fatal") == 0
+		# This one did too, by the Roc code of every app.
+		and HostModules.runtime_problems(["libzl.a:zl_zcu.o: _roc_wait_read", "libzl.a:zl_zcu.o: _zl_start", "libzl.a:waits.o: _roc_wait_read"]).len() == 1
 }
 
 ## Lines that `nm -U -j` listed for shipped programs. Core's declarations of

@@ -23,6 +23,46 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
 
+    // Every app links the next two objects, and the runtime's only with a worker.
+    const crash_header = b.addTranslateC(.{
+        .root_source_file = b.path("include/crash.h"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const crash = b.addObject(.{
+        .name = "crash",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/crash.zig"),
+            .target = target,
+            .optimize = optimize,
+            .strip = true,
+            .link_libc = true,
+            .sanitize_thread = sanitize_thread,
+            .imports = &.{.{ .name = "crash_header", .module = crash_header.createModule() }},
+        }),
+    });
+    crash.bundle_compiler_rt = false;
+    const waits_header = b.addTranslateC(.{
+        .root_source_file = b.path("include/waits.h"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const hosted = b.addObject(.{
+        .name = "waits",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/waits.zig"),
+            .target = target,
+            .optimize = optimize,
+            .strip = true,
+            .link_libc = true,
+            .sanitize_thread = sanitize_thread,
+            .imports = &.{.{ .name = "roc_header", .module = waits_header.createModule() }},
+        }),
+    });
+    hosted.bundle_compiler_rt = false;
+    // zl.h includes that header, and one translation keeps its types the same.
+    const zl_header = header.createModule();
+
     const library = b.addLibrary(.{
         .name = "zl",
         .linkage = .static,
@@ -35,11 +75,14 @@ pub fn build(b: *std.Build) void {
             .sanitize_thread = sanitize_thread,
             .imports = &.{
                 .{ .name = "coro", .module = coro },
-                .{ .name = "zl_header", .module = header.createModule() },
+                .{ .name = "zl_header", .module = zl_header },
+                .{ .name = "roc_header", .module = zl_header },
             },
         }),
     });
     library.bundle_compiler_rt = false;
+    library.root_module.addObject(crash);
+    library.root_module.addObject(hosted);
     b.installArtifact(library);
 
     const tests = b.addExecutable(.{
@@ -65,6 +108,16 @@ pub fn build(b: *std.Build) void {
     stress.expectExitCode(0);
     test_step.dependOn(&stress.step);
 
+    const report = b.addExecutable(.{
+        .name = "zl-crash-test",
+        .root_module = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true }),
+    });
+    report.root_module.addIncludePath(b.path("include"));
+    report.root_module.addCSourceFile(.{ .file = b.path("src/crash_test.c"), .flags = &.{ "-Wall", "-Wextra", "-Werror", "-fno-sanitize=undefined" } });
+    report.root_module.addObject(crash);
+    // Thread Sanitizer has a handler of its own.
+    if (!sanitize_thread) test_step.dependOn(&b.addRunArtifact(report).step);
+
     const waits = b.addRunArtifact(tests);
     waits.addArg("waits");
     waits.expectExitCode(0);
@@ -80,7 +133,8 @@ pub fn build(b: *std.Build) void {
                 .sanitize_thread = sanitize_thread,
                 .imports = &.{
                     .{ .name = "coro", .module = coro },
-                    .{ .name = "zl_header", .module = header.createModule() },
+                    .{ .name = "zl_header", .module = zl_header },
+                    .{ .name = "roc_header", .module = zl_header },
                 },
             }),
         });
@@ -116,7 +170,8 @@ pub fn build(b: *std.Build) void {
             .link_libc = true,
             .imports = &.{
                 .{ .name = "coro", .module = coro },
-                .{ .name = "zl_header", .module = header.createModule() },
+                .{ .name = "zl_header", .module = zl_header },
+                .{ .name = "roc_header", .module = zl_header },
             },
         }),
     });
@@ -127,6 +182,7 @@ pub fn build(b: *std.Build) void {
     switches.root_module.addIncludePath(b.path("include"));
     switches.root_module.addCSourceFile(.{ .file = b.path("src/preempt_test.c"), .flags = &.{ "-Wall", "-Wextra", "-Werror" } });
     switches.root_module.linkLibrary(opened);
+    switches.root_module.addObject(crash);
     // The host of the jobs in tests/switch, which are Roc's. scripts/host_tests.roc
     // builds and runs them.
     const switch_host = b.addLibrary(.{
@@ -140,7 +196,8 @@ pub fn build(b: *std.Build) void {
             .link_libc = true,
             .imports = &.{
                 .{ .name = "coro", .module = coro },
-                .{ .name = "zl_header", .module = header.createModule() },
+                .{ .name = "zl_header", .module = zl_header },
+                .{ .name = "roc_header", .module = zl_header },
             },
         }),
     });
@@ -165,6 +222,13 @@ pub fn build(b: *std.Build) void {
     startup_failure.addArg("startup-failure");
     startup_failure.expectExitCode(0);
     test_step.dependOn(&startup_failure.step);
+
+    const ungranted = b.addRunArtifact(tests);
+    ungranted.has_side_effects = true;
+    ungranted.addArg("ungranted");
+    ungranted.expectStdErrEqual("`roc_wait_read` needs Grants.workers in the app's grants\n");
+    ungranted.expectExitCode(74);
+    test_step.dependOn(&ungranted.step);
 
     const nested = b.addRunArtifact(tests);
     nested.has_side_effects = true;

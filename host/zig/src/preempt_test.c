@@ -2,6 +2,7 @@
 // (preempt.zig). The jobs' code is one piece of assembly, which
 // `test_code` has the handler take for Roc's.
 #include "preempt_jobs.h"
+#include "crash.h"
 
 #include <alloca.h>
 #include <signal.h>
@@ -146,7 +147,7 @@ static int fault_in_child(bool report, char *said, size_t room_to_say) {
     if (child == 0) {
         static struct job job;
         dup2(ends[1], STDERR_FILENO);
-        if (report) zl_report_signals();
+        if (report) crash_report_signals();
         else signal(SIGILL, at_fault);
         check(zl_start(limit, stack) == 1, "start the runtime");
         test_code(&jobs_start, &jobs_end);

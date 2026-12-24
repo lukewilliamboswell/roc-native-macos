@@ -1,11 +1,31 @@
 const std = @import("std");
 const builtin = @import("builtin");
-const preempt = @import("preempt.zig");
+const c = @import("crash_header");
 
 // Says where the app was when a signal ended it (docs/architecture.adoc,
 // "When a signal ends the app"). The handler can interrupt anything, also an
 // allocation or the dynamic linker, so it makes system calls and reads memory,
 // and does nothing else.
+//
+// This is the root of an object that every app links. It must not refer to the worker
+// runtime, or the linker would take that too.
+
+pub const std_options_debug_io = std.Io.failing;
+pub const std_options_debug_threaded_io = null;
+/// A mistake in here ends the process by a trap. No host function could say more.
+pub const panic = std.debug.no_panic;
+
+comptime {
+    checkExport("crash_report_signals", install);
+    checkExport("crash_recorded", setRecorded);
+}
+
+fn checkExport(comptime name: []const u8, comptime function: anytype) void {
+    if (@TypeOf(function) != @TypeOf(@field(c, name))) {
+        @compileError("crash.h and Zig disagree on the signature of " ++ name);
+    }
+    @export(&function, .{ .name = name });
+}
 
 const signals = [_]std.c.SIG{ .SEGV, .BUS, .ILL, .TRAP, .FPE, .ABRT };
 const most_frames = 32;
@@ -19,7 +39,7 @@ var reporting = std.atomic.Value(bool).init(false);
 /// When the recording took the last rows that it has written.
 var recorded = std.atomic.Value(u64).init(0);
 
-pub fn setRecorded(at: u64) callconv(.c) void {
+fn setRecorded(at: u64) callconv(.c) void {
     recorded.store(at, .monotonic);
 }
 
@@ -30,10 +50,10 @@ fn now() u64 {
     return @as(u64, @intCast(time.sec)) * std.time.ns_per_s + @as(u64, @intCast(time.nsec));
 }
 
-/// Call once, on the main thread, before any other thread starts.
-pub fn install() callconv(.c) void {
-    // It would take the trap of a job that goes on for the end of the app.
-    if (preempt.installed) @panic("zl_report_signals called after the worker runtime started");
+/// Call once, on the main thread, before any other thread starts and before the worker
+/// runtime. Installed later, it would take the trap of a job that goes on for the end
+/// of the app.
+fn install() callconv(.c) void {
     while (image_count < images.len) : (image_count += 1) {
         const header = std.c._dyld_get_image_header(@intCast(image_count)) orelse break;
         images[image_count] = @ptrCast(@alignCast(header));

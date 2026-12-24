@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include "../../roc_swift_abi.h"
+#include "waits.h"
 
 typedef struct zl_task zl_task;
 typedef struct zl_event zl_event;
@@ -11,21 +12,15 @@ typedef struct zl_event zl_event;
 // zl_wake. Between steps the task holds no thread and has no host frame.
 typedef uint8_t (*zl_step)(void *context);
 
-// From now on, a signal that ends the process first names itself, its thread and
-// the functions it was in on standard error. Call once, on the main thread,
-// before another thread starts.
-void zl_report_signals(void);
-
-// The recording has written every row from before this time of the uptime clock,
-// in nanoseconds. The report of a signal says how long ago that was.
-void zl_recorded(uint64_t at);
-
 // Starts the process-wide runtime from any thread. limit is how many jobs past
 // their slice have a thread. The runtime has 2 * limit + 2. Returns 0 for invalid
 // arguments, a concurrent or prior start, or an executor startup failure.
 // Zero stack_bytes uses zio's default stack. An explicit size is committed
 // in full, with a guard page.
 uint8_t zl_start(uint32_t limit, uint64_t stack_bytes);
+
+// The functions of this runtime that Roc calls through waits.h.
+const waits_table *zl_waits(void);
 
 // Whether a job gives way in this program after its slice. The answer is the same
 // before the start.
