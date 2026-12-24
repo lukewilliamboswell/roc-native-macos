@@ -27,7 +27,7 @@
     (expect-visible (text "Slowest"))
     (expect-visible (text "Lap 3"))
     (screenshot "readme")
-    (expect-dump (window :width 470 :height 375 :title "stopwatch"
+    (expect-dump (window :width 470 :height 539 :title "stopwatch"
                    (vstack :views 1
                      (vstack :views 2
                        (vstack :views 2
@@ -35,7 +35,7 @@
                            (spacer)
                            (segmented :items ("Stopwatch" "Timer") :selected "Stopwatch")
                            (spacer))
-                         (vstack :views 5
+                         (vstack :views 6
                            (box
                              (text "0:02.50" :font-size 60 :font "IBMPlexMono-Medm"))
                            (hstack :views 3
@@ -46,6 +46,22 @@
                              (text "Laps" :text-style headline)
                              (spacer)
                              (text "3 recorded" :color secondary-label :text-style caption1))
+                           (surface "Splits of the latest laps" :width 430 :height 150 :pacing on-demand :regions 3
+                             (space :points)
+                             (stroke tertiary-label 1.0 57.0,130.5 426.0,130.5)
+                             (stroke separator 1.0 57.0,89.5 426.0,89.5)
+                             (stroke separator 1.0 57.0,48.5 426.0,48.5)
+                             (stroke separator 1.0 57.0,8.5 426.0,8.5)
+                             (fill orange 106.5,130.0 106.5,32.3 110.5,28.3 126.5,28.3 130.5,32.3 130.5,130.0 close)
+                             (fill green 229.5,130.0 229.5,93.3 233.5,89.3 249.5,89.3 253.5,93.3 253.5,130.0 close)
+                             (fill blue 352.5,130.0 352.5,73.0 356.5,69.0 372.5,69.0 376.5,73.0 376.5,130.0 close)
+                             (text "0:00.00" secondary-label 11.0 51.0,130.0 :anchor right :design monospaced-digits :max-width 51.0)
+                             (text "0:00.50" secondary-label 11.0 51.0,89.3 :anchor right :design monospaced-digits :max-width 51.0)
+                             (text "0:01.00" secondary-label 11.0 51.0,48.7 :anchor right :design monospaced-digits :max-width 51.0)
+                             (text "0:01.50" secondary-label 11.0 51.0,8.0 :anchor right :design monospaced-digits :max-width 51.0)
+                             (text "Lap 1" secondary-label 11.0 118.5,134.0 :anchor top :max-width 117.0)
+                             (text "Lap 2" secondary-label 11.0 241.5,134.0 :anchor top :max-width 117.0)
+                             (text "Lap 3" secondary-label 11.0 364.5,134.0 :anchor top :max-width 117.0))
                            (box :border line:1:separator
                              (vstack :views 4
                                (hstack :views 4

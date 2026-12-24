@@ -1,6 +1,6 @@
 # Stopwatch
 
-Time an activity and compare its laps, or switch to Timer for a countdown.
+Time an activity and compare its laps in a list and a chart, or switch to Timer for a countdown.
 Choose a preset or enter minutes and seconds. The countdown keeps running
 while you use the stopwatch, and a notification says when the time is up.
 Space activates the focused button, and Return operates the clock. L records a lap and Esc resets a stopped clock. The time
@@ -9,7 +9,7 @@ Dock icon and stays in the menu bar when you close its window. *Show Stopwatch*
 in that menu, or opening the app again, brings the window back. *Quit Stopwatch*
 there ends the app.
 
-![Stopwatch showing three laps with Fastest and Slowest labels](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/stopwatch.png)
+![Stopwatch showing three laps as bars and in a list with Fastest and Slowest labels](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/stopwatch.png)
 
 Follow [Get started](https://lukewilliamboswell.github.io/roc-native-macos/get-started.html#get-started)
 to install Roc and the tool. Run these commands from `examples/stopwatch`

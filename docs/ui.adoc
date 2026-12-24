@@ -918,6 +918,13 @@ Charts.view(week.map(chart), { height: Fixed(220) })
   has the usual colour. Nobody may depend on a colour alone, so say in words what it means.
 * VoiceOver reads each bar by its name with its value.
 
+Stopwatch draws its laps so:
+
+[source,roc]
+----
+include::../examples/stopwatch/src/main.roc[tag=laps-chart]
+----
+
 More than a few hundred bars are too thin to read. Group larger data in a job, such as a bar for each week and not for
 each day, and send the page about as many bars as a person can tell apart.
 

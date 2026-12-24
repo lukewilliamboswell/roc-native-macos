@@ -5,10 +5,10 @@ kind: feature
 size: L
 depends_on: []
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, platform/Charts.roc, platform/main.roc, platform/test.roc, host/drawing, examples/stopwatch, tests/apps/surface, tests/star, bench/app, docs/ui.adoc, docs/architecture-media.adoc, docs/search-config.tsv]
+touches: [platform/Ui.roc, platform/Charts.roc, platform/main.roc, platform/test.roc, host/drawing, tests/apps/surface, tests/star, bench/app, docs/ui.adoc, docs/architecture-media.adoc, docs/search-config.tsv]
 ---
 
-An app can show its own numbers as lines, with axes, a legend and a readout under the pointer. `Charts` draws bars today.
+An app can show its own numbers as lines, with axes, a legend and a readout under the pointer. `Charts` draws bars today, as Stopwatch shows.
 
 A screen shows at most about two points for each point of width. So a chart needs no drawing in the host, no canvas and no worker of its own: a job reduces large data, and the page draws the result.
 
@@ -22,15 +22,14 @@ Charts.reduce : Chart, U32 -> Chart
 
 Each step lands by itself.
 
-1. **Laps in Stopwatch** (S), in a commit of its own. A chart of the laps beside or below their list, with the fastest and the slowest in a colour of their own.
-2. **Lines** (M). Several series, a legend and `reduce`. A line of more than 1,024 samples has a summary in place of regions: first, last, lowest and highest. Look again at Music and Checksum for data that suits it, and otherwise show it in the test app.
-3. **The readout** (S to M). A surface hears `on_hover`, and the bar or sample under the pointer says its name and value on a second surface in `Ui.overlay`.
+1. **Lines** (M). Several series, a legend and `reduce`. A line of more than 1,024 samples has a summary in place of regions: first, last, lowest and highest. Look again at Music and Checksum for data that suits it, and otherwise show it in the test app.
+2. **The readout** (S to M). A surface hears `on_hover`, and the bar or sample under the pointer says its name and value on a second surface in `Ui.overlay`.
 
 `on_hover : [Ignored, Handled(HandlerOf(ctx, SurfaceHover))]` with `SurfaceHover : [Outside, Over(Point)]` sends the newest place, at most once at a refresh and before any other input. `Outside` comes once: when the pointer leaves, something covers the surface, the surface is hidden, or a drag ends outside it. Nothing is sent when nobody listens, while a button is down, or when the view changes under a still pointer. The step `hover` of a spec takes a place.
 
 ## Tests
 
-A host test for the order of a hover. Expects for ticks, bands, `reduce` and the nearest sample, with empty, equal, negative and non-finite numbers. `tests/apps/surface` and Stopwatch have specs that read the dump and the accessibility tree.
+A host test for the order of a hover. Expects for ticks, bands, `reduce` and the nearest sample, with empty, equal, negative and non-finite numbers. `tests/apps/charts` and `tests/apps/surface` have specs that read the dump and the accessibility tree.
 
 ## Performance
 

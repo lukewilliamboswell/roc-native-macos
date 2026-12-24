@@ -7,6 +7,7 @@ import logic.Clock exposing [LastSample]
 import logic.Countdown
 import logic.Laps
 import pf.App
+import pf.Charts
 import pf.Engine exposing [Elem, Signal]
 import pf.Grants
 import pf.Notifications
@@ -290,6 +291,7 @@ watch_page = || {
 					Ui.text(laps.map(|held| if (held.is_empty()) "" else "${held.len().to_str()} recorded"), { style: Caption1, color: SecondaryLabel }),
 				],
 			),
+			Engine.when(laps.map(|times| times.len() > 1), || splits_chart(laps), Ui.empty),
 			Ui.box(
 				{ padding: Axes({ horizontal: 12, vertical: 8 }), border: Line({ color: Separator, width: 1 }) },
 				Ui.vstack(
@@ -334,6 +336,49 @@ watch_page = || {
 		],
 	)
 }
+
+# tag::laps-chart[]
+## Above the list, where it stays in sight while the list grows.
+splits_chart : Signal(ctx, List(U64)) -> Elem(ctx)
+splits_chart = |laps| Charts.view(
+	laps.map(latest_laps),
+	{
+		numbers: Written(|seconds| Clock.format((seconds * 1000).round_to_u64_try() ?? 0)),
+		height: Fixed(150),
+	},
+)
+
+## As many bars as a person can tell apart at the window's width.
+readable_laps : U64
+readable_laps = 20
+
+## The latest laps from left to right. The list says in words which lap is the fastest and
+## which the slowest, so nobody depends on the colours.
+latest_laps : List(U64) -> Charts.Chart
+latest_laps = |times| {
+	laps = Laps.splits(times).take_first(readable_laps).rev()
+	Charts.bars({
+		label: "Splits of the latest laps",
+		categories: laps.map(|lap| "Lap ${lap.number.to_str()}"),
+		series: [
+			{
+				name: "Split",
+				values: laps.map(|lap| lap.split_ms.to_f64() / 1000),
+				colors: Each(
+					laps.map(
+						|lap| match lap.mark {
+							Fastest => Green
+							Slowest => Orange
+							Ordinary => Blue
+						},
+					),
+				),
+			},
+		],
+	}) ?? crash "Each lap has a split."
+}
+
+# end::laps-chart[]
 
 ## A lap keeps its capture number even when the newest row moves ahead of it.
 lap_row : Signal(r, Laps.Lap) -> Elem(r)
