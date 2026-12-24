@@ -5,6 +5,7 @@
 
 import AVFAudio
 import AppKit
+import AudioToolbox
 import CoreAudio
 import HostCore
 import HostDrawing
@@ -127,20 +128,6 @@ final class AudioService: ServiceHandler, TimingAudio {
         if AVTiming.shared.recording { markOnsets() }
     }
 
-    /// A flat 10-band EQ of one-octave parametric bands at `centres`.
-    nonisolated static func makeEq() -> AVAudioUnitEQ {
-        let eq = AVAudioUnitEQ(numberOfBands: AudioService.centres.count)
-        for (i, band) in eq.bands.enumerated() {
-            band.filterType = .parametric
-            band.frequency = AudioService.centres[i]
-            band.bandwidth = AudioService.bandwidth
-            band.gain = 0
-            band.bypass = false
-        }
-        eq.globalGain = 0
-        return eq
-    }
-
     // MARK: Commands
 
     let kinds: [UInt16] = [340, 341, 342, 343]
@@ -222,12 +209,12 @@ final class AudioService: ServiceHandler, TimingAudio {
     private func setEq() {
         guard let eq = graph?.eq else { return }
         let rate = Float(file?.processingFormat.sampleRate ?? 44100)
-        for (i, band) in eq.bands.enumerated() {
-            band.gain = gains[i]
-            band.bypass = AudioService.centres[i] > AudioService.usableShare * rate
+        for (i, gain) in gains.enumerated() {
+            eq.set(kAUNBandEQParam_Gain, band: i, gain)
+            eq.set(kAUNBandEQParam_BypassBand, band: i, AudioService.centres[i] > AudioService.usableShare * rate ? 1 : 0)
         }
-        eq.globalGain = preamp
-        eq.bypass = bypass
+        eq.set(kAUNBandEQParam_GlobalGain, preamp)
+        eq.unit.auAudioUnit.shouldBypassEffect = bypass
     }
 
     /// A load that cannot start: the source is let go of, as a new load

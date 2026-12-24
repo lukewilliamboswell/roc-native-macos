@@ -515,9 +515,15 @@ the old one has left the output.
 The page hears `Loaded` as soon as the file is open, and the session stays
 `Loading` until the graph runs. Transport commands wait in the order in which
 they came and then run one by one. Volume and EQ are settings, which the graph
-gets when it is ready. A load, a `Close` or the end of the page cancels the
-start, and the queue stops a graph that nobody took. If a start fails, the open
-file stays, stopped where the waiting commands would have left the playhead. The
+gets when it is ready. The EQ's settings go straight to its audio unit with
+`AudioUnitSetParameter`. The properties of `AVAudioUnitEQ` and its bands go through
+the unit's parameter tree, and Core Audio replaces that tree on a thread of its own
+when the unit's parameters change, such as a few milliseconds after a graph starts.
+A property that was set at that moment could end the app on signal 11. The mixer's
+volume is still a property, because Core Audio kept the mixer's tree when this was
+tried on macOS 26, with offline rendering only. A load, a `Close` or the end of the
+page cancels the start, and the queue stops a graph that nobody took. If a start
+fails, the open file stays, stopped where the waiting commands would have left the playhead. The
 next `Play` starts a graph for it, also when a graph of another format still
 runs.
 A changed output:: The system stops the engine when the channel count or sample

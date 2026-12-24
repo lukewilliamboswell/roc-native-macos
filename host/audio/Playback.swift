@@ -2,11 +2,38 @@
 // (docs/architecture-media.adoc, "Audio").
 
 import AVFAudio
+import AudioToolbox
 import CoreAudio
 import HostCore
 import HostObserve
 import RocHost
 import Synchronization
+
+/// The 10-band EQ of a graph. Its settings go straight to the audio unit. The
+/// properties of `AVAudioUnitEQ` go through a parameter tree, which Core Audio
+/// replaces on a thread of its own (docs/architecture-media.adoc, "Audio").
+struct Equalizer {
+    let unit: AVAudioUnitEQ
+
+    /// Flat, with one-octave parametric bands at `AudioService.centres`.
+    init() {
+        unit = AVAudioUnitEQ(numberOfBands: AudioService.centres.count)
+        for (i, centre) in AudioService.centres.enumerated() {
+            set(kAUNBandEQParam_FilterType, band: i, AudioUnitParameterValue(kAUNBandEQFilterType_Parametric))
+            set(kAUNBandEQParam_Frequency, band: i, centre)
+            set(kAUNBandEQParam_Bandwidth, band: i, AudioService.bandwidth)
+            set(kAUNBandEQParam_Gain, band: i, 0)
+            set(kAUNBandEQParam_BypassBand, band: i, 0)
+        }
+        set(kAUNBandEQParam_GlobalGain, 0)
+    }
+
+    /// The parameters of band `band` follow those of the first in number.
+    func set(_ parameter: AudioUnitParameterID, band: Int = 0, _ value: AudioUnitParameterValue) {
+        let status = AudioUnitSetParameter(unit.audioUnit, parameter + AudioUnitParameterID(band), kAudioUnitScope_Global, 0, value, 0)
+        guard status == 0 else { fatal("audio: the EQ refused a value for parameter \(parameter) of band \(band) (\(status))") }
+    }
+}
 
 /// A running engine with a player and an EQ of its own, connected for sources
 /// of one format. One thread uses it at a time: the queue that starts it, then
@@ -16,7 +43,7 @@ final class PlaybackGraph {
     let manual: Bool
     let engine = AVAudioEngine()
     let player = AVAudioPlayerNode()
-    let eq = AudioService.makeEq()
+    let eq = Equalizer()
     let tap: AudioAnalysis.Tap
     /// The channels that the tap hears.
     let channels: Int
@@ -38,26 +65,26 @@ final class PlaybackGraph {
         self.manual = manual
         self.tap = tap
         engine.attach(player)
-        engine.attach(eq)
+        engine.attach(eq.unit)
         if manual {
             guard let out = AVAudioFormat(standardFormatWithSampleRate: AudioService.manualRate, channels: 2) else { fatal("audio: no manual rendering format") }
             try engine.enableManualRenderingMode(.offline, format: out, maximumFrameCount: AudioService.manualChunk)
         } else {
             AudioOutput.choose(for: engine)
         }
-        engine.connect(player, to: eq, format: format)
-        engine.connect(eq, to: engine.mainMixerNode, format: format)
-        channels = Int(eq.outputFormat(forBus: 0).channelCount)
+        engine.connect(player, to: eq.unit, format: format)
+        engine.connect(eq.unit, to: engine.mainMixerNode, format: format)
+        channels = Int(eq.unit.outputFormat(forBus: 0).channelCount)
         engine.prepare()
         try engine.start()
-        tap.add(to: eq.audioUnit)
+        tap.add(to: eq.unit.audioUnit)
         device = deviceID.map(OutputDevice.init)
     }
 
     /// Waits until the output has stopped.
     fileprivate func stop() {
         engine.stop()
-        tap.remove(from: eq.audioUnit)
+        tap.remove(from: eq.unit.audioUnit)
     }
 
     /// The device that the engine plays to now. It follows the system's choice

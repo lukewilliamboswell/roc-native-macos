@@ -614,6 +614,8 @@ outline for, and `(expect-work …)` can bound it.
 `Stop` while a source loads no longer leaves playback at `Loading` for good, and
 `Pause` and `Resume` then act in the order in which they came. The window stays
 responsive while an audio engine starts or stops.
+The EQ's settings no longer go through the parameters that Core Audio rebuilds just
+after a file has loaded. A test of the host once ended on signal 11 there.
 
 When macOS stops the sound output, for example because another device has
 another sample rate, playback is `Paused` where it was, and `Play` goes on with

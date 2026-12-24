@@ -4741,10 +4741,6 @@
         {
           "name": "_OBJC_CLASS_$_AVAudioUnitEQ",
           "evidence": "the Objective-C class AVAudioUnitEQ (https://developer.apple.com/documentation/avfaudio/avaudiouniteq)"
-        },
-        {
-          "name": "_OBJC_CLASS_$_AVAudioUnitEQFilterParameters",
-          "evidence": "the Objective-C class AVAudioUnitEQFilterParameters (https://developer.apple.com/documentation/avfaudio/avaudiouniteqfilterparameters)"
         }
       ]
     },
@@ -4816,7 +4812,7 @@
       "name": "AudioToolbox",
       "path": "System/Library/Frameworks/AudioToolbox.framework/AudioToolbox.tbd",
       "install_name": "/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox",
-      "evidence": "AudioToolbox, /System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox (https://developer.apple.com/documentation/audiotoolbox), whose Audio Unit API the playback session's measuring tap uses on the EQ's audio unit (host/audio/AudioAnalysis.swift). Its functions exist on arm64 and x86_64 alike.",
+      "evidence": "AudioToolbox, /System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox (https://developer.apple.com/documentation/audiotoolbox), whose Audio Unit API the playback session uses on the EQ's audio unit for its settings (host/audio/Playback.swift) and its measuring tap (host/audio/AudioAnalysis.swift). Its functions exist on arm64 and x86_64 alike.",
       "symbols": [
         {
           "name": "_AudioUnitAddRenderNotify",
@@ -4825,6 +4821,10 @@
         {
           "name": "_AudioUnitRemoveRenderNotify",
           "evidence": "AudioUnitRemoveRenderNotify, the Audio Unit API (https://developer.apple.com/documentation/audiotoolbox/audiounitremoverendernotify(_:_:_:)): the measuring tap's removal (host/audio/AudioAnalysis.swift)"
+        },
+        {
+          "name": "_AudioUnitSetParameter",
+          "evidence": "AudioUnitSetParameter, the Audio Unit API (https://developer.apple.com/documentation/audiotoolbox/audiounitsetparameter(_:_:_:_:_:_:)): the EQ's settings (host/audio/Playback.swift)"
         }
       ]
     },

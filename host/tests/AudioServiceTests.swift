@@ -1,5 +1,6 @@
 import Foundation
 import AVFAudio
+import AudioToolbox
 import CoreAudio
 @testable import HostAudio
 @testable import HostCore
@@ -270,6 +271,35 @@ enum AudioServiceTests {
                     try flush()
                     audio.render(ms: 100)
                     try expect(audio, .playing, at: 300)
+                }
+            }
+        },
+        // Core Audio replaces the EQ's parameter tree on a thread of its own just
+        // after a start. The settings that arrive meanwhile are all kept.
+        Case("AudioServiceTests.theEQTakesSettingsWhileCoreAudioRebuildsItsTree") {
+            let engine = AVAudioEngine(), player = AVAudioPlayerNode(), eq = Equalizer()
+            let format = try require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2), "Missing stereo format.")
+            let replaced = Atomic<Bool>(false)
+            let watch = eq.unit.auAudioUnit.observe(\.parameterTree) { @Sendable _, _ in replaced.store(true, ordering: .relaxed) }
+            defer { watch.invalidate() }
+            engine.attach(player)
+            engine.attach(eq.unit)
+            try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 512)
+            engine.connect(player, to: eq.unit, format: format)
+            engine.connect(eq.unit, to: engine.mainMixerNode, format: format)
+            try engine.start()
+            defer { engine.stop() }
+            // A system that keeps the tree gives no notice.
+            let end = DispatchTime.now() + 0.1
+            repeat {
+                for band in AudioService.centres.indices { eq.set(kAUNBandEQParam_Gain, band: band, Float(band) - 4) }
+            } while !replaced.load(ordering: .relaxed) && DispatchTime.now() < end
+            for (band, centre) in AudioService.centres.enumerated() {
+                for (parameter, expected) in [(kAUNBandEQParam_FilterType, Float(kAUNBandEQFilterType_Parametric)), (kAUNBandEQParam_Frequency, centre),
+                                              (kAUNBandEQParam_Bandwidth, 1), (kAUNBandEQParam_Gain, Float(band) - 4), (kAUNBandEQParam_BypassBand, 0)] {
+                    var value: Float = .nan
+                    let status = AudioUnitGetParameter(eq.unit.audioUnit, parameter + UInt32(band), kAudioUnitScope_Global, 0, &value)
+                    try check(status == 0 && value == expected, "Band \(band) has \(value) for parameter \(parameter), not \(expected).")
                 }
             }
         },
