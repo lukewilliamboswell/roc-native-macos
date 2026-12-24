@@ -221,7 +221,8 @@ extension Host {
         switch child.kind {
         case .comment: return nil
         case .element:
-            guard let shown = shownNode(child), let view = shown.view, let item = shown.item else { return nil }
+            // A window places its status bar itself.
+            guard child.layoutName != nil, let shown = shownNode(child), let view = shown.view, let item = shown.item else { return nil }
             return (view, item)
         case .text:
             if child.text.isEmpty { return nil }

@@ -1380,6 +1380,25 @@ enum WindowFrameModelTests {
             try check(content.frame.width == 360 && bar.frame.width == 360 && separator.alignmentRect(forFrame: separator.frame).width == 360,
                       "The bar and separator must remain within the window even if a child needs more width.")
         },
+        Case("WindowFrameModelTests.eachWindowPlacesItsStatusBar") {
+            let host = HostSplitTests.makeHost()
+            defer { host.retire() }
+            // With Ui.windows, the window's own stack arranges the page beside the bar.
+            var batch: [UInt8] = [0, 25, 1] + element("ui-windows", 1, 0)
+            for window: UInt32 in [10, 20] {
+                batch += element("ui-window", window, 1) + WindowOwnershipModelTests.listener(window, handler: 90, type: "close-request")
+                batch += element("ui-text", window + 1, window) + text("Page", window + 1)
+                batch += element("ui-status-bar", window + 2, window) + element("ui-button", window + 3, window + 2) + text("Sync", window + 3)
+            }
+            host.apply(batch)
+            for owner in host.documentWindows {
+                let content = try require(owner.window.contentView, "Missing window content.")
+                content.layoutSubtreeIfNeeded()
+                let bar = try require(owner.statusBar?.view, "Missing status bar view.")
+                try check(bar.superview === content && bar.frame.minY == 0 && owner.page.frame.minY == bar.frame.maxY,
+                          "The bar must be in its window, below the page. Saw \(bar.frame) and the page at \(owner.page.frame).")
+            }
+        },
         Case("WindowFrameModelTests.replacesAndRemovesNativeStatusBar") {
             let host = HostSplitTests.makeHost()
             defer { host.retire() }
