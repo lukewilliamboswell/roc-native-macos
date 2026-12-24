@@ -1,5 +1,6 @@
 import Foundation
 @testable import HostCore
+@testable import HostObserve
 @testable import HostTestSupport
 import RocABI
 @testable import RocHost
@@ -146,6 +147,28 @@ enum WorkspaceTests {
                     try check(try run(host, open(id, file)) == [.init(id: id, bytes: failed(.notSaved))], "A file that the person never had opened.")
                 }
                 try check(opener.takeShown().isEmpty && opener.takeOpened().isEmpty, "A refused file reached another app.")
+            }
+        },
+        Case("WorkspaceTests.theRecordingHasTheWorkBeforeTheAnswer", process: .own) {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            Observe.start(.init(lossless: true, destination: folder.path))
+            let capture = try require(Observe.current, "The capture did not start.")
+            defer { capture.stop() }
+            try withDesk { desk in
+                let host = desk.host, opener = try desk.opener, here = try desk.file("here.txt")
+                _ = try run(host, url(1, "https://example.com/"))
+                _ = try run(host, show(2, [here]))
+                opener.failNext()
+                try check(try run(host, url(3, "https://example.com/")) == [.init(id: 3, bytes: failed(.notOpened))], "A URL that no app took said nothing.")
+            }
+            try check(capture.writer.stop() == .complete, "The capture failed to close.")
+            let db = try SqliteLibrary(path: capture.output.path, flags: SqliteLibrary.reader)
+            for (id, outcome) in [(UInt64(1), 0), (2, 0), (3, 3)] {
+                let steps = try EffectSpanTests.steps(db, of: id)
+                try check(steps == "effect 0, startWork 0, post 0, resultPosted \(outcome), resultDelivered \(outcome), complete \(outcome), send 0",
+                          "Request \(id) is recorded as \(steps).")
             }
         },
         // macOS can wait for another process in the call.

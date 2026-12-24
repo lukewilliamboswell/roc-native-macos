@@ -305,6 +305,15 @@ enum EffectSpanTests {
         try check(try !gaps.step(), "The lossless transfer capture has gaps.")
     }
 
+    /// What the recording has of a request, each step with its outcome's number.
+    static func steps(_ db: SqliteLibrary, of id: UInt64) throws -> String {
+        let found = try db.prepare("""
+            SELECT group_concat(action || ' ' || replace(args, rtrim(args, '0123456789'), ''), ', ')
+            FROM (SELECT action, args FROM transitions WHERE model = 'effect_records' AND kind = 'step' AND args LIKE '\(id) %' ORDER BY seq)
+            """)
+        return try found.step() ? found.text(0) ?? "" : ""
+    }
+
     private static func checkEffect(_ db: SqliteLibrary, _ id: Int64, _ events: String, outcome: String,
                                     accepted: Bool = false, measured: Bool = true, postedOutcome: ObserveOutcome? = nil) throws {
         let rows = try db.prepare("""

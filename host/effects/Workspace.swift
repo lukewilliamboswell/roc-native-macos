@@ -35,6 +35,10 @@ final class WorkspaceService: ServiceHandler {
 
     private enum Outcome: Sendable {
         case opened, shown(missing: Int), failed(Failure)
+
+        var observed: ObserveOutcome {
+            if case .failed = self { .failed } else { .ok }
+        }
     }
 
     private let context: ServiceContext
@@ -109,8 +113,10 @@ final class WorkspaceService: ServiceHandler {
         let pending = context.requests.claimWork()
         context.requests.holdPending(request)
         jobs.add(FileJob(counting: work)) { job in
-            let measurement = observation?.begin()
+            let begun = observation?.begin()
             body(job) { [weak self] outcome in
+                // The work ends when macOS has answered.
+                let timing = begun.map { EffectJob.end($0.token, outcome.observed) }
                 MainActorFIFO.shared.post {
                     work?.count(.mainWake)
                     defer {
@@ -119,12 +125,11 @@ final class WorkspaceService: ServiceHandler {
                         claim.end()
                     }
                     guard let self, self.context.requests.contains(request) else { return }
+                    if let timing { observation?.accept(timing) }
                     self.answer(request, outcome)
                 }
             }
-            if let timing = measurement?.finish(.ok) {
-                MainActorFIFO.shared.post { observation?.accept(timing) }
-            }
+            begun?.pause()
         }
     }
 
