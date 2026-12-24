@@ -310,7 +310,7 @@ body = ||
 					),
 				},
 			),
-			Engine.when(cells.tall.signal(), || Ui.vstack({ height: Fixed(520) }, [Ui.text("Tall content", {})]), Ui.empty),
+			Engine.when(cells.tall.signal(), || Ui.vstack({ height: Fixed(520) }, [Ui.text("Tall content", {}), Ui.spacer(), Ui.text("End of the content", {})]), Ui.empty),
 			contact_sheet(),
 			Ui.sheet(
 				{

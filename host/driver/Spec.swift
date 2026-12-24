@@ -1773,24 +1773,26 @@ extension Host {
         let (node, miss) = locateOne(parts, as: "scroll target")
         guard let node else { return miss }
         if let blocked = blockedInteraction(at: node) { return blocked }
-        guard let box = enclosingScroll(of: node) as? ScrollBox else {
+        let shown = shownView(node), box = enclosingScroll(of: node) as? ScrollBox
+        // The page of a window, a sheet or a popover scrolls what has no area of its own.
+        guard let area: NSScrollView = box ?? (shown?.enclosingScrollView as? PageView), let document = area.documentView else {
             return .failed("\(Host.describe(parts)) is outside a scroll area", nil)
         }
-        guard let view = shownView(node), view.isDescendant(of: box.document) else {
+        guard let view = shown, view.isDescendant(of: document) else {
             return .failed("\(Host.describe(parts)) has no view in its scroll area", nil)
         }
         let description = Host.describe(parts)
         guard !view.isHiddenOrHasHiddenAncestor else {
             return .failed("\(description) is hidden in its scroll area", nil)
         }
-        let clip = box.contentView
+        let clip = area.contentView
         let exposed = clip.visibleRect.intersection(clip.bounds)
         guard !exposed.isEmpty else {
             return .failed("\(description) cannot be reached because its nearest scroll area is clipped", nil)
         }
-        let target = view.convert(view.bounds, to: box.document)
-        let visible = box.documentVisibleRect
-        let exposedDocument = box.document.convert(exposed, from: clip)
+        let target = view.convert(view.bounds, to: document)
+        let visible = area.documentVisibleRect
+        let exposedDocument = document.convert(exposed, from: clip)
         // The two edges define a range of acceptable origins. If the
         // target is larger than the viewport, keep it across the viewport.
         // Fit the target into the exposed part of the viewport. For a
@@ -1803,7 +1805,7 @@ extension Host {
         }
         let x = offset(visible.minX, exposedDocument.minX, exposedDocument.width, target.minX, target.maxX)
         let y = offset(visible.minY, exposedDocument.minY, exposedDocument.height, target.minY, target.maxY)
-        box.scrollDocument(to: NSPoint(x: x, y: y))
+        if let box { box.scrollDocument(to: NSPoint(x: x, y: y)) } else { document.scroll(NSPoint(x: x, y: y)) }
         guard hasVisibleBounds(view) else {
             return .failed("\(description) cannot be brought into view by its nearest scroll area", nil)
         }
