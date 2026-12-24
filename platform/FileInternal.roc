@@ -310,6 +310,57 @@ FileInternal := [].{
 		},
 	)
 
+	## The ending of a file's name, as `Files.FileExtension` describes it.
+	FileExtension :: { text : Str }.{
+		from_str : Str -> Try(FileExtension, [InvalidExtension])
+		from_str = |text| {
+			bytes = text.to_utf8()
+			if bytes.is_empty() or bytes.len() > 31 or !(bytes.all(extension_byte)) {
+				Err(InvalidExtension)
+			} else {
+				Ok({ text: text })
+			}
+		}
+
+		## Checks an ending written in the app's code as the app compiles.
+		from_quote : Str -> Try(FileExtension, [BadQuotedBytes(Str)])
+		from_quote = |text| FileExtension.from_str(text).map_err(|_| BadQuotedBytes("A file extension is 1 to 31 lowercase ASCII letters, digits, - and _, without its dot."))
+
+		to_str : FileExtension -> Str
+		to_str = |extension| extension.text
+
+		to_inspect : FileExtension -> Str
+		to_inspect = |extension| "FileExtension(${extension.text})"
+
+		is_eq : _
+		to_hash : _
+	}
+
+	## A kind of file, as `Files.FileFilter` describes it.
+	FileFilter := [Extension(FileExtension), Audio, Image, Video].{
+		from_quote : Str -> Try(FileFilter, [BadQuotedBytes(Str)])
+		from_quote = |text| FileExtension.from_quote(text).map_ok(|extension| Extension(extension))
+
+		is_eq : _
+		to_hash : _
+	}
+
+	## What the host is told a panel takes: a line for each filter, an ending
+	## with its dot.
+	filter_words : List(FileFilter) -> Str
+	filter_words = |filters|
+		Str.join_with(
+			filters.map(
+				|filter| match filter {
+					Extension(extension) => ".${extension.to_str()}"
+					Audio => "audio"
+					Image => "image"
+					Video => "video"
+				},
+			),
+			"\n",
+		)
+
 	SaveFileProps := { suggested_name : Str }
 	SaveResult : [Saved(File), Canceled]
 	SaveError : [InvalidName, Unreadable, AccessDenied, DiskFull, TooManyHandles, Unavailable, NotGranted, Refused]
@@ -695,6 +746,19 @@ expect {
 		)
 		and [1, 3, 5, 7, 9].map(failed) == [Unreadable, Unavailable, DiskFull, TooManyHandles, AccessDenied]
 }
+
+extension_byte : U8 -> Bool
+extension_byte = |byte| (byte >= 'a' and byte <= 'z') or (byte >= '0' and byte <= '9') or byte == '-' or byte == '_'
+
+## Which endings a filter can have.
+expect {
+	taken = ["csv", "7z", "a", "json-ld", "my_ext", Str.repeat("a", 31)]
+	refused = ["", ".csv", "CSV", "tar.gz", "a b", "a/b", "*", "a\n", "é", Str.repeat("a", 32)]
+	taken.all(|text| FileInternal.FileExtension.from_str(text).is_ok()) and refused.all(|text| FileInternal.FileExtension.from_str(text).is_err())
+}
+
+## A quoted ending and the kinds go in one list, and each is a line for the host.
+expect FileInternal.filter_words(["csv", Audio, Image, Video]) == ".csv\naudio\nimage\nvideo" and FileInternal.filter_words([]) == ""
 
 ## Which names a save sends to the host.
 expect {

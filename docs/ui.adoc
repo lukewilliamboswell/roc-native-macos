@@ -465,7 +465,7 @@ the table gives a different default. Sizes are in points.
 | `EditCommand` | `[Undo, Redo, Delete]`
 | `EditTitle(ctx)` | `[StandardTitle, Titled(Signal(ctx, Str))]`
 | `ShortcutProps(ctx)` | `on_key : HandlerOf(ctx, Engine.Key)` (required)
-| `FileButtonProps(ctx)` | `on_files : Engine.FilesHandler(ctx)` (required), `bezel, icon, title_display, size, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
+| `FileButtonProps(ctx)` | `on_files : Engine.FilesHandler(ctx)` (required), `selection : [SingleFile, MultipleFiles] ?? SingleFile, filters : List(Files.FileFilter) ?? [], bezel, icon, title_display, size, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
 | `DropZoneProps(ctx)` | `on_drop : Engine.FilesHandler(ctx)` (required), `padding : Insets ?? All(16), radius : U32 ?? 10, width : Length ?? Fill, height`
 | `PopoverProps(ctx)` | `presentation : Signal(ctx, PopoverPresentation), on_dismiss : HandlerOf(ctx, {}), label : Signal(ctx, Str), content : () -> Elem(ctx)` (required), `edge : PopoverEdge ?? Below`
 | `PopoverPresentation` | `[Presented, Dismissed]`

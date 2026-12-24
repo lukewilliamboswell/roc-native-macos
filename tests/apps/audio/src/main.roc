@@ -85,7 +85,7 @@ view = || {
 					Ui.spacer(),
 					Ui.button("Play Sample", { on_press: Engine.handle_by(cells.track.signal(), |track, _| sample(track + 1, "sample.wav")), icon: Symbol("music.note.list") }),
 					Ui.button("Escape Assets", { on_press: Engine.handle_by(cells.track.signal(), |track, _| sample(track + 1, "../tests/fixtures/clicks.wav")), size: Small }),
-					Ui.file_button("Choose Audio…", { on_files: Engine.handle_by(cells.track.signal(), received), icon: Symbol("waveform") }),
+					Ui.file_button("Choose Audio…", { on_files: Engine.handle_by(cells.track.signal(), received), filters: [Audio], icon: Symbol("waveform") }),
 				],
 			),
 			Ui.drop_zone(

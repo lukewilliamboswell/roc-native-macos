@@ -29,6 +29,8 @@ final class FileElementsKind: ElementHandler, ElementKind {
 
     func set(_ n: Node, _ name: String, _ value: String?) -> Bool {
         guard let host else { return false }
+        // The button reads these when it is pressed.
+        if name == "multiple" || name == "filters" { return true }
         if let button = n.view as? NSButton { return host.applyButton(button, n, name, value) }
         guard let surface = n.view as? DropZoneView else { return false }
         if name == "padding" { host.setPadding(n) }
@@ -58,7 +60,7 @@ final class FileElementsKind: ElementHandler, ElementKind {
         guard let host else { return }
         guard !host.turnQueue.retired, let n = host.byView[ObjectIdentifier(sender)] else { return }
         let owner = host.window(of: n)
-        host.fileService?.pickFiles(in: ServiceWindow(owner), opener: sender) { [weak host, weak n, weak owner] urls in
+        host.fileService?.pickFiles(FileChoice(of: n), in: ServiceWindow(owner), opener: sender) { [weak host, weak n, weak owner] urls in
             guard let host, let n, let owner, host.filesTargetIsMounted(n, in: owner) else { return }
             host.deliverFiles({ urls.map(\.path) }, type: "change", at: n)
         }

@@ -323,7 +323,7 @@ directory_page = ||
 						{ on_drop: Engine.handle_by(at_import(), receive), padding: Axes({ horizontal: 10, vertical: 6 }), width: Auto },
 						Ui.text("Drop a vCard here", { style: Caption1, color: SecondaryLabel }),
 					),
-					Ui.file_button("Import…", { on_files: Engine.handle_by(at_import(), receive), size: Small }),
+					Ui.file_button("Import…", { on_files: Engine.handle_by(at_import(), receive), filters: ["vcf"], size: Small }),
 					Ui.spacer(),
 					Ui.button("Export vCard…", { on_press: Engine.handle(|_| request_export(VCardFile)), size: Small }),
 					Ui.button("Export CSV…", { on_press: Engine.handle(|_| request_export(CsvFile)), size: Small }),

@@ -120,7 +120,7 @@ Editor := [].{
 					[
 						Editor.add_layer_menu(editor),
 						Ui.spacer(),
-						Ui.file_button("Import…", { on_files: Engine.handle(|received| Store.import_chosen(received.files)), icon: Symbol("square.and.arrow.down"), size: Small }),
+						Ui.file_button("Import…", { on_files: Engine.handle(|received| Store.import_chosen(received.files)), filters: ["json"], icon: Symbol("square.and.arrow.down"), size: Small }),
 						Ui.button("Export…", { on_press: Engine.handle_by({ exporting: Store.cells.presets.exporting.signal(), editor }.Signal.map(|x| x), |x, _| Store.export_asked(x.exporting, x.editor)), icon: Symbol("square.and.arrow.up"), size: Small }),
 					],
 				),

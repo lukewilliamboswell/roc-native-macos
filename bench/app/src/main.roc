@@ -1612,7 +1612,7 @@ held_files : U64 -> Elem(Engine.StoreRoot(_))
 held_files = |size| Ui.vstack(
 	{ spacing: 4 },
 	[
-		Ui.file_button("Hold files…", { on_files: Engine.handle(|given| [cells.files.pile.update(|pile| with_files(pile, given))]) }),
+		Ui.file_button("Hold files…", { on_files: Engine.handle(|given| [cells.files.pile.update(|pile| with_files(pile, given))]), selection: MultipleFiles }),
 		Ui.button("Read one", { enabled: Engine.const(Bool.True), on_press: Engine.handle_by(cells.files.pile.signal(), |pile, _| [cells.files.reading.set(last_of(pile))]) }),
 		digested_files(size),
 		command("Release one", [cells.files.pile.update(without_last)]),
@@ -1642,7 +1642,7 @@ digested_files = |size| Engine.state(
 	|st| Ui.hstack(
 		{},
 		[
-			Ui.file_button("Digest files…", { on_files: st.set_value(|now, given| { ..now, asking: given.files }) }),
+			Ui.file_button("Digest files…", { on_files: st.set_value(|now, given| { ..now, asking: given.files }), selection: MultipleFiles }),
 			Engine.watch_changes(
 				st.signal().map(|{ asking, .. }| asking),
 				|files| [Engine.sha256(files)],

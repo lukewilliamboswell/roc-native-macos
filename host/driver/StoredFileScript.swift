@@ -48,7 +48,7 @@ final class ScriptedFilePanels: FilePanels {
         return saves.first
     }
 
-    func open(over window: NSWindow, chosen: @escaping @MainActor ([NSURL]?) -> Void) -> FilePanel {
+    func open(_ choice: FileChoice, over window: NSWindow, chosen: @escaping @MainActor ([NSURL]?) -> Void) -> FilePanel {
         let panel = Panel("") { path in chosen(path.map { [NSURL(fileURLWithPath: $0)] }) }
         opens = opens.filter(\.isOpen) + [panel]
         return panel

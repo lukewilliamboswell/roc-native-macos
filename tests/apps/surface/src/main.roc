@@ -194,7 +194,7 @@ gallery = || {
 				{ spacing: 8 },
 				[
 					Ui.dropdown(cells.preset.signal(), { label: "Shader preset", choices: Engine.const(Ui.choices(Presets.names)), on_change: Engine.handle(|name| [cells.preset.set(name)]) }),
-					Ui.file_button("Choose Audio…", { on_files: Engine.handle_by(cells.track.signal(), chose), icon: Symbol("music.note") }),
+					Ui.file_button("Choose Audio…", { on_files: Engine.handle_by(cells.track.signal(), chose), filters: [Audio], icon: Symbol("music.note") }),
 					Ui.button("Play", { on_press: Engine.handle(|_| send([Play])), enabled: loaded, icon: Symbol("play.fill") }),
 					Ui.button("Pause", { on_press: Engine.handle(|_| send([Pause])), enabled: loaded, icon: Symbol("pause.fill") }),
 					Ui.text({ song: cells.song.signal(), playback }.Signal.map(|{ song, playback: s }| playing(song, s)), { design: MonospacedDigits, overflow: TruncateTail, width: Fill }),

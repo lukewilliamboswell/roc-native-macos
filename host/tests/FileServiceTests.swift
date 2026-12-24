@@ -696,7 +696,8 @@ enum FileServiceTests {
             owner.window.makeKeyAndOrderFront(nil)
             defer { owner.window.orderOut(nil) }
 
-            host.apply([0] + AlertTests.elem("ui-sheet", 10, in: 0) + AlertTests.elem("ui-file-button", 11, in: 10))
+            host.apply([0] + AlertTests.elem("ui-sheet", 10, in: 0) + AlertTests.elem("ui-file-button", 11, in: 10)
+                + AlertTests.attr("filters", ".csv\naudio", at: 11))
             let sheet = try require(owner.drivenSheet?.content, "Missing sheet.")
             try waitForPanel("The form sheet did not attach.") { owner.window.attachedSheet === sheet.window }
             let picker = try require(host.node(11).view as? NSButton, "Missing file button.")
@@ -704,6 +705,8 @@ enum FileServiceTests {
             files.filePanels = panels
             try check(picker.sendAction(picker.action, to: picker.target), "The file button lost its target.")
             let openPanel = try require(panels.opens.last?.panel as? NSOpenPanel, "The file button did not open its panel.")
+            try check(!openPanel.allowsMultipleSelection && FileChoiceTests.types(openPanel) == ["public.comma-separated-values-text", "public.audio"],
+                      "The panel does not have the choice of its button.")
             try waitForPanel("The open panel did not attach to its originating sheet.") { openPanel.sheetParent === sheet.window }
 
             try withSaveRequest(host) { try body(host, panels, sheet, openPanel, $0) }

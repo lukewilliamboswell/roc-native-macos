@@ -25,16 +25,17 @@ extension NSSavePanel: FilePanel {}
 /// instead. `chosen` runs once, later, with nil when the user cancels.
 @MainActor
 protocol FilePanels {
-    func open(over window: NSWindow, chosen: @escaping @MainActor ([NSURL]?) -> Void) -> FilePanel
+    func open(_ choice: FileChoice, over window: NSWindow, chosen: @escaping @MainActor ([NSURL]?) -> Void) -> FilePanel
     func save(_ name: String, over window: NSWindow, chosen: @escaping @MainActor (String?) -> Void) -> FilePanel
 }
 
 struct NativeFilePanels: FilePanels {
-    func open(over window: NSWindow, chosen: @escaping @MainActor ([NSURL]?) -> Void) -> FilePanel {
+    func open(_ choice: FileChoice, over window: NSWindow, chosen: @escaping @MainActor ([NSURL]?) -> Void) -> FilePanel {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = true
+        panel.allowsMultipleSelection = choice.several
+        FileChoice.limit(panel, to: choice.types)
         panel.beginSheetModal(for: window) { [weak panel] response in
             guard response == .OK, let panel else { return chosen(nil) }
             chosen(panel.urls.map { $0 as NSURL })
@@ -43,12 +44,24 @@ struct NativeFilePanels: FilePanels {
     }
 
     func save(_ name: String, over window: NSWindow, chosen: @escaping @MainActor (String?) -> Void) -> FilePanel {
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = name
+        let panel = Self.savePanel(for: name)
         panel.beginSheetModal(for: window) { [weak panel] response in
             guard response == .OK, let panel else { return chosen(nil) }
             chosen((panel.url as NSURL?)?.path)
         }
+        return panel
+    }
+
+    /// The panel itself adds the ending, so it asks about replacing the file
+    /// that is written.
+    static func savePanel(for name: String) -> NSSavePanel {
+        let panel = NSSavePanel()
+        if let ending = FileChoice.ending(of: name) {
+            FileChoice.limit(panel, to: [ending])
+            panel.allowsOtherFileTypes = true
+        }
+        panel.isExtensionHidden = false
+        panel.nameFieldStringValue = name
         return panel
     }
 }
@@ -365,7 +378,7 @@ package final class FileService: ServiceHandler {
         }
     }
 
-    func pickFiles(in window: ServiceWindow, opener: NSView, deliver: @escaping @MainActor ([NSURL]) -> Void) {
+    func pickFiles(_ choice: FileChoice, in window: ServiceWindow, opener: NSView, deliver: @escaping @MainActor ([NSURL]) -> Void) {
         // A window's own panel covers its buttons.
         guard !closed, let owner = window.owner, !hasPanel(owner) else { return }
         if let steps = owner.host?.specSteps {
@@ -374,7 +387,7 @@ package final class FileService: ServiceHandler {
         }
         owner.beginFocusSheet(opener: opener)
         weak var opened: (any FilePanel)?
-        let panel = filePanels.open(over: owner.window) { [weak self, weak owner] files in
+        let panel = filePanels.open(choice, over: owner.window) { [weak self, weak owner] files in
             guard let self, let opened, self.takePanel(opened) else { return }
             owner?.endFocusSheet()
             if let files { deliver(files) }

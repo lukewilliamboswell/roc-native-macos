@@ -183,6 +183,7 @@ term	api	control chord	Ui/#Ui.control	Ui.control
 term	api	shift chord	Ui/#Ui.with_shift	Ui.with_shift
 term	api	option chord	Ui/#Ui.with_alt	Ui.with_alt
 term	api	file picker	Ui/#Ui.file_button	Ui.file_button
+term	api	file filter	Files/#Files.FileFilter	Files.FileFilter
 term	api	drag and drop	Ui/#Ui.drop_zone	Ui.drop_zone
 term	api	pointer enter and leave	Ui/#Ui.hover	Ui.hover
 term	api	drawing canvas	Ui/#Ui.surface	Ui.surface

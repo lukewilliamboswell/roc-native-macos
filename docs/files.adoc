@@ -114,6 +114,25 @@ include::../examples/checksum/src/main.roc[tag=file-sums]
 Handle each failure before you replace what the window shows. Checksum says
 which line of the list is wrong and keeps the digests that it computed.
 
+[specs="examples/starter/tests/specs/plain.scm"]
+[#limit-a-panel]
+=== Limit a panel to the files an app reads
+
+Name what the app reads in the `filters` of a `Ui.file_button`, and the panel dims
+everything else. Music reads lyrics from two formats:
+
+[source,roc]
+----
+include::../examples/starter/src/Player.roc[tag=lyrics-button]
+----
+
+Use an ending for a format of its own, such as `"vcf"` in Contacts, and `Audio`, `Image` or
+`Video` for all files of that kind. Leave `filters` out when the app takes
+any file, as Checksum does. A user can still choose a file with the right ending and the wrong
+contents, so handle that too. Add `selection: MultipleFiles` if the app
+can use several files at once.
+See xref:services.adoc#effects[Effects] for the rules of a file filter.
+
 [#save-a-report]
 === Save a report
 

@@ -25,8 +25,8 @@ enum EffectSpanTests {
     private struct ChosenPlaces: FilePanels {
         let folder: String
 
-        func open(over window: NSWindow, chosen: @escaping @MainActor ([NSURL]?) -> Void) -> FilePanel {
-            ScriptedFilePanels().open(over: window, chosen: chosen)
+        func open(_ choice: FileChoice, over window: NSWindow, chosen: @escaping @MainActor ([NSURL]?) -> Void) -> FilePanel {
+            ScriptedFilePanels().open(choice, over: window, chosen: chosen)
         }
 
         func save(_ name: String, over window: NSWindow, chosen: @escaping @MainActor (String?) -> Void) -> FilePanel {

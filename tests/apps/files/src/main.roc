@@ -92,7 +92,7 @@ view = || {
 				[
 					Ui.text("File inspector", { style: Title2, weight: Semibold }),
 					Ui.spacer(),
-					Ui.file_button("Choose Files…", { on_files: Engine.handle(received), icon: Symbol("doc.badge.plus") }),
+					Ui.file_button("Choose Files…", { on_files: Engine.handle(received), selection: MultipleFiles, icon: Symbol("doc.badge.plus") }),
 					Ui.button("Keep Open", { on_press: Engine.does([cells.opened.post({})]), enabled: files.map(|held| !held.is_empty()) }),
 					Ui.button("Clear", { on_press: Engine.handle(|_| [cells.files.set([]), cells.selected.set(Nothing), cells.refused.set(0)]), enabled: files.map(|held| !held.is_empty()) }),
 				],

@@ -5027,6 +5027,18 @@
           "evidence": "sec_trust_copy_ref (https://developer.apple.com/documentation/security/sec_trust_copy_ref(_:)): the certificates that the server sent (host/workers/TcpTrust.swift)"
         }
       ]
+    },
+    {
+      "name": "UniformTypeIdentifiers",
+      "path": "System/Library/Frameworks/UniformTypeIdentifiers.framework/UniformTypeIdentifiers.tbd",
+      "install_name": "/System/Library/Frameworks/UniformTypeIdentifiers.framework/Versions/A/UniformTypeIdentifiers",
+      "evidence": "Uniform Type Identifiers, /System/Library/Frameworks/UniformTypeIdentifiers.framework/Versions/A/UniformTypeIdentifiers (https://developer.apple.com/documentation/uniformtypeidentifiers; otool -L on our own build).",
+      "symbols": [
+        {
+          "name": "_OBJC_CLASS_$_UTType",
+          "evidence": "the Objective-C class UTType, which Swift calls UTTypeReference: the kinds of file that a panel takes (https://developer.apple.com/documentation/uniformtypeidentifiers/uttypereference)"
+        }
+      ]
     }
   ]
 }

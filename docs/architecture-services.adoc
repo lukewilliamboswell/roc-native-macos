@@ -257,13 +257,23 @@ xref:architecture-media.adoc[Rendering and audio].
 
 A file the user gives the app reaches Roc as a handle, never as bytes, as in
 roc-signals (design.md, "Files"). `Ui.file_button(label, handler)` opens an
-`NSOpenPanel` (several files may be chosen) and delivers a files-kind
+`NSOpenPanel` and delivers a files-kind
 `change` event; `Ui.drop_zone(label, handler)` is an `NSView` registered for
 dragged file URLs and delivers `drop`. Both take an `Engine.FilesHandler`,
 whose payload is `Received` (`{ files : List(File), refused : U64 }`).
 `refused` counts the folders, the unreadable paths and the files past the
 bound, so whatever the user gives makes one event. Each window can show a
 panel of its own.
+
+Choice:: A button that differs from the defaults sends `multiple` (`true`) and `filters`, a
+line for each filter: an ending with its dot, or `audio`, `image` or `video`. `FileChoice`
+reads both when the button is pressed and makes the `UTType` of each filter. macOS
+makes one of its own for an ending that nobody registered. If there is none, the host stops,
+because a panel without that filter could take every file. The spec's `files` step
+asks the same `FileChoice` about each file. The host names the class
+`UTTypeReference`, because Swift's `UTType` would need one more library. A save panel gets the
+type of the suggested name's ending, and it adds an ending itself, so it asks about
+replacing the file that is written.
 
 Grant:: `Grants.files` is checked where files come in and go out. The host looks it up
 once when it makes a file button or a drop zone, and stops the app if it is

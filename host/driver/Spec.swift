@@ -1513,6 +1513,7 @@ extension Host {
                 guard let button = node.view as? NSButton, button.isEnabled else {
                     return .failed("\(Host.describe(parts)) is not an enabled file button", nil)
                 }
+                if let refusal = FileChoice(of: node).refusal(of: paths) { return .failed("\(Host.describe(parts)) \(refusal)", nil) }
             }
             deliverFiles(paths.map(scratched), type: picking ? "change" : "drop", at: node)
         } else {
@@ -1532,6 +1533,7 @@ extension Host {
             guard node.view != nil else {
                 return .failed("the \(usesButton ? "file button" : "drop zone") is not drawn, so scroll it into view first", nil)
             }
+            if usesButton, let refusal = FileChoice(of: node).refusal(of: f) { return .failed("the file button \(refusal)", nil) }
             deliverFiles(f.map(scratched), type: usesButton ? "change" : "drop", at: node)
         }
         return .next

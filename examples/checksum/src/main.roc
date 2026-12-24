@@ -144,8 +144,9 @@ view = || {
 					Ui.image("checkmark.seal.fill", { style: Title1, color: Accent }),
 					Ui.text("Checksum", { style: Title1, weight: Semibold }),
 					Ui.spacer(),
-					Ui.file_button("Check Signature…", { on_files: Engine.handle(ask_signatures), icon: Symbol("signature") }),
-					Ui.file_button("Choose Files…", { focus_name: Named("open"), on_files: Engine.handle_by(selection, receive), icon: Symbol("doc.badge.plus") }),
+					Ui.file_button("Check Signature…", { on_files: Engine.handle(ask_signatures), selection: MultipleFiles, icon: Symbol("signature") }),
+					# Any file can have a digest, so this one has no `filters`.
+					Ui.file_button("Choose Files…", { focus_name: Named("open"), on_files: Engine.handle_by(selection, receive), selection: MultipleFiles, icon: Symbol("doc.badge.plus") }),
 				],
 			),
 			Ui.drop_zone(

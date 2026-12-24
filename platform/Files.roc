@@ -77,7 +77,25 @@ Files := [].{
 	remove : Str -> Engine.Ask({}, RemoveError)
 	remove = FileInternal.remove
 
+	## The ending of a file's name without its dot: 1 to 31 lowercase ASCII
+	## letters, digits, `-` and `_`. A quoted one is checked as the app compiles.
+	FileExtension : FileInternal.FileExtension
+
+	## A kind of file that a panel lets the user choose. A quoted ending, such
+	## as `"csv"`, takes the files of the format that macOS gives this ending:
+	## `"jpg"` also takes `photo.jpeg`, and `"txt"` other plain text, such as
+	## source files. An ending that macOS doesn't know takes only the files
+	## that have it. `Audio`, `Image` and `Video` take every format that macOS
+	## counts as one, also a format that `Audio.send` can't play.
+	##
+	## A filter helps the user to choose. It checks nothing in the file, so
+	## read the file and say what is wrong with it.
+	FileFilter : FileInternal.FileFilter
+
 	## `suggested_name` is what the panel proposes. The user can change it.
+	## When they type a name without an ending, macOS adds the usual one of the
+	## same format, so after `photo.jpg` it can be `holiday.jpeg`. Take the
+	## name from the file in the answer, and don't rely on the exact ending.
 	SaveFileProps : FileInternal.SaveFileProps
 
 	## The file as it was saved, or the user closed the panel.

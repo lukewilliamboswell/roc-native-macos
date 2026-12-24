@@ -1,4 +1,6 @@
 import Engine exposing [Elem, Handler, HandlerOf, Signal]
+import FileInternal
+import Files
 import ListWords
 import ProgramCore
 import RowSet
@@ -2742,10 +2744,14 @@ Ui := [].{
 	toolbar_inspector_separator : () -> Elem(ctx)
 	toolbar_inspector_separator = || Engine.element("ui-toolbar-inspector-separator", [], [])
 
-	## A button that opens an open panel (several files may be chosen).
+	## A button that opens an open panel. The user can choose one file, or
+	## several with `selection: MultipleFiles`. `filters` limits the choice to
+	## the files that fit any of them, and an empty list takes every file.
 	FileButtonProps(ctx) := {
 		focus_name : FocusName(ctx) ?? Unnamed,
 		on_files : Engine.FilesHandler(ctx),
+		selection : [SingleFile, MultipleFiles] ?? SingleFile,
+		filters : List(Files.FileFilter) ?? [],
 		bezel : Bezel ?? Push,
 		icon : Icon ?? NoIcon,
 		title_display : TitleDisplay ?? Visible,
@@ -2755,14 +2761,16 @@ Ui := [].{
 	}
 
 	## A button titled `title` that opens an open panel; `on_files`
-	## receives the chosen file handles together. The picker allows multiple
-	## selections. Read them in a worker job. Requires `Grants.files`: without
-	## it the app stops when it shows the button.
+	## receives the chosen file handles together. Read them in a worker job.
+	## Requires `Grants.files`: without it the app stops when it shows the button.
+	## `Ui.file_button("Import…", { on_files, filters: ["csv", "tsv"] })`.
 	file_button : Signal(ctx, Str), FileButtonProps(ctx) -> Elem(ctx)
 	file_button = |title, props|
 		Engine.element(
 			"ui-file-button",
-			button_attrs("normal", Engine.on_files(Change, props.on_files), { enabled: Engine.const(Bool.True), bezel: props.bezel, icon: props.icon, title_display: props.title_display, size: props.size, width: props.width, height: Auto, squeeze: props.squeeze, focus_name: props.focus_name }),
+			button_attrs("normal", Engine.on_files(Change, props.on_files), { enabled: Engine.const(Bool.True), bezel: props.bezel, icon: props.icon, title_display: props.title_display, size: props.size, width: props.width, height: Auto, squeeze: props.squeeze, focus_name: props.focus_name })
+				|> add_set("multiple", bool_word(props.selection == MultipleFiles), "false")
+				|> add_set("filters", FileInternal.filter_words(props.filters), ""),
 			[Engine.text_s(title)],
 		)
 

@@ -188,7 +188,7 @@ Session storage:: Declare `session_keys` at boot, read with
 
 Files:: `Ui.file_button` and `Ui.drop_zone` require xref:services.adoc#grants[`Grants.files`].
 What an app does with a `File` that it holds needs no grant. A file the user gives the app
-reaches it as a `File` handle, never as bytes. `file_button` (several files may be chosen) and `drop_zone` deliver
+reaches it as a `File` handle, never as bytes. `file_button` and `drop_zone` deliver
 `Received`, `{ files : List(File), refused : U64 }`. `refused` counts
 everything else the user gave: folders, files that cannot be read, and files
 over the 4,096 that the page may hold at once. An event can carry refusals
@@ -210,9 +210,33 @@ the file to a <<workers,worker job>>, which answers with what the window shows.
 File paste is unavailable on macOS.
 See xref:files.adoc#work-with-files[Work with files the user gives the app].
 
+File filters:: A file button lets the user choose one file, or several with
+`selection: MultipleFiles`. Its `filters` limit the choice to files that fit any of
+them, and an empty list takes every file. A filter is one of these:
++
+[cols="1,3",options="header"]
+|===
+| `Files.FileFilter` | Files it takes
+
+| `"csv"` | The files of the format that macOS gives this ending, in capitals too. So `"jpg"`
+also takes `photo.jpeg`, and `"txt"` other plain text, such as Markdown and source files.
+| `Audio`, `Image`, `Video` | Every format that macOS counts as one. `Audio.send` can't play all of them.
+|===
++
+An ending is 1 to 31 lowercase ASCII letters, digits, `-` and `_`, without its dot, and
+the compiler checks it. `Files.FileExtension.from_str` checks one at run time, for
+`Extension(extension)`. If no app on the Mac has registered the ending, the filter takes only
+the files that have it. Which format an ending means can depend on the apps on the Mac.
+A filter checks nothing in the file, so the app still has to say what is wrong with one. A drop
+zone has no filters, because its handler can say why it leaves a file out.
+See xref:files.adoc#limit-a-panel[Limit a panel to the files an app reads].
+
 Saving a file:: Requires xref:services.adoc#grants[`Grants.files`].
 `Files.save_file(file, { suggested_name })` asks the user in a
-save panel where to put a copy. It answers `Ok(Saved(file))` with the file
+save panel where to put a copy. If they type a name without an ending, macOS adds
+the usual one of the format of `suggested_name`. After "photo.jpg" that can be "holiday.jpeg", so
+don't rely on the exact ending. An ending follows the rule for a file filter in lowercase and has a
+letter, so "Notes 2024.12" has none. The request answers `Ok(Saved(file))` with the file
 that was saved, once it is on the disk, or `Ok(Canceled)`. Otherwise it answers
 one of these:
 +

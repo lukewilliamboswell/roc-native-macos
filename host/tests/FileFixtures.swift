@@ -19,8 +19,8 @@ final class NotedFilePanels: FilePanels {
 
     init(_ panels: any FilePanels) { self.panels = panels }
 
-    func open(over window: NSWindow, chosen: @escaping @MainActor ([NSURL]?) -> Void) -> FilePanel {
-        let panel = panels.open(over: window, chosen: chosen)
+    func open(_ choice: FileChoice, over window: NSWindow, chosen: @escaping @MainActor ([NSURL]?) -> Void) -> FilePanel {
+        let panel = panels.open(choice, over: window, chosen: chosen)
         opens.append((panel, window))
         return panel
     }

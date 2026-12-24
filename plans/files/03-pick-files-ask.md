@@ -18,7 +18,7 @@ Added to `platform/Files.roc` (backed by `platform/FileInternal.roc`):
 	## What the files panel offers.
 	PickFilesProps := {
 		selection : [SingleFile, MultipleFiles] ?? SingleFile,
-		types : List(FileType) ?? [],
+		filters : List(FileFilter) ?? [],
 	}
 
 	## The user chose files, or closed the panel without choosing.
@@ -32,7 +32,7 @@ Added to `platform/Files.roc` (backed by `platform/FileInternal.roc`):
 ```roc
 Engine.on_post(
 	cells.open_requested.signal(),
-	|_| [Files.pick_files({ types: ["csv"] })],
+	|_| [Files.pick_files({ filters: ["csv"] })],
 	Engine.react(|_, answer| match answer {
 		Ok(PickedFiles({ files, .. })) => [cells.imports.set(files)]
 		Ok(Canceled) => []
@@ -41,17 +41,17 @@ Engine.on_post(
 )
 ```
 
-The API matches Windows (`PickFilesProps`, `PickFilesResult`, `pick_files`), using `types : List(FileType)` instead of `filters`. `Ui.file_button` remains for visible controls needing no effect plan.
+The API matches Windows (`PickFilesProps`, `PickFilesResult`, `pick_files`). `selection` and `filters` are those of `Ui.file_button`. `Ui.file_button` remains for visible controls needing no effect plan.
 
 ## Host work
 
-`pick_files` is a `SERVICE_FX` request (`kind 59`, payload `multiple:u8 n:u32 (type:str)*n`) with `Authority.grant(.files, denied: .answer([253]))` (`NotGranted` byte `253`) in `ServiceTable` (`host/effects/Effects.swift`).
+`pick_files` is a `SERVICE_FX` request (`kind 59`, payload `multiple:u8 filters:str`, the text of `FileInternal.filter_words`) with `Authority.grant(.files, denied: .answer([253]))` (`NotGranted` byte `253`) in `ServiceTable` (`host/effects/Effects.swift`).
 
 On `@MainActor` inside `FileService` (`host/effects/FileService.swift`):
 
 1. Find the key/active `WindowHost` (`host.windows.first(where: { $0.window.isKeyWindow }) ?? host.windows.first`). If no window is open, answer `Unavailable` one task later via `Host.post` / `Requests`.
 2. Queue the pick in that `WindowHost`'s sheet queue behind any open or queued panel (`NSOpenPanel` / `NSSavePanel` / `folder_button`).
-3. When shown, configure `NSOpenPanel` (`allowsMultipleSelection`, `allowedContentTypes` via `UTTypeReference` sharing helper logic with `FileButtonKind`) and call `beginSheetModal(for: windowHost.window)`.
+3. When shown, configure `NSOpenPanel` with the `FileChoice` of `Ui.file_button` (`host/effects/FileChoice.swift`) and call `beginSheetModal(for: windowHost.window)`.
 4. On completion on `@MainActor`:
    - If `CANCEL` arrived before the answer, while queued, shown or opening, close the panel (`panel.cancel(nil)`), stop the opening and drop the answer (`invNoAnswerAfterCancel`).
    - If the target `WindowHost` closed while the panel was queued or open, answer `Unavailable`.
@@ -72,7 +72,7 @@ Quint. Adds `models/file_panels.qnt` for the per-window sheet queue:
 
 roc-star. The `files` family gains:
 
-- `tests/star/files/correctness.roc`, target `pick-files-wire`: request encoding round-trips `selection` and `types`; answer decoding is total over arbitrary bytes/handle counts and preserves handle order in `PickedFiles`.
+- `tests/star/files/correctness.roc`, target `pick-files-wire`: request encoding round-trips `selection` and `filters`; answer decoding is total over arbitrary bytes/handle counts and preserves handle order in `PickedFiles`.
 - `tests/star/files/perf.roc`, workload `pick answer`: decoding `PickedFiles` across 64 to 4,096 handles declares `max_growth: Linear`.
 
 ## Tests
@@ -104,10 +104,10 @@ Checksum (`examples/checksum`) binds Command-O with `Ui.shortcut` to trigger `Fi
 
 ## Performance
 
-- **What can grow:** files picked in one answer (to the handle cap), types in the request and picks queued on a window. A waiting or queued pick must cost nothing, and cancelling one must not depend on the queue's length.
+- **What can grow:** files picked in one answer (to the handle cap), filters in the request and picks queued on a window. A waiting or queued pick must cost nothing, and cancelling one must not depend on the queue's length.
 - **Record:** Checksum's Command-O pick and cancel specs, and `tests/apps/files` for two queued picks. Add a scenario in `bench/app` that answers `pick_files` with 64, 512 and 4,096 files. The `pick answer` workload in `tests/star/files/perf.roc` checks linear decoding.
 - **Expected cost:** one turn to ask and one for the answer, one request for each pick and one answer of linear size, with a fixed number of allocations for each file. A cancel stores nothing and sends no views. No turns or wakeups while the panel is open. `file-open` is one for each file, and the main thread wakes once for the panel and once for all entries (`main-wake`).
-- **Look for:** a hop to the main thread for each file, a `PickedFiles` list copied once for each handle while decoding, and types resolved again for each queued pick.
+- **Look for:** a hop to the main thread for each file, a `PickedFiles` list copied once for each handle while decoding, and filters resolved again for each queued pick.
 - **Queries:** `effects` (requested to delivered, without the person's choosing), `turns`, `allocations` and `slow_ticks`.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).

@@ -17,6 +17,12 @@ need `Grants.workers` and audio needs `Grants.audio`. An app that uses `Ui.file_
 `Ui.drop_zone` or `Files.save_file` lists `Grants.files`. A save without it answers the new
 `SaveError`, `NotGranted`.
 
+Breaking: `Ui.file_button` lets the user choose one file. Add `selection: MultipleFiles` to
+each button that takes several. No compiler reports a button that needs it. The new
+`filters` limit the panel to some kinds of file, such as `["csv", "tsv"]` or `[Audio]`. A save panel adds
+the usual ending of the format of `suggested_name` when the user types a name without one. See
+xref:../files.adoc#limit-a-panel[Limit a panel to the files an app reads].
+
 `Sqlite` opens databases in a worker job: the app's own, one in memory, or a file
 that a person picked, which it only reads. `query!` answers what a window shows,
 `rows` streams a result of any length, and `transaction!` and `execute_each!` write

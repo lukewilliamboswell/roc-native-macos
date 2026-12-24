@@ -201,7 +201,10 @@ Player := [].{
 						{ spacing: 6 },
 						[
 							Ui.text(Store.cells.playback.queue.signal().map(Player.lyrics_problem), { style: Caption1, color: Red, squeeze: Yield, overflow: TruncateTail }),
-							Ui.file_button("Add lyrics…", { on_files: Engine.handle_by(Store.cells.playback.queue.signal(), |q, received| Store.added_lyrics(q, received.files)), size: Small }),
+							# tag::lyrics-button[]
+							# "txt" takes other text files too, so the job still says what is wrong with one.
+							Ui.file_button("Add lyrics…", { on_files: Engine.handle_by(Store.cells.playback.queue.signal(), |q, received| Store.added_lyrics(q, received.files)), filters: ["lrc", "txt"], size: Small }),
+							# end::lyrics-button[]
 						],
 					),
 					|| Ui.empty(),

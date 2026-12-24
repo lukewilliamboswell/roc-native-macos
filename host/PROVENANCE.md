@@ -323,6 +323,15 @@ Bytes to send are copied by Swift's
 because Swift does not import the C function that creates one. `nm -u` on the
 compiled `TcpConnection.swift` lists these references.
 
+## Kinds of file
+
+A panel takes its kinds of file as objects of
+[UTType](https://developer.apple.com/documentation/uniformtypeidentifiers/uttypereference),
+the one class that the host uses of Uniform Type Identifiers. Swift's own `UTType`
+would add a Swift library, so the host sets the panel's `allowedContentTypes` by its
+name. `otool -L` on our own linked host test runner gives the framework's install
+name, and `nm -m` lists the class as the only symbol that comes from it.
+
 ## Programs a job runs
 
 A job starts another program with `posix_spawn`, whose file actions and attributes
