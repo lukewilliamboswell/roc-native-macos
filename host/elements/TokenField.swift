@@ -153,6 +153,19 @@ final class TokenField: NSTokenField, LayoutMeasuring {
         editor.insertText(",", replacementRange: end)
     }
 
+    /// The app is about to disable the field, and AppKit drops what is half typed.
+    /// It becomes a token when the turn is over, as with Tab.
+    func addDrafts(node: Node, host: Host) {
+        let kept = editor == nil ? [] : drafts.map { (after: $0.after, text: Self.clean($0.text)) }.filter { !$0.text.isEmpty }
+        guard !kept.isEmpty else { return }
+        host.afterInput(at: node) { [weak self, weak host, weak node] in
+            guard let self, let host, let node, host.byView[ObjectIdentifier(self)] === node else { return }
+            var tokens = self.committed
+            for draft in kept.reversed() { tokens.insert(draft.text, at: min(draft.after, tokens.count)) }
+            self.requestTokens(tokens, node: node, host: host, choosing: true)
+        }
+    }
+
     func representedObject(_ text: String) -> Any? {
         if readingEditor { return text }
         let clean = Self.clean(text)

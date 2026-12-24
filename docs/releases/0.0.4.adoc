@@ -901,7 +901,8 @@ xref:../ui.adoc#toolbar-search[Toolbars].
 A colour well keeps its size beside other controls. Two wells in a row lay over each other.
 
 A text field that is disabled while it is edited shows the text that the app has, not the
-one from before the edit. A name typed in `Ui.editable_text` then is committed.
+one from before the edit. A name typed in `Ui.editable_text` then is committed, and a token that is half typed
+is added.
 
 A text in a tile shows as soon as the tile scrolls into sight. Without `width: Fill` it
 stayed away until something in the window changed.

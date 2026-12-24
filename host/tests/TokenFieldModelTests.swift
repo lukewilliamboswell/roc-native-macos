@@ -733,6 +733,23 @@ enum TokenFieldModelTests {
                 try check(f.requests == [["a", "b", "c"]], "Quitting during a batch lost a token that was being typed. The app saw \(f.requests).")
             }
         },
+        Case("TokenFieldModelTests.disabledFieldKeepsTheHalfTypedToken") {
+            for composed in [false, true] {
+                try withField { f in
+                    let editor = try f.focus()
+                    if composed {
+                        editor.setMarkedText("c", selectedRange: NSRange(location: 1, length: 0), replacementRange: editor.selectedRange())
+                    } else {
+                        try f.type("c")
+                    }
+                    f.host.apply([0] + AlertTests.attr("enabled", "false", at: 1))
+                    try finishPosted(f)
+                    try check(f.requests == [["a", "b", "c"]], "Composed \(composed): the app saw \(f.requests) and heard \(f.typing).")
+                    try f.checkTokens(["a", "b", "c"], "The disabled field doesn't show the token.")
+                    try check(!f.field.isEnabled, "The field is not disabled.")
+                }
+            }
+        },
         Case("TokenFieldModelTests.engineWriteWaitsForTypingAndMarkedText") {
             try withField { f in
                 let editor = try f.focus()
