@@ -49,6 +49,30 @@ enum LostEditTests {
                 try check(next.string == "Pack 日本green tea", "The input method could not finish.")
             }
         },
+        Case("LostEditTests.tokenOfARowThatWaitsIsKept") {
+            try AlertTests.withHost { host in
+                host.primaryWindow.sheetPresenter = QueuedSheets()
+                host.apply([0] + AlertTests.elem("ui-list", list, in: 0) + templateRow("ui-row", "ui-token-field", "tokens", "a", "change"))
+                let window = host.primaryWindow.window
+                window.orderFrontRegardless()
+                defer { window.orderOut(nil) }
+                host.realize(host.node(row))
+                let node = try require(host.node(row).children.first, "Missing field.")
+                try check(node.id == nil && host.primaryWindow.focus(node), "The field has an id, or took no focus.")
+                let editor = try require(window.firstResponder as? NSTextView, "The field has no editor.")
+                editor.insertText("c", replacementRange: NSRange(location: editor.string.utf16.count, length: 0))
+                let view = try require(node.view, "The field has no view.")
+                let gesture = try require(host.keepPlace(of: view) {}, "The gesture did not wait.")
+                host.post {}
+                try check(window.makeFirstResponder(nil), "The field kept the focus.")
+                host.apply([0] + AlertTests.remove(row))
+                host.release(gesture)
+                try settle(host)
+                let ignored = host.primaryWindow.work.inputIgnored
+                try check(AlertTests.events.isEmpty && host.lostEdits.map(\.draft.text) == ["c"] && ignored == 0,
+                          "The app saw \(AlertTests.events), \(host.lostEdits.map(\.draft.text)) is kept, and \(ignored) events count as ignored.")
+            }
+        },
         Case("LostEditTests.finishedEditThatWaitsIsKept") {
             try withDraft { host, _, _ in
                 try check(host.primaryWindow.window.makeFirstResponder(nil), "The label kept its editor.")
@@ -247,7 +271,8 @@ enum LostEditTests {
         return field
     }
 
-    private static func templateRow(_ item: String) -> [UInt8] {
+    private static func templateRow(_ item: String, _ control: String = "ui-editable-text", _ attr: String = "value",
+                                    _ value: String = "Pack tea", _ event: String = "commit") -> [UInt8] {
         func name(_ word: String) -> [UInt8] {
             var bytes: [UInt8] = [0]
             Wire.putStr(&bytes, "")
@@ -257,13 +282,13 @@ enum LostEditTests {
         var template: [UInt8] = [1]
         template += name(item)
         template += [0, 0, 1, 1] as [UInt8]
-        template += name("ui-editable-text")
+        template += name(control)
         template += [0, 1] as [UInt8]
-        template += name("value")
-        Wire.putStr(&template, "Pack tea")
-        // No children, and one hole: the listener of the label.
+        template += name(attr)
+        Wire.putStr(&template, value)
+        // No children, and one hole: the listener of the control.
         template += [0, 1, 3, 1, 0, 0, 0] as [UInt8]
-        Wire.putStr(&template, "commit")
+        Wire.putStr(&template, event)
         template.append(0)
         Wire.putU32(&template, 0)
         var batch: [UInt8] = [7]

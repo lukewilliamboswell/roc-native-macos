@@ -94,6 +94,26 @@ enum InputOrderTests {
                 }
             }
         },
+        // The editor gets these keys first, so the token is added inside its `keyDown`.
+        Case("InputOrderTests.halfTypedTokenAndTheKeysOfItsEditor") {
+            for (chord, keymap, isHeard) in [("ctrl+9", "paC----1:9", true), ("F6", "pa-----2:F6", true), ("Escape", "pa-----6:Escape", true),
+                                             ("ctrl+a", "paC----1:a", false), ("ctrl+k", "paC----1:k", false)] {
+                try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
+                    host.apply([0] + AlertTests.elem("ui-token-field", 50, in: 0) + listen("change", at: 50) + shortcut(keymap))
+                    let owner = host.primaryWindow
+                    owner.window.orderFrontRegardless()
+                    defer { owner.window.orderOut(nil) }
+                    try check(owner.focus(host.node(50)), "The field took no focus.")
+                    let editor = try require(owner.window.firstResponder as? NSTextView, "The field has no editor.")
+                    editor.insertText("ab", replacementRange: editor.selectedRange())
+                    guard case .delivered(let heard) = host.press(chord), heard == isHeard else { throw ItfProblem("\(chord) went to the wrong place.") }
+                    try settle(host)
+                    // AppKit makes a token of the text that the caret leaves, as with Control-A.
+                    let seen = described()
+                    try check(isHeard ? seen == ["input ab", "keydown"] : !seen.contains("keydown"), "\(chord): the app saw \(seen).")
+                }
+            }
+        },
         Case("InputOrderTests.menuChoiceFollowsOpenDraft") {
             let menu = AlertTests.elem("ui-menu-bar", 30, in: 0) + AlertTests.elem("ui-menu", 31, in: 30)
                 + AlertTests.attr("title", "Order Tests", at: 31) + AlertTests.elem("ui-menu-item", 32, in: 31)

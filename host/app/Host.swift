@@ -1858,7 +1858,8 @@ package final class Host: NSObject {
                         cancelInput(of: event)
                         let inRow = LostEdit.isInRow(label) || (label.view as? EditableLabel)?.editedInRow == true
                         lostEdit(.init(finished: String(decoding: event.payload, as: UTF8.self)), inRow: inRow, from: window?.window)
-                    } else if event.edit != nil || event.textInput != nil, kept.contains(where: { $0 === d }) {
+                    } else if let control = (event.edit?.control ?? event.textInput?.node) as? Node, kept.contains(where: { $0 === control }) {
+                        // A control in a row from a template has the events of the row.
                         cancelInput(of: event)
                     } else {
                         ignored(event, .elementLeft, at: d, in: window)

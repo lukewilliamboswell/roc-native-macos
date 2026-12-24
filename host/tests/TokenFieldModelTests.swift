@@ -890,6 +890,16 @@ enum TokenFieldModelTests {
                 try check(f.requests == [["a", "b", "d"]] && f.host.lostEdits.map(\.draft.text) == ["c"],
                           "The app saw \(f.requests), and \(f.host.lostEdits.map(\.draft.text)) is kept.")
             }
+            try withField { f in
+                f.reply = { _ in AlertTests.remove(10) }
+                try f.type("c")
+                let editor = try f.focus()
+                editor.moveLeft(nil)
+                editor.deleteBackward(nil)
+                try finishPosted(f)
+                try check(f.requests == [["a"]] && f.host.lostEdits.map(\.draft.text) == ["c"],
+                          "Backspace beside the text: the app saw \(f.requests), and \(f.host.lostEdits.map(\.draft.text)) is kept.")
+            }
         },
         // What is no act of the person's on the page leaves the text half typed.
         Case("TokenFieldModelTests.halfTypedTokenStaysDuringOtherThings") {

@@ -2193,7 +2193,8 @@ Use `Ui.command_key("l")` for a chord that should work even while someone is
 typing. `Ui.control("a")` runs immediately outside text entry and yields
 to a focused editor, preserving standard macOS text bindings such as
 Control-A, Control-E and Control-K. A chord that the editor has no use for,
-such as Control-9, still runs your shortcut. macOS takes Control-Space before
+such as Control-9, still runs your shortcut. With F5 an editor completes a word,
+so a shortcut on F5 runs only outside one. macOS takes Control-Space before
 the app when it switches between input sources.
 
 A chord from `Ui.plain_key("ArrowRight")` runs only if AppKit's focused
