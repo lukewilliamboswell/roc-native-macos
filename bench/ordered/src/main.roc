@@ -5,19 +5,24 @@ import pf.Grants
 import pf.Ui
 
 ## One list in an order of its own, with as many rows as the boot storage says, of
-## which three move, and then many leave and come back (README.adoc).
+## which three move, and then many leave and come back. Its rows can be dragged (README.adoc).
 main : Engine.Program(_)
 main = Engine.program_store(
-	{ storage_keys: [size_key] },
+	{ storage_keys: [size_key, picked_key] },
 	|boot| store.with_initial(cells.steps.rows, steps(size_of(boot))),
-	|boot| view(size_of(boot)),
+	|boot| view(size_of(boot), number(boot, picked_key)),
 )
 
 grants = Grants.none
 
 size_key = "ordered-size"
 
-size_of = |boot| U64.from_str(Engine.boot_storage(boot, size_key) ?? "") ?? 1000
+size_of = |boot| number(boot, size_key)
+
+## How many rows "Pick many" selects, for a drag of them all.
+picked_key = "ordered-picked"
+
+number = |boot, key| U64.from_str(Engine.boot_storage(boot, key) ?? "") ?? 1000
 
 store = Engine.store(
 	Bench,
@@ -45,8 +50,8 @@ many_back = |size| (0.U64).until(size // 32).fold(List.with_capacity(size // 32)
 
 ## A move in sight, one out of sight, and one from the top to the end, which the list then
 ## shows.
-view : U64 -> Engine.Elem(Engine.StoreRoot(_))
-view = |size| {
+view : U64, U64 -> Engine.Elem(Engine.StoreRoot(_))
+view = |size, picked| {
 	middle = size // 2
 	Ui.vstack(
 		{ padding: All(16), spacing: 4, align: Fill, width: Fixed(520) },
@@ -59,12 +64,13 @@ view = |size| {
 					command("Move out of sight", [cells.steps.rows.update(|rows| rows.move(middle, After(middle + 10)))]),
 					command("Move to the end", [cells.steps.rows.update(|rows| rows.move(2, Last)), cells.steps.selection.show(2)]),
 					command("Remove many", [cells.steps.rows.update(|rows| rows.apply(many_gone(size)))]),
+					command("Pick many", [cells.steps.selection.select((0.U64).until(picked).collect())]),
 					command("Put many back", [cells.steps.rows.update(|rows| rows.apply(many_back(size)))]),
 				],
 			),
 			Ui.ordered_list(
 				{ label: "Bench steps", opening_height: 420 },
-				SelectMany({ table: cells.steps }),
+				SelectMany({ table: cells.steps, on_move: Handled(Engine.handle(|{ keys, place }| [cells.steps.rows.update(|rows| rows.apply(keys.map(|key| Move(key, place))))])) }),
 				{ query: cells.evens.signal(), keep: |evens| |key, _| !evens or key % 2 == 0 },
 				|key, step| Ui.table_row({}, [Ui.editable_text(key.map2(step.signal(), |k, changes| if (changes == 0) "Item ${k.to_str()}" else "Item ${k.to_str()} changed ${changes.to_str()}"), { on_commit: Engine.handle(|_| []) })]),
 			),

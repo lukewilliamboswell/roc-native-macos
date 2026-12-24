@@ -129,9 +129,6 @@ that will remove it.
 * Some of their steps read every row on the main thread, to measure how that
   work grows. An app must not do it: sort, filter and rewrite that much data in
   a link:../../docs/architecture-services.adoc#workers[worker].
-* `drag-row` drags one row in tables of up to 128,000, because a larger one
-  takes a second to make. `drag-rows` drags up to 1,024
-  selected rows at once in a table of 16,000.
 * `outline` stops at 2,000 open items. An outline holds every open item on the page, so
   its work grows with them. Somewhat above 4,000, opening a branch takes longer than the
   freeze time. That is more than a person opens in a tree. More belongs in a `paged_list`.

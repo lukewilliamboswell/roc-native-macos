@@ -24,7 +24,7 @@ main = Engine.program_store(
 	{ storage_keys: [Bench.scenario_key, Bench.size_key], max_inflight },
 	|boot| {
 		config = Bench.from_boot(boot)
-		filled = store.sending(senders).with_initial(cells.items.rows, Bench.items(config)).with_initial(cells.steps.rows, Bench.steps(config))
+		filled = store.sending(senders).with_initial(cells.items.rows, Bench.items(config))
 			.with_initial(cells.page.shown, config.scenario != Windows)
 		match config.scenario {
 			LongText => filled.with_initial(cells.page.text, Bench.prose(config.size))
@@ -41,7 +41,6 @@ grants = Grants.use([Grants.workers, Grants.http({ origins: ["https://example.co
 store = Engine.store(
 	Stress,
 	{
-		steps: Engine.selectable_ordered_table({ rows: Engine.OrderedTable.empty({}), selectable: |_, _| Bool.True }),
 		items: Engine.selectable_table({ rows: Engine.Table.empty({}), selectable: |_, _| Bool.True }),
 		page: {
 			query: Engine.cell({ reverse: Bool.False, evens: Bool.False, search: "" }),
@@ -51,10 +50,9 @@ store = Engine.store(
 			open: Engine.cell(Bool.False),
 			dark: Engine.cell(Bool.False),
 			text: Engine.cell(""),
-			corner: Engine.cell({ x: 0, y: 0 }),
 		}.Engine.Cells,
 		ticking: Engine.cell(Bool.False),
-		paged: { wanted: Engine.cell({ start: 0, count: 100 }), windows: Engine.cell(0.U64), drops: Engine.outbox_cell({}), dropped: Engine.cell("") }.Engine.Cells,
+		paged: { wanted: Engine.cell({ start: 0, count: 100 }), windows: Engine.cell(0.U64) }.Engine.Cells,
 		tags: Engine.cell([]),
 		handles: { held: Engine.cell([]), asked: Engine.cell({ round: 0.U64, files: [] }) }.Engine.Cells,
 		files: { pile: Engine.cell(no_files), reading: Engine.cell(NoFile), whole: Engine.cell(NoFile) }.Engine.Cells,
@@ -67,7 +65,6 @@ store = Engine.store(
 ## 0.1.0 then builds the store again at each reference to `cells`.
 # TODO(open-top-level)
 cells : {
-	steps : Engine.SelectableOrderedTable(_, U64, U64),
 	items : Engine.SelectableTable(_, U64, U64),
 	page : {
 		query : Engine.Cell(_, Bench.Query),
@@ -77,10 +74,9 @@ cells : {
 		open : Engine.Cell(_, Bool),
 		dark : Engine.Cell(_, Bool),
 		text : Engine.Cell(_, Str),
-		corner : Engine.Cell(_, Ui.Point),
 	},
 	ticking : Engine.Cell(_, Bool),
-	paged : { wanted : Engine.Cell(_, Engine.Window), windows : Engine.Cell(_, U64), drops : Engine.OutboxCell(_, Files.DropPlace), dropped : Engine.Cell(_, Str) },
+	paged : { wanted : Engine.Cell(_, Engine.Window), windows : Engine.Cell(_, U64) },
 	tags : Engine.Cell(_, List(Str)),
 	handles : { held : Engine.Cell(_, List(File)), asked : Engine.Cell(_, { round : U64, files : List(File) }) },
 	files : { pile : Engine.Cell(_, Pile), reading : Engine.Cell(_, [NoFile, ReadIt(File)]), whole : Engine.Cell(_, [NoFile, ReadIt(File)]) },
@@ -184,7 +180,6 @@ scenario = |{ scenario: chosen, size }| match chosen {
 			rows(|key, item| Ui.text(item_label(key, item), { width: Fill })),
 		],
 	)
-	DragRows(_) => dragged_rows(size)
 	Inserts => Ui.vstack(
 		{ spacing: 4 },
 		[
@@ -233,22 +228,25 @@ scenario = |{ scenario: chosen, size }| match chosen {
 		[rows(|key, item| Ui.asset_image_s("tile.png", key.map2(item.signal(), |id, value| Ui.AssetImageProps.{ description: Described(Bench.label(id, value)), width: Fixed(16), height: Fixed(16), scaling: if (value % 2 == 0) Fit else Stretch })))],
 	)
 	FileImages => file_images(size)
-	Surface => Ui.surface(
-		cells.items.rows.signal().map2(cells.page.shown.signal(), |table, shown| if (shown) Bench.marks(table) else Bench.captions(table)),
-		{
-			description: Described({ label: cells.page.corner.signal().map(|{ x, y }| "Bench drawing from ${x.to_str()}, ${y.to_str()}") }),
-			space: cells.page.corner.signal().map(|{ x, y }| Fit({ x, y, width: 480, height: 320 })),
-			on_pointer: Handled(
-				Engine.handle(
-					|pointer| match pointer {
-						Drag({ by, .. }) => [cells.page.corner.update(|{ x, y }| { x: x - by.x, y: y - by.y })]
-						_ => []
-					},
+	Surface => Engine.state(
+		{ x: 0, y: 0 },
+		|corner| Ui.surface(
+			cells.items.rows.signal().map2(cells.page.shown.signal(), |table, shown| if (shown) Bench.marks(table) else Bench.captions(table)),
+			{
+				description: Described({ label: corner.signal().map(|{ x, y }| "Bench drawing from ${x.to_str()}, ${y.to_str()}") }),
+				space: corner.signal().map(|{ x, y }| Fit({ x, y, width: 480, height: 320 })),
+				on_pointer: Handled(
+					corner.set_value(
+						|{ x, y }, pointer| match pointer {
+							Drag({ by, .. }) => { x: x - by.x, y: y - by.y }
+							_ => { x, y }
+						},
+					),
 				),
-			),
-			width: Fixed(480),
-			height: Fixed(320),
-		},
+				width: Fixed(480),
+				height: Fixed(320),
+			},
+		),
 	)
 	Chart => Charts.view(cells.items.rows.signal().map(Bench.chart), { width: Fixed(480), height: Fixed(320) })
 	ChartLines => chart_lines(size)
@@ -592,21 +590,6 @@ heights_whole = || Ui.list(
 	rows(|key, item| Ui.row({ selected: Engine.const(Unselected), on_select: Engine.does([]) }, [Ui.text(key.map2(item.signal(), Bench.lines), { overflow: Wrap, width: Fill })])),
 )
 
-## A list in the user's order. "Pick many" selects as many rows as the size says.
-dragged_rows : U64 -> Elem(Engine.StoreRoot(_))
-dragged_rows = |size| Ui.vstack(
-	{ spacing: 4, align: Fill, width: Fixed(520) },
-	[
-		command("Pick many", [cells.steps.selection.select((0.U64).until(size).collect())]),
-		Ui.ordered_list(
-			{ label: "Bench steps", opening_height: 420 },
-			SelectMany({ table: cells.steps, on_move: Handled(Engine.handle(|{ keys, place }| [cells.steps.rows.update(|table| table.apply(keys.map(|key| Move(key, place))))])) }),
-			{ query: Engine.const({}), keep: |_| |_, _| Bool.True },
-			|key, item| Ui.table_row({}, [Ui.text(item_label(key, item), {})]),
-		),
-	],
-)
-
 ## Three columns, a sort, and a selection of many rows.
 table_rows : () -> Elem(Engine.StoreRoot(_))
 table_rows = || {
@@ -646,7 +629,9 @@ table_rows = || {
 ## from the positions asked for, as a worker would read them. A job decides the
 ## gestures that reach further.
 paged_rows : U64, [Sorted, Shuffled, Scattered] -> Elem(_)
-paged_rows = |total, order| Engine.state(
+paged_rows = |total, order| Engine.state(NoDrop, |drop| paged_list(total, order, drop))
+
+paged_list = |total, order, drop| Engine.state(
 	RowSet.none(),
 	|chosen| Ui.vstack(
 		{ spacing: 4, align: Fill, width: Fixed(520) },
@@ -667,7 +652,7 @@ paged_rows = |total, order| Engine.state(
 						on_gesture: chosen.set_value(|set, gesture| set.asked(gesture)),
 						drag_out: DragOut({
 							name: Engine.const("Rows.txt"),
-							on_drop: Engine.handle(|{ dragged, place }| [cells.paged.drops.post(place), cells.paged.dropped.set(if (dragged.is_ok()) "Dropped" else "Too late")]),
+							on_drop: drop.set_value(|_, { dragged, place }| At({ place, words: if (dragged.is_ok()) "Dropped" else "Too late" })).lift(),
 						}),
 					}),
 				},
@@ -685,7 +670,23 @@ paged_rows = |total, order| Engine.state(
 			),
 			Ui.text(chosen.signal().map(|set| "${set.count().to_str()} selected"), {}),
 			Ui.text(cells.paged.windows.signal().map(|count| "${count.to_str()} windows asked"), {}),
-			Ui.text(cells.paged.dropped.signal(), {}),
+			Engine.watch_changes(
+				drop.signal().lift(),
+				|last| match last {
+					At({ place, .. }) => [Files.finish_drop(place, Err(NoFile))]
+					NoDrop => []
+				},
+				Engine.react(|_, _| []),
+			),
+			Ui.text(
+				drop.signal().lift().map(
+					|last| match last {
+						At({ words, .. }) => words
+						NoDrop => ""
+					},
+				),
+				{},
+			),
 		],
 	),
 )
@@ -1062,7 +1063,6 @@ senders = [
 			Engine.react(|_, _| [cells.page.round.update(|count| count + 1)]),
 		),
 	),
-	cells.paged.drops.sent_by(Engine.on_post(|place| [Files.finish_drop(place, Err(NoFile))], Engine.react(|_, _| []))),
 ]
 
 ## "Keep" gives the host the number of rows and a text of 4 KiB, which a question must

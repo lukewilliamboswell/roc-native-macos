@@ -10,7 +10,7 @@ import pf.Ui
 ## (setup (local-storage "bench-scenario" "list") (sizes "bench-size" 1000 8000 64000))
 ## ```
 Bench := [].{
-	Scenario : [Rows, TableRows, Heights([InSight, Whole]), Paged([Sorted, Shuffled, Scattered]), Outline, Tiles, Breadth, Branches, Depth, Readers, Resize, LongText, MixedText, WrappedText, Tags, Combo, Choices, Handles, FormFields, Grid, Views, Windows, Sheet, Popover, Sidebar, Images, FileImages, Surface, Chart, ChartLines, Churn, Jobs, Behind, Clocks, Answers, Payloads, Posts, Kept, Streams([OneLong, ManyShort]), Reports([OneBusy, ManyCalm]), Memory([Limited, Free]), Timers, Inserts, DragRows([OneRow, ManyRows]), Menus, LocalMenus, StatusItems, HiddenWindow, Shortcuts, Keymaps, Files, Copies, StoreFile, StoreMany, RememberMany, ReadFile, Download, Folder, Pages, Database(Grows), DatabaseBook, Tcp(TcpWay), ProgramLines, Wasteful]
+	Scenario : [Rows, TableRows, Heights([InSight, Whole]), Paged([Sorted, Shuffled, Scattered]), Outline, Tiles, Breadth, Branches, Depth, Readers, Resize, LongText, MixedText, WrappedText, Tags, Combo, Choices, Handles, FormFields, Grid, Views, Windows, Sheet, Popover, Sidebar, Images, FileImages, Surface, Chart, ChartLines, Churn, Jobs, Behind, Clocks, Answers, Payloads, Posts, Kept, Streams([OneLong, ManyShort]), Reports([OneBusy, ManyCalm]), Memory([Limited, Free]), Timers, Inserts, Menus, LocalMenus, StatusItems, HiddenWindow, Shortcuts, Keymaps, Files, Copies, StoreFile, StoreMany, RememberMany, ReadFile, Download, Folder, Pages, Database(Grows), DatabaseBook, Tcp(TcpWay), ProgramLines, Wasteful]
 
 	## What a database scenario has more of.
 	Grows : [InTable, InAnswer, InResult, InRow, InCell, InSession, InJob, InStream, InWrite, InTurns]
@@ -80,8 +80,6 @@ Bench := [].{
 		("memory-free", Memory(Free)),
 		("timers", Timers),
 		("inserts", Inserts),
-		("drag-row", DragRows(OneRow)),
-		("drag-rows", DragRows(ManyRows)),
 		("menus", Menus),
 		("local-menus", LocalMenus),
 		("status-items", StatusItems),
@@ -138,22 +136,10 @@ Bench := [].{
 	items = |{ scenario, size }| {
 		count = match scenario {
 			WrappedText | Views | Shortcuts | Keymaps => 1
-			ChartLines | Readers | LongText | MixedText | Tags | Jobs | Behind | Clocks | Answers | Payloads | Posts | Kept | Streams(_) | Reports(_) | Memory(_) | Handles | Files | Copies | StoreFile | StoreMany | RememberMany | ReadFile | Download | Folder | Pages | Inserts | DragRows(_) | Paged(_) | Database(_) | DatabaseBook | Tcp(_) | ProgramLines => 0
+			ChartLines | Readers | LongText | MixedText | Tags | Jobs | Behind | Clocks | Answers | Payloads | Posts | Kept | Streams(_) | Reports(_) | Memory(_) | Handles | Files | Copies | StoreFile | StoreMany | RememberMany | ReadFile | Download | Folder | Pages | Inserts | Paged(_) | Database(_) | DatabaseBook | Tcp(_) | ProgramLines => 0
 			_ => size
 		}
 		Engine.Table.from_list((0.U64).until(count).fold(List.with_capacity(count), |rows, key| rows.append({ key, row: 0 }))) ?? Engine.Table.empty({})
-	}
-
-	## The rows that a drag moves: all of the size, or a table of one size of
-	## which as many are dragged.
-	steps : Config -> Engine.OrderedTable(U64, U64)
-	steps = |{ scenario, size }| {
-		count = match scenario {
-			DragRows(OneRow) => size
-			DragRows(ManyRows) => 16_000
-			_ => 0
-		}
-		Engine.OrderedTable.from_list((0.U64).until(count).fold(List.with_capacity(count), |rows, key| rows.append({ key, row: 0 }))) ?? Engine.OrderedTable.empty({})
 	}
 
 	change_one : Engine.Table(U64, U64) -> Engine.Table(U64, U64)
