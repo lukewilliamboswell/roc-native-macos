@@ -775,7 +775,7 @@ Whatever makes waits matter again is followed by a pass of the pool, because nob
 was told of a wait that came before it.
 `sleep!(0)` only yields: the job stays ready to run, keeps
 its place in the pool and sends nothing.
-What blocks a thread:: Only the effects that write a builder's file, in `TMPDIR` on the Mac's own disk. Neither a
+What blocks a thread:: Only the effects that write a builder's file, in the <<run-folder,folder of the run>>. Neither a
 stop nor another job reaches that thread until they return, so each call
 writes at most the bytes it is given, or a piece of 1 MiB. Where a job waits for a file
 of the user's, which can be on a volume that is gone, it holds no thread.
@@ -1292,7 +1292,8 @@ of <<tcp,TCP>> does, with a loop in `host/zig/src/cmd.zig` and the same
 [#run-folder]
 === The folder of a run
 
-A temporary database is in `runs/.run-<random number>/databases`, in the app's folder in Application Support.
+Temporary databases and the files that jobs build are in `runs/.run-<random number>`, in the app's folder in
+Application Support.
 `RunFolder` makes that folder for a run when something first needs it. `TMPDIR` won't do: `man confstr`
 says that macOS may remove files there that were not accessed in 3 days, and an app can be open for
 longer. The run holds a lock on the folder. The system lets go of it when the process ends in any way,
@@ -1507,7 +1508,7 @@ those that write a file block while the disk works:
 the file can no longer be read). `digest` asks for a range's SHA-256 in the same way, and
 its 32 bytes also come with `read_bytes`. `size` gives a file's size, `mint` a fresh
 handle, and a builder (`open, append, append_file, finish`) writes a
-temporary file in `TMPDIR`. `append` counts against the job's output bound
+temporary file in the <<run-folder,folder of the run>>. `append` counts against the job's output bound
 (256 MiB; `ROC_MAX_OUTPUT_BYTES` lowers it) and answers 1 past it;
 `append_file` asks for a copy of a file's range, which does not count, and
 `roc_wait_read` waits for it. `start_from` is an empty builder and an `append_file`.

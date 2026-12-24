@@ -244,6 +244,8 @@ enum JobFilesTests {
             job.files.end()
             try check(job.append(builder, "late") == 3 && job.files.finish(builder) == 3, "A builder outlived its call.")
             try check(FileManager.default.fileExists(atPath: path), "The file went before its builder.")
+            // macOS can empty the temporary folder of an app that is open for days.
+            try check(path.hasPrefix(try RunFolder.current.path() + "/"), "The file is not in the folder of the run.")
             job.table.discard()
             try check(!FileManager.default.fileExists(atPath: path), "The builder left its file.")
         },

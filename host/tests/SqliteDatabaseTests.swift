@@ -445,9 +445,9 @@ enum SqliteDatabaseTests {
                 try fill(db, 300)
                 let (rows, first) = db.open("SELECT id AS n FROM t ORDER BY id")
                 try expect(first, numbers(1...256, more: true))
-                let folder = getenv("TMPDIR").map { String(cString: $0) }
-                setenv("TMPDIR", "/no/such/folder", 1)
-                defer { if let folder { setenv("TMPDIR", folder, 1) } else { unsetenv("TMPDIR") } }
+                let folder = try RunFolder.current.path()
+                try check(chmod(folder, 0o500) == 0, "The folder of the run can still be written to.")
+                defer { chmod(folder, 0o700) }
                 try expect(db.run(execute("DELETE FROM t")), changed(300, last: 300))
                 try check(rows?.piece(1)?.starts(with: [219, UInt8(SQLITE_IOERR)]) == true, "The stream did not say that its rows are lost.")
                 try expect(rows?.piece(2) ?? [], [48])

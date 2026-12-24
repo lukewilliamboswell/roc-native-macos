@@ -2,7 +2,7 @@ import Foundation
 import HostCore
 import Synchronization
 
-/// A file a job's builder wrote, in the temporary directory. Every
+/// A file a job's builder wrote, in the folder of this run. Every
 /// `FileEntry` naming it holds this, in whichever instance's table or
 /// request it is; the file is removed when the last one goes, and every
 /// one left is removed at quit.
@@ -22,7 +22,8 @@ package final class TempFile: Sendable {
             state.serial += 1
             return state.serial
         }
-        let path = TemporaryPath.of("\(n)")
+        guard let folder = try? RunFolder.current.path() else { return nil }
+        let path = folder + "/\(n)"
         // "x": exclusive creation (ISO C 7.21.5.3), so another file is never
         // overwritten.
         guard let stream = fopen(path, "wbx") else { return nil }

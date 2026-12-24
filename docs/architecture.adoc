@@ -205,8 +205,8 @@ removed when that change lands.
   generated header so the whole ABI can be reviewed in one place.
 . Read `ROC_*` variables only in `Settings` and do it once before AppKit
   or worker startup. Use its named properties for the defaults of a
-  `--spec` run. The worker file service reads the system's `TMPDIR` when
-  it needs a temporary file.
+  `--spec` run. `TemporaryPath` reads the system's `TMPDIR` when
+  a run that keeps nothing needs a place.
 . Give each element kind one file in `host/elements/`. Keep its wire
   names, native view construction, attributes, refresh, cleanup and
   control events together. Register the kind in `ElementRegistry.swift`.
