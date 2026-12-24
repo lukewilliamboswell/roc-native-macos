@@ -107,7 +107,7 @@ private final class CornerDrag {
         Observe.current?.log("notice", [
             "\(isLost ? "Lost drag" : "Drag without effect"): the corner of window \(window.windowNumber) went from \(Int(from.x)), \(Int(from.y)) to \(Int(to.x)), \(Int(to.y)), and the window kept its size.",
             "At the press it was at \(words(before)), and \(state).",
-            "AppKit \(hasResized ? "began" : "did not begin") a resize, asked for \(wasAsked() ? "a size" : "no size") and followed the mouse \(ended ? "until it was up" : "for a part of the way only"). Of \(step) mouse events, the last that it took was \(taken).",
+            "AppKit \(hasResized ? "began" : "did not begin") a resize, asked for \(hasResized && wasAsked() ? "a size" : "no size") and followed the mouse \(ended ? "until it was up" : "for a part of the way only"). Of \(step) mouse events, the last that it took was \(taken).",
             "Its panes were \(panes) points wide.",
             "The window allowed from \(Int(least.width)) by \(Int(least.height)) to \(Int(min(most.width, 99_999))) by \(Int(min(most.height, 99_999))) points, and its screen has \(words(screen)) for windows.",
         ].joined(separator: " "))

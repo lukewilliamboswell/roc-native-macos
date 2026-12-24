@@ -122,7 +122,9 @@ the window stops at another width than its limits allow. The edge of the Mac's s
 also stops the mouse, and a window under a sheet can't be resized. When AppKit asks for
 no size in the drag of a window that has room to grow, the step drags once more, and fails when
 that is lost too. To see each `Lost drag` and what AppKit asked for, run
-`roc run macos observe CAPTURE logs`.
+`roc run macos observe CAPTURE logs`. Every loss on record is from
+a time when the screen was locked and several apps ran at once. It then met all of them, for
+seconds or minutes. The cause is not known, so run such a spec again by itself.
 
 A mounted Dock tile appears directly under the window, for example
 `(dock-tile :badge "3" :progress "determinate 40 100")`. The `:badge`
