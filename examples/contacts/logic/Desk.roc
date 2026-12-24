@@ -347,7 +347,9 @@ Desk(db, chosen, photo) := {
 			One({ id, .. }) => lines.append(id)
 			_ => lines
 		}
-		ask = Ask({ question, chosen: among, seen: people.concat(edited).keep_if(|id| among.contains(id)) })
+		# Somebody in two of these lists is still one person.
+		seen = Set.from_list(people.concat(edited).keep_if(|id| among.contains(id))).to_list()
+		ask = Ask({ question, chosen: among, seen })
 		if (desk.gestures.contains(ask)) desk else { ..desk, is_untouched: Bool.False, gestures: desk.gestures.append(ask) }.go()
 	}
 
