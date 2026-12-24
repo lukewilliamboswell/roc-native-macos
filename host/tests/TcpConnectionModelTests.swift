@@ -101,6 +101,22 @@ enum TcpConnectionModelTests {
             state.sent()
             try check(state.write(left: 34_464) == .send(34_464), "The rest is not one piece.")
         },
+        // The peer answered and reset before the job saw that macOS took its write.
+        Case("TcpConnectionModelTests.aResetAfterTheWrite") {
+            var state = TcpState()
+            try check(state.write(left: 6) == .send(6), "Nothing was sent.")
+            state.sent()
+            state.fail(.reset)
+            try check(state.write(left: 0) == .done, "A write that macOS took failed.")
+            try check(state.read(most: 9) == .receive && state.received(4, isLast: false, failure: .reset) && state.read(most: 9) == .take(4), "The answer was lost.")
+            try check(state.write(left: 6) == .end(.reset), "A failed connection took a write.")
+        },
+        Case("TcpConnectionModelTests.aPieceThatIsNotSent") {
+            var state = TcpState()
+            try check(state.write(left: 6) == .send(6), "Nothing was sent.")
+            state.sent(failure: .reset)
+            try check(state.write(left: 0) == .end(.reset), "A piece that macOS did not take counted as sent.")
+        },
     ]
 
     private struct Run {
@@ -255,7 +271,7 @@ enum TcpConnectionModelTests {
                 "n": .record([
                     "kept": .int(state.kept), "held": .int(state.held), "searched": .int(state.searched),
                     "receiving": .bool(state.isReceiving), "sending": .int(state.sending),
-                    "drained": .bool(state.isDrained), "failed": .bool(state.failure != nil), "closed": .bool(state.isClosed),
+                    "drained": .bool(state.isDrained), "failed": .bool(state.failure != nil), "closed": .bool(state.isClosed), "unsent": .bool(state.isUnsent),
                 ]),
                 "came": .int(came), "read": .int(read), "breaks": .set(Set(breaks.map(ItfValue.int))), "gone": .int(gone), "left": .int(left), "wants": .int(wants),
                 "readable": .bool(readable), "writable": .bool(writable),

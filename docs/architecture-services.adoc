@@ -1002,7 +1002,9 @@ sequenceDiagram
 * *A write has one piece on its way.* It gives macOS 64 KiB and waits until macOS took
   them. The connection sets no-delay, because two small writes and a read could
   otherwise wait for the peer's delayed acknowledgement. The time of a write starts
-  again with each piece that macOS took.
+  again with each piece that macOS took. A failure that comes after the last piece is for
+  the next read. A peer can answer and cut the connection off before the job goes on, and
+  a write that failed would close the connection with the answer unread.
 * *A wait for a peer is a wait for something outside the app.* `ZL_PARK_PEER` gives up
   the place at once. The job does not count as at rest, so `(advance-time …)` can't
   pass it. Its time is the Mac's own, also under a spec's clock.

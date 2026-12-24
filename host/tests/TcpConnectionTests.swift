@@ -103,6 +103,27 @@ enum TcpConnectionTests {
                 try check(bytes == 100_000, "\(bytes) of 100000 bytes came before the reset.")
             }
         },
+        // The job sees only after the reset that macOS took its write, as on a busy Mac.
+        Case("TcpConnectionTests.aResetBeforeTheWriteIsSeen") {
+            try run(peer: { peer in
+                _ = peer.read(1)
+                peer.write([UInt8](repeating: 1, count: 1000))
+                peer.reset()
+            }) { port in
+                let connection = try JobTcp(port), native = try connection.native
+                var sent = 0
+                func write() -> TcpConnection.Written { [UInt8(1)].withUnsafeBytes { native.write($0, sent: &sent, counting: nil) } }
+                guard case .wait = write() else { throw ItfProblem("The write did not wait for macOS.") }
+                let latest = HostClock.now() + 4_000_000_000
+                while native.state.sending > 0 || native.state.failure == nil {
+                    try check(HostClock.now() < latest, "macOS did not take the write and report the reset.")
+                    usleep(1_000)
+                }
+                guard case .all = write() else { throw ItfProblem("A write that macOS took failed.") }
+                let bytes = connection.readAll().count
+                try check(bytes == 1000, "\(bytes) of 1000 bytes came before the reset.")
+            }
+        },
         // What came before the loss comes first. Then macOS waits, and the host has to end that.
         Case("TcpConnectionTests.aReadAfterTheWayIsLost") {
             for (wait, isLine, isAsked) in [(nil, false, false), (nil, true, true), (1, true, false)] as [(UInt32?, Bool, Bool)] {

@@ -85,6 +85,8 @@ package struct TcpState: Equatable, Sendable {
     package private(set) var searched = 0
     package private(set) var isReceiving = false
     package private(set) var sending = 0
+    /// macOS could not take a piece, so the write that it was of is not whole.
+    package private(set) var isUnsent = false
     /// macOS has no more bytes: a receive was the last, or brought none. The peer can
     /// still read, unless the connection failed.
     package private(set) var isDrained = false
@@ -185,7 +187,9 @@ package struct TcpState: Equatable, Sendable {
     /// A job has `left` bytes to send.
     package mutating func write(left: Int) -> Write {
         if isClosed { return .end(.closed) }
-        if let failure { return .end(failure) }
+        // A failure after macOS took the last piece is for the next read: the peer can have
+        // answered before it cut the connection off.
+        if let failure, left > 0 || sending > 0 || isUnsent { return .end(failure) }
         if sending > 0 { return .wait }
         if left == 0 { return .done }
         sending = min(left, piece)
@@ -196,7 +200,9 @@ package struct TcpState: Equatable, Sendable {
     package mutating func sent(failure: TcpEnd? = nil) {
         precondition(sending > 0)
         sending = 0
-        if !isClosed { fail(failure) }
+        guard !isClosed, let failure else { return }
+        isUnsent = true
+        fail(failure)
     }
 
     /// The connection failed. The first reason stays.
@@ -215,6 +221,6 @@ package struct TcpState: Equatable, Sendable {
     /// The limits and the state in the order of a recorded state.
     package var numbers: [Int] {
         [piece, mostLine, kept, held, searched, isReceiving ? 1 : 0, sending,
-         isDrained ? 1 : 0, failure == nil ? 0 : 1, isClosed ? 1 : 0]
+         isDrained ? 1 : 0, failure == nil ? 0 : 1, isClosed ? 1 : 0, isUnsent ? 1 : 0]
     }
 }

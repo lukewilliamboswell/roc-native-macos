@@ -45,11 +45,11 @@ CaptureModels := [].{
 
 	## Both limits, what is kept of a receive, held for a line and searched, whether
 	## a receive is out, what is being sent, and whether macOS has no more bytes, the
-	## connection failed and it is closed.
+	## connection failed, it is closed, and macOS could not take a piece.
 	tcp_snapshot : List(I64) -> Bool
 	tcp_snapshot = |args| match args {
-		[piece, line, kept, held, searched, receiving, sending, drained, failed, closed] =>
-			piece > 0 and line > 0 and [kept, held, searched, sending].all(|count| count >= 0) and [receiving, drained, failed, closed].all(|flag| [0, 1].contains(flag))
+		[piece, line, kept, held, searched, receiving, sending, drained, failed, closed, unsent] =>
+			piece > 0 and line > 0 and [kept, held, searched, sending].all(|count| count >= 0) and [receiving, drained, failed, closed, unsent].all(|flag| [0, 1].contains(flag))
 		_ => Bool.False
 	}
 
@@ -364,9 +364,9 @@ expect CaptureModels.stream_action("full", [40, 1, 65500]) == Valid
 expect CaptureModels.stream_action("take", [1]) == Malformed
 expect CaptureModels.stream_action("offer", [1]) == Unknown
 
-expect CaptureModels.tcp_snapshot([65536, 1048576, 0, 10, 10, 1, 0, 0, 0, 0])
-expect !CaptureModels.tcp_snapshot([65536, 1048576, 0, 10, 10, 2, 0, 0, 0, 0])
-expect !CaptureModels.tcp_snapshot([65536, 1048576, 0, 10, 10, 1, 0, 0, 0])
+expect CaptureModels.tcp_snapshot([65536, 1048576, 0, 10, 10, 1, 0, 0, 0, 0, 0])
+expect !CaptureModels.tcp_snapshot([65536, 1048576, 0, 10, 10, 2, 0, 0, 0, 0, 0])
+expect !CaptureModels.tcp_snapshot([65536, 1048576, 0, 10, 10, 1, 0, 0, 0, 0])
 expect CaptureModels.tcp_action("received", [40, 0, 0]) == Valid
 expect CaptureModels.tcp_action("line", []) == Malformed
 expect CaptureModels.tcp_action("open", []) == Unknown

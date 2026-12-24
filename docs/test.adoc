@@ -104,7 +104,7 @@ tool compares, and a failure names the spec's file, line and column:
 
 ----
 FAIL tests/specs/increment.scm
-  tests/specs/increment.scm:9:5: expected one (text "3"), saw none; the nearest are "2", "+", "−"
+  tests/specs/increment.scm:9:5: expected one (text "3"), saw none; the nearest are "2"
 ----
 
 A spec is one `(test "name" …)` form: an optional `(setup …)`, then

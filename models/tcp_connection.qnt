@@ -11,13 +11,14 @@ module tcp_state {
   // `searched` of `held` have no line end.
   type Native = {
     kept: int, held: int, searched: int, receiving: bool, sending: int,
-    drained: bool, failed: bool, closed: bool
+    drained: bool, failed: bool, closed: bool, unsent: bool
   }
   // `drained`: macOS has no more bytes. Only then does a read say a failure.
+  // `unsent`: macOS could not take a piece of a write.
   // `count` bytes for the caller, and how many a line read looked at.
   type Look = { now: Native, said: str, count: int, looked: int }
 
-  pure val fresh: Native = { kept: 0, held: 0, searched: 0, receiving: false, sending: 0, drained: false, failed: false, closed: false }
+  pure val fresh: Native = { kept: 0, held: 0, searched: 0, receiving: false, sending: 0, drained: false, failed: false, closed: false, unsent: false }
   pure def says(n: Native, said: str): Look = { now: n, said: said, count: 0, looked: 0 }
   pure def least(a: int, b: int): int = if (a < b) a else b
 
@@ -57,7 +58,8 @@ module tcp_state {
 
   pure def writeLook(n: Native, piece: int, left: int): Look =
     if (n.closed) says(n, "closed")
-    else if (n.failed) says(n, "failed")
+    // Once macOS took all of it, a failure is for the next read.
+    else if (n.failed and (left > 0 or n.sending > 0 or n.unsent)) says(n, "failed")
     else if (n.sending > 0) says(n, "waits")
     else if (left == 0) says(n, "sent")
     else { ...says({ ...n, sending: least(left, piece) }, "sends"), count: least(left, piece) }
@@ -65,7 +67,8 @@ module tcp_state {
   pure def receive(n: Native, count: int, last: bool, fails: bool): Native =
     val done = { ...n, receiving: false }
     if (n.closed) done else { ...done, kept: count, drained: n.drained or last or count == 0, failed: n.failed or fails }
-  pure def send(n: Native, fails: bool): Native = { ...n, sending: 0, failed: n.failed or (fails and not(n.closed)) }
+  pure def send(n: Native, fails: bool): Native =
+    { ...n, sending: 0, failed: n.failed or (fails and not(n.closed)), unsent: n.unsent or (fails and not(n.closed)) }
   pure def shut(n: Native): Native = { ...n, closed: true, kept: 0, held: 0, searched: 0 }
 }
 
@@ -79,11 +82,11 @@ module tcp_connection_rules {
 
   pure def bit(isSet: bool): int = if (isSet) 1 else 0
   pure def encode(n: Native): List[int] =
-    List(PIECE, LINE, n.kept, n.held, n.searched, bit(n.receiving), n.sending, bit(n.drained), bit(n.failed), bit(n.closed))
+    List(PIECE, LINE, n.kept, n.held, n.searched, bit(n.receiving), n.sending, bit(n.drained), bit(n.failed), bit(n.closed), bit(n.unsent))
   action restore(data) = all {
     data[0] == PIECE, data[1] == LINE,
     native' = { kept: data[2], held: data[3], searched: data[4], receiving: data[5] == 1, sending: data[6],
-      drained: data[7] == 1, failed: data[8] == 1, closed: data[9] == 1 },
+      drained: data[7] == 1, failed: data[8] == 1, closed: data[9] == 1, unsent: data[10] == 1 },
   }
   def matches(data) = encode(native) == data
   pure def sound(n: Native): bool = and {
@@ -266,9 +269,10 @@ module tcp_connection {
   val invCancelledOnce = state.cancels == (if (state.n.closed) 1 else 0)
   // A write that says it was sent left nothing behind.
   val invSentWhole = state.writeSaid == "sent" and state.left < 0 implies state.n.sending == 0 or state.n.closed
+  val invRefusedPieceFails = state.writeSaid == "sent" implies not(state.n.unsent)
   val allInvariants = and {
     invEachByteOnce, invWholeLines, invHoldsOneLine, invSearchedOnce, invHoldsOneReceive, invFailureComesLast,
-    invReceivesOnDemand, invWaitsForSomething, invNothingUnheard, invCancelledOnce, invSentWhole
+    invReceivesOnDemand, invWaitsForSomething, invNothingUnheard, invCancelledOnce, invSentWhole, invRefusedPieceFails
   }
 
   run aShortReadLeavesTheRestTest = init.then(startRead(1)).then(received(3, Set(), false, false)).then(lookToRead)
@@ -290,6 +294,12 @@ module tcp_connection {
   run aPeerThatEndedCanStillReadTest = init.then(startRead(1)).then(received(0, Set(), true, false)).then(lookToRead)
     .expect(state.readSaid == "closed").then(startWrite(4)).then(sent(false)).then(lookToWrite).then(sent(false)).then(lookToWrite)
     .expect(state.writeSaid == "sent" and state.gone == 4 and allInvariants)
+  // The peer answers and resets before the job sees that macOS took its write.
+  run aResetAfterTheWriteTest = init.then(startWrite(2)).then(sent(false)).then(fails).then(lookToWrite)
+    .expect(state.writeSaid == "sent" and state.gone == 2 and not(state.n.closed))
+    .then(startRead(4)).then(received(3, Set(), false, true)).then(lookToRead).expect(state.read == 3 and allInvariants)
+  run aPieceThatIsNotSentTest = init.then(startWrite(2)).then(sent(true)).then(lookToWrite)
+    .expect(state.writeSaid == "failed" and state.gone == 0 and state.n.closed and allInvariants)
   run aFailedWriteEndsTheReadTest = init.then(startRead(1)).then(startWrite(5)).then(writeTimesOut).then(lookToRead)
     .expect(state.readSaid == "closed" and state.cancels == 1 and allInvariants)
     .then(received(3, Set(), false, false)).then(startRead(1)).expect(state.readSaid == "closed" and state.read == 0 and allInvariants)
@@ -313,11 +323,11 @@ module tcp_connection {
   run aFailureCutsTheLastLineTest = init.then(startLine).then(received(2, Set(), true, true)).then(lookToRead)
     .expect(state.readSaid == "failed" and state.read == 0).then(startRead(4)).expect(state.read == 2 and allInvariants)
 
-  run captureTest = recorded::restore(List(65536, 1048576, 0, 0, 0, 0, 0, 0, 0, 0))
+  run captureTest = recorded::restore(List(65536, 1048576, 0, 0, 0, 0, 0, 0, 0, 0, 0))
     .then(recorded::capture_write(List(6, 1, 6))).then(recorded::capture_sent(List(0))).then(recorded::capture_write(List(0, 0, 0)))
     .then(recorded::capture_line(List(1))).then(recorded::capture_received(List(40, 0, 0)))
     .then(recorded::capture_lines(List(30))).then(recorded::capture_line(List(1)))
-    .expect(recorded::matches(List(65536, 1048576, 0, 10, 10, 1, 0, 0, 0, 0)))
+    .expect(recorded::matches(List(65536, 1048576, 0, 10, 10, 1, 0, 0, 0, 0, 0)))
     .then(recorded::capture_fails(List())).then(recorded::capture_line(List(2)))
     .then(recorded::capture_received(List(5, 1, 0))).then(recorded::capture_line(List(4)))
     .then(recorded::capture_read(List(100, 0, 15))).then(recorded::capture_read(List(100, 4, 0)))

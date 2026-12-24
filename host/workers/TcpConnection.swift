@@ -45,6 +45,7 @@ final class TcpConnection: ExclusiveResource, @unchecked Sendable {
     // The mutex guards all that changes. Any thread may call Network.framework
     // with a connection and set an event.
     private let shared = Mutex(Shared())
+    var state: TcpState { shared.withLock { $0.state } }
     private let connection: nw_connection_t
     /// Set when the connection opened or failed, and when bytes came.
     private let readable = ZlEvent()

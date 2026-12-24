@@ -789,7 +789,8 @@ covers the handshake too. The connection is read and written like any other.
 | `connection.read!(max)`
 | The next bytes, at most `max` and at most 1 MiB. It waits until there are some.
 | `connection.write!(bytes)`
-| Sends every byte. `Ok` says that macOS has them, not that the server read them.
+| Sends every byte. It is done once macOS has them, which doesn't say that the server
+has them too. If the server cuts the connection off after that, the next read says so.
 | `connection.chunks()`
 | What the server sends until it ends, as a `Stream` of at most 64 KiB at a time. A
 failure is the last item.

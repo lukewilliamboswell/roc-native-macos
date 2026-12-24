@@ -1669,14 +1669,17 @@ extension Host {
                 if title == text { nodes.append(n) } else { note(title) }
             }
         case "text":
+            // The title of a button says little about a text that is missing.
+            var titles: [String] = []
             walkSpecTree(scope) { n in
                 guard n.name != nil, n.name != "ui-secure-field", n.lazy == nil,
                       !isMultiWindow || window(of: n) != nil else { return }
                 let t = n.name == "ui-text-field" ? (n.view as? NSTextField)?.stringValue ?? "" : specTextContent(n)
                 let leaf = !n.children.contains { $0.name != nil && isInSpecTree($0) && specTextContent($0) == t }
                 guard leaf else { return }
-                if t == text { nodes.append(n) } else if !n.children.contains(where: { $0.name != nil }) { note(t) }
+                if t == text { nodes.append(n) } else if n.name == "ui-button" { titles.append(t) } else if !n.children.contains(where: { $0.name != nil }) { note(t) }
             }
+            if candidates.isEmpty { titles.forEach(note) }
         case "outline", "outline#", "tiles", "tiles#":
             walkSpecTree(scope) { n in
                 let view: NSView? = kind.hasPrefix("tiles") ? (n.view as? TilesBox)?.collection : (n.view as? OutlineBox)?.table
