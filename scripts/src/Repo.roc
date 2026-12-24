@@ -1016,11 +1016,36 @@ Repo := [].{
 	## arithmetic lower to, which differ by target; the fixture `workers`,
 	## for this Mac's alone, for the worker threads' entry points and a
 	## crashed job's unwind out of a guarded call, which do not.
-	matrix_apps : List({ name : Str, dir : Str, specs : List(Str), every_target : Bool })
+	## `crashes` has the builds that a known defect of the compiler stops. Each
+	## names its section in `UPSTREAM_COMPILER_BUGS.md`.
+	matrix_apps : List(MatrixApp)
 	matrix_apps = [
-		{ name: "arith", dir: "${Repo.matrix_fixtures}/arith", specs: ["${Repo.specs}/rows.scm", "${Repo.specs}/highest.scm"], every_target: Bool.True },
-		{ name: "workers", dir: "tests/apps/workers", specs: ["${Repo.specs}/crash.scm"], every_target: Bool.False },
+		{ name: "arith", dir: "${Repo.matrix_fixtures}/arith", specs: ["${Repo.specs}/rows.scm", "${Repo.specs}/highest.scm"], every_target: Bool.True, crashes: [] },
+		{
+			name: "workers",
+			dir: "tests/apps/workers",
+			specs: ["${Repo.specs}/crash.scm"],
+			every_target: Bool.False,
+			# TODO(specialized-crashes)
+			crashes: ["speed", "size"].map(|opt| { opt, specialize: "yes", bug: "specialized-crashes" }),
+		},
 	]
+
+	MatrixApp : { name : Str, dir : Str, specs : List(Str), every_target : Bool, crashes : List({ opt : Str, specialize : Str, bug : Str }) }
+
+	## The builds of one app: those to make, and those left out for a defect of
+	## the compiler. With `update`, only the first that this Mac runs is made.
+	matrix_plan : MatrixApp, { native : Str, runs : List(Str) }, Bool -> { made : List(MatrixBuild), left_out : List({ build : MatrixBuild, bug : Str }) }
+	matrix_plan = |subject, machine, update| {
+		builds = Repo.matrix(machine).keep_if(|build| subject.every_target or build.target == machine.native)
+		bugs = |build| subject.crashes.keep_if(|known| known.opt == build.opt and known.specialize == build.specialize).map(|known| known.bug)
+		made = builds.keep_if(|build| bugs(build).is_empty())
+		if update {
+			{ made: made.keep_if(|build| build.run).take_first(1), left_out: [] }
+		} else {
+			{ made, left_out: builds.join_map(|build| bugs(build).map(|bug| { build, bug })) }
+		}
+	}
 
 	## Where the apps that exist only for the matrix stage live, each laid
 	## out as an example is, but never built, shipped or recorded as one.
@@ -1188,6 +1213,17 @@ expect Repo.matrix(Repo.matrix_runs({ intel: Bool.False, rosetta: Bool.True })).
 expect Repo.matrix(Repo.matrix_runs({ intel: Bool.False, rosetta: Bool.True })).keep_if(|b| b.target == "x64v1mac").map(|b| (b.opt, b.specialize, b.run)) == [("speed", "yes", Bool.True), ("speed", "no", Bool.True), ("size", "yes", Bool.True), ("size", "no", Bool.True), ("dev", "yes", Bool.True), ("dev", "no", Bool.True)]
 expect Repo.matrix(Repo.matrix_runs({ intel: Bool.False, rosetta: Bool.False })).keep_if(|b| b.run).len() == 8
 expect Repo.matrix(Repo.matrix_runs({ intel: Bool.False, rosetta: Bool.True })).keep_if(|b| b.target == "x64mac").all(|b| !b.run)
+expect {
+	machine = Repo.matrix_runs({ intel: Bool.False, rosetta: Bool.False })
+	plans = Repo.matrix_apps.map(|subject| Repo.matrix_plan(subject, machine, Bool.False))
+	plans.map(|{ made, left_out }| (made.len(), left_out.map(|{ build, bug }| (build.opt, build.specialize, bug))))
+		== [(20, []), (6, [("speed", "yes", "specialized-crashes"), ("size", "yes", "specialized-crashes")])]
+}
+expect {
+	machine = Repo.matrix_runs({ intel: Bool.False, rosetta: Bool.False })
+	plans = Repo.matrix_apps.map(|subject| Repo.matrix_plan(subject, machine, Bool.True))
+	plans.map(|{ made, .. }| made.map(|build| (build.opt, build.specialize))) == [[("speed", "yes")], [("speed", "no")]]
+}
 expect Repo.matrix_flags({ target: "x64mac", opt: "dev", specialize: "no", run: Bool.False }) == ["--target=x64mac", "--opt=dev", "--specialize=no"]
 expect Repo.matrix_name("arith", { target: "arm64mac", opt: "size", specialize: "yes", run: Bool.True }) == "arith-arm64mac-size-specialize-yes"
 expect Repo.paint("LINK", Bool.True) == "\u(001b)[32mLINK\u(001b)[0m"

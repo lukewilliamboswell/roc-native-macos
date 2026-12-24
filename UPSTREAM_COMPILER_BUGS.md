@@ -89,8 +89,8 @@ their own diagnostics.
 
 - Name: `specialized-crashes`
 - Seen with: 0.1.0
-- Marked in: `cli/BuildProfile.roc`,
-  `scripts/src/BuildProfile.roc`
+- Marked in: `cli/BuildProfile.roc`, `scripts/src/BuildProfile.roc`,
+  `scripts/src/Repo.roc`
 - Upstream: none found.
 
 These crash the compiler as they are, with their signals explicit, and build
@@ -117,7 +117,9 @@ each other or with the omitted signals. The phase is all that the first group
 has in common with them, and the font stop does not share even that.
 
 The workaround is `--specialize=no` in the tool's Speed profile. Keep it until
-every command here builds.
+every command here builds. The check's `matrix` leaves out the two builds of the
+workers fixture, and lists them as left out. `--opt=dev` and `--opt=size` do not
+specialize unless you ask for it.
 
 The workaround has a cost that goes when it goes. Code for a type that a
 function takes as a variable then finds out at run time how to move and drop a
@@ -233,7 +235,7 @@ each time there: 10.7 MB for 800 rows and 167 MB for 3,200. The cause is not kno
 `BuildProfile.specialization` holds the option. The tool, the roc-star
 campaigns and the demo recordings take it from there. The release
 workflow repeats it, because its job has no checkout. `Repo.matrix_apps` builds
-`workers` for this Mac only, because a specialized build of it takes minutes.
+`workers` for this Mac only.
 `docs/tool.adoc` explains the option to authors. Change them all together.
 Then record the speed bounds again, those of the specs listed above among them.
 The benches that `bench/app` replaced had lower ones: 14 allocations for a

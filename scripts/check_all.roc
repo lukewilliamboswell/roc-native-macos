@@ -120,7 +120,8 @@ import src/TestCost
 ##   `Repo.matrix_apps` (the fixtures `tests/matrix/arith` and
 ##   `tests/apps/workers`) built with every `--opt` (`speed`, `size`, `dev`,
 ##   `interpreter`) and `--specialize` for this Mac's own target, each
-##   build running the app's specs, then `arith` with every `--opt` but
+##   build running the app's specs, but for the builds that a known defect
+##   of Roc stops, which it lists as left out, then `arith` with every `--opt` but
 ##   `interpreter` (which builds only for the native target) for the other
 ##   Mac targets, `x64v1mac` among them: linked, and run too where this Mac
 ##   runs them (`x64v1mac` under Rosetta, or on an Intel Mac). Its programs
@@ -504,7 +505,14 @@ pins! = || {
 		}
 		Ok(roc) => {
 			listing = Cmd.new("git").args(["grep", "--untracked", "-niI", "todo"].map(OsStr.from_str)).capture!()?
-			$problems = $problems.concat(Upstream.problems({ source: Path.read_utf8!(Path.utf8("UPSTREAM_COMPILER_BUGS.md"))?, listing, roc }))
+			source = Path.read_utf8!(Path.utf8("UPSTREAM_COMPILER_BUGS.md"))?
+			$problems = $problems.concat(Upstream.problems({ source, listing, roc }))
+			known = Upstream.sections(source).map(|section| section.name)
+			for { name, crashes, .. } in Repo.matrix_apps {
+				for { bug, .. } in crashes.drop_if(|build| known.contains(build.bug)) {
+					$problems = $problems.append("scripts/src/Repo.roc: the matrix leaves out builds of ${name} for `${bug}`, and UPSTREAM_COMPILER_BUGS.md has no section of that name.")
+				}
+			}
 		}
 	}
 	match StarPins.pinned(Path.read_utf8!(Path.utf8("Blueprint.roc"))?) {
@@ -1962,7 +1970,8 @@ spec_stdin! = |tier| {
 ## Mac target, or for this Mac's own (`Repo.matrix`), into `build/matrix/`.
 ## A build for a target this Mac runs (natively, or `x64v1mac` under
 ## Rosetta) also runs the app's specs; the others are linked only. A link
-## is where a library call the catalog does not own fails. With `update`,
+## is where a library call the catalog does not own fails. A build that a known
+## defect of the compiler stops is left out and listed at the end. With `update`,
 ## only each app's first build that runs is made, to rewrite its specs'
 ## dumps.
 matrix! : Bool, Bool => Try(List(Str), _)
@@ -1975,23 +1984,17 @@ matrix! = |update, colour| {
 		Err(_) => Bool.False
 	}
 	machine = Repo.matrix_runs({ intel, rosetta })
-	builds = Repo.matrix(machine)
-	native = machine.native
 	Path.create_all!(Path.utf8("build/matrix"))?
-	planned = Repo.matrix_apps.map(
-		|subject| {
-			each = if (subject.every_target) builds else builds.keep_if(|build| build.target == native)
-			(subject, if (update) each.keep_if(|build| build.run).take_first(1) else each)
-		},
-	)
-	total = planned.fold(0, |sum, (_, each)| sum + each.len())
+	planned = Repo.matrix_apps.map(|subject| (subject, Repo.matrix_plan(subject, machine, update)))
+	total = planned.fold(0, |sum, (_, { made, .. })| sum + made.len())
+	left_out = planned.join_map(|(subject, plan)| plan.left_out.map(|{ build, bug }| "${subject.name} ${Str.join_with(Repo.matrix_flags(build), " ")}: Roc crashes. See `${bug}` in UPSTREAM_COMPILER_BUGS.md."))
 	note!("Building ${Repo.matrix_apps.len().to_str()} apps ${total.to_str()} ways")
 	start = Monotonic.now!()
 	var $index = 0
 	var $problems = []
-	for (subject, each) in planned {
+	for (subject, { made, .. }) in planned {
 		dir = "${root}/${subject.dir}"
-		for build in each {
+		for build in made {
 			$index = $index + 1
 			flags = Repo.matrix_flags(build)
 			program = "${root}/build/matrix/${Repo.matrix_name(subject.name, build)}"
@@ -2040,7 +2043,10 @@ matrix! = |update, colour| {
 			}
 		}
 	}
-	note!("Summary: ${(total - $problems.len()).to_str()} of ${total.to_str()} builds passed in ${Repo.millis(Monotonic.elapsed!(start).to_millis())}")
+	note!("Summary: ${(total - $problems.len()).to_str()} of ${total.to_str()} builds passed in ${Repo.millis(Monotonic.elapsed!(start).to_millis())}, and ${left_out.len().to_str()} were left out")
+	for build in left_out {
+		note!("  LEFT OUT ${build}")
+	}
 	Ok($problems)
 }
 
