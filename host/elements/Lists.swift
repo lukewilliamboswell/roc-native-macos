@@ -1031,7 +1031,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 
     override func tile() {
         // Columns keep their widths beside a bar, so the rows keep their heights.
-        if hasColumns { super.tile() } else { listTable.heights.keepBar(in: self, table) { super.tile() } }
+        if hasColumns { keepFirstRow { super.tile() } } else { listTable.heights.keepBar(in: self, table) { super.tile() } }
     }
 
     override func reflectScrolledClipView(_ clip: NSClipView) {

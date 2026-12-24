@@ -188,7 +188,7 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
 
     override func tile() {
         // Columns keep their widths beside a bar, so the rows keep their heights.
-        if hasColumns { super.tile() } else { table.heights.keepBar(in: self, table) { super.tile() } }
+        if hasColumns { keepFirstRow { super.tile() } } else { table.heights.keepBar(in: self, table) { super.tile() } }
     }
 
     func configure(_ owner: Node) {

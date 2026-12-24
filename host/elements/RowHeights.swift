@@ -139,6 +139,19 @@ final class RowHeights {
     }
 }
 
+extension NSScrollView {
+    /// AppKit makes room for a header above the rows, and doesn't scroll by it. So
+    /// the first row would open under the header.
+    func keepFirstRow(_ tile: () -> Void) {
+        let clip = contentView, y = clip.bounds.minY, inset = clip.contentInsets.top
+        tile()
+        let more = clip.contentInsets.top - inset
+        guard more != 0, clip.bounds.minY == y else { return }
+        clip.scroll(to: clip.constrainBoundsRect(clip.bounds.offsetBy(dx: 0, dy: -more)).origin)
+        reflectScrolledClipView(clip)
+    }
+}
+
 /// A table whose rows are as high as `RowHeights` says.
 @MainActor
 protocol RowTable: NSTableView {

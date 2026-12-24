@@ -46,6 +46,14 @@ enum ListColumnsModelTests {
                 }
             }
         },
+        Case("ListColumnsModelTests.opensAtItsFirstRow") {
+            try withRun(fillers: 50) { run in
+                run.box.table.layoutSubtreeIfNeeded()
+                let clip = run.box.contentView, header = run.box.table.headerView?.frame.height ?? 0
+                try check(header > 0 && clip.contentInsets.top == header && clip.bounds.minY == -header,
+                          "The rows start at \(clip.bounds.minY) under a header of \(header), and the insets are \(clip.contentInsets).")
+            }
+        },
         Case("ListColumnsModelTests.reorderColumnWhileEditingTest") {
             try withRun(editing: true) { run in
                 let field = try run.beginEdit(1, 0)

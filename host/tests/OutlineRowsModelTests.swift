@@ -452,6 +452,15 @@ enum OutlineRowsModelTests {
                           "Scrolling left the outline's raw key links pointing to the old viewport.")
             }
         },
+        Case("OutlineRowsModelTests.opensAtItsFirstRow") {
+            try AlertTests.withHost { host in
+                let run = try Run(host, columns: true, rows: 50)
+                run.finish()
+                let clip = run.box.contentView, header = run.box.table.headerView?.frame.height ?? 0
+                try check(header > 0 && clip.bounds.minY == -clip.contentInsets.top && clip.contentInsets.top == header,
+                          "The rows start at \(clip.bounds.minY) under a header of \(header), and the insets are \(clip.contentInsets).")
+            }
+        },
         Case("OutlineRowsModelTests.reloadRestoresFocusToSurvivingCell") {
             try withRun { run in
                 for key in 1...8 { run.insert(key, depth: 0, editable: true) }
@@ -561,7 +570,7 @@ enum OutlineRowsModelTests {
     @MainActor
     private final class Run {
         let host: Host
-        let box: OutlineBox
+        private(set) var box: OutlineBox!
         var batch: [UInt8] = [0]
         private var pending: [Int] = []
         private static func id(_ key: Int) -> UInt32 { UInt32(key) * 10 + 100 }
@@ -573,7 +582,8 @@ enum OutlineRowsModelTests {
             }
         }
 
-        init(_ host: Host, columns: Bool = false) throws {
+        /// `rows` come in the batch that mounts the outline, as on a page.
+        init(_ host: Host, columns: Bool = false, rows: Int = 0) throws {
             self.host = host
             var mount = [UInt8(0)] + AlertTests.elem("ui-outline", 10, in: 0)
             mount += AlertTests.attr("height", "fixed:170", at: 10)
@@ -584,7 +594,10 @@ enum OutlineRowsModelTests {
                     + "kind\t110\t40\t180\ttrailing\tlocked\tunsortable\tKind"
                 mount += AlertTests.attr("columns", schema, at: 10)
             }
-            host.apply(mount)
+            batch = mount
+            for key in 0..<rows { insert(key + 1, depth: 0, secondCell: columns) }
+            host.apply(batch)
+            batch = [0]
             box = try require(host.node(10).view as? OutlineBox, "Missing native outline.")
         }
 
