@@ -98,6 +98,7 @@ import time.GregorianDate
 ## | `paste_files` | `ui-paste-files` | none: takes the files of Edit > Paste |
 ## | `file_button` | `ui-file-button` | `NSButton` opening an `NSOpenPanel` |
 ## | `drop_zone` | `ui-drop-zone` | a dashed drop target around one child |
+## | `drag_source` | `ui-drag-source` | a view that starts a drag of a file |
 ## | `hover` | `ui-hover` | none: its child's view, hit-tested on each pointer move |
 ## | `popover` | `ui-popover`, `ui-popover-anchor` | `NSPopover` beside the anchor |
 ## | `tooltip` | `ui-tooltip` | none: sets help text on its child's view |
@@ -1045,7 +1046,29 @@ Ui := [].{
 		chosen : Signal(ctx, RowSet(q)),
 		line : (item -> RowSet.Line),
 		on_gesture : HandlerOf(ctx, RowSet.Gesture(q)),
+		drag_out : [Fixed, DragOut(PageDragOut(ctx, q))] ?? Fixed,
 		menu : (Signal(Engine.In(ctx, PageMenu), RowSet.Rows) -> List(Elem(Engine.In(ctx, PageMenu)))) ?? |_| [],
+	}
+
+	## Lets the user drag the selected rows out of the app as one file. `name` is
+	## what the file is called, and its ending says what kind of file it is. macOS
+	## asks for the name before the app can know which rows are dragged, so don't
+	## name rows in it.
+	##
+	## `on_drop` runs when somebody has taken the drop. Only then make the file, in a
+	## job with `on_quit: Finish`, and give it to `Files.finish_drop`. `dragged` has
+	## the rows that were selected when the drag began, or the pressed row alone if
+	## it wasn't selected, and the question that the list answered then. A search
+	## can hide some of them, and some can be deleted by now. Let the job keep the
+	## rows that the question finds. If there is none, answer `NoFile` and tell the
+	## user, as for `Waiting` and `RowsChanged` (`RowSet.dragged`).
+	##
+	## Give the app a command that saves the same file, for the keyboard and for
+	## VoiceOver. Requires `Grants.files`. The rows of a `table_list` or an
+	## `ordered_list` can't be dragged out.
+	PageDragOut(ctx, q) := {
+		name : Signal(ctx, Str),
+		on_drop : HandlerOf(ctx, { dragged : Try(RowSet.Dragged(q), [Waiting, RowsChanged]), place : Files.DropPlace }),
 	}
 
 	## A list whose rows live outside the page, such as in a database that a
@@ -2907,6 +2930,36 @@ Ui := [].{
 			[Engine.on_files(Drop, props.on_drop)]
 				|> add_set("padding", insets_word(props.padding), usual.drop_padding)
 				|> add_set("radius", props.radius.to_str(), usual.drop_radius)
+				|> add_frame({ width: props.width, height: props.height, squeeze: Standard }),
+			[content],
+		)
+
+	## What the user drags out of `drag_source`. `name` is what the file is called,
+	## and its ending says what kind of file it is. `on_drop` runs when somebody has
+	## taken the drop, and gives them the file with `Files.finish_drop`.
+	DragSourceProps(ctx) := {
+		name : Signal(ctx, Str),
+		on_drop : HandlerOf(ctx, Files.DropPlace),
+		width : Length ?? Auto,
+		height : Length ?? Auto,
+	}
+
+	## Lets the user drag `content` out of the app as a file, to the Finder or into
+	## another app. Make the file only when `on_drop` runs, or give one that the app
+	## holds. Buttons, links, fields and other controls in it keep their presses, and
+	## a click on anything else in it goes to the row or tile around it. The drag keeps
+	## the `name` that it began with. If an answer can change what `content` shows, give
+	## each its own `drag_source`, because `on_drop` sees the app as it is at the drop.
+	## Give the app a command that saves the same file, for the keyboard and for
+	## VoiceOver. Requires `Grants.files`: without it the app stops when it shows it.
+	drag_source : DragSourceProps(ctx), Elem(ctx) -> Elem(ctx)
+	drag_source = |props, content|
+		Engine.element(
+			"ui-drag-source",
+			[
+				Engine.attr_s("drag-out", props.name.map(FileInternal.drag_name)),
+				FileInternal.on_drag_out(props.on_drop.from_payload_by(Engine.const({}), |_, { place, .. }| place)),
+			]
 				|> add_frame({ width: props.width, height: props.height, squeeze: Standard }),
 			[content],
 		)
@@ -4850,7 +4903,7 @@ page_rows = |rows, key| match Engine.Rows.from_list(rows, key) {
 ## Listen for each gesture, and answer the last one that is decided. The lines
 ## of the page go with it, read in the turn that delivers it.
 gesture_attrs : Ui.PageSelecting(ctx, q, item), Engine.Signal(ctx, Ui.ListPage(q, item)) -> List(Engine.Attr(ctx))
-gesture_attrs = |{ chosen, line, on_gesture, .. }, page| [
+gesture_attrs = |{ chosen, line, on_gesture, drag_out, .. }, page| [
 	Engine.attr_s("gesture-answer", chosen.map(RowSet.answer_word)),
 	Engine.on(
 		"gesture",
@@ -4862,7 +4915,15 @@ gesture_attrs = |{ chosen, line, on_gesture, .. }, page| [
 			),
 		),
 	),
-]
+].concat(
+	match drag_out {
+		Fixed => []
+		DragOut({ name, on_drop }) => [
+			Engine.attr_s("drag-out", name.map(FileInternal.drag_name)),
+			FileInternal.on_drag_out(on_drop.from_payload_by(chosen, |set, { place, lift }| { dragged: set.dragged(lift), place })),
+		]
+	},
+)
 
 ## The caret is a zero-width scalar selection, including at the start.
 expect Ui.caret_at(0) == Ui.TextRange.{ start: 0, end: 0 }

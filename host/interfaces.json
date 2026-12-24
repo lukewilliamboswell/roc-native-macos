@@ -917,6 +917,10 @@
         {
           "name": "_object_getClass",
           "evidence": "object_getClass, the Objective-C instance class query (apple-oss-distributions/objc4, runtime/runtime.h and runtime/objc-class.mm)"
+        },
+        {
+          "name": "_objc_retainAutoreleaseReturnValue",
+          "evidence": "objc_retainAutoreleaseReturnValue (apple-oss-distributions/objc4, runtime/objc-internal.h)"
         }
       ]
     },
@@ -2839,6 +2843,10 @@
           "evidence": "`Foundation.URL._bridgeToObjectiveC() -> __C.NSURL`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$s10Foundation3URLV36_unconditionallyBridgeFromObjectiveCyACSo5NSURLCSgFZ",
+          "evidence": "`static Foundation.URL._unconditionallyBridgeFromObjectiveC(Swift.Optional<__C.NSURL>) -> Foundation.URL`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
           "name": "_$s10Foundation3URLV4hostSSSgvg",
           "evidence": "`Foundation.URL.host.getter : Swift.String?`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -3911,6 +3919,10 @@
           "evidence": "AppKit's NSDatePickerCell class exposes the native accessibility role and date value (https://developer.apple.com/documentation/appkit/nsdatepickercell)."
         },
         {
+          "name": "_OBJC_CLASS_$_NSDraggingItem",
+          "evidence": "the Objective-C class NSDraggingItem, one thing in a drag and its picture (https://developer.apple.com/documentation/appkit/nsdraggingitem)"
+        },
+        {
           "name": "_OBJC_METACLASS_$_NSDatePicker",
           "evidence": "Metaclass of AppKit's NSDatePicker, the superclass of the host picker (https://developer.apple.com/documentation/appkit/nsdatepicker; Clang Objective-C ABI)."
         },
@@ -3937,6 +3949,10 @@
         {
           "name": "_OBJC_CLASS_$_NSEvent",
           "evidence": "the Objective-C class NSEvent (https://developer.apple.com/documentation/appkit/nsevent)"
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSFilePromiseProvider",
+          "evidence": "the Objective-C class NSFilePromiseProvider, a file that a drag promises (https://developer.apple.com/documentation/appkit/nsfilepromiseprovider)"
         },
         {
           "name": "_OBJC_CLASS_$_NSFont",

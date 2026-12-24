@@ -110,36 +110,63 @@ Shelf := [].{
 
 	# end::contact-import[]
 
-	## Read the rows on another connection and append them to a file, at most 256
-	## at a time. It sees the book as it is when it starts. A row that is no
-	## contact is left out and counted.
-	export_file : Worker.Task({ name : Str, kind : Desk.Export }, { file : File, left_out : U64 }, [CannotEncode, TooLarge, NotRead])
-	export_file = Worker.task({
-		name: "contacts/export",
-		run!: |{ name, kind }| {
-			db = open_book!(name) ? |_| NotRead
-			out = match kind {
-				VCardFile => Files.build!({ name: "contacts.vcf", mime: Mime("text/vcard") })
-				CsvFile => Files.build!({ name: "contacts.csv", mime: Mime("text/csv") })
-			}
-			if kind == CsvFile {
-				header = Csv.encode([["Name", "Email", "City"]])?
-				out.append!(header)?
-			}
-			var $left_out = 0.U64
-			for! piece in db.pieces({ sql: "SELECT ${Book.columns} FROM people ORDER BY id" }) {
-				rows = (piece ? |_| NotRead).to_list()
-				contacts = rows.keep_oks(Book.from_cells).map(|{ contact, .. }| contact)
-				$left_out = $left_out + rows.len() - contacts.len()
-				bytes = match kind {
-					VCardFile => VCard.render(contacts)
-					CsvFile => Csv.encode(contacts.map(|contact| [contact.name, contact.email, contact.city]))?
-				}
-				out.append!(bytes)?
-			}
-			Ok({ file: out.finish!(), left_out: $left_out })
-		},
-	})
+	Export : { name : Str, export : Desk.Export(Chosen) }
+
+	Exported : { file : File, left_out : U64 }
+
+	## `NobodyLeft`: the people of the export were deleted since.
+	ExportError : [CannotEncode, TooLarge, NotRead, NobodyLeft]
+
+	## Make a file that the person then saves.
+	export_file : Worker.Task(Export, Exported, ExportError)
+	export_file = Worker.task({ name: "contacts/export", run!: export! })
+
+	## Make a file that somebody waits for where the person dropped it, so a quit
+	## waits too.
+	drop_file : Worker.Task(Export, Exported, ExportError)
+	drop_file = Worker.task({ name: "contacts/drop", on_quit: Finish, run!: export! })
+}
+
+## Read the rows on another connection and append them to a file, at most 256
+## at a time. It sees the book as it is when it starts. A row that is no
+## contact is left out and counted.
+export! : Shelf.Export => Try(Shelf.Exported, Shelf.ExportError)
+export! = |{ name, export: { kind, whom, .. } }| {
+	db = open_book!(name) ? |_| NotRead
+	wanted = match whom {
+		Everyone => { sql: "SELECT ${Book.columns} FROM people ORDER BY id", params: [] }
+		Some({ chosen, question }) => {
+			pick!(db, Shelf.rows_of(chosen)) ? |_| NotRead
+			Book.cards_of_picked(question)
+		}
+	}
+	out = match kind {
+		VCardFile => Files.build!({ name: "contacts.vcf", mime: Mime("text/vcard") })
+		CsvFile => Files.build!({ name: "contacts.csv", mime: Mime("text/csv") })
+	}
+	if kind == CsvFile {
+		header = Csv.encode([["Name", "Email", "City"]])?
+		out.append!(header)?
+	}
+	var $read = 0.U64
+	var $left_out = 0.U64
+	for! piece in db.pieces({ sql: wanted.sql, params: wanted.params }) {
+		rows = (piece ? |_| NotRead).to_list()
+		contacts = rows.keep_oks(Book.from_cells).map(|{ contact, .. }| contact)
+		$read = $read + rows.len()
+		$left_out = $left_out + rows.len() - contacts.len()
+		bytes = match kind {
+			VCardFile => VCard.render(contacts)
+			CsvFile => Csv.encode(contacts.map(|contact| [contact.name, contact.email, contact.city]))?
+		}
+		out.append!(bytes)?
+	}
+	# Some people were asked for, so a file with nobody would be a wrong one.
+	match whom {
+		Some(_) if $read == 0 => Err(NobodyLeft)
+		Some(_) if $read == $left_out => Err(NotRead)
+		_ => Ok({ file: out.finish!(), left_out: $left_out })
+	}
 }
 
 import_piece : U64

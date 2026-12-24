@@ -529,7 +529,7 @@ desk_step = |world, event| {
 			started = desk.start_over(alone)
 			{ ..world, desk: started, people: [], added: [], asked: [], want: played([], started.edits()), meant: started.chosen() }
 		}
-		Export => { ..world, desk: desk.export(CsvFile) }
+		Export => { ..world, desk: desk.export({ kind: CsvFile, whom: Everyone, goes_to: Panel }) }
 		Exported => { ..world, desk: desk.export_over() }
 		Quit => { ..world, life: Quits }
 	}

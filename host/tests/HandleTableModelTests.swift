@@ -6,7 +6,7 @@ import Synchronization
 extension HandleLimits {
     /// The limits of `models/handle_table.qnt`, which a few steps reach.
     static func small(_ capacity: Int) -> HandleLimits {
-        HandleLimits(capacity: capacity, databases: 2, rows: 0, kept: 0, connections: 0, processes: 0, listings: 0, databasesInApp: 3)
+        HandleLimits(capacity: capacity, databases: 2, rows: 0, kept: 0, connections: 0, processes: 0, listings: 0, places: 0, databasesInApp: 3)
     }
 }
 
@@ -15,7 +15,7 @@ enum Closes {
     /// Give resources up as the page does, so they close away from this thread.
     static func start(_ resources: [ExclusiveResource]) throws {
         let count = resources.count
-        let page = HandleTable(HandleLimits(capacity: count, databases: count, rows: 0, kept: 0, connections: 0, processes: 0, listings: 0, databasesInApp: .max), closesElsewhere: true)
+        let page = HandleTable(HandleLimits(capacity: count, databases: count, rows: 0, kept: 0, connections: 0, processes: 0, listings: 0, places: 0, databasesInApp: .max), closesElsewhere: true)
         for resource in resources { _ = try require(page.mint(resource, as: .database), "The table has no room.") }
         page.discard()
     }

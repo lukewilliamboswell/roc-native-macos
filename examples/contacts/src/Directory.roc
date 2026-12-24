@@ -3,6 +3,7 @@ import logic.Cards
 import logic.Contact
 import logic.Desk
 import pf.Engine exposing [Elem, Signal]
+import pf.Files
 import pf.RowSet
 import pf.Ui
 import Editor
@@ -211,6 +212,14 @@ people_list = |page| Ui.paged_list(
 				Letter(_) => Heading
 			},
 			on_gesture: Engine.handle(|gesture| State.at_desk(|desk| chosen_by(desk, gesture))),
+			# tag::contact-drag[]
+			# The file is made after the drop, by a job. The name has to be there
+			# before, so it says nothing about who is in the file.
+			drag_out: DragOut({
+				name: Engine.const("Contacts.vcf"),
+				on_drop: Engine.handle_by(State.cells.drops.signal(), |drops, { dragged, place }| dropped(drops, dragged, place)),
+			}),
+			# end::contact-drag[]
 			# tag::contact-menu[]
 			# A group or a search can hide selected people, whom Delete leaves alone. So the
 			# title has no number, and the question has it.
@@ -225,6 +234,27 @@ people_list = |page| Ui.paged_list(
 	},
 	row,
 )
+
+# tag::contact-drop[]
+## Somebody waits for a vCard of the people who were selected when the drag
+## began. The export waits at the desk for the edits before it. A search can hide
+## some of the people, and the question leaves them out.
+dropped : State.Drops, Try(RowSet.Dragged(Book.Question), [Waiting, RowsChanged]), Files.DropPlace -> List(Engine.Write(_))
+dropped = |{ last, places }, dragged, place| match dragged {
+	Ok({ rows, question }) => {
+		number = last + 1
+		[
+			State.cells.drops.set({ last: number, places: places.append({ number, place }) }),
+			State.cells.notice.set("Preparing export…"),
+		].concat(State.at_desk(|desk| desk.export({ kind: VCardFile, whom: Some({ chosen: RowSet.none().only(rows), question }), goes_to: Drop(number) })))
+	}
+	Err(_) => [
+		State.cells.dropping.post({ place, made: Err(NoFile), left_out: 0 }),
+		State.cells.notice.set("The contacts changed while you dragged them, so there is no file. Drag them again."),
+	]
+}
+
+# end::contact-drop[]
 
 chosen_by : State.People, RowSet.Gesture(Book.Question) -> State.People
 chosen_by = |desk, gesture| {

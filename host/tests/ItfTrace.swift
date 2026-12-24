@@ -56,6 +56,7 @@ enum ReplayModels {
         AnnouncementsModelTests.model: .replay(AnnouncementsModelTests.replay),
         StoredFilesModelTests.model: .replay(StoredFilesModelTests.replay),
         QuitSavesModelTests.model: .replay(QuitSavesModelTests.replay),
+        FileDragOutModelTests.model: .replay(FileDragOutModelTests.replay),
     ]
 
     private static func lookup(_ name: String) -> Model? {

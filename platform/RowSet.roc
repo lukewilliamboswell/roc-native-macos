@@ -23,6 +23,7 @@ RowSet(q) :: {
 	later : List(Later(q)),
 	went : { number : U64, place : Place },
 	opened : List({ number : U64, row : U64 }),
+	dragged : List(Drag(q)),
 }.{
 
 	is_eq : _
@@ -87,7 +88,7 @@ RowSet(q) :: {
 	## No selected row, for the start. To take the selection away later, use
 	## `only`: it knows of the gestures that wait.
 	none : () -> RowSet(q)
-	none = || { rows: RowNumbers.none(), showing: Rows, ends: NoEnds, order: Unordered, done: 0, later: [], went: { number: 0, place: NoPlace }, opened: [] }
+	none = || { rows: RowNumbers.none(), showing: Rows, ends: NoEnds, order: Unordered, done: 0, later: [], went: { number: 0, place: NoPlace }, opened: [], dragged: [] }
 
 	## How many rows are selected, also those that a search hides. While gestures
 	## wait, this is how many were selected before them.
@@ -126,6 +127,20 @@ RowSet(q) :: {
 		}
 	}
 
+	## The rows of a drag, and the question that the list answered when it began.
+	Dragged(q) : { rows : Rows, question : q }
+
+	## The rows that the user dragged with the gesture of this number: those that
+	## were selected then, or the pressed row alone if it wasn't one of them.
+	## `RowsChanged` says that nobody can tell which row was pressed, or that
+	## another drag has begun since. `Waiting` is that of `rows`.
+	dragged : RowSet(q), U64 -> Try(Dragged(q), [Waiting, RowsChanged])
+	dragged = |set, wanted| match set.dragged {
+		[{ number, rows: Known(numbers), question }] if number == wanted => Ok({ rows: { numbers }, question })
+		[{ number, rows: Unknown, .. }] if number == wanted => Err(RowsChanged)
+		_ => if (set.later.is_empty()) Err(RowsChanged) else Err(Waiting)
+	}
+
 	## Select these rows alone, by the app's own choice. The gestures that wait
 	## came before it, so they no longer decide what is selected. A range still
 	## starts at the row that they went to, and a double-click among them opens
@@ -158,7 +173,16 @@ RowSet(q) :: {
 		}
 		at_once = if (now_from == Here and set.later.is_empty() and !is_astray(set.ends, made)) applied_one(before, { number, gesture: made, question, version }, look) else Err(Unread)
 		match at_once {
-			Ok(done) => done
+			Ok(done) => match made {
+				Lift(place) => {
+					row = match line_at(look, place) {
+						Ok(Row(pressed)) => Pressed(pressed)
+						_ => NoRow
+					}
+					lifted(done, { number, question, row })
+				}
+				_ => done
+			}
 			Err(Unread) => {
 				seen = match now_from {
 					Here => Seen(
@@ -207,7 +231,9 @@ RowSet(q) :: {
 				Made({ number, gesture: made, question, version, total, seen }) => {
 					# A menu changes nothing, wherever its row is, so no line is read for it.
 					var $tried = match made {
-						Menu(_) | Lift(_) | Drop(_) => applied_one($set, { number, gesture: made, question, version }, { start: 0, total: 0, lines: [] })
+						Menu(_) | Drop(_) => applied_one($set, { number, gesture: made, question, version }, { start: 0, total: 0, lines: [] })
+						# The list held the row that was pressed.
+						Lift(_) => applied_one($set, { number, gesture: made, question, version }, { start: 0, total: 0, lines: [] }).map_ok(|done| lifted(done, { number, question, row: pressed_of(seen) }))
 						_ => Err(Unread)
 					}
 					# The version to ask for, and whether all its lines are here already.
@@ -315,6 +341,10 @@ RowSet(q) :: {
 
 Place : [At(U64), NoPlace]
 
+## The last drag, by the number of its gesture. A set holds one at most, in a list
+## as `opened`, so that a set without one stays small.
+Drag(q) : { number : U64, rows : [Known(RowNumbers), Unknown], question : q }
+
 Spot : { row : U64, place : U64 }
 
 ## The two ends of the range that the user makes. `stands` says that nothing
@@ -357,7 +387,7 @@ Start : [From(U64), Gap(U64), Edge]
 ## The places that a gesture names.
 places_of : Engine.Gesture -> List(U64)
 places_of = |gesture| match gesture {
-	Only(place) | Toggle(place) | ToggleAlone(place) | Extend(place) | Activate(At(place)) => [place]
+	Only(place) | Toggle(place) | ToggleAlone(place) | Extend(place) | Activate(At(place)) | Lift(place) => [place]
 	Drag({ from, to }) => [from, to]
 	_ => []
 }
@@ -458,6 +488,7 @@ with_places = |gesture, places| match (gesture, places) {
 	(ToggleAlone(_), [place]) => ToggleAlone(place)
 	(Extend(_), [place]) => Extend(place)
 	(Activate(At(_)), [place]) => Activate(At(place))
+	(Lift(_), [place]) => Lift(place)
 	(Drag(_), [from, to]) => Drag({ from, to })
 	_ => gesture
 }
@@ -487,7 +518,26 @@ applied_one = |set, { number, gesture, question, version }, look| {
 			Opens(row) => set.opened.append({ number: set.done + 1, row })
 			Nothing => set.opened
 		},
+		dragged: set.dragged,
 	})
+}
+
+## Keep the rows of a drag that begins, as the gestures before it left them.
+lifted : RowSet(q), { number : U64, question : q, row : [Pressed(U64), NoRow] } -> RowSet(q)
+lifted = |set, { number, question, row }| {
+	rows = match row {
+		Pressed(pressed) if set.rows.contains(pressed) => Known(set.rows)
+		Pressed(pressed) => Known(RowNumbers.of([pressed]))
+		NoRow => Unknown
+	}
+	{ ..set, dragged: [{ number, rows, question }] }
+}
+
+## The row that a gesture on one row saw.
+pressed_of : Seen -> [Pressed(U64), NoRow]
+pressed_of = |seen| match seen {
+	Seen([Known({ row, .. })]) | Moved(row) => Pressed(row)
+	_ => NoRow
 }
 
 in_sight : RowSet(q) -> RowNumbers
@@ -555,7 +605,7 @@ decided = |state, gesture, same, look| match gesture {
 		NoPlace => Ok(still(state))
 	}
 	Extend(place) => if (line_at(look, place)? == Heading) Ok(still(state)) else clicked(state, place, same, look)
-	Drag({ from, to }) => dragged(state, { from, to }, look)
+	Drag({ from, to }) => swept(state, { from, to }, look)
 	Activate(At(place)) => {
 		done = only_at(state, place, look)?
 		opens = match line_at(look, place)? {
@@ -572,8 +622,8 @@ decided = |state, gesture, same, look| match gesture {
 		Opened({ place, .. }) => Ok({ state, place: At(place), opens: Nothing })
 		NoRow => Ok(still(state))
 	}
-	# The menu of a `paged_list` asks for its rows by their numbers, and none of
-	# its rows is dragged.
+	# The menu of a `paged_list` asks for its rows by their numbers, and a drag
+	# changes no selection.
 	Menu(_) | Lift(_) | Drop(_) => Ok(still(state))
 	Step({ by: 0, .. }) => Ok(still(state))
 	Step({ by, extend: True }) => grown(state, by, same, look)
@@ -666,8 +716,8 @@ only_at = |state, place, look| match line_at(look, place)? {
 
 ## The rows between two places, and no others. The range starts at the one
 ## nearest to `from` and ends at the one nearest to `to`.
-dragged : State, { from : U64, to : U64 }, Look -> Try(Done, [Unread])
-dragged = |state, { from, to }, look| {
+swept : State, { from : U64, to : U64 }, Look -> Try(Done, [Unread])
+swept = |state, { from, to }, look| {
 	low = U64.min(from, to)
 	picked = rows_in(look, { from: low, to: U64.min(U64.max(from, to) + 1, look.total) })?
 	onward = |start, way| next_from(start, way, 1, [Selected, Free], state.rows, look)

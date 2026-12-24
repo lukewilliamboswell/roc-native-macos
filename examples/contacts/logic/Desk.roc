@@ -27,12 +27,17 @@ Desk(db, chosen) := {
 	## are read the first person is to be selected, and a gesture ends that for good.
 	is_untouched : Bool,
 	trouble : Trouble,
-	exports : List(Export),
-	exporting : [NoExport, Export({ number : U64, kind : Export })],
+	exports : List(Export(chosen)),
+
+	## The number of the job that makes the first of `exports`.
+	exporting : [NoExport, Export(U64)],
 }.{
 
-	## A file of the whole book, for a person to save.
-	Export : [VCardFile, CsvFile]
+	## A file of the whole book, or of those of some people whom a question shows.
+	## It goes to a save panel, or to the drop with this number.
+	Export(chosen) : { kind : [VCardFile, CsvFile], whom : [Everyone, Some({ chosen : chosen, question : Book.Question })], goes_to : [Panel, Drop(U64)] }
+
+	Exporting(chosen) : [NoExport, Export({ number : U64, file : Export(chosen) })]
 
 	## The number makes two requests for the same thing two jobs.
 	Job(open, chosen) : [NoJob, Job({ number : U64, request : Request(open, chosen) })]
@@ -498,18 +503,21 @@ Desk(db, chosen) := {
 
 	## An export reads the file on a connection of its own, so it waits until
 	## every edit made before it is there.
-	export : Desk(db, chosen), Export -> Desk(db, chosen)
-	export = |desk, kind| { ..desk, exports: desk.exports.append(kind) }.export_next()
+	export : Desk(db, chosen), Export(chosen) -> Desk(db, chosen)
+	export = |desk, file| { ..desk, exports: desk.exports.append(file) }.export_next()
 
 	export_over : Desk(db, chosen) -> Desk(db, chosen)
-	export_over = |desk| { ..desk, exporting: NoExport }.export_next()
+	export_over = |desk| { ..desk, exporting: NoExport, exports: desk.exports.drop_first(1) }.export_next()
 
-	exporting : Desk(db, chosen) -> [NoExport, Export({ number : U64, kind : Export })]
-	exporting = |desk| desk.exporting
+	exporting : Desk(db, chosen) -> Exporting(chosen)
+	exporting = |desk| match (desk.exporting, desk.exports) {
+		(Export(running), [file, ..]) => Export({ number: running, file })
+		_ => NoExport
+	}
 
 	export_next : Desk(db, chosen) -> Desk(db, chosen)
-	export_next = |desk| match desk.exports {
-		[kind, .. as rest] if desk.exporting == NoExport and desk.writes.is_empty() and desk.shown.is_ready => { ..desk, exports: rest, jobs: desk.jobs + 1, exporting: Export({ number: desk.jobs + 1, kind }) }
+	export_next = |desk| match (desk.exporting, desk.exports) {
+		(NoExport, [_, ..]) if desk.writes.is_empty() and desk.shown.is_ready => { ..desk, jobs: desk.jobs + 1, exporting: Export(desk.jobs + 1) }
 		_ => desk
 	}
 

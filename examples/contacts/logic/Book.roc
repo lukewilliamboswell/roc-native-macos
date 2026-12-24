@@ -231,6 +231,13 @@ Book := [].{
 		params: sought(question),
 	}
 
+	## The same people whole, for an export.
+	cards_of_picked : Question -> Statement
+	cards_of_picked = |question| {
+		sql: "SELECT ${Book.columns} FROM picked JOIN people ON id BETWEEN first AND last WHERE ${matches(question.group)} ORDER BY id",
+		params: sought(question),
+	}
+
 	## Delete the people of one run of ids.
 	drop : Str
 	drop = "DELETE FROM people WHERE id BETWEEN ?1 AND ?2"

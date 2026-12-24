@@ -51,7 +51,7 @@ store = Engine.store(
 			text: Engine.cell(""),
 		}.Engine.Cells,
 		ticking: Engine.cell(Bool.False),
-		paged: { wanted: Engine.cell({ start: 0, count: 100 }), windows: Engine.cell(0.U64) }.Engine.Cells,
+		paged: { wanted: Engine.cell({ start: 0, count: 100 }), windows: Engine.cell(0.U64), drops: Engine.outbox_cell({}), dropped: Engine.cell("") }.Engine.Cells,
 		tags: Engine.cell([]),
 		handles: { held: Engine.cell([]), asked: Engine.cell({ round: 0.U64, files: [] }) }.Engine.Cells,
 		files: { pile: Engine.cell(no_files), reading: Engine.cell(NoFile), whole: Engine.cell(NoFile) }.Engine.Cells,
@@ -76,7 +76,7 @@ cells : {
 		text : Engine.Cell(_, Str),
 	},
 	ticking : Engine.Cell(_, Bool),
-	paged : { wanted : Engine.Cell(_, Engine.Window), windows : Engine.Cell(_, U64) },
+	paged : { wanted : Engine.Cell(_, Engine.Window), windows : Engine.Cell(_, U64), drops : Engine.OutboxCell(_, Files.DropPlace), dropped : Engine.Cell(_, Str) },
 	tags : Engine.Cell(_, List(Str)),
 	handles : { held : Engine.Cell(_, List(File)), asked : Engine.Cell(_, { round : U64, files : List(File) }) },
 	files : { pile : Engine.Cell(_, Pile), reading : Engine.Cell(_, [NoFile, ReadIt(File)]), whole : Engine.Cell(_, [NoFile, ReadIt(File)]) },
@@ -617,7 +617,15 @@ paged_rows = |total, order| Engine.state(
 					page: cells.paged.wanted.signal().map(|window| { question: {}, version: 0, total, start: window.start, rows: Bench.page(window, { total, order }) }),
 					key: U64.to_str,
 					on_window: Engine.handle(|window| [cells.paged.wanted.set(window), cells.paged.windows.update(|count| count + 1)]),
-					selection: SelectMany({ chosen: chosen.signal(), line: |id| Row(id), on_gesture: chosen.set_value(|set, gesture| set.asked(gesture)) }),
+					selection: SelectMany({
+						chosen: chosen.signal(),
+						line: |id| Row(id),
+						on_gesture: chosen.set_value(|set, gesture| set.asked(gesture)),
+						drag_out: DragOut({
+							name: Engine.const("Rows.txt"),
+							on_drop: Engine.handle(|{ dragged, place }| [cells.paged.drops.post(place), cells.paged.dropped.set(if (dragged.is_ok()) "Dropped" else "Too late")]),
+						}),
+					}),
 				},
 				|entry| Ui.table_row({}, [Ui.text(entry.item().map(|id| Bench.label(id, 0)), {})]),
 			),
@@ -633,6 +641,7 @@ paged_rows = |total, order| Engine.state(
 			),
 			Ui.text(chosen.signal().map(|set| "${set.count().to_str()} selected"), {}),
 			Ui.text(cells.paged.windows.signal().map(|count| "${count.to_str()} windows asked"), {}),
+			Ui.text(cells.paged.dropped.signal(), {}),
 		],
 	),
 )
@@ -977,6 +986,7 @@ senders = [
 			Engine.react(|_, _| [cells.page.round.update(|count| count + 1)]),
 		),
 	),
+	cells.paged.drops.sent_by(Engine.on_post(|place| [Files.finish_drop(place, Err(NoFile))], Engine.react(|_, _| []))),
 ]
 
 ## "Keep" gives the host the number of rows and a text of 4 KiB, which a question must

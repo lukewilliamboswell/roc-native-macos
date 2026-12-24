@@ -846,8 +846,8 @@ enum ListGestureTests {
                                       pressure: type == .leftMouseUp ? 0 : 1)
         }
 
-        /// Press in the table, and do the steps until the mouse is up.
-        func press(_ table: NSTableView, at point: NSPoint) throws {
+        /// Press in the table, or on this view in it, and do the steps until the mouse is up.
+        func press(_ table: NSTableView, on view: NSView? = nil, at point: NSPoint) throws {
             let press = try require(event(.leftMouseDown, at: point), "Could not make the press.")
             try check(table.window?.makeFirstResponder(table) == true, "Could not focus the list.")
             while NSApp.nextEvent(matching: [.leftMouseUp, .leftMouseDragged], until: .distantPast, inMode: .eventTracking, dequeue: true) != nil {}
@@ -862,7 +862,7 @@ enum ListGestureTests {
             }
             CFRunLoopAddObserver(CFRunLoopGetMain(), sleeps, CFRunLoopMode(RunLoop.Mode.eventTracking.rawValue as CFString))
             defer { CFRunLoopObserverInvalidate(sleeps) }
-            table.mouseDown(with: press)
+            (view ?? table).mouseDown(with: press)
             // AppKit lets go at the next move of a table that has left its window.
             try check(next == steps.count || table.window == nil, "The list stopped following the mouse after \(next) of \(steps.count) steps.")
         }

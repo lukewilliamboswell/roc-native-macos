@@ -32,7 +32,7 @@ package enum ServicePolicy {
         208: .grant(.notifications, denied: .answer([253])), 209: .grant(.notifications, denied: .answer([253])),
         210: .grant(.notifications, denied: .answer([253])), 211: .grant(.notifications, denied: .answer([253])),
         216: .grant(.print, denied: .answer([253])),
-        204: .free, 224: .free, 231: .free, 232: .free, 233: .free,
+        202: .grant(.files, denied: .answer([253])), 204: .free, 224: .free, 231: .free, 232: .free, 233: .free,
         340: .grant(.audio, denied: .stop), 341: .grant(.audio, denied: .stop),
         342: .grant(.audio, denied: .stop), 343: .grant(.audio, denied: .stop),
     ]
@@ -59,6 +59,7 @@ package enum ServicePolicy {
         case 8: "worker job"
         case 13: "file digests"
         case 14: "file URL"
+        case 202: "file for a drop"
         case 19: "copy of text"
         case 59: "choice of files"
         case 60: "choice of a folder"

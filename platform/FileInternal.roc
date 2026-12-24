@@ -439,6 +439,60 @@ FileInternal := [].{
 		}
 	}
 
+	## A place that waits for a file somebody dragged out of the app.
+	DropPlace :: { place : EngineHost.HostHandle }.{
+		is_eq : DropPlace, DropPlace -> Bool
+		is_eq = |a, b| a.place.is_eq(b.place)
+
+		to_inspect : DropPlace -> Str
+		to_inspect = |_| "DropPlace"
+	}
+
+	FinishDropError : [DropOver, Unreadable, AccessDenied, DiskFull, Unavailable, NotGranted, Refused]
+
+	## For the platform's `Files.finish_drop`.
+	finish_drop : DropPlace, Try(File, [NoFile]) -> Engine.Ask({}, FinishDropError)
+	finish_drop = |{ place }, made| {
+		(payload, handles) = match made {
+			Ok(file) => (range_payload([1], file, 0), [place, file.blob])
+			Err(NoFile) => ([0], [place])
+		}
+		EngineHost.service_ask(
+			{
+				kind: 202,
+				payload,
+				handles,
+				policy: { dispose: Cancel, supersede: Cancel, keep_current: Allow, delivery: OneShot, exclusive: 0 },
+				local_refusal: None,
+			},
+			drop_outcome,
+		)
+	}
+
+	## The name of a dragged file, as a file can have it. It can come from what a
+	## person typed, so a character that no name can have becomes a hyphen.
+	drag_name : Str -> Str
+	drag_name = |name| {
+		clean = Str.from_utf8(name.to_utf8().map(|b| if (b == '/' or b == ':' or b == 0) '-' else b)) ?? ""
+		if (is_file_name(clean)) clean else "Untitled"
+	}
+
+	## Hear that a receiver took the drag and waits for its file. `lift` is the
+	## number of the gesture with which a list's drag began.
+	on_drag_out : Engine.HandlerOf(ctx, { place : DropPlace, lift : U64 }) -> Engine.Attr(ctx)
+	on_drag_out = |handler| EngineHost.on_handles(
+		{
+			event: "drag-out",
+			kind: FileInternal.event_kind,
+			policy: { prevent: False, stop: False },
+			decode: |bytes, handles| match (handles, get_u64({ bytes, offset: 0 })) {
+				([place], Ok({ value, rest })) if rest.offset == bytes.len() and HandleWire.kind(place) == drop_kind => Ok({ place: { place }, lift: value })
+				_ => Err("a dragged file needs one place and the number of its drag")
+			},
+		},
+		handler,
+	)
+
 	## The stored file the host put behind a job's fresh handle.
 	stored_in_job : JobEffects, Box(U64), { name : Str, mime : Str, size : U64 } -> File
 	stored_in_job = |effects, handle, { name, mime, size }|
@@ -777,6 +831,29 @@ save_outcome = |outcome| match outcome {
 	Answered({ tag: 253, payload: [], handles: [] }) => Err(NotGranted)
 	_ => bad_answer("wrong outcome for a save")
 }
+
+## The handle kind of a `DropPlace`.
+drop_kind : U8
+drop_kind = 91
+
+drop_outcome : EngineHost.ServiceOutcome -> Try({}, FileInternal.FinishDropError)
+drop_outcome = |outcome| match outcome {
+	Refused => Err(Refused)
+	Answered({ tag: 29, payload: [], handles: [] }) => Ok({})
+	Answered({ tag: 30, payload: [], handles: [] }) => Err(DropOver)
+	Answered({ tag: 13, payload: [code], handles: [] }) => match code {
+		1 => Err(Unreadable)
+		3 | 7 => Err(Unavailable)
+		5 => Err(DiskFull)
+		9 => Err(AccessDenied)
+		_ => bad_answer("unknown reason for a dragged file")
+	}
+	Answered({ tag: 253, payload: [], handles: [] }) => Err(NotGranted)
+	_ => bad_answer("wrong outcome for a dragged file")
+}
+
+expect FileInternal.drag_name("Ada/Bob: 1.vcf") == "Ada-Bob- 1.vcf"
+expect FileInternal.drag_name("..") == "Untitled"
 
 ## `multiple:u8 filters:str`, as a file button's attributes.
 pick_payload : FileInternal.PickFilesProps -> List(U8)

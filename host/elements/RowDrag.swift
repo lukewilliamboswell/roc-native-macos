@@ -24,7 +24,29 @@ extension ListBox {
         table.setDraggingSourceOperationMask([], forLocal: false)
     }
 
-    func canLift(_ row: Int) -> Bool { movedTable != nil && acceptsSelection && canSelect(row) }
+    /// A list whose rows can be dragged out as one file doesn't move them.
+    func givesFile(_ name: String?) {
+        if name != nil, host?.grants.contains(.files) != true { fatal("drag_out of Ui.paged_list needs Grants.files in the app's grants") }
+        fileName = name
+        table.setDraggingSourceOperationMask([], forLocal: true)
+        table.setDraggingSourceOperationMask(name == nil ? [] : .copy, forLocal: false)
+    }
+
+    func canLift(_ row: Int) -> Bool { (movedTable != nil || fileName != nil) && acceptsSelection && canSelect(row) }
+
+    /// The file of the drag that begins next.
+    private func promise(_ name: String) -> NSFilePromiseProvider {
+        let drag = drags + 1
+        return FilePromise.provider(name) { [weak self] place in
+            guard let self, let host else { return place.close() }
+            host.askForFile(place, from: self) { [weak self] in
+                guard let self, let owner = selectionOwner else { return nil }
+                // The app hears of another drag, or that the row had gone, by a number that
+                // no gesture has.
+                return (owner, liftedDrag == drag ? UInt64(liftedGesture) : 0)
+            }
+        }
+    }
 
     func takesRows(of source: ListBox) -> Bool {
         guard let movedTable, acceptsSelection, let owner = selectionOwner, host?.window(of: owner)?.hasAttachedSheet == false else { return false }
@@ -50,11 +72,21 @@ extension ListBox {
         // AppKit still counts the row where it was pressed, if rows came or went since.
         let place = pressedPlace ?? ListPlace(row, in: rowModel)
         guard let index = place.index(in: rowModel), canLift(index) else { return nil }
+        if let fileName {
+            // One drag is one file, however many rows AppKit asks about.
+            guard liftedRow == nil else { return nil }
+            liftedRow = place
+            return promise(fileName)
+        }
         liftedRow = place
         return LiftedRow()
     }
 
     func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, willBeginAt point: NSPoint, forRowIndexes rows: IndexSet) {
+        dragBegan()
+    }
+
+    func dragBegan() {
         guard let row = liftedRow else { return }
         liftedRow = nil
         pressBecameDrag()

@@ -112,6 +112,7 @@ and native wrappers.
 | `ui-menu-button` | An `NSPopUpButton` with a fixed title and a pull-down menu.
 | `ui-menu-bar, ui-menu, ui-menu-item, ui-menu-separator` | Viewless nodes for xref:architecture-views.adoc#menu-mirror[the native menu mirror]
 | `ui-drop-zone` | `Surface` draws a dashed outline and registers for dragged file URLs
+| `ui-drag-source` | `DragSourceView`, which starts an `NSDraggingSession` with an `NSFilePromiseProvider` once the pointer has moved 4 points
 | `ui-hover` | Occupies its child's view and uses one window-level `NSTrackingArea` in `Hover.swift`
 | `ui-popover, ui-popover-anchor` | The first child's view anchors an `NSPopover` holding the second child
 | `ui-tooltip` | Occupies its child's view and sets its tooltip and accessibility help
@@ -756,6 +757,9 @@ a text that stands for what decides which rows are shown. A change after the fir
 
 `moves` (list)::
 `N`, set by a `Ui.ordered_list` with `on_move`: the number of its table. The rows can be dragged, within the list and to one with the same number. AppKit: `registerForDraggedTypes(_:)` with a private type.
+
+`drag-out` (list, `ui-drag-source`)::
+`NAME`, set by `drag_out` of a `Ui.paged_list` and by `Ui.drag_source`: what is dragged leaves the app as a file with this name. AppKit: `NSFilePromiseProvider`. See xref:architecture-services.adoc#files[Files].
 
 `gesture-answer` (list)::
 `NUMBER` or `NUMBER ROW`, set by the engine after each gesture: the gesture's number and the row that it went to. AppKit: the list scrolls to the row if the number is that of its last gesture.

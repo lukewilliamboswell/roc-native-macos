@@ -325,6 +325,7 @@ Spec := [].{
 		ChooseFolder({ path : Str, times : [Count(U64), EachSize, Odd] }),
 		FailSaveFile([DiskFull, AccessDenied, DiskUnavailable]),
 		ExpectSavedText(Str, Str),
+		ExpectNoSavedFile(Str),
 		PrintToPdf([Letter, A4]),
 		CancelPrint,
 		FailPrint,
@@ -344,6 +345,7 @@ Spec := [].{
 		ScrollTo(Loc),
 		DragDivider(Loc, I64),
 		DragRow(Loc, [Before(Loc), Last, LastOf(Loc)]),
+		DragOut(Loc, [Taken, Canceled]),
 		Phase(Str),
 		Stats,
 		Window,
@@ -1299,11 +1301,11 @@ Spec := [].{
 
 	## The kinds of handle `expect-handles` may name.
 	handle_kinds : List(Str)
-	handle_kinds = ["file", "folder", "connection", "process", "database", "rows", "listing", "kept"]
+	handle_kinds = ["file", "folder", "connection", "process", "database", "rows", "listing", "kept", "place"]
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "context-menu", "menu-button", "menu-item", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "cancel-files", "folder", "drop", "open-url", "open-files", "answer-notifications", "notifications", "click-notification", "expect-notification", "expect-waiting-notification", "expect-no-notification", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "drag-row", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "reopen", "expect-window", "merge-windows", "move-tab-to-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-aligned", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "print-to-pdf", "cancel-print", "fail-print", "expect-printed", "expect-page", "clipboard-busy", "copy-files", "expect-clipboard", "expect-clipboard-types", "fail-open", "expect-opened", "expect-shown-in-finder", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "require-slices", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "context-menu", "menu-button", "menu-item", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "cancel-files", "folder", "drop", "open-url", "open-files", "answer-notifications", "notifications", "click-notification", "expect-notification", "expect-waiting-notification", "expect-no-notification", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "drag-row", "drag-out", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "reopen", "expect-window", "merge-windows", "move-tab-to-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-aligned", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "expect-no-saved-file", "print-to-pdf", "cancel-print", "fail-print", "expect-printed", "expect-page", "clipboard-busy", "copy-files", "expect-clipboard", "expect-clipboard-types", "fail-open", "expect-opened", "expect-shown-in-finder", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "require-slices", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -2289,6 +2291,8 @@ step_form = |form, number, source_bytes| {
 		("fail-save-file", [Sym("unavailable", _)]) => FailSaveFile(DiskUnavailable)
 		("fail-save-file", _) => return usage("(fail-save-file disk-full), (fail-save-file access-denied) or (fail-save-file unavailable)")
 		("expect-saved-text", [Text(name, _), Text(text, _)]) => ExpectSavedText(name, text)
+		("expect-no-saved-file", [Text(name, _)]) => ExpectNoSavedFile(name)
+		("expect-no-saved-file", _) => return usage("(expect-no-saved-file \"name\")")
 		("expect-saved-text", _) => return usage("(expect-saved-text \"name\" \"text\")")
 		("print-to-pdf", []) => PrintToPdf(Letter)
 		("print-to-pdf", [Sym(":paper", _), Sym("letter", _)]) => PrintToPdf(Letter)
@@ -2343,6 +2347,9 @@ step_form = |form, number, source_bytes| {
 		("drag-row", [l, Sym("last", _)]) => DragRow(loc(l)?, Last)
 		("drag-row", [l, List([Sym("last", _), list], _)]) => DragRow(loc(l)?, LastOf(loc(list)?))
 		("drag-row", _) => return usage("(drag-row ROW (before ROW)), (drag-row ROW last) or (drag-row ROW (last LIST))")
+		("drag-out", [l]) => DragOut(loc(l)?, Taken)
+		("drag-out", [l, Sym(":cancel", _)]) => DragOut(loc(l)?, Canceled)
+		("drag-out", _) => return usage("(drag-out LOCATOR) or (drag-out LOCATOR :cancel)")
 		("phase", [Text(s, _)]) => Phase(s)
 		("phase", _) => return usage("(phase \"name\")")
 		("stats", []) => Stats
@@ -3595,7 +3602,7 @@ lowered = |op|
 				DiskUnavailable => "unavailable"
 			},
 		]
-		ExpectSavedText(name, _) => ["observe-saved", name]
+		ExpectSavedText(name, _) | ExpectNoSavedFile(name) => ["observe-saved", name]
 		PrintToPdf(Letter) => ["print-to-pdf", "letter"]
 		PrintToPdf(A4) => ["print-to-pdf", "a4"]
 		CancelPrint => ["cancel-print"]
@@ -3622,6 +3629,8 @@ lowered = |op|
 				LastOf(list) => ["last"].concat(loc_fields(list))
 			},
 		)
+		DragOut(l, Taken) => ["drag-out"].concat(loc_fields(l))
+		DragOut(l, Canceled) => ["drag-out"].concat(loc_fields(l)).append("cancel")
 		Phase(s) => ["phase", s]
 		Stats => ["stats"]
 		Window => ["window"]
@@ -3841,7 +3850,7 @@ clipboard_types = ["text", "html", "png", "files"]
 observes : Spec.Op -> Bool
 observes = |op|
 	match op {
-		Screenshot(_) | ExpectExit | ExpectWindow(_, _) | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectTokenList(_, _, _) | ExpectTextRange(_, _, _) | ExpectChecked(_, _) | ExpectSelected(_, _) | ExpectExpanded(_, _) | ExpectSort(_) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectAligned(_) | ExpectWorkers(_) | ExpectHandles(_) | ExpectStoredFile(_, _) | ExpectNoStoredFile(_) | ExpectSavedText(_, _) | ExpectPrinted(_, _) | ExpectPage(_, _) | ExpectClipboard(_) | ExpectClipboardTypes(_) | ExpectNotification(_) | ExpectNoNotification(_) | ExpectOpened(_) | ExpectShownInFinder(_) => Bool.True
+		Screenshot(_) | ExpectExit | ExpectWindow(_, _) | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectTokenList(_, _, _) | ExpectTextRange(_, _, _) | ExpectChecked(_, _) | ExpectSelected(_, _) | ExpectExpanded(_, _) | ExpectSort(_) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectAligned(_) | ExpectWorkers(_) | ExpectHandles(_) | ExpectStoredFile(_, _) | ExpectNoStoredFile(_) | ExpectSavedText(_, _) | ExpectNoSavedFile(_) | ExpectPrinted(_, _) | ExpectPage(_, _) | ExpectClipboard(_) | ExpectClipboardTypes(_) | ExpectNotification(_) | ExpectNoNotification(_) | ExpectOpened(_) | ExpectShownInFinder(_) => Bool.True
 		Picker(_, { set, .. }) => !set
 		ExpectMediaSubscriptions(_, _) | ExpectPendingEffects(_) | ExpectWaitingEffects(_) | ExpectInterval(_, _) | ExpectRequest(_, _) | ExpectEffectState(_, _) => Bool.True
 		ExpectWork(_) | ExpectGrowth(_) | ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_) | ExpectAllocatedBytesAtMost(_) | ExpectNoNewLiveAllocations => Bool.True
@@ -4067,6 +4076,7 @@ expectation = |op, seen, mark| {
 			_ => Err("the host could not read the file stored as ${Str.inspect(key)}")
 		}
 		ExpectNoStoredFile(key) => if (lines == ["missing"]) Ok({}) else Err("expected nothing stored as ${Str.inspect(key)}, and a file is")
+		ExpectNoSavedFile(name) => if (lines == ["missing"]) Ok({}) else Err("expected no file saved as ${Str.inspect(name)}, and there is one")
 		ExpectSavedText(name, want) => match lines {
 			["missing"] => Err("expected a file saved as ${Str.inspect(name)}, and there is none")
 			[line] => {
@@ -4860,6 +4870,19 @@ expect {
 		["0", "10001", "\"2\""].all(|count| wire("(drop \"a\" :times ${count})").is_err())
 }
 
+## Whoever takes a drag gets a file or none.
+expect {
+	source = "(test \"x\" (steps (drag-out (list-row 1)) (drag-out (text \"a\") :cancel) (expect-no-saved-file \"a.txt\")))"
+	run = |line| Spec.read_run("@3 obs\n|${line}\n@done\n")
+	match Spec.parse(source) {
+		Ok(spec) =>
+			Spec.lower(spec) == "roc-spec 1\n0\ttime\t0\n1\tdrag-out\t1\tlist-row#\t1\n2\tdrag-out\t1\ttext\ta\tcancel\n3\tobserve-saved\ta.txt\n"
+				and Spec.judge(spec, run("missing"), Judged).problems.is_empty()
+				and !Spec.judge(spec, run("text a"), Judged).problems.is_empty()
+		Err(_) => Bool.False
+	}
+}
+
 ## A spec changes a copy of a fixture, named by the fixture's path.
 expect {
 	source = "(test \"x\" (steps (save-file-at \"a.txt\") (expect-saved-text \"a.txt\" \"one\ttwo\") (cancel-save-file) (fail-save-file access-denied) (cancel-files) (folder \"tests/fixtures/release\")))"
@@ -4986,7 +5009,7 @@ expect {
 	source = |step| "(test \"x\" (steps ${step}))"
 	message = |step| Spec.parse(source(step)).map_ok(|_| "").map_err(|problem| problem.message)
 	Spec.parse(source("(expect-handles :file 2)")).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\thandles\n")
-		and message("(expect-handles :tcp 2)") == Err("unknown kind of handle :tcp; they are :file, :folder, :connection, :process, :database, :rows, :listing, :kept")
+		and message("(expect-handles :tcp 2)") == Err("unknown kind of handle :tcp; they are :file, :folder, :connection, :process, :database, :rows, :listing, :kept, :place")
 		and message("(expect-workers :files 2)").is_err()
 		and counts_match([{ field: "file", count: 2 }], ["file 2"], "the app's open handles to be") == Ok({})
 		and counts_match([{ field: "file", count: 2 }], ["file 3"], "the app's open handles to be") == Err("expected the app's open handles to be :file 2, saw :file 3")

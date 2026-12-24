@@ -145,6 +145,7 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.plain_key[`plain_key`] | `Str -> Engine.Chord` | a key with no modifiers, such as `"Escape"`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.file_button[`file_button`] | `Signal(ctx, Str), FileButtonProps(ctx) -> Elem(ctx)` | `NSButton` opening an `NSOpenPanel`, as in xref:files.adoc#work-with-files[Checksum]. For a menu command or a key, xref:files.adoc#open-files-from-a-command[use `Files.pick_files`]. Requires xref:services.adoc#grants[`Grants.files`]
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.drop_zone[`drop_zone`] | `DropZoneProps(ctx), Elem(ctx) -> Elem(ctx)` | a dashed drop target around one child, highlighted when files are over it. Requires xref:services.adoc#grants[`Grants.files`]. See xref:files.adoc#work-with-files[Work with files]
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.drag_source[`drag_source`] | `DragSourceProps(ctx), Elem(ctx) -> Elem(ctx)` | lets the user drag its child out of the app as a file. Requires xref:services.adoc#grants[`Grants.files`]. See xref:files.adoc#drag-files-out[Let the user drag a file out]
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.hover[`hover`] | `HoverProps(ctx), Elem(ctx) -> Elem(ctx)` | none: its child's own view, which hears the pointer enter and leave
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.popover[`popover`] | `PopoverProps(ctx), Elem(ctx) -> Elem(ctx)` | shows a native popover beside the anchor
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.tooltip[`tooltip`] | `Signal(ctx, Str), Elem(ctx) -> Elem(ctx)` | adds help to the child’s existing view
@@ -426,7 +427,7 @@ the table gives a different default. Sizes are in points.
 | `TableRowProps(ctx)` | `kind : Signal(ctx, RowKind) ?? Engine.const(Item), spacing : U32 ?? 8, padding : Insets ?? Zero, align : VerticalAlign ?? Center`
 | `PageSource(ctx, q, item)` | `page : Signal(ctx, ListPage(q, item))`, `key : item -> Str`, which no two rows of a page share, and `on_window : HandlerOf(ctx, Engine.Window)` (all required), `selection : [Unselectable, SelectOne(PageSelecting(ctx, q, item)), SelectMany(PageSelecting(ctx, q, item))] ?? Unselectable`
 | `ListPage(q, item)` | `{ question : q, version : U64, total : U64, start : U64, rows : List(item) }`, one answer about a long list
-| `PageSelecting(ctx, q, item)`, for `paged_list` | `chosen : Signal(ctx, RowSet(q))`, `line : item -> RowSet.Line` and `on_gesture : HandlerOf(ctx, RowSet.Gesture(q))` (all required), `menu : (Signal(Engine.In(ctx, PageMenu), RowSet.Rows) -> List(Elem(Engine.In(ctx, PageMenu))))`, without items by default
+| `PageSelecting(ctx, q, item)`, for `paged_list` | `chosen : Signal(ctx, RowSet(q))`, `line : item -> RowSet.Line` and `on_gesture : HandlerOf(ctx, RowSet.Gesture(q))` (all required), `menu : (Signal(Engine.In(ctx, PageMenu), RowSet.Rows) -> List(Elem(Engine.In(ctx, PageMenu))))`, without items by default, and `drag_out : [Fixed, DragOut({ name, on_drop })] ?? Fixed`, which lets the user xref:files.adoc#drag-files-out[drag the rows out of the app]
 | `SectionHeaders` | `[Auto, Floating, Scrolling]`
 | `RowKind` | `[Item, SectionHeader]`
 | `RowSelection` | `[Selected, Unselected]`
@@ -1047,6 +1048,7 @@ the props' defaults, so it fails to type-check where the props are expected.
 | `file_button` (`on_files`) | `change` | the chosen files, as `Engine.Received`
 | `drop_zone` (`on_drop`) | `drop` | the dropped files, as `Engine.Received`
 | `paste_files` (`on_files`) | `paste` | the pasted files, as `Engine.Received`
+| `drag_source` (`on_drop`), `paged_list` (`drag_out`) | `drag-out` | somebody has taken what the user dragged out of the app, and waits for the file. The payload is the place, as `Files.DropPlace`. In a list the handler also gets the rows that were dragged
 | `popover` (`on_dismiss`) | `dismiss` | Escape or a click outside requests dismissal with `{}`; the app decides whether to close
 | `hover` (`on_hover`) | `hover` | `True` when the pointer enters its child, `False` when it leaves it or the window, or when a grid recycles its tile or its popover closes
 |===
@@ -2026,6 +2028,10 @@ it goes on in any case, and the `findings` report names the gesture that took so
 that list don't hold back the input again.
 
 See xref:lists.adoc#keep-rows-in-a-worker[Keep the rows in a worker] for an app that does this.
+
+With `drag_out` the user can drag the selected rows out of the app as one file. Dragging then selects no rows.
+See xref:files.adoc#drag-files-out[Let the user drag a file out].
+The rows of a `table_list` or an `ordered_list` can't be dragged out.
 
 ==== Every list
 

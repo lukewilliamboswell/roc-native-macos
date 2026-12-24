@@ -689,6 +689,7 @@ Repo := [].{
 		{ name: "Ui.decode_window_startup_size", fixture: "windows", reason: "The windows fixture reads its requested opening size back from the native attribute grammar." },
 		{ name: "Ui.decode_window_state", fixture: "windows", reason: "The windows fixture opens in the presentation state named by a test." },
 		{ name: "Ui.decode_window_title", fixture: "windows", reason: "The windows fixture checks that a literal title remains distinct from AppTitle." },
+		{ name: "Ui.drag_source", fixture: "files", reason: "The files fixture drags a file that it holds out of the app, with every answer that an app can give." },
 		{ name: "Ui.encode_frame_name", fixture: "windows", reason: "The windows fixture checks the name used to restore its frame and rejects an embedded NUL." },
 		{ name: "Ui.encode_packaged_font", fixture: "windows", reason: "The windows fixture checks the native word for its bold italic font." },
 		{ name: "Ui.encode_toolbar_display", fixture: "menus", reason: "The menus fixture checks the display word for items showing only their icons." },

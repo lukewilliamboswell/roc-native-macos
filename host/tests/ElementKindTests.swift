@@ -351,7 +351,7 @@ enum ElementKindTests {
         case list = "ui-list", listQuestion = "ui-list-question", outline = "ui-outline", tiles = "ui-tiles"
         case divider = "ui-divider", spacer = "ui-spacer", text = "ui-text", statusText = "ui-status-text", editableText = "ui-editable-text"
         case image = "ui-image", assetImage = "ui-asset-image", surface = "ui-surface", button = "ui-button", checkbox = "ui-checkbox"
-        case link = "ui-link", fileButton = "ui-file-button", dropZone = "ui-drop-zone", toggle = "ui-switch", disclosure = "ui-disclosure"
+        case link = "ui-link", fileButton = "ui-file-button", dropZone = "ui-drop-zone", dragSource = "ui-drag-source", toggle = "ui-switch", disclosure = "ui-disclosure"
         case textField = "ui-text-field", secureField = "ui-secure-field", searchField = "ui-search-field", comboBox = "ui-combo-box"
         case textArea = "ui-text-area", tokenField = "ui-token-field", dropdown = "ui-dropdown", segmented = "ui-segmented"
         case radioGroup = "ui-radio-group", slider = "ui-slider", stepper = "ui-stepper", level = "ui-level"
@@ -382,7 +382,7 @@ enum ElementKindTests {
 
     private static func sizeChange(of kind: SizedKind) -> SizeChange {
         switch kind {
-        case .hstack, .vstack, .form, .row, .outlineRow, .tile, .labeled, .box, .groupBox, .overlay, .dropZone, .formGrid, .statusBar, .sheet: .child
+        case .hstack, .vstack, .form, .row, .outlineRow, .tile, .labeled, .box, .groupBox, .overlay, .dropZone, .dragSource, .formGrid, .statusBar, .sheet: .child
         case .wrap, .grid: .attribute("padding", "0 0 0 0", "0 30 0 30")
         case .split: .attribute("min-primary", "100", "400")
         case .scroll, .list, .outline, .tiles: .attribute("opening-height", "80", "120")
@@ -1077,6 +1077,11 @@ enum ElementKindTests {
             view.draggingExited(nil)
             guard case .dashed(.systemTeal, 2) = view.shownBorder, view.shownFill == .systemTeal else { return false }
             return view.host === host && view.child === child.view && view.radius == 15 && node.item?.padding == LayoutInsets(top: 1, leading: 2, bottom: 3, trailing: 4)
+        },
+        Fixture("drag-source", DragSourceView.self, paint: [("drag-out", "Out.txt")]) { host, node, view in
+            let child = text(host, "Drag this", in: node)
+            host.refresh(node)
+            return view.host === host && view.fileName == "Out.txt" && child.view?.superview === view
         },
         Fixture("switch", NSSwitch.self, layout: [("checked", "true")] + controlLayout, paint: controlLabel) { _, _, view in
             view.state == .on && view.accessibilityLabel() == "Control label" && !view.isEnabled

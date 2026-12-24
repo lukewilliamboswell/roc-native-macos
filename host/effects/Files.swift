@@ -494,14 +494,22 @@ extension Host {
         default: return
         }
         guard files.count > 0 else { return }  // nothing given: no dispatch
+        _ = sendHandles(type, at: target, in: owner) {
+            let (record, boxes) = files.mint(in: pageHandles)
+            trace("files \(type): \(boxes.count) minted, \(files.count - boxes.count) refused, \(pageHandles.liveCount(of: .file)) live")
+            return (record, boxes)
+        }
+    }
+
+    /// Send a record with handles as one turn, to the nearest listener at or above
+    /// `target`. It says whether there was one and `mint` gave something.
+    func sendHandles(_ type: String, at target: Node, in owner: WindowHost, _ mint: () -> ([UInt8], [UnsafeMutableRawPointer])?) -> Bool {
         var cursor: Node? = target
         while let node = cursor, window(of: node) === owner, node.listeners[type]?.kind != 2 { cursor = node.parent }
-        guard let listener = cursor, window(of: listener) === owner, let handler = listener.listeners[type]?.handler else { return }
+        guard let listener = cursor, window(of: listener) === owner, let handler = listener.listeners[type]?.handler else { return false }
         var route: Node? = listener
         while let r = route, r.id == nil { route = r.parent }
-        guard let id = route?.id else { return }
-        let (record, boxes) = files.mint(in: pageHandles)
-        trace("files \(type): \(boxes.count) minted, \(files.count - boxes.count) refused, \(pageHandles.liveCount(of: .file)) live")
+        guard let id = route?.id, let (record, boxes) = mint() else { return false }
         let previous = observeTick(owner)
         defer { endTick(previous) }
         noteEdit(type, at: listener, in: owner)
@@ -510,6 +518,7 @@ extension Host {
             engine.handles(node: id, handler: handler, record: event.payload, handles: boxes)
         }
         drain()
+        return true
     }
 
     /// Whether the engine still has the node, in this window. Its view does

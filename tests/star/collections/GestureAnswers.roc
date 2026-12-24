@@ -70,6 +70,25 @@ GestureAnswers := [].{
 				},
 			),
 			(
+				"a drag behind a click that waits has the rows of one that is decided at once",
+				{
+					# The page holds the pressed row, and not row 8.
+					dragged_with = |held| {
+						var $set = start
+						for (number, gesture, row) in [(1, Only(8), NoRow), (2, Toggle(2), Row(2)), (3, Lift(2), Row(2))] {
+							$set = $set.asked(RowSet.gesture({ asked: { number, order: 0, gesture }, row }, { question: {}, version: 7, total: 12, start: 0, lines: twelve.take_first(held) }))
+						}
+						$set
+					}
+					lines = |set| set.dragged(3).map_ok(|{ rows, .. }| rows.runs())
+					(waits, known) = (dragged_with(4), dragged_with(12))
+					lines(waits) == Err(Waiting)
+						and lines(known) == Ok([{ first: 2, count: 1 }, { first: 8, count: 1 }])
+						and lines(decided!(waits, twelve)) == lines(known)
+						and known.dragged(2).is_err()
+				},
+			),
+			(
 				"a double-click that waits still opens its row",
 				{
 					waits = asked(start, 1, Activate(At(8))).only(RowSet.Rows.of([2]))

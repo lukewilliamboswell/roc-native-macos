@@ -469,6 +469,10 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     /// of. The app keeps the rows of one that was given up, so it must not hear of a drop
     /// that isn't theirs.
     private(set) var drags = 0, liftedDrag = 0
+    /// The number of the gesture that `liftedDrag` was sent as.
+    private(set) var liftedGesture = 0
+    /// What a file of the dragged rows is called, if the user can drag them out.
+    var fileName: String?
     /// Whether AppKit said at the release which rows are highlighted.
     private var pressReported = false
     /// The row that starts with what the user types.
@@ -2085,7 +2089,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             isStep = steps != nil
             (arriving, shown) = (nil, .unanswered)
             let words = [String(gestures), order, verb] + [at.map(String.init), steps.map(String.init), number].compactMap { $0 }
-            if verb == "lift" { liftedDrag = drag }
+            if verb == "lift" { (liftedDrag, liftedGesture) = (drag, gestures) }
             host.dispatch("gesture", at: owner, text: words.joined(separator: " "))
             if isUndecided || (isShow && arriving.map(isMissing) == true) { waitForDecision() }
         }

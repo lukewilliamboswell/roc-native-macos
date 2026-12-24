@@ -48,6 +48,9 @@ package final class InFlight: Sendable {
         case cancelled
         /// It is not on the disk, for the reason that the app was answered with.
         case failed(UInt8)
+
+        /// The app has made no file for somebody who waits for one.
+        static let notMade = End.failed(0)
     }
 
     private struct State {
@@ -195,7 +198,9 @@ package final class InFlightClaim: Sendable {
         id = files.begin(item, job)
     }
 
-    package func end() { if owned.withLock({ $0 }) { files.end(id) } }
+    package func end() { end(.done) }
+
+    func end(_ end: InFlight.End) { if owned.withLock({ $0 }) { files.end(id, end) } }
 
     /// The item goes on as `item` under the same number, which the caller ends.
     func pass(on item: InFlight.Item, _ job: FileJob? = nil) -> UInt64 {

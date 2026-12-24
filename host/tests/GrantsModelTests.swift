@@ -102,7 +102,7 @@ enum GrantsModelTests {
             let free: Set<UInt16> = [2, 3, 4, 13, 14, 16, 17, 22, 61, 62, 63, 102, 103, 104, 105, 204, 224, 231, 232, 233]
             let audio: Set<UInt16> = [340, 341, 342, 343]
             let workers: Set<UInt16> = [8, 184, 185]
-            try check(Set(ServicePolicy.authorities.keys) == free.union(audio).union(workers).union([1, 19, 59, 60, 64, 65, 208, 209, 210, 211, 216, 228, 229, 230, 261]), "The service authority table disagrees with the manual.")
+            try check(Set(ServicePolicy.authorities.keys) == free.union(audio).union(workers).union([1, 19, 59, 60, 64, 65, 202, 208, 209, 210, 211, 216, 228, 229, 230, 261]), "The service authority table disagrees with the manual.")
             for kind in free {
                 try check(ServicePolicy.authorities[kind] == .free, "Free kind \(kind) unexpectedly needs authority.")
             }

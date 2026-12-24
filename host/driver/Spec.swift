@@ -1095,6 +1095,7 @@ extension Host {
                 return .failed("\(description) does not support \(line.verb)", nil)
             }
         case "drag-row": return dragRow(f)
+        case "drag-out": return dragOut(f)
         case "drag-divider":
             let (parts, rest) = Host.locator(f)
             let (node, result) = locateOne(parts, as: "split")
@@ -1463,7 +1464,7 @@ extension Host {
         "click", "context-menu", "menu-button", "toolbar-menu", "menu", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token",
         "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse",
         "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "drop", "files", "folder", "move", "sweep", "scroll",
-        "drag-divider", "drag-row", "increment", "decrement", "set-date", "set-time", "slide", "pick", "choose-at", "drop-at", "files-at", "scroll-at",
+        "drag-divider", "drag-row", "drag-out", "increment", "decrement", "set-date", "set-time", "slide", "pick", "choose-at", "drop-at", "files-at", "scroll-at",
         "close-window", "window-size",
     ]
 
@@ -2230,6 +2231,47 @@ extension Host {
         from.lift(lifted)
         into.drop(from: from, into: gap)
         return .next
+    }
+
+    /// A drag out of the app, by what AppKit asks the view and what a receiver then
+    /// asks of the promise. The file lands beside those that a save panel saves.
+    private func dragOut(_ fields: [String]) -> Performed {
+        let (parts, rest) = Host.locator(fields)
+        let promise: NSFilePromiseProvider?
+        if parts.last?.kind.hasPrefix("list-row") == true {
+            let (list, row, miss) = rowOfList(parts)
+            guard let list else { return miss }
+            if let failed = focusRows(list) { return failed }
+            promise = list.tableView(list.table, pasteboardWriterForRow: row) as? NSFilePromiseProvider
+            if promise != nil { list.dragBegan() }
+        } else {
+            let (node, miss) = locateOne(parts, as: "drag source")
+            guard let node else { return miss }
+            if let blocked = blockedInteraction(at: node) { return blocked }
+            var view = node.view
+            while let above = view, !(above is DragSourceView) { view = above.superview }
+            promise = (view as? DragSourceView)?.promise()
+        }
+        guard let promise, let source = promise.delegate else { return .failed("\(Host.describe(parts)) can't be dragged out of the app", nil) }
+        if rest == ["cancel"] { return .next }
+        guard let folder = specSteps?.scratch.saves() else { return .failed("drag-out could not make its folder", nil) }
+        let place = URL(fileURLWithPath: folder + "/" + source.filePromiseProvider(promise, fileNameForType: promise.fileType))
+        let queue = source.operationQueue?(for: promise) ?? .main
+        let asked = Receiver(promise: promise, source: source, place: place, waits: requests.claimWork())
+        queue.addOperation { asked.ask() }
+        return .next
+    }
+
+    /// macOS asks for the file away from the main thread.
+    private struct Receiver: @unchecked Sendable {
+        let promise: NSFilePromiseProvider, source: any NSFilePromiseProviderDelegate, place: URL
+        let waits: Pending.Request
+
+        func ask() {
+            source.filePromiseProvider(promise, writePromiseTo: place) { [waits] _ in
+                MainActorFIFO.shared.post { waits.finish() }
+            }
+        }
     }
 
     /// The lists at or under `scope`.

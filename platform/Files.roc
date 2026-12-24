@@ -197,6 +197,29 @@ Files := [].{
 	save_file : FileInternal.File, SaveFileProps -> Engine.Ask(SaveResult, SaveError)
 	save_file = FileInternal.save_file
 
+	## Where somebody dropped what the user dragged out of the app
+	## (`Ui.drag_source`, and `drag_out` of a `paged_list`). They wait for a file
+	## there. Give it with `finish_drop`, once. When the app lets go of the place
+	## without that, they hear that there is no file.
+	DropPlace : FileInternal.DropPlace
+
+	## Why no file was written. `DropOver`: this place has had its file or its
+	## `NoFile` already. `Unreadable`: the file, or one that it came from, changed
+	## since the app received it. `AccessDenied`: the app may not write there.
+	## `Unavailable`: a file with that name is there already, or the disk refused.
+	## `NotGranted`: the app's grants do not list `Grants.files`.
+	FinishDropError : FileInternal.FinishDropError
+
+	## Write a copy of the file where the user dropped it, or say that there is
+	## none. The answer comes when the copy is on the disk. A file that is there
+	## already is never replaced. Tell the user when there is no file: the app
+	## that they dropped it on may not.
+	##
+	## Quitting waits from the drop until the copy is written. A job that makes
+	## the file for it needs `on_quit: Finish`.
+	finish_drop : DropPlace, Try(FileInternal.File, [NoFile]) -> Engine.Ask({}, FinishDropError)
+	finish_drop = FileInternal.finish_drop
+
 	## As `store`, in a worker job, and not in a preparation. The job waits
 	## until the copy is on the disk, and other jobs run meanwhile. The copy
 	## goes on if the job is stopped.

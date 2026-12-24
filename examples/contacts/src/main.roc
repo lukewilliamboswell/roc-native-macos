@@ -13,6 +13,7 @@ import pf.App
 import pf.Engine exposing [Elem, File, Signal, Table]
 import pf.Files
 import pf.Grants
+import pf.RowSet
 import pf.Ui
 import pf.Worker
 import Directory
@@ -31,7 +32,7 @@ expect Grants.check(grants) == Ok({})
 ## A form edits a draft. So the page stays quick however many people there are.
 main : Engine.Program(_)
 main = Engine.program_store({ storage_keys: ["book"] }, start, |_boot| view())
-	.with_workers([Shelf.ask.registration(), Shelf.import_cards.registration(), Shelf.export_file.registration()])
+	.with_workers([Shelf.ask.registration(), Shelf.import_cards.registration(), Shelf.export_file.registration(), Shelf.drop_file.registration()])
 
 ## The number of the book is 1 until a person starts a new one beside a
 ## damaged one.
@@ -117,6 +118,8 @@ content = ||
 							enabled: State.cells.desk.signal().map2(State.cells.panel_open.signal(), |desk, is_open| desk.is_numbered() and !desk.is_importing() and !is_open),
 						}),
 						Ui.menu_action({ title: "Export vCard…", on_run: Engine.handle(|_| request_export(VCardFile)) }),
+						# What a drag of the selected people gives, for the keyboard.
+						Ui.menu_action({ title: "Export Selected…", on_run: export_selected(), enabled: has_card() }),
 						Ui.menu_action({ title: "Export CSV…", on_run: Engine.handle(|_| request_export(CsvFile)) }),
 					],
 				},
@@ -251,9 +254,15 @@ effect_sites = || [
 		{ export: State.cells.desk.signal().map(|desk| desk.exporting()), book: State.cells.book.signal() }.Engine.Signal,
 		|{ export, book }| match export {
 			NoExport => []
-			Export({ kind, .. }) => [Shelf.export_file.ask({ name: Shelf.name_of(book), kind })]
+			Export({ file, .. }) => {
+				task = match file.goes_to {
+					Panel => Shelf.export_file
+					Drop(_) => Shelf.drop_file
+				}
+				[task.ask({ name: Shelf.name_of(book), export: file })]
+			}
 		},
-		Engine.react(|_, answer| exported(answer)),
+		Engine.react_by(State.cells.drops.signal(), |drops, { export, .. }, answer| exported(drops, export, answer)),
 	),
 ]
 
@@ -296,6 +305,7 @@ senders = || [
 			Engine.react_by(State.cells.left_out.signal(), |left_out, _, answer| saved(left_out, answer)),
 		),
 	),
+	State.cells.dropping.sent_by(Engine.on_post(|{ place, made, .. }| [Files.finish_drop(place, made)], Engine.react(dropped))),
 ]
 
 # end::contact-senders[]
@@ -402,17 +412,55 @@ import_problem = |error| match error {
 }
 
 ## Queue the chosen format and show that the export is in progress.
-request_export : Desk.Export -> List(Engine.Write(_))
-request_export = |kind| State.at_desk(|desk| desk.export(kind)).append(State.cells.notice.set("Preparing export…"))
+request_export : [VCardFile, CsvFile] -> List(Engine.Write(_))
+request_export = |kind| start_export({ kind, whom: Everyone, goes_to: Panel })
 
-## Hand a built file to the page's save queue or show the build failure.
-exported : Try({ file : File, left_out : U64 }, Worker.Error([CannotEncode, TooLarge, NotRead])) -> List(Engine.Write(_))
-exported = |answer| State.at_desk(|desk| desk.export_over()).concat(
-	match answer {
-		Ok({ file, left_out }) => [State.cells.saving.post(file), State.cells.left_out.set(left_out), State.cells.notice.set("")]
-		Err(_) => [State.cells.notice.set("The contacts could not be exported.")]
+start_export : Desk.Export(Shelf.Chosen) -> List(Engine.Write(_))
+start_export = |export| State.at_desk(|desk| desk.export(export)).append(State.cells.notice.set("Preparing export…"))
+
+export_selected : () -> Engine.HandlerOf(ctx, payload)
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+export_selected = || Engine.handle_by(
+	State.cells.desk.signal(),
+	|desk, _| match desk.chosen().rows() {
+		Ok(rows) => start_export({ kind: VCardFile, whom: Some({ chosen: RowSet.none().only(rows), question: desk.wanted().question }), goes_to: Panel })
+		Err(_) => [State.cells.notice.set("The last click is not decided, so nobody was exported. Select the contacts again.")]
 	},
 )
+
+## Hand a built file to the page's save queue or to the drop that waits for it, or
+## show the build failure. Finder says nothing when there is no file, so the app
+## does.
+exported : State.Drops, Desk.Exporting(Shelf.Chosen), Try(Shelf.Exported, Worker.Error(Shelf.ExportError)) -> List(Engine.Write(_))
+exported = |{ last, places }, export, answer| {
+	(made, left_out, said) = match answer {
+		Ok({ file, left_out: lost }) => (Ok(file), lost, "")
+		Err(Failed(NobodyLeft)) => (Err(NoFile), 0, "The selected contacts are no longer in the address book, so nothing was exported.")
+		Err(_) => (Err(NoFile), 0, "The contacts could not be exported.")
+	}
+	handed_over = match export {
+		Export({ file: { goes_to: Drop(number), .. }, .. }) => [
+			State.cells.drops.set({ last, places: places.drop_if(|waiting| waiting.number == number) }),
+		].concat(places.keep_if(|waiting| waiting.number == number).map(|{ place, .. }| State.cells.dropping.post({ place, made, left_out })))
+		_ => match made {
+			Ok(file) => [State.cells.saving.post(file), State.cells.left_out.set(left_out)]
+			Err(NoFile) => []
+		}
+	}
+	State.at_desk(|desk| desk.export_over()).concat(handed_over).append(State.cells.notice.set(said))
+}
+
+## Say whether the dropped file is there. A failed export has said so already.
+dropped : State.Dropped, Try({}, Files.FinishDropError) -> List(Engine.Write(_))
+dropped = |{ made, left_out, .. }, answer| match (made, answer) {
+	(Err(NoFile), _) => []
+	(_, Ok({})) if left_out == 1 => [State.cells.notice.set("Exported Contacts.vcf without 1 contact that could not be read.")]
+	(_, Ok({})) if left_out > 0 => [State.cells.notice.set("Exported Contacts.vcf without ${left_out.to_str()} contacts that could not be read.")]
+	(_, Ok({})) => [State.cells.notice.set("Exported Contacts.vcf.")]
+	(_, Err(DiskFull)) => [State.cells.notice.set("The disk is full, so the contacts were not exported. Free some space and try again.")]
+	(_, Err(AccessDenied)) => [State.cells.notice.set("Contacts may not write there, so nothing was exported. Drop them in another folder.")]
+	(_, Err(_)) => [State.cells.notice.set("The contacts could not be written there. Drop them in another folder.")]
+}
 
 ## Say whether the user's file was saved, and what to do if it was not.
 saved : U64, Try(Files.SaveResult, Files.SaveError) -> List(Engine.Write(_))

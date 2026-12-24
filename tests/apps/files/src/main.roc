@@ -14,9 +14,10 @@ grants = Grants.use([Grants.workers, Grants.files, Grants.clipboard, Grants.open
 ## stores `File` handles, and a job reads what Inspect shows of them.
 ## Inspect shows the SHA-256 digest, preview and file URL.
 ## Keep Open holds each file for a second longer than the one after it.
+## The first file can be dragged out, with each answer that an app can give.
 ## Save Copy… opens a save panel. Clear empties the list and selection.
 main : Engine.Program(_)
-main = Engine.program_store({}, |_boot| store.sending([keep_open, copying, opening, focus]), |_boot| view()).with_workers([look.registration(), build.registration(), begun.registration([in_parts.registration()])])
+main = Engine.program_store({}, |_boot| store.sending([keep_open, copying, opening, dropping, focus]), |_boot| view()).with_workers([look.registration(), build.registration(), begun.registration([in_parts.registration()])])
 
 ## The file whose details the app is showing.
 Selected : [Nothing, Picked(File)]
@@ -45,6 +46,9 @@ store = Engine.store(
 		openings: Engine.outbox_cell({}),
 		open_built: Engine.cell(0.U64),
 		handed_over: Engine.cell("Nothing opened"),
+		drop_answer: Engine.cell(Give),
+		drops: Engine.outbox_cell({}),
+		dropped: Engine.cell("Nothing dropped"),
 	}.Engine.Cells,
 )
 
@@ -68,6 +72,9 @@ cells : {
 	openings : Engine.OutboxCell(_, Opening),
 	open_built : Engine.Cell(_, U64),
 	handed_over : Engine.Cell(_, Str),
+	drop_answer : Engine.Cell(_, DropAnswer),
+	drops : Engine.OutboxCell(_, Drop),
+	dropped : Engine.Cell(_, Str),
 }
 cells = store.cells()
 
@@ -190,6 +197,79 @@ open_buttons = || {
 	)
 }
 
+## What the app does when somebody takes the first file.
+DropAnswer : [Give, Refuse, Forget, GiveTwice]
+
+Drop : { place : Files.DropPlace, made : Try(File, [NoFile]) }
+
+dropping : Engine.StoreSender(_)
+dropping = cells.drops.sent_by(
+	Engine.on_post(
+		|{ place, made }| [Files.finish_drop(place, made)],
+		Engine.react(
+			|_, answer| [
+				cells.dropped.update(
+					|before| "${before}, ${
+						match answer {
+							Ok({}) => "done"
+							Err(why) => Str.inspect(why)
+						}
+					}",
+				),
+			],
+		),
+	),
+)
+
+## The name says which answer comes, so each has a file of its own.
+drag_row : () -> Elem(Engine.StoreRoot(_))
+drag_row = || {
+	files = cells.files.signal()
+	answer = cells.drop_answer.signal()
+	Ui.hstack(
+		{},
+		[
+			Engine.when(
+				files.map(|held| !held.is_empty()),
+				|| Ui.drag_source(
+					{
+						name: files.map2(answer, |held, how| "${Str.inspect(how)}/${held.first().map_ok(|file| file.name()) ?? ""}"),
+						on_drop: Engine.handle_by(files.map2(answer, |held, how| { file: held.first().map_err(|_| NoFile), how }), dropped_on),
+					},
+					Ui.hstack(
+						{},
+						[
+							Ui.text("Drag the first file", {}),
+							Ui.button("Next answer", { on_press: Engine.does([cells.drop_answer.update(next_answer)]), size: Small }),
+						],
+					),
+				),
+				Ui.empty,
+			),
+			Ui.text(answer.map(|how| "Answer: ${Str.inspect(how)}"), theme.caption),
+			Ui.text(cells.dropped.signal(), theme.caption),
+		],
+	)
+}
+
+next_answer : DropAnswer -> DropAnswer
+next_answer = |answer| match answer {
+	Give => Refuse
+	Refuse => Forget
+	Forget => GiveTwice
+	GiveTwice => Give
+}
+
+dropped_on : { file : Try(File, [NoFile]), how : DropAnswer }, Files.DropPlace -> List(Engine.Write(_))
+dropped_on = |{ file, how }, place| [cells.dropped.set("Dropped")].concat(
+	match how {
+		Give => [cells.drops.post({ place, made: file })]
+		Refuse => [cells.drops.post({ place, made: Err(NoFile) })]
+		Forget => []
+		GiveTwice => [cells.drops.post({ place, made: file }), cells.drops.post({ place, made: file })]
+	},
+)
+
 build : Worker.Task({}, File, [Unwritable])
 build = Worker.task({
 	name: "roc-native-macos.fixture/files/build",
@@ -236,6 +316,7 @@ view = || {
 			Ui.text({ files, refused: cells.refused.signal() }.Signal.map(summary), theme.caption),
 			copy_buttons(),
 			open_buttons(),
+			drag_row(),
 			Engine.when(
 				files.map(|held| held.is_empty()),
 				|| Ui.empty(),

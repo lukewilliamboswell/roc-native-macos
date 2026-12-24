@@ -47,7 +47,7 @@ enum GrantIntegrationTests {
             plain.seal(HttpOriginTests.response([])) {}
             let first = ServiceTableTests.makeHost(plain.services)
             defer { first.retire() }
-            let free = ServicePolicy.authorities.compactMap { kind, policy in policy == .free || [19, 59, 60, 64, 65, 216, 228, 229, 230, 261].contains(kind) ? kind : nil }
+            let free = ServicePolicy.authorities.compactMap { kind, policy in policy == .free || [19, 59, 60, 64, 65, 202, 216, 228, 229, 230, 261].contains(kind) ? kind : nil }
             try check(first.serviceTable.keys.sorted() == free.sorted(), "The free app built an optional handler.")
             let app = Grants()
             let bytes = HttpOriginTests.response([.http])
@@ -231,6 +231,9 @@ enum GrantIntegrationTests {
         },
         Case("GrantIntegrationTests.dropZone", fatalMessage: "Ui.drop_zone needs Grants.files in the app's grants") {
             try showUngranted("ui-drop-zone")
+        },
+        Case("GrantIntegrationTests.dragSource", fatalMessage: "Ui.drag_source needs Grants.files in the app's grants") {
+            try showUngranted("ui-drag-source")
         },
         Case("GrantIntegrationTests.pasteFiles", fatalMessage: "Ui.paste_files needs Grants.files in the app's grants") {
             try showUngranted("ui-paste-files")

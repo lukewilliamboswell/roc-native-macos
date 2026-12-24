@@ -9,7 +9,7 @@
     (expect-work (file-open = 0) (file-read = 5) (file-read-bytes = 105) (main-wake = 4))
     (expect-dump (window :width _ :height _
                    (vstack :views 1
-                     (vstack :views 9
+                     (vstack :views 10
                        (hstack :views 5
                          (text "File inspector" :text-style title2 :weight semibold)
                          (spacer)
@@ -39,6 +39,10 @@
                          (button "Show in Finder")
                          (button "Open a built file")
                          (text "Nothing opened" :color secondary-label :text-style caption1))
+                       (hstack :views 3
+                         (drag-source)
+                         (text "Answer: Give" :color secondary-label :text-style caption1)
+                         (text "Nothing dropped" :color secondary-label :text-style caption1))
                        (box :border line:1:separator
                          (vstack :views 1
                            (hstack :views 6

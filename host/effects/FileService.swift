@@ -87,7 +87,7 @@ private enum ChosenFolder: Sendable {
 
 @MainActor
 package final class FileService: ServiceHandler {
-    package let kinds: [ServiceKind] = [.byItself(13), .byItself(14), .byPerson(59), .byPerson(60), .byItself(61), .byItself(62), .byItself(63), .byPerson(65), .byItself(204)]
+    package let kinds: [ServiceKind] = [.byItself(13), .byItself(14), .byPerson(59), .byPerson(60), .byItself(61), .byItself(62), .byItself(63), .byPerson(65), .byItself(202), .byItself(204)]
     nonisolated static let chunk = 64 << 10
     nonisolated static let unreadable: UInt8 = 1, tooLarge: UInt8 = 2, unavailable: UInt8 = 3
     let queue = DispatchQueue(label: "roc-native-macos.files", qos: .userInitiated, attributes: .concurrent)
@@ -99,6 +99,8 @@ package final class FileService: ServiceHandler {
     /// A read never waits for a hash.
     package var reads: FileJobs { Self.reading }
     let digests: FileJobs
+    /// The files that people dragged out of the app.
+    var dropping = FileService.drops
     /// Opens the files of each selection, one selection after another.
     var opening: FileJobs
 
@@ -109,6 +111,11 @@ package final class FileService: ServiceHandler {
     /// that has stopped gives its place to the next.
     nonisolated static let saving = FileJobs(
         on: DispatchQueue(label: "roc-native-macos.files.saving", qos: .userInitiated, attributes: .concurrent), places: 1)
+
+    /// Writes files where somebody dropped them, apart from saves, so that a large
+    /// drop holds up no save.
+    private nonisolated static let drops = FileJobs(
+        on: DispatchQueue(label: "roc-native-macos.files.dropping", qos: .userInitiated, attributes: .concurrent), places: 2)
 
     /// Where the user's answers come from, and where a save goes.
     var filePanels: any FilePanels = NativeFilePanels()
@@ -166,6 +173,7 @@ package final class FileService: ServiceHandler {
         if kind == 65 { return startSave(id: id, progressMS: progressMS, handles: handles, &r) }
         if kind == 59 || kind == 60 { return startPick(id: id, kind: kind, progressMS: progressMS, handles: handles, &r) }
         if kind >= 61, kind <= 63 { return startStored(id: id, kind: kind, progressMS: progressMS, handles: handles, &r) }
+        if kind == 202 { return finishDrop(id: id, progressMS: progressMS, handles: handles, &r) }
         if kind == 204 { return startAsset(id: id, progressMS: progressMS, handles: handles, &r) }
         if kind == 13 { return startDigests(id: id, progressMS: progressMS, handles: handles, &r) }
         guard handles.count == 1, progressMS == 0 else { fatal("a file request expects one handle and no progress") }
@@ -567,6 +575,50 @@ package final class FileService: ServiceHandler {
         }
         ask(Save(request: request, entry: entry, start: start, length: length, name: name, handle: handle,
                                 asked: context.takeQuitClaim()?.pass(on: .asked(name)) ?? inFlight.begin(.asked(name))))
+    }
+
+    /// Give the file that a drop waits for, or say that there is none. It is
+    /// written even if the page stops waiting for the answer.
+    private func finishDrop(id: UInt64, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
+        let isMade = r.u8() != 0
+        guard handles.count == (isMade ? 2 : 1), progressMS == 0 else { fatal("a dropped file expects its place, the file and no progress") }
+        guard let request = context.requests[id]?.request else { return }
+        guard let place = context.pageHandles.batchResource(handles[0]) as? DropPlace else { fatal("a request names place token \(handles[0]), which the host does not hold") }
+        let made = isMade ? (entry: context.resolve(handles[1]), start: r.u64(), length: r.u64()) : nil
+        let work = context.requests[id]?.work, job = FileJob(counting: work)
+        guard let taken = place.take(for: job) else { return replyLater(request, .bytes([30])) }
+        guard let made else {
+            taken.finish(.system(ENOENT))
+            inFlight.end(taken.saved, .notMade)
+            return replyLater(request, .bytes([29]))
+        }
+        let observation = context.observe(id)
+        observation?.step(.startWork)
+        let claim = context.requests.claimWork(), inFlight = inFlight
+        activeReads.updateValue(nil, forKey: id)
+        context.requests.holdPending(request)
+        dropping.add(job) { [weak self] job in
+            let timing = observation?.begin()
+            var failure: FileWriter.Failure?
+            do throws(FileWriter.Failure) {
+                guard let path = taken.file.path else { throw .system(ENOENT) }
+                try FileWriter.write(path, in: AT_FDCWD, mode: 0o644, made.entry, made.start, made.length, job)
+            } catch { failure = error }
+            taken.finish(failure)
+            let measured = timing?.finish(failure == nil ? .ok : .failed), status = failure?.saveStatus
+            MainActorFIFO.shared.post {
+                work?.count(.mainWake)
+                defer {
+                    work?.recordLate()
+                    claim.finish()
+                    // Quit hears of it after the page.
+                    inFlight.end(taken.saved, status.map { .failed($0) } ?? .done)
+                }
+                guard let self, self.context.requests.contains(request) else { return }
+                if let measured { observation?.accept(measured) }
+                self.complete(request, status.map { .failed($0) } ?? .bytes([29]))
+            }
+        }
     }
 
     private enum SaveOutcome: Sendable {

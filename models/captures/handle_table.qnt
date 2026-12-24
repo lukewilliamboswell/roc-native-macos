@@ -7,11 +7,11 @@ module handle_table_capture {
   // inputs.
   import handle_table_rules(
     CAPACITY = recorded_CAPACITY,
-    LIMITS = if (recorded_CAPACITY > 256) Map(1 -> recorded_CAPACITY, 24 -> 0, 83 -> 0, 84 -> 16, 87 -> 0, 88 -> recorded_CAPACITY, 89 -> 4096, 90 -> 0)
-             else Map(1 -> recorded_CAPACITY, 24 -> 256, 83 -> 16, 84 -> 4, 87 -> 16, 88 -> 0, 89 -> 256, 90 -> 16),
-    APP_LIMITS = Map(24 -> 256, 83 -> 256, 84 -> 16, 87 -> 1000000, 90 -> 1000000),
-    MOVES = Set(24, 83, 84, 87, 90),
-    STAYS = Set(24, 83, 87, 90)
+    LIMITS = if (recorded_CAPACITY > 256) Map(1 -> recorded_CAPACITY, 24 -> 0, 83 -> 0, 84 -> 16, 87 -> 0, 88 -> recorded_CAPACITY, 89 -> 4096, 90 -> 0, 91 -> 256)
+             else Map(1 -> recorded_CAPACITY, 24 -> 256, 83 -> 16, 84 -> 4, 87 -> 16, 88 -> 0, 89 -> 256, 90 -> 16, 91 -> 0),
+    APP_LIMITS = Map(24 -> 256, 83 -> 256, 84 -> 16, 87 -> 1000000, 90 -> 1000000, 91 -> 1000000),
+    MOVES = Set(24, 83, 84, 87, 90, 91),
+    STAYS = Set(24, 83, 87, 90, 91)
   ) as rules from "../handle_table"
 
   type Row = { name: str, args: List[int] }

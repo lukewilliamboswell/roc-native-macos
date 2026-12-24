@@ -64,6 +64,7 @@ struct QuitNotice: Equatable {
         let unsaved = failures.filter { !$0.isPrint }, unprinted = failures.filter(\.isPrint)
         let reason = switch unsaved.last?.reason {
         case nil: "macOS could not print \(unprinted.count == 1 ? "it" : "them")."
+        case 0: "The app made no file."
         case 1: "The file that it comes from has changed or can’t be read."
         case 5: "The disk is full."
         case 7: "Too many files are open."

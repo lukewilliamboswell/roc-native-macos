@@ -87,6 +87,7 @@ final class ElementRegistry {
         register(ContextMenuKind(host))
         register(DisclosureKind(host))
         register(DockTileKind(host))
+        register(DragSourceKind(host))
         register(DrawingSurfaceKind(host))
         register(DropdownKind(host))
         register(EditableTextKind(host))

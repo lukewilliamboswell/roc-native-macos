@@ -4,6 +4,7 @@ import logic.Contact
 import logic.Desk
 import pf.App
 import pf.Engine exposing [File, Signal, Table]
+import pf.Files
 import pf.RowSet
 import pf.Sqlite
 import pf.Ui
@@ -38,6 +39,13 @@ State := [Contacts].{
 	## it is no question for the person, because the app waits for the job.
 	Outcome : [Known, Unsure(Import), AskedAgain(Import)]
 
+	## The places where dragged people were dropped, until the export for each is
+	## there. An export knows its place by the number.
+	Drops : { last : U64, places : List({ number : U64, place : Files.DropPlace }) }
+
+	## What a place gets, and how many people could not be read for it.
+	Dropped : { place : Files.DropPlace, made : Try(File, [NoFile]), left_out : U64 }
+
 	is_unsure : Outcome -> Bool
 	is_unsure = |outcome| match outcome {
 		Unsure(_) => Bool.True
@@ -67,6 +75,8 @@ State := [Contacts].{
 			unsure: Engine.cell(Known),
 			saving: Engine.outbox_cell({}),
 			left_out: Engine.cell(0),
+			drops: Engine.cell({ last: 0, places: [] }),
+			dropping: Engine.outbox_cell({}),
 			leaving: Engine.cell(Dismissed),
 			quitting: Engine.outbox_cell({}),
 			notice: Engine.cell(""),
@@ -94,6 +104,8 @@ State := [Contacts].{
 		unsure : Engine.Cell(_, Outcome),
 		saving : Engine.OutboxCell(_, File),
 		left_out : Engine.Cell(_, U64),
+		drops : Engine.Cell(_, Drops),
+		dropping : Engine.OutboxCell(_, Dropped),
 		leaving : Engine.Cell(_, Ui.AlertPresentation),
 		quitting : Engine.OutboxCell(_, Engine.Command),
 		notice : Engine.Cell(_, Str),

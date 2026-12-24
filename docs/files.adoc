@@ -343,6 +343,47 @@ during a save, the app stays open until the file is written. After two seconds, 
 if the save fails, an alert asks whether to quit anyway. See
 xref:files.adoc#export-csv[Export a table as CSV] for the encoding step.
 
+[specs="examples/contacts/tests/specs/drag-out.scm, tests/apps/files/tests/specs/drag-out.scm"]
+[#drag-files-out]
+=== Let the user drag a file out
+
+Contacts lets the user drag the selected people to the desktop or into a message, and they arrive
+as one vCard. The app says beforehand that something can be dragged and what the file is called,
+and makes the file after the drop. List `Grants.files`, and in a `Ui.paged_list` give `drag_out`:
+
+[source,roc]
+----
+include::../examples/contacts/src/Directory.roc[tag=contact-drag,indent=0]
+----
+
+macOS asks for the name before the app can know which rows are dragged. So don't name rows in it, as
+"Ada Bell.vcf" would, and don't say how many there are. The ending says what kind of file it is.
+
+`dragged` has the rows that were selected when the drag began. A pressed row that isn't selected goes
+alone. Whatever the user selects afterwards changes nothing. Keep the place, and ask a job for the file:
+
+[source,roc]
+----
+include::../examples/contacts/src/Directory.roc[tag=contact-drop]
+----
+
+A search can hide some of these rows, and some can be deleted by the time that the job reads them. The job
+keeps those that `question` finds. If it finds none, let it fail, because an empty file looks like a good
+one. Give the task `on_quit: Finish`, so that a quit waits for the job as it waits for the copy.
+
+Then give the file to `Files.finish_drop`, or `Err(NoFile)` if there is none. If the app lets go of the place, whoever
+took the drop hears that there is no file. They may not tell the user, so say in the app why there is none.
+
+A file that the app already has can go at once. Put `Ui.drag_source` around the picture or text that stands
+for it, and give the file in its `on_drop`. Buttons, links and fields in it keep their presses,
+and a click on anything else in it goes to the row or tile around it.
+
+Only a pointer can drag. Give the app a command for the same file, such as *File* > *Export Selected…* in Contacts,
+for people who use the keyboard or VoiceOver.
+
+The Finder and Mail take such a file. A program that takes only files that are on the disk already, such as some
+terminals and web pages, doesn't. Neither does a drop zone of the app itself.
+
 [specs="tests/apps/assets/tests/specs/switch.scm"]
 [#assets]
 == Ship assets and an icon with an app
