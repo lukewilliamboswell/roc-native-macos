@@ -67,6 +67,9 @@ final class WindowPanes: NSSplitViewController {
     private var gap: CGFloat = 0
     /// Whether the person is resizing the window.
     private var isResizing = false
+    /// Whether the person holds a divider. A turn can lay the window out meanwhile, and
+    /// `choice` doesn't yet have what they do.
+    private var holdsDivider = false
     /// The names that the open windows remember their panes under.
     private static var names: Set<String> = []
     private var beforeMove: [CGFloat] = []
@@ -88,7 +91,7 @@ final class WindowPanes: NSSplitViewController {
         self.centerNode = centerNode
         super.init(nibName: nil, bundle: nil)
         let split = PanesSplitView()
-        split.beforeMove = { [weak self] in self.map { $0.beforeMove = $0.extents } }
+        split.beforeMove = { [weak self] in self.map { ($0.beforeMove, $0.holdsDivider) = ($0.extents, true) } }
         split.onMove = { [weak self] in self?.dividerMoved() }
         split.isVertical = true
         split.dividerStyle = .thin
@@ -256,16 +259,17 @@ final class WindowPanes: NSSplitViewController {
     }
 
     /// The window, its content or a pane has another width than before. During a drag of
-    /// the window's edge the width that the person asks for decides instead.
+    /// the window's edge the width that the person asks for decides instead, and during
+    /// a drag of a divider nothing does until the person lets go.
     func fit() {
-        guard placed, moves == 0, !isResizing else { return }
+        guard placed, moves == 0, !isResizing, !holdsDivider else { return }
         makeRoom(in: splitView.bounds.width)
         restoreWidths()
     }
 
     /// Give a side that was squeezed the width that the person chose, as far as it fits.
     func restoreWidths() {
-        guard placed, moves == 0 else { return }
+        guard placed, moves == 0, !holdsDivider else { return }
         view.layoutSubtreeIfNeeded()
         let shown = sides.indices.filter { !sides[$0].item.isCollapsed }
         var spare = splitView.bounds.width - shown.reduce(contentWidth) { $0 + least($1) }
@@ -390,6 +394,8 @@ final class WindowPanes: NSSplitViewController {
             if !item.isCollapsed { sides[index].choice.width = item.viewController.view.frame.width }
             save(index)
         }
+        holdsDivider = false
+        owner?.fitPanes()
     }
 
     private func save(_ index: Int) {

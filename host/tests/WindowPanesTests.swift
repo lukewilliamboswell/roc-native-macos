@@ -12,6 +12,8 @@ enum WindowPanesTests {
         Case("WindowPanesTests.narrowWindowKeepsWhatASidebarHolds") { try narrowWindowKeepsWhatASidebarHolds() },
         Case("WindowPanesTests.typingGoesOnWhileASidebarMoves") { try typingGoesOnWhileASidebarMoves() },
         Case("WindowPanesTests.dividerIsTheirs") { try dividerIsTheirs() },
+        Case("WindowPanesTests.turnLeavesAHeldDividerNarrower") { try turnLeavesAHeldDivider(closes: false) },
+        Case("WindowPanesTests.turnLeavesAHeldSidebarShut") { try turnLeavesAHeldDivider(closes: true) },
         Case("WindowPanesTests.savedWidthIsKept") { try savedWidth("shown 250.0", shows: true) },
         Case("WindowPanesTests.badSavedWidthLeavesAUsableWindow") { try savedWidth("shown 0.5", shows: true) },
         Case("WindowPanesTests.hiddenSidebarComesBackWithItsWidth") { try savedWidth("collapsed 250", shows: false) },
@@ -218,6 +220,64 @@ enum WindowPanesTests {
             try settle(panes)
             try check(panes.sideWidth == before + 40 && saved() == "shown \(chosen)",
                       "The sidebar came back with \(panes.sideWidth) points, and \(saved() ?? "nothing") is saved.")
+        }
+    }
+
+    /// Runs once while AppKit follows the mouse, when the divider has moved, and then lets go.
+    @MainActor
+    private final class Hold {
+        private let hasMoved: () -> Bool
+        private let turn: () throws -> Void
+        private let up: NSEvent
+        private var looks = 0
+        private(set) var turned = false
+        private(set) var problem: (any Error)?
+
+        init(up: NSEvent, hasMoved: @escaping () -> Bool, turn: @escaping () throws -> Void) {
+            (self.up, self.hasMoved, self.turn) = (up, hasMoved, turn)
+        }
+
+        private func look() {
+            looks += 1
+            guard !turned, hasMoved() || looks == 400 else { return }
+            turned = true
+            do {
+                try check(hasMoved(), "The divider did not follow the mouse.")
+                try turn()
+            } catch { problem = error }
+            NSApp.postEvent(up, atStart: false)
+        }
+
+        func follow(_ down: NSEvent, in window: NSWindow) throws {
+            let timer = Timer(timeInterval: 0.005, repeats: true) { _ in MainActor.assumeIsolated { self.look() } }
+            RunLoop.main.add(timer, forMode: .common)
+            window.sendEvent(down)
+            timer.invalidate()
+            if let problem { throw problem }
+        }
+    }
+
+    /// The app adds a button, and the window is laid out, while the person holds the divider.
+    private static func turnLeavesAHeldDivider(closes: Bool) throws {
+        try withPanes(remember: "held \(closes)", saved: "shown 250") { host, owner, panes in
+            let window = owner.window, pane = panes.splitViewItems[0]
+            @MainActor func now() -> String { pane.isCollapsed ? "shut" : "\(pane.viewController.view.frame.width)" }
+            let edge = panes.splitView.arrangedSubviews[0].frame.maxX, place = closes ? 10 : edge - 40
+            let chosen = closes ? "shut" : "210.0"
+            try check(now() == "250.0", "The sidebar starts as \(now()).")
+            let hold = Hold(up: try mouse(.leftMouseUp, place, in: window), hasMoved: { now() == chosen }) {
+                host.apply([0] + AlertTests.elem("ui-button", 900, in: 6))
+                owner.relayout = true
+                owner.measureIfNeeded()
+                try check(now() == chosen, "A turn made the sidebar \(now()) while the person held it at \(chosen).")
+            }
+            NSApp.postEvent(try mouse(.leftMouseDragged, place, in: window), atStart: false)
+            try hold.follow(try mouse(.leftMouseDown, edge, in: window), in: window)
+            owner.relayout = true
+            owner.measureIfNeeded()
+            let saved = LocalStorage.current.get((LocalStorage.panePrefixes["sidebar"] ?? "") + "held \(closes)")
+            try check(now() == chosen && saved == (closes ? "collapsed 250.0" : "shown 210.0"),
+                      "The person left the sidebar at \(chosen). It is \(now()), and \(saved ?? "nothing") is saved.")
         }
     }
 
