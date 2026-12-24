@@ -287,6 +287,21 @@ enum NotificationTests {
                 try check(try answer(host, ServiceTableTests.effect(2, kind: 208)) == Wire.serviceAnswer(tag: 240, [2], handleCount: 0, last: true), "The permission is another.")
             }
         },
+        // A change that macOS did in part has not done what the app asked.
+        Case("NotificationTests.theRecordingSaysThatAChangeFailed", process: .own) {
+            let (made, own) = quick()
+            let steps = try EffectSpanTests.recordedSteps(1...4) {
+                try withService(made) { host in
+                    _ = try answer(host, changes(1, [one("a", in: 60)]))
+                    _ = try answer(host, changes(2, [one("b", in: 60), one("", in: 60)]))
+                    own.decided = .denied
+                    _ = try answer(host, changes(3, [one("c", in: 60)]))
+                    _ = try answer(host, ServiceTableTests.effect(4, kind: 208))
+                }
+            }
+            try check(own.waits.map(\.tag) == ["a", "b"], "It holds \(own.waits).")
+            try check(steps == [0, 3, 3, 0].map { "effect 0, complete \($0), send 0" }, "The requests are recorded as \(steps).")
+        },
         Case("NotificationTests.oneDialogAnswersAll") {
             let slow = Slow(), made = notifications(slow, own: slow.own)
             slow.own.decided = .notAsked

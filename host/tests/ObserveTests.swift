@@ -267,12 +267,12 @@ enum ObserveTests {
                 }
                 let payload = Wire.serviceAnswer(tag: 18, [], handleCount: 0, last: true)
                 try ask(5, 3) {
-                    requests.answered($0, payload: payload, last: true)
+                    requests.answered($0, .last(.ok), bytes: payload.count)
                     requests.finish($0)
                 }
                 try ask(6, 2) { _ in requests.cancel(6, cancelHeld: { _ in false }, drop: { _ in }) }
                 try ask(7, 0) {
-                    requests.answered($0, payload: payload, last: true)
+                    requests.answered($0, .last(.ok), bytes: payload.count)
                     requests.finish($0)
                 }
                 // What outlives the request has a row of its own, once nobody
@@ -443,7 +443,7 @@ enum ObserveTests {
                 try check(ObserveTick.kind(event, handles: false) == kind, "Wrong turn kind for \(tag).")
             }
             let answer = QueuedEvent(node: node, handler: 0, payload: [254],
-                                     service: ServiceDelivery(request: ServiceRequest(id: 3), last: true, handles: [], timer: false))
+                                     service: ServiceDelivery(request: ServiceRequest(id: 3), .last(.ok), handles: [], timer: false))
             try check(ObserveTick.kind(answer, handles: false) == "effect-answer", "Misclassified service answer.")
             try check(ObserveTick.kind(answer, handles: true) == "handles", "Missed worker handles.")
         },

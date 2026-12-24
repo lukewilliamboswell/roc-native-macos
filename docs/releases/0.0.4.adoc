@@ -1199,6 +1199,6 @@ An app can remember a file that the user chose and open it again in a later laun
 xref:../files.adoc#open-a-file-again[Open a file again in the next launch]. Music, the starter app, keeps its queue with it.
 
 A recording says that a request failed when a copy, an open in another app, Quick Look or a print failed, when
-notifications were not allowed or the app has no bundle for them, when a dropped file came too late, or when a
-worker's input was not kept or its job was not sent. It said `ok` for all of these, so the count of failed requests
-in `effects.sql` was too low.
+notifications were not allowed or the app has no bundle for them, when macOS did only a part of a change of
+notifications, when a dropped file came too late, or when a worker's input was not kept or its job was not sent. It
+said `ok` for all of these, so the count of failed requests in `effects.sql` was too low.

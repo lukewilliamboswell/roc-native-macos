@@ -518,7 +518,7 @@ enum ListSelectionTests {
                     try MainLoop.wait { host.requests[50] != nil && host.pending.posted == 0 }
                     try check(run.box.rowModel.pendingRow == 2, "The click did not wait for the load that \(what) the first.")
                     guard comes else {
-                        host.answer(try require(host.requests[50]?.request, "No request."), tag: 0, [], last: true)
+                        host.answer(try require(host.requests[50]?.request, "No request."), tag: 0, [], .last(.ok))
                         try MainLoop.wait { run.box.rowModel.pendingRow == nil }
                         try check(run.host.primaryWindow.work.inputIgnored == 1, "The load that \(what) the first had no row, and the click went without a trace.")
                         return
@@ -564,13 +564,13 @@ enum ListSelectionTests {
                 try check(host.requests[20] != nil && run.box.rowModel.pendingRow == 2, "The click did not wait for its page.")
                 let (other, page) = (try open(10), try open(20))
                 host.answeringTogether {
-                    host.answer(other, tag: 0, [], last: true)
-                    host.answer(page, tag: 0, [], last: true)
+                    host.answer(other, tag: 0, [], .last(.ok))
+                    host.answer(page, tag: 0, [], .last(.ok))
                 }
                 try settle()
                 if ticks {
                     try check(run.box.rowModel.pendingRow == 2, "The timer that began with the page can still lead to a load.")
-                    host.answer(try open(30), tag: 5, [], last: true, timer: true)
+                    host.answer(try open(30), tag: 5, [], .last(.ok), timer: true)
                     try settle()
                 }
                 try check(run.box.rowModel.pendingRow == nil && host.primaryWindow.work.inputIgnored == 1,

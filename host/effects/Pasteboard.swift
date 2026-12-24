@@ -442,16 +442,22 @@ final class PasteboardService: ServiceHandler {
         }
     }
 
+    private static func answer(_ failure: Failure?) -> (tag: UInt16, body: [UInt8], outcome: ObserveOutcome) {
+        if let failure { (266, [failure.code], .failed) } else { (265, [], .ok) }
+    }
+
     /// The outcome is known in the turn that asked. Its answer comes before input that
     /// waits, so that an Undo behind a Cut takes back that Cut.
     private func answerNow(_ request: ServiceRequest, _ failure: Failure?, _ claim: InFlightClaim) {
         hold(claim, for: request)
-        context.answerNow(request, failure == nil ? 265 : 266, failure.map { [$0.code] } ?? [])
+        let answer = Self.answer(failure)
+        context.answerNow(request, answer.tag, answer.body, answer.outcome)
     }
 
     private func answer(_ request: ServiceRequest, _ failure: Failure?, _ claim: InFlightClaim) {
         hold(claim, for: request)
-        context.answer(request, tag: failure == nil ? 265 : 266, failure.map { [$0.code] } ?? [], last: true)
+        let answer = Self.answer(failure)
+        context.answer(request, tag: answer.tag, answer.body, .last(answer.outcome))
     }
 
     private func hold(_ claim: InFlightClaim, for request: ServiceRequest) {

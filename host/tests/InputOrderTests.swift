@@ -533,7 +533,7 @@ enum InputOrderTests {
                 for id in UInt64(1)...UInt64(count) {
                     host.requests.begin(id, kind: 3, handler: nil, allowsUpdates: false)
                     let request = try require(host.request(id), "The request is not in flight.")
-                    MainActorFIFO.shared.post { host.answer(request, tag: 0, [], last: true) }
+                    MainActorFIFO.shared.post { host.answer(request, tag: 0, [], .last(.ok)) }
                 }
                 var answersBeforeClick: Int?, failed: (any Error)?
                 let click = MainActorOrderTests.InputPort(ran: answered) {

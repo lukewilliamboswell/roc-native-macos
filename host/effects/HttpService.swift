@@ -144,7 +144,7 @@ final class HttpService: ServiceHandler {
         flight.cancel()
         context.woke(flight.request)
         context.trace("HTTP \(id) timed out")
-        reports.end(flight.request, flight.lastReport) { context.answer(flight.request, [7], last: true) }
+        reports.end(flight.request, flight.lastReport) { context.answer(flight.request, HttpFailure.timeout.payload, .last(.timeout)) }
         flight.stop()
     }
 
@@ -170,18 +170,18 @@ final class HttpService: ServiceHandler {
 
     private func answer(_ request: ServiceRequest, _ result: HttpResult) {
         switch result {
-        case .failed(let failure): context.answer(request, failure.payload, last: true)
+        case .failed(let failure): context.answer(request, failure.payload, .last(failure.outcome))
         case .answered(let head, let file):
             // An open group of answers keeps the handles that its handlers let go.
             // An answer in it can cancel this request.
             if !context.pageHandles.hasRoom(for: .file) { context.closeAnswers() }
             guard context.requests.contains(request) else { return }
             guard let handle = context.pageHandles.mint(file, as: .file) else {
-                return context.answer(request, HttpFailure.tooManyHandles.payload, last: true)
+                return context.answer(request, HttpFailure.tooManyHandles.payload, .last(.failed))
             }
             var body = head.bytes
             Wire.putU64(&body, file.size); Wire.putStr(&body, file.name); Wire.putStr(&body, file.mime)
-            context.answer(request, tag: 21, body, handles: [handle], last: true)
+            context.answer(request, tag: 21, body, handles: [handle], .last(.ok))
         }
     }
 
@@ -246,7 +246,7 @@ extension HttpService {
             }
             let total = UInt64(f[3])
             guard f[3] == "unknown" || total != nil else { return .failed("http-progress total is malformed", nil) }
-            host.answer(effect.id, tag: ProgressReport.tag, ProgressReport(direction, done: done, total: total).body, last: false)
+            host.answer(effect.id, tag: ProgressReport.tag, ProgressReport(direction, done: done, total: total).body, .update)
         default:
             return nil
         }

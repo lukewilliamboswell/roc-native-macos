@@ -124,11 +124,11 @@ enum EffectRecordsModelTests {
                 startedAsExpected = neverStarted && late != nil
                 if let result { accepted.accept(result) }
                 let payload = Wire.serviceAnswer(tag: 13, [], handleCount: 0, last: true)
-                accepted.answer(payload, last: true)
+                accepted.answered(.last(.failed), bytes: payload.count)
                 let answer = tick.beginTurn()
                 accepted.step(.send)
                 let event = QueuedEvent(node: Wire.effectNode, handler: 0, payload: payload,
-                                        service: ServiceDelivery(request: ServiceRequest(id: 2), last: true, handles: [], timer: false))
+                                        service: ServiceDelivery(request: ServiceRequest(id: 2), .last(.failed), handles: [], timer: false))
                 tick.finishTurn(answer, engineDone: recording.now(), event: event, handles: false, answers: 1, bytes: 0, layout: false)
                 delivered = true
             }

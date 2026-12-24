@@ -18,7 +18,7 @@ final class StorageService: ServiceHandler {
         context.observe(id)?.token.requestCapture?.record(.storageAnswerPosted)
         context.postAnswer(for: context.requests[id]?.work) { [context] in
             guard context.requests.contains(request) else { return }
-            context.answer(request, tag: value == nil ? 4 : 3, Array((value ?? "").utf8), last: true)
+            context.answer(request, tag: value == nil ? 4 : 3, Array((value ?? "").utf8), .last(.ok))
         }
     }
 

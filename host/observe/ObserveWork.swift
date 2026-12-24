@@ -1,10 +1,6 @@
 import HostCore
 
-/// Service results cross queues as integer tags. Only the owning main
-/// actor writes author-facing lifecycle events, once it accepts a result.
-package enum ObserveOutcome: Int64, Sendable {
-    case ok, cancelled, timeout, failed, lostCrash, lostMemory
-
+extension ObserveOutcome {
     var name: String {
         switch self {
         case .ok: "ok"
@@ -13,14 +9,6 @@ package enum ObserveOutcome: Int64, Sendable {
         case .failed: "failed"
         case .lostCrash: "lost-crash"
         case .lostMemory: "lost-memory"
-        }
-    }
-
-    package static func fault(_ code: UInt8) -> Self {
-        switch code {
-        case 3: .lostMemory
-        case 4, 5: .lostCrash
-        default: .failed
         }
     }
 }

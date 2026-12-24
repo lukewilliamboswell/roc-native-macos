@@ -43,7 +43,7 @@ enum OpenRequestsTests {
                 AlertTests.answer = { $0.handler == 9 ? [0] + ServiceTableTests.cancel(1) : [] }
                 queue.add(links("a"))
                 host.answeringTogether {
-                    host.answer(earlier, tag: 0, [], last: true)
+                    host.answer(earlier, tag: 0, [], .last(.ok))
                     service.sendNext()
                 }
                 try settle(host)

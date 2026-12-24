@@ -42,7 +42,7 @@ enum WorkTests {
             var reads: Int64 = 0
             let payload = Wire.serviceAnswer(tag: 18, [], handleCount: 0, last: true)
             let ends: [(name: String, end: @MainActor (ServiceRequest) -> Void)] = [
-                ("answered", { requests.answered($0, payload: payload, last: true); requests.finish($0) }),
+                ("answered", { requests.answered($0, .last(.ok), bytes: payload.count); requests.finish($0) }),
                 ("cancelled", { requests.cancel($0.id, cancelHeld: { _ in false }, drop: { _ in }) }),
                 ("torn down", { _ in requests.teardown() }),
             ]

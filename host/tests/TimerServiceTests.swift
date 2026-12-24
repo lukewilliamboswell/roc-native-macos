@@ -68,8 +68,8 @@ enum TimerServiceTests {
             let clock = ManualTimerClock()
             var answers: [ServiceRequest] = []
             let context = ServiceContext(requests: requests, pageHandles: HandleTable(), post: { MainActorFIFO.shared.post($0) },
-                                         deliver: { id, tag, _, _, last, timer in
-                precondition(tag == 5 && !last && timer)
+                                         deliver: { id, tag, _, _, end, timer in
+                precondition(tag == 5 && end == .update && timer)
                 answers.append(id)
             })
             let timers = TimerService(context, clock: clock)

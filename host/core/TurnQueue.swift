@@ -9,17 +9,42 @@ package struct ServiceRequest: Hashable, Sendable {
     package func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
 
+/// Service results cross queues as integer tags. Only the owning main
+/// actor writes author-facing lifecycle events, once it accepts a result.
+package enum ObserveOutcome: Int64, Sendable {
+    case ok, cancelled, timeout, failed, lostCrash, lostMemory
+
+    package static func fault(_ code: UInt8) -> Self {
+        switch code {
+        case 3: .lostMemory
+        case 4, 5: .lostCrash
+        default: .failed
+        }
+    }
+}
+
+/// Whether more answers follow. The service that gives the last one says how the
+/// request ended, because nothing else can tell it from the bytes.
+package enum AnswerEnd: Equatable, Sendable {
+    case update
+    case last(ObserveOutcome)
+
+    package var isLast: Bool { self != .update }
+}
+
 package struct ServiceDelivery: Equatable {
     package let request: ServiceRequest
-    package let last: Bool
+    package let end: AnswerEnd
     package let handles: [UnsafeMutableRawPointer]
     package let timer: Bool
     /// It shares its turn with no other answer, and `Requests.whenHeard` tells of it.
     package let alone: Bool
 
-    package init(request: ServiceRequest, last: Bool, handles: [UnsafeMutableRawPointer], timer: Bool, alone: Bool = false) {
+    package var last: Bool { end.isLast }
+
+    package init(request: ServiceRequest, _ end: AnswerEnd, handles: [UnsafeMutableRawPointer], timer: Bool, alone: Bool = false) {
         self.request = request
-        self.last = last
+        self.end = end
         self.handles = handles
         self.timer = timer
         self.alone = alone

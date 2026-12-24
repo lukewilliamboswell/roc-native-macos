@@ -96,7 +96,7 @@ final class MediaService: ServiceHandler {
         }
         if let first = answers.first { context.woke(first.0) }
         for (request, matches) in answers where context.requests.contains(request) {
-            context.answer(request, tag: 22, [matches ? 1 : 0], last: false)
+            context.answer(request, tag: 22, [matches ? 1 : 0], .update)
         }
     }
 
@@ -123,7 +123,7 @@ final class MediaService: ServiceHandler {
                 self.settingsDidChange()
                 let bytes = bootBytes(declarations, media: self.media.environment(declarations.mediaQueries),
                                       now: self.context.specTime(), mounting: false)
-                self.context.answer(request, tag: 31, bytes, last: true)
+                self.context.answer(request, tag: 31, bytes, .last(.ok))
             }
         }
     }

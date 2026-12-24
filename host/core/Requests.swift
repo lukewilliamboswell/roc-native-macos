@@ -7,7 +7,7 @@ package protocol RequestOwner: AnyObject {
 
 @MainActor
 package protocol RequestObservation: AnyObject, Sendable {
-    func answer(_ payload: [UInt8], last: Bool)
+    func answered(_ end: AnswerEnd, bytes: Int)
     func requestCancelled()
     func requestTornDown()
     /// What the request did, or what was still done for it after its end.
@@ -249,11 +249,11 @@ package final class Requests {
         flights[request.id]!.collectedLast = true
     }
 
-    package func answered(_ request: ServiceRequest, payload: [UInt8], last: Bool) {
+    package func answered(_ request: ServiceRequest, _ end: AnswerEnd, bytes: Int) {
         guard let flight = flights[request.id] else { return }
-        if last { flight.work?.end() } else { flight.work?.heard() }
-        flight.observation?.answer(payload, last: last)
-        probes.report { $0.requestAnswered(id: request.id, last: last, bytes: payload.count, at: $1) }
+        if end.isLast { flight.work?.end() } else { flight.work?.heard() }
+        flight.observation?.answered(end, bytes: bytes)
+        probes.report { $0.requestAnswered(id: request.id, last: end.isLast, bytes: bytes, at: $1) }
     }
 
     package func delivered(_ delivery: ServiceDelivery, payload: [UInt8]) {

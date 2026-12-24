@@ -32,7 +32,7 @@ enum TurnQueueModelTests {
     private static let answerB = answer(8)
     private static func answer(_ id: UInt64, payload: [UInt8] = [32]) -> QueuedEvent {
         QueuedEvent(node: Wire.effectNode, handler: 0, payload: payload,
-                    service: ServiceDelivery(request: ServiceRequest(id: id), last: true, handles: [], timer: false))
+                    service: ServiceDelivery(request: ServiceRequest(id: id), .last(.ok), handles: [], timer: false))
     }
     private static let ack = QueuedEvent(node: UInt32.max, handler: 0, payload: [254])
 

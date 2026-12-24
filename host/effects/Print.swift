@@ -336,7 +336,7 @@ final class PrintService: ServiceHandler {
         }, unavailable: { [weak self] in
             guard let self, waiting.removeValue(forKey: id) != nil else { return }
             inFlight.end(asked.claim)
-            context.answer(request, tag: 249, [1], last: true)
+            context.answer(request, tag: 249, [1], .last(.failed))
         }, answered: { [context, inFlight, reports] (prints: Void?, owner) in
             // From here on a quit waits for macOS and not for the person.
             asked.owner = owner
@@ -385,7 +385,7 @@ final class PrintService: ServiceHandler {
         waiting[request.id] = nil
         context.fileService()?.panels.cancel(request.id)
         inFlight.end(asked.claim, .failed(2))
-        context.answer(request, tag: 249, [2], last: true)
+        context.answer(request, tag: 249, [2], .last(.failed))
     }
 
     /// The name of the job and of a PDF: one line, and never empty.
@@ -407,9 +407,9 @@ final class PrintService: ServiceHandler {
             guard let self, context.requests.contains(request) else { return }
             reports.end(request, { asked.progress?.finish() }) {
                 switch end {
-                case .printed: context.answer(request, tag: 248, [1], last: true)
-                case .canceled: context.answer(request, tag: 248, [2], last: true)
-                case .failed: context.answer(request, tag: 249, [2], last: true)
+                case .printed: context.answer(request, tag: 248, [1], .last(.ok))
+                case .canceled: context.answer(request, tag: 248, [2], .last(.ok))
+                case .failed: context.answer(request, tag: 249, [2], .last(.failed))
                 }
             }
         }

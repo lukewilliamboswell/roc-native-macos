@@ -155,18 +155,18 @@ final class WorkService: ServiceHandler {
             guard let self, context.requests.contains(request) else { return }
             if let (fault, why) = refused {
                 context.say("roc worker fault [\(fault.name)] for a kept input: \(why)")
-                return context.answer(request, tag: 11, [fault.rawValue], last: true)
+                return context.answer(request, tag: 11, [fault.rawValue], .last(.fault(fault.rawValue)))
             }
             guard let files else { fatal("a request to keep an input names a file that the host does not hold") }
             // An open group of answers keeps the handles that its handlers let go.
             if pageHandles.liveCount(of: .kept) >= most { context.closeAnswers() }
             guard context.requests.contains(request) else { return }
-            guard pageHandles.liveCount(of: .kept) < most else { return context.answer(request, tag: 194, [0], last: true) }
+            guard pageHandles.liveCount(of: .kept) < most else { return context.answer(request, tag: 194, [0], .last(.failed)) }
             guard let box = pageHandles.mint(KeptPreparationInput(bytes: bytes, files: files), as: .kept) else {
-                return context.answer(request, tag: 194, [1], last: true)
+                return context.answer(request, tag: 194, [1], .last(.failed))
             }
             context.trace("kept \(bytes.count) bytes and \(files.count) files for preparations")
-            context.answer(request, tag: 193, [], handles: [box], last: true)
+            context.answer(request, tag: 193, [], handles: [box], .last(.ok))
         }
     }
 
@@ -247,13 +247,13 @@ final class WorkService: ServiceHandler {
     private func refuseUnsent(_ request: ServiceRequest, saves: Bool, why: UInt8) {
         guard saves else { fatal("contract: only a job that a quit waits for says that it was not sent") }
         failToSave(request)
-        context.answer(request, tag: 195, [why], last: true)
+        context.answer(request, tag: 195, [why], .last(.failed))
     }
 
     private func refuse(_ request: ServiceRequest, _ task: String, saves: Bool, _ fault: WorkFault, _ why: String) {
         if saves { failToSave(request) }
         context.say("roc worker fault [\(fault.name)] in task \"\(task)\": \(why)")
-        context.answer(request, tag: 11, [fault.rawValue], last: true)
+        context.answer(request, tag: 11, [fault.rawValue], .last(.fault(fault.rawValue)))
     }
 
     /// Deliver a job's output and snapshots. Any boxes minted before a
@@ -273,7 +273,7 @@ final class WorkService: ServiceHandler {
             let fault = WorkFault.resourceLimit.rawValue
             recordOutcome(.fault(fault))
             context.say("roc worker fault [resource_limit] in work \(request.id): the job answered with \(handles.count) handles and the page has no room for them")
-            return context.answer(request, tag: 11, [fault], last: true)
+            return context.answer(request, tag: 11, [fault], .last(.fault(fault)))
         }
         var body: [UInt8] = []
         Wire.putU32(&body, UInt32(boxes.count))
@@ -283,7 +283,7 @@ final class WorkService: ServiceHandler {
             Wire.putU64(&body, file.size); Wire.putStr(&body, file.name); Wire.putStr(&body, file.mime)
         }
         recordOutcome(.ok)
-        context.answer(request, tag: 10, body + output, handles: boxes, last: true)
+        context.answer(request, tag: 10, body + output, handles: boxes, .last(.ok))
     }
 
     func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed? {

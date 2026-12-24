@@ -62,7 +62,7 @@ enum ServiceTableTests {
         func start(id: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
             guard r.u8() == 1 else { return }
             let box = context.pageHandles.mint(resource.held, as: .file)!
-            context.answer(context.requests[id]!.request, tag: 600, [25], handles: [box], last: true)
+            context.answer(context.requests[id]!.request, tag: 600, [25], handles: [box], .last(.ok))
         }
     }
 
@@ -343,8 +343,8 @@ enum ServiceTableTests {
                 let current = try require(host.request(8), "The new request did not start.")
                 let box = try require(host.pageHandles.mint(resource.held, as: .file), "The released slot did not become available.")
                 let token = RocBoxU64.value(of: box)
-                host.answer(current, tag: 600, [99], handles: [box], last: true)
-                host.answer(current, tag: 600, [100], last: true)
+                host.answer(current, tag: 600, [99], handles: [box], .last(.ok))
+                host.answer(current, tag: 600, [100], .last(.ok))
                 let expected: [UInt8] = [32, 1, 88, 2, 1, 0, 0, 0, 1, 0, 0, 0, 99]
                 try check(received == [Frame(id: 8, bytes: expected, handles: [token])],
                           "The current frame did not reach the handles entry exactly once.")
@@ -363,7 +363,7 @@ enum ServiceTableTests {
                 let late = try require(host.pageHandles.mint(resource.held, as: .file), "Could not mint a late handle.")
                 host.teardownEffects()
                 try check(resource.releasedCount == 1 && host.turnQueue.queued.isEmpty, "Teardown kept a queued frame.")
-                host.answer(old, tag: 600, [], handles: [late], last: true)
+                host.answer(old, tag: 600, [], handles: [late], .last(.ok))
                 host.drain()
                 Closes.waitForFiles()
                 try check(received.isEmpty && resource.releasedCount == 2 && host.pageHandles.liveCount == 0,

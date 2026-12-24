@@ -15,7 +15,7 @@ enum HttpServiceTests {
         Set(try FileManager.default.contentsOfDirectory(atPath: RunFolder.current.path()))
     }
 
-    private static func service(_ answers: [String: ScriptedServer.Answer], deliver: @escaping (ServiceRequest, UInt16, [UInt8], [UnsafeMutableRawPointer], Bool, Bool) -> Void = { _, _, _, _, _, _ in })
+    private static func service(_ answers: [String: ScriptedServer.Answer], deliver: @escaping (ServiceRequest, UInt16, [UInt8], [UnsafeMutableRawPointer], AnswerEnd, Bool) -> Void = { _, _, _, _, _, _ in })
         throws -> (http: HttpService, requests: Requests, handles: HandleTable) {
         let requests = Requests(pending: Pending()), handles = HandleTable()
         let http = HttpService(ServiceContext(requests: requests, pageHandles: handles, grants: try HttpGrantTests.table(), deliver: deliver))
@@ -433,6 +433,24 @@ enum HttpServiceTests {
                     try check(answer == 253 || sender.answers[0].body.starts(with: [51, 1]), "The app did not get the 307.")
                 }
             }
+        },
+        // The system can end a silent transfer before the host does.
+        Case("HttpServiceTests.theRecordingSaysHowATransferFailed", process: .own) {
+            var services = ServiceRegistry.core
+            services.register(teardownOrder: 1, HttpService.init)
+            let steps = try EffectSpanTests.recordedSteps(1...2) {
+                try ServiceTableTests.recording(services, grants: GrantIntegrationTests.all) { host in
+                    let http = try require(host.serviceTable[1] as? HttpService, "Missing HTTP handler.")
+                    http.transport.configuration = ScriptedServer.configuration(["/silent": .init(end: .failure(URLError(.timedOut))),
+                                                                                 "/lost": .init(end: .failure(URLError(.networkConnectionLost)))])
+                    for (id, path) in [(UInt64(1), "silent"), (2, "lost")] {
+                        host.apply([0] + ServiceTableTests.effect(id, kind: 1, body: HttpGrantTests.requestBody("https://example.test/\(path)")), layout: false)
+                    }
+                    try MainLoop.wait { ServiceTableTests.received.count == 2 }
+                }
+            }
+            try check(steps == ["effect 0, resultPosted 2, resultDelivered 2, timedOut 2, send 0",
+                                "effect 0, resultPosted 3, resultDelivered 3, finishHttp 3, send 0"], "The transfers are recorded as \(steps).")
         },
         Case("HttpServiceTests.noTransferEndsBeforeItsTimeout") {
             let most = HttpTransport(grants: try HttpGrantTests.table()).configuration.timeoutIntervalForResource

@@ -36,8 +36,12 @@ final class WorkspaceService: ServiceHandler {
     private enum Outcome: Sendable {
         case opened, shown(missing: Int), failed(Failure)
 
-        var observed: ObserveOutcome {
-            if case .failed = self { .failed } else { .ok }
+        var answer: (tag: UInt16, body: [UInt8], outcome: ObserveOutcome) {
+            switch self {
+            case .opened: (260, [], .ok)
+            case .shown(let missing): (260, [UInt8(missing & 0xFF), UInt8(missing >> 8)], .ok)
+            case .failed(let why): (261, [why.rawValue], .failed)
+            }
         }
     }
 
@@ -66,7 +70,7 @@ final class WorkspaceService: ServiceHandler {
             guard text.utf8.count <= Self.maxURL else { fatal("contract: a request to open a URL was sent \(text.utf8.count) bytes") }
             // The scheme of what macOS gets decides, and not the text.
             guard let url = URL(string: text), let scheme = url.scheme, Self.isComplete(url, scheme) else { return answer(request, .failed(.invalidURL)) }
-            guard context.grants.admits(scheme: scheme) else { return context.answer(request, tag: 253, [], last: true) }
+            guard context.grants.admits(scheme: scheme) else { return context.answer(request, tag: 253, [], .last(.failed)) }
             run(request, claim) { _, done in opener.open(url) { done($0 ? .opened : .failed(.notOpened)) } }
         case 229:
             guard handles.count == 1 else { fatal("a file to open expects one handle") }
@@ -116,7 +120,7 @@ final class WorkspaceService: ServiceHandler {
             let begun = observation?.begin()
             body(job) { [weak self] outcome in
                 // The work ends when macOS has answered.
-                let timing = begun.map { EffectJob.end($0.token, outcome.observed) }
+                let timing = begun.map { EffectJob.end($0.token, outcome.answer.outcome) }
                 MainActorFIFO.shared.post {
                     work?.count(.mainWake)
                     defer {
@@ -134,10 +138,7 @@ final class WorkspaceService: ServiceHandler {
     }
 
     private func answer(_ request: ServiceRequest, _ outcome: Outcome) {
-        switch outcome {
-        case .opened: context.answer(request, tag: 260, [], last: true)
-        case .shown(let missing): context.answer(request, tag: 260, [UInt8(missing & 0xFF), UInt8(missing >> 8)], last: true)
-        case .failed(let why): context.answer(request, tag: 261, [why.rawValue], last: true)
-        }
+        let answer = outcome.answer
+        context.answer(request, tag: answer.tag, answer.body, .last(answer.outcome))
     }
 }

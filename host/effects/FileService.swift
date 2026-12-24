@@ -10,6 +10,14 @@ import Synchronization
 enum FileOutcome: Sendable {
     case bytes([UInt8])
     case failed(UInt8)
+
+    /// What the page hears of it.
+    var answer: (payload: [UInt8], outcome: ObserveOutcome) {
+        switch self {
+        case .bytes(let payload): (payload, .ok)
+        case .failed(let reason): ([13, reason], .failed)
+        }
+    }
 }
 
 /// A panel for files.
@@ -186,13 +194,13 @@ package final class FileService: ServiceHandler {
         switch kind {
         case 14:
             let start = r.u64(), len = r.u64()
-            if start != 0 || len != entry.size { return replyLater(request, .failed(Self.unavailable)) }
+            if start != 0 || len != entry.size { return replyLater(request, FileOutcome.failed(Self.unavailable).answer) }
             run(request, in: reads) { _ -> (FileOutcome, Bool) in
                 guard let path = entry.currentPath(), let url = NSURL(fileURLWithPath: path).absoluteString else {
                     return (.failed(Self.unavailable), false)
                 }
                 return (.bytes([19] + Array(url.utf8)), true)
-            } then: { $0.complete($1, $2) }
+            } then: { $0.complete($1, $2.answer) }
         default:
             fatal("effect kind \(Int(kind)) is not supported by this host")
         }
@@ -240,7 +248,7 @@ package final class FileService: ServiceHandler {
             if answer.last { service.activeReads.removeValue(forKey: asked.request.id) }
             // Before the answer, whose turn can end the request.
             if answer.more { post(asked, to: service) }
-            service.context.answer(asked.request, tag: 18, answer.body, last: answer.last)
+            service.context.answer(asked.request, tag: 18, answer.body, answer.last ? .last(.ok) : .update)
         }
     }
 
@@ -324,22 +332,22 @@ package final class FileService: ServiceHandler {
 
     private func answer(_ request: ServiceRequest, _ outcome: StoredFiles.Answer) {
         switch outcome {
-        case .done: context.answer(request, [40], last: true)
+        case .done: context.answer(request, [40], .last(.ok))
         case .failed(let failure):
             var answer = [13, failure.status]
             if case .noDisk(let name) = failure { Wire.putStr(&answer, name) }
-            context.answer(request, answer, last: true)
+            context.answer(request, answer, .last(.failed))
         case .file(let file):
             // An open group of answers keeps the handles that its handlers let go.
             // An answer in it can cancel this request.
             if !context.pageHandles.hasRoom(for: .file) { context.closeAnswers() }
             guard context.requests.contains(request) else { return }
             guard let box = context.pageHandles.mint(file, as: .file) else {
-                return context.answer(request, [13, StoredFiles.Failure.tooManyHandles.status], last: true)
+                return context.answer(request, [13, StoredFiles.Failure.tooManyHandles.status], .last(.failed))
             }
             var body: [UInt8] = []
             Wire.putU64(&body, file.size); Wire.putStr(&body, file.name); Wire.putStr(&body, file.mime)
-            context.answer(request, tag: 41, body, handles: [box], last: true)
+            context.answer(request, tag: 41, body, handles: [box], .last(.ok))
         }
     }
 
@@ -371,18 +379,15 @@ package final class FileService: ServiceHandler {
         }
     }
 
-    private func replyLater(_ request: ServiceRequest, _ outcome: FileOutcome) {
+    private func replyLater(_ request: ServiceRequest, _ answer: (payload: [UInt8], outcome: ObserveOutcome)) {
         activeReads.updateValue(nil, forKey: request.id)
-        context.postAnswer(for: context.requests[request.id]?.work) { [weak self] in self?.complete(request, outcome) }
+        context.postAnswer(for: context.requests[request.id]?.work) { [weak self] in self?.complete(request, answer) }
     }
 
-    private func complete(_ request: ServiceRequest, _ outcome: FileOutcome) {
+    private func complete(_ request: ServiceRequest, _ answer: (payload: [UInt8], outcome: ObserveOutcome)) {
         guard context.requests.contains(request) else { return }
         activeReads.removeValue(forKey: request.id)
-        switch outcome {
-        case .bytes(let payload): context.answer(request, payload, last: true)
-        case .failed(let reason): context.answer(request, [13, reason], last: true)
-        }
+        context.answer(request, answer.payload, .last(answer.outcome))
     }
 
     package func cancel(_ id: UInt64) -> Bool {
@@ -567,7 +572,7 @@ package final class FileService: ServiceHandler {
         guard context.requests.contains(request) else { return }
         activeReads.removeValue(forKey: request.id)
         let (record, handles) = opened.mint(in: context.pageHandles)
-        context.answer(request, tag: 75, record, handles: handles, last: true)
+        context.answer(request, tag: 75, record, handles: handles, .last(.ok))
     }
 
     private func answer(_ request: ServiceRequest, _ opened: ChosenFolder) {
@@ -580,19 +585,19 @@ package final class FileService: ServiceHandler {
             if let box = context.pageHandles.mint(folder, as: .folder) {
                 var body: [UInt8] = []
                 Wire.putStr(&body, folder.name)
-                return context.answer(request, tag: 76, body, handles: [box], last: true)
+                return context.answer(request, tag: 76, body, handles: [box], .last(.ok))
             }
             failure = StoredFiles.Failure.tooManyHandles.status
         case .problem(.tooManyHandles): failure = StoredFiles.Failure.tooManyHandles.status
         case .problem(.notPermitted): failure = 9
         case .problem: failure = Self.unavailable
         }
-        context.answer(request, [13, failure], last: true)
+        context.answer(request, [13, failure], .last(.failed))
     }
 
     private func finishPick(_ request: ServiceRequest, _ outcome: FileOutcome) {
         questions[request.id] = nil
-        complete(request, outcome)
+        complete(request, outcome.answer)
     }
 
     // MARK: Saves
@@ -607,7 +612,7 @@ package final class FileService: ServiceHandler {
             fatal("contract: a save was sent a name that is not a file name")
         }
         guard let handle = context.pageHandles.mint(SavedFilePlace(), as: .file) else {
-            return replyLater(request, .failed(StoredFiles.Failure.tooManyHandles.status))
+            return replyLater(request, FileOutcome.failed(StoredFiles.Failure.tooManyHandles.status).answer)
         }
         ask(Save(request: request, entry: entry, start: start, length: length, name: name, handle: handle,
                                 asked: context.takeQuitClaim()?.pass(on: .asked(name)) ?? inFlight.begin(.asked(name))))
@@ -622,11 +627,11 @@ package final class FileService: ServiceHandler {
         guard let place = context.pageHandles.batchResource(handles[0]) as? DropPlace else { fatal("a request names place token \(handles[0]), which the host does not hold") }
         let made = isMade ? (entry: context.resolve(handles[1]), start: r.u64(), length: r.u64()) : nil
         let work = context.requests[id]?.work, job = FileJob(counting: work)
-        guard let taken = place.take(for: job) else { return replyLater(request, .bytes([30])) }
+        guard let taken = place.take(for: job) else { return replyLater(request, ([30], .failed)) }
         guard let made else {
             taken.finish(.system(ENOENT))
             inFlight.end(taken.saved, .notMade)
-            return replyLater(request, .bytes([29]))
+            return replyLater(request, ([29], .ok))
         }
         let observation = context.observe(id)
         observation?.step(.startWork)
@@ -652,7 +657,7 @@ package final class FileService: ServiceHandler {
                 }
                 guard let self, self.context.requests.contains(request) else { return }
                 if let measured { observation?.accept(measured) }
-                self.complete(request, status.map { .failed($0) } ?? .bytes([29]))
+                self.complete(request, (status.map { FileOutcome.failed($0) } ?? .bytes([29])).answer)
             }
         }
     }
@@ -715,12 +720,12 @@ package final class FileService: ServiceHandler {
         }
         guard case .saved(let file) = outcome else {
             context.pageHandles.releaseUnsent(save.handle)
-            return context.answer(save.request, outcome.answer, last: true)
+            return context.answer(save.request, outcome.answer, .last(outcome.failure == nil ? .ok : .failed))
         }
         context.pageHandles.update(RocBoxU64.value(of: save.handle), with: file, as: .file)
         var body: [UInt8] = []
         Wire.putU64(&body, file.size); Wire.putStr(&body, file.name); Wire.putStr(&body, file.mime)
-        context.answer(save.request, tag: 41, body, handles: [save.handle], last: true)
+        context.answer(save.request, tag: 41, body, handles: [save.handle], .last(.ok))
     }
 
     /// Stop what only this window was waiting for: its panels, and the

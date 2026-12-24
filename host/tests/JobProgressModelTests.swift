@@ -36,8 +36,8 @@ enum JobProgressModelTests {
             if limited { rule.limit = 1 }
             requests.begin(1, kind: 8, handler: nil, allowsUpdates: true)
             request = requests[1]!.request
-            var context = ServiceContext(requests: requests, pageHandles: HandleTable(), deliver: { [weak self] _, tag, body, _, last, _ in
-                guard let self, tag == ProgressReport.tag, !last else { return }
+            var context = ServiceContext(requests: requests, pageHandles: HandleTable(), deliver: { [weak self] _, tag, body, _, end, _ in
+                guard let self, tag == ProgressReport.tag, end == .update else { return }
                 var bytes = Reader(body)
                 _ = bytes.u8()
                 page.append(Seen(n: Int(bytes.u64()), at: now, final: isLast))

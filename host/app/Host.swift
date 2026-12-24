@@ -308,16 +308,16 @@ package final class Host: NSObject {
             requests: requests, pageHandles: pageHandles, grants: self.grants, probes: probes,
             post: { [weak self] body in self?.post(body) },
             postAnswer: { [weak self] body in self?.postAnswer(body) },
-            deliver: { [weak self, pageHandles] ticket, tag, body, handles, last, timer in
+            deliver: { [weak self, pageHandles] ticket, tag, body, handles, end, timer in
                 if let self {
-                    self.answer(ticket, tag: tag, body, handles: handles, last: last, timer: timer)
+                    self.answer(ticket, tag: tag, body, handles: handles, end, timer: timer)
                 } else {
                     for handle in handles { pageHandles.releaseUnsent(handle) }
                 }
             },
             deliverAlone: { [weak self, pageHandles] subscriber, tag, body, handles in
                 if let self {
-                    self.answer(subscriber, tag: tag, body, handles: handles, last: false, alone: true)
+                    self.answer(subscriber, tag: tag, body, handles: handles, .update, alone: true)
                 } else {
                     for handle in handles { pageHandles.releaseUnsent(handle) }
                 }
@@ -345,7 +345,7 @@ package final class Host: NSObject {
             showWindow: { [weak self] in self?.showWindowForRequest() },
             givesQuitBack: { [weak self] in self?.givesQuitBack == true },
             takeQuitClaim: { [weak self] in self?.waiting.starting?.request.claim },
-            answerNow: { [weak self] request, tag, body in self?.answerNow(request, tag: tag, body) },
+            answerNow: { [weak self] request, tag, body, outcome in self?.answerNow(request, tag: tag, body, outcome) },
             takeCopyAsk: { [weak self] in self?.waiting.starting?.request.copy },
             clipboard: { [weak self] in self?.clipboard ?? .current },
             declarations: { [weak self] in self?.engine.bootDeclarations },

@@ -141,7 +141,7 @@ package final class ProgressReports {
         work?.count(.progressGiven)
         // The page knows of the marks that the job read before it.
         JobTimes.answered(item.newest.time)
-        context.answer(item.request, tag: ProgressReport.tag, item.newest.report.body, last: false)
+        context.answer(item.request, tag: ProgressReport.tag, item.newest.report.body, .update)
     }
 
     /// From now on a spec moves the clock, and takes and gives what is due.

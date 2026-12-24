@@ -81,10 +81,10 @@ enum AnswerGroupTests {
                 let one = try require(host.request(1), "No request."), two = try require(host.request(2), "No request.")
                 AlertTests.answer = { $0.handler == 1 ? [0] + ServiceTableTests.cancel(2) : [] }
                 host.answeringTogether {
-                    host.answer(one, tag: 0, [], last: true)
-                    host.answer(two, tag: 0, [], last: true)
+                    host.answer(one, tag: 0, [], .last(.ok))
+                    host.answer(two, tag: 0, [], .last(.ok))
                     // A request ends with its last answer, also before the group does.
-                    host.answer(two, tag: 0, [], last: true)
+                    host.answer(two, tag: 0, [], .last(.ok))
                 }
                 try check(first.seen == ["delivered", "finished"] && second.seen == ["cancelled"],
                           "The answers were recorded as \(first.seen) and \(second.seen).")
@@ -195,8 +195,8 @@ enum AnswerGroupTests {
                     MainActorFIFO.shared.post {
                         for request in requests {
                             host.answeringTogether(limit: .max) {
-                                host.answer(request, tag: ProgressReport.tag, ProgressReport(done: 1, total: nil).body, last: false)
-                                host.answer(request, tag: 0, [], last: true)
+                                host.answer(request, tag: ProgressReport.tag, ProgressReport(done: 1, total: nil).body, .update)
+                                host.answer(request, tag: 0, [], .last(.ok))
                             }
                         }
                     }
@@ -240,7 +240,7 @@ enum AnswerGroupTests {
 
     private final class Observation: RequestObservation {
         var seen: [String] = []
-        func answer(_ payload: [UInt8], last: Bool) {}
+        func answered(_ end: AnswerEnd, bytes: Int) {}
         func requestCancelled() { seen.append("cancelled") }
         func requestTornDown() { seen.append("torn down") }
         nonisolated func requestWorked(_ part: RequestWork.Part, _ work: WorkCounters) {}
@@ -272,7 +272,7 @@ enum AnswerGroupTests {
         try ids.map { id in
             host.requests.begin(id, kind: 3, handler: nil, allowsUpdates: false)
             let request = try require(host.request(id), "The request is not in flight.")
-            return { host.answer(request, tag: 0, [], last: true) }
+            return { host.answer(request, tag: 0, [], .last(.ok)) }
         }
     }
 }

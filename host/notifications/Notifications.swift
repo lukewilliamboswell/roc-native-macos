@@ -410,19 +410,19 @@ final class NotificationService: ServiceHandler {
         if let claim { notifications.holdQuit(claim) }
         guard notifications.isAvailable(context.say) else {
             context.requests.holdPending(request)
-            return context.postAnswer { [weak self] in self?.answer(request, 243, [1], claim) }
+            return context.postAnswer { [weak self] in self?.answer(request, 243, [1], .failed, claim) }
         }
         if kind == 209 {
             return notifications.ask { [weak self] permission in
-                self?.context.postAnswer { [weak self] in self?.answer(request, 240, [permission.rawValue], nil) }
+                self?.context.postAnswer { [weak self] in self?.answer(request, 240, [permission.rawValue], .ok, nil) }
             }
         }
         context.requests.holdPending(request)
         let notifications = notifications, work = context.requests.claimWork(), postAnswer = context.postAnswer
         notifications.inOrder { done in
-            Self.perform(kind, changes, notifications) { tag, body in
+            Self.perform(kind, changes, notifications) { tag, body, outcome in
                 // Without its page this doesn't run, and the claim ends with it.
-                postAnswer { [weak self] in self?.answer(request, tag, body, claim) }
+                postAnswer { [weak self] in self?.answer(request, tag, body, outcome, claim) }
                 work.finish()
                 done()
             }
@@ -430,14 +430,15 @@ final class NotificationService: ServiceHandler {
     }
 
     private static func perform(_ kind: UInt16, _ changes: [NotificationChange], _ notifications: Notifications,
-                                _ answer: @escaping @MainActor (UInt16, [UInt8]) -> Void) {
+                                _ answer: @escaping @MainActor (UInt16, [UInt8], ObserveOutcome) -> Void) {
         switch kind {
-        case 208: notifications.centre.permission { answer(240, [$0.rawValue]) }
+        case 208: notifications.centre.permission { answer(240, [$0.rawValue], .ok) }
         case 210:
             notifications.change(changes) {
                 switch $0 {
-                case .notAllowed(let permission): answer(243, [permission == .denied ? 3 : 2])
-                case .done(let missing): answer(241, bytes(missing) { Wire.putStr(&$0, $1.tag); $0.append($1.why.rawValue) })
+                case .notAllowed(let permission): answer(243, [permission == .denied ? 3 : 2], .failed)
+                case .done(let missing):
+                    answer(241, bytes(missing) { Wire.putStr(&$0, $1.tag); $0.append($1.why.rawValue) }, missing.isEmpty ? .ok : .failed)
                 }
             }
         default:
@@ -445,7 +446,7 @@ final class NotificationService: ServiceHandler {
                 var out: [UInt8] = []
                 put(&out, now)
                 let shown = held.shown.map { var one = $0; one.when = nil; return one }
-                answer(242, out + bytes(shown + held.waiting, put))
+                answer(242, out + bytes(shown + held.waiting, put), .ok)
             }
         }
     }
@@ -482,7 +483,7 @@ final class NotificationService: ServiceHandler {
         }
     }
 
-    private func answer(_ request: ServiceRequest, _ tag: UInt16, _ body: [UInt8], _ claim: InFlightClaim?) {
+    private func answer(_ request: ServiceRequest, _ tag: UInt16, _ body: [UInt8], _ outcome: ObserveOutcome, _ claim: InFlightClaim?) {
         guard context.requests.contains(request) else { claim?.end(); return }
         if let claim {
             if pageIsDone { claim.end() } else {
@@ -490,7 +491,7 @@ final class NotificationService: ServiceHandler {
                 context.requests.whenOver(request) { [weak self] in self?.answered.removeValue(forKey: request.id)?.end() }
             }
         }
-        context.answer(request, tag: tag, body, last: true)
+        context.answer(request, tag: tag, body, .last(outcome))
     }
 
     /// The app is certain to end, so no turn comes for an answer. A change that macOS

@@ -288,7 +288,7 @@ enum ProbeTests {
             recorder.reports.removeAll()
             recorder.clock.removeAll()
 
-            host.answer(42, tag: 600, [25], last: true)
+            host.answer(42, tag: 600, [25], .last(.ok))
             let frame = Wire.serviceAnswer(tag: 600, [25], handleCount: 0, last: true)
             let endTime = try require(recorder.clock.dropFirst(3).first, "Missing request completion.")
             try check(recorder.reports == [

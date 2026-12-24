@@ -45,6 +45,10 @@ package enum HttpFailure: Error, Equatable, Sendable {
         NSURLErrorSecureConnectionFailed: .handshakeFailed, NSURLErrorHTTPTooManyRedirects: .tooManyRedirects,
     ]
 
+    package var outcome: ObserveOutcome {
+        if case .timeout = self { .timeout } else { .failed }
+    }
+
     /// The answer's tag and body: tag 2 has the kind of failure and what it says, and
     /// two failures have a tag of their own (docs/wire-numbers.adoc).
     package var payload: [UInt8] {

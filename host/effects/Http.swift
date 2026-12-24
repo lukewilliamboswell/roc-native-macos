@@ -224,7 +224,10 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
 
     private func deliver(_ transfer: Transfer, _ task: URLSessionTask, _ result: HttpResult) {
         let id = transfer.id
-        let ended: ObserveOutcome = if case .answered = result { .ok } else { .failed }
+        let ended: ObserveOutcome = switch result {
+        case .answered: .ok
+        case .failed(let failure): failure.outcome
+        }
         let span = transfer.timing?.finish(ended)
         MainActorFIFO.shared.post { [work = transfer.work] in
             work?.count(.mainWake)

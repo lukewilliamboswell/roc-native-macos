@@ -142,7 +142,7 @@ package struct ServiceContext {
     /// As `post`, for work that only answers requests or starts jobs. Answers
     /// around it can share a turn with it.
     package var postAnswer: (@escaping @MainActor @Sendable () -> Void) -> Void = { _ in }
-    var deliver: (ServiceRequest, UInt16, [UInt8], [UnsafeMutableRawPointer], Bool, Bool) -> Void = { _, _, _, _, _, _ in }
+    var deliver: (ServiceRequest, UInt16, [UInt8], [UnsafeMutableRawPointer], AnswerEnd, Bool) -> Void = { _, _, _, _, _, _ in }
     /// Give an update of a subscription a turn of its own.
     var deliverAlone: (ServiceRequest, UInt16, [UInt8], [UnsafeMutableRawPointer]) -> Void = { _, _, _, _ in }
     /// Give answers from a timer of the run loop. They share a turn, which ends
@@ -169,7 +169,7 @@ package struct ServiceContext {
     /// caller goes on holding it.
     package var takeQuitClaim: () -> InFlightClaim? = { nil }
     /// The only answer of a request, in the turn that made it.
-    var answerNow: (_ request: ServiceRequest, _ tag: UInt16, _ body: [UInt8]) -> Void = { _, _, _ in }
+    var answerNow: (_ request: ServiceRequest, _ tag: UInt16, _ body: [UInt8], _ outcome: ObserveOutcome) -> Void = { _, _, _, _ in }
     /// The place of a copy that waited for a slot.
     var takeCopyAsk: () -> Clipboard.Ask? = { nil }
     var clipboard: () -> Clipboard = { .current }
@@ -177,13 +177,13 @@ package struct ServiceContext {
     package var specTime: () -> Int64? = { nil }
 
     package func answer(_ request: ServiceRequest, tag: UInt16, _ body: [UInt8],
-                handles: [UnsafeMutableRawPointer] = [], last: Bool, timer: Bool = false) {
-        deliver(request, tag, body, handles, last, timer)
+                handles: [UnsafeMutableRawPointer] = [], _ end: AnswerEnd, timer: Bool = false) {
+        deliver(request, tag, body, handles, end, timer)
     }
 
-    package func answer(_ request: ServiceRequest, _ payload: [UInt8], last: Bool) {
+    package func answer(_ request: ServiceRequest, _ payload: [UInt8], _ end: AnswerEnd) {
         guard let tag = payload.first else { fatal("a service answer has no tag") }
-        answer(request, tag: UInt16(tag), Array(payload.dropFirst()), last: last)
+        answer(request, tag: UInt16(tag), Array(payload.dropFirst()), end)
     }
 
     package func observe(_ id: UInt64) -> EffectObservation? {
@@ -467,7 +467,7 @@ extension Host {
             work?.count(.mainWake)
             guard let self, self.requests.contains(request) else { return }
             delivering()
-            self.answer(request, tag: UInt16(tag), Array(payload.dropFirst()), last: true)
+            self.answer(request, tag: UInt16(tag), Array(payload.dropFirst()), .last(.failed))
         }
     }
 
@@ -512,22 +512,22 @@ extension Host {
     }
 
     /// Tagged byte payloads used by the existing transfer and file encoders.
-    package func answer(_ id: UInt64, _ payload: [UInt8], last: Bool, timer: Bool = false) {
+    package func answer(_ id: UInt64, _ payload: [UInt8], _ end: AnswerEnd, timer: Bool = false) {
         guard let tag = payload.first else { fatal("a service answer has no tag") }
-        answer(id, tag: UInt16(tag), Array(payload.dropFirst()), last: last, timer: timer)
+        answer(id, tag: UInt16(tag), Array(payload.dropFirst()), end, timer: timer)
     }
 
-    package func answer(_ id: UInt64, tag: UInt16, _ body: [UInt8], last: Bool, timer: Bool = false) {
+    package func answer(_ id: UInt64, tag: UInt16, _ body: [UInt8], _ end: AnswerEnd, timer: Bool = false) {
         guard let request = request(id) else { return }
-        answer(request, tag: tag, body, last: last, timer: timer)
+        answer(request, tag: tag, body, end, timer: timer)
     }
 
     /// Queue the frame before entering Roc. A later CANCEL in the same
     /// batch can still drop it, including every handle Roc has never seen.
     func answer(_ request: ServiceRequest, tag: UInt16, _ body: [UInt8],
-                handles: [UnsafeMutableRawPointer] = [], last: Bool, timer: Bool = false, alone: Bool = false) {
-        let delivery = ServiceDelivery(request: request, last: last, handles: handles, timer: timer, alone: alone)
-        enqueueAnswer(delivery, payload: Wire.serviceAnswer(tag: tag, body, handleCount: handles.count, last: last))
+                handles: [UnsafeMutableRawPointer] = [], _ end: AnswerEnd, timer: Bool = false, alone: Bool = false) {
+        let delivery = ServiceDelivery(request: request, end, handles: handles, timer: timer, alone: alone)
+        enqueueAnswer(delivery, payload: Wire.serviceAnswer(tag: tag, body, handleCount: handles.count, last: end.isLast))
     }
 
     func enqueueAnswer(_ delivery: ServiceDelivery, payload: [UInt8]) {
@@ -535,7 +535,7 @@ extension Host {
             releaseUnsent(delivery.handles)
             return
         }
-        requests.answered(delivery.request, payload: payload, last: delivery.last)
+        requests.answered(delivery.request, delivery.end, bytes: payload.count)
         let event = QueuedEvent(node: EngineInstance.effectNode, handler: 0, payload: payload, service: delivery)
         turnQueue.enqueue(event)
         drainAnswers()
@@ -543,14 +543,14 @@ extension Host {
 
     /// As `answer`, but the page hears it right after this turn, before all that waits.
     /// An answer to what such an answer asked for lets input in first.
-    func answerNow(_ request: ServiceRequest, tag: UInt16, _ body: [UInt8]) {
+    func answerNow(_ request: ServiceRequest, tag: UInt16, _ body: [UInt8], _ outcome: ObserveOutcome) {
         guard !turnQueue.hearsGiven else {
-            return postAnswer { [weak self] in self?.answer(request, tag: tag, body, last: true) }
+            return postAnswer { [weak self] in self?.answer(request, tag: tag, body, .last(outcome)) }
         }
-        let delivery = ServiceDelivery(request: request, last: true, handles: [], timer: false)
+        let delivery = ServiceDelivery(request: request, .last(outcome), handles: [], timer: false)
         guard canTurn(), canDeliver(delivery) else { return }
         let payload = Wire.serviceAnswer(tag: tag, body, handleCount: 0, last: true)
-        requests.answered(request, payload: payload, last: true)
+        requests.answered(request, delivery.end, bytes: payload.count)
         turnQueue.answerNext(QueuedEvent(node: EngineInstance.effectNode, handler: 0, payload: payload, service: delivery))
     }
 

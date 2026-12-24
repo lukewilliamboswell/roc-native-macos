@@ -66,7 +66,7 @@ private extension Clock where Duration == Swift.Duration {
                 let timestamp = Int64(Date().timeIntervalSince1970 * 1000)
                 var body: [UInt8] = []
                 Wire.putI64(&body, timestamp)
-                context.answer(request, tag: 5, body, last: !repeats, timer: true)
+                context.answer(request, tag: 5, body, repeats ? .update : .last(.ok), timer: true)
                 guard repeats, context.requests.contains(request) else { return }
                 context.requests.stopTask(request)
                 // A stalled main actor cannot emit catch-up ticks.

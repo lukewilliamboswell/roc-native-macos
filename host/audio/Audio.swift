@@ -986,7 +986,7 @@ final class AudioService: ServiceHandler, TimingAudio {
                 // An earlier answer may have cancelled or replaced this feed.
                 guard !feed.cancelled, context.canTurn() else { break }
                 let bytes = feed.waiting.removeFirst()
-                context.answer(feed.request, tag: feed.kind, bytes, last: false)
+                context.answer(feed.request, tag: feed.kind, bytes, .update)
             }
         }
     }

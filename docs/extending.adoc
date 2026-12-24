@@ -107,8 +107,10 @@ input event when the user moves it.
   callback. Implement `cancel` for native work that needs a stop signal
   and `teardown` for resources that belong to the handler.
 . Check cancellation after suspension. Pass the original request ticket
-  to the answer callback. Send `last: false` for updates and `last: true`
-  for a terminal result. Pass newly minted handles with their answer.
+  to the answer callback. Send `.update` for updates and `.last` for a
+  terminal result, with its outcome: `.failed` when the request did not do
+  all that the app asked. Recordings show that outcome.
+  Pass newly minted handles with their answer.
   Give each failure a sentence that explains what went wrong.
 . Implement `holds` if a spec should answer the request itself, and
   `specStep` for any setup or step verbs that belong to the service.

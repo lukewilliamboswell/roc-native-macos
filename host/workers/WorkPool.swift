@@ -401,7 +401,7 @@ extension WorkService {
         job.work?.count(.updateGiven, by: frame.count)
         // The page knows of the frame's marks from here on.
         JobTimes.answered(frame.time)
-        context.answer(job.request, tag: 192, frame.payload, last: false)
+        context.answer(job.request, tag: 192, frame.payload, .update)
         work.pace.took()
     }
 
@@ -486,7 +486,7 @@ extension WorkService {
             }
             context.say("roc worker fault [\(fault.name)] in task \"\(job.task)\": \(message)")
             job.isUnsaved = true
-            context.answer(job.request, tag: 11, [fault.rawValue], last: true)
+            context.answer(job.request, tag: 11, [fault.rawValue], .last(.fault(fault.rawValue)))
         }
     }
 
@@ -668,7 +668,7 @@ extension WorkService {
                     reports.end(job.request, { job.system.progress.finish() }) {
                         job.isUnsaved = true
                         left(job, from, commands, "timed out", outcome: .timeout)
-                        context.answer(job.request, tag: 7, [], last: true)
+                        context.answer(job.request, tag: 7, [], .last(.timeout))
                     }
                 } else if let (from, commands) = work.schedule.overran(id) {
                     left(job, from, commands, "finishing job overran", outcome: .cancelled)

@@ -12,9 +12,9 @@ enum StorageServiceTests {
             var callbacks: [@MainActor @Sendable () -> Void] = []
             var delivered: [[UInt8]] = []
             let context = ServiceContext(requests: requests, pageHandles: HandleTable(), postAnswer: { callbacks.append($0) },
-                                         deliver: { request, _, bytes, _, last, _ in
+                                         deliver: { request, _, bytes, _, end, _ in
                 delivered.append(bytes)
-                if last { requests.finish(request) }
+                if end.isLast { requests.finish(request) }
             })
             let storage = StorageService(context)
             let key = "StorageServiceTests.request"

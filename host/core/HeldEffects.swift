@@ -90,24 +90,22 @@ package final class HeldEffects {
         package let id: UInt64
         let number: Int
         package let content: Content
-        package let last: Bool
         package let timer: Bool
 
         package enum Content {
-            case frame([UInt8])
-            /// For the HTTP service, which answers it as it answers a transfer.
+            case frame([UInt8], AnswerEnd)
+            /// For the HTTP service, which answers it as it answers a transfer, and says how it ended.
             case http(StagedHttp, HttpRequest)
         }
 
-        fileprivate init(_ effect: HeldEffect, tag: UInt16, body: [UInt8], last: Bool, timer: Bool) {
-            self.init(effect, .frame(Wire.serviceAnswer(tag: tag, body, handleCount: 0, last: last)), last: last, timer: timer)
+        fileprivate init(_ effect: HeldEffect, tag: UInt16, body: [UInt8], _ end: AnswerEnd, timer: Bool) {
+            self.init(effect, .frame(Wire.serviceAnswer(tag: tag, body, handleCount: 0, last: end.isLast), end), timer: timer)
         }
 
-        fileprivate init(_ effect: HeldEffect, _ content: Content, last: Bool, timer: Bool) {
+        fileprivate init(_ effect: HeldEffect, _ content: Content, timer: Bool) {
             id = effect.id
             number = effect.number
             self.content = content
-            self.last = last
             self.timer = timer
         }
     }
@@ -192,9 +190,9 @@ package final class HeldEffects {
         for effect in due where effect.state == .pending {
             effect.state = .answered
             if case .http = effect.kind {
-                deliver(Delivery(effect, tag: 7, body: [], last: true, timer: false))
+                deliver(Delivery(effect, tag: 7, body: [], .last(.timeout), timer: false))
             } else {
-                deliver(tick(effect, last: true))
+                deliver(tick(effect, .last(.ok)))
             }
         }
         return nil
@@ -207,7 +205,7 @@ package final class HeldEffects {
             return false
         }) else { return "no timer of \(ms) ms is pending" }
         effect.state = .answered
-        deliver(tick(effect, last: true))
+        deliver(tick(effect, .last(.ok)))
         return nil
     }
 
@@ -217,14 +215,14 @@ package final class HeldEffects {
             return false
         }
         guard ms > 0, !intervals.isEmpty else { return "no interval of \(ms) ms is live" }
-        for effect in intervals where effect.state == .pending { deliver(tick(effect, last: false)) }
+        for effect in intervals where effect.state == .pending { deliver(tick(effect, .update)) }
         return nil
     }
 
-    private func tick(_ effect: HeldEffect, last: Bool) -> Delivery {
+    private func tick(_ effect: HeldEffect, _ end: AnswerEnd) -> Delivery {
         var body: [UInt8] = []
         Wire.putI64(&body, clock.now)
-        return Delivery(effect, tag: 5, body: body, last: last, timer: true)
+        return Delivery(effect, tag: 5, body: body, end, timer: true)
     }
 
     package func runEffect(index number: Int, spelling: String? = nil, deliver: (Delivery) -> Void) -> String? {
@@ -243,9 +241,9 @@ package final class HeldEffects {
                 return "the staged answer is for \(staged.url), and effect #\(number) requests \(request.url)"
             }
             self.staged = nil
-            reply = Delivery(effect, .http(staged.answer, request), last: true, timer: false)
+            reply = Delivery(effect, .http(staged.answer, request), timer: false)
         case .timer:
-            reply = tick(effect, last: true)
+            reply = tick(effect, .last(.ok))
         case .interval(let ms):
             return "effect #\(number) is an interval; tick it with (tick-interval \(ms))"
         }

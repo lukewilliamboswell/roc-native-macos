@@ -270,10 +270,10 @@ final class QuickLookService: ServiceHandler {
 
     private func answerClosed(_ request: ServiceRequest) {
         guard context.requests.contains(request) else { return }
-        context.answer(request, tag: 32, [], last: true)
+        context.answer(request, tag: 32, [], .last(.ok))
     }
 
-    private func fail(_ request: ServiceRequest, _ why: Failure) { context.answer(request, tag: 33, [why.rawValue], last: true) }
+    private func fail(_ request: ServiceRequest, _ why: Failure) { context.answer(request, tag: 33, [why.rawValue], .last(.failed)) }
 
     /// The turn that cancels a request can ask for another file. Then the panel stays.
     func cancel(_ id: UInt64) -> Bool {

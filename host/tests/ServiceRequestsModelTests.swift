@@ -217,13 +217,14 @@ enum ServiceRequestsModelTests {
                 let entry = FileEntry(testSize: 0, name: "\(index)", mime: "application/octet-stream")
                 return pageHandles.mint(entry, as: .file)!
             }
-            let delivery = ServiceDelivery(request: frame.request, last: frame.terminal, handles: boxes, timer: frame.tag == 5)
+            let end = frame.terminal ? AnswerEnd.last(.ok) : .update
+            let delivery = ServiceDelivery(request: frame.request, end, handles: boxes, timer: frame.tag == 5)
             guard requests.permits(delivery) else {
                 for box in boxes { pageHandles.releaseUnsent(box) }
                 return
             }
             let bytes = Wire.serviceAnswer(tag: frame.tag, body, handleCount: boxes.count, last: frame.terminal)
-            requests.answered(frame.request, payload: bytes, last: frame.terminal)
+            requests.answered(frame.request, end, bytes: bytes.count)
             turns.enqueue(QueuedEvent(node: Wire.effectNode, handler: 0, payload: bytes, service: delivery))
         }
 

@@ -184,16 +184,13 @@ package final class EffectObservation: Sendable {
         step(.resultDelivered, outcome: outcome)
     }
 
-    /// The same envelope is used by real services and held spec answers.
-    /// Status depends only on the answer tag and the worker fault byte.
     @MainActor
-    package func answer(_ payload: [UInt8], last: Bool) {
-        if !last {
+    package func answered(_ end: AnswerEnd, bytes: Int) {
+        guard case .last(let outcome) = end else {
             // Every other update is of something that the app watches.
-            if token.modelled == 1 || token.kind == 8 { step(.progress, bytes: payload.count) }
+            if token.modelled == 1 || token.kind == 8 { step(.progress, bytes: bytes) }
             return
         }
-        let outcome = ObserveOutcome.answer(payload)
         let isRunning = records.withLock { $0.phase } == .running
         let action: EffectRecords.Action
         switch (token.modelled, outcome) {
@@ -202,18 +199,6 @@ package final class EffectObservation: Sendable {
         case (8, _) where isRunning, (184, _) where isRunning: action = .workerReplied
         default: action = .complete
         }
-        step(action, at: workEnded, outcome: outcome, bytes: payload.count)
-    }
-}
-
-extension ObserveOutcome {
-    static func answer(_ payload: [UInt8]) -> Self {
-        guard payload.count >= 12, payload[0] == 32 else { return .failed }
-        switch UInt16(payload[2]) | UInt16(payload[3]) << 8 {
-        case 2, 12, 13, 30, 33, 194, 195, 243, 249, 253, 261, 266: return .failed
-        case 7: return .timeout
-        case 11: return payload.count > 12 ? fault(payload[12]) : .failed
-        default: return .ok
-        }
+        step(action, at: workEnded, outcome: outcome, bytes: bytes)
     }
 }

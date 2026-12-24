@@ -305,13 +305,24 @@ enum EffectSpanTests {
         try check(try !gaps.step(), "The lossless transfer capture has gaps.")
     }
 
-    /// What the recording has of a request, each step with its outcome's number.
-    static func steps(_ db: SqliteLibrary, of id: UInt64) throws -> String {
-        let found = try db.prepare("""
-            SELECT group_concat(action || ' ' || replace(args, rtrim(args, '0123456789'), ''), ', ')
-            FROM (SELECT action, args FROM transitions WHERE model = 'effect_records' AND kind = 'step' AND args LIKE '\(id) %' ORDER BY seq)
-            """)
-        return try found.step() ? found.text(0) ?? "" : ""
+    /// What a recording of `body` has of these requests, each step with its outcome's number.
+    static func recordedSteps(_ ids: ClosedRange<UInt64>, _ body: () throws -> Void) throws -> [String] {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        Observe.start(.init(lossless: true, destination: folder.path))
+        let capture = try require(Observe.current, "The capture did not start.")
+        defer { capture.stop() }
+        try body()
+        try check(capture.writer.stop() == .complete, "The capture failed to close.")
+        let db = try SqliteLibrary(path: capture.output.path, flags: SqliteLibrary.reader)
+        return try ids.map { id in
+            let found = try db.prepare("""
+                SELECT group_concat(action || ' ' || replace(args, rtrim(args, '0123456789'), ''), ', ')
+                FROM (SELECT action, args FROM transitions WHERE model = 'effect_records' AND kind = 'step' AND args LIKE '\(id) %' ORDER BY seq)
+                """)
+            return try found.step() ? found.text(0) ?? "" : ""
+        }
     }
 
     private static func checkEffect(_ db: SqliteLibrary, _ id: Int64, _ events: String, outcome: String,

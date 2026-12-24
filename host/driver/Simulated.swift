@@ -25,8 +25,8 @@ extension Host {
         guard let request = request(reply.id) else { return }
         switch reply.content {
         case .http(let staged, let asked): serviceTable[1]?.answerHeld(request, asked, with: staged)
-        case .frame(let payload):
-            enqueueAnswer(ServiceDelivery(request: request, last: reply.last, handles: [], timer: reply.timer), payload: payload)
+        case .frame(let payload, let end):
+            enqueueAnswer(ServiceDelivery(request: request, end, handles: [], timer: reply.timer), payload: payload)
         }
     }
 

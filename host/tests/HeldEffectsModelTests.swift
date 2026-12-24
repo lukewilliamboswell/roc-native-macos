@@ -296,7 +296,8 @@ enum HeldEffectsModelTests {
         let body: [UInt8] = [5, 0, 0, 0, 0, 0, 8, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0]
         let interval: [UInt8] = [32, 0], timer: [UInt8] = [32, 1]
         let frames: [[UInt8]] = [interval + body, timer + body]
-        try check(run.replies.map { if case .frame(let bytes) = $0.content { bytes } else { [] } } == frames &&
+        try check(run.replies.map { if case .frame(let bytes, _) = $0.content { bytes } else { [] } } == frames &&
+                  run.replies.map { reply -> AnswerEnd? in if case .frame(_, let end) = reply.content { end } else { nil } } == [.update, .last(.ok)] &&
                   run.replies.map(\.id) == [1, 2] && run.replies.allSatisfy(\.timer), "Incorrect timer frame.")
         held.cancelAll()
         try check(held.issued.map(\.stateName) == ["cancelled", "answered"], "Teardown changed a completed effect.")
