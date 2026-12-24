@@ -118,8 +118,7 @@ extension Host {
     /// What `NSApp.terminate` does. AppKit refuses a quit without asking the app
     /// under a file panel and most alerts. Neither opens in a spec.
     func specTerminates(keyWindow: NSWindow?) {
-        let hasPanel = (fileService?.filePanels as? ScriptedFilePanels)?.hasOpenPanel == true
-        if hasPanel || windows.contains(where: \.drivenAlertRefusesQuit) { return }
+        if scriptedPanels?.hasOpenPanel == true || windows.contains(where: \.drivenAlertRefusesQuit) { return }
         if shouldTerminate(keyWindow: keyWindow) == .terminateNow { cleanSpecExit() }
     }
 
@@ -539,6 +538,7 @@ extension Host {
             return .next
         }
         switch line.verb {
+        case "files" where openPanel != nil: break
         case "files", "drop":
             if !isMultiWindow, let blocked = blockedInteraction(at: root) { return blocked }
         case "move", "sweep", "scroll":
@@ -646,7 +646,7 @@ extension Host {
                 owner.closeAlert(alert, id: entry.id, host: self)
                 return .next
             }
-            guard let b = n.view as? NSButton, n.name == "ui-button" || n.name == "ui-checkbox" || n.name == "ui-link" else { return .failed("\(Host.describe(Host.locator(f).0)) is not a button", nil) }
+            guard let b = n.view as? NSButton, n.name == "ui-button" || n.name == "ui-file-button" || n.name == "ui-checkbox" || n.name == "ui-link" else { return .failed("\(Host.describe(Host.locator(f).0)) is not a button", nil) }
             if !b.isEnabled { return .failed("\(Host.describe(Host.locator(f).0)) is disabled", nil) }
             if n.name == "ui-checkbox" { b.state = b.state == .on ? .off : .on }
             guard b.sendSpecAction() else { return .failed("the button has no active target", nil) }
@@ -977,6 +977,11 @@ extension Host {
             default: steps.scratch.rewrite(f[0], f[1])
             }
             if let problem { return .failed(problem, nil) }
+        case "files" where openPanel != nil: return specChoose(f)
+        case "cancel-files":
+            guard let openPanel else { return .failed("no files panel is open", nil) }
+            openPanel.cancel(nil)
+            return .next
         case "files", "drop", "files-at", "drop-at":
             return specFiles(f, picking: line.verb.hasPrefix("files"), located: line.verb.hasSuffix("-at"))
         case "set-date", "set-time", "observe-date", "observe-time":
@@ -1339,7 +1344,9 @@ extension Host {
             return .failed("the window is under a sheet: \(Host.quote(entry.node.attrs["label"] ?? ""))", nil)
         }
         if fileService?.hasPanel(window) == true {
-            return .failed("a save panel is open; answer it with save-file-at, cancel-save-file or fail-save-file", nil)
+            let asksForFiles = scriptedPanels?.opens.contains { $0.window === window.window } == true
+            return .failed(asksForFiles ? "a files panel is open; answer it with files or cancel-files"
+                : "a save panel is open; answer it with save-file-at, cancel-save-file or fail-save-file", nil)
         }
         return nil
     }
@@ -1489,6 +1496,24 @@ extension Host {
     }
 
     func scratched(_ path: String) -> String { specSteps?.scratch.resolve(path) ?? path }
+
+    private var scriptedPanels: ScriptedFilePanels? { fileService?.filePanels as? ScriptedFilePanels }
+
+    /// The files panel of the window that the spec acts in or of its sheet, or else
+    /// the only one that is open.
+    private var openPanel: ScriptedFilePanels.Panel? {
+        let panels = scriptedPanels?.opens ?? []
+        let shown = [specWindow.drivenSheet?.content.window, specWindow.window]
+        return shown.lazy.compactMap { window in panels.first { $0.window === window } }.first ?? (panels.count == 1 ? panels[0] : nil)
+    }
+
+    private func specChoose(_ files: [String]) -> Performed {
+        guard let openPanel, case .open(let choice) = openPanel.question else { return .failed("no files panel is open", nil) }
+        let paths = files.map(scratched)
+        if let refusal = choice.refusal(of: paths) { return .failed("the files panel \(refusal)", nil) }
+        openPanel.choose(paths)
+        return .next
+    }
 
     private func specFiles(_ f: [String], picking: Bool, located: Bool) -> Performed {
         if located {

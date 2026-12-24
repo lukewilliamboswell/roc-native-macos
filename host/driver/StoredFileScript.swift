@@ -17,30 +17,37 @@ struct ScriptedDisk: Disk {
 @MainActor
 final class ScriptedFilePanels: FilePanels {
     final class Panel: FilePanel {
-        let name: String
-        private var chosen: (@MainActor (String?) -> Void)?
+        enum Question {
+            case save(String)
+            case open(FileChoice)
+        }
 
-        init(_ name: String, _ chosen: @escaping @MainActor (String?) -> Void) {
-            self.name = name
+        let question: Question
+        private(set) weak var window: NSWindow?
+        private var chosen: (@MainActor ([String]?) -> Void)?
+
+        init(_ question: Question, over window: NSWindow, _ chosen: @escaping @MainActor ([String]?) -> Void) {
+            self.question = question
+            self.window = window
             self.chosen = chosen
         }
 
         func cancel(_ sender: Any?) { choose(nil) }
 
-        func choose(_ path: String?) {
+        func choose(_ paths: [String]?) {
             // As a sheet that has closed, it answers once.
             guard let chosen else { return }
             self.chosen = nil
-            chosen(path)
+            chosen(paths)
         }
 
         var isOpen: Bool { chosen != nil }
     }
 
     private var saves: [Panel] = []
-    private var opens: [Panel] = []
+    private(set) var opens: [Panel] = []
 
-    var hasOpenPanel: Bool { firstSave != nil || opens.contains(where: \.isOpen) }
+    var hasOpenPanel: Bool { firstSave != nil || !opens.isEmpty }
 
     /// The oldest save that is open.
     var firstSave: Panel? {
@@ -49,13 +56,16 @@ final class ScriptedFilePanels: FilePanels {
     }
 
     func open(_ choice: FileChoice, over window: NSWindow, chosen: @escaping @MainActor ([NSURL]?) -> Void) -> FilePanel {
-        let panel = Panel("") { path in chosen(path.map { [NSURL(fileURLWithPath: $0)] }) }
-        opens = opens.filter(\.isOpen) + [panel]
+        let panel = Panel(.open(choice), over: window) { [weak self] paths in
+            self?.opens.removeAll { !$0.isOpen }
+            chosen(paths?.map { NSURL(fileURLWithPath: $0) })
+        }
+        opens.append(panel)
         return panel
     }
 
     func save(_ name: String, over window: NSWindow, chosen: @escaping @MainActor (String?) -> Void) -> FilePanel {
-        let panel = Panel(name, chosen)
+        let panel = Panel(.save(name), over: window) { chosen($0?.first) }
         saves.append(panel)
         return panel
     }
@@ -125,13 +135,13 @@ extension FileService {
     }
 
     private func answerSave(_ verb: String, _ f: [String], _ host: Host) -> Host.Performed {
-        guard let panel = (filePanels as? ScriptedFilePanels)?.firstSave else { return .failed("no save panel is open", nil) }
+        guard let panel = (filePanels as? ScriptedFilePanels)?.firstSave, case .save(let suggested) = panel.question else { return .failed("no save panel is open", nil) }
         guard verb != "cancel-save-file" else {
             panel.cancel(nil)
             return .next
         }
         guard f.count == 1, let folder = host.specSteps?.scratch.saves() else { return .failed("\(verb) could not make its folder", nil) }
-        var disk = ScriptedDisk(), name = panel.name
+        var disk = ScriptedDisk(), name = suggested
         switch (verb, f[0]) {
         case ("fail-save-file", "disk-full"): disk.failures[name] = ENOSPC
         case ("fail-save-file", "access-denied"): disk.failures[name] = EACCES
@@ -142,7 +152,7 @@ extension FileService {
             guard !name.isEmpty, !name.utf8.contains(UInt8(ascii: "/")) else { return .failed("save-file-at needs a file name without a directory", nil) }
         }
         saveDisk = disk
-        panel.choose(folder + "/" + name)
+        panel.choose([folder + "/" + name])
         return .next
     }
 

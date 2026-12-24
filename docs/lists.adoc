@@ -357,7 +357,7 @@ include::../examples/contacts/src/Editor.roc[tag=contact-editor]
 
 === Import and export away from the window
 
-Choose *Import…* in the status bar, or drop `tests/fixtures/directory.vcf` on the list.
+Choose *Import…* in the File menu, or drop `tests/fixtures/directory.vcf` on the list.
 The worker reads the file in pieces and writes the people of each piece to the
 database, all in one transaction. An unreadable file, invalid input or a file
 larger than 256 MiB leaves the book as it was. A

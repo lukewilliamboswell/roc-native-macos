@@ -94,8 +94,8 @@ for one that can yield to text editing. Use a plain key for an action
 that can yield to any focused control that uses that key.
 
 Give any action triggered by `Ui.hover` or `Ui.drop_zone` a keyboard route.
-In Checksum, press Command-O and then Space to open Choose Files.
-Both actions call the same handler. See the
+In Checksum, press Command-O or choose File > Open… for the files that a mouse can drop.
+Both ways call the same handler. See the
 xref:files.adoc#work-with-files[shared file handler in Checksum].
 A xref:ui.adoc#menus[context menu] opens with Control-Return for the element that has
 the focus or for the selected row. In a list VoiceOver opens it from a row's text, or from

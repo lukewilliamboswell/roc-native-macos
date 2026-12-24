@@ -4,7 +4,7 @@
     (expect-accessible (toolbar-search) :role text-field :label "Search contacts")
     (expect-accessible (toolbar-item "New Contact") :role button :label "New Contact")
     (expect-accessible (list "Groups") :role table :label "Groups")
-    (expect-tab-order (list "Groups") (split 1) (list "Contacts") (button "Edit") (file-button "Import…"))
+    (expect-tab-order (list "Groups") (split 1) (list "Contacts") (button "Edit"))
     (press "cmd+n" :heard true)
     (expect-tab-order
       (text-field "Name") (text-field "Company") (text-field "Email") (text-field "Phone")

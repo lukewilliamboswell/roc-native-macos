@@ -285,6 +285,10 @@ when you expose a module or rename an entry.
 | A menu that didn't open has no native items. Each choice reaches the app or is recorded as ignored, also when its item or element leaves during the turn in which it was made.
 | Replay only, with four witnesses and native AppKit checks
 
+| `models/file_panels.qnt` for the panels of `FileService` in `host/effects/FileService.swift`
+| Each window shows one panel, and a request waits only for a panel that is there. Every request ends once, with an answer or by its cancellation, while it waits, while its panel is open and while its files open. A window that closes cancels its own panel and passes on what waits.
+| Replay only, with six witnesses
+
 | `models/toolbar_items.qnt` for `ToolbarDelegate` in `host/window/Toolbar.swift`
 | Native item order follows the live children. Keyed items are unique, spaces can repeat, hiding keeps items, and removed items or a retired window send no actions.
 | Replay only, with a seeded walk and native AppKit checks

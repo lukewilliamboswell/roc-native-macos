@@ -27,6 +27,7 @@ enum ReplayModels {
     ]
     private static let hostModels: [String: Model] = [
         KeyDispatchModelTests.model: .replay(KeyDispatchModelTests.replay),
+        FilePanelsModelTests.model: .replay(FilePanelsModelTests.replay),
         LocalMenuModelTests.model: .replay(LocalMenuModelTests.replay),
         MenuMirrorModelTests.model: .replay(MenuMirrorModelTests.replay),
         ToolbarItemsModelTests.model: .replay(ToolbarItemsModelTests.replay),

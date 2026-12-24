@@ -9,13 +9,14 @@
     (expect-work (file-open = 0) (file-read = 4) (file-read-bytes = 84) (main-wake = 4))
     (expect-dump (window :width _ :height _
                    (vstack :views 1
-                     (vstack :views 6
+                     (vstack :views 7
                        (hstack :views 5
                          (text "File inspector" :text-style title2 :weight semibold)
                          (spacer)
                          (file-button "Choose Files…")
                          (button "Keep Open")
                          (button "Clear"))
+                       (shortcut)
                        (drop-zone
                          (vstack :views 3
                            (image arrow.down.doc)

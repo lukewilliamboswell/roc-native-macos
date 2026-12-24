@@ -306,6 +306,7 @@ Spec := [].{
 		ExpectNoStoredFile(Str),
 		SaveFileAt(Str),
 		CancelSaveFile,
+		CancelFiles,
 		FailSaveFile([DiskFull, AccessDenied, DiskUnavailable]),
 		ExpectSavedText(Str, Str),
 		ClipboardBusy,
@@ -1249,7 +1250,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "context-menu", "menu-button", "menu-item", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "open-url", "open-files", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "drag-row", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "merge-windows", "move-tab-to-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "clipboard-busy", "expect-clipboard", "expect-clipboard-types", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "require-slices", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "context-menu", "menu-button", "menu-item", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "cancel-files", "drop", "open-url", "open-files", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "drag-row", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "merge-windows", "move-tab-to-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "clipboard-busy", "expect-clipboard", "expect-clipboard-types", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "require-slices", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -2193,6 +2194,8 @@ step_form = |form, number, source_bytes| {
 		("fail-store", _) => return usage("(fail-store \"key\" disk-full), (fail-store \"key\" unavailable) or (fail-store \"key\" none)")
 		("save-file-at", [Text(name, _)]) => SaveFileAt(name)
 		("save-file-at", _) => return usage("(save-file-at \"name\")")
+		("cancel-files", []) => CancelFiles
+		("cancel-files", _) => return usage("(cancel-files)")
 		("cancel-save-file", []) => CancelSaveFile
 		("cancel-save-file", _) => return usage("(cancel-save-file)")
 		("fail-save-file", [Sym("disk-full", _)]) => FailSaveFile(DiskFull)
@@ -3407,6 +3410,7 @@ lowered = |op|
 		ExpectNoStoredFile(key) => ["observe-stored", key]
 		SaveFileAt(name) => ["save-file-at", name]
 		CancelSaveFile => ["cancel-save-file"]
+		CancelFiles => ["cancel-files"]
 		FailSaveFile(result) => [
 			"fail-save-file",
 			match result {
@@ -4579,11 +4583,11 @@ expect {
 
 ## A spec changes a copy of a fixture, named by the fixture's path.
 expect {
-	source = "(test \"x\" (steps (save-file-at \"a.txt\") (expect-saved-text \"a.txt\" \"one\ttwo\") (cancel-save-file) (fail-save-file access-denied)))"
+	source = "(test \"x\" (steps (save-file-at \"a.txt\") (expect-saved-text \"a.txt\" \"one\ttwo\") (cancel-save-file) (fail-save-file access-denied) (cancel-files)))"
 	run = |line| Spec.read_run("@2 obs\n|${line}\n@done\n")
 	match Spec.parse(source) {
 		Ok(spec) =>
-			Spec.lower(spec) == "roc-spec 1\n0\ttime\t0\n1\tsave-file-at\ta.txt\n2\tobserve-saved\ta.txt\n3\tcancel-save-file\n4\tfail-save-file\taccess-denied\n"
+			Spec.lower(spec) == "roc-spec 1\n0\ttime\t0\n1\tsave-file-at\ta.txt\n2\tobserve-saved\ta.txt\n3\tcancel-save-file\n4\tfail-save-file\taccess-denied\n5\tcancel-files\n"
 				and Spec.judge(spec, run("text one\\ttwo"), Judged).problems.is_empty()
 				and !Spec.judge(spec, run("missing"), Judged).problems.is_empty()
 				and !Spec.judge(spec, run("text one"), Judged).problems.is_empty()

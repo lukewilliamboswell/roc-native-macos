@@ -92,6 +92,29 @@ Files := [].{
 	## read the file and say what is wrong with it.
 	FileFilter : FileInternal.FileFilter
 
+	## What a files panel lets the user choose, as for a `Ui.file_button`.
+	PickFilesProps : FileInternal.PickFilesProps
+
+	## The files the user chose. A folder, or a file that can't be read, is only
+	## counted in `refused`, so tell the user when that is not zero, also when
+	## there are no files. `Canceled`: the user pressed Cancel, or the window
+	## under the panel closed.
+	PickFilesResult : FileInternal.PickFilesResult
+
+	## Why no panel opened. `Unavailable`: the app has no window for it.
+	## `NotGranted`: the app's grants do not list `Grants.files`.
+	PickFilesError : FileInternal.PickFilesError
+
+	## Ask the user for files, for a command in a menu or a key. For a button
+	## in a window, use `Ui.file_button`. The panel opens on the window whose
+	## input asked, after the panels that were asked for before it.
+	##
+	## Disposal closes a panel that is still open, and files that the user has
+	## chosen are then not delivered. So ask from a sender of the store
+	## (`Engine.on_post`), which stays, and not from a view that can go.
+	pick_files : PickFilesProps -> Engine.Ask(PickFilesResult, PickFilesError)
+	pick_files = FileInternal.pick_files
+
 	## `suggested_name` is what the panel proposes. The user can change it.
 	## When they type a name without an ending, macOS adds the usual one of the
 	## same format, so after `photo.jpg` it can be `holiday.jpeg`. Take the

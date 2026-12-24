@@ -84,6 +84,8 @@ store = Engine.store(
 		tally: Engine.cell(Verdict.no_files),
 		input: Engine.cell(Typed("")),
 		refused: Engine.cell(0.U64),
+		picking: Engine.outbox_cell({}),
+		panel_open: Engine.cell(Bool.False),
 		hashing: Engine.outbox_cell({}),
 		looking: Engine.cell(Nothing),
 		reporting: Engine.outbox_cell({}),
@@ -109,6 +111,8 @@ cells : {
 	tally : Engine.Cell(_, Verdict.Counts),
 	input : Engine.Cell(_, Input),
 	refused : Engine.Cell(_, U64),
+	picking : Engine.OutboxCell(_, {}),
+	panel_open : Engine.Cell(_, Bool),
 	hashing : Engine.OutboxCell(_, Drop),
 	looking : Engine.Cell(_, Looking),
 	reporting : Engine.OutboxCell(_, List(U8)),
@@ -126,6 +130,12 @@ cells = store.cells()
 compared : () -> Signal(Engine.StoreRoot(_), Board)
 compared = || { all: cells.entries.rows.signal(), source: cells.input.signal().map(comparison).map(|decision| decision.source) }.Signal
 
+## What decides where new files go.
+Selection : { next : U64, board : Board, input : Input }
+
+selected : () -> Signal(Engine.StoreRoot(_), Selection)
+selected = || { next: cells.next.signal(), board: compared(), input: cells.input.signal() }.Signal
+
 ## The native text field stays mounted while values and outcomes change.
 view : () -> Elem(Engine.StoreRoot(_))
 view = || {
@@ -136,7 +146,7 @@ view = || {
 	tally = cells.tally.signal()
 	ready = tally.map2(source, can_save)
 	board = compared()
-	selection = { next: cells.next.signal(), board, input }.Signal
+	selection = selected()
 	Ui.form(
 		{
 			on_submit: Engine.handle_by({ board, counts: tally }.Signal, |held, _| request_report(held)),
@@ -146,6 +156,22 @@ view = || {
 			width: AtLeast(660),
 		},
 		[
+			# tag::open-command[]
+			Ui.menu_bar(
+				{
+					file: [
+						Ui.menu_action({
+							title: "Open…",
+							on_run: Engine.handle(|_| [cells.panel_open.set(Bool.True), cells.picking.post({})]),
+							key: Key(Ui.command_key("o")),
+							# A second press asks for no second panel.
+							enabled: cells.panel_open.signal().map(|is_open| !is_open),
+						}),
+					],
+				},
+				[],
+			),
+			# end::open-command[]
 			# tag::receive-files[]
 			Ui.hstack(
 				{ align: Center, spacing: 10 },
@@ -155,7 +181,7 @@ view = || {
 					Ui.spacer(),
 					Ui.file_button("Check Signature…", { on_files: Engine.handle(ask_signatures), selection: MultipleFiles, icon: Symbol("signature") }),
 					# Any file can have a digest, so this one has no `filters`.
-					Ui.file_button("Choose Files…", { focus_name: Named("open"), on_files: Engine.handle_by(selection, receive), selection: MultipleFiles, icon: Symbol("doc.badge.plus") }),
+					Ui.file_button("Choose Files…", { on_files: Engine.handle_by(selection, receive), selection: MultipleFiles, icon: Symbol("doc.badge.plus") }),
 				],
 			),
 			Ui.drop_zone(
@@ -229,15 +255,8 @@ view = || {
 			# VoiceOver reads this too when it changes.
 			Ui.status_text(cells.message.signal(), { text: { width: Fill, style: Caption1, overflow: Wrap } }),
 			Ui.shortcut(
-				[Ui.command_key("o"), Ui.command_key("l")],
-				{
-					on_key: Engine.handle(
-						|key| {
-							request = if (key.heard == Ui.command_key("o")) Focus("open") else SelectText("expected")
-							[cells.focus.post(request)]
-						},
-					),
-				},
+				[Ui.command_key("l")],
+				{ on_key: Engine.handle(|_| [cells.focus.post(SelectText("expected"))]) },
 			),
 			# A list can take long to read, so the job stops when its answer is of no use.
 			Engine.watch_latest(
@@ -256,6 +275,25 @@ view = || {
 senders : () -> List(Engine.StoreSender(_))
 senders = || [
 	cells.focus.sent_by(Engine.on_post(|command| [Engine.command(command)], Engine.ignore({}))),
+	# tag::pick-files[]
+	# The store sends this, so the answer comes whatever the window shows by then.
+	# After Cancel everything is as it was.
+	cells.picking.sent_by(
+		Engine.on_post(
+			|_| [Files.pick_files({ selection: MultipleFiles })],
+			Engine.react_by(
+				selected(),
+				|held, _, answer| [cells.panel_open.set(Bool.False)].concat(
+					match answer {
+						Ok(PickedFiles(received)) => receive(held, received)
+						Ok(Canceled) => []
+						Err(_) => [cells.message.set("The panel could not open. Drop the files on the window instead.")]
+					},
+				),
+			),
+		),
+	),
+	# end::pick-files[]
 	# tag::file-hash[]
 	# One request for each drop. Clear changes `first`, and the host then stops
 	# reading the files that it was asked for before.

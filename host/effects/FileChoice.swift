@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 struct FileChoice {
     let several: Bool
     /// One of `filter_words` in FileInternal.roc for each filter. None takes every file.
-    private let filters: [String]
+    let filters: [String]
     let types: [UTTypeReference]
 
     init(several: Bool = false, filters: String = "") {

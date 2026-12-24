@@ -916,3 +916,9 @@ with `extensions`, and `types` takes `audio`, `image` and `video`. An app with `
 now needs `Grants.files`. To-Do follows `roc-todos://task/1`, and Checksum opens files from
 Finder. In a spec, use `(open-url …)` and `(open-files …)`. See
 xref:../desktop.adoc#open-files-and-links-from-finder[Open files and links from Finder].
+
+`Files.pick_files` opens a files panel from a menu command or a key, and says when the user
+cancels. Checksum opens files with Command-O, and Contacts has *Import…* in the File menu. In a
+spec, `(files …)` chooses in the open panel and `(cancel-files)` closes it, and a click on a file
+button opens its panel. See
+xref:../files.adoc#open-files-from-a-command[Open files from a menu command].

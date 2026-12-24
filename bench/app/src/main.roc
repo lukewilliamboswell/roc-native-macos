@@ -1665,6 +1665,7 @@ held_files = |size| Ui.vstack(
 		Ui.file_button("Hold files…", { on_files: Engine.handle(|given| [cells.files.pile.update(|pile| with_files(pile, given))]), selection: MultipleFiles }),
 		Ui.button("Read one", { enabled: Engine.const(Bool.True), on_press: Engine.handle_by(cells.files.pile.signal(), |pile, _| [cells.files.reading.set(last_of(pile))]) }),
 		digested_files(size),
+		picked_files(size),
 		command("Release one", [cells.files.pile.update(without_last)]),
 		command("Release all", [cells.files.pile.set(no_files)]),
 		Engine.watch_changes(
@@ -1704,6 +1705,28 @@ digested_files = |size| Engine.state(
 				),
 			),
 			Ui.text(st.signal().map(|{ digested, .. }| if (digested == size) "All digested" else "Not all digested"), {}),
+		],
+	),
+)
+
+## The files that a person chooses in the panel of a request.
+picked_files = |size| Engine.state(
+	{ round: 0.U64, pile: no_files },
+	|st| Ui.hstack(
+		{},
+		[
+			Ui.button("Pick files…", { on_press: st.update(|now| { ..now, round: now.round + 1 }) }),
+			Engine.watch_changes(
+				st.signal().map(|{ round, .. }| round),
+				|_| [Files.pick_files({ selection: MultipleFiles })],
+				st.on_result(
+					|now, _, answer| match answer {
+						Ok(PickedFiles(given)) => { ..now, pile: with_files(now.pile, given) }
+						_ => now
+					},
+				),
+			),
+			Ui.text(st.signal().map(|{ pile, .. }| if (pile.count == size) "All picked" else if (pile.count > size) "One more picked" else "Not all picked"), {}),
 		],
 	),
 )

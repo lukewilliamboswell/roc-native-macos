@@ -47,7 +47,7 @@ enum GrantIntegrationTests {
             plain.seal(HttpOriginTests.response([])) {}
             let first = ServiceTableTests.makeHost(plain.services)
             defer { first.retire() }
-            let free = ServicePolicy.authorities.compactMap { kind, policy in policy == .free || [19, 64, 65, 261].contains(kind) ? kind : nil }
+            let free = ServicePolicy.authorities.compactMap { kind, policy in policy == .free || [19, 59, 64, 65, 261].contains(kind) ? kind : nil }
             try check(first.serviceTable.keys.sorted() == free.sorted(), "The free app built an optional handler.")
             let app = Grants()
             let bytes = HttpOriginTests.response([.http])

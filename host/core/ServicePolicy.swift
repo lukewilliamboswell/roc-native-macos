@@ -25,7 +25,7 @@ package enum ServicePolicy {
         13: .free, 14: .free, 16: .free, 17: .free, 22: .free,
         19: .grant(.clipboard, denied: .answer([253])), 64: .grant(.clipboard, denied: .answer([253])),
         261: .grant(.clipboard, denied: .answer([253])),
-        61: .free, 62: .free, 63: .free, 65: .grant(.files, denied: .answer([253])), 102: .free, 103: .free, 104: .free, 105: .free,
+        59: .grant(.files, denied: .answer([253])), 61: .free, 62: .free, 63: .free, 65: .grant(.files, denied: .answer([253])), 102: .free, 103: .free, 104: .free, 105: .free,
         184: .grant(.workers, denied: .stop), 185: .grant(.workers, denied: .stop),
         224: .free, 231: .free, 232: .free, 233: .free,
         340: .grant(.audio, denied: .stop), 341: .grant(.audio, denied: .stop),
@@ -52,6 +52,7 @@ package enum ServicePolicy {
         case 13: "file digests"
         case 14: "file URL"
         case 19: "copy of text"
+        case 59: "choice of files"
         case 61: "file store"
         case 62: "stored file"
         case 63: "file removal"

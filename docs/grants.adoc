@@ -41,7 +41,7 @@ grants entry 1, Grants.http, cannot be sealed: "https://example.com/" is not an 
   For another program of the Mac, add `Grants.cmd` with its whole path, such as
   `/usr/sbin/spctl`, and never a shell.
 . If your app takes files from the user or saves one, with `Ui.file_button`,
-  `Ui.drop_zone` or `Files.save_file`, add `Grants.files`. Checksum lists it with the one
+  `Ui.drop_zone`, `Files.pick_files` or `Files.save_file`, add `Grants.files`. Checksum lists it with the one
   program that it starts:
 +
 [source,roc]

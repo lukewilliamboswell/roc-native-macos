@@ -361,6 +361,23 @@ FileInternal := [].{
 			"\n",
 		)
 
+	PickFilesProps := { selection : [SingleFile, MultipleFiles] ?? SingleFile, filters : List(FileFilter) ?? [] }
+	PickFilesResult : [PickedFiles(Received), Canceled]
+	PickFilesError : [NotGranted, Unavailable, Refused]
+
+	## For the platform's `Files.pick_files`.
+	pick_files : PickFilesProps -> Engine.Ask(PickFilesResult, PickFilesError)
+	pick_files = |props| EngineHost.service_ask(
+		{
+			kind: 59,
+			payload: pick_payload(props),
+			handles: [],
+			policy: { dispose: Cancel, supersede: Cancel, keep_current: Allow, delivery: OneShot, exclusive: 0 },
+			local_refusal: None,
+		},
+		pick_outcome,
+	)
+
 	SaveFileProps := { suggested_name : Str }
 	SaveResult : [Saved(File), Canceled]
 	SaveError : [InvalidName, Unreadable, AccessDenied, DiskFull, TooManyHandles, Unavailable, NotGranted, Refused]
@@ -722,6 +739,58 @@ save_outcome = |outcome| match outcome {
 	}
 	Answered({ tag: 253, payload: [], handles: [] }) => Err(NotGranted)
 	_ => bad_answer("wrong outcome for a save")
+}
+
+## `multiple:u8 filters:str`, as a file button's attributes.
+pick_payload : FileInternal.PickFilesProps -> List(U8)
+pick_payload = |FileInternal.PickFilesProps.({ selection, filters })| {
+	several = match selection {
+		SingleFile => 0
+		MultipleFiles => 1
+	}
+	ServiceWire.put_str([several], FileInternal.filter_words(filters))
+}
+
+expect pick_payload({}) == [0, 0, 0, 0, 0]
+expect pick_payload({ selection: MultipleFiles, filters: ["csv", Audio] }) == ServiceWire.put_str([1], ".csv\naudio")
+
+pick_outcome : EngineHost.ServiceOutcome -> Try(FileInternal.PickFilesResult, FileInternal.PickFilesError)
+pick_outcome = |outcome| match outcome {
+	Refused => Err(Refused)
+	Answered({ tag: 253, payload: [], handles: [] }) => Err(NotGranted)
+	Answered({ tag: 13, payload: [3], handles: [] }) => Err(Unavailable)
+	Answered({ tag: 42, payload: [], handles: [] }) => Ok(Canceled)
+	Answered({ tag: 75, payload, handles }) => match decode_files(payload, handles) {
+		Ok(received) => Ok(PickedFiles(received))
+		Err(_) => bad_answer("the files of a pick do not fit their record")
+	}
+	_ => bad_answer("wrong outcome for a pick of files")
+}
+
+## What each answer to a pick means. Files that can't be read are only counted.
+expect {
+	handle = |number| EngineHost.handle_from_box(Box.box(16842752 + number))
+	file = |bytes, name| ServiceWire.put_str(ServiceWire.put_str(ServiceWire.put_u64(bytes, 3), name), "")
+	head = |count, refused| ServiceWire.put_u32(ServiceWire.put_u32([], count), refused)
+	picked = |answer| match pick_outcome(answer) {
+		Ok(PickedFiles({ files, refused })) => { names: files.map(|one| one.name), refused }
+		_ => { names: ["none"], refused: 0 }
+	}
+	picked(Answered({ tag: 75, payload: file(file(head(2, 1), "b.txt"), "a.txt"), handles: [handle(0), handle(1)] })) == { names: ["b.txt", "a.txt"], refused: 1 }
+		and picked(Answered({ tag: 75, payload: head(0, 2), handles: [] })) == { names: [], refused: 2 }
+		and (
+			match pick_outcome(Answered({ tag: 42, payload: [], handles: [] })) {
+				Ok(Canceled) => Bool.True
+				_ => Bool.False
+			}
+		)
+		and [Refused, Answered({ tag: 253, payload: [], handles: [] }), Answered({ tag: 13, payload: [3], handles: [] })].map(
+			|outcome| match pick_outcome(outcome) {
+				Err(why) => Str.inspect(why)
+				Ok(_) => "no error"
+			},
+		)
+			== ["Refused", "NotGranted", "Unavailable"]
 }
 
 ## What each answer to a save means.

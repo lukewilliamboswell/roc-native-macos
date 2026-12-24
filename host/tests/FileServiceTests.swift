@@ -523,6 +523,24 @@ enum FileServiceTests {
                 }
             }
         },
+        Case("FileServiceTests.aSaveAndAPickShareOneQueue") {
+            for saveFirst in [true, false] {
+                try ServiceTableTests.recording(.files) { host in
+                    let files = try require(host.fileService, "Missing file service."), panels = NotedFilePanels(ScriptedFilePanels())
+                    files.filePanels = panels
+                    try withSaveRequest(host) { save in
+                        let pick = FilePanelsModelTests.pick(saveFirst ? 10 : 8)
+                        host.apply([0] + (saveFirst ? save + pick : pick + save))
+                        try MainLoop.wait { panels.saves.count + panels.opens.count == 1 && host.pending.posted == 0 }
+                        try check(panels.saves.count == (saveFirst ? 1 : 0), "The second panel opened first.")
+                        (saveFirst ? panels.saves[0].panel : panels.opens[0].panel).cancel(nil)
+                        try MainLoop.wait { panels.saves.count + panels.opens.count == 2 }
+                        (saveFirst ? panels.opens[0].panel : panels.saves[0].panel).cancel(nil)
+                        try MainLoop.wait { [8, 9, 10].allSatisfy { host.request($0) == nil } }
+                    }
+                }
+            }
+        },
         // The one case with AppKit's own panels.
         Case("FileServiceTests.pendingSaveFollowsItsOwner", process: .own) {
             try withNativeFileSheet { host, panels, sheet, openPanel, save in
@@ -616,7 +634,7 @@ enum FileServiceTests {
                     host.apply([0] + ServiceTableTests.effect(id, kind: 65, handles: [RocBoxU64.value(of: box)], body: body), layout: false)
                     try MainLoop.wait { panels.firstSave != nil }
                     files.saveDisk = disk
-                    panels.firstSave?.choose(folder.path + "/\(id)")
+                    panels.firstSave?.choose([folder.path + "/\(id)"])
                 }
                 try save(1, on: StuckDisk(reached: reached, gate: gate))
                 // Until it is stuck it moves, and then the first two looks don't find it stalled.

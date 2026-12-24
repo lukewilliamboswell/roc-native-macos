@@ -17,7 +17,7 @@ explains the list.
 
 ![Checksum comparing four files with a publisher’s list](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/checksum.png)
 
-Command-O focuses Choose Files. Press Space to open the picker. Command-L
+Command-O or File > Open… chooses files. Command-L
 selects the Expected field. Return saves a CSV report of the current results.
 
 Follow [Get started](https://lukewilliamboswell.github.io/roc-native-macos/get-started.html#get-started)

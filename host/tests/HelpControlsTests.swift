@@ -231,14 +231,15 @@ enum HelpControlsTests {
 
                 let owner = host.primaryWindow
                 try check(owner.focus(host.node(1)), "Could not focus the file button.")
-                let fileFailure = try pressFailure(host, " ")
-                try check(fileFailure.contains("(files …)") && panels.opens.isEmpty && owner.window.attachedSheet == nil,
-                          "Pressing Space tried to open the file picker or lost its guidance.")
+                if case .failed(let reason, _) = host.perform(.init(k: 1, verb: "press", fields: [" ", "observe"])) { try check(false, reason) }
+                try check(panels.opens.count == 1 && owner.window.attachedSheet == nil, "Pressing Space did not ask the panels of the spec for files.")
+                panels.opens[0].panel.cancel(nil)
+                try MainLoop.wait { !service.hasPanel(owner) }
 
                 let popup = try require(host.node(3).view as? NSPopUpButton, "Missing dropdown.")
                 try check(owner.focus(host.node(3)), "Could not focus the dropdown.")
                 let choiceFailure = try pressFailure(host, " ")
-                try check(choiceFailure.contains("(choose …)") && panels.opens.isEmpty,
+                try check(choiceFailure.contains("(choose …)") && panels.opens.count == 1,
                           "Pressing Space reached modal menu tracking or lost its guidance.")
                 let choose = host.perform(SpecSteps.Line(k: 2, verb: "choose", fields: ["Two"]))
                 if case .failed(let reason, _) = choose { try check(false, reason) }

@@ -1,10 +1,9 @@
-; Command-O reaches the picker. Command-L selects Expected. Return saves.
+; Command-O opens the panel. Command-L selects Expected. Return saves.
 (test "keyboard"
   (setup (worker-pool 1))
   (steps
     (press "cmd+o" :heard true)
-    (expect-focused (file-button "Choose Files…"))
-    (files (file-button "Choose Files…") "tests/fixtures/Guide.txt")
+    (files "tests/fixtures/Guide.txt")
     (await-work)
     (press "cmd+l" :heard true)
     (expect-focused (text-field "Expected SHA-256"))

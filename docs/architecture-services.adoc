@@ -403,6 +403,16 @@ more. `FileEntry.currentPath` asks the open file where it is with `F_GETPATH`
 on the file queue, and the audio player opens a loaded file in the same
 places as a read; the browser's limit of 16
 ranges per handle does not apply.
+Panels:: `FileService` keeps one queue of the requests that ask the user, picks (59) and saves (65),
+in the order in which they were made. After the turn, each opens as a sheet of the window that asked, or waits
+for the panel there. The one that ends lets the next in from a later turn, because
+AppKit can drop a sheet that is queued while another ends. When a window closes, its panel answers
+as Cancel does and the requests that wait move to the active window. The body of a pick is
+`multiple:u8 filters:str`, the attributes of a file button. The files of a button, a drop
+and a pick open in one place, `Host.openFiles`, and `OpenedFiles.mint` makes their handles.
+Those of a pick belong to its request, not to the window, so only a cancelled request stops
+them. While a click in the window waits for its row, the answer waits behind it. The model
+`file_panels` checks the queue and that each request ends once.
 Saves:: `Files.save_file` (65) resolves its handle while the batch is applied,
 and takes a handle for the file to be saved, so a page without room for it fails
 before the user is asked. An `NSSavePanel` sheet opens after the turn, one for

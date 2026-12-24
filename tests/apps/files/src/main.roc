@@ -15,7 +15,7 @@ grants = Grants.use([Grants.workers, Grants.files, Grants.clipboard])
 ## Keep Open holds each file for a second longer than the one after it.
 ## Save Copy… opens a save panel. Clear empties the list and selection.
 main : Engine.Program(_)
-main = Engine.program_store({}, |_boot| store.sending([keep_open, copying]), |_boot| view()).with_workers([look.registration(), build.registration(), begun.registration([in_parts.registration()])])
+main = Engine.program_store({}, |_boot| store.sending([keep_open, copying, focus]), |_boot| view()).with_workers([look.registration(), build.registration(), begun.registration([in_parts.registration()])])
 
 ## The file whose details the app is showing.
 Selected : [Nothing, Picked(File)]
@@ -36,6 +36,7 @@ store = Engine.store(
 		in_parts: Engine.cell(""),
 		save: Engine.cell(NotYet),
 		opened: Engine.outbox_cell({}),
+		focusing: Engine.outbox_cell({}),
 		saved: Engine.cell(""),
 		built: Engine.cell(0.U64),
 		copies: Engine.outbox_cell({}),
@@ -55,6 +56,7 @@ cells : {
 	in_parts : Engine.Cell(_, Str),
 	save : Engine.Cell(_, [NotYet, Save(File, U64)]),
 	opened : Engine.OutboxCell(_, {}),
+	focusing : Engine.OutboxCell(_, {}),
 	saved : Engine.Cell(_, Str),
 	built : Engine.Cell(_, U64),
 	copies : Engine.OutboxCell(_, Copy),
@@ -142,6 +144,9 @@ build = Worker.task({
 	},
 })
 
+focus : Engine.StoreSender(_)
+focus = cells.focusing.sent_by(Engine.on_post(|_| [Engine.command(Focus("choose"))], Engine.ignore({})))
+
 view : () -> Elem(Engine.StoreRoot(_))
 view = || {
 	selected = cells.selected.signal()
@@ -154,11 +159,12 @@ view = || {
 				[
 					Ui.text("File inspector", { style: Title2, weight: Semibold }),
 					Ui.spacer(),
-					Ui.file_button("Choose Files…", { on_files: Engine.handle(received), selection: MultipleFiles, icon: Symbol("doc.badge.plus") }),
+					Ui.file_button("Choose Files…", { focus_name: Named("choose"), on_files: Engine.handle(received), selection: MultipleFiles, icon: Symbol("doc.badge.plus") }),
 					Ui.button("Keep Open", { on_press: Engine.does([cells.opened.post({})]), enabled: files.map(|held| !held.is_empty()) }),
 					Ui.button("Clear", { on_press: Engine.handle(|_| [cells.files.set([]), cells.selected.set(Nothing), cells.refused.set(0)]), enabled: files.map(|held| !held.is_empty()) }),
 				],
 			),
+			Ui.shortcut([Ui.command_key("l")], { on_key: Engine.does([cells.focusing.post({})]) }),
 			Ui.drop_zone(
 				{ on_drop: Engine.handle(received), padding: All(24) },
 				Ui.vstack(

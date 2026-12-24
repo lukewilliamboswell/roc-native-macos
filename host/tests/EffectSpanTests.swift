@@ -30,8 +30,8 @@ enum EffectSpanTests {
         }
 
         func save(_ name: String, over window: NSWindow, chosen: @escaping @MainActor (String?) -> Void) -> FilePanel {
-            let panel = ScriptedFilePanels.Panel(name, chosen)
-            MainActorHop.post { panel.choose(folder + "/" + name) }
+            let panel = ScriptedFilePanels.Panel(.save(name), over: window) { chosen($0?.first) }
+            MainActorHop.post { panel.choose([folder + "/" + name]) }
             return panel
         }
     }

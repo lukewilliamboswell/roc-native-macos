@@ -73,6 +73,7 @@ Other listed kinds are reserved, and unlisted kinds are free.
 | 48 | Folder path.
 | 49, 50 | Create or open a folder bookmark, respectively.
 | 53–58 | `create_dir, write_bytes, write_file, copy_file, rename_file, delete_file`, respectively.
+| 59 | Active request. Ask the user for files (`Files.pick_files`).
 | 60 | `pick_folder`.
 | 61, 62, 63 | Active requests. Store a file, open a stored file and remove one, respectively (`Files`).
 | 65 | Active request. Save a file where the user chooses (`Files.save_file`).
@@ -131,13 +132,14 @@ listed tags are reserved, and unlisted tags are free.
 | 32–33 | `quick_look`.
 | 34–39 | File and folder bookmarks.
 | 40, 41 | Active. A stored file was written or removed, and a stored or saved file with its handle, respectively.
-| 42 | Active. The user cancelled a save.
+| 42 | Active. The user cancelled a save or a pick of files.
+| 75 | Active. The files the user picked, with their handles. The record is that of a file event.
 | 81–83 | Allocated. Environment snapshot failures. `Environment` decodes unsampled fact, timeout and refusal, respectively.
 | 84 | Allocated. Clock unavailable. `HostEffects` decodes this tag.
 | 192 | Active. Updates of a streaming worker job.
 | 193, 194 | Active. An input kept for a preparation, with its handle, and a refusal. Its byte is 0 when the page keeps as many inputs as it may and 1 when its handle table is full.
 | 240–244, 248–250 | Notifications and printing, respectively.
-| 253 | Active. `NotGranted`. HTTP uses this tag with a denial sentence, and a file save and a copy alone. Audio also recognizes it.
+| 253 | Active. `NotGranted`. HTTP uses this tag with a denial sentence, and a file save, a pick and a copy alone. Audio also recognizes it.
 | 254 | `WrongContext` service answer. Grant registration already uses its own status byte with this same value.
 | 256 | Active. What macOS asks the app to open. A byte of 1 comes before a link's text, and 2 before the number of files, the number refused and a record for each file, with its handle.
 | 265, 266 | Active. A copy is on the clipboard, and it is not. Its byte is 1 when the pasteboard refused it, 2 for a file that is no PNG, 3 for one that can't be read, 4 for one that has gone, 5 for one that the person has not saved and 6 when a later copy came first.

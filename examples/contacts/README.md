@@ -3,8 +3,8 @@
 Keep an address book, starting with 200 fictional contacts. Choose a company in the
 sidebar, and search by name, company or city. Click a heading to sort, and again
 to reverse the order. Name groups the people by family initial. Double-click a row
-or press Return to edit its card in a window of its own. Choose *Import…* or drop a
-vCard on the list to import it, or export the whole book as vCard or CSV from the File menu.
+or press Return to edit its card in a window of its own. Drop a vCard on the list or
+choose *Import…* in the File menu, which also exports the whole book as vCard or CSV.
 
 Command-N makes a contact and Command-F goes to the search field. Shift-click
 selects a range, Command-click adds or removes a person, and Command-A selects

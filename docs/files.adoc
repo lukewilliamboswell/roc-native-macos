@@ -114,11 +114,37 @@ include::../examples/checksum/src/main.roc[tag=file-sums]
 Handle each failure before you replace what the window shows. Checksum says
 which line of the list is wrong and keeps the digests that it computed.
 
+[specs="examples/checksum/tests/specs/open-panel.scm"]
+[#open-files-from-a-command]
+=== Open files from a menu command
+
+A `Ui.file_button` opens its panel by itself. To open one from the menu bar or with a
+key, post to an outbox from the command. Checksum also notes that the panel is open, and
+dims the command until the answer comes. Otherwise a second Command-O would ask for a second
+panel, which opens when the first one closes.
+
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=open-command]
+----
+
+The sender of the outbox asks with `Files.pick_files` and gives the files to the
+handler that the button and the drop zone have. The user who cancels knows that, so
+the app then changes nothing. Ask from a sender in the store, as here, and not from a view that can go
+before the answer comes.
+
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=pick-files]
+----
+
+In a spec, `(files "path")` chooses in the open panel and `(cancel-files)` closes it.
+
 [specs="examples/starter/tests/specs/plain.scm"]
 [#limit-a-panel]
 === Limit a panel to the files an app reads
 
-Name what the app reads in the `filters` of a `Ui.file_button`, and the panel dims
+Name what the app reads in the `filters` of a `Ui.file_button` or of `Files.pick_files`, and the panel dims
 everything else. Music reads lyrics from two formats:
 
 [source,roc]

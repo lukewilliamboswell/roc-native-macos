@@ -110,6 +110,12 @@ content = ||
 					file: [
 						Ui.menu_action({ title: "New Contact", on_run: Editor.new_contact(), key: Key(Ui.command_key("n")) }),
 						Ui.menu_separator(),
+						Ui.menu_action({
+							title: "Import…",
+							on_run: Engine.handle(|_| [State.cells.panel_open.set(Bool.True), State.cells.picking.post({})]),
+							# One import at a time, and no second panel. A dropped file hears why it must wait.
+							enabled: State.cells.desk.signal().map2(State.cells.panel_open.signal(), |desk, is_open| desk.is_numbered() and !desk.is_importing() and !is_open),
+						}),
 						Ui.menu_action({ title: "Export vCard…", on_run: Engine.handle(|_| request_export(VCardFile)) }),
 						Ui.menu_action({ title: "Export CSV…", on_run: Engine.handle(|_| request_export(CsvFile)) }),
 					],
@@ -139,7 +145,7 @@ has_card : () -> Signal(ctx, Bool)
 	where [ctx.store : () -> Engine.Reach(ctx, _)]
 has_card = || State.shown().map(|{ card, .. }| card != Nobody)
 
-## How many people the list has, what the files came to, and the way to import one.
+## How many people the list has, and what the files came to.
 status_bar : () -> Elem(Engine.StoreRoot(_))
 status_bar = || Ui.hstack(
 	{ spacing: 8, align: Center, width: Fill },
@@ -151,7 +157,6 @@ status_bar = || Ui.hstack(
 		# end::import-bar[]
 		Ui.text(State.cells.notice.signal(), { style: Caption1, overflow: Wrap, width: Fill }),
 		Engine.when(State.cells.unsure.signal().map(State.is_unsure), || Ui.button("Import Again", { on_press: Engine.handle_by(State.cells.unsure.signal(), |ended, _| import_again(ended)), size: Small }), Ui.empty),
-		Ui.file_button("Import…", { on_files: Engine.handle_by(at_import(), receive), filters: ["vcf"], size: Small }),
 	],
 )
 
@@ -260,6 +265,21 @@ senders : () -> List(Engine.StoreSender(_))
 senders = || [
 	State.cells.focusing.sent_by(Engine.on_post(|name| [Engine.command(Focus(name))], Engine.ignore({}))),
 	State.cells.quitting.sent_by(Engine.on_post(|command| [Engine.command(command)], Engine.ignore({}))),
+	State.cells.picking.sent_by(
+		Engine.on_post(
+			|_| [Files.pick_files({ filters: ["vcf"] })],
+			Engine.react_by(
+				at_import(),
+				|held, _, answer| [State.cells.panel_open.set(Bool.False)].concat(
+					match answer {
+						Ok(PickedFiles(received)) => receive(held, received)
+						Ok(Canceled) => []
+						Err(_) => [State.cells.notice.set("The panel could not open. Drop the vCard on the list instead.")]
+					},
+				),
+			),
+		),
+	),
 	# tag::import-site[]
 	State.cells.importing.sent_by(
 		Engine.on_post_by(
@@ -370,7 +390,7 @@ import_again = |ended| match ended {
 	_ => []
 }
 
-## Turn each import failure into a sentence shown beside the file controls.
+## Turn each import failure into a sentence shown in the status bar.
 import_problem : Worker.Error(Shelf.ImportError) -> Str
 import_problem = |error| match error {
 	Failed(InvalidUtf8) => "Could not import the file because it is not UTF-8."
