@@ -193,8 +193,14 @@ enum AudioAnalysisTests {
             try check(finished.wait(timeout: .now() + 5) == .success, "The worker did not release the render lock.")
             let c = analysis.counters()
             try check(c.busy == 128 && c.tapped == 0, "A live tap must count each busy buffer once and return immediately.")
-            analysis.render(silence, at: 8_192, offline: false)
-            try check(analysis.counters().tapped == 1 && analysis.latestStamp()?.node == 8_192, "The live tap failed after contention.")
+            // The run takes the lock too, until it finds no buffer and sleeps.
+            var tries: Int64 = 0
+            try MainLoop.wait {
+                tries += 1
+                analysis.render(silence, at: 8_192 * tries, offline: false)
+                return analysis.counters().tapped > 0
+            }
+            try check(analysis.counters().busy == 127 + tries && analysis.latestStamp()?.node == 8_192 * tries, "The live tap failed after contention.")
         },
         Case("AudioAnalysisTests.stalledRingAndGeneration") {
             let analysis = AudioAnalysis()
