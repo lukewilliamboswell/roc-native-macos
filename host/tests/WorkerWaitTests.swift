@@ -36,6 +36,7 @@ enum WorkerWaitTests {
         Case("WorkerWaitTests.onlyTheJobOfATaskWaits", onlyTheJobOfATaskWaits),
         Case("WorkerWaitTests.crashedPreparationLosesOnlyTheJob", crashedPreparationLosesOnlyTheJob),
         Case("WorkerWaitTests.stopEndsPreparations", sanitizerSkip: .signalHandlerLongJump, stopEndsPreparations),
+        Case("WorkerWaitTests.stopEndsAPreparationThatAllocates", stopEndsAPreparationThatAllocates),
         Case("WorkerWaitTests.hungReadsKeepNoPlace", hungReadsKeepNoPlace),
         Case("WorkerWaitTests.stopsInTheMiddleOfAFile", stopsInTheMiddleOfAFile),
         Case("WorkerWaitTests.noStackLosesOnlyTheJob", noStackLosesOnlyTheJob),
@@ -570,6 +571,20 @@ enum WorkerWaitTests {
         }
     }
 
+    /// No signal ends this one. It looks for a stop where it allocates.
+    private static func stopEndsAPreparationThatAllocates() throws {
+        try withService(preparation: allocatingPreparation) { host, service in
+            host.apply([0] + start(Int(ROC_TEST_ENDLESS), id: 1, preparing: true), layout: false)
+            service.pumpWork()
+            try wait("The preparation did not begin: \(service.updatedJobSummary())") { preparations() == 1 }
+            host.apply([0] + ServiceTableTests.cancel(1), layout: false)
+            try wait("The stopped preparation did not end: \(service.updatedJobSummary())") { service.work.schedule.leaving == 0 }
+            try check(service.work.schedule.counts.stopped == 1 && service.work.schedule.counts.lost == 0 && ServiceTableTests.received.isEmpty,
+                      "The stopped preparation answered: \(service.updatedJobSummary())")
+            try prepareAgain(host, service)
+        }
+    }
+
     /// The next job prepares a state of its own, and the one after it uses that.
     private static func prepareAgain(_ host: Host, _ service: WorkService) throws {
         let answers = ServiceTableTests.received.count, before = preparations()
@@ -717,4 +732,13 @@ enum WorkerWaitTests {
             roc_test_waits_end()
         }
     }
+}
+
+/// Allocates until it is stopped, or prepares a state.
+private func allocatingPreparation(_ job: RocList, _ handles: RocList) -> PrepareForHost {
+    if job.elements!.loadUnaligned(as: UInt32.self) == UInt32(ROC_TEST_ENDLESS) {
+        job.releaseBytes()
+        runUntilStopped()
+    }
+    return roc_test_ending_preparation(job, handles)
 }
