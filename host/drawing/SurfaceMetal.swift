@@ -1,9 +1,9 @@
-// The Metal renderer of a display-paced drawing surface (Drawing.swift).
+// The Metal renderer of a drawing surface (Drawing.swift).
 //
-// A display-paced surface draws with Metal when the Mac has a Metal device
-// (`MTLCreateSystemDefaultDevice`) and the renderer is not forced to Core
-// Graphics (`SurfaceRenderer`); an on-demand surface, a Mac without a device
-// and, by default, a spec draw with Core Graphics, the reference.
+// A surface that is display-paced or has shaders draws with Metal when the Mac
+// has a Metal device (`MTLCreateSystemDefaultDevice`) and the renderer is not
+// forced to Core Graphics (`SurfaceRenderer`). Another on-demand surface, a Mac
+// without a device and, by default, a spec draw with Core Graphics, the reference.
 //
 // Each frame renders into one of two textures at the full backing
 // resolution, in the order the Core Graphics renderer draws: clear to the
@@ -33,7 +33,7 @@ import HostObserve
 import Metal
 import QuartzCore
 
-/// Which renderer a display-paced surface uses.
+/// Which renderer a surface that asks for Metal uses.
 package enum SurfaceRenderer {
     /// Metal when there is a device, else Core Graphics.
     case auto
@@ -57,7 +57,7 @@ package enum SurfaceRenderer {
         return nil
     }
 
-    /// Whether a display-paced surface draws with Metal, now or when its
+    /// Whether a surface that asks for Metal draws with it, now or when its
     /// setup is done. `metal` without a device falls back to Core Graphics.
     @MainActor static var mayUseMetal: Bool { choice != .cg && MetalSetup.shared.mayBeReady }
 }
@@ -66,8 +66,8 @@ package enum SurfaceRenderer {
 
 /// Makes the process's one renderer, away from the main thread: finding the
 /// device and compiling the shaders can take half a second. It starts with
-/// the first display-paced surface in a window that may draw with Metal, and
-/// nobody waits for it but a spec's step that asks for Metal.
+/// the first surface in a window that may draw with Metal, and nobody waits
+/// for it but a spec's step that asks for Metal.
 @MainActor
 package final class MetalSetup {
     private enum State: Sendable {
@@ -864,7 +864,7 @@ final class FrameOutlet {
     }
 }
 
-/// A display-paced surface's Metal state: its layer over the view's own,
+/// The Metal state of a surface: its layer over the view's own,
 /// and its target at the current size.
 @MainActor
 final class MetalSurface {
@@ -991,6 +991,12 @@ final class MetalSurface {
     /// what Core Graphics drew.
     private(set) var hasShown = false
     var onFirstShown: (() -> Void)?
+    /// Called on the main thread when what may have kept a frame from being
+    /// drawn is over.
+    var onFree: (() -> Void)?
+    /// Called on the main thread when a frame reached the screen (true) or
+    /// never will.
+    var onArrived: ((Bool) -> Void)?
     /// Frames on their way to the screen.
     var awaiting: Int { outlet.pending == nil ? 0 : 1 }
     private var frameNumber = 0
@@ -1030,15 +1036,20 @@ final class MetalSurface {
     /// GPU is behind or the last frame has not arrived.
     @discardableResult
     func frame(_ scene: Tessellation, background: [Float], trail: Affine?, fade: Double, shaders: ShaderFrame? = nil,
-               label: String = "", timing: Int = 0, aim: Double? = nil, observed: FrameRecords.Draw? = nil) -> Bool {
+               label: String = "", timing: Int = 0, aim: Double? = nil, waitsForImage: Bool = false, observed: FrameRecords.Draw? = nil) -> Bool {
         countDoubt()
         guard inFlight < MetalSurface.maxInFlight, outlet.isFree else {
             if outlet.isEmpty { awaitImage() }
             if let observed { _ = record(observed, skipped: true) }
             return false
         }
-        guard let target, let commands = target.render(scene, background: background, trail: trail, fade: fade, shaders: shaders) else { return false }
-        let image = nextImage(for: target)
+        guard let target else { return false }
+        // Without an image nobody would see the frame. The next tick shows a
+        // later one, and without ticks this frame waits for its image.
+        let early = waitsForImage ? nextImage(for: target) : nil
+        if waitsForImage, early == nil { return false }
+        guard let commands = target.render(scene, background: background, trail: trail, fade: fade, shaders: shaders) else { return false }
+        let image = early ?? nextImage(for: target)
         if let image { target.copy(into: commands, image.texture) }
         let frame = observed.flatMap { record($0, skipped: false) }
         frameNumber += 1
@@ -1080,6 +1091,7 @@ final class MetalSurface {
                 }
                 self.resumeSettled()
                 if let failed, shaded { self.onShaderFault?(failed) }
+                self.onFree?()
                 if let gpu {
                     let milliseconds = Double(gpu) / 1_000_000
                     if printing { self.timed(milliseconds, label: label, size: size) }
@@ -1126,6 +1138,7 @@ final class MetalSurface {
                 outlet.stoppedAsking()
                 if let self, self.outlet === outlet { self.size() }
             }
+            if let self, self.outlet === outlet { self.onFree?() }
         }
     }
 
@@ -1150,6 +1163,7 @@ final class MetalSurface {
             self.outgoing = nil
         }
         resumeSettled()
+        onArrived?(arrival.isShown)
         guard at > 0, let aimed else { return }
         lags.append(min(max(at - aimed, 0), 0.1))
         if lags.count > MetalSurface.lagWindow { lags.removeFirst() }

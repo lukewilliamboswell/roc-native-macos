@@ -3187,8 +3187,10 @@ Ui := [].{
 	## and `_`, not starting with a digit, at most 32 bytes, and there are at
 	## most 16.
 	##
-	## Shaders run only with the Metal renderer, on a display-paced surface.
-	## Elsewhere the surface draws its marks and its trail, as without them:
+	## With `OnDemand` pacing the stages run once for each new frame, and
+	## `f.time` is the moment it was drawn.
+	##
+	## Shaders run only with the Metal renderer. Elsewhere the surface draws its marks and its trail, as without them:
 	## `on_shader` reports which (`Fallback`).
 	Shader : [NoShader, Shaders({ warp : [None, Some(Str)], composite : [None, Some(Str)], params : List((Str, Number)) })]
 

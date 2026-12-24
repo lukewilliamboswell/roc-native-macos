@@ -29,4 +29,11 @@
     (expect-visible (button "Show motion"))
     (frame)
     (expect-surfaces :shown 1 :ticking 0)
-    (expect-media-subscriptions "(prefers-reduced-motion: reduce)" 1)))
+    (expect-media-subscriptions "(prefers-reduced-motion: reduce)" 1)
+    ; The still picture has the shaders of the preset.
+    (expect-visible (text "Simple visuals"))
+    (require-metal)
+    (renderer metal)
+    (expect-absent (text "Simple visuals"))
+    (expect-surfaces :shown 1 :ticking 0)
+    (expect-probe (surface "Visualizer, Orb Garden") 253 166 :r 25 :g 7 :b 40 :a 100 :tolerance 3)))

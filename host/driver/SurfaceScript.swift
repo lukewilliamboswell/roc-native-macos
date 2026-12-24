@@ -53,7 +53,7 @@ extension Host {
             specWindow.refit()
             specWindow.window.contentView?.layoutSubtreeIfNeeded()
         case "renderer":
-            // Display-paced surfaces from here on draw with this renderer
+            // Surfaces that ask for Metal draw with this renderer from here on
             // (`metal` without a device is Core Graphics).
             guard let chosen = SurfaceRenderer.named(f.first ?? "") else { return .failed("renderer is metal, cg or auto, not \(f.first ?? "")", nil) }
             SurfaceRenderer.choice = chosen

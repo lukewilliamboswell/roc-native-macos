@@ -17,8 +17,8 @@
 // engine. A refresh the main thread was too busy for is skipped, not queued:
 // the next frame covers the time since the last one.
 //
-// A display-paced surface on a Mac with a Metal device draws with Metal
-// instead (SurfaceMetal.swift), in the same order. With Core Graphics, a
+// On a Mac with a Metal device, a surface that is display-paced or has shaders
+// draws with Metal instead (SurfaceMetal.swift), in the same order. With Core Graphics, a
 // surface with a trail keeps two bitmaps: each frame clears one to the
 // background, draws the previous frame (the other) into it moved and faded
 // by the time since that frame, then the scene over it, and shows it as the
@@ -534,7 +534,7 @@ package final class DrawingSurface: NSView {
     private var last: [DrawStep] = []
     /// Whether the next repaint draws a new frame first.
     private var due = true
-    /// While the surface draws on demand.
+    /// While the surface draws on demand with Core Graphics.
     private let picture: SurfacePicture
     /// Whether the picture is of an older frame, size or look.
     private var pictureDue = true
@@ -542,6 +542,9 @@ package final class DrawingSurface: NSView {
     private var pictureMoves = false
     /// The colours that the picture was drawn with.
     private var colours: [String: NSColor] = [:]
+    /// How many times the frame of the last change was lost.
+    private var losses = 0
+    private var wasShown = false
 
     /// The two history bitmaps, the one the next frame draws into, the
     /// latest frame's image (from the other) and the scale they are at.
@@ -550,7 +553,7 @@ package final class DrawingSurface: NSView {
     private var current: CGImage?
     private var historyScale = 1.0
     private var historySize = (width: 0, height: 0)
-    /// While display-paced and drawing with Metal (SurfaceMetal.swift).
+    /// While drawing with Metal (SurfaceMetal.swift).
     private(set) var metal: MetalSurface?
 
     /// The shaders the app asks for, the programs drawing now (the last
@@ -565,6 +568,8 @@ package final class DrawingSurface: NSView {
     private var shaderFrames: UInt32 = 0
     private var reported: String?
     private var shadersDirty = false
+    /// The GPU stopped a frame that ran these sources, so they don't run again.
+    private var gpuStopped = false
     private var awaitsSetup = false
     /// Reports the shader status (`none`, `running`, `fallback`, or
     /// `failed` and an error a line) as the `shader` event's payload.
@@ -648,6 +653,7 @@ package final class DrawingSurface: NSView {
                 // Starting or ending a trail starts from an empty history.
                 releaseHistory()
                 layer?.contents = nil
+                if !displayPaced { updateRenderer() }
             }
         case "reset":
             // A new value clears the trail.
@@ -677,6 +683,7 @@ package final class DrawingSurface: NSView {
             let restart = next.warp != shaders.warp || next.composite != shaders.composite
             shaders = next
             if restart {
+                gpuStopped = false
                 // New sources start from an empty history and time 0.
                 shaderEpoch = nil
                 metal?.clear()
@@ -725,9 +732,31 @@ package final class DrawingSurface: NSView {
 
     /// Draw a new frame at the next repaint.
     package func wantFrame() {
+        losses = 0
         due = true
         pictureDue = true
         needsDisplay = true
+    }
+
+    /// Without ticks nothing but the next change would draw a frame that was
+    /// due, so it is drawn as soon as it can be.
+    private func drawIfDue() {
+        if due, !ticking, isShown { needsDisplay = true }
+    }
+
+    /// The way of a frame to the screen ended. One paced on demand that never
+    /// reached it is drawn once more. If that is lost too, it waits until the
+    /// display is back, because a display that takes none would keep the GPU busy.
+    private func frameArrived(isShown: Bool) {
+        guard !ticking else { return }
+        if isShown {
+            losses = 0
+            return drawIfDue()
+        }
+        losses += 1
+        guard losses == 1 else { return }
+        due = true
+        drawIfDue()
     }
 
     /// Forget the trail: the next frame draws over the background alone.
@@ -778,13 +807,13 @@ package final class DrawingSurface: NSView {
     /// the shader are ready it shows its background, because the scene
     /// without the shader can look like something else.
     private var awaitsShader: Bool {
-        frames == 0 && displayPaced && SurfaceRenderer.mayUseMetal && shaderWord == "pending"
+        frames == 0 && SurfaceRenderer.mayUseMetal && shaderWord == "pending"
     }
 
     /// The new frame, if one is due. A surface on the frame clock draws
     /// its frames at its ticks alone, so a change waits for the next one.
     package func produceIfDue() {
-        if due, !ticking { produce(SurfaceFrameTiming(label: label, time: FrameClock.shared.now, link: nil)) }
+        if due, !ticking, isShown || !usesMetalOnDemand { produce(SurfaceFrameTiming(label: label, time: FrameClock.shared.now, link: nil)) }
     }
 
     /// How long after its display-link target a frame reaches the glass:
@@ -792,10 +821,26 @@ package final class DrawingSurface: NSView {
     var presentLag: Double { metal?.presentLag ?? 0 }
 
     /// The display is back, or another one shows the window.
-    package func displayReturned() { metal?.displayReturned() }
+    package func displayReturned() {
+        guard let metal else { return drawIfDue() }
+        guard !ticking else { return metal.displayReturned() }
+        // No tick counts how long a frame stays away.
+        if metal.awaiting > 0 {
+            metal.renew()
+            due = true
+        }
+        if losses > 1 {
+            losses = 0
+            due = true
+        }
+        drawIfDue()
+    }
 
     /// The clock's source changed, and with it the screen.
-    func clockChanged() { metal?.renew() }
+    func clockChanged() {
+        metal?.renew()
+        if !ticking { wantFrame() }
+    }
 
     /// Every frame so far is drawn and on its screen.
     func framesSettled() async { await metal?.settled() }
@@ -917,7 +962,7 @@ package final class DrawingSurface: NSView {
         }
         let avFrame = timing.link == nil ? 0 : AVTiming.shared.frame(timing, metal: true)
         let drawn = metal.frame(scene, background: paint, trail: move, fade: fade, shaders: stages,
-                                label: timing.label, timing: avFrame, aim: timing.link?.target, observed: observed)
+                                label: timing.label, timing: avFrame, aim: timing.link?.target, waitsForImage: !ticking, observed: observed)
         if !drawn { AVTiming.shared.skippedFrame() }
         if drawn, stages != nil { shaderFrames &+= 1 }
         return drawn
@@ -1008,7 +1053,7 @@ package final class DrawingSurface: NSView {
     private func settleShaders() {
         guard shadersDirty else { return }
         shadersDirty = false
-        updateShaders()
+        updateRenderer()
     }
 
     /// Bring the programs in line with what the app asks for and the
@@ -1024,12 +1069,13 @@ package final class DrawingSurface: NSView {
             return
         }
         guard let metal else {
-            // Core Graphics: the marks and the trail alone. A display-paced
-            // surface that will draw with Metal, but is hidden, not yet in
-            // a window or ahead of the setup, says nothing new.
-            if !displayPaced || !SurfaceRenderer.mayUseMetal { report("fallback") }
+            // Core Graphics: the marks and the trail alone. A surface that
+            // will draw with Metal, but is hidden, not yet in a window or
+            // ahead of the setup, says nothing new.
+            if !SurfaceRenderer.mayUseMetal { report("fallback") }
             return
         }
+        guard !gpuStopped else { return }
         var pending = false
         for stage in [ShaderStage.warp, .composite] {
             let source = stage.isWarp ? shaders.warp : shaders.composite
@@ -1071,18 +1117,21 @@ package final class DrawingSurface: NSView {
     /// the app sends new sources, and say why.
     private func shaderFault(_ why: String) {
         guard warpProgram != nil || compositeProgram != nil else { return }
+        gpuStopped = true
         warpProgram = nil
         compositeProgram = nil
         for stage in [ShaderStage.warp, .composite] where !(stage.isWarp ? shaders.warp : shaders.composite).isEmpty {
             shaderErrors[stage] = [ShaderError(stage: stage, line: 0, column: 0, message: "the GPU stopped the frame (\(why)); the surface draws without its shaders until they change")]
         }
         metal?.clear()
+        wantFrame()
         let errors = (shaderErrors[.warp] ?? []) + (shaderErrors[.composite] ?? [])
         report((["failed"] + errors.map { $0.word }).joined(separator: "\n"))
     }
 
     private func report(_ status: String) {
         guard status != reported else { return }
+        defer { drawIfDue() }
         // The first `none` of a surface without shaders says nothing.
         if reported == nil, status == "none" { reported = status; return }
         reported = status
@@ -1108,7 +1157,14 @@ package final class DrawingSurface: NSView {
 
     /// The Metal layer to the view's size and backing scale.
     private func layoutMetal() {
-        metal?.layout(width: Double(bounds.width), height: Double(bounds.height), scale: drawingScale)
+        let width = Double(bounds.width), height = Double(bounds.height)
+        metal?.layout(width: width, height: height, scale: DrawingSurface.metalScale(width: width, height: height, scale: drawingScale))
+    }
+
+    /// The scale at which a texture can hold a surface of this size. Metal
+    /// makes none of more pixels on a side.
+    static func metalScale(width: Double, height: Double, scale: Double) -> Double {
+        min(scale, SceneDrawing.maxSide / max(width, height, 1))
     }
 
     /// Start the setup of Metal, and change to it when it is done.
@@ -1124,11 +1180,20 @@ package final class DrawingSurface: NSView {
         }
     }
 
-    /// Draw with Metal while display-paced, on the frame clock and Metal is
-    /// chosen and there; with Core Graphics otherwise.
+    /// A surface paced on demand that Metal draws, now or when its setup is
+    /// done, because it has shaders or a trail that Metal began.
+    private var usesMetalOnDemand: Bool {
+        !displayPaced && SurfaceRenderer.mayUseMetal && (shaders.wanted || (trail != nil && metal != nil))
+    }
+
+    /// Draw with Metal while it is chosen and there, and the surface is on
+    /// the frame clock or has shaders; with Core Graphics otherwise. A trail
+    /// stays with the renderer that began it when the pacing stops. A
+    /// surface paced on demand keeps its picture while it is hidden.
     package func updateRenderer() {
-        if displayPaced, window != nil, SurfaceRenderer.mayUseMetal { prepareMetal() }
-        let wants = ticking && SurfaceRenderer.mayUseMetal
+        defer { FrameClock.shared.keep(self, onDemand: metal != nil && !displayPaced) }
+        if displayPaced || usesMetalOnDemand, window != nil, SurfaceRenderer.mayUseMetal { prepareMetal() }
+        let wants = SurfaceRenderer.mayUseMetal && (ticking || (usesMetalOnDemand && window != nil && (metal != nil || isShown)))
         if wants, metal == nil {
             guard let renderer = MetalSetup.shared.renderer, let layer else {
                 updateShaders()
@@ -1137,6 +1202,8 @@ package final class DrawingSurface: NSView {
             let made = MetalSurface(renderer, over: layer, makeLayer: MetalSetup.shared.makeLayer)
             made.onShaderFault = { [weak self] why in self?.shaderFault(why) }
             made.onFirstShown = { [weak self] in self?.needsDisplay = true }
+            made.onFree = { [weak self] in self?.drawIfDue() }
+            made.onArrived = { [weak self] in self?.frameArrived(isShown: $0) }
             metal = made
             layoutMetal()
             if trail != nil, bitmaps.count == 2, case .some = current {
@@ -1174,7 +1241,7 @@ package final class DrawingSurface: NSView {
     /// Whether the surface shows its frame as one picture that can move.
     /// One picture can't hold every pixel of a longer surface, so that draws itself in `draw(_:)`.
     private var showsPicture: Bool {
-        !displayPaced && trail == nil && metal == nil && Double(max(bounds.width, bounds.height)) * drawingScale <= SceneDrawing.maxSide
+        !displayPaced && trail == nil && metal == nil && !usesMetalOnDemand && Double(max(bounds.width, bounds.height)) * drawingScale <= SceneDrawing.maxSide
     }
 
     /// Bring the picture up to date: drawn now for a new frame, size or look,
@@ -1263,12 +1330,14 @@ package final class DrawingSurface: NSView {
         if showsPicture { return updatePicture() }
         releasePicture()
         if let metal {
+            produceIfDue()
             // The Metal layer above shows the frame.
             if metal.hasShown { layer?.contents = nil }
             return
         }
         produceIfDue()
-        layer?.contents = current
+        // Metal may have taken over just now, and has shown nothing yet.
+        if metal == nil { layer?.contents = current }
     }
 
     package override func draw(_ dirtyRect: NSRect) {
@@ -1347,18 +1416,21 @@ package final class DrawingSurface: NSView {
         updateTicking()
     }
 
+    /// Whether the person can see the surface's window with it in place.
+    private var isShown: Bool {
+        guard let window, !isHiddenOrHasHiddenAncestor else { return false }
+        let driven = host?.isDriven == true || Settings.current.screen == .virtual || Settings.current.avTiming
+        let minimized = window.isMiniaturized || host?.isMinimized(window) == true
+        return window.isVisible && !minimized && (driven || window.occlusionState.contains(.visible))
+    }
+
     /// Display-paced surfaces run while their window is visible.
     package func updateTicking() {
-        let wants: Bool
-        if displayPaced, let window, !isHiddenOrHasHiddenAncestor {
-            let driven = host?.isDriven == true || Settings.current.screen == .virtual || Settings.current.avTiming
-            let minimized = window.isMiniaturized || host?.isMinimized(window) == true
-            wants = window.isVisible && !minimized && (driven || window.occlusionState.contains(.visible))
-        } else {
-            wants = false
-        }
-        if wants { FrameClock.shared.start(self) } else { FrameClock.shared.stop(self) }
+        let isShown = isShown, isBack = isShown && !wasShown
+        wasShown = isShown
+        if displayPaced, isShown { FrameClock.shared.start(self) } else { FrameClock.shared.stop(self) }
         updateRenderer()
+        if isBack { displayReturned() }
     }
 
     package var ticking: Bool { FrameClock.shared.isTicking(self) }
@@ -1488,7 +1560,8 @@ package final class DrawingSurface: NSView {
 
 // MARK: - The frame clock
 
-/// Each display-paced surface's frames: at its display's refresh
+/// Each display-paced surface's frames, and what the Metal surfaces paced on
+/// demand share with them. The frames come at the display's refresh
 /// (`NSView.displayLink`, on the main run loop in its common modes), or,
 /// under a spec, only when a `frame` step advances the controlled clock,
 /// so a spec runs the same everywhere.
@@ -1503,6 +1576,8 @@ package final class FrameClock {
     private var manualUsesUptime = false
     /// The surfaces on the clock, in the order they started.
     private var ticking: [DrawingSurface] = []
+    /// The Metal surfaces that are paced on demand.
+    private var onDemand: [DrawingSurface] = []
     private var links: [ObjectIdentifier: FrameLink] = [:]
     init() {
         SyntheticSource.followsTime = !manual
@@ -1517,7 +1592,13 @@ package final class FrameClock {
     }
 
     package func displayReturned() {
-        for s in ticking { s.displayReturned() }
+        for s in ticking + onDemand { s.displayReturned() }
+    }
+
+    func keep(_ s: DrawingSurface, onDemand isKept: Bool) {
+        let index = onDemand.firstIndex { $0 === s }
+        if isKept, index == nil { onDemand.append(s) }
+        if !isKept, let index { onDemand.remove(at: index) }
     }
 
     /// Where the frames that this clock paces appear.
@@ -1557,11 +1638,12 @@ package final class FrameClock {
         await MetalSetup.shared.settled()
         await PictureJobs.shared.settled()
         guard manual else { return }
-        for s in ticking { await s.framesSettled() }
+        for s in ticking + onDemand { await s.framesSettled() }
     }
 
     package var isSettled: Bool {
-        MetalSetup.shared.isSettled && PictureJobs.shared.isSettled && (!manual || ticking.allSatisfy { $0.metal?.isSettled != false })
+        MetalSetup.shared.isSettled && PictureJobs.shared.isSettled
+            && (!manual || (ticking + onDemand).allSatisfy { $0.metal?.isSettled != false })
     }
 
     /// Frames from the display from here on (`clock:display`), or from
@@ -1580,6 +1662,7 @@ package final class FrameClock {
             start(s)
             s.clockChanged()
         }
+        for s in onDemand { s.clockChanged() }
     }
 }
 

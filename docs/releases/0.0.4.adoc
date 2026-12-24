@@ -642,6 +642,9 @@ The surface draws with Core Graphics until Metal is ready. With a shader it show
 its background until the shader has compiled. A compiled shader is kept while any
 surface draws with Metal. If Metal can't be set up, the surfaces stay with Core
 Graphics and `on_shader` hears `Fallback`.
+A surface runs its shaders with `OnDemand` pacing too, once for each change. `Fallback` now means
+only that Metal isn't there. Music shows a still picture with
+its shaders when Reduce Motion is on.
 
 A capture says where the start of an app spends its time, until its first window
 is drawn: `macos.roc observe CAPTURE launch`.

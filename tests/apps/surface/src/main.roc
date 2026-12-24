@@ -3,6 +3,7 @@ app [grants, main] { pf: platform "../../../../platform/main.roc" }
 import pf.Engine exposing [Elem, Signal]
 import pf.Grants
 import pf.Audio
+import pf.SystemFacts
 import pf.Ui
 import Presets
 
@@ -16,7 +17,7 @@ grants = Grants.use([Grants.audio, Grants.files])
 ## for measuring audio and picture sync. Chart exposes its three bars as
 ## VoiceOver images with a shared summary.
 main : Engine.Program(_)
-main = Engine.program_store({}, |_boot| store.sending([sender]), |_boot| view())
+main = Engine.program_store({ media: SystemFacts.queries }, |_boot| store.sending([sender]), |_boot| view())
 
 store = Engine.store(
 	Visualizer,
@@ -26,6 +27,7 @@ store = Engine.store(
 		next_week: Engine.cell(Bool.False),
 		shown: Engine.cell(Bool.True),
 		caption: Engine.cell(Bool.False),
+		pacing: Engine.cell(displayed),
 		resets: Engine.cell(0.U64),
 		test: Engine.cell("Warp"),
 		status: Engine.cell("Shaders: none"),
@@ -48,6 +50,7 @@ cells : {
 	next_week : Engine.Cell(_, Bool),
 	shown : Engine.Cell(_, Bool),
 	caption : Engine.Cell(_, Bool),
+	pacing : Engine.Cell(_, Ui.Pacing),
 	resets : Engine.Cell(_, U64),
 	test : Engine.Cell(_, Str),
 	status : Engine.Cell(_, Str),
@@ -59,6 +62,9 @@ cells : {
 	playback : Engine.Cell(_, Audio.Status),
 }
 cells = store.cells()
+
+displayed : Ui.Pacing
+displayed = Display
 
 view : () -> Elem(Engine.StoreRoot(_))
 view = || Engine.when(cells.mode.signal().map(|mode| mode == "Chart"), || chart(), || visualizer())
@@ -98,6 +104,17 @@ visualizer = || {
 						),
 						Engine.when(shown, || plot(mode), || Ui.empty()),
 					],
+				),
+				# Reduce Motion changes the pacing.
+				Engine.watch(
+					Engine.const({}),
+					|_| SystemFacts.changes(),
+					Engine.react(
+						|_, change| match change {
+							Ok(Motion(motion)) => [cells.pacing.set(if (motion == Reduced) OnDemand else Display)]
+							_ => []
+						},
+					),
 				),
 			],
 		),
@@ -307,7 +324,7 @@ plot = |mode| {
 			description: Described({ label: Engine.const("Visualizer") }),
 			space: mode.map(space),
 			background: chosen.map(|{ mode: m, test }| if (m == "Shaders" and test == "Invert") black else Clear),
-			pacing: Engine.const(Display),
+			pacing: cells.pacing.signal(),
 			trail: mode.map(trail),
 			reset: cells.resets.signal(),
 			shader: chosen.map(|{ mode: m, test }| if (m == "Shaders") shader(test) else NoShader),

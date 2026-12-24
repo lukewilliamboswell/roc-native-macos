@@ -3,9 +3,9 @@ title: Let a surface's shaders read textures of the app's own
 area: media
 kind: feature
 size: M
-depends_on: [Replace Bool and Some/None in Audio and Ui.Shader with named tags, "Show an image from a file handle or from the app's own pixels", "Run a surface's shaders when it is paced on demand", "Give each element kind one file for its view, attributes and events", Check host state machines with Quint models in the gate, Validate logs of real host runs against the Quint models, Check pure Roc with roc-star correctness and performance suites, "Count the work of each request in the capture"]
+depends_on: [Replace Bool and Some/None in Audio and Ui.Shader with named tags, "Show an image from a file handle or from the app's own pixels", "Give each element kind one file for its view, attributes and events", Check host state machines with Quint models in the gate, Validate logs of real host runs against the Quint models, Check pure Roc with roc-star correctness and performance suites, "Count the work of each request in the capture"]
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, host/drawing/SurfaceShaders.swift, host/drawing/SurfaceMetal.swift, host/drawing/Drawing.swift, host/elements/Assets.swift, host/drawing/Images.swift, host/effects/Files.swift, host/elements/DrawingSurfaceKind.swift, host/tests/SurfaceFramesModelTests.swift, models/surface_frames.qnt, tests/star/surface/, docs/ui.adoc, docs/media.adoc, docs/architecture-media.adoc, docs/releases/, tests/apps/surface, examples/starter, cli/Bundle.roc]
+touches: [platform/Ui.roc, host/drawing/SurfaceShaders.swift, host/drawing/SurfaceMetal.swift, host/drawing/Drawing.swift, host/elements/Assets.swift, host/drawing/Images.swift, host/effects/Files.swift, host/elements/DrawingSurfaceKind.swift, host/tests/ShaderTexturesModelTests.swift, models/shader_textures.qnt, tests/star/surface/, docs/ui.adoc, docs/media.adoc, docs/architecture-media.adoc, docs/releases/, tests/apps/surface, examples/starter, cli/Bundle.roc]
 ---
 
 A shader can filter a photo the user picked, or tile a noise image the app ships. Today a stage reads one image, the surface's own previous or current frame (`[[texture(0)]]` in `ShaderSource.entry`, `host/drawing/SurfaceShaders.swift`), and `docs/architecture-media.adoc` lists "textures of the app's own" as deferred. Windows' `Ui.shader_view` takes two textures, each a packaged asset or a raster.
@@ -62,7 +62,7 @@ Everything on frames runs on `@MainActor` and never calls the engine. No library
 
 ## Modelling
 
-*Quint.* `models/surface_frames.qnt` (`module surface_frames_rules`) adds texture uploads and cache lifetimes: each surface's bindings (name + asset/raster), each slot's upload state (none, in-flight on file queue with generation, ready), `MetalRenderer`'s texture cache + surface refcounts, and Roc's handle presence. Actions: `setTextures`, `uploadPosted`, `uploadFinished`, `rocReleased`, and cache release in `leaveWindow`. Invariants:
+*Quint.* A new `models/shader_textures.qnt` (`module shader_textures_rules`) models texture uploads and cache lifetimes: each surface's bindings (name + asset/raster), each slot's upload state (none, in-flight on file queue with generation, ready), `MetalRenderer`'s texture cache + surface refcounts, and Roc's handle presence. Actions: `setTextures`, `uploadPosted`, `uploadFinished`, `rocReleased`, and cache release in `leaveWindow`. Invariants:
 
 - a frame binds a real texture only when its upload is ready at the current binding generation, and the `1 x 1` transparent fallback until then;
 - an upload finishing for a changed/cleared binding is discarded and binds nothing;
@@ -70,7 +70,7 @@ Everything on frames runs on `@MainActor` and never calls the engine. No library
 - a cached texture is evicted only after its last surface stops referencing it and never while a frame in flight reads it;
 - swapping a texture's image never triggers a program recompile.
 
-Witnesses: `rasterSwappedWhileUploadInFlightTest`, `rocReleasesRasterStillSampledTest`, and `sharedAssetTextureOneSurfaceUnmountsTest`. `host/tests/SurfaceFramesModelTests.swift` adds matching cases with a stub uploader.
+Witnesses: `rasterSwappedWhileUploadInFlightTest`, `rocReleasesRasterStillSampledTest`, and `sharedAssetTextureOneSurfaceUnmountsTest`. A new `host/tests/ShaderTexturesModelTests.swift` has matching cases with a stub uploader.
 
 Capture validation (`ROC_HOST_OBSERVE=lossless`):
 1. `@MainActor` records `setTextures`, `uploadFinished`, and `rocReleased`. The file queue records `uploadPosted` once the `MTLTexture` is populated.
@@ -116,7 +116,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 
 - [ ] `platform/Ui.roc` defines `ShaderTexture`, `ShaderTextureBinding`, and `ShaderProps.textures`, escaping asset paths in `shader-textures` so newlines cannot forge bindings.
 - [ ] `host/drawing/SurfaceShaders.swift`, `host/drawing/SurfaceMetal.swift`, and `host/drawing/Drawing.swift` bind textures at `[[texture(1..4)]]`, enforce max 4 textures and shared param namespace, upload with mipmaps (`> 256` px) off `@MainActor`, bind a `1x1` transparent fallback until ready, discard stale generations, and cap/release cached `MTLTexture`s cleanly.
-- [ ] `models/surface_frames.qnt` passes `quint parse`, `quint typecheck`, `quint test` (all 3 new witnesses), and `quint run --invariant=allInvariants --mbt`; `host/tests/SurfaceFramesModelTests.swift` and `blueprint run check -- models` pass.
+- [ ] `models/shader_textures.qnt` passes `quint parse`, `quint typecheck`, `quint test` (all 3 witnesses), and `quint run --invariant=allInvariants --mbt`; `host/tests/ShaderTexturesModelTests.swift` and `blueprint run check -- models` pass.
 - [ ] `tests/star/surface/{correctness,perf}.roc`, `examples/starter/tests/star/correctness.roc`, `tests/apps/surface` texture specs, and `examples/starter` `shaders.scm` pass (`cli/Bundle.roc` regenerated).
 - [ ] The scenario of `bench/app` has one `texture-upload` for each distinct picture at every number of surfaces, and no `shader-compile` after a swap or a changed param.
 - [ ] `docs/ui.adoc`, `docs/media.adoc`, `docs/architecture-media.adoc`, and release notes are updated and pass `blueprint run check` and `blueprint run docs`.

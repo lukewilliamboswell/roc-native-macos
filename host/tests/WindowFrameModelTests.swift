@@ -1164,6 +1164,124 @@ enum WindowFrameModelTests {
                 try check(surface.metal?.awaiting == 0, "The stepped clock waits for a frame of the display.")
             }
         },
+        Case("WindowFrameModelTests.metalDrawsOnDemand") {
+            guard let made = try SurfaceMetalTests.readyRenderer() else { return }
+            try withPresentationHost { host, window, app in
+                let renderer = SurfaceRenderer.choice
+                SurfaceRenderer.choice = .metal
+                let layers = HeldLayers(), setup = MetalSetup.shared
+                MetalSetup.use(MetalSetup(makeLayer: layers.make) { made })
+                defer {
+                    SurfaceRenderer.choice = renderer
+                    MetalSetup.use(setup)
+                }
+                mountWindow(host, child: "ui-surface")
+                host.apply([0] + attr("shader-composite", "float4 composite(Frame f, Params p) { return opaque(float3(1.0, 0.0, 0.0)); }", 2))
+                let surface = try require(host.node(2).view as? DrawingSurface, "Missing native drawing surface.")
+                surface.setFrameSize(NSSize(width: 40, height: 30))
+                host.primaryWindow.shown()
+                /// The repaint that AppKit makes when one was asked for.
+                @MainActor func repaint() {
+                    // A window that was never on a screen does not clear this.
+                    if surface.needsDisplay { surface.display() }
+                }
+                @MainActor func drawn(_ count: Int, _ what: String) throws {
+                    try MainLoop.wait {
+                        repaint()
+                        return surface.frames >= count && surface.metal?.inFlight == 0
+                    }
+                    MainLoop.turn()
+                    repaint()
+                    try check(surface.frames == count, "\(what): \(surface.frames) frames, not \(count).")
+                }
+                @MainActor func arrives(shown: Bool = true) throws {
+                    let frame = try require(layers.last.held.last, "The frame used no drawable.")
+                    layers.last.forget()
+                    frame.release(shown: shown)
+                    try MainLoop.wait { surface.metal?.awaiting == 0 }
+                }
+                @MainActor func change() { host.apply([0] + attr("scene", "fill adaptive:ff0000:ff0000 rect 0 0 \(surface.frames + 1) 10", 2)) }
+                try drawn(1, "The first picture")
+                try check(!surface.ticking && surface.shaderWord == "running", "The surface is \(surface.shaderWord ?? "without a shader").")
+
+                // The change comes while the display holds the last frame.
+                let asked = layers.asked
+                surface.setFrameSize(NSSize(width: 50, height: 30))
+                try drawn(1, "A frame that has to wait")
+                try check(layers.asked == asked, "The surface asked for a drawable while the last frame was on its way.")
+                try arrives()
+                try drawn(2, "The frame that waited")
+                let size = Int(50 * (surface.metal?.target?.scale ?? 0))
+                try check(layers.last.held.last?.texture.width == size, "The frame is \(layers.last.held.last?.texture.width ?? 0) pixels wide, not \(size).")
+                try arrives()
+                surface.needsDisplay = true
+                try drawn(2, "A repaint")
+
+                // One lost frame is drawn again, and a second waits.
+                change()
+                try drawn(3, "A change")
+                try arrives(shown: false)
+                try drawn(4, "A lost frame")
+                try arrives(shown: false)
+                try drawn(4, "A frame lost twice")
+                app.applicationDidBecomeActive(Notification(name: NSApplication.didBecomeActiveNotification))
+                try drawn(5, "The display that is back")
+
+                // Nobody sees a covered window. Its layer never says what
+                // became of the frame on its way.
+                let note = Notification(name: NSWindow.didChangeOcclusionStateNotification, object: window)
+                window.occludedForTest = true
+                app.windowDidChangeOcclusionState(note)
+                change()
+                try drawn(5, "A covered window")
+                try check(surface.metal != nil, "A covered surface let go of its picture.")
+                window.occludedForTest = false
+                app.windowDidChangeOcclusionState(note)
+                try drawn(6, "An uncovered window")
+                try check(layers.waitedOnMain == 0, "The main thread waited for a drawable.")
+
+                // The GPU stopped the shader. The same source stays away.
+                try arrives()
+                surface.metal?.onShaderFault?("the test's fault")
+                try drawn(7, "The picture without its shader")
+                host.apply([0] + attr("shader-params", "level 0.5", 2))
+                MainLoop.turn()
+                surface.updateTicking()
+                try check(surface.shaderWord == "failed", "A shader that the GPU stopped is \(surface.shaderWord ?? "gone").")
+            }
+        },
+        Case("WindowFrameModelTests.aCoveredSurfaceDrawsWithoutMetal") {
+            try withPresentationHost { host, window, app in
+                let renderer = SurfaceRenderer.choice, setup = MetalSetup.shared
+                SurfaceRenderer.choice = .metal
+                MetalSetup.use(MetalSetup { nil })
+                defer {
+                    SurfaceRenderer.choice = renderer
+                    MetalSetup.use(setup)
+                }
+                window.occludedForTest = true
+                mountWindow(host, child: "ui-surface")
+                host.apply([0] + attr("shader-composite", "float4 composite(Frame f, Params p) { return sample(f, f.uv); }", 2))
+                let surface = try require(host.node(2).view as? DrawingSurface, "Missing native drawing surface.")
+                surface.setFrameSize(NSSize(width: 40, height: 30))
+                host.primaryWindow.shown()
+                try MainLoop.wait { !MetalSetup.shared.isMaking }
+                surface.needsDisplay = false
+                window.occludedForTest = false
+                app.windowDidChangeOcclusionState(Notification(name: NSWindow.didChangeOcclusionStateNotification, object: window))
+                try check(surface.needsDisplay && surface.shaderWord == "fallback", "The uncovered surface asks for no picture.")
+                surface.display()
+                try check(surface.frames == 1, "The uncovered surface drew \(surface.frames) frames.")
+            }
+        },
+        Case("WindowFrameModelTests.aLongSurfaceFitsATexture") {
+            let scale = DrawingSurface.metalScale
+            try check(scale(800, 600, 2) == 2 && scale(8_192, 10, 2) == 2 && scale(0, 0, 2) == 2, "A surface that fits lost pixels.")
+            for (width, height) in [(9_000.0, 40.0), (40.0, 9_000.0), (100_000.0, 70_000.0)] {
+                let fits = scale(width, height, 2)
+                try check(fits < 2 && (max(width, height) * fits).rounded() == 16_384, "\(width) x \(height) points draw at \(fits).")
+            }
+        },
         Case("WindowFrameModelTests.surfacesDrawWhileMetalIsSetUp") {
             guard let renderer = try SurfaceMetalTests.readyRenderer() else { return }
             try withHeldSetup({ renderer }) { host, surfaces, held in

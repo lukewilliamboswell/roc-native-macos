@@ -172,7 +172,7 @@ from its plan. For each `Ok(change)` update the cell with
 when one changes between launch and subscription.
 
 Music starts its visualizer with `OnDemand` pacing when `facts.motion`
-is `Reduced`. The listener can choose *Show motion* until the system
+is `Reduced`. The surface then shows a still picture of the preset: its shaders run, and nothing leaves a trail. The listener can choose *Show motion* until the system
 motion setting changes. Test both paths with
 `(initial-media "(prefers-reduced-motion: reduce)" true)` in setup
 and `(set-media "(prefers-reduced-motion: reduce)" false)` during playback.

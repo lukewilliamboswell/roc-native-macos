@@ -150,7 +150,7 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.hover[`hover`] | `HoverProps(ctx), Elem(ctx) -> Elem(ctx)` | none: its child's own view, which hears the pointer enter and leave
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.popover[`popover`] | `PopoverProps(ctx), Elem(ctx) -> Elem(ctx)` | shows a native popover beside the anchor
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.tooltip[`tooltip`] | `Signal(ctx, Str), Elem(ctx) -> Elem(ctx)` | adds help to the child’s existing view
-| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.surface[`surface`] | `Signal(ctx, List(Mark)), SurfaceProps(ctx) -> Elem(ctx)` | one native view drawing a scene of shapes. Display-paced surfaces use Metal when available and enabled, with Core Graphics as the fallback. See xref:ui.adoc#drawing[Drawing]
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.surface[`surface`] | `Signal(ctx, List(Mark)), SurfaceProps(ctx) -> Elem(ctx)` | one native view drawing a scene of shapes. Display-paced surfaces and those with shaders use Metal when available and enabled, with Core Graphics as the fallback. See xref:ui.adoc#drawing[Drawing]
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.overlay[`overlay`] | `OverlayProps, Elem(ctx), Elem(ctx) -> Elem(ctx)` | a background (a `surface`, say) with a foreground of native views over it
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.divider[`divider`] | `() -> Elem(ctx)` | `NSBox` separator
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.spacer[`spacer`] | `() -> Elem(ctx)` | empty space that grows; spacers in one stack share it equally
@@ -716,17 +716,16 @@ The trail starts empty when the surface first appears, and empties again
 when its size or backing scale changes, when `trail` is turned on or off,
 and whenever `reset` takes a new value. Bump a counter in `reset` to clear it
 on a seek or a new track. The trail is kept in two bitmaps however long it
-lasts, and they are released when the surface is removed. A display-paced
-surface draws with Metal when the Mac has a GPU, at the screen's full
-resolution. Otherwise, and for an on-demand surface, it draws with Core
-Graphics, which keeps a large surface's trail at below the screen's backing
+lasts, and they are released when the surface is removed. A surface that is
+display-paced or has shaders draws with Metal when the Mac has a GPU, at the screen's full
+resolution. Any other draws with Core Graphics, which keeps a large surface's trail at below the screen's backing
 scale, so it looks a little softer. See
 xref:architecture-media.adoc#drawing-surfaces[Drawing surfaces].
 
 [#shaders]
 === Shaders
 
-A display-paced surface can run its own GPU code, in two stages shaped
+A surface can run its own GPU code, in two stages shaped
 like a feedback visualizer's:
 
 [source,roc]
@@ -849,9 +848,17 @@ lost, the surface drops both stages and draws its marks and trail alone, and
 gives it new sources. Keep loops bounded and short: a full-surface stage
 runs once for every pixel, millions a frame on a Retina display.
 
-*Where shaders do not run.* Shaders run only with the Metal renderer, on a
-display-paced surface while it is shown. With Core Graphics (an on-demand
-surface, a Mac without a GPU, `ROC_SURFACE_RENDERER=cg`, a spec that does
+*A picture that stands still.* With `pacing: OnDemand`, the stages run once for
+each new frame: when the scene, the shaders, a param, the size or the appearance
+changes, when `reset` has a new value, and when a native source says that it changed.
+Between those the GPU has nothing to do. `f.time` is the moment the frame was
+drawn, and a warp takes one step a frame. Change `pacing` to `OnDemand` to pause an animated
+shader or a trail on the frame it shows. A new size or `reset` empties the history. The surface then shows
+the first step of the picture: the scene without its trail, or after one step of the warp. A window that
+is hidden or covered draws nothing, and shows a change when the person sees it again.
+
+*Where shaders do not run.* Shaders run only with the Metal renderer. With
+Core Graphics (a Mac without a GPU, `ROC_SURFACE_RENDERER=cg`, a spec that does
 not ask for Metal), the surface draws its marks and its trail as if it had
 no shaders, and `on_shader` hears `Fallback`. Give a shaded surface a scene
 and a trail that look reasonable alone: they are its simpler picture.

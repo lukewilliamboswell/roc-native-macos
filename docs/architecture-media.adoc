@@ -157,7 +157,7 @@ render callback never calls the recorder.
 [#surface-pictures]
 === A view that moves
 
-A surface that draws on demand and has no trail shows its frame as one picture
+A surface that draws on demand with Core Graphics and has no trail shows its frame as one picture
 (`host/drawing/SurfacePicture.swift`): a bitmap of the surface's size on a layer over the
 view's own. One longer than 16,384 pixels draws all of its marks in `draw(_:)` instead,
 because one picture could not show them sharply. The view's layer has only the
@@ -215,9 +215,9 @@ A surface draws with one of two renderers, and both draw the same frame in
 the same order.
 
 * **Metal** (`host/drawing/SurfaceMetal.swift`) draws a display-paced surface while
-  it is on the frame clock, when the Mac has a Metal device
+  it is on the frame clock, and an on-demand surface with shaders, or with a trail that Metal began, when the Mac has a Metal device
   (`MTLCreateSystemDefaultDevice`).
-* **Core Graphics** draws everything else: an on-demand surface, any surface
+* **Core Graphics** draws everything else: any other on-demand surface, any surface
   on a Mac or virtual machine without a device, and every surface of a
   spec unless the spec asks for Metal. It is the reference renderer.
 
@@ -229,15 +229,26 @@ Graphics without one.
 A Metal surface adds one `CAMetalLayer` over its view's layer. It is a
 plain layer rather than an `MTKView`, because the frame clock already paces
 it, and so it costs one QuartzCore class in the linker catalog. Its textures
-and the layer are released when the surface stops ticking: when it is
-removed or hidden, or when its pacing becomes `OnDemand`. The shaders are
-Metal source in that file, compiled at run time
+and the layer are released when a display-paced surface stops ticking: when it is
+removed or hidden, or when its pacing becomes `OnDemand` and it has neither shaders nor a trail. The renderer's
+own shaders are Metal source in that file, compiled at run time
 (`makeLibrary(source:options:)`), so the host build has no Metal step.
+
+*Metal on demand.* An on-demand surface with Metal draws its frame in the repaint after a
+change, on the same path as a tick. It keeps its layer while it is hidden or covered, so
+its picture is there when the window comes back, but it draws nothing until then.
+No tick follows to make up for a frame that could not be drawn. The surface therefore
+stays due, and asks for one repaint when the GPU finishes a frame, a frame arrives or a
+drawable is free. It never asks from inside a repaint, which would spin. It also draws
+no frame without a drawable to show it in, or a warp would take a step that nobody
+sees. A frame that the display drops is drawn once more. If that one is dropped too, the
+surface waits until its window or the display comes back. While a window is resized, the
+layer stretches the last frame until the next one arrives.
 
 *The first half second.* Finding the device and compiling the shaders can take
 half a second, most of it spent waiting for macOS. `MetalSetup` does it once
 for the process, on a queue of its own. It starts when the first surface with
-`display` pacing is in a window, unless Core Graphics is the chosen renderer,
+`display` pacing or shaders is in a window, unless Core Graphics is the chosen renderer,
 as it is in a spec by default.
 Surfaces without a shader draw with Core Graphics until it ends, and change to
 Metal between two frames, with the same picture. The trail goes on: the last
@@ -315,7 +326,7 @@ trail has no bitmaps; `draw(_:)` draws its frame at the backing scale. A surface
 draws on demand has xref:architecture-media.adoc#surface-pictures[a picture that can move].
 
 *With Metal* the images are two `bgra8Unorm` textures at the full backing
-resolution, with no pixel cap. A trail-less surface uses them too. Each
+resolution. A surface longer than 16,384 pixels draws at a lower one, because no texture holds more on a side. A trail-less surface uses them too. Each
 frame renders 4x multisampled, with a stencil, and resolves into the
 texture; the texture is then copied into the layer's drawable (sRGB colour
 space) and presented. The previous frame is a textured quad whose corners
@@ -361,7 +372,6 @@ about 14 ms a megapixel on the CPU, which is why it caps its bitmaps.
 
 Deferred:
 
-* Metal for on-demand surfaces.
 * A Metal path for a scene of many separate figures, which now costs two
   draws each.
 * Dashes and line-join choices.
@@ -425,7 +435,7 @@ calls the engine.
 and whenever the renderer changes, the surface works out its status:
 `fallback` without Metal, `running` when every stage asked for has a
 program, `failed` with the errors otherwise, and nothing new while the
-setup or a compile is pending or a display-paced surface is off the clock. A change is
+setup or a compile is pending or the surface has not been shown. A change is
 sent as the `shader` event on the next pass of the main run loop
 (`DispatchQueue.main.async`), never from inside a turn or a frame.
 
@@ -468,7 +478,6 @@ Drawn live at the display's pace at 2038 × 1000 pixels, each took 1.1 to
 
 Deferred:
 
-* Shaders with Core Graphics: an on-demand surface draws its marks and trail.
 * Stages beyond two, textures of the app's own, and a history in more
   than 8 bits a channel.
 
