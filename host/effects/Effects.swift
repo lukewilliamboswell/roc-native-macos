@@ -38,6 +38,8 @@ package protocol ServiceHandler: RequestOwner {
     func stopStarting()
     /// Quit or reload: stop everything in flight.
     func teardown()
+    /// The worker pool hears that every command of a batch has run.
+    func batchApplied()
     /// The optional worker pool receives releases after applying a batch.
     func releaseStates(_ tokens: [UInt64])
     var jobsInFlight: Int { get }
@@ -111,6 +113,7 @@ extension ServiceHandler {
     package func cancel(_ id: UInt64) -> Bool { false }
     package func stopStarting() {}
     package func teardown() {}
+    package func batchApplied() {}
     package func releaseStates(_ tokens: [UInt64]) {}
     package var jobsInFlight: Int { 0 }
     package func updatedJobSummary() -> String { "" }

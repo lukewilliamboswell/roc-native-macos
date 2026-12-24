@@ -273,6 +273,12 @@ module quit_saves {
     .then(end(1, true, Again, false, Leaves)).then(end(2, false, CancelQuit, false, Leaves))
     .then(quit(Leaves)).expect(waits(state) and not(tells(state)))
     .then(end(3, true, Nothing, false, Leaves)).expect(state.telling == Set(3))
+  // The page cancels the quit and the save in one turn. It takes that failure over, and the
+  // person hears only of the other one.
+  run cancelledWithTheQuitTest = init.then(begin(true)).then(begin(true)).then(quit(Leaves))
+    .then(end(1, true, Again, false, Leaves)).then(end(2, true, Nothing, false, Leaves)).expect(state.telling == Set(2))
+    .then(cancel(3, CancelQuit, false, Leaves)).expect(state.quit == Waiting(Staying) and state.telling == Set(2))
+    .then(pressQuitAnyway(Leaves)).expect(state.quit == Quiet)
   run askedAgainAndCancelledTest = init.then(begin(true)).then(quit(Leaves))
     .then(end(1, true, Again, false, Leaves))
     .then(cancel(2, Nothing, false, Leaves)).expect(tells(state))

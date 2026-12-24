@@ -96,6 +96,46 @@ enum QuitSavesModelTests {
                 }
             }
         },
+        // Save 1 fails and the page asks for it again. Then it cancels that one, and maybe the quit
+        // with it, in either order. Its failure is told once, unless the page took it over.
+        Case("QuitSavesModelTests.aCancelledSaveThatFailedIsToldOnceOrTakenOver") {
+            for (turn, comesFirst) in [(Turn.cancelQuit, false), (.cancelQuit, true), (.nothing, false), (.next, false)] {
+                try drive { run in
+                    try run.quit(after: [true, true])
+                    run.turn = .again(1)
+                    try run.end(1, .fails)
+                    try run.end(2, .fails)
+                    try check(run.tells, "The person was not told of the second save.")
+                    run.turn = turn
+                    try run.cancel(3, last: comesFirst)
+                    try check(run.tells, "\(turn), first \(comesFirst): the second save is told no more.")
+                    if case .cancelQuit = turn {
+                        run.alert?.close(.ok)
+                        try run.settle()
+                        return try check(!run.ended && !run.waits, "First \(comesFirst): the person was told of the save that the page took over.")
+                    }
+                    run.alert?.close(.quitAnyway)
+                    try run.settle()
+                    try check(!run.ended && run.tells, "\(turn): nobody was told of the cancelled save.")
+                    run.alert?.close(.quitAnyway)
+                    try run.settle()
+                    guard case .next = turn else { return try check(run.ended, "The person was told of the cancelled save twice.") }
+                    try check(!run.ended && run.waits && !run.tells, "The quit did not wait for the save that began in the same batch.")
+                    try run.end(4)
+                    try check(run.ended, "The quit did not end after the last save.")
+                }
+            }
+        },
+        Case("QuitSavesModelTests.aCancelledSaveIsHeardInTheNextPass") {
+            try drive { run in
+                try run.quit(after: [true])
+                run.turn = .again(1)
+                try run.end(1, .fails)
+                run.host.apply([0] + ServiceTableTests.cancel(2), layout: false)
+                try run.settle(passes: 1)
+                try check(run.tells, "The quit waited longer than the batch that cancelled the save.")
+            }
+        },
         Case("QuitSavesModelTests.thePagesOwnAlertTellsNobody") {
             // It opens while nothing else is up, or behind the host's alert for another save.
             for behind in [false, true] {
@@ -517,11 +557,12 @@ enum QuitSavesModelTests {
             try settle()
         }
 
-        /// The page cancels a job in a turn for something else.
-        func cancel(_ id: Int) throws {
+        /// The page cancels a job in a turn for something else, before or after the rest of its batch.
+        func cancel(_ id: Int, last: Bool = false) throws {
             saving.remove(id)
             others.remove(id)
-            host.apply([0] + ServiceTableTests.cancel(UInt64(id)) + rest(), layout: false)
+            let cancel = ServiceTableTests.cancel(UInt64(id)), rest = rest()
+            host.apply([0] + (last ? rest + cancel : cancel + rest), layout: false)
             try settle()
         }
 
@@ -603,9 +644,9 @@ enum QuitSavesModelTests {
         func waitForWorkers() throws { try MainLoop.wait { workers.values.allSatisfy { $0.worker == nil } } }
 
         /// Let everything that was posted so far run, with what it posts.
-        func settle() throws {
+        func settle(passes: Int = 4) throws {
             defer { for (id, worker) in service.work.workers { workers[id] = Seen(worker: worker) } }
-            for _ in 0..<4 {
+            for _ in 0..<passes {
                 var ran = false
                 MainActorFIFO.shared.post { MainActorHop.post { ran = true } }
                 try MainLoop.wait { ran }

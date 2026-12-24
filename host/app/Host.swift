@@ -1606,6 +1606,7 @@ package final class Host: NSObject {
         announcer.endBatch { pendingAnnouncements.append(($0, $1, $2)) }
         finishAnswers()
         turnQueue.endApply()
+        serviceTable[8]?.batchApplied()
         if !unheardText.isEmpty { hearTextLater() }
         // The engine accepts no other event before this one, and layout can send some.
         if acknowledge { turnQueue.acknowledge() }

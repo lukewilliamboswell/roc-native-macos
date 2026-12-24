@@ -15,6 +15,8 @@ final class WorkService: ServiceHandler {
     var inFlight = InFlight.current
     /// The jobs that a quit lets finish, by their request's id.
     private var saving: [UInt64: (job: WorkJob, claim: InFlightClaim)] = [:]
+    /// The claims of saves that failed in the batch that is being applied.
+    private var failed: [InFlightClaim] = []
 
     init(_ context: ServiceContext) {
         self.context = context
@@ -190,12 +192,24 @@ final class WorkService: ServiceHandler {
     func saves(_ job: WorkJob) -> Bool { saving[job.id] != nil }
 
     func letQuit(_ job: WorkJob) {
-        saving.removeValue(forKey: job.id)?.claim.end(job.isUnsaved ? failure : .done)
+        guard let claim = saving.removeValue(forKey: job.id)?.claim else { return }
+        if job.isUnsaved { endFailed(claim) } else { claim.end() }
     }
 
-    /// How a save that failed ends for a quit. The page takes the failure over when it
-    /// gives the quit back in the turn of the answer.
-    private var failure: InFlight.End { context.givesQuitBack() ? .done : .failed(0) }
+    /// End the claim of a save that failed. The page takes the failure over when it gives
+    /// the quit back in the same turn. The batch of that turn can say so after the command
+    /// that cancels the save, so this waits for the end of the batch.
+    private func endFailed(_ claim: InFlightClaim) {
+        failed.append(claim)
+        if !context.applying() { batchApplied() }
+    }
+
+    func batchApplied() {
+        guard !failed.isEmpty else { return }
+        let end: InFlight.End = context.givesQuitBack() ? .done : .failed(0)
+        for claim in failed { claim.end(end) }
+        failed.removeAll()
+    }
 
     /// The app is certain to end, so the page has no further turn and no job
     /// begins. Only the jobs that run still save.
@@ -225,7 +239,9 @@ final class WorkService: ServiceHandler {
     /// No job saves this, so a quit counts it as failed.
     private func failToSave(_ request: ServiceRequest) {
         let claim = context.takeQuitClaim() ?? InFlightClaim(.saving, in: inFlight)
-        context.requests.whenOver(request) { [weak self] in claim.end(self?.failure ?? .failed(0)) }
+        context.requests.whenOver(request) { [weak self] in
+            if let self { endFailed(claim) } else { claim.end(.failed(0)) }
+        }
     }
 
     private func refuseUnsent(_ request: ServiceRequest, saves: Bool, why: UInt8) {
