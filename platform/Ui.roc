@@ -4548,7 +4548,7 @@ region_line = |{ key, label, value, area }| {
 }
 
 region_field : Str -> Str
-region_field = |text| text.replace_each("\\", "\\\\").replace_each("\t", "\\t").replace_each("\n", "\\n").replace_each("\r", "\\r")
+region_field = |text| if (!text.to_utf8().any(|byte| byte < 32 or byte == 92)) text else text.replace_each("\\", "\\\\").replace_each("\t", "\\t").replace_each("\n", "\\n").replace_each("\r", "\\r")
 
 ## Escapes keep tabs and line endings inside their field, including
 ## a backslash followed by a literal `n`.
