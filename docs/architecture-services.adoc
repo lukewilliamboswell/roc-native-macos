@@ -191,8 +191,11 @@ program. `insecure_http_hosts` in `macos.json` becomes one exception for each ho
 subdomains and without a change to TLS. An exception for the whole local network or for every host would allow
 more than the grants, so the tool never writes one. As the app seals its grants, the host looks for the
 exception of each granted `http://` host, once. It reads the bundle's `Info.plist`. A bare program of
-`dev` reads `ROC_INFO_PLIST` and a spec its input, so they stop where the bundle would. On macOS 26,
+`dev` reads `ROC_INFO_PLIST` and a spec its input, so they stop where the bundle would. A spec that
+runs a program in a bundle takes the bundle's `Info.plist` and not its input. On macOS 26,
 `URLSession` lets `localhost`, `127.0.0.1`, a name of one label and a `.local` name through without one.
+macOS looks for the name exactly as the request has it, so the host asks for `example.com` when the app
+writes `example.com.`, also after a redirect.
 In doubt the host is silent, and the request fails with a network error. A redirect needs no check of its own, because its target
 is a granted origin too.
 Request body:: Sent only for a method other than `GET`/`HEAD` and a

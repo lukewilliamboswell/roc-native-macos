@@ -49,6 +49,12 @@ package struct Settings: Sendable {
         bundlePath.lowercased().hasSuffix(".app") || infoDictionary?["CFBundlePackageType"] as? String == "APPL"
     }
 
+    /// Whether this program runs in a bundle, where only the bundle's own `Info.plist`
+    /// says what `macos.json` said.
+    package static var isInBundle: Bool {
+        isApplicationBundle(bundlePath: Bundle.main.bundlePath, infoDictionary: Bundle.main.infoDictionary)
+    }
+
     package static func allowsDevelopmentVariables(bundlePath: String, infoDictionary: [String: Any]?) -> Bool {
         if !isApplicationBundle(bundlePath: bundlePath, infoDictionary: infoDictionary) { return true }
         // A Bool cast also accepts NSNumber integers. Compare with the bridged plist boolean itself.

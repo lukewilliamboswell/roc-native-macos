@@ -46,7 +46,7 @@ package struct HttpRequest {
         guard let u = URL(string: url), let scheme = u.scheme?.lowercased(), scheme == "http" || scheme == "https", u.host != nil else {
             return nil
         }
-        var q = URLRequest(url: u)
+        var q = URLRequest(url: u.withoutLastDot)
         q.httpMethod = method
         for (name, value) in headers { q.addValue(value, forHTTPHeaderField: name) }
         if method != "GET" && method != "HEAD" && !body.isEmpty { q.httpBody = Data(body.utf8) }
@@ -60,5 +60,20 @@ package struct HttpRequest {
         // host's timer, so it answers `Timeout` exactly when asked.
         q.timeoutInterval = Double(maxHttpTimeoutMs) / 1000
         return q
+    }
+}
+
+extension URL {
+    /// The URL with `example.com` for `example.com.`. Both name one host, and one grant
+    /// allows both, but macOS finds the exception for plain HTTP only under the first.
+    package var withoutLastDot: URL {
+        var bytes = Array(((self as NSURL).absoluteString ?? "").utf8)
+        guard let colon = bytes.firstIndex(of: 58), bytes[colon...].starts(with: [58, 47, 47]) else { return self }
+        let end = bytes[(colon + 3)...].firstIndex { [47, 63, 35].contains($0) } ?? bytes.endIndex
+        let host = bytes[..<end].lastIndex(of: 64).map { $0 + 1 } ?? colon + 3
+        let last = (bytes[host..<end].firstIndex(of: 58) ?? end) - 1
+        guard last > host, bytes[last] == 46 else { return self }
+        bytes.remove(at: last)
+        return URL(string: String(decoding: bytes, as: UTF8.self)) ?? self
     }
 }

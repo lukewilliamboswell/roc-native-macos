@@ -111,6 +111,18 @@ enum HttpGrantTests {
                           "Denied HTTP requests did not deliver the expected final reasons.")
             }
         },
+        Case("HttpGrantTests.aNameLosesItsLastDot") {
+            for (asked, sent) in [
+                ("http://printer.example./status?a=b.#c.", "http://printer.example/status?a=b.#c."),
+                ("http://Printer.example.:8080", "http://Printer.example:8080"), ("http://printer.example.?q", "http://printer.example?q"),
+                ("http://printer.example.", "http://printer.example"), ("http://printer.example/a.", "http://printer.example/a."),
+                ("http://me.:word@printer.example.:80/", "http://me.:word@printer.example:80/"),
+            ] {
+                var reader = Reader(requestBody(asked))
+                let request = HttpRequest(&reader, progressMS: 0).urlRequest()
+                try check(request?.url?.absoluteString == sent, "\(asked) became \(request?.url?.absoluteString ?? "nothing").")
+            }
+        },
         Case("HttpGrantTests.cancelledDenialAnswersNothing") {
             try ServiceTableTests.recording(services(), grants: table()) { host in
                 host.drive(SpecSteps("roc-spec 1"))
@@ -144,8 +156,10 @@ enum HttpGrantTests {
         Case("HttpGrantTests.sameOriginRedirectFollowsUpToLimit") {
             let target = try url("https://EXAMPLE.TEST.:443/redirected")
             let result = try redirect(to: target, attempts: maxHttpRedirects + 1)
-            try check(result.followed == Array(repeating: result.proposed, count: maxHttpRedirects) + [nil],
-                      "Same-origin redirects must follow the existing hop limit.")
+            var next = result.proposed
+            next.url = try url("https://EXAMPLE.TEST:443/redirected")
+            try check(result.followed == Array(repeating: next, count: maxHttpRedirects) + [nil],
+                      "Same-origin redirects must follow the existing hop limit, to a name without its last dot.")
             try check(result.payload == [2] + Array("more than 20 redirects".utf8),
                       "The redirect limit returned the wrong failure.")
         },

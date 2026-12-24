@@ -2723,6 +2723,10 @@
           "evidence": "`Foundation.URLRequest.url.getter : Foundation.URL?`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$s10Foundation10URLRequestV3urlAA3URLVSgvs",
+          "evidence": "`Foundation.URLRequest.url.setter : Foundation.URL?`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
           "name": "_$s10Foundation10URLRequestV8addValue_18forHTTPHeaderFieldySS_SStF",
           "evidence": "`Foundation.URLRequest.addValue(_: Swift.String, forHTTPHeaderField: Swift.String) -> ()`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },

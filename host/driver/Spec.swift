@@ -246,6 +246,7 @@ extension Host {
                 }
             case "info-plist":
                 guard line.fields.count == 1 else { fatal("spec input: info-plist expects a JSON object") }
+                if Settings.isInBundle { break }
                 do { try grants.check(infoDictionary: GrantTable.info(json: line.fields[0]), support: Settings.applicationSupport) }
                 catch { fatal(String(describing: error)) }
             case "failure-shot":

@@ -163,7 +163,9 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
         switch decision ?? .deny {
         case .follow where transfer.redirects < maxHttpRedirects:
             transfer.redirects += 1
-            completionHandler(request)
+            var next = request
+            next.url = request.url?.withoutLastDot
+            completionHandler(next)
             return
         case .returnResponse:
             transfer.redirectResponse = response

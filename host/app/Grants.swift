@@ -33,10 +33,7 @@ package final class Grants {
     /// What `macos.json` says: a bundle has it in its own `Info.plist` alone, so nobody can
     /// widen a shipped app from outside. Nil for a program that the tool did not start.
     private func launchInfo() throws -> [String: Any]? {
-        let bundle = Bundle.main
-        if Settings.isApplicationBundle(bundlePath: bundle.bundlePath, infoDictionary: bundle.infoDictionary) {
-            return bundle.infoDictionary ?? [:]
-        }
+        if Settings.isInBundle { return Bundle.main.infoDictionary ?? [:] }
         return try Settings.current.infoPlist.map(GrantTable.info)
     }
 
