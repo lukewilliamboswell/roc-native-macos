@@ -137,7 +137,7 @@ enum WorkspaceTests {
                 let built = try desk.hold(FileEntry.open(temporary, name: "built.txt", mime: ""))
                 let kept = desk.folder.appendingPathComponent("%6bept")
                 try Data("a".utf8).write(to: kept)
-                let stored = try desk.hold(FileEntry.open(stored: kept.path, name: "kept", isKept: true).file)
+                let stored = try desk.hold(FileEntry.open(stored: kept.path, name: "kept", isAppsOwn: true).file)
                 try check(try run(host, show(1, [gone, here, built, stored])) == [.init(id: 1, bytes: answer(260, [3, 0]))], "Finder did not say how many are missing.")
                 try check(opener.takeShown() == ["here.txt"], "Finder shows other files.")
                 try check(try run(host, show(2, [gone, built])) == [.init(id: 2, bytes: failed(.gone))], "Files that are gone did not answer FileGone.")

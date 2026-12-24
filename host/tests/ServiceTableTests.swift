@@ -192,7 +192,7 @@ enum ServiceTableTests {
         Case("ServiceTableTests.builtInKindsAndHolds") {
             let host = makeHost()
             defer { host.retire() }
-            let kinds: [UInt16] = [1, 2, 3, 4, 8, 13, 14, 16, 17, 19, 22, 59, 60, 61, 62, 63, 64, 65, 102, 103, 104, 105, 184, 185, 224, 228, 229, 230, 231, 232, 233, 261, 340, 341, 342, 343]
+            let kinds: [UInt16] = [1, 2, 3, 4, 8, 13, 14, 16, 17, 19, 22, 59, 60, 61, 62, 63, 64, 65, 102, 103, 104, 105, 184, 185, 204, 224, 228, 229, 230, 231, 232, 233, 261, 340, 341, 342, 343]
             try check(host.serviceTable.handlers.count == 11, "Expected all core and granted service handlers.")
             try check(host.serviceTable.handlers.flatMap { $0.kinds.map(\.number) }.sorted() == kinds, "Each kind should have exactly one handler.")
             try check(host.serviceTable.personKinds == [59, 60, 65], "Only the file panels wait for a person here.")

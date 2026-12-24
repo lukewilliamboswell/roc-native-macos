@@ -234,6 +234,7 @@ term	api	cancel stale effect	Engine/#Engine.watch_latest	Engine.watch_latest
 term	api	effect on changes	Engine/#Engine.watch_changes	Engine.watch_changes
 term	api	reactive effect result	Engine/#Engine.resource	Engine.resource
 term	api	parallel effect requests	Engine/#Engine.gather	Engine.gather
+term	api	open a shipped or packaged file	Files/#Files.asset	Files.asset
 term	api	create worker output file	Files/#Files.build!	Files.build!
 term	api	save a file where the user chooses	Files/#Files.save_file	Files.save_file
 term	api	open a files panel from a menu or key	Files/#Files.pick_files	Files.pick_files

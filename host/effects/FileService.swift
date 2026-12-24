@@ -91,7 +91,7 @@ private enum ChosenFolder: Sendable {
 
 @MainActor
 package final class FileService: ServiceHandler {
-    package let kinds: [ServiceKind] = [.byItself(13), .byItself(14), .byPerson(59), .byPerson(60), .byItself(61), .byItself(62), .byItself(63), .byPerson(65)]
+    package let kinds: [ServiceKind] = [.byItself(13), .byItself(14), .byPerson(59), .byPerson(60), .byItself(61), .byItself(62), .byItself(63), .byPerson(65), .byItself(204)]
     nonisolated static let chunk = 64 << 10
     nonisolated static let unreadable: UInt8 = 1, tooLarge: UInt8 = 2, unavailable: UInt8 = 3
     let queue = DispatchQueue(label: "roc-native-macos.files", qos: .userInitiated, attributes: .concurrent)
@@ -187,6 +187,7 @@ package final class FileService: ServiceHandler {
         if kind == 65 { return startSave(id: id, progressMS: progressMS, handles: handles, &r) }
         if kind == 59 || kind == 60 { return startPick(id: id, kind: kind, progressMS: progressMS, handles: handles, &r) }
         if kind >= 61, kind <= 63 { return startStored(id: id, kind: kind, progressMS: progressMS, handles: handles, &r) }
+        if kind == 204 { return startAsset(id: id, progressMS: progressMS, handles: handles, &r) }
         if kind == 13 { return startDigests(id: id, progressMS: progressMS, handles: handles, &r) }
         guard handles.count == 1, progressMS == 0 else { fatal("a file request expects one handle and no progress") }
         guard let request = context.requests[id]?.request else { return }
@@ -195,12 +196,12 @@ package final class FileService: ServiceHandler {
         case 14:
             let start = r.u64(), len = r.u64()
             if start != 0 || len != entry.size { return replyLater(request, .failed(Self.unavailable)) }
-            run(request, in: reads) { _ in
+            run(request, in: reads) { _ -> (FileOutcome, Bool) in
                 guard let path = entry.currentPath(), let url = NSURL(fileURLWithPath: path).absoluteString else {
-                    return .failed(Self.unavailable)
+                    return (.failed(Self.unavailable), false)
                 }
-                return .bytes([19] + Array(url.utf8))
-            }
+                return (.bytes([19] + Array(url.utf8)), true)
+            } then: { $0.complete($1, $2) }
         default:
             fatal("effect kind \(Int(kind)) is not supported by this host")
         }
@@ -306,6 +307,21 @@ package final class FileService: ServiceHandler {
         }
     }
 
+    /// A file of the app's `assets/`. The answer is that for a stored file.
+    private func startAsset(id: UInt64, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
+        guard handles.isEmpty, progressMS == 0 else { fatal("a request for an asset expects no handle and no progress") }
+        guard let request = context.requests[id]?.request else { return }
+        let name = r.str()
+        run(request, in: reads) { job in
+            let answer = Assets.open(name, for: job)
+            return (answer, answer?.status == 0)
+        } then: { service, request, answer in
+            guard let answer else { return }
+            service.activeReads.removeValue(forKey: request.id)
+            service.answer(request, answer)
+        }
+    }
+
     private func answer(_ request: ServiceRequest, _ outcome: StoredFiles.Answer) {
         switch outcome {
         case .done: context.answer(request, [40], last: true)
@@ -324,11 +340,13 @@ package final class FileService: ServiceHandler {
         }
     }
 
-    /// Run `perform` when its turn comes in `jobs`. Its result wakes the main
+    /// Run `perform` when its turn comes in `jobs`. It gives its result, and whether it did
+    /// what was asked. The result wakes the main
     /// thread once, with all other posted work, so that input gets in between.
     /// A cancelled job counts as pending work until its call to the system
     /// has returned.
-    private func run(_ request: ServiceRequest, in jobs: FileJobs, _ perform: @escaping @Sendable (FileJob) -> FileOutcome?) {
+    private func run<Outcome: Sendable>(_ request: ServiceRequest, in jobs: FileJobs, _ perform: @escaping @Sendable (FileJob) -> (Outcome, Bool),
+                                        then answer: @escaping @MainActor @Sendable (FileService, ServiceRequest, Outcome) -> Void) {
         let observation = context.observe(request.id)
         observation?.step(.startWork)
         let work = context.requests[request.id]?.work
@@ -338,20 +356,14 @@ package final class FileService: ServiceHandler {
         context.requests.holdPending(request)
         jobs.add(job) { [weak self] job in
             let measurement = observation?.begin()
-            let outcome = perform(job)
-            let status: ObserveOutcome
-            switch outcome {
-            case .bytes: status = .ok
-            case .failed: status = .failed
-            case nil: status = .cancelled
-            }
-            let timing = measurement?.finish(status)
+            let (outcome, isDone) = perform(job)
+            let timing = measurement?.finish(isDone ? .ok : .failed)
             MainActorFIFO.shared.post {
                 work?.count(.mainWake)
                 claim.finish()
-                guard let self, let outcome, self.context.requests.contains(request) else { return }
+                guard let self, self.context.requests.contains(request) else { return }
                 if let timing { observation?.accept(timing) }
-                self.complete(request, outcome)
+                answer(self, request, outcome)
             }
         }
     }

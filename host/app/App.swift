@@ -187,6 +187,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationDidFinishLaunching(_ note: Notification) {
         let launch = Observe.current?.launch
         launch?.enter(.page)
+        _ = Assets.folder
         grants.seal()
         if Self.needsFilesGrant(Bundle.main.infoDictionary, grants.table) {
             fatal("document_types in macos.json needs Grants.files in the app's grants")

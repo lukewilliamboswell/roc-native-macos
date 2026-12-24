@@ -67,8 +67,8 @@ package final class FileEntry: HostResource, Sendable {
     private let place: String?
     /// How the app may use the file's path, when a person gave it.
     private let given: GivenFile?
-    /// It is in the app's store, under a name that means nothing to a person.
-    let isStored: Bool
+    /// It is stored or shipped by the app, so the person has no such file.
+    let isAppsOwn: Bool
     private let descriptor: Int32
     private let stamp: Stamp
     private let readBytes: Read
@@ -137,8 +137,8 @@ package final class FileEntry: HostResource, Sendable {
     }
 
     /// Open the app's own copy, under the name the app knows it by.
-    static func open(stored path: String, name: String, isKept: Bool, given: GivenFile? = nil) -> Opening {
-        return open(resolved: path, name: name, mime: mime(of: name), backing: nil, given: given, isStored: isKept)
+    static func open(stored path: String, name: String, isAppsOwn: Bool, given: GivenFile? = nil) -> Opening {
+        return open(resolved: path, name: name, mime: mime(of: name), backing: nil, given: given, isAppsOwn: isAppsOwn)
     }
 
     /// Open the finished temporary file a job built.
@@ -146,7 +146,7 @@ package final class FileEntry: HostResource, Sendable {
         open(resolved: temp.path, name: name, mime: mime, backing: temp).file
     }
 
-    private static func open(resolved path: String, name: String, mime: String, backing: TempFile?, given: GivenFile? = nil, isStored: Bool = false,
+    private static func open(resolved path: String, name: String, mime: String, backing: TempFile?, given: GivenFile? = nil, isAppsOwn: Bool = false,
                              read: @escaping Read = FileEntry.system) -> Opening {
         let descriptor = roc_file_open_read(path)
         guard descriptor >= 0 else {
@@ -158,7 +158,7 @@ package final class FileEntry: HostResource, Sendable {
             Darwin.close(descriptor)
             return .notAFile
         }
-        return .opened(FileEntry(descriptor, info, place: path, name: name, mime: mime, backing: backing, given: given, isStored: isStored, read: read))
+        return .opened(FileEntry(descriptor, info, place: path, name: name, mime: mime, backing: backing, given: given, isAppsOwn: isAppsOwn, read: read))
     }
 
     /// Take over the descriptor of what a folder has under `name`. It is closed when that
@@ -169,14 +169,14 @@ package final class FileEntry: HostResource, Sendable {
             Darwin.close(descriptor)
             return nil
         }
-        self.init(descriptor, info, place: Self.path(of: descriptor), name: name, mime: Self.mime(of: name), backing: nil, given: given, isStored: false, read: Self.system)
+        self.init(descriptor, info, place: Self.path(of: descriptor), name: name, mime: Self.mime(of: name), backing: nil, given: given, isAppsOwn: false, read: Self.system)
     }
 
     private static func mime(of name: String) -> String {
         mimeType(name.lastIndex(of: ".").map { String(name[name.index(after: $0)...]) } ?? "")
     }
 
-    init(_ descriptor: Int32, _ info: stat, place: String?, name: String, mime: String, backing: TempFile?, given: GivenFile?, isStored: Bool, read: @escaping Read) {
+    init(_ descriptor: Int32, _ info: stat, place: String?, name: String, mime: String, backing: TempFile?, given: GivenFile?, isAppsOwn: Bool, read: @escaping Read) {
         self.descriptor = descriptor
         readBytes = read
         stamp = Stamp(info)
@@ -186,7 +186,7 @@ package final class FileEntry: HostResource, Sendable {
         self.mime = mime
         self.backing = backing
         self.given = given
-        self.isStored = isStored
+        self.isAppsOwn = isAppsOwn
     }
 
     deinit {

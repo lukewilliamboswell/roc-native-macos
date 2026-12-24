@@ -671,6 +671,7 @@ Repo := [].{
 	fixture_only = [
 		{ name: "Audio.band_centres_hz", fixture: "audio", reason: "The equalizer fixture labels its gain controls with the equalizer’s centre frequencies." },
 		{ name: "Audio.band_edges_hz", fixture: "audio", reason: "The signal analysis fixture labels the loudest band with its frequency bounds." },
+		{ name: "Files.asset", fixture: "stored-files", reason: "The page opens a shipped file and sends it to a job, and no other app gets it." },
 		{ name: "Files.pick_folder", fixture: "folders", reason: "The folder fixture chooses a folder, and jobs list it and open what is inside." },
 		{ name: "Files.remove", fixture: "stored-files", reason: "The page removes a stored file and checks that nothing is left." },
 		{ name: "Files.remove!", fixture: "stored-files", reason: "A job removes a stored file." },

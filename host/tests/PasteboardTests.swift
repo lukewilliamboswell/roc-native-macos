@@ -168,7 +168,7 @@ enum PasteboardTests {
                 let built = try copies.hold(FileEntry.open(temporary, name: "built.txt", mime: ""))
                 let kept = copies.folder.appendingPathComponent("%6bept")
                 try Data("a".utf8).write(to: kept)
-                let stored = try copies.hold(FileEntry.open(stored: kept.path, name: "kept", isKept: true).file)
+                let stored = try copies.hold(FileEntry.open(stored: kept.path, name: "kept", isAppsOwn: true).file)
                 for (id, copy, why) in [(UInt64(2), picture(2, words, 13), PasteboardService.Failure.notAPicture), (3, picture(3, changed), .unreadable),
                                         (4, files(4, [words, gone]), .gone), (5, files(5, [words, built]), .notSaved), (6, files(6, [stored]), .notSaved)] {
                     try check(try run(host, copy) == [.init(id: id, bytes: failed(why))], "Copy \(id) did not answer \(why).")

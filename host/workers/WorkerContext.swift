@@ -143,7 +143,7 @@ struct WorkerContext {
         let context = job(effect)
         if context.pointee.mayWait { return context }
         list.releaseBytes()
-        context.fault(.contract, "contract: a preparation can't wait for a stored file; call Files.store!, Files.stored! or Files.remove! in the task's job")
+        context.fault(.contract, "contract: a preparation can't wait for a stored file or an asset; call Files.store!, Files.stored!, Files.remove! or Files.asset! in the task's job")
     }
 
     private static func running(_ effect: String) -> UnsafeMutablePointer<WorkerContext> {

@@ -6,7 +6,7 @@ extension FileEntry {
     convenience init(testSize size: UInt64, name: String, mime: String = "") {
         var info = stat()
         info.st_size = off_t(size)
-        self.init(-1, info, place: "", name: name, mime: mime, backing: nil, given: nil, isStored: false) { _, _, _, _ in -1 }
+        self.init(-1, info, place: "", name: name, mime: mime, backing: nil, given: nil, isAppsOwn: false) { _, _, _, _ in -1 }
     }
 }
 

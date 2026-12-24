@@ -1,22 +1,23 @@
 app [grants, main] { pf: platform "../../../../platform/main.roc" }
 
+import pf.Clipboard
 import pf.Engine exposing [Elem, File]
 import pf.Files
 import pf.Grants
 import pf.Ui
 import pf.Worker
 
-grants = Grants.use([Grants.workers, Grants.files])
+grants = Grants.use([Grants.workers, Grants.files, Grants.clipboard])
 
-## Store a chosen file under a key, open it and remove it, from the page or
-## from a worker job. The last line of the window is the latest answer.
+## Store a chosen file under a key, open it and remove it, or open a file of `assets/` by
+## its path there, from the page or from a worker job. The last line of the window is the latest answer.
 main : Engine.Program(_)
 main = Engine.program_store({}, |_boot| store, |_boot| view()).with_workers([job.registration(), copies.registration()])
 
 ## What the user asked for last. The serial makes each press distinct.
-Asked : [Idle, Store(U64, Str, File), Open(U64, Str), Remove(U64, Str), InJob(U64, Order)]
+Asked : [Idle, Store(U64, Str, File), Open(U64, Str), Remove(U64, Str), OpenAsset(U64, Str), Copy(U64, File), InJob(U64, Order)]
 
-Order := [StoreIt(Str, File), OpenIt(Str), RemoveIt(Str)].{
+Order := [StoreIt(Str, File), OpenIt(Str), OpenAssetIn(Str), RemoveIt(Str)].{
 	encoder_for : _
 	parser_for : _
 	is_eq : _
@@ -83,7 +84,11 @@ run! = |order| Ok(
 			Err(error) => "Job: ${Str.inspect(error)}"
 		}
 		OpenIt(key) => match Files.stored!(key) {
-			Ok(file) => "Job opened ${file.name()} (${file.mime()}): ${file.contents_utf8!({}) ?? "unreadable"}"
+			Ok(file) => contents!(file)
+			Err(error) => "Job: ${Str.inspect(error)}"
+		}
+		OpenAssetIn(name) => match Files.asset!(name) {
+			Ok(file) => contents!(file)
 			Err(error) => "Job: ${Str.inspect(error)}"
 		}
 		RemoveIt(key) => match Files.remove!(key) {
@@ -92,6 +97,9 @@ run! = |order| Ok(
 		}
 	},
 )
+
+contents! : File => Str
+contents! = |file| "Job opened ${file.name()} (${file.mime()}): ${file.contents_utf8!({}) ?? "unreadable"}"
 
 view : () -> Elem(Engine.StoreRoot(_))
 view = || {
@@ -125,6 +133,14 @@ view = || {
 					button("Store in job", |n, key, held| with_file(held, |file| InJob(n, StoreIt(key, file)))),
 					button("Open in job", |n, key, _| InJob(n, OpenIt(key))),
 					button("Remove in job", |n, key, _| InJob(n, RemoveIt(key))),
+				],
+			),
+			Ui.hstack(
+				{},
+				[
+					button("Open asset", |n, key, _| OpenAsset(n, key)),
+					button("Open asset in job", |n, key, _| InJob(n, OpenAssetIn(key))),
+					button("Copy", |n, _, held| with_file(held, |file| Copy(n, file))),
 				],
 			),
 			Ui.hstack(
@@ -168,6 +184,22 @@ view = || {
 					_ => []
 				},
 				Engine.react(|_, result| [cells.answer.set(shown(result, |file| "Opened ${file.name()} (${file.mime()}), ${file.size().to_str()} bytes")), cells.held.set(if_held(result))]),
+			),
+			Engine.watch_changes(
+				asked,
+				|a| match a {
+					OpenAsset(_, name) => [Files.asset(name)]
+					_ => []
+				},
+				Engine.react(|_, result| [cells.answer.set(shown(result, |file| "Opened ${file.name()} (${file.mime()}), ${file.size().to_str()} bytes")), cells.held.set(if_held(result))]),
+			),
+			Engine.watch_changes(
+				asked,
+				|a| match a {
+					Copy(_, file) => [Clipboard.copy_files([file])]
+					_ => []
+				},
+				Engine.react(|_, result| [cells.answer.set(shown(result, |_| "Copied"))]),
 			),
 			Engine.watch_changes(
 				asked,

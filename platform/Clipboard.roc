@@ -31,7 +31,7 @@ Clipboard := [].{
 	## Why files are not on the clipboard. `NoFiles` and `TooManyFiles`: a copy
 	## takes 1 to 256. `NotWholeFile`: one is a range that `slice` made.
 	## `FileGone`: one was changed, deleted or replaced since the app received
-	## it. `NotSaved`: a worker job built one or `Files.stored` gave it, so the
+	## it. `NotSaved`: a worker job built one, or `Files.stored` or `Files.asset` gave it, so the
 	## person has no such file. Save it with `Files.save_file`, and copy the file
 	## in its answer. `Replaced` is as for a picture, and the others are those of
 	## `CopyError`.

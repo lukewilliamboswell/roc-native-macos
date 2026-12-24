@@ -287,7 +287,7 @@ package final class StoredFiles: Sendable {
             guard stat(path, &info) == 0 else {
                 return .failed(__error().pointee == ENOENT ? .missing : .unavailable)
             }
-            switch FileEntry.open(stored: path, name: key, isKept: true) {
+            switch FileEntry.open(stored: path, name: key, isAppsOwn: true) {
             case .opened(let entry): return .file(entry)
             case .noDescriptor: return .failed(.tooManyHandles)
             // Another copy of the app can remove it in between.

@@ -255,6 +255,15 @@ final class JobFiles {
         StoredFiles.current.submit(request, key, byJob: true, counting: work) { given, _ in answer.give(given) }
     }
 
+    /// Ask for a file of the app's `assets/`. Its answer is that for a stored file.
+    func askAsset(_ name: String, in folder: Assets.Folder? = Assets.folder) {
+        let answer = StoredAnswer()
+        asked = answer
+        FileService.reading.add(FileJob(counting: work)) { job in
+            if let given = Assets.open(name, in: folder, for: job) { answer.give(given) }
+        }
+    }
+
     /// Set when the answer is there.
     var storedEvent: OpaquePointer? { asked?.arrival.event }
 

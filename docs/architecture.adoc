@@ -785,7 +785,7 @@ platform allocations.
 | Open a file in another app | `Grants.open_files`
 | Show files in Finder | `Grants.files`
 | Local and session storage, timers, media changes, environment snapshot,
-window title and stored files | Free
+window title, stored files and assets | Free
 |===
 
 An answer goes to the engine with the 64-bit id of its request, through an entry of

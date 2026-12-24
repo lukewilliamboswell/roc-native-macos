@@ -96,6 +96,13 @@ extension RocHosted {
         return 0
     }
 
+    static func hostedAsset(_ name: RocList) -> UInt8 {
+        let context = WorkerContext.waitingJob("Files.asset!", releasing: name)
+        context.pointee.thread.files.askAsset(String(decoding: name.bytes, as: UTF8.self))
+        name.releaseBytes()
+        return 0
+    }
+
     static func hostedAnswerStored(_ token: UInt64) -> UInt8 {
         let context = WorkerContext.job("Files.stored!")
         if let status = context.pointee.thread.files.takeAnswer(token) { return status }

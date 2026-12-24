@@ -81,6 +81,11 @@ package protocol RocHostedFunctions {
     /// moves to Roc.
     static func hostedAppendFile(_ arg0: UInt64, _ arg1: UInt64, _ arg2: UInt64, _ arg3: UInt64) -> UInt8
 
+    /// `Hosted.asset! : List(U8) => U8` (`roc_task_asset`). A list argument is the
+    /// host's to release (`releaseBytes`); a list or box it returns
+    /// moves to Roc.
+    static func hostedAsset(_ arg0: RocList) -> UInt8
+
     /// `Hosted.digest! : U64, U64, U64 => U8` (`roc_task_digest`). A list argument is the
     /// host's to release (`releaseBytes`); a list or box it returns
     /// moves to Roc.
@@ -236,6 +241,12 @@ public func roc_task_append_export(_ arg0: UInt64, _ arg1: RocList) -> UInt8 {
 public func roc_task_append_file_export(_ arg0: UInt64, _ arg1: UInt64, _ arg2: UInt64, _ arg3: UInt64) -> UInt8 {
     guard let hosted = workerRuntimeHooks?.hosted else { fatal("`roc_task_append_file` needs Grants.workers in the app's grants") }
     return hosted.hostedAppendFile(arg0, arg1, arg2, arg3)
+}
+
+@_cdecl("roc_task_asset")
+public func roc_task_asset_export(_ arg0: RocList) -> UInt8 {
+    guard let hosted = workerRuntimeHooks?.hosted else { fatal("`roc_task_asset` needs Grants.workers in the app's grants") }
+    return hosted.hostedAsset(arg0)
 }
 
 @_cdecl("roc_task_digest")

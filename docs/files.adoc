@@ -285,11 +285,8 @@ one image for the sizes it shows. For hand-tuned small sizes, make an
 icon shows in the Finder and the Dock once the `.app` runs; a running bare
 program under `.macos/` has the generic icon.
 
-Data files:: A file the app reads as data, such as a word list or a JSON
-table, is best compiled in: `import "data/words.txt" as words : Str` (or
-`: List(U8)`) at the top of a module makes it a value, with nothing to find
-at run time. The path is relative to the module, so such files can live
-anywhere in the app's directory.
+Data files:: Compile in a small one, or ship it in `assets/` and open it as a `File`. See
+<<ship-data>>.
 
 Where they go:: `build` copies `assets/` into
 `<name>.app/Contents/Resources/assets/`, and beside its staged executable
@@ -302,6 +299,35 @@ in `assets/` of the directory it was started in, which is how
 from its assets needs `ROC_ASSETS`.
 The assets are plain files in the bundle: the program's ad hoc signature does
 not cover them, as it does not cover `Info.plist`.
+
+[#ship-data]
+=== Ship data with an app
+
+Compile in a small file that the page itself needs, such as a short list of words:
+`import "data/words.txt" as words : Str` (or `: List(U8)`) at the top of a module makes
+it a value, with nothing to find at run time. The path is relative to the module, so
+such a file can be anywhere in the app's directory.
+
+Ship a file in `assets/` when it is large, or when something takes a `File`, such as a
+worker job, `Audio` or a read-only database. `Files.asset!` opens it in the job that reads it.
+Contacts opens its sample people when it makes a new book, and then reads them as it reads a
+vCard that a person imports:
+
+[source,roc]
+----
+include::../examples/contacts/src/Shelf.roc[tag=sample-people,indent=0]
+----
+
+On the page, `Files.asset(name)` answers with the same file.
+
+A name that leads to no file in `assets/` stops the app with a message, as for an image,
+because no user can do anything about it. Never pass on a name that a user typed. A
+name out of saved data must be one that the app still ships, so keep a file that an
+older version could have saved, or check the name first. When the app is moved,
+replaced or deleted while it runs, its assets have gone, and the answer is `Unavailable`.
+
+The user has no such file, so `Workspace` and `Clipboard.copy_files` answer `NotSaved`.
+Give them a copy with `Files.save_file`.
 
 [#use-your-own-font]
 === Use your own font

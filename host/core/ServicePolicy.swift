@@ -31,7 +31,7 @@ package enum ServicePolicy {
         184: .grant(.workers, denied: .stop), 185: .grant(.workers, denied: .stop),
         208: .grant(.notifications, denied: .answer([253])), 209: .grant(.notifications, denied: .answer([253])),
         210: .grant(.notifications, denied: .answer([253])), 211: .grant(.notifications, denied: .answer([253])),
-        224: .free, 231: .free, 232: .free, 233: .free,
+        204: .free, 224: .free, 231: .free, 232: .free, 233: .free,
         340: .grant(.audio, denied: .stop), 341: .grant(.audio, denied: .stop),
         342: .grant(.audio, denied: .stop), 343: .grant(.audio, denied: .stop),
     ]
@@ -65,6 +65,7 @@ package enum ServicePolicy {
         case 63: "file removal"
         case 64: "copy of a picture"
         case 65: "file save"
+        case 204: "shipped file"
         case 185: "kept worker input"
         case 208: "notification permission"
         case 209: "question about notifications"

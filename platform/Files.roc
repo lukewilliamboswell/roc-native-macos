@@ -78,6 +78,24 @@ Files := [].{
 	remove : Str -> Engine.Ask({}, RemoveError)
 	remove = FileInternal.remove
 
+	## Why the host could not open an asset. `TooManyHandles`: as in `StoredError`.
+	## `Unavailable`: the file can't be read, or the app was moved, replaced or deleted
+	## while it runs, so its assets have gone.
+	AssetError : FileInternal.AssetError
+
+	## Open a file that the app ships in `assets/`, by its path there, such as
+	## `"words.txt"` or `"data/birds.db"`. Its media type comes from the name's ending. It
+	## needs no grant. When only a job reads the file, use `asset!` there.
+	##
+	## A name that leads to no file in `assets/` is a mistake in the app, and stops it with a
+	## message, as for `Ui.asset_image`. So never use a name that a person gave, and take one
+	## out of saved data only if this version of the app still ships that file.
+	##
+	## The person has no such file, so `Workspace` and `Clipboard.copy_files` answer
+	## `NotSaved`, as for a stored file. `save_file` gives them a copy.
+	asset : Str -> Engine.Ask(FileInternal.File, AssetError)
+	asset = FileInternal.asset
+
 	## The ending of a file's name without its dot: 1 to 31 lowercase ASCII
 	## letters, digits, `-` and `_`. A quoted one is checked as the app compiles.
 	FileExtension : FileInternal.FileExtension
@@ -215,6 +233,27 @@ Files := [].{
 			7 => Err(TooManyHandles)
 			8 => Err(KeyTooLong)
 			status => crash "internal: Files.stored! received unexpected host status ${status.to_str()}"
+		}
+	}
+
+	## As `asset`, in a worker job, and not in a preparation. A name that leads to no file
+	## stops the app here too.
+	asset! : Str => Try(FileInternal.File, [TooManyHandles, Unavailable])
+	asset! = |path| {
+		_ = Hosted.asset!(path.to_utf8())
+		_ = WaitHost.stored!()
+		handle = Hosted.mint!()
+		token = Box.unbox(handle)
+		match Hosted.answer_stored!(token) {
+			0 => {
+				size = Hosted.size!(token)
+				mime = Str.from_utf8(Hosted.mime!(token)) ?? crash "internal: a file's media type is not UTF-8"
+				name = path.split_on("/").last() ?? path
+				Ok(FileInternal.stored_in_job(Effects.job, handle, { name, mime, size }))
+			}
+			3 => Err(Unavailable)
+			7 => Err(TooManyHandles)
+			status => crash "internal: Files.asset! received unexpected host status ${status.to_str()}"
 		}
 	}
 

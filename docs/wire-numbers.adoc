@@ -26,7 +26,7 @@ listed prefixes are reserved. Unlisted prefixes are free.
 | Prefix | Owner or purpose
 | `roc_engine_*` | Platform root entry points exported by `platform/main.roc`.
 | `roc_grant_register_*` | Startup registration for `http, workers, audio, sqlite, tcp` and `cmd`.
-| `roc_task_*` | Task file effects `append, append_file, digest, finish, mime, mint`, `open, read` and `size`. `store, stored, remove_stored` and `answer_stored` serve the stored files.
+| `roc_task_*` | Task file effects `append, append_file, digest, finish, mime, mint`, `open, read` and `size`. `store, stored, remove_stored` and `answer_stored` serve the stored files. `asset` asks for a file of `assets/`, and `answer_stored` gives it.
 | `roc_wait_*` | Effects that wait, defined in Zig: `sleep`, `stored`, `cmd_output`, `cmd_read`, `cmd_line`, `cmd_write`, `cmd_wait`, `folder_open`, `folder_entries`, `folder_more`, `tcp_connect`, `tcp_read`, `tcp_line` and `tcp_write`. A status byte of 254 is `WrongContext`, and 48 is `Closed`, for a handle whose resource went away. The TCP effects also have those of `roc_tcp_*`, the effects of programs those of `roc_cmd_*`, and the effects of folders those of `roc_folder_*`.
 | `roc_job_*` | Job inputs, and a job's clocks and random bytes: `clock_monotonic, clock_now` and `random_bytes`, with a status byte of 0 before the value, 108 `TooLarge` or 254 `WrongContext`.
 | `roc_stream_*` | Updates of a streaming task, defined in Zig: `emit`. A status byte of 0 is success, 144 a job that is no stream, 145 an update that is too large, and 254 `WrongContext`.
@@ -84,7 +84,9 @@ Other listed kinds are reserved, and unlisted kinds are free.
 | 107 | Retired. Former `File.save` command.
 | 184 | Active request. Streaming worker job.
 | 185 | Active request. Keep an input for a preparation.
-| 200–207 | 200 `trash_file`, 201 `replace_file`, 202 `drag_out`, 203 `quick_look`, 204 `open_asset`, 205–207 file bookmarks.
+| 200–203 | `trash_file, replace_file, drag_out, quick_look`, respectively.
+| 204 | Active request. Open a file of `assets/` (`Files.asset`). The body is `name:str`.
+| 205–207 | File bookmarks.
 | 208–211 | Active requests. What the person decided about notifications, asking them, a change and the list (`Notifications`). Only 210 has a body: the number of changes, and for each `0:u8 tag:str`, or `1:u8 tag:str title:str body:str sound:u8` and 0, or 1 and a moment. A moment is `year:i64 month:u8 day:u8 second_of_day:u32`.
 | 224 | Active request. `App.events`, a subscription without a grant or handles.
 | 228, 229, 230 | Active requests. Open a URL, open a file and show 1 to 256 files in Finder, respectively (`Workspace`). The body of 228 is `url:str`. The others have only handles.
@@ -126,7 +128,7 @@ listed tags are reserved, and unlisted tags are free.
 | 18, 19 | Active. File SHA-256 digests and URL, respectively.
 | 21 | HTTP response with a file body.
 | 22 | Active. Environment media query match.
-| 23, 24 | Opening assets and trashing files, respectively (`open_asset, trash_file`).
+| 24 | Trashing files (`trash_file`).
 | 25 | Web only. Storage write failure.
 | 26 | Active. How far a worker task's job or an HTTP request has come.
 | 27–28 | `replace_file`.
@@ -134,7 +136,7 @@ listed tags are reserved, and unlisted tags are free.
 | 31 | Active. Environment snapshot.
 | 32–33 | `quick_look`.
 | 34–39 | File and folder bookmarks.
-| 40, 41 | Active. A stored file was written or removed, and a stored or saved file with its handle, respectively.
+| 40, 41 | Active. A stored file was written or removed, and a stored or saved file or an asset with its handle, respectively.
 | 42 | Active. The user cancelled a save or a pick of files or a folder.
 | 75 | Active. The files the user picked, with their handles. The record is that of a file event.
 | 76 | Active. The folder the user picked, as `name:str`, with its handle.

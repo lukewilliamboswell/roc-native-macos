@@ -388,6 +388,14 @@ Digests:: Each file is streamed through CommonCrypto (`CC_SHA256_Init`,
 `_Update`, `_Final`, in libcommonCrypto, which libSystem re-exports), so the
 range is never held whole. CommonCrypto rather than CryptoKit: three C
 symbols in a library already linked, against a new Swift framework.
+Assets:: `Assets.open` finds and opens a file of `assets/` for `Files.asset` and
+`Files.asset!`, in the same places as other reads. `Assets.lookup` is the one rule for
+names, also for images, fonts and audio: a link may lead to another place in `assets/`, and not
+out of it. The host notes the folder when the app starts. When a file is missing it looks
+whether that folder is still there. If it is, the app has a mistake and stops. If it is not,
+the app was moved, replaced or deleted, and the answer is `Unavailable`, so that nobody
+loses open work. The entry is marked as the app's own (`isAppsOwn`), as a stored file is, so
+no other app gets a path into the bundle.
 Stored files:: `StoredFiles` owns the app's folder in Application Support.
 The page and the jobs ask in the same way. A store copies the
 range to a new file beside the old one, or clones a whole file where the volume
@@ -1475,7 +1483,7 @@ temporary file in `TMPDIR`. `append` counts against the job's output bound
 `append_file` asks for a copy of a file's range, which does not count, and
 `roc_wait_read` waits for it. `start_from` is an empty builder and an `append_file`.
 `finish` makes the builder a file the answer may hold, under the same handle.
-`store`, `stored` and `remove_stored` only ask. `roc_wait_stored` then waits, and
+`store`, `stored`, `remove_stored` and `asset` only ask. `roc_wait_stored` then waits, and
 `answer_stored` gives the outcome. Every builder a call
 opened is closed when it returns (status 3 afterwards). Called outside a job
 (on the page's instance) any of them is a contract error that stops the app.

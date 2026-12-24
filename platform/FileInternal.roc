@@ -280,6 +280,7 @@ FileInternal := [].{
 	StoreError : [KeyTooLong, DiskFull, Unreadable, Unavailable, Refused]
 	StoredError : [KeyTooLong, Missing, TooManyHandles, Unavailable, Refused]
 	RemoveError : [KeyTooLong, Unavailable, Refused]
+	AssetError : [TooManyHandles, Unavailable, Refused]
 
 	## For the platform's `Files.store`.
 	store : Str, File -> Engine.Ask({}, StoreError)
@@ -295,6 +296,19 @@ FileInternal := [].{
 			Failed(Unavailable) => Err(Unavailable)
 			Failed(Refused) => Err(Refused)
 			Found(_) => bad_answer("a store has no file to give")
+		},
+	)
+
+	## For the platform's `Files.asset`. The answers are those for a stored file.
+	asset : Str -> Engine.Ask(File, AssetError)
+	asset = |name| EngineHost.service_ask(
+		stored_request(204, ServiceWire.put_str([], name), []),
+		|outcome| match stored_outcome(outcome) {
+			Found(file) => Ok(file)
+			Failed(TooManyHandles) => Err(TooManyHandles)
+			Failed(Unavailable) => Err(Unavailable)
+			Failed(Refused) => Err(Refused)
+			_ => bad_answer("wrong outcome for an asset")
 		},
 	)
 
@@ -707,7 +721,7 @@ stored_request = |kind, payload, handles| {
 	local_refusal: None,
 }
 
-## Every answer of the stored-file services (kinds 61 to 63).
+## Every answer of the stored-file services (kinds 61 to 63), and for an asset (204).
 StoredOutcome : [Done, Found(FileInternal.File), Failed([KeyTooLong, DiskFull, Unreadable, Unavailable, Missing, TooManyHandles, Refused])]
 
 stored_outcome : EngineHost.ServiceOutcome -> StoredOutcome

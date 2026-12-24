@@ -195,6 +195,14 @@ waits for them lets others run, and a preparation can't call them. A bundle
 stores its files in `~/Library/Application Support/<bundle id>/Files`, and a
 bare program uses its own name in place of the bundle ID.
 
+Assets:: `Files.asset(name)` answers with a file that the app ships in `assets/` as a
+`File`, and `Files.asset!(name)` gives it to a worker job. A preparation can't call it.
+They need no grant. The name is the path in `assets/`, such as `"data/birds.db"`, and it
+gives the file's name and media type. `TooManyHandles` is as for a stored file.
+`Unavailable` means that the file can't be read, or that the app was moved, replaced or
+deleted while it runs. A name that leads to no file is a mistake in the app and stops it.
+See xref:files.adoc#ship-data[Ship data with an app].
+
 Session storage:: Declare `session_keys` at boot, read with
 `Engine.session_get(key)` and pass `Session` to `storage_set` and
 `storage_remove`. These values last until the process exits.
@@ -392,7 +400,7 @@ Each answers `Ok({})` once the copy is on the clipboard, or one of these:
 | `NoFiles`, `TooManyFiles` | files | The list is empty, or has over 256.
 | `NotWholeFile` | files | One is a range that `slice` made.
 | `FileGone` | files | One was changed, deleted or replaced since the app received it.
-| `NotSaved` | files | A job built one, or `Files.stored` gave it, so the person has no such file. Save it with `Files.save_file`, and copy the file in its answer.
+| `NotSaved` | files | A job built one, or `Files.stored` or `Files.asset` gave it, so the person has no such file. Save it with `Files.save_file`, and copy the file in its answer.
 | `Replaced` | all | Something else was copied, here or in another app, while this one waited for a request slot or its file was read. The clipboard keeps that.
 | `Unavailable` | all | macOS did not take the copy. The clipboard can be empty now.
 | `Refused` | all | The page has too many requests in flight. A copy that is posted (`Engine.on_post`) waits instead and never gets this.
@@ -488,7 +496,7 @@ See xref:desktop.adoc#remind-the-person[Remind the person of something].
 | `InvalidUrl` | URL | This is no absolute URL, it has a character that a URL must encode, an `http` or `https` address has no host, or it is over 4,096 bytes.
 | `NoFiles`, `TooManyFiles` | Finder | The list is empty, or has over 256.
 | `FileGone` | file, Finder | Nothing is at the file's place any more. Finder answers this only when it can show none of the files.
-| `NotSaved` | file, Finder | A job built the file, or `Files.stored` gave it, so the person has no such file. Save it with `Files.save_file`, and use the file in its answer. Finder answers this only when it is true of every file.
+| `NotSaved` | file, Finder | A job built the file, or `Files.stored` or `Files.asset` gave it, so the person has no such file. Save it with `Files.save_file`, and use the file in its answer. Finder answers this only when it is true of every file.
 | `NotOpened` | URL, file | macOS found no app for it, or could not open it. It may have told the person already.
 | `Refused` | all | The page has too many requests in flight. One that is posted (`Engine.on_post`) waits instead and never gets this.
 |===

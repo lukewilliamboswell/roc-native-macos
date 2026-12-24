@@ -39,6 +39,9 @@ Hosted := [].{
 	remove_stored! : List(U8) => U8
 	remove_stored! = |_| crash "roc-star: macOS effects unavailable"
 
+	asset! : List(U8) => U8
+	asset! = |_| crash "roc-star: macOS effects unavailable"
+
 	answer_stored! : U64 => U8
 	answer_stored! = |_| crash "roc-star: macOS effects unavailable"
 

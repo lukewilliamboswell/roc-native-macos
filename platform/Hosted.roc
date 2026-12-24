@@ -76,6 +76,10 @@ Hosted := [].{
 	## Ask to remove the file stored under a key.
 	remove_stored! : List(U8) => U8
 
+	## Ask for a file of the app's `assets/`, named by its path there (UTF-8).
+	## `answer_stored!` gives 0, 3 or 7. A name that leads to no asset ends the app.
+	asset! : List(U8) => U8
+
 	## How the operation that this job asked for last ended: 0 done, 1
 	## unreadable, 3 unavailable, 5 the disk is full, 6 nothing is stored, 7 no
 	## descriptor is free, or 8 the key is too long. A file goes behind the

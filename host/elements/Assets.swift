@@ -23,8 +23,24 @@ import HostCore
 /// An asset is found when a view first shows it. A missing one, or a file that
 /// AppKit cannot read as an image, is a fatal error naming it. `AssetPictures`
 /// reads and keeps the pictures.
-@MainActor
 package enum Assets {
+    /// The `assets/` folder that the app has. Read it as the app starts, because an app
+    /// that is moved later no longer finds its own.
+    package struct Folder: Sendable {
+        /// Without links.
+        package let path: String
+        private let device: dev_t
+        private let inode: ino_t
+
+        package init?(_ asked: String) {
+            guard let path = resolved(asked), let info = status(path), info.st_mode & 0o170000 == 0o040000 else { return nil }
+            (self.path, device, inode) = (path, info.st_dev, info.st_ino)
+        }
+
+        /// False when the app was moved, replaced or deleted since.
+        var isThere: Bool { status(path).map { $0.st_dev == device && $0.st_ino == inode } ?? false }
+    }
+
     /// The directories looked in, in order.
     static let searched: [String] = {
         if let dir = Settings.current.assetsDir { return [dir] }
@@ -34,8 +50,10 @@ package enum Assets {
         return inApp ? ["\(dir.dropLast("MacOS".count))Resources/assets", "\(dir)/assets"] : ["\(dir)/assets", "assets"]
     }()
 
-    /// The first of `searched` that is a directory, if any, resolved.
-    static let directory: String? = searched.lazy.compactMap(resolved).first { kind($0) == 0o040000 }
+    /// The first of `searched` that is a directory, if any.
+    package static let folder: Folder? = searched.lazy.compactMap(Folder.init).first
+
+    package static var directory: String? { folder?.path }
 
     /// The file an asset name stands for. A name is a path inside `assets/`
     /// (`logo.png`, `icons/star.pdf`), never outside it.
@@ -63,10 +81,34 @@ package enum Assets {
             return .missing("asset \"\(name)\": the app has no assets directory (looked in \(looked.joined(separator: ", "))). Run the program from the app's directory, which holds assets/ beside src/, or set ROC_ASSETS to the app's assets directory.")
         }
         guard let path = resolved("\(directory)/\(name)"),
-              path.utf8.starts(with: "\(directory == "/" ? "" : directory)/".utf8), kind(path) == 0o100000 else {
+              path.utf8.starts(with: "\(directory == "/" ? "" : directory)/".utf8), status(path).map({ $0.st_mode & 0o170000 }) == 0o100000 else {
             return .missing("asset \"\(name)\" is not in the app's assets (\(directory)). Put it in the app's assets/ directory, beside src/.")
         }
         return .found(path)
+    }
+
+    /// Open an asset for `Files.asset`. It blocks, so it runs off the main thread. A name
+    /// that leads to no asset is a mistake in the app and stops it, as for a view. When
+    /// the whole folder has gone it is not, and the app goes on, because stopping could
+    /// lose a person's work. Nil when the app stops.
+    package static func open(_ name: String, in folder: Folder? = Assets.folder, for job: FileJob) -> StoredFiles.Answer? {
+        switch lookup(name, in: folder?.path) {
+        case .missing(let why):
+            if let folder, !folder.isThere { return .failed(.unavailable) }
+            // Only the main thread can tell the person.
+            MainActorHop.post { fatal(why) }
+            return nil
+        case .found(let path):
+            // The name that was asked for, and not the one that a link leads to.
+            let last = name.utf8.split(separator: 0x2f).last.map { String(decoding: $0, as: UTF8.self) } ?? name
+            switch FileEntry.open(stored: path, name: last, isAppsOwn: true) {
+            case .opened(let entry):
+                job.work?.count(.fileOpen)
+                return .file(entry)
+            case .noDescriptor: return .failed(.tooManyHandles)
+            case .notAFile: return .failed(.unavailable)
+            }
+        }
     }
 
     static func unreadable(_ name: String, _ path: String) -> Never {
@@ -75,17 +117,17 @@ package enum Assets {
 
     /// An absolute path with no symbolic links, `.` or `..`, or nil if
     /// nothing is there.
-    nonisolated private static func resolved(_ path: String) -> String? {
+    private static func resolved(_ path: String) -> String? {
         guard let real = realpath(path, nil) else { return nil }
         defer { free(real) }
         return String(cString: real)
     }
 
-    /// The `S_IFMT` bits of what is at `path` (POSIX <sys/stat.h>:
-    /// `0o040000` a directory, `0o100000` a regular file), or 0 if nothing.
-    nonisolated private static func kind(_ path: String) -> UInt16 {
+    /// What is at `path`, if anything. The bits `0o170000` of its mode are its kind (POSIX
+    /// <sys/stat.h>): `0o040000` is a directory and `0o100000` a regular file.
+    private static func status(_ path: String) -> stat? {
         var info = stat()
-        return stat(path, &info) == 0 ? info.st_mode & 0o170000 : 0
+        return stat(path, &info) == 0 ? info : nil
     }
 }
 

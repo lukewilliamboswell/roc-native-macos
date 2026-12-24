@@ -13,7 +13,6 @@ import pf.RowSet
 import pf.Sqlite
 import pf.System
 import pf.Worker
-import "../assets/contacts.vcf" as seed_vcard : List(U8)
 
 ## The jobs, and what each takes and answers.
 Shelf := [].{
@@ -203,40 +202,53 @@ open_book! = |text| {
 		Sql({ code, .. }) if is_damage(code) => Damaged
 		_ => NotOpened("Could not open the address book.")
 	}
-	prepare_book!(db, if (text == Shelf.name_of(1)) VCard.parse(seed_vcard) ?? [] else []) ? |problem| match problem {
-		Sql({ code, .. }) if is_damage(code) => Damaged
-		NotPrepared({ error: { code, .. }, .. }) if is_damage(code) => Damaged
-		_ => NotOpened(words(problem))
-	}
+	prepare_book!(db, { with_samples: text == Shelf.name_of(1) })?
 	Ok(db)
+}
+
+failure : Sqlite.QueryError -> Shelf.Failure
+failure = |problem| match problem {
+	Sql({ code, .. }) if is_damage(code) => Damaged
+	NotPrepared({ error: { code, .. }, .. }) if is_damage(code) => Damaged
+	_ => NotOpened(words(problem))
 }
 
 ## SQLITE_CORRUPT and SQLITE_NOTADB, also with the detail in the higher bits.
 is_damage : I32 -> Bool
 is_damage = |code| code % 256 == 11 or code % 256 == 26
 
-prepare_book! : Sqlite.Db, List(Contact) => Try({}, Sqlite.QueryError)
-prepare_book! = |db, samples| {
-	version = db.query!({ sql: "PRAGMA user_version" })?
+prepare_book! : Sqlite.Db, { with_samples : Bool } => Try({}, Shelf.Failure)
+prepare_book! = |db, { with_samples }| {
+	version = db.query!({ sql: "PRAGMA user_version" }) ? failure
 	if version.rows.to_list() == [[Int(0)]] {
+		# tag::sample-people[]
+		# The app ships the samples in `assets/`. Open the file before the transaction,
+		# which holds up every other job that writes.
+		samples = if (with_samples) [Files.asset!("contacts.vcf") ? |_| no_samples] else []
 		db.transaction!(
 			|open| {
 				for sql in Book.schema {
-					_ = open.execute!({ sql: sql })?
+					_ = open.execute!({ sql: sql }) ? failure
 				}
-				_ = open.execute_each!({ sql: Book.put, rows: rows_from(1, samples) })?
+				for file in samples {
+					_ = read_cards!(open, file, 1) ? |_| no_samples
+				}
 				Ok({})
 			},
 		) ? |problem| match problem {
-			Db(error) => error
+			Db(error) => failure(error)
 			User(error) => error
 		}
+		# end::sample-people[]
 	}
 	for sql in Book.temporary {
-		_ = db.execute!({ sql: sql })?
+		_ = db.execute!({ sql: sql }) ? failure
 	}
 	Ok({})
 }
+
+no_samples : Shelf.Failure
+no_samples = NotOpened("The sample contacts could not be read.")
 
 rows_from : U64, List(Contact) -> Iter(List(Sqlite.Cell))
 rows_from = |first, contacts| contacts.map_with_index(|contact, index| Book.to_cells({ id: first + index, contact })).iter()

@@ -127,7 +127,7 @@ enum FileWriter {
 
         try write(name, in: held, mode: mode, entry, start, len, job, on: disk)
         let saved: FileEntry
-        switch FileEntry.open(stored: parts + "/" + name, name: name, isKept: false, given: place) {
+        switch FileEntry.open(stored: parts + "/" + name, name: name, isAppsOwn: false, given: place) {
         case .opened(let entry):
             saved = entry
             job.work?.count(.fileOpen)

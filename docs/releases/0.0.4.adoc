@@ -1000,3 +1000,7 @@ xref:../desktop.adoc#open-a-link-or-a-file-in-another-app[Open a link or a file 
 Two specs that start in the same moment can no longer share a clipboard, which the first to end
 emptied for the other. When `(expect-clipboard …)` or `(expect-clipboard-types …)` fails, it also says
 whether something other than the app changed the clipboard after the app's last copy.
+
+`Files.asset` opens a file that the app ships in `assets/` as a `File`, and `Files.asset!` does so in
+a worker job. Contacts reads its sample people this way. See
+xref:../files.adoc#ship-data[Ship data with an app].

@@ -153,7 +153,7 @@ final class PasteboardService: ServiceHandler {
             guard (1...Self.maxFiles).contains(handles.count) else { fatal("contract: a copy was sent \(handles.count) files") }
             let entries = handles.map(context.resolve)
             // The first goes with its last holder, and nobody knows the name of the second.
-            guard !entries.contains(where: { $0.isTemporary || $0.isStored }) else { return answerNow(request, .notSaved, claim) }
+            guard !entries.contains(where: { $0.isTemporary || $0.isAppsOwn }) else { return answerNow(request, .notSaved, claim) }
             prepare(request, ask, claim) { Self.paths(entries, $0) }
         default: fatal("effect kind \(Int(kind)) is not supported by this host")
         }

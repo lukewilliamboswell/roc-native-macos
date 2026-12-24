@@ -97,7 +97,7 @@ final class WorkspaceService: ServiceHandler {
 
     /// Whether the person has the file. One that a job built goes with its last holder,
     /// and nobody knows the name of one that the app stored.
-    private static func isThePersons(_ entry: FileEntry) -> Bool { !entry.isTemporary && !entry.isStored }
+    private static func isThePersons(_ entry: FileEntry) -> Bool { !entry.isTemporary && !entry.isAppsOwn }
 
     private nonisolated static func url(_ path: String) -> URL { URL(fileURLWithPath: path) }
 

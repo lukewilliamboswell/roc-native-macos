@@ -36,8 +36,8 @@ Workspace := [].{
 	## A file that was renamed or moved is found, and one that was replaced, as many
 	## apps do when they save, is the new file at that place. A range that `slice` made stands for its whole file.
 	##
-	## `FileGone`: nothing is there any more. `NotSaved`: a worker job built the file or
-	## `Files.stored` gave it, so the person has no such file. Save it with
+	## `FileGone`: nothing is there any more. `NotSaved`: a worker job built the file, or
+	## `Files.stored` or `Files.asset` gave it, so the person has no such file. Save it with
 	## `Files.save_file`, and open the file in its answer. The others are those of
 	## `open_url`.
 	open_file : Engine.File -> Engine.Ask({}, [NotGranted, FileGone, NotSaved, NotOpened, Refused])

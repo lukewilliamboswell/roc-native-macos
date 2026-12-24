@@ -209,7 +209,7 @@ If Harbourline's map geometry pushes its build cost past what `tests/cost/` allo
 
 ## Decisions
 
-- **Generate Harbourline's map geometry as a pure Roc `Geometry.build` module**: Until "Open a packaged asset as a `File`" lands (since only `Ui.image` reads bundled image assets today), generate Harbourline's Natural Earth geometry as a Roc source module via a build-time script.
+- **Generate Harbourline's map geometry as a pure Roc `Geometry.build` module**: Generate Harbourline's Natural Earth geometry as a Roc source module via a build-time script. This was decided when an app could not open a file that it ships. `Files.asset!` now can, so compare the two before you start.
 - **Defer CLI geometry-asset validation until packaged `.rgeo` assets exist**: Add pure-Roc `.rgeo` validation in `cli/` (working across macOS, Linux, and Windows) alongside packaged asset loading rather than validating unused files now.
 
 ## Performance
