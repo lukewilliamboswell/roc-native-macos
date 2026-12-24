@@ -58,7 +58,8 @@ RowSet(q) :: {
 	Reading(q) : { question : q, version : U64, start : U64, count : U64 }
 
 	## The lines asked for, or as many of them as there are. `version` is the one that
-	## they are from: another one if that asked for is gone. `total` counts all lines.
+	## they are from: another one if that asked for is gone. The same version must always
+	## have the same lines in the same places. `total` counts all lines.
 	Lines : { version : U64, total : U64, lines : List(Line) }
 
 	## A gesture on a `paged_list`, with the lines that the list then held.
@@ -184,6 +185,7 @@ RowSet(q) :: {
 	## reads the lines around it, and a range those between its ends. All lines of
 	## a question are read, once, when only they can tell: for the last selected row,
 	## and for the place of a row in another order. `count` is then all that there are.
+	## Once `lines!` has named another version, that one is asked for.
 	##
 	## After `RowsChanged` a range or an arrow key has no row to start from that the
 	## user knows of, so the same comes of it until a click, a drag or Select All.
@@ -204,9 +206,20 @@ RowSet(q) :: {
 				}
 				Made({ number, gesture: made, question, version, total, seen }) => {
 					var $tried = Err(Unread)
+					# The version to ask for, and whether all its lines are here already.
+					var $asks = version
+					is_read = match $all {
+						Read(last) => last.version == version and last.question == question
+						Unread => Bool.False
+					}
+					is_gone = match $all {
+						Read({ found, .. }) => is_read and found.version != version
+						Unread => Bool.False
+					}
 					for { start, count: wanted } in near_of(made, seen, same_order($set.order, question, version), $set.ends) {
-						if $tried == Err(Unread) and !is_astray($set.ends, made) {
+						if $tried == Err(Unread) and !is_gone and $asks == version and !is_astray($set.ends, made) {
 							found = lines!({ question, version, start, count: U64.min(wanted, total.minus_saturated(start)) })?
+							$asks = found.version
 							if found.version == version {
 								$tried = applied_one($set, { number, gesture: made, question, version }, { start, total: found.total, lines: found.lines })
 							}
@@ -217,12 +230,8 @@ RowSet(q) :: {
 						Err(Unread) => if seen == Lost or is_astray($set.ends, made) {
 							Err(NoRow)
 						} else {
-							is_read = match $all {
-								Read(last) => last.version == version and last.question == question
-								Unread => Bool.False
-							}
 							if !is_read {
-								$all = Read({ question, version, found: all_lines!({ question, version, total }, lines!)? })
+								$all = Read({ question, version, found: all_lines!({ question, version: $asks, total }, lines!)? })
 							}
 							match $all {
 								Read({ found, .. }) => {

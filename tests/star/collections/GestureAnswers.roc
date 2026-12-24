@@ -157,6 +157,34 @@ GestureAnswers := [].{
 				},
 			),
 			(
+				"a range starts at its row when the rows changed between two lost jobs",
+				{
+					# The version that the page has is gone each time, and the worker makes another.
+					clicked = eight.answered(answer!(eight, twelve))
+					once = asked(clicked, 2, Extend(3))
+					found = once.answered(answer_at!(once, 21, twelve))
+					again = asked(found, 3, Extend(2))
+					rows_of(found) == Ok([3, 4, 5, 6, 7, 8]) and again.is_waiting() and rows_of(again.answered(answer_at!(again, 22, turned))) == Ok([2, 3, 4, 5, 6, 7, 8])
+				},
+			),
+			(
+				"clicks that wait for rows that are gone ask for all lines once",
+				{
+					many = List.repeat({}, 1000).map_with_index(|_, row| Row(row))
+					far = |set, number, gesture| set.asked(RowSet.gesture({ asked: { number, order: 0, gesture }, row: NoRow }, { question: {}, version: 7, total: 1000, start: 0, lines: [] }))
+					waits = far(far(far(start, 1, Only(100)), 2, Only(500)), 3, Only(900))
+					# Each question about version 7 would make its lines again.
+					done = waits.applied!(
+						|{ version, start: first, count, .. }| if (version == 7 and first == 36) or (version == 21 and count == 1000) {
+							Ok({ version: 21, total: 1000, lines: many.sublist({ start: first, len: count }) })
+						} else {
+							Err(AskedAgain)
+						},
+					)
+					done.is_ok()
+				},
+			),
+			(
 				"a longer range reads only the lines around its end",
 				{
 					# The lines are read in a list of a thousand, with none on the page.
