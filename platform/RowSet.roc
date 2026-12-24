@@ -205,7 +205,11 @@ RowSet(q) :: {
 					$set = settled($set, Took(these))
 				}
 				Made({ number, gesture: made, question, version, total, seen }) => {
-					var $tried = Err(Unread)
+					# A menu changes nothing, wherever its row is, so no line is read for it.
+					var $tried = match made {
+						Menu(_) => applied_one($set, { number, gesture: made, question, version }, { start: 0, total: 0, lines: [] })
+						_ => Err(Unread)
+					}
 					# The version to ask for, and whether all its lines are here already.
 					var $asks = version
 					is_read = match $all {

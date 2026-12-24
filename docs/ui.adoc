@@ -83,7 +83,7 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.panes[`panes`] | `PanesProps(ctx), Elem(ctx) -> Elem(ctx)` | a sidebar and an inspector beside the window's content, in an `NSSplitViewController`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.scroll[`scroll`] | `ScrollProps, Elem(ctx) -> Elem(ctx)` | `NSScrollView` around a stack
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.list[`list`] | `ListProps(ctx), Elem(ctx) -> Elem(ctx)` | view-based `NSTableView`
-| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.table_list[`table_list`] | `ListProps(ctx), TableRows(Engine.In(ctx, Engine.Window), st, k, v), ListView(Engine.In(ctx, Engine.Window), q, k, v, s), (key, row -> TableRow(...)) -> Elem(ctx)` | a `list` of a table's rows that draws only those near the visible ones
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.table_list[`table_list`] | `ListProps(ctx), TableRows(Engine.In(ctx, ListState(k)), st, k, v), ListView(Engine.In(ctx, ListState(k)), q, k, v, s), (key, row -> TableRow(...)) -> Elem(ctx)` | a `list` of a table's rows that draws only those near the visible ones
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.paged_list[`paged_list`] | `ListProps(ctx), PageSource(ctx, q, item), (RowRef(ctx, item) -> TableRow(Row(ctx, item))) -> Elem(ctx)` | a `list` of the rows of a collection the page doesn't hold, such as a worker's database
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.outline[`outline`] | `OutlineProps(ctx), Elem(ctx) -> Elem(ctx)` | a tree or tree table with native disclosure controls
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.outline_row[`outline_row`] | `OutlineRowProps(ctx), List(Elem(ctx)) -> Elem(ctx)` | one visible tree entry, with its depth and disclosure state
@@ -364,11 +364,11 @@ the table gives a different default. Sizes are in points.
 | `ListProps(ctx)` | `label : Signal(ctx, Str)` (required), `columns : Columns ?? OneColumn, column_order : [Fixed, Reorderable] ?? Fixed, section_headers : SectionHeaders ?? Auto, sort : Signal(ctx, ColumnSort) ?? Engine.const(Unsorted), on_sort : [Ignored, Handled(HandlerOf(ctx, ColumnSort))] ?? Ignored, filter : Signal(ctx, Str) ?? Engine.const(""), remember : [Forget, Remember(Str)] ?? Forget, style : ListStyle ?? Inset, stripes : [Plain, Striped] ?? Plain, opening_height : U32 ?? 320, height : Length ?? AtLeast(120), width : Length ?? FillAtLeast(240), focus_name : FocusName(ctx) ?? Unnamed, on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored`
 | `FocusName(ctx)` | `[Unnamed, Named(Signal(ctx, Str))]`
 | `TableRows(ctx, st, k, v)` | `[Rows(Engine.Cell(st, Engine.Table(k, v))), SelectOne(Selecting(ctx, st, k, v)), SelectMany(Selecting(ctx, st, k, v))]`
-| `Selecting(ctx, st, k, v)` | `table : Engine.SelectableTable(st, k, v)` (required), `on_change : [Ignored, Handled(HandlerOf(ctx, Engine.Chosen(k)))] ?? Ignored, on_activate : [Ignored, Handled(HandlerOf(ctx, k))] ?? Ignored`
+| `Selecting(ctx, st, k, v)` | `table : Engine.SelectableTable(st, k, v)` (required), `on_change : [Ignored, Handled(HandlerOf(ctx, Engine.Chosen(k)))] ?? Ignored, on_activate : [Ignored, Handled(HandlerOf(ctx, k))] ?? Ignored, menu : (Signal(ctx, List(k)) -> List(Elem(ctx)))`, without items by default
 | `TableRowProps(ctx)` | `kind : Signal(ctx, RowKind) ?? Engine.const(Item), spacing : U32 ?? 8, padding : Insets ?? Zero, align : VerticalAlign ?? Center`
 | `PageSource(ctx, q, item)` | `page : Signal(ctx, ListPage(q, item))`, `key : item -> Str`, which no two rows of a page share, and `on_window : HandlerOf(ctx, Engine.Window)` (all required), `selection : [Unselectable, SelectOne(PageSelecting(ctx, q, item)), SelectMany(PageSelecting(ctx, q, item))] ?? Unselectable`
 | `ListPage(q, item)` | `{ question : q, version : U64, total : U64, start : U64, rows : List(item) }`, one answer about a long list
-| `PageSelecting(ctx, q, item)`, for `paged_list` | `chosen : Signal(ctx, RowSet(q))`, `line : item -> RowSet.Line` and `on_gesture : HandlerOf(ctx, RowSet.Gesture(q))` (all required)
+| `PageSelecting(ctx, q, item)`, for `paged_list` | `chosen : Signal(ctx, RowSet(q))`, `line : item -> RowSet.Line` and `on_gesture : HandlerOf(ctx, RowSet.Gesture(q))` (all required), `menu : (Signal(Engine.In(ctx, PageMenu), RowSet.Rows) -> List(Elem(Engine.In(ctx, PageMenu))))`, without items by default
 | `SectionHeaders` | `[Auto, Floating, Scrolling]`
 | `RowKind` | `[Item, SectionHeader]`
 | `RowSelection` | `[Selected, Unselected]`
@@ -1004,7 +1004,7 @@ after both. The host hit-tests each mouse move once, from one tracking area
 for the whole window, so the cost of a move follows the depth of the tree,
 not the number of hover targets. A drag (a move with a button down) and a
 layout change under a still pointer are not hover moves; the next move
-catches up. You can wrap an entire `Ui.row` in `Ui.tooltip` or `Ui.hover`.
+catches up. You can wrap an entire `Ui.row` or `Ui.outline_row` in `Ui.tooltip` or `Ui.hover`.
 The row still receives selection events.
 
 A control shows the state in its signals. For example, bind a checkbox
@@ -1485,7 +1485,7 @@ shows as an empty row of the same height until it is drawn, which is rarely
 long enough to see. So mounting the list, holding it and a filter that lets
 many rows in or out cost the rows drawn, not the table: a million rows open
 in about the time the engine takes to build its view of them. The template
-runs in the list's context, `Engine.In(ctx, Engine.Window)`: cells read and
+runs in the list's context, `Engine.In(ctx, Ui.ListState(k))`: cells read and
 write there as anywhere, and a signal of the enclosing context enters with
 `lift`.
 
@@ -2048,7 +2048,7 @@ between groups and use `Engine.each` for changing lists of items.
 
 Use `Ui.context_menu(items, content)` to attach the same declarations
 to a view. Secondary click or Control-click opens the menu anywhere on the
-view. Wrap a `Ui.row` of a `Ui.list` to cover the entire row, including all its columns.
+view. Wrap a `Ui.row` of a `Ui.list` or a `Ui.outline_row` to cover the entire row, including all its columns.
 The innermost attached menu takes precedence on nested views. An editable text field or text area
 keeps the system's text-editing menu for a click.
 
@@ -2062,6 +2062,38 @@ a group for VoiceOver, which reads the texts in it as the name.
 The menu stays open while the page changes behind it. Its items follow their
 signals, and an item that is disabled meanwhile can't be chosen any more. If the
 element or the row leaves the page, the menu closes.
+
+[#menus-for-selected-rows]
+=== Menus for selected rows
+
+A `Ui.table_list` and a `Ui.paged_list` have one menu for all their rows. Give `menu`
+beside `table` or `chosen`. It takes a signal of the rows that the menu is for and
+returns the items:
+
+[source,roc]
+----
+include::../tests/apps/menus/src/main.roc[tag=selected-menu]
+----
+
+The menu is for all selected rows if the clicked row is one of them. Otherwise it is
+for the clicked row alone, and the selection stays as it is. The rows are fixed while the
+menu is open. A row can still be deleted behind it, so expect a key that has no row any more.
+A section header has no menu. If the clicked row has not loaded, the menu opens when it has.
+A menu that opens late stays closed if the person has done something else by then, the row is
+out of sight, or a sheet or another window is in front.
+A list whose rows can't be selected has no such menu, and `Ui.context_menu` doesn't take a `Ui.table_row`.
+
+In a `table_list` the rows are those that the list shows, so a title can count them.
+In a `paged_list` a search can hide selected rows, and the signal has those too.
+Don't put a number in such a title, unless your app knows the exact one. Let the job
+decide which rows to use, and name their number when you ask for confirmation.
+The keyboard opens the menu only if a selected row is on the page that the list holds.
+
+If the job of a `paged_list` failed to decide an earlier click, or takes longer than five
+seconds, a menu asks it again, as the next click does. If the job fails again, your app
+hears of it as for a click, so show that the rows could not be read.
+
+=== Menu buttons
 
 Use `Ui.menu_button(title, { items: actions })` for a pull-down control.
 Options such as `icon`, `bezel` and `title_display` work as they do in

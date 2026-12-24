@@ -203,6 +203,9 @@ struct ListPlace {
 
     /// A row that left the held rows of a longer list still has its place there.
     func keepsPlace(in rows: RowModel) -> Bool { revision == rows.placesRevision }
+
+    /// Where the row is, also when the list doesn't hold it now.
+    func lastIndex(in rows: RowModel) -> Int? { index(in: rows) ?? (keepsPlace(in: rows) ? self.index : nil) }
 }
 
 @MainActor
@@ -232,6 +235,7 @@ final class ListTable: NSTableView, RowTable {
     }
 
     override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control), opensRowMenu(event, { showMenu(for: event) }) { return }
         list?.tookPress()
         let hit = row(at: convert(event.locationInWindow, from: nil))
         var moved = false
@@ -276,20 +280,40 @@ final class ListTable: NSTableView, RowTable {
     /// AppKit marks the clicked row while its menu is open. Where no row has a menu,
     /// what is around the list can have one.
     override func menu(for event: NSEvent) -> NSMenu? {
-        guard let asked = list?.menu(ofRow: row(at: convert(event.locationInWindow, from: nil))) else { return nil }
+        let index = row(at: convert(event.locationInWindow, from: nil))
+        guard let list, list.canOpenMenu(ofRow: index), let asked = menuDeclaration(ofRow: index) else { return nil }
         // The rows can move before the choice, so the clicked row is asked for only here.
-        list?.asksForMenu(asked)
+        asksForMenu(asked)
         return super.menu(for: event)
     }
 
+    func menuDeclaration(ofRow row: Int) -> Node? { list?.menu(ofRow: row) }
+
+    /// The one place that decides about a secondary click or a Control-click on a row,
+    /// whatever part of the row it hits. A click on a row with a menu ends here, also
+    /// when its menu opens later.
+    private func opensRowMenu(_ event: NSEvent, _ body: () -> Void) -> Bool {
+        let index = row(at: convert(event.locationInWindow, from: nil))
+        guard let list, list.hasMenu(ofRow: index) else { return false }
+        list.openingMenu(ofRow: index, body)
+        return true
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        if !opensRowMenu(event, { super.rightMouseDown(with: event) }) { super.rightMouseDown(with: event) }
+    }
+
+    /// Whether a menu of a row opens later.
+    var waitsForMenu: Bool { list?.waitsForMenu == true }
+
     /// The keyboard opens the menu of the selected row, at that row.
     override func showContextMenuForSelection(_ sender: Any?) {
-        guard list?.menu(ofRow: selectedRow) != nil else {
+        guard list?.hasMenu(ofRow: selectedRow) == true else {
             nextResponder?.tryToPerform(#selector(showContextMenuForSelection(_:)), with: sender)
             return
         }
         scrollRowToVisible(selectedRow)
-        super.showContextMenuForSelection(sender)
+        list?.openingMenu(ofRow: selectedRow) { super.showContextMenuForSelection(sender) }
     }
 
     override func selectAll(_ sender: Any?) { list?.selectAllFromResponder() }
@@ -332,6 +356,23 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     }
 
     private weak var host: Host?
+    /// Set while a menu that waited opens. Its rows are known.
+    private var isOpeningMenu = false
+    /// The menu that waits for its row, or for the app to say which rows it is for.
+    private var menuRequest: MenuRequest?
+    @MainActor
+    private final class MenuRequest {
+        var place: ListPlace
+        /// The last input when it was asked for.
+        var input: UInt64
+        let wasKey: Bool
+        /// Whether AppKit waits for the answer, and whether it has come.
+        var isAsking = false, isKnown = false
+        /// Whether the app's job was asked again.
+        var isUndecided = false
+
+        init(place: ListPlace, input: UInt64, wasKey: Bool) { (self.place, self.input, self.wasKey) = (place, input, wasKey) }
+    }
     lazy var rowModel = RowModel(presenter: self, post: { [weak host] job in
         host?.post(job)
     }, isActive: { [weak self, weak host] owner in
@@ -1505,30 +1546,151 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         return rowModel.node(at: index) === node
     }
 
-    /// The innermost `ui-menu` around the row itself.
+    // MARK: Menus
+
+    /// The innermost `ui-menu` around the row itself, or that of the list.
     func menu(ofRow index: Int) -> Node? {
-        guard table.menu != nil, index >= 0, let host, let row = rowModel.node(at: index) else { return nil }
-        host.materialize(row)
-        var cursor = host.shownNode(row)
-        while let node = cursor {
-            if node.name == "ui-context-menu" { return ContextMenuKind.declaration(node) }
-            cursor = node === row ? nil : node.parent
+        guard table.menu != nil, let host, index >= 0, index < rowModel.total else { return nil }
+        guard let row = rowModel.node(at: index) else { return rowsMenu }
+        return host.menuDeclaration(ofRow: row) ?? (isSectionHeader(row) ? nil : rowsMenu)
+    }
+
+    /// A row that has not loaded can turn out to have one.
+    fileprivate func hasMenu(ofRow index: Int) -> Bool {
+        guard table.menu != nil, index >= 0, index < rowModel.total else { return false }
+        return rowModel.node(at: index) == nil || menu(ofRow: index) != nil
+    }
+
+    /// The menu for the selected rows. It stands before the rows.
+    private var rowsMenu: Node? {
+        selectionOwner?.children.first { $0.name != nil }.flatMap { $0.name == "ui-menu" && !$0.children.isEmpty ? $0 : nil }
+    }
+
+    func offersRowsMenu() { if rowsMenu != nil, let host { host.offerRowMenus(on: table) } }
+
+    /// Whether the menu of a row can open now. The menu of the list asks the app
+    /// first which rows it is for. That has its place in the order of the input, and
+    /// a row that has not loaded comes first, as for a click. The menu then opens
+    /// by itself.
+    fileprivate func canOpenMenu(ofRow index: Int) -> Bool {
+        guard let host, hasMenu(ofRow: index) else { return false }
+        if host.menuMirror.openLocal === table.menu || isOpeningMenu { return true }
+        let isKnown = rowModel.node(at: index) != nil || (rowsMenu != nil && selectionOwner?.attrs["view-order"] != nil)
+        if isKnown, menu(ofRow: index) !== rowsMenu { return true }
+        if let menuRequest, menuRequest.place.lastIndex(in: rowModel) == index, host.mustWait(in: self) {
+            // The same menu, asked for once more.
+            menuRequest.input = host.lastInput
+            return false
         }
-        return nil
+        let request = MenuRequest(place: ListPlace(index, in: rowModel), input: host.lastInput, wasKey: table.window?.isKeyWindow == true)
+        menuRequest = request
+        // Until the app has answered, the menu has no rows, not those of the last time.
+        (table.menu as? LocalMenu)?.asked = nil
+        request.isAsking = isKnown && !host.mustWait(in: self) && position(of: index) == index
+        if request.isAsking { askForRows(request) } else { waitForMenu(request) }
+        request.isAsking = false
+        request.input = host.lastInput
+        if request.isKnown { menuRequest = nil }
+        return request.isKnown
     }
 
-    func asksForMenu(_ asked: Node) {
-        guard let menu = table.menu as? LocalMenu, host?.menuMirror.openLocal !== menu else { return }
-        menu.asked = asked
+    /// While AppKit opens the menu it asks for it, and the rows are known by then.
+    fileprivate func openingMenu(ofRow index: Int, _ body: () -> Void) {
+        guard canOpenMenu(ofRow: index) else { return }
+        openingRows(body)
     }
 
-    /// A row has a menu, so the table has one for all of them. VoiceOver then offers it.
-    func offerRowMenus() {
-        guard table.menu == nil, let host else { return }
-        let menu = LocalMenu()
-        menu.delegate = host.menuMirror
-        menu.declaration = { [weak menu] in menu?.asked }
-        table.menu = menu
+    fileprivate var waitsForMenu: Bool { menuRequest != nil }
+
+    private func waitForMenu(_ request: MenuRequest) {
+        inOrder { [self] in
+            guard request === menuRequest else { return }
+            guard let index = request.place.lastIndex(in: rowModel) else { return endMenuRequest() }
+            guard rowModel.node(at: index) == nil, selectionOwner?.attrs["view-order"] == nil else { return askAndOpen(request) }
+            rowModel.selectPlaceholder(index) { [weak self] target in
+                guard let self, request === menuRequest else { return }
+                guard let index = rowIndex(of: target) else { return endMenuRequest() }
+                request.place = ListPlace(index, in: rowModel)
+                askAndOpen(request)
+            }
+        }
+    }
+
+    private func askAndOpen(_ request: MenuRequest) {
+        guard let index = request.place.lastIndex(in: rowModel), let menu = menu(ofRow: index) else { return endMenuRequest() }
+        if menu === rowsMenu { askForRows(request) } else { openLater(request) }
+    }
+
+    /// Ask the app for the rows that the menu is for.
+    private func askForRows(_ request: MenuRequest) {
+        guard let host, let owner = selectionOwner, let menu = rowsMenu, let index = request.place.lastIndex(in: rowModel) else { return endMenuRequest() }
+        let before = menu.attrs["asked"], isPaged = owner.attrs["view-order"] == nil
+        if !isPaged {
+            send("menu", at: request.place)
+        } else if let number = rowModel.node(at: index).flatMap(number(of:)), !number.isEmpty {
+            host.dispatch("menu", at: menu, text: number)
+        }
+        inOrder { [weak self] in
+            guard let self, request === menuRequest else { return }
+            if menu.attrs["asked"] != before {
+                if request.isAsking { request.isKnown = true } else { openLater(request) }
+            } else if isPaged, !request.isUndecided {
+                // The app doesn't know which rows are selected, though the wait for it is
+                // over. So ask its job again, as a click does.
+                request.isUndecided = true
+                send("menu", at: request.place)
+            } else { endMenuRequest() }
+        }
+    }
+
+    /// The app has decided which rows are selected.
+    private func askAgain() {
+        guard let request = menuRequest, request.isUndecided else { return }
+        host?.post { [weak self] in
+            guard let self, request === menuRequest, let host else { return }
+            let isLast = host.lastInput == request.input
+            askAndOpen(request)
+            if isLast { request.input = host.lastInput }
+        }
+    }
+
+    /// The menu of this request doesn't open, because its rows are not known.
+    private func endMenuRequest() {
+        menuRequest = nil
+        host?.ignore("menu", .unavailable, in: ownerWindow)
+    }
+
+    /// AppKit follows the open menu. Posted work goes on meanwhile only if this is not
+    /// posted work itself, so a timer opens it.
+    private func openLater(_ request: MenuRequest) {
+        host?.post { [weak self] in
+            guard let self, let host else { return }
+            guard host.menuMirror.shows != nil else { return openMenu(request) }
+            let timer = Timer(timeInterval: 0, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated { self?.openMenu(request) }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+        }
+    }
+
+    /// The person can have gone on. The menu then stays closed, as when they click
+    /// outside an open one.
+    private func openMenu(_ request: MenuRequest) {
+        guard request === menuRequest else { return }
+        menuRequest = nil
+        guard let host, host.menuMirror.openLocal == nil, host.lastInput == request.input,
+              let window = table.window, !request.wasKey || window.isKeyWindow, ownerWindow?.hasAttachedSheet != true,
+              let index = request.place.lastIndex(in: rowModel), !table.visibleRect.intersection(table.rect(ofRow: index)).isEmpty else { return }
+        openingRows {
+            guard let event = listTable.menuClick(onRow: index), let menu = table.menu(for: event) else { return }
+            host.menuMirror.popUp(menu, with: event, for: table)
+        }
+    }
+
+    private func openingRows(_ body: () -> Void) {
+        isOpeningMenu = true
+        defer { isOpeningMenu = false }
+        body()
     }
 
     func selectionTarget(for row: Node) -> Node? {
@@ -1543,21 +1705,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 
     func number(of row: Node) -> String? { rowAttribute("row-number", for: row) }
 
-    /// Read a row signal without materializing a deferred view.
-    private func rowAttribute(_ name: String, for row: Node) -> String? {
-        guard let host else { return nil }
-        guard let lazy = row.lazy else {
-            guard let shown = host.shownNode(row), shown.name == "ui-row" else { return nil }
-            return shown.attrs[name]
-        }
-        guard let shown = host.shownNode(lazy.template.root), shown.name == "ui-row" else { return nil }
-        for (index, hole) in lazy.template.holes.enumerated() where hole.attr == name {
-            var target = lazy.template.root
-            for offset in hole.path { target = target.children[offset] }
-            if target === shown { return lazy.values[index] }
-        }
-        return shown.attrs[name]
-    }
+    private func rowAttribute(_ name: String, for row: Node) -> String? { host?.rowAttribute(name, for: row, named: "ui-row") }
 
     private func selectableTarget(for row: Node) -> Node? {
         guard !isSectionHeader(row), let target = host?.shownNode(row.lazy?.template.root ?? row),
@@ -1735,6 +1883,8 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 
     /// The input behind the last gesture goes on.
     private func decide() {
+        // Nobody answers the job that was asked again for a menu.
+        if isUndecided, menuRequest?.isUndecided == true { endMenuRequest() }
         isUndecided = false
         arriving = nil
         undecidedTimer?.invalidate()
@@ -1874,7 +2024,10 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         }
         // A view made again for the same list has sent none of the old ones.
         answeredRow = number == gestures && words.count == 2 ? Int(words[1]) : nil
-        if number == gestures { isUndecided = false }
+        if number == gestures {
+            isUndecided = false
+            askAgain()
+        }
         if case .answer? = overdue { overdue = nil }
     }
 
@@ -2018,17 +2171,36 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 }
 
 extension Host {
+    /// Read a row signal without materializing a deferred view.
+    func rowAttribute(_ name: String, for row: Node, named kind: String) -> String? {
+        guard let lazy = row.lazy else {
+            guard let shown = shownNode(row), shown.name == kind else { return nil }
+            return shown.attrs[name]
+        }
+        guard let shown = shownNode(lazy.template.root), shown.name == kind else { return nil }
+        for (index, hole) in lazy.template.holes.enumerated() where hole.attr == name {
+            var target = lazy.template.root
+            for offset in hole.path { target = target.children[offset] }
+            if target === shown { return lazy.values[index] }
+        }
+        return shown.attrs[name]
+    }
+
     /// Identify the row's root and table through any viewless row wrappers.
     func columnList(of row: Node) -> (ListBox, Node)? {
         guard let (list, root) = rowList(of: row), let word = root.parent?.attrs["columns"], word != "one" else { return nil }
         return (list, root)
     }
 
-    func rowList(of row: Node) -> (ListBox, Node)? {
-        guard row.name == "ui-row" else { return nil }
+    func rowList(of row: Node) -> (ListBox, Node)? { row.name == "ui-row" ? rowOwner(of: row) : nil }
+
+    /// The outline of a `ui-outline-row`, and the row's root in it.
+    func rowOutline(of row: Node) -> (OutlineBox, Node)? { row.name == "ui-outline-row" ? rowOwner(of: row) : nil }
+
+    private func rowOwner<Owner: NSView>(of row: Node) -> (Owner, Node)? {
         var root = row
         while let parent = root.parent {
-            if let list = parent.view as? ListBox { return (list, root) }
+            if let owner = parent.view as? Owner { return (owner, root) }
             switch parent.name {
             case "ui-hover", "ui-tooltip", "ui-context-menu", "ui-popover-anchor": root = parent
             case "ui-popover" where parent.popoverAnchor === root: root = parent

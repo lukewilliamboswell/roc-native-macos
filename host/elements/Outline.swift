@@ -39,7 +39,27 @@ final class OutlineTable: NSOutlineView, RowTable {
         return true
     }
 
+    /// AppKit marks the clicked row while its menu is open.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let asked = menuDeclaration(ofRow: row(at: convert(event.locationInWindow, from: nil))) else { return nil }
+        asksForMenu(asked)
+        return super.menu(for: event)
+    }
+
+    func menuDeclaration(ofRow row: Int) -> Node? { menu == nil ? nil : outline?.menu(ofRow: row) }
+
+    /// The keyboard opens the menu of the selected row, at that row.
+    override func showContextMenuForSelection(_ sender: Any?) {
+        guard menuDeclaration(ofRow: selectedRow) != nil else {
+            nextResponder?.tryToPerform(#selector(showContextMenuForSelection(_:)), with: sender)
+            return
+        }
+        scrollRowToVisible(selectedRow)
+        super.showContextMenuForSelection(sender)
+    }
+
     override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control), menuDeclaration(ofRow: row(at: convert(event.locationInWindow, from: nil))) != nil { return showMenu(for: event) }
         outline?.tookPress()
         let index = row(at: convert(event.locationInWindow, from: nil))
         if index < 0 || (index == selectedRow && event.modifierFlags.contains(.command)) {
@@ -201,15 +221,16 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
 
     static let rowStateAttributes: Set<String> = ["depth", "disclosure", "selected"]
 
-    /// Outline rows are direct children. Their root attributes are available
-    /// in the instance's holes before the cell or its contents have views.
-    func rowAttribute(_ name: String, for row: Node) -> String? {
-        if let lazy = row.lazy,
-           let index = lazy.template.holes.firstIndex(where: { $0.path.isEmpty && $0.attr == name }) {
-            return lazy.values[index]
-        }
-        return row.attrs[name]
+    func rowAttribute(_ name: String, for row: Node) -> String? { host?.rowAttribute(name, for: row, named: "ui-outline-row") }
+
+    /// The `ui-outline-row` in a row of the model, which has the handlers.
+    private func target(of row: Node) -> Node? {
+        guard let host, row.parent === owner else { return nil }
+        host.materialize(row)
+        return host.shownNode(row)
     }
+
+    func menu(ofRow index: Int) -> Node? { rowModel.node(at: index).flatMap { host?.menuDeclaration(ofRow: $0) } }
 
     private func invalidRow(_ index: Int, _ detail: String) -> Never {
         fatal("ui-outline \(owner?.id ?? 0): row \(index) \(detail)")
@@ -222,7 +243,7 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
         var ancestors: [Entry] = []
         var changed = entries.count != rowModel.rows.count
         for (index, row) in rowModel.rows.enumerated() {
-            guard row.name == "ui-outline-row" else { invalidRow(index, "must be an outline row") }
+            guard host?.shownNode(row.lazy?.template.root ?? row)?.name == "ui-outline-row" else { invalidRow(index, "must be an outline row") }
             let word = rowAttribute("depth", for: row) ?? ""
             guard !word.isEmpty, word.utf8.allSatisfy({ (48...57).contains($0) }),
                   let depth = UInt32(word).map(Int.init), depth <= ancestors.count else {
@@ -321,10 +342,10 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
     fileprivate func tookPress() { host?.press?.reached(table) }
 
     func requestDisclosure(_ row: Node, expand: Bool, order: Host.EventOrder = .immediate) {
-        guard !quiet, let host, let owner, row.parent === owner,
-              let index = indexes[ObjectIdentifier(row)], row.listeners["disclose"] != nil else { return }
+        guard !quiet, let host, let index = indexes[ObjectIdentifier(row)],
+              let target = target(of: row), target.listeners["disclose"] != nil else { return }
         if entries[index].disclosure == (expand ? .collapsed : .expanded) {
-            host.dispatch("disclose", at: row, text: expand ? "expand" : "collapse", order: order)
+            host.dispatch("disclose", at: target, text: expand ? "expand" : "collapse", order: order)
         }
     }
 
@@ -381,14 +402,15 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
         guard let host, let held = cells[ObjectIdentifier(row)] else { return }
         let contents: [(view: NSView, item: LayoutItem)?]
         if hasColumns {
-            let children = row.children.filter { $0.layoutName != nil }
+            let children = host.shownNode(row)?.children.filter { $0.layoutName != nil } ?? []
             guard children.count == columns.count else {
                 let id = owner?.id ?? 0
                 fatal("ui-outline \(id): expected \(columns.count) element children in its row, got \(children.count)")
             }
             contents = children.map(host.layoutChild)
         } else {
-            contents = [row.view.flatMap { view in row.item.map { (view, $0) } }]
+            let shown = host.shownNode(row)
+            contents = [shown?.view.flatMap { view in shown?.item.map { (view, $0) } }]
         }
         for (cell, content) in zip(held, contents) where cell.subviews.first !== content?.view {
             for view in cell.subviews {
@@ -420,9 +442,9 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
 
     func reportWindow(_ window: RowWindow?, for owner: Node) {}
 
-    func isSelectable(_ row: Node) -> Bool { row.listeners["select"] != nil }
+    func isSelectable(_ row: Node) -> Bool { target(of: row)?.listeners["select"] != nil }
     func selectionWord(for row: Node) -> String? { rowAttribute("selected", for: row) }
-    func selectionTarget(for row: Node) -> Node? { isSelectable(row) ? row : nil }
+    func selectionTarget(for row: Node) -> Node? { isSelectable(row) ? target(of: row) : nil }
 
     func outlineView(_ outlineView: NSOutlineView, shouldSelectItem item: Any) -> Bool {
         (item as? Node).map(isSelectable) ?? false
@@ -434,7 +456,7 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
         quiet = true
         showSelection(rowModel.selectedIndexes)
         quiet = false
-        if let picked, isSelectable(picked) { host.dispatch("select", at: picked) }
+        if let picked, isSelectable(picked), let target = target(of: picked) { host.dispatch("select", at: target) }
         else if let owner, owner.listeners["deselect"] != nil { host.dispatch("deselect", at: owner) }
     }
 
@@ -445,18 +467,20 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
     }
 
     func select(_ row: Node, gesture: RowSelectionGesture) {
-        guard let host, !quiet, !host.turnQueue.applying, row.parent === owner, isSelectable(row) else { return }
+        let row = host?.rowOutline(of: row)?.1 ?? row
+        guard let host, !quiet, !host.turnQueue.applying, isSelectable(row), let target = target(of: row) else { return }
         if gesture == .command && isSelected(row) { deselectAll() }
-        else { host.dispatch("select", at: row) }
+        else { host.dispatch("select", at: target) }
     }
 
     @objc private func doubleClick() { activate(row: table.clickedRow) }
 
     @discardableResult
     private func dispatchActivation(_ row: Node) -> Bool {
-        guard let host, !quiet, !host.turnQueue.applying, row.parent === owner,
-              row.listeners["activate"] != nil else { return false }
-        host.dispatch("activate", at: row)
+        let row = host?.rowOutline(of: row)?.1 ?? row
+        guard let host, !quiet, !host.turnQueue.applying,
+              let target = target(of: row), target.listeners["activate"] != nil else { return false }
+        host.dispatch("activate", at: target)
         return true
     }
 
@@ -480,7 +504,7 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
     }
 
     func isSelected(_ row: Node) -> Bool {
-        guard let index = indexes[ObjectIdentifier(row)] else { return false }
+        guard let index = indexes[ObjectIdentifier(host?.rowOutline(of: row)?.1 ?? row)] else { return false }
         return selectedRows.contains(index)
     }
 

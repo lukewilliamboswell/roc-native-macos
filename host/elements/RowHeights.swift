@@ -147,6 +147,8 @@ protocol RowTable: NSTableView {
     func height(ofRow row: Int) -> CGFloat
     /// New cells know their heights now.
     func measured()
+    /// The innermost menu around a row, or the one that the list has for all of them.
+    func menuDeclaration(ofRow row: Int) -> Node?
 }
 
 extension RowTable {

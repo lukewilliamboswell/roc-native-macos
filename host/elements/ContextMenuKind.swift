@@ -39,9 +39,9 @@ final class ContextMenuKind: ElementHandler, ElementKind {
     /// key and VoiceOver alike.
     private func attach(_ n: Node, in host: Host) {
         guard let shown = shownNode(n) else { return release(n) }
-        if let (list, _) = host.rowList(of: shown) {
+        if let table = host.rowList(of: shown)?.0.table ?? host.rowOutline(of: shown)?.0.table {
             release(n)
-            return list.offerRowMenus()
+            return host.offerRowMenus(on: table)
         }
         var inner = shown.parent
         while let node = inner, node !== n, node.name != "ui-context-menu" { inner = node.parent }

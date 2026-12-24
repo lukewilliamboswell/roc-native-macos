@@ -213,6 +213,23 @@ GestureAnswers := [].{
 				},
 			),
 			(
+				"a menu that waits reads no line",
+				{
+					match menu_of_gone_row(start, 1).applied!(|_| Err(NotAsked)) {
+						Ok(Applied(done)) => !done.is_waiting() and done.answer_word() == "1"
+						_ => Bool.False
+					}
+				},
+			),
+			(
+				"a menu for a row that is gone leaves the selection alone",
+				{
+					chosen = asked(asked(start, 1, Only(1)), 2, Toggle(2))
+					waits = menu_of_gone_row(chosen, 3)
+					waits.is_waiting() and !changed!(waits, 8, twelve) and rows_of(waits.answered(answer_at!(waits, 8, twelve))) == Ok([1, 2])
+				},
+			),
+			(
 				"the list hears the number and the place of the last gesture",
 				asked(start, 4, Only(2)).answer_word() == "4 2" and eight.answer_word() == "0" and decided!(eight, twelve).answer_word() == "1 8" and asked(start, 5, Nothing).answer_word() == "5",
 			),
@@ -231,6 +248,10 @@ turned = twelve.rev()
 
 asked : RowSet({}), U64, Engine.Gesture -> RowSet({})
 asked = |set, number, gesture| set.asked(RowSet.gesture({ asked: { number, order: 0, gesture }, row: NoRow }, { question: {}, version: 7, total: 12, start: 0, lines: twelve.take_first(4) }))
+
+## The row that was clicked had another line when the list was drawn, and has none now.
+menu_of_gone_row : RowSet({}), U64 -> RowSet({})
+menu_of_gone_row = |set, number| set.asked(RowSet.gesture({ asked: { number, order: 1, gesture: Menu(3) }, row: Row(99) }, { question: {}, version: 7, total: 12, start: 0, lines: twelve.take_first(4) }))
 
 rows_of : RowSet({}) -> Try(List(U64), [Waiting, RowsChanged])
 rows_of = |set| set.rows().map_ok(|rows| rows.runs().map(|{ first, count }| List.repeat({}, count).map_with_index(|_, index| first + index)).join())

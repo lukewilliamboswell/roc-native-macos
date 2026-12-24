@@ -23,8 +23,15 @@ enum LocalMenuModelTests {
             + InputOrderTests.listen("select", at: item(id))
     }
 
+    private static let list: UInt32 = 60
+
     private static func native(_ element: Int, in host: Host) throws -> NSMenu {
-        try require(host.shownView(host.node(wrapper(element)))?.menu, "The element has no menu.")
+        if let box = host.nodes[list]?.view as? ListBox {
+            let index = try require(box.rowModel.index(of: host.node(wrapper(element))), "The row has left.")
+            let event = try require((box.table as? any RowTable)?.menuClick(onRow: index), "Could not make a mouse event.")
+            return try require(box.table.menu(for: event), "The row has no menu.")
+        }
+        return try require(host.shownView(host.node(wrapper(element)))?.menu, "The element has no menu.")
     }
 
     @MainActor
@@ -35,12 +42,17 @@ enum LocalMenuModelTests {
         private var tracking = false
         private var chosen = -1, sent: Set<Int> = [], refused: Set<Int> = []
 
-        init(_ host: Host) {
+        /// The rows of a list share one native menu.
+        init(_ host: Host, inRows: Bool) {
             self.host = host
             var batch: [UInt8] = [0]
-            for element in 0..<2 { batch += LocalMenuModelTests.element(element) }
+            if inRows { batch += AlertTests.elem("ui-list", list, in: 0) + AlertTests.attr("label", "Rows", at: list) }
+            for element in 0..<2 {
+                batch += inRows ? LocalMenuModelTests.element(element, in: list, content: "ui-row") : LocalMenuModelTests.element(element)
+            }
             for id in 0..<4 { batch += LocalMenuModelTests.item(id, in: menu(id % 2)) }
             host.apply(batch)
+            host.primaryWindow.window.contentView?.layoutSubtreeIfNeeded()
         }
 
         private func isMounted(_ id: UInt32) -> Bool { host.nodes[id] != nil }
@@ -77,6 +89,14 @@ enum LocalMenuModelTests {
             guard !tracking else { return }
             if opened?.element != element { held.removeAll() }
             opened = (element, menu)
+            hold()
+        }
+
+        /// AppKit asks about the menu that it has, and nobody clicked.
+        func askAgain() throws {
+            clear()
+            let menu = try require(opened?.menu, "No menu was open.")
+            menu.delegate?.menuNeedsUpdate?(menu)
             hold()
         }
 
@@ -151,8 +171,8 @@ enum LocalMenuModelTests {
 
     static func replay(_ file: URL, report: (ReplayEvent) throws -> Void) throws -> Int {
         let trace = try ItfTrace(data: Data(contentsOf: file))
-        try AlertTests.withHost { host in
-            let run = Replay(host)
+        for inRows in [false, true] { try AlertTests.withHost { host in
+            let run = Replay(host, inRows: inRows)
             for index in trace.states.indices {
                 let step = try trace.state(at: index)
                 @MainActor func failure(_ problem: String, stopped: Bool = false) -> ReplayFailure {
@@ -163,12 +183,12 @@ enum LocalMenuModelTests {
                 do { try run.perform(step) } catch { throw failure(String(describing: error)) }
                 if run.state != step.values { throw failure("Menu state differs after \(step.action).") }
             }
-        }
+        } }
         return trace.states.count - 1
     }
 
     private static func withRun(_ body: (Replay) throws -> Void) throws {
-        try AlertTests.withHost { try body(Replay($0)) }
+        for inRows in [false, true] { try AlertTests.withHost { try body(Replay($0, inRows: inRows)) } }
     }
 
     private static func ends(_ run: Replay, sent: [Int], refused: [Int]) throws {
@@ -258,6 +278,15 @@ enum LocalMenuModelTests {
                 try check(outer.accessibilityLabel() != "Song", "The group kept the name of a text that left.")
                 host.apply([0] + AlertTests.remove(wrapper(1)))
                 try check(outer.menu != nil, "The outer menu left with the inner one.")
+            }
+        },
+        Case("LocalMenuModelTests.closedMenuIsAskedAboutBeforeTheChoiceTest") {
+            try withRun { run in
+                try run.open(0)
+                run.close()
+                try run.askAgain()
+                try run.turn("nothing", 0, choice: 0)
+                try ends(run, sent: [0], refused: [])
             }
         },
         Case("LocalMenuModelTests.rowMenuStaysWithItsRow") { try rowMenuStaysWithItsRow() },

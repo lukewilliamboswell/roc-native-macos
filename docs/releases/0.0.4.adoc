@@ -306,7 +306,9 @@ live in `tests/apps/worker-resources`.
 The examples archive carries `spec.json`, the suite the daily nightly-compatibility
 run replays.
 
-`Ui.context_menu` adds commands to a view or a whole list row.
+`Ui.context_menu` adds commands to a view, a whole list row or an outline row.
+The `menu` of a `table_list` or a `paged_list` is for its selected rows. The context
+of a `table_list`'s template is now `Engine.In(ctx, Ui.ListState(k))`.
 `Ui.menu_button` opens a pull-down menu and keeps its title after a choice.
 Context menus open with a secondary click, Control-Return and VoiceOver. In a
 spec, `(context-menu LOC "Rename")` and `(menu-button LOC "By Date")` choose from

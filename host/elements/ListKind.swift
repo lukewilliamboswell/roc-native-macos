@@ -70,6 +70,7 @@ final class ListKind: ElementHandler, ElementKind {
     func refresh(_ n: Node) {
         guard let box = n.view as? ListBox else { return }
         box.configure(n)
+        box.offersRowsMenu()
         box.rowModel.finish(n)
         box.showAnswer()
     }

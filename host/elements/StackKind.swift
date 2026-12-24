@@ -8,7 +8,7 @@ final class StackKind: ElementHandler, ElementKind {
     func refreshOwner(_ n: Node) -> RefreshOwner {
         switch n.name {
         case "ui-row" where host?.columnList(of: n) != nil: return .selfOnly
-        case "ui-outline-row" where n.parent?.view is OutlineBox: return .selfOnly
+        case "ui-outline-row" where host?.rowOutline(of: n) != nil: return .selfOnly
         default: return .ancestor
         }
     }
@@ -22,8 +22,7 @@ final class StackKind: ElementHandler, ElementKind {
         guard let host else { return nil }
         guard let name = n.name else { return nil }
         if name == "ui-row", host.columnList(of: n) != nil { return nil }
-        if name == "ui-outline-row", n.parent?.view is OutlineBox,
-           (n.parent?.attrs["columns"] ?? "one") != "one" { return nil }
+        if let (_, root) = host.rowOutline(of: n), (root.parent?.attrs["columns"] ?? "one") != "one" { return nil }
         return Stack(["ui-hstack", "ui-row", "ui-outline-row"].contains(name) ? .horizontal : .vertical)
     }
 
@@ -31,8 +30,7 @@ final class StackKind: ElementHandler, ElementKind {
     /// Its holes describe the row inside. Keep the list state current without
     /// materializing the template or walking a path on every write.
     static func affectsDeferredRowState(_ root: Node, _ attribute: String) -> Bool {
-        root.name == "ui-outline-row" ? OutlineBox.rowStateAttributes.contains(attribute)
-            : ListBox.rowStateAttributes.contains(attribute)
+        OutlineBox.rowStateAttributes.contains(attribute) || ListBox.rowStateAttributes.contains(attribute)
     }
 
     private static func affectsRowState(_ n: Node, _ attribute: String) -> Bool {
@@ -72,8 +70,8 @@ final class StackKind: ElementHandler, ElementKind {
         guard let host else { return }
         if let (list, row) = host.columnList(of: n) {
             list.refreshCell(row)
-        } else if n.name == "ui-outline-row", let box = n.parent?.view as? OutlineBox, box.hasColumns {
-            box.refreshCell(n)
+        } else if let (box, row) = host.rowOutline(of: n), box.hasColumns {
+            box.refreshCell(row)
         } else if let stack = n.view as? Stack {
             host.arrange(stack, n)
         }

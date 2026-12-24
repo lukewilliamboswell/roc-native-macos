@@ -56,6 +56,89 @@ enum ListGestureTests {
                     "step \(Int64.max)", "extend-step \(-Int64.max)", "toggle", "activate"])
             }
         },
+        Case("ListGestureTests.menuOfTheRowsIsAskedForOnce") {
+            // The engine doesn't answer here, so no menu opens.
+            let ways: [(String, @MainActor (ListBox, NSTextField) throws -> Void)] = [
+                ("menu 2", { box, _ in try check(box.table.menu(for: try secondaryClick(box, row: 2)) == nil, "A menu opened without its rows.") }),
+                ("menu 2", { box, _ in try click(box, row: 2, .control) }),
+                // VoiceOver's event lies on the edge of the text, where the next row can begin.
+                ("menu 1", { box, label in
+                    try check(label.menu === box.table.menu, "The text of a row offers no menu.")
+                    try check(label.menu(for: try secondaryClick(box, row: 2)) == nil, "The text has the menu of another time.")
+                }),
+                ("menu 900", { box, _ in
+                    box.table.scrollRowToVisible(900)
+                    _ = box.table.menu(for: try secondaryClick(box, row: 900))
+                }),
+            ]
+            for (way, (sent, open)) in ways.enumerated() {
+                try withList(columns: true, menu: true) { host, box in
+                    let label = try require(host.node(firstRow + 1 + 1_000).view as? NSTextField, "The row has no label.")
+                    try check(box.table.menu != nil, "The list has no menu.")
+                    let event = try secondaryClick(box, row: 2)
+                    let clicked = box.table.row(at: box.table.convert(event.locationInWindow, from: nil))
+                    try check(clicked == 2, "The click is on row \(clicked).")
+                    AlertTests.events.removeAll()
+                    try open(box, label)
+                    try expect([sent], "Way \(way).")
+                }
+            }
+        },
+        Case("ListGestureTests.menuThatWaitedOpensOnce") {
+            // The click before it waits for the app, so the menu does too.
+            let hits: [(String, @MainActor (ListBox, NSTextField) throws -> Void)] = [
+                ("text", { box, label in label.rightMouseDown(with: try secondaryClick(box, row: 2)) }),
+                ("row", { box, _ in box.table.rightMouseDown(with: try secondaryClick(box, row: 2)) }),
+                ("Control-click", { box, _ in try click(box, row: 2, .control) }),
+                ("VoiceOver", { box, label in
+                    try check(label.menu(for: try secondaryClick(box, row: 0)) == nil, "The menu opened before its rows were known.")
+                }),
+                ("row, twice", { box, _ in
+                    box.table.rightMouseDown(with: try secondaryClick(box, row: 2))
+                    box.table.rightMouseDown(with: try secondaryClick(box, row: 2))
+                }),
+            ]
+            for (name, hit) in hits {
+                let opened = try menusOpened(after: hit)
+                try check(opened == [102], "\(name): the menus opened for \(opened).")
+            }
+        },
+        Case("ListGestureTests.undecidedMenuOpensWithTheAnswer") {
+            // The app doesn't say which rows are selected. It is asked again, and answers
+            // in that turn or later.
+            for isLater in [false, true] {
+                try withList(ordered: false, columns: true, menu: true) { host, box in
+                    var asked: [String] = [], opened = 0
+                    let answer = [0] + AlertTests.attr("gesture-answer", "1", at: list)
+                    AlertTests.answer = { event in
+                        asked.append(event.node == 50 ? "rows" : "gesture")
+                        if event.node == list { return isLater ? [] : answer }
+                        return asked.count == 1 ? [] : [0] + AlertTests.attr("asked", "1", at: 50)
+                    }
+                    host.menuMirror.shows = { _, _, _ in opened += 1 }
+                    if isLater { host.requests.begin(900, kind: 8, handler: nil, allowsUpdates: false) }
+                    box.table.rightMouseDown(with: try secondaryClick(box, row: 2))
+                    if isLater {
+                        try MainLoop.wait { host.pending.posted == 0 }
+                        try check(opened == 0, "The menu opened without its rows.")
+                        host.apply(answer)
+                    }
+                    try MainLoop.wait { opened == 1 }
+                    try check(asked == ["rows", "gesture", "rows"], "The app was asked \(asked).")
+                }
+            }
+        },
+        Case("ListGestureTests.menuThatIsLateStaysClosed") {
+            let changes: [(String, @MainActor (Host, ListBox) -> Void)] = [
+                ("a sheet", { host, _ in host.primaryWindow.focusSheetCount += 1 }),
+                ("a scroll", { _, box in box.table.scrollRowToVisible(500) }),
+                ("a key", { host, _ in host.personActs(in: host.primaryWindow) }),
+            ]
+            for (name, change) in changes {
+                let opened = try menusOpened(after: { box, _ in box.table.rightMouseDown(with: try secondaryClick(box, row: 2)) }, meanwhile: change)
+                try check(opened.isEmpty, "After \(name) a menu opened for \(opened).")
+            }
+        },
         Case("ListGestureTests.clicksReachRowsThatHaveNotLoaded") {
             try withList { _, box in
                 box.select(row: 900, gesture: .plain)
@@ -404,7 +487,7 @@ enum ListGestureTests {
         return bytes
     }
 
-    private static func withList(ordered: Bool = true, selection: String = "many", columns: Bool = false, listens: Bool = true, keys: Bool = false, rows: Int = total, _ run: (Host, ListBox) throws -> Void) throws {
+    private static func withList(ordered: Bool = true, selection: String = "many", columns: Bool = false, listens: Bool = true, keys: Bool = false, menu: Bool = false, rows: Int = total, _ run: (Host, ListBox) throws -> Void) throws {
         try AlertTests.withHost(deferredWindow: !keys, nativeKeys: keys) { host in
             var batch: [UInt8] = [0] + AlertTests.elem("ui-list", list, in: 0)
             for (name, value) in [("label", "Rows"), ("selection", selection), ("height", "fixed:200"), ("window-start", "0"),
@@ -415,6 +498,9 @@ enum ListGestureTests {
             if columns {
                 batch += AlertTests.attr("columns", "many\nname\t110\t40\t180\tleading\tresizable\tunsortable\tName\n"
                                          + "city\t110\t40\t180\tleading\tresizable\tunsortable\tCity", at: list)
+            }
+            if menu {
+                batch += AlertTests.elem("ui-menu", 50, in: list) + listen("menu", at: 50) + AlertTests.elem("ui-menu-item", 51, in: 50) + AlertTests.attr("asked", "0", at: 50)
             }
             for index in 0..<UInt32(held) { batch += columns ? cells(firstRow + index) : row(firstRow + index) }
             // A press on a titled window that isn't key only activates it, and this
@@ -430,7 +516,8 @@ enum ListGestureTests {
     }
 
     private static func cells(_ id: UInt32) -> [UInt8] {
-        [1_000, 3_000].reduce(AlertTests.elem("ui-row", id, in: list) + AlertTests.attr("selected", "false", at: id)) { bytes, place in
+        [1_000, 3_000].reduce(AlertTests.elem("ui-row", id, in: list) + AlertTests.attr("selected", "false", at: id)
+            + AlertTests.attr("row-number", String(id), at: id)) { bytes, place in
             bytes + AlertTests.elem("ui-text", id + place, in: id) + AlertTests.text("Row \(id)", id + place + 1_000, in: id + place)
         }
     }
@@ -459,6 +546,61 @@ enum ListGestureTests {
 
     private static func clickPoint(_ box: ListBox, row: Int) -> NSPoint {
         box.table.convert(NSPoint(x: box.table.rect(ofColumn: 0).midX, y: box.table.rect(ofRow: row).midY), to: nil)
+    }
+
+    /// The rows that menus opened for, where a click on row 3 waits for the app first and `hit`
+    /// comes behind it. The app says at each request which rows its menu is for.
+    private static func menusOpened(after hit: @MainActor (ListBox, NSTextField) throws -> Void,
+                                    meanwhile change: @MainActor (Host, ListBox) -> Void = { _, _ in }) throws -> [Int] {
+        var opened: [Int] = []
+        try withList(ordered: false, columns: true, menu: true) { host, box in
+            let label = try require(host.node(firstRow + 2 + 1_000).view as? NSTextField, "The row has no label.")
+            let mirror = host.menuMirror
+            var rows: [Int] = [], problem: String?
+            AlertTests.answer = { event in
+                guard event.node == 50 else { return [] }
+                rows.append(Int(String(decoding: event.payload, as: UTF8.self)) ?? -1)
+                return [0] + AlertTests.attr("asked", "\(rows.count)", at: 50)
+            }
+            mirror.shows = { menu, _, _ in
+                mirror.menuNeedsUpdate(menu)
+                mirror.menuWillOpen(menu)
+                if menu.items.count != 1 { problem = "The open menu has \(menu.items.count) items." }
+                opened.append(rows.last ?? -1)
+                // The page goes on while the menu is open.
+                var ran = false
+                host.post { ran = true }
+                do { try MainLoop.wait { ran } } catch { problem = "The open menu stopped the page." }
+                mirror.menuDidClose(menu)
+            }
+            // A menu for another row was open before.
+            let first = try require(box.table.menu(for: try secondaryClick(box, row: 1)), "The first menu didn't open.")
+            mirror.shows?(first, try secondaryClick(box, row: 1), box.table)
+            try check(opened == [101], "The first menu was for \(opened).")
+            opened.removeAll()
+            try check(problem == nil, problem ?? "")
+            host.requests.begin(900, kind: 8, handler: nil, allowsUpdates: false)
+            box.select(row: 3, gesture: .plain)
+            try hit(box, label)
+            try MainLoop.wait { host.pending.posted == 0 }
+            try check(opened.isEmpty, "A menu overtook the click before it.")
+            mirror.menuNeedsUpdate(first)
+            try check(first.items.isEmpty, "The menu that waits has the rows of the last one.")
+            change(host, box)
+            host.apply([0] + AlertTests.attr("gesture-answer", "1", at: list))
+            let asked = rows.count
+            try MainLoop.wait { host.pending.posted == 0 }
+            var fired = false
+            RunLoop.main.add(Timer(timeInterval: 0.01, repeats: false) { _ in MainActor.assumeIsolated { fired = true } }, forMode: .common)
+            try MainLoop.wait { fired && host.pending.posted == 0 }
+            try check(rows.count <= 2, "The app was asked \(rows.count) times, \(asked) with the answer.")
+            try check(problem == nil, problem ?? "")
+        }
+        return opened
+    }
+
+    private static func secondaryClick(_ box: ListBox, row: Int) throws -> NSEvent {
+        try require((box.table as? any RowTable)?.menuClick(onRow: row), "Could not make a mouse event.")
     }
 
     @MainActor

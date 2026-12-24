@@ -808,11 +808,24 @@ Ui := [].{
 	## before the list shows it. Refuse a row there: select the rows you allow.
 	## `on_activate` gets the key of a row that is double-clicked, or opened
 	## with Return.
+	## `menu` makes the context menu of the rows from a signal of the keys that
+	## it is for: the selected rows that the list shows, in its order, if the
+	## clicked row is one of them, and otherwise that row alone. They stay the same
+	## while the menu is open. A row can leave the table meanwhile, so expect a key
+	## without a row.
 	Selecting(ctx, st, k, v) := {
 		table : Engine.SelectableTable(st, k, v),
 		on_change : [Ignored, Handled(HandlerOf(ctx, Engine.Chosen(k)))] ?? Ignored,
 		on_activate : [Ignored, Handled(HandlerOf(ctx, k))] ?? Ignored,
+		menu : (Signal(ctx, List(k)) -> List(Elem(ctx))) ?? |_| [],
 	}
+
+	## What a `table_list` keeps for itself: which rows it draws, and which its
+	## menu was opened for.
+	ListState(k) :: { window : Engine.Window, meant : List(k), menus : U64 }
+
+	## What the menu of a `paged_list` keeps: the rows that it was opened for.
+	PageMenu :: { meant : RowSet.Rows, menus : U64 }
 
 	## Whether a section header stays pinned while its section scrolls.
 	## `Auto` floats in `list` and scrolls in `table_list`.
@@ -874,7 +887,7 @@ Ui := [].{
 	## it, holding it and a filter that lets many rows in or out cost the rows
 	## drawn (a screenful or two), not the table; a row scrolled into sight is
 	## drawn then. The template returns a `table_row`. Its context is the
-	## list's (`Engine.In(ctx, Engine.Window)`); cells read and write there as
+	## list's (`Engine.In(ctx, Ui.ListState(k))`); cells read and write there as
 	## anywhere, and a signal of the enclosing context enters with `lift`.
 	##
 	## `rows` says whether the user can select rows. A row stays selected
@@ -886,29 +899,35 @@ Ui := [].{
 	## ```roc
 	## Ui.table_list({ label: "Contacts" }, SelectMany({ table: cells.contacts }), { query: cells.search.signal(), plan }, |key, contact| Ui.table_row({}, [Ui.text(contact.signal().map(|c| c.name))]))
 	## ```
-	table_list : ListProps(ctx), TableRows(Engine.In(ctx, Engine.Window), st, k, v), ListView(Engine.In(ctx, Engine.Window), q, k, v, s), (Signal(Engine.ViewRow(Engine.In(ctx, Engine.Window), k), k), Engine.State(Engine.ViewRow(Engine.In(ctx, Engine.Window), k), v) -> TableRow(Engine.ViewRow(Engine.In(ctx, Engine.Window), k))) -> Elem(ctx)
+	table_list : ListProps(ctx), TableRows(Engine.In(ctx, ListState(k)), st, k, v), ListView(Engine.In(ctx, ListState(k)), q, k, v, s), (Signal(Engine.ViewRow(Engine.In(ctx, ListState(k)), k), k), Engine.State(Engine.ViewRow(Engine.In(ctx, ListState(k)), k), v) -> TableRow(Engine.ViewRow(Engine.In(ctx, ListState(k)), k))) -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, st), k.is_eq : k, k -> Bool, k.to_hash : k, Hasher -> Hasher, q.is_eq : q, q -> Bool, s.order_relative_to : s, s -> [Before, Same, After]]
 	table_list = |props, rows, view, template| {
 		match props.on_deselect {
 			Ignored => {}
 			Handled(_) => crash "Ui.table_list: the list keeps its own selection, so use on_change in place of on_deselect"
 		}
-		view_of = |row_window, table, ranges, draw| Engine.table_view(table, { query: view.query, plan: view.plan, window: row_window.signal(), count: Counted("view-rows"), ranges }, draw)
+		view_of = |row_window, table, ranges, draw| Engine.table_view(table, { query: view.query, plan: view.plan, window: row_window, count: Counted("view-rows"), ranges }, draw)
 		Engine.state(
-			ListWords.opening_window(view.initial_rows),
-			|row_window| {
-				(mode, shown) = match rows {
-					Rows(table) => ("none", view_of(row_window, table, Unranged, |key, value| table_row_elem(template(key, value), Unselectable)))
-					SelectOne(selecting) => ("one", selecting_view(selecting, |table, ranges, draw| view_of(row_window, table, ranges, draw), template))
-					SelectMany(selecting) => ("many", selecting_view(selecting, |table, ranges, draw| view_of(row_window, table, ranges, draw), template))
+			ListState.({ window: ListWords.opening_window(view.initial_rows), meant: [], menus: 0 }),
+			|list_state| {
+				row_window = list_state.signal().map(|state| state.window)
+				menus = {
+					meant: list_state.signal().map(|state| state.meant),
+					opened: list_state.signal().map(|state| state.menus),
+					on_menu: list_state.set_value(|before, meant| { ..before, meant, menus: before.menus + 1 }),
+				}
+				(mode, kids) = match rows {
+					Rows(table) => ("none", [view_of(row_window, table, Unranged, |key, value| table_row_elem(template(key, value), Unselectable))])
+					SelectOne(selecting) => ("one", selecting_kids(selecting, menus, |table, ranges, draw| view_of(row_window, table, ranges, draw), template))
+					SelectMany(selecting) => ("many", selecting_kids(selecting, menus, |table, ranges, draw| view_of(row_window, table, ranges, draw), template))
 				}
 				Engine.element(
 					"ui-list",
 					[
 						Engine.attr_s("label", props.label.lift().map(label_attr_word)),
 						Engine.attr("selection", mode),
-						Engine.attr_s("window-start", row_window.signal().map(|w| w.start.to_str())),
-						Engine.on("window", row_window.set_value(|_, asked| ListWords.window_of(asked) ?? crash "Ui.table_list: the host asked for the window \"${asked}\", not \"start count\"")),
+						Engine.attr_s("window-start", row_window.map(|w| w.start.to_str())),
+						Engine.on("window", list_state.set_value(|before, asked| { ..before, window: ListWords.window_of(asked) ?? crash "Ui.table_list: the host asked for the window \"${asked}\", not \"start count\"" })),
 					]
 						|> add_set_s("filter", props.filter.lift(), usual.filter)
 						|> add_set_s("sort", props.sort.lift().map(ListWords.sort_word), usual.sort)
@@ -926,7 +945,7 @@ Ui := [].{
 								Named(name) => Named(name.lift())
 							},
 						),
-					[shown],
+					kids,
 				)
 			},
 		)
@@ -956,10 +975,16 @@ Ui := [].{
 	## list doesn't know the rows outside its page. `line` gives the number of a
 	## row, or says that it is a heading. `on_gesture` gets each click and key press,
 	## and passes it to `RowSet.asked`.
+	## `menu` makes the context menu of the rows from a signal of the rows that it
+	## is for: all of `chosen` if the clicked row is one of them, and otherwise
+	## that row alone. They stay the same while the menu is open. `chosen` can hold
+	## rows that a search hides, and the list doesn't know which, so put no number
+	## of rows in a title. Let the job that acts keep the rows that the search finds.
 	PageSelecting(ctx, q, item) := {
 		chosen : Signal(ctx, RowSet(q)),
 		line : (item -> RowSet.Line),
 		on_gesture : HandlerOf(ctx, RowSet.Gesture(q)),
+		menu : (Signal(Engine.In(ctx, PageMenu), RowSet.Rows) -> List(Elem(Engine.In(ctx, PageMenu)))) ?? |_| [],
 	}
 
 	## A list whose rows live outside the page, such as in a database that a
@@ -1004,10 +1029,10 @@ Ui := [].{
 			Ignored => {}
 			Handled(_) => crash "Ui.paged_list: a click beside the rows is a gesture like any other, so use on_gesture in place of on_deselect"
 		}
-		(mode, attrs) = match selection {
-			Unselectable => ("none", [])
-			SelectOne(selecting) => ("one", gesture_attrs(selecting, page))
-			SelectMany(selecting) => ("many", gesture_attrs(selecting, page))
+		(mode, attrs, menus) = match selection {
+			Unselectable => ("none", [], [])
+			SelectOne(selecting) => ("one", gesture_attrs(selecting, page), page_menu(selecting))
+			SelectMany(selecting) => ("many", gesture_attrs(selecting, page), page_menu(selecting))
 		}
 		drawn = |record| {
 			numbered = match selection {
@@ -1049,7 +1074,7 @@ Ui := [].{
 		Engine.element(
 			"ui-list",
 			page_attrs(props, mode, page, on_window).concat(attrs),
-			[page_marker(page), Engine.each(page.map(|{ rows, .. }| page_rows(rows, key)), drawn)],
+			menus.concat([page_marker(page), Engine.each(page.map(|{ rows, .. }| page_rows(rows, key)), drawn)]),
 		)
 	}
 
@@ -4450,11 +4475,13 @@ table_row_elem = |{ attrs, kids }, selection|
 		kids,
 	)
 
-## The view of a table whose rows the user selects. The host sends each
-## gesture as it is made, and the engine answers with the row it went to.
-selecting_view = |{ table, on_change, on_activate }, view_of, template| {
+## The view of a table whose rows the user selects, and the menu of its rows. The
+## host sends each gesture as it is made, and the engine answers with the row it
+## went to, or here with the rows that a menu is for.
+selecting_kids = |{ table, on_change, on_activate, menu }, { meant, opened, on_menu }, view_of, template| {
 	chosen = table.selection.rows()
-	view_of(
+	items = menu(meant)
+	rows = view_of(
 		table.rows,
 		Selecting(
 			Engine.row_gestures(
@@ -4472,12 +4499,49 @@ selecting_view = |{ table, on_change, on_activate }, view_of, template| {
 						Ignored => NoHandler
 						Handled(handler) => Runs(handler)
 					},
+					on_menu: if (items.is_empty()) NoHandler else Runs(on_menu),
 				},
 			),
 		),
 		|key, value| table_row_elem(template(key, value), Selectable(Engine.attr_s("selected", chosen.select().map(|is| ListWords.selected_word(if (is) Selected else Unselected))))),
 	)
+	if (items.is_empty()) [rows] else [rows_menu([], opened, items), rows]
 }
+
+## The menu that a list has for all its rows. `menus` counts how often it was
+## opened, so that the host sees that the rows are known. The items are made for the first.
+rows_menu : List(Engine.Attr(ctx)), Engine.Signal(ctx, U64), List(Engine.Elem(ctx)) -> Engine.Elem(ctx)
+rows_menu = |attrs, menus, items| {
+	opened = menus.map(|count| count > 0)
+	Engine.element("ui-menu", attrs.append(Engine.attr_s("asked", menus.map(U64.to_str))), items.map(|item| Engine.when(opened, || item, || Ui.empty())))
+}
+
+## The menu for the rows of a `paged_list`. The host names the clicked row by its
+## number. While nobody knows yet which rows are selected, there is no menu. A list
+## without items keeps nothing for one.
+page_menu : Ui.PageSelecting(ctx, q, item) -> List(Engine.Elem(ctx))
+page_menu = |{ chosen, menu, .. }| if (menu(Engine.const(RowSet.Rows.of([]))).is_empty()) [] else [
+	Engine.state(
+		Ui.PageMenu.({ meant: RowSet.Rows.of([]), menus: 0 }),
+		|page_state| {
+			asks = Engine.on(
+				"menu",
+				page_state.set_value_by(
+					chosen.lift(),
+					|before, set, word| {
+						row = U64.from_str(word) ?? crash "Ui.paged_list: a menu for the row ${Str.inspect(word)}"
+						match set.rows() {
+							Err(Waiting) => before
+							Ok(rows) if set.contains(row) => { meant: rows, menus: before.menus + 1 }
+							_ => { meant: RowSet.Rows.of([row]), menus: before.menus + 1 }
+						}
+					},
+				),
+			)
+			rows_menu([asks], page_state.signal().map(|state| state.menus), menu(page_state.signal().map(|state| state.meant)))
+		},
+	),
+]
 
 ## What a `paged_list` says about its page.
 page_attrs = |props, mode, page, on_window| list_attrs(props, mode)
@@ -4508,7 +4572,7 @@ page_rows = |rows, key| match Engine.Rows.from_list(rows, key) {
 ## Listen for each gesture, and answer the last one that is decided. The lines
 ## of the page go with it, read in the turn that delivers it.
 gesture_attrs : Ui.PageSelecting(ctx, q, item), Engine.Signal(ctx, Ui.ListPage(q, item)) -> List(Engine.Attr(ctx))
-gesture_attrs = |{ chosen, line, on_gesture }, page| [
+gesture_attrs = |{ chosen, line, on_gesture, .. }, page| [
 	Engine.attr_s("gesture-answer", chosen.map(RowSet.answer_word)),
 	Engine.on(
 		"gesture",

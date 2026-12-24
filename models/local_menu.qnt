@@ -111,6 +111,8 @@ module local_menu_rules {
     .then(turn("nothing", 0, 0)).expect(state.refused == Set(0) and allInvariants)
   run otherMenuIsAskedAboutWhileOneIsOpenTest = init.then(open(0)).then(ask(1)).then(turn("nothing", 0, 0))
     .expect(state.sent == Set(0) and state.opened == 0 and allInvariants)
+  run closedMenuIsAskedAboutBeforeTheChoiceTest = init.then(open(0)).then(close).then(ask(0)).then(turn("nothing", 0, 0))
+    .expect(state.sent == Set(0) and state.opened == 0 and allInvariants)
   run choiceComesAfterTheMenuClosedTest = init.then(open(0)).then(close).then(turn("nothing", 0, 0))
     .expect(state.sent == Set(0) and allInvariants)
 }

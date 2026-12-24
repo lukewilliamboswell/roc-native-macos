@@ -97,7 +97,8 @@ In Checksum, press Command-O and then Space to open Choose Files.
 Both actions call the same handler. See the
 xref:files.adoc#work-with-files[shared file handler in Checksum].
 A xref:ui.adoc#menus[context menu] opens with Control-Return for the element that has
-the focus or for the selected row. Offer its commands in a button or the menu bar too,
+the focus or for the selected row. In a list VoiceOver opens it from a row's text, or from
+the list for the selected row, so a row without text has only the second way. Offer its commands in a button or the menu bar too,
 because nothing shows that the menu is there.
 
 Tab order follows the layout and the platform determines that order.

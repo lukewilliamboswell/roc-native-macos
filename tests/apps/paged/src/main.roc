@@ -280,6 +280,12 @@ list = |selects| {
 		chosen: cells.chosen.signal(),
 		line: line_of,
 		on_gesture: Engine.handle(|gesture| [cells.chosen.update(|set| set.asked(gesture)), cells.choice_problem.set(NoProblem)]),
+		menu: |rows| [
+			Ui.menu_action({
+				title: "Select Only",
+				on_run: Engine.handle_by(rows, |these, _| [cells.chosen.update(|set| set.only(these))]),
+			}),
+		],
 	}
 	Ui.paged_list(
 		{

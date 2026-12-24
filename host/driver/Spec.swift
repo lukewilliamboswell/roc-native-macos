@@ -797,7 +797,7 @@ extension Host {
             let observes = line.verb == "expanded"
             let (row, miss) = one("outline row", observationOnly: observes)
             guard let row else { return miss }
-            guard row.name == "ui-outline-row", let outline = row.parent?.view as? OutlineBox else {
+            guard let (outline, row) = rowOutline(of: row) else {
                 return .failed("\(Host.describe(Host.locator(f).0)) is not an outline row", nil)
             }
             if observes {
@@ -898,7 +898,8 @@ extension Host {
             let (n, miss) = one("hover target", observationOnly: false)
             guard let n else { return miss }
             guard let owner = window(of: n) else { return .failed("the hover target has no window", nil) }
-            var cursor: Node? = n
+            // A row's locator finds what is around the row.
+            var cursor: Node? = shownNode(n) ?? n
             while let c = cursor, window(of: c) === owner, c.listeners["hover"] == nil { cursor = c.parent }
             guard let target = cursor, window(of: target) === owner, let view = presentationView(target, visibleRow: true) else { return .failed("\(Host.describe(Host.locator(f).0)) is not inside anything that listens for hover", nil) }
             let b = view.visibleRect
@@ -1138,7 +1139,7 @@ extension Host {
                 case let outline as OutlineBox: outline.table
                 case let tiles as TilesBox: tiles.collection
                 case _ where node.parent?.view is TilesBox: (node.parent?.view as? TilesBox)?.cellView(for: node)
-                case _ where node.name == "ui-outline-row": (node.parent?.view as? OutlineBox)?.rowView(for: node)
+                case _ where node.name == "ui-outline-row": rowOutline(of: node).flatMap { $0.0.rowView(for: $0.1) }
                 default: node.controlAccessibilityView
                 }
                 guard let control else { return .failed("element is ignored by accessibility", nil) }
@@ -1339,13 +1340,31 @@ extension Host {
     /// a title it stays open. Only showing it is left out, which would wait for a person.
     private func chooseLocal(_ f: [String], asContext: Bool) -> Performed {
         let (parts, path) = Host.locator(f)
+        if asContext, let row = parts.last, row.kind == "list-row#" {
+            let scope = locate(Host.allButLast(parts))
+            let boxes = scope.nodes.count == 1 ? lists(in: scope.nodes[0]).compactMap { $0 as? ListBox } : []
+            guard boxes.count == 1, let number = Int(row.text), (1...max(1, boxes[0].rowCount)).contains(number) else {
+                return .failed("\(Host.describe(parts)) is not a row of exactly one list", nil)
+            }
+            if let blocked = blockedInteraction(at: scope.nodes[0]) { return blocked }
+            return open(contextMenu(in: boxes[0].table, at: boxes[0].table.rect(ofRow: number - 1)), of: parts, path, waitsIn: boxes[0])
+        }
         let (node, miss) = locateOne(parts, as: asContext ? "context menu" : "menu button")
         guard let node else { return miss }
         if let blocked = blockedInteraction(at: node) { return blocked }
-        let menu = asContext ? contextMenu(at: node) : (node.view as? NSPopUpButton).flatMap { $0.isEnabled ? $0.menu : nil }
+        if asContext { return open(contextMenu(at: node), of: parts, path, waitsIn: shownNode(node).flatMap(rowList(of:))?.0) }
+        let menu = (node.view as? NSPopUpButton).flatMap { $0.isEnabled ? $0.menu : nil }
         guard let menu = menu as? LocalMenu else {
-            let isDisabled = !asContext && (node.view as? NSPopUpButton)?.menu is LocalMenu
-            return .failed("\(Host.describe(parts)) \(asContext ? "has no context menu" : isDisabled ? "is disabled" : "is not a menu button")", nil)
+            let isDisabled = (node.view as? NSPopUpButton)?.menu is LocalMenu
+            return .failed("\(Host.describe(parts)) is \(isDisabled ? "disabled" : "not a menu button")", nil)
+        }
+        return open(menu, of: parts, path, waitsIn: nil)
+    }
+
+    private func open(_ menu: NSMenu?, of parts: [LocPart], _ path: [String], waitsIn list: ListBox?) -> Performed {
+        guard let menu = menu as? LocalMenu else {
+            guard (list?.table as? ListTable)?.waitsForMenu == true else { return .failed("\(Host.describe(parts)) has no context menu", nil) }
+            return path.isEmpty ? .next : .failed("the menu waits for an answer, so open it, let the answer come with await-work, and then choose with menu-item", nil)
         }
         menu.delegate?.menuNeedsUpdate?(menu)
         menu.delegate?.menuWillOpen?(menu)
@@ -1358,15 +1377,25 @@ extension Host {
         var place: (view: NSView, rect: NSRect)?
         if let shown = shownNode(node), let (list, row) = rowList(of: shown), let index = list.rowModel.index(of: row) {
             place = (list.table, list.table.rect(ofRow: index))
+        } else if let shown = shownNode(node), let (outline, row) = rowOutline(of: shown), let index = outline.rowModel.index(of: row) {
+            place = (outline.table, outline.table.rect(ofRow: index))
         } else if let view = shownView(node) {
             place = (view, view.bounds)
         }
-        guard let place, let window = place.view.window else { return nil }
-        let point = place.view.convert(NSPoint(x: place.rect.midX, y: place.rect.midY), to: nil)
+        return place.flatMap { contextMenu(in: $0.view, at: $0.rect) }
+    }
+
+    private func contextMenu(in view: NSView, at rect: NSRect) -> NSMenu? {
+        guard let window = view.window else { return nil }
+        let point = view.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
         guard let click = NSEvent.mouseEvent(with: .rightMouseDown, location: point, modifierFlags: [], timestamp: 0,
                                              windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
         else { return nil }
-        return sequence(first: place.view, next: \.superview).lazy.compactMap { $0.menu(for: click) }.first
+        for view in sequence(first: view, next: \.superview) {
+            if let menu = view.menu(for: click) { return menu }
+            if (view as? ListTable)?.waitsForMenu == true { return nil }
+        }
+        return nil
     }
 
     private func choose(_ f: [String], located: Bool) -> Performed {

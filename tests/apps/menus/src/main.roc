@@ -20,6 +20,9 @@ store = Engine.store(
 		trailing: Engine.cell(Bool.False),
 		last: Engine.cell("No command"),
 		query: Engine.cell(""),
+		songs: Engine.selectable_table({ rows: numbered_songs, selectable: |_, title| title != "Side B" }),
+		single: Engine.selectable_table({ rows: numbered_songs, selectable: |_, title| title != "Side B" }),
+		folder: Engine.cell("Documents"),
 	}.Engine.Cells,
 )
 
@@ -36,8 +39,15 @@ cells : {
 	trailing : Engine.Cell(_, Bool),
 	last : Engine.Cell(_, Str),
 	query : Engine.Cell(_, Str),
+	songs : Engine.SelectableTable(_, U64, Str),
+	single : Engine.SelectableTable(_, U64, Str),
+	folder : Engine.Cell(_, Str),
 }
 cells = store.cells()
+
+## Forty songs, with a heading in the middle.
+numbered_songs : Engine.Table(U64, Str)
+numbered_songs = Engine.Table.from_list((1.U64).until(41).fold([], |rows, key| rows.append({ key, row: if (key == 21) "Side B" else "Song ${key.to_str()}" }))) ?? Engine.Table.empty({})
 
 ## Native controls for checking the app's standard editing commands.
 main : Engine.Program(_)
@@ -49,6 +59,8 @@ main = Engine.program_store(
 		Ok("search") => search_page()
 		Ok("search-windows") => Ui.windows([search_page(), read_window()])
 		Ok("element-menus") => element_menus_page()
+		Ok("selected-menus") => selected_menus_page()
+		Ok("outline-menus") => outline_menus_page()
 		_ => menu_page()
 	},
 )
@@ -164,6 +176,91 @@ menu_row = |name| {
 		Ui.row({ selected: Engine.const(Unselected), on_select: Engine.handle(|_| []) }, [Ui.text(name, {})]),
 	)
 }
+
+## A menu for the selected rows, in a list for many of them and one for a single row.
+selected_menus_page : () -> Engine.Elem(Engine.StoreRoot(_))
+selected_menus_page = || {
+	# tag::selected-menu[]
+	remove = |table, keys| [
+		Ui.menu_action({
+			title: keys.map(|found| if (found.len() == 1) "Remove Song" else "Remove ${found.len().to_str()} Songs"),
+			on_run: Engine.handle_by(
+				keys,
+				|found, _| [
+					table.rows.update(|rows| rows.apply(List.map(found, |key| Remove(key)))),
+					cells.last.set("Removed ${Str.join_with(List.map(found, U64.to_str), ", ")}"),
+				],
+			),
+		}),
+	]
+	# end::selected-menu[]
+	plan = |query| { keep: |_, title| title.contains(query), sort: |key, _| key }
+	Ui.vstack(
+		{ spacing: 10, padding: All(16), width: AtLeast(360), align: Fill },
+		[
+			Ui.search_field(cells.query.signal(), { label: "Find songs", on_input: Engine.handle(|text| [cells.query.set(text)]) }),
+			Ui.button("Remove Song 2 Soon", { on_press: Engine.does([cells.removing.set(Bool.True)]) }),
+			Engine.watch_latest(
+				cells.removing.signal(),
+				|removing| if (removing) [Engine.timer(1000)] else [],
+				Engine.react(|_, _| [cells.songs.rows.update(|rows| rows.remove(2))]),
+			),
+			Ui.table_list(
+				{ label: "Songs", opening_height: 180 },
+				SelectMany({ table: cells.songs, menu: |keys| remove(cells.songs, keys) }),
+				{ query: cells.query.signal(), plan },
+				song_row,
+			),
+			Ui.table_list(
+				{ label: "One song", opening_height: 120 },
+				SelectOne({ table: cells.single, menu: |keys| remove(cells.single, keys) }),
+				{ query: cells.query.signal(), plan },
+				song_row,
+			),
+			Ui.text(cells.last.signal(), {}),
+		],
+	)
+}
+
+song_row = |_, title| Ui.table_row({ kind: title.signal().map(|text| if (text == "Side B") SectionHeader else Item) }, [Ui.text(title.signal(), {})])
+
+## Rows of an outline can have a menu, a tooltip and a hover handler.
+outline_menus_page : () -> Engine.Elem(Engine.StoreRoot(_))
+outline_menus_page = || Ui.vstack(
+	{ spacing: 10, padding: All(16), width: AtLeast(360), align: Fill },
+	[
+		Ui.outline(
+			{ label: "Folders", opening_height: 180 },
+			Engine.each(
+				Engine.const(Engine.Rows.distinct(["Documents", "Pictures", "Music"], |name| name)),
+				|row| {
+					name = row.item()
+					Ui.tooltip(
+						name.map(|title| "The folder ${title}"),
+						Ui.hover(
+							{ on_hover: Engine.handle_by(name, |title, inside| [cells.last.set(if (inside) "Over ${title}" else "Left ${title}")]) },
+							Ui.context_menu(
+								[Ui.menu_action({ title: "Open", on_run: Engine.handle_by(name, |title, _| [cells.last.set("Opened ${title}")]) })],
+								Ui.outline_row(
+									{
+										depth: name.map(|title| if (title == "Pictures") 1 else 0),
+										disclosure: name.map(|title| if (title == "Documents") Expanded else Leaf),
+										on_disclose: Engine.handle(|_| []),
+										selected: name.map2(cells.folder.signal(), |title, chosen| if (title == chosen) Selected else Unselected),
+										on_select: Engine.handle_by(name, |title, _| [cells.folder.set(title)]),
+									},
+									[Ui.text(name, {})],
+								),
+							),
+						),
+					)
+				},
+			),
+		),
+		Ui.text(cells.folder.signal().map(|name| "Selected ${name}"), {}),
+		Ui.text(cells.last.signal(), {}),
+	],
+)
 
 ## A command can be run from the menu bar or the toolbar.
 toolbar_page : () -> Engine.Elem(Engine.StoreRoot(_))

@@ -42,6 +42,10 @@ extension Host {
         if !waits(in: view) { post {} }
     }
 
+    func mustWait(in view: NSView) -> Bool {
+        turnQueue.mustWait(in: gestureWindow(of: view).map(ObjectIdentifier.init))
+    }
+
     /// Whether a gesture in the view's window waits for its row.
     func waits(in view: NSView) -> Bool {
         turnQueue.holds(gestureWindow(of: view).map(ObjectIdentifier.init))

@@ -177,10 +177,10 @@ extension WindowHost {
             let selected = tiles.isSelected(n) ? " :selected #t" : ""
             return (name + selected, named)
         }
-        if n.name == "ui-outline-row", let outline = n.parent?.view as? OutlineBox {
-            let depth = outline.rowAttribute("depth", for: n) ?? "0"
-            let disclosure = outline.rowAttribute("disclosure", for: n) ?? "leaf"
-            let selected = outline.isSelected(n) ? " :selected #t" : ""
+        if let (outline, row) = host?.rowOutline(of: n) {
+            let depth = outline.rowAttribute("depth", for: row) ?? "0"
+            let disclosure = outline.rowAttribute("disclosure", for: row) ?? "leaf"
+            let selected = outline.isSelected(row) ? " :selected #t" : ""
             return ("\(name) :depth \(depth) :disclosure \(disclosure)\(selected)", named)
         }
         switch n.view {

@@ -740,6 +740,9 @@ a text that stands for what decides which rows are shown. A change after the fir
 `gesture-answer` (list)::
 `NUMBER` or `NUMBER ROW`, set by the engine after each gesture: the gesture's number and the row that it went to. AppKit: the list scrolls to the row if the number is that of its last gesture.
 
+`asked` (menu in a list)::
+`N`, set by `Ui.table_list` and `Ui.paged_list`: how often the app has said which rows the menu is for. AppKit: none; the menu opens once it has changed.
+
 `view-rows` (list)::
 `N`, set by the engine's `table_view` on its parent (`count: Counted("view-rows")`): how many rows the view keeps. AppKit: the table's `numberOfRows` for a windowed list.
 
@@ -1051,7 +1054,7 @@ then have no background when it is selected again.
 
 A collection view implements `RowContainer` for node commands and driver
 actions and `RowPresenter` for viewport queries and redraws. `ListBox`
-implements both for `NSTableView`. A `ui-context-menu` around a `ui-row`
+implements both for `NSTableView`. A `ui-context-menu` around a `ui-row` or a `ui-outline-row`
 counts as one row. The table uses the whole row for a secondary click,
 including the space after its last cell. A click where no row has a menu
 goes to what is around the list.
@@ -1140,6 +1143,7 @@ for some verbs a number:
 | `step`, `extend-step`, each with a count | an arrow key without and with Shift, negative for up. Option sends the greatest count
 | `toggle`, `activate` | Shift-Space and Return, on the row that the user went to last
 | `everything`, `nothing` | Select All, and a click below the rows
+| `menu`, with a row | a request for the menu of a row, which leaves the selection as it is
 |===
 
 A row in a gesture is a place in the order drawn. A turn that waits, such as the
@@ -1483,8 +1487,21 @@ Only bar commands install key equivalents.
 
 A table has one `LocalMenu` for all rows, which exists once a row has a menu. AppKit
 sets the clicked row and outlines it. A click, a key and VoiceOver's action on the table
-all ask `ListTable.menu(for:)`, which keeps the row that they mean. The clicked row is
-not read again, because rows can move while the menu is open.
+all ask `menu(for:)` of the table, which keeps the row that they mean. The clicked row is
+not read again, because rows can move while the menu is open. AppKit's own elements for
+a row offer VoiceOver no menu, so a label in a row answers with the menu of its row.
+
+The `menu` of a `table_list` or a `paged_list` is a `ui-menu` before the rows. The host
+asks for the rows before the menu opens: with the gesture `menu` for a `table_list`, and for a
+`paged_list` with the event `menu` on the `ui-menu`, whose text is the `row-number`. The turn sets the rows that the
+menu is for and counts up `asked`, and without a new count no menu opens. If earlier input
+waits, or the row has not loaded, the request waits in its place and the host opens
+the menu itself after the turn. When a `RowSet` is still undecided after its wait, the host
+sends the gesture `menu`, so that the app asks its job once more, and opens the menu with the answer.
+A timer opens it, because `NSMenu` returns only when the menu has closed, and posted work
+must go on meanwhile. A new request takes the rows of the last one from the menu, and replaces
+a request that still waits. A closed menu keeps its rows until then, because AppKit sends the
+choice after it has closed.
 
 A `LocalMenu` has none of the app's items until it opens. `menuNeedsUpdate` then asks which
 `ui-menu` it is for and makes the items of that one. AppKit can also ask about a menu

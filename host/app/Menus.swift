@@ -566,6 +566,9 @@ extension Menus {
         /// The menu that is open, or was last. AppKit sends the choice after it has
         /// closed the menu, so its items stay until another one opens.
         private var local: (root: Node, menu: LocalMenu)?
+        /// Shows a menu on the screen, and returns once it has closed. No menu shows
+        /// where no alert does.
+        var shows: ((NSMenu, NSEvent, NSView) -> Void)? = Settings.current.alerts ? { NSMenu.popUpContextMenu($0, with: $1, for: $2) } : nil
         /// The menu of an element, row or button that is open.
         private(set) weak var openLocal: LocalMenu?
         /// Whether the last choice reached the app.
@@ -631,7 +634,7 @@ extension Menus {
             init(_ item: AppMenuItem) { self.item = item }
         }
 
-        static let localOwners: Set<String> = ["ui-context-menu", "ui-menu-button"]
+        static let localOwners: Set<String> = ["ui-context-menu", "ui-menu-button", "ui-list"]
 
         /// The outermost `ui-menu` around the node, or the node itself. Its parent
         /// is the bar, or what has the menu.
@@ -912,6 +915,13 @@ extension Menus {
         func takeInsertions() -> Int64 {
             defer { insertions = 0 }
             return insertions
+        }
+
+        /// Show a menu that AppKit doesn't open by itself.
+        func popUp(_ menu: NSMenu, with event: NSEvent, for view: NSView) {
+            if let shows { return shows(menu, event, view) }
+            menuNeedsUpdate(menu)
+            menuWillOpen(menu)
         }
 
         /// AppKit asks before it shows a menu, and at other times too.

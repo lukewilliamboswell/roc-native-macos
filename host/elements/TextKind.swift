@@ -17,6 +17,20 @@ class Label: NSTextField, LayoutMeasuring {
     private var text: NSString?
     private var paragraphs: [Int]?
 
+    override var menu: NSMenu? {
+        get { super.menu ?? menuOfRow() }
+        set { super.menu = newValue }
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        super.menu == nil && tableForMenu != nil ? openedMenuOfRow() : super.menu(for: event)
+    }
+
+    /// Only VoiceOver asks the text for the menu of its row. The table decides about a click.
+    override func rightMouseDown(with event: NSEvent) {
+        if super.menu == nil, let table = tableForMenu { table.rightMouseDown(with: event) } else { super.rightMouseDown(with: event) }
+    }
+
     /// The lengths that the app gave. What they settle is not measured.
     var lengths = (width: LayoutBound(), height: LayoutBound())
     /// The widest line, up to a limit, in the look it was last measured in.
