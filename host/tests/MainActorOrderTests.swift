@@ -18,6 +18,38 @@ enum MainActorOrderTests {
         }
     }
 
+    /// Two callbacks that post themselves again. A block of the run loop's own ends
+    /// each pass, so it stands between two of the lists of blocks that the loop takes.
+    @MainActor private final class Reposting {
+        private(set) var passes: [(ran: [Int], blocks: Int)] = []
+        private var ran: [Int] = [], left: [Int], blocks = 0
+        var isOver: Bool { left == [0, 0] && ran.isEmpty }
+
+        init(rounds: Int) { left = [rounds, rounds] }
+
+        func start() {
+            for which in 0..<2 { MainActorHop.post { self.again(which) } }
+            blocks = MainActorHop.blocks
+            endPassLater()
+        }
+
+        private func again(_ which: Int) {
+            ran.append(which)
+            left[which] -= 1
+            if left[which] > 0 { MainActorHop.post { self.again(which) } }
+        }
+
+        private func endPassLater() {
+            RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { self.endPass() } }
+        }
+
+        private func endPass() {
+            passes.append((ran, MainActorHop.blocks - blocks))
+            (ran, blocks) = ([], MainActorHop.blocks)
+            if left != [0, 0] { endPassLater() }
+        }
+    }
+
     private final class TestClock: Sendable {
         let now = Atomic<UInt64>(0)
     }
@@ -179,6 +211,33 @@ enum MainActorOrderTests {
             try check(level == nil, "A step began in the event of the one before.")
             try MainLoop.takeEvents { level != nil }
             try check(level == 0 && !undo.canUndo, "A step began while the event before it still had its group of Undo.")
+        },
+        Case("MainActorOrderTests.nestedLoopRunsWhatWasPostedBehindIt") {
+            // All of these are in the run loop's list before the first one runs.
+            var during: [Int] = [], ran: [Int] = [], ended = false
+            MainActorHop.post {
+                let end = Date().addingTimeInterval(2)
+                while ran.last != 3, Date() < end {
+                    _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.005))
+                }
+                during = ran
+                ended = true
+            }
+            MainActorHop.post { ran.append(1) }
+            MainActorHop.post { ran.append(2) }
+            MainActorFIFO.shared.post { ran.append(3) }
+            try wait { ended && ran.count == 3 }
+            try check(during == [1, 2, 3], "A nested run loop ran \(during) of the three callbacks that were posted before it began.")
+        },
+        Case("MainActorOrderTests.callbacksThatPostThemselvesRunOnceAPass") {
+            let run = Reposting(rounds: 40)
+            run.start()
+            try wait { run.isOver }
+            try check(run.passes.count >= 40 && run.passes.allSatisfy { Set($0.ran).count == $0.ran.count },
+                      "A callback that posts itself ran twice in a pass: \(run.passes.map(\.ran)).")
+            // Two for each callback, and room for what other work of the process posts. Blocks
+            // that ask for more than they serve double in each pass.
+            try check(run.passes.allSatisfy { $0.blocks <= 16 }, "The blocks grew from pass to pass: \(run.passes.map(\.blocks)).")
         },
         Case("MainActorOrderTests.pageSettlesAcrossBatches") {
             let host = HostSplitTests.makeHost()

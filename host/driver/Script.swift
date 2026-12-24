@@ -268,8 +268,8 @@ private final class HeldPress {
     /// it. From inside the spec's own task none would.
     func run() async -> Host.Performed {
         await withCheckedContinuation { done in
-            RunLoop.main.perform(inModes: [.common]) {
-                MainActor.assumeIsolated { self.track(self.follow) }
+            MainActorHop.post {
+                self.track(self.follow)
                 done.resume()
             }
         }

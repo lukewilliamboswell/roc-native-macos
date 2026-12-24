@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Return off-thread work to the main actor. Ordered callbacks use
 /// MainActorFIFO, which also schedules its drains here.
@@ -7,11 +8,60 @@ package enum MainActorHop {
     // task alone cannot drive its close, sheet and file callbacks.
     private static let modalPanel = "NSModalPanelRunLoopMode"
 
-    package static func post(_ body: @escaping @MainActor @Sendable () -> Void) {
-        RunLoop.main.perform(inModes: [.common, RunLoop.Mode(modalPanel)]) {
-            MainActor.assumeIsolated { body() }
+    private typealias Body = @MainActor @Sendable () -> Void
+    private struct Posted: Sendable {
+        var arrived: [(number: UInt64, body: Body)] = []
+        /// The ones that go first, in reverse.
+        var first: [(number: UInt64, body: Body)] = []
+        var last: UInt64 = 0
+        #if HOST_TEST
+        var blocks = 0
+        #endif
+
+        mutating func add(_ body: @escaping Body) -> UInt64 {
+            last += 1
+            arrived.append((last, body))
+            return last
+        }
+
+        /// The first body, if it was there when the block for `number` was asked for,
+        /// and the number of the one behind it.
+        mutating func take(for number: UInt64) -> (body: Body, next: UInt64?)? {
+            if first.isEmpty { (first, arrived) = (arrived.reversed(), []) }
+            guard let one = first.last, one.number <= number else { return nil }
+            first.removeLast()
+            return (one.body, first.last?.number ?? arrived.first?.number)
         }
     }
+    private static let posted = Mutex(Posted())
+
+    /// The run loop takes all its blocks before it runs the first. When that one
+    /// runs a loop of its own, such as an alert's, the blocks behind it wait until
+    /// it returns. So a block does not own its body: it runs the first that waits,
+    /// and asks for a block for the next, which a nested loop finds. It runs none that
+    /// was posted after it was asked for. A callback that posts itself again would
+    /// otherwise run more than once in a pass, and ask for more blocks in each.
+    package static func post(_ body: @escaping @MainActor @Sendable () -> Void) {
+        askForBlock(for: posted.withLock { $0.add(body) })
+    }
+
+    private static func askForBlock(for number: UInt64) {
+        #if HOST_TEST
+        posted.withLock { $0.blocks += 1 }
+        #endif
+        RunLoop.main.perform(inModes: [.common, RunLoop.Mode(modalPanel)]) {
+            MainActor.assumeIsolated {
+                guard let (body, next) = posted.withLock({ $0.take(for: number) }) else { return }
+                if let next { askForBlock(for: next) }
+                body()
+            }
+        }
+    }
+
+    #if HOST_TEST
+    /// How many blocks the run loop was asked to run.
+    package static var blocks: Int { posted.withLock { $0.blocks } }
+    #endif
 
     private static let clock = DispatchQueue(label: "roc-native-macos.later")
 

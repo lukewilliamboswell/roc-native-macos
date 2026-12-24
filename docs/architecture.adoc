@@ -953,6 +953,11 @@ The wait lasts as long as a request that loads the row is open: one
   left. Each suspended waiter has a unique id. Completion, cancellation and
   retirement remove the waiter before resuming it, so only one can win. On
   waking, the task asks again. This also covers work posted after that removal.
+. *A nested loop runs what was posted before it.* The run loop takes all its
+  blocks before it runs the first. An alert that opens in one of them would hold
+  back the others until it closes. So `MainActorHop` keeps the callbacks in a queue
+  of its own, and each block runs the first that waits. A callback can therefore
+  begin before the one ahead of it has returned, if that one runs a loop.
 . *Ordered callbacks share a queue.* Separate tasks can inherit different
   priorities. Their creation order does not guarantee delivery order.
   `MainActorFIFO` appends startup opportunities, service answers, timers that are due,
