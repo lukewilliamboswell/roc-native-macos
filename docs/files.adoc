@@ -24,7 +24,8 @@ Add `Grants.files` to the app's xref:grants.adoc#select-grants[grants], or the a
 when it shows the file button or the drop zone.
 
 Connect both ways of giving the app files to the same handler. Each event
-carries the accepted files and a count of what was refused, such as a folder.
+carries the accepted files and a count of what was refused, such as a file that can't be read.
+With `folders: Take` a drop zone and a paste take folders too (xref:files.adoc#read-a-folder[Read a folder]).
 Show that count, because an event can bring nothing else.
 A drop from Mail, Photos or a browser arrives when the other app has written its files, which can take a while.
 The zone shows that by itself. A drop can bring thousands of files, and a
@@ -135,7 +136,7 @@ which line of the list is wrong and keeps the digests that it computed.
 Mount `Ui.paste_files` once in the window, with the handler of your drop zone. The user copies files in
 Finder and presses Command-V. The files reach the app also while a text field has the focus, and any other
 paste goes to the field. So in Checksum, where the Expected field has the focus from the start, the user can paste both
-the downloads and the digest. A paste leaves the files where they are, and folders count in `refused`.
+the downloads and the digest. A paste leaves the files where they are, and Checksum takes folders with `folders: Take`.
 If an app in the App Sandbox pastes one copy of more than 1,000 files twice, the second paste brings the first 1,000 and
 counts the others in `refused`.
 
@@ -172,7 +173,7 @@ include::../examples/checksum/src/main.roc[tag=pick-files]
 
 In a spec, `(files "path")` chooses in the open panel and `(cancel-files)` closes it.
 
-[specs="tests/apps/folders/tests/specs/panel.scm, tests/apps/folders/tests/specs/listing.scm, tests/apps/folders/tests/specs/paths.scm"]
+[specs="tests/apps/folders/tests/specs/panel.scm, tests/apps/folders/tests/specs/given.scm, tests/apps/folders/tests/specs/listing.scm, tests/apps/folders/tests/specs/paths.scm"]
 [#read-a-folder]
 === Read a folder
 
@@ -184,6 +185,24 @@ list `Grants.workers` beside `Grants.files`. Ask from an outbox, as for files:
 ----
 include::../tests/apps/folders/src/main.roc[tag=pick-folder]
 ----
+
+A drop zone and `Ui.paste_files` give folders to an app that asks for them with `folders: Take`. Without it,
+a folder counts in `refused`:
+
+[source,roc]
+----
+include::../tests/apps/folders/src/main.roc[tag=drop-folders]
+----
+
+The files and folders of one drop come in one event:
+
+[source,roc]
+----
+include::../tests/apps/folders/src/main.roc[tag=given-folders]
+----
+
+A link in a drop is the folder that it leads to. A folder that another app only promises, and one that a person opens with
+the app from Finder, still count in `refused`.
 
 `folder.entries({})` is a stream of pieces with at most 256 entries each. A folder can hold any
 number of files, so send each piece as it comes. The user then sees the first names at

@@ -99,7 +99,7 @@ FolderInternal := [].{
 			Encoding : encoding
 			|state| {
 				{ value: { attachment, metadata }, rest } = Encoding.parse_handle(encoding, { fields: [Text], state })?
-				{ handle, reach: _ } = HandleWire.take(attachment, folder_kind) ? |_| Encoding.invalid_value(encoding, rest)
+				{ handle, reach: _ } = HandleWire.take(attachment, FolderInternal.kind) ? |_| Encoding.invalid_value(encoding, rest)
 				match metadata {
 					[Text(called)] => Ok({ value: { handle, name: called }, rest })
 					_ => Err(Encoding.invalid_value(encoding, rest))
@@ -107,6 +107,14 @@ FolderInternal := [].{
 			}
 		}
 	}
+
+	## The host's kind for a folder, `HandleKind.folder`.
+	kind : U8
+	kind = 89
+
+	## The folder behind a handle that the user gave, with the name from its record.
+	held : EngineHost.HostHandle, Str -> Folder
+	held = |handle, name| { handle, name }
 
 	## `hidden`: whether the entries that Finder hides are listed or only counted.
 	EntriesProps := { hidden : [Skip, List] ?? Skip }
@@ -151,10 +159,6 @@ FolderInternal := [].{
 		pick_outcome,
 	)
 }
-
-## The host's kind for a folder, `HandleKind.folder`.
-folder_kind : U8
-folder_kind = 89
 
 ## Where a listing is. Its handle closes it when the last copy goes.
 State : [Start, Next({ handle : EngineHost.HostHandle, number : U64 }), Ended]
@@ -228,7 +232,7 @@ pick_outcome = |outcome| match outcome {
 	Refused => Err(Refused)
 	Answered({ tag: 253, payload: [], handles: [] }) => Err(NotGranted)
 	Answered({ tag: 42, payload: [], handles: [] }) => Ok(Canceled)
-	Answered({ tag: 76, payload, handles: [handle] }) if HandleWire.kind(handle) == folder_kind => Ok(PickedFolder(FolderInternal.Folder.({ handle, name: text(payload, 0).0 })))
+	Answered({ tag: 76, payload, handles: [handle] }) if HandleWire.kind(handle) == FolderInternal.kind => Ok(PickedFolder(FolderInternal.held(handle, text(payload, 0).0)))
 	Answered({ tag: 13, payload: [code], handles: [] }) => match code {
 		3 => Err(Unavailable)
 		7 => Err(TooManyHandles)

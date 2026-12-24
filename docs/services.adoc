@@ -218,9 +218,11 @@ Session storage:: Declare `session_keys` at boot, read with
 Files:: `Ui.file_button`, `Ui.drop_zone` and `Ui.paste_files` require xref:services.adoc#grants[`Grants.files`].
 What an app does with a `File` that it holds needs no grant. A file the user gives the app
 reaches it as a `File` handle, never as bytes. `file_button`, `drop_zone` and `paste_files` deliver
-`Received`, `{ files : List(File), refused : U64 }`. `refused` counts
-everything else the user gave: folders, files that cannot be read, and files
-over the 4,096 that the page may hold at once. An event can carry refusals
+`Received`, `{ files : List(File), folders : List(Files.Folder), refused : U64 }`. `folders` is empty, except for a
+`drop_zone` or `paste_files` with `folders: Take`. `refused` counts
+everything else the user gave: folders that nobody takes, files that cannot be read, and what there is
+no room for. The page may hold 4,096 files and folders together, and gets folders until the app has 192 open, so that
+some of the 256 places stay for listing them. An event can carry refusals
 alone, so tell the user about them. The files open off the main thread, so the event arrives a
 moment after the user's action.
 `drop_zone` also takes files that another app promises and writes only after the drop, such as an attachment
@@ -247,7 +249,7 @@ the file to a <<workers,worker job>>, which answers with what the window shows.
 Command-V. See xref:ui.adoc#edit-commands[Answer the commands of the Edit menu] for who gets a paste.
 See xref:files.adoc#work-with-files[Work with files the user gives the app].
 
-Folders:: `Files.pick_folder()` opens a panel for one folder. It answers `Ok(PickedFolder(folder))`,
+Folders:: A drop or a paste brings folders with `folders: Take`. `Files.pick_folder()` opens a panel for one folder. It answers `Ok(PickedFolder(folder))`,
 `Ok(Canceled)`, or an error as for files, and also `NotPermitted` if macOS allows no access to the
 folder and `TooManyHandles` if the app holds too many. A `Folder` is a handle to that folder. It
 stays the same one when the user renames or moves it. The page can keep it, compare it, read its `name` and

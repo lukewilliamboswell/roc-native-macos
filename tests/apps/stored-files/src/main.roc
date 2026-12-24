@@ -118,7 +118,7 @@ view = || {
 		{ spacing: 10, align: Fill, width: AtLeast(480) },
 		[
 			Ui.text_field(cells.key.signal(), { label: "Key", on_input: Engine.handle(|text| [cells.key.set(text)]) }),
-			Ui.file_button("Choose File…", { on_files: Engine.handle(|{ files, refused: _ }| [cells.held.set(first_held(files))]) }),
+			Ui.file_button("Choose File…", { on_files: Engine.handle(|{ files, .. }| [cells.held.set(first_held(files))]) }),
 			Ui.hstack(
 				{},
 				[

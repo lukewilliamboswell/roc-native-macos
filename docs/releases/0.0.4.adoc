@@ -1055,6 +1055,11 @@ spinner and a Stop button. In a spec, `(drop (promise "path"))`, `(deliver-promi
 and `(stop-drop)` play the other app. See
 xref:../services.adoc#effects[Effects].
 
+A `Ui.drop_zone` or a `Ui.paste_files` with `folders: Take` gives the app the folders that a person drops or pastes, in the new field
+`folders` of `Engine.Received`. Without it they count in `refused` as before. Checksum checks a dropped folder as one that was
+chosen. A handler that takes the record apart needs `..` or the new field, as in `|{ files, refused, .. }|`. See
+xref:../files.adoc#read-a-folder[Read a folder].
+
 A drop on a `Ui.drop_zone` now ends an edit that is still open before the app gets the files.
 
 An app can print a document of headings, paragraphs and tables, with the new module `Print` and

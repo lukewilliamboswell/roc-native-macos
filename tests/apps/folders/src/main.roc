@@ -8,7 +8,7 @@ import pf.Worker
 
 grants = Grants.use([Grants.workers, Grants.files])
 
-## Choose a folder, list it, and try a path in it. The last text of the window is
+## Choose or drop a folder, list it, and try a path in it. The last text of the window is
 ## the latest answer. A folder that a job opened takes the place of the one before.
 main : Engine.Program(_)
 main = Engine.program_store({}, |_boot| store.sending([choosing]), |_boot| view()).with_workers([list.registration(), open.registration(), hold.registration()])
@@ -134,6 +134,11 @@ view = || {
 		{ spacing: 10, align: Fill, padding: All(12), width: AtLeast(420) },
 		[
 			Ui.button("Choose Folder…", { on_press: Engine.does([cells.choices.post({})]) }),
+			# tag::drop-folders[]
+			Ui.drop_zone({ on_drop: Engine.handle(given), folders: Take }, Ui.text("Drop files or folders", {})),
+			Ui.paste_files({ on_files: Engine.handle(given), folders: Take }),
+			# end::drop-folders[]
+			Ui.drop_zone({ on_drop: Engine.handle(given) }, Ui.text("Drop files", {})),
 			Ui.text_field(cells.path.signal(), { label: "Path", on_input: Engine.handle(|text| [cells.path.set(text)]) }),
 			Ui.hstack(
 				{},
@@ -187,6 +192,17 @@ view = || {
 		],
 	)
 }
+
+# tag::given-folders[]
+## The first folder is the one to list, and the answer names all that came.
+given : Engine.Received -> List(Engine.Write(_))
+given = |{ files, folders, refused }| {
+	names = files.map(|file| file.name()).concat(folders.map(|folder| "${folder.name()}/"))
+	held = folders.first().map_ok(|folder| [cells.folder.set(Held(folder))]) ?? []
+	held.append(cells.answer.set("Got ${if (names.is_empty()) "nothing" else Str.join_with(names, ", ")}, ${refused.to_str()} refused"))
+}
+
+# end::given-folders[]
 
 button : Str, (U64, Files.Folder, Str -> Asked) -> Elem(Engine.StoreRoot(_))
 button = |title, order| Ui.button(

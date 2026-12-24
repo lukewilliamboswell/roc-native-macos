@@ -1957,7 +1957,7 @@ read_file = |size| Ui.vstack(
 			|_| [build_file.ask(size)],
 			Engine.react(
 				|_, answer| match answer {
-					Ok(file) => [cells.files.pile.set(with_files(no_files, { files: [file], refused: 0 })), cells.page.text.set("Built")]
+					Ok(file) => [cells.files.pile.set(with_files(no_files, { files: [file], folders: [], refused: 0 })), cells.page.text.set("Built")]
 					Err(_) => [cells.page.text.set("Not built")]
 				},
 			),
@@ -2181,7 +2181,7 @@ without_last = |pile| match pile.files {
 }
 
 with_files : Pile, Engine.Received -> Pile
-with_files = |pile, { files, refused }| files.fold({ ..pile, refused }, |held, file| { ..held, count: held.count + 1, files: Last({ file, rest: held.files }) })
+with_files = |pile, { files, refused, .. }| files.fold({ ..pile, refused }, |held, file| { ..held, count: held.count + 1, files: Last({ file, rest: held.files }) })
 
 # -------------------------------------------------------------------- jobs
 

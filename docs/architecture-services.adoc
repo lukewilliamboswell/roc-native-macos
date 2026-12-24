@@ -292,8 +292,8 @@ roc-signals (design.md, "Files"). `Ui.file_button(label, handler)` opens an
 `NSOpenPanel` and delivers a files-kind
 `change` event; `Ui.drop_zone(label, handler)` is an `NSView` registered for
 file URLs and promised files, and delivers `drop`. `Ui.paste_files` delivers `paste`. All three take an `Engine.FilesHandler`,
-whose payload is `Received` (`{ files : List(File), refused : U64 }`).
-`refused` counts the folders, the unreadable paths and the files past the
+whose payload is `Received` (`{ files : List(File), folders : List(Folder), refused : U64 }`, `GivenInternal` in the platform).
+`refused` counts the folders that the element doesn't take (its attribute `folders`), the unreadable paths and the files past the
 bound, so whatever the user gives makes one event. Each window can show a
 panel of its own.
 
@@ -348,8 +348,11 @@ Handles:: The host keeps each file as a `FileEntry` (open descriptor, size,
 name and a media type from a short extension table, `""` when unknown) under
 a token, and mints a `Box(U64)` holding the token in the page's handle table.
 The event carries the file record `minted:u32 refused:u32 (size:u64 name:str
-type:str)*` and a `List(Box(U64))` of the handles into `roc_engine_handles`.
-Folders:: `Files.pick_folder` shares the panel queue of `Files.pick_files`. A `FolderEntry` holds the folder's
+type:str)* (name:str)*` and a `List(Box(U64))` of the handles into `roc_engine_handles`. Files come first and then
+folders, whose record is the name alone. The kind of a handle says which record it has.
+Folders:: `Files.pick_folder` shares the panel queue of `Files.pick_files`. What a person drops or pastes opens as a file
+first, and as a folder when it is none and the element takes them. During the drag the zone looks only at the types, so it
+lights up for every folder. The disk could hold up the window. A `FolderEntry` holds the folder's
 descriptor. Everything that a job does with it starts from there, so a folder that was moved or replaced
 changes nothing. A path is opened one part at a time with `openat` and `O_NOFOLLOW_ANY`, never as a whole.
 The path is checked as bytes when it arrives (`FolderPath`), because Swift takes a slash and an accent after it for one character.

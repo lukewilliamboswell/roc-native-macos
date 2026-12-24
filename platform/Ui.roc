@@ -2576,7 +2576,8 @@ Ui := [].{
 	}
 
 	## What an app does with files that the user pastes.
-	PasteFilesProps(ctx) := { on_files : Engine.FilesHandler(ctx) }
+	## `folders` says whether folders arrive too, as for `drop_zone`.
+	PasteFilesProps(ctx) := { on_files : Engine.FilesHandler(ctx), folders : [Refuse, Take] ?? Refuse }
 
 	## Take the files that the user copied, for example in Finder, and pastes
 	## with Edit > Paste or Command-V. It draws nothing. `on_files` receives the
@@ -2589,7 +2590,7 @@ Ui := [].{
 	## `Ui.paste_files({ on_files: Engine.handle(received) })`.
 	paste_files : PasteFilesProps(ctx) -> Elem(ctx)
 		where [ctx.outside_rows : () -> Engine.OutsideRows(ctx)]
-	paste_files = |props| Engine.element("ui-paste-files", [Engine.on_files(Paste, props.on_files)], [])
+	paste_files = |props| Engine.element("ui-paste-files", [Engine.on_files(Paste, props.on_files)] |> add_set("folders", folders_word(props.folders), "refuse"), [])
 
 	## The chord of Command and `key` (a lower-case letter, or a key name
 	## such as `"Enter"`).
@@ -2913,6 +2914,7 @@ Ui := [].{
 	## A drop target: a dashed outline, accent while files are dragged over.
 	DropZoneProps(ctx) := {
 		on_drop : Engine.FilesHandler(ctx),
+		folders : [Refuse, Take] ?? Refuse,
 		padding : Insets ?? All(16),
 		radius : U32 ?? 10,
 		width : Length ?? Fill,
@@ -2924,6 +2926,8 @@ Ui := [].{
 	## `on_drop` receives the file handles together. For promised files it
 	## comes once the other app has written them all, and meanwhile the zone
 	## shows a spinner and a Stop button. Keep the zone in the page until then.
+	## With `folders: Take` the folders of the drop come in `folders`, to read in a worker
+	## job as one from `Files.pick_folder`. Otherwise they count in `refused`.
 	## The outline uses the accent colour while the user drags files over it. Requires
 	## `Grants.files`: without it the app stops when it shows the zone.
 	drop_zone : DropZoneProps(ctx), Elem(ctx) -> Elem(ctx)
@@ -2931,6 +2935,7 @@ Ui := [].{
 		Engine.element(
 			"ui-drop-zone",
 			[Engine.on_files(Drop, props.on_drop)]
+				|> add_set("folders", folders_word(props.folders), "refuse")
 				|> add_set("padding", insets_word(props.padding), usual.drop_padding)
 				|> add_set("radius", props.radius.to_str(), usual.drop_radius)
 				|> add_frame({ width: props.width, height: props.height, squeeze: Standard }),
@@ -3970,6 +3975,12 @@ choice_attrs = |labeled, selected, props|
 		.append(Engine.attr_s("value", selected))
 		.append(Engine.on("change", props.on_change))
 		|> add_control(props.enabled, props.size)
+
+folders_word : [Refuse, Take] -> Str
+folders_word = |folders| match folders {
+	Refuse => "refuse"
+	Take => "take"
+}
 
 bool_word : Bool -> Str
 bool_word = |on| if (on) "true" else "false"

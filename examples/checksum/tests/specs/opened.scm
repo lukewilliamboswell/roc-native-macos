@@ -10,4 +10,4 @@
     (open-files "tests/fixtures/Extra.txt" "tests/fixtures")
     (await-work)
     (expect-visible (text "2 match, 1 not in the list"))
-    (expect-visible (text "One item did not arrive or could not be opened. Add at most 4,096 files at once, and folders with Choose Folder."))))
+    (expect-visible (text "One item did not arrive or could not be opened. Add at most 4,096 files at once. Drop a folder here, or use Choose Folder."))))

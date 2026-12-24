@@ -171,7 +171,7 @@ view = || {
 		Ok(more) => [cells.lines.update(|lines| lines.concat(more))]
 		Err(_) => [cells.lines.update(|lines| lines.append("The job was lost"))]
 	}
-	take = |{ files, refused }| [
+	take = |{ files, refused, .. }| [
 		cells.held.set({ files, looks: 1 }),
 		cells.lines.update(|lines| lines.append("Given ${files.len().to_str()}, refused ${refused.to_str()}")),
 	]

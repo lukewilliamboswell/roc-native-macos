@@ -401,7 +401,7 @@ at_import = || State.cells.desk.signal().map2(State.cells.unsure.signal(), |desk
 ## failed import leaves the book as it was. While nobody knows how the last one
 ## ended there is no other: with the same file it would add everybody twice.
 receive : { desk : State.People, unsure : State.Outcome }, Engine.Received -> List(Engine.Write(_))
-receive = |{ desk, unsure }, { files, refused }|
+receive = |{ desk, unsure }, { files, refused, .. }|
 	if !desk.is_numbered() {
 		[State.cells.notice.set("The address book is still opening. Import the file again in a moment.")]
 	} else if desk.is_importing() {

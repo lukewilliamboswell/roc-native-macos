@@ -20,7 +20,8 @@ Facade := [].{
 				local("HostEffects", "HostEffects", ["Method", "Cache", "Credentials", "HttpProps", "HttpError", "HttpFailure", "Response", "WorkFault", "http", "http_body", "timer", "interval", "storage_get", "session_get", "storage_set", "storage_remove", "environment", "EnvironmentError", "media_changes", "object_url", "Digested", "sha256"]),
 				{ module_name: "Boot", import_as: "HostBoot", upstream: False, selection: Only([("Facts", "Boot"), ("ProgramProps", "ProgramProps"), ("Zone", "Zone"), ("utc", "utc"), ("boot_storage", "boot_storage"), ("boot_session", "boot_session"), ("boot_env", "boot_env"), ("boot_media", "boot_media"), ("boot_url", "boot_url")]) },
 				local("ProgramCore", "ProgramCore", ["Program", "program", "program_boot", "program_store", "program_startup", "program_startup_store", "mounts"]),
-				local("FileInternal", "FileInternal", ["File", "Builder", "Received", "FileError", "FilesHandler", "on_files", "ReadProps"]),
+				local("FileInternal", "FileInternal", ["File", "Builder", "FileError", "ReadProps"]),
+				local("GivenInternal", "GivenInternal", ["Received", "FilesHandler", "on_files"]),
 				local("WorkerRuntime", "WorkerRuntime", ["Registration"]),
 			]
 		} else {

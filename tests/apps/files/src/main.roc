@@ -556,7 +556,7 @@ in_parts = begun.task({
 })
 
 received : Engine.Received -> List(Engine.Write(_))
-received = |{ files, refused }| [cells.files.update(|held| held.concat(files)), cells.refused.update(|n| n + refused)]
+received = |{ files, refused, .. }| [cells.files.update(|held| held.concat(files)), cells.refused.update(|n| n + refused)]
 
 inspect : File -> List(Engine.Write(_))
 inspect = |file| [cells.selected.set(Picked(file)), cells.digest.set("…"), cells.look.set({ start: "…", whole: "…", chunks: "…", digest: "…" }), cells.url.set("…")]

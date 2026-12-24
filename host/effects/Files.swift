@@ -27,7 +27,8 @@ import Synchronization
 final class GivenFile: Sendable {
     private let url: NSURL
     private let end: @Sendable (NSURL) -> Void
-    /// The app has the open file alone and not its path, so the access ends once it is open.
+    /// The app has the open file alone and not its path, so the access ends once it is open. A
+    /// folder keeps it, because a job opens what is inside later.
     let isBrief: Bool
 
     static let endAccess: @Sendable (NSURL) -> Void = { $0.stopAccessingSecurityScopedResource() }
@@ -373,32 +374,49 @@ extension HandleTable {
 struct OpenedFiles: Sendable {
     /// The files there was room for, in order.
     private(set) var entries: [FileEntry] = []
+    /// The folders there was room for. `folderRoom` is zero for an element that takes none.
+    private(set) var folders: [FolderEntry] = []
     /// How many things the user gave. The app learns how many it did not
-    /// get, such as a folder or a file that cannot be read.
+    /// get, such as a file that cannot be read.
     private(set) var count = 0
     private(set) var opens = 0
 
     /// Nil is something that has gone. Holds at most `room`
     /// descriptors at once. None when `job` is cancelled.
-    init(_ given: [GivenFile?], room: Int, _ job: FileJob) {
-        if !open(given, room: room, job) { (entries, count) = ([], 0) }
+    init(_ given: [GivenFile?], room: Int, folderRoom: Int = 0, _ job: FileJob) {
+        if !open(given, room: room, folderRoom, job) { clear() }
     }
 
     /// As above, for the files of a drop. `rest` is how many others it had.
-    init(_ dropped: [DroppedFile], rest: Int, room: Int, _ job: FileJob) {
+    init(_ dropped: [DroppedFile], rest: Int, room: Int, folderRoom: Int = 0, _ job: FileJob) {
         for file in dropped {
             guard job.next() else {
-                (entries, count) = ([], 0)
+                clear()
                 return
             }
             switch file {
-            case .given(let file): add(FileEntry.open(file).file, room: room)
+            case .given(let file): add(file, room: room, folderRoom)
             case .received(let file, let name):
                 add(FileEntry.open(file, name: name, mime: FileEntry.mime(of: name)), room: room)
             case .gone: add(nil, room: room)
             }
         }
         count += rest
+    }
+
+    private mutating func clear() { (entries, folders, count) = ([], [], 0) }
+
+    /// Open what the person gave as a file, or else as a folder. A link counts as what it leads to.
+    private mutating func add(_ given: GivenFile, room: Int, _ folderRoom: Int) {
+        let opening = FileEntry.open(given)
+        // A drop before this one can have opened its folders since the room was counted.
+        if case .notAFile = opening, folders.count < folderRoom, FolderEntry.freePlaces > 0, let folder = try? FolderEntry(given) {
+            count += 1
+            opens += 1
+            folders.append(folder)
+        } else {
+            add(opening.file, room: room)
+        }
     }
 
     private mutating func add(_ entry: FileEntry?, room: Int) {
@@ -410,21 +428,21 @@ struct OpenedFiles: Sendable {
 
     /// As above, for files that the main thread still reads. It reads no more of them than
     /// there is room for, and counts the rest.
-    init(_ files: PasteboardFiles, room: Int, _ job: FileJob) {
-        while job.next(), let part = files.next(hasRoom: entries.count < room, for: job) {
-            let isOpen = open(part.given, room: room, job)
+    init(_ files: PasteboardFiles, room: Int, folderRoom: Int = 0, _ job: FileJob) {
+        while job.next(), let part = files.next(hasRoom: entries.count < room || (folders.count < folderRoom && count < room + folderRoom), for: job) {
+            let isOpen = open(part.given, room: room, folderRoom, job)
             count += part.count - part.given.count
             if !isOpen { break }
         }
         files.end()
-        if job.isCancelled { (entries, count) = ([], 0) }
+        if job.isCancelled { clear() }
     }
 
     /// False when `job` is cancelled.
-    private mutating func open(_ given: [GivenFile?], room: Int, _ job: FileJob) -> Bool {
+    private mutating func open(_ given: [GivenFile?], room: Int, _ folderRoom: Int, _ job: FileJob) -> Bool {
         for file in given {
             guard job.next() else { return false }
-            add(file.flatMap { FileEntry.open($0).file }, room: room)
+            if let file { add(file, room: room, folderRoom) } else { add(nil, room: room) }
         }
         return true
     }
@@ -432,8 +450,8 @@ struct OpenedFiles: Sendable {
     /// Things that the app may not have.
     init(refusing count: Int) { self.count = count }
 
-    /// Mint a handle for each file that fits, beside the record that says what
-    /// they are and how many things have none.
+    /// Mint a handle for each file and then each folder that fits, beside the record that
+    /// says what they are and how many things have none.
     @MainActor
     func mint(in table: HandleTable) -> (record: [UInt8], handles: [UnsafeMutableRawPointer]) {
         var handles: [UnsafeMutableRawPointer] = []
@@ -442,6 +460,11 @@ struct OpenedFiles: Sendable {
             guard let handle = table.mint(entry, as: .file) else { break }
             handles.append(handle)
             Wire.putU64(&record, entry.size); Wire.putStr(&record, entry.name); Wire.putStr(&record, entry.mime)
+        }
+        for folder in folders {
+            guard let handle = table.mint(folder, as: .folder) else { break }
+            handles.append(handle)
+            Wire.putStr(&record, folder.name)
         }
         var head: [UInt8] = []
         Wire.putU32(&head, UInt32(handles.count)); Wire.putU32(&head, UInt32(count - handles.count))
@@ -465,21 +488,27 @@ extension Host {
     /// The path of each is found on that queue too: a dragged file can be named by its
     /// identity, and the system then looks its path up on the disk.
     func deliverFiles(_ given: @escaping @Sendable () -> [GivenFile?], type: String, at target: Node) {
-        deliverFiles(type: type, at: target) { room in { job in OpenedFiles(job.next() ? given() : [], room: room, job) } }
+        deliverFiles(type: type, at: target) { room, folderRoom in { job in OpenedFiles(job.next() ? given() : [], room: room, folderRoom: folderRoom, job) } }
     }
 
     /// The same for the files of a pasteboard, with the access that `give` finds for each.
     func deliverFiles(from board: any Pasteboard, type: String, at target: Node, _ give: @escaping (NSURL, Int) -> GivenFile) {
-        deliverFiles(type: type, at: target) { room in
+        deliverFiles(type: type, at: target) { room, folderRoom in
             let files = PasteboardFiles(board, heard: { [weak fileService] in fileService?.askedPasteboard(for: $0) }, give)
-            return { job in OpenedFiles(files, room: room, job) }
+            return { job in OpenedFiles(files, room: room, folderRoom: folderRoom, job) }
         }
     }
 
     /// `prepare` runs now, and what it answers opens the files off the main thread.
-    private func deliverFiles(type: String, at target: Node, _ prepare: (_ room: Int) -> @Sendable (FileJob) -> OpenedFiles) {
+    private func deliverFiles(type: String, at target: Node, _ prepare: (_ room: Int, _ folderRoom: Int) -> @Sendable (FileJob) -> OpenedFiles) {
         guard let owner = beginDelivery(to: target) else { return }
-        open(for: owner, type: type, at: target, prepare(pageHandles.free(of: .file)))
+        open(for: owner, type: type, at: target, prepare(pageHandles.free(of: .file), folderRoom(at: target)))
+    }
+
+    /// How many folders the page can take from what a person gives at `target`: none, unless the
+    /// app says that it takes them. A folder counts for no more until a job lists it.
+    private func folderRoom(at target: Node) -> Int {
+        target.attrs["folders"] == "take" ? max(0, min(pageHandles.free(of: .folder), FolderEntry.freePlaces)) : 0
     }
 
     /// Take what a person dropped on a zone. Its pasteboard is read now, while macOS delivers the drop.
@@ -487,7 +516,7 @@ extension Host {
     /// it on this zone. Other input goes on meanwhile.
     func deliverDrop(from board: any Pasteboard, at target: Node) {
         guard let owner = beginDelivery(to: target), let files = fileService else { return }
-        let dropped = DroppedThings.read(board, room: pageHandles.free(of: .file)) { files.askedPasteboard(for: $0) }
+        let dropped = DroppedThings.read(board, room: pageHandles.free(of: .file) + folderRoom(at: target)) { files.askedPasteboard(for: $0) }
         files.incoming.append(IncomingDrop(at: target, in: owner, dropped, waits: files.incoming.contains { $0.target === target },
                                            counting: files.inFlight))
         let drop = files.incoming.last!
@@ -520,8 +549,8 @@ extension Host {
         let dropped = drop.take(), rest = drop.rest
         // An answer that is kept open can hold the last handles.
         closeAnswers()
-        let room = pageHandles.free(of: .file)
-        open(for: owner, type: "drop", at: target, as: (drop.job, drop.given)) { job in OpenedFiles(dropped, rest: rest, room: room, job) }
+        let room = pageHandles.free(of: .file), folderRoom = folderRoom(at: target)
+        open(for: owner, type: "drop", at: target, as: (drop.job, drop.given)) { job in OpenedFiles(dropped, rest: rest, room: room, folderRoom: folderRoom, job) }
     }
 
     /// Give the app what has come so far. The rest counts as refused.

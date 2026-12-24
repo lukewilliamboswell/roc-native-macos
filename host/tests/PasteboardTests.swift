@@ -333,10 +333,11 @@ enum PasteboardTests {
         defer { board.releaseGlobally() }
         let path = FileManager.default.currentDirectoryPath + "/host/tests/corpus/todos-declarations.bin"
         func files(_ count: Int) -> [any NSPasteboardWriting] { (0..<count).map { _ in NSURL(fileURLWithPath: path) } }
-        // Beside a text, how many are copied, how many the app has room for, and whether
+        // Beside a text, how many are copied, how many files and folders the app has room for, and whether
         // something else is copied after the first part. Then what is read, and how many arrive.
-        for (copied, room, isReplaced, parts, given) in [(40, 100, false, [part - 1, part, 41 - 2 * part], 40), (40, part, false, [part - 1, part], part),
-                                                         (40, 100, true, [part - 1, part, 41 - 2 * part], part - 1), (3000, 1, false, [part - 1], 1)] {
+        for (copied, room, folderRoom, isReplaced, parts, given) in [(40, 100, 0, false, [part - 1, part, 41 - 2 * part], 40), (40, part, 0, false, [part - 1, part], part),
+                                                                     (40, 100, 0, true, [part - 1, part, 41 - 2 * part], part - 1), (3000, 1, 0, false, [part - 1], 1),
+                                                                     (3000, 1, part, false, [part - 1, part], 1)] {
             board.clearContents()
             try check(board.writeObjects(["words" as NSString] + files(copied)), "The files were not copied.")
             var heard: [Int] = []
@@ -348,7 +349,7 @@ enum PasteboardTests {
             }
             let result = Result()
             DispatchQueue.global().async {
-                let opened = OpenedFiles(paste, room: room, FileJob())
+                let opened = OpenedFiles(paste, room: room, folderRoom: folderRoom, FileJob())
                 result.opened.withLock { $0 = opened }
             }
             try MainLoop.wait { result.opened.withLock { $0 != nil } }

@@ -1,6 +1,6 @@
 import engine.EngineHost
 import Engine
-import FileInternal
+import GivenInternal
 import ProgramCore
 import ServiceWire
 
@@ -88,7 +88,7 @@ read_event = |bytes, handles|
 			if (end == bytes.len()) Ok(UrlOpened(url)) else Err(Malformed)
 		}
 		Ok(2) => {
-			received = FileInternal.decode_received(bytes.drop_first(1), handles) ? |_| Malformed
+			received = GivenInternal.decode(bytes.drop_first(1), handles) ? |_| Malformed
 			Ok(FilesOpened(received))
 		}
 		Ok(3) if handles.is_empty() => {
@@ -134,7 +134,7 @@ expect [[], [0], [3], [5], [4, 0], [1, 9, 0, 0, 0, 65], ServiceWire.put_str([1],
 
 expect
 	match read_event([2, 0, 0, 0, 0, 3, 0, 0, 0], []) {
-		Ok(FilesOpened({ files: [], refused })) => refused == 3
+		Ok(FilesOpened({ files: [], folders: [], refused })) => refused == 3
 		_ => Bool.False
 	}
 

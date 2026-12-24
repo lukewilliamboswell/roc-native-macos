@@ -29,8 +29,8 @@ final class FileElementsKind: ElementHandler, ElementKind {
 
     func set(_ n: Node, _ name: String, _ value: String?) -> Bool {
         guard let host else { return false }
-        // The button reads these when it is pressed.
-        if name == "multiple" || name == "filters" { return true }
+        // Read when the person gives something.
+        if name == "multiple" || name == "filters" || name == "folders" { return true }
         if let button = n.view as? NSButton { return host.applyButton(button, n, name, value) }
         guard let surface = n.view as? DropZoneView else { return false }
         if name == "padding" { host.setPadding(n) }

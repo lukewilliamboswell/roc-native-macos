@@ -13,7 +13,7 @@
                               (button "Check Signature…")
                               (button "Choose Folder…")
                               (button "Choose Files…")
-                              (static-text :value "Drop downloads and a SHA256SUMS file here")
+                              (static-text :value "Drop downloads, a folder or a SHA256SUMS file here")
                               (static-text :value "Or paste the publisher’s SHA-256 below to check a single download.")
                               (static-text :value "Expected")
                               (text-field "Expected SHA-256" :value "" :focused #t)
@@ -37,7 +37,7 @@
                          (file-button "Choose Files…"))
                        (drop-zone
                          (vstack :views 2
-                           (text "Drop downloads and a SHA256SUMS file here" :text-style headline)
+                           (text "Drop downloads, a folder or a SHA256SUMS file here" :text-style headline)
                            (text "Or paste the publisher’s SHA-256 below to check a single download." :color secondary-label :text-style caption1)))
                        (paste-files)
                        (hstack :views 2

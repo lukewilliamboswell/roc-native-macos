@@ -1,5 +1,6 @@
 import FileInternal
 import FolderInternal
+import GivenInternal
 import Effects
 import Engine
 import Hosted
@@ -118,11 +119,11 @@ Files := [].{
 	## counted in `refused`, so tell the user when that is not zero, also when
 	## there are no files. `Canceled`: the user pressed Cancel, or the window
 	## under the panel closed.
-	PickFilesResult : FileInternal.PickFilesResult
+	PickFilesResult : GivenInternal.PickFilesResult
 
 	## Why no panel opened. `Unavailable`: the app has no window for it.
 	## `NotGranted`: the app's grants do not list `Grants.files`.
-	PickFilesError : FileInternal.PickFilesError
+	PickFilesError : GivenInternal.PickFilesError
 
 	## Ask the user for files, for a command in a menu or a key. For a button
 	## in a window, use `Ui.file_button`. The panel opens on the window whose
@@ -132,7 +133,7 @@ Files := [].{
 	## chosen are then not delivered. So ask from a sender of the store
 	## (`Engine.on_post`), which stays, and not from a view that can go.
 	pick_files : PickFilesProps -> Engine.Ask(PickFilesResult, PickFilesError)
-	pick_files = FileInternal.pick_files
+	pick_files = GivenInternal.pick_files
 
 	## A folder that the user chose, or one inside it. Its methods are at
 	## `FolderInternal.Folder`: `name`, and in a worker task's job `entries`,

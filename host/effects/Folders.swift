@@ -116,9 +116,13 @@ package final class FolderEntry: HostResource, Sendable {
         (self.descriptor, self.name, self.given) = (descriptor, name, given)
     }
 
-    /// Open the folder that a person chose. Blocks, so it runs off the main thread.
+    /// Open the folder that a person gave, or the one that a link leads to. Blocks, so it runs
+    /// off the main thread.
     convenience init(_ folder: GivenFile) throws(FolderProblem) {
-        guard let path = folder.path else { throw .notFound }
+        guard let given = folder.path else { throw .notFound }
+        guard let resolved = realpath(given, nil) else { throw FolderProblem(__error().pointee) }
+        let path = String(cString: resolved)
+        free(resolved)
         self.init(try FolderDescriptor { roc_folder_open(path) }, name: FileEntry.name(at: path), given: folder)
     }
 
@@ -155,6 +159,11 @@ package final class FolderEntry: HostResource, Sendable {
             FolderEntry(try FolderDescriptor { roc_folder_open_in(folder, name) }, name: name, given: given)
         }
     }
+
+    /// How many more a person can give in one drop or paste. The rest of the places stays for the
+    /// listings, and for what a job opens inside.
+    static var freePlaces: Int { max(0, mostGiven - FolderDescriptor.count) }
+    static let mostGiven = 192
 
     /// The folders and listings that are open, for a test.
     static var openCount: Int { FolderDescriptor.count }

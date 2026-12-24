@@ -11,4 +11,4 @@
     (drop (promise "tests/fixtures/Archive.txt"))
     (fail-promise "tests/fixtures/Archive.txt")
     (await-work)
-    (expect-visible (text "One item did not arrive or could not be opened. Add at most 4,096 files at once, and folders with Choose Folder."))))
+    (expect-visible (text "One item did not arrive or could not be opened. Add at most 4,096 files at once. Drop a folder here, or use Choose Folder."))))

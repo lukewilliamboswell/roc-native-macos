@@ -214,6 +214,45 @@ enum FileServiceTests {
                           "The app was not told of each thing it did not get: \(counts).")
             }
         },
+        // Files come first, then folders. A link is the folder that it leads to.
+        Case("FileServiceTests.foldersReachOnlyWhatTakesThem") {
+            let file = "host/tests/corpus/todos-declarations.bin", folder = "host/tests/corpus"
+            let place = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
+            try FileManager.default.createDirectory(atPath: place + "/Inside", withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(atPath: place) }
+            try FileManager.default.createSymbolicLink(atPath: place + "/link", withDestinationPath: place + "/Inside")
+            let ends = Mutex(0)
+            try ServiceTableTests.recording(.files) { host in
+                ServiceTableTests.answersOnly = false
+                host.root.listeners["drop"] = (handler: 7, kind: 2, policies: 0)
+                host.root.attrs["folders"] = "take"
+                host.deliverFiles({
+                    [folder, place + "/link", file, "host/tests/none"].map { GivenFile(NSURL(fileURLWithPath: $0)) { _ in ends.withLock { $0 += 1 } } }
+                }, type: "drop", at: host.root)
+                try MainLoop.wait { host.pending.posted == 0 }
+                let frame = try require(ServiceTableTests.received.first, "No drop arrived.")
+                try check(ServiceTableTests.received.count == 1 && frame.handles.map(HandleKind.of) == [.file, .folder, .folder], "The drop came as \(frame.handles.map(HandleKind.of)).")
+                var r = Reader(frame.bytes)
+                let counts = (r.u32(), r.u32())
+                _ = (r.u64(), r.str(), r.str())
+                let names = [r.str(), r.str()]
+                try check(counts == (3, 1) && names == ["corpus", "Inside"], "The drop says \(counts) and \(names).")
+                // Room stays to list them, however many are given.
+                drain(HandleClosing.files)
+                let held = try (FolderEntry.openCount + 1..<FolderEntry.mostGiven).map { _ in try FolderEntry(GivenFile(withoutAccessTo: folder)) }
+                host.deliverFiles(withoutAccessTo: [folder, folder], type: "drop", at: host.root)
+                try MainLoop.wait { host.pending.posted == 0 }
+                let last = try require(ServiceTableTests.received.last, "No drop arrived.")
+                try check(last.handles.count == 1 && Array(last.bytes.prefix(8)) == [1, 0, 0, 0, 1, 0, 0, 0], "With \(held.count) folders open, a drop gave \(last.handles.count).")
+                _ = try require(held.first, "No folder is open.").listing(withHidden: false)
+            }
+            try MainLoop.wait { ends.withLock { $0 } == 4 }
+            let given = [folder, folder, file, file].map { GivenFile(withoutAccessTo: $0) }
+            for (folders, taken) in [(0, 0), (1, 1), (9, 2)] {
+                let opened = OpenedFiles(given, room: 1, folderRoom: folders, FileJob())
+                try check(opened.folders.count == taken && opened.entries.count == 1 && opened.count == 4, "With room for \(folders) folders, \(opened.folders.count) came.")
+            }
+        },
         Case("FileServiceTests.filesReachANodeWhoseViewIsOutOfSight") {
             try ServiceTableTests.recording(.files) { host in
                 ServiceTableTests.answersOnly = false

@@ -202,6 +202,7 @@ view = || {
 	is_judged = now.map2(cells.judged.signal(), |{ list, expected, .. }, judged| expected == Unasked or list == judged)
 	only_problems = cells.sight.signal().map(|{ wanted, .. }| wanted.only_problems)
 	status = { totals, input, is_checking, is_judged }.Signal
+	compared_with = { now, input }.Signal
 	Ui.form(
 		{
 			on_submit: Engine.handle_by(status, |given, _| request_report(given)),
@@ -243,29 +244,30 @@ view = || {
 					Ui.file_button("Check Signature…", { on_files: Engine.handle(ask_signatures), selection: MultipleFiles, icon: Symbol("signature") }),
 					Ui.button("Choose Folder…", { on_press: Engine.handle(|_| pick(cells.choosing.post({}))), icon: Symbol("folder.badge.plus") }),
 					# Any file can have a digest, so this one has no `filters`.
-					Ui.file_button("Choose Files…", { on_files: Engine.handle(receive), selection: MultipleFiles, icon: Symbol("doc.badge.plus") }),
+					Ui.file_button("Choose Files…", { on_files: Engine.handle_by(compared_with, receive), selection: MultipleFiles, icon: Symbol("doc.badge.plus") }),
 				],
 			),
 			Ui.drop_zone(
-				{ on_drop: Engine.handle(receive), padding: All(14), width: Fill },
+				{ on_drop: Engine.handle_by(compared_with, receive), folders: Take, padding: All(14), width: Fill },
 				Ui.vstack(
 					{ align: Center, spacing: 4 },
 					[
-						Ui.text("Drop downloads and a SHA256SUMS file here", { style: Headline }),
+						Ui.text("Drop downloads, a folder or a SHA256SUMS file here", { style: Headline }),
 						Ui.text("Or paste the publisher’s SHA-256 below to check a single download.", { style: Caption1, color: SecondaryLabel }),
 					],
 				),
 			),
 			# Command-V takes files that were copied in Finder, also while Expected has the
 			# focus. A copied digest still goes into the field.
-			Ui.paste_files({ on_files: Engine.handle(receive) }),
+			Ui.paste_files({ on_files: Engine.handle_by(compared_with, receive), folders: Take }),
 			# Files that a person opens with the app come here too, also those that start it.
 			Engine.watch(
 				Engine.const({}),
 				|_| [App.events()],
-				Engine.react(
-					|_, asked| match asked {
-						Ok(FilesOpened(received)) => receive(received)
+				Engine.react_by(
+					compared_with,
+					|given, _, asked| match asked {
+						Ok(FilesOpened(received)) => receive(given, received)
 						_ => []
 					},
 				),
@@ -399,10 +401,11 @@ senders = || [
 	cells.picking.sent_by(
 		Engine.on_post(
 			|_| [Files.pick_files({ selection: MultipleFiles })],
-			Engine.react(
-				|_, answer| [cells.panel_open.set(Bool.False)].concat(
+			Engine.react_by(
+				{ now: cells.now.signal(), input: cells.input.signal() }.Signal,
+				|given, _, answer| [cells.panel_open.set(Bool.False)].concat(
 					match answer {
-						Ok(PickedFiles(received)) => receive(received)
+						Ok(PickedFiles(received)) => receive(given, received)
 						Ok(Canceled) => []
 						Err(_) => [cells.message.set("The panel could not open. Drop the files on the window instead.")]
 					},
@@ -419,7 +422,7 @@ senders = || [
 				{ now: cells.now.signal(), input: cells.input.signal() }.Signal,
 				|given, _, answer| [cells.panel_open.set(Bool.False)].concat(
 					match answer {
-						Ok(PickedFolder(folder)) => take_folder(given, folder)
+						Ok(PickedFolder(folder)) => take_folder(given, folder, { list: NoList, more: [], refused: 0 })
 						Ok(Canceled) => []
 						Err(_) => [cells.message.set("The folder could not be opened. Choose it again.")]
 					},
@@ -638,10 +641,14 @@ size = |bytes| {
 pick : Engine.Write(_) -> List(Engine.Write(_))
 pick = |panel| [cells.panel_open.set(Bool.True), panel]
 
+## What the page compares with at the time.
+Given : { now : Now, input : Input }
+
 ## The lists among the files are for comparing, and the others for checking. A job can
-## take 64 files.
-receive : Engine.Received -> List(Engine.Write(_))
-receive = |{ files, refused }| {
+## take 64 files. A folder in a drop is checked as one that was chosen, with the files
+## and the list that came beside it.
+receive : Given, Engine.Received -> List(Engine.Write(_))
+receive = |given, { files, folders, refused }| {
 	lists = files.keep_if(|file| Sums.is_list(file.name()))
 	var $rest = files.drop_if(|file| Sums.is_list(file.name()))
 	var $parts = []
@@ -649,29 +656,41 @@ receive = |{ files, refused }| {
 		$parts = $parts.append($rest.take_first(64))
 		$rest = $rest.drop_first(64)
 	}
-	parts = $parts
-	expected = match lists {
-		[] => []
-		[file] => compare_with(Reading(file.name()), Listed(file))
-		_ => compare_with(Broken("Choose one checksum list at a time."), Nothing)
+	more = $parts.map(|part| Dropped(part))
+	list = match lists {
+		[] => NoList
+		[file] => Compare(Reading(file.name()), Listed(file))
+		_ => Compare(Broken("Choose one checksum list at a time."), Nothing)
 	}
-	expected.concat([
-		check_also(parts.map(|part| Dropped(part))),
-		cells.refused.set(refused),
-		cells.message.set(""),
-	])
+	match folders {
+		[folder] => take_folder(given, folder, { list, more, refused })
+		_ => {
+			expected = match list {
+				NoList => []
+				Compare(input, digests) => compare_with(input, digests)
+			}
+			expected.concat([
+				check_also(more),
+				cells.refused.set(refused),
+				cells.message.set(if (folders.is_empty()) "" else "Check one folder at a time."),
+			])
+		}
+	}
 }
 
 ## A folder begins a new round, as Clear does. What the person gave to compare with stays,
-## and a list that was found in the folder before goes with it.
-take_folder : { now : Now, input : Input }, Files.Folder -> List(Engine.Write(_))
-take_folder = |{ now, input }, folder| {
-	kept = match (now.expected, input) {
-		(Ask(Listed(_)), _) | (Ask(Pasted(_)), _) => new_round(now.expected, In(folder))
-		(_, Typed(_)) => new_round(Unasked, In(folder))
-		_ => new_round(Unasked, In(folder)).append(cells.input.set(Typed("")))
+## and a list that was found in the folder before goes with it. `list` came with the folder
+## and counts for more.
+take_folder : Given, Files.Folder, { list : [NoList, Compare(Input, Checks.Expected)], more : List(Checks.Source), refused : U64 } -> List(Engine.Write(_))
+take_folder = |{ now, input }, folder, { list, more, refused }| {
+	begin = |expected| new_round({ expected, folder: In(folder), refused })
+	kept = match (list, now.expected, input) {
+		(Compare(new, digests), _, _) => begin(Ask(digests)).append(cells.input.set(new))
+		(_, Ask(Listed(_)), _) | (_, Ask(Pasted(_)), _) => begin(now.expected)
+		(_, _, Typed(_)) => begin(Unasked)
+		_ => begin(Unasked).append(cells.input.set(Typed("")))
 	}
-	kept.append(check_also([Chosen(folder)]))
+	kept.append(check_also([Chosen(folder)].concat(more)))
 }
 
 ## Compare the files with something else. The job that does it judges every row again.
@@ -691,18 +710,18 @@ type_digest = |text| compare_with(
 ).append(cells.message.set(""))
 
 clear : List(Engine.Write(_))
-clear = new_round(Ask(Nothing), NoFolder).append(cells.input.set(Typed("")))
+clear = new_round({ expected: Ask(Nothing), folder: NoFolder, refused: 0 }).append(cells.input.set(Typed("")))
 
 ## The jobs of the round before stop, and what they still write is not in this one.
-new_round : [Unasked, Ask(Checks.Expected)], [NoFolder, In(Files.Folder)] -> List(Engine.Write(_))
-new_round = |expected, folder| [
+new_round : { expected : [Unasked, Ask(Checks.Expected)], folder : [NoFolder, In(Files.Folder)], refused : U64 } -> List(Engine.Write(_))
+new_round = |{ expected, folder, refused }| [
 	cells.now.update(|now| { ..now, round: now.round + 1, list: now.list + 1, expected }),
 	cells.page.set(nothing_in_sight),
 	want(|wanted| { ..first_look, round: wanted.round + 1, only_problems: wanted.only_problems, change: wanted.change + 1 }),
 	cells.checking.update(|{ next, .. }| { ..nothing_to_check, next }),
 	cells.folder.set(folder),
 	cells.previewing.set(NotPreviewing),
-	cells.refused.set(0),
+	cells.refused.set(refused),
 	cells.message.set(""),
 	cells.signatures.set(no_signatures),
 ]
@@ -710,8 +729,8 @@ new_round = |expected, folder| [
 refusal : U64 -> Str
 refusal = |count| match count {
 	0 => ""
-	1 => "One item did not arrive or could not be opened. Add at most 4,096 files at once, and folders with Choose Folder."
-	_ => "${count.to_str()} items did not arrive or could not be opened. Add at most 4,096 files at once, and folders with Choose Folder."
+	1 => "One item did not arrive or could not be opened. Add at most 4,096 files at once. Drop a folder here, or use Choose Folder."
+	_ => "${count.to_str()} items did not arrive or could not be opened. Add at most 4,096 files at once. Drop a folder here, or use Choose Folder."
 }
 
 omission : U64 -> Str
@@ -732,16 +751,15 @@ checked = |input, { job, .. }, answer| [cells.checking.update(|held| start({ ..h
 )
 
 ## Compare a folder with the list at its top, unless the person gave something else to
-## compare with, which counts for more.
+## compare with, which counts for more, also a list that is of no use.
 take_lists : Input, Files.Folder, List(Str) -> List(Engine.Write(_))
 take_lists = |input, folder, lists| match input {
-	Reading(_) | Loaded(_) => []
-	Typed(text) if !text.is_empty() => []
-	_ => match lists {
+	Typed("") => match lists {
 		[] => compare_with(Broken("${folder.name()} has no checksum list at its top. Drop the list, or paste a digest."), Nothing)
 		[name] => compare_with(Reading(name), InFolder(folder, name))
 		_ => compare_with(Broken("This folder has ${lists.len().to_str()} checksum lists. Drop the one to compare with."), Nothing)
 	}
+	_ => []
 }
 
 check_problem : Checks.Source, Worker.Error(Checks.Failure) -> Str
@@ -809,7 +827,7 @@ request_report = |status| if (can_save(status)) [
 
 ## A signature needs no digest to compare with, so these files get no row.
 ask_signatures : Engine.Received -> List(Engine.Write(_))
-ask_signatures = |{ files, refused }| [
+ask_signatures = |{ files, refused, .. }| [
 	cells.refused.set(refused),
 	cells.message.set(""),
 ].concat(if (files.is_empty()) [] else [cells.signing.post(files), cells.signatures.update(|held| { ..held, waiting: held.waiting + 1 })])
