@@ -3,6 +3,8 @@
 Keep a short checklist beside your work. Add a task with Return or
 Command-N, check it off, and clear completed tasks when you're ready.
 Select a task and choose Task > Move Up or Move Down to put it where you want it.
+The Delete key removes the selected task. Command-Z takes back what you did, and Shift-Command-Z
+does it again, until you quit.
 Click a task's title to rename it. Press Return to save or Escape to cancel.
 The app trims surrounding whitespace and keeps the old title if you enter a blank one.
 Your list is saved between launches, in a SQLite database. The Dock icon shows how many tasks are open.

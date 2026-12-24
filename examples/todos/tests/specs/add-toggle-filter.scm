@@ -73,7 +73,7 @@
                    (vstack :views 1
                      (vstack :views 2
                        (text "To-Do" :text-style large-title :weight bold)
-                       (vstack :views 3
+                       (vstack :views 5
                          (form :views 1
                            (hstack :views 2
                              (text-field "")
@@ -97,10 +97,13 @@
                                    (button "Remove Read a chapter"))
                                  (popover :presentation dismissed
                                    (button "Details for Read a chapter"))))))
-                         (hstack :views 3
+                         (hstack :views 4
                            (text "3 of 5 left" :color secondary-label :design monospaced-digits :text-style subheadline)
                            (spacer)
-                           (button "Clear Completed")))))
+                           (button "Clear Completed")
+                           (edit-command))
+                         (edit-command)
+                         (edit-command))))
                    (dock-tile :badge "3")))
     (choose (segmented) "Active")
     (expect-visible (checkbox "Walk the dog"))

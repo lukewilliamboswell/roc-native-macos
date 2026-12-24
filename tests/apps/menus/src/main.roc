@@ -275,7 +275,6 @@ edit_commands_page = || {
 	Ui.vstack(
 		{ spacing: 10, padding: All(16), width: AtLeast(360), align: Fill },
 		[
-			# tag::edit-commands[]
 			Ui.edit_command(
 				Undo,
 				{
@@ -299,7 +298,6 @@ edit_commands_page = || {
 					enabled: trees.map(|now| now.names.contains(now.chosen)),
 				},
 			),
-			# end::edit-commands[]
 			Ui.list(
 				{ label: "Trees", opening_height: 120 },
 				Engine.each(
@@ -327,7 +325,6 @@ tree_row = |name| Ui.row(
 	[Ui.text(name, {})],
 )
 
-# tag::edit-history[]
 ## What was removed, and the place where it was.
 Removed : { name : Str, place : U64 }
 
@@ -363,8 +360,6 @@ remove_again = |now| match now.redo.last() {
 	Ok(change) => { ..now, names: now.names.drop_at(change.place), undo: now.undo.append(change), redo: now.redo.drop_last(1) }
 	Err(_) => now
 }
-
-# end::edit-history[]
 
 ## A command can be run from the menu bar or the toolbar.
 toolbar_page : () -> Engine.Elem(Engine.StoreRoot(_))

@@ -26,7 +26,7 @@
                    (vstack :views 1
                      (vstack :views 2
                        (text "To-Do" :text-style large-title :weight bold)
-                       (vstack :views 3
+                       (vstack :views 5
                          (form :views 1
                            (hstack :views 2
                              (text-field "")
@@ -43,10 +43,13 @@
                                    (button "Remove Review the longer task in the larger window"))
                                  (popover :presentation dismissed
                                    (button "Details for Review the longer task in the larger window"))))))
-                         (hstack :views 3
+                         (hstack :views 4
                            (text "1 of 1 left" :color secondary-label :design monospaced-digits :text-style subheadline)
                            (spacer)
-                           (button "Clear Completed" :enabled #f)))))
+                           (button "Clear Completed" :enabled #f)
+                           (edit-command))
+                         (edit-command)
+                         (edit-command))))
                    (dock-tile :badge "1")))
     (window-size 100 100)
     (expect-dump (window :width 480 :height 500 :title _ :subtitle "1 item left" _ (dock-tile :badge "1")))

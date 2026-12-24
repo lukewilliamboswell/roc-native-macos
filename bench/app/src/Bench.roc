@@ -139,6 +139,14 @@ Bench := [].{
 		Engine.OrderedTable.empty({})
 	}
 
+	## Remove one row in 32, as "Clear Completed" does.
+	many_gone : U64 -> List([Put(U64, U64, [First, Last, Before(U64), After(U64)]), Move(U64, [First, Last, Before(U64), After(U64)]), Remove(U64)])
+	many_gone = |size| (0.U64).until(size // 32).fold(List.with_capacity(size // 32), |writes, at| writes.append(Remove(32 * at + 1)))
+
+	## Put those rows back where they were, as its Undo does.
+	many_back : U64 -> List([Put(U64, U64, [First, Last, Before(U64), After(U64)]), Move(U64, [First, Last, Before(U64), After(U64)]), Remove(U64)])
+	many_back = |size| (0.U64).until(size // 32).fold(List.with_capacity(size // 32), |writes, at| writes.append(Put(32 * at + 1, 0, After(32 * at))))
+
 	change_one : Engine.Table(U64, U64) -> Engine.Table(U64, U64)
 	change_one = |table| table.update(0, |value| value + 1)
 

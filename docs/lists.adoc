@@ -493,8 +493,9 @@ include::../examples/todos/src/main.roc[tag=rename-task]
 
 The title signal supplies the label. The editor keeps the draft until
 the user finishes. `Todos.retitle` trims the proposed title and returns
-the original task if the result is blank. `edit` updates just that row, corrects
-the number of open tasks and saves the task:
+the original task if the result is blank. `edit` changes just that row. `did` corrects
+the number of open tasks, saves the task and keeps the way back for
+xref:commands.adoc#answer-edit-commands[Undo]:
 
 [source,roc]
 ----
@@ -519,8 +520,8 @@ include::../examples/todos/src/main.roc[tag=aggregate-checkbox]
 ----
 
 The change handler receives the Boolean to apply to the whole table.
-Keep the row keys so filtering, saving and native row identity continue
-to use the same tasks.
+Change only the rows that differ, and keep their keys, so filtering, saving, Undo and
+native row identity continue to use the same tasks.
 
 [source,roc]
 ----
@@ -598,9 +599,21 @@ include::../examples/todos/logic/Todos.roc[tag=todo-statements]
 include::../examples/todos/src/Shelf.roc[tag=todo-jobs]
 ----
 
-Return `save(…)` with every write that changes a task. The page sends a statement or two,
-however many tasks there are. In the database a move also counts up the places of the tasks
-after the new one, which is one more reason to do it in a job. The changes must be saved in the order in which they were made, so
+Every change of a task goes with `save(…)`, and through `did`, so that the user can
+xref:commands.adoc#answer-edit-commands[take it back]. The page sends the changes, and the job
+makes the statements. "Mark all" and "Clear Completed" are one statement each, and the page
+names no tasks for them. When they are done again after an Undo, it sends the list.
+
+`execute_each!` runs one statement for many rows, so the tasks that an Undo brings back take
+two, however many they are. The first makes room, and the second adds the tasks:
+
+[source,roc]
+----
+include::../examples/todos/logic/Todos.roc[tag=todo-places]
+----
+
+When there is no room beside a task, a move counts up the places of all that follow, which is
+one more reason for a job. The changes must be saved in the order in which they were made, so
 only one job runs at a time and the others wait in a cell:
 
 [source,roc]

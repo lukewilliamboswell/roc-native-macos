@@ -32,7 +32,7 @@ roc ../../cli/main.roc observe .macos/specs/list@1000/observatory.db \
 |===
 | Scenario | What grows
 | `list, table, tiles` | rows of a table, of which the window shows a few
-| `ordered` | rows in an order of their own, of which three move
+| `ordered` | rows in an order of their own, of which three move. Then one in 32 leaves in one turn, and they come back in the next
 | `heights, heights-whole` | rows of a list whose text wraps, of which AppKit asks for the heights of a few. The page has a window of them, or all
 | `paged, paged-shuffled, paged-scattered` | rows of a collection that the page never holds, a page at a time, and the numbers of selected rows, which are in order, in none, or random in 64 bits
 | `outline` | open items, of which the window shows a few

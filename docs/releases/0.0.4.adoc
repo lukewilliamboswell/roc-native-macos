@@ -858,3 +858,6 @@ xref:../ui.adoc#toolbar-search[Toolbars].
 `Ui.edit_command` lets an app answer Undo, Redo and Delete of the Edit menu where no text
 keeps them. The Delete key deletes from a list, tiles or an outline. See
 xref:../ui.adoc#edit-commands[Answer Undo, Redo and Delete].
+
+To-Do has Undo, Redo and Delete in its Edit menu. See
+xref:../commands.adoc#answer-edit-commands[Answer Undo and Delete].

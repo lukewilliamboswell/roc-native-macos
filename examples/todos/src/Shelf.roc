@@ -1,5 +1,5 @@
-## Keep the tasks in a database of the app's own. The page sends statements from
-## `logic/Todos.roc`, and only these jobs touch the disk.
+## Keep the tasks in a database of the app's own. The page sends the changes,
+## `logic/Todos.roc` has the statements, and only these jobs touch the disk.
 import logic.Todos
 import pf.Sqlite
 import pf.Worker
@@ -25,14 +25,16 @@ Shelf := [].{
 
 	## Make the changes in one transaction, so that all of them are kept or none.
 	## A quit waits for this job, and for the changes that waited for it.
-	save : Worker.Task(List(Todos.Statement), {}, Str)
+	save : Worker.Task(List(Todos.Save), {}, Str)
 	save = Worker.task({
 		name: "todos/save",
 		on_quit: Finish,
-		run!: |statements| open!({})?.transaction!(
+		run!: |saves| open!({})?.transaction!(
 			|db| {
-				for { sql, params } in statements {
-					_ = db.execute!({ sql, params })?
+				for change in saves {
+					for { sql, rows } in Todos.to_batches(change) {
+						_ = db.execute_each!({ sql, rows: rows.iter() })?
+					}
 				}
 				Ok({})
 			},

@@ -23,7 +23,7 @@ Upstream := [].{
 		{ path: "docs/contributing.adoc", texts: ["`TODO`"] },
 		{ path: "docs/controls.adoc", texts: ["tag=todo-pickers"] },
 		{ path: "docs/conventions.adoc", texts: ["`TODO`", "`TODO(name)`", "# TODO(section-name)"] },
-		{ path: "docs/lists.adoc", texts: ["tag=todo-type", "tag=todo-statements", "tag=todo-jobs", "tag=todo-unsaved", "`todo.set_value`"] },
+		{ path: "docs/lists.adoc", texts: ["tag=todo-type", "tag=todo-statements", "tag=todo-jobs", "tag=todo-places", "tag=todo-unsaved", "`todo.set_value`"] },
 		{ path: "docs/test.adoc", texts: ["\"add a todo\"", "add-a-todo"] },
 		{ path: "docs/windows.adoc", texts: ["tag=todo-window"] },
 		{ path: "examples/todos/", texts: ["todo", "Todo"] },

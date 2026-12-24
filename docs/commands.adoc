@@ -74,28 +74,52 @@ In a spec, enable the command, then use
 `(menu "File" "New Pinned Note")` to check the same command by its new
 title. See xref:ui.adoc#toolbars[Toolbars] for pull-down menus and gaps.
 
-[specs="tests/apps/menus/tests/specs/edit-commands.scm, tests/apps/menus/tests/specs/delete-shortcut.scm"]
+[specs="tests/apps/menus/tests/specs/edit-commands.scm, tests/apps/menus/tests/specs/delete-shortcut.scm, examples/todos/tests/specs/undo.scm"]
 [#answer-edit-commands]
 == Answer Undo and Delete
 
 People expect Command-Z to take back what they did, and the Delete key to remove what
-they selected. Mount `Ui.edit_command` for each command that your app answers.
-This page has a list of trees:
+they selected. Mount `Ui.edit_command` for each command that your app answers. The examples
+here are from To-Do. Its tasks are rows of an `OrderedTable`, and a worker job saves each
+change in a database. See xref:lists.adoc#keep-a-list[Keep a list and save it between launches].
+
+*Delete* acts on the selected task. *Undo* and *Redo* are for the last step of a history,
+whose name stands in the title:
 
 [source,roc]
 ----
-include::../tests/apps/menus/src/main.roc[tag=edit-commands]
+include::../examples/todos/src/main.roc[tag=edit-commands]
 ----
 
-The history is the app's own. Keep the changes that can be taken back, and not a copy of
-the data for each of them. Here a change is the name of a tree and the place where it was.
-*Undo* puts it back and moves the change to the list for *Redo*. A new change empties that
-list. Select the row that came back, so that the user sees what happened:
+Keep the history yourself. For each thing that the user did, keep the changes that take it
+back and those that make it again, and not a copy of the tasks. `Todos.Change` is a write
+that `OrderedTable.apply` takes: `Put`, `Move` or `Remove`. Give the history a bound:
 
 [source,roc]
 ----
-include::../tests/apps/menus/src/main.roc[tag=edit-history]
+include::../examples/todos/logic/Todos.roc[tag=task-history]
 ----
+
+Let everything that the user does go through one function, which here is `did`. It gets the name
+of the step and its changes:
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=remove-task]
+----
+
+`did` works out the way back while the old task and its place are still there. *Undo* makes
+those changes and moves the step to the list for *Redo*, and a new step empties that list. The
+row that came back is selected, so that the user sees what happened:
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=undo]
+----
+
+An Undo is saved like any other change, and the page shows it at once. While a save that
+failed waits for "Try Again", the Undo waits behind it, so the database gets the changes in
+the same order as the page. `save` is in xref:lists.adoc#save-each-change[Save each change].
 
 Keep `enabled` false while there is nothing to do, so that the menu item is dimmed.
 A text field with the focus keeps its own Undo. xref:ui.adoc#edit-commands[Answer Undo,
@@ -103,7 +127,7 @@ Redo and Delete] lists who gets a command.
 
 In a spec, focus the list and use `(press "Backspace")`, `(press "cmd+z")` and
 `(press "cmd+shift+z")`. Add `:heard false` where the command must be dimmed.
-`expect-menu-bar` shows the titles of the moment, such as "Undo Remove Birch".
+`expect-menu-bar` shows the titles of the moment, such as "Undo Remove Task".
 
 [specs="examples/starter/tests/specs/queue-context-menu.scm, examples/contacts/tests/specs/delete-context-menu.scm"]
 [#attach-a-context-menu]

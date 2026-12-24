@@ -24,10 +24,7 @@ saved_rows = Fuzz.target_with({
 		}
 		reminder = if (day % 2 == 0) NoReminder else Reminder(ClockTime.parse("02:30:00") ?? crash "Invalid test time.")
 		task = { title, notes, state: if (done % 2 == 0) Open else Done, due, reminder }
-		match Todos.save_task(id, task) {
-			[{ params, .. }] if Todos.from_cells(params) == Ok({ key: id, row: task }) => Fuzz.keep
-			_ => crash "A task changed when it was saved."
-		}
+		if (Todos.from_cells(Todos.to_cells(id, task)) == Ok({ key: id, row: task })) Fuzz.keep else crash "A task changed when it was saved."
 	},
 	show: Str.inspect,
 	examples: [
@@ -47,7 +44,7 @@ saves_in_order = Fuzz.target_with({
 		var $made = 0.U64
 		for step in steps {
 			if step % 4 < 2 {
-				$unsaved = $unsaved.add(Todos.save_removal($made))
+				$unsaved = $unsaved.add(Changes([Remove($made)]))
 				$made = $made + 1
 			} else if !$unsaved.sent.is_empty() {
 				if step % 4 == 2 {
@@ -61,7 +58,7 @@ saves_in_order = Fuzz.target_with({
 			}
 			all = $kept.concat($unsaved.sent).concat($unsaved.waiting)
 			stuck = $unsaved.sent.is_empty() and !$unsaved.waiting.is_empty() and $unsaved.trouble == NoTrouble
-			if all != (0.U64).until($made).fold([], |out, id| out.concat(Todos.save_removal(id))) or stuck {
+			if all != (0.U64).until($made).map(|id| Changes([Remove(id)])).collect() or stuck {
 				crash "A change was lost, sent twice or left waiting."
 			}
 		}

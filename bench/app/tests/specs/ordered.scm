@@ -1,5 +1,7 @@
 ; A move costs the row that moves, in a list of any length, with and without
 ; a filter. One out of sight sends the list nothing. An edit costs its own row.
+; One row in 32 leaves in one turn, and they come back in the next, at a cost in
+; proportion to them.
 (test "ordered"
   (setup
     (local-storage "bench-scenario" "ordered")
@@ -44,4 +46,13 @@
     (expect-growth constant)
     (expect-metric-delta-at-most rows_created 150)
     (expect-visible (editable-text "Item 2"))
-    (expect-absent (editable-text "Item 6"))))
+    (expect-absent (editable-text "Item 6"))
+    (mark-metrics)
+    (click (button "Remove many"))
+    (expect-growth linear)
+    (expect-metric-delta turns 1)
+    (mark-metrics)
+    (click (button "Put many back"))
+    (expect-growth linear)
+    (expect-metric-delta turns 1)
+    (expect-metric-delta-at-most rows_created 150)))

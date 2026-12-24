@@ -516,6 +516,8 @@ ordered_rows = |size| {
 					command("Move in sight", [cells.steps.rows.update(|steps| steps.move(6, First))]),
 					command("Move out of sight", [cells.steps.rows.update(|steps| steps.move(middle, After(middle + 10)))]),
 					command("Move to the end", [cells.steps.rows.update(|steps| steps.move(2, Last)), cells.steps.selection.show(2)]),
+					command("Remove many", [cells.steps.rows.update(|steps| steps.apply(Bench.many_gone(size)))]),
+					command("Put many back", [cells.steps.rows.update(|steps| steps.apply(Bench.many_back(size)))]),
 				],
 			),
 			Ui.ordered_list(
