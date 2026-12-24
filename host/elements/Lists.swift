@@ -243,10 +243,7 @@ final class ListTable: NSTableView, RowTable {
     weak var list: ListBox?
     let heights = RowHeights()
 
-    override func layout() {
-        super.layout()
-        settleHeights { super.layout() }
-    }
+    override func layout() { layoutRows { super.layout() } }
 
     override func scrollRowToVisible(_ row: Int) {
         super.scrollRowToVisible(row)
@@ -254,7 +251,7 @@ final class ListTable: NSTableView, RowTable {
     }
 
     func height(ofRow row: Int) -> CGFloat { list?.height(ofRow: row) ?? rowHeight }
-    func measured() { list?.measured() }
+    func usualCells(ofRow row: Int) -> [NSTableCellView]? { list?.usualCells(ofRow: row) }
 
     /// AppKit asks for no layout when a reload leaves the table's size as it
     /// was, and would make the rows only when it draws.
@@ -741,8 +738,6 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     private var dispatchingWheel = false
     private var liveWheelScroll = false
     private var reportInput: (origin: NSPoint, cause: ObserveRunLoop.DeferredInput)?
-    /// A placeholder row's height: the first drawn row's.
-    private var estimate: CGFloat = 0
 
     init(host: Host) {
         self.host = host
@@ -1586,7 +1581,16 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             if let cell = held.views[index] as? RegionCell { listTable.heights.arrive(cell, in: table) }
             return held.views[index]
         }
+        return makeCells(node, section: section)[index]
+    }
 
+    fileprivate func usualCells(ofRow row: Int) -> [NSTableCellView]? {
+        guard let node = rowModel.node(at: row), !isSectionHeader(node) else { return nil }
+        if let held = cells[ObjectIdentifier(node)], !held.section { return held.views }
+        return makeCells(node, section: false)
+    }
+
+    private func makeCells(_ node: Node, section: Bool) -> [NSTableCellView] {
         if host?.shownView(node) == nil { host?.realize(node) }
         var views: [NSTableCellView] = []
         for _ in 0..<(section ? 1 : max(columns.count, 1)) {
@@ -1600,9 +1604,9 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             listTable.heights.arrive(cell, in: table)
             views.append(cell)
         }
-        cells[key] = (node, section, views)
+        cells[ObjectIdentifier(node)] = (node, section, views)
         refreshCell(node)
-        return views[index]
+        return views
     }
 
     /// Keep native cell identity when the engine edits or replaces a child.
@@ -1641,7 +1645,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         for (index, cell) in held.views.enumerated() {
             if let content = contents[index], content.view.superview !== cell, let cell = cell as? RegionCell {
                 let own = hasColumns && !held.section
-                let column = own ? table.tableColumn(withIdentifier: columns[index].identifier) : nil
+                let column = own ? table.tableColumn(withIdentifier: columns[index].identifier) : hasColumns ? nil : table.tableColumns.first
                 cell.hold(content.view, content.item, alignment: own ? columns[index].alignment : .natural,
                           width: column?.width ?? table.bounds.width)
                 cell.textField = content.view as? EditableLabel
@@ -1656,19 +1660,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 
     fileprivate func height(ofRow row: Int) -> CGFloat {
         let held = rowModel.node(at: row).flatMap { cells[ObjectIdentifier($0)] }
-        return held.flatMap { listTable.tallest(of: $0.views) } ?? (estimate > 0 ? estimate : table.rowHeight)
-    }
-
-    /// The first row that is drawn gives the height of those not loaded.
-    fileprivate func measured() {
-        guard rowModel.windowed, estimate == 0 else { return }
-        for row in visibleRowRange() {
-            guard let node = rowModel.node(at: row), let held = cells[ObjectIdentifier(node)],
-                  let height = listTable.tallest(of: held.views) else { continue }
-            estimate = height
-            table.rowHeight = height
-            return listTable.heights.checkOthers()
-        }
+        return held.flatMap { listTable.tallest(of: $0.views) } ?? table.rowHeight
     }
 
     /// Keyboard access to the native column header operations.

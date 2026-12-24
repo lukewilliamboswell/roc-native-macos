@@ -6,10 +6,7 @@ final class OutlineTable: NSOutlineView, RowTable {
     weak var outline: OutlineBox?
     let heights = RowHeights()
 
-    override func layout() {
-        super.layout()
-        settleHeights { super.layout() }
-    }
+    override func layout() { layoutRows { super.layout() } }
 
     override func scrollRowToVisible(_ row: Int) {
         super.scrollRowToVisible(row)
@@ -17,7 +14,7 @@ final class OutlineTable: NSOutlineView, RowTable {
     }
 
     func height(ofRow row: Int) -> CGFloat { item(atRow: row).flatMap { outline?.height(of: $0) } ?? rowHeight }
-    func measured() {}
+    func usualCells(ofRow row: Int) -> [NSTableCellView]? { (item(atRow: row) as? Node).flatMap { outline?.cells(of: $0) } }
 
     /// AppKit asks for no layout when a reload leaves the table's size as it
     /// was, and would make the rows only when it draws.
@@ -404,16 +401,22 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
     }
 
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
-        guard let row = item as? Node, let tableColumn, let host else { return nil }
+        guard let row = item as? Node, let tableColumn else { return nil }
         let index = hasColumns ? declaredIndex[tableColumn.identifier] : 0
         guard let index else { return nil }
         refreshFocusLoop()
-        let id = ObjectIdentifier(row)
-        if let held = cells[id] {
+        if let held = cells[ObjectIdentifier(row)] {
             if let cell = held[index] as? RegionCell { table.heights.arrive(cell, in: table) }
             return held[index]
         }
+        return cells(of: row)?[index]
+    }
 
+    /// The cells of a row, made if it has none yet.
+    fileprivate func cells(of row: Node) -> [NSTableCellView]? {
+        let id = ObjectIdentifier(row)
+        if let held = cells[id] { return held }
+        guard let host else { return nil }
         // Column rows have no wrapper view of their own.
         host.realize(row)
         cells[id] = (0..<max(columns.count, 1)).map { _ in
@@ -427,7 +430,7 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
             return cell
         }
         refreshCell(row)
-        return cells[id]?[index]
+        return cells[id]
     }
 
     func isRealized(_ row: Node) -> Bool { cells[ObjectIdentifier(row)] != nil }
@@ -464,7 +467,7 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
         }
         for (index, cell) in held.enumerated() {
             if let content = contents[index], content.view.superview !== cell, let cell = cell as? RegionCell {
-                let column = hasColumns ? table.tableColumn(withIdentifier: columns[index].identifier) : nil
+                let column = hasColumns ? table.tableColumn(withIdentifier: columns[index].identifier) : table.tableColumns.first
                 cell.hold(content.view, content.item, alignment: hasColumns ? columns[index].alignment : .natural,
                           width: column?.width ?? table.bounds.width)
             }

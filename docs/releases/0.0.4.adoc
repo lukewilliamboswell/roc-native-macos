@@ -1071,3 +1071,5 @@ leave to the author. See xref:../security.adoc#what-grants-protect[What grants p
 `Files.quick_look` shows a file in the Quick Look panel of macOS, and Checksum does so from the new menu of each file in
 a folder. In a spec, `(expect-quick-look …)` and `(close-quick-look)` stand for the panel. See
 xref:../files.adoc#preview-a-file[Show a file in Quick Look].
+
+A list or an outline that is first shown costs less, because only the rows in sight get views.

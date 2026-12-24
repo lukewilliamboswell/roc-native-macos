@@ -421,7 +421,70 @@ enum RowHeightsTests {
         }
     }
 
-    /// Until its cells are measured, a list takes its rows for higher than they are.
+    /// Only the rows that come in sight get views when a list is first shown, however
+    /// high its rows are.
+    private static func onlyRowsInSightGetViews(_ kind: String, windowed: Bool = false, heading: Bool = false, late: Bool = false, opening: Bool = false) throws {
+        try AlertTests.withHost { host in
+            let count: UInt32 = 100
+            let list = AlertTests.elem(kind, 10, in: 0) + AlertTests.attr(opening ? "opening-height" : "height", opening ? "300" : "fixed:300", at: 10)
+            var rows: [UInt8] = []
+            for row in 100..<100 + count {
+                rows += AlertTests.elem(kind == "ui-list" ? "ui-row" : "ui-outline-row", row, in: 10)
+                if kind != "ui-list" { rows += AlertTests.attr("depth", "0", at: row) + AlertTests.attr("disclosure", "leaf", at: row) }
+                if heading, row == 100 { rows += AlertTests.attr("kind", "section", at: row) }
+                let height = heading && row == 100 ? 10 : 50 + row % 3
+                rows += AlertTests.elem("ui-box", row + 1000, in: row) + AlertTests.attr("height", "fixed:\(height)", at: row + 1000)
+            }
+            if windowed { rows += AlertTests.attr("window-start", "0", at: 10) + AlertTests.attr("view-rows", "5000", at: 10) }
+            if late {
+                // The empty list has been shown already.
+                host.apply(commandBatch(list))
+                settle(try table(host))
+                host.apply(commandBatch(rows))
+            } else { host.apply(commandBatch(list, rows)) }
+            let table = try table(host)
+            settle(table)
+            let shown = table.rows(in: table.visibleRect)
+            try check(shown.location == 0 && shown.length < 8, "The rows in sight are \(shown).")
+            let made = (0..<count).filter { host.node(1100 + $0).view?.window != nil }
+            try check(made.count <= shown.length + 1, "\(made.count) rows have views and \(shown.length) are in sight.")
+            for row in shown.location..<shown.length {
+                let height = table.rect(ofRow: row).height - table.intercellSpacing.height
+                try check(height == (table as? any RowTable)?.height(ofRow: row), "Row \(row) is \(height) points high.")
+            }
+            if windowed {
+                let placeholder = table.rect(ofRow: 4000).height
+                try check(placeholder >= 50, "A row that has not loaded is \(placeholder) points high.")
+            }
+        }
+    }
+
+    /// The first row is measured before AppKit lays out the table. A text that wraps
+    /// has its lasting width by then, so the rows without cells are as high.
+    private static func rowsWithoutCellsAreAsHigh(_ kind: String, bar: NSScroller.Style) throws {
+        try AlertTests.withHost { host in
+            let text = String(repeating: "Élodie Fleury ", count: 12)
+            var rows: [UInt8] = []
+            for row: UInt32 in 100..<160 {
+                rows += AlertTests.elem(kind == "ui-list" ? "ui-row" : "ui-outline-row", row, in: 10)
+                if kind != "ui-list" { rows += AlertTests.attr("depth", "0", at: row) + AlertTests.attr("disclosure", "leaf", at: row) }
+                rows += AlertTests.elem("ui-text", row + 1000, in: row) + AlertTests.attr("overflow", "wrap", at: row + 1000)
+                rows += AlertTests.text(text, row + 2000, in: row + 1000)
+            }
+            if kind == "ui-list" { rows += AlertTests.attr("window-start", "0", at: 10) + AlertTests.attr("view-rows", "5000", at: 10) }
+            let list = AlertTests.elem(kind, 10, in: 0) + AlertTests.attr("height", "fixed:300", at: 10) + AlertTests.attr("width", "fixed:260", at: 10)
+            host.apply(commandBatch(list))
+            let table = try table(host)
+            table.enclosingScrollView?.scrollerStyle = bar
+            host.apply(commandBatch(rows))
+            settle(table)
+            try fits(host, table, "At first")
+            let first = table.rect(ofRow: 0).height, last = table.rect(ofRow: table.numberOfRows - 1).height
+            try check(first > 60 && last == first, "The first row is \(first) points high, and one without cells \(last).")
+        }
+    }
+
+    /// Until its cells are measured, a list takes its rows for as high as the first.
     /// The bar that comes for that goes again.
     private static func shortListHasNoBar(_ kind: String) throws {
         for count: UInt32 in [6, 8] {
@@ -429,12 +492,11 @@ enum RowHeightsTests {
                 host.apply([0] + AlertTests.elem(kind, 10, in: 0) + AlertTests.attr("height", "fixed:200", at: 10))
                 let table = try table(host), area = try require(table.enclosingScrollView, "Missing the scroll area.")
                 area.scrollerStyle = .legacy
-                table.rowHeight = 60
                 var batch: [UInt8] = [0]
                 for row in 100..<100 + count {
                     batch += AlertTests.elem(kind == "ui-list" ? "ui-row" : "ui-outline-row", row, in: 10)
                     if kind != "ui-list" { batch += AlertTests.attr("depth", "0", at: row) + AlertTests.attr("disclosure", "leaf", at: row) }
-                    batch += AlertTests.elem("ui-box", row + 100, in: row) + AlertTests.attr("height", "fixed:4", at: row + 100)
+                    batch += AlertTests.elem("ui-box", row + 100, in: row) + AlertTests.attr("height", row == 100 ? "fixed:40" : "fixed:4", at: row + 100)
                 }
                 host.apply(batch)
                 area.tile()
@@ -556,6 +618,15 @@ enum RowHeightsTests {
         Case("RowHeightsTests.editedRowStaysInSight") { try editedRowStaysInSight() },
         Case("RowHeightsTests.barThatComesAndGoesSettles") { try barThatComesAndGoesSettles("ui-list") },
         Case("RowHeightsTests.outlineBarThatComesAndGoesSettles") { try barThatComesAndGoesSettles("ui-outline") },
+        Case("RowHeightsTests.onlyRowsInSightGetViews") { try onlyRowsInSightGetViews("ui-list") },
+        Case("RowHeightsTests.onlyRowsInSightGetViewsInAWindow") { try onlyRowsInSightGetViews("ui-list", windowed: true) },
+        Case("RowHeightsTests.onlyRowsInSightGetViewsUnderAHeading") { try onlyRowsInSightGetViews("ui-list", windowed: true, heading: true) },
+        Case("RowHeightsTests.onlyRowsInSightGetViewsInAListThatWasEmpty") { try onlyRowsInSightGetViews("ui-list", windowed: true, late: true) },
+        Case("RowHeightsTests.onlyRowsInSightGetViewsAtAnOpeningHeight") { try onlyRowsInSightGetViews("ui-list", windowed: true, opening: true) },
+        Case("RowHeightsTests.onlyRowsInSightGetViewsInAnOutline") { try onlyRowsInSightGetViews("ui-outline") },
+        Case("RowHeightsTests.rowsWithoutCellsAreAsHigh") { try rowsWithoutCellsAreAsHigh("ui-list", bar: .overlay) },
+        Case("RowHeightsTests.rowsWithoutCellsAreAsHighBesideABar") { try rowsWithoutCellsAreAsHigh("ui-list", bar: .legacy) },
+        Case("RowHeightsTests.outlineRowsWithoutCellsAreAsHigh") { try rowsWithoutCellsAreAsHigh("ui-outline", bar: .overlay) },
         Case("RowHeightsTests.shortListHasNoBar") { try shortListHasNoBar("ui-list") },
         Case("RowHeightsTests.shortOutlineHasNoBar") { try shortListHasNoBar("ui-outline") },
         Case("RowHeightsTests.cutRowsShareOneSentence") { try cutRowsShareOneSentence() },

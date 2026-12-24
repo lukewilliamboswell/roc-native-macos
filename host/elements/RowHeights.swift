@@ -14,8 +14,8 @@ final class RowHeights {
     private var changed: [RegionCell] = []
     /// AppKit has just put these in a row, which wasn't in sight before.
     private var arrived: [RegionCell] = []
-    /// The rows without cells have another height.
-    private var othersChanged = false
+    /// Whether a row has been measured, whose height the rows without cells have.
+    private var isOpen = false
     /// The row that a scroll has to leave in sight.
     fileprivate var wanted: (row: Int, of: Int)?
     /// The rows are being told of their heights, and the scroll follows.
@@ -35,7 +35,26 @@ final class RowHeights {
         table.needsLayout = true
     }
 
-    func checkOthers() { othersChanged = true }
+    /// AppKit makes the rows that are in sight at the heights that it knows. So
+    /// measure the first one before AppKit makes any, and take its height for all
+    /// others. AppKit then puts the same cells in their row.
+    fileprivate func open(_ table: RowTable, layout: () -> Void) {
+        let shown = table.rows(in: table.visibleRect)
+        guard !isOpen, table.window != nil, shown.length > 0,
+              let cells = (shown.location..<shown.location + shown.length).lazy.compactMap(table.usualCells).first else { return layout() }
+        // Controls give the answer that lasts only in a window.
+        let loose = cells.filter { $0.superview == nil }
+        for cell in loose { table.addSubview(cell) }
+        for cell in cells { (cell as? RegionCell)?.measure() }
+        if let height = table.tallest(of: cells) {
+            isOpen = true
+            table.rowHeight = height
+            tell(table, IndexSet(integersIn: 0..<table.numberOfRows), new: [])
+        }
+        layout()
+        // At the new heights the row can be out of sight.
+        for cell in loose where cell.superview === table { cell.removeFromSuperview() }
+    }
 
     /// Tell AppKit which rows need another height. The rows that this brings
     /// in sight can need another one too.
@@ -54,13 +73,10 @@ final class RowHeights {
                 // A row that is out of sight again is checked when it returns.
                 if cell.superview != nil { cell.measure() }
             }
-            table.measured()
             for cell in cells {
                 let row = table.row(for: cell)
                 if row >= 0, table.rect(ofRow: row).height - table.intercellSpacing.height != table.height(ofRow: row) { rows.insert(row) }
             }
-            if othersChanged { rows = IndexSet(integersIn: 0..<table.numberOfRows) }
-            othersChanged = false
             guard !rows.isEmpty else { continue }
             tell(table, rows, new: new)
             layout()
@@ -166,14 +182,18 @@ protocol RowTable: NSTableView {
     var heights: RowHeights { get }
     /// What the cells of a row need, or the height of a row without cells.
     func height(ofRow row: Int) -> CGFloat
-    /// New cells know their heights now.
-    func measured()
+    /// The cells of a row that can stand for the rows without cells, or nil for a
+    /// heading and for a row that has not loaded.
+    func usualCells(ofRow row: Int) -> [NSTableCellView]?
     /// The innermost menu around a row, or the one that the list has for all of them.
     func menuDeclaration(ofRow row: Int) -> Node?
 }
 
 extension RowTable {
-    func settleHeights(_ layout: () -> Void) { heights.settle(self, layout: layout) }
+    func layoutRows(_ layout: () -> Void) {
+        heights.open(self, layout: layout)
+        heights.settle(self, layout: layout)
+    }
 
     /// The rows near `row` are measured only once they are in sight, so look
     /// again then.

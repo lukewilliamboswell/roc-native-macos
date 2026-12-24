@@ -14,6 +14,8 @@
       "tests/fixtures/Guide.txt" "tests/fixtures/Guide.txt" "tests/fixtures/Guide.txt" "tests/fixtures/Guide.txt"
       "tests/fixtures/Guide.txt" "tests/fixtures/Guide.txt" "tests/fixtures/Guide.txt" "tests/fixtures/Guide.txt")
     (await-work)
+    ; The list is first shown, with views for the rows in sight.
+    (expect-work (view-create <= 90))
     (expect-visible (text "32 wait for a digest"))
     (hold-answers)
     (drop "tests/fixtures/Map.txt")
