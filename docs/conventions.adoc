@@ -29,14 +29,14 @@ the Xcode tools. The stages run in the order shown.
 | `fmt` | `roc fmt --check` over the platform, glue, examples, fixture apps, matrix fixtures, roc-star suites and tool, and `roc-stable fmt --check` over the scripts
 | `scripts` | the scripts' `expect` tests, synthetic capture checks using the host's schema, and the C module maps under `host/` against `HostModules.clang`
 | `specs` | every spec under `examples/, bench/, tests/apps/` and `tests/matrix/` parses. An allocation bound in them is for a dev build, because no other build runs them
-| `manual` | the chapter map, headers, index includes, task evidence, manual references, the preparation of the PDFs, and that `plans/README.md` has one row for each plan and the totals of its rows (`manual --update` only writes the index includes and those totals). When these pass, `scripts/docs.py` builds the site and the two PDFs in `build/manual/`, because only the renderer knows what it accepts, and prints how much of the renderer's limits each PDF and the longest chapter use.
+| `manual` | the chapter map, headers, index includes, task evidence, manual references, the preparation of the PDFs, that `plans/README.md` has one row for each plan and the totals of its rows, and the layout of the examples, their coverage of the public features and the generated tables in xref:examples.adoc#the-examples[The examples] (`manual --update` only writes the index includes, those totals and the tables). When these pass, `scripts/docs.py` builds the site and the two PDFs in `build/manual/`, because only the renderer knows what it accepts, and prints how much of the renderer's limits each PDF and the longest chapter use.
 | `glue` | the committed glue is what `glue/SwiftGlue.roc` generates with the `roc` on PATH (`build -- glue --check`)
 | `build` | `scripts/build.roc` with the `roc` on PATH
 | `tool` | `cli/Bundle.roc` and `cli/Queries.roc` match the Music and Counter templates and `observatory/queries/` (`tool --update` only writes both), `scripts/src/{BuildProfile,Icon,Meta,Spec,SpecFile,SpecRun}.roc` copy the tool's, `roc test cli/main.roc`, and every test in `tests/tool/launcher/` runs with the compiled tool. They exercise variant selection and a conflicting universal build. The launcher builds Checksum against the local platform, first bringing this Mac's host up to date with `build -- --platform --native` (which keeps a host the `build` stage compiled from clean), and checks its document type in `Info.plist`
 | `host-tests` | Native Zig runtime tests through `zl.h` and Swift host unit tests with a stub engine in plain, Thread Sanitizer and Address Sanitizer builds (xref:checking.adoc#testing-the-host[Testing the host])
 | `test` | `roc test` on `platform/main.roc`, every fixture app and every example (its `src/main.roc`, with the starter's logic package), plus negative checks for app declarations and host behavior
 | `star` | `roc check` and `roc test` on all roc-star suites, including `controls` for choice and slider words and `ui` for accessibility labels, plus each property's fixed cases, seeded correctness campaigns and growth ceilings where the runner is available (xref:checking.adoc#check-pure-roc[Check pure Roc with roc-star])
-| `examples` | example layout, public feature coverage and generated tables in xref:examples.adoc#the-examples[The examples], then all example specs against the `dev` build, with allocation bounds judged, and every SQL query against Counter’s capture and frame checks against Surface with double-quoted string literals disabled
+| `examples` | all example specs against the `dev` build, with allocation bounds judged, and every SQL query against Counter’s capture and frame checks against Surface with double-quoted string literals disabled
 | `fixtures` | the specs of the apps in `tests/apps/`, optionally selected with `FIXTURES`
 | `bench` | the stress benches under `bench/`: each spec at the three sizes in its setup, with the growth of every step's counts judged from the recordings (xref:conventions.adoc#stress-benches[Stress benches]). It also compares the jobs of `bench/waits` at three sizes: up to 256 that wait at once, with a file open or without, up to 256 that read a file at once, and 128 that are stopped at once. The full gate also checks that the work sentry names a planted waste, that sampled allocations add up at each rate, and that `ROC_BENCH=1` statistics agree with a capture
 | `models` | Quint witnesses, simulated invariants, trace replay with seed 1 and validation of real host captures (xref:checking.adoc#model-the-hosts-state-machines[Model the host's state machines])
@@ -233,7 +233,7 @@ so write them as `:dev N`, and compares allocations with the earlier recording.
 | `blueprint run prepare-star` | stage the test platform and hosted stub under `build/star/platform/`
 | `blueprint run test-star` | run the roc-star suite checks, campaigns and growth gates, including `menus` mount order and growth
 | `blueprint run bench-star` | run the longer CPU and allocation profiling measurements
-| `blueprint run examples` | every example's specs; `examples -- --update` refreshes the manual tables, rewrites the spec dumps and lowers allocation bounds that are more than twice the count
+| `blueprint run examples` | every example's specs; `examples -- --update` rewrites the spec dumps and lowers allocation bounds that are more than twice the count
 | `blueprint run bundle` | the platform bundle, in `build/platform/` (see xref:architecture-build.adoc#the-bundle[The bundle])
 | `blueprint run release` | the release steps after the bundle: `tool, archive, record, test, notes` and `bump` (see xref:releasing.adoc#releasing[Releasing])
 | `blueprint run release-suite` | replay the examples ZIP in `build/release` with the shared release-package runner
@@ -1092,9 +1092,8 @@ for the README. Link to xref:get-started.adoc#get-started[Get started] for
 Roc setup, and run `roc run macos run` from an example directory
 in the release archive.
 
-Run `blueprint run examples -- --update` after adding a use or changing
-the fixture-only list. Review the changes to the manual tables and any
-updated dumps. The layout gate checks existing examples against a temporary
+Run `blueprint run check -- manual --update` after adding a use or changing
+the fixture-only list, and review the changes to the manual tables. The layout gate checks existing examples against a temporary
 list in `Repo.examples_below_bar`. Remove a name from that list as soon as
 the example passes.
 

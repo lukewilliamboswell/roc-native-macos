@@ -76,8 +76,9 @@ import src/TestCost
 ##   (`Spec.parse`), on any system, demos (`(demo …)`) included, and none has
 ##   an allocation bound for a build that no check makes.
 ## - `manual`: the chapter table, chapter headers, included chapters, task
-##   examples and manual links, and the rows and totals of plans/README.md
-##   (`manual --update` only writes the index includes and those totals).
+##   examples and manual links, the rows and totals of plans/README.md, and
+##   example layout, platform feature coverage and the tables of docs/examples.adoc
+##   (`manual --update` only writes the index includes, those totals and tables).
 ## - `glue`: the committed glue in host/ is what `glue/SwiftGlue.roc`
 ##   generates with the `roc` on PATH (`scripts/build.roc -- glue --check`).
 ## - `build`: `scripts/build.roc`, with the pinned release as `roc`: the host
@@ -96,12 +97,11 @@ import src/TestCost
 ##   campaigns and growth checks where roc-star supports them.
 ## Each spec stage saves one lossless capture per test for integrity,
 ## work budgets and model validation. Demos have no such capture.
-## - `examples`: example layout, platform feature coverage, the manual tables,
-##   and every example's specs (`examples/<name>/tests/specs/*.scm`
+## - `examples`: every example's specs (`examples/<name>/tests/specs/*.scm`
 ##   but its demos, or
 ##   only the examples `EXAMPLES="counter todos"` names; `METRICS=1` prints
 ##   what each measured instead of judging it); `examples --update`
-##   updates the tables, rewrites dumps and lowers allocation bounds.
+##   rewrites dumps and lowers allocation bounds.
 ##   `REFRESH_EXAMPLE_SCREENSHOTS=1` also publishes each spec's readme.png
 ##   into docs/images/, after checking its PNG header and backing size. Then the
 ##   counter's increment spec twice against one SQLite capture path, checking
@@ -205,7 +205,7 @@ main! = |raw_args| {
 		attempt = match stage {
 			_ if skipped => Ok(CaptureRun.none(["SKIPPED because build failed"]))
 			"test" => test!(chosen.tier, built, link_inputs).map_ok(CaptureRun.none)
-			"examples" => examples!(chosen.tier, built, link_inputs, chosen.update, colour.out)
+			"examples" => app_specs!(Examples, chosen.tier, built, link_inputs, chosen.update, colour.out)
 			"fixtures" => app_specs!(Fixtures, chosen.tier, built, link_inputs, chosen.update, colour.out)
 			"bench" => bench!(chosen.tier, built, link_inputs, chosen.update, colour.out)
 			"models" => models!(chosen.tier, if ($tested) ["--built"] else [], if ($unbuilt) Err(BuildFailed) else Ok($recorded.map(|item| item.capture_path))).map_ok(CaptureRun.none)
@@ -422,9 +422,9 @@ run_stage! = |stage, tier, link_inputs, update, colour|
 		"specs" => specs!()
 		"manual" =>
 			if update {
-				update_manual!()
+				Ok(update_manual!()?.concat(example_tables!(Bool.True)?))
 			} else {
-				problems = manual!()?.concat(plans!()?).concat(run!("python3", ["-B", "tests/tool/manual.py"])?)
+				problems = manual!()?.concat(plans!()?).concat(example_tables!(Bool.False)?).concat(run!("python3", ["-B", "tests/tool/manual.py"])?)
 				# The renderer would name the same faults again.
 				if (problems.is_empty()) render_manual!() else Ok(problems)
 			}
@@ -1043,9 +1043,10 @@ allocation_rates! = |place| {
 examples_found! : () => Try(List({ name : Str, entry : Str }), _)
 examples_found! = || Ok(Release.examples(tracked!(["examples"])?))
 
-## Check the whole collection before running any selected specs.
-examples! : Repo.Tier, Bool, Str, Bool, Bool => Try(CaptureRun.Stage, _)
-examples! = |tier, built, link_inputs, update, colour| {
+## Check the layout of every example and what of the platform they use, and check or
+## write the tables that the manual has of it. This reads source only.
+example_tables! : Bool => Try(List(Str), _)
+example_tables! = |update| {
 	paths = tracked!(["examples", Repo.fixture_apps])?
 	names = Release.examples(paths).map(|found| found.name)
 	example_names = names.fold(Set.empty(), |set, name| set.insert(name))
@@ -1088,7 +1089,7 @@ examples! = |tier, built, link_inputs, update, colour| {
 	covered = Repo.coverage({ modules: $modules, examples: $example_sources, fixtures: $fixture_sources, fixture_only: Repo.fixture_only })
 	$problems = $problems.concat(covered.problems)
 	if !$problems.is_empty() {
-		return Ok(CaptureRun.none($problems))
+		return Ok($problems)
 	}
 	path = Path.utf8("docs/examples.adoc")
 	manual = Path.read_utf8!(path)?
@@ -1099,14 +1100,14 @@ examples! = |tier, built, link_inputs, update, colour| {
 	}
 	rendered_table = match rendered {
 		Ok(table) => table
-		Err(problem) => return Ok(CaptureRun.none([problem]))
+		Err(problem) => return Ok([problem])
 	}
 	if update {
 		regenerate!("docs/examples.adoc", rendered_table)?
 	} else if rendered_table != manual {
-		return Ok(CaptureRun.none(["Update the generated example tables with `blueprint run examples -- --update`."]))
+		return Ok(["Update the generated example tables with `blueprint run check -- manual --update`."])
 	}
-	app_specs!(Examples, tier, built, link_inputs, update, colour)
+	Ok([])
 }
 
 ## The same driver and recording rules apply to shipped examples and
