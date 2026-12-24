@@ -137,6 +137,7 @@ query_list =
 	\\resources      How did memory use and queue depths change?
 	\\allocations    Where did allocations occur, and did the live heap grow?
 	\\spec_steps     What native work did each measured spec step do?
+	\\logs           What did the app and the host say, and in what order?
 	\\transitions    Which model actions ran, and how often?
 	\\compare OTHER  How did timings and work change between captures?
 	\\growth MEDIUM LARGE

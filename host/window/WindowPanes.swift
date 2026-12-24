@@ -1,4 +1,5 @@
 import AppKit
+import HostObserve
 import HostCore
 
 /// A window's content with a sidebar and an inspector beside it. AppKit owns the widths
@@ -30,6 +31,20 @@ final class WindowPanes: NSSplitViewController {
         var saved: String { (collapsed ? "collapsed" : "shown") + (width.map { " \(Double($0))" } ?? "") }
     }
 
+    /// Why a side goes or comes, for the capture.
+    enum Cause: String {
+        case opening = "the window opened"
+        case edge = "the window's edge was dragged"
+        case width = "the window or its content has another width"
+        case zoom = "the window zooms"
+        case fullScreen = "the window leaves full screen"
+        case menu = "a menu command"
+        case button = "a toolbar button"
+        case divider = "its divider was dragged"
+        case room = "the other side needs its room"
+        case last = "the last of several quick changes"
+    }
+
     private struct Side {
         let role: String
         let node: Node
@@ -43,6 +58,10 @@ final class WindowPanes: NSSplitViewController {
         var edge: CGFloat = 0
         /// Watches the pane come and go.
         var observation: NSKeyValueObservation?
+        /// Why the host last asked for a change, and the window's width for it.
+        var asked: (cause: Cause, width: CGFloat)?
+        /// What the capture last heard.
+        var notedHidden = false
     }
 
     let node: Node
@@ -189,7 +208,7 @@ final class WindowPanes: NSSplitViewController {
         guard let width else { return }
         view.layoutSubtreeIfNeeded()
         for index in sides.indices { measureEdge(index) }
-        makeRoom(in: width)
+        makeRoom(in: width, .opening)
         for side in sides where side.item.isCollapsed { owner?.focusWillChange(in: side.item.viewController.view) }
     }
 
@@ -202,6 +221,8 @@ final class WindowPanes: NSSplitViewController {
                 pin(index)
                 release(index)
             }
+            if sides[index].item.isCollapsed { note(index, .opening, splitView.bounds.width) }
+            sides[index].asked = nil
             sides[index].observation = sides[index].item.observe(\.isCollapsed, options: [.prior]) { [weak self] _, change in
                 let before = change.isPrior
                 MainActor.assumeIsolated { self?.collapses(index, before: before) }
@@ -251,7 +272,7 @@ final class WindowPanes: NSSplitViewController {
     }
 
     func resizeEnded(at width: CGFloat) {
-        makeRoom(in: width)
+        makeRoom(in: width, .edge)
         isResizing = false
         // Those that still move are released after that.
         guard moves == 0 else { return }
@@ -265,23 +286,26 @@ final class WindowPanes: NSSplitViewController {
     /// Decide which sides the window shows at this width. One that shows keeps its room
     /// before a hidden one gets any. When not all of them fit, the sidebar goes first,
     /// and last the one that the person showed by hand. A side that the person hid stays hidden.
-    func makeRoom(in width: CGFloat) {
+    func makeRoom(in width: CGFloat, _ cause: Cause) {
         let chosen = sides.indices.filter { !sides[$0].choice.collapsed }
         let shown = chosen.filter { !sides[$0].item.isCollapsed }, hidden = chosen.filter { sides[$0].item.isCollapsed }
         var needed = shown.reduce(contentWidth) { $0 + least($1) }
         for index in shown.filter({ $0 != shownByHand }) + shown.filter({ $0 == shownByHand }) where needed > width {
             needed -= least(index)
-            setHidden(index, true)
+            setHidden(index, true, cause, width)
         }
         for index in hidden.reversed() where needed + least(index) <= width {
             needed += least(index)
-            setHidden(index, false)
+            setHidden(index, false, cause, width)
         }
     }
 
-    private func setHidden(_ index: Int, _ hides: Bool) {
+    private func setHidden(_ index: Int, _ hides: Bool, _ cause: Cause, _ width: CGFloat) {
+        sides[index].asked = (cause, width)
         if wanted[index] != nil { wanted[index] = hides }
         sides[index].item.isCollapsed = hides
+        // AppKit has told of the change by now, if there was one.
+        if moves == 0 { sides[index].asked = nil }
     }
 
     /// The window, its content or a pane has another width than before. During a drag of
@@ -289,7 +313,7 @@ final class WindowPanes: NSSplitViewController {
     /// a drag of a divider nothing does until the person lets go.
     func fit() {
         guard placed, moves == 0, !isResizing, !holdsDivider else { return }
-        makeRoom(in: splitView.bounds.width)
+        makeRoom(in: splitView.bounds.width, .width)
         restoreWidths()
     }
 
@@ -322,11 +346,11 @@ final class WindowPanes: NSSplitViewController {
     // MARK: What the person does
 
     override func toggleSidebar(_ sender: Any?) {
-        change("sidebar")
+        change("sidebar", sender is NSMenuItem ? .menu : .button)
     }
 
     override func toggleInspector(_ sender: Any?) {
-        change("inspector")
+        change("inspector", sender is NSMenuItem ? .menu : .button)
     }
 
     override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
@@ -340,7 +364,7 @@ final class WindowPanes: NSSplitViewController {
         return super.validateUserInterfaceItem(item)
     }
 
-    private func change(_ role: String) {
+    private func change(_ role: String, _ cause: Cause) {
         guard let owner, let host = owner.host else { return }
         let now: @MainActor @Sendable () -> Void = { [weak self, weak owner, weak host] in
             // The input before it can have opened a sheet or taken the pane away.
@@ -348,7 +372,7 @@ final class WindowPanes: NSSplitViewController {
                 host?.ignore("pane change", .noTarget, in: owner)
                 return
             }
-            toggle(index)
+            toggle(index, cause)
         }
         if !host.keepPaneChange(in: owner, now) { now() }
     }
@@ -361,7 +385,7 @@ final class WindowPanes: NSSplitViewController {
         if role == "sidebar" { super.toggleSidebar(nil) } else { super.toggleInspector(nil) }
     }
 
-    private func toggle(_ index: Int) {
+    private func toggle(_ index: Int, _ cause: Cause) {
         let hides = !sides[index].item.isCollapsed
         wanted[index] = hides
         sides[index].choice.collapsed = hides
@@ -373,9 +397,10 @@ final class WindowPanes: NSSplitViewController {
             let room = owner.widestForPanes
             var needed = contentWidth + least(index)
             for other in sides.indices where other != index && !sides[other].item.isCollapsed {
-                if needed + least(other) > room { setHidden(other, true) } else { needed += least(other) }
+                if needed + least(other) > room { setHidden(other, true, .room, splitView.bounds.width) } else { needed += least(other) }
             }
         }
+        sides[index].asked = (cause, splitView.bounds.width)
         moves += 1
         pin(index)
         owner?.focusWillChange(in: sides[index].item.viewController.view)
@@ -392,8 +417,10 @@ final class WindowPanes: NSSplitViewController {
         changed()
         guard moves == 0 else { return }
         for index in sides.indices {
-            if let hides = wanted[index], sides[index].item.isCollapsed != hides { sides[index].item.isCollapsed = hides }
+            if let hides = wanted[index], sides[index].item.isCollapsed != hides { setHidden(index, hides, .last, splitView.bounds.width) }
             release(index)
+            // What AppKit does by itself later has no cause of the host's.
+            sides[index].asked = nil
         }
         wanted = [:]
         view.window?.layoutIfNeeded()
@@ -440,7 +467,19 @@ final class WindowPanes: NSSplitViewController {
     private func collapses(_ index: Int, before: Bool) {
         guard let owner else { return }
         let item = sides[index].item
-        if before { owner.focusWillChange(in: item.viewController.view) } else { changed() }
+        if before { return owner.focusWillChange(in: item.viewController.view) }
+        let asked = holdsDivider ? (.divider, splitView.bounds.width) : sides[index].asked
+        note(index, asked?.cause, asked?.width ?? splitView.bounds.width)
+        changed()
+    }
+
+    /// AppKit tells of a change more than once. Without a cause, AppKit made it by itself.
+    private func note(_ index: Int, _ cause: Cause?, _ width: CGFloat) {
+        let side = sides[index], hidden = side.item.isCollapsed
+        guard hidden != side.notedHidden, let owner else { return }
+        sides[index].notedHidden = hidden
+        sides[index].asked = nil
+        Observe.current?.log("notice", "Window \(owner.observationID): the \(side.role) \(hidden ? "went" : "came") at \(Int(width)) points: \(cause?.rawValue ?? "AppKit did it").")
     }
 
     private func changed() {

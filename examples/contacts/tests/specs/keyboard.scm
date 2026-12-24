@@ -14,7 +14,6 @@
     (press "Tab")
     (expect-focused (text-field "Company"))
     (press "shift+f") (press "e") (press "r") (press "n")
-    (window-size 1100 750)
     (expect-focused (text-field "Company"))
     (expect-text (text-field "Company") "Fern")
     (expect-accessible (combo-box "City") :role combo-box :label "City")

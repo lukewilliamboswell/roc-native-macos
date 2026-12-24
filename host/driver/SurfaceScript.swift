@@ -37,7 +37,14 @@ extension Host {
         case "window-size":
             guard f.count == 2, let w = Double(f[0]), let h = Double(f[1]), w > 0, h > 0 else { return .failed("window-size needs a width and a height", nil) }
             let size = NSSize(width: w, height: h)
-            if specWindow.panes == nil { specWindow.resizeForSpec(size) } else { specWindow.dragCorner(to: size) }
+            guard !specWindow.keepsSizeForItsState else {
+                return .failed("the window is \(specWindow.state.rawValue), so it can't be resized; use (set-window-state normal) first", nil)
+            }
+            if specWindow.panes == nil {
+                specWindow.resizeForSpec(size)
+            } else if let stopped = specWindow.dragCorner(to: size) {
+                return .failed(stopped, nil)
+            }
         case "screen-size":
             // The window from here on has room for this much content, as on
             // a screen this size, and the page scrolls what does not fit.

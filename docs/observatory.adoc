@@ -518,6 +518,10 @@ count bytes requested by Roc. The capture's `released_bytes` and live heap
 use usable bytes. When the handler calls one logic function, repeat with
 larger input to see whether the difference in calls stays constant.
 
+When a sidebar or an inspector comes or goes and you don't know why, run
+`roc run macos observe CAPTURE logs`. It has each change with its cause, and what each
+drag of a window's edge asked for and got.
+
 The xref:captures.adoc#capture-transitions[transitions table] records
 instrumented host state machines. Run `roc run macos observe CAPTURE transitions`
 for counts by model instance and action, or `roc run macos observe CAPTURE --seq SEQ`

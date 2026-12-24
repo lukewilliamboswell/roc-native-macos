@@ -2,7 +2,8 @@
 (test "tag-wrap"
   (steps
     (await-work)
-    (window-size 1405 630)
+    (drag-divider (split 1) 480)
+    (window-size 1180 630)
     (fill (toolbar-search) "Alma Ruiz")
     (await-work)
     (select (list-row "Alma Ruiz"))
@@ -12,12 +13,12 @@
     (expect-visible (text "Work"))
     (expect-accessible (text "Family") :role static-text :value "Family")
     (expect-tree (split 1)
-      (split :axis side-by-side :primary 560 :collapsed expanded _
+      (split :axis side-by-side :primary 480 :collapsed expanded _
         (box :border line:1:separator :fill text-background
           (vstack :views 10 _ (wrap :lines 1 _ _ _ _ _ _) _ _ _ _ _ _ _ _))))
     (window-size 1080 630)
     (expect-tree (split 1)
-      (split :axis side-by-side :primary 560 :collapsed expanded _
+      (split :axis side-by-side :primary 480 :collapsed expanded _
         (box :border line:1:separator :fill text-background
           (vstack :views 10 _ (wrap :lines 2 _ _ _ _ _ _) _ _ _ _ _ _ _ _))))
     (expect-visible (text "Photography"))

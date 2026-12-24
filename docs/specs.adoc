@@ -117,7 +117,12 @@ sidebar is `(sidebar :collapsed #t)`, and a locator doesn't find its controls.
 `(click (toolbar-item "Inspector"))` and `(press "ctrl+cmd+i")` the inspector.
 `(window-size W H)` drags the corner of such a window with the mouse, because
 a pane hides for lack of room only while a person resizes the window. The mouse
-is up again when the window has that size or no longer moves.
+is up again when the window has that size or no longer moves. The step fails when
+the window stops at another width than its limits allow. The edge of the Mac's screen
+also stops the mouse, and a window under a sheet can't be resized. When AppKit asks for
+no size in the drag of a window that has room to grow, the step drags once more, and fails when
+that is lost too. To see each `Lost drag` and what AppKit asked for, run
+`roc run macos observe CAPTURE logs`.
 
 A mounted Dock tile appears directly under the window, for example
 `(dock-tile :badge "3" :progress "determinate 40 100")`. The `:badge`
@@ -1277,7 +1282,7 @@ so its reports are the same on every run. The WAV files under
 | `(step-source "synthetic.wave"), (step-source "synthetic.level" N)` | moves a synthetic source on by one step (or `N`), an eighth of a cycle
 | `(repaint)` | redraws every surface now, as AppKit may at any time, without a new frame
 | `(set-window-state STATE)` | sets the virtual window to `normal`, `minimized`, `zoomed` or `full-screen`. The app receives the same state changes as on screen. Zoom and full screen use the virtual screen room. A content-sized window that cannot zoom keeps its natural size. The spec stays in its current Space and leaves the Dock alone
-| `(window-size W H)` | requests a content size in points. A `Ui.window` uses the same limits as a native resize and a fixed window keeps its size. A plain root keeps the request within the screen room
+| `(window-size W H)` | requests a content size in points. A `Ui.window` uses the same limits as a native resize and a fixed window keeps its size. The step fails in a window that is zoomed, in full screen or minimized, and when a window with side panes stops at another width than its limits allow. A plain root keeps the request within the screen room
 | `(move-window X Y)` | drags the window's top-left corner to `X` points right and `Y` points down from the virtual screen's top left. Both coordinates are signed 32-bit integers. With `frame: Remember(name)`, moving or resizing the window saves its frame in the spec's local storage. Use `(reload)` to check the restored position and size
 | `(screen-size W H)` | puts the window on a screen with room for `W` by `H` points of content, in place of the spec's usual 1440 by 840 (xref:specs.adoc#dumps[Dumps]), and fits it again
 | `(renderer metal), (renderer cg), (renderer auto)` | draws display-paced surfaces with Metal (Core Graphics on a Mac without a device), with Core Graphics (a spec's default), or with Metal where there is a device, from here on

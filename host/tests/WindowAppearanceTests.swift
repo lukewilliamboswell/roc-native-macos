@@ -203,6 +203,9 @@ enum WindowAppearanceTests {
         }
 
         host.apply([0] + attr("min-size", "unbounded"))
+        guard case .failed(let why, _) = host.perform(SpecSteps.Line(k: 1, verb: "window-size", fields: ["440", "320"])), why.contains(state.rawValue) else {
+            throw ItfProblem("A \(state.rawValue) window took another size, or the step didn't say why not.")
+        }
         let step = SpecSteps.Line(k: 1, verb: "set-window-state", fields: ["normal"])
         guard case .next = host.perform(step) else { throw ItfProblem("Could not restore the normal window.") }
         let restoredChrome = final == .overContent ? 0 : screen.height - SpecScreen.room.height

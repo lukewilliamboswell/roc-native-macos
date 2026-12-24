@@ -411,6 +411,16 @@ final class WindowHost {
         relayout = true
     }
 
+    /// The width that a person gets who asks for this size.
+    func allowedWidth(_ requested: NSSize) -> CGFloat {
+        guard declaration?.resizable != false else { return usableContentSize.width }
+        guard let frameLimits else { return requested.width }
+        return makeLimits(fittingSize(at: frameLimits.clamp(requested).width)).clamp(requested).width
+    }
+
+    /// Whether the window keeps its size because it is zoomed, in full screen or in the Dock.
+    var keepsSizeForItsState: Bool { !presentation.canFit }
+
     func resizeForSpec(_ requested: NSSize) {
         guard presentation.canFit else { return }
         let room = windowRoom()
@@ -473,16 +483,23 @@ final class WindowHost {
         return nil
     }
 
+    /// The last size that AppKit asked for in this drag of the window's edge, or in the last
+    /// one, and what the page allows of it. AppKit asks for no less than the constraints of
+    /// the views need, and for nothing in a drag that has no effect.
+    private(set) var dragged: (asked: NSSize, allowed: NSSize)?
+
     func userResizeFrame(_ size: NSSize) -> NSSize {
         let asked = usableSize(window.contentRect(forFrameRect: NSRect(origin: .zero, size: size)).size)
         if window.inLiveResize {
             let limited = presentation.canFit
                 ? min(max(asked.width, declaration?.minimum.width ?? 0), frameLimits?.maximum.width ?? asked.width) : asked.width
-            panes?.makeRoom(in: limited)
+            panes?.makeRoom(in: limited, .edge)
+            dragged = (asked, asked)
         }
         guard presentation.canFit else { return size }
         guard let limits = resizeLimits(asked) else { return size }
         let content = limits.clamp(asked)
+        if window.inLiveResize { dragged = (asked, content) }
         return window.frameRect(forContentRect: NSRect(origin: .zero, size: nativeSize(content))).size
     }
 
@@ -894,7 +911,7 @@ final class WindowHost {
         presentation.finishFullScreen(requested == .fullScreen)
         if presentation.canFit, let frame = specNormalFrame {
             specNormalFrame = nil
-            panes?.makeRoom(in: frame.usable.width)
+            panes?.makeRoom(in: frame.usable.width, .width)
             setWindowSize(nativeSize(frame.usable))
             window.setFrameTopLeftPoint(frame.topLeft)
             recordMovedOrResizedFrame()
@@ -929,7 +946,7 @@ final class WindowHost {
         if !zoomGoesBack {
             widthBeforeZoom = usableContentSize.width
         } else if let widthBeforeZoom {
-            panes?.makeRoom(in: widthBeforeZoom)
+            panes?.makeRoom(in: widthBeforeZoom, .zoom)
             window.layoutIfNeeded()
         }
     }
@@ -952,8 +969,17 @@ final class WindowHost {
         return true
     }
 
+    func resizeStarts() {
+        dragged = nil
+        panes?.resizeStarts()
+    }
+
     /// Something other than the panes can have kept the window wider than asked.
     func resizeEnded() {
+        if let dragged, let recording = Observe.current {
+            let words = [dragged.asked, dragged.allowed, usableContentSize].map { "\(Int($0.width)) by \(Int($0.height))" }
+            recording.log("notice", "Window \(observationID): AppKit asked for \(words[0]) points in a drag, the page allowed \(words[1]), and the window has \(words[2]).")
+        }
         panes?.resizeEnded(at: usableContentSize.width)
         resized(inLiveResize: true)
     }
@@ -1010,7 +1036,7 @@ final class WindowHost {
             widthBeforeFullScreen = usableContentSize.width
         } else if let widthBeforeFullScreen {
             // The least widths of the sides would keep the window from its size.
-            panes?.makeRoom(in: widthBeforeFullScreen)
+            panes?.makeRoom(in: widthBeforeFullScreen, .fullScreen)
         }
         presentation.fullScreenTransitionInFlight = true
     }

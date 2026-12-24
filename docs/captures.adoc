@@ -150,6 +150,7 @@ the two larger sizes when running `growth`.
 | `resources` | Resident size, physical footprint, Roc heap, recorder memory and queue depths in sample order
 | `allocations` | Allocator calls and live heap size where measured
 | `spec_steps` | Native counters, timings and peak resident memory for each measured spec step
+| `logs` | What the app and the host said, in order, such as each side pane that came or went and why
 | `transitions` | Actions observed per model and instance, counts, first and last sequences, and snapshot counts
 | `compare OTHER` | How timing percentiles, work and handler totals changed from the first capture to the second, then which turns do more work or have become slow
 | `growth MEDIUM LARGE` | Which steps cost more than their size allows, across a spec's three sizes, the first capture being the smallest
@@ -1052,6 +1053,20 @@ give the same timestamp. `kind` is `dbg, expect_failed, crashed`
 or `notice`. The corresponding `level` values are `dbg, expect`,
 `crash` and `notice`. `message` and `text` contain the same UTF-8 text
 up to 16 KiB, including any truncation marker. A zero byte appears as `\0`.
+
+The host writes a `notice` for each of these:
+
+* a reload, and input that it ignored or stopped waiting for
+* the end of a drag of a window's edge, with the size that AppKit asked for last, the size
+  that the page allowed and the size that the window has. AppKit asks for no less than the
+  constraints of the views need, so a window that stops early shows whether AppKit or the
+  page held it
+* a side pane that came or went, with the window's width and the cause: the opening of the
+  window, a drag of its edge, another width of the window or its content, zoom, full screen,
+  a menu command, a toolbar button, its divider, the room that the other side needs, or the
+  last of several quick changes. `AppKit did it` means that the host didn't ask for it
+
+`Window` and a number name the window, as `window_id` does in other tables.
 
 [#capture-resources]
 == Process and thread samples
