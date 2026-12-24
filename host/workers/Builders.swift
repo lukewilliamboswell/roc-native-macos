@@ -137,10 +137,13 @@ final class JobFiles {
         reading = JobRead(entry, start, UInt64(list.length), into: .list(list), counting: work)
     }
 
+    /// How far the job is with the pieces of its digest that have come, if that reports.
+    var digestReport: ProgressReport? { reading?.report }
+
     /// Digest a range into `list`, then `takeRead`.
-    func digest(_ token: UInt64, _ start: UInt64, _ length: UInt64, into list: RocList) {
+    func digest(_ token: UInt64, _ start: UInt64, _ length: UInt64, into list: RocList, reportingAfter before: ProgressReport? = nil) {
         guard let entry = table.batchFile(token) else { fatal("a job digests a file that it does not hold") }
-        reading = JobRead(entry, start, length, into: .digest(JobDigest(), list), counting: work)
+        reading = JobRead(entry, start, length, into: .digest(JobDigest(), list), counting: work, reportingAfter: before)
     }
 
     /// The event of the next piece, or nil when none is to come.
@@ -420,6 +423,8 @@ private final class JobRead {
     private let work: RequestWork?
     private let buffer: Buffer
     private var done: UInt64 = 0
+    /// What the job had done before this read, if the read reports.
+    private let before: ProgressReport?
     /// Each piece says whether the file is still the version that was opened, so an empty
     /// range asks for one empty piece.
     private var hasLooked = false
@@ -427,16 +432,18 @@ private final class JobRead {
     /// For the piece that was asked for last.
     private(set) var wait: PieceWait?
 
-    init(_ entry: FileEntry, _ start: UInt64, _ length: UInt64, into target: Target, counting work: RequestWork?) {
+    init(_ entry: FileEntry, _ start: UInt64, _ length: UInt64, into target: Target, counting work: RequestWork?, reportingAfter before: ProgressReport? = nil) {
         self.entry = entry
         self.start = start
         self.length = length
         self.target = target
         self.work = work
+        self.before = before
         buffer = Buffer(Int(min(length, Self.piece)))
     }
 
     var isWhole: Bool { done == length && hasLooked }
+    var report: ProgressReport? { before.map { ProgressReport(done: $0.done &+ done, total: $0.total) } }
 
     /// Use the piece that has come, and ask for the next one.
     func next() -> OpaquePointer? {

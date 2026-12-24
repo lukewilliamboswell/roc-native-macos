@@ -203,6 +203,22 @@ enum JobFilesTests {
             }
             try check(try job.files.digest(token, 1, length) == nil, "A range outside the file has a digest.")
 
+            // The bytes of each piece are added to what the job had done before.
+            var reports: [ProgressReport?] = []
+            job.files.digest(token, 0, length, into: .unfilledBytes(JobDigest.count), reportingAfter: ProgressReport(done: 100, total: 3_000_000))
+            try job.files.waitForRead { _ in reports.append(job.files.digestReport) }
+            reports.append(job.files.digestReport)
+            job.files.takeRead().releaseBytes()
+            let expected = [0, 0, 1 << 20, 2 << 20, length].map { ProgressReport(done: 100 + $0, total: 3_000_000) }
+            try check(reports == expected, "The digest reported \(reports).")
+            try check(job.files.digestReport == nil, "A digest that has ended still reports.")
+            // A copy waits for its pieces in the same way.
+            let copied = try job.mint()
+            try check(job.files.open(copied, "b", "") == 0 && job.files.appendFile(copied, token, 0, length) == 0, "The copy did not begin.")
+            reports = []
+            try job.files.waitForRead { _ in reports.append(job.files.digestReport) }
+            try check(job.files.isCopied() && reports == [nil, nil, nil, nil], "A copy reported \(reports) for the digest before it.")
+
             let builder = try job.mint()
             try check(job.files.open(builder, "a", "") == 0 && job.files.copy(token, 0, UInt64(bytes.count), to: builder)
                       && job.files.finish(builder) == 0, "A long file was not copied.")

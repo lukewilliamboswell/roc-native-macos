@@ -1,0 +1,33 @@
+; One bar follows the bytes of all that is being checked, also of a drop that waits for a
+; place. A report draws the bar and its text, whatever the files are. A check that ends
+; before its first report has no bar, and neither has one that was cleared.
+(test "how-far"
+  (expect-jobs :cancelled 4)
+  (setup (worker-pool 4) (hold-answers))
+  (steps
+    (expect-text (spinner "Computing digests") "idle")
+    (drop "tests/fixtures/Guide.txt")
+    (drop "tests/fixtures/Map.txt")
+    (drop "tests/fixtures/Notes.txt")
+    (drop "tests/fixtures/Extra.txt")
+    (drop "tests/fixtures/Archive.txt")
+    (expect-text (spinner "Computing digests") "busy")
+    (advance-time 100)
+    (expect-text (progress "Computing digests") "150/196")
+    (expect-visible (text "150 bytes of 196 bytes"))
+    (await-work)
+    (expect-absent (progress "Computing digests"))
+    (expect-text (spinner "Computing digests") "idle")
+    (expect-visible (text "5 wait for a digest"))
+    (hold-answers)
+    (drop "tests/fixtures/Guide.txt")
+    (drop "tests/fixtures/Map.txt")
+    (drop "tests/fixtures/Notes.txt")
+    (drop "tests/fixtures/Extra.txt")
+    (drop "tests/fixtures/Archive.txt")
+    (advance-time 100)
+    (expect-text (progress "Computing digests") "150/196")
+    (click (button "Clear"))
+    (expect-absent (progress "Computing digests"))
+    (await-work)
+    (expect-visible (text "No files"))))

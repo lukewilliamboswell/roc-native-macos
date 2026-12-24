@@ -5,7 +5,7 @@ drop it on the window, or copy it in Finder and press Command-V. Then paste the 
 drop the publisher’s `SHA256SUMS`, `.sha256` or `.sha256sum` list as well.
 To check a whole release, choose its folder or drop it on the window. The list in it is found by itself, and what the list names
 and the folder lacks is shown as missing. Only problems leaves out the files that match. A folder takes the place of what was checked before. The menu beside each file of a folder shows it in Quick Look or in Finder.
-Each result names the file and says whether it matches. A mismatch marks
+While large files are read, one bar shows how much of them is done. Each result names the file and says whether it matches. A mismatch marks
 the first differing digit in both values. A button beside each digest copies it.
 
 Check Signature asks macOS who signed a disk image or an installer package, and whether

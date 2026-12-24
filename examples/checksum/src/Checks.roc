@@ -25,28 +25,53 @@ Checks := [].{
 	Source : [Dropped(List(File)), Chosen(Files.Folder)]
 
 	# tag::check-files[]
-	## Give every file a row, and then its digest, a few files at a time. Each report says
-	## only that something has changed, and the page then looks at what it shows. The answer
-	## is the names of the checksum lists at the top of the folder.
+	## Give every file a row, and then its digest, a few files at a time. Files are looked for
+	## some thousands ahead, so that the size of most folders is known before the first
+	## digest. Each report says how many bytes have been read, and also that the page may
+	## look at its rows again. The answer is the names of the checksum lists at the top of
+	## the folder.
 	check : Worker.Task({ run : Results.Run, source : Source }, List(Str), Failure)
 	check = Worker.task({
 		name: "checksum/check",
 		run!: |{ run, source }| {
 			db = open!()?
+			var $unseen = found_in!(source)
+			var $has_more = Bool.True
+			var $ahead = 0.U64
+			var $batches = []
 			var $lists = []
-			var $known = 0.U64
+			var $size = 0.U64
 			var $done = 0.U64
-			for! piece in found_in!(source) {
-				found = piece ? |why| NotListed(why)
-				batches = in_round!(db, run, 0, |open| add!(open, found))?
-				$known = $known + found.items.len()
-				$lists = $lists.concat(found.lists)
-				Worker.report_progress!({ done: $done, total: Known($known) })
-				for batch in batches {
-					digest!(db, run, batch)?
-					$done = $done + batch.len()
-					Worker.report_progress!({ done: $done, total: Known($known) })
+			while $has_more or !$batches.is_empty() {
+				if $has_more and $ahead < 4096 {
+					match Stream.next!($unseen) {
+						Done => {
+							$has_more = Bool.False
+						}
+						Skip({ rest }) => {
+							$unseen = rest
+						}
+						One({ item, rest }) => {
+							found = item ? |why| NotListed(why)
+							$batches = $batches.concat(in_round!(db, run, 0, |open| add!(open, found))?)
+							$ahead = $ahead + found.items.len()
+							$size = $size + size_of(found.items)
+							$lists = $lists.concat(found.lists)
+							$unseen = rest
+						}
+					}
+				} else {
+					match $batches {
+						[] => {}
+						[batch, .. as others] => {
+							digest!(db, run, batch, { before: $done, total: if ($has_more) Unknown else Known($size) })?
+							$done = $done + size_of(batch.map(|{ item, .. }| item))
+							$ahead = $ahead - batch.len()
+							$batches = others
+						}
+					}
 				}
+				Worker.report_progress!({ done: $done, total: if ($has_more) Unknown else Known($size) })
 			}
 			match source {
 				Dropped(_) => {}
@@ -299,15 +324,20 @@ batches = |waiting| {
 	if ($batch.is_empty()) $all else $all.append($batch)
 }
 
-digest! : Sqlite.Db, Results.Run, Batch => Try({}, Checks.Failure)
-digest! = |db, run, batch| {
+size_of : List(Item) -> U64
+size_of = |items| items.fold(0, |sum, item| sum + item.size)
+
+digest! : Sqlite.Db, Results.Run, Batch, { before : U64, total : [Known(U64), Unknown] } => Try({}, Checks.Failure)
+digest! = |db, run, batch, { before, total }| {
 	var $cells = []
+	var $done = before
 	for { id, item } in batch {
-		(digest, problem) = match digest_of!(item) {
+		(digest, problem) = match digest_of!(item, { before: $done, total }) {
 			Ok(text) => (Text(text), Null)
 			Err(why) => (Null, Text(why))
 		}
 		$cells = $cells.append([Results.whole(id), digest, problem])
+		$done = $done + item.size
 	}
 	settled = $cells
 	first = batch.first() ?? crash "A batch has files."
@@ -325,14 +355,15 @@ digest! = |db, run, batch| {
 
 # tag::file-hash[]
 ## The host reads the file that was chosen, even when it has moved. It refuses one that
-## changed, because the digest would describe neither version.
-digest_of! : Item => Try(Str, Str)
-digest_of! = |{ name, place, .. }| {
+## changed, because the digest would describe neither version. It says how far it has come
+## with a large one.
+digest_of! : Item, { before : U64, total : [Known(U64), Unknown] } => Try(Str, Str)
+digest_of! = |{ name, place, .. }, job| {
 	file = match place {
 		Given(held) => held
 		In(folder) => folder.open_file!(name) ? unopened_file
 	}
-	bytes = file.sha256!() ? |_| "Changed or unreadable"
+	bytes = file.sha256_with_progress!(job) ? |_| "Changed or unreadable"
 	digest = Digest.from_bytes(bytes) ? |_| "Could not be read"
 	Ok(digest.to_str())
 }

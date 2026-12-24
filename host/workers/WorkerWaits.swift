@@ -127,10 +127,14 @@ public func streamOffered(_ update: RocList, _ room: UnsafeMutablePointer<Opaque
     return answer
 }
 
-/// The event of the next piece that the running job reads.
+/// The event of the next piece that the running job reads. The one that has come is
+/// done, and the job says so if its digest reports.
 @_cdecl("zl_host_read_next")
 public func workerReadNext() -> OpaquePointer? {
-    WorkerContext.current?.pointee.thread.files.nextPiece()
+    guard let context = WorkerContext.current else { return nil }
+    let event = context.pointee.thread.files.nextPiece()
+    if let report = context.pointee.thread.files.digestReport { _ = context.pointee.thread.report(report, at: context.pointee.system.time) }
+    return event
 }
 
 @_cdecl("zl_host_read_ended")

@@ -979,7 +979,10 @@ A file's digest:: `file.sha256!()` gives the 32-byte SHA-256 digest of a file or
 The host reads it a piece at a time, so the job never holds the file's bytes. It answers
 `Err(Unreadable)` for a file that was changed in place. Use it when a job
 opens the files itself or needs the digest for something else. For files that the page
-holds, ask `Engine.sha256`, which needs no job.
+holds, ask `Engine.sha256`, which needs no job. `file.sha256_with_progress!({ before, total })` gives the
+same digest, and says after each MiB how far the job is, as <<report-progress,`Worker.report_progress!`>> does. It adds
+the bytes that it has read to `before`, so one bar can follow a job with many files and still move
+inside a large one.
 
 Waiting:: A job that reads a file waits for the disk or the network volume
 without a thread, and keeps its worker while the read moves

@@ -46,6 +46,16 @@ page what changed:
 include::../examples/checksum/src/Checks.roc[tag=file-hash]
 ----
 
+A disk image can take many seconds. `file.sha256_with_progress!` is the same digest, and says after each MiB how
+far the job is. Four jobs can run, and more drops wait, so Checksum adds up the bytes of all of them and shows
+one bar. A bar for each row would hide the large file in a list of thousands. While files are still being
+found, the size of a folder is unknown, and the bar has no end:
+
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=digest-bar]
+----
+
 For a few files whose digests the page itself needs, use `Engine.sha256(files)`. One request takes all of
 them, and no job is needed. Each file can have up to 256 MiB, and a larger one answers `TooLarge`. The answers
 come in lists, in the order in which the files finish. Change the page once for each list, not once for each
@@ -261,7 +271,7 @@ include::../examples/checksum/src/Checks.roc[tag=read-folder]
 ----
 
 The rows are in a xref:services.adoc#sqlite-temporary[database for this run of the app]. A job writes a piece,
-digests its files a few at a time and says with `Worker.report_progress!` that something changed. The page hears of that at most
+digests its files a few at a time and says with `Worker.report_progress!` how many bytes it has read. The page hears of that at most
 ten times a second, however fast the files are:
 
 [source,roc]

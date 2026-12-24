@@ -229,6 +229,7 @@ term	api	write local or session data	Engine/#Engine.storage_set	Engine.storage_s
 term	api	remove stored value	Engine/#Engine.storage_remove	Engine.storage_remove
 term	api	file URL	Engine/#Engine.File	Engine.File
 term	api	file digest	Engine/#Engine.File	Engine.File
+term	api	digest progress	Engine/#Engine.File	Engine.File
 term	api	binary file contents	Engine/#Engine.File	Engine.File
 term	api	plain text file contents	Engine/#Engine.File	Engine.File
 term	api	audio playback	Audio/#Audio.send	Audio.send

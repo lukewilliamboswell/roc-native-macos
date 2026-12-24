@@ -27,8 +27,11 @@ Hosted := [].{
 	read_bytes! : () => List(U8)
 
 	## Ask for the SHA-256 digest of the range `start`, `len` of the file behind
-	## `token`. Answers as `read!`, and `read_bytes!` then gives the 32 bytes.
-	digest! : U64, U64, U64 => U8
+	## `token`. Answers as `read!`, and `read_bytes!` then gives the 32 bytes. With 1 or
+	## 2 for the last number, the job reports how far it is with each piece: the bytes
+	## read, after as many as the fourth number says, of an unknown total or of the fifth
+	## number. It then answers 144 where a job can't report.
+	digest! : U64, U64, U64, U64, U64, U8 => U8
 
 	## The size in bytes of the file behind `token` (a file the job was
 	## sent, or one a builder finished).

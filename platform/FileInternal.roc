@@ -134,13 +134,23 @@ FileInternal := [].{
 		## the bytes. A file that was changed in place answers `Unreadable`. On the
 		## page, ask `Engine.sha256`.
 		sha256! : File => Try(List(U8), [Unreadable])
-		sha256! = |file| match file.reach {
-			InJob(boxed) => {
-				effects = Box.unbox(boxed)
-				if ((effects.digest!)(file.blob.token(), file.start, file.len) == 0) read_bytes!(effects) else Err(Unreadable)
-			}
-			OnHost => crash "contract: File.sha256! on \"${file.name}\" outside a worker job"
-		}
+		sha256! = |file| digest!(file, "sha256!", { before: 0, total: 0, reports: 0 })
+
+		## As `sha256!`, and say while it reads how much of the job is done, as
+		## `Worker.report_progress!` does after each MiB. The bytes read so far are
+		## added to `before`, and `total` is the whole of the job, in bytes. So one bar
+		## can follow a job that digests many files, and moves inside a large one too.
+		## A streaming task and a preparation can't report, and one that does ends
+		## with `Lost(Contract)`.
+		sha256_with_progress! : File, { before : U64, total : [Known(U64), Unknown] } => Try(List(U8), [Unreadable])
+		sha256_with_progress! = |file, { before, total }| digest!(
+			file,
+			"sha256_with_progress!",
+			match total {
+				Known(bytes) => { before, total: bytes, reports: 2 }
+				Unknown => { before, total: 0, reports: 1 }
+			},
+		)
 
 		## Carry a file by its read handle across a worker boundary.
 		encoder_for : encoding -> (File, state -> Try(state, err))
@@ -883,6 +893,19 @@ read_within! = |file, start, len| match file.reach {
 	OnHost => crash "contract: File.read! on \"${file.name}\" outside a worker job"
 }
 
+digest! : FileInternal.File, Str, { before : U64, total : U64, reports : U8 } => Try(List(U8), [Unreadable])
+digest! = |file, name, { before, total, reports }| match file.reach {
+	InJob(boxed) => {
+		effects = Box.unbox(boxed)
+		match (effects.digest!)(file.blob.token(), file.start, file.len, before, total, reports) {
+			0 => read_bytes!(effects)
+			144 => crash "contract: File.sha256_with_progress! ran in a streaming task or a preparation, which can't say how far it has come; use File.sha256!"
+			_ => Err(Unreadable)
+		}
+	}
+	OnHost => crash "contract: File.${name} on \"${file.name}\" outside a worker job"
+}
+
 ## What the job asked for last, once it has come.
 read_bytes! : FileInternal.JobEffects => Try(List(U8), [Unreadable])
 read_bytes! = |effects| {
@@ -931,7 +954,7 @@ expect {
 		read!: |_, _, _| 0,
 		wait_read!: || 0,
 		read_bytes!: || [],
-		digest!: |_, _, _| 0,
+		digest!: |_, _, _, _, _, _| 0,
 		size!: |_| 0,
 		mint!: || Box.box(0),
 		open!: |_, _, _| 0,

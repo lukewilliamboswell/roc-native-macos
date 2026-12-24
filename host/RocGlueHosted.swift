@@ -86,10 +86,10 @@ package protocol RocHostedFunctions {
     /// moves to Roc.
     static func hostedAsset(_ arg0: RocList) -> UInt8
 
-    /// `Hosted.digest! : U64, U64, U64 => U8` (`roc_task_digest`). A list argument is the
+    /// `Hosted.digest! : U64, U64, U64, U64, U64, U8 => U8` (`roc_task_digest`). A list argument is the
     /// host's to release (`releaseBytes`); a list or box it returns
     /// moves to Roc.
-    static func hostedDigest(_ arg0: UInt64, _ arg1: UInt64, _ arg2: UInt64) -> UInt8
+    static func hostedDigest(_ arg0: UInt64, _ arg1: UInt64, _ arg2: UInt64, _ arg3: UInt64, _ arg4: UInt64, _ arg5: UInt8) -> UInt8
 
     /// `Hosted.finish! : U64 => U8` (`roc_task_finish`). A list argument is the
     /// host's to release (`releaseBytes`); a list or box it returns
@@ -250,9 +250,9 @@ public func roc_task_asset_export(_ arg0: RocList) -> UInt8 {
 }
 
 @_cdecl("roc_task_digest")
-public func roc_task_digest_export(_ arg0: UInt64, _ arg1: UInt64, _ arg2: UInt64) -> UInt8 {
+public func roc_task_digest_export(_ arg0: UInt64, _ arg1: UInt64, _ arg2: UInt64, _ arg3: UInt64, _ arg4: UInt64, _ arg5: UInt8) -> UInt8 {
     guard let hosted = workerRuntimeHooks?.hosted else { fatal("`roc_task_digest` needs Grants.workers in the app's grants") }
-    return hosted.hostedDigest(arg0, arg1, arg2)
+    return hosted.hostedDigest(arg0, arg1, arg2, arg3, arg4, arg5)
 }
 
 @_cdecl("roc_task_finish")

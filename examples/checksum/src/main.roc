@@ -6,6 +6,7 @@ app [grants, main] {
 	pf: platform "../../../platform/main.roc",
 }
 
+import logic.Bytes
 import logic.Digest
 import logic.Results
 import logic.Signature
@@ -131,6 +132,7 @@ store = Engine.store(
 		input: Engine.cell(Typed("")),
 		judged: Engine.cell(0.U64),
 		checking: Engine.cell(nothing_to_check),
+		read: Engine.cell(Bytes.nothing),
 		folder: Engine.cell(NoFolder),
 		refused: Engine.cell(0.U64),
 		picking: Engine.outbox_cell({}),
@@ -168,6 +170,7 @@ cells : {
 	judged : Engine.Cell(_, U64),
 
 	checking : Engine.Cell(_, Checking),
+	read : Engine.Cell(_, Bytes.So),
 	folder : Engine.Cell(_, [NoFolder, In(Files.Folder)]),
 	refused : Engine.Cell(_, U64),
 	picking : Engine.OutboxCell(_, {}),
@@ -305,10 +308,7 @@ view = || {
 				{ align: Center, spacing: 10 },
 				[
 					Ui.text(totals.map2(is_checking, Verdict.summary), { weight: Semibold, design: MonospacedDigits }),
-					Ui.progress_spinner(
-						is_checking.map(|is_on| if (is_on) Indeterminate else Idle),
-						{ label: "Computing digests", size: Small },
-					),
+					how_far(is_checking),
 					# VoiceOver reads this when it changes.
 					Ui.status_text(
 						cells.signatures.signal().map(|{ waiting, found }| if (waiting > 0) "Checking signatures…" else Signature.summary(found.map(|one| one.answer))),
@@ -373,6 +373,44 @@ view = || {
 	)
 }
 
+# tag::digest-bar[]
+## One bar for all that is being checked. A short check ends with its first report, so it
+## has only the spinner.
+how_far : Signal(Engine.StoreRoot(_), Bool) -> Elem(Engine.StoreRoot(_))
+how_far = |is_checking| {
+	sizes = cells.checking.signal().map(
+		|{ waiting, jobs, .. }| {
+			waiting: waiting.fold(Known(0), |sum, source| Bytes.plus(sum, size_of(source))),
+			jobs: jobs.map(
+				|job| match job {
+					Taken({ source, .. }) => size_of(source)
+					Free => Known(0)
+				},
+			),
+		},
+	)
+	read = cells.read.signal().map2(sizes, Bytes.all)
+	Engine.when(
+		read.map(Bytes.is_under_way),
+		|| Ui.hstack(
+			{ align: Center, spacing: 8 },
+			[
+				Ui.progress_bar(read.map(Bytes.bar), { label: "Computing digests", width: Fixed(120) }),
+				Ui.text(read.map(|now| Bytes.text(now, size)), { style: Caption1, color: SecondaryLabel, design: MonospacedDigits }),
+			],
+		),
+		|| Ui.progress_spinner(is_checking.map(|is_on| if (is_on) Indeterminate else Idle), { label: "Computing digests", size: Small }),
+	)
+}
+
+# end::digest-bar[]
+
+size_of : Checks.Source -> Bytes.Size
+size_of = |source| match source {
+	Dropped(files) => Known(files.fold(0, |sum, file| sum + file.size()))
+	Chosen(_) => Unknown
+}
+
 ## A job runs, or the page has yet to see what the last one did.
 is_checking_now : () -> Signal(Engine.StoreRoot(_), Bool)
 is_checking_now = || cells.checking.signal().map2(cells.sight.signal(), |{ jobs, .. }, { wanted, answered, .. }| jobs.any(|job| job != Free) or wanted.change != answered.change)
@@ -386,7 +424,8 @@ check_place = |place| Engine.watch_latest(
 		Taken({ source, .. }) => [Checks.check.ask({ run, source })]
 		Free => []
 	},
-	Engine.react_by(cells.input.signal(), checked).with_progress({ every_ms: 100 }, Engine.react_progress(|_, _| [has_changed])),
+	Engine.react_by({ input: cells.input.signal(), checking: cells.checking.signal() }.Signal, |given, asked, answer| checked(given, place, asked, answer))
+		.with_progress({ every_ms: 100 }, Engine.react_progress(|_, { done, total, .. }| [cells.read.update(|read| Bytes.heard(read, place, { done, total })), has_changed])),
 )
 
 # end::check-place[]
@@ -721,6 +760,7 @@ new_round = |{ expected, folder, refused }| [
 	cells.page.set(nothing_in_sight),
 	want(|wanted| { ..first_look, round: wanted.round + 1, only_problems: wanted.only_problems, change: wanted.change + 1 }),
 	cells.checking.update(|{ next, .. }| { ..nothing_to_check, next }),
+	cells.read.set(Bytes.nothing),
 	cells.folder.set(folder),
 	cells.previewing.set(NotPreviewing),
 	cells.refused.set(refused),
@@ -743,8 +783,16 @@ omission = |count| match count {
 }
 
 ## A job has ended. Files that it left say so, because no job is there to check them.
-checked : Input, { run : Results.Run, job : Job }, Try(List(Str), Worker.Error(Checks.Failure)) -> List(Engine.Write(_))
-checked = |input, { job, .. }, answer| [cells.checking.update(|held| start({ ..held, jobs: held.jobs.map(|other| if (other == job) Free else other) })), has_changed].concat(
+## The next bar begins when nothing is left to check.
+checked : { input : Input, checking : Checking }, U64, { run : Results.Run, job : Job }, Try(List(Str), Worker.Error(Checks.Failure)) -> List(Engine.Write(_))
+checked = |{ input, checking }, place, { job, .. }, answer| [
+	cells.checking.update(|held| start({ ..held, jobs: held.jobs.map(|other| if (other == job) Free else other) })),
+	has_changed,
+	match job {
+		Taken({ source, .. }) if !checking.waiting.is_empty() or checking.jobs.any(|other| other != Free and other != job) => cells.read.update(|read| Bytes.leave(read, place, size_of(source)))
+		_ => cells.read.set(Bytes.nothing)
+	},
+].concat(
 	match (job, answer) {
 		(Taken({ source: Chosen(folder), .. }), Ok(lists)) => take_lists(input, folder, lists)
 		(Taken({ source, .. }), Err(problem)) => [cells.message.set(check_problem(source, problem))]
