@@ -51,10 +51,10 @@
 --                   lower_to is the ceiling to write. It leaves 0.05 or
 --                   more, because three recordings cannot tell whether
 --                   the next ones count the same
---   over            a count above the limit that its step gives it for each of
---                   the size, at any of the three sizes. ceiling is that limit
---   unneeded        a limit for a count that no longer grows, or a limit for
---                   each of the size of a count that never moved
+--   over            a count above the limit that its step gives it, at any of the
+--                   three sizes. ceiling is that limit
+--   unneeded        a limit for a count that no longer grows, or a step's own limit
+--                   for a count that never moved
 --   no work         a step that did nothing at some size, so its cost says
 --                   nothing
 --   not comparable  a capture lost rows, or they are not three sizes of the
@@ -64,9 +64,10 @@
 -- The spec's limits on growth are in the largest run's spec_rules, with a
 -- place such as 'growth 2', the count as measure and its ceiling as most.
 --
--- A count that depends on how the threads happen to run says nothing by how it
--- grows. A step can give it a limit for each of the size instead, as in
--- (expect-growth linear (main-wake <= 2 :times size)). It is a rule
+-- A count that depends on how the threads happen to run, or on when AppKit draws,
+-- says nothing by how it grows. A step can give it a limit instead: the most at every
+-- size, as in (expect-growth constant (constraint-pass <= 260)), or the most for each
+-- of the size, as in (expect-growth linear (main-wake <= 2 :times size)). It is a rule
 -- 'most-for-each' in spec_rules, with the same place, and the only thing that
 -- judges the count there.
 --
@@ -257,7 +258,7 @@ report (step, line, action, declared, name, small, medium, large, growth, ceilin
     LEFT JOIN limits AS m ON m.step = g.step AND m.name = g.name
     UNION ALL
     SELECT p.step, p.line, p.action, d.word, e.name, s.small, s.medium, s.large, round(g.growth, 2), e.most,
-           CASE WHEN s.name IS NULL THEN 'unneeded' WHEN s.small > e.most * z.small OR s.medium > e.most * z.medium OR s.large > e.most * z.large THEN 'over' ELSE 'ok' END
+           CASE WHEN s.name IS NULL THEN 'unneeded' WHEN d.word = 'constant' THEN CASE WHEN max(s.small, s.medium, s.large) > e.most THEN 'over' ELSE 'ok' END WHEN s.small > e.most * z.small OR s.medium > e.most * z.medium OR s.large > e.most * z.large THEN 'over' ELSE 'ok' END
     FROM most_for_each AS e
     JOIN plan AS p ON p.step = e.step AND p.matched AND p.step NOT IN (SELECT step FROM idle)
     JOIN declarations AS d ON d.step = p.step

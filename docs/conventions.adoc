@@ -901,7 +901,7 @@ list lowers them all, and never raises one.
 
 Add a scenario to `bench/app` rather than a new app, so that all of them
 share one build. Give a scenario an app of its own only when it would change the
-counts of the others, as the 64 cells of `bench/cells` would. `bench/app/README.adoc` lists the scenarios.
+counts of the others, as the 64 cells of `bench/cells` and the table of `bench/ordered` would. `bench/app/README.adoc` lists the scenarios.
 Pure Roc code has its growth checked by a roc-star suite, in
 `tests/star/perf.roc`. Choose sizes small enough for a bench to run in every
 smoke check, because one that runs rarely finds a problem too late.

@@ -4,8 +4,7 @@
 ; proportion to them.
 (test "ordered"
   (setup
-    (local-storage "bench-scenario" "ordered")
-    (sizes "bench-size" 1000 8000 64000))
+    (sizes "ordered-size" 500 4000 32000))
   (limits
     ; TODO(free-work-stack)
     (growth 2 :allocated-bytes 1.9 :fix "UPSTREAM_COMPILER_BUGS.md#freeing-a-list-of-lists-in-an-unspecialized-build-allocates")

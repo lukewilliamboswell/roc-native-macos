@@ -16,7 +16,7 @@ SpecFile := [].{
 		given = Spec.lower_options(parsed, { out: "", failure_shot: NoFailureShot, metrics: Bool.False, recording: NoRecording }, Capture({ file: "", detail: Measurements, digest: "" }))
 		growth = parsed.steps.keep_oks(
 			|step| match step.op {
-				ExpectGrowth(Constant) => Ok("${step.number.to_str()}\tconstant")
+				ExpectGrowth(Constant(_)) => Ok("${step.number.to_str()}\tconstant")
 				ExpectGrowth(Linear(_)) => Ok("${step.number.to_str()}\tlinear")
 				_ => Err(NoGrowth)
 			},

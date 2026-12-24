@@ -1,0 +1,14 @@
+= The bench of a list in its own order
+
+What a move costs in a list of 500, 4,000 or 32,000 rows: one in sight, one out of
+sight, and one from the top to the end with a filter on, which the list then shows. Then
+one row in 32 leaves in one turn, and they come back in the next.
+
+It has an app of its own, because the ordered table and its selection are cells of the
+store. A build that is not specialized copies around every cell at each write, so in
+`bench/app` they raised the counts of every other scenario.
+
+[source,shell]
+----
+blueprint run check -- --bench bench
+----

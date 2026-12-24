@@ -17,8 +17,10 @@
     (select (list-row 5) :command)
     (expect-growth constant)
     (expect-visible (text "2 selected"))
+    ; The range is in a turn after the scroll. When AppKit draws in between, it goes over
+    ; the 70 views in sight once more.
     (select (list-row 900) :shift)
-    (expect-growth constant)
+    (expect-growth constant (constraint-pass <= 260))
     (expect-visible (text "897 selected"))
     (select (list-row 1))
     (expect-visible (text "1 selected"))

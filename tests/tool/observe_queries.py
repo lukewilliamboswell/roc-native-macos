@@ -1364,16 +1364,19 @@ def check_growth(capture, directory):
         (7, "list-reload"): "loose", (9, "arrange"): "unneeded"}, limited
     assert lower_to == {(4, "attr-apply"): (1, 0.9), (7, "list-reload"): (2.1, 1.9)}, lower_to
     assert (2, "view-create") in limited and limited[2, "view-create"][0] == "superlinear", "it grows faster than its ceiling"
-    # A count with a limit for each of the size is judged by that alone, and at
-    # every size: 5100 is 51 for each of 100, and 160 is far less for each of 1600.
+    # A count with a limit of its own is judged by that alone, and at every size. In a
+    # constant step the limit is the same at each: 12 is the most of
+    # growth 5. In a linear one 5100 is 51 for each of 100, and 160 is far less for each
+    # of 1600.
     # A count can be 0 at the smaller sizes, or never move.
     late = judge(100, 400, 1600, (), [("growth 2", "arrange", 1), ("growth 6", "refresh", 3), ("growth 2", "refresh", 1)])
     assert (late[2, "arrange"], late[6, "refresh"], late[2, "refresh"]) == (("ok", 2.82), ("over", 4.64), ("unneeded", None)), late
-    given = [("growth 2", "view-create", 51), ("growth 5", "attr-apply", 1), ("growth 7", "layout-pass", 1), ("growth 7", "attr-apply", 2)]
+    given = [("growth 2", "view-create", 51), ("growth 5", "attr-apply", 12), ("growth 7", "layout-pass", 1), ("growth 7", "attr-apply", 2)]
     bounded = judge(100, 400, 1600, (), given)
     assert {key: verdict for key, (verdict, _) in bounded.items() if found[key][0] != verdict} == {
         (2, "view-create"): "ok", (5, "attr-apply"): "ok", (7, "attr-apply"): "over"}, bounded
     assert judge(100, 400, 1600, (), [("growth 2", "view-create", 50)])[2, "view-create"] == ("over", 2)
+    assert judge(100, 400, 1600, (), [("growth 5", "attr-apply", 11)])[5, "attr-apply"] == ("over", 0.29)
     # A step that did nothing at one size says nothing about its cost.
     with closing(sqlite3.connect(paths[100])) as db:
         db.execute("DELETE FROM spec_step_work WHERE step_id=3")

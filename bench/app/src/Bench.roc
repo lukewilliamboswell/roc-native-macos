@@ -9,7 +9,7 @@ import pf.Ui
 ## (setup (local-storage "bench-scenario" "list") (sizes "bench-size" 1000 8000 64000))
 ## ```
 Bench := [].{
-	Scenario : [Rows, TableRows, Ordered, Heights([InSight, Whole]), Paged([Sorted, Shuffled, Scattered]), Outline, Tiles, Breadth, Branches, Depth, Readers, Resize, LongText, MixedText, WrappedText, Tags, Combo, Choices, Handles, FormFields, Grid, Views, Windows, Sheet, Popover, Sidebar, Images, Surface, Churn, Jobs, Behind, Clocks, Answers, Payloads, Posts, Kept, Streams([OneLong, ManyShort]), Reports([OneBusy, ManyCalm]), Memory([Limited, Free]), Timers, Inserts, Menus, LocalMenus, Shortcuts, Keymaps, Files, StoreFile, StoreMany, ReadFile, Database(Grows), DatabaseBook, Tcp(TcpWay), ProgramLines, Wasteful]
+	Scenario : [Rows, TableRows, Heights([InSight, Whole]), Paged([Sorted, Shuffled, Scattered]), Outline, Tiles, Breadth, Branches, Depth, Readers, Resize, LongText, MixedText, WrappedText, Tags, Combo, Choices, Handles, FormFields, Grid, Views, Windows, Sheet, Popover, Sidebar, Images, Surface, Churn, Jobs, Behind, Clocks, Answers, Payloads, Posts, Kept, Streams([OneLong, ManyShort]), Reports([OneBusy, ManyCalm]), Memory([Limited, Free]), Timers, Inserts, Menus, LocalMenus, Shortcuts, Keymaps, Files, StoreFile, StoreMany, ReadFile, Database(Grows), DatabaseBook, Tcp(TcpWay), ProgramLines, Wasteful]
 
 	## What a database scenario has more of.
 	Grows : [InTable, InAnswer, InResult, InRow, InCell, InSession, InJob, InStream, InWrite, InTurns]
@@ -32,7 +32,6 @@ Bench := [].{
 	names = [
 		("list", Rows),
 		("table", TableRows),
-		("ordered", Ordered),
 		("heights", Heights(InSight)),
 		("heights-whole", Heights(Whole)),
 		("paged", Paged(Sorted)),
@@ -120,33 +119,17 @@ Bench := [].{
 	}
 
 	## One row an item, keyed from zero, with a count of its changes. Readers, text,
-	## tags, an ordered list, jobs, jobs behind long ones, answers, posts, a kept input, streams, reports, a job's memory, handles, files, stored files, databases and connections are sized directly and need no rows, inserts
+	## tags, jobs, jobs behind long ones, answers, posts, a kept input, streams, reports, a job's memory, handles, files, stored files, databases and connections are sized directly and need no rows, inserts
 	## starts empty, and a paged list makes only the rows it is asked for.
 	items : Config -> Engine.Table(U64, U64)
 	items = |{ scenario, size }| {
 		count = match scenario {
 			WrappedText | Views | Shortcuts | Keymaps => 1
-			Ordered | Readers | LongText | MixedText | Tags | Jobs | Behind | Clocks | Answers | Payloads | Posts | Kept | Streams(_) | Reports(_) | Memory(_) | Handles | Files | StoreFile | StoreMany | ReadFile | Inserts | Paged(_) | Database(_) | DatabaseBook | Tcp(_) | ProgramLines => 0
+			Readers | LongText | MixedText | Tags | Jobs | Behind | Clocks | Answers | Payloads | Posts | Kept | Streams(_) | Reports(_) | Memory(_) | Handles | Files | StoreFile | StoreMany | ReadFile | Inserts | Paged(_) | Database(_) | DatabaseBook | Tcp(_) | ProgramLines => 0
 			_ => size
 		}
 		Engine.Table.from_list((0.U64).until(count).fold(List.with_capacity(count), |rows, key| rows.append({ key, row: 0 }))) ?? Engine.Table.empty({})
 	}
-
-	## The rows of the ordered list, which have a table of their own.
-	steps : Config -> Engine.OrderedTable(U64, U64)
-	steps = |{ scenario, size }| if scenario == Ordered {
-		Engine.OrderedTable.from_list((0.U64).until(size).fold(List.with_capacity(size), |rows, key| rows.append({ key, row: 0 }))) ?? Engine.OrderedTable.empty({})
-	} else {
-		Engine.OrderedTable.empty({})
-	}
-
-	## Remove one row in 32, as "Clear Completed" does.
-	many_gone : U64 -> List([Put(U64, U64, [First, Last, Before(U64), After(U64)]), Move(U64, [First, Last, Before(U64), After(U64)]), Remove(U64)])
-	many_gone = |size| (0.U64).until(size // 32).fold(List.with_capacity(size // 32), |writes, at| writes.append(Remove(32 * at + 1)))
-
-	## Put those rows back where they were, as its Undo does.
-	many_back : U64 -> List([Put(U64, U64, [First, Last, Before(U64), After(U64)]), Move(U64, [First, Last, Before(U64), After(U64)]), Remove(U64)])
-	many_back = |size| (0.U64).until(size // 32).fold(List.with_capacity(size // 32), |writes, at| writes.append(Put(32 * at + 1, 0, After(32 * at))))
 
 	change_one : Engine.Table(U64, U64) -> Engine.Table(U64, U64)
 	change_one = |table| table.update(0, |value| value + 1)

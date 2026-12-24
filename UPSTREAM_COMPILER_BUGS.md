@@ -669,6 +669,7 @@ the program above.
 - Name: `open-top-level`
 - Seen with: 0.1.0
 - Marked in: `bench/app/src/main.roc`, `bench/cells/src/main.roc`,
+  `bench/ordered/src/main.roc`,
   `bench/waits/src/main.roc`, `docs/develop.adoc`, `docs/first-app.adoc`,
   `examples/checksum/src/main.roc`, `examples/contacts/src/main.roc`,
   `examples/mandelbrot/src/main.roc`, `examples/releases/src/main.roc`,
@@ -740,7 +741,7 @@ examples say why. Remove that too.
 
 - Name: `generic-record-write`
 - Seen with: 0.1.0
-- Marked in: `bench/app/tests/specs/ordered.scm`,
+- Marked in: `bench/ordered/tests/specs/ordered.scm`,
   `bench/cells/tests/specs/cells.scm`, `docs/develop.adoc`, `platform/Sqlite.roc`
 - Upstream: none found.
 
@@ -822,7 +823,9 @@ called with the two functions above and the table in the place of the list:
 | `open` | 137,904 | 1,037,408 |
 | `open`, with `--specialize=yes` | 88 | 88 |
 
-"Move to the end" in the `ordered` scenario grows by the same 16 bytes a row.
+"Move to the end" in `bench/ordered` grows by the same 16 bytes a row. A turn that removes or puts
+back rows copies the rows once too, however many it writes: at 64,000 rows, 4.8 MB for 32 removed
+rows and 7.5 MB for 2,000.
 
 The app and the engine are the same in both rows of the first table, and with the nightly nothing
 in a write follows the number of rows. So the growth comes from the compiler.
@@ -2132,7 +2135,7 @@ release that runs the program above.
 - Name: `free-work-stack`
 - Seen with: 0.1.0
 - Marked in: `bench/app/tests/specs/select-all.scm`,
-  `bench/app/tests/specs/ordered.scm`
+  `bench/ordered/tests/specs/ordered.scm`
 - Upstream: [roc#13827](https://github.com/roc-lang/roc/pull/13827), merged on
   2026-12-10, after 0.1.0.
 

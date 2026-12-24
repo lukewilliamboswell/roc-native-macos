@@ -968,18 +968,21 @@ should cost, even when it costs more today.
 
 Some counts depend on how the threads happen to run. Updates that come close
 together share a wake of the main thread, for example, so `main-wake` differs
-between two runs of the same spec, and how it grows says little. Give such a
-count the most that the design allows for each of the size:
+between two runs of the same spec, and how it grows says little. So does
+`constraint-pass` when a step makes two turns, because AppKit sometimes draws the window in between.
+Give such a count the most that the design allows, at every size in a `constant` step, and for
+each of the size in a `linear` one:
 
 [source,scheme]
 ----
+(expect-growth constant (constraint-pass <= 260))
 (expect-growth linear (main-wake <= 2 :times size))
 ----
 
 The count then fails when it is above that at any of the three sizes, and its
-growth isn't judged. The other counts of the step are still judged as `linear`.
-Only `main-wake`, `tcp-receive` and `line-copy-bytes` take such a limit, because
-every other count depends on the work alone. How often a job asks for bytes, and how
+growth isn't judged. The other counts of the step are still judged as it declares.
+Only `main-wake`, `tcp-receive` and `line-copy-bytes` take such a limit, and `constraint-pass` in a
+`constant` step, because every other count depends on the work alone. How often a job asks for bytes, and how
 often a line read moves them, depends on how many have come by then. These counts
 can't have a limit on their growth in the same step.
 Take the number from what can cause the work, and not from what a run counted.

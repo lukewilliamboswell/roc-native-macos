@@ -418,7 +418,7 @@ Spec := [].{
 	## What the cost of an action may depend on: nothing, or the size the
 	## spec runs at. `observatory/queries/growth.sql` judges it. A count in the
 	## list may be up to `times` the size at each size, however it grows.
-	Growth : [Constant, Linear(List({ counter : WorkCounter, times : U64 }))]
+	Growth : [Constant(List({ counter : WorkCounter, most : U64 })), Linear(List({ counter : WorkCounter, most : U64 }))]
 
 	## Paths to give, all of them that many times over. EachSize is the size
 	## of the run, which at_size puts in its place.
@@ -566,7 +566,7 @@ Spec := [].{
 				}
 				for_each = most_for_each($steps)
 				match $limits.find_first(|limit| for_each.any(|{ place, counter, .. }| place == limit.place and work_counter_name(counter) == limit.measure)) {
-					Ok(limit) => return Err({ pos: limit.pos, message: "${limit.measure} has a limit for each of the size in ${limit.place}, so its growth is not judged there and takes no limit" })
+					Ok(limit) => return Err({ pos: limit.pos, message: "${limit.measure} has a limit of its own in ${limit.place}, so its growth is not judged there and takes no limit" })
 					_ => {}
 				}
 				match $steps.find_first(gives_each_size) {
@@ -723,7 +723,7 @@ Spec := [].{
 			Capture({ digest, .. }) =>
 				(if (digest.is_empty()) [] else ["0\tspec-digest\t${digest}"])
 					.concat(limits.map(|limit| "0\tlimit\t${limit.place}\t${limit.measure}\t${limit.most.to_str()}\t${escape(limit.fix)}"))
-					.concat(most_for_each(steps).map(|{ place, counter, times }| "0\tmost-for-each\t${place}\t${work_counter_name(counter)}\t${times.to_str()}"))
+					.concat(most_for_each(steps).map(|{ place, counter, most }| "0\tmost-for-each\t${place}\t${work_counter_name(counter)}\t${most.to_str()}"))
 					.concat(jobs.map(|{ outcome, count }| "0\texpect-jobs\t${outcome}\t${count.to_str()}"))
 		}
 		var $lines = head.concat(source).concat(accepted)
@@ -1428,9 +1428,9 @@ is_work_expectation = |op|
 	}
 
 ## `varies` says what a count depends on: the work alone, or also how the threads
-## happen to run. Only a count of the second kind may take a limit for each of the
-## size in place of its growth.
-known_counters : List({ name : Str, counter : Spec.WorkCounter, varies : [ByWork, ByThreads] })
+## happen to run, or when AppKit draws. Only the last two may take a limit in place of
+## their growth, and the last only one that is the same at every size.
+known_counters : List({ name : Str, counter : Spec.WorkCounter, varies : [ByWork, ByThreads, ByDrawing] })
 known_counters = [
 	{ name: "roc-turn", counter: RocTurn, varies: ByWork },
 	{ name: "command-bytes", counter: CommandBytes, varies: ByWork },
@@ -1440,7 +1440,7 @@ known_counters = [
 	{ name: "refresh", counter: Refresh, varies: ByWork },
 	{ name: "arrange", counter: Arrange, varies: ByWork },
 	{ name: "layout-pass", counter: LayoutPass, varies: ByWork },
-	{ name: "constraint-pass", counter: ConstraintPass, varies: ByWork },
+	{ name: "constraint-pass", counter: ConstraintPass, varies: ByDrawing },
 	{ name: "size-request", counter: SizeRequest, varies: ByWork },
 	{ name: "fitting-size", counter: FittingSize, varies: ByWork },
 	{ name: "view-measure", counter: ViewMeasure, varies: ByWork },
@@ -1516,30 +1516,34 @@ work_rule = |clause, pos| {
 	Ok({ counter, bound, limit })
 }
 
-## The counts of an `(expect-growth linear …)` that have a limit of their own.
-most_of_size : List(Spec.Sx) -> Try(List({ counter : Spec.WorkCounter, times : U64 }), Spec.Problem)
-most_of_size = |clauses| {
+## The counts of an `(expect-growth …)` that have a limit of their own: at every size in
+## a constant step, and for each of the size in a linear one.
+own_limits : List(Spec.Sx), [EverySize, EachOfSize] -> Try(List({ counter : Spec.WorkCounter, most : U64 }), Spec.Problem)
+own_limits = |clauses, holds| {
 	var $found = []
 	for clause in clauses {
-		(name, times) = match clause {
-			List([sx, Sym("<=", _), Int(n, _), Sym(":times", _), Sym("size", _)], _) if n >= 1 => (sx, n.to_u64_wrap())
-			_ => return Err({ pos: pos_of(clause), message: "a count with a limit of its own is written (COUNTER <= N :times size), with N from 1" })
+		(name, most) = match (holds, clause) {
+			(EachOfSize, List([sx, Sym("<=", _), Int(n, _), Sym(":times", _), Sym("size", _)], _)) if n >= 1 => (sx, n.to_u64_wrap())
+			(EverySize, List([sx, Sym("<=", _), Int(n, _)], _)) if n >= 1 => (sx, n.to_u64_wrap())
+			(EachOfSize, _) => return Err({ pos: pos_of(clause), message: "a count with a limit of its own in a linear step is written (COUNTER <= N :times size), with N from 1" })
+			(EverySize, _) => return Err({ pos: pos_of(clause), message: "a count with a limit of its own in a constant step is written (COUNTER <= N), with N from 1" })
 		}
 		counter = Spec.work_counter_from_str(show(name)) ? |UnknownWorkCounter(message)| { pos: pos_of(name), message }
-		if !known_counters.any(|known| known.counter == counter and known.varies == ByThreads) {
-			by_threads = known_counters.keep_if(|known| known.varies == ByThreads).map(|known| known.name)
-			return Err({ pos: pos_of(name), message: "${show(name)} depends on the work alone, so its growth judges it; :times size is for ${Str.join_with(by_threads, ", ")}, which also depends on how the threads run" })
+		may_take = |known| known.varies == ByThreads or (known.varies == ByDrawing and holds == EverySize)
+		if !known_counters.any(|known| known.counter == counter and may_take(known)) {
+			names = known_counters.keep_if(may_take).map(|known| known.name)
+			return Err({ pos: pos_of(name), message: "${show(name)} takes no limit of its own in this step, so its growth judges it; one is for ${Str.join_with(names, ", ")}, which do not depend on the work alone" })
 		}
 		if $found.any(|known| known.counter == counter) {
 			return Err({ pos: pos_of(name), message: "${show(name)} is given twice" })
 		}
-		$found = $found.append({ counter, times })
+		$found = $found.append({ counter, most })
 	}
 	Ok($found)
 }
 
 ## Those limits, each with the growth step that it belongs to.
-most_for_each : List(Spec.Step) -> List({ place : Str, counter : Spec.WorkCounter, times : U64 })
+most_for_each : List(Spec.Step) -> List({ place : Str, counter : Spec.WorkCounter, most : U64 })
 most_for_each = |steps| {
 	var $number = 0.U64
 	var $found = []
@@ -1549,10 +1553,10 @@ most_for_each = |steps| {
 				$number = $number + 1
 				place = "growth ${$number.to_str()}"
 				given = match growth {
-					Constant => []
-					Linear(most) => most
+					Constant(limits) => limits
+					Linear(limits) => limits
 				}
-				$found = $found.concat(given.map(|{ counter, times }| { place, counter, times }))
+				$found = $found.concat(given.map(|{ counter, most }| { place, counter, most }))
 			}
 			_ => {}
 		}
@@ -2302,9 +2306,9 @@ step_form = |form, number, source_bytes| {
 			ExpectWork($rules)
 		}
 		("expect-work", _) => return usage("(expect-work (COUNTER BOUND N) …), with at least one bound")
-		("expect-growth", [Sym("constant", _)]) => ExpectGrowth(Constant)
-		("expect-growth", [Sym("linear", _), .. as clauses]) => ExpectGrowth(Linear(most_of_size(clauses)?))
-		("expect-growth", _) => return usage("(expect-growth constant) or (expect-growth linear), which takes (COUNTER <= N :times size) for a count that depends on chance")
+		("expect-growth", [Sym("constant", _), .. as clauses]) => ExpectGrowth(Constant(own_limits(clauses, EverySize)?))
+		("expect-growth", [Sym("linear", _), .. as clauses]) => ExpectGrowth(Linear(own_limits(clauses, EachOfSize)?))
+		("expect-growth", _) => return usage("(expect-growth constant) or (expect-growth linear). For a count that depends on chance the first takes (COUNTER <= N), and the second (COUNTER <= N :times size)")
 		("mark-metrics", []) => MarkMetrics
 		("mark-metrics", _) => return usage("(mark-metrics)")
 		("expect-metric-delta", [Sym(name, np), Int(n, _)]) if n >= 0 => ExpectMetricDelta(metric_name(name, np)?, n)
@@ -5820,18 +5824,19 @@ expect {
 	) == Ok("roc-spec 1\n0\ttime\t0\n0\tlocal-storage\tn\t40\n0\tspec-source\trows@40.scm\trows\n1\tclick\t1\tbutton\t+\n2\tmetrics\t1\t51\t(click (button \"+\"))\t(expect-growth constant)\n")
 }
 
-## A count that depends on chance has a limit for each of the size, which the
-## recording keeps with the growth step's number.
+## A count that depends on chance has a limit at every size, or for each of the size,
+## which the recording keeps with the growth step's number.
 expect {
 	spec = |steps| Spec.parse("(test \"x\" (setup (sizes \"n\" 2 4 8)) (steps (wait 1) ${steps}))")
-	sent = spec("(expect-growth constant) (expect-growth linear (main-wake <= 2 :times size))").map_ok(
+	sent = spec("(expect-growth constant (constraint-pass <= 300)) (expect-growth linear (main-wake <= 2 :times size))").map_ok(
 		|parsed| Spec.lower_observed(Spec.at_size(parsed, 8), { digest: "", out: "", failure_shot: NoFailureShot, metrics: Bool.False, file: "x@8.scm" }),
 	) ?? ""
 	both = |number| Spec.parse("(test \"x\" (setup (sizes \"n\" 2 4 8)) (limits (growth ${number} :main-wake 1.3 :fix \"a.md\")) (steps (wait 1) (expect-growth linear (main-wake <= 2 :times size)) (expect-growth linear)))")
-	bad = ["(main-wake <= 2)", "(main-wake = 2 :times size)", "(main-wake <= 0 :times size)", "(main-wake <= 2 :times 4)", "(unknown <= 2 :times size)", "(attr-apply <= 2 :times size)", "main-wake", "(main-wake <= 2 :times size) (main-wake <= 3 :times size)"]
-	sent.contains("0\tmost-for-each\tgrowth 2\tmain-wake\t2\n")
+	bad = ["(main-wake <= 2)", "(main-wake = 2 :times size)", "(main-wake <= 0 :times size)", "(main-wake <= 2 :times 4)", "(unknown <= 2 :times size)", "(attr-apply <= 2 :times size)", "(constraint-pass <= 2 :times size)", "main-wake", "(main-wake <= 2 :times size) (main-wake <= 3 :times size)"]
+	sent.contains("0\tmost-for-each\tgrowth 1\tconstraint-pass\t300\n")
+		and sent.contains("0\tmost-for-each\tgrowth 2\tmain-wake\t2\n")
 		and bad.all(|clause| spec("(expect-growth linear ${clause})").is_err())
-		and spec("(expect-growth constant (main-wake <= 2 :times size))").is_err()
+		and ["(main-wake <= 2 :times size)", "(main-wake <= 0)", "(main-wake = 2)", "(attr-apply <= 2)"].all(|clause| spec("(expect-growth constant ${clause})").is_err())
 		and both("1").is_err()
 		and both("2").is_ok()
 }

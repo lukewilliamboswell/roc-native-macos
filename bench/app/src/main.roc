@@ -22,7 +22,6 @@ main = Engine.program_store(
 	|boot| {
 		config = Bench.from_boot(boot)
 		filled = store.sending(senders).with_initial(cells.items.rows, Bench.items(config))
-			.with_initial(cells.steps.rows, Bench.steps(config))
 			.with_initial(cells.page.shown, config.scenario != Windows)
 		match config.scenario {
 			LongText => filled.with_initial(cells.page.text, Bench.prose(config.size))
@@ -40,7 +39,6 @@ store = Engine.store(
 	Stress,
 	{
 		items: Engine.selectable_table({ rows: Engine.Table.empty({}), selectable: |_, _| Bool.True }),
-		steps: Engine.selectable_ordered_table({ rows: Engine.OrderedTable.empty({}), selectable: |_, _| Bool.True }),
 		page: {
 			query: Engine.cell({ reverse: Bool.False, evens: Bool.False, search: "" }),
 			selected: Engine.cell(Nobody),
@@ -51,7 +49,7 @@ store = Engine.store(
 			text: Engine.cell(""),
 		}.Engine.Cells,
 		ticking: Engine.cell(Bool.False),
-		paged: { wanted: Engine.cell({ start: 0, count: 100 }), windows: Engine.cell(0.U64), chosen: Engine.cell(RowSet.none()) }.Engine.Cells,
+		paged: { wanted: Engine.cell({ start: 0, count: 100 }), windows: Engine.cell(0.U64) }.Engine.Cells,
 		tags: Engine.cell([]),
 		handles: { held: Engine.cell([]), asked: Engine.cell({ round: 0.U64, files: [] }) }.Engine.Cells,
 		files: { pile: Engine.cell(no_files), reading: Engine.cell(NoFile), whole: Engine.cell(NoFile) }.Engine.Cells,
@@ -65,7 +63,6 @@ store = Engine.store(
 # TODO(open-top-level)
 cells : {
 	items : Engine.SelectableTable(_, U64, U64),
-	steps : Engine.SelectableOrderedTable(_, U64, U64),
 	page : {
 		query : Engine.Cell(_, Bench.Query),
 		selected : Engine.Cell(_, [Nobody, Picked(U64)]),
@@ -76,7 +73,7 @@ cells : {
 		text : Engine.Cell(_, Str),
 	},
 	ticking : Engine.Cell(_, Bool),
-	paged : { wanted : Engine.Cell(_, Engine.Window), windows : Engine.Cell(_, U64), chosen : Engine.Cell(_, RowSet({})) },
+	paged : { wanted : Engine.Cell(_, Engine.Window), windows : Engine.Cell(_, U64) },
 	tags : Engine.Cell(_, List(Str)),
 	handles : { held : Engine.Cell(_, List(File)), asked : Engine.Cell(_, { round : U64, files : List(File) }) },
 	files : { pile : Engine.Cell(_, Pile), reading : Engine.Cell(_, [NoFile, ReadIt(File)]), whole : Engine.Cell(_, [NoFile, ReadIt(File)]) },
@@ -163,7 +160,6 @@ scenario : Config -> Elem(Engine.StoreRoot(_))
 scenario = |{ scenario: chosen, size }| match chosen {
 	Rows => list_rows()
 	TableRows => table_rows()
-	Ordered => ordered_rows(size)
 	Heights(InSight) => Ui.vstack({ spacing: 4, align: Fill, width: Fill }, [add_page(), heights_in_sight()])
 	Heights(Whole) => Ui.vstack({ spacing: 4, align: Fill, width: Fill }, [add_page(), heights_whole()])
 	Paged(order) => paged_rows(size, order)
@@ -503,34 +499,6 @@ heights_whole = || Ui.list(
 	rows(|key, item| Ui.row({ selected: Engine.const(Unselected), on_select: Engine.does([]) }, [Ui.text(key.map2(item.signal(), Bench.lines), { overflow: Wrap, width: Fill })])),
 )
 
-## Rows in an order of their own. A move in sight, one out of sight, and one
-## from the top to the end, which the list then shows.
-ordered_rows : U64 -> Elem(Engine.StoreRoot(_))
-ordered_rows = |size| {
-	middle = size // 2
-	Ui.vstack(
-		{ spacing: 4, align: Fill, width: Fixed(520) },
-		[
-			Ui.hstack(
-				{ spacing: 6 },
-				[
-					command("Move in sight", [cells.steps.rows.update(|steps| steps.move(6, First))]),
-					command("Move out of sight", [cells.steps.rows.update(|steps| steps.move(middle, After(middle + 10)))]),
-					command("Move to the end", [cells.steps.rows.update(|steps| steps.move(2, Last)), cells.steps.selection.show(2)]),
-					command("Remove many", [cells.steps.rows.update(|steps| steps.apply(Bench.many_gone(size)))]),
-					command("Put many back", [cells.steps.rows.update(|steps| steps.apply(Bench.many_back(size)))]),
-				],
-			),
-			Ui.ordered_list(
-				{ label: "Bench steps", opening_height: 420 },
-				SelectMany({ table: cells.steps }),
-				{ query: cells.page.query.signal(), keep: |query| Bench.plan(query).keep },
-				|key, step| Ui.table_row({}, [Ui.editable_text(item_label(key, step), { on_commit: Engine.handle(|_| []) })]),
-			),
-		],
-	)
-}
-
 ## Three columns, a sort, and a selection of many rows.
 table_rows : () -> Elem(Engine.StoreRoot(_))
 table_rows = || {
@@ -569,37 +537,40 @@ table_rows = || {
 ## Rows of a collection the page never holds. Each request makes its page
 ## from the positions asked for, as a worker would read them. A job decides the
 ## gestures that reach further.
-paged_rows : U64, [Sorted, Shuffled, Scattered] -> Elem(Engine.StoreRoot(_))
-paged_rows = |total, order| Ui.vstack(
-	{ spacing: 4, align: Fill, width: Fixed(520) },
-	[
-		Ui.paged_list(
-			{
-				label: "Bench pages",
-				opening_height: 420,
-				sort: Engine.const(Unsorted),
-			},
-			{
-				page: cells.paged.wanted.signal().map(|window| { question: {}, version: 0, total, start: window.start, rows: Bench.page(window, { total, order }) }),
-				key: U64.to_str,
-				on_window: Engine.handle(|window| [cells.paged.wanted.set(window), cells.paged.windows.update(|count| count + 1)]),
-				selection: SelectMany({ chosen: cells.paged.chosen.signal(), line: |id| Row(id), on_gesture: Engine.handle(|gesture| [cells.paged.chosen.update(|set| set.asked(gesture))]) }),
-			},
-			|entry| Ui.table_row({}, [Ui.text(entry.item().map(|id| Bench.label(id, 0)), {})]),
-		),
-		Engine.watch_latest(
-			cells.paged.chosen.signal(),
-			|chosen| if (chosen.is_waiting()) [choose_rows.ask({ chosen, total, order })] else [],
-			Engine.react(
-				|_, answer| match answer {
-					Ok(Applied(set)) | Ok(RowsChanged(set)) => [cells.paged.chosen.update(|here| here.answered(set))]
-					Err(_) => []
+paged_rows : U64, [Sorted, Shuffled, Scattered] -> Elem(_)
+paged_rows = |total, order| Engine.state(
+	RowSet.none(),
+	|chosen| Ui.vstack(
+		{ spacing: 4, align: Fill, width: Fixed(520) },
+		[
+			Ui.paged_list(
+				{
+					label: "Bench pages",
+					opening_height: 420,
+					sort: Engine.const(Unsorted),
 				},
+				{
+					page: cells.paged.wanted.signal().map(|window| { question: {}, version: 0, total, start: window.start, rows: Bench.page(window, { total, order }) }),
+					key: U64.to_str,
+					on_window: Engine.handle(|window| [cells.paged.wanted.set(window), cells.paged.windows.update(|count| count + 1)]),
+					selection: SelectMany({ chosen: chosen.signal(), line: |id| Row(id), on_gesture: chosen.set_value(|set, gesture| set.asked(gesture)) }),
+				},
+				|entry| Ui.table_row({}, [Ui.text(entry.item().map(|id| Bench.label(id, 0)), {})]),
 			),
-		),
-		Ui.text(cells.paged.chosen.signal().map(|chosen| "${chosen.count().to_str()} selected"), {}),
-		Ui.text(cells.paged.windows.signal().map(|count| "${count.to_str()} windows asked"), {}),
-	],
+			Engine.watch_latest(
+				chosen.signal(),
+				|set| if (set.is_waiting()) [choose_rows.ask({ chosen: set, total, order })] else [],
+				chosen.on_result(
+					|here, _, answer| match answer {
+						Ok(Applied(set)) | Ok(RowsChanged(set)) => here.answered(set)
+						Err(_) => here
+					},
+				),
+			),
+			Ui.text(chosen.signal().map(|set| "${set.count().to_str()} selected"), {}),
+			Ui.text(cells.paged.windows.signal().map(|count| "${count.to_str()} windows asked"), {}),
+		],
+	),
 )
 
 choose_rows : Worker.Task({ chosen : RowSet({}), total : U64, order : [Sorted, Shuffled, Scattered] }, RowSet.Applied({}), {})

@@ -700,14 +700,14 @@ recording can be judged without the spec's file. Another recording has no rows.
 |===
 | Column | Meaning
 | `rule` | `limit` for a xref:specs.adoc#limits[limit], or `most-for-each` for
-  xref:specs.adoc#growth[a count's limit for each of the size], or `jobs` for
+  xref:specs.adoc#growth[a count's own limit in a growth step], or `jobs` for
   xref:specs.adoc#expect-jobs[expected jobs], or `digest` for what the host was given of the spec
 | `place` | What a limit covers: a turn, such as `event 4`, or a growth step,
-  such as `growth 2`. A limit for each of the size has a growth step.
+  such as `growth 2`. A count's own limit has a growth step.
   Empty for the others
-| `measure` | What a limit accepts there, the count with a limit for each of the size, the outcome of the jobs, or the SHA-256
+| `measure` | What a limit accepts there, the count with a limit of its own, the outcome of the jobs, or the SHA-256
   of the spec's setup, limits and steps when it ran
-| `most` | The ceiling of a limit, the steepest growth it allows, the most for each of the size, or the number of jobs
+| `most` | The ceiling of a limit, the steepest growth it allows, a count's most at every size of a `constant` step or for each of the size of a `linear` one, or the number of jobs
 | `fix` | What will remove the limit, and empty for the others
 |===
 
