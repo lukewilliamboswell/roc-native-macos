@@ -34,7 +34,7 @@ For a document window, map the document name signal to `Title(name)`.
 Set `max_size` to limit how large the content can get, or set
 `resizing: FixedSize` to disable resizing from the edges.
 
-[specs="examples/contacts/tests/specs/windows.scm"]
+[specs="examples/contacts/tests/specs/windows.scm, examples/contacts/tests/specs/photo-paste-card.scm, tests/apps/windows/tests/specs/list-commands.scm"]
 [#open-a-window-for-each-item]
 == Open a window for each item
 
@@ -61,6 +61,19 @@ closes the window when its row leaves the tree. Deleting a contact
 also removes its editor in the same turn. The `on_activate` handler
 records which open card became the main window. Close the directory
 and any remaining editors to end the app.
+
+Everything in such a window is in a row of `Engine.each`, where `Ui.paste_files`, `Ui.paste_text`, `Ui.edit_command` and
+`Ui.shortcut` don't compile: in a list, each row would answer. Give them to the window itself, in `commands`. Each window
+answers only while it is in front. A card takes a picture that the person pastes:
+
+[source,roc]
+----
+include::../examples/contacts/src/Editor.roc[tag=contact-card-window]
+----
+
+The `commands` belong to the whole window. A pane, a sheet or a popover in it is in the row too, and can't have its own.
+A row holds at most 255 values that change and handlers, so such a window has room for a little over a hundred commands.
+With more, the app stops as it opens the window, and says that the "hole count" of a row template is over 255.
 
 The cards come from one `Engine.each`, so Merge All Windows in the Window
 menu makes them tabs of one window. The directory stays by itself. Your app

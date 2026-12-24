@@ -43,7 +43,6 @@ Editor := [].{
 		Ui.vstack(
 			{ padding: All(20), width: Fixed(440) },
 			[
-				# A photo that the person pastes. A window of `Engine.each` has no such place.
 				Ui.paste_files({ on_files: take_photo(Engine.const(Blank)), pictures: Take }),
 				form(Engine.const(Blank), State.cells.drafts.signal().map(|drafts| drafts.get(Cards.name(Blank)) ?? State.blank_form)),
 			],
@@ -121,6 +120,7 @@ Editor := [].{
 	ask_first = |names| State.cells.drafts.update(|drafts| names.fold(drafts, |asked, name| asked.update(name, |e| { ..e, asks: BeforeClose })))
 }
 
+# tag::contact-card-window[]
 ## Close removes the row from the store so the host closes its window.
 ## Activation records the front card even when AppKit switched windows. A card
 ## with changes asks first, also when it is the quit that wants it closed.
@@ -134,9 +134,13 @@ card_window = |key, draft|
 			edited: draft.map(State.is_changed),
 			close: Handle(Engine.handle_by(at_card(key, draft), |(card_key, value), _| if (State.is_changed(value)) [update_editor(card_key, |e| { ..e, asks: BeforeClose })] else close_editor(card_key))),
 			on_activate: Handle(Engine.handle_by(key, |card_key, _| [State.cells.cards.update(|cards| cards.step(Activate(card_key)))])),
+			# A picture that the person pastes while this card is in front.
+			commands: [PasteFiles({ on_files: take_photo(key), pictures: Take })],
 		},
 		Ui.vstack({ padding: All(12), width: AtLeast(420) }, [form(key, draft), changed_alert(key, draft), delete_alert(key, draft)]),
 	)
+
+# end::contact-card-window[]
 
 at_card : Signal(ctx, Cards.Key), Signal(ctx, State.Form) -> Signal(ctx, (Cards.Key, State.Form))
 at_card = |key, draft| key.map2(draft, |card_key, value| (card_key, value))

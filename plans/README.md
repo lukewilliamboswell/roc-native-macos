@@ -20,7 +20,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-58 plans: 15 small, 24 medium, 19 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+57 plans: 15 small, 23 medium, 19 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
@@ -51,7 +51,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 3. The front of the lists | 0 | 0 | 0 | 0 |
 | 4. Apps and native UI | 1 | 0 | 1 | 0 |
 | 5. Files, desktop and security | 10 | 4 | 6 | 0 |
-| 6. Workers, network and media | 22 | 4 | 10 | 8 |
+| 6. Workers, network and media | 21 | 4 | 9 | 8 |
 | 7. Visualization and Harbourline | 7 | 4 | 1 | 2 |
 | 8. Before a release | 2 | 2 | 0 | 0 |
 | 9. Special charts, if the user wants them | 16 | 1 | 6 | 9 |
@@ -109,7 +109,6 @@ First what apps of every kind use:
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
 | 303 | [End a quit only when the person has answered for every edit](workers/20-answer-for-every-edit-at-a-quit.md) | workers | M |  |
-| 305 | [Give a window made from a list its own commands, paste and shortcuts](desktop/16-commands-of-a-window-from-a-list.md) | desktop | M |  |
 | 201 | [Give an app a stable identifier of the Mac](workers/07-machine-identifier.md) | workers | S |  |
 | 175 | [Replace Bool and Some/None in Audio and Ui.Shader with named tags](media/01-audio-shader-named-tags.md) | media | M | 2 |
 | 174 | [Give a shader's frame the pointer, the appearance and the backing scale](media/10-shader-frame-pointer-appearance.md) | media | S |  |

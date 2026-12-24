@@ -1,0 +1,21 @@
+; A pasted picture goes on the card in front, and not on another open one.
+(test "photo-paste-card"
+  (setup (worker-pool 1) (database "book" "tests/fixtures/two.db"))
+  (steps
+    (await-work)
+    (activate (within (window "Contacts") (list-row "Ada Bell")))
+    (await-work)
+    (activate-window (window "Contacts"))
+    (activate (within (window "Contacts") (list-row "Zoe Young")))
+    (await-work)
+    (copy-pictures "tests/fixtures/photo.jpg")
+    (press "cmd+v")
+    (await-work)
+    (expect-visible (within (window "Zoe Young") (image "Photo of Zoe Young")))
+    (expect-absent (within (window "Ada Bell") (image "Photo of Ada Bell")))
+    (click (within (window "Zoe Young") (button "Save")))
+    (await-work)
+    (activate-window (window "Ada Bell"))
+    (press "cmd+v")
+    (await-work)
+    (expect-visible (within (window "Ada Bell") (image "Photo of Ada Bell")))))

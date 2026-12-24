@@ -79,7 +79,8 @@ title. See xref:ui.adoc#toolbars[Toolbars] for pull-down menus and gaps.
 == Answer Undo and Delete
 
 People expect Command-Z to take back what they did, and the Delete key to remove what
-they selected. Mount `Ui.edit_command` for each command that your app answers. The examples
+they selected. Mount `Ui.edit_command` for each command that your app answers. A window that
+xref:windows.adoc#open-a-window-for-each-item[`Engine.each` makes] has them in its `commands`. The examples
 here are from To-Do. Its tasks are rows of an `OrderedTable`, and a worker job saves each
 change in a database. See xref:lists.adoc#keep-a-list[Keep a list and save it between launches].
 
