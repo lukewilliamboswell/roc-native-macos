@@ -343,6 +343,9 @@ extension Host {
     /// The app hears what the person typed in the control so far.
     func giveUp(_ control: any TypedControl) {
         guard let node = byView[ObjectIdentifier(control)] else { return }
+        let committing = committingDrafts
+        committingDrafts = true
+        defer { committingDrafts = committing }
         control.giveUp(at: node, to: self)
     }
 

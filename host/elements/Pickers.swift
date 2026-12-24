@@ -153,7 +153,7 @@ enum PickerWire {
 }
 
 @MainActor
-final class CivilPicker: NSDatePicker {
+final class CivilPicker: NSDatePicker, TypedControl {
     private(set) var showsDate = false
     private var showsSeconds: Bool { datePickerElements == .hourMinuteSecond }
 
@@ -163,7 +163,11 @@ final class CivilPicker: NSDatePicker {
     /// What the app and the waiting edits gave, before the person's next edit.
     private var given = PickerWire.date(0)
     /// Whether the person types digits into a part of the field.
-    private var isTyping = false
+    private(set) var isTyping = false
+    /// The person typed since AppKit last told of a value. It waits after a digit
+    /// for the next one.
+    private(set) var holdsTyped = false
+    private(set) var isTelling = false
 
     override var acceptsFirstResponder: Bool { isClock ? isEnabled : super.acceptsFirstResponder }
 
@@ -174,6 +178,7 @@ final class CivilPicker: NSDatePicker {
         guard isClock, isEnabled, modifiers.isEmpty, let key = Host.keyName(event),
               let delta = clockIncrement(key) else {
             note(event)
+            holdsTyped = isTyping && datePickerStyle != .clockAndCalendar
             super.keyDown(with: event)
             return
         }
@@ -184,6 +189,29 @@ final class CivilPicker: NSDatePicker {
 
     /// Arrow keys take a step, and any other key types.
     func note(_ key: NSEvent) { isTyping = Host.keyName(key)?.hasPrefix("Arrow") != true }
+
+    func giveUp(at node: Node, to host: Host) { release() }
+
+    /// AppKit tells of the number when the focus leaves, and keeps the part of the
+    /// date that is selected for when it comes back.
+    private func release() {
+        guard holdsTyped, !isTelling, let window, window.firstResponder === self else { return }
+        isTelling = true
+        defer { isTelling = false }
+        window.makeFirstResponder(nil)
+        window.makeFirstResponder(self)
+        holdsTyped = false
+    }
+
+    /// The page removes the picker. Its new value, if the person typed that.
+    /// AppKit has no use for some keys, and then the picker shows what it did.
+    func typedText(_ attrs: [String: String], _ value: String?, waits: Bool) -> String? {
+        guard holdsTyped || waits && isTyping else { return nil }
+        target = nil
+        release()
+        guard dateValue != given else { return waits ? value : nil }
+        return edit()(attrs, value) ?? (waits ? value : nil)
+    }
 
     override func mouseDown(with event: NSEvent) {
         isTyping = false
@@ -273,6 +301,7 @@ final class CivilPicker: NSDatePicker {
     /// What the person did, from the value that they saw. It is made to the
     /// value that the picker has at its turn, with nil if that changes nothing.
     func edit() -> @MainActor ([String: String], String?) -> String? {
+        holdsTyped = false
         let from = given, to = dateValue, calendar = presentedCalendar, words = self.words
         // A calendar and a clock give a new value. A field changes one part.
         guard datePickerStyle != .clockAndCalendar, !isEntered else {

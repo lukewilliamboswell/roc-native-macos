@@ -300,7 +300,10 @@ checkbox to mark an optional value and drive the picker's `enabled` signal.
 VoiceOver reads the picker label and the date or time components AppKit
 exposes. Use Tab to reach the picker. In the field styles, use Left and
 Right to move among components and Up and Down to change a component.
-Type digits to enter an exact component. On the month calendar,
+Type digits to enter an exact component. After one digit the picker waits for the
+next. A click or a shortcut ends that, and the app gets the new value first. If the app
+removes the picker instead, the window shows the new date or time in <<lost-text,a sheet>>.
+On the month calendar,
 Left and Right move by one day and Up and Down move by one week.
 On the clock face, Left and Right change the minute, Up and Down
 change the hour, and Page Up and Page Down change seconds with `Seconds` precision. See

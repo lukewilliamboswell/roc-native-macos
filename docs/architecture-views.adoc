@@ -1350,6 +1350,9 @@ A control that holds something typed which the app has not heard is a
 `TypedControl`, and `commitDrafts` has it give that up too. A token field puts
 its half-typed tokens in the queue at once and remembers them as taken. It shows
 them after their turn, because the app can refuse them.
+A date or time picker holds a digit for which AppKit waits for another one. AppKit
+sends the number when the focus leaves, so the picker lets go of the focus and takes
+it back, which keeps the selected part.
 An event that the field itself sends ends nothing. If the page removes the field
 first, `Host.keepTyped` hands what is half typed, and what waits in the queue, to
 a `LostEdit`. It leaves out the text that the running turn is about, because the app

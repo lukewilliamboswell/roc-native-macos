@@ -109,6 +109,10 @@ extension Host {
     }
 
     private func typedText(of control: Node) -> String? {
+        if let picker = control.view as? CivilPicker {
+            let value = waits(control) ? control.edits?.shown : control.attrs["value"]
+            return picker.typedText(control.attrs, value, waits: waits(control))
+        }
         guard control.name == "ui-token-field" else { return nil }
         var tokens = Host.suggestions(control.edits?.shown)
         for old in Host.suggestions(control.edits?.start) {

@@ -968,5 +968,6 @@ one module to copy from.
 
 A half-typed name in `Ui.token_field` is no longer lost. It becomes a token when the person goes on
 with something else, such as a click on Save, a shortcut or another field. If the app removes a field
-with half-typed or half-composed text, the window shows that text in a sheet. See
+with half-typed or half-composed text, the window shows that text in a sheet. The same goes for a
+single digit in a date or time picker, which waits for a second one. See
 xref:../ui.adoc#lost-text[Text in a control that the app removes].

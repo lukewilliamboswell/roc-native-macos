@@ -41,4 +41,9 @@
     (focus (date-picker "Due date"))
     (toggle (checkbox "Date enabled"))
     (expect-focused (date-picker "Bare date"))
-    (expect-disabled (date-picker "Due date") true)))
+    (expect-disabled (date-picker "Due date") true)
+    ; AppKit waits after the first digit for a second one.
+    (focus (time-picker "Seconds field"))
+    (press "1")
+    (toggle (checkbox "Date enabled"))
+    (expect-time (time-picker "Clock face") (time 1 31))))

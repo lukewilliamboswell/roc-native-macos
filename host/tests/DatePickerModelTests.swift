@@ -49,6 +49,71 @@ enum DatePickerModelTests {
                 try check(run.shown == 0 && AlertTests.events.count == 2, "Ignoring a date suppressed a later attempt to select it.")
             }
         },
+        Case("DatePickerModelTests.aClickHearsTheDigitThatAppKitHolds") {
+            // A part starts again after the click. AppKit makes the first year that
+            // it has of one digit, so the second one changes nothing.
+            for (kind, value, part, heard) in [
+                ("ui-date-picker", "2026-05-24", 0, ["2026-05-01", "2026-05-02"]),
+                ("ui-date-picker", "2026-05-24", 1, ["2026-01-24", "2026-02-24"]),
+                ("ui-date-picker", "2026-05-24", 2, ["1583-01-01"]),
+                ("ui-time-picker", "09:15:00", 1, ["09:01:00", "09:02:00"]),
+            ] {
+                try withPicker(kind, value, part: part) { host, picker, press in
+                    try press("1")
+                    try check(picker.holdsTyped && AlertTests.events.isEmpty, "AppKit told of the first digit.")
+                    try click(host)
+                    try settle(host)
+                    try check(host.primaryWindow.window.firstResponder === picker, "The click took the focus from the picker.")
+                    try press("2")
+                    try click(host)
+                    try settle(host)
+                    let seen = AlertTests.events.map { $0.node == 21 ? "click" : String(decoding: $0.payload, as: UTF8.self) }
+                    try check(seen == [heard[0], "click"] + heard.dropFirst() + ["click"], "\(kind), part \(part): the app saw \(seen).")
+                }
+            }
+        },
+        Case("DatePickerModelTests.twoDigitsAreOneNumber") {
+            try withPicker("ui-date-picker", "2026-05-24", part: 0) { host, picker, press in
+                try press("1")
+                try press("2")
+                try click(host)
+                try settle(host)
+                let seen = AlertTests.events.map { $0.node == 21 ? "click" : String(decoding: $0.payload, as: UTF8.self) }
+                try check(!picker.holdsTyped && seen == ["2026-05-12", "click"], "The app saw \(seen).")
+            }
+        },
+        Case("DatePickerModelTests.removedOrDisabledPickerKeepsItsDigit") {
+            try withPicker("ui-date-picker", "2026-05-24", part: 0) { host, _, press in
+                try press("1")
+                host.apply([0] + AlertTests.remove(20))
+                try settle(host)
+                try check(AlertTests.events.isEmpty && host.lostEdits.map(\.draft.text) == ["2026-05-01"],
+                          "The app heard \(AlertTests.events), and \(host.lostEdits.map(\.draft.text)) is kept.")
+            }
+            try withPicker("ui-date-picker", "2026-05-24", part: 0) { host, _, _ in
+                host.apply([0] + AlertTests.remove(20))
+                try check(host.lostEdits.isEmpty, "A picker in which nobody typed opened a sheet.")
+            }
+            try withPicker("ui-date-picker", "2026-05-24", part: 0) { host, _, press in
+                try press("1")
+                host.apply([0] + AlertTests.attr("enabled", "false", at: 20))
+                try settle(host)
+                try check(AlertTests.events.map { String(decoding: $0.payload, as: UTF8.self) } == ["2026-05-01"], "The app heard \(AlertTests.events).")
+            }
+        },
+        // AppKit has no use for the key, and the picker shows less than the app's value.
+        Case("DatePickerModelTests.removedPickerWithoutAChangeOpensNoSheet") {
+            for (kind, value, limit) in [("ui-time-picker", "09:15:30", ""), ("ui-date-picker", "2026-05-24", "2026-06-01")] {
+                try withPicker(kind, value, part: 0) { host, _, press in
+                    if !limit.isEmpty { host.apply([0] + AlertTests.attr("min", limit, at: 20)) }
+                    try press("x")
+                    host.apply([0] + AlertTests.remove(20))
+                    try settle(host)
+                    try check(AlertTests.events.isEmpty && host.lostEdits.isEmpty,
+                              "\(kind): \(host.lostEdits.map(\.draft.text)) is kept, although nobody changed it.")
+                }
+            }
+        },
         Case("DatePickerModelTests.seededWalk") { try seededWalk() },
         Case("DatePickerModelTests.civilConversion") { try civilConversion() },
         Case("DatePickerModelTests.nativeActionsAndSpecValidation") { try nativeActionsAndSpecValidation() },
@@ -134,6 +199,47 @@ enum DatePickerModelTests {
             ])
         }
     }
+
+    /// A picker that has the keys, with one of its parts selected, and a button.
+    private static func withPicker(_ kind: String, _ value: String, part: Int,
+                                   _ run: (Host, CivilPicker, (String) throws -> Void) throws -> Void) throws {
+        try AlertTests.withHost { host in
+            host.primaryWindow.sheetPresenter = QueuedSheets()
+            AlertTests.answer = { event in
+                guard event.node == 20 else { return [] }
+                return [0] + AlertTests.attr("value", String(decoding: event.payload, as: UTF8.self), at: 20)
+            }
+            defer { AlertTests.answer = nil }
+            var batch: [UInt8] = [0] + AlertTests.elem(kind, 20, in: 0)
+            batch += AlertTests.attr("value", value, at: 20) + listen(20)
+            batch += AlertTests.elem("ui-button", 21, in: 0) + InputOrderTests.listen("click", at: 21)
+            host.apply(batch)
+            let picker = try require(host.node(20).view as? CivilPicker, "Missing picker."), window = host.primaryWindow.window
+            window.orderFrontRegardless()
+            defer { window.orderOut(nil) }
+            try check(window.makeFirstResponder(picker), "The picker took no focus.")
+            @MainActor func press(_ text: String) throws {
+                let isArrow = text == "right"
+                let characters = isArrow ? String(UnicodeScalar(UInt16(NSRightArrowFunctionKey))!) : text
+                let flags: NSEvent.ModifierFlags = isArrow ? [.function, .numericPad] : []
+                let codes: [String: UInt16] = ["right": 124, "1": 18, "2": 19, "x": 7]
+                let code = try require(codes[text], "No key for \(text).")
+                let event = NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                    characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)
+                picker.keyDown(with: try require(event, "No key."))
+            }
+            for _ in 0..<part { try press("right") }
+            try run(host, picker, press)
+        }
+    }
+
+    private static func click(_ host: Host) throws {
+        let button = try require(host.node(21).view as? NSButton, "Missing button.")
+        try check(button.sendAction(button.action, to: button.target), "The button sent no action.")
+    }
+
+    private static func settle(_ host: Host) throws { try MainLoop.wait { host.pending.posted == 0 } }
 
     private static func withWalk(_ use: (Walk) throws -> Void) throws {
         try AlertTests.withHost { host in try use(Walk(host)) }
