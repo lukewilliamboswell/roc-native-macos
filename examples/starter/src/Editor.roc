@@ -23,21 +23,25 @@ Editor := [].{
 
 	## Attach the question to the window so it works with the editor panel hidden.
 	# tag::preset-close-alert[]
-	leave_alert : Signal(ctx, Prefs.Choices) -> Elem(ctx)
+	leave_alert : Signal(ctx, Prefs.Choices), Signal(ctx, Store.Editing) -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
-	leave_alert = |prefs| {
+	leave_alert = |prefs, now| {
 		state = Store.cells.window.leave.signal()
 		editor = Store.cells.presets.editor.signal()
-		to_save = { state, editor, mine: Store.cells.presets.mine.signal(), prefs }.Signal.map(|x| x)
 		Ui.alert(
 			editor.map(|e| "Save changes to “${e.name}”?"),
 			{
-				presentation: state.map(|s| if (s == Asking) Presented else Dismissed),
+				presentation: state.map(
+					|s| match s {
+						Asking | Replacing(_) => Presented
+						Open | Closed => Dismissed
+					},
+				),
 				style: Warning,
 				buttons: [
-					{ title: "Save", role: Normal, on_press: Engine.handle_by(to_save, |x, _| Store.save_and_close(x)) },
-					{ title: "Don't Save", role: Destructive, on_press: Engine.handle_by(state, |s, _| Store.answer_close(s, Discard)) },
-					{ title: "Cancel", role: Cancel, on_press: Engine.handle_by(state, |s, _| Store.answer_close(s, Cancel)) },
+					{ title: "Save", role: Normal, on_press: Engine.handle_by({ now, prefs }.Signal.map(|x| x), |x, _| Store.save_and_close(x.now, x.prefs)) },
+					{ title: "Don't Save", role: Destructive, on_press: Engine.handle_by(now, |x, _| Store.answer_close(x, Discard)) },
+					{ title: "Cancel", role: Cancel, on_press: Engine.handle_by(now, |x, _| Store.answer_close(x, Cancel)) },
 				],
 			},
 		)
@@ -455,6 +459,7 @@ Editor := [].{
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	param = |row| {
 		held = row.map(|r| r.param)
+		shown = held.map2(Store.cells.region.signal(), Editor.value_text)
 		Ui.vstack(
 			{ spacing: 2, align: Fill },
 			[
@@ -470,8 +475,8 @@ Editor := [].{
 				Ui.hstack(
 					{ spacing: 8 },
 					[
-						Ui.slider(held.map(Editor.thousandths), { label: held.map(|p| "${p.name} value"), range: Engine.const({ min: 0, max: 1000 }), on_input: Editor.on_param(row, Editor.slid), enabled: held.map(|p| p.follows == Fixed), width: Fill }),
-						Ui.text(held.map2(Store.cells.region.signal(), Editor.value_text), { style: Caption1, design: MonospacedDigits, width: Fixed(110) }),
+						Ui.slider(held.map(Editor.thousandths), { label: held.map(|p| "${p.name} value"), range: Engine.const({ min: 0, max: 1000 }), spoken: shown, on_input: Editor.on_param(row, Editor.slid), enabled: held.map(|p| p.follows == Fixed), width: Fill }),
+						Ui.text(shown, { style: Caption1, design: MonospacedDigits, width: Fixed(110) }),
 					],
 				),
 			],
@@ -579,9 +584,9 @@ Editor := [].{
 
 	## The site that reads the file chosen with Import…. The handle goes
 	## once the read is done.
-	importing : () -> Elem(ctx)
+	importing : Signal(ctx, Store.Editing) -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
-	importing = ||
+	importing = |now|
 		Engine.watch_latest(
 			Store.cells.presets.importing.signal(),
 			|state|
@@ -590,10 +595,10 @@ Editor := [].{
 					NotImporting => []
 				},
 			Engine.react_by(
-				{ mine: Store.cells.presets.mine.signal(), editor: Store.cells.presets.editor.signal() }.Signal.map(|x| x),
+				now,
 				|x, state, answer|
 					match state {
-						ImportReading(file) => Store.imported(x.mine, x.editor, file.name(), answer)
+						ImportReading(file) => Store.imported(x, file.name(), answer)
 						NotImporting => []
 					},
 			),

@@ -60,13 +60,14 @@ Panels := [].{
 					[
 						Ui.text(held.map(|q| "Queue · ${Store.counted(Queue.len(q), "song")} of ${Queue.most.to_str()}"), { style: Headline }),
 						Ui.spacer(),
+						Ui.file_button("Add Songs…", { on_files: Engine.handle_by(Store.queue_and_player(), |now, given| Store.received(now, given.files, given.refused)), selection: MultipleFiles, size: Small }),
 						ask,
 						alert,
 					],
 				),
 				Engine.when(
 					held.map(|q| Queue.len(q) == 0),
-					|| Ui.text("The queue is empty. Drop songs on the picture, with their lyric files.", { style: Callout, color: TertiaryLabel }),
+					|| Ui.text("The queue is empty. Choose Add Songs… or drop songs on the picture, with their lyric files.", { style: Callout, color: TertiaryLabel }),
 					|| Ui.scroll(
 						{ opening_height: 160, spacing: 2 },
 						# Queue assigns a fresh id to each track, even for repeated files.
@@ -81,13 +82,17 @@ Panels := [].{
 	}
 
 	## What a queue row shows.
-	Row : { id : U64, n : U64, title : Str, lyrics : Str, current : Bool }
+	Row : { id : U64, n : U64, title : Str, about : Str, current : Bool }
 
 	rows : Queue(Store.Track) -> List(Row)
 	rows = |q| {
 		current = Queue.current_id(q) ?? U64.highest
-		Queue.entries(q).map_with_index(|e, i| { id: e.id, n: i + 1, title: e.track.title, lyrics: Panels.lyrics_badge(e.track.lyrics), current: e.id == current })
+		Queue.entries(q).map_with_index(|e, i| { id: e.id, n: i + 1, title: e.track.title, about: Panels.about(e.track.lyrics, e.id == current), current: e.id == current })
 	}
+
+	## The state of a song's lyrics, and in words that it is the current one.
+	about : Store.LyricState, Bool -> Str
+	about = |lyrics, is_current| if (is_current) "current song · ${Panels.lyrics_badge(lyrics)}" else Panels.lyrics_badge(lyrics)
 
 	lyrics_badge : Store.LyricState -> Str
 	lyrics_badge = |state|
@@ -120,7 +125,7 @@ Panels := [].{
 					Ui.text(item.map(|r| if (r.current) "▶" else "${r.n.to_str()}."), { design: MonospacedDigits, color: SecondaryLabel, width: Fixed(24), align: Trailing }),
 					Ui.text(item.map(|r| r.title), { squeeze: Yield, overflow: TruncateTail }),
 					Ui.spacer(),
-					Ui.text(item.map(|r| r.lyrics), { style: Caption1, color: SecondaryLabel }),
+					Ui.text(item.map(|r| r.about), { style: Caption1, color: SecondaryLabel }),
 					Panels.queue_button(item.map(|r| "Play ${r.title}"), Symbol("play.fill"), Engine.handle_by(at, play)),
 					Panels.queue_button(item.map(|r| "Remove ${r.title}"), Symbol("minus.circle"), Engine.handle_by(at, remove)),
 				],
@@ -151,7 +156,7 @@ Panels := [].{
 					[
 						Ui.text(Store.cells.playback.output.signal().map(|o| if (o.name.is_empty()) "Picture sync" else "Picture sync · ${o.name}"), { style: Headline, overflow: TruncateTail, squeeze: Yield }),
 						Ui.spacer(),
-						Ui.button("Sync Test", { on_press: Engine.handle_by({ now: Store.queue_and_player(), mine: Store.cells.presets.mine.signal() }.Signal.map(|x| x), |x, _| Store.sync_test(x.now, x.mine)), size: Small }),
+						Ui.button("Sync Test", { on_press: Engine.handle_by(Store.editing_now(), |x, _| Store.replace(x, SyncTest)), size: Small }),
 					],
 				),
 				Widgets.labelled_slider("Offset", ms, Prefs.offset_range, Engine.handle_by(now, Store.offset_set), ms.map(|v| if (v > 0) "+${v.to_str()} ms" else "${v.to_str()} ms")),

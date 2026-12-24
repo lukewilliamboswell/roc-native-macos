@@ -363,13 +363,14 @@ LeaveState : {
 	held_quit : Bool,
 }
 
-LeaveEvent : [Edit, Rename, BreakJson, FixJson, Save, CloseRequest, Quit, SaveAndClose, Discard, Cancel]
+LeaveEvent : [Edit, Rename, BreakJson, FixJson, Save, Replace(Leave.Next), CloseRequest, Quit, SaveAndClose, Discard, Cancel]
 
 leave_machine : Model.Machine(LeaveState, LeaveEvent)
 leave_machine = {
 	init: { phase: Open, draft: Bool.False, saved: Bool.False, renamed: Bool.False, valid: Bool.True, held_quit: Bool.False },
 	enabled: |s| match s.phase {
-		Open => [Edit, Rename, BreakJson, FixJson, Save, CloseRequest, Quit]
+		Open => [Edit, Rename, BreakJson, FixJson, Save, CloseRequest, Quit].concat([Preset("other"), Blank, SyncTest, Import({ text: "{", problems: [] })].map(|next| Replace(next)))
+		Replacing(_) => [Quit, SaveAndClose, Discard, Cancel]
 		Asking => [SaveAndClose, Discard, Cancel]
 		Closed => []
 	},
@@ -382,6 +383,13 @@ leave_machine = {
 			|{ before, event, after }| after.phase != Closed or !leave_unsaved(before)
 				or (before.phase == Asking and (event == Discard or (event == SaveAndClose and before.valid and !leave_unsaved(after)))),
 		),
+		Model.step_always(
+			"nothing replaces unsaved work before Discard or a successful Save",
+			|{ before, event, after }| !leave_unsaved(before)
+				or [Edit, Rename, BreakJson, FixJson, Save, SaveAndClose, Discard].contains(event)
+				or after == { ..before, phase: after.phase, held_quit: after.held_quit },
+		),
+		Model.step_sometimes("a quit takes over the question about another preset", |{ before, event, after }| before.phase == Replacing(Preset("other")) and event == Quit and after.held_quit),
 		Model.step_always(
 			"a refusal keeps the draft and the window",
 			|{ before, event, after }|
@@ -418,6 +426,7 @@ leave_step = |s, event|
 		Quit if !leave_unsaved(s) => { ..s, phase: Closed }
 		Quit => follow_leave({ ..s, held_quit: Bool.True }, CloseRequest)
 		CloseRequest => follow_leave(s, CloseRequest)
+		Replace(next) => follow_leave(s, Replace(next))
 		SaveAndClose => follow_leave(s, SaveAndClose)
 		Discard => follow_leave(s, Discard)
 		Cancel => follow_leave(s, Cancel)
@@ -427,11 +436,24 @@ follow_leave : LeaveState, Leave.Action -> LeaveState
 follow_leave = |s, action|
 	match Leave.decide(s.phase, leave_unsaved(s), action) {
 		Ask => { ..s, phase: Asking }
+		AskFirst(next) => { ..s, phase: Replacing(next) }
+		Load(next) => leave_replaced(s, next)
 		Exit => { ..s, phase: Closed, held_quit: Bool.False }
 		SaveThenExit if s.valid => { ..s, phase: Closed, saved: s.draft, renamed: Bool.False, held_quit: Bool.False }
-		SaveThenExit | CancelQuit => { ..s, phase: Open, held_quit: Bool.False }
+		SaveThenLoad(next) if s.valid => leave_replaced({ ..s, saved: s.draft }, next)
+		SaveThenExit | SaveThenLoad(_) | CancelQuit => { ..s, phase: Open, held_quit: Bool.False }
 		Keep => s
 	}
+
+## A saved preset is in the editor afterwards, or a file that needs work.
+leave_replaced : LeaveState, Leave.Next -> LeaveState
+leave_replaced = |s, next| {
+	valid = match next {
+		Import(_) => Bool.False
+		_ => Bool.True
+	}
+	{ ..s, phase: Open, draft: s.saved, renamed: Bool.False, valid }
+}
 
 leave_explore = Model.explore_exact_target({
 	name: "preset-leave-explore",
@@ -449,5 +471,7 @@ leave_walk = Model.walk_target({
 		Model.walk_example(leave_machine, { name: "edit-save-quit", revision: "1", trace: [Edit, Quit, SaveAndClose] }),
 		Model.walk_example(leave_machine, { name: "invalid-save-cancel-quit", revision: "1", trace: [BreakJson, Quit, SaveAndClose, FixJson, CloseRequest] }),
 		Model.walk_example(leave_machine, { name: "cancel-then-discard", revision: "1", trace: [Rename, CloseRequest, Cancel, CloseRequest, Discard] }),
+		Model.walk_example(leave_machine, { name: "replace-then-quit", revision: "1", trace: [Edit, Replace(Preset("other")), Cancel, Replace(Preset("other")), Quit, Cancel] }),
+		Model.walk_example(leave_machine, { name: "replace-save-discard", revision: "1", trace: [Edit, Replace(SyncTest), SaveAndClose, Rename, Replace(Blank), Discard, Replace(Import({ text: "{", problems: [] })), CloseRequest] }),
 	],
 })

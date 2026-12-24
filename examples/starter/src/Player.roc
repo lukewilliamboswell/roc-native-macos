@@ -50,6 +50,7 @@ Player := [].{
 
 	page : Signal(Engine.StoreRoot(_), Bool) -> Elem(Engine.StoreRoot(_))
 	page = |unsaved| {
+		now = Store.editing_now()
 		# tag::full-screen-controls[]
 		controls : Signal(Engine.StoreRoot(_), Bool)
 		controls = Store.cells.window.presented.signal().map(Presentation.show_controls)
@@ -78,9 +79,11 @@ Player := [].{
 						},
 					),
 				),
+				# Play has the keyboard first, and not the list above it.
+				Engine.watch(Engine.const({}), |_| [Engine.command(Focus("play"))], Engine.ignore({})),
 				Words.reading(),
-				Editor.importing(),
-				Editor.leave_alert(Player.prefs_signal()),
+				Editor.importing(now),
+				Editor.leave_alert(Player.prefs_signal(), now),
 				# Use the same unsaved signal for the dot and the app-wide quit guard.
 				Engine.guard_leave(unsaved),
 				Export.site(),
@@ -88,7 +91,7 @@ Player := [].{
 				Media.output({ reading: { output: Store.cells.playback.output.signal(), offsets: Store.cells.playback.offsets.signal() }.Signal.map(|s| s), heard: Store.output_heard }),
 			]
 				.concat(Player.timing_readout(Build.frame_timing))
-				.concat(Player.shortcuts())
+				.concat(Player.shortcuts(now))
 				.concat(Player.saving())
 				.concat(
 					Media.session({
@@ -240,13 +243,22 @@ Player := [].{
 		}
 
 	## The preset list beside the picture: every preset by name, the chosen
-	## one marked, then New, Duplicate and Edit (Save As is in the editor).
+	## one selected, then New, Duplicate and Edit (Save As is in the editor).
 	presets : () -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	presets = || {
 		chosen = Store.cells.presets.chosen.signal()
 		mine = Store.cells.presets.mine.signal()
-		items = mine.map2(chosen, |saved, id| Library.all(saved).map(|p| { id: p.id, name: p.name, on: p.id == id }))
+		now = Store.editing_now()
+		# A new preset has no row yet, so none is selected.
+		selected = chosen.map2(
+			Store.cells.presets.editor.signal(),
+			|id, editor| match editor.saved {
+				Err(NewPreset) => ""
+				Ok(_) => id
+			},
+		)
+		items = mine.map2(selected, |saved, id| Library.all(saved).map(|p| { id: p.id, name: p.name, on: p.id == id }))
 		Ui.vstack(
 			{ spacing: 8, align: Fill, width: Fixed(190) },
 			[
@@ -269,30 +281,24 @@ Player := [].{
 					mine.map2(chosen, |saved, id| Library.find(saved, id).map_ok(|p| "Using ${p.name}") ?? ""),
 					{ style: Caption1, color: SecondaryLabel, overflow: TruncateTail, width: Fill },
 				),
-				Ui.box(
-					{ fill: TextBackground, border: Line({ color: Separator, width: 1 }), radius: 12, padding: All(4), width: Fill },
-					Ui.scroll(
-						{ opening_height: 190, height: Fixed(190), spacing: 2 },
-						# Keep the first preset if imported library data repeats an id.
-						Engine.each(
-							items.map(|all| Engine.Rows.distinct(all, |row| row.id)),
-							|row| {
-								item = row.item()
-								Ui.hstack(
-									{ spacing: 4, padding: Axes({ horizontal: 4, vertical: 3 }) },
-									[
-										Ui.text(item.map(|i| if (i.on) "●" else ""), { color: Accent, width: Fixed(12) }),
-										Ui.button(item.map(|i| i.name), { on_press: Engine.handle_by({ i: item, mine: Store.cells.presets.mine.signal() }.Signal.map(|x| x), |x, _| Store.chose(x.mine, x.i.id)), bezel: Borderless, squeeze: Yield }),
-									],
-								)
-							},
-						),
+				Ui.list(
+					{ label: "Presets", style: Plain, opening_height: 190, height: Fixed(190), width: Fill },
+					# Keep the first preset if imported library data repeats an id.
+					Engine.each(
+						items.map(|all| Engine.Rows.distinct(all, |row| row.id)),
+						|row| {
+							item = row.item()
+							Ui.row(
+								{ selected: item.map(|i| if (i.on) Selected else Unselected), on_select: Engine.handle_by(item.map2(now.lift_row(), |i, x| (i.id, x)), |(id, x), _| Store.replace(x, Preset(id))) },
+								[Ui.text(item.map(|i| i.name), { overflow: TruncateTail, squeeze: Yield, width: Fill })],
+							)
+						},
 					),
 				),
 				Ui.hstack(
 					{ spacing: 4 },
 					[
-						Ui.button("New", { on_press: Engine.does(Store.started_new.append(Store.cells.window.panel.set("Editor"))), size: Small }),
+						Ui.button("New", { on_press: Engine.handle_by(now, |x, _| Store.replace(x, Blank)), size: Small }),
 						Ui.button("Duplicate", { on_press: Engine.handle_by({ mine: Store.cells.presets.mine.signal(), editor: Store.cells.presets.editor.signal() }.Signal.map(|x| x), |x, _| Store.duplicated(x.mine, x.editor)), size: Small }),
 						Ui.button("Edit", { on_press: Engine.does([Store.cells.window.panel.set("Editor")]), size: Small }),
 					],
@@ -342,7 +348,7 @@ Player := [].{
 						"Play previous track",
 						Ui.button("Previous", { on_press: Engine.handle_by(Store.queue_and_player(), |now, _| Store.previous(now)), icon: Symbol("backward.fill"), title_display: Hidden, bezel: Borderless }),
 					),
-					Ui.button(player.map(|p| if (p.status == Playing) "Pause" else "Play"), { on_press: Engine.handle_by(both, |now, _| Store.play_pause(now.queue, now.player)), icon: Symbol("playpause.fill"), enabled: queue.map(|q| Queue.len(q) > 0) }),
+					Ui.button(player.map(|p| if (p.status == Playing) "Pause" else "Play"), { on_press: Engine.handle_by(both, |now, _| Store.play_pause(now.queue, now.player)), icon: Symbol("playpause.fill"), enabled: queue.map(|q| Queue.len(q) > 0), focus_name: Named("play") }),
 					Ui.tooltip(
 						"Stop playback",
 						Ui.button("Stop", { on_press: Engine.handle_by(player, |p, _| Store.stopped(p)), icon: Symbol("stop.fill"), title_display: Hidden, bezel: Borderless }),
@@ -407,11 +413,10 @@ Player := [].{
 	## Left and Right skip five seconds or move a focused slider or caret.
 	## These keys have no menu item, so the player uses shortcuts.
 	## Put a menu command's key equivalent on the menu item itself.
-	shortcuts : () -> List(Elem(Engine.StoreRoot(_)))
-	shortcuts = || {
-		sync = { now: Store.queue_and_player(), mine: Store.cells.presets.mine.signal() }.Signal.map(|x| x)
+	shortcuts : Signal(Engine.StoreRoot(_), Store.Editing) -> List(Elem(Engine.StoreRoot(_)))
+	shortcuts = |now| {
 		[
-			Ui.shortcut([Ui.command_key("t")], { on_key: Engine.handle_by(sync, Player.first_press(|x| Store.sync_test(x.now, x.mine))) }),
+			Ui.shortcut([Ui.command_key("t")], { on_key: Engine.handle_by(now, Player.first_press(|x| Store.replace(x, SyncTest))) }),
 			Ui.shortcut([Ui.plain_key(" "), Ui.plain_key("ArrowLeft"), Ui.plain_key("ArrowRight")], { on_key: Engine.handle_by(Store.queue_and_player(), Player.playback_key) }),
 		]
 	}
@@ -454,6 +459,7 @@ Player := [].{
 	senders = || [
 		Store.cells.playback.media.sent_by(Media.sender()),
 		Export.saving(),
+		Commands.adding(),
 		Store.cells.window.exit_commands.sent_by(Engine.on_post(|command| [Engine.command(command)], Engine.ignore({}))),
 	]
 

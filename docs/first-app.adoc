@@ -140,6 +140,6 @@ Small screens:: The window never grows past its screen, and what does not
 fit scrolls with the whole window (xref:ui.adoc#the-window[The window]),
 which is a last resort. Give anything tall a scroll area of its own
 (`Ui.scroll`), so the controls around it stay in sight: the starter wraps
-each panel in one (`Player.scrolled`), as its preset list is, and its
+each panel in one (`Player.scrolled`), its preset list scrolls by itself, and its
 `small-screen` spec runs it on a 760 by 560 screen with
 `(screen-size W H)`.

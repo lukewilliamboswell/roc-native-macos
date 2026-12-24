@@ -3,7 +3,7 @@
   (setup (audio-clock manual))
   (steps
     (await-work)
-    (click (button "Scope"))
+    (select (list-row "Scope"))
     (choose (segmented) "Editor")
     (fill (text-area) "{\"version\": 2}")
     (quit)

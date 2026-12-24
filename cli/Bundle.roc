@@ -41,7 +41,9 @@ import "../examples/starter/tests/fixtures/ember-tunnel.json" as starter_tests_f
 import "../examples/starter/tests/fixtures/tones-44100.wav" as starter_tests_fixtures_tones_44100_wav : List(U8)
 import "../examples/starter/tests/fixtures/verses.txt" as starter_tests_fixtures_verses_txt : Str
 import "../examples/starter/tests/specs/add-layer-menu.scm" as starter_tests_specs_add_layer_menu_scm : Str
+import "../examples/starter/tests/specs/add-songs.scm" as starter_tests_specs_add_songs_scm : Str
 import "../examples/starter/tests/specs/broken.scm" as starter_tests_specs_broken_scm : Str
+import "../examples/starter/tests/specs/choose-preset.scm" as starter_tests_specs_choose_preset_scm : Str
 import "../examples/starter/tests/specs/clear-queue.scm" as starter_tests_specs_clear_queue_scm : Str
 import "../examples/starter/tests/specs/close-clean.scm" as starter_tests_specs_close_clean_scm : Str
 import "../examples/starter/tests/specs/close-discard.scm" as starter_tests_specs_close_discard_scm : Str
@@ -149,7 +151,9 @@ Bundle := [].{
 		{ path: "tests/fixtures/tones-44100.wav", contents: Bytes(starter_tests_fixtures_tones_44100_wav) },
 		{ path: "tests/fixtures/verses.txt", contents: Text(starter_tests_fixtures_verses_txt) },
 		{ path: "tests/specs/add-layer-menu.scm", contents: Text(Scaffold.source(starter_tests_specs_add_layer_menu_scm, ";")) },
+		{ path: "tests/specs/add-songs.scm", contents: Text(Scaffold.source(starter_tests_specs_add_songs_scm, ";")) },
 		{ path: "tests/specs/broken.scm", contents: Text(Scaffold.source(starter_tests_specs_broken_scm, ";")) },
+		{ path: "tests/specs/choose-preset.scm", contents: Text(Scaffold.source(starter_tests_specs_choose_preset_scm, ";")) },
 		{ path: "tests/specs/clear-queue.scm", contents: Text(Scaffold.source(starter_tests_specs_clear_queue_scm, ";")) },
 		{ path: "tests/specs/close-clean.scm", contents: Text(Scaffold.source(starter_tests_specs_close_clean_scm, ";")) },
 		{ path: "tests/specs/close-discard.scm", contents: Text(Scaffold.source(starter_tests_specs_close_discard_scm, ";")) },

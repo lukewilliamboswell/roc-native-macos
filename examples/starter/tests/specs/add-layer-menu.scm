@@ -1,7 +1,7 @@
 ; Add two layers of the same kind. The pull-down keeps its own title.
 (test "add a layer from a menu button"
   (steps
-    (click (button "Spectrum Bars"))
+    (select (list-row "Spectrum Bars"))
     (click (button "Edit"))
     (expect-absent (disclosure "Layer 2"))
     ; Each layer has a kind, a palette and a mapping dropdown.

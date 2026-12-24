@@ -44,56 +44,14 @@
                              (spacer)
                              (text "Simple visuals" :color secondary-label :text-style caption1))
                            (text "Using Orb Garden" :color secondary-label :text-style caption1)
-                           (box :border line:1:separator :fill text-background
-                             (scroll :views 16 :height 190 :axis vertical :content-width _ :content-height _ :visible _
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Scope"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Spectrum Bars"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Echo Rings"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Liquid Drift"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Blur Corridor"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Superscope Bloom"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Flux Streaks"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Phase Scope"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Peak Meter"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Plasma Weave"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Hyperspace"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Mirror Shard"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Spectrum Fire"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Ripple Pool"))
-                               (hstack :views 2
-                                 (text "●" :color accent)
-                                 (button "Orb Garden"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Sync Test"))))
+                           (list :rows 16 :with-views 8 :selected 14 :height 190 :visible-from 0 :visible-to 7
+                             (row :views 1
+                               (text "Scope"))
+                             (row :views 1
+                               (text "Spectrum Bars"))
+                             (row :views 1
+                               (text "Echo Rings"))
+                             (more))
                            (hstack :views 3
                              (button "New")
                              (button "Duplicate")
@@ -116,9 +74,10 @@
                        (scroll :views 1 :height 289 :axis vertical :content-width _ :content-height _ :visible _
                          (vstack :views 1
                            (vstack :views 2
-                             (hstack :views 3
+                             (hstack :views 4
                                (text "Queue · 2 songs of 60" :text-style headline)
                                (spacer)
+                               (file-button "Add Songs…")
                                (button "Clear Queue"))
                              (scroll :views 2 :height 160 :axis vertical :content-width _ :content-height _ :visible _
                                (context-menu :items ("Play" "Remove from Queue")
@@ -136,7 +95,7 @@
                                    (text "▶" :color secondary-label :design monospaced-digits)
                                    (text "clicks")
                                    (spacer)
-                                   (text "lyrics as text" :color secondary-label :text-style caption1)
+                                   (text "current song · lyrics as text" :color secondary-label :text-style caption1)
                                    (tooltip "Play clicks"
                                      (button "Play clicks"))
                                    (tooltip "Remove clicks"

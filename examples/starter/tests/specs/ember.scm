@@ -17,9 +17,9 @@
     (await-work)
     (expect-visible (text "Exported ember-tunnel.json."))
     (choose "Hide Panels")
-    (click (button "Scope"))
+    (select (list-row "Scope"))
     (frame)
-    (click (button "Ember Tunnel"))
+    (select (list-row "Ember Tunnel"))
     (toggle (checkbox "Lyrics"))
     ; A mounted Ui.window keeps its native frame across a reload.
     (reload)
@@ -63,59 +63,14 @@
                              (text "Presets" :text-style headline)
                              (spacer))
                            (text "Using Ember Tunnel" :color secondary-label :text-style caption1)
-                           (box :border line:1:separator :fill text-background
-                             (scroll :views 17 :height 190 :axis vertical :content-width _ :content-height _ :visible _
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Scope"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Spectrum Bars"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Echo Rings"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Liquid Drift"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Blur Corridor"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Superscope Bloom"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Flux Streaks"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Phase Scope"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Peak Meter"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Plasma Weave"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Hyperspace"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Mirror Shard"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Spectrum Fire"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Ripple Pool"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Orb Garden"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Sync Test"))
-                               (hstack :views 2
-                                 (text "●" :color accent)
-                                 (button "Ember Tunnel"))))
+                           (list :rows 17 :with-views 8 :selected 16 :height 190 :visible-from 0 :visible-to 7
+                             (row :views 1
+                               (text "Scope"))
+                             (row :views 1
+                               (text "Spectrum Bars"))
+                             (row :views 1
+                               (text "Echo Rings"))
+                             (more))
                            (hstack :views 3
                              (button "New")
                              (button "Duplicate")
@@ -135,6 +90,6 @@
                            (slider :value 100.0)
                            (level "Signal level in decibels" :value -60 :min -60 :max 0 :style continuous)))
                        (segmented :items ("Hide Panels" "Queue" "EQ" "Editor") :selected "Hide Panels")
-                       (status-text "Press Play for the default song, or drop your own songs here with their .lrc or .txt lyrics." :color secondary-label :text-style callout)
+                       (status-text "Press Play for the default song. Choose File > Open… or drop songs here, with their .lrc or .txt lyrics." :color secondary-label :text-style callout)
                        (shortcut)
                        (shortcut)))))))

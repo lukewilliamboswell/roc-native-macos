@@ -24,11 +24,11 @@
     (expect-accessible (disclosure "Bands") :role disclosure-triangle :label "Bands" :value "0")
     (expect-absent (slider "250 Hz"))
     (expect-text (within (group-box "Equalizer") (slider "Preamp")) "0")
-    (expect-accessible (slider "Preamp") :role slider :label "Preamp" :value 0)
+    (expect-accessible (slider "Preamp") :role slider :label "Preamp" :value "0.0 dB")
     (toggle (disclosure "Bands"))
     (expect-checked (disclosure "Bands") true)
     (expect-visible (slider "250 Hz"))
-    (expect-accessible (slider "250 Hz") :role slider :label "250 Hz" :value 0)
+    (expect-accessible (slider "250 Hz") :role slider :label "250 Hz" :value "0.0 dB")
     (slide (slider "250 Hz") -120)
     (render 100)
     (expect-eq :bypass false :preamp 0 :bands "0 0 0 -12 0 0 0 0 0 0" :volume 100)
@@ -43,7 +43,7 @@
     (render 100)
     (expect-eq :volume 50)
     (expect-snapshot :present true :loudest "7 -20, 18 -20")
-    (expect-accessibility (window _ :enabled #f :focused #t
+    (expect-accessibility (window _ :enabled #f
                             (scroll-area :enabled #f
                               (static-text :value "Music")
                               (static-text :value "tones-44100")
@@ -55,38 +55,24 @@
                               (static-text :value "Simple visuals")
                               (static-text :value "Using Orb Garden")
                               (scroll-area :enabled #f
-                                (static-text :value "")
-                                (button "Scope")
-                                (static-text :value "")
-                                (button "Spectrum Bars")
-                                (static-text :value "")
-                                (button "Echo Rings")
-                                (static-text :value "")
-                                (button "Liquid Drift")
-                                (static-text :value "")
-                                (button "Blur Corridor")
-                                (static-text :value "")
-                                (button "Superscope Bloom")
-                                (static-text :value "")
-                                (button "Flux Streaks")
-                                (static-text :value "")
-                                (button "Phase Scope")
-                                (static-text :value "")
-                                (button "Peak Meter")
-                                (static-text :value "")
-                                (button "Plasma Weave")
-                                (static-text :value "")
-                                (button "Hyperspace")
-                                (static-text :value "")
-                                (button "Mirror Shard")
-                                (static-text :value "")
-                                (button "Spectrum Fire")
-                                (static-text :value "")
-                                (button "Ripple Pool")
-                                (static-text :value "●")
-                                (button "Orb Garden")
-                                (static-text :value "")
-                                (button "Sync Test")
+                                (table "Presets" :rows 16
+                                  (unknown :enabled #f
+                                    (static-text :value "Scope"))
+                                  (unknown :enabled #f
+                                    (static-text :value "Spectrum Bars"))
+                                  (unknown :enabled #f
+                                    (static-text :value "Echo Rings"))
+                                  (unknown :enabled #f
+                                    (static-text :value "Liquid Drift"))
+                                  (unknown :enabled #f
+                                    (static-text :value "Blur Corridor"))
+                                  (unknown :enabled #f
+                                    (static-text :value "Superscope Bloom"))
+                                  (unknown :enabled #f
+                                    (static-text :value "Flux Streaks"))
+                                  (unknown :enabled #f
+                                    (static-text :value "Phase Scope"))
+                                  (more))
                                 (scroll-bar :value 0
                                   (value-indicator :value 0 :enabled #f)
                                   (button :enabled #f)
@@ -100,7 +86,7 @@
                               (slider "Position" :value "0 seconds"
                                 (value-indicator :value 400 :enabled #f))
                               (button "Previous" :help "Play previous track")
-                              (button "Pause")
+                              (button "Pause" :focused #t)
                               (button "Stop" :help "Stop playback")
                               (button "Next" :help "Play next track")
                               (slider "Volume" :value 50
@@ -115,44 +101,44 @@
                                 (group "Equalizer" :enabled #f
                                   (check-box "Bypass" :value 0)
                                   (button "Flat" :enabled #f)
-                                  (slider "Preamp" :value 0
+                                  (slider "Preamp" :value "0.0 dB"
                                     (value-indicator :value 0 :enabled #f))
                                   (static-text :value "0.0 dB")
                                   (disclosure-triangle "Bands" :value 1)
                                   (static-text :value "Bands")
-                                  (slider "32 Hz" :value 0
+                                  (slider "32 Hz" :value "0.0 dB"
                                     (value-indicator :value 0 :enabled #f))
                                   (static-text :value "0.0 dB")
-                                  (slider "64 Hz" :value 0
+                                  (slider "64 Hz" :value "0.0 dB"
                                     (value-indicator :value 0 :enabled #f))
                                   (static-text :value "0.0 dB")
-                                  (slider "125 Hz" :value 0
+                                  (slider "125 Hz" :value "0.0 dB"
                                     (value-indicator :value 0 :enabled #f))
                                   (static-text :value "0.0 dB")
-                                  (slider "250 Hz" :value 0
+                                  (slider "250 Hz" :value "0.0 dB"
                                     (value-indicator :value 0 :enabled #f))
                                   (static-text :value "0.0 dB")
-                                  (slider "500 Hz" :value 0
+                                  (slider "500 Hz" :value "0.0 dB"
                                     (value-indicator :value 0 :enabled #f))
                                   (static-text :value "0.0 dB")
-                                  (slider "1 kHz" :value 0
+                                  (slider "1 kHz" :value "0.0 dB"
                                     (value-indicator :value 0 :enabled #f))
                                   (static-text :value "0.0 dB")
-                                  (slider "2 kHz" :value 0
+                                  (slider "2 kHz" :value "0.0 dB"
                                     (value-indicator :value 0 :enabled #f))
                                   (static-text :value "0.0 dB")
-                                  (slider "4 kHz" :value 0
+                                  (slider "4 kHz" :value "0.0 dB"
                                     (value-indicator :value 0 :enabled #f))
                                   (static-text :value "0.0 dB")
-                                  (slider "8 kHz" :value 0
+                                  (slider "8 kHz" :value "0.0 dB"
                                     (value-indicator :value 0 :enabled #f))
                                   (static-text :value "0.0 dB")
-                                  (slider "16 kHz" :value 0
+                                  (slider "16 kHz" :value "0.0 dB"
                                     (value-indicator :value 0 :enabled #f))
                                   (static-text :value "0.0 dB")
                                   (static-text :value "Picture sync")
                                   (button "Sync Test")
-                                  (slider "Offset" :value 0
+                                  (slider "Offset" :value "0 ms"
                                     (value-indicator :value 0 :enabled #f))
                                   (static-text :value "0 ms")
                                   (static-text :value "Equalizer"))
@@ -187,56 +173,14 @@
                              (spacer)
                              (text "Simple visuals" :color secondary-label :text-style caption1))
                            (text "Using Orb Garden" :color secondary-label :text-style caption1)
-                           (box :border line:1:separator :fill text-background
-                             (scroll :views 16 :height 190 :axis vertical :content-width _ :content-height _ :visible _
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Scope"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Spectrum Bars"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Echo Rings"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Liquid Drift"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Blur Corridor"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Superscope Bloom"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Flux Streaks"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Phase Scope"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Peak Meter"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Plasma Weave"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Hyperspace"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Mirror Shard"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Spectrum Fire"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Ripple Pool"))
-                               (hstack :views 2
-                                 (text "●" :color accent)
-                                 (button "Orb Garden"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Sync Test"))))
+                           (list :rows 16 :with-views 8 :selected 14 :height 190 :visible-from 0 :visible-to 7
+                             (row :views 1
+                               (text "Scope"))
+                             (row :views 1
+                               (text "Spectrum Bars"))
+                             (row :views 1
+                               (text "Echo Rings"))
+                             (more))
                            (hstack :views 3
                              (button "New")
                              (button "Duplicate")

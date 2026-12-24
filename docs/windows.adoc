@@ -247,7 +247,8 @@ xref:ui.adoc#alerts[Alerts] for the button rules and presentation lifecycle.
 == Ask before closing with unsaved work
 
 In Music, choose *New* and name the preset *Aurora*. Close the window
-or press Command-Q. Both requests ask whether to save the edits.
+or press Command-Q. Both requests ask whether to save the edits. Choosing
+another preset, New, the Sync Test and an import ask the same question.
 
 Compare the draft with the saved preset in a signal. Pass it to the
 window's `edited` prop to show the edited dot and to hold Quit while there are edits. Pass changes that no window
@@ -278,6 +279,8 @@ include::../examples/starter/src/Editor.roc[tag=preset-close-alert]
 * *Cancel* dismisses the alert, keeps the draft and sends
   `Engine.command(App.cancel_quit())`. The same command is safe to send
   when the user requested a window close.
+
+When something else was to replace the preset, *Save* and *Don't Save* go on to it, and the window stays.
 
 While a `Files.save_file` from the Save handler has no answer yet, the quit
 stays pending. Send `App.continue_quit()` when it answers `Saved`. If the save fails or the user cancels it, send

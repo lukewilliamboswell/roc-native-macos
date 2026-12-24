@@ -17,6 +17,9 @@ titles, checkmark and whether the queue can move.
 include::../examples/starter/src/Commands.roc[tag=music-menu]
 ----
 
+File > Open… posts to an outbox, whose sender opens the panel. The songs then go
+where dropped ones do, so nobody needs a mouse to add one.
+
 Pick `Ui.command_key("l")` for Command-L. A menu key takes precedence over
 `Ui.shortcut` when the focused control has no matching key handler. Keep
 the shortcut with the command so a user can discover it in the menu.

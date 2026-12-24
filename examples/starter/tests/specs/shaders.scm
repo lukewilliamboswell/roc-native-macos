@@ -16,11 +16,11 @@
     (frame 100)
     (expect-absent (text "Simple visuals"))
     (expect-probe (surface "Visualizer, Orb Garden") 253 166 :r 22 :g 5 :b 36 :a 100 :tolerance 3)
-    (click (button "Liquid Drift"))
+    (select (list-row "Liquid Drift"))
     (frame 100)
     (frame 100)
     (expect-probe (surface "Visualizer, Liquid Drift") 253 166 :r 2 :g 1 :b 8 :a 100 :tolerance 3)
-    (click (button "Plasma Weave"))
+    (select (list-row "Plasma Weave"))
     (frame 100)
     (expect-probe (surface "Visualizer, Plasma Weave") 253 166 :r 36 :g 40 :b 39 :a 100 :tolerance 3)
     (mark-metrics)
@@ -63,56 +63,14 @@
                              (text "Presets" :text-style headline)
                              (spacer))
                            (text "Using Plasma Weave" :color secondary-label :text-style caption1)
-                           (box :border line:1:separator :fill text-background
-                             (scroll :views 16 :height 190 :axis vertical :content-width _ :content-height _ :visible _
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Scope"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Spectrum Bars"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Echo Rings"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Liquid Drift"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Blur Corridor"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Superscope Bloom"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Flux Streaks"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Phase Scope"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Peak Meter"))
-                               (hstack :views 2
-                                 (text "●" :color accent)
-                                 (button "Plasma Weave"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Hyperspace"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Mirror Shard"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Spectrum Fire"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Ripple Pool"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Orb Garden"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Sync Test"))))
+                           (list :rows 16 :with-views 10 :selected 9 :height 190 :visible-from 2 :visible-to 9
+                             (row :views 1
+                               (text "Echo Rings"))
+                             (row :views 1
+                               (text "Liquid Drift"))
+                             (row :views 1
+                               (text "Blur Corridor"))
+                             (more))
                            (hstack :views 3
                              (button "New")
                              (button "Duplicate")
@@ -132,6 +90,6 @@
                            (slider :value 100.0)
                            (level "Signal level in decibels" :value -60 :min -60 :max 0 :style continuous)))
                        (segmented :items ("Hide Panels" "Queue" "EQ" "Editor") :selected "Hide Panels")
-                       (status-text "Press Play for the default song, or drop your own songs here with their .lrc or .txt lyrics." :color secondary-label :text-style callout)
+                       (status-text "Press Play for the default song. Choose File > Open… or drop songs here, with their .lrc or .txt lyrics." :color secondary-label :text-style callout)
                        (shortcut)
                        (shortcut)))))))

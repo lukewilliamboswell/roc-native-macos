@@ -120,7 +120,11 @@ Library := [].{
 
 	## The preset with `id`, among the built-ins and `mine`.
 	find : List(Preset.Doc), Str -> Try(Preset.Doc, [NotFound])
-	find = |mine, id| Library.all(mine).find_first(|p| p.id == id)
+	find = |mine, id|
+		match Library.builtins.find_first(|p| p.id == id) {
+			Ok(preset) => Ok(preset)
+			Err(_) => mine.find_first(|p| p.id == id)
+		}
 
 	## The preset named `name`.
 	named : List(Preset.Doc), Str -> Try(Preset.Doc, [NotFound])

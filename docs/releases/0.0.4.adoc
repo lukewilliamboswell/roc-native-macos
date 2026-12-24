@@ -676,6 +676,9 @@ Play on a song in Music's queue plays it also when nothing is playing. It only c
 
 `Focus` works also when it is sent while a window opens. Another view, such as a list, could take the keyboard instead.
 
+Music adds songs with File > Open…, and its presets are a list for the arrow keys. What replaces a preset with
+unsaved edits asks first, as a quit does.
+
 Names in `Audio` and in a surface's shaders say what they mean. `Audio.Bypass(Bool)` is `Process([Equalized, Bypassed])`,
 and `bypass` in the `eq` of a status is `processing`. A shader's `warp` and `composite` are `Stage(source)` or `NoStage` in
 place of `Some(source)` and `None`, and a stage or `params` that you don't have can be left out.

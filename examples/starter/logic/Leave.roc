@@ -1,10 +1,17 @@
 import Preset
 
-## Decisions shared by the native close handler and the editor's alert.
+## Decisions shared by the native close handler, all that replaces the preset
+## in the editor, and the editor's alert.
 Leave := [].{
-	State : [Open, Asking, Closed]
-	Action : [CloseRequest, SaveAndClose, Discard, Cancel]
-	Decision : [Keep, Ask, Exit, SaveThenExit, CancelQuit]
+
+	## What takes the place of the preset in the editor: another preset by its
+	## id, a new one, the Sync Test, or an imported file that needs work.
+	Next : [Preset(Str), Blank, SyncTest, Import({ text : Str, problems : List(Preset.FieldError) })]
+
+	## `Replacing` asks before an edited preset is replaced.
+	State : [Open, Asking, Replacing(Next), Closed]
+	Action : [CloseRequest, Replace(Next), SaveAndClose, Discard, Cancel]
+	Decision : [Keep, Ask, AskFirst(Next), Load(Next), Exit, SaveThenExit, SaveThenLoad(Next), CancelQuit]
 
 	initial : State
 	initial = Open
@@ -17,11 +24,18 @@ Leave := [].{
 			Ok(saved) => name != saved.name or Preset.changed(draft, saved)
 		}
 
-	## A window close and a guarded quit ask the same question.
+	## A window close, a guarded quit and what replaces the preset ask the same
+	## question.
 	decide : State, Bool, Action -> Decision
 	decide = |state, edited, action|
 		match (state, action) {
 			(Open, CloseRequest) => if (edited) Ask else Exit
+			(Open, Replace(next)) => if (edited) AskFirst(next) else Load(next)
+			# A quit takes over the question that is on the screen.
+			(Replacing(_), CloseRequest) => Ask
+			(Replacing(next), SaveAndClose) => SaveThenLoad(next)
+			(Replacing(next), Discard) => Load(next)
+			(Replacing(_), Cancel) => CancelQuit
 			(Asking, SaveAndClose) => SaveThenExit
 			(Asking, Discard) => Exit
 			(Asking, Cancel) => CancelQuit

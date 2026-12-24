@@ -13,7 +13,7 @@
     (expect-accessible (slider "Volume") :role slider :label "Volume")
     (expect-audio-status :state "Stopped" :position 0 :track 1 :ended 0)
     (frame)
-    (expect-accessibility (window _ :enabled #f :focused #t
+    (expect-accessibility (window _ :enabled #f
                             (scroll-area :enabled #f
                               (static-text :value "Music")
                               (static-text :value "Polymorphic Defunctionalization Through Lambda Set Specialization")
@@ -25,38 +25,24 @@
                               (static-text :value "Simple visuals")
                               (static-text :value "Using Orb Garden")
                               (scroll-area :enabled #f
-                                (static-text :value "")
-                                (button "Scope")
-                                (static-text :value "")
-                                (button "Spectrum Bars")
-                                (static-text :value "")
-                                (button "Echo Rings")
-                                (static-text :value "")
-                                (button "Liquid Drift")
-                                (static-text :value "")
-                                (button "Blur Corridor")
-                                (static-text :value "")
-                                (button "Superscope Bloom")
-                                (static-text :value "")
-                                (button "Flux Streaks")
-                                (static-text :value "")
-                                (button "Phase Scope")
-                                (static-text :value "")
-                                (button "Peak Meter")
-                                (static-text :value "")
-                                (button "Plasma Weave")
-                                (static-text :value "")
-                                (button "Hyperspace")
-                                (static-text :value "")
-                                (button "Mirror Shard")
-                                (static-text :value "")
-                                (button "Spectrum Fire")
-                                (static-text :value "")
-                                (button "Ripple Pool")
-                                (static-text :value "●")
-                                (button "Orb Garden")
-                                (static-text :value "")
-                                (button "Sync Test")
+                                (table "Presets" :rows 16
+                                  (unknown :enabled #f
+                                    (static-text :value "Scope"))
+                                  (unknown :enabled #f
+                                    (static-text :value "Spectrum Bars"))
+                                  (unknown :enabled #f
+                                    (static-text :value "Echo Rings"))
+                                  (unknown :enabled #f
+                                    (static-text :value "Liquid Drift"))
+                                  (unknown :enabled #f
+                                    (static-text :value "Blur Corridor"))
+                                  (unknown :enabled #f
+                                    (static-text :value "Superscope Bloom"))
+                                  (unknown :enabled #f
+                                    (static-text :value "Flux Streaks"))
+                                  (unknown :enabled #f
+                                    (static-text :value "Phase Scope"))
+                                  (more))
                                 (scroll-bar :value 0
                                   (value-indicator :value 0 :enabled #f)
                                   (button :enabled #f)
@@ -70,7 +56,7 @@
                               (slider "Position" :value "0 seconds"
                                 (value-indicator :value 0 :enabled #f))
                               (button "Previous" :help "Play previous track")
-                              (button "Play")
+                              (button "Play" :focused #t)
                               (button "Stop" :help "Stop playback")
                               (button "Next" :help "Play next track")
                               (slider "Volume" :value 100
@@ -81,7 +67,7 @@
                                 (radio-button "Queue" :value 0)
                                 (radio-button "EQ" :value 0)
                                 (radio-button "Editor" :value 0))
-                              (static-text :value "Press Play for the default song, or drop your own songs here with their .lrc or .txt lyrics."))))
+                              (static-text :value "Press Play for the default song. Choose File > Open… or drop songs here, with their .lrc or .txt lyrics."))))
     (expect-dump (window :width 760 :height 539 :title _
                    (vstack :views 1
                      (vstack :views 7
@@ -130,56 +116,14 @@
                              (spacer)
                              (text "Simple visuals" :color secondary-label :text-style caption1))
                            (text "Using Orb Garden" :color secondary-label :text-style caption1)
-                           (box :border line:1:separator :fill text-background
-                             (scroll :views 16 :height 190 :axis vertical :content-width _ :content-height _ :visible _
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Scope"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Spectrum Bars"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Echo Rings"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Liquid Drift"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Blur Corridor"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Superscope Bloom"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Flux Streaks"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Phase Scope"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Peak Meter"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Plasma Weave"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Hyperspace"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Mirror Shard"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Spectrum Fire"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Ripple Pool"))
-                               (hstack :views 2
-                                 (text "●" :color accent)
-                                 (button "Orb Garden"))
-                               (hstack :views 2
-                                 (text "" :color accent)
-                                 (button "Sync Test"))))
+                           (list :rows 16 :with-views 8 :selected 14 :height 190 :visible-from 0 :visible-to 7
+                             (row :views 1
+                               (text "Scope"))
+                             (row :views 1
+                               (text "Spectrum Bars"))
+                             (row :views 1
+                               (text "Echo Rings"))
+                             (more))
                            (hstack :views 3
                              (button "New")
                              (button "Duplicate")
@@ -199,7 +143,7 @@
                            (slider :value 100.0)
                            (level "Signal level in decibels" :value -60 :min -60 :max 0 :style continuous)))
                        (segmented :items ("Hide Panels" "Queue" "EQ" "Editor") :selected "Hide Panels")
-                       (status-text "Press Play for the default song, or drop your own songs here with their .lrc or .txt lyrics." :color secondary-label :text-style callout)
+                       (status-text "Press Play for the default song. Choose File > Open… or drop songs here, with their .lrc or .txt lyrics." :color secondary-label :text-style callout)
                        (shortcut)
                        (shortcut)))))
     (toggle (checkbox "Lyrics"))

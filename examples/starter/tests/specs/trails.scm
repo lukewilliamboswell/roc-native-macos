@@ -5,7 +5,7 @@
     (audio-clock manual))
   (steps
     (toggle (checkbox "Lyrics"))
-    (click (button "Echo Rings"))
+    (select (list-row "Echo Rings"))
     (click (button "Play"))
     (render 5000)
     (frame 100)

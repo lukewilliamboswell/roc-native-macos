@@ -145,9 +145,12 @@ Store := [Music].{
 				panel: Engine.cell("Hide Panels"),
 				leave: Engine.cell(Leave.initial),
 				exit_commands: Engine.outbox_cell({}),
+				# File > Open… asks for songs in a panel, one at a time.
+				adding: Engine.outbox_cell({}),
+				panel_open: Engine.cell(Bool.False),
 
 				## One line about the last thing that happened.
-				notice: Engine.cell("Press Play for the default song, or drop your own songs here with their .lrc or .txt lyrics."),
+				notice: Engine.cell("Press Play for the default song. Choose File > Open… or drop songs here, with their .lrc or .txt lyrics."),
 			}.Engine.Cells,
 		}.Engine.Cells,
 	)
@@ -192,6 +195,8 @@ Store := [Music].{
 			panel : Engine.Cell(_, Str),
 			leave : Engine.Cell(_, Leave.State),
 			exit_commands : Engine.OutboxCell(_, Engine.Command),
+			adding : Engine.OutboxCell(_, {}),
+			panel_open : Engine.Cell(_, Bool),
 			notice : Engine.Cell(_, Str),
 		},
 	}
@@ -687,8 +692,40 @@ Store := [Music].{
 		if (e.line == 0) stage else "${stage}, line ${e.line.to_str()}"
 	}
 
-	## Choosing a preset from the list: the editor follows, so it always
-	## edits what is chosen.
+	## What it takes to replace the preset in the editor. The Sync Test needs
+	## the queue and the player.
+	Editing : { state : Leave.State, mine : List(Preset.Doc), editor : Editor, now : Now }
+
+	editing_now : () -> Signal(ctx, Editing)
+		where [ctx.store : () -> Engine.Reach(ctx, _)]
+	editing_now = || { state: Store.cells.window.leave.signal(), mine: Store.cells.presets.mine.signal(), editor: Store.cells.presets.editor.signal(), now: Store.queue_and_player() }.Signal.map(|x| x)
+
+	## Replace the preset in the editor. The preset list, New, the Sync Test and
+	## an import all do it here. Unsaved edits ask first, as a close does.
+	replace : Editing, Leave.Next -> List(Engine.Write(_))
+	replace = |x, wanted|
+		match Leave.decide(x.state, Store.unsaved(x.editor), Replace(wanted)) {
+			# A full queue refuses the Sync Test, so there is nothing to ask.
+			AskFirst(SyncTest) if Queue.len(x.now.queue) >= Queue.most => Store.sync_test(x.now, x.mine)
+			AskFirst(asked) => [Store.cells.window.leave.set(Replacing(asked))]
+			Load(chosen) => Store.replaced(x, chosen)
+			_ => []
+		}
+
+	replaced : Editing, Leave.Next -> List(Engine.Write(_))
+	replaced = |{ mine, editor, now, .. }, wanted|
+		match wanted {
+			Preset(id) => Store.chose(mine, id)
+			Blank => Store.started_new
+			SyncTest => Store.sync_test(now, mine)
+			Import({ text, problems }) => [
+				Store.cells.presets.editor.set({ ..Store.editing(editor.saved ?? Library.blank), saved: editor.saved, text, valid_text: Bool.False, problems }),
+				Store.cells.window.panel.set("Editor"),
+			]
+		}
+
+	## The chosen preset, and the editor follows, so it always edits what is
+	## chosen.
 	chose : List(Preset.Doc), Str -> List(Engine.Write(_))
 	chose = |mine, id|
 		match Library.find(mine, id) {
@@ -722,7 +759,7 @@ Store := [Music].{
 
 	## New: a blank preset in the editor, not yet saved.
 	started_new : List(Engine.Write(_))
-	started_new = [Store.cells.presets.editor.set({ ..Store.editing(Library.blank), saved: Err(NewPreset) }), Store.cells.window.notice.set("A new preset: add a layer, then Save As.")]
+	started_new = [Store.cells.presets.editor.set({ ..Store.editing(Library.blank), saved: Err(NewPreset) }), Store.cells.window.panel.set("Editor"), Store.cells.window.notice.set("A new preset: add a layer, then Save As.")]
 
 	## Save As: the draft saved under the editor's name, and chosen.
 	saved : List(Preset.Doc), Editor -> List(Engine.Write(_))
@@ -756,9 +793,10 @@ Store := [Music].{
 			_ => []
 		}
 
-	answer_close : Leave.State, Leave.Action -> List(Engine.Write(_))
-	answer_close = |state, action|
-		match Leave.decide(state, Bool.True, action) {
+	answer_close : Editing, Leave.Action -> List(Engine.Write(_))
+	answer_close = |x, action|
+		match Leave.decide(x.state, Bool.True, action) {
+			Load(wanted) => [Store.cells.window.leave.set(Open)].concat(Store.replaced(x, wanted))
 			Exit => [Store.cells.window.leave.set(Closed)]
 			CancelQuit => Store.cancel_close()
 			_ => []
@@ -767,21 +805,34 @@ Store := [Music].{
 	cancel_close : () -> List(Engine.Write(_))
 	cancel_close = || [Store.cells.window.leave.set(Open), Store.cells.window.exit_commands.post(App.cancel_quit())]
 
-	## Persist the library and chosen preset before the window closes.
+	## Persist the library and chosen preset before the window closes, or keep
+	## the library and go on to what was asked for.
 	## If the draft fails validation, keep its text and release the held quit.
-	save_and_close : { state : Leave.State, mine : List(Preset.Doc), editor : Editor, prefs : Prefs.Choices } -> List(Engine.Write(_))
-	save_and_close = |{ state, mine, editor, prefs: choices }| {
-		if Leave.decide(state, Bool.True, SaveAndClose) != SaveThenExit {
+	save_and_close : Editing, Prefs.Choices -> List(Engine.Write(_))
+	save_and_close = |x, choices| {
+		{ state, mine, editor, .. } = x
+		decision = Leave.decide(state, Bool.True, SaveAndClose)
+		if decision == Keep {
 			return []
 		}
-		match Store.prepare_save(mine, editor, SaveOnClose) {
-			Ok({ mine: kept, saved: preset }) =>
+		match (Store.prepare_save(mine, editor, SaveOnClose), decision) {
+			(Ok({ mine: kept, saved: preset }), SaveThenLoad(wanted)) =>
+				[Store.cells.window.leave.set(Open), Store.cells.presets.mine.set(kept)]
+					.concat(
+						match wanted {
+							Preset(_) => [Store.cells.window.notice.set("Saved ${preset.name}.")]
+							Blank | Import(_) => [Store.cells.presets.chosen.set(preset.id)]
+							SyncTest => []
+						},
+					)
+					.concat(Store.replaced({ ..x, mine: kept, editor: Store.editing(preset) }, wanted))
+			(Ok({ mine: kept, saved: preset }), _) =>
 				[
 					Engine.storage_set(Local, { key: Store.presets_key, value: Library.to_storage(kept) }),
 					Engine.storage_set(Local, { key: Store.prefs_key, value: Prefs.encode({ ..choices, preset: preset.id }) }),
 					App.continue_quit(),
 				].map(|command| Store.cells.window.exit_commands.post(command))
-			Err(problems) => Store.cancel_close().concat([
+			(Err(problems), _) => Store.cancel_close().concat([
 				Store.cells.presets.editor.set({ ..editor, problems }),
 				Store.cells.window.panel.set("Editor"),
 				Store.cells.window.notice.set("Correct the preset before saving."),
@@ -792,7 +843,7 @@ Store := [Music].{
 	## Duplicate: a copy of the draft, saved and chosen.
 	duplicated : List(Preset.Doc), Editor -> List(Engine.Write(_))
 	duplicated = |mine, editor|
-		match Library.duplicated(mine, editor.draft) {
+		match if (editor.valid_text) Library.duplicated(mine, editor.draft) else Err(editor.problems) {
 			Ok({ mine: kept, saved: copy }) => [Store.cells.presets.mine.set(kept), Store.cells.presets.chosen.set(copy.id), Store.cells.presets.editor.set(Store.editing(copy)), Store.cells.window.notice.set("Saved ${copy.name}.")]
 			Err(problems) => [Store.cells.presets.editor.set({ ..editor, problems }), Store.cells.window.panel.set("Editor"), Store.cells.window.notice.set("Correct the preset before duplicating.")]
 		}
@@ -814,14 +865,14 @@ Store := [Music].{
 			Err(_) => [Store.cells.window.notice.set("Could not open the preset file.")]
 		}
 
-	## What importing came to: a valid preset is saved under its own name and
-	## chosen; otherwise the editor shows what needs attention and the
+	## What importing came to: a valid preset is saved under its own name, also
+	## when a question then keeps the one in the editor, and chosen; otherwise the editor shows what needs attention and the
 	## preset shown stays as it was.
-	imported : List(Preset.Doc), Editor, Str, Try(Preset.Doc, Worker.Error(ImportError)) -> List(Engine.Write(_))
-	imported = |mine, editor, name, answer| {
+	imported : Editing, Str, Try(Preset.Doc, Worker.Error(ImportError)) -> List(Engine.Write(_))
+	imported = |x, name, answer| {
 		done = Store.cells.presets.importing.set(NotImporting)
 		match answer {
-			Err(Failed(NeedsWork({ text, problems }))) => [done, Store.cells.presets.editor.set({ ..editor, text, valid_text: Bool.False, problems }), Store.cells.window.panel.set("Editor"), Store.cells.window.notice.set("${name} needs attention before it can be imported.")]
+			Err(Failed(NeedsWork({ text, problems }))) => [done, Store.cells.window.notice.set("${name} needs attention before it can be imported.")].concat(Store.replace(x, Import({ text, problems })))
 			Err(failure) => {
 				why = match failure {
 					Failed(CannotRead(problem)) => Store.read_problem(Failed(problem), Store.most_preset_bytes)
@@ -830,8 +881,8 @@ Store := [Music].{
 				[done, Store.cells.window.notice.set("Could not import ${name}: ${why}.")]
 			}
 			Ok(preset) =>
-				match Library.saved_as(mine, preset, preset.name) {
-					Ok({ mine: kept, saved: added }) => [done, Store.cells.presets.mine.set(kept), Store.cells.presets.chosen.set(added.id), Store.cells.presets.editor.set(Store.editing(added)), Store.cells.window.notice.set("Imported ${added.name}.")]
+				match Library.saved_as(x.mine, preset, preset.name) {
+					Ok({ mine: kept, saved: added }) => [done, Store.cells.presets.mine.set(kept), Store.cells.window.notice.set("Imported ${added.name}.")].concat(Store.replace({ ..x, mine: kept }, Preset(added.id)))
 					Err(_) => [done, Store.cells.window.notice.set("${name} has a built-in preset's name; rename it in the file first.")]
 				}
 		}
@@ -956,11 +1007,23 @@ expect {
 	after.draft == Library.scope and after.text == broken and after.problems == [{ field: "layers[0].size", problem: "must be between 0 and 1000" }]
 }
 
+## A quit asks about the preset in the editor.
+asking : Store.Editor -> Store.Editing
+asking = |editor| { state: Asking, mine: [], editor, now: { queue: Store.first_queue, player: Media.stopped } }
+
+## Duplicate keeps the text that isn't a preset yet.
+expect {
+	typed = "{\"version\": 2}"
+	editor = Store.store.after(Store.edited_text(Store.editing(Library.scope), typed)).read(Store.cells.presets.editor)
+	after = Store.store.after(Store.duplicated([], editor))
+	after.read(Store.cells.presets.editor) == editor and after.read(Store.cells.presets.mine) == []
+}
+
 ## Save on close posts the edited preset and selected ID before requesting exit.
 expect {
 	preset = { ..Library.ember_tunnel, id: "user.aurora", name: "Aurora" }
 	editor = { ..Store.editing(Library.ember_tunnel), name: "Aurora" }
-	after = Store.store.after(Store.save_and_close({ state: Asking, mine: [], editor, prefs: Prefs.defaults }))
+	after = Store.store.after(Store.save_and_close(asking(editor), Prefs.defaults))
 	after.posted(Store.cells.window.exit_commands) == [
 		Engine.storage_set(Local, { key: Store.presets_key, value: Library.to_storage([preset]) }),
 		Engine.storage_set(Local, { key: Store.prefs_key, value: Prefs.encode({ ..Prefs.defaults, preset: preset.id }) }),
@@ -972,7 +1035,7 @@ expect {
 expect {
 	broken = "{\"version\": 2}"
 	editor = Store.store.after(Store.edited_text(Store.editing(Library.scope), broken)).read(Store.cells.presets.editor)
-	after = Store.store.after(Store.save_and_close({ state: Asking, mine: [], editor, prefs: Prefs.defaults }))
+	after = Store.store.after(Store.save_and_close(asking(editor), Prefs.defaults))
 	Store.unsaved(editor)
 		and after.read(Store.cells.presets.editor) == editor
 		and after.read(Store.cells.window.leave) == Open
@@ -984,7 +1047,7 @@ expect {
 	editor = { ..Store.editing(Library.ember_tunnel), name: Str.repeat("é", 21) }
 	kept = { ..editor, problems: [{ field: "name", problem: "is longer than 40 UTF-8 bytes" }] }
 	save_as = Store.store.after(Store.saved([], editor))
-	quit = Store.store.after(Store.save_and_close({ state: Asking, mine: [], editor, prefs: Prefs.defaults }))
+	quit = Store.store.after(Store.save_and_close(asking(editor), Prefs.defaults))
 	save_as.read(Store.cells.presets.mine) == []
 		and save_as.read(Store.cells.presets.editor) == kept
 		and quit.read(Store.cells.window.leave) == Open

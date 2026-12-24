@@ -24,14 +24,14 @@ Widgets := [].{
 	# end::section-disclosure[]
 
 	## A leading title gives the slider its visible name and VoiceOver
-	## title. The separate readout shows the current value in decibels.
+	## title. VoiceOver says the readout beside it, such as “3.0 dB”, not the slider's own number.
 	labelled_slider : Str, Signal(ctx, I64), { min : I64, max : I64 }, Engine.HandlerOf(ctx, I64), Signal(ctx, Str) -> Elem(ctx)
 	labelled_slider = |label, value, range, on_input, readout|
 		Ui.hstack(
 			{ spacing: 8 },
 			[
 				# tag::band-title[]
-				Ui.slider(value, { label: Engine.const(label), label_placement: Leading, range: Engine.const(range), on_input, width: Fill }),
+				Ui.slider(value, { label: Engine.const(label), label_placement: Leading, range: Engine.const(range), spoken: readout, on_input, width: Fill }),
 				# end::band-title[]
 				Ui.text(readout, { style: Caption1, design: MonospacedDigits, width: Fixed(64) }),
 			],

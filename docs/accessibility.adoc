@@ -28,7 +28,8 @@ require the choice. The description of `Ui.file_image` is a signal, so it can na
 [specs="tests/apps/builders/tests/specs/accessibility.scm, examples/starter/tests/specs/default.scm, examples/starter/tests/specs/transport.scm"]
 Give controls without a title a `label` signal that names their purpose.
 Music names the seek and volume sliders “Position” and “Volume”.
-The position is in milliseconds, so its `spoken` text says “21 seconds” instead of 21000. Use a
+The position is in milliseconds, so its `spoken` text says “21 seconds” instead of 21000. Its equalizer sliders count tenths of a decibel, so they
+say the “+3.0 dB” that is shown beside them. Use a
 placeholder to suggest a format or give an example. A label that evaluates
 to empty or whitespace leaves the control unnamed. Check a field's name
 both before and after entering text.

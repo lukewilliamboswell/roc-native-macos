@@ -35,8 +35,8 @@ roc run macos run
 To hear the bundled song, click Play or press Space. The left and right
 arrows seek five seconds. Focused controls keep their usual Space and arrow
 keys. Command-L shows timed lyrics. Command-T adds and plays the picture
-sync test track. Choose another preset or drop songs into
-the window with their `.lrc` or `.txt` lyrics. You can change the EQ and edit
+sync test track. Choose another preset. To add songs with their `.lrc` or `.txt` lyrics, press
+Command-O or drop them into the window. You can change the EQ and edit
 presets, which the app saves and can export as JSON. In EQ, use the Bands triangle to
 fold the band sliders away or show them again. The starter's `keyboard`
 spec exercises the playback controls and checks Tab order in Queue and EQ.
