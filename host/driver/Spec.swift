@@ -124,6 +124,7 @@ extension Host {
     /// under a file panel and most alerts. Neither opens in a spec.
     func specTerminates(keyWindow: NSWindow?) {
         if scriptedPanels?.hasOpenPanel == true || windows.contains(where: \.drivenAlertRefusesQuit) { return }
+        PrintService.drawPages()
         if shouldTerminate(keyWindow: keyWindow) == .terminateNow { cleanSpecExit() }
     }
 
@@ -634,7 +635,6 @@ extension Host {
             return .next
         case "quit":
             guard line.fields.isEmpty else { return .failed("quit takes no arguments", nil) }
-            PrintService.drawPages()
             specTerminates(keyWindow: specWindow.window)
             return .next
         case "expect-exit":

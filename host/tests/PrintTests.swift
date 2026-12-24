@@ -482,8 +482,7 @@ enum PrintTests {
                 // The panel's preview draws them too.
                 let preview = desk.panels.open[0].job
                 try check(preview.progress != nil, "The pages can't say how far they are.")
-                preview.progress?.drew(page: 2, of: 4)
-                try check(preview.progress?.take() == nil && ServiceTableTests.received.isEmpty, "The preview counted as a print.")
+                try check(preview.progress?.begun == nil && ServiceTableTests.received.isEmpty, "The preview counted as a print.")
                 let draw = try require(desk.panels.press(on: letterSheet), "No panel was open.")
                 try MainLoop.wait { reports(1) == [ProgressReport(done: 0, total: nil)] }
                 draw()
@@ -503,6 +502,17 @@ enum PrintTests {
                 try check(desk.panels.print(on: letterSheet), "No panel was open.")
                 try MainLoop.wait { desk.inFlight.active(in: 0..<desk.inFlight.next).isEmpty }
                 try check(reports(2).isEmpty && !ServiceTableTests.received.contains { $0.id == 3 }, "A print that was cancelled says how far it is.")
+            }
+            // A window that goes ends a print whose panel has yet to open.
+            try ServiceTableTests.recording { host in
+                let panels = try require(host.printService?.printPanels as? ScriptedPrintPanels, "A host test could open a print panel.")
+                host.apply(FilePanelsModelTests.twoWindows())
+                try FilePanelsModelTests.ask(request(1, "Waits", text("a"), progressMS: 16), in: 2, of: host)
+                try MainLoop.wait { panels.open.count == 1 }
+                panels.open[0].closes = true
+                host.apply([0] + AlertTests.remove(FilePanelsModelTests.window(2)))
+                try MainLoop.wait { answered(1, [248, 2]) }
+                try check(reports(1).isEmpty, "A print whose panel never opened says that Print was pressed.")
             }
         },
         Case("PrintTests.theAppTakesBackAPrintAndNotTheQuit") {

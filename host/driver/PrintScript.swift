@@ -12,8 +12,7 @@ final class ScriptedPrintPanels: PrintPanels {
     final class Panel: WindowPanel {
         let job: PrintJob
         fileprivate(set) weak var window: NSWindow?
-        fileprivate var closed: (@MainActor (_ prints: Bool) -> Void)?
-        fileprivate let ended: @MainActor (PrintEnd) -> Void
+        fileprivate let answer: PrintAnswer
 
         /// As the panel of macOS, once it is on the screen.
         var closes = false
@@ -21,18 +20,11 @@ final class ScriptedPrintPanels: PrintPanels {
         func cancel(_ sender: Any?) {
             guard closes else { return }
             remove()
-            close(prints: false)
-            ended(.canceled)
+            answer.end(.canceled)
         }
 
         fileprivate init(_ job: PrintJob, over window: NSWindow, closed: @escaping @MainActor (_ prints: Bool) -> Void, ended: @escaping @MainActor (PrintEnd) -> Void) {
-            (self.job, self.window, self.closed, self.ended) = (job, window, closed, ended)
-        }
-
-        fileprivate func close(prints: Bool) {
-            let closed = closed
-            self.closed = nil
-            closed?(prints)
+            (self.job, self.window, answer) = (job, window, PrintAnswer(closed: closed, ended: ended))
         }
     }
 
@@ -59,8 +51,8 @@ final class ScriptedPrintPanels: PrintPanels {
     func end(_ end: PrintEnd) -> Bool {
         guard !open.isEmpty else { return false }
         let panel = open.removeFirst()
-        panel.close(prints: end != .canceled)
-        panel.ended(end)
+        if end != .canceled { panel.answer.close(prints: true) }
+        panel.answer.end(end)
         return true
     }
 
@@ -72,13 +64,13 @@ final class ScriptedPrintPanels: PrintPanels {
         let sheet = job.isLandscape ? NSSize(width: size.height, height: size.width) : size
         let view = PrintView(job.document, on: PrintLayout.Paper(width: sheet.width - margins.left - margins.right,
                                                                  height: sheet.height - margins.top - margins.bottom, scale: 1), counting: job.work, telling: job.progress)
-        panel.close(prints: true)
+        panel.answer.close(prints: true)
         return { [self] in
             drawing.async {
                 let pdf = Self.pdf(of: view, sheet)
                 MainActorHop.post { [self] in
                     if let pdf { printed = Printed(title: job.title, layout: view.laidOut(), pdf: pdf) }
-                    panel.ended(pdf == nil ? .failed : .printed)
+                    panel.answer.end(pdf == nil ? .failed : .printed)
                     work?.finish()
                 }
             }

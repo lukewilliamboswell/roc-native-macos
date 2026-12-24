@@ -35,19 +35,46 @@ final class PrintProgress: Sendable {
 
     init(heard: @escaping @Sendable () -> Void) { self.heard = heard }
 
-    /// How many pages there are is known once the first is drawn.
-    func begin() {
-        hasBegun.store(true, ordering: .releasing)
+    /// The first report. How many pages there are is known once one is drawn.
+    func begin() -> ProgressSlot.Newest? {
         _ = slot.put(ProgressReport(done: 0, total: nil))
+        defer { hasBegun.store(true, ordering: .releasing) }
+        return slot.take()
     }
 
+    /// Nil for a page that the preview begins to draw.
+    var begun: PrintProgress? { hasBegun.load(ordering: .acquiring) ? self : nil }
+
     func drew(page: Int, of pages: Int) {
-        guard hasBegun.load(ordering: .acquiring) else { return }
         if slot.put(ProgressReport(done: UInt64(page), total: UInt64(pages))) == .first { heard() }
     }
 
     func take() -> ProgressSlot.Newest? { slot.take() }
     func finish() -> ProgressSlot.Newest? { slot.finish() }
+}
+
+/// Tells the service that a panel has gone and how its print ended, each once and in
+/// that order.
+@MainActor
+final class PrintAnswer {
+    private var closed: (@MainActor (_ prints: Bool) -> Void)?
+    private var ended: (@MainActor (PrintEnd) -> Void)?
+
+    init(closed: @escaping @MainActor (_ prints: Bool) -> Void, ended: @escaping @MainActor (PrintEnd) -> Void) { (self.closed, self.ended) = (closed, ended) }
+
+    func close(prints: Bool) {
+        let closed = closed
+        self.closed = nil
+        closed?(prints)
+    }
+
+    /// A panel that never opened closes here, and nobody pressed Print in it.
+    func end(_ end: PrintEnd) {
+        close(prints: false)
+        let ended = ended
+        self.ended = nil
+        ended?(end)
+    }
 }
 
 /// The pages as AppKit asks for them, in the preview and on a thread of its own.
@@ -109,6 +136,7 @@ class PrintView: NSView {
         let layout = laidOut(), page = Int(rect.midY / layout.paper.height)
         guard page >= 0, page < layout.pages else { return }
         work?.count(.printPage)
+        let progress = progress?.begun
         context.saveGState()
         context.translateBy(x: 0, y: Double(page) * layout.paper.height)
         layout.draw(page: page, in: context)
@@ -179,16 +207,15 @@ final class PrintRun: NSObject, WindowPanel {
 
     private let operation: NSPrintOperation
     let view: PrintView
-    private var closed: (@MainActor (_ prints: Bool) -> Void)?
-    private let ended: @MainActor (PrintEnd) -> Void
+    private let answer: PrintAnswer
     private var sheet: OwnSheet?
 
     /// macOS has no call for it. One that still waits for another sheet need not open.
     var closes: Bool { sheet?.hasBegun == false }
     func cancel(_ sender: Any?) {
         guard closes else { return }
-        sheet?.end()
         finish(.canceled)
+        sheet?.end()
     }
 
     init(_ job: PrintJob, closed: @escaping @MainActor (_ prints: Bool) -> Void, ended: @escaping @MainActor (PrintEnd) -> Void) {
@@ -200,7 +227,7 @@ final class PrintRun: NSObject, WindowPanel {
         info.dictionary().setObject(NSNumber(value: true), forKey: NSPrintInfo.AttributeKey.headerAndFooter.rawValue as NSString)
         view = PrintView(job.document, counting: job.work, telling: job.progress)
         operation = NSPrintOperation(view: view, printInfo: info)
-        (self.closed, self.ended) = (closed, ended)
+        answer = PrintAnswer(closed: closed, ended: ended)
         super.init()
         view.operation = operation
         operation.jobTitle = job.title
@@ -220,11 +247,7 @@ final class PrintRun: NSObject, WindowPanel {
         }, ended: { [weak self] in self?.panelClosed() })
     }
 
-    private func panelClosed() {
-        let closed = closed
-        self.closed = nil
-        closed?(operation.printInfo.jobDisposition != .cancel)
-    }
+    private func panelClosed() { answer.close(prints: operation.printInfo.jobDisposition != .cancel) }
 
     /// AppKit calls it on the thread that printed.
     @objc private nonisolated func printOperationDidRun(_ operation: NSPrintOperation, success: Bool, contextInfo: UnsafeMutableRawPointer?) {
@@ -239,7 +262,7 @@ final class PrintRun: NSObject, WindowPanel {
 
     private func finish(_ end: PrintEnd) {
         Self.running.removeAll { $0 === self }
-        ended(end)
+        answer.end(end)
     }
 }
 
@@ -320,8 +343,7 @@ final class PrintService: ServiceHandler {
             asked.printing = context.requests.claimWork()
             inFlight.become(.printing(title), nil, asked.claim)
             guard prints != nil, let progress = asked.progress else { return }
-            progress.begin()
-            PanelQueue.afterInput(in: owner) { reports.giveNow(request, progress.take) }
+            PanelQueue.afterInput(in: owner) { reports.giveNow(request, progress.begin) }
         })
         let work = context.requests[id]?.work, claim = context.requests.claimWork()
         let done: @MainActor @Sendable () -> Void = {
