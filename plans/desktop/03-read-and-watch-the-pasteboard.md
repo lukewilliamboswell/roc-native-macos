@@ -5,7 +5,7 @@ kind: feature
 size: M
 depends_on: ["Copy text, HTML, images and files to the pasteboard", "Add Grants and refuse services an app did not declare", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate", "Record the platform's wire numbers in one chapter of the manual"]
 needs_roc_signals_release: no
-touches: [platform/Clipboard.roc, platform/Grants.roc, platform/GrantHost.roc, host/app/Grants.swift, host/effects/Pasteboard.swift, host/effects/Files.swift, host/driver/Simulated.swift, host/driver/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, docs/services.adoc, docs/ui.adoc, docs/specs.adoc, docs/wire-numbers.adoc, docs/architecture-services.adoc, docs/grants.adoc, docs/search-config.tsv, models/pasteboard_watch.qnt, host/tests/PasteboardWatchModelTests.swift, tests/star/clipboard/, docs/desktop.adoc, docs/index.adoc, examples/checksum, tests/apps/files]
+touches: [platform/Ui.roc, host/elements/EditCommandKind.swift, platform/Clipboard.roc, platform/Grants.roc, platform/GrantHost.roc, host/app/Grants.swift, host/effects/Pasteboard.swift, host/effects/Files.swift, host/driver/Simulated.swift, host/driver/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, docs/services.adoc, docs/ui.adoc, docs/specs.adoc, docs/wire-numbers.adoc, docs/architecture-services.adoc, docs/grants.adoc, docs/search-config.tsv, models/pasteboard_watch.qnt, host/tests/PasteboardWatchModelTests.swift, tests/star/clipboard/, docs/desktop.adoc, docs/index.adoc, examples/checksum, tests/apps/files]
 ---
 
 An app can read text, an image, or files from the general pasteboard, and subscribe to content types arriving on it, which supports a "Paste image" button or offering a "Check Copied Text" action when text arrives on the pasteboard. Today the host reads a pasteboard only during drag-and-drop (`host/effects/Files.swift`, `DropZoneView`), and the manual lists pasted files as unimplemented (`docs/ui.adoc`, `docs/architecture-services.adoc`).
@@ -86,6 +86,8 @@ The shape adapts Windows' `Clipboard` API to macOS:
 - `read_files` complements `copy_files` for file URLs on the pasteboard.
 - `Denied` handles `NSPasteboard.accessBehavior` (added in macOS 15.4). Because the platform deployment target is macOS 15.0, the host guards the property with `#available(macOS 15.4, *)`, treating macOS 15.0–15.3 as allowed unless a read itself returns empty while the type is present.
 - Zero-argument functions take `()`, never `{}`.
+
+`Ui.EditCommand` gets `Paste`, so that an app answers Edit > Paste outside text by reading the pasteboard. A focused text keeps it. If "Deliver files pasted with Edit > Paste to a files handler" has landed, its element comes first when the pasteboard has files.
 
 ## Host work
 
@@ -187,6 +189,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] `models/pasteboard_watch.qnt` (all 5 invariants and 4 witnesses) and `host/tests/PasteboardWatchModelTests.swift` pass in plain, ASan, and TSan runs.
 - [ ] `tests/star/clipboard/{correctness,perf}.roc` (`max_growth: Linear`), `examples/checksum/tests/star/correctness.roc`, `tests/apps/files` pasteboard read/watch specs, and Checksum specs (showing "Check Copied Text" on `PlainText` without auto-reading, then calling `read_text` on user click) pass.
 - [ ] `docs/desktop.adoc` (clearly documenting macOS 15.4+ Pasteboard Privacy behavior and why apps do not auto-read from `watch_changes`), `docs/services.adoc`, `docs/ui.adoc`, `docs/grants.adoc`, `docs/specs.adoc`, `docs/architecture-services.adoc`, `docs/wire-numbers.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] `Ui.edit_command` answers `Paste`. A spec pastes copied rows with Command-V, and a focused text keeps the command.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References

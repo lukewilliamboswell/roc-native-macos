@@ -90,6 +90,7 @@ final class ElementRegistry {
         register(DrawingSurfaceKind(host))
         register(DropdownKind(host))
         register(EditableTextKind(host))
+        register(EditCommandKind(host))
         register(FileElementsKind(host))
         register(FlowKind(host))
         register(FormGridKind(host))

@@ -34,7 +34,7 @@
     (click (button "Set query"))
     (expect-focused (toolbar-search))
     (expect-text (toolbar-search) "Outside")
-    (expect-menu-bar :contains (menu-bar (menu "Edit" (item "Undo" :key "cmd+z") (item "Redo" :key "cmd+shift+z") (separator) (item "Cut" :key "cmd+x") (item "Copy" :key "cmd+c") (item "Paste" :key "cmd+v") (item "Delete") (item "Select All" :key "cmd+a") (item "Find…" :key "cmd+f"))))
+    (expect-menu-bar :contains (menu-bar (menu "Edit" (item "Undo Typing" :key "cmd+z") (item "Redo" :key "cmd+shift+z") (separator) (item "Cut" :key "cmd+x") (item "Copy" :key "cmd+c") (item "Paste" :key "cmd+v") (item "Delete") (item "Select All" :key "cmd+a") (item "Find…" :key "cmd+f"))))
     (click (button "Remove search"))
     (expect-absent (toolbar-search))
     (press "cmd+f" :heard false)

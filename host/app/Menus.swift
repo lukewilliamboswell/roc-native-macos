@@ -238,6 +238,7 @@ enum Menus {
     static func target(of item: NSMenuItem, in window: NSWindow?, main: NSWindow? = nil) -> NSObject? {
         guard let action = item.action else { return nil }
         if let target = item.target { return target as? NSObject }
+        if let answers = EditAnswers.find(for: item, in: window, main: main) { return answers }
         for window in [window, main] {
             var responder: NSResponder? = window?.firstResponder ?? window
             while let next = responder {
@@ -262,6 +263,11 @@ enum Menus {
         if target === NSApp, isStanding(item), NSApp.activationPolicy() == .regular { return true }
         let object = target as AnyObject
         return object.validateMenuItem?(item) ?? object.validateUserInterfaceItem?(item) ?? true
+    }
+
+    /// Gives Undo, Redo and Delete the titles that they have when the menu opens over that window.
+    static func nameEditCommands(for window: NSWindow) {
+        for item in standard?.slots["edit"]?.menu.items ?? [] where EditCommand(item.action) != nil { _ = isAvailable(item, in: window) }
     }
 
     /// The items of a menu bar that have a key, by that key and in the order

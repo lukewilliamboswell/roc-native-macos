@@ -190,6 +190,8 @@ package final class Host: NSObject {
     let bench: Bench?
     private let captureProbe: CaptureProbe?
     let documentKeys = DocumentKeys()
+    /// The mounted `ui-edit-command` nodes, the newest last.
+    var editCommands: [Node] = []
     /// Items to measure again (LayoutBridge.swift).
     var resized: [LayoutItem] = []
     /// While the containers of a turn are refreshed, the views that each will

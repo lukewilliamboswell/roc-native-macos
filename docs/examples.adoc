@@ -84,6 +84,7 @@ These source paths belong to the platform’s checkout tests.
 | `Ui.decode_window_state` | `tests/apps/windows` | The windows fixture opens in the presentation state named by a test.
 | `Ui.decode_window_title` | `tests/apps/windows` | The windows fixture checks that a literal title remains distinct from AppTitle.
 | `Ui.decode_window_title_bar` | `tests/apps/windows` | The windows fixture distinguishes a title bar over the content from one above it.
+| `Ui.edit_command` | `tests/apps/menus` | The menus fixture deletes a row, and takes that back and does it again from the Edit menu.
 | `Ui.encode_frame_name` | `tests/apps/windows` | The windows fixture checks the name used to restore its frame and rejects an embedded NUL.
 | `Ui.encode_packaged_font` | `tests/apps/windows` | The windows fixture checks the native word for its bold italic font.
 | `Ui.encode_toolbar_display` | `tests/apps/menus` | The menus fixture checks the display word for items showing only their icons.

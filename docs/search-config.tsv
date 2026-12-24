@@ -279,6 +279,10 @@ term	api	menu	Ui/#Ui.menu	Ui.menu
 term	api	menu_action	Ui/#Ui.menu_action	Ui.menu_action
 term	api	menu_toggle	Ui/#Ui.menu_toggle	Ui.menu_toggle
 term	api	menu_separator	Ui/#Ui.menu_separator	Ui.menu_separator
+term	api	edit_command	Ui/#Ui.edit_command	Ui.edit_command
+term	api	EditCommandProps	Ui/#Ui.EditCommandProps	Ui.EditCommandProps
+term	api	EditCommand	Ui/#Ui.EditCommand	Ui.EditCommand
+term	api	EditTitle	Ui/#Ui.EditTitle	Ui.EditTitle
 term	api	context_menu	Ui/#Ui.context_menu	Ui.context_menu
 term	api	menu_button	Ui/#Ui.menu_button	Ui.menu_button
 term	api	MenuButtonProps	Ui/#Ui.MenuButtonProps	Ui.MenuButtonProps

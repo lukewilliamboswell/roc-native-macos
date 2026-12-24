@@ -135,7 +135,17 @@ class HostApplication: NSApplication {
 
     override func sendAction(_ action: Selector, to target: Any?, from sender: Any?) -> Bool {
         if let item = sender as? NSMenuItem, let host, host.keepCommand(item, to: target) { return true }
-        return super.sendAction(action, to: target, from: sender)
+        return super.sendAction(action, to: target ?? editAnswers(to: sender), from: sender)
+    }
+
+    /// AppKit asks this to show a menu item, and does a search of its own to run it.
+    override func target(forAction action: Selector, to target: Any?, from sender: Any?) -> Any? {
+        if target == nil, let answers = editAnswers(to: sender) { return answers }
+        return super.target(forAction: action, to: target, from: sender)
+    }
+
+    private func editAnswers(to sender: Any?) -> EditAnswers? {
+        (sender as? NSMenuItem).flatMap { EditAnswers.find(for: $0, in: keyWindow, main: mainWindow) }
     }
 }
 

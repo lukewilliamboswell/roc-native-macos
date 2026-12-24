@@ -103,6 +103,7 @@ and native wrappers.
 | `ui-progress`, `ui-spinner` | `NSProgressIndicator` with the bar or spinning style
 | `ui-list-question` | Viewless first child of a `paged_list`, replaced when its page answers another question or has another version. The host then drops its Shift-click anchor and any waiting click, because positions mean other rows
 | `ui-shortcut` | A hidden `Engine.on_document_key` handler
+| `ui-edit-command` | A hidden element that answers an Edit command, with `command`, `enabled` and `title`
 | `ui-toolbar`, `ui-toolbar-item`, `ui-toolbar-menu`, `ui-toolbar-space`, `ui-toolbar-flexible-space`, `ui-toolbar-toggle-sidebar`, `ui-toolbar-sidebar-separator`, `ui-toolbar-toggle-inspector`, `ui-toolbar-inspector-separator` | Viewless declarations for the window's <<toolbar-delegate,toolbar>>.
 | `ui-toolbar-search` | `NSSearchField` that an `NSSearchToolbarItem` holds. The page has no layout for it
 | `ui-context-menu` | Viewless wrapper around content and its context menu.
@@ -1509,6 +1510,15 @@ that it doesn't open, and while another is open nothing changes then. From then 
 their nodes, like those of the bar. AppKit sends the choice after it has closed the
 menu, so the items stay until another menu opens. If the `ui-menu` leaves the page, the menu
 closes. A choice of an item that has gone or is disabled reaches `Host.ignore`.
+
+The items of the Edit menu have no target. To show one, AppKit asks `NSApplication.target(forAction:to:from:)`.
+To run it, it calls `sendAction` without a target and then does a search of its own. `HostApplication` overrides
+both, and `Menus.target` does the search for a key or for a command that waited.
+All three ask `EditAnswers.find` first. It answers for a window of the app or a popover
+on one that has a `ui-edit-command`, unless the focused text keeps the command. `NSWindow` itself answers
+`undo:` and `redo:` for its texts, so a method in `HostWindow` would take these commands from them.
+`EditAnswers` looks up the newest element again when the command runs. The Delete key comes to it at
+the end of the responder chain, after the shortcuts of the window.
 
 A tracking menu runs a nested event loop. Effect answers can still
 remove or disable an item in that loop. The shared target checks that

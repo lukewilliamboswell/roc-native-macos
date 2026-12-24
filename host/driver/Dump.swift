@@ -384,6 +384,7 @@ extension Host {
 }
 
 /// The host's menu structure, before AppKit adds system content and validates actions.
+/// Undo, Redo and Delete have the title of the moment.
 @MainActor
 enum MenuBarDump {
     struct Label {
@@ -409,7 +410,7 @@ enum MenuBarDump {
     private static func append(_ item: NSMenuItem, depth: Int, originals: [ObjectIdentifier: Label],
                                include: (NSMenuItem) -> Bool, to out: inout [String]) {
         let pad = String(repeating: "  ", count: depth)
-        let label = originals[ObjectIdentifier(item)] ?? Label(item)
+        let label = EditCommand(item.action) == nil ? originals[ObjectIdentifier(item)] ?? Label(item) : Label(item)
         let title = Host.quote(label.title)
         if let submenu = item.submenu {
             out.append("\(pad)(menu \(title)")

@@ -1543,6 +1543,7 @@ shown_ids = |ids| Str.join_with(ids.map(|id| id.to_str()), ", ")
 ## A fixed-width grid keeps three tiles on each line. The final tile
 ## declines selection to show that the app owns the highlight.
 tiles_gallery : () -> Elem(ctx)
+	where [ctx.outside_rows : () -> Engine.OutsideRows(ctx)]
 tiles_gallery = ||
 	Engine.state(
 		{ chosen: "Oak", notice: "Ready" },
@@ -1571,6 +1572,7 @@ tiles_gallery = ||
 					),
 				),
 				Ui.text(state.signal().map(|value| value.notice), {}),
+				Ui.edit_command(Delete, { on_run: state.update(|now| { ..now, notice: "Delete ${now.chosen}" }) }),
 			],
 		),
 	)
@@ -1810,6 +1812,7 @@ list_columns = || {
 
 ## A fixed tree with a nested selection, a refusing folder and an open empty folder.
 outline_gallery : Bool -> Elem(ctx)
+	where [ctx.outside_rows : () -> Engine.OutsideRows(ctx)]
 outline_gallery = |with_columns|
 	Engine.state(
 		{ open: Bool.False, picked: "", notice: "Ready", selects: 0.U32, deselects: 0.U32 },
@@ -1873,6 +1876,7 @@ outline_gallery = |with_columns|
 					),
 					Ui.text(state.signal().map(|value| value.notice), {}),
 					Ui.text(state.signal().map(|value| "Selects ${value.selects.to_str()}, deselects ${value.deselects.to_str()}"), {}),
+					Ui.edit_command(Delete, { on_run: state.update(|now| { ..now, notice: "Delete ${now.picked}" }) }),
 				],
 			)
 		},

@@ -32,6 +32,8 @@
     (expect-selected (within (tiles "Trees") (tile 5)) true)
     (press "Enter")
     (expect-visible (text "Opened Yew"))
+    (press "Backspace" :heard true)
+    (expect-visible (text "Delete Yew"))
     (select (tile "Pine"))
     (expect-visible (text "Refused"))
     (expect-selected (tile 5) true)

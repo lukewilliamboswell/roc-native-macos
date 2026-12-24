@@ -210,6 +210,8 @@ The observation records the host's items before AppKit validates them
 against the focused responder. AppKit supplies Services entries, the
 window list, Start Dictation, Emoji & Symbols and the Help search field
 at runtime. Those additions are outside the recorded bar.
+Undo, Redo and Delete have the title that the user sees at that moment, such as "Undo Typing"
+or the one that xref:ui.adoc#edit-commands[the app gives].
 
 `roc run macos test --update` replaces the entries that differ from the
 observation and leaves the others as you wrote them.

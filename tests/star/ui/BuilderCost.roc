@@ -154,6 +154,8 @@ BuilderCost := [].{
 		case("progress_spinner", (7, 1407, 104), || Ui.progress_spinner(Engine.const(Indeterminate), { label: "Spinner" })),
 		case("progress_spinner size", (9, 1826, 132), || Ui.progress_spinner(Engine.const(Indeterminate), { label: "Spinner", size: Small })),
 		case("shortcut", (22, 3411, 79), || Ui.shortcut([Ui.plain_key("a")], { on_key: Engine.handle(|_| []) })),
+		case("edit_command", (6, 1275, 92), || Ui.edit_command(Undo, { on_run: Engine.handle(|_| []) })),
+		case("edit_command title", (6, 1774, 125), || Ui.edit_command(Undo, { on_run: Engine.handle(|_| []), title: Titled("Undo Move") })),
 		case("menu_action", (10, 1699, 87), || Ui.menu_action({ title: "Open", on_run: Engine.handle(|_| []) })),
 		case("menu_action key", (30, 4747, 132), || Ui.menu_action({ title: "Open", on_run: Engine.handle(|_| []), key: Key(Ui.command_key("o")) })),
 		case("menu_toggle", (15, 2035, 118), || Ui.menu_toggle("Show", { checked: Engine.const(Bool.False), on_toggle: Engine.handle(|_| []) })),

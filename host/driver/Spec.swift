@@ -1100,6 +1100,7 @@ extension Host {
             if let failure = owner.toolbar.choose(node, title: title) { return .failed(failure, nil) }
         case "menu-bar":
             emit("@\(line.k) obs")
+            Menus.nameEditCommands(for: specWindow.drivenSheet?.content.window ?? specWindow.window)
             for row in menuMirror.dump() { emit("|" + row) }
         default:
             return performObservation(line)

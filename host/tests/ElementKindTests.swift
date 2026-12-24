@@ -361,7 +361,7 @@ enum ElementKindTests {
         case popover = "ui-popover", shortcut = "ui-shortcut", menuBar = "ui-menu-bar", menu = "ui-menu", menuItem = "ui-menu-item"
         case menuSeparator = "ui-menu-separator", toolbar = "ui-toolbar", toolbarItem = "ui-toolbar-item", toolbarMenu = "ui-toolbar-menu"
         case toolbarSearch = "ui-toolbar-search", toolbarSpace = "ui-toolbar-space", toolbarFlexibleSpace = "ui-toolbar-flexible-space"
-        case contextMenu = "ui-context-menu", menuButton = "ui-menu-button"
+        case editCommand = "ui-edit-command", contextMenu = "ui-context-menu", menuButton = "ui-menu-button"
         case toolbarToggleSidebar = "ui-toolbar-toggle-sidebar", toolbarSidebarSeparator = "ui-toolbar-sidebar-separator"
         case toolbarToggleInspector = "ui-toolbar-toggle-inspector", toolbarInspectorSeparator = "ui-toolbar-inspector-separator"
         case panes = "ui-panes", pane = "ui-pane"
@@ -398,7 +398,7 @@ enum ElementKindTests {
         case .progress, .disclosure: .attribute("size", "mini", "regular")
         case .divider, .spacer, .surface, .textArea, .level: .length
         case .formRow, .listQuestion, .windows, .window, .alert, .alertButton, .announce, .dockTile, .hover, .tooltip, .popoverAnchor, .popover,
-             .shortcut, .menuBar, .menu, .menuItem, .menuSeparator, .toolbar, .toolbarItem, .toolbarMenu, .toolbarSearch, .toolbarSpace, .toolbarFlexibleSpace,
+             .shortcut, .editCommand, .menuBar, .menu, .menuItem, .menuSeparator, .toolbar, .toolbarItem, .toolbarMenu, .toolbarSearch, .toolbarSpace, .toolbarFlexibleSpace,
              .toolbarToggleSidebar, .toolbarSidebarSeparator, .toolbarToggleInspector, .toolbarInspectorSeparator, .panes, .pane, .contextMenu: .none
         }
     }
@@ -710,6 +710,10 @@ enum ElementKindTests {
             var words: [String] = []
             if let item = node.item {
                 words = ["\(item.width) \(item.height) \(item.squeeze) \(String(describing: item.padding))", "\(String(describing: item.stack))", "\(String(describing: item.grid))"]
+            }
+            if node.name == "ui-edit-command" {
+                let item = NSMenuItem(title: "", action: #selector(EditAnswers.undo(_:)), keyEquivalent: "")
+                words.append("\(host.primaryWindow.editAnswers.validateMenuItem(item)) \(item.title)")
             }
             if let control = view as? NSControl { words.append("\(control.isEnabled) \(control.controlSize.rawValue)") }
             switch view {
@@ -1277,6 +1281,9 @@ enum ElementKindTests {
             host.apply(listen, layout: false)
             return view.isHidden && host.documentKeys.contains(node)
         },
+        Fixture("edit-command", NSView.self, paint: [("command", "undo"), ("title", "Undo Move"), ("enabled", "false")]) { host, node, view in
+            view.isHidden && host.editCommands.last === node
+        },
     ]
 
     private static let commandWords: Words = [("title", "Run"), ("enabled", "false"), ("icon", "symbol:star")]
@@ -1464,6 +1471,8 @@ enum ElementKindTests {
             }
         case "ui-shortcut":
             return { try check(!host.documentKeys.contains(node), "Removal retained the document shortcut.") }
+        case "ui-edit-command":
+            return { try check(host.editCommands.isEmpty, "Removal retained the answer to an Edit command.") }
         case "ui-context-menu":
             let child = try require(host.shownView(node), "Missing context menu target.")
             return { try check(child.menu == nil, "Removal retained a context menu on its former view.") }

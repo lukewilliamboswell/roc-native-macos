@@ -5,7 +5,7 @@ kind: feature
 size: M
 depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Add Grants and refuse services an app did not declare", "Check pure Roc with roc-star correctness and performance suites", "Record the platform's wire numbers in one chapter of the manual", "Hold files by descriptor and raise the handle cap to 4096", "Count the work of each request in the capture"]
 needs_roc_signals_release: no
-touches: [platform/Clipboard.roc, platform/Grants.roc, platform/GrantHost.roc, platform/main.roc, host/app/Grants.swift, host/effects/Pasteboard.swift, host/effects/Effects.swift, host/driver/Simulated.swift, host/driver/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, docs/services.adoc, docs/ui.adoc, docs/specs.adoc, docs/wire-numbers.adoc, docs/architecture-services.adoc, docs/grants.adoc, docs/search-config.tsv, tests/star/clipboard/, docs/desktop.adoc, docs/index.adoc, examples/checksum, examples/todos, tests/apps/files]
+touches: [platform/Ui.roc, host/elements/EditCommandKind.swift, platform/Clipboard.roc, platform/Grants.roc, platform/GrantHost.roc, platform/main.roc, host/app/Grants.swift, host/effects/Pasteboard.swift, host/effects/Effects.swift, host/driver/Simulated.swift, host/driver/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, docs/services.adoc, docs/ui.adoc, docs/specs.adoc, docs/wire-numbers.adoc, docs/architecture-services.adoc, docs/grants.adoc, docs/search-config.tsv, tests/star/clipboard/, docs/desktop.adoc, docs/index.adoc, examples/checksum, examples/todos, tests/apps/files]
 ---
 
 An app can put text, HTML, a PNG image, or files on the general pasteboard from any effect plan, as Checksum's Copy SHA-256 button does. Today the platform has no clipboard module (`platform/main.roc` exposes `Audio`, `Engine`, `Files`, `Layout`, `Ui`, `Wire`, and `Worker`), and the host reads a pasteboard only for file URLs during drag-and-drop (`host/effects/Files.swift`, `DropZoneView.filePaths`). Unknown service kinds call `fatal` (`host/effects/Effects.swift`).
@@ -66,6 +66,8 @@ Engine.on_post(
 ```
 
 The module keeps Windows' name with three deliberate differences. First, Windows refuses writes outside a button press (`NotAllowed`) and needs `Ui.copy_button`; `NSPasteboard` has no press requirement for writes, so there is no `NotAllowed` and no `copy_button`, and an ordinary `Ui.button` with an effect plan suffices. Second, the functions are verbs (`copy_text`, where Windows uses `Clipboard.text` beside `copy_png_bytes`) so effects follow verb naming, and `copy_png` takes a file, because the page must not hold or encode the bytes of a picture. Third, `copy_files` is macOS-specific because file URLs on the pasteboard are how macOS apps hand files to Finder; `copy_canvas` is left out until view export lands in "Print a mounted view and export it as PDF".
+
+An app answers Edit > Copy and Cut outside text with it: `Ui.EditCommand` gets `Copy` and `Cut`, and the handler posts to a cell that runs `copy_text`. `EditAnswers` (`host/elements/EditCommandKind.swift`) gets the two actions. A focused text keeps both, also when it has no selection. With Cut the rows leave only after `copy_text` has answered `Ok`, so a refused copy loses nothing.
 
 ## Host work
 
@@ -168,6 +170,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] `host/interfaces.json` adds `NSPasteboard`, `NSPasteboardItem` (`_OBJC_CLASS_$_NSPasteboardItem`), and the four AppKit pasteboard type constants with Apple doc provenance; `blueprint run build -- host --reproduce` passes.
 - [ ] `platform/Clipboard.roc` `expect`s, `tests/star/clipboard/{correctness,perf}.roc` (`max_growth: Linear`), Checksum's copy spec, and `tests/apps/files` pasteboard specs (`expect-clipboard`, `expect-clipboard-types`, `clipboard-busy`, `NotGranted`) pass.
 - [ ] `docs/desktop.adoc`, `docs/services.adoc`, `docs/ui.adoc`, `docs/grants.adoc`, `docs/specs.adoc`, `docs/architecture-services.adoc`, `docs/wire-numbers.adoc`, `docs/search-config.tsv`, and `docs/index.adoc` are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] `Ui.edit_command` answers `Copy` and `Cut`. A spec copies and cuts selected rows with Command-C and Command-X, and one shows that a cut whose copy failed keeps its rows. A focused text keeps both commands.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References

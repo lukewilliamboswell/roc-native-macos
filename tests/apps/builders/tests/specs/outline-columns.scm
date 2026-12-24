@@ -10,7 +10,7 @@
     (expect-visible (within (outline "File details") (text "Text document")))
     (expect-dump (window :width 360 :height 248
                    (vstack :views 1
-                     (vstack :views 3
+                     (vstack :views 4
                        (outline :rows 5 :with-views 5 :height 160 :visible-from 0 :visible-to 4 :columns (name kind) :headings ("Name" "Kind") :widths _
                          (outline-row :depth 0 :disclosure expanded
                            (text "Project")
@@ -23,7 +23,8 @@
                            (text "Text document"))
                          (more))
                        (text "Project expanded")
-                       (text "Selects 0, deselects 0")))))
+                       (text "Selects 0, deselects 0")
+                       (edit-command)))))
     (collapse (within (outline "File details") (outline-row "Project")))
     (expect-expanded (within (outline "File details") (outline-row "Project")) false)
     (expect-absent (within (outline "File details") (text "Text document")))))

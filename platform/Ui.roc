@@ -91,6 +91,7 @@ import time.GregorianDate
 ## | `toolbar_toggle_sidebar`, `toolbar_toggle_inspector` | `ui-toolbar-toggle-sidebar`, `ui-toolbar-toggle-inspector` | AppKit's buttons for the panes |
 ## | `toolbar_sidebar_separator`, `toolbar_inspector_separator` | `ui-toolbar-sidebar-separator`, `ui-toolbar-inspector-separator` | separators that follow the panes |
 ## | `shortcut` | `ui-shortcut` | none: a document key handler |
+## | `edit_command` | `ui-edit-command` | none: answers an item of the Edit menu |
 ## | `file_button` | `ui-file-button` | `NSButton` opening an `NSOpenPanel` |
 ## | `drop_zone` | `ui-drop-zone` | a dashed drop target around one child |
 ## | `hover` | `ui-hover` | none: its child's view, hit-tested on each pointer move |
@@ -2454,6 +2455,42 @@ Ui := [].{
 	shortcut = |chords, props|
 		Engine.element("ui-shortcut", [Engine.on_document_key({ keymap: Engine.const(Engine.Keymap.prevent(chords)) }, props.on_key)], [])
 
+	## A command of the standard Edit menu that an app can answer.
+	EditCommand : [Undo, Redo, Delete]
+
+	## The title of an Edit menu item: the standard one, or one that says what
+	## the command does now, such as `"Undo Remove Task"`.
+	EditTitle(ctx) : [StandardTitle, Titled(Signal(ctx, Str))]
+
+	## What an app does for an Edit command. The menu item is dimmed while
+	## `enabled` is false.
+	EditCommandProps(ctx) := {
+		on_run : Handler(ctx),
+		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
+		title : EditTitle(ctx) ?? StandardTitle,
+	}
+
+	## Answer a command of the Edit menu in this window. It draws nothing, and
+	## the newest one mounted for a command counts. A focused text field or area
+	## keeps Delete, and Undo and Redo while it has something to undo or redo.
+	## The Delete key runs `Delete` when a list, tiles or an outline has the
+	## focus, or nothing has. A `shortcut` that hears that key runs instead.
+	## `Ui.edit_command(Undo, { on_run: undo, enabled: can_undo, title: Titled(undo_title) })`.
+	edit_command : EditCommand, EditCommandProps(ctx) -> Elem(ctx)
+		where [ctx.outside_rows : () -> Engine.OutsideRows(ctx)]
+	edit_command = |command, props| {
+		attrs = [Engine.attr("command", edit_command_word(command)), Engine.on("select", props.on_run)]
+			|> add_set_s("enabled", props.enabled.map(bool_word), usual.enabled)
+		Engine.element(
+			"ui-edit-command",
+			match props.title {
+				StandardTitle => attrs
+				Titled(title) => attrs.append(Engine.attr_s("title", title))
+			},
+			[],
+		)
+	}
+
 	## The chord of Command and `key` (a lower-case letter, or a key name
 	## such as `"Enter"`).
 	command_key : Str -> Engine.Chord
@@ -4700,6 +4737,13 @@ expect {
 
 menu_slot : Str, List(Elem(ctx)) -> Elem(ctx)
 menu_slot = |slot, items| Engine.element("ui-menu", [Engine.attr("slot", slot)], items)
+
+edit_command_word : Ui.EditCommand -> Str
+edit_command_word = |command| match command {
+	Undo => "undo"
+	Redo => "redo"
+	Delete => "delete"
+}
 
 ## What a menu item or toolbar button sends, with room for `more`.
 command_attrs : Ui.Command(ctx), U64 -> List(Engine.Attr(ctx))

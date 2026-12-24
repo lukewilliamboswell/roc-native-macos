@@ -53,6 +53,7 @@ final class WindowHost {
     let alerts = AlertPresentations()
     let sheets = SheetPresentations()
     lazy var toolbar = ToolbarDelegate(owner: self)
+    lazy var editAnswers = EditAnswers(owner: self)
     weak var sheetOwner: WindowHost?
     var sheetID: UInt64?
     private(set) var popovers: [PopoverHost] = []

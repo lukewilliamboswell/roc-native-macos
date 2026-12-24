@@ -438,6 +438,7 @@ enum PopoverModelTests {
         let commands = Commands(app, delegate, of: host, in: native)
         defer { commands.end() }
         try commands.goOnToTheMainWindow()
+        try editCommandReachesTheApp(from: native, in: host)
         let late = try commands.waiting()
         let anchor = try require(host.node(11).view, "Missing anchor view.")
         anchor.removeFromSuperview()
@@ -488,6 +489,17 @@ enum PopoverModelTests {
         window.close()
         try check(!reopened.alive && reopened.nativeWindow == nil && nativeDismissals == afterReanchor,
                   "Closing the owning window did not retire its popover silently.")
+    }
+
+    /// Undo in a popover that has nothing to take back itself.
+    private static func editCommandReachesTheApp(from popover: NSWindow, in host: Host) throws {
+        host.apply([0] + AlertTests.elem("ui-edit-command", 90, in: 0) + AlertTests.attr("command", "undo", at: 90))
+        let item = NSMenuItem(title: "Undo", action: #selector(EditAnswers.undo(_:)), keyEquivalent: ""), focus = popover.firstResponder
+        popover.makeFirstResponder(nil)
+        defer { popover.makeFirstResponder(focus) }
+        try check(Menus.target(of: item, in: popover, main: host.primaryWindow.window) === host.primaryWindow.editAnswers,
+                  "Undo in a popover did not find the app's answer.")
+        host.apply([0] + AlertTests.remove(90))
     }
 
     private final class Taker: NSView {

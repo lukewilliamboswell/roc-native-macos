@@ -851,3 +851,7 @@ spec, set `(live-effects cmd)` to start programs. Checksum checks signatures wit
 `Ui.toolbar_search` puts a search field into the toolbar, with Edit > Find… and
 Command-F. A spec reaches it with `(toolbar-search)`. See
 xref:../ui.adoc#toolbar-search[Toolbars].
+
+`Ui.edit_command` lets an app answer Undo, Redo and Delete of the Edit menu where no text
+keeps them. The Delete key deletes from a list, tiles or an outline. See
+xref:../ui.adoc#edit-commands[Answer Undo, Redo and Delete].

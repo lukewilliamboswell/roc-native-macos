@@ -234,8 +234,10 @@ extension WindowHost {
               let host, let origin = event.window, host.window(for: origin) === self,
               origin.attachedSheet == nil, attachedSheet == nil else { return false }
         responderShortcut = nil
-        if host.hearInDocument(down: true, key: key.name, code: key.code, flags: key.flags, inText: key.inText,
-                               scope: .afterResponder, in: self) == true {
+        let heard = host.hearInDocument(down: true, key: key.name, code: key.code, flags: key.flags, inText: key.inText,
+                                        scope: .afterResponder, in: self)
+        // A shortcut with the Delete key takes the place of the Edit command.
+        if heard == true || heard == nil && key.name == "Backspace" && key.flags & 15 == 0 && editAnswers.hearDelete(in: origin) {
             key.prevented = true
             return true
         }

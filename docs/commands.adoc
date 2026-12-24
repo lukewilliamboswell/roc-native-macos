@@ -74,6 +74,37 @@ In a spec, enable the command, then use
 `(menu "File" "New Pinned Note")` to check the same command by its new
 title. See xref:ui.adoc#toolbars[Toolbars] for pull-down menus and gaps.
 
+[specs="tests/apps/menus/tests/specs/edit-commands.scm, tests/apps/menus/tests/specs/delete-shortcut.scm"]
+[#answer-edit-commands]
+== Answer Undo and Delete
+
+People expect Command-Z to take back what they did, and the Delete key to remove what
+they selected. Mount `Ui.edit_command` for each command that your app answers.
+This page has a list of trees:
+
+[source,roc]
+----
+include::../tests/apps/menus/src/main.roc[tag=edit-commands]
+----
+
+The history is the app's own. Keep the changes that can be taken back, and not a copy of
+the data for each of them. Here a change is the name of a tree and the place where it was.
+*Undo* puts it back and moves the change to the list for *Redo*. A new change empties that
+list. Select the row that came back, so that the user sees what happened:
+
+[source,roc]
+----
+include::../tests/apps/menus/src/main.roc[tag=edit-history]
+----
+
+Keep `enabled` false while there is nothing to do, so that the menu item is dimmed.
+A text field with the focus keeps its own Undo. xref:ui.adoc#edit-commands[Answer Undo,
+Redo and Delete] lists who gets a command.
+
+In a spec, focus the list and use `(press "Backspace")`, `(press "cmd+z")` and
+`(press "cmd+shift+z")`. Add `:heard false` where the command must be dimmed.
+`expect-menu-bar` shows the titles of the moment, such as "Undo Remove Birch".
+
 [specs="examples/starter/tests/specs/queue-context-menu.scm, examples/contacts/tests/specs/delete-context-menu.scm"]
 [#attach-a-context-menu]
 == Attach a context menu

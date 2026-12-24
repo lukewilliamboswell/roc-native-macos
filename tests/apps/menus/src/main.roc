@@ -23,6 +23,7 @@ store = Engine.store(
 		songs: Engine.selectable_table({ rows: numbered_songs, selectable: |_, title| title != "Side B" }),
 		single: Engine.selectable_table({ rows: numbered_songs, selectable: |_, title| title != "Side B" }),
 		folder: Engine.cell("Documents"),
+		trees: Engine.cell(all_trees),
 	}.Engine.Cells,
 )
 
@@ -42,6 +43,7 @@ cells : {
 	songs : Engine.SelectableTable(_, U64, Str),
 	single : Engine.SelectableTable(_, U64, Str),
 	folder : Engine.Cell(_, Str),
+	trees : Engine.Cell(_, Trees),
 }
 cells = store.cells()
 
@@ -61,6 +63,7 @@ main = Engine.program_store(
 		Ok("element-menus") => element_menus_page()
 		Ok("selected-menus") => selected_menus_page()
 		Ok("outline-menus") => outline_menus_page()
+		Ok("edit-commands") => edit_commands_page()
 		_ => menu_page()
 	},
 )
@@ -261,6 +264,107 @@ outline_menus_page = || Ui.vstack(
 		Ui.text(cells.last.signal(), {}),
 	],
 )
+
+all_trees : Trees
+all_trees = { names: ["Ash", "Birch", "Cedar"], chosen: "", undo: [], redo: [], key: Bool.False }
+
+## Undo, Redo and Delete of the Edit menu, beside controls that use the same keys.
+edit_commands_page : () -> Engine.Elem(Engine.StoreRoot(_))
+edit_commands_page = || {
+	trees = cells.trees.signal()
+	Ui.vstack(
+		{ spacing: 10, padding: All(16), width: AtLeast(360), align: Fill },
+		[
+			# tag::edit-commands[]
+			Ui.edit_command(
+				Undo,
+				{
+					on_run: Engine.handle(|_| [cells.trees.update(put_back)]),
+					enabled: trees.map(|now| !now.undo.is_empty()),
+					title: Titled(trees.map(|now| title_of("Undo", now.undo))),
+				},
+			),
+			Ui.edit_command(
+				Redo,
+				{
+					on_run: Engine.handle(|_| [cells.trees.update(remove_again)]),
+					enabled: trees.map(|now| !now.redo.is_empty()),
+					title: Titled(trees.map(|now| title_of("Redo", now.redo))),
+				},
+			),
+			Ui.edit_command(
+				Delete,
+				{
+					on_run: Engine.handle(|_| [cells.trees.update(remove_chosen)]),
+					enabled: trees.map(|now| now.names.contains(now.chosen)),
+				},
+			),
+			# end::edit-commands[]
+			Ui.list(
+				{ label: "Trees", opening_height: 120 },
+				Engine.each(
+					trees.map(|now| Engine.Rows.distinct(now.names, |name| name)),
+					|row| tree_row(row.item()),
+				),
+			),
+			Ui.text(trees.map(|now| "Trees: ${Str.join_with(now.names, ", ")}"), {}),
+			Ui.text_field(cells.title.signal(), { label: "Document title", on_input: Engine.handle(|title| [cells.title.set(title)]), bezel: Rounded }),
+			Ui.slider(Engine.const(5), { label: "Height", range: { min: 0, max: 9 }, on_input: Engine.handle(|_| []) }),
+			Ui.button("Use the Delete key", { on_press: Engine.handle(|_| [cells.trees.update(|now| { ..now, key: Bool.True })]) }),
+			Engine.when(trees.map(|now| now.key), || Ui.shortcut([Ui.plain_key("Backspace")], { on_key: Engine.handle(|_| [cells.last.set("Shortcut")]) }), Ui.empty),
+			Ui.text(cells.last.signal(), {}),
+		],
+	)
+}
+
+tree_row : Engine.Signal(ctx, Str) -> Engine.Elem(ctx)
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+tree_row = |name| Ui.row(
+	{
+		selected: name.map2(cells.trees.signal(), |own, now| if (own == now.chosen) Selected else Unselected),
+		on_select: Engine.handle_by(name, |own, _| [cells.trees.update(|now| { ..now, chosen: own })]),
+	},
+	[Ui.text(name, {})],
+)
+
+# tag::edit-history[]
+## What was removed, and the place where it was.
+Removed : { name : Str, place : U64 }
+
+## `undo` and `redo` hold the changes that can be taken back or made again, the
+## last one at the end.
+Trees : { names : List(Str), chosen : Str, undo : List(Removed), redo : List(Removed), key : Bool }
+
+title_of : Str, List(Removed) -> Str
+title_of = |word, changes| match changes.last() {
+	Ok({ name, .. }) => "${word} Remove ${name}"
+	Err(_) => word
+}
+
+remove_chosen : Trees -> Trees
+remove_chosen = |now| match now.names.find_first_index(|name| name == now.chosen) {
+	Ok(place) => { ..now, names: now.names.drop_at(place), undo: now.undo.append({ name: now.chosen, place }), redo: [] }
+	Err(_) => now
+}
+
+## The row that comes back is selected.
+put_back : Trees -> Trees
+put_back = |now| match now.undo.last() {
+	Ok(change) => {
+		before = now.names.take_first(change.place)
+		names = before.append(change.name).concat(now.names.drop_first(change.place))
+		{ ..now, names, chosen: change.name, undo: now.undo.drop_last(1), redo: now.redo.append(change) }
+	}
+	Err(_) => now
+}
+
+remove_again : Trees -> Trees
+remove_again = |now| match now.redo.last() {
+	Ok(change) => { ..now, names: now.names.drop_at(change.place), undo: now.undo.append(change), redo: now.redo.drop_last(1) }
+	Err(_) => now
+}
+
+# end::edit-history[]
 
 ## A command can be run from the menu bar or the toolbar.
 toolbar_page : () -> Engine.Elem(Engine.StoreRoot(_))
