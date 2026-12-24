@@ -530,6 +530,10 @@ final class LocalMenu: NSMenu {
     var contents: (() -> String?)?
     /// Shows the title of a pull-down button and stays in front.
     var heading: NSMenuItem?
+    weak var button: NSPopUpButton?
+
+    /// A pull-down button loses its title with the item that was chosen last.
+    func showHeading() { button?.synchronizeTitleAndSelectedItem() }
 }
 
 @MainActor
@@ -793,6 +797,7 @@ extension Menus {
                     let heading = local.menu.heading
                     arrange(node.children.compactMap(item), in: Slot(menu: local.menu, anchor: heading, afterAnchor: true),
                             replacing: local.menu.items.filter { $0 !== heading })
+                    local.menu.showHeading()
                     continue
                 }
                 guard let menu = item(node)?.submenu else { continue }
@@ -965,6 +970,7 @@ extension Menus {
                 if let item = items.removeValue(forKey: key) { owned.remove(ObjectIdentifier(item)) }
             }
             for item in menu.items where item !== menu.heading { menu.removeItem(item) }
+            menu.showHeading()
         }
 
         func retire() {

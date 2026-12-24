@@ -909,6 +909,8 @@ A field or area that is disabled in a popover gives up the keyboard, and text th
 there still arrives. While the next step of Undo or Redo is in a disabled area, the command is dimmed and
 the step is kept until the area is enabled again.
 
+A menu button keeps its title when another menu opens after a choice from its own.
+
 An outline that leaves the page frees its rows at once. AppKit kept them for a moment, and
 `test --observe` failed a spec that ended in it.
 

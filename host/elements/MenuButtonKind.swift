@@ -14,6 +14,7 @@ final class MenuButtonKind: ElementHandler, ElementKind {
         menu.delegate = host?.menuMirror
         menu.declaration = { [weak n] in n.flatMap(ContextMenuKind.declaration) }
         button.menu = menu
+        menu.button = button
         return button
     }
 

@@ -241,6 +241,26 @@ enum LocalMenuModelTests {
                 try check(menu.numberOfItems == 1 && host.menuMirror.openLocal == nil, "The menu counts as open after its button left.")
             }
         },
+        Case("LocalMenuModelTests.buttonKeepsItsTitleWhenAnotherMenuOpens") {
+            try AlertTests.withHost { host in
+                var batch: [UInt8] = [0]
+                for (button, index) in [(UInt32(60), 0), (70, 1)] {
+                    batch += AlertTests.elem("ui-menu-button", button, in: 0) + AlertTests.attr("title", "Export", at: button)
+                    batch += AlertTests.elem("ui-menu", button + 1, in: button) + item(index, in: button + 1)
+                }
+                host.apply(batch)
+                let buttons = try [60, 70].map { try require(host.node($0).view as? NSPopUpButton, "Missing button.") }
+                for button in buttons {
+                    let menu = try require(button.menu, "The button has no menu.")
+                    menu.delegate?.menuNeedsUpdate?(menu)
+                    menu.delegate?.menuWillOpen?(menu)
+                    menu.performActionForItem(at: 1)
+                    menu.delegate?.menuDidClose?(menu)
+                }
+                let titles = buttons.map { ($0.cell as? NSPopUpButtonCell)?.menuItem?.title ?? "none" }
+                try check(titles == ["Export", "Export"], "The buttons show \(titles).")
+            }
+        },
         Case("LocalMenuModelTests.choiceComesAfterTheMenuClosedTest") {
             try withRun { run in
                 try run.open(0)
