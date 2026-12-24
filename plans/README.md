@@ -20,7 +20,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-80 plans: 22 small, 37 medium, 21 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+79 plans: 22 small, 36 medium, 21 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
@@ -50,7 +50,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. The front of the lists | 0 | 0 | 0 | 0 |
 | 4. Apps and native UI | 1 | 0 | 1 | 0 |
-| 5. Files, desktop and security | 15 | 6 | 9 | 0 |
+| 5. Files, desktop and security | 14 | 6 | 8 | 0 |
 | 6. Workers, network and media | 31 | 7 | 15 | 9 |
 | 7. Visualization and Harbourline | 31 | 7 | 12 | 12 |
 | 8. Before a release | 2 | 2 | 0 | 0 |
@@ -104,7 +104,6 @@ The pasteboard and drag plans use the file types that the files plans add.
 | 304 | [Accept folders on a drop zone](files/20-folders-in-a-drop.md) | files | S |  |
 | 172 | [Write, rename and delete files inside a chosen folder](files/06-folder-writes.md) | files | M |  |
 | 173 | [Bookmark a folder so an app can reopen it in a later launch](files/07-folder-bookmarks.md) | files | S |  |
-| 271 | [Show new code when it is saved, and release the state of the old code](tooling/07-remount-when-the-code-changes.md) | tooling | M |  |
 
 ### 6. Workers, network and media
 

@@ -56,12 +56,12 @@ keeps its frame. A `Ui.windows` group closes and reopens the windows in
 the new store. Each uses its startup placement unless `Remember(name)`
 restores a saved frame. State, the view tree, timers, requests, file
 jobs and worker jobs start again.
-Limits:: Change the state's types (an `Engine.state`'s value, a store's
-cells) only with Command-R right after saving: until then the new code is
-handed the state the old code built. A change to the platform's interface
-asks you to restart `roc run macos dev`. A reload keeps the old state's memory
-rather than release it with code that may describe it differently, which is
-harmless while you develop.
+Limits:: Roc doesn't load a change to the type of a store's cell into the running
+app. It prints `hot reload changed the platform host interface` and keeps the old
+code, and Command-R starts that old code again. Quit the app and run
+`roc run macos dev` again. A change to the platform's interface needs the same. The
+type of an `Engine.state` can change while the app runs. A reload keeps the old
+state's memory, which is harmless while you develop.
 Compiler:: Use Roc 0.1.0. `roc --opt=interpreter
 src/main.roc` runs the app too, but only the default development backend hot
 reloads.
@@ -335,5 +335,8 @@ release workflow.
   is `() -> T` in annotations and `|| ...` in definitions.
 * A local package such as `logic/` cannot import the platform: code that
   needs `pf.` belongs in `src/`.
-* Hot reloading keeps the state the old code built until Command-R: after
-  changing a cell's or a state's type, press Command-R before anything else.
+* If Command-R still shows the old code after you changed the type of a store's
+  cell, quit the app and run `roc run macos dev` again. The terminal says that
+  the host interface changed.
+* After you change the input or output type of a worker's task, press Command-R before
+  you start a job. Jobs run the new code, but the old page still sends the old type.
