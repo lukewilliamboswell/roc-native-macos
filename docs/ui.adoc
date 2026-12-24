@@ -360,7 +360,6 @@ the table gives a different default. Sizes are in points.
 | `PageSource(ctx, q, item)` | `page : Signal(ctx, ListPage(q, item))`, `key : item -> Str`, which no two rows of a page share, and `on_window : HandlerOf(ctx, Engine.Window)` (all required), `selection : [Unselectable, SelectOne(PageSelecting(ctx, q, item)), SelectMany(PageSelecting(ctx, q, item))] ?? Unselectable`
 | `ListPage(q, item)` | `{ question : q, version : U64, total : U64, start : U64, rows : List(item) }`, one answer about a long list
 | `PageSelecting(ctx, q, item)`, for `paged_list` | `chosen : Signal(ctx, RowSet(q))`, `line : item -> RowSet.Line` and `on_gesture : HandlerOf(ctx, RowSet.Gesture(q))` (all required)
-| `SelectChange` | `[Replaced, Added, Removed]`
 | `SectionHeaders` | `[Auto, Floating, Scrolling]`
 | `RowKind` | `[Item, SectionHeader]`
 | `RowSelection` | `[Selected, Unselected]`
@@ -368,7 +367,7 @@ the table gives a different default. Sizes are in points.
 | `DiscloseRequest` | `[Expand, Collapse]`
 | `OutlineProps(ctx)` | `label : Signal(ctx, Str)` (required), `columns : Columns ?? OneColumn, style : ListStyle ?? Automatic, on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored, opening_height : U32 ?? 320, height : Length ?? AtLeast(120), width : Length ?? FillAtLeast(240)`
 | `OutlineRowProps(ctx)` | `depth : Signal(ctx, U32)`, `disclosure : Signal(ctx, Disclosure)`, `on_disclose : HandlerOf(ctx, DiscloseRequest)`, `selected : Signal(ctx, RowSelection)` and `on_select : Handler(ctx)` (all required), `on_activate : [Ignored, Handled(Handler(ctx))] ?? Ignored`
-| `RowProps(ctx)` | `kind : Signal(ctx, RowKind) ?? Engine.const(Item)`, `selected : Signal(ctx, RowSelection)` and `on_select : HandlerOf(ctx, SelectChange)` (both required), `on_activate : [Ignored, Handled(Handler(ctx))] ?? Ignored`, `spacing : U32 ?? 8, padding : Insets ?? Zero, align : VerticalAlign ?? Center`
+| `RowProps(ctx)` | `kind : Signal(ctx, RowKind) ?? Engine.const(Item)`, `selected : Signal(ctx, RowSelection)` and `on_select : Handler(ctx)` (both required), `on_activate : [Ignored, Handled(Handler(ctx))] ?? Ignored`, `spacing : U32 ?? 8, padding : Insets ?? Zero, align : VerticalAlign ?? Center`
 | `EditingMode` | `[Editable, Locked]`
 | `EditableTextProps(ctx)` | `on_commit : HandlerOf(ctx, Str)` (required), `editing : Signal(ctx, EditingMode) ?? Engine.const(Editable), style : TextStyle ?? Body, color : Color ?? Label, design : Design ?? Proportional, overflow : TextOverflow ?? TruncateTail, align : TextAlign ?? Natural, width : Length ?? Fill, squeeze : Squeeze ?? Standard`
 | `TextProps` | `style : TextStyle ?? Body, size : FontSize ?? Standard, weight : Weight ?? Standard, design : Design ?? Proportional, font : TextFont ?? SystemFont, color : Color ?? Label, overflow : TextOverflow ?? TruncateTail, align : TextAlign ?? Natural`, frame
@@ -957,7 +956,7 @@ the props' defaults, so it fails to type-check where the props are expected.
 | `checkbox, toggle_switch` (`on_change`), `disclosure` (`on_toggle`) | `change` | its new Boolean state
 | `aggregate_checkbox` (`on_change`) | `change` | `Bool.True` from `Unchecked` or `Mixed`, `Bool.False` from `Checked`
 | `dropdown, segmented, radio_group, tabs` (`on_change`) | `change` | the chosen key (`Str`)
-| `row` (`on_select`) | `select` | `Replaced` makes this row the sole selection, `Added` joins it to the set and `Removed` takes it out
+| `row` (`on_select`) | `select` | the user selects this row, with empty text
 | `paged_list` (`on_window`) | `window` | scrolling or resizing needs rows outside the page. The payload is a start index and a count
 | `table_list` | `gesture` | a click, a key press or Select All in a list that selects rows. The engine applies it and answers with the row to show
 | `paged_list` (`on_gesture`) | `gesture` | a click, a key press or Select All in a list that selects rows. The handler receives a `RowSet.Gesture`
@@ -1659,11 +1658,15 @@ Ui.table_list(
 ==== Rows of a list
 
 The app keeps the selection of a `Ui.list`, at most one row. A row's required
-`selected` signal controls its highlight. A click or an arrow key sends
-`Replaced` to that row's `on_select`, and a Command-click on the selected row
+`selected` signal controls its highlight. A click or an arrow key calls
+that row's `on_select`, and a Command-click on the selected row
 sends `on_deselect`, as does a click below the rows. The list stops with a
 diagnostic if two held rows report `Selected`. With `on_deselect: Ignored` the
 app's selection stays in place.
+
+The page holds every row of a `Ui.list`, and every row of the table of a
+`Ui.table_list`. When a worker has the rows, as with a database, use a
+<<paged-lists,paged list>>.
 
 [#paged-list-selection]
 ==== Rows of a paged list

@@ -40,7 +40,7 @@ The Uses column comes from the platform features referenced in each app’s sour
 | App | Uses
 
 | `examples/checksum` | Cmd.new, Files.build!, Files.save_file, Ui.box, Ui.button, Ui.command_key, Ui.divider, Ui.drop_zone, Ui.empty, Ui.file_button, Ui.form, Ui.hstack, Ui.image, Ui.progress_spinner, Ui.scroll, Ui.shortcut, Ui.spacer, Ui.status_text, Ui.submit_button, Ui.table_list, Ui.table_row, Ui.text, Ui.text_field, Ui.vstack, Worker.task
-| `examples/contacts` | Files.build!, Files.save_file, Ui.alert, Ui.box, Ui.button, Ui.combo_box, Ui.command_key, Ui.divider, Ui.drop_zone, Ui.empty, Ui.file_button, Ui.form, Ui.form_grid, Ui.form_row, Ui.hstack, Ui.image, Ui.paged_list, Ui.progress_bar, Ui.row, Ui.search_field, Ui.shortcut, Ui.spacer, Ui.submit_button, Ui.text, Ui.text_area, Ui.text_field, Ui.token_field, Ui.vstack, Ui.window, Ui.windows, Ui.wrap, Worker.report_progress!, Worker.task
+| `examples/contacts` | Files.build!, Files.save_file, Ui.alert, Ui.box, Ui.button, Ui.combo_box, Ui.command_key, Ui.divider, Ui.drop_zone, Ui.empty, Ui.file_button, Ui.form, Ui.form_grid, Ui.form_row, Ui.hstack, Ui.image, Ui.paged_list, Ui.progress_bar, Ui.search_field, Ui.shortcut, Ui.spacer, Ui.submit_button, Ui.table_row, Ui.text, Ui.text_area, Ui.text_field, Ui.token_field, Ui.vstack, Ui.window, Ui.windows, Ui.wrap, Worker.report_progress!, Worker.task
 | `examples/counter` | Ui.box, Ui.button, Ui.command_key, Ui.hstack, Ui.plain_key, Ui.shortcut, Ui.text, Ui.tooltip, Ui.vstack
 | `examples/mandelbrot` | Ui.announce, Ui.button, Ui.choices, Ui.command_key, Ui.dropdown, Ui.empty, Ui.hstack, Ui.overlay, Ui.plain_key, Ui.progress_bar, Ui.segmented, Ui.shortcut, Ui.spacer, Ui.status_text, Ui.surface, Ui.text, Ui.vstack, Ui.window, Worker.stream
 | `examples/releases` | Files.build!, Files.store, Files.stored!, Ui.box, Ui.box_s, Ui.button, Ui.combo_box, Ui.dock_tile, Ui.empty, Ui.form, Ui.hstack, Ui.image, Ui.progress_spinner, Ui.scroll, Ui.secure_field, Ui.spacer, Ui.status_text, Ui.submit_button, Ui.text, Ui.vstack, Worker.task
@@ -105,6 +105,7 @@ These source paths belong to the platform’s checkout tests.
 | `Ui.outline_row` | `tests/apps/builders` | The project tree checks that a node can reject a disclosure request and keep its children hidden.
 | `Ui.radio_group` | `tests/apps/builders` | The toggle fixture checks vertical and horizontal radio choices, disabled groups and selection by key.
 | `Ui.regions_text` | `tests/apps/surface` | The chart checks how its key, spoken value and bar rectangle travel together when the week changes.
+| `Ui.row` | `tests/apps/builders` | The list fixture gives a short list rows of its own, and refuses a second selected row.
 | `Ui.sheet` | `tests/apps/windows` | The windows fixture checks form submission, cancellation and input routing with multiple sheets queued on one owner.
 | `Ui.split` | `tests/apps/builders` | The panes fixture checks dragging, controlled collapse and narrow splits.
 | `Ui.table_tiles` | `tests/apps/builders` | The large tile grid checks that scrolling materialises only the visible window of rows.

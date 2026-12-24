@@ -238,10 +238,10 @@ term	api	colour well style	Ui/#Ui.ColorWellStyle	Ui.ColorWellStyle
 term	api	initial list window rows	Ui/#Ui.ListView	Ui.ListView
 term	api	section header row	Ui/#Ui.RowKind	Ui.RowKind
 term	api	floating section headings	Ui/#Ui.SectionHeaders	Ui.SectionHeaders
-term	api	row selection change	Ui/#Ui.SelectChange	Ui.SelectChange
-term	api	select all matching rows	Ui/#Ui.ManySelection	Ui.ManySelection
-term	api	select a range of rows	Ui/#Ui.PageSelection	Ui.PageSelection
-term	api	select a range in a paged list	Ui/#Ui.PageSelection	Ui.PageSelection
+term	api	row selection change	Ui/#Ui.RowProps	Ui.RowProps
+term	api	select all matching rows	Ui/#Ui.TableRows	Ui.TableRows
+term	api	select a range of rows	Ui/#Ui.TableRows	Ui.TableRows
+term	api	select a range in a paged list	Ui/#Ui.PageSelecting	Ui.PageSelecting
 term	api	multiple row selection	Ui/#Ui.TableRows	Ui.TableRows
 term	api	row selection	Ui/#Ui.RowSelection	Ui.RowSelection
 term	api	status_text	Ui/#Ui.status_text	Ui.status_text

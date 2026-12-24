@@ -63,7 +63,6 @@ BuilderCost := [].{
 		case("table_row spacing", (180, 24363, 427), || Ui.table_list({ label: "Table" }, SelectOne({ table: rows }), { query: Engine.const({}), plan }, |_, _| Ui.table_row({ spacing: 12 }, []))),
 		case("paged_list", (45, 10178, 378), || Ui.paged_list({ label: "Pages" }, { page: Engine.const(no_page), key: U64.to_str, on_window: Engine.handle(|_| []) }, |_| Ui.table_row({}, []))),
 		case("paged_list selection", (80, 15871, 477), || Ui.paged_list({ label: "Pages" }, { page: Engine.const(no_page), key: U64.to_str, on_window: Engine.handle(|_| []), selection: SelectMany({ chosen: Engine.const(RowSet.none()), line: |id| Row(id), on_gesture: Engine.handle(|_| []) }) }, |_| Ui.table_row({}, []))),
-		case("paged_ranges", (84, 14227, 421), || Ui.paged_ranges({ label: "Pages" }, { page: Engine.const(no_ranges), on_window: Engine.handle(|_| []) }, page_row)),
 		case("row", (15, 2267, 113), || Ui.row({ selected: Engine.const(Unselected), on_select: Engine.handle(|_| []) }, [])),
 		case("row spacing", (17, 2686, 141), || Ui.row({ selected: Engine.const(Unselected), on_select: Engine.handle(|_| []), spacing: 12 }, [])),
 		case("outline_row", (27, 4483, 205), || Ui.outline_row({ depth: Engine.const(0), disclosure: Engine.const(Leaf), on_disclose: Engine.handle(|_| []), selected: Engine.const(Unselected), on_select: Engine.handle(|_| []) }, [])),
@@ -305,10 +304,6 @@ plan : {} -> Engine.QueryPlan(U64, U64, U64)
 plan = |_| { keep: |_, _| Bool.True, sort: |key, _| key }
 
 no_page = { question: {}, version: 0, total: 0, start: 0, rows: [] }
-
-no_ranges = { question: {}, version: 0, total: 0, start: 0, rows: Engine.Rows.distinct([], U64.to_str) }
-
-page_row = |_| Ui.row({ selected: Engine.const(Unselected), on_select: Engine.handle(|_| []) }, [])
 
 change = |name, (allocs, bytes, commands), view| { name, view, most: { allocs, bytes, commands } }
 

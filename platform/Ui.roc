@@ -751,13 +751,6 @@ Ui := [].{
 	## The column and direction shown in the header. The app sorts the rows.
 	ColumnSort : ListWords.ColumnSort
 
-	## What a gesture over several rows does to the selection of a `paged_list`.
-	## A plain drag answers `Replaced(rows)`: these rows and no others. It has no
-	## rows when an assistive app takes out every highlight and no `on_deselect`
-	## handles that. A Shift-click answers `Changed({ added, removed })`, because
-	## it takes rows out when it makes a range smaller. No row is in both.
-	RangeChange(rows) : ListWords.RangeChange(rows)
-
 	## The rows of a `table_list`, and whether the user can select them.
 	## `Rows` is a table whose rows only show something. The other two take a
 	## selectable table (`Engine.selectable_table`), which also holds what is
@@ -777,28 +770,6 @@ Ui := [].{
 		on_change : [Ignored, Handled(HandlerOf(ctx, Engine.Chosen(k)))] ?? Ignored,
 		on_activate : [Ignored, Handled(HandlerOf(ctx, k))] ?? Ignored,
 	}
-
-	## The change that a gesture over several rows makes to the selection of a
-	## `paged_list`, by position in the rows that answer `question` in this
-	## `version` of the data.
-	PageRanges(q) : { question : q, version : U64, total : U64, change : RangeChange(List(Engine.Window)) }
-
-	## Multi-selection options on a `paged_list`. The positions mean rows
-	## only together with their question and version. Turn them into keys
-	## where the rows live, refuse a version other than the one held there, and
-	## keep the keys: an insertion or a new order moves positions.
-	## The list needs `count`, the number of selected rows, to notice that the app
-	## changed the selection where the list holds no rows. Hold the number
-	## beside the selection, as a table does with `len`, so that no change costs
-	## a pass over the rows.
-	PageSelection(ctx, q) := {
-		count : Signal(ctx, U64),
-		on_select_range : HandlerOf(ctx, PageRanges(q)),
-		on_select_all : [Ignored, Handled(Handler(ctx))] ?? Ignored,
-	}
-
-	## How many rows a `paged_list` lets the user select.
-	ListSelection(many) : [One, Many(many)]
 
 	## Whether a section header stays pinned while its section scrolls.
 	## `Auto` floats in `list` and scrolls in `table_list`.
@@ -839,7 +810,8 @@ Ui := [].{
 	## those near the visible ones. With named columns, supply one child per
 	## column in declaration order.
 	## The user selects one row at a time here, and the app keeps which. Use a
-	## `table_list` to let the user select several rows.
+	## `table_list` to let the user select several rows, and a `paged_list` when
+	## the page doesn't hold every row.
 	## VoiceOver names the control from `props.label`.
 	list : ListProps(ctx), Elem(ctx) -> Elem(ctx)
 	list = |props, rows| Engine.element("ui-list", list_attrs(props, "one"), [rows])
@@ -864,6 +836,8 @@ Ui := [].{
 	##
 	## `rows` says whether the user can select rows. A row stays selected
 	## while the query hides it, and leaves the selection with the table.
+	## The page holds the whole table. Use a `paged_list` for rows that a worker
+	## has, such as those of a database.
 	## VoiceOver names the control from `props.label`.
 	##
 	## ```roc
@@ -1036,39 +1010,17 @@ Ui := [].{
 		)
 	}
 
-	## The `paged_list` of an app that turns positions into keys itself. It goes when
-	## Contacts and the bench use a `RowSet`.
-	RangePage(q, item) : { question : q, version : U64, total : U64, start : U64, rows : Engine.Rows(item) }
-
-	RangeSource(ctx, q, item) := {
-		page : Signal(ctx, RangePage(q, item)),
-		on_window : HandlerOf(ctx, Engine.Window),
-		selection : ListSelection(PageSelection(ctx, q)) ?? One,
-	}
-
-	paged_ranges : ListProps(ctx), RangeSource(ctx, q, item), (Engine.RowRef(ctx, item) -> Elem(Engine.Row(ctx, item))) -> Elem(ctx)
-		where [q.is_eq : q, q -> Bool, item.is_eq : item, item -> Bool]
-	paged_ranges = |props, { page, on_window, selection }, template|
-		Engine.element(
-			"ui-list",
-			page_attrs(props, ListWords.selection_mode_word(selection), page, on_window) |> add_page_selection(selection, page),
-			[page_marker(page), Engine.each(page.map(|{ rows, .. }| rows), template)],
-		)
-
 	## Whether a row in a list is an item or a section header.
 	RowKind : ListWords.RowKind
 
 	## Whether the app has selected this row.
 	RowSelection : [Selected, Unselected]
 
-	## How a row's selection changed.
-	SelectChange : ListWords.SelectChange
-
 	## One row of a `list`, with app-owned selection.
 	RowProps(ctx) := {
 		kind : Signal(ctx, RowKind) ?? Engine.const(Item),
 		selected : Signal(ctx, RowSelection),
-		on_select : HandlerOf(ctx, SelectChange),
+		on_select : Handler(ctx),
 		on_activate : [Ignored, Handled(Handler(ctx))] ?? Ignored,
 		spacing : U32 ?? 8,
 		padding : Insets ?? Zero,
@@ -1087,8 +1039,7 @@ Ui := [].{
 					{ spacing: props.spacing, padding: props.padding, align: props.align, distribution: Gravity, width: Fill, height: Auto, squeeze: Standard },
 					[
 						Engine.attr_s("selected", props.selected.map(ListWords.selected_word)),
-						Engine.on("select", props.on_select.from_payload_by(Engine.const({}), |_, word|
-							ListWords.parse_select_change(word) ?? crash "Ui.row: unknown selection change ${Str.inspect(word)}")),
+						Engine.on("select", props.on_select),
 					],
 				)
 					|> add_set_s("kind", props.kind.map(ListWords.row_kind_word), usual.row_kind),
@@ -4442,32 +4393,6 @@ gesture_attrs = |{ chosen, line, on_gesture }, page| [
 		),
 	),
 ]
-
-count_attr : Engine.Signal(ctx, U64) -> Engine.Attr(ctx)
-count_attr = |count| Engine.attr_s("selected-count", count.map(U64.to_str))
-
-## Listen for one event with the positions of all the rows in a gesture.
-## The event also carries the question and version of the page on screen,
-## read in the turn that delivers it.
-add_page_selection : List(Engine.Attr(ctx)), Ui.ListSelection(Ui.PageSelection(ctx, q)), Engine.Signal(ctx, Ui.RangePage(q, item)) -> List(Engine.Attr(ctx))
-add_page_selection = |attrs, selection, page| match selection {
-	One => attrs
-	Many({ count, on_select_range, on_select_all }) => add_handler(attrs, "select-all", on_select_all).append(count_attr(count)).append(
-		Engine.on(
-			"select-range",
-			on_select_range.from_payload_by(
-				page.map(|{ question, version, .. }| { question, version }),
-				|{ question, version }, word| {
-					{ total, change } = row_ranges("Ui.paged_list", word)
-					{ question, version, total, change }
-				},
-			),
-		),
-	)
-}
-
-row_ranges : Str, Str -> ListWords.RowRanges
-row_ranges = |builder, word| ListWords.parse_row_ranges(word) ?? crash "${builder}: unknown selection range ${Str.inspect(word)}"
 
 ## The caret is a zero-width scalar selection, including at the start.
 expect Ui.caret_at(0) == Ui.TextRange.{ start: 0, end: 0 }

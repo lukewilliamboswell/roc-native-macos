@@ -123,26 +123,7 @@ target = Star.suite([
 			Fuzz.example({ name: "wrong-case", revision: "1", make: || "True" }),
 		],
 	}),
-	Fuzz.target_with({
-		name: "select-change-words",
-		generator: Fuzz.str,
-		test: |word| if (valid_select_change(word)) Fuzz.keep else crash "A selection change or mode changed meaning",
-		show: Str.inspect,
-		examples: [
-			Fuzz.example({ name: "replaced", revision: "1", make: || "replaced" }),
-			Fuzz.example({ name: "added", revision: "1", make: || "added" }),
-			Fuzz.example({ name: "removed", revision: "1", make: || "removed" }),
-			Fuzz.example({ name: "wrong-case", revision: "1", make: || "Added" }),
-			Fuzz.example({ name: "trailing-space", revision: "1", make: || "removed " }),
-		],
-	}),
-	Fuzz.target_with({
-		name: "range-words",
-		generator: Fuzz.list({ start: Fuzz.u8, count: Fuzz.u8_in(1, 40) }.Fuzz, 12),
-		test: |runs| if (valid_ranges(runs)) Fuzz.keep else crash "A selection range changed, or a run past the last row was accepted",
-		show: Str.inspect,
-		examples: [Fuzz.example({ name: "first-row", revision: "1", make: || [{ start: 0, count: 1 }] })],
-	}),
+
 	Fuzz.target_with({
 		name: "scroll-words",
 		generator: Fuzz.str,
@@ -336,29 +317,6 @@ valid_sort_words = |key| {
 
 expect ["", "city", "work: city?", " company ", "two\nlines", "e\u(0301)"].all(valid_sort_words)
 
-valid_ranges : List({ start : U8, count : U8 }) -> Bool
-valid_ranges = |sample| {
-	runs = sample.map(|run| { start: run.start.to_u64(), count: run.count.to_u64() })
-	last = runs.fold(0, |most, run| U64.max(most, run.start + run.count))
-	odd = runs.keep_if(|{ start, .. }| start % 2 == 1)
-	even = runs.keep_if(|{ start, .. }| start % 2 == 0)
-	each = [Replaced(runs), Changed({ added: odd, removed: even })].all(
-		|change| {
-			word = ListWords.row_ranges_word({ total: 300, change })
-			short = ListWords.row_ranges_word({ total: U64.max(last, 1) - 1, change })
-			if runs.is_empty() and change != Replaced([]) {
-				ListWords.parse_row_ranges(word).is_err()
-			} else {
-				ListWords.parse_row_ranges(word) == Ok({ total: 300, change })
-					and (runs.is_empty() or ListWords.parse_row_ranges(short).is_err())
-			}
-		},
-	)
-	each and ["", "replaced", "replaced x", "changed 3", "replaced 3\n", "3\n0 1", "added 3\n0 1", "changed 3\n0 1", "changed 3\nreplaced 0 1", "replaced 3\nadded 0 1", "replaced 3\n0 0", "changed 3\nremoved 0", "changed 3\nadded 0 1\n", "replaced x\n0 1", "replaced 3\n3 1"].all(
-		|bad| ListWords.parse_row_ranges(bad) == Err(BadRowRanges(bad)),
-	)
-}
-
 ## Each gesture of a `table_list` reads back as it was written, and a text in
 ## any other form is refused.
 valid_gestures : U64, U64, U64 -> Bool
@@ -374,19 +332,6 @@ expect valid_gestures(1, 0, 0) and valid_gestures(U64.highest, 7, 99_999)
 expect ["", "1", "1 2", "1 2 only", "1 2 only x", "1 2 only 03", "1 2 only 3 4", "1 2 drag 3", "1 2 drag 3 04", "1 2 everything 3", "1 2 step", "1 2 step +1", "-1 2 only 3", "1  2 only 3", "1 2 Only 3"].all(
 	|bad| ListWords.parse_gesture(bad) == Err(BadGesture(bad)),
 )
-
-valid_select_change : Str -> Bool
-valid_select_change = |word| {
-	expected = match word {
-		"replaced" => Ok(Replaced)
-		"added" => Ok(Added)
-		"removed" => Ok(Removed)
-		_ => Err(BadSelectChange(word))
-	}
-	ListWords.parse_select_change(word) == expected
-		and ListWords.selection_mode_word(One) == "one"
-		and ListWords.selection_mode_word(Many({})) == "many"
-}
 
 valid_editing_mode : Str -> Bool
 valid_editing_mode = |word| {

@@ -18,9 +18,6 @@ In a worker, `apply` must change the tree in place, or each character would copy
 the text there. The first step of "Update a prepared state without preparing it
 again" gives the counts that show it, and the form of the box they hold for.
 
-Keeping a selection as ranges (`collections/16`) changes the same
-engine files, so do not build both at once.
-
 A `Str` cannot meet the bound. It is one contiguous buffer of UTF-8, so an
 insertion moves every byte after it, even when nothing else holds the text.
 Finding a character by its offset is a scan, and so is comparing two equal

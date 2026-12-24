@@ -3,7 +3,7 @@ title: Select everything without a list of its rows
 area: collections
 kind: performance
 size: L
-depends_on: ["Count every click in a paged list, and start a range at a selected row"]
+depends_on: []
 needs_roc_signals_release: yes
 touches: [platform/Engine.roc, bench/app, docs/lists.adoc]
 ---

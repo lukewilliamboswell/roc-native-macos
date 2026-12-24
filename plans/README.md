@@ -20,14 +20,11 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-113 plans: 27 small, 55 medium, 31 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+112 plans: 27 small, 55 medium, 30 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
-The front comes before the milestones: `collections/16`, where a list gives up a
-gesture or selects the wrong rows.
-
-Then come the milestones in their order.
+The milestones come in their order.
 
 A capture counts work under a name that says what one unit is, and never where
 the code is. The names are one enumeration, `WorkOp`, and
@@ -54,7 +51,7 @@ says how to add one. A plan that adds a service or a view adds these:
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
-| 3. The front of the lists | 1 | 0 | 0 | 1 |
+| 3. The front of the lists | 0 | 0 | 0 | 0 |
 | 4. Apps and native UI | 15 | 4 | 6 | 5 |
 | 5. Files, desktop and security | 33 | 7 | 22 | 4 |
 | 6. Workers, network and media | 31 | 7 | 15 | 9 |
@@ -77,11 +74,10 @@ The host's settings, dispatch seam, AppKit-free core and Swift 6 mode land befor
 
 ### 3. The front of the lists
 
-What is left of this milestone is a paged list that loses a click or selects the wrong rows.
+A paged list counts every click and key press, and its app keeps the selection in a `RowSet`.
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 275 | [Count every click in a paged list, and start a range at a selected row](collections/16-selection-ranges.md) | collections | L | 1 |
 
 ### 4. Apps and native UI
 

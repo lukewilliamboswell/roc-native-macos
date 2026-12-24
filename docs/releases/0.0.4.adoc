@@ -162,8 +162,6 @@ app. Remove the app's own selected keys and its handlers for them:
 `cells.table.selection`, `Engine.selected_in` and `Engine.handle_shown` replace them.
 
 `Ui.list` selects one row at a time. For several rows use a `table_list`.
-A row's `on_select` now receives a
-`Ui.SelectChange`. A handler for a single selection can ignore it.
 
 Shift-Option-Up and Shift-Option-Down in a `table_list` keep the other selected rows, as a
 Shift-click does.

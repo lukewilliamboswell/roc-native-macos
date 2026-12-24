@@ -713,6 +713,7 @@ Repo := [].{
 		{ name: "Ui.outline_row", fixture: "builders", reason: "The project tree checks that a node can reject a disclosure request and keep its children hidden." },
 		{ name: "Ui.radio_group", fixture: "builders", reason: "The toggle fixture checks vertical and horizontal radio choices, disabled groups and selection by key." },
 		{ name: "Ui.regions_text", fixture: "surface", reason: "The chart checks how its key, spoken value and bar rectangle travel together when the week changes." },
+		{ name: "Ui.row", fixture: "builders", reason: "The list fixture gives a short list rows of its own, and refuses a second selected row." },
 		{ name: "Ui.sheet", fixture: "windows", reason: "The windows fixture checks form submission, cancellation and input routing with multiple sheets queued on one owner." },
 		{ name: "Ui.split", fixture: "builders", reason: "The panes fixture checks dragging, controlled collapse and narrow splits." },
 		{ name: "Ui.table_tiles", fixture: "builders", reason: "The large tile grid checks that scrolling materialises only the visible window of rows." },
