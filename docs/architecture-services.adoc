@@ -60,11 +60,11 @@ The app delegate owns `Grants` for the life of the process. Before
 constructing a `Host` or evaluating `main` it calls `roc_engine_grants`.
 The pure Roc validator produces byte 1 and a UTF-8 diagnostic on failure.
 Byte 0 introduces a `u32` count and ascending sections of `feature:u8
-length:u32 body`. Features 1 to 7 denote HTTP, workers, audio, SQLite,
-TCP, `Cmd` and files. HTTP and TCP carry a body, a `u32` count followed by tuples of a byte, a
+length:u32 body`. `Feature` numbers them from 1, in the order of its cases. HTTP and TCP
+carry a body, a `u32` count followed by tuples of a byte, a
 length-prefixed host and a `u16` port. The byte is a scheme flag for HTTP. For TCP it
 is 0 for `Exact`, 1 for `AnyHostOn` with an empty host, and 2 for `AnyEndpoint` with
-port 0 too. For `Cmd` the body is a count and the paths, each with its length. The decoder rejects unknown
+port 0 too. For `Cmd` the body is a count and the paths, each with its length, and for `open_urls` a count and the schemes. The decoder rejects unknown
 or repeated sections, malformed fields and trailing data.
 
 [mermaid]

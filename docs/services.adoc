@@ -10,7 +10,8 @@ page and its worker jobs, and the facts the platform supplies at launch.
 
 Each app exports `grants : Grants.Config`. It covers the app and its
 dependencies for the whole process. See xref:grants.adoc#select-grants[Select
-grants] to set it up.
+grants] to set it up and xref:security.adoc#what-a-grant-hands-over[What each grant hands over] to
+decide which to give.
 
 [cols="2,4",options="header"]
 |===

@@ -1052,3 +1052,6 @@ An app can print a document of headings, paragraphs and tables, with the new mod
 `(print-to-pdf)`, `(cancel-print)` and `(fail-print)` answer the panel, and `(expect-printed …)` and
 `(expect-page …)` check the pages. No spec reaches a printer. See
 xref:../desktop.adoc#print-a-document[Print a document].
+
+The Security chapter says what grants protect, what each of them hands over to all code in an app, and what they
+leave to the author. See xref:../security.adoc#what-grants-protect[What grants protect].

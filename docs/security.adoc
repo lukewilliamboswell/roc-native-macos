@@ -2,6 +2,95 @@
 :form: explanation
 :audience: author
 
+App authors can read here what the platform holds an app and its packages to, and what
+is left to the author and to macOS.
+
+[specs="tests/apps/http/tests/specs/denied.scm, tests/apps/tcp/tests/specs/refused.scm, tests/apps/cmd/tests/specs/refused.scm, tests/apps/grants/tests/specs/save.scm, tests/apps/grants/tests/specs/open.scm, tests/apps/folders/tests/specs/paths.scm"]
+[#what-grants-protect]
+== What grants protect
+
+An app declares what it may do in xref:grants.adoc#select-grants[`grants`], in its source. The host reads
+the declaration once, before the first window, and nothing that the app reads later adds to it. A reload with
+other grants stops the app. Roc refuses to compile an app that makes a grant in any way but with `Grants`.
+
+The host checks every request where it leaves the app's code, so it makes no difference who asks. Your own
+code, a package, and code that follows an address from a server all get the same answer. A package can ask
+only through the app, such as with a view that the app shows. When a server redirects
+a request, the host checks the new address too.
+
+Files need no path. The app gets a handle to what the person chose, and no module takes a path to open any file of the
+Mac. In a folder that the person chose, a path can't lead out, also not over a link.
+
+[#what-a-grant-hands-over]
+== What each grant hands over
+
+A grant is for the whole app, so give it as if every package in the app would use it to the full. The table says what
+that is. The rules and refusals are in xref:services.adoc#grants[Grants].
+
+[cols="1,3",options="header"]
+|===
+| Grant | What any code in the app can then do
+
+| `Grants.http` | Send all that the app knows to the servers in the list, at any path, and read their answers. The host sends no request to another server.
+| `Grants.tcp` | The same for the hosts and ports in the list. `AnyHostOn` and `AnyEndpoint` name no host, so they hold nobody back from sending data anywhere.
+| `Grants.open_urls` | Open any address with a listed scheme, and put data into it. The browser opens such an address of `https`, whatever `Grants.http` lists. So leave `https` out if the app opens no links.
+| `Grants.files` | Read all that the person gives. In a folder that includes what is put there later. A save needs the person each time.
+| `Grants.cmd` | Start the listed programs with any arguments. They run as the person and reach what the person can reach.
+| `Grants.open_files` | Open files that the app holds in other apps, and with a script <<what-opening-a-file-can-do,start any program>>.
+| `Grants.clipboard` | Replace what is on the clipboard. No module reads it: `Ui.paste_files` gets files when the person pastes them.
+| `Grants.sqlite` | Read and change the app's own databases. With `Grants.files`, also read one that the person picked.
+| `Grants.notifications` | Show the person any text under the app's name, once they have allowed notifications.
+| `Grants.print` | Open the print panel with any document. The person decides there.
+| `Grants.workers`, `Grants.audio` | Run jobs beside the page, and play sound. Neither reaches anything outside the app by itself.
+| None of them | Read any file or folder that the app already holds, the files that it ships and the links that open it. Read and change local storage and stored files. Read the environment variables that the app declares and the settings of the Mac that the app asks for. Quit the app.
+|===
+
+`Tcp`, `Cmd` and `Sqlite` work only in a worker job, so they need `Grants.workers` too.
+
+The rows add up. A package that reads files and may send them to a server can send files to that server.
+
+[#what-grants-leave-to-you]
+== What grants leave to you
+
+* *Your packages.* They have no smaller grants than the app. Before you add one, read what it asks
+the host for. A package that imports neither the platform nor the engine can only compute, so keep your logic in such packages, as
+link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/examples/starter/logic[Music] does. Review each change to `grants` or `macos.json`
+with this in mind.
+* *The process.* Grants limit Roc code. macOS gives the process all that the person may do, unless the app is in
+the <<the-app-sandbox,App Sandbox>>.
+* *What the app keeps.* Local storage, stored files and databases are plain files in the person's Library
+folder. Other programs of the same person can read them.
+* *How you sign.* A program that you build or run, and an ad hoc package, take the
+xref:tool.adoc#environment-variables[development variables] and `--spec`. So whoever starts it can make it record what it does.
+An app that you sign with a Developer ID ignores both.
+
+A program that is built to ship without any grant holds none of the services for HTTP, workers, databases, TCP, `Cmd`,
+audio and notifications. The gate of this repository checks that with one app, Counter. The services for files, copies,
+opening and printing are in every app, and so is the driver for specs, because specs test the program that you ship. There
+the host refuses each request that needs a grant which the app lacks.
+
+[#where-grants-are-checked]
+== Where this is checked
+
+These claims have a test in the repository. The specs under <<what-grants-protect>> show the refusals as an app sees them.
+
+[cols="2,1,2",options="header"]
+|===
+| Claim | Enforced in | Tested by
+
+| A request of the page without its grant is refused before it runs. A kind that no rule names stops the app | link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/host/core/ServicePolicy.swift[ServicePolicy] | link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/host/tests/GrantsModelTests.swift[GrantsModelTests] and link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/host/tests/GrantIntegrationTests.swift[GrantIntegrationTests]
+| Grants are read once, and nothing adds to them after that, not even a reload | link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/host/core/GrantSeal.swift[GrantSeal] | link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/models/grants.qnt[the model grants], `invWriteOnce` and `invReloadCannotWiden`, which `GrantsModelTests` replays
+| No other value passes for a grant | link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/platform/Grants.roc[Grants] | link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/tests/apps/grants/forged[the forged declarations], which must not compile
+| Requests and redirects reach only the listed origins | link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/host/core/GrantTable.swift[GrantTable] | link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/host/tests/HttpOriginTests.swift[HttpOriginTests] and link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/host/tests/HttpGrantTests.swift[HttpGrantTests]
+| Connections of a job reach only the listed endpoints | link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/host/core/GrantTable.swift[GrantTable] and link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/host/workers/HostedTcp.swift[HostedTcp] | link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/host/tests/TcpPolicyModelTests.swift[TcpPolicyModelTests] and link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/host/tests/TcpConnectionTests.swift[TcpConnectionTests]
+| A job starts only the listed programs | link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/host/workers/HostedCmd.swift[HostedCmd] | link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/host/tests/CmdTests.swift[CmdTests]
+| A job opens no database without the grant | link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/host/workers/HostedSqlite.swift[HostedSqlite] | link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/host/tests/SqliteDatabaseTests.swift[SqliteDatabaseTests]
+| Only listed schemes open in another app | link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/host/effects/Workspace.swift[Workspace] | link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/host/tests/WorkspaceTests.swift[WorkspaceTests]
+| A path of an open or a listing stays in the folder that the person chose | link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/host/effects/Folders.swift[Folders] | link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/host/tests/FoldersTests.swift[FoldersTests]
+| A Developer ID app ignores the development variables and `--spec` | link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/host/core/Settings.swift[Settings], from a key that link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/cli/InfoPlist.roc[InfoPlist] leaves out for a Developer ID | link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/host/tests/SettingsTests.swift[SettingsTests] and the `expect` on `counter_plist` in link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/cli/App.roc[App]
+| The program that Counter ships as, without grants, holds no symbol of those services | link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/scripts/src/HostModules.roc[HostModules] | the full gate, which lists the symbols with `nm`
+|===
+
 [#keep-secrets-out-of-builds]
 == Keep secrets out of builds
 

@@ -60,7 +60,8 @@ include::../examples/checksum/src/main.roc[tag=signature-grant]
   xref:desktop.adoc#print-a-document[Print a document].
 . Restart the app after changing the list.
 
-See xref:services.adoc#grants[Grants] for the rules and
+See xref:security.adoc#what-a-grant-hands-over[What each grant hands over] before you add one,
+xref:services.adoc#grants[Grants] for the rules and
 xref:architecture-services.adoc#grant-sealing[How the host seals grants]
 for the launch sequence and how it affects the executable.
 

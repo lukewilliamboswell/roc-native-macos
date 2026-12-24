@@ -266,6 +266,13 @@ enum SqliteDatabaseTests {
                 }
             }
         },
+        Case("SqliteDatabaseTests.anOpenNeedsTheGrant") {
+            let wasGranted = SqliteService.isGranted.exchange(false, ordering: .relaxed)
+            defer { SqliteService.isGranted.store(wasGranted, ordering: .relaxed) }
+            let table = HandleTable(), free = table.free(of: .database), inMemory = [UInt8](repeating: 0, count: 17)
+            let answer = inMemory.withUnsafeBytes { JobDatabases(table: table, askPage: { _ in }).open($0) }
+            try check(answer == [SqliteAnswer.notGranted] && table.free(of: .database) == free, "A database opened without Grants.sqlite: \(answer)")
+        },
         // Looking for a name that is a link to itself fails, as in the App Sandbox.
         Case("SqliteDatabaseTests.aJournalOutOfReachRefusesThePickedFile") {
             let wasGranted = SqliteService.isGranted.exchange(true, ordering: .relaxed)
