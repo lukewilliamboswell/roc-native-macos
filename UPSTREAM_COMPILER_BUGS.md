@@ -116,10 +116,18 @@ We have not reduced any of them, so we do not know that they share a cause with
 each other or with the omitted signals. The phase is all that the first group
 has in common with them, and the font stop does not share even that.
 
+Two builds of the workers fixture did not crash, and did not end while we waited:
+`cd tests/apps/workers && roc build src/main.roc --target=arm64mac --opt=dev
+--specialize=yes --output=workers`, and the same with `--opt=interpreter`. The
+first had not ended after 38 minutes and the second after 10, when we stopped
+them, each with one core busy and gigabytes of memory in use. "Large stores compile slowly with
+specialization" can be the cause. We have not shown it.
+
 The workaround is `--specialize=no` in the tool's Speed profile. Keep it until
-every command here builds. The check's `matrix` leaves out the two builds of the
-workers fixture, and lists them as left out. `--opt=dev` and `--opt=size` do not
-specialize unless you ask for it.
+every command here builds. The check's `matrix` leaves out every specialized
+build of the workers fixture, and lists them as left out. It stops a build that
+does not end in 10 minutes, and names it. `--opt=dev`, `--opt=size` and
+`--opt=interpreter` do not specialize unless you ask for it.
 
 The workaround has a cost that goes when it goes. Code for a type that a
 function takes as a variable then finds out at run time how to move and drop a

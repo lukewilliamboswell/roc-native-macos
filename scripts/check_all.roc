@@ -508,8 +508,8 @@ pins! = || {
 			source = Path.read_utf8!(Path.utf8("UPSTREAM_COMPILER_BUGS.md"))?
 			$problems = $problems.concat(Upstream.problems({ source, listing, roc }))
 			known = Upstream.sections(source).map(|section| section.name)
-			for { name, crashes, .. } in Repo.matrix_apps {
-				for { bug, .. } in crashes.drop_if(|build| known.contains(build.bug)) {
+			for { name, broken, .. } in Repo.matrix_apps {
+				for { bug, .. } in broken.drop_if(|build| known.contains(build.bug)) {
 					$problems = $problems.append("scripts/src/Repo.roc: the matrix leaves out builds of ${name} for `${bug}`, and UPSTREAM_COMPILER_BUGS.md has no section of that name.")
 				}
 			}
@@ -1987,7 +1987,7 @@ matrix! = |update, colour| {
 	Path.create_all!(Path.utf8("build/matrix"))?
 	planned = Repo.matrix_apps.map(|subject| (subject, Repo.matrix_plan(subject, machine, update)))
 	total = planned.fold(0, |sum, (_, { made, .. })| sum + made.len())
-	left_out = planned.join_map(|(subject, plan)| plan.left_out.map(|{ build, bug }| "${subject.name} ${Str.join_with(Repo.matrix_flags(build), " ")}: Roc crashes. See `${bug}` in UPSTREAM_COMPILER_BUGS.md."))
+	left_out = planned.join_map(|(subject, plan)| plan.left_out.map(|{ build, bug }| "${subject.name} ${Str.join_with(Repo.matrix_flags(build), " ")}: Roc can't build it. See `${bug}` in UPSTREAM_COMPILER_BUGS.md."))
 	note!("Building ${Repo.matrix_apps.len().to_str()} apps ${total.to_str()} ways")
 	start = Monotonic.now!()
 	var $index = 0
@@ -2000,14 +2000,20 @@ matrix! = |update, colour| {
 			program = "${root}/build/matrix/${Repo.matrix_name(subject.name, build)}"
 			shown = "${subject.name} ${Str.join_with(flags, " ")}"
 			build_start = Monotonic.now!()
-			built = Cmd.new("roc").args(["build", "src/main.roc", "--output=${program}"].concat(flags).map(OsStr.from_str)).cwd(Path.utf8(dir)).stdin(Null).run!()?
-			if built.status == Exited(0) {
+			compiled : Try({}, Str)
+			compiled = match Cmd.new("roc").args(["build", "src/main.roc", "--output=${program}"].concat(flags).map(OsStr.from_str)).cwd(Path.utf8(dir)).stdin(Null).timeout(Duration.seconds(Repo.matrix_build_ends_after_s)).run!() {
+				Ok({ status: Exited(0), .. }) => Ok({})
+				Ok(built) => Err("roc build ${Str.join_with(flags, " ")} failed (${Str.inspect(built.status)}):\n${Str.from_utf8_lossy(built.stdout_bytes)}${Str.from_utf8_lossy(built.stderr_bytes)}")
+				Err(CmdErr(TimedOut(built))) => Err("roc build ${Str.join_with(flags, " ")} of ${subject.dir} did not end within ${Repo.matrix_build_ends_after_s.to_str()} seconds, so it was stopped. It printed:\n${Str.from_utf8_lossy(built.stdout_bytes)}${Str.from_utf8_lossy(built.stderr_bytes)}")
+				Err(error) => return Err(error)
+			}
+			if compiled.is_ok() {
 				Programs.stamp!(program) ? |problem| BuildFailed(problem)
 			}
 			# A job can give way at any instruction of Roc's code.
-			movable = if (built.status == Exited(0)) run!("python3", ["tests/tool/roc_code.py", program])? else []
-			outcome = if built.status != Exited(0) {
-				Err("roc build ${Str.join_with(flags, " ")} failed (${Str.inspect(built.status)}):\n${Str.from_utf8_lossy(built.stdout_bytes)}${Str.from_utf8_lossy(built.stderr_bytes)}")
+			movable = if (compiled.is_ok()) run!("python3", ["tests/tool/roc_code.py", program])? else []
+			outcome = if compiled.is_err() {
+				compiled.map_ok(|_| "")
 			} else if !movable.is_empty() {
 				Err(Str.join_with(movable, "\n  "))
 			} else if build.run {

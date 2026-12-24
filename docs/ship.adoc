@@ -244,7 +244,7 @@ target, `x64v1mac`, which the platform supports too.
 The above flags match the tool's `speed` profile. Use `--opt=dev` for
 `dev` or `--opt=size` for `size`. The platform's build matrix also checks
 Roc's `--opt=interpreter` and both `--specialize` settings, but for the builds
-that crash Roc 0.1.0.
+that Roc 0.1.0 crashes in or does not finish in a reasonable time.
 `--opt=interpreter` builds only for the Mac `roc` runs on, as
 Roc allows; `--opt=dev` cross-compiles like the others. Run an `x64mac`
 program on an Intel Mac, not under Rosetta, which does not offer the

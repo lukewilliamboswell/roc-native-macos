@@ -1016,29 +1016,29 @@ Repo := [].{
 	## arithmetic lower to, which differ by target; the fixture `workers`,
 	## for this Mac's alone, for the worker threads' entry points and a
 	## crashed job's unwind out of a guarded call, which do not.
-	## `crashes` has the builds that a known defect of the compiler stops. Each
+	## `broken` has the builds that a known defect of the compiler stops. Each
 	## names its section in `UPSTREAM_COMPILER_BUGS.md`.
 	matrix_apps : List(MatrixApp)
 	matrix_apps = [
-		{ name: "arith", dir: "${Repo.matrix_fixtures}/arith", specs: ["${Repo.specs}/rows.scm", "${Repo.specs}/highest.scm"], every_target: Bool.True, crashes: [] },
+		{ name: "arith", dir: "${Repo.matrix_fixtures}/arith", specs: ["${Repo.specs}/rows.scm", "${Repo.specs}/highest.scm"], every_target: Bool.True, broken: [] },
 		{
 			name: "workers",
 			dir: "tests/apps/workers",
 			specs: ["${Repo.specs}/crash.scm"],
 			every_target: Bool.False,
 			# TODO(specialized-crashes)
-			crashes: ["speed", "size"].map(|opt| { opt, specialize: "yes", bug: "specialized-crashes" }),
+			broken: ["speed", "size", "dev", "interpreter"].map(|opt| { opt, specialize: "yes", bug: "specialized-crashes" }),
 		},
 	]
 
-	MatrixApp : { name : Str, dir : Str, specs : List(Str), every_target : Bool, crashes : List({ opt : Str, specialize : Str, bug : Str }) }
+	MatrixApp : { name : Str, dir : Str, specs : List(Str), every_target : Bool, broken : List({ opt : Str, specialize : Str, bug : Str }) }
 
 	## The builds of one app: those to make, and those left out for a defect of
 	## the compiler. With `update`, only the first that this Mac runs is made.
 	matrix_plan : MatrixApp, { native : Str, runs : List(Str) }, Bool -> { made : List(MatrixBuild), left_out : List({ build : MatrixBuild, bug : Str }) }
 	matrix_plan = |subject, machine, update| {
 		builds = Repo.matrix(machine).keep_if(|build| subject.every_target or build.target == machine.native)
-		bugs = |build| subject.crashes.keep_if(|known| known.opt == build.opt and known.specialize == build.specialize).map(|known| known.bug)
+		bugs = |build| subject.broken.keep_if(|known| known.opt == build.opt and known.specialize == build.specialize).map(|known| known.bug)
 		made = builds.keep_if(|build| bugs(build).is_empty())
 		if update {
 			{ made: made.keep_if(|build| build.run).take_first(1), left_out: [] }
@@ -1088,6 +1088,11 @@ Repo := [].{
 		} else {
 			{ native: "arm64mac", runs: ["arm64mac"] }
 		}
+
+	## When the matrix stops one `roc build`, several times what the slowest
+	## needs on a busy Mac. Some builds take far longer.
+	matrix_build_ends_after_s : U64
+	matrix_build_ends_after_s = 600
 
 	## `roc build`'s flags for one build of the matrix.
 	matrix_flags : MatrixBuild -> List(Str)
@@ -1217,7 +1222,7 @@ expect {
 	machine = Repo.matrix_runs({ intel: Bool.False, rosetta: Bool.False })
 	plans = Repo.matrix_apps.map(|subject| Repo.matrix_plan(subject, machine, Bool.False))
 	plans.map(|{ made, left_out }| (made.len(), left_out.map(|{ build, bug }| (build.opt, build.specialize, bug))))
-		== [(20, []), (6, [("speed", "yes", "specialized-crashes"), ("size", "yes", "specialized-crashes")])]
+		== [(20, []), (4, ["speed", "size", "dev", "interpreter"].map(|opt| (opt, "yes", "specialized-crashes")))]
 }
 expect {
 	machine = Repo.matrix_runs({ intel: Bool.False, rosetta: Bool.False })
