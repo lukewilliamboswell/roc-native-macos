@@ -44,6 +44,7 @@ enum WindowPanesTests {
         Case("WindowPanesTests.quickTogglesLeaveTheOtherSideHidden") { try quickTogglesLeaveTheOtherSideHidden() },
         Case("WindowPanesTests.panesComeAndGoInALiveWindow") { try panesComeAndGoInALiveWindow() },
         Case("WindowPanesTests.newRowsOfASidePaneGetTheirPlaces") { try newRowsOfASidePaneGetTheirPlaces() },
+        Case("WindowPanesTests.toolbarOutlivesItsPanes") { try toolbarOutlivesItsPanes() },
         Case("WindowPanesTests.wordsNoHostSavedAreLeftOut") { try wordsNoHostSavedAreLeftOut() },
     ]
 
@@ -204,6 +205,65 @@ enum WindowPanesTests {
             next.toggleSidebar(nil)
             try settle(next)
             try check(isShown(host, 62) && isShown(host, 64), "The new sidebar does not show.")
+        }
+    }
+
+    /// The toolbar's separators follow the panes that the window has now, when the page
+    /// replaces its panes under the toolbar, takes them away and brings them back, and
+    /// reloads.
+    private static func toolbarOutlivesItsPanes() throws {
+        try withPanes(remember: "toolbar", inspector: true) { host, owner, first in
+            let window = owner.window, app = try require(window.delegate as? AppDelegate, "The window has no delegate.")
+            app.grants.seal([0, 0, 0, 0, 0], register: {})
+            @MainActor func panes(_ id: UInt32) -> [UInt8] {
+                var batch = AlertTests.elem("ui-panes", id, in: 0)
+                for (pane, role) in [(id + 1, "sidebar"), (id + 3, ""), (id + 5, "inspector")] {
+                    batch += AlertTests.elem("ui-pane", pane, in: id)
+                    if !role.isEmpty { batch += AlertTests.attr("role", role, at: pane) }
+                    batch += AlertTests.elem("ui-text-field", pane + 1, in: pane)
+                }
+                return batch
+            }
+            @MainActor func toolbar() -> [UInt8] {
+                let names = ["toggle-sidebar", "sidebar-separator", "flexible-space", "inspector-separator", "toggle-inspector"]
+                return AlertTests.elem("ui-toolbar", 80, in: 0)
+                    + zip(UInt32(81)..., names).flatMap { AlertTests.elem("ui-toolbar-" + $1, $0, in: 80) }
+            }
+            /// AppKit lays out the toolbar and draws the window in here, and then the person uses them.
+            @MainActor func use(_ when: String) throws {
+                window.layoutIfNeeded()
+                window.displayIfNeeded()
+                MainLoop.turn()
+                let followed = (window.toolbar?.items ?? []).compactMap { ($0 as? NSTrackingSeparatorToolbarItem)?.splitView }
+                if let now = owner.panes {
+                    try check(followed.count == 2 && followed.allSatisfy { $0 === now.splitView }, "\(when), \(followed.count) separators do not follow the panes of the window.")
+                    move(now, for: 0.001)
+                    now.toggleSidebar(nil)
+                    now.toggleInspector(nil)
+                    try settle(now)
+                }
+                owner.dragCorner(to: NSSize(width: owner.usableContentSize.width - 40, height: owner.usableContentSize.height))
+                window.displayIfNeeded()
+                MainLoop.turn()
+            }
+            host.apply([0] + toolbar())
+            try use("With the first panes")
+            host.apply([0] + AlertTests.remove(1) + panes(100))
+            try check(owner.panes !== first, "The window kept its first panes.")
+            try use("With other panes")
+            host.apply([0] + AlertTests.remove(100) + AlertTests.elem("ui-text-field", 110, in: 0))
+            try use("Without panes")
+            host.apply([0] + AlertTests.remove(110) + panes(120))
+            try use("With panes again")
+            let fresh = try require(app.reload(), "The app did not reload.")
+            defer { fresh.stop() }
+            MainLoop.turn()
+            fresh.apply([0] + toolbar() + panes(100))
+            try use("After a reload")
+            // The delegate would end the app with its last window.
+            window.delegate = nil
+            window.close()
+            MainLoop.turn()
         }
     }
 
