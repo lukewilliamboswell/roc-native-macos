@@ -1165,9 +1165,7 @@ app_specs! = |kind, tier, built, link_inputs, update, colour| {
 	# Roc's run mode, which `roc build` never exercises: a run shim import
 	# the stubs lack fails this link.
 	if kind == Examples and tier == Full and !update and (only.is_empty() or only.contains("counter")) {
-		if built {
-			$problems = $problems.concat(check_counter_symbols!()?)
-		}
+		$problems = $problems.concat(check_counter_symbols!()?)
 		$problems = $problems.concat(capture_counter!(place)?)
 		$problems = $problems.concat(check_sentry!(place, "examples/counter", "increment", Bool.False)?)
 		$problems = $problems.concat(capture_counter_allocations!(place)?)
@@ -1201,7 +1199,7 @@ app_specs! = |kind, tier, built, link_inputs, update, colour| {
 		$problems = $problems.concat(run_mode!("${Repo.fixture_apps}/worker-waits", "tests/specs/endless.scm", place)?)
 		# The full gate judges the program an author ships.
 		dir = "${Repo.fixture_apps}/worker-waits"
-		judged = if built and tier == Full {
+		judged = if tier == Full {
 			shipped!(dir)?
 		} else {
 			{ program: Repo.app_program(place, dir, "src/main.roc").output, problems: [] }
