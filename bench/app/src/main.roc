@@ -2,6 +2,7 @@ app [grants, main] { pf: platform "../../../platform/main.roc" }
 
 import Bench exposing [Config]
 import pf.Clipboard
+import pf.Charts
 import pf.Engine exposing [Elem, File, Signal, State]
 import pf.Files
 import pf.Grants
@@ -249,6 +250,7 @@ scenario = |{ scenario: chosen, size }| match chosen {
 			height: Fixed(320),
 		},
 	)
+	Chart => Charts.view(cells.items.rows.signal().map(Bench.chart), { width: Fixed(480), height: Fixed(320) })
 	Churn => Engine.when(
 		cells.page.shown.signal(),
 		|| Ui.vstack(

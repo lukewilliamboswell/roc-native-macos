@@ -207,6 +207,8 @@ term	api	file promise	Files/#Files.finish_drop	Files.finish_drop
 term	api	pointer enter and leave	Ui/#Ui.hover	Ui.hover
 term	api	drawing canvas	Ui/#Ui.surface	Ui.surface
 term	api	text in a drawing	Ui/#Ui.SceneText	Ui.SceneText
+term	api	bar chart	Charts/#Charts.bars	Charts.bars
+term	api	graph of numbers	Charts/#Charts.view	Charts.view
 term	api	drag on a drawing	Ui/#Ui.SurfacePointer	Ui.SurfacePointer
 term	api	trackpad scroll	Ui/#Ui.SurfaceScroll	Ui.SurfaceScroll
 term	api	pinch to zoom	Ui/#Ui.SurfaceZoom	Ui.SurfaceZoom

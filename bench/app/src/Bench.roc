@@ -1,3 +1,4 @@
+import pf.Charts
 import pf.Engine
 import pf.Ui
 
@@ -9,7 +10,7 @@ import pf.Ui
 ## (setup (local-storage "bench-scenario" "list") (sizes "bench-size" 1000 8000 64000))
 ## ```
 Bench := [].{
-	Scenario : [Rows, TableRows, Heights([InSight, Whole]), Paged([Sorted, Shuffled, Scattered]), Outline, Tiles, Breadth, Branches, Depth, Readers, Resize, LongText, MixedText, WrappedText, Tags, Combo, Choices, Handles, FormFields, Grid, Views, Windows, Sheet, Popover, Sidebar, Images, FileImages, Surface, Churn, Jobs, Behind, Clocks, Answers, Payloads, Posts, Kept, Streams([OneLong, ManyShort]), Reports([OneBusy, ManyCalm]), Memory([Limited, Free]), Timers, Inserts, DragRows([OneRow, ManyRows]), Menus, LocalMenus, StatusItems, HiddenWindow, Shortcuts, Keymaps, Files, Copies, StoreFile, StoreMany, ReadFile, Download, Folder, Pages, Database(Grows), DatabaseBook, Tcp(TcpWay), ProgramLines, Wasteful]
+	Scenario : [Rows, TableRows, Heights([InSight, Whole]), Paged([Sorted, Shuffled, Scattered]), Outline, Tiles, Breadth, Branches, Depth, Readers, Resize, LongText, MixedText, WrappedText, Tags, Combo, Choices, Handles, FormFields, Grid, Views, Windows, Sheet, Popover, Sidebar, Images, FileImages, Surface, Chart, Churn, Jobs, Behind, Clocks, Answers, Payloads, Posts, Kept, Streams([OneLong, ManyShort]), Reports([OneBusy, ManyCalm]), Memory([Limited, Free]), Timers, Inserts, DragRows([OneRow, ManyRows]), Menus, LocalMenus, StatusItems, HiddenWindow, Shortcuts, Keymaps, Files, Copies, StoreFile, StoreMany, ReadFile, Download, Folder, Pages, Database(Grows), DatabaseBook, Tcp(TcpWay), ProgramLines, Wasteful]
 
 	## What a database scenario has more of.
 	Grows : [InTable, InAnswer, InResult, InRow, InCell, InSession, InJob, InStream, InWrite, InTurns]
@@ -62,6 +63,7 @@ Bench := [].{
 		("images", Images),
 		("file-images", FileImages),
 		("surface", Surface),
+		("chart", Chart),
 		("churn", Churn),
 		("jobs", Jobs),
 		("behind", Behind),
@@ -276,6 +278,14 @@ Bench := [].{
 	## A text for each item, in the place of its square.
 	captions : Engine.Table(U64, U64) -> List(Ui.Mark)
 	captions = |table| table.to_list().map(|{ key, row }| Text({ text: Bench.label(key, row), at: { x: (key % 80).to_f64() * 6, y: (key // 80).to_f64() * 6 }, size: 5, anchor: TopLeft }))
+
+	## A bar for each item, on a scale that a change of one item doesn't move.
+	chart : Engine.Table(U64, U64) -> Charts.Chart
+	chart = |table| {
+		rows = table.to_list()
+		values = rows.map(|{ key, row }| (10 + key % 90 + row % 2).to_f64())
+		Charts.bars({ label: "Bench chart", categories: rows.map(|{ key, .. }| "Item ${key.to_str()}"), series: [{ name: "Items", values }] }) ?? crash "A bench chart has at most 1,000 bars."
+	}
 
 	## Two marks an item: its square, and a point on one line through all.
 	marks : Engine.Table(U64, U64) -> List(Ui.Mark)

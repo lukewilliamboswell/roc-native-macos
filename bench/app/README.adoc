@@ -55,6 +55,7 @@ roc ../../cli/main.roc observe .macos/specs/list@1000/observatory.db \
 | `images` | pictures from one asset
 | `file-images` | rows of a list, each with a picture from a file
 | `surface` | marks in one drawing
+| `chart` | bars in one chart of `Charts`
 | `churn` | rows mounted and unmounted again and again
 | `jobs` | worker jobs waiting and answered
 | `behind` | short jobs behind six of another task without an end, in a pool for two. All answer after the two that began had a slice, whatever their number

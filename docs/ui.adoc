@@ -886,6 +886,41 @@ In `examples/starter`, `src/Visual.roc` draws the selected preset and
 music plays. See `logic/Gallery.roc` for the twelve shaded presets, their
 parameter ranges and the layers they draw with Core Graphics.
 
+[#charts]
+=== Charts
+
+`Charts` draws an app's own numbers as bars, with an axis, names and a legend. `Charts.bars` makes a plain value and
+says what is wrong with the numbers. `Charts.view` shows it on one `Ui.surface`:
+
+[source,roc]
+----
+chart : List({ day : Str, visits : F64 }) -> Charts.Chart
+chart = |days| Charts.bars({
+    label: "Library visits",
+    categories: days.map(|row| row.day),
+    series: [{ name: "Visits", values: days.map(|row| row.visits) }],
+}) ?? crash "A week has a number for each day."
+
+Charts.view(week.map(chart), { height: Fixed(220) })
+----
+
+* `bars` answers a `ChartError` for numbers that can't be drawn: `WrongCount` when a series doesn't have one number for each category,
+  `OutOfRange` for a number that isn't finite or is beyond 1,000,000,000,000,000, `TooManySeries` for more than 8 series,
+  `TooMany` for more than 1,024 bars, and `NoLabel` for an empty `label`. Without categories a chart has only its axis.
+* A chart follows the size of its place, up to 8,192 points each way. When the names under the bars don't all fit, it shows
+  every second, third or later one, and cuts a long one. A chart that is too low for the names of its axis,
+  under about 70 points, draws nothing, and VoiceOver then has only its label.
+* `numbers` says how to write the values. `In(boot.region)` writes them as the user's region does, and `Written(f)`
+  calls a function of your own, for money or a time. The default is `In(Format.en_us)`. `In` writes at most 9 places, and
+  numbers closer to zero with an exponent, such as `2.5e-10`.
+* The `Usual` colours are the system's own, which follow a dark window and Increase Contrast. `colors: Same(color)` chooses another
+  for a series, and `Each(list)` one for every bar. The legend then has the name without a colour, and a bar that the list doesn't reach
+  has the usual colour. Nobody may depend on a colour alone, so say in words what it means.
+* VoiceOver reads each bar by its name with its value.
+
+More than a few hundred bars are too thin to read. Group larger data in a job, such as a bar for each week and not for
+each day, and send the page about as many bars as a person can tell apart.
+
 === Overlays
 
 `Ui.overlay(props, background, foreground)` puts native views over a

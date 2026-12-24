@@ -1,3 +1,4 @@
+import pf.Charts
 import pf.Engine
 import pf.ProgramCore
 import pf.RowSet
@@ -204,6 +205,7 @@ BuilderCost := [].{
 		case("surface pointer", (12, 2758, 176), || Ui.surface(Engine.const([]), { description: Decorative, on_pointer: Handled(Engine.handle(|_| [])) })),
 		case("surface size", (12, 2758, 176), || Ui.surface(Engine.const([]), { description: Decorative, on_size: Handled(Engine.handle(|_| [])) })),
 		case("surface squeeze", (16, 3114, 175), || Ui.surface(Engine.const([]), { description: Decorative, squeeze: Resist })),
+		case("charts view", (39, 6241, 222), || Charts.view(Engine.const(Charts.bars({ label: "Chart", categories: [], series: [] }) ?? crash "A chart can be empty."), {})),
 		case("overlay", (9, 1639, 95), || Ui.overlay({}, Ui.empty(), Ui.empty())),
 		case("overlay vertical", (11, 2170, 125), || Ui.overlay({ vertical: Top }, Ui.empty(), Ui.empty())),
 		case("divider", (2, 489, 33), || Ui.divider()),
