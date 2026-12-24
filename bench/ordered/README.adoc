@@ -5,7 +5,10 @@ sight, and one from the top to the end with a filter on, which the list then sho
 one row in 32 leaves in one turn, and they come back in the next.
 
 `drag-row` drags one row in tables of up to 128,000, because a larger one takes a second
-to make. `drag-rows` drags up to 1,024 selected rows at once in a table of 16,000.
+to make. `drag-rows` drags up to 768 selected rows at once in a table of 16,000, because in a
+dev build a drag of 2,000 takes longer than the freeze time.
+A drag of more than an eighth of the table makes the engine build the list's view again, at a
+cost that follows the table. So sizes on both sides of that read as growth, and are not.
 
 It has an app of its own, because the ordered table and its selection are cells of the
 store. A build that is not specialized copies around every cell at each write, so in
