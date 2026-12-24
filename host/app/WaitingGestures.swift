@@ -38,7 +38,7 @@ extension Host {
         personActs(in: gestureWindow(of: view))
         finishEdit()
         guard let owner = gestureWindow(of: view), turnQueue.mustWait(in: ObjectIdentifier(owner)) else { return body() }
-        turnQueue.place(QueuedEvent(InputStep(asInput(of: view, body)), in: ObjectIdentifier(owner)))
+        turnQueue.arrive(QueuedEvent(InputStep(asInput(of: view, body)), in: ObjectIdentifier(owner)))
         if !waits(in: view) { post {} }
     }
 

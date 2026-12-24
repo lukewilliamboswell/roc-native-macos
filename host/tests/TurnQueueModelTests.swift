@@ -11,6 +11,7 @@ enum TurnQueueModelTests {
         Case("TurnQueueModelTests.nothingOvertakesTest") { try nothingOvertakesTest() },
         Case("TurnQueueModelTests.nestedLoopRunsNothingTest") { try nestedLoopRunsNothingTest() },
         Case("TurnQueueModelTests.stepKeepsItsPlaceTest") { try stepKeepsItsPlaceTest() },
+        Case("TurnQueueModelTests.gestureDuringTheTurnOfAStepTest") { try gestureDuringTheTurnOfAStepTest() },
         Case("TurnQueueModelTests.clickDuringAnswersTest") { try clickDuringAnswersTest() },
         Case("TurnQueueModelTests.answersShareATurnTest") { try answersShareATurnTest() },
         Case("TurnQueueModelTests.answersPassAGestureTest") { try answersPassAGestureTest() },
@@ -265,6 +266,20 @@ enum TurnQueueModelTests {
         queue.settle()
         turn(queue)
         try check(queue.send(first) == .run, "A settled group held back the next event.")
+    }
+
+    private static func gestureDuringTheTurnOfAStepTest() throws {
+        let queue = TurnQueue(), step = QueuedEvent(InputStep {}), gesture = QueuedEvent(InputStep {})
+        queue.enqueue(step)
+        queue.enqueue(first)
+        try check(queue.drain() == step, "The step did not come first.")
+        queue.beginStep()
+        queue.beginApply()
+        try check(queue.mustWait(), "A gesture ran inside a turn.")
+        queue.arrive(gesture)
+        queue.endApply()
+        queue.endStep()
+        try check(queue.drain() == first && queue.drain() == gesture, "A gesture during a turn overtook older input.")
     }
 
     private static func answersPassAGestureTest() throws {

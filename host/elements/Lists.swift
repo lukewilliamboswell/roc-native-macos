@@ -378,8 +378,8 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     private var undecidedTimer: Timer?
     /// Tells the wait of one gesture from those before it.
     private var decision = 0
-    /// What the list waited for in vain. Until it comes, no gesture waits again: the
-    /// window would be deaf for as long once more for each.
+    /// What the list waited for in vain. Until it comes, no gesture waits for that
+    /// again: the window would be deaf for as long once more for each.
     private var overdue: Overdue?
     private enum Overdue {
         case answer, row(ListPlace)
@@ -1845,7 +1845,9 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
                 guard let at, at >= 0, order == "1" || at < rowModel.total else { return ignoreClick() }
             }
             gestures += 1
-            isUndecided = owner.attrs["view-order"] == nil && overdue == nil
+            var hopes = true
+            if case .answer? = overdue { hopes = false }
+            isUndecided = owner.attrs["view-order"] == nil && hopes
             isStep = steps != nil
             let words = [String(gestures), order, verb] + [at.map(String.init), steps.map(String.init), number].compactMap { $0 }
             host.dispatch("gesture", at: owner, text: words.joined(separator: " "))
@@ -2022,12 +2024,12 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 
     /// Show the row that a gesture went to, once the batch's rows are in place.
     func showAnswer() {
+        if case .row(let row)? = overdue, !isMissing(row) { overdue = nil }
         if let row = answeredRow {
             answeredRow = nil
             if row < rowCount { table.scrollRowToVisible(row) }
-            if isStep, undecided != nil { arriving = ListPlace(row, in: rowModel) }
+            if isStep, undecided != nil, overdue == nil { arriving = ListPlace(row, in: rowModel) }
         }
-        if case .row(let row)? = overdue, !isMissing(row) { overdue = nil }
         guard !isUndecided, undecided != nil, arriving.map(isMissing) != true else { return }
         decide()
     }

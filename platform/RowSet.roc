@@ -206,7 +206,7 @@ RowSet(q) :: {
 					var $tried = Err(Unread)
 					for { start, count: wanted } in near_of(made, seen, same_order($set.order, question, version), $set.ends) {
 						if $tried == Err(Unread) and !is_astray($set.ends, made) {
-							found = lines!({ question, version, start, count: wanted })?
+							found = lines!({ question, version, start, count: U64.min(wanted, total.minus_saturated(start)) })?
 							if found.version == version {
 								$tried = applied_one($set, { number, gesture: made, question, version }, { start, total: found.total, lines: found.lines })
 							}

@@ -4356,10 +4356,10 @@ list_attrs = |props, selection|
 		|> add_handler("deselect", props.on_deselect)
 		|> add_focus(props.focus_name)
 
-## The row that a template described, with what the list adds.
 numbered_row : Ui.TableRow(ctx), List(Engine.Attr(ctx)) -> Ui.TableRow(ctx)
 numbered_row = |{ attrs, kids }, numbered| { attrs: attrs.concat(numbered), kids }
 
+## The row that a template described, with what the list adds.
 table_row_elem : Ui.TableRow(ctx), [Unselectable, Selectable(Engine.Attr(ctx))] -> Engine.Elem(ctx)
 table_row_elem = |{ attrs, kids }, selection|
 	Engine.element(

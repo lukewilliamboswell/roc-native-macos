@@ -254,7 +254,8 @@ pieces_of = |rows| {
 	var $pieces = []
 	var $open = { first: 0, count: 0 }
 	for row in rows {
-		if $open.count > 0 and row == $open.first + $open.count {
+		# The highest number has none after it.
+		if $open.count > 0 and row > $open.first and row - $open.first == $open.count {
 			$open = { first: $open.first, count: $open.count + 1 }
 		} else if $open.count > 0 and row < $open.first and row + 1 == $open.first {
 			$open = { first: row, count: $open.count + 1 }
@@ -576,6 +577,7 @@ expect {
 
 ## Every other row costs a bit for each number, and rows far apart cost little.
 expect RowNumbers.of(numbers(0, 8192).keep_if(|row| row % 2 == 0)).size() == 8 + 2 * (9 + 512)
+expect RowNumbers.of([U64.highest, 3]).runs() == [{ first: 3, count: 1 }, { first: U64.highest, count: 1 }]
 expect RowNumbers.of([0, (1.U64).shl_wrap(56), U64.highest]).size() == 8 + 3 * 8
 
 ## Rows far apart in any order, beside a full block and one with bits.

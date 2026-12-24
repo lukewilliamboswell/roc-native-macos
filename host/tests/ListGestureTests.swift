@@ -333,10 +333,23 @@ enum ListGestureTests {
             try expect(["step 1", "step 1"])
             try check(host.primaryWindow.work.gestureOverdue == (end == .limit ? 1 : 0), "The wait was counted wrongly.")
             if end == .limit {
+                @MainActor func answered(_ number: Int, _ row: Int) throws {
+                    host.apply([0] + AlertTests.attr("gesture-answer", "\(number) \(row)", at: list))
+                    try MainLoop.wait { host.pending.posted == 0 }
+                }
+                try answered(2, held)
                 try arrow()
+                try answered(3, held)
                 try check(!host.waits(in: box), "The list waited again for a row that does not come.")
+                // The app does answer, so Delete still stands behind a click.
+                box.select(row: 900, gesture: .plain)
+                var deleted = false
+                try check(host.keepKey(named: "keydown", in: host.primaryWindow) { deleted = true } && !deleted, "Delete overtook the click.")
+                try answered(4, 900)
+                try check(deleted && !host.waits(in: box), "Delete did not follow the click.")
                 host.apply(load)
                 try arrow()
+                try answered(5, held + 1)
                 try check(host.waits(in: box), "The list did not wait after the row had come.")
             }
         }

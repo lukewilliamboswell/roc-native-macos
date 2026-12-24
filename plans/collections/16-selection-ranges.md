@@ -182,6 +182,6 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] `tests/apps/paged` and Contacts have no queue, fold or runs of their own for the selection, and Contacts has no table of selected people.
 - [ ] "Keep the rows in a worker" in the manual needs only two tasks, a `RowSet` and the list.
 - [ ] `count`, `on_select_range` and `on_select_all` are gone, with a line in the release notes.
-- [ ] `paged` in `bench/app` is `constant` on the page at its three sizes, up to a million rows, also for a long range. In a shuffled order only the bits of the set grow, and with random ids nothing grows.
+- [ ] `paged` in `bench/app` is `constant` on the page at its three sizes, up to a million rows, also for a long range. In a shuffled order only the bits of the set grow, and with random ids eight bytes for each selected row.
 - [ ] `docs/ui.adoc` says at `Ui.list` and `Ui.table_list` when to choose a paged list instead.
 - [ ] Its captures show that it is efficient, as "Performance" asks.

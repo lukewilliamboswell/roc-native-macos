@@ -215,8 +215,14 @@ package final class TurnQueue {
         guard !retired else { return .dropped }
         precondition(!collecting, "settle the collected answers before another event")
         guard mustWait(in: event.window) else { return .run }
-        if applying { enqueue(event) } else { place(event) }
+        arrive(event)
         return .queued
+    }
+
+    /// Input has come that must wait. During a turn it is newer than all that waits,
+    /// also when a step has that turn.
+    package func arrive(_ event: QueuedEvent) {
+        if applying { enqueue(event) } else { place(event) }
     }
 
     /// Whether an event that arrives now runs after another.
