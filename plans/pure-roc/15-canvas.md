@@ -3,7 +3,7 @@ title: Add Canvas for layered, zoomable, pickable drawings in world coordinates
 area: pure-roc
 kind: feature
 size: L
-depends_on: ["Compose a surface from layers that each have a view transform", "Reach a surface's pickable marks from the keyboard and VoiceOver", "Add dashes, joins, caps, even-odd fills and clips to surface marks", "Show the value under the pointer in a chart", "Take roc-signals engine 0.10.0 and own the platform's services", "Check pure Roc with roc-star correctness and performance suites", "Port Radix, Evidence, Reports, MarkIds and Geometry", "Show a Viz.Plan on a surface with Viz.view", "Find, highlight and hide the marks of a large drawing"]
+depends_on: ["Compose a surface from layers that each have a view transform", "Reach a surface's pickable marks from the keyboard and VoiceOver", "Add dashes, joins, caps, even-odd fills and clips to surface marks", "Take roc-signals engine 0.10.0 and own the platform's services", "Check pure Roc with roc-star correctness and performance suites", "Port Radix, Evidence, Reports, MarkIds and Geometry", "Show a Viz.Plan on a surface with Viz.view", "Find, highlight and hide the marks of a large drawing"]
 needs_roc_signals_release: no
 touches: [platform/Canvas.roc, platform/main.roc, platform/test.roc, tests/star/canvas, docs/data.adoc, docs/ui.adoc, docs/visualize.adoc, docs/architecture-media.adoc, docs/search-config.tsv, tests/apps/viz]
 ---
@@ -193,7 +193,7 @@ A brushed range of a chart zooms to it: `step_brush`, `viewport_for_brush`, `vie
 
 ## Host work
 
-One thing: `Press` of a surface gains `modifiers : { alt : Bool, shift : Bool, meta : Bool }`, the keys that were down at the press and hold for the whole drag, and the step `drag` takes `:shift`, `:opt` and `:cmd`. The choice of `shift_drag` or `option_drag` rests on them. A press with Control opens the context menu, so there is no `ctrl`. `Canvas.on_hover` rests on the `on_hover` that a surface has from "Show the value under the pointer in a chart". `Canvas.marks` runs in the job, and `Canvas.view` builds a `Ui.layered_surface`:
+One thing: `Press` of a surface gains `modifiers : { alt : Bool, shift : Bool, meta : Bool }`, the keys that were down at the press and hold for the whole drag, and the step `drag` takes `:shift`, `:opt` and `:cmd`. The choice of `shift_drag` or `option_drag` rests on them. A press with Control opens the context menu, so there is no `ctrl`. `Canvas.on_hover` rests on the `on_hover` that a surface has. `Canvas.marks` runs in the job, and `Canvas.view` builds a `Ui.layered_surface`:
 
 - `Canvas.marks` walks the columns once: a `Rects` layer of `n` rows gives `n` fills and strokes, each in a `Ui.Pick` group when the layer is pickable. It builds no list of marks. It and `Canvas.inside` use fused `.iter()` pipelines (up to 16 fused ops, backed by `Iter.custom` with `Ok(exact_count)` when the active mark count is known) instead of chained allocating `List.map`/`List.keep_if` calls.
 - `World` layers share one `view` signal, computed from `world`, `fit`, `y_axis`, the viewport, and the surface's size by `Geometry.viewport_for_bounds`. `Contain` uses the surface's `Fit` space; `Cover`, `Fill`, and `NoFit` read the surface's size via `on_size` of `Ui.surface`, kept in `Engine.state`.

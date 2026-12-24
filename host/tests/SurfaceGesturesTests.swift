@@ -294,6 +294,79 @@ enum SurfaceGesturesTests {
                 try page.says(["points 0.0 1.0 60.0 45.0"], "The next scroll was not heard")
             }
         },
+        Case("SurfaceGesturesTests.theLastPlaceOfThePointerIsTold") {
+            try with { page in
+                @MainActor func over(_ x: Double, _ y: Double) { page.surface.pointerIs(at: NSPoint(x: x, y: y)) }
+                over(20, 10)
+                try page.says(["over 20.0 25.0"], "The first place has to be heard at once")
+                over(40, 10)
+                over(60, 10)
+                try page.says([], "A second place came before the refresh")
+                page.refresh()
+                try page.says(["over 40.0 25.0"], "A refresh tells of the last place alone")
+                over(60, 10)
+                page.refresh()
+                try page.says([], "The pointer stands still")
+                page.isBusy = true
+                over(80, 10)
+                over(100, 10)
+                page.movement.otherInput()
+                try page.says(["over 60.0 25.0 earlier"], "A key overtook the pointer")
+                page.isBusy = false
+                over(20, 10)
+                page.heard = []
+                over(40, 10)
+                page.surface.pointerLeaves(as: .movement)
+                page.surface.pointerLeaves(as: .movement)
+                page.refresh()
+                try page.says(["outside"], "The pointer leaves once, and its last place says nothing more")
+            }
+        },
+        Case("SurfaceGesturesTests.thePointerIsQuietDuringAPress") {
+            try with { page in
+                page.surface.pointerIs(at: NSPoint(x: 20, y: 10))
+                try page.mouse(.leftMouseDown, 20, 10)
+                page.surface.pointerIs(at: NSPoint(x: 30, y: 10))
+                try page.mouse(.leftMouseDragged, 260, 10)
+                try page.mouse(.leftMouseUp, 260, 10)
+                try page.says(["over 20.0 25.0", "press 20.0 25.0", "drag 20.0 25.0 120.0 0.0 140.0 25.0", "release drag 140.0 25.0", "outside"], "A drag that ends outside takes the pointer along")
+                page.refresh()
+                page.surface.pointerIs(at: NSPoint(x: 20, y: 10))
+                page.heard = []
+                page.surface.isHidden = true
+                try page.says(["outside earlier"], "The surface went away under the pointer")
+                // The turn of a `Ui.hover` around the surface can hide it before its own place is told.
+                page.surface.pointerIs(at: NSPoint(x: 30, y: 10))
+                page.refresh()
+                try page.says([], "A surface that nobody sees heard the pointer")
+                page.surface.isHidden = false
+                page.answer = { if $0.hasPrefix("over") { page.surface.isHidden = true } }
+                page.surface.pointerIs(at: NSPoint(x: 30, y: 10))
+                page.refresh()
+                try page.says(["over 25.0 25.0", "outside earlier"], "A surface that its own turn hides hears that the pointer has gone")
+                page.answer = { _ in }
+                page.surface.isHidden = false
+                page.surface.hearsInput = { $0 != .hover }
+                page.surface.pointerIs(at: NSPoint(x: 40, y: 10))
+                page.refresh()
+                try check(page.movement.count == 0 && page.heard.isEmpty, "A place waits for nobody.")
+            }
+        },
+        // A flick is for the surface that the fingers moved. The pointer takes nothing from it.
+        Case("SurfaceGesturesTests.thePointerStopsNoFlick") {
+            try with { page in
+                @MainActor func scroll(_ phase: NSEvent.Phase, flick: NSEvent.Phase = []) { _ = page.surface.scroll(SurfaceScroll(y: 2, phase: phase, flick: flick), at: middle) }
+                scroll(.began)
+                scroll(.ended)
+                page.refresh()
+                page.surface.pointerIs(at: middle)
+                page.refresh()
+                page.heard = []
+                scroll([], flick: .began)
+                page.refresh()
+                try page.says(["points 0.0 1.0 60.0 45.0"], "The pointer stopped the flick")
+            }
+        },
         Case("SurfaceGesturesTests.aSurfaceThatGoesHearsNothing") {
             try with { page in
                 try page.mouse(.leftMouseDown, 20, 10)

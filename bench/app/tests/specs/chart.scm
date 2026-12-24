@@ -13,4 +13,11 @@
     (expect-work (mark-draw >= 100))
     (click (button "Change all"))
     (expect-growth linear)
-    (expect-work (mark-draw >= 100))))
+    (expect-work (mark-draw >= 100))
+    ; The readout is a drawing of its own, for one bar.
+    (hover (surface "Bench chart") 200 100)
+    (expect-growth constant)
+    (expect-work (mark-draw <= 8))
+    (hover (surface "Bench chart") 300 100)
+    (expect-growth constant)
+    (expect-work (roc-turn = 1) (mark-draw <= 8))))

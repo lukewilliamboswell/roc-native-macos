@@ -9,20 +9,34 @@ grants = Grants.none
 
 ## Charts that the examples don't show: two series with numbers below zero, one without
 ## numbers, one with as many bars as there can be, one that is refused, lines with titles,
-## and a line with too many samples to step through with VoiceOver.
+## a line with too many samples to step through with VoiceOver, and two whose size depends
+## on their place.
 main : Engine.Program(_)
 main = Engine.program(
 	|| Engine.state(
 		"Two years",
 		|shown| Ui.vstack(
-			{ spacing: 12, align: Fill, width: Fill },
+			{ spacing: 12, align: Fill, width: Fill, height: Fill },
 			[
-				Ui.segmented(shown.signal(), { label: "Data", choices: Engine.const(Ui.choices(["Two years", "Nothing", "Many", "Refused", "Lines", "Long"])), on_change: shown.set_value(|_, chosen| chosen) }),
+				Ui.segmented(shown.signal(), { label: "Data", choices: Engine.const(Ui.choices(["Two years", "Nothing", "Many", "Refused", "Lines", "Long", "Sizes"])), on_change: shown.set_value(|_, chosen| chosen) }),
 				Ui.text(shown.signal().map(|name| Str.inspect(chart(name).map_ok(|_| "a chart"))), {}),
-				Charts.view(shown.signal().map(|name| chart(name) ?? nothing), { height: Fixed(220) }),
+				Engine.when(
+					shown.signal().map(|name| name == "Sizes"),
+					sizes,
+					|| Charts.view(shown.signal().map(|name| chart(name) ?? nothing), { height: Fixed(220) }),
+				),
 			],
 		),
 	),
+)
+
+## One chart leaves the row to its neighbour, and the other takes the height that is left.
+sizes = || Ui.vstack(
+	{ spacing: 12, align: Fill, width: Fill, height: Fill },
+	[
+		Ui.hstack({ spacing: 12 }, [Charts.view(Engine.const(nothing), { width: Fixed(200), height: Fixed(100) }), Ui.text("Beside the chart", {})]),
+		Charts.view(Engine.const(nothing), { height: Fill }),
+	],
 )
 
 nothing : Charts.Chart

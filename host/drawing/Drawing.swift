@@ -615,6 +615,10 @@ package final class DrawingSurface: NSView {
     package var onInput: ((SurfaceInput, String, SurfaceReport) -> Void)?
     /// Whether the app has a handler for the size.
     package var hearsSize: (() -> Bool)?
+    /// Whether what is behind the surface gets the pointer.
+    package var letsPointerThrough: (() -> Bool)?
+    /// Where the pointer is, while it is over the surface with no button down.
+    var pointerPlace: NSPoint?
     /// Tells the app of the size, in whole points.
     package var onSize: ((UInt32, UInt32) -> Void)?
     /// The size that the app has heard, and whether a report waits.
@@ -1469,6 +1473,7 @@ package final class DrawingSurface: NSView {
     package override func viewDidHide() {
         super.viewDidHide()
         interruptPress()
+        pointerLeaves(as: .earlier)
         updateTicking()
     }
 

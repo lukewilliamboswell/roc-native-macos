@@ -487,7 +487,7 @@ Check the question with the alert locator and each answer by its title.
 | `(select (within (outline "Files") (outline-row "Project")))` | select a tree entry. `activate` also accepts an outline row
 | `(select LOC :command)` | toggles a row in a list with multiple selection
 | `(select LOC :shift)` | requests the range from the anchor to this row. The list sends it as one event at any size
-| `(at-once STEP STEP …)` | gives two or more steps without waiting for the app between them, as a person who is faster than it does. The steps can be `click`, `press`, `select`, `select-all`, `deselect`, `activate`, `type`, `fill`, `drag`, `wheel` and `pinch`. The spec waits as usual before the first and after the last
+| `(at-once STEP STEP …)` | gives two or more steps without waiting for the app between them, as a person who is faster than it does. The steps can be `hover`, `click`, `press`, `select`, `select-all`, `deselect`, `activate`, `type`, `fill`, `drag`, `wheel` and `pinch`. The spec waits as usual before the first and after the last
 | `(select-all)` | sends Edit > Select All to the list with the focus in the active window or sheet, including an empty list. The step fails if no list has the focus, or if the list has no multiple selection. Select a row first, or press into the list with `(focus (list 1))`
 | `(select LOC :while STEP)` | gives the list the focus, presses its row with the mouse, does STEP while the button is down, and lets go. It shows what a click means when the rows change in the meantime. STEP is what the app does by itself: `tick-interval`, `fire-timer`, `advance-time` or `await-work`
 | `(activate LOC)` | activates a held list row or tile, as a double-click does
@@ -540,6 +540,7 @@ Check the question with the alert locator and each answer by its title.
 | `(fail-open)` | makes the next `Workspace.open_url` or `Workspace.open_file` answer `NotOpened`. No spec ever opens another app, a browser or Finder
 | `(close-quick-look)` | closes the Quick Look panel, as the person does. It fails when none is open
 | `(hover LOC)` | moves the pointer to the middle of the nearest `Ui.hover` at or around what LOC finds
+| `(hover (surface "label") X Y)` | moves the pointer to that place of a surface with `on_hover`, in points from its top-left corner
 | `(move X Y)` | moves the pointer to that point of the active window's content, in points from its top-left corner
 | `(leave)` | moves the pointer out of whichever window or sheet it last entered
 | `(sweep X0 Y0 X1 Y1 MOVES MS)` | moves the pointer along a line in the active window in `MOVES` steps, one every `MS`. The next step follows the last move.

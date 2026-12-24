@@ -10,6 +10,7 @@ package enum SurfaceInput: String {
     case pointer = "surface-pointer"
     case scroll = "surface-scroll"
     case zoom = "surface-zoom"
+    case hover = "surface-hover"
 }
 
 /// How a report takes its place among the input of its window.
@@ -25,11 +26,11 @@ package enum SurfaceReport {
 /// The movements that wait for the next refresh of the display, on every surface of a page.
 ///
 /// The app hears the first movement at once and then one of each kind at a refresh, with
-/// all that came since. Any other input sends them first, so nothing overtakes and
-/// nothing is lost.
+/// all that came since. Of a pointer with no button down it hears the last place. Any other
+/// input sends them first, so nothing overtakes and nothing is lost.
 @MainActor
 package final class SurfaceMovement: NSObject {
-    enum Kind { case drag, points, lines, zoom }
+    enum Kind { case drag, points, lines, zoom, place }
 
     private struct Waiting {
         let surface: DrawingSurface
@@ -127,6 +128,9 @@ package final class SurfaceMovement: NSObject {
     /// The person scrolls this surface with the fingers, so a flick that follows is for it.
     func scrolls(_ surface: DrawingSurface) { (coasting, stopped) = (surface, nil) }
 
+    /// The pointer has left, so its last place in this surface says nothing more.
+    func dropPlace(in surface: DrawingSurface) { waiting.removeAll { $0.surface === surface && $0.kind == .place } }
+
     func flickEnded() { (coasting, stopped) = (nil, nil) }
 
     func presses(_ surface: DrawingSurface?) { pressed = surface }
@@ -181,6 +185,7 @@ extension DrawingSurface {
         case .points: onInput?(.scroll, "points \(x / scale) \(y / scale) \(at)", report)
         case .lines: onInput?(.scroll, "lines \(x) \(y) \(at)", report)
         case .zoom: onInput?(.zoom, "\(factor) \(at)", report)
+        case .place: onInput?(.hover, "over \(at)", report)
         }
     }
 
@@ -236,7 +241,29 @@ extension DrawingSurface {
         press = nil
         host.movement.presses(nil)
         onInput?(.pointer, "release \(what) \(Self.words(scenePoint(place)))", report)
+        if !visibleRect.contains(place) { pointerLeaves(as: report == .earlier ? .earlier : .movement) }
     }
+
+    /// The pointer is here with no button down. A view that changes under it is no movement.
+    package func pointerIs(at place: NSPoint) {
+        guard hears(.hover), press == nil, let host, pointerPlace != place, !isHiddenOrHasHiddenAncestor else { return }
+        pointerPlace = place
+        host.movement.move(self, .place, at: place)
+    }
+
+    /// The pointer is no longer over the surface. True once for each time that it came.
+    package func pointerLeft() -> Bool {
+        guard pointerPlace != nil else { return false }
+        pointerPlace = nil
+        host?.movement.dropPlace(in: self)
+        return hears(.hover)
+    }
+
+    func pointerLeaves(as report: SurfaceReport) {
+        if pointerLeft() { onInput?(.hover, Self.outside, report) }
+    }
+
+    package static let outside = "outside"
 
     // MARK: Scrolling and pinching
 

@@ -25,6 +25,11 @@ final class DrawingSurfaceKind: ElementHandler, ElementKind {
             host.dispatch(input.rawValue, at: n, text: text, event: report == .action ? .action : .passing,
                           order: report == .earlier ? .nextTurn : .immediate)
         }
+        // A picture that only lies over another view, as a readout does.
+        surface.letsPointerThrough = { [weak n] in
+            guard let n, n.parent?.name == "ui-overlay", n.attrs["label"]?.isEmpty != false else { return false }
+            return n.listeners.keys.allSatisfy { SurfaceInput(rawValue: $0) == nil }
+        }
         surface.hearsSize = { [weak n] in n?.listeners["size"] != nil }
         surface.onSize = { [weak host, weak n] width, height in
             guard let host, let n else { return }
@@ -53,6 +58,7 @@ final class DrawingSurfaceKind: ElementHandler, ElementKind {
         surface.hearsInput = nil
         surface.onInput = nil
         surface.hearsSize = nil
+        surface.letsPointerThrough = nil
         surface.onSize = nil
         surface.host?.movement.forget(surface)
         surface.host = nil

@@ -1,4 +1,5 @@
 import AppKit
+import HostDrawing
 import HostCore
 
 @MainActor
@@ -51,6 +52,12 @@ final class Overlay: NSView {
     required init?(coder: NSCoder) { fatal("Overlay is not archived") }
 
     nonisolated override var isFlipped: Bool { true }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        guard let surface = hit as? DrawingSurface, surface === front, surface.letsPointerThrough?() == true else { return hit }
+        return back?.hitTest(convert(point, from: superview)) ?? hit
+    }
 
     /// Hold `background` and `foreground` (either may be nil).
     func hold(_ background: NSView?, _ foreground: NSView?) {

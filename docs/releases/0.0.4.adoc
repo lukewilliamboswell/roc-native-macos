@@ -1156,11 +1156,13 @@ A drawing can hold text: `Text({ text: "March", at: { x: 40, y: 90 } })`, with a
 the most room it may take. A surface with a text draws with Core Graphics, so its shaders do not run.
 
 A drawing surface hears the pointer with `on_pointer`, scrolling with `on_scroll` and a pinch with `on_zoom`
-(xref:../ui.adoc#surface-input[Pointer, scroll and pinch]). A spec makes these gestures with `drag`, `wheel` and `pinch`. In Mandelbrot,
+(xref:../ui.adoc#surface-input[Pointer, scroll and pinch]). A spec makes these gestures with `drag`, `wheel` and `pinch`. `on_hover` hears where the pointer is, and
+`(hover (surface "label") X Y)` puts it there. In Mandelbrot,
 drag or scroll to pan, pinch to zoom, and click a place to centre it. Its View menu pans and zooms as well.
 
 `Charts` draws an app's own numbers as bars or lines, with axes, names and a legend, and VoiceOver reads each bar
-and each sample (xref:../ui.adoc#charts[Charts]). `Charts.reduce` keeps the peaks of a long line in few samples, in a job. Stopwatch shows its laps so.
+and each sample (xref:../ui.adoc#charts[Charts]). `Charts.reduce` keeps the peaks of a long line in few samples, in a job. The bar or sample
+under the pointer says its name and value. Stopwatch shows its laps so.
 
 `on_size` of `Ui.surface` tells the app how large the surface is (xref:../ui.adoc#surface-size[Size]). Breaking: `Engine.on_size`,
 `Engine.on_scroll` and `Engine.on_seen` are gone, with `Layout.Scroll` and `Layout.Seen`. The host never sent their events.

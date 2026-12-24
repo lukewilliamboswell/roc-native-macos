@@ -492,7 +492,7 @@ the table gives a different default. Sizes are in points.
 | `PopoverPresentation` | `[Presented, Dismissed]`
 | `PopoverEdge` | `[Above, Below, Leading, Trailing]`
 | `HoverProps(ctx)` | `on_hover : HandlerOf(ctx, Bool)` (required); `hover` has no frame of its own, its child's is used
-| `SurfaceProps(ctx)` | `description : GraphicDescription(ctx)` (required), `regions : Signal(ctx, List(Region)) ?? Engine.const([])`, `space : Signal(ctx, Space) ?? Engine.const(Points), background : Signal(ctx, Color) ?? Engine.const(Clear), pacing : Signal(ctx, Pacing) ?? Engine.const(OnDemand), trail : Signal(ctx, Trail) ?? Engine.const(NoTrail), reset : Signal(ctx, U64) ?? Engine.const(0)` (a new value clears the trail), `shader : Signal(ctx, Shader) ?? Engine.const(NoShader)` and `on_shader : [Ignored, Handled(HandlerOf(ctx, ShaderStatus))] ?? Ignored` (xref:ui.adoc#shaders[Shaders]), `on_pointer, on_scroll` and `on_zoom` (xref:ui.adoc#drawing[Drawing]), `on_size : [Ignored, Handled(HandlerOf(ctx, Layout.Size))] ?? Ignored` (Size, in the same section), `width : Length ?? Fill, height : Length ?? Fixed(160), squeeze`
+| `SurfaceProps(ctx)` | `description : GraphicDescription(ctx)` (required), `regions : Signal(ctx, List(Region)) ?? Engine.const([])`, `space : Signal(ctx, Space) ?? Engine.const(Points), background : Signal(ctx, Color) ?? Engine.const(Clear), pacing : Signal(ctx, Pacing) ?? Engine.const(OnDemand), trail : Signal(ctx, Trail) ?? Engine.const(NoTrail), reset : Signal(ctx, U64) ?? Engine.const(0)` (a new value clears the trail), `shader : Signal(ctx, Shader) ?? Engine.const(NoShader)` and `on_shader : [Ignored, Handled(HandlerOf(ctx, ShaderStatus))] ?? Ignored` (xref:ui.adoc#shaders[Shaders]), `on_pointer, on_scroll, on_zoom` and `on_hover` (xref:ui.adoc#drawing[Drawing]), `on_size : [Ignored, Handled(HandlerOf(ctx, Layout.Size))] ?? Ignored` (Size, in the same section), `width : Length ?? Fill, height : Length ?? Fixed(160), squeeze`
 | `OverlayProps` | `horizontal : HorizontalAlign ?? Fill, vertical : [Top, Center, Bottom, Fill] ?? Bottom, padding : Insets ?? All(16)` (between the background's edges and the foreground), `width : Length ?? Fill, height, squeeze`
 |===
 
@@ -603,7 +603,7 @@ A surface longer than 16,384 pixels, which is 8,192 points on a Retina screen, h
 each new view draws all of its marks on the main thread.
 
 [#surface-input]
-*Pointer, scroll and pinch.* A surface hears the hand through three handlers. Every
+*Pointer, scroll and pinch.* A surface hears the hand through four handlers. Every
 place is in the units of its `space`:
 
 [cols="1,2",options="header"]
@@ -618,10 +618,14 @@ place is in the units of its `space`:
   trackpad, in the units of the `space`, and `Lines` from a wheel with notches, in lines of the wheel. A flick goes on until it ends
   or the person does something else.
 | `on_zoom` | `{ factor, at }` of a pinch.
+| `on_hover` | `Over(at)` while the pointer moves with no button down, and `Outside` once when it has left or the surface is
+  hidden. A drawing that changes under a pointer that stands still is no movement, and after a drag the
+  next movement says where the pointer is.
 |===
 
 While the hand moves, the app hears the first movement at once and then at most one of each
-kind at a refresh of the display. That one has all of the way since the one before, so nothing is lost, and it comes
+kind at a refresh of the display. That one has all of the way since the one before, so nothing is lost. `on_hover` hears
+the last place alone. Each comes
 before any click, key or command that follows it. Without a handler, the event goes to what is
 around the surface, such as a `Ui.scroll`. With `on_scroll` the surface takes every scroll over it, and
 the page around it stays where it is.
@@ -890,7 +894,7 @@ parameter ranges and the layers they draw with Core Graphics.
 === Charts
 
 `Charts` draws an app's own numbers as bars or lines, with axes, names and a legend. `Charts.bars` makes a plain value and
-says what is wrong with the numbers. So does `Charts.lines`. `Charts.view` shows it on one `Ui.surface`:
+says what is wrong with the numbers. So does `Charts.lines`. `Charts.view` shows it on a `Ui.surface`:
 
 [source,roc]
 ----
@@ -916,6 +920,7 @@ Charts.view(week.map(chart), { height: Fixed(220) })
 * The `Usual` colours are the system's own, which follow a dark window and Increase Contrast. `colors: Same(color)` chooses another
   for a series, and `Each(list)` one for every bar. The legend then has the name without a colour, and a bar that the list doesn't reach
   has the usual colour. Nobody may depend on a colour alone, so say in words what it means.
+* The bar or the sample nearest to the pointer says its name and value in a box. The chart itself is not drawn again.
 * VoiceOver reads each bar by its name with its value, and each sample of a line by its `x`. For more than 256 samples it
   has a summary of each line instead: the first, the last, the lowest and the highest. The titles of the axes, with their
   units, are part of the chart's description.
@@ -957,7 +962,8 @@ readings = Worker.task({ name: "app/readings", run!: |path| read_samples!(path).
 ----
 
 More than a few hundred bars are too thin to read. Group larger data in a job, such as a bar for each week and not for
-each day, and send the page about as many bars as a person can tell apart.
+each day, and send the page about as many bars as a person can tell apart. If each number of a long line matters, show
+the numbers in a list as well: without the pointer a person has only the summary.
 
 === Overlays
 
@@ -967,7 +973,8 @@ sizes it. The foreground sits inside `padding`, placed by `horizontal` and
 `vertical`: `Fill` stretches it to that side, and the others hug it. The
 foreground is ordinary AppKit views, so its text wraps, it can scroll (put a
 `Ui.scroll` in it), and VoiceOver reads it. It is never part of the
-surface's picture, so it never enters a trail:
+surface's picture, so it never enters a trail. A `Decorative` surface in front that hears nothing lets the pointer
+through to what is behind it, so a readout can lie over a whole drawing. `Charts` does so.
 
 [source,roc]
 ----

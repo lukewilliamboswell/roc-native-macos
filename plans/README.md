@@ -20,7 +20,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-53 plans: 14 small, 23 medium, 16 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+52 plans: 14 small, 22 medium, 16 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
@@ -51,7 +51,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 4. Apps and native UI | 1 | 0 | 1 | 0 |
 | 5. Files, desktop and security | 5 | 3 | 2 | 0 |
 | 6. Windows from a list | 0 | 0 | 0 | 0 |
-| 7. A first chart | 1 | 0 | 1 | 0 |
+| 7. A first chart | 0 | 0 | 0 | 0 |
 | 8. Before a release | 0 | 0 | 0 | 0 |
 | 9. If the user wants them | 46 | 11 | 19 | 16 |
 
@@ -103,11 +103,8 @@ What is left of files, printing, the sandbox and the login item. Music, which we
 
 ### 7. A first chart
 
-`Charts` draws bars and lines. What is left is the value under the pointer.
-
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 304 | [Show the value under the pointer in a chart](pure-roc/32-charts.md) | pure-roc | M | 1 |
 
 ### 8. Before a release
 

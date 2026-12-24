@@ -32,7 +32,18 @@
       (wheel (surface "Library visits") 100 50 1 0 :lines)
       (click (checkbox "Next week")))
     (pinch (surface "Library visits") 100 50 150)
-    (expect-dump (window :width 640 :height 586
+    ; Of the places on the way the chart hears the last. The key comes after it.
+    (at-once
+      (hover (surface "Library visits") 100 50)
+      (hover (surface "Library visits") 150 50)
+      (hover (surface "Library visits") 200 50)
+      (press "k" :heard true))
+    (expect-work (roc-turn = 2))
+    (hover (surface "Library visits") 200 50)
+    (expect-work (roc-turn = 0))
+    (leave)
+    (expect-work (roc-turn = 1))
+    (expect-dump (window :width 640 :height 650
                    (vstack :views 1
                      (vstack :views 7
                        (segmented :items ("Scope" "Echo" "Bands" "Shaders" "Gallery" "Chart") :selected "Chart")
@@ -47,5 +58,5 @@
                        (text "Monday 40 · Tuesday 30 · Wednesday 80")
                        (text "600 by 160 points")
                        (checkbox "Next week" :checked #t)
-                       (text "press 25,31.25\ndrag from 25,31.25 by 2.5,1.25 to 27.5,32.5\ndrag from 25,31.25 by 47.5,23.75 to 75,56.25\nend of drag 75,56.25\npress 25,31.25\nclick 25,31.25\nlines 0,1 at 25,31.25\nlines 0,5 at 25,31.25\nkey\npoints 10,-5 at 25,31.25\npoints 0,-20 at 25,31.25\nkey\nlines 1,0 at 25,31.25\nlines 2,0 at 25,31.25\nnext week\nzoom 1.5 at 25,31.25")
+                       (text "press 25,31.25\ndrag from 25,31.25 by 2.5,1.25 to 27.5,32.5\ndrag from 25,31.25 by 47.5,23.75 to 75,56.25\nend of drag 75,56.25\npress 25,31.25\nclick 25,31.25\nlines 0,1 at 25,31.25\nlines 0,5 at 25,31.25\nkey\npoints 10,-5 at 25,31.25\npoints 0,-20 at 25,31.25\nkey\nlines 1,0 at 25,31.25\nlines 2,0 at 25,31.25\nnext week\nzoom 1.5 at 25,31.25\nover 25,31.25\nover 87.5,31.25\nkey\noutside")
                        (shortcut)))))))

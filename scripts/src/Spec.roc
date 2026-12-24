@@ -289,6 +289,7 @@ Spec := [].{
 		MoveColumn(Str, I64),
 		PressColumn(Str),
 		Hover(Loc),
+		HoverAt(Loc, List(I64)),
 		Choose(Loc, Str),
 		Press({ key : SpecChord, heard : [Any, Heard(Bool)] }),
 		MenuAction(List(Str)),
@@ -2169,7 +2170,7 @@ held_steps : List(Str)
 held_steps = ["tick-interval", "fire-timer", "advance-time", "await-work"]
 
 at_once_steps : List(Str)
-at_once_steps = ["click", "press", "select", "select-all", "deselect", "activate", "type", "fill", "drag", "wheel", "pinch"]
+at_once_steps = ["hover", "click", "press", "select", "select-all", "deselect", "activate", "type", "fill", "drag", "wheel", "pinch"]
 
 step_form : Spec.Sx, U64, List(U8) -> Try(Spec.Step, Spec.Problem)
 step_form = |form, number, source_bytes| {
@@ -2243,7 +2244,8 @@ step_form = |form, number, source_bytes| {
 		("press-column", [Text(key, _)]) if !key.is_empty() and !key.contains("\n") => PressColumn(key)
 		("press-column", _) => return usage("(press-column \"key\")")
 		("hover", [l]) => Hover(loc(l)?)
-		("hover", _) => return usage("(hover LOCATOR)")
+		("hover", [l, Int(x, _), Int(y, _)]) => HoverAt(loc(l)?, [x, y])
+		("hover", _) => return usage("(hover LOCATOR) or (hover (surface \"label\") X Y), in points from its top-left corner")
 		("choose", [Text(s, _)]) => Choose([], s)
 		("choose", [l, Text(s, _)]) => Choose(loc(l)?, s)
 		("choose", _) => return usage("(choose \"choice\") or (choose LOCATOR \"choice\")")
@@ -3664,6 +3666,7 @@ lowered = |op|
 		MoveColumn(key, index) => ["move-column", key, index.to_str()]
 		PressColumn(key) => ["press-column", key]
 		Hover(l) => ["hover"].concat(loc_fields(l))
+		HoverAt(l, values) => ["hover-at"].concat(loc_fields(l)).concat(values.map(|v| v.to_str()))
 		Choose([], s) => ["choose", s]
 		Choose(l, s) => ["choose-at"].concat(loc_fields(l)).append(s)
 		Focus(l) => ["focus"].concat(loc_fields(l))

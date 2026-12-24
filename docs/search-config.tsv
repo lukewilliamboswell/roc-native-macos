@@ -213,6 +213,7 @@ term	api	downsample	Charts/#Charts.reduce	Charts.reduce
 term	api	graph of numbers	Charts/#Charts.view	Charts.view
 term	api	drag on a drawing	Ui/#Ui.SurfacePointer	Ui.SurfacePointer
 term	api	trackpad scroll	Ui/#Ui.SurfaceScroll	Ui.SurfaceScroll
+term	api	pointer over a drawing	Ui/#Ui.SurfaceHover	Ui.SurfaceHover
 term	api	pinch to zoom	Ui/#Ui.SurfaceZoom	Ui.SurfaceZoom
 term	api	describe a drawing	Ui/#Ui.GraphicDescription	Ui.GraphicDescription
 term	api	graphic label and details	Ui/#Ui.GraphicDescriptionProps	Ui.GraphicDescriptionProps

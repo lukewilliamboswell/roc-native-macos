@@ -6,7 +6,7 @@ import Ui
 ## a name and a value for each bar and each sample.
 ##
 ## A chart is a plain value. Make it with [bars] or [lines] where the numbers change, and show it with
-## [view], which draws it on one `Ui.surface` and follows its size.
+## [view], which draws it on a `Ui.surface`, follows its size and answers the pointer.
 Charts := [].{
 
 	## Numbers with a name, one for each category. The `Usual` colours are the system's, in a
@@ -137,35 +137,52 @@ Charts := [].{
 		height : Ui.Length ?? Fixed(200),
 	}
 
-	## Show a chart. A new one is drawn on the same view.
+	## Show a chart. A new one is drawn on the same view. The bar or the sample nearest to the
+	## pointer says its name and its value.
 	view : Signal(ctx, Chart), Props(ctx) -> Elem(ctx)
-	view = |chart, props| Engine.state(
-		no_size,
-		|size| {
-			drawing = chart.lift().map2(
-				size.signal(),
-				|shown, { width, height }| {
-					# The largest drawing of a surface that keeps a picture, on a Retina screen.
-					room = { width: width.to_f64().min(8192), height: height.to_f64().min(8192) }
-					match shown {
-						Chart.(Bars(data)) => draw(data, room, props.numbers)
-						Chart.(Lines(data)) => draw_lines(data, room, { x: props.x_numbers, y: props.numbers })
-					}
-				},
-			)
-			Ui.surface(
-				drawing.map(|d| d.marks),
-				{
-					description: Described({ label: chart.lift().map(label_of), details: drawing.map(|d| d.details) }),
-					regions: drawing.map(|d| d.regions),
-					width: props.width,
-					height: props.height,
-					on_size: Handled(size.set_value(|_, room| room)),
-				},
-			)
-		},
-	)
+	view = |chart, props| {
+		numbers = { x: props.x_numbers, y: props.numbers }
+		Engine.state(
+			no_size,
+			|size| Engine.derive(
+				chart.lift().map2(
+					size.signal(),
+					|shown, now| {
+						room = room_of(now)
+						{ shown, room, drawing: draw(shown, room, numbers) }
+					},
+				),
+				# The place of the pointer has a state of its own, so a move draws the readout alone.
+				|made| Engine.state(
+					Outside,
+					|pointer| {
+						drawing = made.lift().map(|all| all.drawing)
+						pointed = made.lift().map2(pointer.signal(), |{ shown, room, drawing: { plot, .. } }, now| readout(shown, plot, now, room, numbers))
+						Ui.overlay(
+							{ horizontal: Fill, vertical: Fill, padding: All(0), width: props.width, height: props.height },
+							Ui.surface(
+								drawing.map(|d| d.marks),
+								{
+									description: Described({ label: made.lift().map(|{ shown, .. }| label_of(shown)), details: drawing.map(|d| d.details) }),
+									regions: drawing.map(|d| d.regions),
+									width: props.width,
+									height: props.height,
+									on_size: Handled(size.set_value(|_, now| now).lift().lift()),
+									on_hover: Handled(pointer.set_value(|_, now| now)),
+								},
+							),
+							Engine.when(pointed.map(|marks| !marks.is_empty()), || Ui.surface(pointed, { description: Decorative, width: Fill, height: Fill }), Ui.empty),
+						)
+					},
+				),
+			),
+		)
+	}
 }
+
+## The largest drawing of a surface that keeps a picture, on a Retina screen.
+room_of : { width : U32, height : U32 } -> Room
+room_of = |{ width, height }| { width: width.to_f64().min(8192), height: height.to_f64().min(8192) }
 
 label_of : Charts.Chart -> Str
 label_of = |chart| match chart {
@@ -395,10 +412,26 @@ expect line_texts(0.004, 4) == ["0.000", "0.001", "0.002", "0.003", "0.004"]
 
 # --- The drawing ---
 
-Drawing : { marks : List(Ui.Mark), regions : List(Ui.Region), details : [NoDetails, Details(Str)] }
+Drawing : { marks : List(Ui.Mark), regions : List(Ui.Region), details : [NoDetails, Details(Str)], plot : [NoPlot, Plot(Plot)] }
 
 nothing : Drawing
-nothing = { marks: [], regions: [], details: NoDetails }
+nothing = { marks: [], regions: [], details: NoDetails, plot: NoPlot }
+
+draw : Charts.Chart, Room, { x : Charts.Numbers, y : Charts.Numbers } -> Drawing
+draw = |chart, room, numbers| match chart {
+	Charts.Chart.(Bars(data)) => draw_bars(data, room, numbers.y)
+	Charts.Chart.(Lines(data)) => draw_lines(data, room, numbers)
+}
+
+## Where the numbers of a chart are on its surface. `x` is what the sides stand for, and `y` the
+## bottom and the top.
+Plot : { left : F64, right : F64, top : F64, bottom : F64, x : (F64, F64), y : (F64, F64) }
+
+across : Plot, F64 -> F64
+across = |{ left, right, x: (from, to), .. }, value| left + (value - from) * (right - left) / (to - from)
+
+place : Plot, F64 -> F64
+place = |{ top, bottom, y: (low, high), .. }, value| bottom - (value - low) * (bottom - top) / (high - low)
 
 text_size : F64
 text_size = 11
@@ -447,10 +480,10 @@ widest = |texts| texts.fold(0, |most, text| most.max(room_for(text)))
 
 ## What charts have in common: the lines of the axis with their numbers, the legend, and the room
 ## that is left. `above` and `below` are the heights that the chart itself needs there.
-Frame : { grid : List(Ui.Mark), numbers : List(Ui.Mark), legend : List(Ui.Mark), left : F64, right : F64, bottom : F64, place : F64 -> F64 }
+Frame : { grid : List(Ui.Mark), numbers : List(Ui.Mark), legend : List(Ui.Mark), plot : Plot }
 
-frame : { series : List(Named), above : F64, below : F64, low : F64, high : F64, numbers : Charts.Numbers }, Room -> Try(Frame, [NoRoom])
-frame = |{ series, above, below, low, high, numbers }, { width, height }| {
+frame : { series : List(Named), above : F64, below : F64, x : (F64, F64), low : F64, high : F64, numbers : Charts.Numbers }, Room -> Try(Frame, [NoRoom])
+frame = |{ series, above, below, x, low, high, numbers }, { width, height }| {
 	top = above + (if (series.len() > 1) 28 else 8)
 	bottom = height - below
 	if width < 1 or bottom - top < least_height {
@@ -460,31 +493,28 @@ frame = |{ series, above, below, low, high, numbers }, { width, height }| {
 	if !(scale.high > scale.low) {
 		return Err(NoRoom)
 	}
-	place = |value| bottom - (value - scale.low) / (scale.high - scale.low) * (bottom - top)
 	names = scale.ticks.map(line_text(numbers, scale))
 	left = (widest(names) + 8).min(width / 3)
 	right = width - 4
+	plot = { left, right, top, bottom, x, y: (scale.low, scale.high) }
 	Ok({
 		grid: scale.ticks.map(
 			|tick| {
 				# The middle of a point, so that the line is sharp.
-				y = floor(place(tick)) + 0.5
+				y = floor(place(plot, tick)) + 0.5
 				Stroke(Polyline([{ x: left, y }, { x: right, y }]), { color: if (tick == 0) TertiaryLabel else Separator, width: Value(1) })
 			},
 		),
-		numbers: scale.ticks.map2(names, |tick, text| written({ text, at: { x: left - 6, y: place(tick) }, design: MonospacedDigits, anchor: Right, max_width: AtMost(left - 6) })),
+		numbers: scale.ticks.map2(names, |tick, text| written({ text, at: { x: left - 6, y: place(plot, tick) }, design: MonospacedDigits, anchor: Right, max_width: AtMost(left - 6) })),
 		legend: legend(series, { left, right }),
-		left,
-		right,
-		bottom,
-		place,
+		plot,
 	})
 }
 
 Room : { width : F64, height : F64 }
 
-draw : Charts.BarData, Room, Charts.Numbers -> Drawing
-draw = |data, room, numbers| {
+draw_bars : Charts.BarData, Room, Charts.Numbers -> Drawing
+draw_bars = |data, room, numbers| {
 	count = data.categories.len()
 	range = data.series.fold({ low: 0, high: 0 }, |all, one| one.values.fold(all, |{ low, high }, value| { low: low.min(value), high: high.max(value) }))
 	series = data.series.map_with_index(
@@ -494,20 +524,20 @@ draw = |data, room, numbers| {
 			Each(_) => { name: one.name, color: Many }
 		},
 	)
-	match frame({ series, above: 0, below: if (count > 0) 20 else 8, low: range.low, high: range.high, numbers }, room) {
+	match frame({ series, above: 0, below: if (count > 0) 20 else 8, x: (0, count.max(1).to_f64()), low: range.low, high: range.high, numbers }, room) {
 		Err(NoRoom) => nothing
-		Ok({ grid, numbers: beside, legend: key, left, right, bottom, place }) => {
-			step = (right - left) / count.max(1).to_f64()
-			shown = bars_in(data, { left, step, place })
+		Ok({ grid, numbers: beside, legend: key, plot }) => {
+			shown = data.categories.map_with_index(|_, i| data.series.map_with_index(|_, s| bar_at(data, plot, i, s))).join()
 			write = value_text(numbers)
 			{
 				marks: grid
 					.concat(shown.map(|bar| Fill(bar_shape(bar.area, bar.value), bar.color)))
 					.concat(beside)
-					.concat(names_below(data.categories, { left, step, width: room.width, y: bottom + 4, most: 64 }))
+					.concat(names_below(data.categories, { left: plot.left, step: across(plot, 1) - plot.left, width: room.width, y: plot.bottom + 4, most: 64 }))
 					.concat(key),
 				regions: shown.map(|bar| { key: bar.key, label: bar.name, value: Value(write(bar.value)), area: bar.area }),
 				details: NoDetails,
+				plot: Plot(plot),
 			}
 		}
 	}
@@ -515,33 +545,38 @@ draw = |data, room, numbers| {
 
 Bar : { key : Str, name : Str, value : F64, color : Ui.Color, area : Ui.Area }
 
-bars_in : Charts.BarData, { left : F64, step : F64, place : F64 -> F64 } -> List(Bar)
-bars_in = |data, { left, step, place }| {
+## How the bars of a category stand, in points.
+Group : { step : F64, thick : F64, gap : F64, width : F64 }
+
+group_of : Charts.BarData, Plot -> Group
+group_of = |data, plot| {
 	many = data.series.len().max(1).to_f64()
+	step = across(plot, 1) - plot.left
 	# A bar is 24 points wide at most, and 2 points from its neighbour while there is room for that.
 	gap = if (step / many > 6) 2 else 0
 	thick = ((step * 0.8 - gap * (many - 1)) / many).max(0.5).min(24)
-	group = thick * many + gap * (many - 1)
-	zero = place(0)
-	data.categories.map_with_index(
-		|category, i| data.series.map_with_index(
-			|one, s| {
-				value = one.values.get(i) ?? 0
-				y = place(value)
-				{
-					key: "${i.to_str()} ${s.to_str()}",
-					name: if (many > 1) "${category}, ${one.name}" else category,
-					value,
-					color: match one.colors {
-						Usual => usual_color(s)
-						Same(color) => color
-						Each(colors) => colors.get(i) ?? usual_color(s)
-					},
-					area: { x: left + step * (i.to_f64() + 0.5) - group / 2 + s.to_f64() * (thick + gap), y: y.min(zero), width: thick, height: (y - zero).abs() },
-				}
-			},
-		),
-	).join()
+	{ step, thick, gap, width: thick * many + gap * (many - 1) }
+}
+
+bar_at : Charts.BarData, Plot, U64, U64 -> Bar
+bar_at = |data, plot, i, s| {
+	{ step, thick, gap, width } = group_of(data, plot)
+	one = data.series.get(s) ?? { name: "", values: [] }
+	category = data.categories.get(i) ?? ""
+	value = one.values.get(i) ?? 0
+	zero = place(plot, 0)
+	y = place(plot, value)
+	{
+		key: "${i.to_str()} ${s.to_str()}",
+		name: if (data.series.len() > 1) "${category}, ${one.name}" else category,
+		value,
+		color: match one.colors {
+			Usual => usual_color(s)
+			Same(color) => color
+			Each(colors) => colors.get(i) ?? usual_color(s)
+		},
+		area: { x: plot.left + step * (i.to_f64() + 0.5) - width / 2 + s.to_f64() * (thick + gap), y: y.min(zero), width: thick, height: (y - zero).abs() },
+	}
 }
 
 ## The corners at the end that shows the value are round, and the foot is square.
@@ -613,28 +648,27 @@ draw_lines : Charts.LineData, Room, { x : Charts.Numbers, y : Charts.Numbers } -
 draw_lines = |data, room, numbers| {
 	all = data.series.map(|one| one.samples).join()
 	y = range_of(all.map(|sample| sample.y))
+	x = spread(range_of(all.map(|sample| sample.x)), Around)
 	series = data.series.map_with_index(|one, i| { name: one.name, color: Color(line_color(one, i)) })
 	x_title = title(data.x_title, |text| { text, at: { x: room.width / 2, y: room.height - 9 }, max_width: AtMost(room.width - 8) })
 	y_title = title(data.y_title, |text| { text, at: { x: 2, y: if (series.len() > 1) 30 else 10 }, anchor: Left, max_width: AtMost(room.width - 8) })
 	above = if (y_title.is_empty()) 0 else 20
 	below = (if (all.is_empty()) 8 else 20) + (if (x_title.is_empty()) 0 else 18)
-	match frame({ series, above, below, low: y.low, high: y.high, numbers: numbers.y }, room) {
+	match frame({ series, above, below, x, low: y.low, high: y.high, numbers: numbers.y }, room) {
 		Err(NoRoom) => nothing
-		Ok({ grid, numbers: beside, legend: key, left, right, bottom, place }) => {
-			x = range_of(all.map(|sample| sample.x))
-			(from, to) = spread(x, Around)
-			across = |value| left + (value - from) / (to - from) * (right - left)
-			point = |sample| { x: across(sample.x), y: place(sample.y) }
+		Ok({ grid, numbers: beside, legend: key, plot }) => {
+			point = |sample| { x: across(plot, sample.x), y: place(plot, sample.y) }
 			{
 				marks: grid
 					.concat(data.series.map_with_index(|one, i| line_mark(one.samples.map(point), line_color(one, i))).join())
 					.concat(beside)
-					.concat(if (all.is_empty()) [] else places_below({ from, to, across, right, bottom, width: room.width }, numbers.x))
+					.concat(if (all.is_empty()) [] else places_below(plot, room.width, numbers.x))
 					.concat(key)
 					.concat(x_title)
 					.concat(y_title),
 				regions: if (all.len() <= most_parts) samples_in(data, point, numbers) else [],
 				details: details(data, if (all.len() <= most_parts) [] else data.series.map(|one| summary(one, numbers))),
+				plot: Plot(plot),
 			}
 		}
 	}
@@ -664,13 +698,14 @@ line_mark = |points, color| match points {
 }
 
 ## The numbers below the lines, at whole steps, with about 80 points for each.
-places_below : { from : F64, to : F64, across : F64 -> F64, right : F64, bottom : F64, width : F64 }, Charts.Numbers -> List(Ui.Mark)
-places_below = |{ from, to, across, right, bottom, width }, numbers| {
-	scale = axis({ low: from, high: to }, floor_index((right - across(from)) / 80).max(2).min(24))
+places_below : Plot, F64, Charts.Numbers -> List(Ui.Mark)
+places_below = |plot, width, numbers| {
+	(from, to) = plot.x
+	scale = axis({ low: from, high: to }, floor_index((plot.right - plot.left) / 80).max(2).min(24))
 	ticks = scale.ticks.keep_if(|tick| tick >= from - scale.step * 1e-6 and tick <= to + scale.step * 1e-6)
-	step = across(from + scale.step) - across(from)
-	first = across(ticks.first() ?? from)
-	names_below(ticks.map(line_text(numbers, scale)), { left: first - step / 2, step, width, y: bottom + 4, most: width })
+	step = scale.step / (to - from) * (plot.right - plot.left)
+	first = across(plot, ticks.first() ?? from)
+	names_below(ticks.map(line_text(numbers, scale)), { left: first - step / 2, step, width, y: plot.bottom + 4, most: width })
 }
 
 ## A part for VoiceOver around each sample.
@@ -696,9 +731,9 @@ samples_in = |data, point, numbers| {
 ## The titles for VoiceOver, with the units, and then the summaries.
 details : Charts.LineData, List(Str) -> [NoDetails, Details(Str)]
 details = |{ x_title, y_title, .. }, summaries| {
-	across = if (x_title.is_empty()) [] else ["Horizontal axis: ${x_title}."]
+	sideways = if (x_title.is_empty()) [] else ["Horizontal axis: ${x_title}."]
 	up = if (y_title.is_empty()) [] else ["Vertical axis: ${y_title}."]
-	match across.concat(up).concat(summaries) {
+	match sideways.concat(up).concat(summaries) {
 		[] => NoDetails
 		sentences => Details(Str.join_with(sentences, " "))
 	}
@@ -766,6 +801,120 @@ keep = |kept, held| match held {
 	Falling(one, two) => kept.append(one).append(two)
 }
 
+# --- The readout ---
+
+## The bar or the sample that is nearest to the pointer, marked, with its name and its value in a
+## box above it. Its cost doesn't depend on how much the chart shows.
+readout : Charts.Chart, [NoPlot, Plot(Plot)], Ui.SurfaceHover, Room, { x : Charts.Numbers, y : Charts.Numbers } -> List(Ui.Mark)
+readout = |chart, plot, pointer, room, numbers| match (plot, pointer) {
+	(Plot(on), Over(at)) if at.x >= on.left and at.x <= on.right and at.y >= on.top and at.y <= on.bottom => match chart {
+		Charts.Chart.(Bars(data)) if !data.categories.is_empty() and !data.series.is_empty() => {
+			bar = bar_under(data, on, at.x)
+			[Stroke(bar_shape(bar.area, bar.value), { color: Label, width: Value(1) })].concat(
+				box({ x: bar.area.x + bar.area.width / 2, y: bar.area.y }, { name: bar.name, value: value_text(numbers.y)(bar.value) }, room),
+			)
+		}
+		Charts.Chart.(Lines(data)) => match sample_near(data, on, at) {
+			Err(Nothing) => []
+			Ok((s, sample)) => {
+				{ name, color } = { name: (data.series.get(s) ?? { name: "", samples: [] }).name, color: line_color(data.series.get(s) ?? { name: "", samples: [] }, s) }
+				center = { x: across(on, sample.x), y: place(on, sample.y) }
+				at_x = value_text(numbers.x)(sample.x)
+				[
+					Fill(Oval({ x: center.x - 5, y: center.y - 5, width: 10, height: 10 }), WindowBackground),
+					Fill(Oval({ x: center.x - 4, y: center.y - 4, width: 8, height: 8 }), color),
+				].concat(box({ x: center.x, y: center.y - 4 }, { name: if (data.series.len() > 1) "${at_x}, ${name}" else at_x, value: value_text(numbers.y)(sample.y) }, room))
+			}
+		}
+		_ => []
+	}
+	_ => []
+}
+
+bar_under : Charts.BarData, Plot, F64 -> Bar
+bar_under = |data, plot, x| {
+	{ step, thick, gap, width } = group_of(data, plot)
+	i = floor_index((x - plot.left) / step).min(data.categories.len() - 1)
+	first = plot.left + step * (i.to_f64() + 0.5) - width / 2
+	bar_at(data, plot, i, floor_index((x - first + gap / 2) / (thick + gap)).min(data.series.len() - 1))
+}
+
+## Of the samples nearest to this place on each line from left to right, the one that is nearest
+## in all.
+sample_near : Charts.LineData, Plot, Ui.Point -> Try((U64, Charts.Sample), [Nothing])
+sample_near = |data, plot, at| {
+	(from, to) = plot.x
+	x = from + (at.x - plot.left) / (plot.right - plot.left) * (to - from)
+	away = |{ x: over, y: up }| {
+		(dx, dy) = (across(plot, over) - at.x, place(plot, up) - at.y)
+		dx * dx + dy * dy
+	}
+	var $best = Err(Nothing)
+	var $least = 0.F64
+	var $s = 0.U64
+	for { samples, .. } in data.series {
+		after = first_from(samples, x)
+		for one in samples.sublist({ start: if (after > 0) after - 1 else 0, len: 2 }) {
+			if $best == Err(Nothing) or away(one) < $least {
+				$best = Ok(($s, one))
+				$least = away(one)
+			}
+		}
+		$s = $s + 1
+	}
+	$best
+}
+
+## The index of the first sample at or after `x`, found by halves.
+first_from : List(Charts.Sample), F64 -> U64
+first_from = |samples, x| {
+	var $low = 0.U64
+	var $high = samples.len()
+	while $low < $high {
+		middle = $low + ($high - $low) // 2
+		if (samples.get(middle) ?? { x, y: 0 }).x < x {
+			$low = middle + 1
+		} else {
+			$high = middle
+		}
+	}
+	$low
+}
+
+## A box over this place, or under it where there is no room above, and always inside the chart.
+box : Ui.Point, { name : Str, value : Str }, Room -> List(Ui.Mark)
+box = |at, { name, value }, room| {
+	width = (room_for(name).max(room_for(value)) + 20).min(room.width - 2)
+	height = 38
+	x = floor((at.x - width / 2).min(room.width - width - 1).max(1)) + 0.5
+	y = floor(if (at.y - height - 8 >= 0) at.y - height - 8 else (at.y + 16).min(room.height - height - 1)) + 0.5
+	shape = round_rect({ x, y, width, height })
+	line = |text, down, look| Text({ text: cut(text, most_bytes), at: { x: x + 8, y: y + down }, color: look.color, weight: look.weight, size: text_size, design: MonospacedDigits, anchor: Left, max_width: AtMost(width - 16) })
+	[
+		Fill(shape, ControlBackground),
+		Stroke(shape, { color: Separator, width: Value(1) }),
+		line(value, 11, { color: Label, weight: Semibold }),
+		line(name, 26, { color: SecondaryLabel, weight: Regular }),
+	]
+}
+
+round_rect : Ui.Area -> Ui.Shape
+round_rect = |{ x, y, width, height }| {
+	(right, bottom, r) = (x + width, y + height, 5)
+	Path([
+		MoveTo({ x: x + r, y }),
+		LineTo({ x: right - r, y }),
+		QuadTo({ x: right, y }, { x: right, y: y + r }),
+		LineTo({ x: right, y: bottom - r }),
+		QuadTo({ x: right, y: bottom }, { x: right - r, y: bottom }),
+		LineTo({ x: x + r, y: bottom }),
+		QuadTo({ x, y: bottom }, { x, y: bottom - r }),
+		LineTo({ x, y: y + r }),
+		QuadTo({ x, y }, { x: x + r, y }),
+		Close,
+	])
+}
+
 # --- Colours ---
 
 ## The system's own colours, which follow a dark window and Increase Contrast. Pairs that look
@@ -794,24 +943,66 @@ expect Charts.bars({ label: "A", categories: ["a", "b"], series: [{ name: "x", v
 expect Charts.bars({ label: "A", categories: ["a", "b"], series: [{ name: "x", values: [1, 0 / 0] }] }) == Err(OutOfRange({ series: "x", index: 1 }))
 expect Charts.bars({ label: "A", categories: List.repeat("a", 513), series: List.repeat({ name: "x", values: [] }, 2) }) == Err(TooMany({ values: 1026, most: 1024 }))
 
+two_bars : Charts.BarData
+two_bars = { label: "", categories: ["a", "b"], series: [{ name: "x", values: [10, -10] }] }
+
+## 40 points for each category, and one for each number.
+a_plot : Plot
+a_plot = { left: 0, right: 80, top: 0, bottom: 200, x: (0, 2), y: (-100, 100) }
+
 ## The foot of a bar is at zero, also below it, and equal numbers have equal bars.
+expect [bar_at(two_bars, a_plot, 0, 0), bar_at(two_bars, a_plot, 1, 0)].map(|bar| (bar.name, bar.area)) == [
+	("a", { x: 8, y: 90, width: 24, height: 10 }),
+	("b", { x: 48, y: 100, width: 24, height: 10 }),
+]
+
+## Every place across a chart belongs to the nearest bar.
+expect [0.F64, 39, 41, 80].map(|x| bar_under(two_bars, a_plot, x).name) == ["a", "a", "b", "b"]
 expect {
-	place = |value| 100 - value
-	bars_in({ label: "", categories: ["a", "b"], series: [{ name: "x", values: [10, -10] }] }, { left: 0, step: 40, place }).map(|bar| (bar.name, bar.area)) == [
-		("a", { x: 8, y: 90, width: 24, height: 10 }),
-		("b", { x: 48, y: 100, width: 24, height: 10 }),
-	]
+	four : Charts.BarData
+	four = { label: "", categories: ["a", "b"], series: [{ name: "x", values: [1, 2] }, { name: "y", values: [3, 4] }] }
+	[0.F64, 19, 21, 40.1, 80].map(|x| bar_under(four, a_plot, x).name) == ["a, x", "a, x", "a, y", "b, x", "b, y"]
 }
 
+## Of each line the samples beside the pointer count, and of these the nearest.
+expect {
+	near = |series, x, y| sample_near({ label: "", series: series.map(|samples| Charts.Line.{ name: "", samples }) }, a_plot, { x, y })
+	low = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }]
+	high = [{ x: 1, y: 80 }]
+	near([], 5, 5) == Err(Nothing)
+		and near([[]], 5, 5) == Err(Nothing)
+		and near([low], 0, 0) == Ok((0, { x: 0, y: 0 }))
+		and near([low], 25, 0) == Ok((0, { x: 1, y: 0 }))
+		and near([low], 80, 0) == Ok((0, { x: 2, y: 0 }))
+		and near([low, high], 42, 30) == Ok((1, { x: 1, y: 80 }))
+		and near([low, high], 42, 90) == Ok((0, { x: 1, y: 0 }))
+}
+expect (0.U64).until(6).map(|i| first_from([{ x: 1, y: 0 }, { x: 3, y: 0 }, { x: 3, y: 0 }, { x: 5, y: 0 }], i.to_f64())).collect() == [0, 0, 1, 1, 3, 3]
+
+## The box stays inside the chart.
+expect [{ x: 0, y: 0 }, { x: 200, y: 100 }, { x: 100, y: 40 }].all(
+	|at| box(at, { name: "A long name of a bar", value: "1,000" }, { width: 200, height: 100 }).all(
+		|mark| match mark {
+			Fill(Path(steps), _) => steps.all(
+				|step| match step {
+					MoveTo({ x, y }) | LineTo({ x, y }) | QuadTo(_, { x, y }) => x >= 0 and x <= 200 and y >= 0 and y <= 100
+					_ => Bool.True
+				},
+			)
+			_ => Bool.True
+		},
+	),
+)
+
 ## A place that is too small shows nothing.
-expect draw({ label: "", categories: ["a"], series: [{ name: "x", values: [1] }] }, { width: 100, height: 60 }, In(Format.en_us)).marks == []
+expect draw_bars({ label: "", categories: ["a"], series: [{ name: "x", values: [1] }] }, { width: 100, height: 60 }, In(Format.en_us)).marks == []
 expect Charts.bars({ label: " ", categories: [], series: [] }) == Err(NoLabel)
 expect Charts.bars({ label: "A", categories: [], series: List.repeat({ name: "x", values: [] }, 9) }) == Err(TooManySeries({ series: 9, most: 8 }))
 
 ## Long names stay within what a drawing can hold.
 expect {
 	name = Str.repeat("名", 200)
-	texts = draw({ label: "", categories: List.repeat(name, 128), series: List.repeat({ name, values: List.repeat(1, 128) }, 8) }, { width: 9000, height: 9000 }, Written(|_| name)).marks.map(
+	texts = draw_bars({ label: "", categories: List.repeat(name, 128), series: List.repeat({ name, values: List.repeat(1, 128) }, 8) }, { width: 9000, height: 9000 }, Written(|_| name)).marks.map(
 		|mark| match mark {
 			Text({ text, .. }) => text.count_utf8_bytes()
 			_ => 0

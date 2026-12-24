@@ -79,7 +79,7 @@ extension Host {
                 if case .next = ready { benchSurfaces(n) }
                 return ready
             }
-        case "drag", "wheel", "pinch":
+        case "drag", "wheel", "pinch", "hover-at":
             let (parts, rest) = Host.locator(f)
             let (node, miss) = locateOne(parts, as: "drawing surface")
             guard let node else { return miss }
@@ -114,7 +114,7 @@ extension Host {
     /// `SurfaceGesturesTests` gives the surface real events for a scroll.
     private func hand(_ verb: String, _ fields: [String], on surface: DrawingSurface, _ name: String) -> Performed {
         let v = fields.compactMap { Double($0) }
-        guard v.count >= 3, let window = surface.window, let content = window.contentView else { return .failed("\(verb) needs numbers", nil) }
+        guard v.count >= (verb == "hover-at" ? 2 : 3), let window = surface.window, let content = window.contentView else { return .failed("\(verb) needs numbers", nil) }
         content.layoutSubtreeIfNeeded()
         let start = NSPoint(x: v[0], y: v[1]), inWindow = surface.convert(start, to: nil)
         guard surface.bounds.contains(start), let hit = content.hitTest(content.superview?.convert(inWindow, from: nil) ?? inWindow) else {
@@ -150,6 +150,9 @@ extension Host {
             for event in events where !surface.scroll(event, at: start) {
                 return .failed(fields[4] == "flick" ? "no scroll of \(name) came before the flick" : "\(name) doesn't hear scrolling", nil)
             }
+        case "hover-at":
+            guard surface.hearsInput?(.hover) == true, let owner = self.window(for: window) else { return .failed("\(name) doesn't hear the pointer move", nil) }
+            moveSpecPointer(to: inWindow, in: owner)
         default:
             let hears = surface.pinch(by: 0, phase: .began, at: start) && surface.pinch(by: v[2] / 100 - 1, phase: .changed, at: start)
             guard hears, surface.pinch(by: 0, phase: .ended, at: start) else { return .failed("\(name) doesn't hear pinching", nil) }

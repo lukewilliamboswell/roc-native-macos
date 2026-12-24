@@ -197,11 +197,12 @@ the rest up the responder chain. It never tracks the mouse in a loop of its own,
 go on during a drag.
 
 A press, a release and each movement is one event with a text payload: `surface-pointer`,
-`surface-scroll` or `surface-zoom`. Places come from the newest `space`, never from the
+`surface-scroll`, `surface-zoom` or `surface-hover`. Places come from the newest `space`, never from the
 picture, which can still show an older view.
 
 `SurfaceMovement` holds what the app has yet to hear: at most one drag, one scroll in points, one in lines
-and one zoom for a surface. A later movement adds to the one that waits. They
+one zoom and one place of the pointer for a surface. A later movement adds to the one that waits, and a later place
+replaces it. They
 go out at a refresh of the surface's display, unless earlier input of that window still waits for its
 turn. The end of a gesture sends them at once. So does any other input, through
 `Host.personActs` and `settleEarlierInput`, before it takes its own place in the queue. With the clock of a
@@ -210,6 +211,11 @@ spec, a refresh comes when the main thread is free.
 The end of a press can be lost, as when the surface is hidden. The press then ends with
 `Interruption`: when the surface goes out of sight, at the next press, or when the pointer
 moves with no button down.
+
+The one tracking area of a window (`host/window/Hover.swift`) finds the surface under the pointer, together with each `Ui.hover`.
+A surface gets no tracking area of its own. When the pointer leaves, a place that still waits is dropped, and `outside` is
+one event that nothing merges. A drag that ends outside the surface counts as leaving. `Overlay.hitTest` passes the
+pointer on when a decorative surface in front hears nothing.
 
 A new size is the event `size` of the engine. `setFrameSize` posts one report, which reads the size when it runs, so
 no turn begins inside a layout and only the last size of a layout reaches the app.

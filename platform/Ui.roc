@@ -3296,6 +3296,9 @@ Ui := [].{
 	## pointer.
 	SurfaceZoom : { factor : F64, at : Point }
 
+	## Where the pointer is while no button is down.
+	SurfaceHover : [Outside, Over(Point)]
+
 	## The short name of a drawing and a longer description that can change
 	## as the picture changes. `NoDetails` clears an earlier description.
 	GraphicDescriptionProps(ctx) := {
@@ -3329,7 +3332,8 @@ Ui := [].{
 	## `Handled(handler)`, hears what they are doing (`ShaderStatus`).
 	## `on_pointer`, `on_scroll` and `on_zoom` hear the person's hand. Give each
 	## thing that they do a button, menu item or shortcut as well, for a person
-	## who can't make the gesture.
+	## who can't make the gesture. `on_hover` hears where the pointer is. Show nothing there
+	## that a person can't reach without it.
 	## `on_size` hears how large the surface is, in whole points: once when it has
 	## its place, and again when that has changed.
 	SurfaceProps(ctx) := {
@@ -3345,6 +3349,7 @@ Ui := [].{
 		on_pointer : [Ignored, Handled(HandlerOf(ctx, SurfacePointer))] ?? Ignored,
 		on_scroll : [Ignored, Handled(HandlerOf(ctx, SurfaceScroll))] ?? Ignored,
 		on_zoom : [Ignored, Handled(HandlerOf(ctx, SurfaceZoom))] ?? Ignored,
+		on_hover : [Ignored, Handled(HandlerOf(ctx, SurfaceHover))] ?? Ignored,
 		on_size : [Ignored, Handled(HandlerOf(ctx, Layout.Size))] ?? Ignored,
 		width : Length ?? Fill,
 		height : Length ?? Fixed(160),
@@ -3410,6 +3415,12 @@ Ui := [].{
 			Ignored => {}
 			Handled(handler) => {
 				$attrs = $attrs.append(Engine.on("surface-zoom", handler.from_payload_by(Engine.const({}), |_, words| surface_zoom(words))))
+			}
+		}
+		match props.on_hover {
+			Ignored => {}
+			Handled(handler) => {
+				$attrs = $attrs.append(Engine.on("surface-hover", handler.from_payload_by(Engine.const({}), |_, words| surface_hover(words))))
 			}
 		}
 		match props.on_size {
@@ -4506,6 +4517,16 @@ surface_zoom = |words|
 		[factor, x, y] => { factor: host_number(factor), at: point_of(x, y) }
 		_ => crash "the host sent \"${words}\" for a pinch on a surface"
 	}
+
+surface_hover : Str -> Ui.SurfaceHover
+surface_hover = |words|
+	match words.split_on(" ") {
+		["outside"] => Outside
+		["over", x, y] => Over(point_of(x, y))
+		_ => crash "the host sent \"${words}\" for the pointer on a surface"
+	}
+
+expect surface_hover("over 1.5 -2.0") == Over({ x: 1.5, y: -2 }) and surface_hover("outside") == Outside
 
 point_of : Str, Str -> Ui.Point
 point_of = |x, y| { x: host_number(x), y: host_number(y) }

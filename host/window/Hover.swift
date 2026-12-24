@@ -9,12 +9,16 @@
 // costs the depth of the tree, not its size, and a move within one element
 // costs no turn at all. The turns of one move share one layout pass.
 //
+// A drawing surface that listens for `surface-hover` is in the chain too. It hears where
+// the pointer is through `SurfaceMovement`, at most once a refresh, and once that it left.
+//
 // `ui-hover` has no view of its own: its one child's view stands in its
 // place in the parent's layout (`shownView`), so wrapping an element adds a
 // node to the tree but no view.
 
 import AppKit
 import HostCore
+import HostDrawing
 
 /// The window's content view: the one tracking area every hover comes from.
 @MainActor
@@ -71,12 +75,14 @@ extension WindowHost {
         guard let content = source ?? window.contentView, let frame = content.superview else { return }
         let hit = content.hitTest(frame.convert(point, from: nil))
         hover(chain(under: hit, pointer: point), time: time)
+        // A turn of the hover can have taken the surface away.
+        if let surface = hovered.last?.view as? DrawingSurface, surface.window != nil { surface.pointerIs(at: surface.convert(point, from: nil)) }
     }
 
     /// The pointer has left the window.
     func pointerLeft() { hover([], time: HostClock.seconds(HostClock.now())) }
 
-    /// The elements listening for `hover` at or above the node whose view is
+    /// The elements listening for the pointer at or above the node whose view is
     /// at or above `view`, outermost first.
     func chain(under view: NSView?, pointer: NSPoint? = nil) -> [Node] {
         var cursor = view
@@ -88,7 +94,7 @@ extension WindowHost {
         }
         var chain: [Node] = []
         while let n = node, let host, host.window(of: n) === self {
-            if n.listeners["hover"] != nil { chain.append(n) }
+            if n.listeners["hover"] != nil || n.listeners[SurfaceInput.hover.rawValue] != nil { chain.append(n) }
             node = n.parent
         }
         return chain.reversed()
@@ -102,16 +108,22 @@ extension WindowHost {
         if kept == hovered.count, kept == next.count { return }
         guard let host, !host.turnQueue.retired else { return }
         var events: [QueuedEvent] = []
-        func event(_ n: Node, _ word: String) {
-            guard let listener = n.listeners["hover"], let id = host.route(n) else { return }
-            events.append(QueuedEvent(node: id, handler: listener.handler, payload: Array(word.utf8), sheetID: sheetID))
+        func event(_ n: Node, _ told: (name: String, word: String)) {
+            guard let listener = n.listeners[told.name], let id = host.route(n) else { return }
+            events.append(QueuedEvent(node: id, handler: listener.handler, payload: Array(told.word.utf8), sheetID: sheetID))
         }
         var i = hovered.count
-        while i > kept { i -= 1; event(hovered[i], "leave") }
-        for j in kept..<next.count { event(next[j], "enter") }
+        while i > kept { i -= 1; event(hovered[i], leaving(hovered[i])) }
+        for j in kept..<next.count { event(next[j], ("hover", "enter")) }
         hovered = next
         if !events.isEmpty { probes.report { $0.hoverDispatched(eventTime: time) } }
         host.send(events, as: .hover)
+    }
+
+    /// What an element hears when the pointer leaves it. A surface that was told a place hears it once.
+    private func leaving(_ n: Node) -> (name: String, word: String) {
+        if let surface = n.view as? DrawingSurface, surface.pointerLeft() { return (SurfaceInput.hover.rawValue, DrawingSurface.outside) }
+        return ("hover", "leave")
     }
 
     /// The view of `node` goes away and its element stays in the page. Those
@@ -126,8 +138,9 @@ extension WindowHost {
         let left = hovered[first...]
         hovered.removeSubrange(first...)
         for n in left.reversed() {
-            guard let listener = n.listeners["hover"], let id = host.route(n) else { continue }
-            host.send(id, listener.handler, Array("leave".utf8), sheetID: sheetID, event: .passing, order: .nextTurn)
+            let told = leaving(n)
+            guard let listener = n.listeners[told.name], let id = host.route(n) else { continue }
+            host.send(id, listener.handler, Array(told.word.utf8), sheetID: sheetID, event: .passing, order: .nextTurn)
         }
     }
 }

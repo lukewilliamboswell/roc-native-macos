@@ -174,6 +174,14 @@ chart = || {
 					on_pointer: Handled(Engine.handle(|pointer| hear(pointer_words(pointer)))),
 					on_scroll: Handled(Engine.handle(|{ by, at, unit }| hear("${if (unit == Lines) "lines" else "points"} ${place(by)} at ${place(at)}"))),
 					on_zoom: Handled(Engine.handle(|{ factor, at }| hear("zoom ${factor.to_str()} at ${place(at)}"))),
+					on_hover: Handled(
+						Engine.handle(
+							|pointer| match pointer {
+								Over(at) => hear("over ${place(at)}")
+								Outside => hear("outside")
+							},
+						),
+					),
 					on_size: Handled(Engine.handle(|{ width, height }| [cells.room.set("${width.to_str()} by ${height.to_str()} points")])),
 				},
 			),
