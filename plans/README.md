@@ -20,11 +20,11 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-55 plans: 15 small, 22 medium, 18 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+55 plans: 16 small, 22 medium, 17 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
-The milestones come in their order, but the ninth waits for a decision.
+The milestones come in their order. The ninth is not in it: each group there waits until the user wants it.
 
 A capture counts work under a name that says what one unit is, and never where
 the code is. The names are one enumeration, `WorkOp`, and
@@ -50,11 +50,11 @@ says how to add one. A plan that adds a service or a view adds these:
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. The front of the lists | 0 | 0 | 0 | 0 |
 | 4. Apps and native UI | 1 | 0 | 1 | 0 |
-| 5. Files, desktop and security | 10 | 4 | 6 | 0 |
-| 6. Workers, network and media | 19 | 4 | 8 | 7 |
-| 7. Visualization and Harbourline | 7 | 4 | 1 | 2 |
-| 8. Before a release | 2 | 2 | 0 | 0 |
-| 9. Special charts, if the user wants them | 16 | 1 | 6 | 9 |
+| 5. Files, desktop and security | 5 | 3 | 2 | 0 |
+| 6. Windows from a list | 0 | 0 | 0 | 0 |
+| 7. A first chart | 1 | 0 | 0 | 1 |
+| 8. Before a release | 3 | 3 | 0 | 0 |
+| 9. If the user wants them | 45 | 10 | 19 | 16 |
 
 ### 1. Ground: toolchain, gate, tests, manual
 
@@ -87,7 +87,7 @@ The native controls come first, and the work inside the lists comes after them. 
 
 ### 5. Files, desktop and security
 
-The pasteboard and drag plans use the file types that the files plans add.
+What is left of files, printing, the sandbox and the login item. Music, which we ship, loses the person's songs at each quit, so its bookmarks are here too.
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
@@ -96,61 +96,19 @@ The pasteboard and drag plans use the file types that the files plans add.
 | 150 | [Print a document from the app](desktop/12-print-a-document.md) | desktop | S |  |
 | 161 | [Let an app register itself to launch at login](desktop/15-launch-at-login.md) | desktop | M |  |
 | 166 | [Reopen a chosen file after a relaunch with a bookmark](security/07-file-bookmarks.md) | security | M | 2 |
-| 167 | [Record opened files in the system's recent documents](desktop/14-recent-documents.md) | desktop | M |  |
-| 170 | [Save changes back to a file the user opened](files/08-save-back-to-opened-file.md) | files | M |  |
-| 171 | [Find out what a Mac App Store submission needs from the tool and the host](security/08-mac-app-store.md) | security | M |  |
-| 172 | [Write, rename and delete files inside a chosen folder](files/06-folder-writes.md) | files | M |  |
-| 173 | [Bookmark a folder so an app can reopen it in a later launch](files/07-folder-bookmarks.md) | files | S |  |
 
-### 6. Workers, network and media
-
-First what apps of every kind use:
+### 6. Windows from a list
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 201 | [Give an app a stable identifier of the Mac](workers/07-machine-identifier.md) | workers | S |  |
-| 175 | [Replace Bool and Some/None in Audio and Ui.Shader with named tags](media/01-audio-shader-named-tags.md) | media | M | 2 |
-| 174 | [Give a shader's frame the pointer, the appearance and the backing scale](media/10-shader-frame-pointer-appearance.md) | media | S |  |
-| 180 | [Let an app list the audio outputs and choose one](media/02-audio-output-devices.md) | media | M | 1 |
-| 184 | [Play local video in a view with AVPlayerLayer](media/11-video-view.md) | media | L |  |
-| 189 | [Let a surface's shaders read textures of the app's own](media/09-shader-textures.md) | media | M |  |
-| 214 | [Keep a TCP connection open between jobs](network/09-tcp-between-jobs.md) | network | S | 1 |
-| 206 | [Simulate programs in a spec with process fixtures](workers/09-process-fixtures-in-specs.md) | workers | M | 2 |
-| 207 | [Package and sign helper programs and run them with `Cmd.helper`](workers/10-helper-programs.md) | workers | M |  |
-| 208 | [Replay TCP connections from fixtures in specs](network/07-tcp-fixtures.md) | network | M | 1 |
 
-Then special hardware and services for few apps. No later plan waits for them:
+### 7. A first chart
 
-| # | Plan | Area | Size | Unblocks |
-|---|---|---|---|---|
-| 209 | [Open serial ports from a worker job](media/13-serial-ports.md) | media | L | 1 |
-| 212 | [Exchange HID reports with a device from a worker job](media/14-hid-devices.md) | media | L |  |
-| 185 | [Read system load and the process list with a Telemetry module](media/12-telemetry.md) | media | L |  |
-| 202 | [Stream PCM samples from a worker job to the audio output](media/04-pcm-stream-from-job.md) | media | L |  |
-| 203 | [Let a worker job read a sound file's decoded samples](media/15-decode-samples-in-a-job.md) | media | M |  |
-| 211 | [Run an interactive program in a pseudo-terminal with `Pty`](workers/12-interactive-programs-with-pty.md) | workers | L |  |
-| 213 | [Upgrade a plain connection to TLS with `start_tls!`](network/08-tcp-starttls.md) | network | M |  |
-| 298 | [Read and write one TCP connection from two jobs](network/10-tcp-halves.md) | network | S |  |
-
-Last what only an app that edits documents needs. These wait for such an app:
-
-| # | Plan | Area | Size | Unblocks |
-|---|---|---|---|---|
-| 240 | [Update a prepared state without preparing it again](workers/17-update-a-prepared-state.md) | workers | L |  |
-
-### 7. Charts and forms
-
-A chart comes first, in steps that land one by one. The forms wait for nothing.
+Bars and lines, in steps that land one by one.
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
 | 304 | [Draw bar and line charts with Charts](pure-roc/32-charts.md) | pure-roc | L | 9 |
-| 220 | [Port the pure half of Forms: checks, masks, date ranges and undo](pure-roc/19-forms-logic.md) | pure-roc | L | 4 |
-| 266 | [Add a masked text field to Forms](pure-roc/27-forms-masked-text-field.md) | pure-roc | S |  |
-| 267 | [Add date range and date and time fields to Forms](pure-roc/28-forms-date-fields.md) | pure-roc | S |  |
-| 268 | [Offer matches as a person types with Forms.suggestions](pure-roc/29-forms-suggestions.md) | pure-roc | M |  |
-| 269 | [Add a token field to Forms](pure-roc/30-forms-token-field.md) | pure-roc | S |  |
-| 270 | [Lead a person through steps with Forms.wizard](pure-roc/31-forms-wizard.md) | pure-roc | S |  |
 
 ### 8. Before a release
 
@@ -158,10 +116,13 @@ A chart comes first, in steps that land one by one. The forms wait for nothing.
 |---|---|---|---|---|
 | 52 | [Adopt roc-automation's shared nightly workflow and show its badges](foundation/09-shared-nightly.md) | foundation | S | 1 |
 | 59 | [Take an author's first steps in the nightly suite with the release's tool](foundation/10-first-steps-in-suite.md) | foundation | S |  |
+| 175 | [Replace Bool and Some/None in Audio and Ui.Shader with named tags](media/01-audio-shader-named-tags.md) | media | S | 2 |
 
-### 9. Special charts, if the user wants them
+### 9. If the user wants them
 
-Nothing here starts before the user has decided about special charts: plots from a plan, diagrams, maps, a canvas to zoom and brush, and Harbourline, the example that shows them. Bars and lines need none of it. A plan here is taken up only when that decision names what needs it.
+Nothing here starts without the user's yes. Nothing before this milestone waits for a plan in it, and no app here needs one today. Each group says what a person would gain and which app would need it. A yes names the app, and only the plans which that app needs move up.
+
+**Special charts.** An app could show plots from a plan, diagrams, maps and a canvas to zoom and brush. A tool for exploring data would need them, and so would Harbourline, the example that shows them. Bars and lines need none of it.
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
@@ -181,3 +142,52 @@ Nothing here starts before the user has decided about special charts: plots from
 | 232 | [Show a thematic map with GeoMap](pure-roc/17-geomap.md) | pure-roc | L |  |
 | 234 | [Pair a canvas with a data table, and copy or export it](pure-roc/18-canvas-data-table.md) | pure-roc | M |  |
 | 228 | [Add Harbourline, the one example that reads data from plots, maps and tables](examples/11-business-dashboard.md) | examples | L |  |
+
+**Media and devices.** An app could play video, choose the sound output, make or measure sound, give shaders pictures and the pointer, show what keeps the Mac busy, and talk to serial and HID devices. A video player, a synth, a system monitor or a tool for hardware would need them. The first question for the video is whether Quick Look is enough.
+
+| # | Plan | Area | Size | Unblocks |
+|---|---|---|---|---|
+| 174 | [Give a shader's frame the pointer, the appearance and the backing scale](media/10-shader-frame-pointer-appearance.md) | media | S |  |
+| 180 | [Let an app list the audio outputs and choose one](media/02-audio-output-devices.md) | media | M | 1 |
+| 184 | [Show a video in a view](media/11-video-view.md) | media | M |  |
+| 189 | [Let a surface's shaders read textures of the app's own](media/09-shader-textures.md) | media | M |  |
+| 209 | [Open serial ports from a worker job](media/13-serial-ports.md) | media | L | 1 |
+| 212 | [Exchange HID reports with a device from a worker job](media/14-hid-devices.md) | media | L |  |
+| 185 | [Read system load and the process list with a Telemetry module](media/12-telemetry.md) | media | L |  |
+| 202 | [Stream PCM samples from a worker job to the audio output](media/04-pcm-stream-from-job.md) | media | L |  |
+| 203 | [Let a worker job read a sound file's decoded samples](media/15-decode-samples-in-a-job.md) | media | M |  |
+
+**Network and programs.** An app could keep a connection open, switch it to TLS midway, ship helper programs, run one that needs a terminal, tie a licence to the Mac, and test all that without a server or a real program. A mail or chat client, a terminal or an app that is sold would need them.
+
+| # | Plan | Area | Size | Unblocks |
+|---|---|---|---|---|
+| 214 | [Keep a TCP connection open between jobs](network/09-tcp-between-jobs.md) | network | S | 1 |
+| 206 | [Simulate programs in a spec with process fixtures](workers/09-process-fixtures-in-specs.md) | workers | M | 2 |
+| 207 | [Package and sign helper programs and run them with `Cmd.helper`](workers/10-helper-programs.md) | workers | M |  |
+| 208 | [Replay TCP connections from fixtures in specs](network/07-tcp-fixtures.md) | network | M | 1 |
+| 211 | [Run an interactive program in a pseudo-terminal with `Pty`](workers/12-interactive-programs-with-pty.md) | workers | L |  |
+| 213 | [Upgrade a plain connection to TLS with `start_tls!`](network/08-tcp-starttls.md) | network | M |  |
+| 298 | [Read and write one TCP connection from two jobs](network/10-tcp-halves.md) | network | S |  |
+| 201 | [Give an app a stable identifier of the Mac](workers/07-machine-identifier.md) | workers | S |  |
+
+**Forms.** A person would get masked fields, date ranges, ranked matches, tokens without repeats and forms in steps. An app that takes in a lot of data would need them. The forms of Contacts and To-Do do without.
+
+| # | Plan | Area | Size | Unblocks |
+|---|---|---|---|---|
+| 220 | [Port the pure half of Forms: checks, masks, date ranges and undo](pure-roc/19-forms-logic.md) | pure-roc | L | 4 |
+| 266 | [Add a masked text field to Forms](pure-roc/27-forms-masked-text-field.md) | pure-roc | S |  |
+| 267 | [Add date range and date and time fields to Forms](pure-roc/28-forms-date-fields.md) | pure-roc | S |  |
+| 268 | [Offer matches as a person types with Forms.suggestions](pure-roc/29-forms-suggestions.md) | pure-roc | M |  |
+| 269 | [Add a token field to Forms](pure-roc/30-forms-token-field.md) | pure-roc | S |  |
+| 270 | [Lead a person through steps with Forms.wizard](pure-roc/31-forms-wizard.md) | pure-roc | S |  |
+
+**Documents and the App Store.** A person could go back to a folder after a relaunch, find an opened file in the system's recent documents, save into the file that they opened, and get the app from the App Store. An editor for documents would need them, and an app for the store.
+
+| # | Plan | Area | Size | Unblocks |
+|---|---|---|---|---|
+| 167 | [Record opened files in the system's recent documents](desktop/14-recent-documents.md) | desktop | M |  |
+| 170 | [Save changes back to a file the user opened](files/08-save-back-to-opened-file.md) | files | M |  |
+| 171 | [Find out what a Mac App Store submission needs from the tool and the host](security/08-mac-app-store.md) | security | M |  |
+| 172 | [Write, rename and delete files inside a chosen folder](files/06-folder-writes.md) | files | M |  |
+| 173 | [Bookmark a folder so an app can reopen it in a later launch](files/07-folder-bookmarks.md) | files | S |  |
+| 240 | [Update a prepared state without preparing it again](workers/17-update-a-prepared-state.md) | workers | L |  |

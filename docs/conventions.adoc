@@ -1143,7 +1143,7 @@ be created.
 |docs/files.adoc |Work with files and folders |how-to |author
 |docs/connections.adoc |Connect to servers, databases and devices |how-to |author
 |docs/background.adoc |Run timers, workers and other programs |how-to |author
-|docs/media.adoc |Draw, play sound and show video |how-to |author
+|docs/media.adoc |Draw and play sound |how-to |author
 |docs/visualize.adoc |Show data in plots, charts, maps and tables |how-to |author
 |docs/desktop.adoc |Work with the desktop |how-to |author
 |docs/accessibility.adoc |Make an app accessible |how-to |author
@@ -1166,7 +1166,7 @@ be created.
 |docs/wire-numbers.adoc |Wire numbers |reference |contributor
 |docs/architecture.adoc |Architecture |explanation |contributor
 |docs/architecture-views.adoc |How views are drawn |explanation |contributor
-|docs/architecture-media.adoc |How surfaces, sound and video work |explanation |contributor
+|docs/architecture-media.adoc |How surfaces and sound work |explanation |contributor
 |docs/architecture-services.adoc |How effects, files and workers run |explanation |contributor
 |docs/architecture-build.adoc |How the platform is built and linked |explanation |contributor
 |docs/releasing.adoc |Releasing |how-to |maintainer

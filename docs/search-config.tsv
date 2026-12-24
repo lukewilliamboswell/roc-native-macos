@@ -30,7 +30,7 @@ document	guides	Test and check a change	../checking.html	checking.adoc
 document	guides	Conventions and the gate	../conventions.html	conventions.adoc
 document	guides	Architecture	../architecture.html	architecture.adoc
 document	guides	How views are drawn	../architecture-views.html	architecture-views.adoc
-document	guides	How surfaces, sound and video work	../architecture-media.html	architecture-media.adoc
+document	guides	How surfaces and sound work	../architecture-media.html	architecture-media.adoc
 document	guides	How effects, files and workers run	../architecture-services.html	architecture-services.adoc
 document	guides	How the platform is built and linked	../architecture-build.html	architecture-build.adoc
 document	guides	Releasing	../releasing.html	releasing.adoc

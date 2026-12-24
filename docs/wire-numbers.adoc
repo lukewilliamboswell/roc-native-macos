@@ -103,7 +103,6 @@ Other listed kinds are reserved, and unlisted kinds are free.
 | 340 | Active command. Audio playback control.
 | 341–343 | Active requests. Audio events, status and analysis, respectively.
 | 344 | Audio output devices.
-| 347 | `Video.view` file binding.
 | 350–355 | Page-side `System` services.
 | 356–399 | Remaining worker and network services.
 |===

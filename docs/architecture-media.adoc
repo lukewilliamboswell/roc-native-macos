@@ -1,4 +1,4 @@
-= How surfaces, sound and video work
+= How surfaces and sound work
 :form: explanation
 :audience: contributor
 
