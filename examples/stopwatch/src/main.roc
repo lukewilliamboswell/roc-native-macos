@@ -317,7 +317,7 @@ timer_page = || {
 										duration.map(|draft| I64.from_str(draft.minutes) ?? 0),
 										{
 											label: "Adjust minutes",
-											range: { min: 0, max: 999 },
+											range: Engine.const({ min: 0, max: 999 }),
 											enabled: editable,
 											on_change: Engine.handle(|value| set_minutes(value.to_str())),
 										},

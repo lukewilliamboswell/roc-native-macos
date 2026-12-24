@@ -26,7 +26,7 @@ final class StepperKind: ElementHandler, ElementKind {
         guard let host else { return false }
         guard let stepper = n.view as? InputStepper else { return false }
         switch name {
-        case "min", "max", "value", "step", "ends":
+        case "range", "value", "step", "ends":
             host.applyStepper(stepper, n)
         case "size":
             host.applyControlSize(stepper, value, font: false)

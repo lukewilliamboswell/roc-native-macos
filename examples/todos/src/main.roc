@@ -577,7 +577,7 @@ task_list = || {
 				filter.map(Todos.filter_name),
 				{
 					label: "To-do filter",
-					choices: [{ key: "all", label: "All" }, { key: "active", label: "Active" }, { key: "done", label: "Done" }],
+					choices: Engine.const([{ key: "all", label: "All" }, { key: "active", label: "Active" }, { key: "done", label: "Done" }]),
 					on_change: Engine.handle(|key| [cells.filter.update(|held| Todos.filter_from_name(key) ?? held)]),
 					width: Fill,
 				},

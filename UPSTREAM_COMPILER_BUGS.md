@@ -67,6 +67,7 @@ changes directory. First remove the signals it names. Rows was a bench that
 | `enabled` from the menu actions in `tests/star/menus/perf.roc` | `roc build --debug tests/star/menus/perf.roc --output=build/menu-measure` |
 | `enabled` from the toolbar button in `tests/star/menus/perf.roc` | The same command, in `post-check lir_gen` |
 | `enabled` from the toolbar `expect` in `platform/Ui.roc` | `roc glue glue/SwiftGlue.roc build/glue platform/main.roc` |
+| `placeholder` from the text fields, or `value_of` or `spoken` from the slider, in the label and focus `expect`s in `platform/Ui.roc`, or `placeholder` from its toolbar search `expect` | The same command, in `post-check monotype` |
 | `enabled` from Stop in `tests/apps/grants/stops/audio.roc` | `roc build tests/apps/grants/stops/audio.roc --output=build/check-grants-audio` |
 | `enabled` from the text field and checkbox in `bench/rows/src/main.roc` | `cd bench/rows && roc build src/main.roc --opt=speed --specialize=yes --jobs=1 --output=rows`, and with `--opt=size --specialize=yes` |
 | `enabled` from "Rewrite rows", or `kind` from both row builders, in the same file | `cd bench/rows && roc build src/main.roc --output=rows` |

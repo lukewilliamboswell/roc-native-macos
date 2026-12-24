@@ -227,8 +227,17 @@ extension Host {
     func wholeValue(_ node: Node) -> WholeControlValue { wholeValue(node, shown(node, "value")) }
 
     private func wholeValue(_ node: Node, _ value: String?) -> WholeControlValue {
-        WholeControlValue(min: numberAttr(node, "min") ?? 0, max: numberAttr(node, "max") ?? 100,
-                          value: number(node, "value", value) ?? 0)
+        let range = Host.range(node)
+        return WholeControlValue(min: range.lowerBound, max: range.upperBound, value: number(node, "value", value) ?? 0)
+    }
+
+    /// Both ends come in one word, so that a control never has a range that the
+    /// app did not give.
+    static func range(_ node: Node) -> ClosedRange<Int64> {
+        guard let word = node.attrs["range"] else { return 0...100 }
+        let ends = word.split(separator: " ").compactMap { Int64(String($0)) }
+        guard ends.count == 2 else { fatal("\(node.name ?? "control") range \(quote(word)) must be two whole numbers") }
+        return ends[0]...Swift.max(ends[0], ends[1])
     }
 
     private func numberAttr(_ node: Node, _ attr: String) -> Int64? { number(node, attr, node.attrs[attr]) }

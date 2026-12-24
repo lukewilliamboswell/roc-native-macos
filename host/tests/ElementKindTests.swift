@@ -173,8 +173,8 @@ enum ElementKindTests {
         case (_, "padding"), (_, "distribution"), (_, "squeeze"), (_, "baseline"), (_, "border"), (_, "divider"), (_, "filter"), (_, "sort"),
              (_, "weight"), (_, "design"), (_, "color"), (_, "overflow"), (_, "editing"), (_, "announcement"), (_, "scaling"), (_, "enabled"),
              (_, "size"), (_, "role"), (_, "icon"), (_, "placeholder"), (_, "step"), (_, "precision"), (_, "direction"), (_, "detail"),
-             (_, "regions"), (_, "space"), (_, "pacing"), (_, "trail"), (_, "reset"): attribute
-        case ("ui-split", "opening-primary"), ("ui-split", "min-primary"), ("ui-split", "min-secondary"): attribute.replacing("-", with: "_")
+             (_, "spoken"), (_, "regions"), (_, "space"), (_, "pacing"), (_, "trail"), (_, "reset"): attribute
+        case ("ui-slider", "value-of"), ("ui-split", "opening-primary"), ("ui-split", "min-primary"), ("ui-split", "min-secondary"): attribute.replacing("-", with: "_")
         default: nil
         }
     }
@@ -392,7 +392,7 @@ enum ElementKindTests {
         case .image: .attribute("scale", "small", "large")
         case .assetImage: .attribute("asset", "icon.png", "mark.pdf")
         case .button, .checkbox, .fileButton, .menuButton: .attribute("title", "Go", "Go to the next page")
-        case .dropdown, .segmented, .radioGroup: .attribute("choices", "One\nTwo", "One of these\nAnd two of the others")
+        case .dropdown, .segmented, .radioGroup: .attribute("choices", ChoiceControlsTests.indexed("One", "Two"), ChoiceControlsTests.indexed("One of these", "And two of the others"))
         case .toggle, .slider, .stepper, .textField, .secureField, .searchField, .comboBox, .tokenField, .colorWell, .datePicker, .timePicker, .spinner:
             .attribute("size", "mini", "regular")
         case .progress, .disclosure: .attribute("size", "mini", "regular")
@@ -415,7 +415,7 @@ enum ElementKindTests {
         switch kind {
         case .tiles: host.setAttr(node, "tile-size", "40 20")
         case .image: host.setAttr(node, "symbol", "star")
-        case .slider, .stepper: host.setAttr(node, "max", "9")
+        case .slider, .stepper: host.setAttr(node, "range", "0 9")
         case .split: for pane in ["One", "Two"] { _ = text(host, pane, in: node) }
         default: break
         }
@@ -721,7 +721,7 @@ enum ElementKindTests {
                 words.append("\(look(of: label.font)) \(String(describing: label.textColor)) \(label.alignment.rawValue) \(label.lineBreakMode.rawValue) \(label.maximumNumberOfLines)")
                 if let label = label as? EditableLabel { words.append("\(label.locked)") }
             case let button as NSButton: words.append("\(button.imagePosition.rawValue) \(button.bezelStyle.rawValue) \(button.hasDestructiveAction) \(button.image != nil)")
-            case let slider as NSSlider: words.append("\(slider.minValue) \(slider.doubleValue) \(slider.maxValue)")
+            case let slider as InputSlider: words.append("\(slider.valueOf) \(slider.accessibilityValueDescription() ?? "") \(slider.minValue) \(slider.doubleValue) \(slider.maxValue)")
             case let stepper as InputStepper: words.append("\(stepper.step) \(stepper.wraps)")
             case let level as NSLevelIndicator: words.append("\(level.levelIndicatorStyle.rawValue) \(level.warningValue) \(level.criticalValue)")
             case let picker as NSDatePicker:
@@ -1115,8 +1115,8 @@ enum ElementKindTests {
         },
     ]
 
-    private static let choiceLayout: Words = [("choices", "First\nSecond"), ("value", "1")] + controlLayout
-    private static let numberLayout: Words = [("min", "2"), ("max", "18")] + controlLayout
+    private static let choiceLayout: Words = [("choices", ChoiceControlsTests.indexed("First", "Second")), ("value", "1")] + controlLayout
+    private static let numberLayout: Words = [("range", "2 18")] + controlLayout
     private static let progressPaint: Words = [("progress", "3/8")] + controlLabel
 
     private static func progress(_ name: String, _ style: NSProgressIndicator.Style) -> Fixture {
@@ -1138,7 +1138,8 @@ enum ElementKindTests {
             !view.vertical && view.buttons.map(\.title) == ["First", "Second"]
                 && view.selectedButton === view.buttons.last && view.buttons.allSatisfy { !$0.isEnabled }
         },
-        Fixture("slider", InputSlider.self, layout: numberLayout + [("value", "12")], paint: controlLabel) { _, _, view in
+        Fixture("slider", InputSlider.self, layout: numberLayout + [("value", "12")],
+                paint: controlLabel + [("value-of", "A song"), ("spoken", "Twelve")]) { _, _, view in
             view.minValue == 2 && view.maxValue == 18 && view.doubleValue == 12 && !view.isEnabled
         },
         Fixture("stepper", InputStepper.self, layout: numberLayout + [("step", "3"), ("ends", "wraps")],
@@ -1519,7 +1520,7 @@ enum ElementKindTests {
                 }
             }
             let groupNode = insert(host, "ui-radio-group")
-            host.setAttr(groupNode, "choices", "First\nSecond")
+            host.setAttr(groupNode, "choices", ChoiceControlsTests.indexed("First", "Second"))
             let group = try require(groupNode.view as? RadioGroup, "Missing radio group.")
             let radio = try require(group.buttons.first, "Missing radio button.")
             let radioTarget = try require(radio.target as? RadioGroupKind, "Missing radio target.")

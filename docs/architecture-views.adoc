@@ -146,25 +146,31 @@ delegate. The host sends just one empty edit. A combo box receives
 newline-separated `suggestions`. AppKit changes its selected index
 before its text, so the delegate reads the item at that index.
 
-For `ui-dropdown`, `ui-segmented` and `ui-radio-group`, `choices` carries labels joined
-by newlines. Roc replaces each carriage return or newline inside a label
-with a space. No attribute means no choices. A present empty string
-means one blank label. Each pop-up item is inserted separately so
-AppKit keeps repeated titles.
+For `ui-dropdown`, `ui-segmented` and `ui-radio-group`, `choices` carries two lines
+for each choice: its key, with `\`, newlines and carriage returns escaped, and its label, with
+a space for each of its line breaks. An empty string means no choices. Each pop-up
+item is inserted separately so AppKit keeps repeated titles.
 
-The `value` attribute carries a zero-based decimal index or `none`.
-A user selection restores the page's current index and reports the
-chosen index in `change`. Roc looks up its key in the original list.
-That keeps app keys private to Roc and lets dumps show display labels.
+The `value` attribute carries the selected key. The host finds its choice, so
+the two attributes can arrive in either order and a change of the key costs the
+same with any number of choices. `change` reports the key of the choice that the control
+showed (`ChoiceControl.offered`). While the person has the menu open or the mouse
+down, `Choosing` holds back what the app changes. AppKit can close a menu before it
+sends the action of its item, so a menu takes the changes on a later pass of the
+main queue. Then only the items that differ are replaced. A radio button moves
+with its key, and with the focus. Dumps show labels.
 
-For `ui-slider`, the page sends whole-number bounds and raises a smaller
-`max` to `min`. The host also checks the bounds and rounds the native
-value before reporting a signed decimal `input`. Roc delivers the
-result as an `I64`.
+For `ui-slider`, `ui-stepper` and `ui-level`, `range` carries both ends as two whole numbers
+with a space between them, so that a control never has a range that the app did not
+give. The page raises a smaller maximum to the minimum. A slider's `input` is a rounded, signed decimal
+number, which Roc delivers as an `I64`. While the person drags, the thumb stays where
+they have it: a new `value` waits, and a new `range` moves it to the nearest end
+at most. A new `value-of` ends the drag, and a dragged value that still waits
+for its turn no longer counts. `spoken` is the slider's value description, which an
+accessibility snapshot shows as its value.
 
-For `ui-stepper` and `ui-level`, `min, max, value` are signed decimal
-integers. The host collapses reversed bounds to the minimum and clamps
-the value to the range. Both controls use `label` for accessibility
+For `ui-stepper` and `ui-level`, `value` is a signed decimal
+integer that the host clamps to the range. Both controls use `label` for accessibility
 and accept `size` and `enabled`.
 
 A stepper also takes an integer `step` of at least one and `ends`
@@ -429,8 +435,8 @@ and a level and a slider take a step or a value (`Host.edit`). A ticked menu ite
 too. An arrow of a date or time picker takes a step in one part, such as a month,
 as AppKit does: a month after 31 January is the last day of February. Digits set
 one part, and a calendar or a clock the whole value. A choice, a colour and
-the place where a slider is dragged don't depend on the old value. A choice is an index,
-because a control keeps the choices that it was made with. While steps wait, the arrows
+the place where a slider is dragged don't depend on the old value. A choice is a key,
+because the choices can change before its turn. While steps wait, the arrows
 of a stepper, a slider or a date picker don't stop at a limit, because the app can still refuse a step. A
 step that a limit stops at its turn counts as `input-ignored`.
 

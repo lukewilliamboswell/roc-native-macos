@@ -31,7 +31,7 @@ Widgets := [].{
 			{ spacing: 8 },
 			[
 				# tag::band-title[]
-				Ui.slider(value, { label: Engine.const(label), label_placement: Leading, range, on_input, width: Fill }),
+				Ui.slider(value, { label: Engine.const(label), label_placement: Leading, range: Engine.const(range), on_input, width: Fill }),
 				# end::band-title[]
 				Ui.text(readout, { style: Caption1, design: MonospacedDigits, width: Fixed(64) }),
 			],

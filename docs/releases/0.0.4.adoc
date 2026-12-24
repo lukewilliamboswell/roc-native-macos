@@ -686,6 +686,13 @@ so that no Undo seems to do nothing.
 `Ui.status_text` and `Ui.announce` tell VoiceOver about a change without
 moving focus. Specs gain `expect-announcement` and `expect-announcements`.
 
+The `choices` of `Ui.dropdown`, `Ui.segmented` and `Ui.radio_group`, the `range` of
+`Ui.slider`, `Ui.stepper` and `Ui.level_indicator`, a stepper's `step`, a level's `warning` and
+`critical`, and every `placeholder` are signals now, so they can change while the control
+has the focus. Put `Engine.const(…)` around a fixed value. A literal placeholder stays as it is.
+A slider's new `value_of` ends a drag that was meant for something else, and its `spoken`
+is what VoiceOver says for the value.
+
 New controls `Ui.stepper` and `Ui.level_indicator` adjust and display whole values.
 
 A window can handle close requests and display its own edited state.

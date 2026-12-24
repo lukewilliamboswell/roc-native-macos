@@ -97,8 +97,8 @@
                               (button "Duplicate")
                               (button "Edit")
                               (static-text :value "0:00 / 0:00")
-                              (slider "Position" :value 800
-                                (value-indicator :value 800 :enabled #f))
+                              (slider "Position" :value "0 seconds"
+                                (value-indicator :value 400 :enabled #f))
                               (button "Previous" :help "Play previous track")
                               (button "Pause")
                               (button "Stop" :help "Stop playback")
@@ -244,7 +244,7 @@
                        (box :border line:1:separator
                          (hstack :views 9
                            (text "0:00 / 0:00" :design monospaced-digits :weight medium)
-                           (slider :value 800.0)
+                           (slider :value 400.0)
                            (tooltip "Play previous track"
                              (button "Previous"))
                            (button "Pause")

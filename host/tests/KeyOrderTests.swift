@@ -220,7 +220,7 @@ enum KeyOrderTests {
             batch += AlertTests.elem("ui-slider", 2, in: 0) + AlertTests.attr("value", "50", at: 2)
             batch += listen(at: 2, handler: 22, event: "input")
             batch += AlertTests.elem("ui-segmented", 3, in: 0) + AlertTests.attr("value", "1", at: 3)
-            batch += AlertTests.attr("choices", "Left\nCenter\nRight", at: 3) + listen(at: 3, handler: 23, event: "change")
+            batch += AlertTests.attr("choices", ChoiceControlsTests.indexed("Left", "Center", "Right"), at: 3) + listen(at: 3, handler: 23, event: "change")
             host.apply(batch)
             gestureShortcuts(host)
             let owner = host.primaryWindow

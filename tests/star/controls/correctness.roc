@@ -115,16 +115,27 @@ target = Star.suite([
 	}),
 	Fuzz.target_with({
 		name: "choice-keys",
-		generator: Fuzz.map2(
-			Fuzz.list(Fuzz.map2(Fuzz.str, Fuzz.str, |key, label| { key, label }), 20),
-			Fuzz.str,
-			|items, key| { items, key },
+		generator: Fuzz.list(
+			Fuzz.map2(
+				Fuzz.u8,
+				Fuzz.map2(Fuzz.str, Fuzz.str, |key, label| { key, label }),
+				|which, { key, label }| {
+					key: match which % 4 {
+						0 => "${key}\\n"
+						1 => "\r\n${key}\\"
+						2 => "\\${key}\n"
+						_ => key
+					},
+					label,
+				},
+			),
+			20,
 		),
-		test: |sample| if (choice_ok(sample)) Fuzz.keep else crash "A choice lost its label, key or index",
+		test: |items| if (choices_ok(items)) Fuzz.keep else crash "A choice lost its label or its key",
 		show: Str.inspect,
 		examples: [
-			Fuzz.example({ name: "empty", revision: "1", make: || { items: [], key: "" } }),
-			Fuzz.example({ name: "blank-label", revision: "1", make: || { items: [{ key: "none", label: "" }], key: "none" } }),
+			Fuzz.example({ name: "empty", revision: "1", make: || [] }),
+			Fuzz.example({ name: "blank-label", revision: "1", make: || [{ key: "", label: "" }] }),
 			Fuzz.example({ name: "repetitions-and-lines", revision: "1", make: || repeated }),
 		],
 	}),
@@ -174,48 +185,55 @@ target = Star.suite([
 	}),
 ])
 
-repeated = {
-	items: [{ key: "a", label: "A\rB\nC" }, { key: "b", label: "A\rB\nC" }, { key: "a", label: "" }],
-	key: "b",
-}
+repeated = [{ key: "a\\\n", label: "A\rB\nC" }, { key: "b", label: "A\rB\nC" }, { key: "a\\n", label: "" }]
 
-## Check each index, plus the requested key whether it is present or absent.
-choice_ok : { items : List(UiWords.Choice), key : Str } -> Bool
-choice_ok = |{ items, key }| {
-	labels = UiWords.choice_labels_word(items)
+## Read the lines back as the host does. A key comes back as it was, and a label
+## with a space for each line break.
+choices_ok : List(UiWords.Choice) -> Bool
+choices_ok = |items| {
+	word = UiWords.choice_lines(items)
 	if items.is_empty() {
-		return labels == "" and UiWords.choice_index(items, key) == NotFound and UiWords.choice_value_word(items, key) == "none" and UiWords.choice_key_at(items, 0).is_err()
+		return word == ""
 	}
-	lines = if (labels == "") [""] else labels.split_on("\n")
-	if lines.len() != items.len() {
+	lines = word.split_on("\n")
+	if lines.len() != 2 * items.len() {
 		return Bool.False
 	}
 	var $index = 0
 	for item in items {
-		line = lines.get($index) ?? return Bool.False
+		key = unescaped(lines.get($index) ?? return Bool.False)
+		label = lines.get($index + 1) ?? return Bool.False
 		safe = item.label.to_utf8().map(|c| if (c == '\n' or c == '\r') ' ' else c)
-		if line.to_utf8() != safe or UiWords.choice_key_at(items, $index) != Ok(item.key) or UiWords.choice_key(items, $index.to_str()) != Ok(item.key) {
+		if key != Ok(item.key.to_utf8()) or label.to_utf8() != safe {
 			return Bool.False
 		}
-		if !first_match(items, item.key) {
-			return Bool.False
-		}
-		$index = $index + 1
+		$index = $index + 2
 	}
-	first_match(items, key)
-		and UiWords.choice_key_at(items, items.len()) == Err(IndexOutOfBounds({ index: items.len(), count: items.len() }))
-		and UiWords.choice_key_at(items, 18446744073709551615).is_err()
+	Bool.True
 }
 
-first_match : List(UiWords.Choice), Str -> Bool
-first_match = |items, key|
-	match UiWords.choice_index(items, key) {
-		NotFound => !items.any(|item| item.key == key) and UiWords.choice_value_word(items, key) == "none"
-		Index(index) =>
-			UiWords.choice_key_at(items, index) == Ok(key)
-				and !items.take_first(index).any(|earlier| earlier.key == key)
-				and UiWords.choice_value_word(items, key) == index.to_str()
+unescaped : Str -> Try(List(U8), [BadEscape])
+unescaped = |line| {
+	var $bytes = []
+	var $escaped = Bool.False
+	for byte in line.to_utf8() {
+		if $escaped {
+			meant = match byte {
+				'\\' => '\\'
+				'n' => '\n'
+				'r' => '\r'
+				_ => return Err(BadEscape)
+			}
+			$bytes = $bytes.append(meant)
+			$escaped = Bool.False
+		} else if byte == '\\' {
+			$escaped = Bool.True
+		} else {
+			$bytes = $bytes.append(byte)
+		}
 	}
+	if ($escaped) Err(BadEscape) else Ok($bytes)
+}
 
 number_ok : { number : I64, noise : Str } -> Bool
 number_ok = |{ number, noise }|
@@ -225,8 +243,8 @@ number_ok = |{ number, noise }|
 		and ["", "abc", "nan", "1.5", "99999999999999999999", "-9223372036854775809", "${noise}x"].all(|word|
 			UiWords.parse_whole_number(word) == Err(InvalidWholeNumber(word)))
 
-## A different label never hides the earlier occurrence of a repeated key.
-expect choice_ok(repeated)
+## A line break in a key and an escape that looks like one are two keys.
+expect choices_ok(repeated)
 
 ## Exercise the full signed range before the generated cases run.
 expect [-9223372036854775808, 0, 9223372036854775807].all(|number| number_ok({ number, noise: "" }))

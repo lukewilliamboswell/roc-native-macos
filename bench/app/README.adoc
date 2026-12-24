@@ -45,6 +45,7 @@ roc ../../cli/main.roc observe .macos/specs/list@1000/observatory.db \
 | `mixed` | the same with scripts that need other fonts, run right to left or join characters
 | `wrapped` | characters in a wrapping label that is as tall as its text
 | `combo` | suggestions of a combo box
+| `choices` | choices of a dropdown whose list follows the data
 | `tags` | tokens in one field
 | `form` | labelled text fields
 | `grid` | cells with their own state, hover handler and timer

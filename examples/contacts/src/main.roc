@@ -839,7 +839,7 @@ edit_field : Signal(ctx, Cards.Key), Str, Signal(ctx, Str), (Contact.Draft, Str 
 edit_field = |key, label, value, change|
 	Ui.form_row([
 		Ui.text(Engine.const(label), { style: Caption1, color: SecondaryLabel }),
-		Ui.text_field(value, { label: Engine.const(label), placeholder: label, bezel: Rounded, on_input: edit_value(key, change), width: Fill }),
+		Ui.text_field(value, { label: Engine.const(label), placeholder: Engine.const(label), bezel: Rounded, on_input: edit_value(key, change), width: Fill }),
 	])
 
 ## Normalize pasted CRLF or CR and discard control characters that vCard

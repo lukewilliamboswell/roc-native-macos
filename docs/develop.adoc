@@ -311,9 +311,8 @@ release workflow.
   `Engine.const(value)`, and state needs `.signal()` or `.map`. A signal
   from outside a local state or a row enters it with `.lift()`.
 * A dropdown takes a `List(Choice)`. Wrap plain titles in `Ui.choices`
-  or give each item a stable `key` and a display `label`. The choices
-  and a slider's `range` are fixed when the control is built. Use an
-  `Engine.each` of buttons for a list that changes.
+  or give each item a stable `key` and a display `label`. The choices and a
+  slider's `range` are signals, so put `Engine.const(…)` around fixed ones.
 * A slider's `on_input` receives an `I64`. Pass it directly to a numeric
   cell and use `.to_str()` to show the value in a label.
 * Return xref:ui.adoc#empty-branches[`Ui.empty()`] from a branch of `Engine.when`

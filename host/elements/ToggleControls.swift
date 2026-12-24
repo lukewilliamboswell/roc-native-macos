@@ -14,21 +14,38 @@ final class RadioButton: InputButton {
         if modifiers.isEmpty, let key = Host.keyName(event), group?.move(from: self, key: key) == true { return }
         super.keyDown(with: event)
     }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let group else { return super.mouseDown(with: event) }
+        group.whileChoosing { super.mouseDown(with: event) }
+    }
+
+    /// The app can answer the click without this button. AppKit then takes the
+    /// focus from the group as the click ends.
+    override func performClick(_ sender: Any?) {
+        let hadFocus = window?.firstResponder === self
+        super.performClick(sender)
+        if hadFocus, superview == nil { group?.takeFocus() }
+    }
 }
 
 @MainActor
-final class RadioGroup: NSView, LayoutMeasuring {
+final class RadioGroup: NSView, LayoutMeasuring, ChoiceControl {
     /// AppKit measures the buttons.
     var asksWindow: Bool { true }
     var vertical = true { didSet { needsLayout = true } }
     private static let spacing = 8.0
+    let choosing = Choosing()
+    private(set) var offered: [Choice] = []
     private(set) var buttons: [RadioButton] = []
+    weak var kind: RadioGroupKind?
+    var handler: ElementHandler? { kind }
     private weak var focusing: RadioButton?
 
     var selectedButton: RadioButton? { buttons.first { $0.state == .on } }
 
     var keyboardButton: RadioButton? {
-        if let focusing { return focusing }
+        if let focusing, buttons.contains(where: { $0 === focusing }) { return focusing }
         if let focused = window?.firstResponder as? RadioButton, focused.group === self { return focused }
         return selectedButton ?? buttons.first
     }
@@ -42,16 +59,52 @@ final class RadioGroup: NSView, LayoutMeasuring {
 
     required init?(coder: NSCoder) { fatalError("RadioGroup is created by the host.") }
 
-    func setChoices(_ labels: [String], target: AnyObject, action: Selector) {
-        for button in buttons { button.removeFromSuperview() }
-        buttons = labels.map { label in
-            let button = RadioButton(radioButtonWithTitle: label, target: target, action: action)
-            button.group = self
-            addSubview(button)
+    /// The button of a key that stays goes to its new place, with the focus.
+    func offer(_ choices: [Choice]) {
+        var free: [ChoiceKey: RadioButton] = [:]
+        for (choice, button) in zip(offered, buttons) where free[choice.key] == nil { free[choice.key] = button }
+        let old = buttons, focused = window?.firstResponder as? RadioButton
+        buttons = choices.map { choice in
+            guard let button = free.removeValue(forKey: choice.key) else {
+                let button = RadioButton(radioButtonWithTitle: choice.label, target: kind, action: #selector(RadioGroupKind.radioChanged(_:)))
+                button.group = self
+                return button
+            }
+            if !choice.has(label: button.title) { button.title = choice.label }
             return button
         }
+        offered = choices
+        let kept = Set(buttons.map(ObjectIdentifier.init))
+        for button in old where !kept.contains(ObjectIdentifier(button)) {
+            if button === focused { lostFocus = true }
+            kind?.willRemove(button, from: self)
+        }
+        subviews = buttons.map { $0 as NSView }
         needsLayout = true
     }
+
+    /// Whether the button with the focus has left. The focus goes to the button
+    /// that the Tab key would find, once that is known.
+    private var lostFocus = false
+
+    var chosenIndex: Int? { buttons.firstIndex { $0.state == .on } }
+
+    func choose(_ index: Int?) {
+        for (position, button) in buttons.enumerated() { button.state = position == index ? .on : .off }
+    }
+
+    func keepFocus() {
+        guard lostFocus else { return }
+        lostFocus = false
+        takeFocus()
+    }
+
+    func takeFocus() {
+        if let button = keyboardButton { window?.makeFirstResponder(button) }
+    }
+
+    /// The button that is on, which is what VoiceOver reads of a group.
+    override func accessibilityValue() -> Any? { selectedButton }
 
     nonisolated override var isFlipped: Bool { true }
 
@@ -78,11 +131,6 @@ final class RadioGroup: NSView, LayoutMeasuring {
         }
     }
 
-    func select(_ value: String?) {
-        let index = value.flatMap(Int.init)
-        for (position, button) in buttons.enumerated() { button.state = position == index ? .on : .off }
-    }
-
     func move(from button: RadioButton, key: String) -> Bool {
         let offset: Int
         switch key {
@@ -105,14 +153,6 @@ extension Host {
         case .on: "true"
         case .mixed: "mixed"
         default: "false"
-        }
-    }
-
-    /// The person picked one of the control's choices, also if it is the one that
-    /// the app has already.
-    func choose(_ n: Node, _ index: Int) {
-        edit(n, "value") { [unowned n] _ in
-            index >= 0 && index < Host.choices(n.attrs["choices"]).count ? String(index) : nil
         }
     }
 

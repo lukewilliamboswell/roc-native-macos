@@ -52,21 +52,8 @@ extension Host {
         return value
     }
 
-    static func choices(_ value: String?) -> [String] {
-        guard let value else { return [] }
-        return value.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-    }
-
     static func suggestions(_ value: String?) -> [String] {
-        choices(value).filter { !$0.isEmpty }
-    }
-
-    static func choiceSelection(_ value: String?, count: Int) -> Int {
-        guard let value, value != "none" else { return -1 }
-        guard let index = Int(value), index >= 0 else {
-            fatal("choice value \(value) is not a non-negative index or none")
-        }
-        return index < count ? index : -1
+        value?.split(separator: "\n").map(String.init) ?? []
     }
 
     func controlEnabled(_ value: String?) -> Bool {

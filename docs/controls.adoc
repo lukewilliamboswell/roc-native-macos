@@ -32,7 +32,19 @@ The test chooses “Active” by its label and checks that the finished
 task disappears while the open one remains.
 
 For a menu whose labels also serve as keys, pass
-`choices: Ui.choices(["Small", "Large"])` to `Ui.dropdown`.
+`choices: Engine.const(Ui.choices(["Small", "Large"]))` to `Ui.dropdown`.
+
+The choices are a signal, so a menu can list what the app has loaded:
+
+[source,roc]
+----
+include::../tests/apps/builders/src/main.roc[tag=live-choices]
+----
+
+Here `albums` is a signal of the loaded list, and `pick` stores the key.
+The menu keeps the keyboard focus when the list changes. While the selected
+album isn't in the list, the menu shows no selection.
+See xref:ui.adoc#choices-that-change[what happens to a selection, a drag and an open menu].
 
 [specs="examples/starter/tests/specs/layer-colour.scm"]
 [#let-the-user-choose-a-colour]

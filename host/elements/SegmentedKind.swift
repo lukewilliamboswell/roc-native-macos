@@ -1,7 +1,25 @@
 import AppKit
 
 @MainActor
-final class InputSegments: NSSegmentedControl {
+final class InputSegments: NSSegmentedControl, ChoiceControl {
+    let choosing = Choosing()
+    private(set) var offered: [Choice] = []
+    var chosenIndex: Int? { offered.indices.contains(selectedSegment) ? selectedSegment : nil }
+
+    func offer(_ choices: [Choice]) {
+        if segmentCount != choices.count { segmentCount = choices.count }
+        for (index, choice) in choices.enumerated() where index >= offered.count || !offered[index].has(label: choice.label) {
+            setLabel(choice.label, forSegment: index)
+        }
+        offered = choices
+    }
+
+    func choose(_ index: Int?) { selectedSegment = index ?? -1 }
+
+    override func mouseDown(with event: NSEvent) {
+        whileChoosing { super.mouseDown(with: event) }
+    }
+
     override func keyDown(with event: NSEvent) {
         retainHorizontalGesture(event)
         super.keyDown(with: event)
@@ -29,15 +47,12 @@ final class SegmentedKind: ElementHandler, ElementKind {
 
     func set(_ n: Node, _ name: String, _ value: String?) -> Bool {
         guard let host else { return false }
-        guard let control = n.view as? NSSegmentedControl else { return false }
+        guard let control = n.view as? InputSegments else { return false }
         switch name {
         case "choices":
-            let labels = Host.choices(value)
-            control.segmentCount = labels.count
-            for (i, label) in labels.enumerated() { control.setLabel(label, forSegment: i) }
-            host.selectSegment(control, host.shown(n, "value"))
+            host.applyChoices(n, control)
         case "value":
-            host.selectSegment(control, value)
+            host.applyChoice(control, value)
         case "size":
             host.applyControlSize(control, value)
         case "enabled":
@@ -56,17 +71,8 @@ final class SegmentedKind: ElementHandler, ElementKind {
         control.action = nil
     }
 
-    @objc func segmentChanged(_ sender: NSSegmentedControl) {
-        guard let host else { return }
-        guard let n = host.byView[ObjectIdentifier(sender)] else { return }
-        let index = sender.selectedSegment
-        host.choose(n, index)
-    }
-}
-
-extension Host {
-    func selectSegment(_ control: NSSegmentedControl, _ value: String?) {
-        let index = Host.choiceSelection(value, count: control.segmentCount)
-        if control.selectedSegment != index { control.selectedSegment = index }
+    @objc func segmentChanged(_ sender: InputSegments) {
+        guard let host, let n = host.byView[ObjectIdentifier(sender)], let choice = sender.chosen else { return }
+        host.choose(n, choice)
     }
 }

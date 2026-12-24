@@ -27,7 +27,7 @@
     (click (button "Pause"))
     (render 500)
     (expect-audio-status :state "Paused" :position 7000)
-    (slide (slider 1) 591)
+    (slide (slider 1) 13002)
     (render 100)
     (expect-audio-status :state "Paused" :position 13002)
     (expect-visible (text "The second line, at twelve"))
@@ -134,7 +134,7 @@
                        (box :border line:1:separator
                          (hstack :views 9
                            (text "0:20 / 0:22" :design monospaced-digits :weight medium)
-                           (slider :value 913.0)
+                           (slider :value 20102.0)
                            (tooltip "Play previous track"
                              (button "Previous"))
                            (button "Pause")

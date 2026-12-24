@@ -27,7 +27,7 @@ final class LevelKind: ElementHandler, ElementKind {
         guard let host else { return false }
         guard let level = n.view as? InputLevelIndicator else { return false }
         switch name {
-        case "min", "max", "value", "warning", "critical", "editable", "style":
+        case "range", "value", "warning", "critical", "editable", "style":
             host.applyLevel(level, n, attribute: name)
         case "size":
             host.applyControlSize(level, value, font: false)

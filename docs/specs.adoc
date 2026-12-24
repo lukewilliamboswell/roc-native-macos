@@ -252,7 +252,7 @@ its quoted name if AppKit provides one. The name comes from the title, the
 accessibility label, or the title element's value or title, in that order.
 Use `(window _ …)` to accept the app title in both a bare process and a bundle
 and compare the rest of the accessibility tree.
-A node can hold `:value` (a number or quoted text), `:help` (quoted text),
+A node can hold `:value` (a number or quoted text, or what a slider's `spoken` says), `:help` (quoted text),
 `:enabled #f`, `:selected #t` or `:focused #t`, followed by child nodes.
 A role without the `AX` prefix is lowercased as written. A missing role
 is `unknown`.

@@ -8,6 +8,7 @@ import RocABI
 @MainActor
 enum ChoiceControlsTests {
     private static var events: [QueuedEvent] = []
+    private static var answers: (@MainActor () -> Void)?
 
     static let cases: [Case] = [
         Case("ChoiceControlsTests.radioRestoresIndexAndAppliesGroupAttributes") {
@@ -17,7 +18,7 @@ enum ChoiceControlsTests {
                 host.setAttr(node, "direction", "horizontal")
                 host.setAttr(node, "size", "small")
                 host.setAttr(node, "value", "1")
-                host.setAttr(node, "choices", "Same\nSame\nLast")
+                host.setAttr(node, "choices", indexed("Same", "Same", "Last"))
                 try check(!group.vertical && group.buttons.map(\.controlSize) == [.small, .small, .small],
                           "Radio buttons should inherit layout and size even when choices arrive last.")
                 try check(group.buttons.map(\.state) == [.off, .on, .off], "The second duplicate should be selected.")
@@ -28,13 +29,13 @@ enum ChoiceControlsTests {
                           "The group should directly expose all three native radio buttons.")
                 group.buttons[2].performClick(nil)
                 try check(group.buttons.map(\.state) == [.off, .on, .off] && events == [event("2")],
-                          "A radio click should dispatch its index and restore the engine's selection.")
+                          "A radio click should send its key and restore the engine's selection.")
                 host.setAttr(node, "enabled", "false")
                 try check(group.buttons.allSatisfy { !$0.isEnabled }, "Disabling the radio group should disable every button.")
                 group.buttons[0].performClick(nil)
                 try check(events == [event("2")], "A disabled button should send no event.")
                 host.setAttr(node, "value", "99")
-                try check(group.selectedButton == nil, "An out-of-range index should clear the selection.")
+                try check(group.selectedButton == nil, "An unknown key should clear the selection.")
                 host.setAttr(node, "choices", nil)
                 try check(group.buttons.isEmpty && group.subviews.isEmpty, "Removing choices should remove every native button.")
             }
@@ -73,7 +74,7 @@ enum ChoiceControlsTests {
             try withControl("dropdown", listens: "change") { host, node in
                 let popup = try require(node.view as? NSPopUpButton, "Expected a native pop-up.")
                 host.setAttr(node, "value", "1")
-                host.setAttr(node, "choices", "Same\nSame\nOther")
+                host.setAttr(node, "choices", indexed("Same", "Same", "Other"))
                 try check(popup.itemTitles == ["Same", "Same", "Other"] && popup.indexOfSelectedItem == 1,
                           "The pop-up should keep duplicate menu items and select the second by index.")
                 try check(host.primaryWindow.form(node).0 == #"dropdown "Same" :items ("Same" "Same" "Other")"#,
@@ -86,9 +87,11 @@ enum ChoiceControlsTests {
                 let menu = try require(popup.menu, "Expected the pop-up's native menu.")
                 try check(menu.items.map(AccessibilityProbe.name) == ["Same", "Same", "Other"],
                           "Accessibility should use the labels for both duplicate menu items.")
+                // To read the items, AppKit opens and closes the menu.
+                try MainLoop.wait { host.pending.posted == 0 }
                 menu.performActionForItem(at: 1)
                 try check(popup.indexOfSelectedItem == 0, "The pop-up should restore the engine's first item.")
-                try check(events == [event("1")], "The native action should deliver the second item index.")
+                try check(events == [event("1")], "The native action should deliver the key of the second item.")
 
                 host.setAttr(node, "value", "2")
                 try choose(host, ["Same"])
@@ -103,13 +106,13 @@ enum ChoiceControlsTests {
                 _ = popup.sendAction(popup.action, to: popup.target)
                 host.setAttr(node, "value", "100")
                 try check(popup.indexOfSelectedItem == -1 && events.count == 2,
-                          "Out-of-bounds and absent selections should stay clear without dispatching.")
+                          "Unknown keys should leave the pop-up clear without dispatching.")
             }
         },
         Case("ChoiceControlsTests.segmentedUsesLabelAndRestoresIndex") {
             try withControl("segmented", listens: "change") { host, node in
                 let control = try require(node.view as? NSSegmentedControl, "Expected a native segmented control.")
-                host.setAttr(node, "choices", "Same\nSame\nOther")
+                host.setAttr(node, "choices", indexed("Same", "Same", "Other"))
                 host.setAttr(node, "value", "2")
                 try check(host.primaryWindow.form(node).0 == #"segmented :items ("Same" "Same" "Other") :selected "Other""#,
                           "The segmented dump should print labels.")
@@ -129,10 +132,10 @@ enum ChoiceControlsTests {
                 try check(control.sendAction(control.action, to: control.target), "The segment should send a native action.")
                 try choose(host, ["1", "segmented#", "1", "Same"], located: true)
                 try check(control.selectedSegment == 2 && events == [event("1"), event("0")],
-                          "Segment actions should dispatch indices and restore the engine's selection.")
+                          "Segment actions should send keys and restore the engine's selection.")
 
-                host.setAttr(node, "choices", "Replacement")
-                try check(control.selectedSegment == -1 && host.shown(node).isEmpty, "Shrinking choices should clear an out-of-range selection.")
+                host.setAttr(node, "choices", indexed("Replacement"))
+                try check(control.selectedSegment == -1 && host.shown(node).isEmpty, "A key that has left the choices should show no selection.")
                 host.setAttr(node, "value", "0")
                 host.setAttr(node, "value", "none")
                 _ = control.sendAction(control.action, to: control.target)
@@ -144,8 +147,8 @@ enum ChoiceControlsTests {
                 let popup = try require(node.view as? NSPopUpButton, "Expected a native pop-up.")
                 host.setAttr(node, "value", "0")
                 try check(popup.numberOfItems == 0 && popup.indexOfSelectedItem == -1, "Absent choices should leave the pop-up empty.")
-                host.setAttr(node, "choices", "")
-                try check(popup.itemTitles == [""] && popup.indexOfSelectedItem == 0, "A present empty string should create one blank item.")
+                host.setAttr(node, "choices", indexed(""))
+                try check(popup.itemTitles == [""] && popup.indexOfSelectedItem == 0, "A choice without a label should give one blank item.")
                 try choose(host, [""])
                 try check(events == [event("0")], "The driver should be able to choose a blank label.")
                 host.setAttr(node, "choices", nil)
@@ -155,28 +158,147 @@ enum ChoiceControlsTests {
             try withControl("segmented", listens: "change") { host, node in
                 let control = try require(node.view as? NSSegmentedControl, "Expected a native segmented control.")
                 try check(control.segmentCount == 0, "Absent choices should leave the segmented control empty.")
-                host.setAttr(node, "choices", "")
+                host.setAttr(node, "choices", indexed(""))
                 host.setAttr(node, "value", "0")
                 try check(control.segmentCount == 1 && control.label(forSegment: 0) == "" && control.selectedSegment == 0,
-                          "A present empty string should create one blank segment.")
-                host.setAttr(node, "choices", "\nNamed\n")
+                          "A choice without a label should give one blank segment.")
+                host.setAttr(node, "choices", indexed("", "Named", ""))
                 try check(control.segmentCount == 3 && control.label(forSegment: 2) == "" && events.isEmpty,
                           "Multiple choices should retain empty labels and apply without echoing a change.")
+            }
+        },
+        Case("ChoiceControlsTests.keysOfAnyTextComeBackAsTheyAre") {
+            let keys = ["", "\\n", "\n", "\r\n", "\u{e9}", "e\u{301}", "\\", "👩‍🚀"]
+            let lines = ["", "\\\\n", "\\n", "\\r\\n", "\u{e9}", "e\u{301}", "\\\\", "👩‍🚀"]
+            for name in ["dropdown", "segmented", "radio-group"] {
+                try withControl(name, listens: "change") { host, node in
+                    host.setAttr(node, "choices", choices(lines.enumerated().map { ($1, "Choice \($0)") }))
+                    let control = try require(node.view as? any ChoiceControl, "The control has no choices.")
+                    for (index, key) in keys.enumerated() {
+                        host.setAttr(node, "value", key)
+                        try check(control.chosenIndex == index, "\(name) selects \(String(describing: control.chosenIndex)) for key \(index).")
+                        try choose(host, ["1", "\(name)#", "1", "Choice \(index)"], located: true)
+                    }
+                    try check(events.map(\.payload) == keys.map { Array($0.utf8) }, "\(name) changed a key.")
+                }
+            }
+        },
+        Case("ChoiceControlsTests.anOpenMenuStaysAsThePersonSeesIt") {
+            for closesFirst in [false, true] {
+                try withControl("dropdown", listens: "change") { host, node in
+                    let popup = try require(node.view as? Popup, "Expected a native pop-up."), menu = try require(popup.menu, "Missing menu.")
+                    host.setAttr(node, "choices", choices([("a", "Apple"), ("b", "Banana"), ("c", "Cherry")]))
+                    host.setAttr(node, "value", "a")
+                    let cherry = menu.items[2]
+                    menu.delegate?.menuWillOpen?(menu)
+                    host.setAttr(node, "choices", choices([("d", "Damson"), ("c", "Cherry")]))
+                    host.setAttr(node, "value", "c")
+                    try check(popup.itemTitles == ["Apple", "Banana", "Cherry"] && popup.indexOfSelectedItem == 0, "The open menu changed.")
+                    if closesFirst { menu.delegate?.menuDidClose?(menu) }
+                    menu.performActionForItem(at: 1)
+                    if !closesFirst { menu.delegate?.menuDidClose?(menu) }
+                    try check(events == [event("b")], "The pick is not what the person saw. \(events)")
+                    try MainLoop.wait { host.pending.posted == 0 }
+                    try check(popup.itemTitles == ["Damson", "Cherry"] && popup.indexOfSelectedItem == 1, "The closed menu kept the old choices.")
+                    try check(menu.items[1] === cherry, "An item that stays was replaced.")
+                    host.setAttr(node, "choices", choices([("d", "Damson")]))
+                    try check(popup.indexOfSelectedItem == -1, "A key without its choice shows a selection.")
+                    host.setAttr(node, "choices", choices([("c", "Cherry"), ("d", "Damson")]))
+                    try check(popup.indexOfSelectedItem == 0 && events.count == 1, "The key's choice came back without its selection.")
+                }
+            }
+        },
+        Case("ChoiceControlsTests.radioButtonsKeepTheFocusWhereTheirKeyGoes") {
+            try withControl("radio-group", listens: "change") { host, node in
+                let group = try require(node.view as? RadioGroup, "Expected a native radio group."), window = host.primaryWindow.window
+                host.setAttr(node, "choices", choices([("a", "Apple"), ("b", "Banana"), ("c", "Cherry")]))
+                host.setAttr(node, "value", "b")
+                let banana = group.buttons[1]
+                try check(window.makeFirstResponder(banana), "The selected button refused the focus.")
+                host.setAttr(node, "choices", choices([("c", "Cherry"), ("d", "Damson"), ("b", "Bananas")]))
+                try check(group.buttons[2] === banana && banana.title == "Bananas" && banana.state == .on && window.firstResponder === banana,
+                          "The button of a key that stays lost its place, its selection or the focus.")
+                try check(group.subviews == group.buttons, "VoiceOver reads the buttons in another order.")
+                host.setAttr(node, "choices", choices([("c", "Cherry"), ("d", "Damson")]))
+                try check(window.firstResponder === group.buttons[0] && group.selectedButton == nil && events.isEmpty,
+                          "The group lost the focus with its button.")
+            }
+            // The app answers the arrow key without the choice that it picked.
+            try withControl("radio-group", listens: "change", answer: { $0.setAttr($1, "choices", choices([("a", "Apple"), ("c", "Cherry")])) }) { host, node in
+                let group = try require(node.view as? RadioGroup, "Expected a native radio group."), window = host.primaryWindow.window
+                host.setAttr(node, "choices", choices([("a", "Apple"), ("b", "Banana"), ("c", "Cherry")]))
+                host.setAttr(node, "value", "a")
+                try check(window.makeFirstResponder(group.buttons[0]) && group.move(from: group.buttons[0], key: "ArrowDown"), "The arrow did nothing.")
+                try check(events == [event("b")] && group.buttons.count == 2 && window.firstResponder === group.buttons[0],
+                          "The focus isn't on the selected button after its own button left: \(events.count) events, \(group.buttons.map(\.title)), \(String(describing: window.firstResponder)).")
+            }
+        },
+        Case("ChoiceControlsTests.aDragGoesOnInTheNewRangeUntilItsValueIsOfSomethingElse") {
+            try withControl("slider", listens: "input") { host, node in
+                let slider = try require(node.view as? InputSlider, "Expected a native slider.")
+                host.setAttr(node, "value-of", "one")
+                host.setAttr(node, "value", "10")
+                let press = try require(NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                                           windowNumber: host.primaryWindow.window.windowNumber, context: nil,
+                                                           eventNumber: 1, clickCount: 1, pressure: 1), "Missing press.")
+                try slider.trackingPress(press) {
+                    try slide(slider, to: 80)
+                    host.setAttr(node, "value", "11")
+                    try check(slider.doubleValue == 80, "The app's value moved the thumb that the person holds.")
+                    host.setAttr(node, "range", "0 60")
+                    try check(slider.doubleValue == 60 && events.count == 1, "The thumb is not at the nearest end, or a new range sent a value.")
+                    try slide(slider, to: 40)
+                    try check(events == [event("80"), event("40")], "The drag did not go on. \(events)")
+                    host.setAttr(node, "value-of", "two")
+                    try check(slider.doubleValue == 11, "The slider does not show the value of what it is about now.")
+                    try slide(slider, to: 50)
+                    try check(events.count == 2 && slider.doubleValue == 11, "A drag meant for something else changed the value.")
+                }
+                try slide(slider, to: 20)
+                try check(events.last == event("20"), "The next drag sent nothing.")
+                try focus(slider, in: host)
+                host.setAttr(node, "value", "58")
+                try key("\u{F703}", code: 124, in: host)
+                try check(events.last == event("60") && host.primaryWindow.window.firstResponder === slider,
+                          "An arrow left the range, or the slider lost the focus. \(events)")
+            }
+        },
+        Case("ChoiceControlsTests.theSpokenTextIsOfTheAppsValue") {
+            try withControl("slider", listens: "input") { host, node in
+                let slider = try require(node.view as? InputSlider, "Expected a native slider.")
+                @MainActor func says(_ text: String?) -> Bool { slider.accessibilityValueDescription() == text }
+                host.setAttr(node, "value", "10")
+                try check(says(nil), "A slider without a text has one.")
+                host.setAttr(node, "spoken", "Ten")
+                let press = try require(NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                                           windowNumber: host.primaryWindow.window.windowNumber, context: nil,
+                                                           eventNumber: 1, clickCount: 1, pressure: 1), "Missing press.")
+                try slider.trackingPress(press) {
+                    try slide(slider, to: 80)
+                    try check(says("Ten"), "The thumb changed the text before the app did.")
+                    host.setAttr(node, "spoken", "Eighty")
+                    try check(says("Eighty") && slider.doubleValue == 80 && events == [event("80")],
+                              "A new text during a drag was lost, moved the thumb or sent a value. \(events)")
+                }
+                host.setAttr(node, "value", "81")
+                try check(says("Eighty") && slider.doubleValue == 81, "A new value changed the text, or the text kept the value.")
+                host.setAttr(node, "value", "900")
+                try check(says("Eighty") && slider.doubleValue == 100, "A value outside the range changed the text.")
+                host.setAttr(node, "spoken", nil)
+                try check(says(nil), "The text stayed.")
             }
         },
         Case("ChoiceControlsTests.sliderRoundsAndClampsWholeNumbers") {
             try withControl("slider", listens: "input") { host, node in
                 let slider = try require(node.view as? NSSlider, "Expected a native slider.")
                 host.setAttr(node, "value", "27")
-                host.setAttr(node, "min", "120")
+                host.setAttr(node, "range", "120 100")
                 try check(slider.minValue == 120 && slider.maxValue == 120 && slider.doubleValue == 120,
-                          "An inverted range should collapse to its minimum while attributes arrive.")
-                host.setAttr(node, "max", "100")
+                          "An inverted range should collapse to its minimum.")
                 try slide(slider, to: 130)
                 try check(events == [event("120")], "The inverted range should only send its minimum.")
 
-                host.setAttr(node, "min", String(Int64.min))
-                host.setAttr(node, "max", String(Int64.max))
+                host.setAttr(node, "range", "\(Int64.min) \(Int64.max)")
                 try check(slider.doubleValue == 27 && events.count == 1, "Applying expanded bounds should restore the engine value without echoing it.")
                 try slide(slider, to: Double(Int64.min))
                 try slide(slider, to: Double(Int64.max))
@@ -187,8 +309,7 @@ enum ChoiceControlsTests {
 
                 let lower = Int64.min + 1
                 let upper = Int64.max - 1
-                host.setAttr(node, "min", String(lower))
-                host.setAttr(node, "max", String(upper))
+                host.setAttr(node, "range", "\(lower) \(upper)")
                 try slide(slider, to: Double(lower))
                 try slide(slider, to: Double(upper))
                 try check(events.suffix(2) == [event(String(lower)), event(String(upper))],
@@ -196,8 +317,7 @@ enum ChoiceControlsTests {
 
                 let narrowLower: Int64 = 9_007_199_254_740_992
                 let narrowUpper = narrowLower + 1
-                host.setAttr(node, "min", String(narrowLower))
-                host.setAttr(node, "max", String(narrowUpper))
+                host.setAttr(node, "range", "\(narrowLower) \(narrowUpper)")
                 host.setAttr(node, "value", String(narrowUpper))
                 try slide(slider, to: Double(narrowUpper))
                 try check(events.last == event(String(narrowUpper)), "A range that rounds to one native value should preserve the controlled value.")
@@ -206,7 +326,7 @@ enum ChoiceControlsTests {
         Case("ChoiceControlsTests.nativeKeyboardChangesSegmentAndSlider") {
             try withControl("segmented", listens: "change") { host, node in
                 let control = try require(node.view as? NSSegmentedControl, "Expected a native segmented control.")
-                host.setAttr(node, "choices", "First\nSecond\nThird")
+                host.setAttr(node, "choices", indexed("First", "Second", "Third"))
                 host.setAttr(node, "value", "1")
                 try focus(control, in: host)
                 try key("\u{F703}", code: 124, in: host)
@@ -236,7 +356,7 @@ enum ChoiceControlsTests {
             for (max, step) in [(5, 1), (10, 1), (30, 2), (100, 5)] {
                 try withControl("slider", listens: "input") { host, node in
                     let slider = try require(node.view as? NSSlider, "Expected a native slider.")
-                    host.setAttr(node, "max", String(max))
+                    host.setAttr(node, "range", "0 \(max)")
                     host.setAttr(node, "value", String(step * 2))
                     try focus(slider, in: host)
                     let exposed = try require(NSAccessibility.unignoredDescendant(of: slider) as? NSAccessibilityProtocol,
@@ -261,8 +381,7 @@ enum ChoiceControlsTests {
         Case("ChoiceControlsTests.stepperKeepsExactValuesAcrossNativeActions") {
             try withControl("stepper", listens: "change") { host, node in
                 let stepper = try require(node.view as? InputStepper, "Expected a native stepper.")
-                host.setAttr(node, "min", String(Int64.min))
-                host.setAttr(node, "max", String(Int64.max))
+                host.setAttr(node, "range", "\(Int64.min) \(Int64.max)")
                 host.setAttr(node, "step", "-9")
                 host.setAttr(node, "label", "Timeout")
                 host.setAttr(node, "value", String(Int64.max - 1))
@@ -286,8 +405,7 @@ enum ChoiceControlsTests {
                 stepper.doubleValue = -1
                 try check(stepper.sendAction(stepper.action, to: stepper.target), "Expected a native decrement action.")
                 try check(events.last == event(String(Int64.max)), "The lower endpoint should wrap exactly.")
-                host.setAttr(node, "max", String(Int64.min))
-                host.setAttr(node, "min", "4")
+                host.setAttr(node, "range", "4 \(Int64.min)")
                 try check(stepper.number.bounds == 4...4 && stepper.minValue == 0 && stepper.maxValue == 0,
                           "A reversed range should pin both directions.")
             }
@@ -298,13 +416,12 @@ enum ChoiceControlsTests {
                 host.setAttr(node, "label", "Level")
                 host.setAttr(node, "warning", "none")
                 host.setAttr(node, "critical", "none")
-                host.setAttr(node, "min", "-5")
-                host.setAttr(node, "max", "5")
+                host.setAttr(node, "range", "-5 5")
                 host.setAttr(node, "value", "5")
                 try check(level.warningValue == 6 && level.criticalValue == 6 && level.doubleValue == 5,
                           "An absent threshold should not tint a value at the maximum.")
                 host.setAttr(node, "warning", "5")
-                host.setAttr(node, "max", "9")
+                host.setAttr(node, "range", "-5 9")
                 try check(level.warningValue == 5 && level.criticalValue == 10 && level.doubleValue == 5,
                           "A range update should keep the value and reapply both thresholds.")
                 try check(!level.acceptsFirstResponder && !level.accessibilityPerformDecrement() && events.isEmpty,
@@ -326,8 +443,7 @@ enum ChoiceControlsTests {
                 let disabled = SpecSteps.Line(k: 1, verb: "increment", fields: ["1", "level", "Level"])
                 guard case .failed = host.perform(disabled) else { throw ItfProblem("A disabled level accepted a spec step.") }
 
-                host.setAttr(node, "min", String(Int64.min))
-                host.setAttr(node, "max", String(Int64.max))
+                host.setAttr(node, "range", "\(Int64.min) \(Int64.max)")
                 host.setAttr(node, "value", String(Int64.max - 1))
                 host.setAttr(node, "warning", String(Int64.max))
                 try check(level.warningValue > level.doubleValue && level.criticalValue > level.maxValue,
@@ -360,8 +476,7 @@ enum ChoiceControlsTests {
                 for (index, (style, lower)) in [("continuous", Int64.max - 1), ("relevancy", Int64.min)].enumerated() {
                     let upper = lower + 1
                     host.setAttr(node, "style", style)
-                    host.setAttr(node, "min", String(lower))
-                    host.setAttr(node, "max", String(upper))
+                    host.setAttr(node, "range", "\(lower) \(upper)")
                     host.setAttr(node, "warning", String(upper))
                     host.setAttr(node, "value", String(lower))
                     try check(level.minValue == 0 && level.maxValue == 1 && level.doubleValue == 0 && level.warningValue == 1,
@@ -401,7 +516,15 @@ enum ChoiceControlsTests {
         },
     ]
 
-    private static func withControl(_ name: String, listens: String, kind: UInt8 = 0, _ body: (Host, Node) throws -> Void) throws {
+    /// Choices whose keys are their numbers.
+    static func indexed(_ labels: String...) -> String { choices(labels.enumerated().map { (String($0), $1) }) }
+
+    static func choices(_ pairs: [(key: String, label: String)]) -> String {
+        pairs.map { "\($0.key)\n\($0.label)" }.joined(separator: "\n")
+    }
+
+    private static func withControl(_ name: String, listens: String, kind: UInt8 = 0, answer: (@MainActor (Host, Node) -> Void)? = nil,
+                                    _ body: (Host, Node) throws -> Void) throws {
         var batch: [UInt8] = [0, 8]
         for id: UInt32 in [1, 0, 0] { Wire.putU32(&batch, id) }
         batch.append(0)
@@ -418,6 +541,7 @@ enum ChoiceControlsTests {
         stub.eventCall = { node, handler, payload in
             MainActor.assumeIsolated {
                 ChoiceControlsTests.events.append(QueuedEvent(node: node, handler: handler, payload: payload.bytes))
+                ChoiceControlsTests.answers?()
             }
             payload.releaseBytes()
         }
@@ -428,8 +552,9 @@ enum ChoiceControlsTests {
         }
         roc_test_engine_set_results(stub)
         let host = HostSplitTests.makeHost()
-        defer { host.stop() }
+        defer { host.stop(); answers = nil }
         host.start()
+        if let answer { answers = { answer(host, host.node(1)) } }
         try body(host, host.node(1))
     }
 

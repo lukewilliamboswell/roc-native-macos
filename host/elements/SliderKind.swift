@@ -11,7 +11,18 @@ final class InputSlider: NSSlider {
     override var firstBaselineOffsetFromTop: CGFloat { intrinsicContentSize.height - lastBaselineOffsetFromBottom }
 
     private var press: NSEvent?
-    var isTracking: Bool { press != nil }
+    /// What the value belongs to. A drag that began with another one counts for
+    /// nothing from here on.
+    var valueOf = "" {
+        didSet { if valueOf != oldValue { dragEnded = press != nil } }
+    }
+    private(set) var dragEnded = false
+    /// The app's text for the value. It can change less often than the value, and
+    /// VoiceOver then hears of it only when it does.
+    var spoken = "" {
+        didSet { if spoken != oldValue, window != nil { NSAccessibility.post(element: self, notification: .valueChanged) } }
+    }
+    var isTracking: Bool { press != nil && !dragEnded }
 
     /// AppKit's own step is a part of the range that can be less than one, and a
     /// whole number then stays where it is. So the arrows take the host's step.
@@ -38,6 +49,7 @@ final class InputSlider: NSSlider {
     // The slider is the element that VoiceOver finds, and not its cell, whose
     // steps would be AppKit's.
     override func accessibilityValue() -> Any? { NSNumber(value: doubleValue) }
+    override func accessibilityValueDescription() -> String? { spoken.isEmpty ? nil : spoken }
     override func accessibilityMinValue() -> Any? { NSNumber(value: minValue) }
     override func accessibilityMaxValue() -> Any? { NSNumber(value: maxValue) }
     override func setAccessibilityValue(_ value: Any?) {
@@ -53,11 +65,11 @@ final class InputSlider: NSSlider {
         (target as? SliderKind)?.show(self)
     }
 
-    func trackingPress(_ event: NSEvent, perform: () -> Void) {
-        let previous = press
-        press = event
-        defer { press = previous }
-        perform()
+    func trackingPress(_ event: NSEvent, perform: () throws -> Void) rethrows {
+        let previous = (press, dragEnded)
+        (press, dragEnded) = (event, false)
+        defer { (press, dragEnded) = previous }
+        try perform()
     }
 
     override func sendAction(_ action: Selector?, to target: Any?) -> Bool {
@@ -80,29 +92,36 @@ final class SliderKind: ElementHandler, ElementKind {
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
-        case "label": return true
+        case "label", "spoken", "value-of": return true
         default: return false
         }
     }
 
     func set(_ n: Node, _ name: String, _ value: String?) -> Bool {
         guard let host else { return false }
-        guard let slider = n.view as? NSSlider else { return false }
+        guard let slider = n.view as? InputSlider else { return false }
         switch name {
-        case "min", "max":
-            let bounds = Host.sliderBounds(n)
+        case "range":
+            let bounds = Host.range(n)
             let min = Double(bounds.lowerBound)
             let max = Double(bounds.upperBound)
+            let dragged = slider.doubleValue
             // Keep the native range valid even between the two writes.
             if min > slider.maxValue { slider.maxValue = max }
             slider.minValue = min
             if slider.maxValue != max { slider.maxValue = max }
-            host.applyAttr(n, "value", n.attrs["value"])
+            if slider.isTracking { slider.doubleValue = Swift.min(Swift.max(dragged, min), max) }
+            else { host.applyAttr(n, "value", n.attrs["value"]) }
+        case "spoken": slider.spoken = value ?? ""
+        case "value-of":
+            slider.valueOf = value ?? ""
+            if slider.dragEnded { host.applyAttr(n, "value", n.attrs["value"]) }
         case "value":
-            let v = Double(Host.sliderValue(host.shown(n, "value"), in: Host.sliderBounds(n)))
+            if slider.isTracking { break }
+            let v = Double(Host.sliderValue(host.shown(n, "value"), in: Host.range(n)))
             if slider.doubleValue != v {
                 slider.doubleValue = v
-                if slider.window != nil { NSAccessibility.post(element: slider, notification: .valueChanged) }
+                if slider.spoken.isEmpty, slider.window != nil { NSAccessibility.post(element: slider, notification: .valueChanged) }
             }
         case "size":
             host.applyControlSize(slider, value, font: false)
@@ -121,10 +140,15 @@ final class SliderKind: ElementHandler, ElementKind {
         control.action = nil
     }
 
-    @objc func slid(_ sender: NSSlider) {
-        guard let host else { return }
-        guard let n = host.byView[ObjectIdentifier(sender)], let value = Host.sliderNativeValue(sender, n) else { return }
-        host.dispatch("input", at: n, edit: host.turnQueue.edit(n, "value") { _ in String(value) })
+    /// The value is meant for what the slider was about when the person set it.
+    @objc func slid(_ sender: InputSlider) {
+        guard let host, let n = host.byView[ObjectIdentifier(sender)] else { return }
+        if !sender.dragEnded, let value = Host.sliderNativeValue(sender, n) {
+            let valueOf = sender.valueOf
+            host.dispatch("input", at: n, edit: host.turnQueue.edit(n, "value") { [unowned n] _ in
+                (n.attrs["value-of"] ?? "") == valueOf ? String(value) : nil
+            })
+        }
         show(sender)
     }
 
@@ -133,7 +157,10 @@ final class SliderKind: ElementHandler, ElementKind {
     func step(_ slider: NSSlider, up: Bool) -> Bool {
         guard let host, let n = host.byView[ObjectIdentifier(slider)] else { return false }
         guard host.waits(n) || Host.sliderStep(n, from: n.attrs["value"], up: up) != nil else { return false }
-        host.edit(n, "value", event: "input") { [unowned n] in Host.sliderStep(n, from: $0, up: up) }
+        let valueOf = n.attrs["value-of"]
+        host.edit(n, "value", event: "input") { [unowned n] in
+            n.attrs["value-of"] == valueOf ? Host.sliderStep(n, from: $0, up: up) : nil
+        }
         return true
     }
 
@@ -146,12 +173,6 @@ final class SliderKind: ElementHandler, ElementKind {
 }
 
 extension Host {
-    static func sliderBounds(_ n: Node) -> ClosedRange<Int64> {
-        let min = n.attrs["min"].flatMap { Int64($0) } ?? 0
-        let max = n.attrs["max"].flatMap { Int64($0) } ?? 100
-        return min...Swift.max(min, max)
-    }
-
     static func sliderValue(_ word: String?, in bounds: ClosedRange<Int64>) -> Int64 {
         let value = word.flatMap { Int64($0) } ?? 0
         return min(max(value, bounds.lowerBound), bounds.upperBound)
@@ -160,7 +181,7 @@ extension Host {
     /// The value after a step of a twentieth of the range, as AppKit has it, but of
     /// one or more. Nil if the slider stays where it is.
     static func sliderStep(_ n: Node, from word: String?, up: Bool) -> String? {
-        let bounds = sliderBounds(n)
+        let bounds = range(n)
         let number = WholeControlValue(min: bounds.lowerBound, max: bounds.upperBound, value: sliderValue(word, in: bounds))
         let next = number.moved(up: up, step: Int64(number.span / 20 + (number.span % 20 >= 10 ? 1 : 0)))
         return next == number.value ? nil : String(next)
@@ -169,7 +190,7 @@ extension Host {
     /// Recover the exact engine value when it still agrees with the thumb.
     /// A native drag can move the thumb ahead of the last engine value.
     static func sliderDisplayedEngineValue(_ slider: NSSlider, _ n: Node) -> Int64? {
-        let controlled = sliderValue(n.attrs["value"], in: sliderBounds(n))
+        let controlled = sliderValue(n.attrs["value"], in: range(n))
         return Double(controlled) == slider.doubleValue ? controlled : nil
     }
 
@@ -180,7 +201,7 @@ extension Host {
     fileprivate static func sliderNativeValue(_ slider: NSSlider, _ n: Node) -> Int64? {
         let value = slider.doubleValue
         guard value.isFinite else { return nil }
-        let bounds = sliderBounds(n)
+        let bounds = range(n)
         let lower = slider.minValue
         let upper = slider.maxValue
         if lower == upper { return sliderValue(n.attrs["value"], in: bounds) }

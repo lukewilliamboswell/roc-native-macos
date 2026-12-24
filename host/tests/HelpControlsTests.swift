@@ -223,7 +223,7 @@ enum HelpControlsTests {
                 host.drive(SpecSteps("roc-spec 1\n"))
                 host.timed {
                     batch(element("ui-file-button", 1), text("Open", 2, in: 1),
-                          element("ui-dropdown", 3), attr("choices", "One\nTwo", at: 3))
+                          element("ui-dropdown", 3), attr("choices", ChoiceControlsTests.indexed("One", "Two"), at: 3))
                 }
                 let service = try require(host.fileService, "Missing file service.")
                 let panels = NotedFilePanels(ScriptedFilePanels())

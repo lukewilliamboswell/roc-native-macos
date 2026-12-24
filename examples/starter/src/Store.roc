@@ -471,14 +471,6 @@ Store := [Music].{
 		Store.seeked(p, target)
 	}
 
-	## The seek slider's per-mille of the song.
-	sought : Media.Player, I64 -> List(Engine.Write(_))
-	sought = |p, value| {
-		permille = value.max(0).min(1000).to_u64_wrap()
-		ms = (p.duration_ms // 1000) * permille + (p.duration_ms % 1000) * permille // 1000
-		Store.seeked(p, ms)
-	}
-
 	volume_set : I64 -> List(Engine.Write(_))
 	volume_set = |value| {
 		v = value.max(0).min(100)

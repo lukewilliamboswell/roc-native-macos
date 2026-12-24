@@ -6,7 +6,9 @@ final class RadioGroupKind: ElementHandler, ElementKind {
     static let names = ["ui-radio-group"]
 
     func make(_ n: Node) -> NSView? {
-        return RadioGroup(frame: .zero)
+        let group = RadioGroup(frame: .zero)
+        group.kind = self
+        return group
     }
 
     func isPaintOnly(_ attr: String) -> Bool {
@@ -21,11 +23,11 @@ final class RadioGroupKind: ElementHandler, ElementKind {
         guard let group = n.view as? RadioGroup else { return false }
         switch name {
         case "choices":
-            host.controlWindow(of: n).focusWillChange(in: group)
-            group.setChoices(Host.choices(value), target: self, action: #selector(radioChanged(_:)))
+            host.controlWindow(of: n).loopDirty = true
+            host.applyChoices(n, group)
             host.applyAttr(n, "size", n.attrs["size"])
             host.applyAttr(n, "enabled", n.attrs["enabled"])
-            group.select(host.shown(n, "value"))
+            group.keepFocus()
         case "direction":
             switch value ?? "vertical" {
             case "vertical":
@@ -48,7 +50,7 @@ final class RadioGroupKind: ElementHandler, ElementKind {
             group.setAccessibilityEnabled(enabled)
             for button in group.buttons { button.isEnabled = enabled }
         case "value":
-            group.select(value)
+            host.applyChoice(group, value)
             host.controlWindow(of: n).loopDirty = true
         case "label": group.setAccessibilityLabel(Host.controlLabel(value))
         default: return false
@@ -64,10 +66,15 @@ final class RadioGroupKind: ElementHandler, ElementKind {
         }
     }
 
+    func willRemove(_ button: RadioButton, from group: RadioGroup) {
+        guard let host, let n = host.byView[ObjectIdentifier(group)] else { return }
+        host.controlWindow(of: n).focusWillChange(in: button)
+    }
+
     @objc func radioChanged(_ sender: RadioButton) {
         guard let host else { return }
         guard sender.isEnabled, let group = sender.group, let n = host.byView[ObjectIdentifier(group)],
               let index = group.buttons.firstIndex(where: { $0 === sender }) else { return }
-        host.choose(n, index)
+        host.choose(n, group.offered[index])
     }
 }

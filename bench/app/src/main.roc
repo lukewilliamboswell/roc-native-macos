@@ -191,6 +191,7 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	MixedText => long_text(48, |round| Bench.mixed_prose(size + round * 40))
 	WrappedText => wrapped_text(size)
 	Combo => combo()
+	Choices => choices()
 	Handles => handles(size)
 	Clocks => clocks(size)
 	Database(grows) => database(grows, size)
@@ -745,6 +746,16 @@ combo = || Ui.combo_box(
 	},
 )
 
+choices : () -> Elem(Engine.StoreRoot(_))
+choices = || Ui.dropdown(
+	cells.page.text.signal(),
+	{
+		label: "Options",
+		choices: cells.items.rows.signal().map(|table| table.to_list().map(|{ key, row }| { key: key.to_str(), label: Bench.label(key, row) })),
+		on_change: Engine.handle(|key| [cells.page.text.set(key)]),
+	},
+)
+
 form_fields : () -> Elem(Engine.StoreRoot(_))
 form_fields = || Ui.form(
 	{ on_submit: Engine.does([]) },
@@ -793,7 +804,7 @@ view_group = |id| {
 			Ui.button(Engine.const("Press ${name}"), { on_press: Engine.does([]) }),
 			Ui.checkbox(Engine.const("Keep ${name}"), { checked: round.map(|n| n % 2 == 1), on_change: Engine.does([]) }),
 			Ui.text_field("", { label: Engine.const("Field ${name}"), on_input: Engine.does([]) }),
-			Ui.slider(round.map(|n| (n % 10).to_i64_wrap()), { label: Engine.const("Slider ${name}"), range: { min: 0, max: 9 }, on_input: Engine.does([]), width: Fixed(100) }),
+			Ui.slider(round.map(|n| (n % 10).to_i64_wrap()), { label: Engine.const("Slider ${name}"), range: Engine.const({ min: 0, max: 9 }), on_input: Engine.does([]), width: Fixed(100) }),
 			Ui.image("star.fill", {}),
 			Ui.box({ width: Fixed(12), height: Fixed(12) }, Ui.empty()),
 		],

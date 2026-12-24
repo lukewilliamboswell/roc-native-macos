@@ -307,7 +307,7 @@ edit_commands_page = || {
 			),
 			Ui.text(trees.map(|now| "Trees: ${Str.join_with(now.names, ", ")}"), {}),
 			Ui.text_field(cells.title.signal(), { label: "Document title", on_input: Engine.handle(|title| [cells.title.set(title)]), bezel: Rounded }),
-			Ui.slider(Engine.const(5), { label: "Height", range: { min: 0, max: 9 }, on_input: Engine.handle(|_| []) }),
+			Ui.slider(Engine.const(5), { label: "Height", range: Engine.const({ min: 0, max: 9 }), on_input: Engine.handle(|_| []) }),
 			Ui.button("Use the Delete key", { on_press: Engine.handle(|_| [cells.trees.update(|now| { ..now, key: Bool.True })]) }),
 			Engine.when(trees.map(|now| now.key), || Ui.shortcut([Ui.plain_key("Backspace")], { on_key: Engine.handle(|_| [cells.last.set("Shortcut")]) }), Ui.empty),
 			Ui.text(cells.last.signal(), {}),

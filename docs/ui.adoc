@@ -158,8 +158,10 @@ A `Ui.Choice` has a `key : Str` and a `label : Str`. The control shows
 the label and gives the handler the key. Use
 https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.choices[`Ui.choices`]
 to turn a `List(Str)` into a `List(Choice)` when the titles also serve as keys.
-Labels may repeat. A repeated key selects the first match. Use a distinct
-key for every option that needs to stay selected independently.
+Labels may repeat, and keys must differ, because a pick sends one. Of two
+choices with the same key the control shows the first as selected, and the app
+names the control and the key on stderr. The list can change, see
+xref:ui.adoc#choices-that-change[Choices and ranges that change].
 
 The required `label` signal gives `text_field`, `text_area`, `slider`,
 `dropdown`, `segmented`, `radio_group`, `tabs`, `progress_bar`, `progress_spinner`, `list` and
@@ -238,7 +240,10 @@ names, values and selected states to VoiceOver.
 * `segmented` and `tabs` expose a named radio group with a named radio button
   for each label. The selected button has value `1` and the others have
   value `0`. Left and Right move focus. Space selects the focused segment.
-* `slider` exposes its name, current value and range. Right and Up increase the
+* `slider` exposes its name, current value and range. VoiceOver says `spoken`
+  instead of the number if you give one, such as “1 minute 23 seconds”. Make
+  it describe the app's value. It stays that text during a drag and when the value
+  is outside the range, so the thumb can be elsewhere for a moment. Right and Up increase the
   value, and Left and Down decrease it, by a twentieth of the range and at least
   by 1. VoiceOver takes the same steps. With no matching app shortcut,
   Page Up and Page Down move to the top
@@ -326,6 +331,37 @@ and position. VoiceOver reads the text as supplemental help. Keep essential
 information in the interface and use the tooltip to explain the action or
 offer extra context. An empty string clears the help.
 
+[#choices-that-change]
+=== Choices and ranges that change
+
+The choices, a `range`, a `step`, the thresholds of a level and a `placeholder`
+are signals, so a control can follow what the app has loaded, and it keeps the
+keyboard focus. Put `Engine.const(…)` around a value that never changes. Only the
+user sends something:
+
+* A selected key whose choice has left shows no selection. The app keeps the
+  key, and the choice is selected again when it comes back.
+* An open menu stays as the user sees it until it closes, and a segmented
+  control or a radio group while the mouse is down. A pick from it, by
+  mouse or keyboard, sends the key of the item that was shown, also if that
+  choice has left. So a handler can get a key that the list no longer has.
+  Store it, and the control shows no selection, or ignore it.
+* A value outside the range shows the nearest end. The app's value stays.
+* A drag, an arrow key or a step goes on in the new range. To end a drag
+  that was meant for something else, say with `value_of` what the value belongs
+  to, such as the id of the song. When that changes, also from an empty text,
+  the rest of the drag counts for nothing, and so does a key that still waits.
+  When a range gets shorter, a handler can still get a value of the range before,
+  if the user chose it first. Music does this:
+
+[source,roc]
+----
+include::../examples/starter/src/Player.roc[tag=position-slider]
+----
+
+The tabs of `tabs` stay as they are. For choices that change, put a `segmented`
+above your own content.
+
 [#empty-branches]
 === Empty branches
 
@@ -390,10 +426,10 @@ the table gives a different default. Sizes are in points.
 | `LinkProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), size : ControlSize ?? Regular, width : Length ?? Auto, squeeze : Squeeze ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
 | `SubmitProps(ctx)` | as `ButtonProps` without `on_press` and `role` (it is always the default button)
 | Label placement | `label_placement : LabelPlacement ?? Hidden` on text, caret, secure and search fields, combo boxes, text areas, sliders, steppers, level indicators, switches, colour wells, date and time pickers, dropdowns, segmented controls, radio groups, progress bars and spinners
-| `TextFieldProps(ctx)` | `label : Signal(ctx, Str)` (required), `on_input : Handler(ctx)` (required), `placeholder : Str ?? "", enabled, bezel : [Square, Rounded] ?? Square, size : ControlSize ?? Regular, width : Length ?? AtLeast(220), height, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
+| `TextFieldProps(ctx)` | `label : Signal(ctx, Str)` (required), `on_input : Handler(ctx)` (required), `placeholder : Signal(ctx, Str) ?? "", enabled, bezel : [Square, Rounded] ?? Square, size : ControlSize ?? Regular, width : Length ?? AtLeast(220), height, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
 | `CaretFieldProps(ctx)` | `label : Signal(ctx, Str)`, `on_edit : HandlerOf(ctx, TextState)` and `on_select : HandlerOf(ctx, TextRange)` are required. The optional props are the same as on `TextFieldProps(ctx)`.
-| `SecureFieldProps(ctx), SearchFieldProps(ctx)` | `label : Signal(ctx, Str)` and `on_input : Handler(ctx)` (required), `placeholder : Str ?? "", enabled, size : ControlSize ?? Regular, width : Length ?? AtLeast(220), squeeze : Squeeze ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
-| `TokenFieldProps(ctx)` | Required `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, List(Str))`. Defaults to `completions: NoCompletions`, `placeholder: ""`, `enabled: Engine.const(Bool.True)`, `size: Regular`, `width: FillAtLeast(220)`, `squeeze: Standard`, `focus_name: Unnamed` and `label_placement: Hidden`.
+| `SecureFieldProps(ctx), SearchFieldProps(ctx)` | `label : Signal(ctx, Str)` and `on_input : Handler(ctx)` (required), `placeholder : Signal(ctx, Str) ?? "", enabled, size : ControlSize ?? Regular, width : Length ?? AtLeast(220), squeeze : Squeeze ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
+| `TokenFieldProps(ctx)` | Required `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, List(Str))`. Defaults to `completions: NoCompletions`, `placeholder : Signal(ctx, Str) ?? ""`, `enabled: Engine.const(Bool.True)`, `size: Regular`, `width: FillAtLeast(220)`, `squeeze: Standard`, `focus_name: Unnamed` and `label_placement: Hidden`.
 | `TokenCompletions(ctx)` | For `completions: Completing({ matches, on_typing })`, provide `matches : Signal(ctx, List(Str))` in best-first order and `on_typing : Handler(ctx)` to receive the draft text.
 | `ComboBoxProps(ctx)` | The same props and a required `suggestions : Signal(ctx, List(Str))`
 | `TextAreaProps(ctx)` | `label : Signal(ctx, Str)` (required), `on_input : Handler(ctx)` (required), `design : Design ?? Proportional, width : Length ?? FillAtLeast(220), height : Length ?? AtLeast(96), focus_name : FocusName(ctx) ?? Unnamed`
@@ -402,15 +438,15 @@ the table gives a different default. Sizes are in points.
 | `CheckState` | `[Unchecked, Checked, Mixed]`. `check_state` returns `Unchecked` for an empty or entirely false list, `Checked` for a nonempty list of true values, and `Mixed` when both values occur.
 | `AggregateCheckboxProps(ctx)` | Required `state : Signal(ctx, CheckState)` and `on_change : HandlerOf(ctx, Bool)`. Defaults to `enabled: true, size: Regular`.
 | `DisclosureProps(ctx)` | `title : Signal(ctx, Str), expanded : Signal(ctx, Bool)` and `on_toggle : HandlerOf(ctx, Bool)` (required), `enabled, spacing : U32 ?? 8, size, width, focus_name : FocusName(ctx) ?? Unnamed`
-| `SliderProps(ctx)` | `label : Signal(ctx, Str)` (required), `range : { min : I64, max : I64 }` and `on_input : HandlerOf(ctx, I64)` (required), `enabled, size, width : Length ?? AtLeast(220), squeeze, focus_name : FocusName(ctx) ?? Unnamed`
-| `StepperProps(ctx)` | Required `label : Signal(ctx, Str), range : { min : I64, max : I64 }, on_change : HandlerOf(ctx, I64)`. Defaults to `step: 1, ends: Stops, enabled: true, size: Regular`.
-| `LevelIndicatorProps(ctx)` | Required `label : Signal(ctx, Str), range : { min : I64, max : I64 }`. Defaults to `style: ContinuousCapacity, warning: NoThreshold, critical: NoThreshold, on_change: Ignored, enabled: true, size: Regular, width: Auto`.
+| `SliderProps(ctx)` | `label : Signal(ctx, Str)` (required), `range : Signal(ctx, { min : I64, max : I64 })` and `on_input : HandlerOf(ctx, I64)` (required), `value_of, spoken : Signal(ctx, Str) ?? "", enabled, size, width : Length ?? AtLeast(220), squeeze, focus_name : FocusName(ctx) ?? Unnamed`
+| `StepperProps(ctx)` | Required `label : Signal(ctx, Str), range : Signal(ctx, { min : I64, max : I64 }), on_change : HandlerOf(ctx, I64)`. Defaults to `step : Signal(ctx, I64) ?? Engine.const(1), ends: Stops, enabled: true, size: Regular`.
+| `LevelIndicatorProps(ctx)` | Required `label : Signal(ctx, Str), range : Signal(ctx, { min : I64, max : I64 })`. Defaults to `style: ContinuousCapacity, warning, critical : Signal(ctx, LevelThreshold) ?? Engine.const(NoThreshold), on_change: Ignored, enabled: true, size: Regular, width: Auto`.
 | `DatePickerProps(ctx)` | `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, GregorianDate)` (required), `min, max : Signal(ctx, DateLimit) ?? Engine.const(NoLimit), style : DatePickerStyle ?? FieldAndStepper, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), size : ControlSize ?? Regular`
 | `TimePickerProps(ctx)` | `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, ClockTime)` (required), `precision : [Minutes, Seconds] ?? Minutes, style : [FieldAndStepper, Field, Clock] ?? FieldAndStepper, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), size : ControlSize ?? Regular`
 | `ColorWellProps(ctx)` | `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, U32)` (required), `style : ColorWellStyle ?? Standard, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), size : ControlSize ?? Regular`
 | `Choice` | `{ key : Str, label : Str }`
-| `ChoiceProps(ctx)` | `label : Signal(ctx, Str)` (required), `choices : List(Choice)` and `on_change : Handler(ctx)` (required), `enabled, size, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
-| `RadioGroupProps(ctx)` | Required `label : Signal(ctx, Str), choices : List(Choice), on_change : Handler(ctx)`. Defaults to `direction: Vertical, enabled: true, size: Regular`.
+| `ChoiceProps(ctx)` | `label : Signal(ctx, Str)` (required), `choices : Signal(ctx, List(Choice))` and `on_change : Handler(ctx)` (required), `enabled, size, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
+| `RadioGroupProps(ctx)` | Required `label : Signal(ctx, Str), choices : Signal(ctx, List(Choice)), on_change : Handler(ctx)`. Defaults to `direction: Vertical, enabled: true, size: Regular`.
 | `TabsProps(ctx)` | `label : Signal(ctx, Str)` (required), `choices : List(Choice), on_change : Handler(ctx)` and `page : Str -> Elem(ctx)` (required), `spacing : U32 ?? 16, size, focus_name : FocusName(ctx) ?? Unnamed`
 | `ImageProps` | `description : Description ?? Decorative, color : Color ?? Label, style : TextStyle ?? Body` (the symbol is sized as that text), `scale : SymbolScale ?? Medium`, frame
 | `AssetImageProps` | `description : Description` (required), `scaling : ImageScaling ?? Fit`, frame (its natural size is the image's; bind one side and the other keeps the aspect ratio). The picture is decoded in the background, and its place stays empty until then
@@ -420,7 +456,7 @@ the table gives a different default. Sizes are in points.
 | `ToolbarProps` | `style : ToolbarStyle ?? Automatic`, `display : ToolbarDisplay ?? Standard`
 | `ToolbarButtonProps` | `key : Str` (required)
 | `ToolbarMenuProps(ctx)` | `key : Str` and `items : List(Elem(ctx))` (required), `icon : Icon ?? NoIcon`, `enabled : Signal(ctx, Bool)` (defaults to true)
-| `ToolbarSearchProps(ctx)` | `label : Signal(ctx, Str)` and `on_input : Handler(ctx)` (required), `placeholder : Str ?? "Search"`
+| `ToolbarSearchProps(ctx)` | `label : Signal(ctx, Str)` and `on_input : Handler(ctx)` (required), `placeholder : Signal(ctx, Str) ?? "Search"`
 | `MenuBarProps(ctx)` | `application`, `file`, `edit`, `view`, `window`, `help` each default to an empty `List(Elem(ctx))`
 | `Command(ctx)` | `title : Signal(ctx, Str), on_run : Handler(ctx)`, `key : KeyEquivalent ?? NoKey, icon : Icon ?? NoIcon, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True)`
 | `MenuToggleProps(ctx)` | `checked : Signal(ctx, Bool), on_toggle : HandlerOf(ctx, Bool)`, `key : KeyEquivalent ?? NoKey, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True)`

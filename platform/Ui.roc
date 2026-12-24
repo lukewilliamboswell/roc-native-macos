@@ -1609,7 +1609,7 @@ Ui := [].{
 		label_placement : LabelPlacement ?? Hidden,
 		focus_name : FocusName(ctx) ?? Unnamed,
 		on_input : Handler(ctx),
-		placeholder : Str ?? "",
+		placeholder : Signal(ctx, Str) ?? "",
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		bezel : [Square, Rounded] ?? Square,
 		size : ControlSize ?? Regular,
@@ -1628,7 +1628,7 @@ Ui := [].{
 			labeled,
 			control_attrs(labeled, 1)
 				.append(edited_text(value, props.on_input))
-				|> add_set("placeholder", props.placeholder, usual.placeholder)
+				|> add_set_s("placeholder", props.placeholder, usual.placeholder)
 				|> add_set(
 					"bezel",
 					match props.bezel {
@@ -1657,7 +1657,7 @@ Ui := [].{
 		focus_name : FocusName(ctx) ?? Unnamed,
 		on_change : HandlerOf(ctx, List(Str)),
 		completions : [NoCompletions, Completing(TokenCompletions(ctx))] ?? NoCompletions,
-		placeholder : Str ?? "",
+		placeholder : Signal(ctx, Str) ?? "",
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		size : ControlSize ?? Regular,
 		width : Length ?? FillAtLeast(220),
@@ -1674,7 +1674,7 @@ Ui := [].{
 			.append(Engine.attr_s("tokens", tokens.map(UiWords.token_lines)))
 			.append(Engine.on("change", props.on_change.from_payload_by(Engine.const({}), |_, word|
 				UiWords.parse_token_lines(word))))
-			|> add_set("placeholder", props.placeholder, usual.placeholder)
+			|> add_set_s("placeholder", props.placeholder, usual.placeholder)
 			|> add_control(props.enabled, props.size)
 		wrap_labeled(
 			labeled,
@@ -1706,7 +1706,7 @@ Ui := [].{
 		on_edit : HandlerOf(ctx, TextState),
 		on_select : HandlerOf(ctx, TextRange),
 		focus_name : FocusName(ctx) ?? Unnamed,
-		placeholder : Str ?? "",
+		placeholder : Signal(ctx, Str) ?? "",
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		bezel : [Square, Rounded] ?? Square,
 		size : ControlSize ?? Regular,
@@ -1736,7 +1736,7 @@ Ui := [].{
 				.append(Engine.attr_s("selection", state.map(|current| UiWords.text_range_word(current.selection))))
 				.append(Engine.on("select", props.on_select.from_payload_by(Engine.const({}), |_, word|
 					UiWords.parse_text_range(word) ?? crash "Ui.caret_field received a malformed selection from the host.")))
-				|> add_set("placeholder", props.placeholder, usual.placeholder)
+				|> add_set_s("placeholder", props.placeholder, usual.placeholder)
 				|> add_set(
 					"bezel",
 					match props.bezel {
@@ -1755,7 +1755,7 @@ Ui := [].{
 		label : Signal(ctx, Str),
 		label_placement : LabelPlacement ?? Hidden,
 		on_input : Handler(ctx),
-		placeholder : Str ?? "",
+		placeholder : Signal(ctx, Str) ?? "",
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		size : ControlSize ?? Regular,
 		width : Length ?? AtLeast(220),
@@ -1778,7 +1778,7 @@ Ui := [].{
 		label : Signal(ctx, Str),
 		label_placement : LabelPlacement ?? Hidden,
 		on_input : Handler(ctx),
-		placeholder : Str ?? "",
+		placeholder : Signal(ctx, Str) ?? "",
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		size : ControlSize ?? Regular,
 		width : Length ?? AtLeast(220),
@@ -1802,7 +1802,7 @@ Ui := [].{
 		label_placement : LabelPlacement ?? Hidden,
 		suggestions : Signal(ctx, List(Str)),
 		on_input : Handler(ctx),
-		placeholder : Str ?? "",
+		placeholder : Signal(ctx, Str) ?? "",
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		size : ControlSize ?? Regular,
 		width : Length ?? AtLeast(220),
@@ -1964,12 +1964,19 @@ Ui := [].{
 		)
 	}
 
-	## The input handler receives the new whole value while the user drags.
+	## The input handler receives the new whole value while the user drags. A drag
+	## goes on when `range` changes, and stays within the new one. `value_of` says
+	## what the value belongs to, such as the id of a song. Every change of it,
+	## also one from an empty text, ends a drag that began before. `spoken` is
+	## what VoiceOver says for the value, such as "1 minute 23 seconds". Without
+	## it, VoiceOver says the number.
 	SliderProps(ctx) := {
 		label : Signal(ctx, Str),
 		label_placement : LabelPlacement ?? Hidden,
 		focus_name : FocusName(ctx) ?? Unnamed,
-		range : { min : I64, max : I64 },
+		range : Signal(ctx, { min : I64, max : I64 }),
+		value_of : Signal(ctx, Str) ?? "",
+		spoken : Signal(ctx, Str) ?? "",
 		on_input : HandlerOf(ctx, I64),
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		size : ControlSize ?? Regular,
@@ -1977,21 +1984,22 @@ Ui := [].{
 		squeeze : Squeeze ?? Standard,
 	}
 
-	## Show `value` within the given range. A maximum below the minimum
-	## becomes the minimum, leaving a slider with a single possible value.
+	## Show `value` within the range. A value outside it shows the nearest end and
+	## sends nothing. A maximum below the minimum becomes the minimum, leaving a
+	## slider with a single possible value.
 	## VoiceOver names the control from `props.label`.
 	slider : Signal(ctx, I64), SliderProps(ctx) -> Elem(ctx)
 	slider = |value, props| {
-		upper = if (props.range.max < props.range.min) props.range.min else props.range.max
 		labeled = { tag: "ui-slider", label: props.label, placement: props.label_placement, frame: Framed({ width: props.width, height: Auto, squeeze: props.squeeze }), focus_name: props.focus_name }
 		wrap_labeled(
 			labeled,
 			control_attrs(labeled, 4)
-				.append(Engine.attr("min", props.range.min.to_str()))
-				.append(Engine.attr("max", upper.to_str()))
+				.append(Engine.attr_s("range", props.range.map(UiWords.range_word)))
 				.append(Engine.attr_s("value", value.map(|n| n.to_str())))
 				.append(Engine.on("input", props.on_input.from_payload_by(Engine.const({}), |_, word|
 					UiWords.parse_whole_number(word) ?? crash "Ui.slider: host sent invalid whole number ${Str.inspect(word)}")))
+				|> add_set_s("value-of", props.value_of, usual.value_of)
+				|> add_set_s("spoken", props.spoken, usual.spoken)
 				|> add_control(props.enabled, props.size),
 		)
 	}
@@ -2004,9 +2012,9 @@ Ui := [].{
 	StepperProps(ctx) := {
 		label : Signal(ctx, Str),
 		label_placement : LabelPlacement ?? Hidden,
-		range : { min : I64, max : I64 },
+		range : Signal(ctx, { min : I64, max : I64 }),
 		on_change : HandlerOf(ctx, I64),
-		step : I64 ?? 1,
+		step : Signal(ctx, I64) ?? Engine.const(1),
 		ends : StepperEnds ?? Stops,
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		size : ControlSize ?? Regular,
@@ -2020,12 +2028,11 @@ Ui := [].{
 		wrap_labeled(
 			labeled,
 			control_attrs(labeled, 4)
-				.append(Engine.attr("min", props.range.min.to_str()))
-				.append(Engine.attr("max", UiWords.range_max(props.range).to_str()))
+				.append(Engine.attr_s("range", props.range.map(UiWords.range_word)))
 				.append(Engine.attr_s("value", value.map(|n| n.to_str())))
 				.append(Engine.on("change", props.on_change.from_payload_by(Engine.const({}), |_, word|
 					UiWords.parse_whole_number(word) ?? crash "Ui.stepper: host sent invalid whole number ${Str.inspect(word)}")))
-				|> add_set("step", UiWords.positive_step(props.step).to_str(), usual.step)
+				|> add_set_s("step", props.step.map(|step| UiWords.positive_step(step).to_str()), usual.step)
 				|> add_set("ends", UiWords.stepper_ends_word(props.ends), usual.stepper_ends)
 				|> add_control(props.enabled, props.size),
 		)
@@ -2042,10 +2049,10 @@ Ui := [].{
 	LevelIndicatorProps(ctx) := {
 		label : Signal(ctx, Str),
 		label_placement : LabelPlacement ?? Hidden,
-		range : { min : I64, max : I64 },
+		range : Signal(ctx, { min : I64, max : I64 }),
 		style : LevelStyle ?? ContinuousCapacity,
-		warning : LevelThreshold ?? NoThreshold,
-		critical : LevelThreshold ?? NoThreshold,
+		warning : Signal(ctx, LevelThreshold) ?? Engine.const(NoThreshold),
+		critical : Signal(ctx, LevelThreshold) ?? Engine.const(NoThreshold),
 		on_change : [Ignored, Handled(HandlerOf(ctx, I64))] ?? Ignored,
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		size : ControlSize ?? Regular,
@@ -2057,12 +2064,11 @@ Ui := [].{
 	level_indicator = |value, props| {
 		labeled = { tag: "ui-level", label: props.label, placement: props.label_placement, frame: Framed({ width: props.width, height: Auto, squeeze: Standard }), focus_name: Unnamed }
 		attrs = control_attrs(labeled, 3)
-			.append(Engine.attr("min", props.range.min.to_str()))
-			.append(Engine.attr("max", UiWords.range_max(props.range).to_str()))
+			.append(Engine.attr_s("range", props.range.map(UiWords.range_word)))
 			.append(Engine.attr_s("value", value.map(|n| n.to_str())))
 			|> add_set("style", UiWords.level_style_word(props.style), usual.level_style)
-			|> add_set("warning", UiWords.level_threshold_word(props.warning), usual.limit)
-			|> add_set("critical", UiWords.level_threshold_word(props.critical), usual.limit)
+			|> add_set_s("warning", props.warning.map(UiWords.level_threshold_word), usual.limit)
+			|> add_set_s("critical", props.critical.map(UiWords.level_threshold_word), usual.limit)
 			|> add_control(props.enabled, props.size)
 		wrap_labeled(
 			labeled,
@@ -2190,20 +2196,22 @@ Ui := [].{
 	}
 
 	## A dropdown item, segment, tab or radio button stores `key` and shows `label`. Labels
-	## can repeat. A selected key matches its first occurrence.
+	## can repeat. Keys must differ, because a pick sends one: of two choices with
+	## the same key the first is shown as selected, and the app says so on stderr.
 	Choice : UiWords.Choice
 
 	## Use each title as its own key, as in `Ui.choices(["Low", "High"])`.
 	choices : List(Str) -> List(Choice)
 	choices = |titles| titles.map(|label| { key: label, label })
 
-	## The handler receives the chosen key. A key outside `choices` leaves
-	## a dropdown or segmented control with no selected item.
+	## The handler receives the key of the choice that the user saw, which can
+	## have left `choices` since. A selected key outside `choices` shows no
+	## selection, and shows again when its choice comes back.
 	ChoiceProps(ctx) := {
 		label : Signal(ctx, Str),
 		label_placement : LabelPlacement ?? Hidden,
 		focus_name : FocusName(ctx) ?? Unnamed,
-		choices : List(Choice),
+		choices : Signal(ctx, List(Choice)),
 		on_change : Handler(ctx),
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		size : ControlSize ?? Regular,
@@ -2216,7 +2224,7 @@ Ui := [].{
 	dropdown : Signal(ctx, Str), ChoiceProps(ctx) -> Elem(ctx)
 	dropdown = |selected, props| {
 		labeled = { tag: "ui-dropdown", label: props.label, placement: props.label_placement, frame: Framed({ width: props.width, height: Auto, squeeze: props.squeeze }), focus_name: props.focus_name }
-		wrap_labeled(labeled, choice_attrs("Ui.dropdown", labeled, selected, { choices: props.choices, on_change: props.on_change, enabled: props.enabled, size: props.size }))
+		wrap_labeled(labeled, choice_attrs(labeled, selected, { choices: props.choices, on_change: props.on_change, enabled: props.enabled, size: props.size }))
 	}
 
 	## Show one segment per choice and select the first matching key.
@@ -2224,14 +2232,14 @@ Ui := [].{
 	segmented : Signal(ctx, Str), ChoiceProps(ctx) -> Elem(ctx)
 	segmented = |selected, props| {
 		labeled = { tag: "ui-segmented", label: props.label, placement: props.label_placement, frame: Framed({ width: props.width, height: Auto, squeeze: props.squeeze }), focus_name: props.focus_name }
-		wrap_labeled(labeled, choice_attrs("Ui.segmented", labeled, selected, { choices: props.choices, on_change: props.on_change, enabled: props.enabled, size: props.size }))
+		wrap_labeled(labeled, choice_attrs(labeled, selected, { choices: props.choices, on_change: props.on_change, enabled: props.enabled, size: props.size }))
 	}
 
 	## Radio buttons share the group's enabled state. The handler receives the chosen key.
 	RadioGroupProps(ctx) := {
 		label : Signal(ctx, Str),
 		label_placement : LabelPlacement ?? Hidden,
-		choices : List(Choice),
+		choices : Signal(ctx, List(Choice)),
 		on_change : Handler(ctx),
 		direction : [Vertical, Horizontal] ?? Vertical,
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
@@ -2247,12 +2255,13 @@ Ui := [].{
 			Horizontal => "horizontal"
 		}
 		labeled = { tag: "ui-radio-group", label: props.label, placement: props.label_placement, frame: Framed({ width: Auto, height: Auto, squeeze: Standard }), focus_name: Unnamed }
-		attrs = choice_attrs("Ui.radio_group", labeled, selected, { choices: props.choices, on_change: props.on_change, enabled: props.enabled, size: props.size })
+		attrs = choice_attrs(labeled, selected, { choices: props.choices, on_change: props.on_change, enabled: props.enabled, size: props.size })
 		wrap_labeled(labeled, attrs |> add_set("direction", direction, usual.direction))
 	}
 
-	## A segmented control above `page(key)`. Each possible selected key
-	## must appear in `choices` because `Engine.switch` uses them as cases.
+	## A segmented control above `page(key)`. The tabs stay as they are, and each
+	## possible selected key must be one of them, because `Engine.switch` uses them
+	## as cases. For choices that change, put `segmented` above your own content.
 	TabsProps(ctx) := {
 		label : Signal(ctx, Str),
 		focus_name : FocusName(ctx) ?? Unnamed,
@@ -2269,9 +2278,9 @@ Ui := [].{
 	tabs : Signal(ctx, Str), TabsProps(ctx) -> Elem(ctx)
 	tabs = |selected, props| {
 		labeled = { tag: "ui-segmented", label: props.label, placement: Hidden, frame: Framed({ width: Auto, height: Auto, squeeze: Standard }), focus_name: props.focus_name }
-		look = { choices: props.choices, on_change: props.on_change, enabled: Engine.const(Bool.True), size: props.size }
+		look = { choices: Engine.const(props.choices), on_change: props.on_change, enabled: Engine.const(Bool.True), size: props.size }
 		# The host tells a look at another tab from a changed value by this.
-		bar = wrap_labeled(labeled, choice_attrs("Ui.tabs", labeled, selected, look).append(Engine.attr("tabs", "true")))
+		bar = wrap_labeled(labeled, choice_attrs(labeled, selected, look).append(Engine.attr("tabs", "true")))
 		vstack(
 			{ spacing: props.spacing, align: Fill },
 			[
@@ -2694,7 +2703,7 @@ Ui := [].{
 	ToolbarSearchProps(ctx) := {
 		label : Signal(ctx, Str),
 		on_input : Handler(ctx),
-		placeholder : Str ?? "Search",
+		placeholder : Signal(ctx, Str) ?? "Search",
 	}
 
 	## A search field with the text `value`. `on_input` gets the whole text at each
@@ -2705,7 +2714,7 @@ Ui := [].{
 	toolbar_search = |value, props| Engine.element(
 		"ui-toolbar-search",
 		[Engine.attr_s("label", props.label), edited_text(value, props.on_input)]
-			|> add_set("placeholder", props.placeholder, usual.placeholder),
+			|> add_set_s("placeholder", props.placeholder, usual.placeholder),
 		[],
 	)
 
@@ -3429,6 +3438,8 @@ usual = {
 	icon: "none",
 	title_display: "visible",
 	placeholder: "",
+	value_of: "",
+	spoken: "",
 	field_bezel: "square",
 	placement: "leading",
 	step: "1",
@@ -3618,11 +3629,11 @@ expect {
 			|state| Ui.vstack(
 				{},
 				[
-					Ui.text_field("", { label: "Draft field", on_input: state.update(|_| {}) }),
+					Ui.text_field("", { label: "Draft field", placeholder: "", on_input: state.update(|_| {}) }),
 					Ui.text_area("", { label: "Notes area", on_input: state.update(|_| {}) }),
-					Ui.slider(Engine.const(0), { label: "Level slider", range: { min: 0, max: 1 }, on_input: state.update(|_| {}) }),
-					Ui.dropdown("Light", { label: "Theme menu", choices: Ui.choices(["Light"]), on_change: state.update(|_| {}) }),
-					Ui.segmented("Normal", { label: "Playback mode", choices: Ui.choices(["Normal"]), on_change: state.update(|_| {}) }),
+					Ui.slider(Engine.const(0), { label: "Level slider", value_of: "", spoken: "", range: Engine.const({ min: 0, max: 1 }), on_input: state.update(|_| {}) }),
+					Ui.dropdown("Light", { label: "Theme menu", choices: Engine.const(Ui.choices(["Light"])), on_change: state.update(|_| {}) }),
+					Ui.segmented("Normal", { label: "Playback mode", choices: Engine.const(Ui.choices(["Normal"])), on_change: state.update(|_| {}) }),
 					Ui.tabs("General", { label: "Settings tabs", choices: Ui.choices(["General"]), on_change: state.update(|_| {}), page: |_| Ui.empty() }),
 					Ui.progress_bar(Engine.const(Idle), { label: "Upload progress" }),
 					Ui.progress_spinner(Engine.const(Indeterminate), { label: "Import activity" }),
@@ -3677,16 +3688,16 @@ expect {
 						Ui.button("Button", { on_press: state.update(|_| {}), focus_name: Named("button") }),
 						Ui.link("Link", { on_press: state.update(|_| {}), focus_name: Named("link") }),
 						Ui.submit_button("Submit", { focus_name: Named("submit") }),
-						Ui.text_field("", { label: "Draft", on_input: state.update(|_| {}), focus_name: Named("field") }),
-						Ui.secure_field("", { label: "Password", on_input: state.update(|_| {}), focus_name: Named("secure") }),
-						Ui.search_field("", { label: "Search", on_input: state.update(|_| {}), focus_name: Named("search") }),
-						Ui.combo_box("", { label: "City", suggestions: Engine.const([]), on_input: state.update(|_| {}), focus_name: Named("combo") }),
+						Ui.text_field("", { label: "Draft", placeholder: "", on_input: state.update(|_| {}), focus_name: Named("field") }),
+						Ui.secure_field("", { label: "Password", placeholder: "", on_input: state.update(|_| {}), focus_name: Named("secure") }),
+						Ui.search_field("", { label: "Search", placeholder: "", on_input: state.update(|_| {}), focus_name: Named("search") }),
+						Ui.combo_box("", { label: "City", placeholder: "", suggestions: Engine.const([]), on_input: state.update(|_| {}), focus_name: Named("combo") }),
 						Ui.text_area("", { label: "Notes", on_input: state.update(|_| {}), focus_name: Named("area") }),
 						Ui.checkbox("Check", { checked: Engine.const(Bool.False), on_change: state.update(|_| {}), focus_name: Named("check") }),
 						Ui.disclosure({ title: "Disclosure", expanded: Engine.const(Bool.False), on_toggle: state.update(|_| {}), focus_name: Named("disclosure") }, || Ui.empty()),
-						Ui.slider(Engine.const(0), { label: "Level", range: { min: 0, max: 1 }, on_input: state.update(|_| {}), focus_name: Named("slider") }),
-						Ui.dropdown("One", { label: "Choice", choices: Ui.choices(["One"]), on_change: state.update(|_| {}), focus_name: Named("dropdown") }),
-						Ui.segmented("One", { label: "Mode", choices: Ui.choices(["One"]), on_change: state.update(|_| {}), focus_name: Named("segments") }),
+						Ui.slider(Engine.const(0), { label: "Level", value_of: "", spoken: "", range: Engine.const({ min: 0, max: 1 }), on_input: state.update(|_| {}), focus_name: Named("slider") }),
+						Ui.dropdown("One", { label: "Choice", choices: Engine.const(Ui.choices(["One"])), on_change: state.update(|_| {}), focus_name: Named("dropdown") }),
+						Ui.segmented("One", { label: "Mode", choices: Engine.const(Ui.choices(["One"])), on_change: state.update(|_| {}), focus_name: Named("segments") }),
 						Ui.tabs("One", { label: "Page", choices: Ui.choices(["One"]), on_change: state.update(|_| {}), focus_name: Named("tabs"), page: |_| Ui.empty() }),
 						Ui.file_button("Open", { on_files: state.update(|_| {}), focus_name: Named("files") }),
 						Ui.list({ label: "Items", focus_name: Named("list") }, Ui.empty()),
@@ -3722,7 +3733,7 @@ button_attrs = |role, own, props|
 		|> add_frame({ width: props.width, height: props.height, squeeze: props.squeeze })
 		|> add_focus(props.focus_name)
 
-FieldLook(ctx) : { focus_name : Ui.FocusName(ctx), label : Signal(ctx, Str), label_placement : Ui.LabelPlacement, on_input : Handler(ctx), placeholder : Str, enabled : Signal(ctx, Bool), size : Ui.ControlSize, width : Ui.Length, squeeze : Ui.Squeeze }
+FieldLook(ctx) : { focus_name : Ui.FocusName(ctx), label : Signal(ctx, Str), label_placement : Ui.LabelPlacement, on_input : Handler(ctx), placeholder : Signal(ctx, Str), enabled : Signal(ctx, Bool), size : Ui.ControlSize, width : Ui.Length, squeeze : Ui.Squeeze }
 
 ## The text of a field and the edits the user makes to it, as one pair, so
 ## that text stored as it was typed is not sent back to the field.
@@ -3734,7 +3745,7 @@ labelled_field = |name, value, props, suggestions| {
 	labeled = { tag: name, label: props.label, placement: props.label_placement, frame: Framed({ width: props.width, height: Auto, squeeze: props.squeeze }), focus_name: props.focus_name }
 	attrs = control_attrs(labeled, 1)
 		.append(edited_text(value, props.on_input))
-		|> add_set("placeholder", props.placeholder, usual.placeholder)
+		|> add_set_s("placeholder", props.placeholder, usual.placeholder)
 		|> add_control(props.enabled, props.size)
 	wrap_labeled(
 		labeled,
@@ -3752,23 +3763,21 @@ date_limit_word = |limit| match limit {
 }
 
 ChoiceLook(ctx) : {
-	choices : List(Ui.Choice),
+	choices : Signal(ctx, List(Ui.Choice)),
 	on_change : Handler(ctx),
 	enabled : Signal(ctx, Bool),
 	size : Ui.ControlSize,
 }
 
 ## What a control with choices sends, with room for one attribute of its own.
-choice_attrs : Str, Labeled(ctx), Signal(ctx, Str), ChoiceLook(ctx) -> List(Engine.Attr(ctx))
-choice_attrs = |builder, labeled, selected, props| {
-	items = props.choices
-	attrs = control_attrs(labeled, 3)
-	(if (items.is_empty()) attrs else attrs.append(Engine.attr("choices", UiWords.choice_labels_word(items))))
-		.append(Engine.attr_s("value", selected.map(|key| UiWords.choice_value_word(items, key))))
-		.append(Engine.on("change", props.on_change.from_payload_by(Engine.const({}), |_, word|
-			UiWords.choice_key(items, word) ?? crash "${builder}: host sent invalid choice index ${Str.inspect(word)}")))
+## The host finds the choice for the key, and answers with the key of a pick.
+choice_attrs : Labeled(ctx), Signal(ctx, Str), ChoiceLook(ctx) -> List(Engine.Attr(ctx))
+choice_attrs = |labeled, selected, props|
+	control_attrs(labeled, 3)
+		.append(Engine.attr_s("choices", props.choices.map(UiWords.choice_lines)))
+		.append(Engine.attr_s("value", selected))
+		.append(Engine.on("change", props.on_change))
 		|> add_control(props.enabled, props.size)
-}
 
 bool_word : Bool -> Str
 bool_word = |on| if (on) "true" else "false"
@@ -4913,14 +4922,14 @@ expect [Standard, IconOnly, IconAndLabel, LabelOnly].map(Ui.encode_toolbar_displ
 ## Reject missing, unrecognized and noncanonical toolbar display words.
 expect ["", "other", "ICON-ONLY", "standard "].all(|word| Ui.decode_toolbar_display(word) == Err(UnknownToolbarDisplay(word)))
 
-## The search field sends its name, its text and its edits. It has a
-## placeholder unless the app wants none.
+## The search field sends its name, its text and its edits, and its placeholder
+## unless that is empty.
 expect {
 	words = |props| {
 		(_, commands, _) = (ProgramCore.driver(Engine.program(|| Ui.toolbar({}, [Ui.toolbar_search("ada", props)]))).init)([])
 		Str.from_utf8_lossy(commands)
 	}
-	usually = words({ label: "Notes", on_input: Engine.handle(|_| []) })
+	usually = words({ label: "Notes", on_input: Engine.handle(|_| []), placeholder: "Search" })
 	["ui-toolbar-search", "Notes", "ada", "input", "placeholder", "Search"].all(|word| usually.contains(word))
 		and !words({ label: "Notes", on_input: Engine.handle(|_| []), placeholder: "" }).contains("placeholder")
 }

@@ -426,7 +426,7 @@ mandelbrot = || {
 					Ui.button("Zoom In", { enabled: Engine.const(Bool.True), on_press: Engine.handle_by({ v: cells.view.signal(), d: cells.detail.signal(), s: cells.serial.signal() }.Signal.map(|x| x), |x, _| draw(zoom(x.v), x.d, x.s)) }),
 					Ui.button("Reset", { enabled: Engine.const(Bool.True), on_press: Engine.handle_by({ d: cells.detail.signal(), s: cells.serial.signal() }.Signal.map(|x| x), |x, _| draw(home, x.d, x.s)) }),
 					Ui.spacer(),
-					Ui.segmented(cells.detail.signal(), { label: "Render detail", enabled: Engine.const(Bool.True), choices: Ui.choices(["Fast", "Fine", "Extreme"]), on_change: Engine.handle(|choice| [cells.detail.set(choice)]) }),
+					Ui.segmented(cells.detail.signal(), { label: "Render detail", enabled: Engine.const(Bool.True), choices: Engine.const(Ui.choices(["Fast", "Fine", "Extreme"])), on_change: Engine.handle(|choice| [cells.detail.set(choice)]) }),
 				],
 			),
 			Ui.hstack(

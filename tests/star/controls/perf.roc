@@ -43,22 +43,17 @@ target = Star.suite([
 		name: "choice-attributes",
 		cases: [16, 32, 64, 128, 256, 512, 1024, 2048, 4096],
 		setup: menu,
-		run: encode,
-		measure: Bench.input(|sample| { choices: sample.items.len() }),
+		run: UiWords.choice_lines,
+		measure: Bench.input(|items| { choices: items.len() }),
 		max_growth: Linear,
 	}),
 ])
 
-menu : U64 -> { items : List(UiWords.Choice), key : Str }
-menu = |size| {
-	items = List.repeat({}, size).map_with_index(|_, i| { key: i.to_str(), label: "Side\npanel" })
-	{ items, key: (size - 1).to_str() }
-}
+menu : U64 -> List(UiWords.Choice)
+menu = |size| List.repeat({}, size).map_with_index(|_, i| { key: i.to_str(), label: "Side\npanel" })
 
-encode = |sample| (UiWords.choice_labels_word(sample.items), UiWords.choice_value_word(sample.items, sample.key))
-
-## The workload includes both label cleaning and a scan to the last key.
-expect encode(menu(2)) == ("Side panel\nSide panel", "1")
+## The workload includes both label cleaning and the keys.
+expect UiWords.choice_lines(menu(2)) == "0\nSide panel\n1\nSide panel"
 
 suggestions : U64 -> List(Str)
 suggestions = |size| List.repeat("North\nSydney", size)

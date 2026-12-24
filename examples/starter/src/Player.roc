@@ -65,7 +65,7 @@ Player := [].{
 				Engine.when(controls, Player.visualizer, || Player.picture(Bool.True)),
 				Engine.when(controls, Player.transport, || Ui.empty()),
 				# end::full-screen-controls[]
-				Engine.when(controls, || Ui.segmented(Store.cells.window.panel.signal(), { label: "Player panel", choices: Ui.choices(Panels.names), on_change: Engine.handle(|name| [Store.cells.window.panel.set(name)]) }), || Ui.empty()),
+				Engine.when(controls, || Ui.segmented(Store.cells.window.panel.signal(), { label: "Player panel", choices: Engine.const(Ui.choices(Panels.names)), on_change: Engine.handle(|name| [Store.cells.window.panel.set(name)]) }), || Ui.empty()),
 				Engine.when(controls, || Engine.switch(Store.cells.window.panel.signal(), Panels.names, Player.panel), || Ui.empty()),
 				Engine.when(controls, || Ui.status_text(Store.cells.window.notice.signal(), { text: { style: Callout, color: SecondaryLabel, overflow: Wrap, width: Fill } }), || Ui.empty()),
 				Engine.watch(
@@ -319,7 +319,22 @@ Player := [].{
 				{ spacing: 8 },
 				[
 					Ui.text(player.map(Player.times), { weight: Medium, design: MonospacedDigits, width: Fixed(110) }),
-					Ui.slider(player.map(Player.permille), { label: "Position", range: { min: 0, max: 1000 }, on_input: Engine.handle_by(player, Store.sought), enabled: player.map(|p| p.duration_ms > 0), width: Fill }),
+					# tag::position-slider[]
+					# The range is the length of the song. A drag that began in one song
+					# must not seek in the next, so the slider says which one it is about.
+					Ui.slider(
+						player.map(|p| p.position_ms.to_i64_wrap()),
+						{
+							label: "Position",
+							range: player.map(|p| { min: 0, max: p.duration_ms.to_i64_wrap() }),
+							value_of: player.map(|p| p.generation.to_str()),
+							spoken: player.map(|p| Player.spoken_time(p.position_ms)),
+							on_input: Engine.handle_by(player, |p, ms| Store.seeked(p, ms.to_u64_wrap())),
+							enabled: player.map(|p| p.duration_ms > 0),
+							width: Fill,
+						},
+					),
+					# end::position-slider[]
 					Ui.tooltip(
 						"Play previous track",
 						Ui.button("Previous", { on_press: Engine.handle_by(Store.queue_and_player(), |now, _| Store.previous(now)), icon: Symbol("backward.fill"), title_display: Hidden, bezel: Borderless }),
@@ -334,7 +349,7 @@ Player := [].{
 						Ui.button("Next", { on_press: Engine.handle_by(Store.queue_and_player(), |now, _| Store.next(now)), icon: Symbol("forward.fill"), title_display: Hidden, bezel: Borderless }),
 					),
 					Ui.image("speaker.wave.2.fill", { color: SecondaryLabel }),
-					Ui.slider(Store.cells.playback.volume.signal(), { label: "Volume", range: { min: 0, max: 100 }, on_input: Engine.handle(Store.volume_set), width: Fixed(90) }),
+					Ui.slider(Store.cells.playback.volume.signal(), { label: "Volume", range: Engine.const({ min: 0, max: 100 }), on_input: Engine.handle(Store.volume_set), width: Fixed(90) }),
 					Player.meter(),
 				],
 			),
@@ -352,11 +367,11 @@ Player := [].{
 			reading,
 			{
 				label: "Signal level in decibels",
-				range: { min: -60, max: 0 },
+				range: Engine.const({ min: -60, max: 0 }),
 				# RMS decibels relative to full scale. Warn near full scale
 				# and mark the last 3 dB as critical.
-				warning: From(-12),
-				critical: From(-3),
+				warning: Engine.const(From(-12)),
+				critical: Engine.const(From(-3)),
 				width: Fixed(58),
 			},
 		)
@@ -368,15 +383,21 @@ Player := [].{
 	times : Media.Player -> Str
 	times = |p| "${Player.clock(p.position_ms)} / ${if (p.duration_ms == 0) "–:––" else Player.clock(p.duration_ms)}"
 
+	## The time as VoiceOver says it.
+	spoken_time : U64 -> Str
+	spoken_time = |ms| {
+		seconds = ms // 1000
+		part = |n, noun| if (n == 0) [] else [Store.counted(n, noun)]
+		parts = part(seconds // 60, "minute").concat(part(seconds % 60, "second"))
+		if (parts.is_empty()) "0 seconds" else Str.join_with(parts, " ")
+	}
+
 	clock : U64 -> Str
 	clock = |ms| {
 		seconds = ms // 1000
 		s = seconds % 60
 		"${(seconds // 60).to_str()}:${if (s < 10) "0" else ""}${s.to_str()}"
 	}
-
-	permille : Media.Player -> I64
-	permille = |p| if (p.duration_ms == 0) 0 else (p.position_ms * 1000 // p.duration_ms).to_i64_wrap()
 
 	## Command-T starts the picture sync test.
 	## Space plays or pauses when the focused control leaves it available.
@@ -440,8 +461,8 @@ Player := [].{
 ## Format elapsed time and show a placeholder for unknown duration.
 expect Player.clock(0) == "0:00" and Player.clock(72_400) == "1:12" and Player.times({ ..Media.stopped, position_ms: 7_000 }) == "0:07 / –:––"
 
-## The progress slider uses thousandths of the track duration.
-expect Player.permille({ ..Media.stopped, position_ms: 5_000, duration_ms: 20_000 }) == 250
+## VoiceOver hears no part that is zero, and one of a part is not a plural.
+expect [400, 1_000, 60_000, 83_000].map(Player.spoken_time) == ["0 seconds", "1 second", "1 minute", "1 minute 23 seconds"]
 
 ## Held toggles and Sync Test do nothing. Held arrows still seek.
 expect {

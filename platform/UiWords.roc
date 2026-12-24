@@ -95,9 +95,10 @@ UiWords :: [].{
 		From(n) => n.to_str()
 	}
 
-	## A reversed range collapses to its minimum.
-	range_max : { min : I64, max : I64 } -> I64
-	range_max = |range| range.max.max(range.min)
+	## Both ends in one word, so that a control never has one of them without the
+	## other. A reversed range collapses to its minimum.
+	range_word : { min : I64, max : I64 } -> Str
+	range_word = |range| "${range.min.to_str()} ${range.max.max(range.min).to_str()}"
 
 	## Zero and negative increments step by one.
 	positive_step : I64 -> I64
@@ -601,38 +602,11 @@ UiWords :: [].{
 	## Keep the value an app stores separate from the words it shows.
 	Choice : { key : Str, label : Str }
 
-	## A repeated key selects the first matching choice.
-	choice_index : List(Choice), Str -> [Index(U64), NotFound]
-	choice_index = |items, key| {
-		var $index = 0
-		for item in items {
-			if item.key == key {
-				return Index($index)
-			}
-			$index = $index + 1
-		}
-		NotFound
-	}
-
-	## Resolve a zero-based selection against the original list.
-	choice_key_at : List(Choice), U64 -> Try(Str, [IndexOutOfBounds({ index : U64, count : U64 })])
-	choice_key_at = |items, index| match items.get(index) {
-		Ok(item) => Ok(item.key)
-		Err(_) => Err(IndexOutOfBounds({ index, count: items.len() }))
-	}
-
-	## A missing selection has its own word, leaving zero for the first item.
-	choice_value_word : List(Choice), Str -> Str
-	choice_value_word = |items, key| match choice_index(items, key) {
-		Index(index) => index.to_str()
-		NotFound => "none"
-	}
-
-	## Each label takes one line. The caller omits the attribute for no items
-	## so an empty string can still represent a single blank label.
-	choice_labels_word : List(Choice) -> Str
-	choice_labels_word = |items|
-		Str.join_with(items.map(|item| single_line(item.label)), "\n")
+	## Each choice takes two lines, its key and its label. A key can hold any
+	## text, so its backslashes and line breaks are escaped.
+	choice_lines : List(Choice) -> Str
+	choice_lines = |items|
+		Str.join_with(items.map(|item| "${escaped_line(item.key)}\n${single_line(item.label)}"), "\n")
 
 	## A combo box offers nonempty suggestions, each on its own line.
 	## An empty word clears the native menu.
@@ -647,16 +621,6 @@ UiWords :: [].{
 	## Decode the requested tokens in their original order, omitting blank lines.
 	parse_token_lines : Str -> List(Str)
 	parse_token_lines = |word| word.split_on("\n").map(Str.trim).drop_if(Str.is_empty)
-
-	## Read an ASCII decimal index from a selection event.
-	choice_key : List(Choice), Str -> Try(Str, [BadChoiceIndex])
-	choice_key = |items, word| {
-		if !digits(word) {
-			return Err(BadChoiceIndex)
-		}
-		index = U64.from_str(word) ? |_| BadChoiceIndex
-		choice_key_at(items, index).map_err(|_| BadChoiceIndex)
-	}
 
 	## Native whole-number events carry signed decimal digits.
 	parse_whole_number : Str -> Try(I64, [InvalidWholeNumber(Str)])
@@ -740,6 +704,9 @@ hex_digit = |nibble| match nibble {
 single_line : Str -> Str
 single_line = |text| text.replace_each("\n", " ").replace_each("\r", " ")
 
+escaped_line : Str -> Str
+escaped_line = |text| text.replace_each("\\", "\\\\").replace_each("\n", "\\n").replace_each("\r", "\\r")
+
 digits : Str -> Bool
 digits = |word| !word.is_empty() and word.to_utf8().all(|c| c >= '0' and c <= '9')
 
@@ -750,26 +717,11 @@ expect [[], [Bool.False], [Bool.True, Bool.True], [Bool.True, Bool.False], [Bool
 expect [Unchecked, Checked, Mixed].all(|state| UiWords.parse_check_state(UiWords.check_state_word(state)) == Ok(state))
 	and ["", "TRUE", "mixed "].all(|word| UiWords.parse_check_state(word) == Err(InvalidCheckState(word)))
 
-## An empty control has no selectable index.
-expect UiWords.choice_value_word([], "") == "none" and UiWords.choice_key_at([], 0) == Err(IndexOutOfBounds({ index: 0, count: 0 }))
+## No choices and one blank choice are different words.
+expect UiWords.choice_lines([]) == "" and UiWords.choice_lines([{ key: "", label: "" }]) == "\n"
 
-## Duplicate keys select the first item. Duplicate titles keep their own keys.
-expect {
-	items = [{ key: "one", label: "Same" }, { key: "two", label: "Same" }, { key: "one", label: "Last" }]
-	UiWords.choice_index(items, "one") == Index(0)
-		and UiWords.choice_value_word(items, "two") == "1"
-		and UiWords.choice_value_word(items, "Same") == "none"
-		and UiWords.choice_labels_word(items) == "Same\nSame\nLast"
-		and UiWords.choice_key(items, "1") == Ok("two")
-		and UiWords.choice_key_at(items, 3) == Err(IndexOutOfBounds({ index: 3, count: 3 }))
-}
-
-## Newlines inside a label do not introduce extra items.
-expect UiWords.choice_labels_word([{ key: "x", label: "a\nb\rc" }, { key: "y", label: "" }]) == "a b c\n"
-
-## A selection event must name an available index.
-expect ["", "none", "1", "-0", "+0", "0_0", "1.0", "18446744073709551616"].all(|word|
-	UiWords.choice_key([{ key: "", label: "" }], word) == Err(BadChoiceIndex))
+## A label takes one line. A key keeps its line breaks and its backslashes.
+expect UiWords.choice_lines([{ key: "x\\n\r\n", label: "a\nb\rc" }, { key: "y", label: "" }]) == "x\\\\n\\r\\n\na b c\ny\n"
 
 ## Both ends of the signed range survive the round trip.
 expect [-9223372036854775808, -1, 0, 1, 9223372036854775807].all(|n| UiWords.parse_whole_number(n.to_str()) == Ok(n))
@@ -967,8 +919,8 @@ expect [ContinuousCapacity, DiscreteCapacity, Rating, Relevancy].map(UiWords.lev
 expect UiWords.level_threshold_word(NoThreshold) == "none" and UiWords.level_threshold_word(From(9223372036854775807)) == "9223372036854775807"
 
 ## Reversed bounds collapse and nonpositive steps become one.
-expect UiWords.range_max({ min: 3, max: -2 }) == 3
-	and UiWords.range_max({ min: -2, max: 3 }) == 3
+expect UiWords.range_word({ min: 3, max: -2 }) == "3 3"
+	and UiWords.range_word({ min: -2, max: 3 }) == "-2 3"
 	and [0, -2, 3].map(UiWords.positive_step) == [1, 1, 3]
 
 key_flag : U8, U8, U8 -> Try(U8, [MalformedKeymap])

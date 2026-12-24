@@ -46,6 +46,7 @@ main = Engine.program_store(
 		"announcements" => announcements()
 		"color-wells" => color_wells()
 		"number-controls" => number_controls()
+		"live-choices" => live_choices()
 		"pickers" => pickers()
 		"toggles" => toggles()
 		"list-selection" => list_selection(Bool.False)
@@ -211,7 +212,7 @@ toggles = || {
 				cells.method.signal(),
 				{
 					label: "Method",
-					choices: [{ key: "get", label: "GET" }, { key: "head", label: "HEAD" }],
+					choices: Engine.const([{ key: "get", label: "GET" }, { key: "head", label: "HEAD" }]),
 					on_change: Engine.handle(|key| [cells.method.set(key)]),
 				},
 			),
@@ -219,14 +220,14 @@ toggles = || {
 				cells.delivery.signal(),
 				{
 					label: "Delivery",
-					choices: Ui.choices(["Local", "Remote"]),
+					choices: Engine.const(Ui.choices(["Local", "Remote"])),
 					direction: Horizontal,
 					size: Small,
 					enabled: wifi,
 					on_change: Engine.handle(|key| [cells.delivery.set(key)]),
 				},
 			),
-			Ui.radio_group("", { label: "Empty", choices: [], on_change: Engine.handle(|_| []) }),
+			Ui.radio_group("", { label: "Empty", choices: Engine.const([]), on_change: Engine.handle(|_| []) }),
 			Ui.shortcut([Ui.plain_key(" "), Ui.plain_key("ArrowDown")], { on_key: Engine.handle(|_| [cells.wifi.set(Bool.False)]) }),
 			Ui.aggregate_checkbox(
 				"All settings",
@@ -248,8 +249,8 @@ number_controls = ||
 				cells.stopping.signal(),
 				{
 					label: "Stopping",
-					range: { min: 1, max: 4 },
-					step: 2,
+					range: Engine.const({ min: 1, max: 4 }),
+					step: Engine.const(2),
 					on_change: Engine.handle(|n| [cells.stopping.set(n)]),
 				},
 			),
@@ -257,7 +258,7 @@ number_controls = ||
 				cells.wrapping.signal(),
 				{
 					label: "Wrapping",
-					range: { min: -9223372036854775808, max: 9223372036854775807 },
+					range: Engine.const({ min: -9223372036854775808, max: 9223372036854775807 }),
 					ends: Wraps,
 					on_change: Engine.handle(|n| [cells.wrapping.set(n)]),
 				},
@@ -266,7 +267,7 @@ number_controls = ||
 				cells.rating.signal(),
 				{
 					label: "Rating",
-					range: { min: 0, max: 5 },
+					range: Engine.const({ min: 0, max: 5 }),
 					style: Rating,
 					on_change: Handled(Engine.handle(|n| if (n == 2) [] else [cells.rating.set(n)])),
 				},
@@ -275,9 +276,9 @@ number_controls = ||
 				Engine.const(8),
 				{
 					label: "Capacity",
-					range: { min: 0, max: 10 },
-					warning: From(7),
-					critical: From(10),
+					range: Engine.const({ min: 0, max: 10 }),
+					warning: Engine.const(From(7)),
+					critical: Engine.const(From(10)),
 					width: Fixed(100),
 				},
 			),
@@ -285,7 +286,7 @@ number_controls = ||
 				Engine.const(5),
 				{
 					label: "Slots",
-					range: { min: 0, max: 5 },
+					range: Engine.const({ min: 0, max: 5 }),
 					style: DiscreteCapacity,
 					width: Fixed(100),
 				},
@@ -294,7 +295,7 @@ number_controls = ||
 				Engine.const(40),
 				{
 					label: "Relevance",
-					range: { min: 0, max: 100 },
+					range: Engine.const({ min: 0, max: 100 }),
 					style: Relevancy,
 					enabled: Engine.const(Bool.False),
 					width: Fixed(100),
@@ -304,7 +305,7 @@ number_controls = ||
 				cells.large_slider.signal(),
 				{
 					label: "Large numbers",
-					range: { min: 9007199254740990, max: 9007199254741000 },
+					range: Engine.const({ min: 9007199254740990, max: 9007199254741000 }),
 					on_input: Engine.handle(|n| if (n == 9007199254740996) [] else [cells.large_slider.set(n)]),
 				},
 			),
@@ -314,7 +315,7 @@ number_controls = ||
 					cells.refused_slider.signal(),
 					{
 						label: "Drag value",
-						range: { min: 0, max: 10 },
+						range: Engine.const({ min: 0, max: 10 }),
 						on_input: Engine.handle(|n| if ([7, 9, 10].contains(n)) [] else [cells.refused_slider.set(n)]),
 					},
 				),
@@ -559,7 +560,7 @@ ranged = |label, cell, range|
 		{},
 		[
 			Ui.text(Engine.const(label), { width: Fixed(40) }),
-			Ui.slider(cell.signal(), { label: Engine.const(label), range, on_input: Engine.handle(|value| [cell.set(value)]), width: Fill }),
+			Ui.slider(cell.signal(), { label: Engine.const(label), range: Engine.const(range), on_input: Engine.handle(|value| [cell.set(value)]), width: Fill }),
 			Ui.text(cell.signal().map(|n| n.to_str()), { design: MonospacedDigits, align: Trailing, width: Fixed(40) }),
 		],
 	)
@@ -579,7 +580,7 @@ controls = ||
 							[
 								Ui.image("leaf.fill", { color: Green }),
 								Ui.text("Fruit", {}),
-								Ui.dropdown(cells.fruit.signal(), { label: "Fruit", choices: Ui.choices(["Apple", "Banana", "Cherry"]), on_change: Engine.handle(|chosen| [cells.fruit.set(chosen)]) }),
+								Ui.dropdown(cells.fruit.signal(), { label: "Fruit", choices: Engine.const(Ui.choices(["Apple", "Banana", "Cherry"])), on_change: Engine.handle(|chosen| [cells.fruit.set(chosen)]) }),
 							],
 						),
 						Ui.text("You picked ${cells.fruit.signal()}", { color: Accent }),
@@ -595,7 +596,7 @@ controls = ||
 							{},
 							[
 								Ui.image("speaker.wave.2.fill", { color: SecondaryLabel }),
-								Ui.slider(cells.level.signal(), { label: "Level", range: { min: 0, max: 100 }, on_input: Engine.handle(|value| [cells.level.set(value)]), width: Fill }),
+								Ui.slider(cells.level.signal(), { label: "Level", range: Engine.const({ min: 0, max: 100 }), on_input: Engine.handle(|value| [cells.level.set(value)]), width: Fill }),
 								Ui.text("${cells.level.signal()}", { design: MonospacedDigits, align: Trailing, width: Fixed(32) }),
 							],
 						),
@@ -875,16 +876,16 @@ expect summary("a\nb") == "2 lines, 3 bytes"
 locators : () -> Elem(Engine.StoreRoot(_))
 locators = || {
 	off = Engine.const(Bool.False)
-	range = { min: 0, max: 100 }
+	range = Engine.const({ min: 0, max: 100 })
 	Ui.vstack(
 		{ align: Fill },
 		[
 			Ui.hstack(
 				{},
 				[
-					Ui.dropdown(cells.fruit.signal(), { label: "Locked fruit", choices: Ui.choices(["Apple", "Banana"]), enabled: off, on_change: Engine.handle(|fruit| [cells.fruit.set(fruit)]) }),
-					Ui.dropdown(cells.second_fruit.signal(), { label: "Second fruit", choices: Ui.choices(["Apple", "Banana"]), on_change: Engine.handle(|fruit| [cells.second_fruit.set(fruit)]) }),
-					Ui.segmented("Locked", { label: "Locked mode", choices: Ui.choices(["Locked"]), enabled: off, on_change: Engine.handle(|_| []) }),
+					Ui.dropdown(cells.fruit.signal(), { label: "Locked fruit", choices: Engine.const(Ui.choices(["Apple", "Banana"])), enabled: off, on_change: Engine.handle(|fruit| [cells.fruit.set(fruit)]) }),
+					Ui.dropdown(cells.second_fruit.signal(), { label: "Second fruit", choices: Engine.const(Ui.choices(["Apple", "Banana"])), on_change: Engine.handle(|fruit| [cells.second_fruit.set(fruit)]) }),
+					Ui.segmented("Locked", { label: "Locked mode", choices: Engine.const(Ui.choices(["Locked"])), enabled: off, on_change: Engine.handle(|_| []) }),
 					Ui.image("leaf.fill", { color: Green }),
 				],
 			),
@@ -945,7 +946,7 @@ locators = || {
 												choice.signal(),
 												{
 													label: "Beverage",
-													choices: [{ key: "first", label: "Tea" }, { key: "second", label: "Tea" }, { key: "third", label: "Juice" }],
+													choices: Engine.const([{ key: "first", label: "Tea" }, { key: "second", label: "Tea" }, { key: "third", label: "Juice" }]),
 													on_change: choice.set_value(|_, key| key),
 												},
 											),
@@ -1215,9 +1216,9 @@ usual_samples = |varying| {
 				Ui.toggle_switch("Switch", { enabled, checked: Engine.const(Bool.False), on_change: Engine.handle(|_| []) }),
 				Ui.text_field("", { enabled, label: "Field", on_input: Engine.handle(|_| []) }),
 				Ui.search_field("", { enabled, label: "Search", on_input: Engine.handle(|_| []) }),
-				Ui.dropdown("One", { enabled, label: "Choice", choices: Ui.choices(["One", "Two"]), on_change: Engine.handle(|_| []) }),
-				Ui.slider(Engine.const(3), { enabled, label: "Slider", range: { min: 0, max: 10 }, on_input: Engine.handle(|_| []) }),
-				Ui.stepper(Engine.const(3), { enabled, label: "Stepper", range: { min: 0, max: 10 }, on_change: Engine.handle(|_| []) }),
+				Ui.dropdown("One", { enabled, label: "Choice", choices: Engine.const(Ui.choices(["One", "Two"])), on_change: Engine.handle(|_| []) }),
+				Ui.slider(Engine.const(3), { enabled, label: "Slider", range: Engine.const({ min: 0, max: 10 }), on_input: Engine.handle(|_| []) }),
+				Ui.stepper(Engine.const(3), { enabled, label: "Stepper", range: Engine.const({ min: 0, max: 10 }), on_change: Engine.handle(|_| []) }),
 				Ui.date_picker(cells.picked_date.signal(), { enabled, label: "Date", min: given(varying, NoLimit), max: given(varying, NoLimit), on_change: Engine.handle(|_| []) }),
 			],
 		),
@@ -2006,6 +2007,67 @@ expect regroup(Ui.TextState.{ text: "12🍵934 5", selection: Ui.caret_at(4) })
 expect regroup(Ui.TextState.{ text: "12345", selection: Ui.caret_at(5) })
 	== Ui.TextState.{ text: "1234 5", selection: Ui.caret_at(6) }
 
+Album : { id : Str, title : Str, seconds : I64 }
+
+## Controls whose choices, ranges and hints follow what the app has loaded.
+live_choices : () -> Elem(Engine.StoreRoot(_))
+live_choices = ||
+	Engine.state(
+		{ albums: [], album: "blue", place: 120.I64, picks: 0.U64 },
+		|state| {
+			albums = state.signal().map(|s| s.albums)
+			album = state.signal().map(|s| s.album)
+			place = state.signal().map(|s| s.place)
+			length = state.signal().map(|s| (s.albums.find_first(|a| a.id == s.album) ?? { id: "", title: "", seconds: 60 }).seconds)
+			range = length.map(|seconds| { min: 0, max: seconds })
+			pick = state.set_value(|s, id| { ..s, album: id, picks: s.picks + 1 })
+			moved = state.set_value(|s, seconds| { ..s, place: seconds, picks: s.picks + 1 })
+			choices = albums.map(|list| list.map(|item| { key: item.id, label: item.title }))
+			loading = |title, list| Ui.button(title, { on_press: state.update(|s| { ..s, albums: list }) })
+			Ui.vstack(
+				{ padding: All(12), align: Leading },
+				[
+					# tag::live-choices[]
+					Ui.dropdown(
+						album,
+						{
+							label: "Album",
+							choices: albums.map(|list| list.map(|item| { key: item.id, label: item.title })),
+							on_change: pick,
+						},
+					),
+					# end::live-choices[]
+					Ui.segmented(album, { label: "Album segments", choices, on_change: pick }),
+					Ui.radio_group(album, { label: "Album buttons", choices, on_change: pick }),
+					Ui.slider(place, { label: "Place", range, value_of: album, on_input: moved }),
+					Ui.stepper(place, { label: "Step", range, step: length.map(|seconds| seconds // 10), on_change: moved }),
+					Ui.level_indicator(place, { label: "Played", range, warning: length.map(|seconds| From(seconds // 2)), critical: length.map(|seconds| From(seconds)), width: Fixed(120) }),
+					Ui.text_field("", { label: "Search", placeholder: albums.map(|list| "Search ${list.len().to_str()} albums"), on_input: Engine.does([]) }),
+					Ui.hstack(
+						{},
+						[
+							loading("Load", [blue, green, red]),
+							loading("Rename", [blue, { ..green, title: "Forest" }, red]),
+							loading("Shorten", [{ ..blue, seconds: 90 }, green, red]),
+							loading("Without Blue", [red, green]),
+							loading("Two alike", [red, { ..blue, id: "red" }]),
+						],
+					),
+					Ui.text(state.signal().map(|s| "${s.album} at ${s.place.to_str()}, ${s.picks.to_str()} sent"), {}),
+				],
+			)
+		},
+	)
+
+blue : Album
+blue = { id: "blue", title: "Blue", seconds: 200 }
+
+green : Album
+green = { id: "green", title: "Green", seconds: 100 }
+
+red : Album
+red = { id: "red", title: "Red", seconds: 60 }
+
 ## Give the same chords to a shortcut, text editors and native controls.
 key_order_gallery : () -> Elem(Engine.StoreRoot(_))
 key_order_gallery = ||
@@ -2016,8 +2078,8 @@ key_order_gallery = ||
 			[
 				Ui.text_field(state.signal().map(|s| s.draft), { label: "Draft", on_input: state.set_value(|s, draft| { ..s, draft }) }),
 				Ui.secure_field(state.signal().map(|s| s.secret), { label: "Secret", on_input: state.set_value(|s, secret| { ..s, secret }) }),
-				Ui.segmented(state.signal().map(|s| s.mode), { label: "Mode", choices: Ui.choices(["First", "Second"]), on_change: state.set_value(|s, mode| { ..s, mode }) }),
-				Ui.dropdown(state.signal().map(|s| s.fruit), { label: "Fruit", choices: Ui.choices(["Apple", "Banana"]), on_change: state.set_value(|s, fruit| { ..s, fruit }) }),
+				Ui.segmented(state.signal().map(|s| s.mode), { label: "Mode", choices: Engine.const(Ui.choices(["First", "Second"])), on_change: state.set_value(|s, mode| { ..s, mode }) }),
+				Ui.dropdown(state.signal().map(|s| s.fruit), { label: "Fruit", choices: Engine.const(Ui.choices(["Apple", "Banana"])), on_change: state.set_value(|s, fruit| { ..s, fruit }) }),
 				list_selection(Bool.False),
 				Ui.button("Show Cancel", { on_press: state.update(|s| { ..s, cancel: Bool.True }) }),
 				Engine.when(
@@ -2098,7 +2160,7 @@ visible_labels = || Engine.state(
 			),
 			Ui.secure_field("fixture secret", { label: "Password", label_placement: Above, on_input: Engine.does([]) }),
 			Ui.progress_bar(Engine.const(Determinate({ completed: 2, total: 3 })), { label: "Export", label_placement: Leading }),
-			Ui.slider(Engine.const(4), { label: "Volume", label_placement: Above, range: { min: 0, max: 10 }, on_input: Engine.does([]) }),
+			Ui.slider(Engine.const(4), { label: "Volume", label_placement: Above, range: Engine.const({ min: 0, max: 10 }), on_input: Engine.does([]) }),
 			Ui.button("Rename", { on_press: field.update(|_| { name: "  Display name  ", help: "Updated help" }) }),
 			Ui.button("Blank", { on_press: field.update(|_| { name: " \t \u(200E)", help: "" }) }),
 			Ui.shortcut([Ui.command_key("e")], { on_key: Engine.handle(|_| [cells.focus_requests.post(Focus("visible-notes"))]) }),

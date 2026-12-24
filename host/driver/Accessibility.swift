@@ -81,7 +81,7 @@ struct AccessibilityProbe {
         var line = bareRole ? role : quote(role)
         if let name = name(element), !name.isEmpty { line += " \(quote(name))" }
         if !isSecureField(element),
-           let value = value(element.accessibilityValue(), cell: element as? NSDatePickerCell) { line += " :value \(value.printed)" }
+           let value = value((element as? InputSlider)?.accessibilityValueDescription() ?? element.accessibilityValue(), cell: element as? NSDatePickerCell) { line += " :value \(value.printed)" }
         if let help = element.accessibilityHelp(), !help.isEmpty { line += " :help \(quote(help))" }
         if !element.isAccessibilityEnabled() { line += " :enabled #f" }
         if element.isAccessibilitySelected() { line += " :selected #t" }

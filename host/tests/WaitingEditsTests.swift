@@ -70,8 +70,8 @@ enum WaitingEditsTests {
     }
 
     /// A step reaches the limit, which an app that refuses it never has.
-    private static let stepper: [(String, String)] = [("value", "7"), ("max", "10"), ("step", "2")]
-    private static let level: [(String, String)] = [("value", "3"), ("max", "5"), ("editable", "true"), ("style", "rating")]
+    private static let stepper: [(String, String)] = [("value", "7"), ("range", "0 10"), ("step", "2")]
+    private static let level: [(String, String)] = [("value", "3"), ("range", "0 5"), ("editable", "true"), ("style", "rating")]
 
     private static func number(_ host: Host, _ view: NSView) -> String {
         switch view {
@@ -197,7 +197,7 @@ enum WaitingEditsTests {
         try check(host.menuMirror.choose(item), "The menu item is unavailable.")
     }
 
-    private static let choices: [(String, String)] = [("choices", "One\nTwo\nThree"), ("value", "0")]
+    private static let choices: [(String, String)] = [("choices", ChoiceControlsTests.indexed("One", "Two", "Three")), ("value", "0")]
 
     private static let picks: [(String, Control)] = [
         // Two months on from the last of January, and one that stops at a limit.
@@ -217,7 +217,7 @@ enum WaitingEditsTests {
         ("slider", Control(name: "ui-slider", attr: "value", value: "10", attrs: [("value", "10")], acts: [slide(20), slide(30)], event: "input", shows: shows)),
         ("sliderKeys", Control(name: "ui-slider", attr: "value", value: "10", attrs: [("value", "10")],
                                acts: [slide(20), arrow(up: true), slide(40), arrow(up: false)], event: "input", shows: shows)),
-        ("sliderSteps", Control(name: "ui-slider", attr: "value", value: "3", attrs: [("value", "3"), ("max", "5")],
+        ("sliderSteps", Control(name: "ui-slider", attr: "value", value: "3", attrs: [("value", "3"), ("range", "0 5")],
                                 acts: [up, up, up, down, down], event: "input", shows: shows)),
         ("menuItem", Control(name: "ui-menu-item", attr: "checked", value: "false", attrs: [("title", "Bold"), ("checked", "false")],
                              acts: [tick, tick, tick]) { host, _ in host.menuMirror.item(host.node(id)).map { Host.checkWord($0.state) } ?? "none" }),

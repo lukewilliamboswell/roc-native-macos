@@ -1419,7 +1419,7 @@ extension Host {
             let choices: [String]
             switch node.name {
             case "ui-dropdown", "ui-segmented", "ui-radio-group":
-                choices = Host.choices(node.attrs["choices"])
+                choices = (node.view as? any ChoiceControl)?.offered.map { $0.label } ?? []
             case "ui-combo-box":
                 choices = Host.suggestions(node.attrs["suggestions"])
             case "ui-token-field":
@@ -1441,7 +1441,7 @@ extension Host {
             var choices: [String] = []
             walkSpecTree(root) { n in
                 guard n.name == "ui-dropdown" || n.name == "ui-segmented" else { return }
-                let these = Host.choices(n.attrs["choices"])
+                let these = (n.view as? any ChoiceControl)?.offered.map { $0.label } ?? []
                 choices += these
                 if let match = these.firstIndex(of: arg) { controls.append((n, match)) }
             }
