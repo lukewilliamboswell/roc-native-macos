@@ -44,8 +44,7 @@ enum TcpConnectionTests {
                 try answers(JobTcp.connect(port, host: "localhost"), [69, 0, 0, 0, 0, 0], "A spec without live effects has no network.")
                 try answers(JobTcp.connect(port), [253], "The grant comes before the spec's answer.")
             }
-            installWorkerHooks()
-            defer { workerRuntimeHooks = nil }
+            registerWorkers()
             try check(rocWait(roc_wait_tcp_connect(.ownedBytes([]))) == [254] && rocWait(roc_wait_tcp_read(1, 1)) == [254] && rocWait(roc_wait_tcp_line(1)) == [254], "The page is no job.")
             try check(rocWait(roc_wait_tcp_write(1, .ownedBytes([1]))) == [254] && roc_tcp_close(1) == 254, "The page is no job.")
         },
@@ -415,8 +414,7 @@ enum TcpConnectionTests {
                 } catch { result.withLock { $0 = String(describing: error) } }
             }
         }
-        installWorkerHooks()
-        defer { workerRuntimeHooks = nil }
+        registerWorkers()
         try ServiceTableTests.recording(configure: { $0.workCall = runsTcpJob }) { host in
             let service = try require(host.serviceTable[8] as? WorkService, "Missing work service.")
             var body: [UInt8] = []

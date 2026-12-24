@@ -217,8 +217,7 @@ enum WorkerSliceTests {
 
     /// The system gives a core to the page first when both want one.
     private static func jobsComeAfterThePage() throws {
-        installWorkerHooks()
-        defer { workerRuntimeHooks = nil }
+        registerWorkers()
         var stub = EngineStubResults()
         stub.workCall = plainJob
         roc_test_engine_set_results(stub)
@@ -232,8 +231,7 @@ enum WorkerSliceTests {
     // MARK: The stage
 
     private static func withStub(_ body: (Observe?) throws -> Void) throws {
-        installWorkerHooks()
-        defer { workerRuntimeHooks = nil }
+        registerWorkers()
         var stub = EngineStubResults()
         stub.prepareCall = roc_test_moving_preparation
         stub.askCall = roc_test_telling_job

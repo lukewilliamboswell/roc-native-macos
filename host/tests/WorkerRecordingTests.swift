@@ -65,8 +65,7 @@ enum WorkerRecordingTests {
     private static func driveHeldReplies() throws {
         let spec = SpecSteps("roc-spec 1\n0\tpool\t2\n0\thold-answers\n1\thold-answers\n2\tawait-work\n")
         let hold = spec.lines[2], wait = spec.lines[3]
-        installWorkerHooks()
-        defer { workerRuntimeHooks = nil }
+        registerWorkers()
         try ServiceTableTests.recording(spec: spec, configure: { $0.workCall = workerRecordingStub }) { host in
             let service = try require(host.serviceTable[8] as? WorkService, "Missing work service.")
             @MainActor func startHold() throws {
@@ -134,7 +133,7 @@ enum WorkerRecordingTests {
         Observe.start(.init(lossless: true, destination: directory.path))
         let capture = try require(Observe.current, "The worker capture did not start.")
         defer { capture.stop() }
-        installWorkerHooks()
+        registerWorkers()
 
         defer {
             workerRecordingRelease.signal()
@@ -237,7 +236,7 @@ enum WorkerRecordingTests {
         Observe.start(.init(lossless: true, destination: directory.path))
         let capture = try require(Observe.current, "The capture did not start.")
         defer { capture.stop() }
-        installWorkerHooks()
+        registerWorkers()
         try ServiceTableTests.recording(configure: { $0.workCall = waitingForDatabaseStub }) { host in
             let service = try require(host.serviceTable[8] as? WorkService, "Missing work service.")
             service.work.schedule.limit = 1

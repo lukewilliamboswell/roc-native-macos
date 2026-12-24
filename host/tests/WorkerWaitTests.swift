@@ -51,8 +51,7 @@ enum WorkerWaitTests {
     static func withService(job: @escaping @convention(c) (RocList, RocList) -> RocList = roc_test_waiting_job,
                                     preparation: @escaping @convention(c) (RocList, RocList) -> PrepareForHost = roc_test_waiting_preparation,
                                     _ body: (Host, WorkService) throws -> Void) throws {
-        installWorkerHooks()
-        defer { workerRuntimeHooks = nil }
+        registerWorkers()
         try ServiceTableTests.recording(configure: {
             $0.workCall = job
             $0.prepareCall = preparation

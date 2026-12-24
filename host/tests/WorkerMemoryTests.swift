@@ -81,8 +81,7 @@ enum WorkerMemoryTests {
     }
 
     private static func requestCarriesTheLimit() throws {
-        installWorkerHooks()
-        defer { workerRuntimeHooks = nil }
+        registerWorkers()
         try ServiceTableTests.recording(configure: { $0.workCall = work }) { host in
             for (id, limit, fault) in [(UInt64(1), UInt32(8), true), (2, 16, false), (3, 0, false)] {
                 var body: [UInt8] = []
@@ -102,8 +101,7 @@ enum WorkerMemoryTests {
     }
 
     private static func withWorker(_ body: (Worker) throws -> Void) throws {
-        installWorkerHooks()
-        defer { workerRuntimeHooks = nil }
+        registerWorkers()
         var stub = EngineStubResults()
         stub.workCall = work
         stub.prepareCall = { bytes, _ in

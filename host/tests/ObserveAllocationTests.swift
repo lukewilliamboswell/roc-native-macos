@@ -201,9 +201,7 @@ enum ObserveAllocationTests {
                 let recording = try Observe(options: .init(detail: .full, lossless: true, destination: directory,
                                                           sampleRate: 1, detailBuffer: 1), onFailure: { print($0) }, onLimit: {})
                 defer { recording.writer.stop() }
-                try check(workerRuntimeHooks == nil, "Another case left worker hooks installed.")
-                installWorkerHooks()
-                defer { workerRuntimeHooks = nil }
+                registerWorkers()
 
                 var stub = EngineStubResults()
                 stub.workCall = { job, _ in

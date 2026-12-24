@@ -6,6 +6,14 @@ import Foundation
 import RocHost
 import Synchronization
 
+/// Register the workers with the ABI, as an app with their grant does before it starts.
+/// A process keeps the hooks from then on. A stopped worker unwinds its job after the page
+/// has gone, so a case that took them away could end while the job still allocates.
+@MainActor
+func registerWorkers() {
+    if workerRuntimeHooks == nil { installWorkerHooks() }
+}
+
 /// One worker outside a pool, which gets its jobs one at a time. A worker says more than
 /// its answers, such as that a job has computed past its slice, so this waits for the
 /// answer. `stop` returns when the coroutine has ended, and only then can a test take

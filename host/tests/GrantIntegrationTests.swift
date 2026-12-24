@@ -120,7 +120,7 @@ enum GrantIntegrationTests {
             app.seal(HttpOriginTests.response([.files])) {}
             try check(app.table.contains(.files), "The grant for files was not sealed.")
         },
-        Case("GrantIntegrationTests.workerRegistration") {
+        Case("GrantIntegrationTests.workerRegistration", process: .own) {
             let result = Mutex<[UInt8]>([])
             let done = DispatchSemaphore(value: 0)
             let app = Grants()
@@ -134,7 +134,6 @@ enum GrantIntegrationTests {
                 _ = rocGrantRegisterWorkers()
                 _ = rocGrantRegisterAudio()
             }
-            defer { workerRuntimeHooks = nil }
             try check(result.withLock { $0 } == [254, 254, 254, 254, 254, 254], "An off-main callback escaped WrongContext.")
             try check(workerRuntimeHooks != nil, "No hooks after worker registration.")
             let host = ServiceTableTests.makeHost(app.services)

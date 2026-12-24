@@ -123,8 +123,7 @@ enum KeptInputTests {
     }
 
     private static func withPage(_ preparation: @escaping @convention(c) (RocList, RocList) -> PrepareForHost, _ body: (KeepingPage) throws -> Void) throws {
-        installWorkerHooks()
-        defer { workerRuntimeHooks = nil }
+        registerWorkers()
         KeepingPage.received = nil
         try ServiceTableTests.recording(configure: {
             $0.prepareCall = preparation

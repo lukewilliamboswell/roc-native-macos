@@ -170,8 +170,7 @@ enum SqliteDatabaseTests {
         // a call to the system. Each call then goes on where it was. The writer goes on until
         // some have come while it wrote, however seldom the thread that sends them runs.
         Case("SqliteDatabaseTests.signalsLeaveWhatIsWritten") {
-            installWorkerHooks()
-            defer { workerRuntimeHooks = nil }
+            registerWorkers()
             WorkerRuntime.start(limit: 2)
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)

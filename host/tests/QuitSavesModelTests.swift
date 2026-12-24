@@ -397,8 +397,7 @@ enum QuitSavesModelTests {
 
     /// Drive the same host without a trace.
     private static func drive(limit: Int = 8, _ body: (Run) throws -> Void) throws {
-        installWorkerHooks()
-        defer { workerRuntimeHooks = nil }
+        registerWorkers()
         try withRun { run in
             run.service.work.schedule.limit = limit
             try body(run)
@@ -567,8 +566,8 @@ enum QuitSavesModelTests {
         private struct Seen { weak var worker: WorkerThread? }
         private var workers: [Int: Seen] = [:]
 
-        /// A stopped worker unwinds its job after the page has gone, and needs the
-        /// hooks until then.
+        /// A stopped worker unwinds its job after the page has gone, and looks at how
+        /// the job shall end until then.
         func waitForWorkers() throws { try MainLoop.wait { workers.values.allSatisfy { $0.worker == nil } } }
 
         /// Let everything that was posted so far run, with what it posts.
@@ -670,8 +669,7 @@ enum QuitSavesModelTests {
 
     static func replay(_ file: URL, report: (ReplayEvent) throws -> Void) throws -> Int {
         let trace = try ItfTrace(data: Data(contentsOf: file))
-        installWorkerHooks()
-        defer { workerRuntimeHooks = nil }
+        registerWorkers()
         try withRun { run in
             for index in trace.states.indices {
                 var expected = String(describing: trace.states[index])

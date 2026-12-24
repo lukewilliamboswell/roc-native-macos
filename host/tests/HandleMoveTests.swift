@@ -218,6 +218,23 @@ enum HandleMoveTests {
                 }
             }
         },
+        // The page and its case are over while the stopped job still allocates.
+        Case("HandleMoveTests.aStoppedJobOutlivesItsPage") {
+            pageIsOver.store(false, ordering: .releasing)
+            struct Seen { weak var worker: WorkerThread? }
+            let seen = try page { page in
+                let service = try require(page.host.serviceTable[8] as? WorkService, "Missing work service.")
+                let before = endlessEntered.load(ordering: .acquiring)
+                page.start([], .outlivesPage)
+                try MainLoop.wait { endlessEntered.load(ordering: .acquiring) > before }
+                let seen = service.work.workers.values.map { Seen(worker: $0) }
+                page.host.retire()
+                return seen
+            }
+            try check(seen.count == 1 && seen[0].worker != nil, "The job ended before its page.")
+            pageIsOver.store(true, ordering: .releasing)
+            try MainLoop.wait { seen[0].worker == nil }
+        },
         Case("HandleMoveTests.aPreparationKeepsNoHandleThatMoves") {
             try page { page in
                 let id = page.start([], .returns, forState: 0, prepares: true)
@@ -294,8 +311,7 @@ enum HandleMoveTests {
     ]
 
     private static func page<T>(_ body: @MainActor (MovePage) throws -> T) throws -> T {
-        installWorkerHooks()
-        defer { workerRuntimeHooks = nil }
+        registerWorkers()
         MovePage.received = []
         MovePage.answers = []
         MovePage.lastRequest = 0
@@ -388,7 +404,7 @@ private struct MovePage {
     }
 }
 
-private enum Mode: UInt8 { case opens = 1, returns, answersTwice, neverEnds, opensForItself, opensDatabase }
+private enum Mode: UInt8 { case opens = 1, returns, answersTwice, neverEnds, opensForItself, opensDatabase, outlivesPage }
 
 private final class MoveProbe: ExclusiveResource, Sendable {
     private let closes = Atomic<Int>(0), onMain = Atomic<Bool>(false)
@@ -409,7 +425,7 @@ private final class MoveProbe: ExclusiveResource, Sendable {
 // The stub stores a C function pointer and cannot capture these.
 private let probes = Mutex<[MoveProbe]>([])
 private let endlessEntered = Atomic<Int>(0), looksForPlace = Atomic<Int>(0), readyToOpen = Atomic<Int>(0)
-private let mayOpen = Atomic<Bool>(false)
+private let mayOpen = Atomic<Bool>(false), pageIsOver = Atomic<Bool>(false)
 
 /// A preparation whose state has a handle that moves.
 private func openingPreparation(_ job: RocList, _ handles: RocList) -> PrepareForHost {
@@ -422,8 +438,9 @@ private func openingPreparation(_ job: RocList, _ handles: RocList) -> PrepareFo
 private func movingStub(_ bytes: RocList, _ handles: RocList) -> RocList {
     let mode = Mode(rawValue: bytes.elements!.load(fromByteOffset: bytes.length - 1, as: UInt8.self))!
     bytes.releaseBytes()
-    if mode == .neverEnds {
+    if mode == .neverEnds || mode == .outlivesPage {
         endlessEntered.add(1, ordering: .acquiringAndReleasing)
+        if mode == .outlivesPage { _ = holdThread { pageIsOver.load(ordering: .acquiring) } }
         runUntilStopped()
     }
     var boxes: [UnsafeMutableRawPointer] = []

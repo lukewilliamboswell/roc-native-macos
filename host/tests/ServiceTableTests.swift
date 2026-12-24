@@ -457,8 +457,7 @@ enum ServiceTableTests {
             }
         },
         Case("ServiceTableTests.workerInternalFault") {
-            installWorkerHooks()
-            defer { workerRuntimeHooks = nil }
+            registerWorkers()
             try recording(configure: { $0.workCall = roc_test_worker_internal_fault }) { host in
                 var body = str("test/internal-fault")
                 Wire.putU32(&body, 0)

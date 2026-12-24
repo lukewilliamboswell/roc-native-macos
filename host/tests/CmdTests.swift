@@ -273,8 +273,7 @@ enum CmdTests {
                 } catch { result.withLock { $0 = String(describing: error) } }
             }
         }
-        installWorkerHooks()
-        defer { workerRuntimeHooks = nil }
+        registerWorkers()
         try ServiceTableTests.recording(configure: { $0.workCall = runsCmdJob }) { host in
             var body: [UInt8] = []
             Wire.putStr(&body, "cmd")

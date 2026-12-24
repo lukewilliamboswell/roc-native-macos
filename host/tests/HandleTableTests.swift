@@ -451,8 +451,7 @@ enum HandleTableTests {
                       "Repeated teardown released the resource again or kept its token.")
         },
         Case("HandleTableTests.workerAnswerKeepsRetiredFileUntilDrain") {
-            installWorkerHooks()
-            defer { workerRuntimeHooks = nil }
+            registerWorkers()
             isPast.store(false, ordering: .relaxed)
             var stub = EngineStubResults()
             stub.workCall = { job, handles in
@@ -507,8 +506,7 @@ enum HandleTableTests {
             try check(isDrained.load(ordering: .relaxed), "The worker answer still held the token after draining.")
         },
         Case("HandleTableTests.aCallKeepsTheHandleThatRocDroppedForIt") {
-            installWorkerHooks()
-            defer { workerRuntimeHooks = nil }
+            registerWorkers()
             var stub = EngineStubResults()
             // Roc drops two boxes, and the next hosted call names one of them.
             stub.workCall = { job, _ in
@@ -627,8 +625,7 @@ enum HandleTableTests {
             try check(table.route(RocBoxU64.allocation(of: box)) && table.drainReleased() == [token] && probe.calls == 1, "Roc's box did not end quietly.")
         },
         Case("HandleTableTests.aStaleTokenIsAContractFault") {
-            installWorkerHooks()
-            defer { workerRuntimeHooks = nil }
+            registerWorkers()
             // Each job drops its box, and another hosted call comes before the
             // one that uses the token. The first job then waits on it.
             for waits in [true, false] {

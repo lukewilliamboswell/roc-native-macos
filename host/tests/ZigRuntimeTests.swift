@@ -41,11 +41,10 @@ enum ZigRuntimeTests {
             zl_recorded(HostClock.now())
             zl_wake(zl_spawn({ _ in roc_test_bad_store(); return 0 }, nil, nil), zl_place(), 1)
         },
-        Case("ZigRuntimeTests.runtimeHooks") {
+        Case("ZigRuntimeTests.runtimeHooks", process: .own) {
             try check(workerRuntimeHooks == nil, "The test process started with worker hooks.")
             let page = rocAlloc(16, 8)
-            installWorkerHooks()
-            defer { workerRuntimeHooks = nil }
+            registerWorkers()
             try check(workerRuntimeHooks != nil, "Worker registration left the hooks empty.")
             // Without a current worker, even a pre-registration block
             // must still be recognized as a page allocation.
@@ -54,8 +53,7 @@ enum ZigRuntimeTests {
 
         },
         Case("ZigRuntimeTests.workerHeap") {
-            installWorkerHooks()
-            defer { workerRuntimeHooks = nil }
+            registerWorkers()
             // The job checks its own heap, and answers with what it found.
             var stub = EngineStubResults()
             stub.workCall = { job, _ in
@@ -80,7 +78,7 @@ enum ZigRuntimeTests {
         },
         Case("ZigRuntimeTests.noCallInsideACall",
              fatalMessage: "a hosted function called back into the worker instance that called it") {
-            installWorkerHooks()
+            registerWorkers()
             var stub = EngineStubResults()
             stub.workCall = callingJob
             roc_test_engine_set_results(stub)

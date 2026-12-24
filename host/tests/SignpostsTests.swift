@@ -117,7 +117,7 @@ enum SignpostsTests {
         Case("SignpostsTests.workerFault", process: .own) {
             let log = Log()
             Signposts.install(Signposts(poster: log))
-            installWorkerHooks()
+            registerWorkers()
             try ServiceTableTests.recording(configure: { $0.workCall = roc_test_worker_internal_fault }) { host in
                 var body: [UInt8] = []
                 Wire.putStr(&body, "test/fault")

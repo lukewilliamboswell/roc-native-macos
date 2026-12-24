@@ -18,9 +18,7 @@ enum AllocationTallyTests {
             }
         },
         Case("AllocationTallyTests.workerAllocatorAndDiscard") {
-            try check(workerRuntimeHooks == nil, "Another case left worker hooks registered.")
-            installWorkerHooks()
-            defer { workerRuntimeHooks = nil }
+            registerWorkers()
             let jump = UnsafeMutablePointer<jmp_buf>.allocate(capacity: 1)
             let stop = UnsafeMutablePointer<Atomic<UInt8>>.allocate(capacity: 1)
             stop.initialize(to: Atomic(0))
@@ -63,9 +61,7 @@ enum AllocationTallyTests {
             let recording = try Observe(options: .init(detail: .summary, lossless: true, destination: directory.path),
                                         onFailure: { print($0) }, onLimit: {})
             defer { recording.writer.stop() }
-            try check(workerRuntimeHooks == nil, "Another case left worker hooks registered.")
-            installWorkerHooks()
-            defer { workerRuntimeHooks = nil }
+            registerWorkers()
 
             var stub = EngineStubResults()
             stub.workCall = { job, _ in

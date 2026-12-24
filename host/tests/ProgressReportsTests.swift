@@ -38,8 +38,7 @@ enum ProgressReportsTests {
     private static func withJobs(_ requests: [UInt8], held: Bool = true, limit: Int = 4,
                                  job: @escaping @convention(c) (RocList, RocList) -> RocList = roc_test_reporting_job,
                                  _ body: (Host, WorkService, RequestCounts) throws -> Void) throws {
-        installWorkerHooks()
-        defer { workerRuntimeHooks = nil }
+        registerWorkers()
         roc_test_naps_begin(100)
         try ServiceTableTests.recording(configure: {
             $0.workCall = job

@@ -47,8 +47,7 @@ enum WorkServiceTests {
         },
         Case("WorkServiceTests.threadsRaceCancelsAndTimeouts", driveThreads),
         Case("WorkServiceTests.jobAfterFaultBuildsFile") {
-            installWorkerHooks()
-            defer { workerRuntimeHooks = nil }
+            registerWorkers()
             var stub = EngineStubResults()
             stub.workCall = builderStub
             roc_test_engine_set_results(stub)
@@ -81,8 +80,7 @@ enum WorkServiceTests {
             try check(file?.name == "built" && file?.size == 3, "The file built after a fault is wrong.")
         },
         Case("WorkServiceTests.aQuittingAppStartsNoJob") {
-            installWorkerHooks()
-            defer { workerRuntimeHooks = nil }
+            registerWorkers()
             try ServiceTableTests.recording(configure: { $0.workCall = threadsStub }) { host in
                 let service = try require(host.serviceTable[8] as? WorkService, "Missing work service.")
                 var body: [UInt8] = []
@@ -108,8 +106,7 @@ enum WorkServiceTests {
     /// again and lets others time out. Each request gets its own answer once,
     /// or none after its cancel, and every thread ends.
     private static func driveThreads() throws {
-        installWorkerHooks()
-        defer { workerRuntimeHooks = nil }
+        registerWorkers()
         struct Open { let serial: UInt32, endless: Bool }
         struct Seen { weak var worker: WorkerThread? }
         var seen: [Int: Seen] = [:]

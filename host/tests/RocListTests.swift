@@ -52,7 +52,8 @@ enum RocListTests {
             }
         },
 
-        Case("RocListTests.releaseKeepsStaticAndEmptyLists") {
+        // It changes the hooks, which a worker of another case could still use.
+        Case("RocListTests.releaseKeepsStaticAndEmptyLists", process: .own) {
             var storage = [0, 42]
             try storage.withUnsafeMutableBufferPointer { buffer in
                 let list = RocList(elements: buffer.baseAddress! + 1, length: 1, capacity_or_alloc_ptr: 2)

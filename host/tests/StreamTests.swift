@@ -50,8 +50,7 @@ enum StreamTests {
     private static func withStream(_ updates: UInt32, timeout: UInt32 = 0, streams: UInt64 = 1, saves: Bool = false,
                                    job: @escaping @convention(c) (RocList, RocList) -> RocList = roc_test_sending_job,
                                    _ body: (Host, WorkService) throws -> Void) throws {
-        installWorkerHooks()
-        defer { workerRuntimeHooks = nil }
+        registerWorkers()
         try ServiceTableTests.recording(configure: { $0.workCall = job }) { host in
             let service = try require(host.serviceTable[8] as? WorkService, "Missing work service.")
             service.work.schedule.limit = Int(streams)
