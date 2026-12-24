@@ -1181,9 +1181,6 @@ app_specs! = |kind, tier, built, link_inputs, update, colour| {
 			}
 		}
 	}
-	if kind == Examples and tier == Full and !update and only.is_empty() {
-		$problems = $problems.concat(capture_surface_frames!(place)?)
-	}
 	if kind == Examples and tier == Full and !update and (only.is_empty() or only.contains("starter")) {
 		root = Env.cwd!()?.display()
 		dir = "${root}/examples/starter"
@@ -1195,6 +1192,9 @@ app_specs! = |kind, tier, built, link_inputs, update, colour| {
 	}
 	if kind == Fixtures and !update and names.contains("files") and (only.is_empty() or only.contains("files")) {
 		$problems = $problems.concat(spec_stdin!(place)?)
+	}
+	if kind == Fixtures and tier == Full and !update and names.contains("surface") and (only.is_empty() or only.contains("surface")) {
+		$problems = $problems.concat(capture_surface_frames!(place)?)
 	}
 	# Run mode generates Roc's code in memory, so a stop finds it another way.
 	if kind == Fixtures and !update and names.contains("worker-waits") and (only.is_empty() or only.contains("worker-waits")) {
