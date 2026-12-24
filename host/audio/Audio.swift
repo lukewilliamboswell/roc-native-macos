@@ -13,7 +13,7 @@ import HostObserve
 import RocHost
 
 private enum AudioFailure: UInt8, Sendable {
-    case unsupported, corrupt, output
+    case unsupported, corrupt, output, unreadable
 }
 
 /// The transport's state, as `Audio.State` names it.
@@ -228,9 +228,9 @@ final class AudioService: ServiceHandler, TimingAudio {
     }
 
     /// Open the file at `path` as the new source: a file the app was given
-    /// (`e`, held while it is the source), or an asset (no entry). `path`
-    /// runs on the file queue. It is nil when the file has gone.
-    private func load(track t: UInt64, entry e: FileEntry?, path: @escaping @Sendable () -> String?) {
+    /// (`e`, held while it is the source), or an asset (no entry). `lookUp`
+    /// gives its path and runs on the file queue. It is nil when the file has gone.
+    private func load(track t: UInt64, entry e: FileEntry?, lookUp: @escaping @Sendable () -> String?) {
         letGo()
         track = t
         state = .loading
@@ -249,15 +249,18 @@ final class AudioService: ServiceHandler, TimingAudio {
             let call = InFlight.current.beginCall()
             defer { InFlight.current.endCall(call) }
             let result: (AVAudioFile?, (tag: AudioFailure, why: String))
-            if let path = path() {
+            let gone = (tag: AudioFailure.unreadable, why: "the file changed or was deleted after it was given to the app")
+            if let path = lookUp() {
                 guard let url = URL(string: "file://" + AudioService.percentEncoded(path)) else { fatal("audio: no file URL for \(path)") }
                 do {
                     result = (try AVAudioFile(forReading: url), (.corrupt, "the file holds no audio"))
                 } catch {
-                    result = (nil, AudioService.openFailure(error))
+                    let failure = AudioService.openFailure(error)
+                    // It can go after its path was found.
+                    result = (nil, lookUp() == nil ? gone : failure)
                 }
             } else {
-                result = (nil, (.corrupt, "the file changed or was deleted after it was given to the app"))
+                result = (nil, gone)
             }
             // Behind the status that the page has yet to hear.
             MainActorFIFO.shared.post {

@@ -84,9 +84,11 @@ Audio := [].{
 	## - `Unsupported(why)`: a format the decoder does not play, or a slice
 	##   of a file rather than a whole one.
 	## - `Corrupt(why)`: the file is not the audio it claims to be.
+	## - `Unreadable(why)`: the file was changed or deleted after the app got
+	##   it. A file that only has a new name still opens.
 	## - `Output(why)`: the audio output could not start. The file stays
 	##   loaded and is `Stopped` where playback would have begun.
-	Error : [Unsupported(Str), Corrupt(Str), Output(Str)]
+	Error : [Unsupported(Str), Corrupt(Str), Unreadable(Str), Output(Str)]
 
 	## A source that opened: its length in milliseconds and in frames at its
 	## own sample rate, and its channel count.
@@ -244,6 +246,7 @@ read_event = |bytes| {
 				Ok(0) => Unsupported(why)
 				Ok(1) => Corrupt(why)
 				Ok(2) => Output(why)
+				Ok(3) => Unreadable(why)
 				_ => return Err(Malformed)
 			}
 			Ok(Failed({ track, error }))
@@ -325,8 +328,9 @@ expect {
 
 expect {
 	ended = ServiceWire.put_u64([2], 7)
-	failed = ServiceWire.put_str(ServiceWire.put_u64([1], 7).append(1), "bad header")
-	read_event(ended) == Ok(Ended({ track: 7 })) and read_event(failed) == Ok(Failed({ track: 7, error: Corrupt("bad header") })) and read_event(ended.append(0)) == Err(Malformed) and read_event(failed.drop_last(1)) == Err(Malformed)
+	failed_as = |code| ServiceWire.put_str(ServiceWire.put_u64([1], 7).append(code), "bad header")
+	failed = failed_as(1)
+	read_event(ended) == Ok(Ended({ track: 7 })) and read_event(failed) == Ok(Failed({ track: 7, error: Corrupt("bad header") })) and read_event(failed_as(3)) == Ok(Failed({ track: 7, error: Unreadable("bad header") })) and read_event(failed_as(4)) == Err(Malformed) and read_event(ended.append(0)) == Err(Malformed) and read_event(failed.drop_last(1)) == Err(Malformed)
 }
 
 expect {

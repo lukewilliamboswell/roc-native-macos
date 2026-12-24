@@ -886,7 +886,8 @@ delivered once per start: a seek, a stop or a new load discards any
 completion of what came before, so an `Ended` never names an older source.
 An error is recoverable (load another file): `Unsupported(why)` for a format
 the decoder does not play (Core Audio's `typ?` or `fmt?`) or a slice,
-`Corrupt(why)` for a file that is not the audio it claims to be, and
+`Corrupt(why)` for a file that is not the audio it claims to be,
+`Unreadable(why)` for one that was changed or deleted after the app got it, and
 `Output(why)` when the audio output cannot start. The last can follow `Loaded`:
 the file then stays, `Stopped` where playback would have begun, and `Play`
 tries again.

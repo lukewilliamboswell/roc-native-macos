@@ -615,7 +615,7 @@ with the asset lookup (`Assets.lookup`, the one `Ui.asset_image` uses, here
 reporting rather than stopping on a name outside `assets/` or a missing
 file). Both open the `AVAudioFile` on the file jobs' queue. The main thread
 keeps the result only if no later load or `Close` superseded it. Core Audio's status codes name the error (`typ?` and `fmt?` are
-`Unsupported`, anything else `Corrupt`).
+`Unsupported`, anything else `Corrupt`). A file that is no longer the one that the app got is `Unreadable`.
 Generations:: Every load, seek, stop and restart is a new generation. Each
 scheduled segment's `.dataPlayedBack` completion captures its generation and
 hops to the main thread, where it ends the source only if that generation is

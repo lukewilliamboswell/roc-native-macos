@@ -280,6 +280,7 @@ describe = |error|
 	match error {
 		Unsupported(why) => "unsupported (${why})"
 		Corrupt(why) => "not audio (${why})"
+		Unreadable(why) => "gone (${why})"
 		Output(why) => "no output (${why})"
 	}
 

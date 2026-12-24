@@ -137,7 +137,10 @@ enum AudioServiceTests {
     }
 
     private static func open(_ name: String, then commands: [[UInt8]] = [], in host: Host) throws {
-        let entry = try require(FileEntry.open("tests/apps/audio/tests/fixtures/" + name).file, "Missing audio fixture.")
+        try open(require(FileEntry.open("tests/apps/audio/tests/fixtures/" + name).file, "Missing audio fixture."), then: commands, in: host)
+    }
+
+    private static func open(_ entry: FileEntry, then commands: [[UInt8]] = [], in host: Host) throws {
         let box = try require(host.pageHandles.mint(entry, as: .file), "Missing file token.")
         var load: [UInt8] = [0]
         for value in [7, 0, entry.size] { Wire.putU64(&load, value) }
@@ -534,6 +537,30 @@ enum AudioServiceTests {
                 let states = answers.filter { $0.id == 2 }.map { $0.bytes[12 + 16] }
                 try check(answers.map(\.id) == [2, 1, 2] && states == [1, 0],
                           "The page did not hear of the load before its result: \(answers.map(\.id)), states \(states).")
+            }
+        },
+        // Nothing is wrong with the file itself, so it is not the same answer as for a damaged one.
+        Case("AudioServiceTests.aFileThatChangedOrWentIsUnreadable") {
+            for deleted in [false, true] {
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent("audio-\(UUID().uuidString).wav")
+                try FileManager.default.copyItem(at: URL(fileURLWithPath: "tests/apps/audio/tests/fixtures/clicks.wav"), to: url)
+                defer { try? FileManager.default.removeItem(at: url) }
+                try Services.recording { host in
+                    host.apply([0] + Services.effect(1, kind: 341), layout: false)
+                    let entry = try require(FileEntry.open(url.path).file, "Missing audio fixture.")
+                    if deleted {
+                        try FileManager.default.removeItem(at: url)
+                    } else {
+                        try Data("new text".utf8).write(to: url)
+                    }
+                    try open(entry, in: host)
+                    try MainLoop.wait { host.pending.posted == 0 && host.pending.requests == 0 }
+                    try flush()
+                    // After the header come the event, the track and why it failed.
+                    let answer = try require(Services.received.last, "The page heard nothing.").bytes
+                    try check(answer.count > 21 && answer[12] == 1 && answer[21] == 3,
+                              "A file that was \(deleted ? "deleted" : "changed") answered \(answer).")
+                }
             }
         },
         Case("AudioServiceTests.teardownDropsQueuedData") {

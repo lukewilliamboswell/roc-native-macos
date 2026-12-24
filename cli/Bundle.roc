@@ -68,6 +68,7 @@ import "../examples/starter/tests/specs/quit-save.scm" as starter_tests_specs_qu
 import "../examples/starter/tests/specs/reduced-motion.scm" as starter_tests_specs_reduced_motion_scm : Str
 import "../examples/starter/tests/specs/shaders.scm" as starter_tests_specs_shaders_scm : Str
 import "../examples/starter/tests/specs/small-screen.scm" as starter_tests_specs_small_screen_scm : Str
+import "../examples/starter/tests/specs/song-changed.scm" as starter_tests_specs_song_changed_scm : Str
 import "../examples/starter/tests/specs/trails.scm" as starter_tests_specs_trails_scm : Str
 import "../examples/starter/tests/specs/transport.scm" as starter_tests_specs_transport_scm : Str
 import "../examples/starter/tests/star/correctness.roc" as starter_tests_star_correctness_roc : Str
@@ -175,6 +176,7 @@ Bundle := [].{
 		{ path: "tests/specs/reduced-motion.scm", contents: Text(Scaffold.source(starter_tests_specs_reduced_motion_scm, ";")) },
 		{ path: "tests/specs/shaders.scm", contents: Text(Scaffold.source(starter_tests_specs_shaders_scm, ";")) },
 		{ path: "tests/specs/small-screen.scm", contents: Text(Scaffold.source(starter_tests_specs_small_screen_scm, ";")) },
+		{ path: "tests/specs/song-changed.scm", contents: Text(Scaffold.source(starter_tests_specs_song_changed_scm, ";")) },
 		{ path: "tests/specs/trails.scm", contents: Text(Scaffold.source(starter_tests_specs_trails_scm, ";")) },
 		{ path: "tests/specs/transport.scm", contents: Text(Scaffold.source(starter_tests_specs_transport_scm, ";")) },
 		{ path: "tests/star/correctness.roc", contents: Text(Scaffold.source(starter_tests_star_correctness_roc, "#")) },

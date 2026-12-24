@@ -513,6 +513,7 @@ Store := [Music].{
 		match error {
 			Unsupported(why) => "its format is not supported (${why})"
 			Corrupt(why) => "the file is damaged (${why})"
+			Unreadable(_) => "its file was changed or deleted after you added it. If you still have the file, add it again"
 			Output(why) => "the sound output did not start (${why})"
 		}
 
