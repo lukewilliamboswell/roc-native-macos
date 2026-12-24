@@ -104,6 +104,15 @@ demangler identifies the declaration from the mangled name. The compiler
 can supply that name as an undefined reference in a probe compiled from
 our own source.
 
+Apple's Foundation framework
+[compiles the sources of swift-foundation](https://github.com/swiftlang/swift-foundation/blob/swift-6.2.3-RELEASE/README.md)
+into itself, so a declaration there, at the tag and file that an entry names, is one of
+Foundation. What it declares only for the framework is under `FOUNDATION_FRAMEWORK`.
+The rest of Foundation's Swift API was last public in the
+[Darwin overlay of swift-5.3.3](https://github.com/swiftlang/swift/tree/swift-5.3.3-RELEASE/stdlib/public/Darwin/Foundation),
+which built `libswiftFoundation`. swift-corelibs-foundation builds for other systems only,
+so it shows no declaration of this one.
+
 The text editor observes AppKit's
 [selection changes](https://developer.apple.com/documentation/appkit/nstextview/didchangeselectionnotification)
 through Foundation's notification center. The host converts UTF-16

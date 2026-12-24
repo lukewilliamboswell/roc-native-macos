@@ -2724,111 +2724,111 @@
       "symbols": [
         {
           "name": "_$s10Foundation10URLRequestV10httpMethodSSSgvg",
-          "evidence": "`Foundation.URLRequest.httpMethod.getter : Swift.String?`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.URLRequest.httpMethod.getter : Swift.String?`, declared in Swift's Darwin overlay of Foundation, swiftlang/swift at swift-5.3.3-RELEASE, stdlib/public/Darwin/Foundation/URLRequest.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation10URLRequestV10httpMethodSSSgvs",
-          "evidence": "`Foundation.URLRequest.httpMethod.setter : Swift.String?`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.URLRequest.httpMethod.setter : Swift.String?`, declared in Swift's Darwin overlay of Foundation, swiftlang/swift at swift-5.3.3-RELEASE, stdlib/public/Darwin/Foundation/URLRequest.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation10URLRequestV11cachePolicySo017NSURLRequestCacheD0Vvs",
-          "evidence": "`Foundation.URLRequest.cachePolicy.setter : __C.NSURLRequestCachePolicy`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.URLRequest.cachePolicy.setter : __C.NSURLRequestCachePolicy`, declared in Swift's Darwin overlay of Foundation, swiftlang/swift at swift-5.3.3-RELEASE, stdlib/public/Darwin/Foundation/URLRequest.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation10URLRequestV15timeoutIntervalSdvs",
-          "evidence": "`Foundation.URLRequest.timeoutInterval.setter : Swift.Double`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.URLRequest.timeoutInterval.setter : Swift.Double`, declared in Swift's Darwin overlay of Foundation, swiftlang/swift at swift-5.3.3-RELEASE, stdlib/public/Darwin/Foundation/URLRequest.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation10URLRequestV19_bridgeToObjectiveCSo12NSURLRequestCyF",
-          "evidence": "`Foundation.URLRequest._bridgeToObjectiveC() -> __C.NSURLRequest`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.URLRequest._bridgeToObjectiveC() -> __C.NSURLRequest`, declared in Swift's Darwin overlay of Foundation, swiftlang/swift at swift-5.3.3-RELEASE, stdlib/public/Darwin/Foundation/URLRequest.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation10URLRequestV23httpShouldHandleCookiesSbvs",
-          "evidence": "`Foundation.URLRequest.httpShouldHandleCookies.setter : Swift.Bool`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.URLRequest.httpShouldHandleCookies.setter : Swift.Bool`, declared in Swift's Darwin overlay of Foundation, swiftlang/swift at swift-5.3.3-RELEASE, stdlib/public/Darwin/Foundation/URLRequest.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation10URLRequestV36_unconditionallyBridgeFromObjectiveCyACSo12NSURLRequestCSgFZ",
-          "evidence": "`static Foundation.URLRequest._unconditionallyBridgeFromObjectiveC(__C.NSURLRequest?) -> Foundation.URLRequest`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`static Foundation.URLRequest._unconditionallyBridgeFromObjectiveC(__C.NSURLRequest?) -> Foundation.URLRequest`, declared in Swift's Darwin overlay of Foundation, swiftlang/swift at swift-5.3.3-RELEASE, stdlib/public/Darwin/Foundation/URLRequest.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation10URLRequestV3url11cachePolicy15timeoutIntervalAcA3URLV_So017NSURLRequestCacheE0VSdtcfC",
-          "evidence": "`Foundation.URLRequest.init(url: Foundation.URL, cachePolicy: __C.NSURLRequestCachePolicy, timeoutInterval: Swift.Double) -> Foundation.URLRequest`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.URLRequest.init(url: Foundation.URL, cachePolicy: __C.NSURLRequestCachePolicy, timeoutInterval: Swift.Double) -> Foundation.URLRequest`, declared in Swift's Darwin overlay of Foundation, swiftlang/swift at swift-5.3.3-RELEASE, stdlib/public/Darwin/Foundation/URLRequest.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation10URLRequestV3urlAA3URLVSgvg",
-          "evidence": "`Foundation.URLRequest.url.getter : Foundation.URL?`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.URLRequest.url.getter : Foundation.URL?`, declared in Swift's Darwin overlay of Foundation, swiftlang/swift at swift-5.3.3-RELEASE, stdlib/public/Darwin/Foundation/URLRequest.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation10URLRequestV3urlAA3URLVSgvs",
-          "evidence": "`Foundation.URLRequest.url.setter : Foundation.URL?`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.URLRequest.url.setter : Foundation.URL?`, declared in Swift's Darwin overlay of Foundation, swiftlang/swift at swift-5.3.3-RELEASE, stdlib/public/Darwin/Foundation/URLRequest.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation10URLRequestV8addValue_18forHTTPHeaderFieldySS_SStF",
-          "evidence": "`Foundation.URLRequest.addValue(_: Swift.String, forHTTPHeaderField: Swift.String) -> ()`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.URLRequest.addValue(_: Swift.String, forHTTPHeaderField: Swift.String) -> ()`, declared in Swift's Darwin overlay of Foundation, swiftlang/swift at swift-5.3.3-RELEASE, stdlib/public/Darwin/Foundation/URLRequest.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation10URLRequestV8httpBodyAA4DataVSgvs",
-          "evidence": "`Foundation.URLRequest.httpBody.setter : Foundation.Data?`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.URLRequest.httpBody.setter : Foundation.Data?`, declared in Swift's Darwin overlay of Foundation, swiftlang/swift at swift-5.3.3-RELEASE, stdlib/public/Darwin/Foundation/URLRequest.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation10URLRequestVMa",
-          "evidence": "`type metadata accessor for Foundation.URLRequest`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`type metadata accessor for Foundation.URLRequest`, declared in Swift's Darwin overlay of Foundation, swiftlang/swift at swift-5.3.3-RELEASE, stdlib/public/Darwin/Foundation/URLRequest.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation10URLRequestVMn",
-          "evidence": "`nominal type descriptor for Foundation.URLRequest`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`nominal type descriptor for Foundation.URLRequest`, declared in Swift's Darwin overlay of Foundation, swiftlang/swift at swift-5.3.3-RELEASE, stdlib/public/Darwin/Foundation/URLRequest.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation12NotificationV36_unconditionallyBridgeFromObjectiveCyACSo14NSNotificationCSgFZ",
-          "evidence": "`static Foundation.Notification._unconditionallyBridgeFromObjectiveC(__C.NSNotification?) -> Foundation.Notification`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`static Foundation.Notification._unconditionallyBridgeFromObjectiveC(__C.NSNotification?) -> Foundation.Notification`, declared in Swift's Darwin overlay of Foundation, swiftlang/swift at swift-5.3.3-RELEASE, stdlib/public/Darwin/Foundation/Notification.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation12NotificationV6objectypSgvg",
-          "evidence": "`Foundation.Notification.object.getter : Any?`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.Notification.object.getter : Any?`, declared in Swift's Darwin overlay of Foundation, swiftlang/swift at swift-5.3.3-RELEASE, stdlib/public/Darwin/Foundation/Notification.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation12NotificationV8userInfoSDys11AnyHashableVypGSgvg",
-          "evidence": "`Foundation.Notification.userInfo.getter : [Swift.AnyHashable : Any]?`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst): why macOS started the app (host/app/App.swift)"
+          "evidence": "`Foundation.Notification.userInfo.getter : [Swift.AnyHashable : Any]?`, declared in Swift's Darwin overlay of Foundation, swiftlang/swift at swift-5.3.3-RELEASE, stdlib/public/Darwin/Foundation/Notification.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst): why macOS started the app (host/app/App.swift)"
         },
         {
           "name": "_$s10Foundation12NotificationVMa",
-          "evidence": "`type metadata accessor for Foundation.Notification`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`type metadata accessor for Foundation.Notification`, declared in Swift's Darwin overlay of Foundation, swiftlang/swift at swift-5.3.3-RELEASE, stdlib/public/Darwin/Foundation/Notification.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation13__DataStorageC5bytes6length4copy11deallocator6offsetACSvSg_SiSbySv_SitcSgSitcfc",
-          "evidence": "`Foundation.__DataStorage.init(bytes: Swift.UnsafeMutableRawPointer?, length: Swift.Int, copy: Swift.Bool, deallocator: ((Swift.UnsafeMutableRawPointer, Swift.Int) -> ())?, offset: Swift.Int) -> Foundation.__DataStorage`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.__DataStorage.init(bytes: Swift.UnsafeMutableRawPointer?, length: Swift.Int, copy: Swift.Bool, deallocator: ((Swift.UnsafeMutableRawPointer, Swift.Int) -> ())?, offset: Swift.Int) -> Foundation.__DataStorage`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Data/Data.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation13__DataStorageC5bytes6lengthACSVSg_Sitcfc",
-          "evidence": "`Foundation.__DataStorage.init(bytes: Swift.UnsafeRawPointer?, length: Swift.Int) -> Foundation.__DataStorage`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.__DataStorage.init(bytes: Swift.UnsafeRawPointer?, length: Swift.Int) -> Foundation.__DataStorage`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Data/Data.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation13__DataStorageC6_bytesSvSgvg",
-          "evidence": "`Foundation.__DataStorage._bytes.getter : Swift.UnsafeMutableRawPointer?`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.__DataStorage._bytes.getter : Swift.UnsafeMutableRawPointer?`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Data/Data.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation13__DataStorageC6lengthACSi_tcfc",
-          "evidence": "`Foundation.__DataStorage.init(length: Swift.Int) -> Foundation.__DataStorage`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.__DataStorage.init(length: Swift.Int) -> Foundation.__DataStorage`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Data/Data.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation13__DataStorageC7_lengthSivg",
-          "evidence": "`Foundation.__DataStorage._length.getter : Swift.Int`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.__DataStorage._length.getter : Swift.Int`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Data/Data.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation13__DataStorageC7_offsetSivg",
-          "evidence": "`Foundation.__DataStorage._offset.getter : Swift.Int`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.__DataStorage._offset.getter : Swift.Int`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Data/Data.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation13__DataStorageCMa",
-          "evidence": "`type metadata accessor for Foundation.__DataStorage`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`type metadata accessor for Foundation.__DataStorage`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Data/Data.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation15ContiguousBytesMp",
-          "evidence": "`protocol descriptor for Foundation.ContiguousBytes`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`protocol descriptor for Foundation.ContiguousBytes`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Data/ContiguousBytes.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation15ContiguousBytesP010withUnsafeC0yqd__qd__SWKXEKlFTj",
-          "evidence": "`dispatch thunk of Foundation.ContiguousBytes.withUnsafeBytes<A>((Swift.UnsafeRawBufferPointer) throws -> A1) throws -> A1`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`dispatch thunk of Foundation.ContiguousBytes.withUnsafeBytes<A>((Swift.UnsafeRawBufferPointer) throws -> A1) throws -> A1`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Data/ContiguousBytes.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation22_convertErrorToNSErrorySo0E0Cs0C0_pF",
@@ -2848,63 +2848,63 @@
         },
         {
           "name": "_$s10Foundation3URLV19_bridgeToObjectiveCSo5NSURLCyF",
-          "evidence": "`Foundation.URL._bridgeToObjectiveC() -> __C.NSURL`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.URL._bridgeToObjectiveC() -> __C.NSURL`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/URL/URL.swift under FOUNDATION_FRAMEWORK, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation3URLV36_unconditionallyBridgeFromObjectiveCyACSo5NSURLCSgFZ",
-          "evidence": "`static Foundation.URL._unconditionallyBridgeFromObjectiveC(Swift.Optional<__C.NSURL>) -> Foundation.URL`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`static Foundation.URL._unconditionallyBridgeFromObjectiveC(Swift.Optional<__C.NSURL>) -> Foundation.URL`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/URL/URL.swift under FOUNDATION_FRAMEWORK, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation3URLV4hostSSSgvg",
-          "evidence": "`Foundation.URL.host.getter : Swift.String?`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.URL.host.getter : Swift.String?`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/URL/URL.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation3URLV4path14percentEncodedSSSb_tF",
-          "evidence": "`Foundation.URL.path(percentEncoded: Swift.Bool) -> Swift.String`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.URL.path(percentEncoded: Swift.Bool) -> Swift.String`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/URL/URL.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation3URLV6schemeSSSgvg",
-          "evidence": "`Foundation.URL.scheme.getter : Swift.String?`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.URL.scheme.getter : Swift.String?`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/URL/URL.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation3URLV6stringACSgSSh_tcfC",
-          "evidence": "`Foundation.URL.init(string: __shared Swift.String) -> Foundation.URL?`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.URL.init(string: __shared Swift.String) -> Foundation.URL?`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/URL/URL.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation3URLVMa",
-          "evidence": "`type metadata accessor for Foundation.URL`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`type metadata accessor for Foundation.URL`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/URL/URL.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation3URLVMn",
-          "evidence": "`nominal type descriptor for Foundation.URL`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`nominal type descriptor for Foundation.URL`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/URL/URL.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation4DataV10LargeSliceV21ensureUniqueReferenceyyF",
-          "evidence": "`Foundation.Data.LargeSlice.ensureUniqueReference() -> ()`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.Data.LargeSlice.ensureUniqueReference() -> ()`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Data/Data.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation4DataV13_copyContents12initializingAC8IteratorV_SitSrys5UInt8VG_tF",
-          "evidence": "`Foundation.Data._copyContents(initializing: Swift.UnsafeMutableBufferPointer<Swift.UInt8>) -> (Foundation.Data.Iterator, Swift.Int)`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.Data._copyContents(initializing: Swift.UnsafeMutableBufferPointer<Swift.UInt8>) -> (Foundation.Data.Iterator, Swift.Int)`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Data/Data.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation4DataV14RangeReferenceCMa",
-          "evidence": "`type metadata accessor for Foundation.Data.RangeReference`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`type metadata accessor for Foundation.Data.RangeReference`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Data/Data.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation4DataV15_RepresentationO15replaceSubrange_4with5countySnySiG_SVSgSitF",
-          "evidence": "`Foundation.Data._Representation.replaceSubrange(_: Swift.Range<Swift.Int>, with: Swift.UnsafeRawPointer?, count: Swift.Int) -> ()`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.Data._Representation.replaceSubrange(_: Swift.Range<Swift.Int>, with: Swift.UnsafeRawPointer?, count: Swift.Int) -> ()`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Data/Data.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation4DataV15_RepresentationO6append10contentsOfySW_tF",
-          "evidence": "`Foundation.Data._Representation.append(contentsOf: Swift.UnsafeRawBufferPointer) -> ()`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.Data._Representation.append(contentsOf: Swift.UnsafeRawBufferPointer) -> ()`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Data/Data.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation4DataV15_RepresentationON",
-          "evidence": "`type metadata for Foundation.Data._Representation`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`type metadata for Foundation.Data._Representation`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Data/Data.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation4DataV15_RepresentationOyACSnySiGcig",
-          "evidence": "`Foundation.Data._Representation.subscript.getter : (Swift.Range<Swift.Int>) -> Foundation.Data`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.Data._Representation.subscript.getter : (Swift.Range<Swift.Int>) -> Foundation.Data`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Data/Data.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation4DataV19_bridgeToObjectiveCSo6NSDataCyF",
@@ -2912,99 +2912,99 @@
         },
         {
           "name": "_$s10Foundation4DataV36_unconditionallyBridgeFromObjectiveCyACSo6NSDataCSgFZ",
-          "evidence": "`static Foundation.Data._unconditionallyBridgeFromObjectiveC(__C.NSData?) -> Foundation.Data`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`static Foundation.Data._unconditionallyBridgeFromObjectiveC(__C.NSData?) -> Foundation.Data`, declared in Swift's Darwin overlay of Foundation, swiftlang/swift at swift-5.3.3-RELEASE, stdlib/public/Darwin/Foundation/Data.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation4DataV6appendyyACF",
-          "evidence": "`Foundation.Data.append(Foundation.Data) -> ()`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.Data.append(Foundation.Data) -> ()`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Data/Data.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation4DataV8IteratorVMa",
-          "evidence": "`type metadata accessor for Foundation.Data.Iterator`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`type metadata accessor for Foundation.Data.Iterator`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Data/Data.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation4DataV8IteratorVStAAMc",
-          "evidence": "`protocol conformance descriptor for Foundation.Data.Iterator : Swift.IteratorProtocol in Foundation`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`protocol conformance descriptor for Foundation.Data.Iterator : Swift.IteratorProtocol in Foundation`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Data/Data.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation4DataV8IteratorV_2atAeC_SitcfC",
-          "evidence": "`Foundation.Data.Iterator.init(_: Foundation.Data, at: Swift.Int) -> Foundation.Data.Iterator`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.Data.Iterator.init(_: Foundation.Data, at: Swift.Int) -> Foundation.Data.Iterator`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Data/Data.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation4DataVMn",
-          "evidence": "`nominal type descriptor for Foundation.Data`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`nominal type descriptor for Foundation.Data`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Data/Data.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation4DataVN",
-          "evidence": "`type metadata for Foundation.Data`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`type metadata for Foundation.Data`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Data/Data.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation4DateV17timeIntervalSinceySdACF",
-          "evidence": "`Foundation.Date.timeIntervalSince(Foundation.Date) -> Swift.Double`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.Date.timeIntervalSince(Foundation.Date) -> Swift.Double`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Date.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation4DateV21timeIntervalSince1970ACSd_tcfC",
-          "evidence": "`Foundation.Date.init(timeIntervalSince1970: Swift.Double) -> Foundation.Date`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.Date.init(timeIntervalSince1970: Swift.Double) -> Foundation.Date`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Date.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation4DateV21timeIntervalSince1970Sdvg",
-          "evidence": "`Foundation.Date.timeIntervalSince1970.getter : Swift.Double`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.Date.timeIntervalSince1970.getter : Swift.Double`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Date.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation4DateVACycfC",
-          "evidence": "`Foundation.Date.init() -> Foundation.Date`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.Date.init() -> Foundation.Date`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Date.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation4DateVMa",
-          "evidence": "`type metadata accessor for Foundation.Date`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`type metadata accessor for Foundation.Date`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Date.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation4DateVMn",
-          "evidence": "`nominal type descriptor for Foundation.Date`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`nominal type descriptor for Foundation.Date`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Date.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation6LocaleV10identifierACSS_tcfC",
-          "evidence": "`Foundation.Locale.init(identifier: Swift.String) -> Foundation.Locale`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.Locale.init(identifier: Swift.String) -> Foundation.Locale`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Locale/Locale.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation6LocaleV18preferredLanguagesSaySSGvgZ",
-          "evidence": "`static Foundation.Locale.preferredLanguages.getter : [Swift.String]`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`static Foundation.Locale.preferredLanguages.getter : [Swift.String]`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Locale/Locale.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation6LocaleV19_bridgeToObjectiveCSo8NSLocaleCyF",
-          "evidence": "`Foundation.Locale._bridgeToObjectiveC() -> __C.NSLocale`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.Locale._bridgeToObjectiveC() -> __C.NSLocale`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationInternationalization/Locale/Locale_ObjC.swift under FOUNDATION_FRAMEWORK, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation6LocaleV20availableIdentifiersSaySSGvgZ",
-          "evidence": "`static Foundation.Locale.availableIdentifiers.getter : [Swift.String]`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`static Foundation.Locale.availableIdentifiers.getter : [Swift.String]`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationInternationalization/Locale/Locale_ICU.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation6LocaleV7currentACvgZ",
-          "evidence": "`static Foundation.Locale.current.getter : Foundation.Locale`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`static Foundation.Locale.current.getter : Foundation.Locale`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Locale/Locale.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation6LocaleV8calendarAA8CalendarVvg",
-          "evidence": "`Foundation.Locale.calendar.getter : Foundation.Calendar`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.Locale.calendar.getter : Foundation.Calendar`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Locale/Locale.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation6LocaleVMa",
-          "evidence": "`type metadata accessor for Foundation.Locale`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`type metadata accessor for Foundation.Locale`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Locale/Locale.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation8CalendarV10IdentifierO9gregorianyA2EmFWC",
-          "evidence": "`enum case for Foundation.Calendar.Identifier.gregorian`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`enum case for Foundation.Calendar.Identifier.gregorian`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Calendar/Calendar.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation8CalendarV10IdentifierOMa",
-          "evidence": "`type metadata accessor for Foundation.Calendar.Identifier`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`type metadata accessor for Foundation.Calendar.Identifier`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Calendar/Calendar.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation8CalendarV10identifierA2C10IdentifierOh_tcfC",
-          "evidence": "`Foundation.Calendar.init(identifier: Foundation.Calendar.Identifier) -> Foundation.Calendar`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.Calendar.init(identifier: Foundation.Calendar.Identifier) -> Foundation.Calendar`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Calendar/Calendar.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation8CalendarV19_bridgeToObjectiveCSo10NSCalendarCyF",
-          "evidence": "`Foundation.Calendar._bridgeToObjectiveC() -> __C.NSCalendar`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.Calendar._bridgeToObjectiveC() -> __C.NSCalendar`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Calendar/Calendar.swift under FOUNDATION_FRAMEWORK, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation8IndexSetV0B0VMa",
@@ -3024,7 +3024,7 @@
         },
         {
           "name": "_$s10Foundation8IndexSetV19_bridgeToObjectiveCSo07NSIndexC0CyF",
-          "evidence": "`Foundation.IndexSet._bridgeToObjectiveC() -> __C.NSIndexSet`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.IndexSet._bridgeToObjectiveC() -> __C.NSIndexSet`, declared in Swift's Darwin overlay of Foundation, swiftlang/swift at swift-5.3.3-RELEASE, stdlib/public/Darwin/Foundation/IndexSet.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation8IndexSetV6insertySb8inserted_Si17memberAfterInserttSiF",
@@ -3032,7 +3032,7 @@
         },
         {
           "name": "_$s10Foundation8IndexSetV7integerACSi_tcfC",
-          "evidence": "`Foundation.IndexSet.init(integer: Swift.Int) -> Foundation.IndexSet`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.IndexSet.init(integer: Swift.Int) -> Foundation.IndexSet`, declared in Swift's Darwin overlay of Foundation, swiftlang/swift at swift-5.3.3-RELEASE, stdlib/public/Darwin/Foundation/IndexSet.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation8IndexSetV7isEmptySbvg",
@@ -3044,7 +3044,7 @@
         },
         {
           "name": "_$s10Foundation8IndexSetVMa",
-          "evidence": "`type metadata accessor for Foundation.IndexSet`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`type metadata accessor for Foundation.IndexSet`, declared in Swift's Darwin overlay of Foundation, swiftlang/swift at swift-5.3.3-RELEASE, stdlib/public/Darwin/Foundation/IndexSet.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation8IndexSetVMn",
@@ -3056,15 +3056,15 @@
         },
         {
           "name": "_$s10Foundation8TimeZoneV018nextDaylightSavingB10Transition5afterAA4DateVSgAG_tF",
-          "evidence": "`Foundation.TimeZone.nextDaylightSavingTimeTransition(after: Foundation.Date) -> Foundation.Date?`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.TimeZone.nextDaylightSavingTimeTransition(after: Foundation.Date) -> Foundation.Date?`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/TimeZone/TimeZone.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation8TimeZoneV10identifierSSvg",
-          "evidence": "`Foundation.TimeZone.identifier.getter : Swift.String`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.TimeZone.identifier.getter : Swift.String`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/TimeZone/TimeZone.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation8TimeZoneV14secondsFromGMT3forSiAA4DateV_tF",
-          "evidence": "`Foundation.TimeZone.secondsFromGMT(for: Foundation.Date) -> Swift.Int`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.TimeZone.secondsFromGMT(for: Foundation.Date) -> Swift.Int`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/TimeZone/TimeZone.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation8TimeZoneV14secondsFromGMTACSgSi_tcfC",
@@ -3080,11 +3080,11 @@
         },
         {
           "name": "_$s10Foundation8TimeZoneV7currentACvgZ",
-          "evidence": "`static Foundation.TimeZone.current.getter : Foundation.TimeZone`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`static Foundation.TimeZone.current.getter : Foundation.TimeZone`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/TimeZone/TimeZone.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation8TimeZoneVMa",
-          "evidence": "`type metadata accessor for Foundation.TimeZone`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`type metadata accessor for Foundation.TimeZone`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/TimeZone/TimeZone.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation8TimeZoneVMn",
@@ -3092,27 +3092,27 @@
         },
         {
           "name": "_$sSD10FoundationE19_bridgeToObjectiveCSo12NSDictionaryCyF",
-          "evidence": "`(extension in Foundation):Swift.Dictionary._bridgeToObjectiveC() -> __C.NSDictionary`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`(extension in Foundation):Swift.Dictionary._bridgeToObjectiveC() -> __C.NSDictionary`, declared in Swift's Darwin overlay of Foundation, swiftlang/swift at swift-5.3.3-RELEASE, stdlib/public/Darwin/Foundation/NSDictionary.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$sSD10FoundationE36_unconditionallyBridgeFromObjectiveCySDyxq_GSo12NSDictionaryCSgFZ",
-          "evidence": "`static (extension in Foundation):Swift.Dictionary._unconditionallyBridgeFromObjectiveC(__C.NSDictionary?) -> [A : B]`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`static (extension in Foundation):Swift.Dictionary._unconditionallyBridgeFromObjectiveC(__C.NSDictionary?) -> [A : B]`, declared in Swift's Darwin overlay of Foundation, swiftlang/swift at swift-5.3.3-RELEASE, stdlib/public/Darwin/Foundation/NSDictionary.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$sSS10FoundationE19_bridgeToObjectiveCSo8NSStringCyF",
-          "evidence": "`(extension in Foundation):Swift.String._bridgeToObjectiveC() -> __C.NSString`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`(extension in Foundation):Swift.String._bridgeToObjectiveC() -> __C.NSString`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/String/String+Bridging.swift under FOUNDATION_FRAMEWORK, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$sSS10FoundationE26_forceBridgeFromObjectiveC_6resultySo8NSStringC_SSSgztFZ",
-          "evidence": "`static (extension in Foundation):Swift.String._forceBridgeFromObjectiveC(_: __C.NSString, result: inout Swift.String?) -> ()`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`static (extension in Foundation):Swift.String._forceBridgeFromObjectiveC(_: __C.NSString, result: inout Swift.String?) -> ()`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/String/String+Bridging.swift under FOUNDATION_FRAMEWORK, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$sSS10FoundationE34_conditionallyBridgeFromObjectiveC_6resultSbSo8NSStringC_SSSgztFZ",
-          "evidence": "`static (extension in Foundation):Swift.String._conditionallyBridgeFromObjectiveC(_: __C.NSString, result: inout Swift.String?) -> Swift.Bool`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`static (extension in Foundation):Swift.String._conditionallyBridgeFromObjectiveC(_: __C.NSString, result: inout Swift.String?) -> Swift.Bool`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/String/String+Bridging.swift under FOUNDATION_FRAMEWORK, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$sSS10FoundationE36_unconditionallyBridgeFromObjectiveCySSSo8NSStringCSgFZ",
-          "evidence": "`static (extension in Foundation):Swift.String._unconditionallyBridgeFromObjectiveC(__C.NSString?) -> Swift.String`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`static (extension in Foundation):Swift.String._unconditionallyBridgeFromObjectiveC(__C.NSString?) -> Swift.String`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/String/String+Bridging.swift under FOUNDATION_FRAMEWORK, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$sSS10FoundationE5bytes8encodingSSSgxh_SSAAE8EncodingVtcSTRzs5UInt8V7ElementRtzlufC",
@@ -3128,7 +3128,7 @@
         },
         {
           "name": "_$sSa10FoundationE19_bridgeToObjectiveCSo7NSArrayCyF",
-          "evidence": "`(extension in Foundation):Swift.Array._bridgeToObjectiveC() -> __C.NSArray`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`(extension in Foundation):Swift.Array._bridgeToObjectiveC() -> __C.NSArray`, declared in Swift's Darwin overlay of Foundation, swiftlang/swift at swift-5.3.3-RELEASE, stdlib/public/Darwin/Foundation/NSArray.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$sSa10FoundationE34_conditionallyBridgeFromObjectiveC_6resultSbSo7NSArrayC_SayxGSgztFZ",
@@ -3136,23 +3136,23 @@
         },
         {
           "name": "_$sSa10FoundationE36_unconditionallyBridgeFromObjectiveCySayxGSo7NSArrayCSgFZ",
-          "evidence": "`static (extension in Foundation):Swift.Array._unconditionallyBridgeFromObjectiveC(__C.NSArray?) -> [A]`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`static (extension in Foundation):Swift.Array._unconditionallyBridgeFromObjectiveC(__C.NSArray?) -> [A]`, declared in Swift's Darwin overlay of Foundation, swiftlang/swift at swift-5.3.3-RELEASE, stdlib/public/Darwin/Foundation/NSArray.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$sSi10FoundationE19_bridgeToObjectiveCSo8NSNumberCyF",
-          "evidence": "`(extension in Foundation):Swift.Int._bridgeToObjectiveC() -> __C.NSNumber`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`(extension in Foundation):Swift.Int._bridgeToObjectiveC() -> __C.NSNumber`, declared in Swift's Darwin overlay of Foundation, swiftlang/swift at swift-5.3.3-RELEASE, stdlib/public/Darwin/Foundation/NSNumber.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$sSy10FoundationE23removingPercentEncodingSSSgvg",
-          "evidence": "`(extension in Foundation):Swift.StringProtocol.removingPercentEncoding.getter : Swift.String?`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`(extension in Foundation):Swift.StringProtocol.removingPercentEncoding.getter : Swift.String?`, declared in Swift's Darwin overlay of Foundation, swiftlang/swift at swift-5.3.3-RELEASE, stdlib/public/Darwin/Foundation/NSStringAPI.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$sSy10FoundationE20replacingOccurrences2of4with7options5rangeSSqd___qd_0_So22NSStringCompareOptionsVSnySS5IndexVGSgtSyRd__SyRd_0_r0_lF",
-          "evidence": "`(extension in Foundation):Swift.StringProtocol.replacingOccurrences<A, B where A1: Swift.StringProtocol, B1: Swift.StringProtocol>(of: A1, with: B1, options: __C.NSStringCompareOptions, range: Swift.Range<Swift.String.Index>?) -> Swift.String`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`(extension in Foundation):Swift.StringProtocol.replacingOccurrences<A, B where A1: Swift.StringProtocol, B1: Swift.StringProtocol>(of: A1, with: B1, options: __C.NSStringCompareOptions, range: Swift.Range<Swift.String.Index>?) -> Swift.String`, declared in Swift's Darwin overlay of Foundation, swiftlang/swift at swift-5.3.3-RELEASE, stdlib/public/Darwin/Foundation/NSStringAPI.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$ss5ErrorP10FoundationE20localizedDescriptionSSvg",
-          "evidence": "`(extension in Foundation):Swift.Error.localizedDescription.getter : Swift.String`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`(extension in Foundation):Swift.Error.localizedDescription.getter : Swift.String`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Error/CocoaError.swift under FOUNDATION_FRAMEWORK, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         }
       ]
     },
@@ -4376,7 +4376,7 @@
         },
         {
           "name": "_$s10Foundation14DateComponentsVMa",
-          "evidence": "`type metadata accessor for Foundation.DateComponents` (https://developer.apple.com/documentation/foundation/datecomponents), a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`type metadata accessor for Foundation.DateComponents` (https://developer.apple.com/documentation/foundation/datecomponents), declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Calendar/DateComponents.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation8CalendarVMa",
