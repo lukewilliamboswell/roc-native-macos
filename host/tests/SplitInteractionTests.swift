@@ -236,7 +236,7 @@ enum SplitInteractionTests {
     }
 
     /// AppKit asks each view from the focus outwards who takes Show Sidebar, also a
-    /// split in the page.
+    /// split in the page. A label is its own delegate, and its editor's too.
     private static func keysAndViewMenu(besideASidebar: Bool) throws {
         let app = try require(KeyWindowApplication.shared as? KeyWindowApplication, "Expected the application of the tests.")
         let delegate = AppDelegate(spec: nil, reloadMode: nil)
@@ -259,7 +259,8 @@ enum SplitInteractionTests {
             for (name, value) in [("axis", "stacked"), ("width", "fixed:420"), ("height", "fixed:360"), ("opening-primary", "150")] {
                 batch += attr(name, value)
             }
-            batch += element("ui-text-field", id: 2, parent: 1) + element("ui-text-field", id: 3, parent: 1)
+            batch += element("ui-text-field", id: 2, parent: 1)
+            batch += element("ui-editable-text", id: 3, parent: 1) + attr("value", "Label", at: 3)
             host.apply(batch)
             let owner = host.primaryWindow
             owner.window.contentView?.layoutSubtreeIfNeeded()
@@ -269,11 +270,14 @@ enum SplitInteractionTests {
             let item = try require(Menus.standard?.sidebar, "The View menu has no item for the sidebar.")
             let menu = try require(item.menu, "The item is in no menu.")
             let split = try require(host.node(1).view as? SplitBox, "The page has no split.")
-            for (id, isDivider) in [(UInt32(2), false), (1, true)] {
+            let label = try require(host.node(3).view as? EditableLabel, "The page has no label.")
+            for (id, opensEditor) in [(UInt32(2), false), (3, false), (3, true), (1, false)] {
                 try check(owner.setFocus(host.node(id).view), "The view \(id) takes no focus.")
+                if opensEditor { _ = try key(36, "\r", in: host) }
+                try check(label.editing == opensEditor, "The label's editor is \(label.editing ? "open" : "closed").")
                 let points = split.primaryPoints
                 _ = try key(125, "\u{F701}", in: host)
-                try check(!isDivider || split.primaryPoints == points + 10, "The arrow did not move the divider.")
+                try check(id != 1 || split.primaryPoints == points + 10, "The arrow did not move the divider.")
                 menu.update()
                 try check(Menus.isAvailable(item, in: owner.window) == besideASidebar, "The item is wrong for this window.")
                 _ = try key(1, "s", in: host, modifiers: [.command, .control])
