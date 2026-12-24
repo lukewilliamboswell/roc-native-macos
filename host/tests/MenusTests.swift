@@ -558,9 +558,9 @@ enum MenusTests {
                      try standardItem("File", "Close Window"), try standardItem("Window", "Minimize"),
                      try standardItem("View", "Enter Full Screen")]
         let kinds: [(String, NSWindow.StyleMask, [Bool])] = [
-            ("an ordinary window", [.titled, .closable, .miniaturizable, .resizable], [false, true, true, true, true]),
-            ("a window of a fixed size", [.titled, .closable, .miniaturizable], [false, true, true, true, false]),
-            ("a sheet", [.titled], [false, true, false, false, false]),
+            ("an ordinary window", [.titled, .closable, .miniaturizable, .resizable], [true, true, true, true, true]),
+            ("a window of a fixed size", [.titled, .closable, .miniaturizable], [true, true, true, true, false]),
+            ("a sheet", [.titled], [true, true, false, false, false]),
         ]
         for (name, style, expected) in kinds {
             let window = HostWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 200), styleMask: style,
@@ -572,15 +572,14 @@ enum MenusTests {
             let native = items.map(\.isEnabled)
             app.editingWindow = nil
             let found = items.map { Menus.isAvailable($0, in: window) }
-            try check(native == expected && found == expected, "For \(name) AppKit enables \(native), and the host finds \(found).")
+            // This process is never in front, so AppKit refuses Hide.
+            try check(native == [false] + expected.dropFirst() && found == expected, "For \(name) AppKit enables \(native), and the host finds \(found).")
         }
     }
 
-    /// An app with a Dock icon, as the shipped one, is told of each key that
-    /// it cannot have, until it chooses another.
+    /// An app is told of each key that it cannot have, until it chooses another.
     private static func verifyStandardKeys() throws {
         let app = try require(MenuEditingApplication.shared as? MenuEditingApplication, "Missing test application.")
-        try check(app.setActivationPolicy(.regular), "Could not set the activation policy.")
         Menus.buildStandardBar(delegate: AppDelegate(spec: nil, reloadMode: nil))
         let window = HostWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 200),
                                 styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)

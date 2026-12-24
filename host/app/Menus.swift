@@ -255,12 +255,12 @@ enum Menus {
 
     /// Whether AppKit would enable a standard item for that window if a person
     /// pressed its key there. A sheet cannot close, and a window of a fixed
-    /// size has no full screen. The app is in front when it gets a key, so an
-    /// app with a Dock icon can always hide and quit. AppKit's answer would be
-    /// about this moment, when the app may be hidden or behind another.
+    /// size has no full screen. The app is in front when it gets a key, so it
+    /// can always hide and quit. AppKit's answer would be about this moment,
+    /// when the app may be hidden or behind another.
     static func isAvailable(_ item: NSMenuItem, in window: NSWindow?, main: NSWindow? = nil) -> Bool {
         guard let target = target(of: item, in: window, main: main) else { return false }
-        if target === NSApp, isStanding(item), NSApp.activationPolicy() == .regular { return true }
+        if target === NSApp, isStanding(item) { return true }
         let object = target as AnyObject
         return object.validateMenuItem?(item) ?? object.validateUserInterfaceItem?(item) ?? true
     }
