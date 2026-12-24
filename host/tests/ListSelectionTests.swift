@@ -1211,8 +1211,9 @@ enum ListSelectionTests {
         }
     }
 
-    /// A turn can end the drag's reason to exist. AppKit still follows the
-    /// mouse to its release, and only rows that remain can be asked for. The engine
+    /// A turn can end the drag's reason to exist. AppKit still follows the mouse, to
+    /// its next move if the list was removed and else to its release, and only rows
+    /// that remain can be asked for. The engine
     /// gives other rows a new order, and takes a place in the old one for none.
     private static func dragOutlivesItsList() throws {
         let changes: [(String, @MainActor (Run) -> Void)] = [
@@ -1279,58 +1280,33 @@ enum ListSelectionTests {
         run.giveHeight()
         try MainLoop.wait { run.host.pending.posted == 0 }
         table.layoutSubtreeIfNeeded()
-        // As the window does for a real click. AppKit follows no drag without it.
-        try check(window.makeFirstResponder(table), "Could not focus the list.")
-        let number = window.windowNumber
-        // The rows are measured as they are drawn, so ask for each place late.
-        // The release keeps the last place, because the rows can be gone.
-        var last = NSPoint.zero
-        let mouse: @MainActor (NSEvent.EventType, Int) -> NSEvent? = { type, row in
-            if type != .leftMouseUp, row < table.numberOfRows {
-                let rect = table.rect(ofRow: row)
-                last = outside && row == 3
-                    ? run.box.convert(NSPoint(x: 20, y: run.box.isFlipped ? run.box.bounds.maxY + 60 : -60), to: nil)
-                    : table.convert(NSPoint(x: rect.minX + 20, y: rect.midY), to: nil)
-            }
-            return NSEvent.mouseEvent(with: type, location: last, modifierFlags: [],
-                                      timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: number,
-                                      context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)
+        // The rows are measured as they are drawn, so ask for each place late. A row
+        // that has gone has none, and the mouse stays where it was.
+        let place: @MainActor (Int) -> NSPoint? = { row in
+            guard row < table.numberOfRows else { return nil }
+            if outside && row == 3 { return run.box.convert(NSPoint(x: 20, y: run.box.isFlipped ? run.box.bounds.maxY + 60 : -60), to: nil) }
+            let rect = table.rect(ofRow: row)
+            return table.convert(NSPoint(x: rect.minX + 20, y: rect.midY), to: nil)
         }
-        let down = try require(mouse(.leftMouseDown, first), "Could not create the press.")
-        var tracking = false
-        var arrived = false
-        var step = 0
-        var seen: [Int] = []
-        let script = Timer(timeInterval: 0.005, repeats: true) { _ in
-            MainActor.assumeIsolated {
-                step += 1
-                switch step {
-                case 1, 2: if let event = mouse(.leftMouseDragged, step + 1) { NSApp.postEvent(event, atStart: false) }
-                case 3:
-                    MainActorHop.post {
-                        arrived = tracking
-                        change()
-                    }
-                case 5: if let event = mouse(.leftMouseDragged, 3) { NSApp.postEvent(event, atStart: false) }
-                case 8:
-                    seen = Array(run.box.selectedRows)
-                    if let event = mouse(.leftMouseUp, 3) { NSApp.postEvent(event, atStart: false) }
-                default: break
-                }
+        var tracking = false, arrived: Bool?, seen: [Int] = []
+        let hand = ListGestureTests.Hand(in: window)
+        for row in [2, 3] { hand.then { hand.send(.leftMouseDragged, at: place(row)) } }
+        hand.then {
+            MainActorHop.post {
+                arrived = tracking
+                change()
             }
         }
-        // A release left over from another test's click would end the drag.
-        while NSApp.nextEvent(matching: [.leftMouseUp, .leftMouseDragged], until: .distantPast,
-                              inMode: .eventTracking, dequeue: true) != nil {}
-        // That runs the main loop, so the script starts after it.
-        RunLoop.main.add(script, forMode: .eventTracking)
-        RunLoop.main.add(script, forMode: .common)
-        defer { script.invalidate() }
+        hand.then(when: { arrived != nil }) { hand.send(.leftMouseDragged, at: place(3)) }
+        hand.then {
+            seen = Array(run.box.selectedRows)
+            hand.send(.leftMouseUp)
+        }
         AlertTests.events.removeAll()
         tracking = true
-        table.mouseDown(with: down)
+        try hand.press(table, at: require(place(first), "The list has no row \(first)."))
         tracking = false
-        try check(arrived, "The turn did not arrive while AppKit followed the mouse: step \(step), highlighted \(Array(run.box.selectedRows)), sent \(run.events.map(\.handler)).")
+        try check(arrived == true, "The turn did not arrive while AppKit followed the mouse: highlighted \(Array(run.box.selectedRows)), sent \(run.events.map(\.handler)).")
         return seen
     }
 

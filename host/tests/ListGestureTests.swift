@@ -430,13 +430,18 @@ enum ListGestureTests {
             try withList { host, box in
                 let table = box.table
                 let lastInSight = { box.visibleRowRange().upperBound - 1 }
-                var first: Int?
+                var first: Int?, began: UInt64 = 0, looks = 0
                 try hold(host, table, row: 2, drags: { NSPoint(x: 20, y: box.convert(NSPoint(x: 0, y: box.bounds.maxY + 30), to: nil).y) }, rests: {
-                    first = first ?? lastInSight()
-                    return first.map { lastInSight() > $0 } == true
+                    if first == nil { (first, began) = (lastInSight(), HostClock.now()) }
+                    looks += 1
+                    // Let go of a list that stays, before `PressLimit` ends the press. A Mac
+                    // that was busy all this time has had few looks.
+                    return first.map { lastInSight() > $0 } == true || looks >= 10 && HostClock.elapsed(from: began, to: HostClock.now()) > 700_000_000
                 }) {
                     host.apply(commandBatch(AlertTests.attr("view-order", "2", at: list), AlertTests.attr("view-rows", String(total - 1), at: list), AlertTests.remove(firstRow)))
                 }
+                let start = try require(first, "Nothing was seen.")
+                try check(lastInSight() > start, "The list did not scroll: it showed row \(start) and then \(lastInSight()).")
                 try expect(["only 1", "extend \(lastInSight())"])
             }
         },
@@ -820,11 +825,10 @@ enum ListGestureTests {
     /// steps before it are handled by then, however long that takes. `PressLimit` ends a
     /// script that waits for good.
     @MainActor
-    private final class Hand {
+    final class Hand {
         private let window: NSWindow?, clicks: Int
         private var steps: [(ready: () -> Bool, act: () -> Void)] = []
         private var next = 0, place = NSPoint.zero
-        var isOver: Bool { next == steps.count }
 
         init(in window: NSWindow?, clicks: Int = 1) { (self.window, self.clicks) = (window, clicks) }
 
@@ -859,6 +863,8 @@ enum ListGestureTests {
             CFRunLoopAddObserver(CFRunLoopGetMain(), sleeps, CFRunLoopMode(RunLoop.Mode.eventTracking.rawValue as CFString))
             defer { CFRunLoopObserverInvalidate(sleeps) }
             table.mouseDown(with: press)
+            // AppKit lets go at the next move of a table that has left its window.
+            try check(next == steps.count || table.window == nil, "The list stopped following the mouse after \(next) of \(steps.count) steps.")
         }
     }
 
@@ -962,7 +968,6 @@ enum ListGestureTests {
         if to == nil || !atOnce { hand.then(when: rests) { letGo() } }
         AlertTests.events.removeAll()
         try hand.press(table, at: table.convert(NSPoint(x: table.rect(ofRow: row).minX + 60, y: table.rect(ofRow: row).midY), to: nil))
-        try check(hand.isOver, "The list did not follow the mouse.")
         host.post {}
         try MainLoop.wait { host.pending.posted == 0 }
     }
