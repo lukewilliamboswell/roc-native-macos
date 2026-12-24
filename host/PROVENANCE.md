@@ -110,8 +110,14 @@ into itself, so a declaration there, at the tag and file that an entry names, is
 Foundation. What it declares only for the framework is under `FOUNDATION_FRAMEWORK`.
 The rest of Foundation's Swift API was last public in the
 [Darwin overlay of swift-5.3.3](https://github.com/swiftlang/swift/tree/swift-5.3.3-RELEASE/stdlib/public/Darwin/Foundation),
-which built `libswiftFoundation`. swift-corelibs-foundation builds for other systems only,
+which built `swiftFoundation`. swift-corelibs-foundation builds for other systems only,
 so it shows no declaration of this one.
+
+Swift names of Foundation are listed under two libraries. One that our linked host test runner
+imports is under `Foundation`, the provider that `nm -m` records on it. No runner imports the
+others, which only the optimized host refers to, so they stay under `libswiftFoundation`, for
+which the evidence is the overlay's
+[CMakeLists.txt](https://github.com/swiftlang/swift/blob/swift-5.3.3-RELEASE/stdlib/public/Darwin/Foundation/CMakeLists.txt).
 
 The text editor observes AppKit's
 [selection changes](https://developer.apple.com/documentation/appkit/nstextview/didchangeselectionnotification)
