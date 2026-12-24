@@ -23,7 +23,7 @@ Stops := [].{
 	run! : Repo.Tier => Try(List(Str), Str)
 	run! = |tier| {
 		widths = Jobs.machine!()
-		unbuilt = Programs.build!("roc", widths.light, Stops.programs(tier))?
+		unbuilt = Programs.apps!("roc", widths.light, Stops.programs(tier))?
 		if !unbuilt.is_empty() {
 			return Ok(unbuilt)
 		}

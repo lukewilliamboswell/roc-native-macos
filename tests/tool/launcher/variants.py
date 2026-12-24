@@ -49,6 +49,7 @@ def run_cases(work, launcher):
 from pathlib import Path
 import os
 import struct
+import subprocess
 import sys
 import time
 
@@ -68,11 +69,16 @@ if "build" in args:
     subtype = 3 if target == 7 else 0
     output = next(arg.removeprefix("--output=") for arg in args if arg.startswith("--output="))
     if os.getenv("VARIANT_TEST_RUN"):
-        Path(output).write_text("#!/bin/sh\\nprintf 'Running selected program: %s\\\\n' \\"$0\\"\\n")
-        Path(output).chmod(0o755)
+        subprocess.run(["cc", "-x", "c", "-", "-o", output], check=True, text=True, input='''
+#include <stdio.h>
+int main(int count, char **args) { return printf("Running selected program: %s", args[0]) < 0; }
+''')
     else:
         selected = Path("config/selected/build.txt").read_bytes()
-        Path(output).write_bytes(struct.pack("<8I", 0xFEEDFACF, (1 << 24) + target, subtype, 2, 0, 0, 0, 0) + selected)
+        Path(output).write_bytes(struct.pack(
+            "<14I", 0xFEEDFACF, (1 << 24) + target, subtype, 2, 1, 24, 0, 0,
+            0x32, 24, 1, 11 << 16, 11 << 16, 0,
+        ) + selected)
 """
     )
     compiler.chmod(0o755)

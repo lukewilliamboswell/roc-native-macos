@@ -591,7 +591,7 @@ tool! = || {
 	}
 	$problems = $problems.concat(run!("roc", ["test", "cli/main.roc"])?)
 	launcher = "build/tool-tests/macos"
-	unbuilt = programs!([{ entry: "cli/main.roc", output: launcher, flags: BuildProfile.flags(Dev) }])?
+	unbuilt = Programs.build!("roc", 1, [{ entry: "cli/main.roc", output: launcher, flags: BuildProfile.flags(Dev) }]) ? |problem| BuildFailed(problem)
 	if !unbuilt.is_empty() {
 		return Ok($problems.concat(unbuilt))
 	}
@@ -809,7 +809,7 @@ apps! = || {
 }
 
 programs! : List(Programs.Program) => Try(List(Str), _)
-programs! = |wanted| Programs.build!("roc", Jobs.machine!().heavy, wanted).map_err(|problem| BuildFailed(problem))
+programs! = |wanted| Programs.apps!("roc", Jobs.machine!().heavy, wanted).map_err(|problem| BuildFailed(problem))
 
 ## A summary must not show suites from an earlier run.
 clear_slowest! : () => Try({}, _)
@@ -1993,6 +1993,9 @@ matrix! = |update, colour| {
 			shown = "${subject.name} ${Str.join_with(flags, " ")}"
 			build_start = Monotonic.now!()
 			built = Cmd.new("roc").args(["build", "src/main.roc", "--output=${program}"].concat(flags).map(OsStr.from_str)).cwd(Path.utf8(dir)).stdin(Null).run!()?
+			if built.status == Exited(0) {
+				Programs.stamp!(program) ? |problem| BuildFailed(problem)
+			}
 			# A job can give way at any instruction of Roc's code.
 			movable = if (built.status == Exited(0)) run!("python3", ["tests/tool/roc_code.py", program])? else []
 			outcome = if built.status != Exited(0) {

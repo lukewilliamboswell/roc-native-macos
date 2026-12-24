@@ -324,6 +324,16 @@ jobs:
           magic() { od -An -tx1 -N8 "$1" | tr -d ' \n'; }
           expected() { case "$1" in arm64mac) echo cffaedfe0c000001 ;; x64mac) echo cffaedfe07000001 ;; esac; }
           universal=cafebabe00000002
+          only_bundle() {
+            shopt -s dotglob
+            local bundles=("$1"/*.app)
+            shopt -u dotglob
+            if [ "${#bundles[@]}" -ne 1 ] || [ ! -d "${bundles[0]}" ]; then
+              echo "::error::roc run macos build must write exactly one bundle in $1" >&2
+              return 1
+            fi
+            echo "${bundles[0]}"
+          }
           if [ "$RUNNER_OS" = Windows ]; then
             # Windows has no unzip; its own tar reads ZIP.
             unpack() { "$(cygpath "$SYSTEMROOT")/System32/tar.exe" -xf "$(cygpath -w "$1")" -C "$(cygpath -w "$work")"; }
@@ -396,19 +406,13 @@ jobs:
             entry=src/main.roc
             sed -i "s#platform \"https://[^\"]*/$bundle\"#platform \"$url\"#" "$dir/$entry"
             grep -q "platform \"$url\"" "$dir/$entry" || { echo "::error::$output does not name the release URL of $bundle"; exit 1; }
-            # A fresh archive carries variant sources. The portable tool
-            # selects release before either direct Roc build reads them.
-            if [ -d "$dir/config" ]; then
-              (cd "$dir" && roc run macos test --check --skip-expects)
-            fi
             for target in arm64mac x64mac; do
               echo "::group::$output for $target"
-              # The speed profile of cli/BuildProfile.roc. This job has no checkout.
-              # TODO(slow-lambda-sets)
-              # TODO(specialized-crashes)
-              # TODO(specialized-wrong-write)
               exe="$apps/$target/$output"
-              (cd "$dir" && roc build "$entry" --target="$target" --opt=speed --specialize=no --output="$exe")
+              (cd "$dir" && roc run macos build --target "$target")
+              built=$(only_bundle "$dir")
+              mv "$built/Contents/MacOS/$name" "$exe"
+              rm -rf "$built"
               echo "::endgroup::"
               test "$(magic "$exe")" = "$(expected "$target")" \
                 || { echo "::error::$exe is not a $target Mach-O executable"; exit 1; }
@@ -416,14 +420,7 @@ jobs:
             [ -d "$dir/assets" ] || continue
             if [ -e "$apps/$output.app" ]; then continue; fi
             (cd "$dir" && roc run macos build)
-            shopt -s dotglob
-            bundles=("$dir"/*.app)
-            shopt -u dotglob
-            if [ "${#bundles[@]}" -ne 1 ] || [ ! -d "${bundles[0]}" ]; then
-              echo "::error::roc run macos build must write exactly one bundle for $output"
-              exit 1
-            fi
-            built="${bundles[0]}"
+            built=$(only_bundle "$dir")
             test -d "$built/Contents/Resources/assets" \
               || { echo "::error::roc run macos build put no assets in $built"; exit 1; }
             test "$(magic "$built/Contents/MacOS/$name")" = "$universal" \

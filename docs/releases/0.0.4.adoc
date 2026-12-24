@@ -922,3 +922,8 @@ cancels. Checksum opens files with Command-O, and Contacts has *Import…* in th
 spec, `(files …)` chooses in the open panel and `(cancel-files)` closes it, and a click on a file
 button opens its panel. See
 xref:../files.adoc#open-files-from-a-command[Open files from a menu command].
+
+An app that the tool builds now names the macOS 15 SDK, and no longer the macOS 11 one that Roc
+writes. macOS then stops an app whose native code enters the page from a wrong thread. A direct
+`roc build` and plain `dev` still name macOS 11. See
+xref:../architecture-build.adoc#sdk-version[The SDK version of a program].

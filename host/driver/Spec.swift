@@ -931,7 +931,8 @@ extension Host {
             var cursor: Node? = shownNode(n) ?? n
             while let c = cursor, window(of: c) === owner, c.listeners["hover"] == nil { cursor = c.parent }
             guard let target = cursor, window(of: target) === owner, let view = presentationView(target, visibleRow: true) else { return .failed("\(Host.describe(Host.locator(f).0)) is not inside anything that listens for hover", nil) }
-            let b = view.visibleRect
+            // A view that does not clip can report a visible rectangle beyond its bounds.
+            let b = view.visibleRect.intersection(view.bounds)
             guard !b.isEmpty else { return .failed("\(Host.describe(Host.locator(f).0)) has no visible hover target", nil) }
             let center = view.convert(NSPoint(x: b.midX, y: b.midY), to: nil)
             moveSpecPointer(to: center, in: owner)

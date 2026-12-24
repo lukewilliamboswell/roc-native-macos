@@ -10,7 +10,7 @@ touches: [cli/Meta.roc, cli/App.roc, cli/MacOS.roc, host/core/GrantTable.swift, 
 
 An app author names in `macos.json` the hosts the app reaches over plain HTTP and the sentence macOS shows when requesting user consent, and `macos.roc` writes both into `Info.plist`. Today `cli/App.roc` writes fixed bundle keys plus three optional metadata strings and emits neither App Transport Security (ATS) exceptions nor usage strings.
 
-App Transport Security blocks plain `http://` `URLSession` loads in apps linked against macOS 10.11+ SDKs (Roc's linker records macOS 11.0 via `-platform_version macos`). Because existing HTTP specs run against held responses in `Simulated.swift`, plain HTTP behavior on macOS must be measured directly before finalizing loopback defaults.
+App Transport Security blocks plain `http://` `URLSession` loads in apps linked against macOS 10.11+ SDKs (the tool records 15.0, `cli/Stamp.roc`). Because existing HTTP specs run against held responses in `Simulated.swift`, plain HTTP behavior on macOS must be measured directly before finalizing loopback defaults.
 
 ## Proposed API
 

@@ -15,6 +15,7 @@ import InfoPlist
 import Meta
 import Observing
 import PlatformOverride
+import Stamp
 import Universal
 import VariantFiles
 
@@ -25,7 +26,8 @@ import VariantFiles
 ## universal program under `.macos/` (`Universal`), or with `--target`
 ## builds only the one, a thin program: the platform carries the
 ## Swift host for each and the linker's inputs, and Roc's linker signs each
-## program (ad hoc), so this works the same on macOS, Linux and Windows. The
+## program (ad hoc). The tool writes the SDK version into each
+## (`Stamp`), so this works the same on macOS, Linux and Windows. The
 ## tool then writes `<name>.app` around it: the program in
 ## `Contents/MacOS/`, a copy of `assets/` in `Contents/Resources/`, the icon,
 ## and an `Info.plist` with its metadata (`Meta`: `macos.json` and the
@@ -180,7 +182,7 @@ App := [].{
 		if output.status != Exited(0) {
 			return Err(BuildFailed)
 		}
-		Ok({})
+		Stamp.program!(program)
 	}
 
 	## Configured builds need private output too, since a second compiler

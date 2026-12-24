@@ -67,9 +67,13 @@ extension Host {
     func applyControlSize(_ control: NSControl, _ value: String?, font: Bool = true) {
         let size = Host.controlSize(value ?? "regular"), changed = control.controlSize != size
         control.controlSize = size
-        if font { control.font = .systemFont(ofSize: NSFont.systemFontSize(for: size)) }
+        if font { control.font = control is NSTextField && size == .regular ? Self.fieldFont : .systemFont(ofSize: NSFont.systemFontSize(for: size)) }
         if changed, !(control is NSButton) { Self.takeControlSize(control) }
     }
+
+    /// The font that AppKit gives a new field. The system font of the same name and
+    /// size is another one, with which the text of a field stands one point higher.
+    private static let fieldFont = NSTextField(string: "").font
 
     /// Never shown. AppKit lays out a view only in a window.
     private static let stage = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100), styleMask: [], backing: .buffered, defer: true)

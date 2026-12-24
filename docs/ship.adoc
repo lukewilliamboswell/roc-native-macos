@@ -202,7 +202,10 @@ roc build src/main.roc --target=x64mac --opt=speed --specialize=no     # Intel
 `roc build` makes one program for one Mac, as `roc run macos build --target`
 does; `roc run macos build` makes both and joins them into a universal one. Keep
 `--specialize=no`: without it, Roc 0.1.0 can build an app that stores a wrong
-value (xref:tool.adoc#build-profiles[Build profiles]). On an Intel Mac,
+value (xref:tool.adoc#build-profiles[Build profiles]). Such a program also names the
+macOS 11 SDK, so AppKit treats it as an old one. The tool writes the version of
+macOS 15 into its programs (xref:architecture-build.adoc#sdk-version[The SDK version
+of a program]). On an Intel Mac,
 `roc src/main.roc` and `roc build` need no `--target`. A machine whose CPU does not report
 x86-64-v3 (an Intel virtual machine, say, or Rosetta) gets Roc's baseline
 target, `x64v1mac`, which the platform supports too.

@@ -39,6 +39,10 @@ images in `assets/` of the app's directory. Plain `dev` sets `ROC_ASSETS`
 to it if that variable is unset. For `macos.json`, the icon and other bundle
 features, use xref:#develop-inside-the-bundle[`dev --bundle`].
 
+Plain `dev` shows a few controls as an older macOS did, because Roc links it for the
+macOS 11 SDK. A colour well, for example, has no size of its own. `dev --bundle`
+and `run` show the app as your users get it.
+
 What reloads:: Roc swaps the code in at the next call into the app, but this
 platform's window keeps the views and the state it mounted with the old
 code, so the old code still answers its buttons. Press Command-R (*Reload*

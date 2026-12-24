@@ -1,4 +1,5 @@
 import cli.Path
+import tool.Stamp
 import Jobs
 
 ## Build Roc programs a few at once. The compiler's own cache makes one that
@@ -18,4 +19,19 @@ Programs := [].{
 		}
 		Jobs.problems!(width, programs.map(|{ entry, output, flags }| { name: output, steps: [Jobs.step(roc, ["build", entry, "--output=${output}"].concat(flags))] }))
 	}
+
+	## The same for apps, which then get the SDK version that the tool writes.
+	apps! : Str, U64, List(Program) => Try(List(Str), Str)
+	apps! = |roc, width, programs| {
+		problems = Programs.build!(roc, width, programs)?
+		if problems.is_empty() {
+			for { output, .. } in programs {
+				Programs.stamp!(output)?
+			}
+		}
+		Ok(problems)
+	}
+
+	stamp! : Str => Try({}, Str)
+	stamp! = |program| Stamp.program!(program).map_err(|problem| "Could not write the SDK version into ${program}: ${Str.inspect(problem)}")
 }

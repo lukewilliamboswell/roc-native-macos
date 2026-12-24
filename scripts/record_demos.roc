@@ -2,6 +2,7 @@
 app [main!] {
 	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
 	roc: "0.1.0",
+	tool: "../cli/development.roc",
 }
 
 import cli.Cmd
@@ -13,6 +14,7 @@ import cli.Stderr
 import cli.Stdout
 import src/BuildProfile
 import src/Demo
+import src/Programs
 import src/Spec
 import src/SpecFile
 import src/SpecRun
@@ -139,7 +141,9 @@ recording_build! = |root, source| {
 	if output.status != Exited(0) {
 		return Err("the Releases recording build failed. ${Str.from_utf8_lossy(output.stderr_bytes)}")
 	}
-	Ok("${stage}/releases")
+	program = "${stage}/releases"
+	Programs.stamp!(program)?
+	Ok(program)
 }
 
 ## A directory belongs to this run. Publish a tile only when the host and

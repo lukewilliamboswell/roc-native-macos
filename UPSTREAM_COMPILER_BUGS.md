@@ -89,7 +89,7 @@ their own diagnostics.
 
 - Name: `specialized-crashes`
 - Seen with: 0.1.0
-- Marked in: `.github/workflows/release.yml`, `cli/BuildProfile.roc`,
+- Marked in: `cli/BuildProfile.roc`,
   `scripts/src/BuildProfile.roc`
 - Upstream: none found.
 
@@ -129,7 +129,7 @@ functions throughout, so a large input stays expensive for the main thread.
 
 - Name: `specialized-wrong-write`
 - Seen with: 0.1.0
-- Marked in: `.github/workflows/release.yml`, `cli/BuildProfile.roc`,
+- Marked in: `cli/BuildProfile.roc`,
   `docs/tool.adoc`, `scripts/src/BuildProfile.roc`
 - Upstream: probably [roc#13391](https://github.com/roc-lang/roc/issues/13391),
   closed on 2026-12-04, after 0.1.0. The link is not proven.
@@ -212,8 +212,7 @@ input must pass too.
 
 - Name: `slow-lambda-sets`
 - Seen with: 0.1.0
-- Marked in: `.github/workflows/release.yml`,
-  `bench/app/tests/specs/grid.scm`, `bench/app/tests/specs/interval.scm`,
+- Marked in: `bench/app/tests/specs/grid.scm`, `bench/app/tests/specs/interval.scm`,
   `bench/app/tests/specs/list.scm`, `cli/BuildProfile.roc`,
   `docs/tool.adoc`, `examples/stopwatch/tests/specs/start-stop-reset.scm`,
   `scripts/src/BuildProfile.roc`, `scripts/src/Repo.roc`
@@ -2276,6 +2275,46 @@ The crash in "Omitted signal defaults crash lambda-set solving" is also in `post
 shown that the two have one cause. If this happens again, keep the sources as they were
 and run the command several times before you change anything. Delete this section
 with the next Roc release if it has not come back.
+
+## Roc links every app for the macOS 11 SDK
+
+- Name: `roc-sdk-version`
+- Seen with: 0.1.0
+- Marked in: `cli/Stamp.roc`
+- Upstream: not reported. `main` is the same on 24 December 2026.
+
+Roc's linker writes 11.0 as the SDK version into each macOS program, whatever its host was
+built with (`macos_deployment` in `src/target/mod.zig`, which `src/cli/linker.zig` passes as the
+oldest macOS and as the SDK). No flag, platform field or object file changes it. Build any app
+and read it:
+
+```sh
+roc build --opt=dev --specialize=no --output=counter examples/counter/src/main.roc
+vtool -show-build counter
+```
+
+It prints `sdk 11.0`. AppKit reads this version and keeps the behaviour that such an old
+program expects. Save this as `well.swift`:
+
+```swift
+import AppKit
+
+print(NSColorWell(frame: .zero).intrinsicContentSize)
+```
+
+```sh
+swiftc well.swift -o well -Xlinker -platform_version -Xlinker macos -Xlinker 15.0 -Xlinker 11.0
+./well
+```
+
+It prints `(-1.0, -1.0)`, which means that a colour well has no size. With 14.0 or later in place
+of the last 11.0 it prints `(38.0, 24.0)`. The Swift runtime reads it too: a program that names
+an SDK before macOS 15 may enter code of the main actor from another thread.
+
+The tool writes 15.0 into each program after `roc build`. The programs that Roc starts itself
+keep 11.0. Remove `cli/Stamp.roc` when Roc lets a platform or a build name the SDK version, apart
+from the lowest macOS. A program that names 26.0 or later also needs an `LC_UUID`, which Roc
+leaves out, or macOS does not start it.
 
 # Other upstream defects
 

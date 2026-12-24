@@ -17,6 +17,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import subprocess
 import sys
 import time
 
@@ -41,8 +42,7 @@ label, succeeds = plan[count]
 if label == "interrupt":
     os.kill(os.getppid(), signal.SIGINT)
     time.sleep(10)
-source = f"""#!{sys.executable}
-import json
+source = f"""import json
 import os
 from pathlib import Path
 import signal
@@ -51,7 +51,7 @@ import sys
 log = Path("launch.log")
 count = len(log.read_text().splitlines()) if log.exists() else 0
 with log.open("a") as stream:
-    resource = Path(sys.argv[0]).parent.parent / "Resources/assets/story.txt"
+    resource = Path(sys.argv[1]).parent.parent / "Resources/assets/story.txt"
     print({label!r} + ":" + resource.read_text(), file=stream)
 if count == 0:
     print(input())
@@ -68,8 +68,16 @@ if code < 0:
     os.kill(os.getpid(), -code)
 sys.exit(code)
 """
-output.write_text(source)
-output.chmod(0o755)
+# A real program, whose header the tool can stamp, runs the child in Python.
+subprocess.run(["cc", "-x", "c", "-", "-o", output], check=True, text=True, input=f"""
+#include <unistd.h>
+int main(int count, char **args) {{
+    char *python = {json.dumps(sys.executable)};
+    char *child[] = {{python, "-c", {json.dumps(source)}, args[0], 0}};
+    execv(python, child);
+    return 126;
+}}
+""")
 if not succeeds:
     print("compiler rejected the staged build", file=sys.stderr)
     sys.exit(7)

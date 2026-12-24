@@ -26,9 +26,9 @@ enum WindowPanesTests {
         Case("WindowPanesTests.oneDragHidesTheSidebarOnce") { try oneDragHidesTheSidebarOnce(standard: false) },
         Case("WindowPanesTests.oneDragHidesAStandardSidebarOnce") { try oneDragHidesTheSidebarOnce(standard: true) },
         Case("WindowPanesTests.sideShownByHandKeepsItsRoom") { try sideShownByHandKeepsItsRoom() },
-        Case("WindowPanesTests.newPanesLeaveANarrowWindowNarrow") { try newPanesKeepTheWidth(500, shows: false) },
-        Case("WindowPanesTests.newSidebarHidesOnePointUnderItsRoom") { try newPanesKeepTheWidth(607, shows: false) },
-        Case("WindowPanesTests.newSidebarShowsWhereItJustFits") { try newPanesKeepTheWidth(608, shows: true) },
+        Case("WindowPanesTests.newPanesLeaveANarrowWindowNarrow") { try newPanesKeepTheWidth(under: 100, shows: false) },
+        Case("WindowPanesTests.newSidebarHidesOnePointUnderItsRoom") { try newPanesKeepTheWidth(under: 1, shows: false) },
+        Case("WindowPanesTests.newSidebarShowsWhereItJustFits") { try newPanesKeepTheWidth(under: 0, shows: true) },
         Case("WindowPanesTests.movedWindowZoomsAgain") { try movedWindowZoomsAgain() },
         Case("WindowPanesTests.zoomAndBackHidesTheSidebarAgain") { try zoomAndBackHidesTheSidebarAgain() },
         Case("WindowPanesTests.resizingKeepsTheChosenWidth") { try resizingKeepsTheChosenWidth() },
@@ -490,7 +490,14 @@ enum WindowPanesTests {
         }
     }
 
-    /// The content needs 420 points, the sidebar 188 with its edge, and the inspector 60.
+    /// What AppKit puts beside a shown sidebar's own width, and between two panes:
+    /// the edge of a sidebar that floats, or a divider.
+    private static func margins(_ panes: WindowPanes) -> (sidebar: CGFloat, between: CGFloat) {
+        let frames = panes.splitView.arrangedSubviews.map(\.frame), between = max(0, frames[1].minX - frames[0].maxX)
+        return (frames[0].width - panes.splitViewItems[0].viewController.view.frame.width + between, between)
+    }
+
+    /// The content needs 420 points, the sidebar 180 and the inspector 60.
     private static func sideShownByHandKeepsItsRoom() throws {
         try withPanes(remember: "hand", inspector: true) { _, owner, panes in
             @MainActor func expect(_ sides: String, at width: CGFloat, _ what: String) throws {
@@ -503,6 +510,7 @@ enum WindowPanesTests {
                 owner.dragCorner(to: NSSize(width: width, height: owner.usableContentSize.height + taller))
                 try expect(sides, at: width, "a drag to \(width)")
             }
+            let beside = margins(panes), sidebar = 180 + beside.sidebar, inspector = 60 + beside.between
             panes.toggleInspector(nil)
             try settle(panes)
             try expect("sidebar inspector", at: 900, "showing the inspector")
@@ -510,20 +518,22 @@ enum WindowPanesTests {
             panes.toggleSidebar(nil)
             try settle(panes)
             // AppKit widens the window by what the sidebar takes.
-            try expect("sidebar", at: 638, "showing the sidebar")
-            try drag(638, taller: 20, "sidebar")
-            try drag(637, "sidebar")
-            try drag(668, "sidebar inspector")
-            try drag(667, "sidebar")
-            try drag(607, "inspector")
-            try drag(479, "")
-            try drag(480, "inspector")
+            try expect("sidebar", at: 450 + sidebar, "showing the sidebar")
+            try drag(450 + sidebar, taller: 20, "sidebar")
+            try drag(449 + sidebar, "sidebar")
+            try drag(420 + sidebar + inspector, "sidebar inspector")
+            try drag(419 + sidebar + inspector, "sidebar")
+            try drag(419 + sidebar, "inspector")
+            try drag(419 + inspector, "")
+            try drag(420 + inspector, "inspector")
         }
     }
 
-    private static func newPanesKeepTheWidth(_ width: CGFloat, shows: Bool) throws {
-        let name = "replaced \(Int(width))"
+    /// In a window this many points narrower than the sidebar needs.
+    private static func newPanesKeepTheWidth(under: CGFloat, shows: Bool) throws {
+        let name = "replaced \(Int(under))"
         try withPanes(remember: name) { host, owner, panes in
+            let width = 420 + 180 + margins(panes).sidebar - under
             owner.dragCorner(to: NSSize(width: width, height: owner.usableContentSize.height))
             try check(panes.splitViewItems[0].isCollapsed != shows, "The sidebar is wrong at \(width) points.")
             var batch: [UInt8] = [0]
@@ -581,7 +591,8 @@ enum WindowPanesTests {
     private static func resizingKeepsTheChosenWidth() throws {
         try withPanes(remember: "chosen", saved: "shown 250") { _, owner, panes in
             let width = { @MainActor in panes.splitViewItems[0].viewController.view.frame.width }
-            for (window, sidebar) in [(700.0, 250.0), (640, 212), (900, 250), (500, 250), (1000, 250)] {
+            let squeezed = 640 - 420 - margins(panes).sidebar
+            for (window, sidebar) in [(700.0, 250.0), (640, squeezed), (900, 250), (500, 250), (1000, 250)] {
                 owner.dragCorner(to: NSSize(width: window, height: owner.usableContentSize.height))
                 try check(width() == sidebar && owner.usableContentSize.width == window,
                           "In a window of \(owner.usableContentSize.width) points the sidebar has \(width()), not \(sidebar).")

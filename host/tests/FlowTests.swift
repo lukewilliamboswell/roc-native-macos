@@ -88,7 +88,9 @@ enum FlowTests {
                 let cellWidth = kind == "ui-grid" ? width : min(width, 224)
                 try check(frame.width == CGFloat(cellWidth) && flow.placement.lines.count == 1,
                           "The box was given the wrong space in the \(kind).")
-                try check(button.frame.minX == 12 && button.frame.width == 200 && box.frame.width == CGFloat(cellWidth),
+                // A bezel can reach out of the place that the button has.
+                let place = button.alignmentRect(forFrame: button.frame)
+                try check(place.minX == 12 && place.width == 200 && box.frame.width == CGFloat(cellWidth),
                           "The \(kind) broke the box's required width or insets. \(box.frame) \(button.frame)")
                 try check(box.superview === flow && box.clipsToBounds,
                           "The \(kind) did not keep the box attached and clipped at its cell.")
@@ -106,12 +108,12 @@ enum FlowTests {
         let flow = try require(host.node(1).view as? Flow, "The wrap did not mount.")
         let button = try require(host.node(2).view as? NSButton, "The button did not mount.")
         host.primaryWindow.window.contentView?.layoutSubtreeIfNeeded()
-        try check(button.frame.size == NSSize(width: 90, height: 42), "The fixed button has the wrong frame.")
+        try check(button.alignmentRect(forFrame: button.frame).size == NSSize(width: 90, height: 42), "The fixed button has the wrong frame.")
         try check(flow.hitTest(flow.convert(NSPoint(x: 45, y: 21), to: flow.superview)) === button,
                   "The fixed button did not receive hit testing.")
         apply(host, attr("width", "auto", at: 2))
         host.primaryWindow.window.contentView?.layoutSubtreeIfNeeded()
-        try check(button.frame.width == button.intrinsicContentSize.width.rounded(.up),
+        try check(button.alignmentRect(forFrame: button.frame).width == button.intrinsicContentSize.width.rounded(.up),
                   "Changing to natural sizing did not restore the button's intrinsic width.")
     }
 

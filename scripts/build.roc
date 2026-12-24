@@ -664,7 +664,7 @@ build_apps! = |roc, apps| {
 		$staged = $staged.append(stage_app!("${parent}/${name}", name, parent == "examples")?)
 	}
 	programs = $staged.map(|{ dir, name, .. }| { entry: "${dir}/${example_entry}", output: "${dir}/${name}", flags: BuildProfile.flags(Repo.profile) })
-	problems = Programs.build!(roc, Jobs.machine!().heavy, programs)?
+	problems = Programs.apps!(roc, Jobs.machine!().heavy, programs)?
 	for { dir, selection, .. } in $staged {
 		VariantFiles.verify!(selection) ? |_| "The config selection for ${dir} changed during compilation."
 	}

@@ -2,6 +2,7 @@
 app [main!] {
 	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
 	roc: "0.1.0",
+	tool: "../cli/development.roc",
 }
 
 import cli.Cmd
@@ -14,6 +15,7 @@ import src/HostTestLock
 import src/HostModules
 import src/HostSources
 import src/Jobs
+import src/Programs
 import src/Files
 import src/Spec
 import src/SwiftRecords
@@ -60,6 +62,7 @@ run! = |args| {
 			if !(Path.is_file!(Path.utf8(runner)) ?? Bool.False) {
 				return Err("${runner} is not built. Leave out --built.")
 			}
+			Programs.stamp!(runner)?
 			return run_tests!(runner, Build.host_test_build(Plain).runtime, mode)
 		}
 		_ => {}
@@ -135,8 +138,13 @@ run! = |args| {
 	# A failure in one says nothing of the next, so each that was built runs.
 	for sanitizer in sanitizers {
 		runner = runner_path(sanitizer)
+		# The linker writes the SDK version that Roc's does (`Build.host_test_link_args`),
+		# and the tool's own code changes it as in an app.
 		result = match build_of(built, runner) {
-			Built => ran(run_tests!(runner, Build.host_test_build(sanitizer).runtime, mode))
+			Built => match Programs.stamp!(runner) {
+				Ok({}) => ran(run_tests!(runner, Build.host_test_build(sanitizer).runtime, mode))
+				Err(problem) => Failed(problem)
+			}
 			NotBuilt(why) => DidNotRun(why)
 		}
 		$outcomes = $outcomes.append({ name: runner, result })

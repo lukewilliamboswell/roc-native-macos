@@ -15,6 +15,7 @@ import cli.Stdout
 import tool.VariantFiles
 import src/Bundle
 import src/Meta
+import src/Programs
 import src/Repo
 import src/Spec
 import src/SpecFile
@@ -327,6 +328,7 @@ record_apps! = |top, work, version, dependencies, url, served| {
 		command = Cmd.new("roc-stable").args(["build", OsStr.from_str(path), "--no-cache", "--opt=dev", OsStr.from_str("--output=${exe}"), "--replace-dep", OsStr.from_str(url), OsStr.from_str(served)])
 			.cwd(Path.utf8(top)).env("XDG_CACHE_HOME", OsStr.from_str(cache)).env("ROC_CACHE_DIR", OsStr.from_str(cache)).env("NO_COLOR", "1").timeout(Duration.seconds(300))
 		step!(command, "roc-stable build ${path} --opt=dev")?
+		Programs.stamp!(exe)?
 		var $cases = []
 		for { name, portable } in $specs {
 			$cases = $cases.append(record_case!(path, "${app_dir}/src", exe, name, portable)?)
@@ -380,10 +382,7 @@ readme = |version, url, rows|
 			"    roc run macos run",
 			"",
 			"`roc run macos build` builds a universal `.app` for both",
-			"kinds of Mac, on any system. Without the tool, name the Mac to build for:",
-			"",
-			"    roc build src/main.roc --target=arm64mac   # Apple silicon",
-			"    roc build src/main.roc --target=x64mac     # Intel",
+			"kinds of Mac, on any system.",
 			"",
 			"Each example's `tests/specs/<name>.scm` holds a spec of what it does: steps that",
 			"drive its controls and what it should then show. Run them from the",
@@ -540,6 +539,7 @@ build_each! = |work, url, bundle, apps| {
 		compiled = step!(Cmd.new("roc").args(args.map(OsStr.from_str)).cwd(Path.utf8(project.dir)).env("XDG_CACHE_HOME", OsStr.from_str(cache)).env("ROC_CACHE_DIR", OsStr.from_str(cache)), "roc build ${project.output}/${entry} against ${url}")
 		VariantFiles.verify!(selection) ? |_| "The config selection for ${project.output} changed during compilation."
 		compiled?
+		Programs.stamp!(out)?
 	}
 	Ok({})
 }

@@ -28,7 +28,7 @@ SmokeBuild := [].{
 			$selections = $selections.append(VariantFiles.select_in!(dir, BuildCmd, DefaultVariant)?)
 			$programs = $programs.append(Repo.app_program(Smoke, dir, entry))
 		}
-		problems = Programs.build!("roc", Jobs.machine!().heavy, $programs).map_err(|problem| BuildFailed(problem))?
+		problems = Programs.apps!("roc", Jobs.machine!().heavy, $programs).map_err(|problem| BuildFailed(problem))?
 		for selection in $selections {
 			VariantFiles.verify!(selection)?
 		}

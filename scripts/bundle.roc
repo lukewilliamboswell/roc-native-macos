@@ -2,6 +2,7 @@
 app [main!] {
 	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
 	roc: "0.1.0",
+	tool: "../cli/development.roc",
 }
 
 import cli.Cmd
@@ -11,6 +12,7 @@ import cli.OsStr
 import cli.Path
 import cli.Stderr
 import cli.Stdout
+import tool.Stamp
 import src/Build
 import src/Bundle
 import src/HostRecord
@@ -587,6 +589,7 @@ assets_app! = |root, dir, url| {
 	if !plist.contains("<key>CFBundleIconFile</key><string>AppIcon</string>") {
 		return Err("${name}.app's Info.plist names no icon")
 	}
+	stamped!("${app_dir}/${name}.app/Contents/MacOS/${name}", 2)?
 	# The program inside the bundle, which has no assets/ beside it.
 	note!("RUN ${name}.app/Contents/MacOS/${name} with ${spec}")
 	passes!({ program: "${app_dir}/${name}.app/Contents/MacOS/${name}", dir: app_dir, spec, update: Bool.False, bounds: Judged, metrics: Bool.False, failure_shot: NoFailureShot, args: [], env: [] }, "${name}.app's own program")?
@@ -673,6 +676,7 @@ dev_bundle_app! = |dir, app_dir, name, spec| {
 	if slices.trim() != machine.trim() {
 		return Err("dev --bundle built ${slices.trim()}, expected only ${machine.trim()}")
 	}
+	stamped!(program, 1)?
 	run = { program, dir: app_dir, spec, update: Bool.False, bounds: Judged, metrics: Bool.False, failure_shot: NoFailureShot, args: [], env: [] }
 	passes!(run, "the development bundle's program")?
 	reload_spec = "tests/specs/dev-reload.scm"
@@ -684,6 +688,15 @@ dev_bundle_app! = |dir, app_dir, name, spec| {
 		\\    (expect-tree (image "The chosen image") (asset-image icon.png :pixels 1024x1024 :width _ :height _ :label "The chosen image"))))
 	Path.write_utf8!(Path.utf8("${app_dir}/${reload_spec}"), reload) ? |_| "could not write the development bundle reload spec"
 	passes!({ ..run, spec: reload_spec }, "an in-process reload in the development bundle")
+}
+
+## Each slice of an app names the SDK version that the tool writes, which
+## decides how AppKit and the Swift runtime treat it.
+stamped! : Str, U64 => Try({}, Str)
+stamped! = |program, slices| {
+	shown = Cmd.new("vtool").args(["-show-build", OsStr.from_str(program)]).capture!() ? |_| "vtool could not read ${program}"
+	found = shown.split_on("\n").map(Str.trim).keep_if(|line| line.starts_with("sdk "))
+	if (found == List.repeat("sdk ${Stamp.sdk}", slices)) Ok({}) else Err("${program} should name the macOS ${Stamp.sdk} SDK in ${slices.to_str()} slices, and vtool printed ${Str.inspect(found)}")
 }
 
 ## A spec run that must pass, or the reason it did not.

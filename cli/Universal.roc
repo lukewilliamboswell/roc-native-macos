@@ -7,8 +7,8 @@
 ## where it starts, how long it is and the power of two it is aligned to,
 ## then the slices themselves, each a whole thin program padded to its
 ## alignment. A slice is copied byte for byte, so the ad hoc signature
-## Roc's linker gave each program still covers it, and macOS runs the slice
-## for its own CPU.
+## of each program, as `Stamp` left it, still covers it, and macOS runs the
+## slice for its own CPU.
 Universal := [].{
 
 	## The CPU types of a Mach-O header (`CPU_TYPE_X86_64` and `CPU_TYPE_ARM64`).

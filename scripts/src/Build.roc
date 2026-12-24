@@ -240,8 +240,10 @@ Build := [].{
 	host_test_link_args = |target, groups, sanitizer| {
 		build = Build.host_test_build(sanitizer)
 		# The stub has code where a dev build keeps Roc's, and ld makes only
-		# `__TEXT` executable.
-		["-target", target.swift, "-g", "-Xlinker", "-segprot", "-Xlinker", "__ROC_TEXT", "-Xlinker", "rx", "-Xlinker", "rx", "-o", "${build.dir}/runner", "${build.dir}/engine_stub.o", Build.zig_library(Build.zig_dir(target, sanitizer))].concat(build.swift_flags).concat(HostModules.objects("${build.dir}/objects", groups))
+		# `__TEXT` executable. 11.0 is the SDK version that Roc's linker writes, so
+		# that the tool's stamp changes this program as it does an app.
+		linker = ["-platform_version", "macos", Build.deployment_target, "11.0", "-segprot", "__ROC_TEXT", "rx", "rx"].map(|flag| ["-Xlinker", flag]).join()
+		["-target", target.swift, "-g"].concat(linker).concat(["-o", "${build.dir}/runner", "${build.dir}/engine_stub.o", Build.zig_library(Build.zig_dir(target, sanitizer))]).concat(build.swift_flags).concat(HostModules.objects("${build.dir}/objects", groups))
 	}
 
 	## Inline C imported through either Clang module needs its own instrumentation.

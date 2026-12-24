@@ -224,12 +224,36 @@ symbols, such as `_swiftImmortalRefCount` and
 `swift_getTypeByMangledNameInContext2`, that older macOS releases do not
 export, so an earlier macOS could not load the program.
 
+[#sdk-version]
+=== The SDK version of a program
+
+A program also names the macOS SDK that it was linked for. AppKit and the Swift
+runtime read this version and keep old behaviour for old programs. Roc 0.1.0
+always writes 11.0, and no flag changes it (`roc-sdk-version` in
+`UPSTREAM_COMPILER_BUGS.md`). With 11.0 a colour well has no size of its own, and
+Swift does not stop a call into the page's code from a wrong thread.
+
+So the tool writes 15.0 after each `roc build`, before it joins or signs anything
+(`cli/Stamp.roc`, in plain Roc on any system). Roc's linker has signed the pages of
+the program, so the tool also renews the hash of the header's page. Every script
+that builds an app uses the same module.
+
+The host's tests are linked with Roc's 11.0 and then stamped with it too. So they
+meet the AppKit of an app, and `ActorIsolationTests` shows that Swift stops a
+wrong thread in a program that the tool has stamped.
+
+A program that Roc links or runs by itself keeps 11.0: a direct `roc build`,
+`roc src/main.roc`, and `roc run macos dev` without `--bundle`.
+
+[#universal-program]
+=== The universal program
+
 An app is universal by default. `roc run macos build` builds the app for `arm64mac` and for
 `x64mac` and joins the two programs into one fat Mach-O file (`cli/Universal.roc`),
 written byte for byte as `lipo -create` writes it, so that it needs no Apple
 tool and works on Linux and Windows too: a big-endian header, then each
 thin program at its CPU's page alignment, the Intel one first. Each slice
-keeps the ad hoc signature Roc's linker gave it, and macOS runs the slice
+keeps its ad hoc signature, and macOS runs the slice
 for its own CPU. `LSArchitecturePriority` is left out: with both slices
 native, macOS's own choice is the right one. `roc run macos build --target
 arm64mac` (or `x64mac`), like `roc build`, makes one thin program

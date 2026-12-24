@@ -681,9 +681,14 @@ enum ElementKindTests {
             }
             // A control draws itself at another place in a frame of another size.
             let own = view is NSControl ? node.item?.measure(160) : nil
-            view.frame = NSRect(x: 0, y: 0, width: 160, height: own?.height ?? 60)
-            if let own, !own.takesWidth { view.frame.size.width = own.firmWidth ?? own.width }
+            let width = own.flatMap { $0.takesWidth ? nil : $0.firmWidth ?? $0.width } ?? 160
+            view.frame = view.frame(forAlignmentRect: NSRect(x: 0, y: 0, width: width, height: own?.height ?? 60))
             view.layoutSubtreeIfNeeded()
+            // AppKit draws a small radio button half a point off after its first layout.
+            if let group = view as? RadioGroup {
+                for button in group.buttons { button.needsLayout = true }
+                group.layoutSubtreeIfNeeded()
+            }
         }
 
         /// It is only drawn if its size and words don't already tell it from `known`.
