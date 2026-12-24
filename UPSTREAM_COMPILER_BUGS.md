@@ -671,6 +671,7 @@ the program above.
   `bench/ordered/src/main.roc`,
   `bench/waits/src/main.roc`, `docs/develop.adoc`, `docs/first-app.adoc`,
   `examples/checksum/src/main.roc`, `examples/contacts/src/State.roc`,
+  `examples/design-system/src/State.roc`,
   `examples/mandelbrot/src/main.roc`, `examples/releases/src/main.roc`,
   `examples/stopwatch/src/main.roc`, `examples/todos/src/main.roc`,
   `tests/apps/audio/src/main.roc`, `tests/apps/builders/src/main.roc`,

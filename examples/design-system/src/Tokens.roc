@@ -1,0 +1,228 @@
+import logic.Tokens as TokenRows
+import pf.Engine exposing [Elem, Signal, Table]
+import pf.Ui
+import State
+
+## The colours and text styles that the system has, in a table that a person can
+## search and sort, and the four sizes of a control side by side.
+Tokens := [].{
+
+	## The names of `Ui.Color` and `Ui.TextStyle`, with what each is for.
+	tokens : List(TokenRows.Token(State.Look))
+	tokens = [
+		color("Label", "Text and symbols", Label),
+		color("SecondaryLabel", "Text that explains other text", SecondaryLabel),
+		color("TertiaryLabel", "Text that is dimmed", TertiaryLabel),
+		color("QuaternaryLabel", "Marks behind text", QuaternaryLabel),
+		color("PlaceholderText", "The hint in an empty field", PlaceholderText),
+		color("Accent", "What the person’s own accent colour marks", Accent),
+		color("Link", "Text that opens something", Link),
+		color("Separator", "Lines between areas", Separator),
+		color("WindowBackground", "The back of a window", WindowBackground),
+		color("ControlBackground", "The back of a list or a group", ControlBackground),
+		color("UnderPageBackground", "What lies behind a document", UnderPageBackground),
+		color("TextBackground", "The back of text that can be edited", TextBackground),
+		color("SelectedContentBackground", "The back of a selected row", SelectedContentBackground),
+		color("Red", "Errors, and what deletes something", Red),
+		color("Orange", "Warnings", Orange),
+		color("Yellow", "Something to look at", Yellow),
+		color("Green", "Success, and what is on", Green),
+		color("Mint", "Tells one series from another", Mint),
+		color("Teal", "Tells one series from another", Teal),
+		color("Cyan", "Tells one series from another", Cyan),
+		color("Blue", "Tells one series from another", Blue),
+		color("Indigo", "Tells one series from another", Indigo),
+		color("Purple", "Tells one series from another", Purple),
+		color("Pink", "Tells one series from another", Pink),
+		color("Brown", "Tells one series from another", Brown),
+		color("Gray", "What is off or not known", Gray),
+		style("LargeTitle", "The title of an empty or first window", LargeTitle),
+		style("Title1", "The title of a page", Title1),
+		style("Title2", "The title of a part of a page", Title2),
+		style("Title3", "The title of a group", Title3),
+		style("Headline", "The name of an item with text below it", Headline),
+		style("Subheadline", "A line under a headline", Subheadline),
+		style("Body", "Text to read", Body),
+		style("Callout", "A remark beside the text", Callout),
+		style("Footnote", "A note under the text", Footnote),
+		style("Caption1", "The label of a picture or a chart", Caption1),
+		style("Caption2", "The smallest label", Caption2),
+	]
+
+	table : Table(U64, State.Token)
+	table = Table.from_list(TokenRows.rows(tokens)) ?? crash "The keys of the tokens are their places in the list."
+
+	view : () -> Elem(ctx)
+		where [ctx.store : () -> Engine.Reach(ctx, _), ctx.outside_rows : () -> Engine.OutsideRows(ctx)]
+	view = || Ui.vstack(
+		{ spacing: 16, align: Fill, width: Fill, height: Fill },
+		[finder(), Ui.group_box({ title: "The four sizes of a control" }, Engine.state({ name: "Harbour", unit: "Points", is_shared: Bool.True, done: 3 }, sizes))],
+	)
+
+	## The search field and the table under it. The headings leave with their last
+	## row, so the question says which sections have one.
+	finder : () -> Elem(ctx)
+		where [ctx.store : () -> Engine.Reach(ctx, _), ctx.outside_rows : () -> Engine.OutsideRows(ctx)]
+	finder = || {
+		question = { rows: State.cells.tokens.rows.signal(), search: State.cells.token_search.signal(), sort: State.cells.token_sort.signal() }.Signal.map(
+			|{ rows, search, sort }| TokenRows.question(rows.to_list(), search, order_of(sort)),
+		)
+		Ui.vstack(
+			{ align: Fill, width: Fill, height: Fill },
+			[
+				Ui.hstack(
+					{},
+					[
+						Ui.search_field(State.cells.token_search.signal(), { label: "Search tokens", placeholder: "Name or use", on_input: Engine.handle(|typed| [State.cells.token_search.set(typed)]), width: Fixed(260) }),
+						Engine.when(question.map(|{ present, .. }| present.is_empty()), || Ui.text(State.cells.token_search.signal().map(|typed| "No token matches “${typed.trim()}”."), { color: SecondaryLabel }), Ui.empty),
+						Ui.spacer(),
+						Ui.status_text(State.cells.said.signal(), { text: { style: Subheadline, color: SecondaryLabel } }),
+					],
+				),
+				Engine.selected_in(State.cells.tokens, { query: question, plan }, |{ only, .. }| copy_name(only)),
+				Ui.table_list(
+					{
+						label: "Tokens",
+						columns: Columns([
+							{ key: "name", heading: "Name", width: 220, sort: Sortable },
+							{ key: "sample", heading: "Sample", width: 150 },
+							{ key: "use", heading: "Use", width: 300, sort: Sortable },
+						]),
+						sort: State.cells.token_sort.signal(),
+						on_sort: Handled(Engine.handle(|asked| [State.cells.token_sort.set(asked)])),
+						filter: State.cells.token_search.signal(),
+						width: Fill,
+						height: Fill,
+					},
+					SelectOne({ table: State.cells.tokens }),
+					{
+						query: question.lift(),
+						plan,
+					},
+					|_, held| token_row(held.signal()),
+				),
+			],
+		)
+	}
+
+	## Which rows a question shows, and in which order.
+	plan = |asked| { keep: |_, row| TokenRows.is_shown(asked, row), sort: |_, row| TokenRows.place(asked, row) }
+
+	## Edit > Copy takes the name of the selected token, to paste it into the code.
+	copy_name : Signal(ctx, [One(U64), NotOne]) -> Elem(ctx)
+		where [ctx.store : () -> Engine.Reach(ctx, _), ctx.outside_rows : () -> Engine.OutsideRows(ctx)]
+	copy_name = |only| Ui.edit_command(
+		Copy,
+		{
+			enabled: only.map(|found| found != NotOne),
+			on_run: Engine.handle_by(
+				{ only, rows: State.cells.tokens.rows.signal() }.Signal.map(|at| at),
+				|at, _| match at.only {
+					One(key) => match at.rows.get(key) {
+						Ok(Item({ name, .. })) => [State.cells.copying.post(name)]
+						_ => []
+					}
+					NotOne => []
+				},
+			),
+		},
+	)
+
+	## An item has a view for each column. The heading of a section has only the
+	## first, because it spans them all.
+	token_row : Signal(ctx, State.Token) -> Ui.TableRow(ctx)
+	token_row = |row| {
+		text = |heading, item| row.map(
+			|shown| match shown {
+				Heading(section) => heading(section)
+				Item(token) => item(token)
+			},
+		)
+		look = text(|_| Err(NoSample), |token| Ok(token.look))
+		Ui.table_row(
+			{
+				kind: row.map(
+					|shown| match shown {
+						Heading(_) => SectionHeader
+						Item(_) => Item
+					},
+				),
+			},
+			[
+				Ui.text_s(text(TokenRows.title, |token| token.name), look.map(|shown| if (shown == Err(NoSample)) { style: Headline } else {})),
+				Engine.switch(
+					look.map(
+						|shown| match shown {
+							Ok(Fill(_)) => Filled
+							Ok(Style(_)) => Written
+							Err(NoSample) => NoSample
+						},
+					),
+					[Filled, Written, NoSample],
+					|drawn| match drawn {
+						Filled => Ui.box_s(
+							look.map(
+								|shown| match shown {
+									Ok(Fill(fill)) => { fill, border: Line({ color: Separator, width: 1 }), radius: 4, padding: Zero, width: Fixed(64), height: Fixed(14) }
+									_ => {}
+								},
+							),
+							Ui.empty(),
+						)
+						Written => Ui.text_s(
+							"Harbour",
+							look.map(
+								|shown| match shown {
+									Ok(Style(chosen)) => { style: chosen }
+									_ => {}
+								},
+							),
+						)
+						NoSample => Ui.empty()
+					},
+				),
+				Engine.when(look.map(|shown| shown != Err(NoSample)), || Ui.text(text(|_| "", |token| token.use), { color: SecondaryLabel, squeeze: Yield }), Ui.empty),
+			],
+		)
+	}
+
+	Sample : { name : Str, unit : Str, is_shared : Bool, done : U64 }
+
+	## The same five controls in each size. They share one state, so a change in
+	## one row shows how the other sizes draw it.
+	sizes : Engine.State(ctx, Sample) -> Elem(ctx)
+		where [ctx.store : () -> Engine.Reach(ctx, _)]
+	sizes = |sample| Ui.form_grid(
+		{ columns: [Trailing, Leading, Leading, Leading, Leading, Fill], row_spacing: 10, column_spacing: 12, width: Fill },
+		[("Mini", Mini), ("Small", Small), ("Regular", Regular), ("Large", Large)].map(
+			|(title, size)| {
+				now = sample.signal()
+				enabled = State.cells.are_samples_on.signal()
+				Ui.form_row([
+					Ui.text(title, { color: SecondaryLabel }),
+					Ui.button("Advance", { on_press: sample.update(|held| { ..held, done: if (held.done == 10) 0 else held.done + 1 }), size, enabled }),
+					Ui.text_field(now.map(|held| held.name), { label: "${title} name", on_input: sample.set_value(|held, name| { ..held, name }), size, enabled, width: Fixed(130) }),
+					Ui.dropdown(now.map(|held| held.unit), { label: "${title} unit", choices: Engine.const(Ui.choices(["Points", "Pixels", "Percent"])), on_change: sample.set_value(|held, unit| { ..held, unit }), size, enabled }),
+					Ui.toggle_switch("${title} shared", { checked: now.map(|held| held.is_shared), on_change: sample.set_value(|held, is_shared| { ..held, is_shared }), size, enabled }),
+					Ui.progress_bar(now.map(|held| Determinate({ completed: held.done, total: 10 })), { label: "${title} progress", size, width: FillAtLeast(80) }),
+				])
+			},
+		),
+	)
+}
+
+color : Str, Str, Ui.Color -> TokenRows.Token(State.Look)
+color = |name, use, fill| { section: Colors, name, use, look: Fill(fill) }
+
+style : Str, Str, Ui.TextStyle -> TokenRows.Token(State.Look)
+style = |name, use, chosen| { section: TextStyles, name, use, look: Style(chosen) }
+
+order_of : Ui.ColumnSort -> TokenRows.Order
+order_of = |sort| {
+	column = |key| if (key == "name") Name else Use
+	match sort {
+		Unsorted => AsListed
+		Ascending(key) => By(column(key), Ascending)
+		Descending(key) => By(column(key), Descending)
+	}
+}

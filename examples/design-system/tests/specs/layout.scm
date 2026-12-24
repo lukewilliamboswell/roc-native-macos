@@ -1,0 +1,21 @@
+; Divide the panes, open what is hidden and turn the pages.
+(test "layout"
+  (steps
+    (press "cmd+6" :heard true)
+    (expect-split (split 1) :primary 180)
+    (drag-divider (split 1) 260)
+    (expect-split (split 1) :primary 260)
+    (choose (radio-group "Direction") "Landscape")
+    (expect-visible (text "297 × 210 mm"))
+    (expect-absent (checkbox "Let pictures run over the edge"))
+    (toggle (disclosure "For the printer"))
+    (expect-checked (checkbox "Let pictures run over the edge") true)
+    (screenshot "layout")
+    (choose (segmented "Parts of the document") "Export")
+    (expect-visible (text "A document for the web has pictures of 144 dots per inch."))
+    (scroll-to (text "Packaging"))
+    (screenshot "flow")
+    (scroll-to (scroll 2))
+    (scroll-to (text "8, 8"))
+    (expect-visible (text "8, 8"))
+    (screenshot "scroll")))

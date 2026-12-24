@@ -960,3 +960,7 @@ An app that the tool builds now names the macOS 15 SDK, and no longer the macOS 
 writes. macOS then stops an app whose native code enters the page from a wrong thread. A direct
 `roc build` and plain `dev` still name macOS 11. See
 xref:../architecture-build.adoc#sdk-version[The SDK version of a program].
+
+AppKit Gallery is a new example, `examples/design-system`. It shows the controls of the system in
+eight categories, says when to use each, and keeps a palette of the person's own colours. Each category is
+one module to copy from.

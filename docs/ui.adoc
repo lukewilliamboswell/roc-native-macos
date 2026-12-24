@@ -2322,6 +2322,7 @@ them, and the title of the item says which of the two it will be. So a user who 
 removes a task and presses Command-Z twice takes back the typing first and then the task.
 * The text areas of a window share their steps. While the next one is in an area that the app has disabled,
 `Undo` or `Redo` is dimmed, and nothing is lost: once the area is enabled again, the command goes on.
+A text field has steps of its own, which end when it loses the focus or is disabled. Its text stays.
 * Without a focused text the app gets the commands. While a popover has the keyboard, `Undo` and
 `Redo` still reach the page, but `Cut`, `Copy` and `Delete` run only the command that is inside the popover.
 * Under a sheet or an alert, the commands of the window are dimmed. A sheet can have its own.

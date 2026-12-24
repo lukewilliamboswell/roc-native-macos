@@ -20,7 +20,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-94 plans: 22 small, 47 medium, 25 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+93 plans: 22 small, 47 medium, 24 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
@@ -51,7 +51,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. The front of the lists | 0 | 0 | 0 | 0 |
-| 4. Apps and native UI | 2 | 0 | 1 | 1 |
+| 4. Apps and native UI | 1 | 0 | 1 | 0 |
 | 5. Files, desktop and security | 28 | 6 | 19 | 3 |
 | 6. Workers, network and media | 31 | 7 | 15 | 9 |
 | 7. Visualization and Harbourline | 31 | 7 | 12 | 12 |
@@ -80,12 +80,11 @@ A paged list counts every click and key press, and its app keeps the selection i
 
 ### 4. Apps and native UI
 
-The native controls come first, and the work inside the lists comes after them. The audit and AppKit Gallery close the milestone, because they show every native control together.
+The native controls come first, and the work inside the lists comes after them. The audit closes the milestone, because it goes through every native control.
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
 | 108 | [Audit every builder with VoiceOver and the keyboard, and record a baseline](accessibility/03-voiceover-keyboard-audit.md) | accessibility | M |  |
-| 139 | [Add AppKit Gallery, a macOS design system showing every native control](examples/13-design-system.md) | examples | L |  |
 
 ### 5. Files, desktop and security
 

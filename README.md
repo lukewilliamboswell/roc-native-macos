@@ -128,6 +128,7 @@ contributors.
 <tr>
 <td width="33%" valign="top"><a href="examples/checksum/README.md"><img src="docs/images/checksum.gif" width="100%" alt="Checksum highlighting a changed download"></a><br><a href="examples/checksum/README.md">Checksum</a>. Compare downloads with a publisher’s SHA-256 list.</td>
 <td width="33%" valign="top"><a href="examples/mandelbrot/README.md"><img src="docs/images/mandelbrot.gif" width="100%" alt="Zooming into a spiral in Mandelbrot"></a><br><a href="examples/mandelbrot/README.md">Mandelbrot</a>. Explore a fractal while worker jobs draw it in bands.</td>
+<td width="33%" valign="top"><a href="examples/design-system/README.md"><img src="docs/images/design-system.gif" width="100%" alt="Trying controls in AppKit Gallery"></a><br><a href="examples/design-system/README.md">AppKit Gallery</a>. Try every kind of control and keep a palette.</td>
 </tr>
 </table>
 
