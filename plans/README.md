@@ -20,7 +20,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-61 plans: 17 small, 25 medium, 19 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+60 plans: 16 small, 25 medium, 19 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
@@ -51,7 +51,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 3. The front of the lists | 0 | 0 | 0 | 0 |
 | 4. Apps and native UI | 1 | 0 | 1 | 0 |
 | 5. Files, desktop and security | 10 | 4 | 6 | 0 |
-| 6. Workers, network and media | 24 | 5 | 11 | 8 |
+| 6. Workers, network and media | 23 | 4 | 11 | 8 |
 | 7. Visualization and Harbourline | 8 | 5 | 1 | 2 |
 | 8. Before a release | 2 | 2 | 0 | 0 |
 | 9. Special charts, if the user wants them | 16 | 1 | 6 | 9 |
@@ -113,10 +113,9 @@ First what apps of every kind use:
 | 175 | [Replace Bool and Some/None in Audio and Ui.Shader with named tags](media/01-audio-shader-named-tags.md) | media | M | 3 |
 | 181 | [Show an image from a file handle or from the app's own pixels](media/05-images-from-files-and-pixels.md) | media | M | 1 |
 | 174 | [Give a shader's frame the pointer, the appearance and the backing scale](media/10-shader-frame-pointer-appearance.md) | media | S |  |
-| 180 | [Let an app list the audio outputs and choose one](media/02-audio-output-devices.md) | media | M | 2 |
+| 180 | [Let an app list the audio outputs and choose one](media/02-audio-output-devices.md) | media | M | 1 |
 | 183 | [Run a surface's shaders when it is paced on demand](media/08-shaders-on-demand.md) | media | M | 1 |
 | 184 | [Play local video in a view with AVPlayerLayer](media/11-video-view.md) | media | L |  |
-| 188 | [Play short sounds over the playback session](media/03-one-shot-sounds.md) | media | S |  |
 | 189 | [Let a surface's shaders read textures of the app's own](media/09-shader-textures.md) | media | M |  |
 | 214 | [Keep a TCP connection open between jobs](network/09-tcp-between-jobs.md) | network | S | 1 |
 | 206 | [Simulate programs in a spec with process fixtures](workers/09-process-fixtures-in-specs.md) | workers | M | 2 |

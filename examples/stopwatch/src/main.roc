@@ -9,10 +9,11 @@ import logic.Laps
 import pf.App
 import pf.Engine exposing [Elem, Signal]
 import pf.Grants
+import pf.Notifications
 import pf.Ui
 
-## Both clocks use the platform's timer service without optional grants.
-grants = Grants.none
+## The timer posts a notification when its time is up. The clocks themselves need no grant.
+grants = Grants.use([Grants.notifications])
 
 ## Both clocks use a 47 ms interval only while running. The display has
 ## hundredths of a second, and ticks need only sample the elapsed wall time.
@@ -22,7 +23,17 @@ grants = Grants.none
 ## Add a third clock mode to ActiveTab and the tab choices and page.
 ## Keep state and clock effects outside the tab pages if it must run in the background.
 main : Engine.Program(_)
-main = Engine.program_store({}, |_boot| store.sending([cells.commands.sent_by(Engine.on_post(|command| [Engine.command(command)], Engine.ignore({})))]), |_boot| view())
+main = Engine.program_store({}, |_boot| store.sending([sender]), |_boot| view())
+
+sender = cells.commands.sent_by(
+	Engine.on_post(
+		|wanted| match wanted {
+			Run(command) => [Engine.command(command)]
+			AskToNotify => [Notifications.ask_permission()]
+		},
+		Engine.ignore({}),
+	),
+)
 
 WatchState : [Stopped, Running]
 
@@ -74,7 +85,7 @@ cells : {
 	laps : Engine.Cell(_, List(U64)),
 	timer : Engine.Cell(_, TimerReading),
 	visibility : Engine.Cell(_, Ui.WindowVisibility),
-	commands : Engine.OutboxCell(_, Engine.Command),
+	commands : Engine.OutboxCell(_, [Run(Engine.Command), AskToNotify]),
 }
 cells = store.cells()
 
@@ -101,7 +112,8 @@ view = || {
 				),
 				clock_effects(),
 				clock_item(),
-				reopen_effect(),
+				event_effect(),
+				time_is_up(),
 				Engine.watch(Engine.const({}), |_| [Engine.command(Focus("start-stop"))], Engine.ignore({})),
 			],
 		),
@@ -122,14 +134,25 @@ clocks_window = |page| Ui.window(
 )
 
 ## The app has no Dock icon, because `macos.json` has `"dock_icon": false`. When the person
-## opens it again from Finder while the window is hidden, that arrives as `Reopened`.
-reopen_effect : () -> Elem(Engine.StoreRoot(_))
-reopen_effect = || Engine.watch(Engine.const({}), |_| [App.events()], Engine.react(|_, event| if (event == Ok(Reopened)) show_window() else []))
+## opens it again from Finder while the window is hidden, that arrives as `Reopened`. A click
+## on the notification of the timer shows the timer.
+event_effect : () -> Elem(Engine.StoreRoot(_))
+event_effect = || Engine.watch(
+	Engine.const({}),
+	|_| [App.events()],
+	Engine.react(
+		|_, event| match event {
+			Ok(Reopened) => show_window()
+			Ok(NotificationClicked(_)) => [cells.tab.set(Timer)].concat(show_window())
+			_ => []
+		},
+	),
+)
 
 ## `Focus` also brings back a window that is in the Dock or behind another.
-show_window = || [cells.visibility.set(Visible), cells.commands.post(Focus("clocks"))]
+show_window = || [cells.visibility.set(Visible), cells.commands.post(Run(Focus("clocks")))]
 
-quit = || [cells.commands.post(App.quit())]
+quit = || [cells.commands.post(Run(App.quit()))]
 
 # end::hide-window[]
 
@@ -159,6 +182,29 @@ clock_effects = || {
 }
 
 # end::clock-effects[]
+
+# tag::time-is-up[]
+## Tell the person that the time is up, because the window can be closed by then. *Repeat*,
+## *Reset* and a new duration take the notification back. Without the permission, the window
+## and the menu bar still say it.
+time_is_up : () -> Elem(Engine.StoreRoot(_))
+time_is_up = || Engine.watch(
+	cells.timer.signal().map(ended),
+	|state| [
+		Notifications.change(
+			match state {
+				Ended(length) => [Put({ tag: "timer", title: "Time's up", body: "The timer of ${length} has ended." })]
+				NotEnded => [Remove("timer")]
+			},
+		),
+	],
+	Engine.ignore({}),
+)
+
+ended : TimerReading -> [Ended(Str), NotEnded]
+ended = |{ clock, .. }| if (clock.phase() == Finished) Ended(Clock.short(clock.target_ms())) else NotEnded
+
+# end::time-is-up[]
 
 # tag::watch-item[]
 ## The clocks in the menu bar, whichever tab the window shows and also while it is hidden.
@@ -495,9 +541,14 @@ preset = |minutes, enabled|
 
 reset_timer = || [cells.timer.update(|reading| { ..reading, clock: reading.clock.reset(), last: Waiting })]
 
+## *Start* asks for the permission to post the notification. macOS shows its question once,
+## and only repeats the person's answer after that.
 toggle_timer = |phase, parsed| match phase {
 	Idle => match parsed {
-		Ok(target) => [cells.timer.update(|reading| { ..reading, clock: reading.clock.set_target(target).start(), last: Waiting })]
+		Ok(target) => [
+			cells.timer.update(|reading| { ..reading, clock: reading.clock.set_target(target).start(), last: Waiting }),
+			cells.commands.post(AskToNotify),
+		]
 		Err(_) => []
 	}
 	Running => [cells.timer.update(|reading| { ..reading, clock: reading.clock.pause() })]
@@ -505,5 +556,5 @@ toggle_timer = |phase, parsed| match phase {
 	Finished => [cells.timer.update(|reading| { ..reading, clock: reading.clock.repeat(), last: Waiting })]
 }
 
-## Timers and controls need no service grants.
+## The grants name each service once.
 expect Grants.check(grants) == Ok({})

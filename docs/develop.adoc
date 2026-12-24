@@ -31,6 +31,8 @@ cd examples/stopwatch
 roc run macos dev
 ----
 
+Stopwatch says on standard error that notifications need an app bundle. That is expected here.
+
 `dev` runs it from the build directory, `.macos/`, because Roc's watcher
 makes a `.zig-cache/` directory in the directory it runs in, for the list of
 files it watches (https://github.com/roc-lang/roc/issues/13420[roc-lang/roc#13420]); run yourself, `roc src/main.roc` makes it where you run it,

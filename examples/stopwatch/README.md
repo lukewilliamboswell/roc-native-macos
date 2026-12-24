@@ -2,8 +2,8 @@
 
 Time an activity and compare its laps, or switch to Timer for a countdown.
 Choose a preset or enter minutes and seconds. The countdown keeps running
-while you use the stopwatch. Space activates the focused button, and Return
-operates the clock. L records a lap and Esc resets a stopped clock. The time
+while you use the stopwatch, and a notification says when the time is up.
+Space activates the focused button, and Return operates the clock. L records a lap and Esc resets a stopped clock. The time
 is in the menu bar too, with a menu of the stopwatch's commands. The app has no
 Dock icon and stays in the menu bar when you close its window. *Show Stopwatch*
 in that menu, or opening the app again, brings the window back. *Quit Stopwatch*

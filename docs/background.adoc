@@ -14,7 +14,9 @@ Open `examples/stopwatch`. Use *Lap* while the stopwatch is running to
 compare splits. The list shows which splits are *Fastest* and *Slowest*.
 Switch to *Timer*, choose *1 min*, and press *Start*. Use *Pause* and
 *Resume* to interrupt the countdown. At zero, the display reads
-*Time's up* and *Repeat* starts another countdown of the same duration.
+*Time's up* and *Repeat* starts another countdown of the same duration. In an app bundle, as with
+`roc run macos dev --bundle`, a notification says it too if you allow it:
+see xref:desktop.adoc#remind-the-person[Remind the person of something].
 
 link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/stopwatch.png[See Stopwatch with three recorded laps].
 

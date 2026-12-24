@@ -55,7 +55,7 @@ shader: Engine.const(Shaders({
 
 `ShaderParam` has the same field names as Windows' `Ui.ShaderParameter` (`platform/Ui.roc:2457` in `roc-native-windows`), with a scene `Number` as its value so a native source can still drive it. `ShaderProps` is a props record with defaults, so a later field, such as textures, breaks no caller. `Audio.status` and `Audio.analysis` keep their `{ every_ms }` records, which are real input. `PortError` was roc-signals' `Port.Error` (`platform/Audio.roc:142-143` pre-upgrade); `WatchError` names the one way a subscription to a service the platform owns can fail, while missing `Grants.audio` stops at the host service dispatch table with a clear message (`.grant(.audio, denied: .stop)`).
 
-`Audio` stays one session. "Take roc-signals engine 0.10.0 and own the platform's services" moves its four operations from ports to service requests and leaves open whether it should take Windows' shape, where `Audio.open` answers a `Track` handle and every call names a track (`platform/Audio.roc:17-34` in `roc-native-windows`). It shouldn't. A Windows track is a decoder and a voice of its own, and an app may hold 16. Here the session is one graph, and the EQ, the measuring tap, the `audio.*` sources a surface reads without a turn of the engine, and the timeline that keeps pictures in step with sound all hang off it (`docs/architecture-media.adoc`, "Audio"). A handle would promise several of those where the host has one. The two things Windows apps use extra tracks for get their own issues: "Play short sounds over the playback session" and "Stream PCM samples from a worker job to the audio output". The `track` in a status or an event stays the number the app gave `Load`.
+`Audio` stays one session. "Take roc-signals engine 0.10.0 and own the platform's services" moves its four operations from ports to service requests and leaves open whether it should take Windows' shape, where `Audio.open` answers a `Track` handle and every call names a track (`platform/Audio.roc:17-34` in `roc-native-windows`). It shouldn't. A Windows track is a decoder and a voice of its own, and an app may hold 16. Here the session is one graph, and the EQ, the measuring tap, the `audio.*` sources a surface reads without a turn of the engine, and the timeline that keeps pictures in step with sound all hang off it (`docs/architecture-media.adoc`, "Audio"). A handle would promise several of those where the host has one. Windows apps use extra tracks for two things. Samples of the app's own get their own issue: "Stream PCM samples from a worker job to the audio output". A short sound says that something happened, and a notification does that with the sound of macOS. The `track` in a status or an event stays the number the app gave `Load`.
 
 ## Host work
 
@@ -102,7 +102,7 @@ What a reader learns from the changed code: a choice with a fixed set of answers
 ## Decisions
 
 - **Keep `Ui.hover`'s `Bool` out of scope**: `Ui.hover`'s `on_hover : HandlerOf(ctx, Bool)` (`platform/Ui.roc`) is left to the controls vocabulary refactor so all UI control `Bool`s are renamed together.
-- **Keep `Audio` as one playback session**: Retain the single-session model rather than introducing Windows-style `Track` handles, leaving one-shot SFX and worker PCM streaming to their own plans.
+- **Keep `Audio` as one playback session**: Retain the single-session model rather than introducing Windows-style `Track` handles, leaving worker PCM streaming to its own plan.
 
 ## Performance
 

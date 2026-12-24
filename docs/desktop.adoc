@@ -147,13 +147,21 @@ fail with `(clipboard-busy)`.
 
 See xref:services.adoc#clipboard[Clipboard] for the limits and each error.
 
-[specs="examples/todos/tests/specs/reminders.scm, examples/todos/tests/specs/reminder-permission.scm, examples/todos/tests/specs/reminder-allowed.scm, examples/todos/tests/specs/reminder-limit.scm, examples/todos/tests/specs/reminder-missed.scm, examples/todos/tests/specs/reminder-together.scm, examples/todos/tests/specs/reminder-later.scm, examples/todos/tests/specs/reminder-more.scm, examples/todos/tests/specs/reminder-click.scm, examples/todos/tests/specs/reminder-buttons.scm, examples/todos/tests/specs/reminder-button-starts.scm, examples/todos/tests/specs/reminder-button-full-disk.scm, examples/todos/tests/specs/reminder-button-unreadable.scm"]
+[specs="examples/todos/tests/specs/reminders.scm, examples/todos/tests/specs/reminder-permission.scm, examples/todos/tests/specs/reminder-allowed.scm, examples/todos/tests/specs/reminder-limit.scm, examples/todos/tests/specs/reminder-missed.scm, examples/todos/tests/specs/reminder-together.scm, examples/todos/tests/specs/reminder-later.scm, examples/todos/tests/specs/reminder-more.scm, examples/todos/tests/specs/reminder-click.scm, examples/todos/tests/specs/reminder-buttons.scm, examples/todos/tests/specs/reminder-button-starts.scm, examples/todos/tests/specs/reminder-button-full-disk.scm, examples/todos/tests/specs/reminder-button-unreadable.scm, examples/stopwatch/tests/specs/timer-alert.scm, examples/stopwatch/tests/specs/timer-alert-denied.scm"]
 [#remind-the-person]
 == Remind the person of something
 
 To-Do reminds people of a task at the time that they chose, also when it isn't running. List
 `Grants.notifications` in the app's xref:grants.adoc#select-grants[grants]. One notification that
 comes now takes one line: `Notifications.post({ tag: "export", title: "The export is done" })`.
+
+Stopwatch posts one when the time of its timer is up, and takes it back when the person repeats or
+resets the timer, or sets a new duration. `Notifications.change` can do both, with `Put` and `Remove`:
+
+[source,roc]
+----
+include::../examples/stopwatch/src/main.roc[tag=time-is-up]
+----
 
 Ask for the permission when a person does something that needs it, because macOS shows its
 dialog only once. To-Do asks when somebody turns on *Remind me*, and never at its start:
