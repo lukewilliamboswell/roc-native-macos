@@ -2843,10 +2843,6 @@
           "evidence": "`Foundation.IndexSet.insert(Swift.Int) -> (inserted: Swift.Bool, memberAfterInsert: Swift.Int)`, the Swift Foundation overlay for IndexSet (https://developer.apple.com/documentation/foundation/indexset), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
-          "name": "_$s10Foundation8IndexSetV7isEmptySbvg",
-          "evidence": "Getter for Foundation.IndexSet.isEmpty (https://github.com/swiftlang/swift-corelibs-foundation/blob/main/Sources/Foundation/IndexSet.swift). The ListBox refresh guard references it in compiled Lists.o. The linked host test runner imports it through Foundation, as it does the neighboring Swift IndexSet symbols."
-        },
-        {
           "name": "_$s10Foundation8IndexSetVACycfC",
           "evidence": "`Foundation.IndexSet.init() -> Foundation.IndexSet`, the Swift Foundation overlay for IndexSet (https://developer.apple.com/documentation/foundation/indexset), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -2861,14 +2857,6 @@
         {
           "name": "_$s10Foundation8TimeZoneV14secondsFromGMTACSgSi_tcfC",
           "evidence": "Foundation.TimeZone.init(secondsFromGMT:) (https://developer.apple.com/documentation/foundation/timezone/init(secondsfromgmt:)), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
-        },
-        {
-          "name": "_$s10Foundation8TimeZoneV19_bridgeToObjectiveCSo06NSTimeC0CyF",
-          "evidence": "Foundation.TimeZone._bridgeToObjectiveC to NSTimeZone, the Swift bridge used by NSTimeZone.default (https://developer.apple.com/documentation/foundation/nstimezone/default; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
-        },
-        {
-          "name": "_$s10Foundation8TimeZoneV36_unconditionallyBridgeFromObjectiveCyACSo06NSTimeC0CSgFZ",
-          "evidence": "Foundation.TimeZone._unconditionallyBridgeFromObjectiveC from NSTimeZone, the Swift bridge used by NSTimeZone.default (https://developer.apple.com/documentation/foundation/nstimezone/default; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation8TimeZoneVMn",
@@ -4107,6 +4095,18 @@
       "evidence": "Foundation, /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation (https://developer.apple.com/documentation/foundation).",
       "symbols": [
         {
+          "name": "_$s10Foundation8IndexSetV7isEmptySbvg",
+          "evidence": "`Foundation.IndexSet.isEmpty.getter : Swift.Bool`, declared in Swift's Darwin overlay of Foundation, swiftlang/swift at swift-5.3.3-RELEASE, stdlib/public/Darwin/Foundation/IndexSet.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst): the ListBox refresh guard. `nm -m` on our linked host test runner records Foundation as its provider"
+        },
+        {
+          "name": "_$s10Foundation8TimeZoneV19_bridgeToObjectiveCSo06NSTimeC0CyF",
+          "evidence": "`Foundation.TimeZone._bridgeToObjectiveC() -> __C.NSTimeZone`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/TimeZone/TimeZone.swift under FOUNDATION_FRAMEWORK, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst): the bridge that NSTimeZone.default takes. `nm -m` on our linked host test runner records Foundation as its provider"
+        },
+        {
+          "name": "_$s10Foundation8TimeZoneV36_unconditionallyBridgeFromObjectiveCyACSo06NSTimeC0CSgFZ",
+          "evidence": "`static Foundation.TimeZone._unconditionallyBridgeFromObjectiveC(__C.NSTimeZone?) -> Foundation.TimeZone`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/TimeZone/TimeZone.swift under FOUNDATION_FRAMEWORK, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst): the bridge that NSTimeZone.default takes. `nm -m` on our linked host test runner records Foundation as its provider"
+        },
+        {
           "name": "_$s10Foundation10URLRequestV10httpMethodSSSgvg",
           "evidence": "`Foundation.URLRequest.httpMethod.getter : Swift.String?`, declared in Swift's Darwin overlay of Foundation, swiftlang/swift at swift-5.3.3-RELEASE, stdlib/public/Darwin/Foundation/URLRequest.swift, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst). `nm -m` on our linked host test runner records Foundation as its provider"
         },
@@ -4364,7 +4364,7 @@
         },
         {
           "name": "_$s10Foundation14DateComponentsV19_bridgeToObjectiveCSo06NSDateC0CyF",
-          "evidence": "Foundation.DateComponents._bridgeToObjectiveC to NSDateComponents, the Swift bridge used by UNCalendarNotificationTrigger.init(dateMatching:repeats:) (https://developer.apple.com/documentation/usernotifications/uncalendarnotificationtrigger/init(datematching:repeats:); swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+          "evidence": "`Foundation.DateComponents._bridgeToObjectiveC() -> __C.NSDateComponents`, declared in swiftlang/swift-foundation at swift-6.2.3-RELEASE, Sources/FoundationEssentials/Calendar/DateComponents.swift under FOUNDATION_FRAMEWORK, and named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst): the bridge that UNCalendarNotificationTrigger takes. `nm -m` on our linked host test runner records Foundation as its provider"
         },
         {
           "name": "_$s10Foundation14DateComponentsV8calendar8timeZone3era4year5month3day4hour6minute6second10nanosecond7weekday0O7Ordinal7quarter11weekOfMonth0rS4Year0h7ForWeeksU0AcA8CalendarVSg_AA04TimeF0VSgSiSgA13ZtcfC",
