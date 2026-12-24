@@ -385,7 +385,8 @@ enum AudioServiceTests {
                 try check(!old.engine.isRunning, "The engine goes on after its page.")
             }
         },
-        Case("AudioServiceTests.theAppEndsOnceTheOutputHasStopped") {
+        // The end of the app closes the store of the process, and no later case could store a file.
+        Case("AudioServiceTests.theAppEndsOnceTheOutputHasStopped", process: .own) {
             for playing in [true, false] { // or while the next engine starts
                 try load(then: [[2]]) { host, audio in
                     try MainLoop.wait { host.pending.requests == 0 }
