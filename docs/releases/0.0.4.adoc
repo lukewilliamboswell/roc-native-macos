@@ -898,6 +898,9 @@ xref:../ui.adoc#toolbar-search[Toolbars].
 `Ui.slider` can have marks, with `ticks: Ticks(11)`, or stop only at them, with
 `StopAtTicks(11)`.
 
+A text field that is disabled while it is edited shows the text that the app has, not the
+one from before the edit. A name typed in `Ui.editable_text` then is committed.
+
 A text in a tile shows as soon as the tile scrolls into sight. Without `width: Fill` it
 stayed away until something in the window changed.
 

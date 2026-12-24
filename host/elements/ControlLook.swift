@@ -100,6 +100,9 @@ extension Host {
         else {
             // AppKit drops the text that an input method composes in it.
             commitComposedText(in: control)
+            // It also shows the text from before the edit, which the app has heard.
+            if let label = control as? EditableLabel { label.end() }
+            else if control is NSTextField, !(control is TokenField), control.currentEditor() != nil { control.validateEditing() }
             controlWindow(of: n).focusWillChange(in: control)
         }
         control.isEnabled = enabled

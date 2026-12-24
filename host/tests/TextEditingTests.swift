@@ -426,6 +426,20 @@ enum TextEditingTests {
                 try check(field.stringValue == "abcに" && !field.isEnabled, "The field shows \(field.stringValue).")
             }
         },
+        Case("TextEditingTests.disabledFieldKeepsTheEditedText") {
+            for kind in ["ui-text-field", "ui-secure-field", "ui-search-field", "ui-combo-box"] {
+                let f = try TextFieldFixture(kind: kind, value: "abc", selection: nil, edited: true)
+                defer { f.stop() }
+                let editor = try f.focus()
+                editor.insertText("d", replacementRange: NSRange(location: 3, length: 0))
+                try f.settle()
+                f.host.apply([0] + AlertTests.attr("enabled", "false", at: 1))
+                try f.settle()
+                let field = try require(f.node.view as? NSTextField, "Expected a field.")
+                try check(f.events.map(\.payload) == ["abcd"], "\(kind): the app heard \(f.events).")
+                try check(field.stringValue == "abcd" && !field.isEnabled, "\(kind) shows \(field.stringValue) after the app had abcd.")
+            }
+        },
         Case("TextEditingTests.quittingInATurnSendsTheComposedText") {
             for kind in ["ui-text-field", "ui-text-area"] {
                 let f = try TextFieldFixture(kind: kind, value: "abc", selection: nil, edited: true)

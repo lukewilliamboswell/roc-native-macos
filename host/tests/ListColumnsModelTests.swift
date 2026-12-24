@@ -552,6 +552,18 @@ enum ListColumnsModelTests {
                           "Removing all text did not commit an empty value.")
             }
         },
+        Case("ListColumnsModelTests.disabledLabelKeepsTheEditedText") {
+            try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
+                host.apply([0] + AlertTests.elem("ui-editable-text", 10, in: 0) + listen("commit", at: 10))
+                try check(host.primaryWindow.focus(host.node(10)), "The label did not open.")
+                let field = try require(host.node(10).view as? EditableLabel, "Missing label.")
+                field.replaceDraft(with: "Tea", range: NSRange(location: 0, length: 0))
+                host.apply([0] + AlertTests.attr("enabled", "false", at: 10))
+                try MainLoop.wait { host.pending.posted == 0 }
+                try check(AlertTests.events == [QueuedEvent(node: 10, handler: 10, payload: Array("Tea".utf8))] && !field.editing && !field.isEnabled,
+                          "The app heard \(AlertTests.events.count) edits of the label that it disabled.")
+            }
+        },
     ]
 
     private static let columnCases: [Case] = [
