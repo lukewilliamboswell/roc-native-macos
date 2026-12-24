@@ -39,6 +39,10 @@ State := [Contacts].{
 	## What to print, and the notice that goes with it, if any.
 	Paper : { document : Print.Document, title : Str, orientation : [Portrait, Landscape], notice : Str }
 
+	## How far macOS is with the first of the papers. It is `NotYet` until the person
+	## has pressed Print, and only until then can Stop take the paper back.
+	Printing : [NotYet, Page({ done : U64, total : [Known(U64), Unknown] })]
+
 	## Whether an import may have added people without saying so. While it runs again
 	## it is no question for the person, because the app waits for the job.
 	Outcome : [Known, Unsure(Import), AskedAgain(Import)]
@@ -82,6 +86,7 @@ State := [Contacts].{
 			drops: Engine.cell({ last: 0, places: [] }),
 			dropping: Engine.outbox_cell({}),
 			papers: Engine.cell([]),
+			printing: Engine.cell(NotYet),
 			leaving: Engine.cell(Dismissed),
 			quitting: Engine.outbox_cell({}),
 			notice: Engine.cell(""),
@@ -112,6 +117,7 @@ State := [Contacts].{
 		drops : Engine.Cell(_, Drops),
 		dropping : Engine.OutboxCell(_, Dropped),
 		papers : Engine.Cell(_, List({ number : U64, paper : Paper })),
+		printing : Engine.Cell(_, Printing),
 		leaving : Engine.Cell(_, Ui.AlertPresentation),
 		quitting : Engine.OutboxCell(_, Engine.Command),
 		notice : Engine.Cell(_, Str),
@@ -126,6 +132,13 @@ State := [Contacts].{
 	## prints of the same thing apart.
 	print : Paper -> Engine.Write(_)
 	print = |paper| State.cells.papers.update(|waiting| waiting.append({ number: waiting.last().map_ok(|{ number, .. }| number + 1) ?? 0, paper }))
+
+	## The papers that Stop leaves, because their pages are on the way to the printer.
+	on_the_way : List({ number : U64, paper : Paper }), Printing -> List({ number : U64, paper : Paper })
+	on_the_way = |papers, now| match now {
+		NotYet => []
+		Page(_) => papers.take_first(1)
+	}
 
 	## What the last answer said about the book.
 	shown : () -> Signal(ctx, Desk.Shown)

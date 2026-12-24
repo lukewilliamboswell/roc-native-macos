@@ -133,7 +133,7 @@ listed tags are reserved, and unlisted tags are free.
 | 22 | Active. Environment media query match.
 | 24 | Trashing files (`trash_file`).
 | 25 | Web only. Storage write failure.
-| 26 | Active. How far a worker task's job or an HTTP request has come.
+| 26 | Active. How far a worker task's job, an HTTP request or a print has come.
 | 27–28 | `replace_file`.
 | 29, 30 | Active. A drop has its file or its refusal, and a place that was answered before, respectively.
 | 31 | Active. Environment snapshot.

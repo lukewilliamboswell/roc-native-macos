@@ -188,10 +188,18 @@ status_bar = || Ui.hstack(
 		Engine.when(State.cells.read.signal().map(|read| read != Idle), || Ui.progress_bar(State.cells.read.signal(), { label: "Import", size: Small, width: Fixed(160) }), Ui.empty),
 		# end::import-bar[]
 		Engine.when(
-			State.cells.desk.signal().map2(State.cells.papers.signal(), |desk, papers| desk.is_printing() or !papers.is_empty()),
-			|| Ui.hstack({ spacing: 8, align: Center }, [Ui.text("Preparing the pages…", { style: Caption1 }), Ui.button("Stop", { on_press: Engine.handle(|_| State.at_desk(|desk| desk.stop_printing()).append(State.cells.papers.set([]))), size: Small })]),
+			{ desk: State.cells.desk.signal(), papers: State.cells.papers.signal(), now: State.cells.printing.signal() }.Engine.Signal.map(|{ desk, papers, now }| desk.is_printing() or papers.len() > State.on_the_way(papers, now).len()),
+			|| Ui.hstack(
+				{ spacing: 8, align: Center },
+				[
+					Ui.text("Preparing the pages…", { style: Caption1 }),
+					Ui.button("Stop", { on_press: Engine.handle_by(State.cells.papers.signal().map2(State.cells.printing.signal(), |papers, now| (papers, now)), |(papers, now), _| stop_printing(papers, now)), size: Small }),
+				],
+			),
 			Ui.empty,
 		),
+		# Nobody can take these pages back, so there is no Stop.
+		Engine.when(State.cells.printing.signal().map(|now| now != NotYet), || Ui.text(State.cells.printing.signal().map(pages_text), { style: Caption1, design: MonospacedDigits }), Ui.empty),
 		Ui.text(State.cells.notice.signal(), { style: Caption1, overflow: Wrap, width: Fill }),
 		Engine.when(State.cells.unsure.signal().map(State.is_unsure), || Ui.button("Import Again", { on_press: Engine.handle_by(State.cells.unsure.signal(), |ended, _| import_again(ended)), size: Small }), Ui.empty),
 	],
@@ -299,15 +307,19 @@ effect_sites = || [
 		Engine.react_by(State.cells.drops.signal(), |drops, { export, .. }, answer| exported(drops, export, answer)),
 	),
 	# One print after the other. `Print.show` measures the document before its panel
-	# opens, and Stop empties `papers`, which cancels that.
+	# opens, and Stop takes it out of `papers`, which cancels that. It says how far the
+	# pages are once the person has pressed Print.
+	# tag::print-site[]
 	Engine.watch_latest(
 		State.cells.papers.signal().map(|papers| papers.first()),
 		|first| match first {
 			Ok({ paper: { document, title, orientation, .. }, .. }) => [Print.show(document, { title, orientation })]
 			Err(_) => []
 		},
-		Engine.react(|first, answer| printed(first.map_ok(|{ paper, .. }| paper.notice) ?? "", answer)),
+		Engine.react(|first, answer| printed(first.map_ok(|{ paper, .. }| paper.notice) ?? "", answer))
+			.with_progress({ every_ms: 100 }, Engine.react_progress(|_, { done, total, .. }| [State.cells.printing.set(Page({ done, total }))])),
 	),
+	# end::print-site[]
 ]
 
 # end::contact-worker-sites[]
@@ -517,12 +529,35 @@ no_print = "macOS could not print. Try again or choose another printer."
 not_printed : Str -> List(Engine.Write(_))
 not_printed = |why| [State.cells.notice.set(why), State.cells.directory_open.set(Bool.True), State.cells.focusing.post("directory")]
 
+## Take away these notices of papers and what else is said of prints, but no other notice.
+without_notices : List(Str) -> Engine.Write(_)
+without_notices = |notices| State.cells.notice.update(|now| if (notices.concat([long_list, long_card, no_room, not_prepared, no_print]).contains(now)) "" else now)
+
+## Stop ends every print that macOS does not have yet, and says no more about it.
+stop_printing : List({ number : U64, paper : State.Paper }), State.Printing -> List(Engine.Write(_))
+stop_printing = |papers, now| {
+	kept = State.on_the_way(papers, now)
+	still_true = kept.map(|{ paper, .. }| paper.notice)
+	stopped = papers.drop_first(kept.len()).map(|{ paper, .. }| paper.notice).drop_if(|notice| still_true.contains(notice))
+	State.at_desk(|desk| desk.stop_printing()).concat([State.cells.papers.set(kept), without_notices(stopped)])
+}
+
+pages_text : State.Printing -> Str
+pages_text = |now| match now {
+	NotYet => ""
+	Page({ done, total: Known(all) }) => "Printing page ${done.to_str()} of ${all.to_str()}…"
+	Page(_) => "Printing…"
+}
+
+expect pages_text(Page({ done: 0, total: Unknown })) == "Printing…"
+expect pages_text(Page({ done: 3, total: Known(12) })) == "Printing page 3 of 12…"
+
 ## A print that went well, or that the person cancelled, takes only the notices of
 ## prints away.
 printed : Str, Try(Print.Answer, Print.ShowError) -> List(Engine.Write(_))
-printed = |notice, answer| [State.cells.papers.update(|waiting| waiting.drop_first(1))].concat(
+printed = |notice, answer| [State.cells.papers.update(|waiting| waiting.drop_first(1)), State.cells.printing.set(NotYet)].concat(
 	match answer {
-		Ok(_) => [State.cells.notice.update(|now| if ([notice, long_list, long_card, no_room, not_prepared, no_print].contains(now)) "" else now)]
+		Ok(_) => [without_notices([notice])]
 		Err(TooLarge) => not_printed(long_card)
 		Err(_) => not_printed(no_print)
 	},

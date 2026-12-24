@@ -331,7 +331,7 @@ macOS learns what an app opens from its bundle. Build it with `roc run macos bui
 it once, and then try a link or Open With. In a spec, `(open-url …)` and `(open-files …)` make
 the request (xref:specs.adoc#steps[Steps]), and nothing is registered on your Mac.
 
-[specs="tests/apps/print/tests/specs/card.scm, tests/apps/print/tests/specs/pages.scm, examples/contacts/tests/specs/print.scm, examples/contacts/tests/specs/print-card.scm"]
+[specs="tests/apps/print/tests/specs/card.scm, tests/apps/print/tests/specs/pages.scm, examples/contacts/tests/specs/print.scm, examples/contacts/tests/specs/print-card.scm, examples/contacts/tests/specs/print-behind.scm"]
 [#print-a-document]
 == Print a document
 
@@ -364,7 +364,9 @@ include::../examples/contacts/src/Shelf.roc[tag=contact-export]
 
 Give the job what the person sees at the press, such as the search and the order, because they can type on
 before the panel opens. Show that the pages are being prepared until `Print.show` answers, with a way to stop it that
-cancels the job or the request, as `Engine.watch_latest` does. Contacts prints the
+cancels the job or the request, as `Engine.watch_latest` does. Once the person has pressed Print
+nobody can take the pages back. `with_progress` says when that is, and Contacts then shows the page instead of the
+Stop button (xref:services.adoc#print[Print]). Contacts prints the
 card in front, or else the list:
 
 [source,roc]

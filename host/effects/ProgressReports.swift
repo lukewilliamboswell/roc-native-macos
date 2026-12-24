@@ -69,6 +69,13 @@ package final class ProgressReports {
         setTimer()
     }
 
+    /// The page gets the newest report of `request` in this turn, and not when an
+    /// interval is over.
+    package func giveNow(_ request: ServiceRequest, _ source: Source) {
+        drop(request)
+        if let newest = source() { deliver(Taken(request: request, interval: 0, newest: newest)) }
+    }
+
     /// The last answer of `request` comes now. What the page has not read of its
     /// reports comes before it, and shares its turn. `last` closes the source.
     package func end(_ request: ServiceRequest, _ last: Source, _ answer: () -> Void) {

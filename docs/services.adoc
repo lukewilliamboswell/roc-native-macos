@@ -601,6 +601,19 @@ Then the panel opens. It answers when macOS has all the pages or the person has 
 | `Refused` | The page has too many requests in flight. One that is posted (`Engine.on_post`) waits instead and never gets this.
 |===
 
+The app hears when the person has pressed Print, if the reaction of the site has
+<<report-progress,`with_progress`>>:
+
+[source,roc]
+----
+include::../examples/contacts/src/main.roc[tag=print-site]
+----
+
+The first report comes at that moment, with `done` 0 and `total` `Unknown`. The next ones say the number of the page that
+was made last and how many the document has on the chosen paper, at most once in `every_ms`. The person can choose
+some of the pages, so `done` need not begin at 1 or reach `total`. Before the first report the request can be
+cancelled. Afterwards nothing stops the pages, so take a Stop button away then.
+
 The panel opens on the window whose input asked, after the panels for files and prints that were asked for before it.
 Only the person can close it. When what asked is gone by then, Print still prints, and nobody gets the
 answer. A window that the app removes waits for its panel, also when the panel is on a sheet of it, and so does a reload. Quitting waits until macOS has the pages, and tells the person when it could not print them.

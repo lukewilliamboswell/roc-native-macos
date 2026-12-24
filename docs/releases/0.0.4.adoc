@@ -1059,7 +1059,8 @@ A drop on a `Ui.drop_zone` now ends an edit that is still open before the app ge
 
 An app can print a document of headings, paragraphs and tables, with the new module `Print` and
 `Grants.print`. The person chooses the printer and the paper in the print panel, or saves a PDF. A worker job
-describes a long one with `Print.build!`. Contacts prints its list and its cards. In a spec
+describes a long one with `Print.build!`, and `with_progress` says when the person has pressed Print and which
+page is made. Contacts prints its list and its cards. In a spec
 `(print-to-pdf)`, `(cancel-print)` and `(fail-print)` answer the panel, and `(expect-printed …)` and
 `(expect-page …)` check the pages. No spec reaches a printer. See
 xref:../desktop.adoc#print-a-document[Print a document].

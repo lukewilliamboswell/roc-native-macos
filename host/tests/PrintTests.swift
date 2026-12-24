@@ -54,14 +54,22 @@ enum PrintTests {
         }
     }
 
-    private static func request(_ id: UInt64, _ title: String, _ document: [UInt8], landscape: Bool = false) -> [UInt8] {
+    private static func request(_ id: UInt64, _ title: String, _ document: [UInt8], landscape: Bool = false, progressMS: UInt32 = 0) -> [UInt8] {
         var body: [UInt8] = [landscape ? 1 : 0]
         Wire.putStr(&body, title)
-        return ServiceTableTests.effect(id, kind: 216, body: body + document)
+        return ServiceTableTests.effect(id, kind: 216, progressMS: progressMS, body: body + document)
     }
 
     private static func answered(_ id: UInt64, _ bytes: [UInt8]) -> Bool {
         ServiceTableTests.received.contains { $0.id == id && $0.bytes == Wire.serviceAnswer(tag: UInt16(bytes[0]), Array(bytes.dropFirst()), handleCount: 0, last: true) }
+    }
+
+    /// How far the page was told that this print of four pages is.
+    private static func reports(_ id: UInt64) -> [ProgressReport] {
+        let known = [ProgressReport(done: 0, total: nil)] + (1...4).map { ProgressReport(done: UInt64($0), total: 4) }
+        return ServiceTableTests.received.filter { $0.id == id }.compactMap { frame in
+            known.first { frame.bytes == Wire.serviceAnswer(tag: ProgressReport.tag, $0.body, handleCount: 0, last: false) }
+        }
     }
 
     private struct Desk {
@@ -464,6 +472,37 @@ enum PrintTests {
                 desk.host.apply([0] + request(2, "Second", text("a")))
                 try desk.waitForPanel()
                 try check(desk.panels.open[0].job.title == "Second" && ServiceTableTests.received.isEmpty, "A print that was cancelled while it was measured opened its panel.")
+            }
+        },
+        Case("PrintTests.aPrintSaysHowFarItIsFromThePressOn") {
+            try withDesk { desk in
+                let four: [UInt8] = ["a", "b", "c", "d"].flatMap { text($0) + [4] }
+                desk.host.apply([0] + request(1, "Pages", four, progressMS: 16))
+                try desk.waitForPanel()
+                // The panel's preview draws them too.
+                let preview = desk.panels.open[0].job
+                try check(preview.progress != nil, "The pages can't say how far they are.")
+                preview.progress?.drew(page: 2, of: 4)
+                try check(preview.progress?.take() == nil && ServiceTableTests.received.isEmpty, "The preview counted as a print.")
+                let draw = try require(desk.panels.press(on: letterSheet), "No panel was open.")
+                try MainLoop.wait { reports(1) == [ProgressReport(done: 0, total: nil)] }
+                draw()
+                try MainLoop.wait { answered(1, [248, 1]) }
+                let all = reports(1)
+                try check(all.last == ProgressReport(done: 4, total: 4) && ServiceTableTests.received.count == all.count + 1, "The last page came after the answer, or not at all: \(all).")
+                try check(ServiceTableTests.received.last?.bytes == Wire.serviceAnswer(tag: 248, [1], handleCount: 0, last: true), "A report came after the answer.")
+
+                // Nobody pressed Print here, and nobody waits there.
+                desk.host.apply([0] + request(2, "Canceled", four, progressMS: 16))
+                try desk.waitForPanel()
+                try check(desk.panels.end(.canceled), "No panel was open.")
+                try MainLoop.wait { answered(2, [248, 2]) }
+                desk.host.apply([0] + request(3, "Dropped", four, progressMS: 16))
+                try desk.waitForPanel()
+                desk.host.apply([0] + ServiceTableTests.cancel(3))
+                try check(desk.panels.print(on: letterSheet), "No panel was open.")
+                try MainLoop.wait { desk.inFlight.active(in: 0..<desk.inFlight.next).isEmpty }
+                try check(reports(2).isEmpty && !ServiceTableTests.received.contains { $0.id == 3 }, "A print that was cancelled says how far it is.")
             }
         },
         Case("PrintTests.theAppTakesBackAPrintAndNotTheQuit") {

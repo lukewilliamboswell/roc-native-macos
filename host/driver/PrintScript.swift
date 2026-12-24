@@ -12,7 +12,7 @@ final class ScriptedPrintPanels: PrintPanels {
     final class Panel: WindowPanel {
         let job: PrintJob
         fileprivate(set) weak var window: NSWindow?
-        fileprivate var closed: (@MainActor () -> Void)?
+        fileprivate var closed: (@MainActor (_ prints: Bool) -> Void)?
         fileprivate let ended: @MainActor (PrintEnd) -> Void
 
         /// As the panel of macOS, once it is on the screen.
@@ -21,18 +21,18 @@ final class ScriptedPrintPanels: PrintPanels {
         func cancel(_ sender: Any?) {
             guard closes else { return }
             remove()
-            close()
+            close(prints: false)
             ended(.canceled)
         }
 
-        fileprivate init(_ job: PrintJob, over window: NSWindow, closed: @escaping @MainActor () -> Void, ended: @escaping @MainActor (PrintEnd) -> Void) {
+        fileprivate init(_ job: PrintJob, over window: NSWindow, closed: @escaping @MainActor (_ prints: Bool) -> Void, ended: @escaping @MainActor (PrintEnd) -> Void) {
             (self.job, self.window, self.closed, self.ended) = (job, window, closed, ended)
         }
 
-        fileprivate func close() {
+        fileprivate func close(prints: Bool) {
             let closed = closed
             self.closed = nil
-            closed?()
+            closed?(prints)
         }
     }
 
@@ -47,7 +47,7 @@ final class ScriptedPrintPanels: PrintPanels {
     /// The last document that was printed, as its pages were drawn.
     fileprivate(set) var printed: Printed?
 
-    func show(_ job: PrintJob, over window: NSWindow, opened: @escaping @MainActor () -> Void, closed: @escaping @MainActor () -> Void, ended: @escaping @MainActor (PrintEnd) -> Void) -> any WindowPanel {
+    func show(_ job: PrintJob, over window: NSWindow, opened: @escaping @MainActor () -> Void, closed: @escaping @MainActor (_ prints: Bool) -> Void, ended: @escaping @MainActor (PrintEnd) -> Void) -> any WindowPanel {
         let panel = Panel(job, over: window, closed: closed, ended: ended)
         open.append(panel)
         opened()
@@ -59,27 +59,35 @@ final class ScriptedPrintPanels: PrintPanels {
     func end(_ end: PrintEnd) -> Bool {
         guard !open.isEmpty else { return false }
         let panel = open.removeFirst()
-        panel.close()
+        panel.close(prints: end != .canceled)
         panel.ended(end)
         return true
     }
 
-    /// Print the oldest one into a PDF, off the main thread as AppKit does.
-    func print(on size: NSSize, work: Pending.Request? = nil) -> Bool {
-        guard !open.isEmpty else { return false }
+    /// Press Print in the oldest one. What it gives draws the pages into a PDF, off the
+    /// main thread as AppKit does. The app has its turns before that.
+    func press(on size: NSSize, work: Pending.Request? = nil) -> (@MainActor () -> Void)? {
+        guard !open.isEmpty else { return nil }
         let panel = open.removeFirst(), job = panel.job, margins = PrintRun.margins
         let sheet = job.isLandscape ? NSSize(width: size.height, height: size.width) : size
         let view = PrintView(job.document, on: PrintLayout.Paper(width: sheet.width - margins.left - margins.right,
-                                                                 height: sheet.height - margins.top - margins.bottom, scale: 1), counting: job.work)
-        panel.close()
-        drawing.async {
-            let pdf = Self.pdf(of: view, sheet)
-            MainActorHop.post { [weak self] in
-                if let pdf { self?.printed = Printed(title: job.title, layout: view.laidOut(), pdf: pdf) }
-                panel.ended(pdf == nil ? .failed : .printed)
-                work?.finish()
+                                                                 height: sheet.height - margins.top - margins.bottom, scale: 1), counting: job.work, telling: job.progress)
+        panel.close(prints: true)
+        return { [self] in
+            drawing.async {
+                let pdf = Self.pdf(of: view, sheet)
+                MainActorHop.post { [self] in
+                    if let pdf { printed = Printed(title: job.title, layout: view.laidOut(), pdf: pdf) }
+                    panel.ended(pdf == nil ? .failed : .printed)
+                    work?.finish()
+                }
             }
         }
+    }
+
+    func print(on size: NSSize) -> Bool {
+        guard let draw = press(on: size) else { return false }
+        draw()
         return true
     }
 
@@ -112,6 +120,16 @@ extension Host {
 }
 
 extension PrintService {
+    /// What draws the pages of the prints since the last `await-work`. A reload doesn't
+    /// lose them, as it doesn't stop AppKit.
+    private static var due: [@MainActor () -> Void] = []
+
+    static func drawPages() {
+        let pages = due
+        due = []
+        for draw in pages { draw() }
+    }
+
     var isAsking: Bool { (printPanels as? ScriptedPrintPanels)?.open.isEmpty == false }
     func isOpen(over window: NSWindow) -> Bool { (printPanels as? ScriptedPrintPanels)?.open.contains { $0.window === window } == true }
 
@@ -123,7 +141,8 @@ extension PrintService {
         case "print-to-pdf":
             let papers = ["letter": NSSize(width: 612, height: 792), "a4": NSSize(width: 595, height: 842)]
             guard f.count == 1, let paper = papers[f[0]] else { return .failed("print-to-pdf needs a paper", nil) }
-            guard panels.print(on: paper, work: host.requests.claimWork()) else { return .failed("no print panel is open", nil) }
+            guard let draw = panels.press(on: paper, work: host.requests.claimWork()) else { return .failed("no print panel is open", nil) }
+            Self.due.append(draw)
         case "cancel-print", "fail-print":
             guard panels.end(line.verb == "cancel-print" ? .canceled : .failed) else { return .failed("no print panel is open", nil) }
         default:

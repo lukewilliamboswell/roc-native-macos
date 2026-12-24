@@ -634,6 +634,7 @@ extension Host {
             return .next
         case "quit":
             guard line.fields.isEmpty else { return .failed("quit takes no arguments", nil) }
+            PrintService.drawPages()
             specTerminates(keyWindow: specWindow.window)
             return .next
         case "expect-exit":
@@ -1310,6 +1311,7 @@ extension Host {
                 guard f.count == 1, let number = Int(number), number > 0 else { return .failed("await-work takes the number of a request", nil) }
                 return .later { [self] in await giveHeldAnswer(number) }
             }
+            if line.verb == "await-work", f.isEmpty { PrintService.drawPages() }
             if line.verb == "hold-answers" { holdBegins() }
             if let done = serviceSpecStep(line) { return done }
             if let done = performEffect(line) { return done }

@@ -107,6 +107,10 @@ Print := [].{
 	## Only the person can close the panel. If what asked is gone by then, Print still
 	## prints and nobody gets the answer. So ask from a sender of the store
 	## (`Engine.on_post`), which stays. A window that the app removes waits for its panel.
+	##
+	## With `with_progress` on the reaction, the first report comes when the person has
+	## pressed Print. The next ones have the number of the page made last in `done`. The
+	## request can be cancelled only before the first.
 	show : Print.Document, Print.ShowProps -> Engine.Ask(Print.Answer, Print.ShowError)
 	show = |document, Print.ShowProps.({ title, orientation })| {
 		way = match orientation {
@@ -135,7 +139,7 @@ request = |payload, handles, local_refusal| {
 	kind: print_kind,
 	payload,
 	handles,
-	policy: { dispose: Cancel, supersede: Cancel, keep_current: Allow, delivery: OneShot, exclusive: 0 },
+	policy: { dispose: Cancel, supersede: Cancel, keep_current: Allow, delivery: OneShotWithProgress, exclusive: 0 },
 	local_refusal,
 }
 
