@@ -3635,10 +3635,6 @@
           "evidence": "NSAccessibilityPriorityKey, the AppKit user info key for the priority of an accessibility announcement (https://developer.apple.com/documentation/appkit/nsaccessibility-swift.struct/notificationuserinfokey/priority?language=objc)"
         },
         {
-          "name": "_NSAccessibilityDisclosureTriangleRole",
-          "evidence": "NSAccessibilityDisclosureTriangleRole, the accessibility role of a disclosure triangle (https://developer.apple.com/documentation/appkit/nsaccessibility-swift.struct/role/disclosuretriangle)"
-        },
-        {
           "name": "_NSWritingDirectionAttributeName",
           "evidence": "AppKit string constant, the attribute NSAttributedString.Key.writingDirection (https://developer.apple.com/documentation/foundation/nsattributedstring/key/writingdirection). The linked host test runner resolves it to AppKit (nm -m)"
         },
