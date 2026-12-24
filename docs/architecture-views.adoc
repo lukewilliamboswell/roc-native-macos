@@ -661,7 +661,7 @@ Empty text clears both. A text change alone skips layout.
 `none, symbol:NAME`. AppKit: `NSButton.image`, an SF Symbol.
 
 `title-display`::
-`visible, hidden`. AppKit: `imagePosition` (`.imageOnly` hides the title, which still names the control to VoiceOver); reapplied after a title, bezel or size change, since attributes arrive in any order.
+`visible, hidden`. AppKit: `imagePosition` (`.imageOnly`). A hidden title is only the accessibility label and not the button's title, because AppKit lays out a title also where it doesn't draw it. Reapplied after a title, bezel or size change, since attributes arrive in any order.
 
 `size`::
 `mini, small, regular, large`. AppKit: `NSControl.controlSize`, with the font `NSFont.systemFontSize(for:)`.

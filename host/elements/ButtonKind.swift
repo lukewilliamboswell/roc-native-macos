@@ -40,7 +40,7 @@ final class ButtonKind: ElementHandler, ElementKind {
 
     func refresh(_ n: Node) {
         guard let host else { return }
-        if let button = n.view as? NSButton { host.refreshButton(button, n) }
+        if let button = n.view as? NSButton { host.showTitle(button, n) }
     }
 
     func detach(_ n: Node) {
@@ -63,17 +63,8 @@ final class ButtonKind: ElementHandler, ElementKind {
 extension Host {
     func applyButton(_ button: NSButton, _ n: Node, _ name: String, _ value: String?) -> Bool {
         switch name {
-        case "title":
-            if button.bezelStyle != .helpButton { button.title = value ?? "" }
-        case "bezel":
-            let wasHelp = button.bezelStyle == .helpButton
-            setBezel(button, value ?? "push")
-            if button.bezelStyle == .helpButton {
-                setHelpTitle(button, n)
-            } else if wasHelp {
-                button.setAccessibilityLabel(nil)
-                button.title = n.textContent
-            }
+        case "title": break
+        case "bezel": setBezel(button, value ?? "push")
         case "role":
             setRole(button, n, value ?? "normal")
         case "submit":
@@ -89,7 +80,8 @@ extension Host {
                 fatal("icon \(icon) is not none or symbol:NAME")
             }
         case "title-display":
-            setTitleDisplay(button, value ?? "visible")
+            let word = value ?? "visible"
+            guard word == "visible" || word == "hidden" else { fatal("title display \(word) is not visible or hidden") }
         case "size":
             applyControlSize(button, value)
         case "enabled":
@@ -98,19 +90,10 @@ extension Host {
         }
         // Changing the title, bezel or size may move the image.
         switch name {
-        case "title", "bezel", "size", "icon": setTitleDisplay(button, n.attrs["title-display"] ?? "visible")
+        case "title", "bezel", "size", "icon", "title-display": showTitle(button, n)
         default: break
         }
         return true
-    }
-
-    func refreshButton(_ button: NSButton, _ n: Node) {
-        if button.bezelStyle == .helpButton {
-            setHelpTitle(button, n)
-        } else {
-            button.title = n.textContent
-            setTitleDisplay(button, n.attrs["title-display"] ?? "visible")
-        }
     }
 
     func setBezel(_ button: NSButton, _ word: String) {
@@ -142,29 +125,29 @@ extension Host {
         button.hasDestructiveAction = word == "destructive"
     }
 
-    private func setHelpTitle(_ button: NSButton, _ n: Node) {
-        button.title = ""
-        button.setAccessibilityLabel(n.textContent)
-        button.cell?.setAccessibilityLabel(n.textContent)
+    /// A hidden title still names the control to VoiceOver, and only its symbol (or a
+    /// checkbox's box) is drawn. The button doesn't get that title, because AppKit
+    /// lays out the text of every title, also of one that it doesn't draw.
+    func showTitle(_ button: NSButton, _ n: Node) {
+        guard button.bezelStyle != .disclosure else { return }
+        let title = n.buttonTitle, names = Self.hidesTitle(button, n)
+        button.title = names ? "" : title
+        // AppKit can expose the cell instead of its button. A system
+        // symbol supplies its own name even with a nil description.
+        button.setAccessibilityLabel(names ? title : nil)
+        button.cell?.setAccessibilityLabel(names ? title : nil)
+        guard button.bezelStyle != .helpButton else { return }
+        button.imagePosition = names ? .imageOnly : n.name == "ui-checkbox" || button.image != nil ? .imageLeading : .noImage
     }
 
-    /// A hidden title still names the control to VoiceOver; only its symbol
-    /// (or a checkbox's box) is drawn.
-    func setTitleDisplay(_ button: NSButton, _ word: String) {
-        guard button.bezelStyle != .helpButton, button.bezelStyle != .disclosure else { return }
-        let checkbox = byView[ObjectIdentifier(button)]?.name == "ui-checkbox"
-        switch word {
-        case "visible":
-            button.imagePosition = checkbox || button.image != nil ? .imageLeading : .noImage
-            button.setAccessibilityLabel(nil)
-            button.cell?.setAccessibilityLabel(nil)
-        case "hidden":
-            // AppKit can expose the cell instead of its button. A system
-            // symbol supplies its own name even with a nil description.
-            button.imagePosition = .imageOnly
-            button.setAccessibilityLabel(button.title)
-            button.cell?.setAccessibilityLabel(button.title)
-        default: fatal("title display \(word) is not visible or hidden")
-        }
+    /// The title that the app gave a button, whether the button shows it or not.
+    static func title(of button: NSButton, _ n: Node) -> String { hidesTitle(button, n) ? n.buttonTitle : button.title }
+
+    private static func hidesTitle(_ button: NSButton, _ n: Node) -> Bool {
+        button.bezelStyle == .helpButton || n.attrs["title-display"] == "hidden"
     }
+}
+
+private extension Node {
+    var buttonTitle: String { attrs["title"] ?? textContent }
 }

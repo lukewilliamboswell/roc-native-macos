@@ -278,14 +278,13 @@ extension WindowHost {
         case let b as NSButton:
             if n.name == "ui-checkbox" {
                 let checked = b.state == .mixed ? "mixed" : b.state == .on ? "#t" : "#f"
-                return ("\(name) \(Host.quote(b.title)) :checked \(checked)\(b.isEnabled ? "" : " :enabled #f")", [])
+                return ("\(name) \(Host.quote(Host.title(of: b, n))) :checked \(checked)\(b.isEnabled ? "" : " :enabled #f")", [])
             }
             if n.name == "ui-disclosure" {
                 let label = Host.quote(n.attrs["label"] ?? "")
                 return ("\(name) \(label) :expanded \(b.state == .on ? "#t" : "#f")\(b.isEnabled ? "" : " :enabled #f")", [])
             }
-            let title = b.bezelStyle == .helpButton ? n.textContent : b.title
-            return ("\(name) \(Host.quote(title))\(b.isEnabled ? "" : " :enabled #f")", [])
+            return ("\(name) \(Host.quote(Host.title(of: b, n)))\(b.isEnabled ? "" : " :enabled #f")", [])
         case let f as NSTextField where n.name == "ui-text" || n.name == "ui-status-text":
             let usual = ["text-style": "body", "font-size": "standard", "weight": "standard", "design": "proportional", "color": "label"]
             let font = n.attrs["font"].flatMap { _ in f.font }.map { " :font \(Host.quote($0.fontName))" } ?? ""

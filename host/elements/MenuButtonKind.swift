@@ -35,7 +35,8 @@ final class MenuButtonKind: ElementHandler, ElementKind {
         guard let heading = (button.menu as? LocalMenu)?.heading else { return }
         let title = n.attrs["title"] ?? "", icon = n.attrs["icon"] ?? "none"
         let isHelp = button.bezelStyle == .helpButton, isHidden = n.attrs["title-display"] == "hidden"
-        heading.title = isHelp ? "" : title
+        // As for a button, AppKit would lay out a title that it doesn't draw.
+        heading.title = isHelp || isHidden ? "" : title
         heading.image = icon.hasPrefix("symbol:") ? symbolImage(String(icon.dropFirst("symbol:".count))) : nil
         button.synchronizeTitleAndSelectedItem()
         button.imagePosition = isHidden && !isHelp ? .imageOnly : heading.image == nil ? .noImage : .imageLeading

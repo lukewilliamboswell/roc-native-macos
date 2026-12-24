@@ -43,7 +43,7 @@ final class FileElementsKind: ElementHandler, ElementKind {
 
     func refresh(_ n: Node) {
         guard let host else { return }
-        if let button = n.view as? NSButton { host.refreshButton(button, n) }
+        if let button = n.view as? NSButton { host.showTitle(button, n) }
         if let box = n.view as? DropZoneView {
             host.holdOne(n, in: box.hold)
             // The view of a zone that was out of sight is new.

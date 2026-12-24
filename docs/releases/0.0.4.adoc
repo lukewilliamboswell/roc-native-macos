@@ -1077,3 +1077,6 @@ A list or an outline that is first shown costs less, because only the rows in si
 Breaking: a `Ui.ListView` and a `Ui.OrderedListView` have 40 `initial_rows` by default instead of 100, so
 the turn that first shows a list costs less. A list that shows more than about 30 rows gets its last ones
 one turn later. Set a higher count to have them at once.
+
+The title of a button, checkbox or menu button with `title_display: Hidden` is no longer laid out. It
+still names the control to VoiceOver and in specs.

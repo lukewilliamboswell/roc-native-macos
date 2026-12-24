@@ -1364,6 +1364,9 @@ enum ElementKindTests {
                   button.item(at: 1)?.title == "The first of the options", button.item(at: 1)?.keyEquivalent == "" else { return false }
             host.remove(item)
             host.menuMirror.rebuildMarked()
+            host.setAttr(node, "title-display", "hidden")
+            guard button.item(at: 0)?.title == "", button.accessibilityLabel() == "More" else { return false }
+            host.setAttr(node, "title-display", "visible")
             return button.numberOfItems == 1 && button.item(at: 0)?.title == "More"
         },
         Fixture("menu-bar") { host, node in host.menuMirror.activeBar === node },

@@ -368,6 +368,7 @@ enum HelpControlsTests {
             }
             let button = try require(host.node(1).view as? NSButton, "Expected an icon button.")
             try check(button.image != nil && button.imagePosition == .imageOnly, "The button draws only its symbol.")
+            try check(button.title.isEmpty && host.shown(host.node(1)) == "Remove tea", "AppKit lays out a title that isn't drawn.")
             let exposed = try require(NSAccessibility.unignoredDescendant(of: button) as? NSAccessibilityProtocol,
                                       "The icon button must expose a native accessibility element.")
             try check(AccessibilityProbe.name(exposed) == "Remove tea", "The task title must name the icon button.")
@@ -376,7 +377,10 @@ enum HelpControlsTests {
             host.timed { [0] + attr("title-display", "visible", at: 1) + setText("Keep milk", at: 2) }
             try check(button.title == "Keep milk" && AccessibilityProbe.name(exposed) == "Keep milk",
                       "Showing a title must clear the previous accessibility label.")
+            host.timed { [0] + attr("title-display", "hidden", at: 1) }
+            try check(button.title.isEmpty && AccessibilityProbe.name(exposed) == "Keep milk", "Hiding the title must leave the name.")
         },
+        Case("HelpControlsTests.hiddenTitleChangesNoPlace") { try hiddenTitleChangesNoPlace() },
         Case("HelpControlsTests.helpUsesTheEngineTitleAsItsLabel") {
             let host = HostSplitTests.makeHost()
             defer { host.stop() }
@@ -397,6 +401,49 @@ enum HelpControlsTests {
         Case("HelpControlsTests.tooltipSpacersShareTheSameWidth") { try tooltipSpacersShareTheSameWidth() },
         Case("HelpControlsTests.linkHasNativeRoleAndFocus") { try linkHasNativeRoleAndFocus() },
     ]
+
+    /// A button with a hidden title has the size and the place that AppKit gives it with
+    /// the title.
+    private static func hiddenTitleChangesNoPlace() throws {
+        let host = HostSplitTests.makeHost()
+        defer { host.stop() }
+        host.timed(.mount) { [0] + element("ui-vstack", 1) }
+        var id: UInt32 = 10
+        let bezels = ["ui-button": ["push", "borderless", "toolbar", "accessory-bar", "circular"], "ui-menu-button": ["push", "borderless", "toolbar"]]
+        for name in ["ui-button", "ui-menu-button", "ui-checkbox"] {
+            for bezel in bezels[name] ?? [""] {
+                for size in ["mini", "small", "regular", "large"] {
+                    id += 2
+                    var made: [UInt8] = [0] + element(name, id, in: 1)
+                    made += attr("size", size, at: id)
+                    made += attr("title-display", "hidden", at: id)
+                    if name == "ui-button" {
+                        made += attr("bezel", bezel, at: id)
+                        made += attr("icon", "symbol:trash", at: id)
+                        made += text("Remove tea", id + 1, in: id)
+                    } else { made += attr("title", "Remove tea", at: id) }
+                    if name == "ui-menu-button" {
+                        made += attr("bezel", bezel, at: id)
+                        made += attr("icon", "symbol:trash", at: id)
+                    }
+                    host.timed { made }
+                    let button = try require(host.node(id).view as? NSButton, "Expected a button.")
+                    @MainActor func place() -> [CGFloat] {
+                        let size = button.intrinsicContentSize, insets = button.alignmentRectInsets
+                        return [size.width, size.height, button.firstBaselineOffsetFromTop, insets.top, insets.left, insets.bottom, insets.right]
+                    }
+                    let without = place()
+                    // A new title makes AppKit show it.
+                    if let popup = button as? NSPopUpButton {
+                        popup.item(at: 0)?.title = "Remove tea"
+                        popup.synchronizeTitleAndSelectedItem()
+                    } else { button.title = "Remove tea" }
+                    button.imagePosition = .imageOnly
+                    try check(place() == without, "\(name) \(bezel) \(size) has the place \(without), and \(place()) with its title.")
+                }
+            }
+        }
+    }
 
     private static func tooltipFollowsTheLabeledControl() throws {
         let host = HostSplitTests.makeHost()

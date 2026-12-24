@@ -2302,7 +2302,7 @@ extension Host {
         case let group as RadioGroup: return group.selectedButton?.title ?? ""
         case let control as NSSegmentedControl: return control.selectedSegment >= 0 ? control.label(forSegment: control.selectedSegment) ?? "" : ""
         case is NSButton where n.name == "ui-disclosure": return n.attrs["label"] ?? ""
-        case let b as NSButton: return b.bezelStyle == .helpButton ? n.textContent : b.title
+        case let b as NSButton: return Self.title(of: b, n)
         case let box as GroupBox: return box.title
         case let well as NSColorWell: return Host.colorWellText(well.color) ?? ""
         case let slider as NSSlider:
