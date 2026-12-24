@@ -329,6 +329,15 @@ extension Host {
         return keep("pane change", newKey(for: owner.window), in: owner, staysHere: true) { _ in body() }
     }
 
+    /// A key that came to a panel of AppKit's, which belongs to no window and has no use
+    /// for it. False when something covers the window, which then takes no keys.
+    func takeKey(_ event: NSEvent, forWindow owner: WindowHost) -> Bool {
+        guard canTurn(), owner.window.attachedSheet == nil, let event = event.sent(to: owner.window) else { return false }
+        personActs(in: owner)
+        if !keepKey(event, in: owner) { give(event, to: owner.window) }
+        return true
+    }
+
     private func give(_ event: NSEvent, to window: NSWindow) {
         guard let event = event.sent(to: window) else {
             if event.type == .keyDown { ignore("keydown", .surfaceUnavailable, in: nil) }

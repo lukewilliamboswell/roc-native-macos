@@ -142,7 +142,7 @@ Checks := [].{
 		},
 	})
 
-	## Open a file of a folder again, to show it in Finder.
+	## Open a file of a folder again, to show it in Finder or in Quick Look.
 	find : Worker.Task({ folder : Files.Folder, path : Str }, File, Files.OpenError)
 	find = Worker.task({ name: "checksum/find", run!: |{ folder, path }| folder.open_file!(path) })
 }

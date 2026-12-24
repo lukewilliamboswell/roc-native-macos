@@ -1067,3 +1067,7 @@ xref:../desktop.adoc#print-a-document[Print a document].
 
 The Security chapter says what grants protect, what each of them hands over to all code in an app, and what they
 leave to the author. See xref:../security.adoc#what-grants-protect[What grants protect].
+
+`Files.quick_look` shows a file in the Quick Look panel of macOS, and Checksum does so from the new menu of each file in
+a folder. In a spec, `(expect-quick-look …)` and `(close-quick-look)` stand for the panel. See
+xref:../files.adoc#preview-a-file[Show a file in Quick Look].

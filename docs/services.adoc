@@ -44,8 +44,8 @@ Without this grant every open answers `NotGranted`.
 too. Any other path answers `NotGranted` before the host looks at the disk.
 | `Grants.files`
 | Permits xref:files.adoc#work-with-files[files that the user gives the app]: `Ui.file_button`, `Ui.drop_zone`,
-`Ui.paste_files`, `Files.pick_files`, `Files.pick_folder` and `Files.save_file`. The app gets handles to what the user chose. The user can also drag files out of it (`Ui.drag_source`). It also lets <<workspace,`Workspace.show_in_finder`>> show files that the app holds. This grant opens no path. Without this grant the app stops when it shows a file button, a drop
-zone, `Ui.paste_files` or `Ui.drag_source`, with a message naming the grant, and a pick or a save answers `NotGranted` without a panel, as does showing a file in Finder.
+`Ui.paste_files`, `Files.pick_files`, `Files.pick_folder` and `Files.save_file`. The app gets handles to what the user chose. The user can also drag files out of it (`Ui.drag_source`). It also lets <<workspace,`Workspace.show_in_finder`>> and xref:files.adoc#preview-a-file[`Files.quick_look`] show files that the app holds. This grant opens no path. Without this grant the app stops when it shows a file button, a drop
+zone, `Ui.paste_files` or `Ui.drag_source`, with a message naming the grant, and a pick or a save answers `NotGranted` without a panel, as does showing a file in Finder or Quick Look.
 Everything else with a file is free: reading, digests, URLs, and files that the app ships,
 builds or stores with `Files.store`. A worker job that does so needs `Grants.workers`.
 | `Grants.clipboard`
@@ -370,6 +370,26 @@ owner window if its sheet closes. When the request is cancelled or its element
 goes away, a panel that is still open closes. Once the user has chosen a place,
 the save is finished in any case.
 See xref:files.adoc#work-with-files[Work with files the user gives the app].
+
+Showing a file:: Requires xref:services.adoc#grants[`Grants.files`]. `Files.quick_look(file)` shows a file in the
+Quick Look panel of macOS, as Space does in Finder. It is the file that is there now, as for
+<<workspace,`Workspace.open_file`>>. Files that a job built or the app stored are shown too, and a slice stands for its whole file. The request
+stays open while the panel does, and answers `Ok(Closed)` when the person closes it or the window that asked goes.
+Cancel it to close the panel. When the same turn asks for another file, as `Engine.watch_latest` does, the panel stays
+and shows that one. The app has one panel, so a request from another place takes it, and
+the first answers `Ok(Closed)`. Quitting and reloading don't wait for it. Otherwise it answers one of these:
++
+[cols="1,2",options="header"]
+|===
+| `QuickLookError` | Meaning
+
+| `FileGone` | Nothing is at the file's place any more. If the panel showed another file, it closes.
+| `Unavailable` | The app has no window that could ask.
+| `NotGranted` | The app's grants do not list `Grants.files`.
+| `Refused` | The page has too many requests in flight.
+|===
++
+See xref:files.adoc#preview-a-file[Show a file in Quick Look].
 
 Dragging a file out:: Requires xref:services.adoc#grants[`Grants.files`].
 `Files.finish_drop(place, Ok(file))` writes a copy of the file where somebody dropped what the user dragged out

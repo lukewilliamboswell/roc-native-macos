@@ -4,7 +4,7 @@
     (click (button "Choose Folder…"))
     (folder "tests/fixtures/release")
     (await-work)
-    (click (button "Show docs/Map.txt in Finder"))
+    (menu-button (menu-button "Actions for docs/Map.txt") "Show in Finder")
     (await-work)
     (expect-shown-in-finder "Map.txt")
     (expect-handles :file 0)))

@@ -4,7 +4,7 @@ Check a download against the SHA-256 value published with it. Choose a file,
 drop it on the window, or copy it in Finder and press Command-V. Then paste the expected digest. For several files,
 drop the publisher’s `SHA256SUMS`, `.sha256` or `.sha256sum` list as well.
 To check a whole release, choose its folder. The list in it is found by itself, and what the list names
-and the folder lacks is shown as missing. Only problems leaves out the files that match. A folder takes the place of what was checked before. A button beside each file of a folder shows it in Finder.
+and the folder lacks is shown as missing. Only problems leaves out the files that match. A folder takes the place of what was checked before. The menu beside each file of a folder shows it in Quick Look or in Finder.
 Each result names the file and says whether it matches. A mismatch marks
 the first differing digit in both values. A button beside each digest copies it.
 

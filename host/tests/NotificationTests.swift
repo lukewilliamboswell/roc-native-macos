@@ -291,7 +291,7 @@ enum NotificationTests {
             let slow = Slow(), made = notifications(slow, own: slow.own)
             slow.own.decided = .notAsked
             try withService(made) { host in
-                try check(host.serviceTable.personKinds == [59, 60, 65, 209, 216], "A list would wait for the dialog.")
+                try check(host.serviceTable.personKinds == [59, 60, 65, 203, 209, 216], "A list would wait for the dialog.")
                 host.apply([0] + ServiceTableTests.effect(1, kind: 209) + ServiceTableTests.effect(2, kind: 209) + ServiceTableTests.effect(3, kind: 209)
                     + ServiceTableTests.cancel(3), layout: false)
                 try check(slow.asks == 1, "The person was asked \(slow.asks) times.")

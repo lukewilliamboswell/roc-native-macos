@@ -69,7 +69,7 @@ Grants := [].{
 	## `Ui.paste_files`, `Files.pick_files`, `Files.pick_folder` and `Files.save_file`. The app gets
 	## handles to what the person chose. A folder gives it everything inside, also
 	## what is put there later. The person can also drag files out of the app
-	## (`Ui.drag_source`), and `Workspace.show_in_finder` can show files
+	## (`Ui.drag_source`), and `Files.quick_look` and `Workspace.show_in_finder` can show files
 	## that the app holds. This grant opens no path. Without it, an app that shows a
 	## file button, a drop zone, `Ui.paste_files` or `Ui.drag_source` stops, and a pick or a save answers `NotGranted`.
 	files : Grant

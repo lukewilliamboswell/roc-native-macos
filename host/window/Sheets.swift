@@ -152,6 +152,7 @@ extension Host {
         let fieldOwner = field.flatMap { window(for: $0.window) }
         for entry in entries.reversed() {
             fileService?.cancelWork(in: entry.content)
+            quickLook?.close(in: entry.content)
             entry.content.retirePopovers()
             entry.content.alerts.retire()
         }

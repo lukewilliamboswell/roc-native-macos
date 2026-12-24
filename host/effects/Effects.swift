@@ -267,6 +267,7 @@ struct ServiceRegistry {
         registry.register { context, _ in PasteboardService(context) }
         registry.register { context, _ in WorkspaceService(context) }
         registry.register { context, _ in PrintService(context) }
+        registry.register { context, window in QuickLookService(context, window) }
         registry.register { context, _ in StorageService(context) }
         registry.register { context, _ in MediaService(context) }
         registry.register { _, window in AppLifecycleService(window) }

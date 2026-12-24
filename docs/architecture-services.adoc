@@ -607,6 +607,30 @@ Until when:: The job holds the file until macOS has answered, because the file c
 Which URL:: The platform refuses characters that a URL must encode. The host then compares the grant with the scheme
 of the `URL` that it gives to macOS, and not with the text.
 
+[#quick-look-service]
+== Quick Look
+
+`QuickLookService` (`host/effects/QuickLook.swift`) serves `Files.quick_look` of the platform. `PreviewPanel` is the edge.
+An app that a person uses has `SystemPreviewPanel`, and a spec and the host tests have `RecordedPreviewPanel`, which keeps the file and
+shows nothing.
+
+One request:: The newest request has the panel. Cancelling a request closes the panel only after the turn, because the
+same turn can ask for the next file.
+Which file:: As for other apps, `FileEntry.presentPath` finds the path off the main thread. The panel's
+item holds the entry, which can carry the app's access to the path. macOS knows a format by the name of the file, and
+a file that a job built is named by a number. So it gets a second name, a hard link in the folder of the run. It is made once, and stays as long as the app holds the file, because
+the panel can give it to another app. Nothing else takes it for the path of the file.
+In front:: A request that a status item led to brings the app forward before the panel opens, as for the other panels. No window of an app
+behind others can control it.
+Who controls the panel:: macOS has one panel for an app. It asks the windows for
+https://developer.apple.com/documentation/quicklookui/qlpreviewpanel[one that controls it], and tells that window when control
+begins and ends. Every `HostWindow` accepts while a request is open, so the panel stays when the person goes to another window of the app.
+Closing:: Apple's pages don't say what a panel sends when the person closes it. So two signs count, and the first one ends the request:
+the panel's `windowWillClose`, and the end of control when no window has taken it by the next pass of the run loop. While another app is
+in front no window can take it, so the host decides that when the app is back.
+Keys:: The panel is the key window. What it has no use for it gives to its delegate, and `Host.takeKey`
+gives it to the window that asked as if it had come there. That window gets none while another one controls the panel, or while a sheet covers it.
+
 [#printing]
 == Printing
 

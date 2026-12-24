@@ -11,5 +11,5 @@
     (expect-visible (text "One item in the folder can’t be read, so it is not listed here."))
     (expect-visible (text "closed/Hidden.txt"))
     (expect-visible (text "Could not be checked"))
-    (expect-absent (button "Show link in Finder"))
+    (expect-absent (menu-button "Actions for link"))
     (expect-visible (text "2 match, 1 not in the list, 2 missing, 2 could not be checked"))))

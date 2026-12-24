@@ -683,6 +683,7 @@ the program above.
   `tests/apps/http/src/main.roc`, `tests/apps/menus/src/main.roc`,
   `tests/apps/overtaken/src/main.roc`, `tests/apps/packages/src/main.roc`,
   `tests/apps/paged/src/main.roc`, `tests/apps/print/src/main.roc`,
+  `tests/apps/quick-look/src/main.roc`,
   `tests/apps/sandbox/src/main.roc`,
   `tests/apps/sqlite/src/main.roc`,
   `tests/apps/stored-files/src/main.roc`, `tests/apps/streams/src/main.roc`,

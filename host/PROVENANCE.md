@@ -216,6 +216,11 @@ The host opens links and files in other apps with an
 The catalog lists its class under AppKit, which documents it. The compiled host refers to it as
 `_OBJC_CLASS_$_NSWorkspaceOpenConfiguration`.
 
+The host shows a file in Quick Look with a
+[QLPreviewPanel](https://developer.apple.com/documentation/quicklookui/qlpreviewpanel), whose
+page names Quick Look UI as its framework. On the linked host test runner, `otool -L` names the
+framework's install name, and `nm -m` names it as the provider of the class.
+
 The host prints with an
 [NSPrintOperation](https://developer.apple.com/documentation/appkit/nsprintoperation) and its
 [NSPrintInfo](https://developer.apple.com/documentation/appkit/nsprintinfo). It measures and draws the

@@ -341,6 +341,8 @@ Spec := [].{
 		FailOpen,
 		ExpectOpened(List(Str)),
 		ExpectShownInFinder(List(Str)),
+		CloseQuickLook,
+		ExpectQuickLook([Closed, Showing(Str)]),
 		Move(I64, I64),
 		Leave,
 		Sweep(List(I64)),
@@ -1308,7 +1310,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "context-menu", "menu-button", "menu-item", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "cancel-files", "folder", "drop", "deliver-promise", "fail-promise", "stop-drop", "open-url", "open-files", "answer-notifications", "notifications", "click-notification", "expect-notification", "expect-waiting-notification", "expect-no-notification", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "drag-row", "drag-out", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "reopen", "expect-window", "merge-windows", "move-tab-to-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-aligned", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "expect-no-saved-file", "print-to-pdf", "cancel-print", "fail-print", "expect-printed", "expect-page", "clipboard-busy", "copy-files", "expect-clipboard", "expect-clipboard-types", "fail-open", "expect-opened", "expect-shown-in-finder", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "require-slices", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "context-menu", "menu-button", "menu-item", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "cancel-files", "folder", "drop", "deliver-promise", "fail-promise", "stop-drop", "open-url", "open-files", "answer-notifications", "notifications", "click-notification", "expect-notification", "expect-waiting-notification", "expect-no-notification", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "drag-row", "drag-out", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "reopen", "expect-window", "merge-windows", "move-tab-to-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-aligned", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "expect-no-saved-file", "print-to-pdf", "cancel-print", "fail-print", "expect-printed", "expect-page", "clipboard-busy", "copy-files", "expect-clipboard", "expect-clipboard-types", "fail-open", "expect-opened", "expect-shown-in-finder", "close-quick-look", "expect-quick-look", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "require-slices", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -2338,6 +2340,11 @@ step_form = |form, number, source_bytes| {
 		("fail-open", _) => return usage("(fail-open)")
 		("expect-opened", given) => ExpectOpened(texts(given, "(expect-opened \"https://example.com/\" \"file.txt\" …), with each URL and the name of each file")?)
 		("expect-shown-in-finder", given) => ExpectShownInFinder(texts(given, "(expect-shown-in-finder \"file.txt\" …), with the name of each file")?)
+		("close-quick-look", []) => CloseQuickLook
+		("close-quick-look", _) => return usage("(close-quick-look)")
+		("expect-quick-look", []) => ExpectQuickLook(Closed)
+		("expect-quick-look", [Text(name, _)]) => ExpectQuickLook(Showing(name))
+		("expect-quick-look", _) => return usage("(expect-quick-look \"file.pdf\"), or (expect-quick-look) for no file")
 		("expect-stored-file", [Text(key, _), Text(path, _)]) => ExpectStoredFile(key, path)
 		("expect-stored-file", _) => return usage("(expect-stored-file \"key\" \"path\")")
 		("expect-no-stored-file", [Text(key, _)]) => ExpectNoStoredFile(key)
@@ -3673,6 +3680,8 @@ lowered = |op|
 		FailOpen => ["fail-open"]
 		ExpectOpened(_) => ["observe-opened"]
 		ExpectShownInFinder(_) => ["observe-shown"]
+		CloseQuickLook => ["close-quick-look"]
+		ExpectQuickLook(_) => ["observe-quick-look"]
 		Move(x, y) => ["move", x.to_str(), y.to_str()]
 		Leave => ["leave"]
 		Sweep(values) => ["sweep"].concat(values.map(|v| v.to_str()))
@@ -3908,7 +3917,7 @@ clipboard_types = ["text", "html", "png", "files"]
 observes : Spec.Op -> Bool
 observes = |op|
 	match op {
-		Screenshot(_) | ExpectExit | ExpectWindow(_, _) | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectTokenList(_, _, _) | ExpectTextRange(_, _, _) | ExpectChecked(_, _) | ExpectSelected(_, _) | ExpectExpanded(_, _) | ExpectSort(_) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectAligned(_) | ExpectWorkers(_) | ExpectHandles(_) | ExpectStoredFile(_, _) | ExpectNoStoredFile(_) | ExpectSavedText(_, _) | ExpectNoSavedFile(_) | ExpectPrinted(_, _) | ExpectPage(_, _) | ExpectClipboard(_) | ExpectClipboardTypes(_) | ExpectNotification(_) | ExpectNoNotification(_) | ExpectOpened(_) | ExpectShownInFinder(_) => Bool.True
+		Screenshot(_) | ExpectExit | ExpectWindow(_, _) | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectTokenList(_, _, _) | ExpectTextRange(_, _, _) | ExpectChecked(_, _) | ExpectSelected(_, _) | ExpectExpanded(_, _) | ExpectSort(_) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectAligned(_) | ExpectWorkers(_) | ExpectHandles(_) | ExpectStoredFile(_, _) | ExpectNoStoredFile(_) | ExpectSavedText(_, _) | ExpectNoSavedFile(_) | ExpectPrinted(_, _) | ExpectPage(_, _) | ExpectClipboard(_) | ExpectClipboardTypes(_) | ExpectNotification(_) | ExpectNoNotification(_) | ExpectOpened(_) | ExpectShownInFinder(_) | ExpectQuickLook(_) => Bool.True
 		Picker(_, { set, .. }) => !set
 		ExpectMediaSubscriptions(_, _) | ExpectPendingEffects(_) | ExpectWaitingEffects(_) | ExpectInterval(_, _) | ExpectRequest(_, _) | ExpectEffectState(_, _) => Bool.True
 		ExpectWork(_) | ExpectGrowth(_) | ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_) | ExpectAllocatedBytesAtMost(_) | ExpectNoNewLiveAllocations => Bool.True
@@ -4193,6 +4202,8 @@ expectation = |op, seen, mark| {
 		}
 		ExpectOpened(want) => same_items(want, lines, "to be opened")
 		ExpectShownInFinder(want) => same_items(want, lines, "to be shown in Finder")
+		ExpectQuickLook(Closed) => same_items([], lines, "to be shown in Quick Look")
+		ExpectQuickLook(Showing(name)) => same_items([name], lines, "to be shown in Quick Look")
 		ExpectMetricDelta(name, want) => metric_delta(name, lines, mark, |d| d == want, "exactly ${want.to_str()}")
 		ExpectMetricDeltaAtMost(name, most, _) => metric_delta(name, lines, mark, |d| d <= most, "at most ${most.to_str()}")
 		# `judge` holds these to the bound of the build's profile.
@@ -5023,6 +5034,10 @@ expect {
 		and run("expect-opened \"a\" \"a\" \"b\"", "|item a\n|item b\n|item b\n") == Ok(Bool.False)
 		and run("expect-shown-in-finder \"a.txt\"", "|item a.txt\n") == Ok(Bool.True)
 		and run("expect-shown-in-finder \"a.txt\"", "") == Ok(Bool.False)
+		and run("expect-quick-look \"a.txt\"", "|item a.txt\n") == Ok(Bool.True)
+		and run("expect-quick-look \"a.txt\"", "") == Ok(Bool.False)
+		and run("expect-quick-look", "") == Ok(Bool.True)
+		and run("expect-quick-look", "|item a.txt\n") == Ok(Bool.False)
 		and run("expect-opened files", "").is_err())
 }
 

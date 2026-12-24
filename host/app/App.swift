@@ -324,7 +324,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// The front app becomes active again after an unlock. A visible window of
     /// another app gets no such call, and waits for the displays to wake.
-    func applicationDidBecomeActive(_ note: Notification) { FrameClock.shared.displayReturned() }
+    func applicationDidBecomeActive(_ note: Notification) {
+        FrameClock.shared.displayReturned()
+        SystemPreviewPanel.shared.appCameForward()
+    }
 
     func applicationDidChangeScreenParameters(_ note: Notification) {
         FrameClock.shared.displayReturned()

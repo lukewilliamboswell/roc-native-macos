@@ -53,6 +53,40 @@ final class GivenFile: Sendable {
     }
 }
 
+/// Another name for a file of the host, as long as this lives. It is in the folder of this run.
+private final class NamedLink: Sendable {
+    let path: String
+    private let folder: String
+    private static let last = Mutex(0)
+
+    /// Nil when the disk refuses it, or the name can't be a file's.
+    init?(to file: String, _ name: String) {
+        guard !name.isEmpty, name != ".", name != "..", !name.utf8.contains(where: { $0 == UInt8(ascii: "/") || $0 == 0 }),
+              let run = try? RunFolder.current.path() else { return nil }
+        let number = Self.last.withLock { last in
+            last += 1
+            return last
+        }
+        folder = "\(run)/preview-\(number)"
+        path = "\(folder)/\(name)"
+        guard mkdir(folder, 0o700) == 0, (try? FileManager.default.linkItem(atPath: file, toPath: path)) != nil else {
+            unlinkat(AT_FDCWD, folder, AT_REMOVEDIR)
+            return nil
+        }
+    }
+
+    /// Whether this still names the file at `file`.
+    func isFile(at file: String) -> Bool {
+        var here = stat(), there = stat()
+        return stat(path, &here) == 0 && stat(file, &there) == 0 && here.st_dev == there.st_dev && here.st_ino == there.st_ino
+    }
+
+    deinit {
+        unlink(path)
+        unlinkat(AT_FDCWD, folder, AT_REMOVEDIR)
+    }
+}
+
 /// A file the app holds, by an open descriptor. Reads follow the file when
 /// it is renamed, moved or put in the Trash, and still see the file that was
 /// opened after another replaces it. A file changed in place since then
@@ -73,6 +107,8 @@ package final class FileEntry: HostResource, Sendable {
     private let given: GivenFile?
     /// It is stored or shipped by the app, so the person has no such file.
     let isAppsOwn: Bool
+    /// The name that `namedPresentPath` gave the file.
+    private let link = Mutex<NamedLink?>(nil)
     private let descriptor: Int32
     private let stamp: Stamp
     private let readBytes: Read
@@ -196,10 +232,10 @@ package final class FileEntry: HostResource, Sendable {
     deinit {
         guard descriptor >= 0 else { return }
         if Thread.isMainThread {
-            // To remove a temporary file is a call to the system too.
-            HandleClosing.files.add { [descriptor, backing] _ in
+            // To remove a temporary file or a name is a call to the system too.
+            HandleClosing.files.add { [descriptor, backing, link = link.withLock { $0.take() }] _ in
                 Darwin.close(descriptor)
-                _ = backing
+                _ = (backing, link)
             }
         } else {
             Darwin.close(descriptor)
@@ -273,7 +309,7 @@ package final class FileEntry: HostResource, Sendable {
         guard isUnchanged else { return nil }
         // The system can remember the path of a file that has gone.
         var info = stat()
-        guard let path = Self.path(of: descriptor), stat(path, &info) == 0, Stamp(info) == stamp else { return nil }
+        guard let path = isHosts ? place : Self.path(of: descriptor), stat(path, &info) == 0, Stamp(info) == stamp else { return nil }
         return path
     }
 
@@ -284,11 +320,28 @@ package final class FileEntry: HostResource, Sendable {
     /// The descriptor knows a new name. After another app has saved by swapping in a new
     /// file, it can name one that has gone, and the new one is at the old place.
     func presentPath() -> String? {
-        if let path = namedPath() { return path }
+        if !isHosts, let path = namedPath() { return path }
         var info = stat()
         guard let place, stat(place, &info) == 0, Self.isRegular(info) else { return nil }
         return place
     }
+
+    /// As `presentPath`, but a path that ends in the file's name. macOS knows a format by the
+    /// name, and the host names its own files in its own way. So such a file gets a second name,
+    /// once, which stays as long as the app holds the file: another app can have been given it.
+    func namedPresentPath() -> String? {
+        guard let path = presentPath() else { return nil }
+        guard isHosts, Self.name(at: path) != name else { return path }
+        return link.withLock { link in
+            // The app can have stored a new version at the place since.
+            if link?.isFile(at: path) != true { link = NamedLink(to: path, name) }
+            return link?.path ?? path
+        }
+    }
+
+    /// The host made the file and never renames it. Its place is its path, because the
+    /// descriptor can answer with a second name.
+    private var isHosts: Bool { isTemporary || isAppsOwn }
 
     /// The path of the file at the descriptor's own name, if one is there.
     private func namedPath() -> String? {

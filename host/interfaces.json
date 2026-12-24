@@ -5301,6 +5301,18 @@
       ]
     },
     {
+      "name": "QuickLookUI",
+      "path": "System/Library/Frameworks/QuickLookUI.framework/QuickLookUI.tbd",
+      "install_name": "/System/Library/Frameworks/QuickLookUI.framework/Versions/A/QuickLookUI",
+      "evidence": "Quick Look UI, which shows a preview of a file (https://developer.apple.com/documentation/quicklookui). `otool -L` on the linked host test runner names its install name.",
+      "symbols": [
+        {
+          "name": "_OBJC_CLASS_$_QLPreviewPanel",
+          "evidence": "the Objective-C class QLPreviewPanel (https://developer.apple.com/documentation/quicklookui/qlpreviewpanel): the one panel of an app that shows a file (host/effects/QuickLook.swift)"
+        }
+      ]
+    },
+    {
       "name": "UserNotifications",
       "path": "System/Library/Frameworks/UserNotifications.framework/UserNotifications.tbd",
       "install_name": "/System/Library/Frameworks/UserNotifications.framework/Versions/A/UserNotifications",

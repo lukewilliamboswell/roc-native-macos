@@ -187,6 +187,7 @@ host's code lead us to expect, and *not checked* marks what neither settles.
 | Workers, audio, the clipboard | need no entitlement
 | Notifications | *not checked*. Apple names no entitlement for them
 | Links and files that the app opens in other apps, or shows in Finder | *not checked*. Apple names no entitlement for them
+| Files that the app shows in Quick Look | *not checked*. Another process of macOS can draw them, and nobody has seen whether it may read a file from a folder that the person picked
 | `Grants.cmd` | does not work, and the host stops the app at its start
 | A recording with `to=PATH` | can be written only inside the container
 |===

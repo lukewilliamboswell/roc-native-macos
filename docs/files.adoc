@@ -288,8 +288,8 @@ because until then every file can still come. What the list names in a folder th
 
 If a job ends early, the files that it left say "Not checked", and no report can be saved.
 
-The page has no `File` for a row. To show one in Finder, a job opens it again by its path, and
-`Workspace.show_in_finder` takes it from there:
+The page has no `File` for a row. To show one in Finder or in Quick Look, a job opens it again by its path. Then
+`Workspace.show_in_finder` takes it, or the cell `previewing` does (xref:files.adoc#preview-a-file[Show a file in Quick Look]):
 
 [source,roc]
 ----
@@ -297,6 +297,41 @@ include::../examples/checksum/src/main.roc[tag=show-in-finder]
 ----
 
 To test a folder with a link and with one that can't be read, add `:odd` to the step, as in `(folder "path" :odd)`.
+
+[specs="examples/checksum/tests/specs/quick-look.scm, tests/apps/quick-look/tests/specs/list.scm"]
+[#preview-a-file]
+=== Show a file in Quick Look
+
+A person can look at a file without leaving the app. macOS draws pictures, PDFs, movies, text and
+documents in its Quick Look panel, so the app needs no code for the formats. In Checksum each file of a folder has a menu for it. A job
+xref:files.adoc#check-a-folder[opens the file] and the page puts it in a cell.
+
+Ask with `Engine.watch_latest`:
+
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=quick-look]
+----
+
+The panel is open for as long as the cell holds a file. Another file in the cell takes the place of the first. When the
+person closes the panel, the request answers and the cell is emptied. Clear empties it too, and that closes the panel.
+
+In a list with a selection, Space can open the panel as in Finder. A key that the panel doesn't use goes to the
+window that asked:
+
+[source,roc]
+----
+include::../tests/apps/quick-look/src/main.roc[tag=space-asks]
+----
+
+[source,roc]
+----
+include::../tests/apps/quick-look/src/main.roc[tag=space-previews]
+----
+
+No panel opens in a spec. `(expect-quick-look "Map.txt")` says which file it would show, and
+`(close-quick-look)` closes it as the person does. For the errors see
+xref:services.adoc#effects[Showing a file].
 
 [specs="examples/starter/tests/specs/plain.scm"]
 [#limit-a-panel]

@@ -113,6 +113,9 @@ check_also = |sources| cells.checking.update(|held| start({ ..held, waiting: hel
 ## A digest to copy, and the name of its file.
 Copy : { name : Str, digest : Str }
 
+## A file of the folder that the person wants to see, by its path there.
+Lookup : { path : Str, in_app : [Finder, QuickLook] }
+
 ## The choices of files that wait for an answer, and every answer so far.
 Signed : { waiting : U64, found : List(Signatures.Signed) }
 
@@ -139,6 +142,7 @@ store = Engine.store(
 		saving: Engine.outbox_cell({}),
 		finding: Engine.outbox_cell({}),
 		showing: Engine.outbox_cell({}),
+		previewing: Engine.cell(NotPreviewing),
 		copying: Engine.outbox_cell({}),
 		focus: Engine.outbox_cell({}),
 		message: Engine.cell(""),
@@ -173,8 +177,12 @@ cells : {
 	signing : Engine.OutboxCell(_, List(File)),
 	signatures : Engine.Cell(_, Signed),
 	saving : Engine.OutboxCell(_, File),
-	finding : Engine.OutboxCell(_, Str),
+	finding : Engine.OutboxCell(_, Lookup),
 	showing : Engine.OutboxCell(_, File),
+
+	## The file in Quick Look. The panel is open for as long as this holds one.
+	previewing : Engine.Cell(_, [NotPreviewing, Previewing(File)]),
+
 	copying : Engine.OutboxCell(_, Copy),
 	focus : Engine.OutboxCell(_, Engine.Command),
 	message : Engine.Cell(_, Str),
@@ -340,6 +348,25 @@ view = || {
 				),
 			),
 			# end::look-for-rows[]
+			# tag::quick-look[]
+			# The request is open while the panel is, so the cell decides about the panel.
+			# Another file takes the place of the first, and the panel stays.
+			Engine.watch_latest(
+				cells.previewing.signal(),
+				|wanted| match wanted {
+					Previewing(file) => [Files.quick_look(file)]
+					NotPreviewing => []
+				},
+				Engine.react(
+					|wanted, answer| [cells.previewing.set(NotPreviewing)].concat(
+						match (answer, wanted) {
+							(Err(_), Previewing(file)) => [cells.message.set("${file.name()} could not be shown in Quick Look.")]
+							_ => []
+						},
+					),
+				),
+			),
+			# end::quick-look[]
 		].concat([0, 1, 2, 3].map(check_place)),
 	)
 }
@@ -444,17 +471,18 @@ senders = || [
 	cells.finding.sent_by(
 		Engine.on_post_by(
 			cells.folder.signal(),
-			|held, path| match held {
+			|held, { path, .. }| match held {
 				In(folder) => [Checks.find.ask({ folder, path })]
 				NoFolder => []
 			},
 			Engine.react(
-				|path, answer| match answer {
-					Ok(file) => [cells.showing.post(file)]
-					Err(_) => [cells.message.set("${path} is no longer there, or can’t be opened.")]
+				|{ path, in_app }, answer| match (answer, in_app) {
+					(Ok(file), Finder) => [cells.showing.post(file)]
+					(Ok(file), QuickLook) => [cells.previewing.set(Previewing(file))]
+					(Err(_), _) => [cells.message.set("${path} is no longer there, or can’t be opened.")]
 				},
 			),
-		),
+		).restarted_by(cells.now.signal().map(|{ round, .. }| round)),
 	),
 	cells.showing.sent_by(
 		Engine.on_post(
@@ -560,13 +588,7 @@ result_card = |item| Ui.vstack(
 							_ => i.is_in_folder
 						},
 					),
-					|| icon_button(
-						"Show in Finder",
-						"magnifyingglass",
-						item.map(|i| "Show ${i.name} in Finder"),
-						Engine.const(Bool.True),
-						Engine.handle_by(item, |i, _| [cells.finding.post(i.name)]),
-					),
+					|| row_menu(item),
 					Ui.empty,
 				),
 			],
@@ -574,6 +596,26 @@ result_card = |item| Ui.vstack(
 		Ui.divider(),
 	],
 )
+
+## What else a person can do with a file of the folder.
+row_menu : Signal(ctx, Verdict.Row) -> Elem(ctx)
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+row_menu = |item| {
+	open = |in_app| Engine.handle_by(item, |i, _| [cells.finding.post({ path: i.name, in_app })])
+	Ui.menu_button(
+		item.map(|i| "Actions for ${i.name}"),
+		{
+			items: [
+				Ui.menu_action({ title: "Quick Look", on_run: open(QuickLook) }),
+				Ui.menu_action({ title: "Show in Finder", on_run: open(Finder) }),
+			],
+			icon: Symbol("ellipsis.circle"),
+			title_display: Hidden,
+			bezel: Borderless,
+			size: Small,
+		},
+	)
+}
 
 ## A small button in a row. VoiceOver reads its title, which names the file.
 icon_button : Str, Str, Signal(ctx, Str), Signal(ctx, Bool), Engine.HandlerOf(ctx, Engine.Click) -> Elem(ctx)
@@ -659,6 +701,7 @@ new_round = |expected, folder| [
 	want(|wanted| { ..first_look, round: wanted.round + 1, only_problems: wanted.only_problems, change: wanted.change + 1 }),
 	cells.checking.update(|{ next, .. }| { ..nothing_to_check, next }),
 	cells.folder.set(folder),
+	cells.previewing.set(NotPreviewing),
 	cells.refused.set(0),
 	cells.message.set(""),
 	cells.signatures.set(no_signatures),

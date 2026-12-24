@@ -220,6 +220,26 @@ Files := [].{
 	finish_drop : DropPlace, Try(FileInternal.File, [NoFile]) -> Engine.Ask({}, FinishDropError)
 	finish_drop = FileInternal.finish_drop
 
+	## Why Quick Look shows no file. `FileGone`: nothing is at the file's place any more.
+	## `Unavailable`: the app has no window for it. `NotGranted`: the app's grants do not
+	## list `Grants.files`. `Refused`: the page has too many requests in flight.
+	QuickLookError : FileInternal.QuickLookError
+
+	## Show a file in the Quick Look panel of macOS, as Space does in Finder. macOS draws
+	## it, and shows the file's name and size for a format that it doesn't know. It is the file that is there
+	## now, as for `Workspace.open_file`. Files that a job built or the app stored are
+	## shown too, and a range that `slice` made stands for its whole file.
+	##
+	## The request stays open while the panel shows the file and answers `Closed` when the
+	## person closes it, or when the window that asked goes. Cancel the request to close
+	## the panel. So keep the file in a cell and ask with `Engine.watch_latest`: another
+	## file in the cell takes the place of the first, and the panel stays open.
+	##
+	## The app has one panel. A request from another place takes it, and the first
+	## answers `Closed`.
+	quick_look : FileInternal.File -> Engine.Ask([Closed], QuickLookError)
+	quick_look = FileInternal.quick_look
+
 	## As `store`, in a worker job, and not in a preparation. The job waits
 	## until the copy is on the disk, and other jobs run meanwhile. The copy
 	## goes on if the job is stopped.

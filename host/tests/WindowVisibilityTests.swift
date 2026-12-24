@@ -183,6 +183,7 @@ enum WindowVisibilityTests {
         },
         Case("WindowVisibilityTests.tabHiddenInTheDockLeavesTheOthersThere") { try hiddenTabLeavesTheOthers(minimized: true, behind: false) },
         Case("WindowVisibilityTests.onlyTheStatusItemBringsTheAppForward") { try onlyTheStatusItemBringsTheAppForward() },
+        Case("WindowVisibilityTests.previewFromTheStatusItemComesForward") { try previewFromTheStatusItemComesForward() },
         Case("WindowVisibilityTests.dockIconFollowsTheInfo") {
             for (info, policy) in [(nil, .regular), ([:], .regular), (["LSUIElement": false], .regular), (["LSUIElement": true], .accessory)]
                 as [([String: Any]?, NSApplication.ActivationPolicy)] {
@@ -273,6 +274,36 @@ enum WindowVisibilityTests {
             try pressItem(host)
             try settle(host)
             try check(came == 1, "A click that shows nothing brought the app forward.")
+        }
+    }
+
+    /// The panel opens after the turn, and no window of an app behind others could control it.
+    private static func previewFromTheStatusItemComesForward() throws {
+        try withWindows(services: .builtIn) { host, _ in
+            let place = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try Data("a".utf8).write(to: place)
+            defer { try? FileManager.default.removeItem(at: place) }
+            let entry = try require(FileEntry.open(place.path).file, "Missing file.")
+            let box = try require(host.pageHandles.mint(entry, as: .file), "Missing file handle.")
+            defer { host.pageHandles.releaseUnsent(box) }
+            let panel = try require(host.quickLook?.panel as? RecordedPreviewPanel, "A host test could open Quick Look.")
+            var came = 0
+            var shownWhenItCame: Bool?
+            host.activateApp = {
+                came += 1
+                shownWhenItCame = panel.file != nil
+            }
+            @MainActor func look(_ id: UInt64) -> [UInt8] { ServiceTableTests.effect(id, kind: 203, handles: [RocBoxU64.value(of: box)]) }
+            host.apply([0] + look(1))
+            try MainLoop.wait { host.pending.requests == 0 && host.pending.posted == 0 }
+            try check(came == 0 && panel.file != nil, "A preview that nobody asked for brought the app forward.")
+            host.apply([0] + ServiceTableTests.cancel(1))
+            try MainLoop.wait { host.pending.requests == 0 && host.pending.posted == 0 }
+            AlertTests.answer = { $0.node == 30 ? [0] + look(2) : [] }
+            try pressItem(host)
+            try MainLoop.wait { host.pending.requests == 0 && host.pending.posted == 0 }
+            AlertTests.answer = { _ in [] }
+            try check(came == 1 && shownWhenItCame == false && panel.file != nil, "A preview from the item brought the app forward \(came) times.")
         }
     }
 

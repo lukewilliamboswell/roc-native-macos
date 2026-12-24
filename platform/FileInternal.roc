@@ -497,6 +497,21 @@ FileInternal := [].{
 		handler,
 	)
 
+	QuickLookError : [NotGranted, FileGone, Unavailable, Refused]
+
+	## For the platform's `Files.quick_look`.
+	quick_look : File -> Engine.Ask([Closed], QuickLookError)
+	quick_look = |file| EngineHost.service_ask(
+		{
+			kind: 203,
+			payload: [],
+			handles: [file.blob],
+			policy: { dispose: Cancel, supersede: Cancel, keep_current: Allow, delivery: OneShot, exclusive: 0 },
+			local_refusal: None,
+		},
+		quick_look_outcome,
+	)
+
 	## The stored file the host put behind a job's fresh handle.
 	stored_in_job : JobEffects, Box(U64), { name : Str, mime : Str, size : U64 } -> File
 	stored_in_job = |effects, handle, { name, mime, size }|
@@ -858,6 +873,24 @@ drop_outcome = |outcome| match outcome {
 
 expect FileInternal.drag_name("Ada/Bob: 1.vcf") == "Ada-Bob- 1.vcf"
 expect FileInternal.drag_name("..") == "Untitled"
+
+quick_look_outcome : EngineHost.ServiceOutcome -> Try([Closed], FileInternal.QuickLookError)
+quick_look_outcome = |outcome| match outcome {
+	Refused => Err(Refused)
+	Answered({ tag: 32, payload: [], handles: [] }) => Ok(Closed)
+	Answered({ tag: 33, payload: [1], handles: [] }) => Err(FileGone)
+	Answered({ tag: 33, payload: [2], handles: [] }) => Err(Unavailable)
+	Answered({ tag: 253, payload: [], handles: [] }) => Err(NotGranted)
+	_ => bad_answer("wrong outcome for a preview")
+}
+
+expect {
+	failed = |code| quick_look_outcome(Answered({ tag: 33, payload: [code], handles: [] }))
+	quick_look_outcome(Answered({ tag: 32, payload: [], handles: [] })) == Ok(Closed)
+		and [failed(1), failed(2)] == [Err(FileGone), Err(Unavailable)]
+		and quick_look_outcome(Answered({ tag: 253, payload: [], handles: [] })) == Err(NotGranted)
+		and quick_look_outcome(Refused) == Err(Refused)
+}
 
 ## `multiple:u8 filters:str`, as a file button's attributes.
 pick_payload : FileInternal.PickFilesProps -> List(U8)
