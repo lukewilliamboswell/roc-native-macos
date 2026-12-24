@@ -1435,7 +1435,7 @@ enum ElementKindTests {
             return { try check(child.menu == nil, "Removal retained a context menu on its former view.") }
         case "ui-menu-button":
             let menu = try require((node.view as? NSPopUpButton)?.menu, "Missing pull-down menu.")
-            return { try check(menu.items.count == 1 && host.menuMirror.tracking.isEmpty, "Removal retained the items of a menu button.") }
+            return { try check(menu.items.count == 1 && host.menuMirror.openLocal == nil, "Removal retained the items of a menu button.") }
         case "ui-menu-bar":
             return { try check(host.menuMirror.activeBar == nil, "Removal retained the active menu bar.") }
         case "ui-menu", "ui-menu-item", "ui-menu-separator":

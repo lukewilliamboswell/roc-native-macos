@@ -159,8 +159,11 @@ extension Host {
             if down { return .failed("use (choose …) to select a combo box suggestion in a spec") }
             return .delivered(handled)
         }
-        if responder is NSPopUpButton, [" ", "Enter", "ArrowDown", "ArrowUp"].contains(key.name) {
-            if down { return .failed("use (choose …) to select an item from a dropdown in a spec") }
+        if let popup = responder as? NSPopUpButton, [" ", "Enter", "ArrowDown", "ArrowUp"].contains(key.name) {
+            if down {
+                return .failed(popup.menu is LocalMenu ? "use (menu-button LOCATOR \"item title\") to choose from a menu button in a spec"
+                    : "use (choose …) to select an item from a dropdown in a spec")
+            }
             return .delivered(handled)
         }
         owner.window.sendEvent(event)

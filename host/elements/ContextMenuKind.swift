@@ -46,10 +46,7 @@ final class ContextMenuKind: ElementHandler, ElementKind {
         var inner = shown.parent
         while let node = inner, node !== n, node.name != "ui-context-menu" { inner = node.parent }
         guard let view = shown.view, inner === n else { return release(n) }
-        if let now = attached[ObjectIdentifier(n)], now.view === view {
-            if now.madeGroup { view.setAccessibilityTitleUIElement(name(of: shown)) }
-            return
-        }
+        if attached[ObjectIdentifier(n)]?.view === view { return }
         release(n)
         let menu = LocalMenu()
         menu.delegate = host.menuMirror
@@ -60,16 +57,13 @@ final class ContextMenuKind: ElementHandler, ElementKind {
         if makesGroup {
             view.setAccessibilityElement(true)
             view.setAccessibilityRole(.group)
-            view.setAccessibilityTitleUIElement(name(of: shown))
+            menu.contents = { [weak shown] in
+                var texts: [String] = []
+                shown?.walk { if ["ui-text", "ui-status-text", "ui-editable-text"].contains($0.name) { texts.append($0.textContent) } }
+                return texts.isEmpty ? nil : texts.joined(separator: ", ")
+            }
         }
         attached[ObjectIdentifier(n)] = Attached(view: view, menu: menu, madeGroup: makesGroup, role: role)
-    }
-
-    /// The first text in the group names it, as it is now.
-    private func name(of shown: Node) -> NSView? {
-        var first: NSView?
-        shown.walk { if first == nil, $0.name == "ui-text" { first = $0.view } }
-        return first
     }
 
     private func release(_ n: Node) {
@@ -82,7 +76,6 @@ final class ContextMenuKind: ElementHandler, ElementKind {
         if old.madeGroup {
             view.setAccessibilityElement(false)
             view.setAccessibilityRole(old.role)
-            view.setAccessibilityTitleUIElement(nil)
         }
     }
 }

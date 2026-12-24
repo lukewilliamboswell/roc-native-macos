@@ -1459,8 +1459,7 @@ Standard menus and their items retain their AppKit identities.
 A `ui-context-menu` wraps one content element followed by one `ui-menu`.
 The content's native view gets an empty `LocalMenu` as its `menu`, so AppKit
 opens the innermost one for a click, a key or VoiceOver. A stack becomes a group for
-VoiceOver, which finds a menu only on an element, and the first text in it is its
-title element. `Popup` overrides
+VoiceOver, which finds a menu only on an element, and its label is the texts in it when VoiceOver asks. `Popup` overrides
 `menu(for:)`, because AppKit keeps the choices of a pop-up button in `menu`.
 A `ui-menu-button` takes a single `ui-menu`. The first item of its menu holds
 its title and icon.

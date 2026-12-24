@@ -19,6 +19,8 @@ final class Stack: NSView {
         clipsToBounds = false
     }
 
+    override func accessibilityLabel() -> String? { (menu as? LocalMenu)?.contents?() ?? super.accessibilityLabel() }
+
     required init?(coder: NSCoder) { fatal("Stack is not archived") }
 
     /// The child under `point` (in the superview's coordinates), found by a

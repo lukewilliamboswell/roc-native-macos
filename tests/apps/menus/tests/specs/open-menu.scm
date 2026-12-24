@@ -2,6 +2,12 @@
 (test "open menus"
   (setup (local-storage "menu-page" "element-menus"))
   (steps
+    (context-menu (within (list "Menu rows") (list-row "First")))
+    (press "Escape")
+    (context-menu (within (list "Menu rows") (list-row "Second")) "Choose")
+    (expect-visible (text "Chose Second"))
+    (context-menu (within (list "Menu rows") (list-row "First")) "Choose")
+    (expect-visible (text "Chose First"))
     (click (button "Remove First Soon"))
     (context-menu (within (list "Menu rows") (list-row "Second")))
     (advance-time 1000)

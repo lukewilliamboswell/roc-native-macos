@@ -308,6 +308,9 @@ run replays.
 
 `Ui.context_menu` adds commands to a view or a whole list row.
 `Ui.menu_button` opens a pull-down menu and keeps its title after a choice.
+Context menus open with a secondary click, Control-Return and VoiceOver. In a
+spec, `(context-menu LOC "Rename")` and `(menu-button LOC "By Date")` choose from
+them, and `(menu-item "Rename")` chooses from one that a step left open.
 
 `Ui.toolbar` puts commands and pull-down menus in the window toolbar.
 Pass the same `Ui.Command` to `Ui.menu_action` and `Ui.toolbar_button`

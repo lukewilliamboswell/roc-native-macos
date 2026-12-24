@@ -1,6 +1,23 @@
 (test "element menus"
   (setup (local-storage "menu-page" "element-menus"))
   (steps
+    (expect-accessibility (window "menus" :enabled #f
+                            (scroll-area :enabled #f
+                              (group "Outer target, Inner target" :enabled #f
+                                (static-text :value "Outer target")
+                                (static-text :value "Inner target"))
+                              (text-field "Document title" :value "Try the Edit menu" :focused #t)
+                              (menu-button "Options")
+                              (menu-button "Empty")
+                              (menu-button "Unavailable" :enabled #f)
+                              (button "Remove First Soon")
+                              (scroll-area :enabled #f
+                                (table "Menu rows" :rows 2
+                                  (unknown :enabled #f
+                                    (static-text :value "First"))
+                                  (unknown :enabled #f
+                                    (static-text :value "Second"))))
+                              (static-text :value "No command"))))
     (context-menu (text "Outer target") "Choose")
     (expect-visible (text "Outer chosen"))
     (context-menu (text "Inner target") "More" "Choose")

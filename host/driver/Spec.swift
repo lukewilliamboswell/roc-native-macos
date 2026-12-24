@@ -520,6 +520,13 @@ extension Host {
 
     private func performStep(_ line: SpecSteps.Line) -> Performed {
         let f = line.fields
+        if let menu = menuMirror.openLocal, Self.inputVerbs.contains(line.verb) {
+            guard line.verb == "press", f.first == "Escape" else {
+                return .failed("a menu is open, so choose from it with menu-item or press Escape before \(line.verb)", nil)
+            }
+            menuMirror.menuDidClose(menu)
+            return .next
+        }
         switch line.verb {
         case "files", "drop":
             if !isMultiWindow, let blocked = blockedInteraction(at: root) { return blocked }
@@ -1071,7 +1078,7 @@ extension Host {
         case "context-menu", "menu-button":
             return chooseLocal(f, asContext: line.verb == "context-menu")
         case "menu-item":
-            guard let menu = menuMirror.openLocal else { return .failed("no context menu or menu button is open", nil) }
+            guard let menu = menuMirror.openLocal else { return .failed("no menu is open: open one first with (context-menu LOCATOR) or (menu-button LOCATOR). A menu closes when its element leaves the page", nil) }
             if let failure = menuMirror.choose(path: f, in: menu) { return .failed(failure, nil) }
         case "toolbar-menu":
             let (parts, rest) = Host.locator(f)
@@ -1318,6 +1325,15 @@ extension Host {
         return nil
     }
 
+    /// What a person can't do while a menu is open.
+    private static let inputVerbs: Set<String> = [
+        "click", "context-menu", "menu-button", "toolbar-menu", "menu", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token",
+        "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse",
+        "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "drop", "files", "move", "sweep", "scroll",
+        "drag-divider", "increment", "decrement", "set-date", "set-time", "slide", "pick", "choose-at", "drop-at", "files-at", "scroll-at",
+        "close-window",
+    ]
+
     /// Asks for the menu as AppKit does for a click, and chooses from it. Without
     /// a title it stays open. Only showing it is left out, which would wait for a person.
     private func chooseLocal(_ f: [String], asContext: Bool) -> Performed {
@@ -1327,9 +1343,9 @@ extension Host {
         if let blocked = blockedInteraction(at: node) { return blocked }
         let menu = asContext ? contextMenu(at: node) : (node.view as? NSPopUpButton).flatMap { $0.isEnabled ? $0.menu : nil }
         guard let menu = menu as? LocalMenu else {
-            return .failed("\(Host.describe(parts)) \(asContext ? "has no context menu" : "is no menu button that can be pressed")", nil)
+            let isDisabled = !asContext && (node.view as? NSPopUpButton)?.menu is LocalMenu
+            return .failed("\(Host.describe(parts)) \(asContext ? "has no context menu" : isDisabled ? "is disabled" : "is not a menu button")", nil)
         }
-        if let open = menuMirror.openLocal { menuMirror.menuDidClose(open) }
         menu.delegate?.menuNeedsUpdate?(menu)
         menu.delegate?.menuWillOpen?(menu)
         if path.isEmpty { return .next }

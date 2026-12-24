@@ -218,7 +218,7 @@ enum LocalMenuModelTests {
                 try check(menu.numberOfItems == 2 && host.menuMirror.openLocal === menu, "The menu did not open.")
                 host.apply([0] + AlertTests.remove(60))
                 menu.delegate?.menuDidClose?(menu)
-                try check(menu.numberOfItems == 1 && host.menuMirror.tracking.isEmpty, "The menu counts as open after its button left.")
+                try check(menu.numberOfItems == 1 && host.menuMirror.openLocal == nil, "The menu counts as open after its button left.")
             }
         },
         Case("LocalMenuModelTests.choiceComesAfterTheMenuClosedTest") {
@@ -253,7 +253,9 @@ enum LocalMenuModelTests {
                 try check(outer.menu != nil && outer.menu !== inner && outer.isAccessibilityElement() && outer.accessibilityRole() == .group,
                           "The stack's menu can't be found.")
                 try check(outer.isAccessibilitySelectorAllowed(#selector(NSAccessibilityProtocol.accessibilityPerformShowMenu)), "VoiceOver isn't offered the menu.")
-                try check(outer.accessibilityTitleUIElement() as? NSView === host.node(wrapper(0) + 5).view, "The group has no name.")
+                try check(outer.accessibilityLabel() == "Song", "The group is called \(outer.accessibilityLabel() ?? "nothing").")
+                host.apply([0] + AlertTests.remove(wrapper(0) + 5))
+                try check(outer.accessibilityLabel() != "Song", "The group kept the name of a text that left.")
                 host.apply([0] + AlertTests.remove(wrapper(1)))
                 try check(outer.menu != nil, "The outer menu left with the inner one.")
             }

@@ -101,6 +101,8 @@ Panels := [].{
 		}
 
 	# tag::queue-context-menu[]
+	## The menu and the buttons run the same handlers, because nothing shows
+	## that a row has a menu.
 	entry_row : Signal(r, Row) -> Elem(r)
 		where [r.store : () -> Engine.Reach(r, _)]
 	entry_row = |item| {

@@ -1998,14 +1998,15 @@ between groups and use `Engine.each` for changing lists of items.
 Use `Ui.context_menu(items, content)` to attach the same declarations
 to a view. Secondary click or Control-click opens the menu anywhere on the
 view. Wrap a `Ui.row` of a `Ui.list` to cover the entire row, including all its columns.
-The innermost attached menu takes precedence on nested views. An editable text field
+The innermost attached menu takes precedence on nested views. An editable text field or text area
 keeps the system's text-editing menu for a click.
 
 The menu also opens from the keyboard, with Control-Return unless the user has
-changed it in System Settings. It is then for the element that has the focus, or
-in a list for the selected row, and it opens there. Without a selected row a list opens none.
+changed it in System Settings. It is then the menu of the innermost element around the control that has the focus, or
+in a list for the selected row, and it opens there. Without a selected row, the
+menu around the list opens, if there is one.
 VoiceOver opens the same menu with VO-Shift-M on an element or on the list. A stack with a menu becomes
-a group for VoiceOver, which reads its first text as the name.
+a group for VoiceOver, which reads the texts in it as the name.
 
 The menu stays open while the page changes behind it. Its items follow their
 signals, and an item that is disabled meanwhile can't be chosen any more. If the
@@ -2018,7 +2019,7 @@ when only the icon is visible, and reports when the button is disabled.
 With Keyboard navigation on, Tab moves focus to the enabled button.
 Press Space to open the menu, use the arrow keys to move between items,
 and press Return to choose an item or Escape to close the menu.
-An empty `items` list is valid. Context menus and menu buttons omit
+An empty `items` list is valid, and the menu then shows nothing. Context menus and menu buttons omit
 item key equivalents.
 
 Keep context menus short and relevant to the clicked content. Offer the

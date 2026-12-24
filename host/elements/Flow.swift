@@ -139,6 +139,8 @@ final class Flow: NSView {
         clipsToBounds = true
     }
 
+    override func accessibilityLabel() -> String? { (menu as? LocalMenu)?.contents?() ?? super.accessibilityLabel() }
+
     required init?(coder: NSCoder) { fatal("Flow is not archived") }
 
     nonisolated override var isFlipped: Bool { true }

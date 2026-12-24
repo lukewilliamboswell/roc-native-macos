@@ -46,6 +46,8 @@ final class Overlay: NSView {
         wantsLayer = true
     }
 
+    override func accessibilityLabel() -> String? { (menu as? LocalMenu)?.contents?() ?? super.accessibilityLabel() }
+
     required init?(coder: NSCoder) { fatal("Overlay is not archived") }
 
     nonisolated override var isFlipped: Bool { true }

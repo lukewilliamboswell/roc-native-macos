@@ -499,6 +499,8 @@ final class LocalMenu: NSMenu {
     var declaration: () -> Node? = { nil }
     /// What the click, key or VoiceOver asked for, where one menu serves many rows.
     weak var asked: Node?
+    /// What VoiceOver reads for a group that has the menu, asked when it reads it.
+    var contents: (() -> String?)?
     /// Shows the title of a pull-down button and stays in front.
     var heading: NSMenuItem?
 }
@@ -543,6 +545,10 @@ extension Menus {
         /// The menu that is open, or was last. AppKit sends the choice after it has
         /// closed the menu, so its items stay until another one opens.
         private var local: (root: Node, menu: LocalMenu)?
+        /// The menu of an element, row or button that is open.
+        private(set) weak var openLocal: LocalMenu?
+        /// Whether the last choice reached the app.
+        private var wasHeard = false
         private var bars: [Node] = []
         var activeBar: Node? { bars.last }
         private var items: [ObjectIdentifier: NSMenuItem] = [:]
@@ -905,14 +911,11 @@ extension Menus {
             rebuildMarked()
         }
 
-        /// The menu of an element, row or button that is open.
-        var openLocal: LocalMenu? { local.flatMap { tracking.contains(ObjectIdentifier($0.menu)) ? $0.menu : nil } }
-
         /// What the menu was for has left the page.
         private func closeLocal() {
             guard let menu = local?.menu else { return }
             menu.cancelTracking()
-            tracking.remove(ObjectIdentifier(menu))
+            menuDidClose(menu)
             letGo()
         }
 
@@ -939,8 +942,14 @@ extension Menus {
             keyed.removeAll()
         }
 
-        func menuWillOpen(_ menu: NSMenu) { tracking.insert(ObjectIdentifier(menu)) }
-        func menuDidClose(_ menu: NSMenu) { tracking.remove(ObjectIdentifier(menu)) }
+        func menuWillOpen(_ menu: NSMenu) {
+            if let menu = menu as? LocalMenu { openLocal = menu } else { tracking.insert(ObjectIdentifier(menu)) }
+        }
+
+        func menuDidClose(_ menu: NSMenu) {
+            if menu === openLocal { openLocal = nil }
+            tracking.remove(ObjectIdentifier(menu))
+        }
 
         private func availableCommand(_ item: NSMenuItem) -> Node? {
             let original = (item.representedObject as? ToolbarSource)?.item ?? (item as? AppMenuItem)
@@ -959,7 +968,8 @@ extension Menus {
         func validateMenuItem(_ item: NSMenuItem) -> Bool { availableCommand(item) != nil }
 
         @objc private func runItem(_ sender: NSMenuItem) {
-            if !choose(sender) { refused((sender as? AppMenuItem)?.node) }
+            wasHeard = choose(sender)
+            if !wasHeard { refused((sender as? AppMenuItem)?.node) }
         }
 
         func choose(_ sender: NSMenuItem) -> Bool {
@@ -985,9 +995,11 @@ extension Menus {
                     }
                     guard item.submenu == nil else { return "menu item \(Host.quote(title)) is a submenu" }
                     guard availableCommand(item) != nil else { return "menu item \(Host.quote(title)) is unavailable" }
-                    if tracking.contains(ObjectIdentifier(root)) { menuDidClose(root) }
+                    menu.update()
+                    menuDidClose(root)
+                    wasHeard = false
                     menu.performActionForItem(at: menu.index(of: item))
-                    return nil
+                    return wasHeard ? nil : "the choice of menu item \(Host.quote(title)) did not reach the app"
                 }
                 guard let submenu = item.submenu else { return "menu item \(Host.quote(title)) has no submenu" }
                 menu = submenu

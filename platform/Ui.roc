@@ -2468,8 +2468,10 @@ Ui := [].{
 		)
 
 	## Attach `items` as the menu for a secondary click or Control-click on
-	## `content`. Around a `row`, the menu covers the whole row. The host
-	## omits item key equivalents from this menu.
+	## `content`. Around a `row`, the menu covers the whole row. The innermost of
+	## several menus opens, also with Control-Return and for VoiceOver. Offer its
+	## commands in a button or the menu bar too, because nothing shows that
+	## the menu is there. The host omits item key equivalents from this menu.
 	context_menu : List(Elem(ctx)), Elem(ctx) -> Elem(ctx)
 	context_menu = |items, content|
 		Engine.element("ui-context-menu", [], [content, Engine.element("ui-menu", [], items)])

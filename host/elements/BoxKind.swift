@@ -37,6 +37,8 @@ class Surface: NSView {
         layerContentsRedrawPolicy = .onSetNeedsDisplay
     }
 
+    override func accessibilityLabel() -> String? { (menu as? LocalMenu)?.contents?() ?? super.accessibilityLabel() }
+
     required init?(coder: NSCoder) { fatal("Surface is not archived") }
 
     /// Hold `view` (or nothing) as the child.

@@ -348,7 +348,8 @@ Give quoted titles, starting with any submenu titles and ending with the
 item's exact title. A missing or disabled choice fails the step. Without a
 title the menu opens and stays open, so later steps can change the page behind
 it. Choose from it with `(menu-item "Rename")`, which fails if it has closed.
-A spec doesn't draw the menu.
+Meanwhile only time and answers can come. A step for other input fails, except
+`(press "Escape")`, which closes the menu. A spec doesn't draw the menu.
 
 `(close-window (window "Grace Hopper"))` requests the same native close as
 the close button or Command-W for that window. With one open window,
@@ -596,8 +597,8 @@ standard item, because macOS removes it. A spec of an app that asks for such a
 key fails at its next step, with a sentence that names the key, the command
 and the standard item, until the app changes the key. A spec
 ignores the keys that you chose for menu items in System Settings.
-Use `(files …)` for a file button and `(choose …)` for a dropdown or a
-combo box suggestion. Those steps supply the selection without starting
+Use `(files …)` for a file button, `(menu-button …)` for a menu button and
+`(choose …)` for a dropdown or a combo box suggestion. Those steps supply the selection without starting
 a live dialog or menu. A focused combo box accepts text through `press`,
 but Up and Down would open the live menu, so use `choose` for those.
 

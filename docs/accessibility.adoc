@@ -13,7 +13,8 @@ keyboard, and check the result with VoiceOver.
 Give buttons and checkboxes titles that make sense on their own, such as
 “Save Copy” or “Show completed tasks”. For an icon-only button, give the
 button a title and set `title_display: Hidden` to keep the name while hiding
-the visible title. See `TitleDisplay` in xref:ui.adoc#ui-looks[Looks].
+the visible title. The same holds for a menu button that shows only its icon.
+See `TitleDisplay` in xref:ui.adoc#ui-looks[Looks].
 
 [specs="tests/apps/assets/tests/specs/switch.scm, examples/contacts/tests/specs/search-select.scm"]
 If you removed the image, what would a reader miss? Give that information
@@ -95,6 +96,9 @@ Give any action triggered by `Ui.hover` or `Ui.drop_zone` a keyboard route.
 In Checksum, press Command-O and then Space to open Choose Files.
 Both actions call the same handler. See the
 xref:files.adoc#work-with-files[shared file handler in Checksum].
+A xref:ui.adoc#menus[context menu] opens with Control-Return for the element that has
+the focus or for the selected row. Offer its commands in a button or the menu bar too,
+because nothing shows that the menu is there.
 
 Tab order follows the layout and the platform determines that order.
 When a focused control is removed, hidden or disabled, focus advances
