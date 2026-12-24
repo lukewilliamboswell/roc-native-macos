@@ -48,11 +48,14 @@ extension RocHosted {
 
     static func hostedOpen(_ token: UInt64, _ name: RocList, _ mime: RocList) -> UInt8 {
         let context = WorkerContext.job("Files.build!")
-        let status = context.pointee.thread.files.open(token, String(decoding: name.bytes, as: UTF8.self), String(decoding: mime.bytes, as: UTF8.self))
+        var status: UInt8?
+        do throws(RunFolder.Failure) {
+            status = try context.pointee.thread.files.open(token, String(decoding: name.bytes, as: UTF8.self), String(decoding: mime.bytes, as: UTF8.self))
+        } catch { context.say("executor: the host could not create a temporary file for a builder: \(error.message)") }
         name.releaseBytes()
         mime.releaseBytes()
         if let status { return status }
-        context.fault(.executor, "executor: the host could not create a temporary file for a builder")
+        context.faultAsSaid(.executor)
     }
 
     static func hostedAppend(_ token: UInt64, _ bytes: RocList) -> UInt8 {

@@ -132,7 +132,7 @@ enum WorkspaceTests {
                 let host = desk.host, opener = try desk.opener
                 let here = try desk.file("here.txt"), gone = try desk.file("gone.txt")
                 try FileManager.default.removeItem(at: desk.folder.appendingPathComponent("gone.txt"))
-                let (temporary, stream) = try require(TempFile.create(), "No temporary file.")
+                let (temporary, stream) = try TempFile.create()
                 fclose(OpaquePointer(stream).map { UnsafeMutablePointer<FILE>($0) })
                 let built = try desk.hold(FileEntry.open(temporary, name: "built.txt", mime: ""))
                 let kept = desk.folder.appendingPathComponent("%6bept")

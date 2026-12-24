@@ -196,10 +196,10 @@ final class JobFiles {
         return table.mint(EmptyFileHandle(), as: .file)
     }
 
-    /// Nil when no temporary file could be made.
-    func open(_ token: UInt64, _ name: String, _ mime: String) -> UInt8? {
+    /// Fails when no temporary file can be made.
+    func open(_ token: UInt64, _ name: String, _ mime: String) throws(RunFolder.Failure) -> UInt8 {
         guard table.held(token, as: .file) is EmptyFileHandle else { return 2 }
-        guard let (temp, stream) = TempFile.create() else { return nil }
+        let (temp, stream) = try TempFile.create()
         work?.count(.fileOpen)
         table.update(token, with: Builder(temp: temp, stream: stream, name: name, mime: mime), as: .file)
         opened.append(token)

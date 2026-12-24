@@ -21,6 +21,14 @@ enum RunFolderTests {
 
     private static func isKept(_ folder: String) -> Bool { FileManager.default.fileExists(atPath: folder + "/keep.txt") }
 
+    /// No run can have a folder there, and it says which place is wrong and why.
+    private static func refuses(_ app: String, _ why: String) throws {
+        do throws(RunFolder.Failure) { _ = try RunFolder(in: app).path() } catch {
+            return try check(error.message == "\(app)/runs \(why)", error.message)
+        }
+        try check(false, "A run made its folder all the same.")
+    }
+
     static let cases: [Case] = [
         Case("RunFolderTests.eachRunHasItsOwn") {
             try temporary { app in
@@ -71,8 +79,15 @@ enum RunFolderTests {
                 try FileManager.default.createSymbolicLink(atPath: app + "/runs", withDestinationPath: app + "/other")
                 RunFolder.removeLeft(in: app)
                 try check(isKept(app + "/other/.run-7"), "A start removed what is behind a link.")
-                try check((try? RunFolder(in: app).path()) == nil, "A run made its folder behind a link.")
+                try refuses(app, "is a link, and the app keeps its files only in a folder")
                 try check(names(in: app) == [".run-7"], "A run left \(names(in: app)) behind a link.")
+            }
+        },
+        Case("RunFolderTests.aFileInThePlaceOfTheFolderIsNamed") {
+            try temporary { app in
+                try FileManager.default.createDirectory(atPath: app, withIntermediateDirectories: true)
+                try Data([1]).write(to: URL(fileURLWithPath: app + "/runs"))
+                try refuses(app, "is not a folder, and the app keeps its files only in one")
             }
         },
         // The folder is there for a moment before its lock is.

@@ -9,8 +9,18 @@ import Synchronization
 /// goes through a link, so nothing else that is there can be lost.
 package final class RunFolder: Sendable {
     package struct Failure: Error {
+        package let path: String
         package let code: Int32
-        package init(_ code: Int32 = __error().pointee) { self.code = code }
+        package init(_ path: String, _ code: Int32 = __error().pointee) { (self.path, self.code) = (path, code) }
+
+        /// What the author of an app reads.
+        package var message: String {
+            switch code {
+            case ELOOP: "\(path) is a link, and the app keeps its files only in a folder"
+            case ENOTDIR: "\(path) is not a folder, and the app keeps its files only in one"
+            default: "\(path) could not be made or written to (system error \(code))"
+            }
+        }
     }
 
     /// Holds the folders of the runs, and nothing else that is ours.
@@ -66,14 +76,14 @@ package final class RunFolder: Sendable {
         while true {
             let name = Self.newName()
             guard mkdirat(runs, name, 0o700) == 0 else {
-                let failure = Failure()
+                let failure = Failure("\(app)/\(Self.runs)/\(name)")
                 if failure.code == EEXIST { continue }
                 throw failure
             }
             // Until the lock is there, another start takes the folder for one that is left.
             let folder = roc_directory_open_in(runs, name)
             guard folder >= 0 else {
-                let failure = Failure()
+                let failure = Failure("\(app)/\(Self.runs)/\(name)")
                 if failure.code == ENOENT { continue }
                 unlinkat(runs, name, AT_REMOVEDIR)
                 throw failure
@@ -87,11 +97,11 @@ package final class RunFolder: Sendable {
     /// through links. `runs` itself can't be one.
     private static func openRuns(in app: String, making: Bool = false) throws(Failure) -> Int32 {
         let holder = roc_folder_open(app)
-        guard holder >= 0 else { throw Failure() }
+        guard holder >= 0 else { throw Failure(app) }
         defer { Darwin.close(holder) }
-        if making, mkdirat(holder, runs, 0o700) != 0, __error().pointee != EEXIST { throw Failure() }
+        if making, mkdirat(holder, runs, 0o700) != 0, __error().pointee != EEXIST { throw Failure("\(app)/\(runs)") }
         let folder = roc_folder_open_in(holder, runs)
-        guard folder >= 0 else { throw Failure() }
+        guard folder >= 0 else { throw Failure("\(app)/\(runs)") }
         return folder
     }
 
@@ -117,8 +127,8 @@ package final class RunFolder: Sendable {
         for name in names(in: runs) where isOurs(name) {
             let alone = roc_directory_open_alone_in(runs, name)
             guard alone >= 0 else { continue }
-            remove(alone, name, in: runs)
-            Darwin.close(alone)
+            defer { Darwin.close(alone) }
+            if !isMounted(alone, in: runs) { remove(alone, name, in: runs) }
         }
     }
 
@@ -127,13 +137,20 @@ package final class RunFolder: Sendable {
         if isFolder(folder, name, in: runs) { unlinkat(runs, name, AT_REMOVEDIR) }
     }
 
+    /// Whether another volume begins at an open folder. What is on it is not ours.
+    private static func isMounted(_ folder: Int32, in holder: Int32) -> Bool {
+        var inner = stat(), outer = stat()
+        return fstat(folder, &inner) != 0 || fstat(holder, &outer) != 0 || inner.st_dev != outer.st_dev
+    }
+
     /// Remove what is in an open folder. Of a link only the link goes.
     private static func empty(_ folder: Int32) {
         for name in names(in: folder) where unlinkat(folder, name, 0) != 0 {
             let inner = roc_folder_open_in(folder, name)
             guard inner >= 0 else { continue }
+            defer { Darwin.close(inner) }
+            if isMounted(inner, in: folder) { continue }
             empty(inner)
-            Darwin.close(inner)
             unlinkat(folder, name, AT_REMOVEDIR)
         }
     }

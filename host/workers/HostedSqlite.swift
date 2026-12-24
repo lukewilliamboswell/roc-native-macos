@@ -86,9 +86,9 @@ enum AppDatabases {
         guard isName(name) else { fatal("a SQLite request names a database that no DbName allows") }
         do throws(RunFolder.Failure) {
             let folder = try RunFolder.current.path() + "/databases"
-            guard mkdir(folder, 0o700) == 0 || __error().pointee == EEXIST else { throw RunFolder.Failure() }
+            guard mkdir(folder, 0o700) == 0 || __error().pointee == EEXIST else { throw RunFolder.Failure(folder) }
             return folder + "/" + name + ".db"
-        } catch { throw SqliteDatabase.noFolder(error.code) }
+        } catch { throw SqliteDatabase.noFolder(error) }
     }
 
     static func isName(_ name: String) -> Bool {

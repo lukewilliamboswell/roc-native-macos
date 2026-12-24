@@ -364,10 +364,25 @@ extension UnsafeMutablePointer where Pointee == WorkerContext {
     /// the class its message names) and the diagnostic, copied into the
     /// context without allocating.
     func fault(_ kind: WorkFault?, _ bytes: UnsafePointer<UInt8>?, _ len: Int) -> Never {
+        say(bytes, len)
+        faultAsSaid(kind)
+    }
+
+    private func say(_ bytes: UnsafePointer<UInt8>?, _ len: Int) {
         let kept = min(max(len, 0), messageCapacity)
         if let bytes, kept > 0 { memcpy(pointee.message, bytes, kept) }
         pointee.messageLength = kept
-        pointee.fault = (kind ?? classify(pointee.message, kept)).rawValue
+    }
+
+    /// Say why the job fails, before `faultAsSaid`. A fault leaves the stack without
+    /// releasing anything, so a text that is put together must be gone by then.
+    func say(_ message: String) {
+        var message = message
+        message.withUTF8 { say($0.baseAddress, $0.count) }
+    }
+
+    func faultAsSaid(_ kind: WorkFault?) -> Never {
+        pointee.fault = (kind ?? classify(pointee.message, pointee.messageLength)).rawValue
         guard pointee.inCall else { fatal("a worker failed outside a job: \(faultMessage)") }
         roc_guard_unwind(pointee.jump)
     }

@@ -78,15 +78,17 @@ enum StoredFilesTests {
             try withStore { files, directory in
                 try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
                 try Data("half".utf8).write(to: URL(fileURLWithPath: directory + "/.part-1"))
+                let others: Set = [".part-", ".part-01", ".part-+1", ".part-1.txt", ".part-list", ".part-99999999999999999999"]
+                for name in others { try Data("a person's".utf8).write(to: URL(fileURLWithPath: directory + "/" + name)) }
                 // Another copy of the app that is storing a file.
                 let other = Darwin.open(directory, O_RDONLY | O_SHLOCK)
                 try check(other >= 0, "Could not lock the folder.")
                 let entry = try require(FileEntry.open("host/tests/corpus/todos-declarations.bin").file, "Missing fixture.")
                 try check(files.store("k", entry, 0, entry.size) == nil, "Could not store a file.")
-                try check(Set(try FileManager.default.contentsOfDirectory(atPath: directory)) == ["k", ".part-1"], "A part still being written went.")
+                try check(Set(try FileManager.default.contentsOfDirectory(atPath: directory)) == others.union(["k", ".part-1"]), "A part still being written went.")
                 close(other)
                 try check(files.store("k", entry, 0, entry.size) == nil, "Could not store a file again.")
-                try check(try FileManager.default.contentsOfDirectory(atPath: directory) == ["k"], "An interrupted part stayed.")
+                try check(Set(try FileManager.default.contentsOfDirectory(atPath: directory)) == others.union(["k"]), "An interrupted part stayed, or a file of another went.")
             }
         },
         Case("StoredFilesTests.quittingWaitsForACancelledStore") {

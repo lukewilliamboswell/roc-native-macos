@@ -1304,7 +1304,8 @@ another. A folder on a volume without locks stays.
 
 A person can put files in Application Support too. So a start removes only what has the exact form of a
 name that `RunFolder` gives, and works from the open `runs` folder without following a link. If `runs`
-itself is a link, nothing is removed there and no run can make its folder.
+itself is a link, nothing is removed there and no run can make its folder. A volume that is mounted in
+the folder of a run stays with all that is on it, and so do the folders that lead to it.
 
 [#sqlite]
 === SQLite

@@ -163,7 +163,7 @@ enum PasteboardTests {
                 try Data("other".utf8).write(to: copies.folder.appendingPathComponent("changed.png"))
                 let gone = try copies.file("gone.txt", Data("a".utf8))
                 try FileManager.default.removeItem(at: copies.folder.appendingPathComponent("gone.txt"))
-                let (temporary, stream) = try require(TempFile.create(), "No temporary file.")
+                let (temporary, stream) = try TempFile.create()
                 fclose(OpaquePointer(stream).map { UnsafeMutablePointer<FILE>($0) })
                 let built = try copies.hold(FileEntry.open(temporary, name: "built.txt", mime: ""))
                 let kept = copies.folder.appendingPathComponent("%6bept")

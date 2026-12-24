@@ -349,7 +349,7 @@ package final class StoredFiles: Sendable {
             let alone = roc_directory_open_alone(directory)
             if alone >= 0 {
                 defer { Darwin.close(alone) }
-                for name in (try? FileManager.default.contentsOfDirectory(atPath: directory)) ?? [] where name.hasPrefix(Self.part) {
+                for name in (try? FileManager.default.contentsOfDirectory(atPath: directory)) ?? [] where Self.isPart(name) {
                     unlinkat(alone, name, 0)
                 }
                 state.withLock { $0.swept = true }
@@ -384,6 +384,11 @@ package final class StoredFiles: Sendable {
 
     /// How the name of a file still being written starts. No key's does.
     private static let part = ".part-"
+
+    /// Whether a name has the whole form of `newPart`. Any other file is a person's.
+    private static func isPart(_ name: String) -> Bool {
+        UInt64(name.dropFirst(part.count)).map { name == "\(part)\($0)" } ?? false
+    }
 
     /// A name that no other part has, in this process or another.
     static func newPart() -> String {

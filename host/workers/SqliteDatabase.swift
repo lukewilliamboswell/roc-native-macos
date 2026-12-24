@@ -20,9 +20,9 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
         case fileChanged
     }
 
-    /// There is no folder to put a database in, because of a system error.
-    static func noFolder(_ code: Int32) -> Failure {
-        .sql(code: code == ENOSPC || code == EDQUOT ? SQLITE_FULL : SQLITE_CANTOPEN, message: "no folder for temporary databases (system error \(code))")
+    /// There is no folder to put a database in.
+    static func noFolder(_ why: RunFolder.Failure) -> Failure {
+        .sql(code: why.code == ENOSPC || why.code == EDQUOT ? SQLITE_FULL : SQLITE_CANTOPEN, message: "no folder for temporary databases: \(why.message)")
     }
 
     enum Refusal {
@@ -458,7 +458,7 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
     private func next(_ rows: SqliteRows) throws(Failure) -> [UInt8] {
         if let failure = rows.failure, rows.statement == nil, rows.file?.isAtEnd ?? true { throw failure }
         if let file = rows.file {
-            guard let piece = file.next() else { throw Self.lostRows }
+            guard let piece = file.next() else { throw Self.lostRows() }
             if file.isAtEnd, rows.failure == nil { end(rows) }
             return piece
         }
@@ -472,7 +472,8 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
     /// Read the rest of the rows into a file, a piece at a time.
     private func keep(_ rows: SqliteRows) {
         guard rows.statement != nil else { return }
-        guard let file = SqliteRowFile(counts) else { return lose(rows) }
+        let file: SqliteRowFile
+        do throws(RunFolder.Failure) { file = try SqliteRowFile(counts) } catch { return lose(rows, ": \(error.message)") }
         while let statement = rows.statement {
             do throws(Failure) {
                 let piece = try self.rows(of: statement, &rows.hasRow, maxRows: Self.pieceRows, maxBytes: Self.pieceBytes, late: &rows.failure)
@@ -484,11 +485,13 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
         rows.file = file
     }
 
-    private static let lostRows = Failure.sql(code: SQLITE_IOERR, message: "the rows that were still to read could not be kept in a temporary file")
+    private static func lostRows(_ why: String = "") -> Failure {
+        .sql(code: SQLITE_IOERR, message: "the rows that were still to read could not be kept in a temporary file\(why)")
+    }
 
-    private func lose(_ rows: SqliteRows) {
+    private func lose(_ rows: SqliteRows, _ why: String = "") {
         release(rows)
-        rows.failure = Self.lostRows
+        rows.failure = Self.lostRows(why)
     }
 
     private func release(_ rows: SqliteRows) {
@@ -757,8 +760,8 @@ private final class SqliteRowFile {
     private var size: off_t = 0, at: off_t = 0
     private let counts: () -> RequestWork?
 
-    init?(_ counts: @escaping () -> RequestWork?) {
-        guard let (temp, stream) = TempFile.create() else { return nil }
+    init(_ counts: @escaping () -> RequestWork?) throws(RunFolder.Failure) {
+        let (temp, stream) = try TempFile.create()
         self.counts = counts
         counts()?.count(.fileOpen)
         self.temp = temp

@@ -195,7 +195,7 @@ enum SqliteDatabaseTests {
 
             let path = folder.appendingPathComponent("signals.db").path
             // The builder of a job, with small pieces and large ones.
-            let (temp, stream) = try require(TempFile.create(), "No temporary file was made.")
+            let (temp, stream) = try TempFile.create()
             let builder = Builder(temp: temp, stream: stream, name: "copy", mime: "")
             var written: [[UInt8]] = []
             try with(path) { db in

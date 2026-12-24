@@ -16,17 +16,16 @@ package final class TempFile: Sendable {
 
     private static let registry = Mutex(Registry())
 
-    /// A new, empty temporary file and a stream writing it, or nil.
-    package static func create() -> (TempFile, UnsafeMutableRawPointer)? {
+    /// A new, empty temporary file and a stream writing it.
+    package static func create() throws(RunFolder.Failure) -> (TempFile, UnsafeMutableRawPointer) {
         let n = registry.withLock { state in
             state.serial += 1
             return state.serial
         }
-        guard let folder = try? RunFolder.current.path() else { return nil }
-        let path = folder + "/\(n)"
+        let path = try RunFolder.current.path() + "/\(n)"
         // "x": exclusive creation (ISO C 7.21.5.3), so another file is never
         // overwritten.
-        guard let stream = fopen(path, "wbx") else { return nil }
+        guard let stream = fopen(path, "wbx") else { throw RunFolder.Failure(path) }
         _ = registry.withLock { $0.live.insert(path) }
         return (TempFile(path), UnsafeMutableRawPointer(stream))
     }
