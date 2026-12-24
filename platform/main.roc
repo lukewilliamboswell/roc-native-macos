@@ -8,7 +8,7 @@ platform ""
 		[Store : st] for grants : Grants.Config,
 		main : Engine.Program(Store)
 	}
-	exposes [App, Audio, Clipboard, Cmd, Engine, Files, Grants, Layout, Notifications, RowSet, Sqlite, System, SystemFacts, Tcp, Ui, Wire, Worker]
+	exposes [App, Audio, Clipboard, Cmd, Engine, Files, Grants, Layout, Notifications, RowSet, Sqlite, System, SystemFacts, Tcp, Ui, Wire, Worker, Workspace]
 	packages { engine: "../../wt-signals-0f18e430/engine/main.roc", time: "https://github.com/lukewilliamboswell/roc-time/releases/download/0.6.1/roc-time-BXJSgpnY5WHHL3ww6LnqE4M8K3uYU8p9G5bvvn2pdQAb.tar.zst" }
 	provides {
 		"roc_engine_ask": ask_for_host!,
@@ -111,6 +111,7 @@ import Ui
 import WaitHost
 import Wire
 import Worker
+import Workspace
 import WorkerRuntime
 
 ## One host call's result: the state (owned by the host until the next call),

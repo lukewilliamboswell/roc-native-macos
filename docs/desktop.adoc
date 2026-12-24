@@ -159,6 +159,45 @@ when `(advance-time MS)` reaches its time.
 
 See xref:services.adoc#notifications[Notifications] for each function and error.
 
+[specs="examples/releases/tests/specs/view-on-github.scm, tests/apps/files/tests/specs/open-in-other-apps.scm"]
+[#open-a-link-or-a-file-in-another-app]
+== Open a link or a file in another app
+
+Releases opens the page of a release in the person's browser. List each scheme that the app
+opens in its xref:grants.adoc#select-grants[grants]:
+
+[source,roc]
+----
+include::../examples/releases/src/main.roc[tag=release-grants]
+----
+
+Then ask `Workspace.open_url` from a handler. The browser comes forward by itself, so only a
+failure needs a message:
+
+[source,roc]
+----
+include::../examples/releases/src/main.roc[tag=view-on-github]
+----
+
+The address comes from the server's answer. A URL can also start other apps and give them
+commands, so keep the list of schemes short. Releases lists only `https`, and any other scheme answers
+`NotGranted`. Encode what the app puts into a URL itself, such as the subject of a mail in
+`mailto:ada@example.com?subject=Two%20words`. A space or a letter outside of ASCII answers `InvalidUrl`.
+
+To show the person a file, ask `Workspace.show_in_finder` with the files. It needs only `Grants.files`.
+Say so when some are `missing`.
+
+To open a file in its default app, list `Grants.open_files` and ask `Workspace.open_file`. That
+does what a double-click in Finder does, so it can run a program. For a file that came from the
+network, prefer `show_in_finder`, and let the person open it. See
+xref:security.adoc#what-opening-a-file-can-do[What opening a file can do].
+
+A spec opens nothing on your Mac. Check what the app opened with
+`(expect-opened "https://example.com/")` and `(expect-shown-in-finder "file.txt")`, and let the
+next one fail with `(fail-open)`.
+
+See xref:services.adoc#workspace[Workspace] for each function and its errors.
+
 [specs="examples/todos/tests/specs/link.scm, examples/checksum/tests/specs/opened.scm"]
 [#open-files-and-links-from-finder]
 == Open files and links from Finder

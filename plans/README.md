@@ -20,7 +20,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-91 plans: 23 small, 45 medium, 23 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+90 plans: 22 small, 45 medium, 23 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
@@ -51,7 +51,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. The front of the lists | 0 | 0 | 0 | 0 |
 | 4. Apps and native UI | 1 | 0 | 1 | 0 |
-| 5. Files, desktop and security | 26 | 7 | 17 | 2 |
+| 5. Files, desktop and security | 25 | 6 | 17 | 2 |
 | 6. Workers, network and media | 31 | 7 | 15 | 9 |
 | 7. Visualization and Harbourline | 31 | 7 | 12 | 12 |
 | 8. Before a release | 2 | 2 | 0 | 0 |
@@ -97,7 +97,6 @@ The pasteboard and drag plans use the file types that the files plans add.
 | 144 | [Open a packaged asset as a `File`](files/13-open-packaged-asset.md) | files | S | 1 |
 | 145 | [Deliver files pasted with Edit > Paste to a files handler](files/10-paste-files.md) | files | S |  |
 | 150 | [Print a mounted view and export it as PDF](desktop/12-print-a-view.md) | desktop | L | 1 |
-| 151 | [Open URLs and files in other apps, and reveal files in Finder](desktop/05-open-in-other-apps.md) | desktop | S |  |
 | 152 | [Write App Transport Security exceptions and usage strings from macos.json](security/04-transport-exceptions-and-usage-strings.md) | security | M |  |
 | 156 | [Hide a window without closing it, and show it again](desktop/09-window-visibility.md) | desktop | M | 2 |
 | 158 | [Read the pasteboard and watch it for changes](desktop/03-read-and-watch-the-pasteboard.md) | desktop | M |  |

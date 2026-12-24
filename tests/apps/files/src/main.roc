@@ -6,8 +6,9 @@ import pf.Files
 import pf.Grants
 import pf.Ui
 import pf.Worker
+import pf.Workspace
 
-grants = Grants.use([Grants.workers, Grants.files, Grants.clipboard])
+grants = Grants.use([Grants.workers, Grants.files, Grants.clipboard, Grants.open_files, Grants.open_urls({ schemes: ["https", "mailto"] })])
 
 ## Pick files with the open panel or drop them from Finder. The list
 ## stores `File` handles, and a job reads what Inspect shows of them.
@@ -15,7 +16,7 @@ grants = Grants.use([Grants.workers, Grants.files, Grants.clipboard])
 ## Keep Open holds each file for a second longer than the one after it.
 ## Save Copy… opens a save panel. Clear empties the list and selection.
 main : Engine.Program(_)
-main = Engine.program_store({}, |_boot| store.sending([keep_open, copying, focus]), |_boot| view()).with_workers([look.registration(), build.registration(), begun.registration([in_parts.registration()])])
+main = Engine.program_store({}, |_boot| store.sending([keep_open, copying, opening, focus]), |_boot| view()).with_workers([look.registration(), build.registration(), begun.registration([in_parts.registration()])])
 
 ## The file whose details the app is showing.
 Selected : [Nothing, Picked(File)]
@@ -41,6 +42,9 @@ store = Engine.store(
 		built: Engine.cell(0.U64),
 		copies: Engine.outbox_cell({}),
 		copied: Engine.cell("Nothing copied"),
+		openings: Engine.outbox_cell({}),
+		open_built: Engine.cell(0.U64),
+		handed_over: Engine.cell("Nothing opened"),
 	}.Engine.Cells,
 )
 
@@ -61,6 +65,9 @@ cells : {
 	built : Engine.Cell(_, U64),
 	copies : Engine.OutboxCell(_, Copy),
 	copied : Engine.Cell(_, Str),
+	openings : Engine.OutboxCell(_, Opening),
+	open_built : Engine.Cell(_, U64),
+	handed_over : Engine.Cell(_, Str),
 }
 cells = store.cells()
 
@@ -134,6 +141,55 @@ copy_buttons = || {
 	)
 }
 
+## What a button hands to another app.
+Opening : [Url(Str), OpenFile(File), Show(List(File))]
+
+opening : Engine.StoreSender(_)
+opening = cells.openings.sent_by(
+	Engine.on_post(
+		|what| match what {
+			Url(url) => [Workspace.open_url(url).map_ok(|_| "Opened").map_err(Str.inspect)]
+			OpenFile(file) => [Workspace.open_file(file).map_ok(|_| "Opened").map_err(Str.inspect)]
+			Show(files) => [Workspace.show_in_finder(files).map_ok(|{ missing }| "Shown, ${missing.to_str()} missing").map_err(Str.inspect)]
+		},
+		Engine.react(
+			|_, answer| [
+				cells.handed_over.set(
+					match answer {
+						Ok(done) => done
+						Err(why) => "Not opened: ${why}"
+					},
+				),
+			],
+		),
+	),
+)
+
+## Each button opens a URL, the first file of the list, or one that a job built.
+open_buttons : () -> Elem(Engine.StoreRoot(_))
+open_buttons = || {
+	files = cells.files.signal()
+	url = |title, text| Ui.button(title, { on_press: Engine.does([cells.openings.post(Url(text))]), size: Small })
+	Ui.hstack(
+		{},
+		[
+			url("Open page", "https://example.com/a?b=c#d"),
+			url("Write mail", "MAILTO:ada@example.com?subject=Two%20words"),
+			url("Open settings", "x-apple.systempreferences:com.apple.Localization"),
+			url("Open bad URL", "https://example.com/two words"),
+			Ui.button("Open file", { on_press: Engine.handle_by(files, |held, _| held.first().map_ok(|file| [cells.openings.post(OpenFile(file))]) ?? []), size: Small }),
+			Ui.button("Show in Finder", { on_press: Engine.handle_by(files, |held, _| [cells.openings.post(Show(held))]), size: Small }),
+			Ui.button("Open a built file", { on_press: Engine.does([cells.open_built.update(|round| round + 1)]), size: Small }),
+			Ui.text(cells.handed_over.signal(), theme.caption),
+			Engine.watch_changes(
+				cells.open_built.signal(),
+				|_| [build.ask({})],
+				Engine.react(|_, answer| answer.map_ok(|file| [cells.openings.post(OpenFile(file))]) ?? []),
+			),
+		],
+	)
+}
+
 build : Worker.Task({}, File, [Unwritable])
 build = Worker.task({
 	name: "roc-native-macos.fixture/files/build",
@@ -178,6 +234,7 @@ view = || {
 			),
 			Ui.text({ files, refused: cells.refused.signal() }.Signal.map(summary), theme.caption),
 			copy_buttons(),
+			open_buttons(),
 			Engine.when(
 				files.map(|held| held.is_empty()),
 				|| Ui.empty(),

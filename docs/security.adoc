@@ -32,6 +32,24 @@ The host cannot tell a value from SQL once both are in one text. So bind every
 value with `params`. An app's own database is not encrypted, and other programs of
 the same person can read it. Do not keep passwords in it.
 
+[#what-opening-a-file-can-do]
+== What opening a file can do
+
+`Workspace.open_file` does what a double-click in Finder does. A document opens in its app. A script
+that ends in `.command` runs in Terminal when its permissions allow it. A new file from `Files.save_file` has no permission to run, but one
+that replaces a script keeps the script's. A `.terminal` file has settings of Terminal, and
+https://support.apple.com/guide/terminal/change-profiles-shell-settings-trmlshll/mac[they can name a command]. Files of
+other apps can start something too. So an app that writes files and opens them may start any program, and `Grants.open_files` allows more
+than its name suggests.
+
+macOS asks the person first only when the file is marked as a download. A browser marks what it
+saves, and a file that the app saves from a marked one keeps the mark. What the app itself writes has no mark. So for a
+file from the network, use `Workspace.show_in_finder` and leave the opening to the person.
+
+A URL can also give another app something to do. `Workspace.open_url` opens only the schemes that
+the app lists. `file` can't be one of them, because such a URL would open any path. When a link comes from a server,
+show its host before the person follows it: `https://bank.example@evil.example/` opens `evil.example`.
+
 [#what-tls-checks]
 == What TLS checks
 
@@ -74,6 +92,7 @@ host's code lead us to expect, and *not checked* marks what neither settles.
 | `Grants.http`, `Grants.tcp` | need `http` and `tcp`, which macOS allows with one entitlement: every connection that the app makes, to any host. The hosts in the grant still limit the Roc code
 | Workers, audio, the clipboard | need no entitlement
 | Notifications | *not checked*. Apple names no entitlement for them
+| Links and files that the app opens in other apps, or shows in Finder | *not checked*. Apple names no entitlement for them
 | `Grants.cmd` | does not work, and the host stops the app at its start
 | A recording with `to=PATH` | can be written only inside the container
 |===

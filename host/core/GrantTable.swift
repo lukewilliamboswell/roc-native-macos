@@ -10,9 +10,11 @@ package enum Feature: Hashable, Sendable {
     case files
     case clipboard
     case notifications
+    case openURLs
+    case openFiles
 
     /// The wire IDs start at 1 and follow this order.
-    static let allCases: [Feature] = [.http, .workers, .audio, .sqlite, .tcp, .cmd, .files, .clipboard, .notifications]
+    static let allCases: [Feature] = [.http, .workers, .audio, .sqlite, .tcp, .cmd, .files, .clipboard, .notifications, .openURLs, .openFiles]
 
     init?(wireID: UInt8) {
         guard wireID >= 1, wireID <= Self.allCases.count else { return nil }
@@ -30,11 +32,13 @@ package enum Feature: Hashable, Sendable {
         case .files: return "Grants.files"
         case .clipboard: return "Grants.clipboard"
         case .notifications: return "Grants.notifications"
+        case .openURLs: return "Grants.open_urls"
+        case .openFiles: return "Grants.open_files"
         }
     }
 
     /// Whether every app has the feature's service, so that nothing registers it.
-    var isInCore: Bool { self == .files || self == .clipboard }
+    var isInCore: Bool { [.files, .clipboard, .openURLs, .openFiles].contains(self) }
 }
 
 /// The App Sandbox that `macos.json` asks for, compared with the grants before the app
@@ -95,8 +99,9 @@ package struct GrantTable: Equatable, Sendable {
     private let origins: [HttpOrigin]
     private let endpoints: [TcpEndpoint]
     private let programs: [String]
+    private let schemes: [String]
 
-    package static let empty = GrantTable(features: [], origins: [], endpoints: [], programs: [])
+    package static let empty = GrantTable(features: [], origins: [], endpoints: [], programs: [], schemes: [])
     private static let malformed = GrantProblem("the engine returned a malformed grant table")
 
     package func contains(_ feature: Feature) -> Bool { features.contains(feature) }
@@ -131,6 +136,9 @@ package struct GrantTable: Equatable, Sendable {
     /// the list, such as one with `..`, is another path.
     package func admits(program: String) -> Bool { programs.contains { $0.utf8.elementsEqual(program.utf8) } }
 
+    /// Whether the app may open a URL with this scheme in another app.
+    package func admits(scheme: String) -> Bool { schemes.contains(scheme.lowercased()) }
+
     package enum RedirectDecision: Equatable {
         case follow
         case returnResponse
@@ -162,6 +170,7 @@ package struct GrantTable: Equatable, Sendable {
         var origins: [HttpOrigin] = []
         var endpoints: [TcpEndpoint] = []
         var programs: [String] = []
+        var schemes: [String] = []
         var previous: UInt8 = 0
         for _ in 0..<count {
             let id = try input.byte()
@@ -173,10 +182,11 @@ package struct GrantTable: Equatable, Sendable {
             if feature == .http { origins = try body.httpOrigins() }
             if feature == .tcp { endpoints = try body.tcpEndpoints() }
             if feature == .cmd { programs = try body.programs() }
+            if feature == .openURLs { schemes = try body.schemes() }
             guard body.bytes.isEmpty else { throw malformed }
         }
         guard input.bytes.isEmpty else { throw malformed }
-        return GrantTable(features: features, origins: origins, endpoints: endpoints, programs: programs)
+        return GrantTable(features: features, origins: origins, endpoints: endpoints, programs: programs, schemes: schemes)
     }
 
     private struct GrantReader {
@@ -225,6 +235,17 @@ package struct GrantTable: Equatable, Sendable {
                 let path = try take(try length())
                 guard path.first == UInt8(ascii: "/"), !path.contains(0) else { throw malformed }
                 return String(decoding: path, as: UTF8.self)
+            }
+        }
+
+        /// The platform seals each in lowercase and refuses `file`.
+        mutating func schemes() throws -> [String] {
+            let count = try length()
+            guard count <= 64 else { throw malformed }
+            return try (0..<count).map { _ in
+                let scheme = String(decoding: try take(try length()), as: UTF8.self)
+                guard !scheme.isEmpty, scheme == scheme.lowercased(), scheme != "file" else { throw malformed }
+                return scheme
             }
         }
 

@@ -43,8 +43,8 @@ Without this grant every open answers `NotGranted`.
 too. Any other path answers `NotGranted` before the host looks at the disk.
 | `Grants.files`
 | Permits xref:files.adoc#work-with-files[files that the user gives the app]: `Ui.file_button`, `Ui.drop_zone`,
-`Files.pick_files` and `Files.save_file`. The app gets handles to what the user chose. This grant opens no path. Without this grant the app stops when it shows a file button or a drop
-zone, with a message naming the grant, and a pick or a save answers `NotGranted` without a panel.
+`Files.pick_files` and `Files.save_file`. The app gets handles to what the user chose. It also lets <<workspace,`Workspace.show_in_finder`>> show files that the app holds. This grant opens no path. Without this grant the app stops when it shows a file button or a drop
+zone, with a message naming the grant, and a pick or a save answers `NotGranted` without a panel, as does showing a file in Finder.
 Everything else with a file is free: reading, digests, URLs, and files that the app ships,
 builds or stores with `Files.store`. A worker job that does so needs `Grants.workers`.
 | `Grants.clipboard`
@@ -53,6 +53,13 @@ Cut, Copy and Paste in a text field are free, because macOS does them.
 | `Grants.notifications`
 | Permits <<notifications,`Notifications`>>. The person decides too, in the dialog that macOS shows once. Without
 this grant every request answers `NotGranted`.
+| `Grants.open_urls({ schemes: list })`
+| Permits <<workspace,`Workspace.open_url`>> for URLs with these schemes, such as `["https"]`. Write each without
+its colon, in any case. The list holds at most 64, each once. `"file"` can't be listed. Any other scheme answers `NotGranted`.
+| `Grants.open_files`
+| Permits <<workspace,`Workspace.open_file`>> to open files that the app holds in other apps. Opening can
+start programs. So an app that also writes files may start any program with this grant, without `Grants.cmd`. See
+xref:security.adoc#what-opening-a-file-can-do[What opening a file can do]. Without this grant every open answers `NotGranted`.
 | `Grants.check(config)`
 | Pure validation returning `Ok({})` or `Err(problem)`. It runs no service.
 |===
@@ -301,6 +308,8 @@ Clipboard:: See xref:services.adoc#clipboard[Clipboard] below.
 
 Notifications:: See xref:services.adoc#notifications[Notifications] below.
 
+Workspace:: See xref:services.adoc#workspace[Workspace] below.
+
 Workers:: See xref:services.adoc#workers[Workers] below.
 
 Audio:: See xref:services.adoc#audio[Audio] below.
@@ -413,6 +422,48 @@ removed. Quitting waits for them, for two seconds in all, and then the app ends.
 be off for the app, or a Focus is on.
 
 See xref:desktop.adoc#remind-the-person[Remind the person of something].
+
+[#workspace]
+== Workspace
+
+`Workspace` hands a link or a file to the app that macOS chooses for it, or shows files in Finder.
+
+[cols="2,2,3",options="header"]
+|===
+| Function | Grant | `Ok`
+
+| `open_url(url)` | `Grants.open_urls` with the scheme | `{}`. macOS gave the URL to an app. It does not say that a page has loaded
+| `open_file(file)` | `Grants.open_files` | `{}`. macOS gave the file to an app
+| `show_in_finder(files)` | `Grants.files` | `{ missing }`. The other files are selected in their folders, and `missing` counts those that are gone or were never saved
+|===
+
+[cols="1,1,3",options="header"]
+|===
+| Error | From | Meaning
+
+| `NotGranted` | all | The app's grants do not list the grant, or not this scheme.
+| `InvalidUrl` | URL | This is no absolute URL, it has a character that a URL must encode, an `http` or `https` address has no host, or it is over 4,096 bytes.
+| `NoFiles`, `TooManyFiles` | Finder | The list is empty, or has over 256.
+| `FileGone` | file, Finder | Nothing is at the file's place any more. Finder answers this only when it can show none of the files.
+| `NotSaved` | file, Finder | A job built the file, or `Files.stored` gave it, so the person has no such file. Save it with `Files.save_file`, and use the file in its answer. Finder answers this only when it is true of every file.
+| `NotOpened` | URL, file | macOS found no app for it, or could not open it. It may have told the person already.
+| `Refused` | all | The page has too many requests in flight. One that is posted (`Engine.on_post`) waits instead and never gets this.
+|===
+
+The file that opens is the one that is there now, with what other apps have changed since the app received it. So a
+digest that was checked before says nothing about it. A file that was renamed or moved is found, also when
+another file has taken its old name. When a file was replaced, as many
+apps do when they save, the new file at its place opens. If an editor first gives the old version another name and that version is
+still there, the old one opens, because this looks like a rename. A range that `slice` made
+stands for its whole file.
+
+Requests reach macOS one at a time, in the order in which they were made, so the last one ends in front. When a volume does not
+answer, the next request goes ahead after a second or two, and the one that hangs follows if the volume comes back.
+
+An open goes on when the view that asked for it goes away. Quitting waits until macOS has answered it. If that takes
+noticeably long, the app says so and the person can quit anyway.
+
+See xref:desktop.adoc#open-a-link-or-a-file-in-another-app[Open a link or a file in another app].
 
 [#app-events]
 == Files, links and clicks from outside

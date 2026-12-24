@@ -67,7 +67,8 @@ Grants := [].{
 
 	## Take files that the person gives: `Ui.file_button`, `Ui.drop_zone`,
 	## `Files.pick_files` and `Files.save_file`. The app gets handles to what the
-	## person chose. This grant opens no path. Without it, an app that shows a
+	## person chose. It also lets `Workspace.show_in_finder` show files that the app
+	## holds. This grant opens no path. Without it, an app that shows a
 	## file button or a drop zone stops, and a pick or a save answers `NotGranted`.
 	files : Grant
 	files = GrantHost.files
@@ -81,6 +82,22 @@ Grants := [].{
 	## it, each request answers `NotGranted`.
 	notifications : Grant
 	notifications = GrantHost.notifications
+
+	## Let `Workspace.open_url` give URLs with these schemes to other apps, such as
+	## `Grants.open_urls({ schemes: ["https"] })`. Write each without its colon. The case
+	## of letters makes no difference. List at most 64, and only what the app needs,
+	## because a URL can come from a server. `"file"` can't be listed.
+	open_urls : { schemes : List(Str) } -> Grant
+	open_urls = |{ schemes }| GrantHost.open_urls(schemes)
+
+	## Let `Workspace.open_file` open files in other apps. Opening can start
+	## programs: a `.command` script runs in Terminal when its permissions allow it, and
+	## a `.terminal` file has settings of Terminal, which can name a command. So an app
+	## that also writes files may start any program with this grant, without `Grants.cmd`. macOS asks the person
+	## first only for a file that is marked as a download. To show a file in Finder, an
+	## app needs only `Grants.files`.
+	open_files : Grant
+	open_files = GrantHost.open_files
 
 	## Why a configuration cannot be sealed. `entry` counts from 1.
 	Problem : GrantHost.Problem

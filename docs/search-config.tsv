@@ -309,3 +309,8 @@ term	api	clipboard	Clipboard/#Clipboard.copy_text	Clipboard.copy_text
 term	api	copy html	Clipboard/#Clipboard.copy_html	Clipboard.copy_html
 term	api	copy a picture	Clipboard/#Clipboard.copy_png	Clipboard.copy_png
 term	api	copy files	Clipboard/#Clipboard.copy_files	Clipboard.copy_files
+term	api	open a link in the browser	Workspace/#Workspace.open_url	Workspace.open_url
+term	api	open a file in another app	Workspace/#Workspace.open_file	Workspace.open_file
+term	api	reveal in finder	Workspace/#Workspace.show_in_finder	Workspace.show_in_finder
+term	api	permission to open links	Grants/#Grants.open_urls	Grants.open_urls
+term	api	permission to open files in other apps	Grants/#Grants.open_files	Grants.open_files

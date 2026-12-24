@@ -25,6 +25,8 @@ package enum ServicePolicy {
         13: .free, 14: .free, 16: .free, 17: .free, 22: .free,
         19: .grant(.clipboard, denied: .answer([253])), 64: .grant(.clipboard, denied: .answer([253])),
         261: .grant(.clipboard, denied: .answer([253])),
+        228: .grant(.openURLs, denied: .answer([253])), 229: .grant(.openFiles, denied: .answer([253])),
+        230: .grant(.files, denied: .answer([253])),
         59: .grant(.files, denied: .answer([253])), 61: .free, 62: .free, 63: .free, 65: .grant(.files, denied: .answer([253])), 102: .free, 103: .free, 104: .free, 105: .free,
         184: .grant(.workers, denied: .stop), 185: .grant(.workers, denied: .stop),
         208: .grant(.notifications, denied: .answer([253])), 209: .grant(.notifications, denied: .answer([253])),
@@ -67,6 +69,9 @@ package enum ServicePolicy {
         case 209: "question about notifications"
         case 210: "change of notifications"
         case 211: "list of notifications"
+        case 228: "URL to open"
+        case 229: "file to open"
+        case 230: "files to show in Finder"
         case 261: "copy of files"
         default: "request kind \(Int(kind))"
         }

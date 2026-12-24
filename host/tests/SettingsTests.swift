@@ -165,6 +165,7 @@ enum SettingsTests {
             try check(settings.storage == .ephemeral && !settings.alerts,
                       "Specs could read saved data or block on a dialog.")
             try check(settings.clipboard == .own, "Specs could replace what the person had copied.")
+            try check(!settings.opensOtherApps && !Settings.current.opensOtherApps, "A spec or a host test could open another app.")
             try check(Settings.current.clipboard == .own, "A host test could replace what the person had copied.")
             try check(settings.notifications == .own && Settings.current.notifications == .own,
                       "A spec or a host test could show the person a notification.")

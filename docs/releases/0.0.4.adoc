@@ -986,3 +986,9 @@ xref:../specs.adoc#dumps[Dumps].
 `Grants.notifications` and an app bundle. A click comes as the new `NotificationClicked` of
 `App.Event`, so a `match` that names every event needs a branch for it. To-Do reminds the person of
 its tasks this way. See xref:../desktop.adoc#remind-the-person[Remind the person].
+
+An app can open links and files in other apps, and show files in Finder, with the new module
+`Workspace`. `Grants.open_urls` lists the schemes of the links, and opening a file needs
+`Grants.open_files`. In a spec nothing opens, and `(expect-opened …)`, `(expect-shown-in-finder …)`
+and `(fail-open)` check it. Releases has *View on GitHub*. See
+xref:../desktop.adoc#open-a-link-or-a-file-in-another-app[Open a link or a file in another app].

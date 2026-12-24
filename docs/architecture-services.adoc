@@ -86,8 +86,8 @@ builders' thunks. Each `roc_grant_register_*` callback contributes one
 handler factory to this app's `ServiceRegistry`. A call away from main
 returns 254 (`WrongContext`) without touching the registry. A duplicate,
 undeclared or late registration on main stops the app. Every app has the file
-service and the one for copies, so `Grants.files` and `Grants.clipboard` have no callback, and
-the seal expects none.
+service, the one for copies and the one that opens things in other apps, so `Grants.files`, `Grants.clipboard`,
+`Grants.open_urls` and `Grants.open_files` have no callback, and the seal expects none.
 
 Boot declarations are per mount. The optional empty declaration section
 15 reports a nonempty worker catalogue, so the host can require
@@ -505,6 +505,28 @@ Quitting:: A quit waits for these requests for two seconds in all, counted from 
 Every request but the dialog is in `InFlight` until the page has had its turn for the
 answer. In that turn it can ask for the next one, so a quit right after a change still
 sees all steps through.
+
+[#workspace-service]
+== Links and files for other apps
+
+`WorkspaceService` (`host/effects/Workspace.swift`) serves `Workspace` of the platform.
+
+What opens it:: `Opener` is the edge. An app that a person uses has `SystemOpener`, which calls `NSWorkspace`. A
+spec and the host tests have `RecordedOpener`, which keeps the names for `(expect-opened …)` and
+opens nothing. `Settings` chooses, as it does for the clipboard, and the service can't tell.
+Threads:: Finding a file's path needs the disk, and `NSWorkspace` can wait for another process. AppKit
+allows both of its calls on any thread. So a job does all of this off the main thread, apart from the
+reads of files, and the main thread only gives the answer.
+Order:: One job runs at a time, so macOS hears of the requests in the order of the clicks. A job that hangs gives its
+place away, as all `FileJobs` do.
+Which file:: `FileEntry.presentPath` asks the open descriptor for its path first, which finds a file that was renamed. When nothing is
+there, it looks where the file was opened. Many Mac apps save by swapping a new file in, and
+the descriptor then names a temporary folder that has gone. A changed file will do, because the person
+wants the document as it is now. The clipboard asks `currentPath` instead, which takes no other version.
+Until when:: The job holds the file until macOS has answered, because the file can carry the app's access to its path.
+`InFlight` has the request until then too, so a quit waits for it. After `activateFileViewerSelecting` there is no answer to wait for.
+Which URL:: The platform refuses characters that a URL must encode. The host then compares the grant with the scheme
+of the `URL` that it gives to macOS, and not with the text.
 
 [#clipboard-service]
 == Clipboard

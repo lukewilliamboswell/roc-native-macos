@@ -105,6 +105,8 @@ package struct Settings: Sendable {
     package let alerts: Bool
     package let clipboard: Clipboard
     package let notifications: Notifications
+    /// Whether a link or a file that the app opens reaches another app of the Mac.
+    package let opensOtherApps: Bool
     package let scale: Scale
     package let pointer: Pointer
     package let frames: Frames
@@ -147,6 +149,7 @@ package struct Settings: Sendable {
         alerts = attended && !spec
         clipboard = attended && !spec ? .general : .own
         notifications = attended && !spec ? .system : .own
+        opensOtherApps = attended && !spec
         scale = spec ? .fixed(2) : .window
         pointer = spec ? .scripted : .live
         frames = spec ? .manual : .display

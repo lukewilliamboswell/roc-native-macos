@@ -211,6 +211,11 @@ and [PNG](https://developer.apple.com/documentation/appkit/nspasteboard/pasteboa
 The catalog lists these under AppKit, which documents them. On the linked host test runner,
 `nm -um` reports AppKit as their provider.
 
+The host opens links and files in other apps with an
+[NSWorkspace.OpenConfiguration](https://developer.apple.com/documentation/appkit/nsworkspace/openconfiguration).
+The catalog lists its class under AppKit, which documents it. The compiled host refers to it as
+`_OBJC_CLASS_$_NSWorkspaceOpenConfiguration`.
+
 ## What is never read
 
 The producer reads no Apple SDK headers, `.tbd` files, framework binaries,

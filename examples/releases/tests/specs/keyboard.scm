@@ -49,6 +49,8 @@
                                 (static-text :value "Stable")
                                 (static-text :value "Undated")
                                 (static-text :value "v1")
+                                (static-text :value "")
+                                (button "View on GitHub" :enabled #f)
                                 (static-text :value "Release notes")
                                 (static-text :value "Original notes.")
                                 (static-text :value "Files (0)")

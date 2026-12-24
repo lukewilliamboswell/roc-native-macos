@@ -192,17 +192,17 @@ enum ServiceTableTests {
         Case("ServiceTableTests.builtInKindsAndHolds") {
             let host = makeHost()
             defer { host.retire() }
-            let kinds: [UInt16] = [1, 2, 3, 4, 8, 13, 14, 16, 17, 19, 22, 59, 61, 62, 63, 64, 65, 102, 103, 104, 105, 184, 185, 224, 231, 232, 233, 261, 340, 341, 342, 343]
-            try check(host.serviceTable.handlers.count == 10, "Expected all core and granted service handlers.")
+            let kinds: [UInt16] = [1, 2, 3, 4, 8, 13, 14, 16, 17, 19, 22, 59, 61, 62, 63, 64, 65, 102, 103, 104, 105, 184, 185, 224, 228, 229, 230, 231, 232, 233, 261, 340, 341, 342, 343]
+            try check(host.serviceTable.handlers.count == 11, "Expected all core and granted service handlers.")
             try check(host.serviceTable.handlers.flatMap { $0.kinds.map(\.number) }.sorted() == kinds, "Each kind should have exactly one handler.")
             try check(host.serviceTable.personKinds == [59, 65], "Only the file panels wait for a person here.")
             try check(host.serviceTable.keys.sorted() == kinds, "The dispatch table must contain every kind.")
             let held = kinds.filter { host.serviceTable[$0]?.holds($0) == true }
             try check(held == [1, 3, 4], "Only HTTP, timers and intervals should be held.")
             let serviceKinds = host.serviceTable.handlers.map { $0.kinds[0].number }
-            try check(serviceKinds == [3, 13, 19, 2, 16, 231, 224, 8, 340, 1], "The services were not registered in dispatch order.")
+            try check(serviceKinds == [3, 13, 19, 228, 2, 16, 231, 224, 8, 340, 1], "The services were not registered in dispatch order.")
             let teardownKinds = host.serviceTable.teardownHandlers.map { $0.kinds[0].number }
-            try check(teardownKinds == [3, 1, 13, 8, 340, 19, 2, 16, 231, 224], "The services were not arranged in teardown order.")
+            try check(teardownKinds == [3, 1, 13, 8, 340, 19, 228, 2, 16, 231, 224], "The services were not arranged in teardown order.")
             try check(SurfaceSources.shared.source("audio.waveform") != nil, "Audio did not register its sources.")
             host.retire()
             try check(SurfaceSources.shared.source("audio.waveform") == nil, "Audio sources outlived teardown.")

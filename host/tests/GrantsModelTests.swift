@@ -102,7 +102,7 @@ enum GrantsModelTests {
             let free: Set<UInt16> = [2, 3, 4, 13, 14, 16, 17, 22, 61, 62, 63, 102, 103, 104, 105, 224, 231, 232, 233]
             let audio: Set<UInt16> = [340, 341, 342, 343]
             let workers: Set<UInt16> = [8, 184, 185]
-            try check(Set(ServicePolicy.authorities.keys) == free.union(audio).union(workers).union([1, 19, 59, 64, 65, 208, 209, 210, 211, 261]), "The service authority table disagrees with the manual.")
+            try check(Set(ServicePolicy.authorities.keys) == free.union(audio).union(workers).union([1, 19, 59, 64, 65, 208, 209, 210, 211, 228, 229, 230, 261]), "The service authority table disagrees with the manual.")
             for kind in free {
                 try check(ServicePolicy.authorities[kind] == .free, "Free kind \(kind) unexpectedly needs authority.")
             }
@@ -113,7 +113,7 @@ enum GrantsModelTests {
                 try check(ServicePolicy.authorities[kind] == .grant(.audio, denied: .stop), "Audio kind \(kind) has the wrong authority.")
                 try check(ServicePolicy.check(kind: kind, grants: .empty) == .stop, "Ungranted audio kind \(kind) did not stop.")
             }
-            for kind: UInt16 in [59, 65] {
+            for kind: UInt16 in [59, 65, 230] {
                 try check(ServicePolicy.authorities[kind] == .grant(.files, denied: .answer([253])), "File kind \(kind) has the wrong authority.")
             }
             for kind: UInt16 in [19, 64, 261] {
@@ -122,6 +122,8 @@ enum GrantsModelTests {
             for kind: UInt16 in 208...211 {
                 try check(ServicePolicy.authorities[kind] == .grant(.notifications, denied: .answer([253])), "Notification kind \(kind) has the wrong authority.")
             }
+            try check(ServicePolicy.authorities[228] == .grant(.openURLs, denied: .answer([253])), "Opening a URL has the wrong authority.")
+            try check(ServicePolicy.authorities[229] == .grant(.openFiles, denied: .answer([253])), "Opening a file has the wrong authority.")
             guard case .grant(.http, denied: .answer) = ServicePolicy.authorities[1] else {
                 return try check(false, "HTTP has the wrong authority.")
             }

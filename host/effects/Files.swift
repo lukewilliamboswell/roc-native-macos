@@ -63,6 +63,8 @@ package final class FileEntry: HostResource, Sendable {
     /// The temporary file behind an entry a job built. It is removed with
     /// the entry.
     private let backing: TempFile?
+    /// Where the file was when it was opened, without links.
+    private let place: String
     /// How the app may use the file's path, when a person gave it.
     private let given: GivenFile?
     /// It is in the app's store, under a name that means nothing to a person.
@@ -152,14 +154,15 @@ package final class FileEntry: HostResource, Sendable {
             Darwin.close(descriptor)
             return .notAFile
         }
-        return .opened(FileEntry(descriptor, info, name: name, mime: mime, backing: backing, given: given, isStored: isStored, read: read))
+        return .opened(FileEntry(descriptor, info, place: path, name: name, mime: mime, backing: backing, given: given, isStored: isStored, read: read))
     }
 
-    init(_ descriptor: Int32, _ info: stat, name: String, mime: String, backing: TempFile?, given: GivenFile?, isStored: Bool, read: @escaping Read) {
+    init(_ descriptor: Int32, _ info: stat, place: String, name: String, mime: String, backing: TempFile?, given: GivenFile?, isStored: Bool, read: @escaping Read) {
         self.descriptor = descriptor
         readBytes = read
         stamp = Stamp(info)
         size = UInt64(info.st_size)
+        self.place = place
         self.name = name
         self.mime = mime
         self.backing = backing
@@ -247,6 +250,29 @@ package final class FileEntry: HostResource, Sendable {
             // The system can remember the path of a file that has gone.
             var info = stat()
             guard stat(path, &info) == 0, Stamp(info) == stamp else { return nil }
+            return String(cString: path)
+        }
+    }
+
+    /// Where the file is now, to open it in another app as Finder would. Unlike
+    /// `currentPath`, it may have changed, or be a new file in the place of this one.
+    /// Nil when there is none. Blocks, so it runs off the main thread.
+    ///
+    /// The descriptor knows a new name. After another app has saved by swapping in a new
+    /// file, it can name one that has gone, and the new one is at the old place.
+    func presentPath() -> String? {
+        var info = stat()
+        return namedPath() ?? (stat(place, &info) == 0 && Self.isRegular(info) ? place : nil)
+    }
+
+    /// The path of the file at the descriptor's own name, if one is there.
+    private func namedPath() -> String? {
+        withUnsafeTemporaryAllocation(byteCount: Int(MAXPATHLEN), alignment: 1) { buffer in
+            let path = buffer.baseAddress!.assumingMemoryBound(to: CChar.self)
+            guard roc_file_path(descriptor, path) == 0 else { return nil }
+            // The system can remember the path of a file that has gone.
+            var info = stat()
+            guard stat(path, &info) == 0, Self.isRegular(info) else { return nil }
             return String(cString: path)
         }
     }

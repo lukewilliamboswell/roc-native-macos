@@ -18,6 +18,7 @@ own folder on this Mac, including one that needed a token.
 
 The HTTP grant allows requests to `https://api.github.com` only.
 The worker grant lets the app decode a response off the main thread.
+[*View on GitHub*](https://lukewilliamboswell.github.io/roc-native-macos/desktop.html#open-a-link-or-a-file-in-another-app) can open only `https` pages.
 A packaged Releases runs in the App Sandbox, so macOS holds the whole process
 to network connections and its own folder. `sandbox` in `macos.json` asks for that.
 Tests use recorded data and make no network requests.

@@ -61,6 +61,7 @@ round_trip = Fuzz.target_with({
 				published_at: "2026-01-01",
 				status: if (i % 2 == 0) Stable else Prerelease,
 				body,
+				page: "https://example.com/${i.to_str()}",
 				assets: [{ name: "a-${body}", size_bytes: i, download_url: "https://example.com/bundle", content_type: "application/zip" }],
 			},
 		)

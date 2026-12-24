@@ -33,6 +33,8 @@ package final class InFlight: Sendable {
         /// Something that the app copies, until it is on the clipboard and the page
         /// has had its turn for the answer. With Cut, that turn takes the rows out.
         case copied
+        /// A link or a file that the app opens in another app, until macOS has answered.
+        case opening
         /// A call to the system that must not be cut off, such as one that
         /// starts or stops the audio output. Nothing is lost with it.
         case systemCall

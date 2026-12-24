@@ -5,7 +5,7 @@ import ServiceWire
 ## Private startup authority. The public module exposes the types without
 ## exposing their constructors, the canonical table or the hosted calls.
 GrantHost := [].{
-	Grant :: { data : [Http(List(Str)), Workers, Audio, Sqlite, Tcp(List(Endpoint)), Cmd(List(Str)), Files, Clipboard, Notifications], register! : () => {} }
+	Grant :: { data : [Http(List(Str)), Workers, Audio, Sqlite, Tcp(List(Endpoint)), Cmd(List(Str)), Files, Clipboard, Notifications, OpenUrls(List(Str)), OpenFiles], register! : () => {} }
 	Config :: { grants : List(Grant) }
 
 	Problem := [
@@ -19,6 +19,10 @@ GrantHost := [].{
 		TooManyPrograms({ entry : U64, count : U64 }),
 		NotAProgram({ entry : U64, path : Str }),
 		RepeatedProgram({ entry : U64, path : Str }),
+		TooManySchemes({ entry : U64, count : U64 }),
+		NotAScheme({ entry : U64, scheme : Str }),
+		FileScheme({ entry : U64, scheme : Str }),
+		RepeatedScheme({ entry : U64, scheme : Str }),
 	].{
 		is_eq : _
 	}
@@ -87,6 +91,19 @@ GrantHost := [].{
 		register!: || registered(Hosted.register_notifications!()),
 	}
 
+	## And the service that gives links and files to other apps.
+	open_urls : List(Str) -> Grant
+	open_urls = |schemes| {
+		data: OpenUrls(schemes),
+		register!: || {},
+	}
+
+	open_files : Grant
+	open_files = {
+		data: OpenFiles,
+		register!: || {},
+	}
+
 	## Called by the host after validating the table, once at startup.
 	register! : Config => {}
 	register! = |configured| {
@@ -113,6 +130,8 @@ GrantHost := [].{
 				Files => (7, "Grants.files")
 				Clipboard => (8, "Grants.clipboard")
 				Notifications => (9, "Grants.notifications")
+				OpenUrls(_) => (10, "Grants.open_urls")
+				OpenFiles => (11, "Grants.open_files")
 			}
 			if $sections.contains(feature) {
 				return Err(ListedTwice({ entry, grant: name }))
@@ -121,11 +140,12 @@ GrantHost := [].{
 				Http(origins) => seal_origins(entry, origins)?
 				Tcp(endpoints) => seal_endpoints(entry, endpoints)?
 				Cmd(programs) => seal_programs(entry, programs)?
+				OpenUrls(schemes) => seal_schemes(entry, schemes)?
 				_ => []
 			}
 			$sections = $sections.insert(feature, body)
 		}
-		bytes = [1.U8, 2, 3, 4, 5, 6, 7, 8, 9].fold(
+		bytes = [1.U8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].fold(
 			ServiceWire.put_u32([], $sections.len().to_u32_wrap()),
 			|out, feature| match $sections.get(feature) {
 				Ok(body) => ServiceWire.put_u32(out.append(feature), body.len().to_u32_wrap()).concat(body)
@@ -133,6 +153,13 @@ GrantHost := [].{
 			},
 		)
 		Ok(bytes)
+	}
+
+	## Whether this is the name of a URL's scheme (RFC 3986, section 3.1).
+	is_scheme : Str -> Bool
+	is_scheme = |text| match HostName.ascii_lower(text).to_utf8() {
+		[first, .. as rest] => is_letter(first) and rest.all(|byte| is_letter(byte) or (byte >= '0' and byte <= '9') or ['+', '-', '.'].contains(byte))
+		[] => Bool.False
 	}
 
 	## Parse precisely one origin, dropping ASCII case and an optional DNS dot.
@@ -174,6 +201,10 @@ GrantHost := [].{
 		TooManyPrograms({ entry, count }) => "grants entry ${entry.to_str()}, Grants.cmd, cannot be sealed: it lists ${count.to_str()} programs and the limit is 64"
 		NotAProgram({ entry, path }) => "grants entry ${entry.to_str()}, Grants.cmd, cannot be sealed: ${quote_origin(path)} is not the path of a program; write all of it from the first slash, such as \"/usr/bin/codesign\""
 		RepeatedProgram({ entry, path }) => "grants entry ${entry.to_str()}, Grants.cmd, cannot be sealed: ${quote_origin(path)} is listed twice"
+		TooManySchemes({ entry, count }) => "grants entry ${entry.to_str()}, Grants.open_urls, cannot be sealed: it lists ${count.to_str()} schemes and the limit is 64"
+		NotAScheme({ entry, scheme }) => "grants entry ${entry.to_str()}, Grants.open_urls, cannot be sealed: ${quote_origin(scheme)} is not a scheme; write what comes before the colon of a URL, such as \"https\""
+		FileScheme({ entry, .. }) => "grants entry ${entry.to_str()}, Grants.open_urls, cannot be sealed: \"file\" would open any path; add Grants.open_files and open a file that the app holds with Workspace.open_file"
+		RepeatedScheme({ entry, scheme }) => "grants entry ${entry.to_str()}, Grants.open_urls, cannot be sealed: ${quote_origin(scheme)} is listed twice"
 	}
 }
 
@@ -269,6 +300,36 @@ seal_programs = |entry, programs| {
 	}
 	Ok(programs.fold(ServiceWire.put_u32([], programs.len().to_u32_wrap()), ServiceWire.put_str))
 }
+
+## Schemes are lowercase, each a length and its bytes.
+seal_schemes : U64, List(Str) -> Try(List(U8), GrantHost.Problem)
+seal_schemes = |entry, schemes| {
+	if schemes.len() > 64 {
+		return Err(TooManySchemes({ entry, count: schemes.len() }))
+	}
+	var $seen = Set.empty()
+	var $lower = []
+	for written in schemes {
+		scheme = HostName.ascii_lower(written)
+		if !GrantHost.is_scheme(scheme) {
+			return Err(NotAScheme({ entry, scheme: written }))
+		}
+		if scheme == "file" {
+			return Err(
+				FileScheme({ entry, scheme: written }),
+			)
+		}
+		if $seen.contains(scheme) {
+			return Err(RepeatedScheme({ entry, scheme: written }))
+		}
+		$seen = $seen.insert(scheme)
+		$lower = $lower.append(scheme)
+	}
+	Ok($lower.fold(ServiceWire.put_u32([], schemes.len().to_u32_wrap()), ServiceWire.put_str))
+}
+
+is_letter : U8 -> Bool
+is_letter = |byte| byte >= 'a' and byte <= 'z'
 
 write_origin : List(U8), GrantHost.Origin -> List(U8)
 write_origin = |out, { secure, host, port }|
@@ -397,6 +458,12 @@ expect GrantHost.seal(GrantHost.config([GrantHost.tcp(List.repeat(AnyEndpoint, 6
 expect GrantHost.explain(NotAnEndpoint({ entry: 1, host: "a b", port: 25 })) == "grants entry 1, Grants.tcp, cannot be sealed: \"a b\" on port 25 is not an endpoint; write a host without a scheme or a wildcard and a port above 0, such as Exact(\"imap.example.com\", 993)"
 
 expect GrantHost.seal(GrantHost.config([GrantHost.cmd(["/b", "/a"])])) == Ok([1, 0, 0, 0, 6, 16, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, '/', 'b', 2, 0, 0, 0, '/', 'a'])
+expect GrantHost.seal(GrantHost.config([GrantHost.open_files, GrantHost.open_urls(["HTTPS", "x-a.b+1"])])) == Ok([2, 0, 0, 0, 10, 24, 0, 0, 0, 2, 0, 0, 0, 5, 0, 0, 0, 'h', 't', 't', 'p', 's', 7, 0, 0, 0, 'x', '-', 'a', '.', 'b', '+', '1', 11, 0, 0, 0, 0])
+expect ["", "https:", "https://", "1a", "a b", "é"].all(|scheme| GrantHost.seal(GrantHost.config([GrantHost.open_urls([scheme])])) == Err(NotAScheme({ entry: 1, scheme })))
+expect GrantHost.seal(GrantHost.config([GrantHost.open_urls(["https", "File"])])) == Err(FileScheme({ entry: 1, scheme: "File" }))
+expect GrantHost.seal(GrantHost.config([GrantHost.open_urls(["https", "HTTPS"])])) == Err(RepeatedScheme({ entry: 1, scheme: "HTTPS" }))
+expect GrantHost.seal(GrantHost.config([GrantHost.open_urls(List.repeat("a", 65))])) == Err(TooManySchemes({ entry: 1, count: 65 }))
+expect GrantHost.explain(NotAScheme({ entry: 1, scheme: "https://" })) == "grants entry 1, Grants.open_urls, cannot be sealed: \"https://\" is not a scheme; write what comes before the colon of a URL, such as \"https\""
 expect GrantHost.seal(GrantHost.config([GrantHost.cmd(["codesign"])])) == Err(NotAProgram({ entry: 1, path: "codesign" }))
 expect GrantHost.seal(GrantHost.config([GrantHost.cmd(["/a", "/a"])])) == Err(RepeatedProgram({ entry: 1, path: "/a" }))
 expect GrantHost.seal(GrantHost.config([GrantHost.cmd(List.repeat("/a", 65))])) == Err(TooManyPrograms({ entry: 1, count: 65 }))

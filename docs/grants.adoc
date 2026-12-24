@@ -52,6 +52,10 @@ include::../examples/checksum/src/main.roc[tag=signature-grant]
   need no grant for Cut, Copy and Paste.
 . If your app posts notifications, add `Grants.notifications`. The person still decides in the dialog
   of macOS. See xref:desktop.adoc#remind-the-person[Remind the person of something].
+. If your app opens links in other apps, add `Grants.open_urls` with their schemes, such as
+  `Grants.open_urls({ schemes: ["https"] })`. Add `Grants.open_files` only if it opens files in
+  other apps, because
+  xref:security.adoc#what-opening-a-file-can-do[opening a file can run it].
 . Restart the app after changing the list.
 
 See xref:services.adoc#grants[Grants] for the rules and

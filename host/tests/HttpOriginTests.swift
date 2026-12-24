@@ -7,7 +7,7 @@ enum HttpOriginTests {
     typealias Origin = (secure: Bool, host: String, port: UInt16)
 
     /// Construct an ABI response independently of the host decoder.
-    nonisolated static func response(_ features: Set<Feature>, origins: [Origin] = [], endpoints: [(UInt8, String, UInt16)] = [], programs: [String] = []) -> [UInt8] {
+    nonisolated static func response(_ features: Set<Feature>, origins: [Origin] = [], endpoints: [(UInt8, String, UInt16)] = [], programs: [String] = [], schemes: [String] = []) -> [UInt8] {
         var bytes: [UInt8] = [0]
         Wire.putU32(&bytes, UInt32(features.count))
         for (index, feature) in Feature.allCases.enumerated() where features.contains(feature) {
@@ -32,6 +32,10 @@ enum HttpOriginTests {
                 Wire.putU32(&body, UInt32(programs.count))
                 for path in programs { Wire.putStr(&body, path) }
             }
+            if feature == .openURLs {
+                Wire.putU32(&body, UInt32(schemes.count))
+                for scheme in schemes { Wire.putStr(&body, scheme) }
+            }
             bytes.append(UInt8(index + 1))
             Wire.putU32(&bytes, UInt32(body.count))
             bytes.append(contentsOf: body)
@@ -55,7 +59,7 @@ enum HttpOriginTests {
     static let cases: [Case] = [
         Case("HttpOriginTests.canonicalWireTable") {
             let bytes: [UInt8] = [
-                0, 9, 0, 0, 0,
+                0, 11, 0, 0, 0,
                 1, 38, 0, 0, 0, 2, 0, 0, 0,
                 0, 9, 0, 0, 0, 49, 50, 55, 46, 48, 46, 48, 46, 49, 9, 0,
                 1, 11, 0, 0, 0, 101, 120, 97, 109, 112, 108, 101, 46, 99, 111, 109, 187, 1,
@@ -71,6 +75,9 @@ enum HttpOriginTests {
                 7, 0, 0, 0, 0,
                 8, 0, 0, 0, 0,
                 9, 0, 0, 0, 0,
+                10, 13, 0, 0, 0, 1, 0, 0, 0,
+                5, 0, 0, 0, 104, 116, 116, 112, 115,
+                11, 0, 0, 0, 0,
             ]
             let table = try GrantTable.decode(bytes)
             try check(Feature.allCases.allSatisfy(table.contains), "Lost a feature while decoding.")
@@ -78,6 +85,8 @@ enum HttpOriginTests {
             try check(try table.admits(url: url("HTTPS://EXAMPLE.com.:443/a?b#c")), "Lost the HTTPS origin.")
             try check(table.admits(program: "/bin/echo") && !table.admits(program: "/bin/ls"), "Lost the program, or let another one in.")
             try rejects(response([.cmd], programs: ["bin/echo"]))
+            try check(table.admits(scheme: "https") && table.admits(scheme: "HTTPS") && !table.admits(scheme: "http"), "Lost the scheme, or let another one in.")
+            for scheme in ["file", "HTTPS", ""] { try rejects(response([.openURLs], schemes: [scheme])) }
             let workers = try GrantTable.decode([0, 1, 0, 0, 0, 2, 0, 0, 0, 0])
             let audio = try GrantTable.decode([0, 1, 0, 0, 0, 3, 0, 0, 0, 0])
             try check(workers.contains(.workers) && !workers.contains(.audio), "Wire ID 2 did not grant only workers.")

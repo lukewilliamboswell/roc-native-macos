@@ -15,6 +15,7 @@ import pf.Files
 import pf.Grants
 import pf.Ui
 import pf.Worker
+import pf.Workspace
 import "../config/selected/api-origin.txt" as origin : Str
 
 ## Select the API before compiling. Demo recordings use a loopback-only build.
@@ -25,8 +26,12 @@ github = "https://api.github.com"
 uses_github : Str -> Bool
 uses_github = |base| base == github
 
+# tag::release-grants[]
+## The address of a release comes from the server, so the browser gets only `https`.
 ## `sandbox` in `macos.json` lists `http` too, and `roc run macos test` compares the two.
-grants = Grants.use([Grants.http({ origins: [api_origin] }), Grants.workers])
+grants = Grants.use([Grants.http({ origins: [api_origin] }), Grants.workers, Grants.open_urls({ schemes: ["https"] })])
+
+# end::release-grants[]
 
 ## The app needs only the configured API origin and a decoder worker.
 expect Grants.check(grants) == Ok({}) and (uses_github(api_origin) or api_origin == "http://127.0.0.1:8737")
@@ -45,7 +50,7 @@ main = browser(api_origin)
 browser : Str -> Engine.Program(_)
 browser = |base| Engine.program_store(
 	{ storage_keys: ["recent"], env_vars: if (base == github) ["RELEASES_GITHUB_TOKEN"] else [] },
-	start,
+	|boot| start(boot).sending([browsing]),
 	|boot| view(base, Engine.boot_storage(boot, "recent").is_ok()),
 ).with_workers([decoder.registration(), opener.registration()])
 
@@ -64,6 +69,8 @@ store = Engine.store(
 		retry: Engine.cell(Bool.False),
 		latest: Engine.cell(NoPage),
 		untouched: Engine.cell(Bool.True),
+		pages: Engine.outbox_cell({}),
+		unopened: Engine.cell(""),
 	}.Engine.Cells,
 )
 
@@ -85,8 +92,39 @@ cells : {
 	retry : Engine.Cell(_, Bool),
 	latest : Engine.Cell(_, [NoPage, Page(File)]),
 	untouched : Engine.Cell(_, Bool),
+	pages : Engine.OutboxCell(_, Str),
+	unopened : Engine.Cell(_, Str),
 }
 cells = store.cells()
+
+# tag::view-on-github[]
+## Open the page of a release in the person's browser. The browser comes forward, so
+## only a failure needs a message.
+browsing : Engine.StoreSender(_)
+browsing = cells.pages.sent_by(
+	Engine.on_post(
+		|page| [Workspace.open_url(page)],
+		Engine.react(
+			|_, answer| match answer {
+				Ok({}) => []
+				Err(_) => [cells.unopened.set("Not opened. Look for it on github.com.")]
+			},
+		),
+	),
+)
+
+view_on_github : Signal(Engine.StoreRoot(_), Release) -> Elem(Engine.StoreRoot(_))
+view_on_github = |release| Ui.button(
+	"View on GitHub",
+	{
+		on_press: Engine.handle_by(release, |r, _| [cells.unopened.set(""), cells.pages.post(r.page)]),
+		enabled: release.map(|r| !r.page.is_empty()),
+		size: Small,
+		icon: Symbol("arrow.up.right.square"),
+	},
+)
+
+# end::view-on-github[]
 
 ## Only validated repository names go into storage. A token stays in
 ## memory for this run and is sent only to the GitHub API.
@@ -101,7 +139,7 @@ start = |boot| {
 ## cancels the job so an old response cannot cover the explanation.
 load : Entry -> List(Engine.Write(_))
 load = |entry| {
-	clear = [cells.untouched.set(Bool.False), cells.items.set([]), cells.retry.set(Bool.False), cells.progress.set(Indeterminate)]
+	clear = [cells.untouched.set(Bool.False), cells.items.set([]), cells.unopened.set(""), cells.retry.set(Bool.False), cells.progress.set(Indeterminate)]
 	match Repo.parse(entry.name) {
 		Err(_) => clear.concat([cells.job.set(Idle), cells.message.set("Enter a repository as owner/name, for example roc-lang/roc.")])
 		Ok(project) => {
@@ -354,7 +392,7 @@ view = |base, loaded_before| {
 												Ui.button(
 													item.map(|r| r.name),
 													{
-														on_press: Engine.handle_by(item, |r, _| [cells.selected.set(r.id)]),
+														on_press: Engine.handle_by(item, |r, _| [cells.selected.set(r.id), cells.unopened.set("")]),
 														width: Fill,
 													},
 												),
@@ -439,7 +477,7 @@ downloads = |release| {
 	Engine.Rows.from_list(rows, |item| "${item.index.to_str()}/${item.file.name}") ?? crash "Asset positions must be unique."
 }
 
-details : Signal(ctx, Release) -> Elem(ctx)
+details : Signal(Engine.StoreRoot(_), Release) -> Elem(Engine.StoreRoot(_))
 details = |item| {
 	kind = item.map(|r| r.status)
 	Ui.vstack(
@@ -452,6 +490,9 @@ details = |item| {
 					Ui.box_s(kind.map(badge), Ui.text(kind.map(|s| if (s == Prerelease) "Prerelease" else "Stable"), { style: Caption1, weight: Bold })),
 					Ui.text(item.map(|r| date(r.published_at)), { color: SecondaryLabel }),
 					Ui.text(item.map(|r| r.tag_name), { design: Monospaced, style: Caption1, overflow: TruncateMiddle, squeeze: Yield }),
+					Ui.spacer(),
+					Ui.status_text(cells.unopened.signal(), { text: { style: Caption1, color: SecondaryLabel } }),
+					view_on_github(item),
 				],
 			),
 			Ui.text("Release notes", { style: Headline }),

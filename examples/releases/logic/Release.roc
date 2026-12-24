@@ -4,7 +4,7 @@ import JsonValue
 
 ## The list uses the numeric release ID as its key. A missing title falls
 ## back to the tag, and a release without notes still has a detail pane.
-Release := { id : U64, tag_name : Str, name : Str, published_at : Str, status : ReleaseStatus, body : Str, assets : List(Asset) }.{
+Release := { id : U64, tag_name : Str, name : Str, published_at : Str, status : ReleaseStatus, body : Str, page : Str, assets : List(Asset) }.{
 
 	## Derive the worker wire codec from these fields.
 	encoder_for : _
@@ -15,7 +15,7 @@ Release := { id : U64, tag_name : Str, name : Str, published_at : Str, status : 
 	DecodeError : [NotJson, NotReleases]
 
 	is_eq : Release, Release -> Bool
-	is_eq = |a, b| a.id == b.id and a.tag_name == b.tag_name and a.name == b.name and a.published_at == b.published_at and a.status == b.status and a.body == b.body and a.assets == b.assets
+	is_eq = |a, b| a.id == b.id and a.tag_name == b.tag_name and a.name == b.name and a.published_at == b.published_at and a.status == b.status and a.body == b.body and a.page == b.page and a.assets == b.assets
 
 	## Distinguish bad syntax from an unexpected document. Never return
 	## two items with the same key to the native release list.
@@ -52,6 +52,7 @@ Release := { id : U64, tag_name : Str, name : Str, published_at : Str, status : 
 					("published_at", JsonValue.Text(release.published_at)),
 					("prerelease", JsonValue.Bool(release.status == Prerelease)),
 					("body", JsonValue.Text(release.body)),
+					("html_url", JsonValue.Text(release.page)),
 					(
 						"assets",
 						JsonValue.Array(
@@ -79,6 +80,7 @@ read_release = |item| {
 	name = if (title.trim().is_empty()) tag_name else title
 	published_at = optional(item, "published_at")?
 	body = optional(item, "body")?
+	page = optional(item, "html_url")?
 	status = match JsonValue.field(item, "prerelease") {
 		Ok(Bool(Bool.True)) => Prerelease
 		Ok(Bool(Bool.False)) | Err(Missing) => Stable
@@ -96,7 +98,7 @@ read_release = |item| {
 		Err(Missing) => []
 		_ => return Err(NotReleases)
 	}
-	Ok(Release.{ id, tag_name, name, published_at, status, body, assets })
+	Ok(Release.{ id, tag_name, name, published_at, status, body, page, assets })
 }
 
 read_asset : JsonValue -> Try(Release.Asset, [NotReleases])
@@ -132,15 +134,15 @@ expect Release.decode("[{") == Err(NotJson) and Release.decode("{}") == Err(NotR
 
 ## Full-width unsigned IDs, null fields and a Unicode note survive a round trip.
 expect {
-	list = Release.decode("[{\"id\":18446744073709551615,\"tag_name\":\"beta\",\"name\":null,\"published_at\":null,\"prerelease\":true,\"body\":\"Notes\\n\\ud83c\\udfb5\",\"assets\":[{\"name\":\"x.zip\",\"size\":4,\"browser_download_url\":\"https://example.org/x.zip\",\"content_type\":\"application/zip\"}],\"extra\":-3.5e2}]")?
+	list = Release.decode("[{\"id\":18446744073709551615,\"tag_name\":\"beta\",\"name\":null,\"published_at\":null,\"prerelease\":true,\"body\":\"Notes\\n\\ud83c\\udfb5\",\"assets\":[{\"name\":\"x.zip\",\"size\":4,\"browser_download_url\":\"https://example.org/x.zip\",\"content_type\":\"application/zip\"}],\"html_url\":\"https://example.org/beta\",\"extra\":-3.5e2}]")?
 	one = list.first()?
-	one.name == "beta" and one.status == Prerelease and one.body == "Notes\n🎵" and one.published_at.is_empty() and one.assets.first()?.size_bytes == 4 and Release.decode(Release.encode(list)) == Ok(list)
+	one.name == "beta" and one.status == Prerelease and one.body == "Notes\n🎵" and one.published_at.is_empty() and one.page == "https://example.org/beta" and one.assets.first()?.size_bytes == 4 and Release.decode(Release.encode(list)) == Ok(list)
 }
 
 ## Empty titles use their tags, and omitted notes are fine.
 expect {
 	item = Release.decode("[{\"id\":0,\"name\":\"\",\"tag_name\":\"v1\"}]")?.first()?
-	item.name == "v1" and item.status == Stable and item.body == "" and item.assets == []
+	item.name == "v1" and item.status == Stable and item.body == "" and item.page == "" and item.assets == []
 }
 
 ## Reject duplicate row identities, missing tags and incorrectly typed fields.

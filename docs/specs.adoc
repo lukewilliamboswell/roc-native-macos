@@ -520,6 +520,7 @@ Check the question with the alert locator and each answer by its title.
 | `(notifications allowed)` | the person leaves the app and changes the permission in System Settings. Use `denied` for turning it off. Coming back to the app is `(activate-window LOC)`
 | `(click-notification "tag")` | clicks a notification that is shown, which takes it away. The step fails when none with this tag is
 | `(clipboard-busy)` | makes the clipboard refuse the next copy, which answers `Unavailable`. The clipboard of a spec is its own, starts empty and never touches the person's
+| `(fail-open)` | makes the next `Workspace.open_url` or `Workspace.open_file` answer `NotOpened`. No spec ever opens another app, a browser or Finder
 | `(hover LOC)` | moves the pointer to the middle of the nearest `Ui.hover` at or around what LOC finds
 | `(move X Y)` | moves the pointer to that point of the active window's content, in points from its top-left corner
 | `(leave)` | moves the pointer out of whichever window or sheet it last entered
@@ -586,6 +587,8 @@ run. A spec ends after its last step, through the same teardown as quitting.
 | `(expect-no-notification "tag")` | none with this tag is shown or waits
 | `(expect-clipboard "text")` | the clipboard holds this plain text
 | `(expect-clipboard-types text html)` | the clipboard has just these forms of `text`, `html`, `png` and `files`. Without a form, it has none of them. A TIFF that macOS adds to a PNG doesn't count
+| `(expect-opened "https://…" "a.txt" …)` | the app opened just these URLs and files in other apps since the last `expect-opened`, in any order. Each counts as often as it was opened. A file is written as its name. Without a string, the app opened nothing
+| `(expect-shown-in-finder "a.txt" …)` | the app showed just the files with these names in Finder since the last `expect-shown-in-finder`, in any order. Without a string, it showed none
 | `(expect-dump (window …))` | exactly one document window is open and it matches this tree (xref:specs.adoc#dumps[Dumps])
 | `(expect-menu-bar (menu-bar …))` | the bar has these menus, items and shortcuts in order (xref:specs.adoc#menu-bar-dumps[Menu bars])
 | `(expect-tree LOC (kind …))` | the one node LOC finds is this tree, or the complete window dump when LOC names a window

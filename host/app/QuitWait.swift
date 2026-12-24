@@ -14,7 +14,7 @@ struct QuitNotice: Equatable {
     /// What to say while `items` are on their way, or nil when the panel on
     /// screen says it.
     static func waiting(for items: [InFlight.Item], responding: Bool, canStay: Bool) -> QuitNotice? {
-        var given = 0, saves = false, waits = false, copies = false
+        var given = 0, saves = false, waits = false, copies = false, opens = false
         var written: [String?] = []
         for item in items {
             switch item {
@@ -27,13 +27,16 @@ struct QuitNotice: Equatable {
             case .stored, .storedByJob: written.append(nil)
             case .saving: saves = true
             case .copied: copies = true
+            case .opening: opens = true
             }
         }
-        guard given > 0 || saves || copies || !written.isEmpty else { return nil }
+        guard given > 0 || saves || copies || opens || !written.isEmpty else { return nil }
         let title: String, done: String, lost: String
         if saves {
             let what = written.isEmpty ? "Your changes" : "\(files(written)) and other changes"
             (title, done, lost) = ("\(what) are still being saved.", "they are saved", "they are not saved")
+        } else if written.isEmpty, given == 0, !copies {
+            (title, done, lost) = ("The app is still opening something in another app.", "it is open", "it may not open")
         } else if written.isEmpty, given == 0 {
             (title, done, lost) = ("The app is still copying.", "it is on the clipboard", "it is not copied")
         } else if written.isEmpty {
@@ -43,7 +46,7 @@ struct QuitNotice: Equatable {
         } else {
             (title, done, lost) = ("\(files(written)) are still being saved.", "they are saved", "the files are not saved")
         }
-        let late = waits || saves && written.isEmpty ? "This has taken more than half a minute." : "The disk has not responded for half a minute."
+        let late = waits || (saves || opens) && written.isEmpty ? "This has taken more than half a minute." : "The disk has not responded for half a minute."
         let state = responding ? "\(app) quits when \(done)." : late
         return .init(title: title, detail: "\(state) If you quit now, \(lost).", buttons: canStay ? [.quitAnyway, .cancel] : [.quitAnyway])
     }
@@ -268,7 +271,7 @@ final class QuitWait {
         let isAwaited = id < wait.items.upperBound
         if isAwaited { self.wait?.left -= 1 }
         switch (end, item) {
-        case (.done, _), (.failed, .given), (.failed, .systemCall), (.failed, .saving), (.failed, .waits), (.failed, .copied): break
+        case (.done, _), (.failed, .given), (.failed, .systemCall), (.failed, .saving), (.failed, .waits), (.failed, .copied), (.failed, .opening): break
         case (.cancelled, _): if wait.canStay, wait.phase == .waiting { return conclude(false) }
         // A job heard of it. The end waits for the last of its files.
         case (.failed, .storedByJob) where !isAwaited: break

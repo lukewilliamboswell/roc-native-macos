@@ -88,7 +88,7 @@ table_properties : TableCase -> Bool
 table_properties = |{ features, origins, mask }| {
 	raw = origins.map(|value| "https://node${value.to_str()}.example")
 	written = if (mask % 5 == 0) raw.append("https://example.com/") else raw
-	kinds = features.map(|value| (value % 9) + 1)
+	kinds = features.map(|value| (value % 11) + 1)
 	config = Grants.use(kinds.map(|feature| grant(feature, written)))
 	reordered = Grants.use(reversed(kinds).map(|feature| grant(feature, reversed(written))))
 	sealed = GrantHost.seal(config)
@@ -124,7 +124,9 @@ grant = |feature, origins| match feature {
 	6 => Grants.cmd({ programs: [] })
 	7 => Grants.files
 	8 => Grants.clipboard
-	_ => Grants.notifications
+	9 => Grants.notifications
+	10 => Grants.open_urls({ schemes: [] })
+	_ => Grants.open_files
 }
 
 reversed : List(a) -> List(a)

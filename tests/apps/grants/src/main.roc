@@ -6,8 +6,9 @@ import pf.Files
 import pf.Grants
 import pf.Ui
 import pf.Worker
+import pf.Workspace
 
-## A job builds a file here, but the app may not ask where to save it, or copy.
+## A job builds a file here, but the app may not ask where to save it, copy, or open anything.
 grants = Grants.use([Grants.workers])
 
 main : Engine.Program(_)
@@ -15,12 +16,13 @@ main = Engine.program_store({}, |_| store, |_| view()).with_workers([build.regis
 
 expect Grants.check(grants) == Ok({})
 
-store = Engine.store(Probe, { wanted: Engine.cell(0.U64), copying: Engine.cell(0.U64), answer: Engine.cell("Nothing asked"), built: Engine.cell(NoFile) }.Engine.Cells)
+store = Engine.store(Probe, { wanted: Engine.cell(0.U64), copying: Engine.cell(0.U64), opening: Engine.cell(0.U64), answer: Engine.cell("Nothing asked"), built: Engine.cell(NoFile) }.Engine.Cells)
 
 # TODO(open-top-level)
 cells : {
 	wanted : Engine.Cell(_, U64),
 	copying : Engine.Cell(_, U64),
+	opening : Engine.Cell(_, U64),
 	answer : Engine.Cell(_, Str),
 	built : Engine.Cell(_, [NoFile, Built(File)]),
 }
@@ -43,7 +45,13 @@ view = || Ui.vstack(
 		Ui.text("Grant probe", {}),
 		Ui.button("Save", { on_press: Engine.does([cells.wanted.set(1)]) }),
 		Ui.button("Copy", { on_press: Engine.does([cells.copying.set(1)]) }),
+		Ui.button("Open", { on_press: Engine.does([cells.opening.set(1)]) }),
 		Ui.text(cells.answer.signal(), {}),
+		Engine.watch_changes(
+			cells.opening.signal(),
+			|_| [Workspace.open_url("https://example.com/")],
+			Engine.react(|_, answer| [cells.answer.set("Open: ${Str.inspect(answer)}")]),
+		),
 		Engine.watch_changes(
 			cells.copying.signal(),
 			|n| [Clipboard.copy_text(n.to_str())],

@@ -4087,6 +4087,10 @@
           "evidence": "AppKit Objective-C class NSWorkspace, referenced by host/effects/Media.swift for the shared workspace and its accessibility settings (https://developer.apple.com/documentation/appkit/nsworkspace)"
         },
         {
+          "name": "_OBJC_CLASS_$_NSWorkspaceOpenConfiguration",
+          "evidence": "AppKit Objective-C class NSWorkspace.OpenConfiguration, which host/effects/Workspace.swift makes to open a link or a file in another app (https://developer.apple.com/documentation/appkit/nsworkspace/openconfiguration)"
+        },
+        {
           "name": "_OBJC_METACLASS_$_NSApplication",
           "evidence": "the metaclass of the Objective-C class NSApplication, referenced by the Swift CaptureApplication subclass that scopes the active AppKit input event (https://developer.apple.com/documentation/appkit/nsapplication)"
         },
