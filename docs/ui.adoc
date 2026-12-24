@@ -103,7 +103,7 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.search_field[`search_field`] | `Signal(ctx, Str), SearchFieldProps(ctx) -> Elem(ctx)` | `NSSearchField` with a search icon and a clear button
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.token_field[`token_field`] | `Signal(ctx, List(Str)), TokenFieldProps(ctx) -> Elem(ctx)` | `NSTokenField` for an ordered list of tags or names
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.combo_box[`combo_box`] | `Signal(ctx, Str), ComboBoxProps(ctx) -> Elem(ctx)` | `NSComboBox` that offers suggestions and accepts free text
-| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.text_area[`text_area`] | `Signal(ctx, Str), TextAreaProps(ctx) -> Elem(ctx)` | `NSTextView` in an `NSScrollView`
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.text_area[`text_area`] | `Signal(ctx, Str), TextAreaProps(ctx) -> Elem(ctx)` | `NSTextView` in an `NSScrollView`. Each edit hands the app the whole text
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.checkbox[`checkbox`] | `Signal(ctx, Str), CheckboxProps(ctx) -> Elem(ctx)` | checkbox `NSButton`, titled by the subject
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.toggle_switch[`toggle_switch`] | `Signal(ctx, Str), ToggleSwitchProps(ctx) -> Elem(ctx)` | native switch with an accessible name
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.aggregate_checkbox[`aggregate_checkbox`] | `Signal(ctx, Str), AggregateCheckboxProps(ctx) -> Elem(ctx)` | titled checkbox with a mixed state

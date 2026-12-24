@@ -4,16 +4,16 @@
   (setup
     (local-storage "bench-scenario" "text")
     (sizes "bench-size" 2000 16000 128000))
-  (limits
-    (growth 2 :payload-bytes 1.1 :allocated-bytes 1.1 :fix "plans/ui/text-edits.md"))
   (steps
     (expect-growth linear)
     (expect-work (text-layout = 0))
     (focus (text-area "Bench text"))
     (select-text (text-area "Bench text") 10 10)
     (expect-text-range (text-area "Bench text") 10 10)
+    ; The app gets the whole text, and nothing comes back.
     (type (text-area "Bench text") "x")
-    (expect-growth constant)
+    (expect-growth linear)
+    (expect-work (command-bytes = 0))
     (expect-text-range (text-area "Bench text") 11 11)
     (mark-metrics)
     (click (button "Change all"))

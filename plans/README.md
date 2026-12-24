@@ -20,7 +20,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-56 plans: 15 small, 22 medium, 19 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+55 plans: 15 small, 22 medium, 18 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
@@ -51,7 +51,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 3. The front of the lists | 0 | 0 | 0 | 0 |
 | 4. Apps and native UI | 1 | 0 | 1 | 0 |
 | 5. Files, desktop and security | 10 | 4 | 6 | 0 |
-| 6. Workers, network and media | 20 | 4 | 8 | 8 |
+| 6. Workers, network and media | 19 | 4 | 8 | 7 |
 | 7. Visualization and Harbourline | 7 | 4 | 1 | 2 |
 | 8. Before a release | 2 | 2 | 0 | 0 |
 | 9. Special charts, if the user wants them | 16 | 1 | 6 | 9 |
@@ -136,8 +136,7 @@ Last what only an app that edits documents needs. These wait for such an app:
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 240 | [Update a prepared state without preparing it again](workers/17-update-a-prepared-state.md) | workers | L | 1 |
-| 238 | [Send only what changed when a person types](ui/text-edits.md) | ui | L |  |
+| 240 | [Update a prepared state without preparing it again](workers/17-update-a-prepared-state.md) | workers | L |  |
 
 ### 7. Charts and forms
 

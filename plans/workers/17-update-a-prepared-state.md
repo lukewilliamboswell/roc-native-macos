@@ -51,7 +51,7 @@ that function is the only owner of the state when it writes.
 
 **The counts.** One edit after a first one, in a small program with Roc 0.1.0,
 `--opt=dev` and `--specialize=no`, as allocations / bytes. The list holds
-records, and the tree is the text of `ui/text-edits`:
+records, and the tree holds a text in leaves of about 1 KB:
 
 | What the box holds | List of 1,000 | List of 100,000 | Tree of 10 KB | Tree of 1 MB |
 |---|---|---|---|---|
@@ -75,8 +75,7 @@ figures as the table in every case.
 capture it with the scenario `edits` in `bench/app` at 1,000, 10,000 and
 100,000 items in `--opt=dev`. `alloc_calls` and `alloc_bytes` for one edit must
 be the same at all three, also when a question comes between two edits. If an
-edit grows, find the cause and fix it before anything is built on it. These
-counts are enough to start `ui/text-edits`, and its capture is taken with it.
+edit grows, find the cause and fix it before anything is built on it.
 
 ## Proposed API
 
