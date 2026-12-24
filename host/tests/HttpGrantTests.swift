@@ -54,7 +54,7 @@ enum HttpGrantTests {
         transport.configuration = SilentServer.configuration
         defer { transport.invalidate() }
         let task = try require(transport.start(id: 42, URLRequest(url: initial),
-                                               noStore: false, maxBytes: 1 << 20, progress: nil) as? URLSessionDataTask,
+                                               noStore: false, maxBytes: 1 << 20, bodyLength: 0, progress: nil) as? URLSessionDataTask,
                                "The HTTP transport did not create a data task.")
         let response = try require(
             HTTPURLResponse(url: initial, statusCode: 302, httpVersion: "HTTP/1.1",

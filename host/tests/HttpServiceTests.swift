@@ -340,6 +340,12 @@ enum HttpServiceTests {
                 try MainLoop.wait { sender.answers.last?.tag == 21 }
                 let whole = ProgressReport(.sending, done: 2 << 20, total: 2 << 20).body
                 try check(sender.answers.dropLast().allSatisfy { $0.tag == 26 } && sender.answers.contains { $0.body == whole }, "The page heard \(sender.answers).")
+                // With many at once URLSession ends some without a word of what it sent.
+                sender.answers = []
+                for id in 2...17 { try sender.send(entry, server.url, UInt64(id), progressMS: 16) }
+                try MainLoop.wait { sender.answers.count { $0.tag == 21 } == 16 }
+                let heard = sender.answers.count { $0.body == whole }
+                try check(heard == 16, "The page heard of \(heard) whole files.")
             }
         },
         Case("HttpServiceTests.aFileThatChanges", process: .own) {
@@ -435,9 +441,11 @@ enum HttpServiceTests {
                 defer { server.listener.close() }
                 let sender = try Sender(server)
                 defer { sender.end() }
-                try sender.send(entry, server.url)
-                try MainLoop.wait { sender.answers.count == 1 }
-                let answer = sender.answers[0]
+                try sender.send(entry, server.url, progressMS: 16)
+                try MainLoop.wait { sender.answers.last.map { $0.tag != 26 } == true }
+                let answer = sender.answers.removeLast()
+                let whole = ProgressReport(.sending, done: 32 << 20, total: 32 << 20).body
+                try check(sender.answers.allSatisfy { $0.tag == 26 && $0.body != whole }, "The page heard \(sender.answers).")
                 // Whether the answer or the reset comes first is for the network.
                 try check((answer.tag == 21 && answer.body.starts(with: [157, 1])) || (answer.tag == 2 && [[5], [6]].contains(answer.body)), "The answer is \(answer).")
             }

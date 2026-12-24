@@ -372,8 +372,9 @@ and
 [removingPercentEncoding](https://developer.apple.com/documentation/swift/stringprotocol/removingpercentencoding),
 and the host reads
 [URLRequest.httpMethod](https://developer.apple.com/documentation/foundation/urlrequest/httpmethod)
-because the length in the answer to HEAD is that of no body. `nm -m` on our own linked host test runner lists
-these four references and the library that provides each.
+because the length in the answer to HEAD is that of no body. The last count of the bytes that were sent is in
+[NSURLSessionTaskTransactionMetrics](https://developer.apple.com/documentation/foundation/nsurlsessiontasktransactionmetrics).
+`nm -m` on our own linked host test runner lists these five references and the library that provides each.
 
 ## Kinds of file
 

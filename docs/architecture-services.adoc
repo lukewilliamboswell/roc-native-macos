@@ -230,6 +230,9 @@ The queue puts each count into the request's `ProgressSlot`, and
 A cancellation drops it. `Receiving` counts decoded bytes;
 its total is `Known` only for a `Content-Length` without a
 `Content-Encoding`. `Sending` reports a request body.
+`URLSession` can end a request without telling its delegate of the last bytes it sent, or of any. Over HTTP/1
+the host then takes the count from the task's metrics, unless some of the answer's body has come. Over HTTP/2 and
+later that count includes the frames, so the page may not hear that all of the body was sent. The answer says that the request is over.
 Specs:: A staged answer goes through `HttpBody` as one from the network does, so its length, its file and its name are the same.
 
 == Timers, storage and windows

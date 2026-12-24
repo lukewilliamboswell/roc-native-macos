@@ -87,7 +87,8 @@ final class HttpService: ServiceHandler {
         let flight = HttpFlight(request: ticket, progressMs: request.progressMs, progress: progress, work: work)
         flights[id] = flight
         let send: @MainActor (TempFile?) -> Void = { [transport] sent in
-            flight.task = transport.start(id: id, q, noStore: request.cache == 2, maxBytes: request.maxBytes, sending: sent, progress: progress, observing: token, counting: work)
+            flight.task = transport.start(id: id, q, noStore: request.cache == 2, maxBytes: request.maxBytes, sending: sent,
+                                         bodyLength: request.upload?.length ?? UInt64(request.body.utf8.count), progress: progress, observing: token, counting: work)
         }
         if let file, let part = request.upload {
             let job = FileJob(counting: work)

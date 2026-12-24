@@ -158,13 +158,17 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
         let body: HttpBody
         /// The copy that the request sends. URLSession has only its path.
         let sent: TempFile?
+        /// How long the body of the request is.
+        let bodyLength: UInt64
+        /// How much of the request's body URLSession last said that it sent.
+        var reported: Int64 = 0
         var redirects = 0
         var failure: HttpFailure?
         var redirectResponse: HTTPURLResponse?
         /// The length that the body must have, when the answer names one.
         var total: UInt64?
-        init(id: UInt64, noStore: Bool, maxBytes: UInt64, sending sent: TempFile? = nil, progress: HttpProgress?, observing token: ObservedEffect? = nil, counting work: RequestWork? = nil) {
-            self.sent = sent
+        init(id: UInt64, noStore: Bool, maxBytes: UInt64, sending sent: TempFile? = nil, bodyLength: UInt64, progress: HttpProgress?, observing token: ObservedEffect? = nil, counting work: RequestWork? = nil) {
+            (self.sent, self.bodyLength) = (sent, bodyLength)
             self.work = work
             timing = token.map(EffectJob.init)
             self.id = id
@@ -197,12 +201,12 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
 
     /// Main thread: make the task and hand it to the queue, which records it
     /// and resumes it.
-    @MainActor func start(id: UInt64, _ request: URLRequest, noStore: Bool, maxBytes: UInt64, sending sent: TempFile? = nil, progress: HttpProgress?,
+    @MainActor func start(id: UInt64, _ request: URLRequest, noStore: Bool, maxBytes: UInt64, sending sent: TempFile? = nil, bodyLength: UInt64, progress: HttpProgress?,
                           observing token: ObservedEffect? = nil, counting work: RequestWork? = nil) -> URLSessionTask {
         live = true
         let task = sent.map { session.uploadTask(with: request, fromFile: URL(fileURLWithPath: $0.path)) } ?? session.dataTask(with: request)
         queue.addOperation {
-            self.transfers[task.taskIdentifier] = Transfer(id: id, noStore: noStore, maxBytes: maxBytes, sending: sent, progress: progress, observing: token, counting: work)
+            self.transfers[task.taskIdentifier] = Transfer(id: id, noStore: noStore, maxBytes: maxBytes, sending: sent, bodyLength: bodyLength, progress: progress, observing: token, counting: work)
             task.resume()
         }
         return task
@@ -266,7 +270,18 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64, totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
         guard let transfer = transfers[task.taskIdentifier] else { return }
+        transfer.reported = totalBytesSent
         report(transfer, task, .sending, done: UInt64(max(0, totalBytesSent)), total: totalBytesExpectedToSend >= 0 ? UInt64(totalBytesExpectedToSend) : nil)
+    }
+
+    /// URLSession can end a task without a word of the last bytes it sent, or of any. The
+    /// metrics come before the end and have the count. Over HTTP/2 and later it includes the
+    /// frames, so it can't say that the body is whole. A report of the answer is newer.
+    func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+        guard let transfer = transfers[task.taskIdentifier], transfer.progress != nil, transfer.body.count == 0,
+              let last = metrics.transactionMetrics.last, last.networkProtocolName?.hasPrefix("http/1.") == true,
+              last.countOfRequestBodyBytesSent > transfer.reported else { return }
+        report(transfer, task, .sending, done: UInt64(last.countOfRequestBodyBytesSent), total: transfer.bodyLength)
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {

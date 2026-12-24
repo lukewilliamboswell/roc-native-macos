@@ -4643,6 +4643,10 @@
           "evidence": "the Objective-C class NSURLSessionConfiguration (https://developer.apple.com/documentation/foundation/nsurlsessionconfiguration)"
         },
         {
+          "name": "_OBJC_CLASS_$_NSURLSessionTaskTransactionMetrics",
+          "evidence": "the Objective-C class NSURLSessionTaskTransactionMetrics (https://developer.apple.com/documentation/foundation/nsurlsessiontasktransactionmetrics)"
+        },
+        {
           "name": "_OBJC_CLASS_$_NSUserDefaults",
           "evidence": "the Objective-C class NSUserDefaults (https://developer.apple.com/documentation/foundation/nsuserdefaults)"
         }
