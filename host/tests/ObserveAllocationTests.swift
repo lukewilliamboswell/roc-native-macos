@@ -137,8 +137,7 @@ enum ObserveAllocationTests {
         stub.keys.releaseBytes()
         if spec {
             host.run(spec: steps)
-            RunLoop.current.run(until: Date(timeIntervalSinceNow: 8))
-            try check(false, "The spec did not reach its exit path.")
+            try MainLoop.takeEvents { false }
         } else {
             let app = AppDelegate(spec: nil)
             app.host = host

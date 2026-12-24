@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Synchronization
 
 /// Why a sanitizer's build leaves a test out.
@@ -234,6 +234,19 @@ enum MainLoop {
             _ = RunLoop.main.run(mode: .default, before: .distantPast)
             if done() { return }
             _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.001))
+        }
+    }
+
+    /// As `wait`, and takes AppKit's events as a running app does. The steps of a spec come with them.
+    static func takeEvents(file: StaticString = #filePath, line: UInt = #line, until done: () -> Bool) throws {
+        let deadline = DispatchTime.now() + 5
+        while !done() {
+            try check(DispatchTime.now() < deadline, "AppKit's events did not bring what the test waits for.", file: file, line: line)
+            if let event = NSApp.nextEvent(matching: .any, until: .distantPast, inMode: .default, dequeue: true) {
+                NSApp.sendEvent(event)
+            } else {
+                _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.001))
+            }
         }
     }
 }

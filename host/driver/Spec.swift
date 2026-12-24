@@ -402,10 +402,11 @@ extension Host {
         }
     }
 
-    /// A person acts once the app looks at its input, and AppKit looks between
-    /// two passes of the run loop. So each step gets a pass of its own.
+    /// What a person does reaches the app as an event, and AppKit ends the one before
+    /// when it takes the next. Only then does it close that event's group of Undo, which
+    /// passes of the run loop alone leave open. So each step comes with an event.
     static func nextPass() async {
-        await withCheckedContinuation { next in MainActorHop.post { next.resume() } }
+        await withCheckedContinuation { next in StepEvents.shared.post { next.resume() } }
     }
 
     /// The entire engine can reload while callbacks run. Settle layout and
@@ -2041,5 +2042,32 @@ extension Node {
     fileprivate var popoverLocatorScope: Node {
         guard name == "ui-popover" else { return self }
         return popoverContent ?? Node(.comment)
+    }
+}
+
+/// Events without a meaning of their own, which wait in AppKit's queue like a person's.
+@MainActor
+private final class StepEvents {
+    static let shared = StepEvents()
+    private var waiting: [Int: () -> Void] = [:]
+    private var last = 0
+    private var monitor: Any?
+
+    private init() {
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .applicationDefined) { [weak self] event in
+            guard let self, event.windowNumber == 0, let arrived = self.waiting.removeValue(forKey: event.data1) else { return event }
+            arrived()
+            return nil
+        }
+    }
+
+    func post(_ arrived: @escaping () -> Void) {
+        last += 1
+        guard let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0,
+                                             windowNumber: 0, context: nil, subtype: 0, data1: last, data2: 0) else {
+            fatal("AppKit did not make the event that a step comes with")
+        }
+        waiting[last] = arrived
+        NSApp.postEvent(event, atStart: false)
     }
 }

@@ -88,7 +88,6 @@ TEST_DEADLINE = re.compile(
     r"let (?:end|deadline) = Date(?:\(\)\.addingTimeInterval\(\d+\)|\(timeIntervalSinceNow: \d+\))"
     r"|while [\w .!&=>(),]+ Date\(\) < (?:end|deadline) \{(?: Thread\.sleep\(forTimeInterval: 0\.001\) \})?"
     r"|_ = RunLoop\.main\.run\(mode: \.default, before: Date\(\)\.addingTimeInterval\(0\.\d+\)\)"
-    r"|RunLoop\.current\.run\(until: Date\(timeIntervalSinceNow: 8\)\)"
 )
 
 

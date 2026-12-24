@@ -37,7 +37,7 @@ enum SpecExitTests {
                 print("stopped")
             }
             try host.run(spec: require(host.specSteps, "Missing steps."))
-            try MainLoop.wait { false }
+            try MainLoop.takeEvents { false }
         }) { lines in
             try check(lines.count > 1 && lines.last == "stopped", "The process ended before the call: \(lines).")
         }
@@ -53,7 +53,7 @@ enum SpecExitTests {
             let steps = SpecSteps("roc-spec 1\n1\ttree\n2\twait\t100000\n")
             host.drive(steps)
             host.run(spec: steps)
-            try MainLoop.wait { (try? String(contentsOfFile: path, encoding: .utf8))?.contains("@1 obs") == true }
+            try MainLoop.takeEvents { (try? String(contentsOfFile: path, encoding: .utf8))?.contains("@1 obs") == true }
         },
         exits("reportsTotalsAfterTheExit", "roc-spec 1\n1\texpect-exit\n2\tmetrics\n") { lines in
             try check(Array(lines.prefix(3)) == ["@1 obs", "|clean-exit", "@2 obs"] && lines.last == "@done",

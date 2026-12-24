@@ -1,5 +1,5 @@
+import AppKit
 import EngineStub
-import Foundation
 @testable import HostCore
 @testable import HostTestSupport
 import RocABI
@@ -155,6 +155,30 @@ enum MainActorOrderTests {
             }
             try wait { pending != nil }
             try check(pending == false && passes == 1, "A step began in a window that its own pass had left to lay out.")
+        },
+        Case("MainActorOrderTests.stepBeginsInAnEventOfItsOwn") {
+            let f = try TextFieldFixture(kind: "ui-text-field", value: "", selection: nil, edited: true)
+            defer { f.stop() }
+            let editor = try f.focus()
+            let undo = try require(editor.undoManager, "The editor has no undo manager.")
+            editor.insertText("a", replacementRange: editor.selectedRange())
+            f.apply(value: "app")
+            var level: Int?
+            Task { @MainActor in
+                await Host.nextPass()
+                level = undo.groupingLevel
+            }
+            var passes = 0
+            Task { @MainActor in
+                for _ in 0..<5 {
+                    await withCheckedContinuation { next in MainActorHop.post { next.resume() } }
+                    passes += 1
+                }
+            }
+            try wait { passes == 5 }
+            try check(level == nil, "A step began in the event of the one before.")
+            try MainLoop.takeEvents { level != nil }
+            try check(level == 0 && !undo.canUndo, "A step began while the event before it still had its group of Undo.")
         },
         Case("MainActorOrderTests.pageSettlesAcrossBatches") {
             let host = HostSplitTests.makeHost()
