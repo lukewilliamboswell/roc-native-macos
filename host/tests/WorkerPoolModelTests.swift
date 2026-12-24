@@ -535,6 +535,18 @@ enum WorkerPoolModelTests {
     }
 
     static let cases: [Case] = [
+        // A capture has a snapshot after every 64 steps, of what the last of them left.
+        Case("WorkerPoolModelTests.aSnapshotComesAfterItsStep") {
+            var said: [(action: String, args: [Int64])] = []
+            var schedule = WorkerSchedule(limit: 2, slices: true, waitingCap: 1)
+            schedule.record = { said.append(($0, $1)) }
+            schedule.submit(1, key: nil, finish: false)
+            for _ in 0..<62 { _ = schedule.pump() }
+            _ = schedule.teardown()
+            // The first is before the first step. No job and no worker is left.
+            try check(said.count == 66 && said[64].action == "teardown" && said[65].action.isEmpty && said[65].args.suffix(5) == [0, 0, 0, 0, 0],
+                      "The end of the pool and the snapshot after it are \(said.suffix(2)).")
+        },
         Case("WorkerPoolModelTests.replyRacesCancelTest") {
             var run = Run()
             run.submit(1)

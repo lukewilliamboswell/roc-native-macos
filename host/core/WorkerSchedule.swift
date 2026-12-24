@@ -489,11 +489,11 @@ package struct WorkerSchedule {
     package mutating func teardown() -> [Command] {
         guard !closed else { return [] }
         let commands = workers.map { Command.stop($0.key, job: $0.value.job) }
-        note("teardown", [])
-        let last = counts
+        let last = (counts, record, steps)
         self = WorkerSchedule(limit: limit, slices: slices, waitingCap: waitingCap)
-        counts = last
+        (counts, record, steps) = last
         closed = true
+        note("teardown", [])
         return commands
     }
 
