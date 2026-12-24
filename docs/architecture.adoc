@@ -911,8 +911,8 @@ The wait lasts as long as a request that loads the row is open: one
   counts, and an arrow key goes on from the selected row. There is no time limit in the host for a row. An app that wants one
   sets the timeout of its job. The wait for a decision ends in the same way, with two differences. An app can do one
   job at a time, and ask for the gesture only once an older job has ended. So when the gesture's turn began no
-  request, it waits for every open request that ends by itself, and for what those lead to. A stream, a subscription and
-  a timer don't count. And after five seconds the input goes on in any case, because a job that never
+  request, it waits for every open request that ends by itself, and for what those lead to. A stream, a subscription,
+  a timer and a file panel don't count. And after five seconds the input goes on in any case, because a job that never
   ends must not leave the window deaf. That limit is for the window: the list doesn't wait again until an
   answer has come. `gesture-overdue` counts it. A command then finds that the selection still waits.
   Closing the window and quitting end the wait first,

@@ -520,7 +520,7 @@ enum ListGestureTests {
 
     /// How the wait for the app's decision on a gesture of a `paged_list` ends.
     private enum End: CaseIterable {
-        case answered, nothingAsked, onlyAStreamOpen, taskFailed, jobBefore, listLeaves, limit
+        case answered, nothingAsked, onlyAStreamOpen, onlyPanelsOpen, taskFailed, jobBefore, listLeaves, limit
     }
 
     private static func decisionEnds(_ end: End) throws {
@@ -529,6 +529,7 @@ enum ListGestureTests {
             @MainActor func open() -> Bool { host.loads[list] != nil }
             switch end {
             case .onlyAStreamOpen: requests.begin(900, kind: 184, handler: nil, allowsUpdates: true, watches: true, subscribes: true)
+            case .onlyPanelsOpen: for (id, kind) in [(900, 59), (901, 65)] as [(UInt64, UInt16)] { requests.begin(id, kind: kind, handler: nil, allowsUpdates: false) }
             case .nothingAsked, .listLeaves: break
             case .limit:
                 zl_hold(1)
@@ -542,13 +543,13 @@ enum ListGestureTests {
             for key in 1...2 {
                 try check(host.keepKey(named: "keydown", in: host.primaryWindow) { ran.append(key) }, "Key \(key) overtook the gesture.")
             }
-            let ends = end != .nothingAsked && end != .onlyAStreamOpen
+            let ends = end != .nothingAsked && end != .onlyAStreamOpen && end != .onlyPanelsOpen
             if ends && end != .listLeaves {
                 try MainLoop.wait { host.pending.posted == 0 }
                 try check(open() && ran.isEmpty, "The window did not wait for a job that can answer.")
             }
             switch end {
-            case .nothingAsked, .onlyAStreamOpen: break
+            case .nothingAsked, .onlyAStreamOpen, .onlyPanelsOpen: break
             case .answered: host.apply([0] + AlertTests.attr("gesture-answer", "1 900", at: list))
             case .taskFailed: requests.finish(try require(requests[900], "The task is gone.").request)
             case .jobBefore:

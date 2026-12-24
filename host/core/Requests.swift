@@ -84,9 +84,9 @@ package final class Requests {
     package var latest: UInt64 { lastID }
 
     /// The requests that began after this number, are still open and end by
-    /// themselves, besides those of one kind. One that waited began with its ticket.
-    package func open(since number: UInt64, ticket: UInt64 = 0, besides kind: UInt16? = nil) -> [ServiceRequest] {
-        flights.values.filter { $0.request.id > number && !$0.watches && $0.kind != kind && $0.ticket.map { $0 > ticket } != false }.map(\.request)
+    /// themselves, besides those of some kinds. One that waited began with its ticket.
+    package func open(since number: UInt64, ticket: UInt64 = 0, besides kinds: Set<UInt16> = []) -> [ServiceRequest] {
+        flights.values.filter { $0.request.id > number && !$0.watches && !kinds.contains($0.kind) && $0.ticket.map { $0 > ticket } != false }.map(\.request)
     }
 
     package func contains(_ request: ServiceRequest) -> Bool { flights[request.id] != nil }

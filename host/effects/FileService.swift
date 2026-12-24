@@ -21,6 +21,10 @@ protocol FilePanel: AnyObject {
 
 extension NSSavePanel: FilePanel {}
 
+/// The requests that open a panel. They last as long as the person takes, and no
+/// row comes from one.
+let filePanelKinds: Set<UInt16> = [59, 65]
+
 /// Asks the user for files, and where a file goes. A spec's steps answer
 /// instead. `chosen` runs once, later, with nil when the user cancels.
 @MainActor

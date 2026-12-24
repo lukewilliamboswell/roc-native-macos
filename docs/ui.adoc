@@ -1919,7 +1919,7 @@ worker as bytes. A million rows in any order take 125 KB if their numbers go up 
 While a gesture waits, the list holds back what the person does after it in that
 window, so *Delete* right behind a click means the row that was clicked. The rest goes on
 when the gesture is decided, or when no request is open any more that could
-still decide it. A stream, a subscription and a timer don't count. After five seconds
+still decide it. A stream, a subscription, a timer and an open file panel don't count. After five seconds
 it goes on in any case, and the `findings` report names the gesture that took so long.
 *Delete* then finds `Waiting`: delete nothing, and say so. Until an answer comes, later gestures of
 that list don't hold back the input again.
