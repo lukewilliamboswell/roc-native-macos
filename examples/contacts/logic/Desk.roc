@@ -452,13 +452,14 @@ Desk(db, chosen, photo) := {
 		}
 	}
 
-	## The name in a question, as the edits that wait make it.
+	## The name in a question, as the edits that wait make it. A question about
+	## several people has none.
 	name_now : Desk(db, chosen, photo), Deletion(chosen) -> Str
 		where [chosen.contains : chosen, U64 -> Bool]
-	name_now = |desk, { people, name, .. }| desk.writes.fold(
+	name_now = |desk, { people, count, name }| desk.writes.fold(
 		name,
 		|now, write| match write {
-			Put({ id, contact, .. }) if people.contains(id) => contact.name
+			Put({ id, contact, .. }) if count == 1 and people.contains(id) => contact.name
 			_ => now
 		},
 	)
