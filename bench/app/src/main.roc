@@ -34,7 +34,7 @@ main = Engine.program_store(
 		}
 	},
 	|boot| view(Bench.from_boot(boot)),
-).with_workers([cache.registration([churn.registration()]), echo.registration(), endless.registration(), count_people.registration(), make_people.registration(), feed.registration(), reporter.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), read_whole.registration(), read_chunks.registration(), look_in_folder.registration(), describe_pages.registration(), make_files.registration(), build_picture.registration(), build_pictures.registration(), read_clocks.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration(), ask_book.registration(), choose_rows.registration(), named_people.registration([page_of_people.registration()]), talk.registration(), count_lines.registration()])
+).with_workers([cache.registration([churn.registration()]), echo.registration(), endless.registration(), count_people.registration(), make_people.registration(), reduced.registration(), feed.registration(), reporter.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), read_whole.registration(), read_chunks.registration(), look_in_folder.registration(), describe_pages.registration(), make_files.registration(), build_picture.registration(), build_pictures.registration(), read_clocks.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration(), ask_book.registration(), choose_rows.registration(), named_people.registration([page_of_people.registration()]), talk.registration(), count_lines.registration()])
 
 grants = Grants.use([Grants.workers, Grants.http({ origins: ["https://example.com"] }), Grants.files, Grants.clipboard, Grants.print, Grants.sqlite, Grants.cmd({ programs: ["/usr/bin/seq"] }), Grants.tcp({ endpoints: (0.U16).until(16).map(|server| Exact("127.0.0.1", 47_017 + server)).collect() })])
 
@@ -251,6 +251,7 @@ scenario = |{ scenario: chosen, size }| match chosen {
 		},
 	)
 	Chart => Charts.view(cells.items.rows.signal().map(Bench.chart), { width: Fixed(480), height: Fixed(320) })
+	ChartLines => chart_lines(size)
 	Churn => Engine.when(
 		cells.page.shown.signal(),
 		|| Ui.vstack(
@@ -961,6 +962,38 @@ answers = |size| Ui.vstack(
 		),
 	],
 )
+
+## "Draw" has a job make `size` samples and reduce them to two for each point of the chart.
+## "Turn over" draws the same line upside down, which the page does alone.
+chart_lines : U64 -> Elem(_)
+chart_lines = |size| Engine.state(
+	{ wanted: Bool.False, samples: [], sign: 1.F64 },
+	|st| Ui.vstack(
+		{ spacing: 4 },
+		[
+			Ui.button("Draw", { on_press: st.update(|now| { ..now, wanted: Bool.True }), size: Small }),
+			Ui.button("Turn over", { on_press: st.update(|now| { ..now, sign: 0 - now.sign }), size: Small }),
+			Engine.watch_latest(
+				st.signal().map(|now| now.wanted),
+				|wanted| if (wanted) [reduced.ask(size)] else [],
+				st.on_result(|now, _, answer| { ..now, samples: answer ?? [] }),
+			),
+			Ui.text(st.signal().map(|now| if (now.samples.is_empty()) "Nothing drawn" else "Drawn"), {}),
+			Charts.view(
+				st.signal().map(
+					|{ samples, sign, .. }| Charts.lines({ label: "Bench lines", series: [{ name: "Load", samples: samples.map(|{ x, y }| { x, y: y * sign }) }] }) ?? crash "A bench line is reduced to 962 samples.",
+				),
+				{ width: Fixed(480), height: Fixed(320) },
+			),
+		],
+	),
+)
+
+reduced : Worker.Task(U64, List(Charts.Sample), Worker.Never)
+reduced = Worker.task({
+	name: "bench/app/chart/reduce",
+	run!: |count| Ok(Charts.reduce((0.U64).until(count).fold(List.with_capacity(count), |all, n| all.append({ x: n.to_f64(), y: (n * 7919 % 1009).to_f64() })), 480)),
+})
 
 Person : { id : Str, name : Str, group : Str, city : Str, note : Str }
 

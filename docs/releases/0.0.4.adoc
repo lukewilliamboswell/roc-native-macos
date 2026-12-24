@@ -1159,8 +1159,8 @@ A drawing surface hears the pointer with `on_pointer`, scrolling with `on_scroll
 (xref:../ui.adoc#surface-input[Pointer, scroll and pinch]). A spec makes these gestures with `drag`, `wheel` and `pinch`. In Mandelbrot,
 drag or scroll to pan, pinch to zoom, and click a place to centre it. Its View menu pans and zooms as well.
 
-`Charts` draws an app's own numbers as bars, with an axis, names and a legend, and VoiceOver reads each bar
-(xref:../ui.adoc#charts[Charts]). Stopwatch shows its laps so.
+`Charts` draws an app's own numbers as bars or lines, with axes, names and a legend, and VoiceOver reads each bar
+and each sample (xref:../ui.adoc#charts[Charts]). `Charts.reduce` keeps the peaks of a long line in few samples, in a job. Stopwatch shows its laps so.
 
 `on_size` of `Ui.surface` tells the app how large the surface is (xref:../ui.adoc#surface-size[Size]). Breaking: `Engine.on_size`,
 `Engine.on_scroll` and `Engine.on_seen` are gone, with `Layout.Scroll` and `Layout.Seen`. The host never sent their events.

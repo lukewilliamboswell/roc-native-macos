@@ -3,7 +3,7 @@ title: Compose a surface from layers that each have a view transform
 area: pure-roc
 kind: feature
 size: L
-depends_on: ["Draw bar and line charts with Charts", "Check host state machines with Quint models in the gate", "Unit-test the Swift host in the check gate"]
+depends_on: ["Check host state machines with Quint models in the gate", "Unit-test the Swift host in the check gate"]
 needs_roc_signals_release: no
 touches: [platform/Ui.roc, host/drawing/Drawing.swift, host/drawing/SurfaceLayers.swift, host/drawing/SurfaceMetal.swift, host/elements/SurfaceKind.swift, host/driver/Dump.swift, models/surface_layers.qnt, docs/ui.adoc, docs/media.adoc, docs/architecture-media.adoc, docs/specs.adoc, docs/conventions.adoc, docs/search-config.tsv, tests/star/ui, host/tests/SurfaceLayersModelTests.swift, tests/apps/surface, models/README.md]
 ---

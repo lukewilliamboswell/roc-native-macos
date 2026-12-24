@@ -3,7 +3,7 @@ title: Pair a canvas with a data table, and copy or export it
 area: pure-roc
 kind: feature
 size: M
-depends_on: ["Add Canvas for layered, zoomable, pickable drawings in world coordinates", "Draw bar and line charts with Charts", "Show a Viz.Plan on a surface with Viz.view", "Export a drawing surface as a PNG or PDF file", "Add columns and a header to lists", "Sort a list from its column headers", "Let the app own which list row is selected", "Select several rows of a list", "Add Ui.split for two panes with a divider the user drags", "Copy text, HTML, images and files to the pasteboard", "Check pure Roc with roc-star correctness and performance suites"]
+depends_on: ["Add Canvas for layered, zoomable, pickable drawings in world coordinates", "Show a Viz.Plan on a surface with Viz.view", "Export a drawing surface as a PNG or PDF file", "Add columns and a header to lists", "Sort a list from its column headers", "Let the app own which list row is selected", "Select several rows of a list", "Add Ui.split for two panes with a divider the user drags", "Copy text, HTML, images and files to the pasteboard", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
 touches: [platform/Canvas.roc, platform/Charts.roc, platform/Viz.roc, platform/GeoMap.roc, platform/test.roc, host/effects/Pasteboard.swift, host/drawing/SurfaceExport.swift, host/interfaces.json, models/surface_export.qnt, tests/star/canvas, tests/star/clipboard, docs/data.adoc, docs/wire-numbers.adoc, examples/business-dashboard, docs/visualize.adoc, docs/accessibility.adoc, docs/search-config.tsv, tests/apps/viz]
 ---

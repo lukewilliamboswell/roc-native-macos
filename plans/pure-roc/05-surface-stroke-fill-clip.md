@@ -3,7 +3,7 @@ title: Add dashes, joins, caps, even-odd fills and clips to surface marks
 area: pure-roc
 kind: feature
 size: M
-depends_on: ["Draw bar and line charts with Charts"]
+depends_on: []
 needs_roc_signals_release: no
 touches: [platform/Ui.roc, host/drawing/Drawing.swift, host/drawing/SurfaceMetal.swift, host/elements/SurfaceKind.swift, docs/ui.adoc, docs/architecture-media.adoc, docs/search-config.tsv, tests/star/ui, tests/apps/surface]
 ---

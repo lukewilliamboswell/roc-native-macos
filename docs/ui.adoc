@@ -889,8 +889,8 @@ parameter ranges and the layers they draw with Core Graphics.
 [#charts]
 === Charts
 
-`Charts` draws an app's own numbers as bars, with an axis, names and a legend. `Charts.bars` makes a plain value and
-says what is wrong with the numbers. `Charts.view` shows it on one `Ui.surface`:
+`Charts` draws an app's own numbers as bars or lines, with axes, names and a legend. `Charts.bars` makes a plain value and
+says what is wrong with the numbers. So does `Charts.lines`. `Charts.view` shows it on one `Ui.surface`:
 
 [source,roc]
 ----
@@ -904,9 +904,9 @@ chart = |days| Charts.bars({
 Charts.view(week.map(chart), { height: Fixed(220) })
 ----
 
-* `bars` answers a `ChartError` for numbers that can't be drawn: `WrongCount` when a series doesn't have one number for each category,
+* `bars` and `lines` answer a `ChartError` for numbers that can't be drawn: `WrongCount` when a series doesn't have one number for each category,
   `OutOfRange` for a number that isn't finite or is beyond 1,000,000,000,000,000, `TooManySeries` for more than 8 series,
-  `TooMany` for more than 1,024 bars, and `NoLabel` for an empty `label`. Without categories a chart has only its axis.
+  `TooMany` for more than 1,024 bars or 8,192 samples, `OutOfOrder` for a sample with a smaller `x` than the one before, and `NoLabel` for an empty `label`. Without categories a chart has only its axis.
 * A chart follows the size of its place, up to 8,192 points each way. When the names under the bars don't all fit, it shows
   every second, third or later one, and cuts a long one. A chart that is too low for the names of its axis,
   under about 70 points, draws nothing, and VoiceOver then has only its label.
@@ -916,13 +916,44 @@ Charts.view(week.map(chart), { height: Fixed(220) })
 * The `Usual` colours are the system's own, which follow a dark window and Increase Contrast. `colors: Same(color)` chooses another
   for a series, and `Each(list)` one for every bar. The legend then has the name without a colour, and a bar that the list doesn't reach
   has the usual colour. Nobody may depend on a colour alone, so say in words what it means.
-* VoiceOver reads each bar by its name with its value.
+* VoiceOver reads each bar by its name with its value, and each sample of a line by its `x`. For more than 256 samples it
+  has a summary of each line instead: the first, the last, the lowest and the highest. The titles of the axes, with their
+  units, are part of the chart's description.
 
 Stopwatch draws its laps so:
 
 [source,roc]
 ----
 include::../examples/stopwatch/src/main.roc[tag=laps-chart]
+----
+
+Lines have numbers on both axes. The titles say what they are, with their unit:
+
+[source,roc]
+----
+load : List(Charts.Sample) -> Charts.Chart
+load = |samples| Charts.lines({
+    label: "Load of the server",
+    series: [{ name: "Requests", samples }],
+    x_title: "Minutes since midnight",
+    y_title: "Requests a second",
+}) ?? crash "A job keeps the samples in order and few enough."
+----
+
+* The axis at the side covers the samples and begins at zero only when they come near it. Bars always stand on zero.
+* `x_numbers` of the view's props writes the numbers below the lines, as `numbers` writes the values. With `Written(f)`,
+  `x` can be a time. The steps between them are round numbers and not whole days or months.
+* A line joins its samples and has no gaps. One sample alone is a dot.
+
+A screen can't show more than about two samples for each point of width. `Charts.reduce(samples, columns)` keeps the lowest and
+the highest of each column, and the first and the last of all, so no peak is lost. A thousand columns give at most 2,002
+samples. Several lines share the 8,192 that a chart has room for, so give each of eight lines at most 500 columns. Reading all samples takes time in proportion to them, so call it in a
+job, where they are read or made, and send the page only the answer:
+
+[source,roc]
+----
+readings : Worker.Task(Str, List(Charts.Sample), [Unreadable])
+readings = Worker.task({ name: "app/readings", run!: |path| read_samples!(path).map_ok(|samples| Charts.reduce(samples, 1000)) })
 ----
 
 More than a few hundred bars are too thin to read. Group larger data in a job, such as a bar for each week and not for

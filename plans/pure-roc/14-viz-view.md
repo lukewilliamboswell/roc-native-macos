@@ -3,7 +3,7 @@ title: Show a Viz.Plan on a surface with Viz.view
 area: pure-roc
 kind: feature
 size: L
-depends_on: ["Draw bar and line charts with Charts", "Add dashes, joins, caps, even-odd fills and clips to surface marks", "Reach a surface's pickable marks from the keyboard and VoiceOver", "Take roc-signals engine 0.10.0 and own the platform's services", "Check pure Roc with roc-star correctness and performance suites", "Describe a drawing surface and its regions to VoiceOver", "Find, highlight and hide the marks of a large drawing", "Compose a surface from layers that each have a view transform"]
+depends_on: ["Add dashes, joins, caps, even-odd fills and clips to surface marks", "Reach a surface's pickable marks from the keyboard and VoiceOver", "Take roc-signals engine 0.10.0 and own the platform's services", "Check pure Roc with roc-star correctness and performance suites", "Describe a drawing surface and its regions to VoiceOver", "Find, highlight and hide the marks of a large drawing", "Compose a surface from layers that each have a view transform"]
 needs_roc_signals_release: no
 touches: [platform/Declared.roc, platform/Viz.roc, platform/Column.roc (new), platform/Worker.roc, docs/background.adoc, bench/app, platform/main.roc, platform/test.roc, tests/star/viz, docs/data.adoc, docs/ui.adoc, docs/visualize.adoc, docs/search-config.tsv, examples/business-dashboard, tests/apps/viz]
 ---
@@ -223,7 +223,7 @@ Harbourline (`examples/business-dashboard`) gets its weekly plots with this issu
 
 The `roc-native-windows` app is 3,701 lines over `Viz`, `Plots`, `Diagrams`, `Reports`, and `Format`, with eight specs. The quarter's data is in the store and small, so each screen declares its plots with `Viz.plot` and passes them a signal. The reader learns that shape, and the comments say when a plot needs a task of its own. This issue adds `Grants.workers` to its `grants`. Each screen's comments say what to change to show a different measure.
 
-Two parts are outside this issue. The depot bar chart is one of "Draw bar and line charts with Charts", and the shell around the pages, which is Fluent on Windows, belongs to the Harbourline issue. The Excel, Word, and PDF exports use `roc-xlsx`, `roc-docx`, and `roc-pdf`, which the app names as the Windows app does.
+Two parts are outside this issue. The depot bar chart is one of `Charts.bars`, which exists, and the shell around the pages, which is Fluent on Windows, belongs to the Harbourline issue. The Excel, Word, and PDF exports use `roc-xlsx`, `roc-docx`, and `roc-pdf`, which the app names as the Windows app does.
 
 The specs' own screen, a bar plan beside a line of text naming the selection, goes to `tests/apps/viz`.
 

@@ -3,12 +3,12 @@ title: Add the other charts and the micro charts to Charts
 area: pure-roc
 kind: feature
 size: L
-depends_on: ["Draw bar and line charts with Charts", "Port Diagrams and add the roc-graph-layout package", "Add Canvas for layered, zoomable, pickable drawings in world coordinates"]
+depends_on: ["Port Diagrams and add the roc-graph-layout package", "Add Canvas for layered, zoomable, pickable drawings in world coordinates"]
 needs_roc_signals_release: no
 touches: [platform/Charts.roc, platform/test.roc, tests/star/charts, docs/data.adoc, docs/visualize.adoc, docs/search-config.tsv, examples/business-dashboard, tests/apps/viz, bench/app]
 ---
 
-An app can also show an area, histogram, scatter, bubble, donut, pie, heatmap, waterfall, box or Gantt chart, and a small chart in a table cell. "Draw bar and line charts with Charts" has bars, lines, the axes, the legend and the view. This plan adds the rest.
+An app can also show an area, histogram, scatter, bubble, donut, pie, heatmap, waterfall, box or Gantt chart, and a small chart in a table cell. `Charts` has bars, lines, the axes, the legend and the view already. This plan adds the rest.
 
 **What is taken over, and what is new.** From `roc-native-windows/platform/Charts.roc` come the builders' names and fields, and the arithmetic of bins, quartiles, fences, slices and cells. New is each chart's drawing, with a part for each series, with its samples and its names for VoiceOver. The micro charts are written new, on one surface of the page's own marks each.
 

@@ -208,6 +208,8 @@ term	api	pointer enter and leave	Ui/#Ui.hover	Ui.hover
 term	api	drawing canvas	Ui/#Ui.surface	Ui.surface
 term	api	text in a drawing	Ui/#Ui.SceneText	Ui.SceneText
 term	api	bar chart	Charts/#Charts.bars	Charts.bars
+term	api	line chart	Charts/#Charts.lines	Charts.lines
+term	api	downsample	Charts/#Charts.reduce	Charts.reduce
 term	api	graph of numbers	Charts/#Charts.view	Charts.view
 term	api	drag on a drawing	Ui/#Ui.SurfacePointer	Ui.SurfacePointer
 term	api	trackpad scroll	Ui/#Ui.SurfaceScroll	Ui.SurfaceScroll

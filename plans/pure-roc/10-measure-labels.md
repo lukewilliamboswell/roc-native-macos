@@ -3,7 +3,7 @@ title: Measure label widths in a worker job
 area: pure-roc
 kind: feature
 size: S
-depends_on: ["Draw bar and line charts with Charts", "Show a Viz.Plan on a surface with Viz.view"]
+depends_on: ["Show a Viz.Plan on a surface with Viz.view"]
 needs_roc_signals_release: no
 touches: [platform/Hosted.roc, platform/Text.roc, platform/main.roc, platform/test.roc, glue/SwiftGlue.roc, host/roc_swift_abi.h, host/RocGlue.swift, host/workers/Workers.swift, host/workers/TextMeasure.swift, host/interfaces.json, docs/services.adoc, docs/architecture-services.adoc, docs/architecture-build.adoc, docs/visualize.adoc, docs/search-config.tsv, tests/star/ui, tests/apps/workers, examples/business-dashboard]
 ---
@@ -47,7 +47,7 @@ The function runs synchronously on the worker's executor inside the job's guarde
 
 `host/workers/TextMeasure.swift` measures with Core Text. Apple documents Core Text as safe to call concurrently from several threads when they share no mutable object, whereas AppKit string sizing has no thread-safety guarantee off the main thread. For each label, `TextMeasure` creates the system UI font at that size with `CTFontCreateUIFontForLanguage`, builds a line with `CTLineCreateWithAttributedString` (`NSAttributedString` / `CFAttributedString`), and reads `CTLineGetTypographicBounds` (returning `0.0` for empty `text == ""`). `CTFont` objects are cached per size strictly inside the single call (no cross-thread shared mutable cache). The result list is allocated through the job's Roc allocator, so worker `memory_limit` accounting applies (`docs/architecture-services.adoc`, "Workers").
 
-Core Text and these functions are in `host/interfaces.json` already, because "Draw bar and line charts with Charts" lays out text with them. A measured width is therefore the width that is drawn.
+Core Text and these functions are in `host/interfaces.json` already, because `Charts` lays out text with them. A measured width is therefore the width that is drawn.
 
 The call adds the labels it measured to `label-measure` in the job's `request_work`.
 
@@ -99,7 +99,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 ## Acceptance Criteria
 
 - [ ] `platform/Text.roc`, `platform/Hosted.roc`, and `platform/main.roc` expose `Text.Label`, `MeasureError` (`WrongContext`, `TooMany`, `InvalidSize`), and `measure_labels!`, validating batch counts (`<= 4,096`), UTF-8 bytes (`<= 1 MiB`), and `size` (`0 < size <= 10,000` finite) and normalizing line breaks before calling `roc_task_measure_labels` (glue regenerated via `blueprint run build -- glue`).
-- [ ] The measured width of a label equals the width that "Draw bar and line charts with Charts" draws, and `host/interfaces.json` needs no new symbol. `label-measure` is in the capture.
+- [ ] The measured width of a label equals the width that `Charts` draws, and `host/interfaces.json` needs no new symbol. `label-measure` is in the capture.
 - [ ] `host/workers/TextMeasure.swift` measures labels thread-safely with a per-call font cache, handles `""` (`0.0`), rejects page/`prepare!` calls with `WrongContext` (`254`), charges allocations to the job's heap, and returns deterministic `0.6 * size * unicodeScalars.count` in spec mode.
 - [ ] `host/tests/TextMeasureTests.swift` (plain/ASan/TSan, including CG-vs-CoreText width agreement and concurrent threads), `tests/star/ui/{correctness,perf}.roc` (`max_growth: Linear`), `Text.roc` `expect`s, `examples/business-dashboard` (updating `grants` to include `Grants.workers`), and `tests/apps/workers` specs pass.
 - [ ] `docs/services.adoc`, `docs/architecture-services.adoc`, `docs/architecture-build.adoc`, `docs/visualize.adoc`, `docs/search-config.tsv`, and release notes are updated, and `blueprint run check` and `blueprint run docs` pass.

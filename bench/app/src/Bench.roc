@@ -10,7 +10,7 @@ import pf.Ui
 ## (setup (local-storage "bench-scenario" "list") (sizes "bench-size" 1000 8000 64000))
 ## ```
 Bench := [].{
-	Scenario : [Rows, TableRows, Heights([InSight, Whole]), Paged([Sorted, Shuffled, Scattered]), Outline, Tiles, Breadth, Branches, Depth, Readers, Resize, LongText, MixedText, WrappedText, Tags, Combo, Choices, Handles, FormFields, Grid, Views, Windows, Sheet, Popover, Sidebar, Images, FileImages, Surface, Chart, Churn, Jobs, Behind, Clocks, Answers, Payloads, Posts, Kept, Streams([OneLong, ManyShort]), Reports([OneBusy, ManyCalm]), Memory([Limited, Free]), Timers, Inserts, DragRows([OneRow, ManyRows]), Menus, LocalMenus, StatusItems, HiddenWindow, Shortcuts, Keymaps, Files, Copies, StoreFile, StoreMany, ReadFile, Download, Folder, Pages, Database(Grows), DatabaseBook, Tcp(TcpWay), ProgramLines, Wasteful]
+	Scenario : [Rows, TableRows, Heights([InSight, Whole]), Paged([Sorted, Shuffled, Scattered]), Outline, Tiles, Breadth, Branches, Depth, Readers, Resize, LongText, MixedText, WrappedText, Tags, Combo, Choices, Handles, FormFields, Grid, Views, Windows, Sheet, Popover, Sidebar, Images, FileImages, Surface, Chart, ChartLines, Churn, Jobs, Behind, Clocks, Answers, Payloads, Posts, Kept, Streams([OneLong, ManyShort]), Reports([OneBusy, ManyCalm]), Memory([Limited, Free]), Timers, Inserts, DragRows([OneRow, ManyRows]), Menus, LocalMenus, StatusItems, HiddenWindow, Shortcuts, Keymaps, Files, Copies, StoreFile, StoreMany, ReadFile, Download, Folder, Pages, Database(Grows), DatabaseBook, Tcp(TcpWay), ProgramLines, Wasteful]
 
 	## What a database scenario has more of.
 	Grows : [InTable, InAnswer, InResult, InRow, InCell, InSession, InJob, InStream, InWrite, InTurns]
@@ -64,6 +64,7 @@ Bench := [].{
 		("file-images", FileImages),
 		("surface", Surface),
 		("chart", Chart),
+		("chart-lines", ChartLines),
 		("churn", Churn),
 		("jobs", Jobs),
 		("behind", Behind),
@@ -136,7 +137,7 @@ Bench := [].{
 	items = |{ scenario, size }| {
 		count = match scenario {
 			WrappedText | Views | Shortcuts | Keymaps => 1
-			Readers | LongText | MixedText | Tags | Jobs | Behind | Clocks | Answers | Payloads | Posts | Kept | Streams(_) | Reports(_) | Memory(_) | Handles | Files | Copies | StoreFile | StoreMany | ReadFile | Download | Folder | Pages | Inserts | DragRows(_) | Paged(_) | Database(_) | DatabaseBook | Tcp(_) | ProgramLines => 0
+			ChartLines | Readers | LongText | MixedText | Tags | Jobs | Behind | Clocks | Answers | Payloads | Posts | Kept | Streams(_) | Reports(_) | Memory(_) | Handles | Files | Copies | StoreFile | StoreMany | ReadFile | Download | Folder | Pages | Inserts | DragRows(_) | Paged(_) | Database(_) | DatabaseBook | Tcp(_) | ProgramLines => 0
 			_ => size
 		}
 		Engine.Table.from_list((0.U64).until(count).fold(List.with_capacity(count), |rows, key| rows.append({ key, row: 0 }))) ?? Engine.Table.empty({})

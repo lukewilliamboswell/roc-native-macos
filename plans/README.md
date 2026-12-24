@@ -20,7 +20,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-53 plans: 14 small, 22 medium, 17 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+53 plans: 14 small, 23 medium, 16 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
@@ -52,7 +52,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 4. Apps and native UI | 1 | 0 | 1 | 0 |
 | 5. Files, desktop and security | 5 | 3 | 2 | 0 |
 | 6. Windows from a list | 0 | 0 | 0 | 0 |
-| 7. A first chart | 1 | 0 | 0 | 1 |
+| 7. A first chart | 1 | 0 | 1 | 0 |
 | 8. Before a release | 0 | 0 | 0 | 0 |
 | 9. If the user wants them | 46 | 11 | 19 | 16 |
 
@@ -104,11 +104,11 @@ What is left of files, printing, the sandbox and the login item. Music, which we
 
 ### 7. A first chart
 
-Bars and lines, in steps that land one by one.
+`Charts` draws bars and lines. What is left is the value under the pointer.
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 304 | [Draw bar and line charts with Charts](pure-roc/32-charts.md) | pure-roc | L | 9 |
+| 304 | [Show the value under the pointer in a chart](pure-roc/32-charts.md) | pure-roc | M | 1 |
 
 ### 8. Before a release
 
@@ -119,7 +119,7 @@ Bars and lines, in steps that land one by one.
 
 Nothing here starts without the user's yes. Nothing before this milestone waits for a plan in it, and no app here needs one today. Each group says what a person would gain and which app would need it. A yes names the app, and only the plans which that app needs move up.
 
-**Special charts.** An app could show plots from a plan, diagrams, maps and a canvas to zoom and brush. A tool for exploring data would need them, and so would Harbourline, the example that shows them. Bars and lines need none of it.
+**Special charts.** An app could show plots from a plan, diagrams, maps and a canvas to zoom and brush. A tool for exploring data would need them, and so would Harbourline, the example that shows them. `Charts` draws bars and lines without any of it.
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|

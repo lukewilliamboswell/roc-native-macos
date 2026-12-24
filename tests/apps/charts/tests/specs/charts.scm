@@ -6,7 +6,7 @@
     (expect-dump (window :width 640 :height 340
                    (vstack :views 1
                      (vstack :views 3
-                       (segmented :items ("Two years" "Nothing" "Many" "Refused") :selected "Two years")
+                       (segmented :items ("Two years" "Nothing" "Many" "Refused" "Lines" "Long") :selected "Two years")
                        (text "Ok(\"a chart\")")
                        (surface "Balance" :width 600 :height 220 :pacing on-demand :regions 8
                          (space :points)
@@ -42,7 +42,9 @@
                                 (radio-button "Two years" :value 1)
                                 (radio-button "Nothing" :value 0)
                                 (radio-button "Many" :value 0)
-                                (radio-button "Refused" :value 0))
+                                (radio-button "Refused" :value 0)
+                                (radio-button "Lines" :value 0)
+                                (radio-button "Long" :value 0))
                               (static-text :value "Ok(\"a chart\")")
                               (group "Balance" :enabled #f
                                 (image "First quarter, 2025" :value "120")
@@ -57,7 +59,7 @@
     (expect-dump (window :width 640 :height 322
                    (vstack :views 1
                      (vstack :views 3
-                       (segmented :items ("Two years" "Nothing" "Many" "Refused") :selected "Nothing")
+                       (segmented :items ("Two years" "Nothing" "Many" "Refused" "Lines" "Long") :selected "Nothing")
                        (text "Ok(\"a chart\")")
                        (surface "Nothing" :width 600 :height 220 :pacing on-demand
                          (space :points)
@@ -77,4 +79,42 @@
     (expect-visible (text "Err(WrongCount({ categories: 2, series: \"Visits\", values: 1 }))"))
     (choose (segmented "Data") "Many")
     (expect-work (mark-draw >= 1024))
-    (expect-accessible (surface "Days") :role group :label "Days")))
+    (expect-accessible (surface "Days") :role group :label "Days")
+    (choose (segmented "Data") "Lines")
+    (expect-dump (window :width 640 :height 322
+                   (vstack :views 1
+                     (vstack :views 3
+                       (segmented :items ("Two years" "Nothing" "Many" "Refused" "Lines" "Long") :selected "Lines")
+                       (text "Ok(\"a chart\")")
+                       (surface "Water" :width 600 :height 220 :pacing on-demand :regions 9
+                         (space :points)
+                         (stroke separator 1.0 22.0,182.5 596.0,182.5)
+                         (stroke separator 1.0 22.0,137.5 596.0,137.5)
+                         (stroke separator 1.0 22.0,92.5 596.0,92.5)
+                         (stroke separator 1.0 22.0,48.5 596.0,48.5)
+                         (stroke blue 2.0 22.0,83.7 165.5,88.2 309.0,65.9 452.5,56.9 596.0,79.3)
+                         (stroke orange 2.0 22.0,164.1 309.0,101.6 596.0,173.1)
+                         (fill purple 380.8,134.3 383.8,137.3 380.8,140.3 377.8,137.3 380.8,134.3 close)
+                         (text "10" secondary-label 11.0 16.0,182.0 :anchor right :design monospaced-digits :max-width 16.0)
+                         (text "15" secondary-label 11.0 16.0,137.3 :anchor right :design monospaced-digits :max-width 16.0)
+                         (text "20" secondary-label 11.0 16.0,92.7 :anchor right :design monospaced-digits :max-width 16.0)
+                         (text "25" secondary-label 11.0 16.0,48.0 :anchor right :design monospaced-digits :max-width 16.0)
+                         (text "0" secondary-label 11.0 22.0,186.0 :anchor top :max-width 44.0)
+                         (text "5" secondary-label 11.0 141.6,186.0 :anchor top :max-width 113.6)
+                         (text "10" secondary-label 11.0 261.2,186.0 :anchor top :max-width 113.6)
+                         (text "15" secondary-label 11.0 380.8,186.0 :anchor top :max-width 113.6)
+                         (text "20" secondary-label 11.0 500.3,186.0 :anchor top :max-width 113.6)
+                         (fill blue 22.0,5.0 32.0,5.0 32.0,15.0 22.0,15.0 close)
+                         (text "Inside" secondary-label 11.0 37.0,10.0 :anchor left :max-width 60.0)
+                         (fill orange 103.0,5.0 113.0,5.0 113.0,15.0 103.0,15.0 close)
+                         (text "Outside" secondary-label 11.0 118.0,10.0 :anchor left :max-width 60.0)
+                         (fill purple 184.0,5.0 194.0,5.0 194.0,15.0 184.0,15.0 close)
+                         (text "Tank" secondary-label 11.0 199.0,10.0 :anchor left :max-width 60.0)
+                         (text "Hour of the day" secondary-label 11.0 300.0,211.0 :max-width 592.0)
+                         (text "Temperature (°C)" secondary-label 11.0 2.0,30.0 :anchor left :max-width 592.0))))))
+    (screenshot "lines")
+    (expect-accessible (surface "Water") :role group :label "Water" :help "Horizontal axis: Hour of the day. Vertical axis: Temperature (°C).")
+    (choose (segmented "Data") "Long")
+    (expect-work (mark-draw <= 40))
+    (expect-accessible (surface "Load") :label "Load" :help "Requests: first 0 at 0, last 524 at 399, lowest 0 at 0, highest 636 at 396.")
+    (screenshot "long")))

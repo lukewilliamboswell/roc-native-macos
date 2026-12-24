@@ -3,7 +3,7 @@ title: Reach a surface's pickable marks from the keyboard and VoiceOver
 area: pure-roc
 kind: feature
 size: M
-depends_on: ["Compose a surface from layers that each have a view transform", "Describe a drawing surface and its regions to VoiceOver", "Read the accessibility tree in a spec with expect-accessible", "Check host state machines with Quint models in the gate", "Unit-test the Swift host in the check gate", "Draw bar and line charts with Charts"]
+depends_on: ["Compose a surface from layers that each have a view transform", "Describe a drawing surface and its regions to VoiceOver", "Read the accessibility tree in a spec with expect-accessible", "Check host state machines with Quint models in the gate", "Unit-test the Swift host in the check gate"]
 needs_roc_signals_release: no
 touches: [platform/Ui.roc, host/drawing/Drawing.swift, host/drawing/SurfacePick.swift, host/elements/SurfaceKind.swift, host/drawing/SurfaceAccessibility.swift, host/driver/Script.swift, host/driver/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, models/surface_pick.qnt, docs/ui.adoc, docs/architecture-media.adoc, docs/specs.adoc, docs/accessibility.adoc, docs/releasing.adoc, docs/search-config.tsv, bench/app, tests/star/ui, host/tests/SurfacePickModelTests.swift, tests/apps/surface]
 ---

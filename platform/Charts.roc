@@ -3,9 +3,9 @@ import Format
 import Ui
 
 ## Draw an app's own numbers as a chart, with axes and names. VoiceOver reads
-## a name and a value for each bar.
+## a name and a value for each bar and each sample.
 ##
-## A chart is a plain value. Make it with [bars] where the numbers change, and show it with
+## A chart is a plain value. Make it with [bars] or [lines] where the numbers change, and show it with
 ## [view], which draws it on one `Ui.surface` and follows its size.
 Charts := [].{
 
@@ -24,19 +24,39 @@ Charts := [].{
 	## `label` is the chart's name for VoiceOver, and `categories` are the names under the bars.
 	BarData : { label : Str, categories : List(Str), series : List(Series) }
 
+	## One number at a place from left to right. `x` can be a time.
+	Sample : { x : F64, y : F64 }
+
+	## A line through samples whose `x` never falls.
+	Line := {
+		name : Str,
+		samples : List(Sample),
+		color : [Usual, Same(Ui.Color)] ?? Usual,
+	}.{
+		is_eq : _
+	}
+
+	## `label` is the chart's name for VoiceOver. The titles say what the numbers are, with
+	## their unit, below the chart and above it.
+	LineData := { label : Str, series : List(Line), x_title : Str ?? "", y_title : Str ?? "" }.{
+		is_eq : _
+	}
+
 	## `index` counts from 0. A number is out of range when it is not finite, or further than
-	## 1,000,000,000,000,000 from zero. When there are too many values, group them first: a
-	## bar for each week, say, and not for each day.
+	## 1,000,000,000,000,000 from zero, and a sample is out of order when its `x` is less than
+	## the one before. When there are too many values, group them first: a bar for each week,
+	## say, and not for each day. For lines, [reduce] does it.
 	ChartError : [
 		NoLabel,
 		TooManySeries({ series : U64, most : U64 }),
 		WrongCount({ series : Str, values : U64, categories : U64 }),
 		OutOfRange({ series : Str, index : U64 }),
+		OutOfOrder({ series : Str, index : U64 }),
 		TooMany({ values : U64, most : U64 }),
 	]
 
 	## A chart that [view] can show.
-	Chart :: [Bars(BarData)].{
+	Chart :: [Bars(BarData), Lines(LineData)].{
 		is_eq : _
 	}
 
@@ -45,12 +65,7 @@ Charts := [].{
 	## point on most screens.
 	bars : BarData -> Try(Chart, ChartError)
 	bars = |data| {
-		if data.label.trim().is_empty() {
-			return Err(NoLabel)
-		}
-		if data.series.len() > most_series {
-			return Err(TooManySeries({ series: data.series.len(), most: most_series }))
-		}
+		named(data.label, data.series.len())?
 		count = data.categories.len()
 		total = count * data.series.len()
 		if total > most_values {
@@ -70,13 +85,54 @@ Charts := [].{
 		Ok(Chart.(Bars(data)))
 	}
 
+	## Lines on two axes of numbers. The axis at the side covers the lines, and has zero only when
+	## they come near it. A chart has room for 8 series and 8,192 samples in all.
+	lines : LineData -> Try(Chart, ChartError)
+	lines = |data| {
+		named(data.label, data.series.len())?
+		total = data.series.fold(0, |sum, one| sum + one.samples.len())
+		if total > most_samples {
+			return Err(TooMany({ values: total, most: most_samples }))
+		}
+		for one in data.series {
+			var $index = 0.U64
+			var $before = -1e15.F64
+			for { x, y } in one.samples {
+				if !(in_range(x) and in_range(y)) {
+					return Err(OutOfRange({ series: one.name, index: $index }))
+				}
+				if x < $before {
+					return Err(OutOfOrder({ series: one.name, index: $index }))
+				}
+				$before = x
+				$index = $index + 1
+			}
+		}
+		Ok(Chart.(Lines(data)))
+	}
+
+	## Fewer samples that draw the same line. Call it in a job with all samples of a line, in
+	## order, and send the page the answer. It keeps the first and the last sample, and the
+	## lowest and the highest in each of `columns` equal parts between them, so no peak is
+	## lost. That is at most two for each column and two more. A column for each point of the
+	## chart's width is enough. Share the columns among several lines, because a chart has
+	## room for 8,192 samples in all. A sample that [lines] refuses is kept, and the `index` of
+	## the error then counts in the answer.
+	reduce : List(Sample), U32 -> List(Sample)
+	reduce = |samples, columns| match samples {
+		[first, .., last] if samples.len() > columns.to_u64() * 2 => extremes(samples, first, last, columns.max(1).to_f64())
+		_ => samples
+	}
+
 	## How a chart writes its numbers. `In(boot.region)` writes them as the user's region does,
 	## and those near zero with an exponent, such as `2.5e-10`.
 	## `Written` is a function of the app's own, for money or a time.
 	Numbers : [In(Format.Region), Written(F64 -> Str)]
 
+	## `numbers` writes the values, and `x_numbers` the places of a line's samples.
 	Props(ctx) := {
 		numbers : Numbers ?? In(Format.en_us),
+		x_numbers : Numbers ?? In(Format.en_us),
 		width : Ui.Length ?? Fill,
 		height : Ui.Length ?? Fixed(200),
 	}
@@ -86,11 +142,21 @@ Charts := [].{
 	view = |chart, props| Engine.state(
 		no_size,
 		|size| {
-			drawing = chart.lift().map2(size.signal(), |Chart.(Bars(data)), room| draw(data, { width: room.width.to_f64(), height: room.height.to_f64() }, props.numbers))
+			drawing = chart.lift().map2(
+				size.signal(),
+				|shown, { width, height }| {
+					# The largest drawing of a surface that keeps a picture, on a Retina screen.
+					room = { width: width.to_f64().min(8192), height: height.to_f64().min(8192) }
+					match shown {
+						Chart.(Bars(data)) => draw(data, room, props.numbers)
+						Chart.(Lines(data)) => draw_lines(data, room, { x: props.x_numbers, y: props.numbers })
+					}
+				},
+			)
 			Ui.surface(
 				drawing.map(|d| d.marks),
 				{
-					description: Described({ label: chart.lift().map(|Chart.(Bars(data))| data.label) }),
+					description: Described({ label: chart.lift().map(label_of), details: drawing.map(|d| d.details) }),
 					regions: drawing.map(|d| d.regions),
 					width: props.width,
 					height: props.height,
@@ -100,6 +166,22 @@ Charts := [].{
 		},
 	)
 }
+
+label_of : Charts.Chart -> Str
+label_of = |chart| match chart {
+	Charts.Chart.(Bars(data)) => data.label
+	Charts.Chart.(Lines(data)) => data.label
+}
+
+named : Str, U64 -> Try({}, [NoLabel, TooManySeries({ series : U64, most : U64 })])
+named = |label, series|
+	if label.trim().is_empty() {
+		Err(NoLabel)
+	} else if series > most_series {
+		Err(TooManySeries({ series, most: most_series }))
+	} else {
+		Ok({})
+	}
 
 no_size : { width : U32, height : U32 }
 no_size = { width: 0, height: 0 }
@@ -111,6 +193,14 @@ most_series = 8
 ## A surface has as many parts for VoiceOver.
 most_values : U64
 most_values = 1024
+
+## As many samples as a person may step through with VoiceOver. More have a summary.
+most_parts : U64
+most_parts = 256
+
+## One for each point of the widest chart, and an eighth of what a surface draws.
+most_samples : U64
+most_samples = 8192
 
 in_range : F64 -> Bool
 in_range = |value| value.is_finite() and value.abs() <= 1e15
@@ -124,13 +214,29 @@ Axis : { low : F64, high : F64, step : F64, ticks : List(F64) }
 ## `spaces` between them. The steps are those of ChartCore in roc-native-windows.
 axis : { low : F64, high : F64 }, U64 -> Axis
 axis = |{ low, high }, spaces| {
-	# Equal numbers still need some height.
-	(from, to) = if (high > low) (low, high) else if (high > 0) (0, high) else if (low < 0) (low, 0) else (0, 1)
+	(from, to) = spread({ low, high }, FromZero)
 	step = nice_step((to - from) / spaces.max(1).to_f64())
 	first = floor(from / step)
-	last = 0 - floor(0 - to / step)
+	last = (0 - floor(0 - to / step)).max(first + 1)
 	lines = floor_index(last - first) + 1
 	{ low: first * step, high: last * step, step, ticks: (0.U64).until(lines).fold([], |all, i| all.append((first + i.to_f64()) * step)) }
+}
+
+## Whether numbers are further apart than the rounding of a calculation puts equal ones.
+## A step between closer ones could be too small to count with.
+differ : { low : F64, high : F64 } -> Bool
+differ = |{ low, high }| high - low > 1e-12 * low.abs().max(high.abs())
+
+## The numbers that an axis covers, which always differ. Equal ones reach from zero, or have
+## some room around them, and more of it around a large number, so that there are steps to count.
+spread : { low : F64, high : F64 }, [FromZero, Around] -> (F64, F64)
+spread = |{ low, high }, equal| match equal {
+	_ if differ({ low, high }) => (low, high)
+	FromZero => if (high > 0) (0, high) else if (low < 0) (low, 0) else (0, 1)
+	Around => {
+		room = (0.5.F64).max(1e-11 * low.abs().max(high.abs()))
+		(low - room, high + room)
+	}
 }
 
 nice_step : F64 -> F64
@@ -158,6 +264,43 @@ expect axis({ low: 0, high: 0 }, 2).ticks == [0, 0.5, 1]
 expect axis({ low: 5, high: 5 }, 5).low == 0
 expect axis({ low: -1e15, high: 1e15 }, 4).ticks.len() == 5
 expect axis({ low: 0, high: 5e-324 }, 4).ticks.len() < 20
+expect axis({ low: 0.11, high: 0.11000000000000001 }, 4).low == 0
+expect axis({ low: 5, high: 5.0000000001 }, 4).ticks.len() < 10
+
+## An axis always has a height, and covers its numbers up to rounding.
+expect {
+	next_to = |value| (value, value * 1.0000000000000002)
+	pairs = [
+		(0, 0),
+		(7, 7),
+		(-7, -7),
+		(1e15, 1e15),
+		(-1e15, -1e15),
+		(1e-300, 1e-300),
+		(5e-324, 5e-324),
+		(-5e-324, 5e-324),
+		(1e-310, 2e-310),
+		(-1e15, 1e15),
+		(1e15 - 1, 1e15),
+		(0.11, 0.1 * 1.1),
+		next_to(0.3),
+		next_to(1e15 / 3),
+		next_to(1e-20),
+		(-0.3 * 1.0000000000000002, -0.3),
+		(1, 1.000000000001),
+		(1, 1.0000000000011),
+		(-1e-300, 1e15),
+	]
+	pairs.all(
+		|(low, high)| [1, 2, 4, 12].all(
+			|spaces| {
+				made = axis({ low, high }, spaces)
+				room = made.high - made.low
+				room.is_finite() and room > 0 and ((high - made.low) / room).is_finite() and made.low - low <= room * 1e-3 and high - made.high <= room * 1e-3 and made.ticks.len() >= 2 and made.ticks.len() < 40
+			},
+		),
+	)
+}
 
 # --- Numbers ---
 
@@ -208,15 +351,16 @@ power_of = |value| {
 	$power
 }
 
-## Writes the numbers at the lines of an axis with this step.
-line_text : Charts.Numbers, F64 -> (F64 -> Str)
-line_text = |numbers, step| match numbers {
+## Writes the numbers at the lines of an axis.
+line_text : Charts.Numbers, Axis -> (F64 -> Str)
+line_text = |numbers, { low, high, step, .. }| match numbers {
 	Written(write) => write
 	In(region) => {
 		wanted = places(step)
 		if (step - floor(step / 1e-9 + 0.5) * 1e-9).abs() > 1e-6 * step {
-			power = power_of(step)
-			|value| with_power(value, power, region)
+			# The largest number decides, so that a small step between large numbers adds no digits before the separator.
+			power = power_of(low.abs().max(high.abs()))
+			|value| if (power == 0) decimal(value, UpTo(9), region) else with_power(value, power, region)
 		} else {
 			|value| decimal(value, Exactly(wanted), region)
 		}
@@ -229,18 +373,32 @@ value_text = |numbers| match numbers {
 	In(region) => |value| if (value.abs() < 1e-6) with_power(value, power_of(value), region) else decimal(value, UpTo(9), region)
 }
 
+line_texts : F64, U64 -> List(Str)
+line_texts = |high, spaces| {
+	made = axis({ low: 0, high }, spaces)
+	made.ticks.map(line_text(In(Format.en_us), made))
+}
+
+expect {
+	made = axis({ low: 5, high: 5.0000000001 }, 4)
+	made.ticks.map(line_text(In(Format.en_us), made)).all(|text| text.count_utf8_bytes() <= 11)
+}
+
 expect [1.F64, 2.5, 0.5, 0.025, 20000].map(places) == [0, 1, 1, 3, 0]
 expect [0.1.F64 + 0.2, -1234.5, 1e15, 600000000.123, 0, -0.00000025].map(value_text(In(Format.en_us))) == ["0.3", "-1,234.5", "1,000,000,000,000,000", "600,000,000.123", "0", "-2.5e-7"]
 expect [0.01.F64 / 3, 0.0012345678901234567, 0.02 / 3, -0.01 / 3].map(value_text(In(Format.en_us))) == ["0.003333333", "0.001234568", "0.006666667", "-0.003333333"]
 expect [-1e15.F64, -999999999999.25, 1e15 / 3].map(value_text(In(Format.en_us))) == ["-1,000,000,000,000,000", "-999,999,999,999.25", "333,333,333,333,333.3"]
-expect axis({ low: 0, high: 0.003 }, 12).ticks.map(line_text(In(Format.en_us), 0.00025)).drop_first(8) == ["0.00200", "0.00225", "0.00250", "0.00275", "0.00300"]
-expect axis({ low: 0, high: 0.0007 }, 5).ticks.map(line_text(In(Format.en_us), 0.0002)) == ["0.0000", "0.0002", "0.0004", "0.0006", "0.0008"]
-expect axis({ low: 0, high: 1e-9 }, 4).ticks.map(line_text(In(Format.en_us), 2.5e-10)) == ["0", "2.5e-10", "5e-10", "7.5e-10", "10e-10"]
-expect axis({ low: 0, high: 0.004 }, 4).ticks.map(line_text(In(Format.en_us), 0.001)) == ["0.000", "0.001", "0.002", "0.003", "0.004"]
+expect line_texts(0.003, 12).drop_first(8) == ["0.00200", "0.00225", "0.00250", "0.00275", "0.00300"]
+expect line_texts(0.0007, 5) == ["0.0000", "0.0002", "0.0004", "0.0006", "0.0008"]
+expect line_texts(1e-9, 4) == ["0", "0.25e-9", "0.5e-9", "0.75e-9", "1e-9"]
+expect line_texts(0.004, 4) == ["0.000", "0.001", "0.002", "0.003", "0.004"]
 
 # --- The drawing ---
 
-Drawing : { marks : List(Ui.Mark), regions : List(Ui.Region) }
+Drawing : { marks : List(Ui.Mark), regions : List(Ui.Region), details : [NoDetails, Details(Str)] }
+
+nothing : Drawing
+nothing = { marks: [], regions: [], details: NoDetails }
 
 text_size : F64
 text_size = 11
@@ -287,44 +445,71 @@ expect cut("aéé", 4) == "aé…" and cut("éé", 1) == "…"
 widest : List(Str) -> F64
 widest = |texts| texts.fold(0, |most, text| most.max(room_for(text)))
 
-draw : Charts.BarData, { width : F64, height : F64 }, Charts.Numbers -> Drawing
-draw = |data, place_for_it, numbers| {
-	# The largest drawing of a surface that keeps a picture, on a Retina screen.
-	width = place_for_it.width.min(8192)
-	height = place_for_it.height.min(8192)
-	count = data.categories.len()
-	top = if (data.series.len() > 1) 28 else 8
-	bottom = height - (if (count > 0) 20 else 8)
-	if width < 1 or bottom - top < least_height {
-		return { marks: [], regions: [] }
-	}
+## What charts have in common: the lines of the axis with their numbers, the legend, and the room
+## that is left. `above` and `below` are the heights that the chart itself needs there.
+Frame : { grid : List(Ui.Mark), numbers : List(Ui.Mark), legend : List(Ui.Mark), left : F64, right : F64, bottom : F64, place : F64 -> F64 }
 
-	range = data.series.fold({ low: 0, high: 0 }, |all, one| one.values.fold(all, |{ low, high }, value| { low: low.min(value), high: high.max(value) }))
-	scale = axis(range, floor_index((bottom - top) / 40).max(2).min(12))
+frame : { series : List(Named), above : F64, below : F64, low : F64, high : F64, numbers : Charts.Numbers }, Room -> Try(Frame, [NoRoom])
+frame = |{ series, above, below, low, high, numbers }, { width, height }| {
+	top = above + (if (series.len() > 1) 28 else 8)
+	bottom = height - below
+	if width < 1 or bottom - top < least_height {
+		return Err(NoRoom)
+	}
+	scale = axis({ low, high }, floor_index((bottom - top) / 40).max(2).min(12))
+	if !(scale.high > scale.low) {
+		return Err(NoRoom)
+	}
 	place = |value| bottom - (value - scale.low) / (scale.high - scale.low) * (bottom - top)
-	names = scale.ticks.map(line_text(numbers, scale.step))
+	names = scale.ticks.map(line_text(numbers, scale))
 	left = (widest(names) + 8).min(width / 3)
 	right = width - 4
+	Ok({
+		grid: scale.ticks.map(
+			|tick| {
+				# The middle of a point, so that the line is sharp.
+				y = floor(place(tick)) + 0.5
+				Stroke(Polyline([{ x: left, y }, { x: right, y }]), { color: if (tick == 0) TertiaryLabel else Separator, width: Value(1) })
+			},
+		),
+		numbers: scale.ticks.map2(names, |tick, text| written({ text, at: { x: left - 6, y: place(tick) }, design: MonospacedDigits, anchor: Right, max_width: AtMost(left - 6) })),
+		legend: legend(series, { left, right }),
+		left,
+		right,
+		bottom,
+		place,
+	})
+}
 
-	lines = scale.ticks.map(
-		|tick| {
-			# The middle of a point, so that the line is sharp.
-			y = floor(place(tick)) + 0.5
-			Stroke(Polyline([{ x: left, y }, { x: right, y }]), { color: if (tick == 0) TertiaryLabel else Separator, width: Value(1) })
+Room : { width : F64, height : F64 }
+
+draw : Charts.BarData, Room, Charts.Numbers -> Drawing
+draw = |data, room, numbers| {
+	count = data.categories.len()
+	range = data.series.fold({ low: 0, high: 0 }, |all, one| one.values.fold(all, |{ low, high }, value| { low: low.min(value), high: high.max(value) }))
+	series = data.series.map_with_index(
+		|one, i| match one.colors {
+			Usual => { name: one.name, color: Color(usual_color(i)) }
+			Same(color) => { name: one.name, color: Color(color) }
+			Each(_) => { name: one.name, color: Many }
 		},
 	)
-	line_names = scale.ticks.map2(names, |tick, text| written({ text, at: { x: left - 6, y: place(tick) }, design: MonospacedDigits, anchor: Right, max_width: AtMost(left - 6) }))
-
-	step = (right - left) / count.max(1).to_f64()
-	shown = bars_in(data, { left, step, place })
-	write = value_text(numbers)
-	{
-		marks: lines
-			.concat(shown.map(|bar| Fill(bar_shape(bar.area, bar.value), bar.color)))
-			.concat(line_names)
-			.concat(category_names(data.categories, { left, step, width, y: bottom + 4 }))
-			.concat(legend(data.series, { left, right })),
-		regions: shown.map(|bar| { key: bar.key, label: bar.name, value: Value(write(bar.value)), area: bar.area }),
+	match frame({ series, above: 0, below: if (count > 0) 20 else 8, low: range.low, high: range.high, numbers }, room) {
+		Err(NoRoom) => nothing
+		Ok({ grid, numbers: beside, legend: key, left, right, bottom, place }) => {
+			step = (right - left) / count.max(1).to_f64()
+			shown = bars_in(data, { left, step, place })
+			write = value_text(numbers)
+			{
+				marks: grid
+					.concat(shown.map(|bar| Fill(bar_shape(bar.area, bar.value), bar.color)))
+					.concat(beside)
+					.concat(names_below(data.categories, { left, step, width: room.width, y: bottom + 4, most: 64 }))
+					.concat(key),
+				regions: shown.map(|bar| { key: bar.key, label: bar.name, value: Value(write(bar.value)), area: bar.area }),
+				details: NoDetails,
+			}
+		}
 	}
 }
 
@@ -380,13 +565,13 @@ bar_shape = |area, value| {
 	])
 }
 
-## The names under the bars. Where they don't all fit, every second, third or later one is shown,
-## and none that the edge of the chart would cut.
-category_names : List(Str), { left : F64, step : F64, width : F64, y : F64 } -> List(Ui.Mark)
-category_names = |categories, { left, step, width, y }| {
-	every = 1 + floor_index((widest(categories) + 6).min(64) / step - 0.001)
+## The names below a chart. Where they don't all fit, every second, third or later one is shown,
+## and none that the edge of the chart would cut. One with room for `most` may be cut.
+names_below : List(Str), { left : F64, step : F64, width : F64, y : F64, most : F64 } -> List(Ui.Mark)
+names_below = |names, { left, step, width, y, most }| {
+	every = 1 + floor_index((widest(names) + 6).min(most) / step - 0.001)
 	room = step * every.to_f64() - 6
-	categories.map_with_index(
+	names.map_with_index(
 		|text, i| {
 			x = left + step * (i.to_f64() + 0.5)
 			here = room.min(2 * x.min(width - x))
@@ -399,28 +584,189 @@ category_names = |categories, { left, step, width, y }| {
 	).join()
 }
 
+Named : { name : Str, color : [Many, Color(Ui.Color)] }
+
 ## A square of its colour and a name for each series, when there is more than one.
-legend : List(Charts.Series), { left : F64, right : F64 } -> List(Ui.Mark)
+legend : List(Named), { left : F64, right : F64 } -> List(Ui.Mark)
 legend = |series, { left, right }| {
 	if series.len() < 2 {
 		return []
 	}
 	step = ((right - left) / series.len().to_f64()).min(widest(series.map(|one| one.name)) + 32)
 	series.map_with_index(
-		|one, i| {
+		|{ name, color }, i| {
 			x = left + step * i.to_f64()
-			square = |color| [
-				Fill(Rect({ x, y: 5, width: 10, height: 10 }), color),
-				written({ text: one.name, at: { x: x + 15, y: 10 }, anchor: Left, max_width: AtMost(step - 21) }),
-			]
-			match one.colors {
-				Usual => square(usual_color(i))
-				Same(color) => square(color)
-				Each(_) => [written({ text: one.name, at: { x, y: 10 }, anchor: Left, max_width: AtMost(step - 6) })]
+			match color {
+				Color(one) => [
+					Fill(Rect({ x, y: 5, width: 10, height: 10 }), one),
+					written({ text: name, at: { x: x + 15, y: 10 }, anchor: Left, max_width: AtMost(step - 21) }),
+				]
+				Many => [written({ text: name, at: { x, y: 10 }, anchor: Left, max_width: AtMost(step - 6) })]
 			}
 		},
 	).join()
 }
+
+# --- Lines ---
+
+draw_lines : Charts.LineData, Room, { x : Charts.Numbers, y : Charts.Numbers } -> Drawing
+draw_lines = |data, room, numbers| {
+	all = data.series.map(|one| one.samples).join()
+	y = range_of(all.map(|sample| sample.y))
+	series = data.series.map_with_index(|one, i| { name: one.name, color: Color(line_color(one, i)) })
+	x_title = title(data.x_title, |text| { text, at: { x: room.width / 2, y: room.height - 9 }, max_width: AtMost(room.width - 8) })
+	y_title = title(data.y_title, |text| { text, at: { x: 2, y: if (series.len() > 1) 30 else 10 }, anchor: Left, max_width: AtMost(room.width - 8) })
+	above = if (y_title.is_empty()) 0 else 20
+	below = (if (all.is_empty()) 8 else 20) + (if (x_title.is_empty()) 0 else 18)
+	match frame({ series, above, below, low: y.low, high: y.high, numbers: numbers.y }, room) {
+		Err(NoRoom) => nothing
+		Ok({ grid, numbers: beside, legend: key, left, right, bottom, place }) => {
+			x = range_of(all.map(|sample| sample.x))
+			(from, to) = spread(x, Around)
+			across = |value| left + (value - from) / (to - from) * (right - left)
+			point = |sample| { x: across(sample.x), y: place(sample.y) }
+			{
+				marks: grid
+					.concat(data.series.map_with_index(|one, i| line_mark(one.samples.map(point), line_color(one, i))).join())
+					.concat(beside)
+					.concat(if (all.is_empty()) [] else places_below({ from, to, across, right, bottom, width: room.width }, numbers.x))
+					.concat(key)
+					.concat(x_title)
+					.concat(y_title),
+				regions: if (all.len() <= most_parts) samples_in(data, point, numbers) else [],
+				details: details(data, if (all.len() <= most_parts) [] else data.series.map(|one| summary(one, numbers))),
+			}
+		}
+	}
+}
+
+range_of : List(F64) -> { low : F64, high : F64 }
+range_of = |values| match values {
+	[] => { low: 0, high: 0 }
+	[first, ..] => values.fold({ low: first, high: first }, |{ low, high }, value| { low: low.min(value), high: high.max(value) })
+}
+
+line_color : Charts.Line, U64 -> Ui.Color
+line_color = |line, index| match line.color {
+	Usual => usual_color(index)
+	Same(color) => color
+}
+
+title : Str, (Str -> Ui.SceneText) -> List(Ui.Mark)
+title = |text, at| if (text.is_empty()) [] else [written(at(text))]
+
+## A line, or a dot where one sample is all there is.
+line_mark : List(Ui.Point), Ui.Color -> List(Ui.Mark)
+line_mark = |points, color| match points {
+	[] => []
+	[{ x, y }] => [Fill(Oval({ x: x - 3, y: y - 3, width: 6, height: 6 }), color)]
+	_ => [Stroke(Polyline(points), { color, width: Value(2) })]
+}
+
+## The numbers below the lines, at whole steps, with about 80 points for each.
+places_below : { from : F64, to : F64, across : F64 -> F64, right : F64, bottom : F64, width : F64 }, Charts.Numbers -> List(Ui.Mark)
+places_below = |{ from, to, across, right, bottom, width }, numbers| {
+	scale = axis({ low: from, high: to }, floor_index((right - across(from)) / 80).max(2).min(24))
+	ticks = scale.ticks.keep_if(|tick| tick >= from - scale.step * 1e-6 and tick <= to + scale.step * 1e-6)
+	step = across(from + scale.step) - across(from)
+	first = across(ticks.first() ?? from)
+	names_below(ticks.map(line_text(numbers, scale)), { left: first - step / 2, step, width, y: bottom + 4, most: width })
+}
+
+## A part for VoiceOver around each sample.
+samples_in : Charts.LineData, (Charts.Sample -> Ui.Point), { x : Charts.Numbers, y : Charts.Numbers } -> List(Ui.Region)
+samples_in = |data, point, numbers| {
+	write_x = value_text(numbers.x)
+	write_y = value_text(numbers.y)
+	data.series.map_with_index(
+		|one, s| one.samples.map_with_index(
+			|sample, i| {
+				{ x, y } = point(sample)
+				{
+					key: "${i.to_str()} ${s.to_str()}",
+					label: if (data.series.len() > 1) "${write_x(sample.x)}, ${one.name}" else write_x(sample.x),
+					value: Value(write_y(sample.y)),
+					area: { x: x - 4, y: y - 4, width: 8, height: 8 },
+				}
+			},
+		),
+	).join()
+}
+
+## The titles for VoiceOver, with the units, and then the summaries.
+details : Charts.LineData, List(Str) -> [NoDetails, Details(Str)]
+details = |{ x_title, y_title, .. }, summaries| {
+	across = if (x_title.is_empty()) [] else ["Horizontal axis: ${x_title}."]
+	up = if (y_title.is_empty()) [] else ["Vertical axis: ${y_title}."]
+	match across.concat(up).concat(summaries) {
+		[] => NoDetails
+		sentences => Details(Str.join_with(sentences, " "))
+	}
+}
+
+## For VoiceOver, when there are too many samples to step through.
+summary : Charts.Line, { x : Charts.Numbers, y : Charts.Numbers } -> Str
+summary = |{ name, samples, .. }, numbers| match samples {
+	[] => "${name}: nothing."
+	[first, ..] => {
+		write_x = value_text(numbers.x)
+		write_y = value_text(numbers.y)
+		say = |{ x, y }| "${write_y(y)} at ${write_x(x)}"
+		lowest = samples.fold(first, |least, one| if (one.y < least.y) one else least)
+		highest = samples.fold(first, |most, one| if (one.y > most.y) one else most)
+		"${name}: first ${say(first)}, last ${say(samples.last() ?? first)}, lowest ${say(lowest)}, highest ${say(highest)}."
+	}
+}
+
+## One pass. A sample that [Charts.lines] refuses is kept, so that it is reported, and for one
+## out of order also the sample before.
+extremes : List(Charts.Sample), Charts.Sample, Charts.Sample, F64 -> List(Charts.Sample)
+extremes = |samples, first, last, columns| {
+	column_of = |x| floor_index((x - first.x) / (last.x - first.x) * columns).min(floor_index(columns) - 1)
+	var $kept = [first]
+	var $column = 0.U64
+	var $held = Empty
+	var $before = first
+	for sample in samples.drop_first(1).drop_last(1) {
+		column = column_of(sample.x)
+		if !(in_range(sample.x) and in_range(sample.y)) {
+			$kept = keep($kept, $held).append(sample)
+			$held = Empty
+		} else if sample.x < $before.x {
+			$kept = keep($kept, $held).append($before).append(sample)
+			$held = Empty
+			$before = sample
+		} else {
+			$before = sample
+			if column != $column {
+				$kept = keep($kept, $held)
+				$held = Empty
+				$column = column
+			}
+			$held = match $held {
+				Empty => One(sample)
+				One(one) => if (sample.y >= one.y) Rising(one, sample) else Falling(one, sample)
+				Rising(low, high) => if (sample.y > high.y) Rising(low, sample) else if (sample.y < low.y) Falling(high, sample) else $held
+				Falling(high, low) => if (sample.y > high.y) Rising(low, sample) else if (sample.y < low.y) Falling(high, sample) else $held
+			}
+		}
+	}
+	kept = keep($kept, $held)
+	(if (last.x < $before.x) kept.append($before) else kept).append(last)
+}
+
+## The lowest and the highest sample of a column so far, the earlier one first.
+Held : [Empty, One(Charts.Sample), Rising(Charts.Sample, Charts.Sample), Falling(Charts.Sample, Charts.Sample)]
+
+keep : List(Charts.Sample), Held -> List(Charts.Sample)
+keep = |kept, held| match held {
+	Empty => kept
+	One(one) => kept.append(one)
+	Rising(one, two) => kept.append(one).append(two)
+	Falling(one, two) => kept.append(one).append(two)
+}
+
+# --- Colours ---
 
 ## The system's own colours, which follow a dark window and Increase Contrast. Pairs that look
 ## alike to some people, such as red and green or blue and purple, are not neighbours.
@@ -437,7 +783,7 @@ usual_color = |index| match index {
 }
 
 ## No name is cut at the right edge, where the last bar is.
-expect category_names((0.U64).until(100).map(|day| "Day ${day.to_str()}").collect(), { left: 20, step: 5, width: 524, y: 0 }).map(
+expect names_below((0.U64).until(100).map(|day| "Day ${day.to_str()}").collect(), { left: 20, step: 5, width: 524, y: 0, most: 64 }).map(
 	|mark| match mark {
 		Text({ text, .. }) => text
 		_ => ""
@@ -473,3 +819,75 @@ expect {
 	)
 	texts.fold(0, U64.plus) < 65_536 - 8 * 1024
 }
+
+samples_of : List(F64) -> List(Charts.Sample)
+samples_of = |values| values.map_with_index(|y, i| { x: i.to_f64(), y })
+
+## Each column keeps its lowest and its highest sample in their order, and no peak is lost.
+expect Charts.reduce(samples_of([0, 1, 9, 2, 3, 4, -5, 4, 4, 6]), 2).map(|sample| sample.y) == [0, 1, 9, 4, -5, 6]
+expect Charts.reduce(samples_of([5, 1]), 1) == samples_of([5, 1])
+expect Charts.reduce([], 0) == []
+expect Charts.reduce(samples_of([1, 2, 3, 4]), 0).map(|sample| sample.y) == [1, 2, 3, 4]
+expect Charts.reduce(samples_of(List.repeat(7, 100)), 10).len() <= 22
+expect Charts.reduce(List.repeat({ x: 3, y: 1 }, 100), 10).len() <= 22
+
+## A number that a chart can't show is not hidden by the fewer samples.
+expect Charts.lines({ label: "A", series: [{ name: "x", samples: Charts.reduce(samples_of([1, 2, 0 / 0, 3, 4, 5, 6]), 2) }] }) == Err(OutOfRange({ series: "x", index: 2 }))
+
+## Nor is one out of order.
+expect [[0, 1, 2, 3, 2.9, 4, 5, 6, 7], [0, 1, 2, 3, 4, 5, 6, 7, 6.9], [9, 1, 2, 3, 4, 5, 6]].all(
+	|places_across| match Charts.lines({ label: "A", series: [{ name: "x", samples: Charts.reduce(places_across.map(|x| { x, y: 0 }), 1) }] }) {
+		Err(OutOfOrder(_)) => Bool.True
+		_ => Bool.False
+	},
+)
+
+## Values that only rounding sets apart make a level line at a place that is a number.
+expect {
+	drawn = draw_lines({ label: "", series: [{ name: "x", samples: samples_of([0.11, 0.11000000000000001]) }], y_title: "Volts" }, { width: 104, height: 128 }, { x: In(Format.en_us), y: In(Format.en_us) })
+	drawn.details == Details("Vertical axis: Volts.") and drawn.marks.any(
+		|mark| match mark {
+			Stroke(Polyline([one, two]), { width: Value(2), .. }) => one.y.is_finite() and (one.y - two.y).abs() < 1e-6
+			_ => Bool.False
+		},
+	)
+}
+
+expect Charts.lines({ label: "A", series: [{ name: "x", samples: [{ x: 1, y: 0 }, { x: 1, y: 5 }, { x: 0, y: 0 }] }] }) == Err(OutOfOrder({ series: "x", index: 2 }))
+expect Charts.lines({ label: "A", series: [{ name: "x", samples: List.repeat({ x: 1, y: 0 }, 8193) }] }) == Err(TooMany({ values: 8193, most: 8192 }))
+expect summary({ name: "Load", samples: samples_of([2, 7, -1, 3]) }, { x: In(Format.en_us), y: In(Format.en_us) }) == "Load: first 2 at 0, last 3 at 3, lowest -1 at 2, highest 7 at 1."
+
+## One sample is a dot in the middle.
+expect {
+	drawn = draw_lines({ label: "", series: [{ name: "x", samples: [{ x: 5, y: 5 }] }] }, { width: 104, height: 128 }, { x: Written(|_| ""), y: Written(|_| "") })
+	drawn.marks.keep_if(
+		|mark| match mark {
+			Fill(Oval(_), _) => Bool.True
+			_ => Bool.False
+		},
+	) == [Fill(Oval({ x: 51, y: 5, width: 6, height: 6 }), Blue)]
+}
+
+## Times in milliseconds that are close together or alone stay inside the chart, with a
+## number below where there is room for one.
+expect [[1.766e12], [1.766e12, 1.766e12 + 1], [1.5e12 + 60000], [1e15 - 1000, 1e15], [1.8e12 - 1], [-1e15], [0], [0, 0], [3, 3.0000000000000004]].all(
+	|places_across| [100, 400, 8192].all(
+		|width| {
+			made = draw_lines({ label: "", series: [{ name: "x", samples: places_across.map(|x| { x, y: 1 }) }] }, { width, height: 128 }, { x: In(Format.en_us), y: In(Format.en_us) })
+			below = made.marks.keep_if(
+				|mark| match mark {
+					Text({ anchor: Top, .. }) => Bool.True
+					_ => Bool.False
+				},
+			)
+			(width < 400 or !below.is_empty()) and made.marks.all(
+				|mark| match mark {
+					Text({ at, .. }) => at.x >= 0 and at.x <= width - 3.99
+					Stroke(Polyline(points), _) => points.all(|{ x, .. }| x >= 0 and x <= width)
+					Fill(Oval(area), _) => area.x >= 0 and area.x + area.width <= width
+					_ => Bool.False
+				},
+			)
+		},
+	),
+)
