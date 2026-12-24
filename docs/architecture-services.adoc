@@ -1454,7 +1454,8 @@ The `roc_task_*` functions (`Hosted.roc`, reached through `Effects.roc` and
 those that write a file block while the disk works:
 `read` asks for a range of a file the job holds, `roc_wait_read` waits for it, and
 `read_bytes` gives it as a fresh list (empty when
-the file can no longer be read), `size` gives a file's size, `mint` a fresh
+the file can no longer be read). `digest` asks for a range's SHA-256 in the same way, and
+its 32 bytes also come with `read_bytes`. `size` gives a file's size, `mint` a fresh
 handle, and a builder (`open, append, append_file, finish`) writes a
 temporary file in `TMPDIR`. `append` counts against the job's output bound
 (256 MiB; `ROC_MAX_OUTPUT_BYTES` lowers it) and answers 1 past it;

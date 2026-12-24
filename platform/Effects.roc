@@ -16,6 +16,7 @@ Effects := [].{
 		read!: |token, start, len| Hosted.read!(token, start, len),
 		wait_read!: || WaitHost.read!(),
 		read_bytes!: || Hosted.read_bytes!(),
+		digest!: |token, start, len| Hosted.digest!(token, start, len),
 		size!: |token| Hosted.size!(token),
 		mint!: || Hosted.mint!(),
 		open!: |token, name, mime| Hosted.open!(token, name, mime),

@@ -129,6 +129,7 @@ RocList roc_sqlite_run(uint64_t arg0, RocList arg1); // SqliteHost.run! : U64, L
 uint8_t roc_task_answer_stored(uint64_t arg0); // Hosted.answer_stored! : U64 => U8
 uint8_t roc_task_append(uint64_t arg0, RocList arg1); // Hosted.append! : U64, List(U8) => U8
 uint8_t roc_task_append_file(uint64_t arg0, uint64_t arg1, uint64_t arg2, uint64_t arg3); // Hosted.append_file! : U64, U64, U64, U64 => U8
+uint8_t roc_task_digest(uint64_t arg0, uint64_t arg1, uint64_t arg2); // Hosted.digest! : U64, U64, U64 => U8
 uint8_t roc_task_finish(uint64_t arg0); // Hosted.finish! : U64 => U8
 RocList roc_task_mime(uint64_t arg0); // Hosted.mime! : U64 => List(U8)
 void *_Nonnull roc_task_mint(void); // Hosted.mint! : {} => Box(U64)

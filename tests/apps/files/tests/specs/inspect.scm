@@ -1,12 +1,12 @@
 ; Inspect shows the file's size, type, SHA-256, preview and file URL. The file
 ; of 21 bytes is read once for the digest. The job reads it for its start, then
-; whole, then in chunks.
+; whole, then in chunks, and once more for its own digest.
 (test "inspect"
   (steps
     (files (file-button "Choose Files…") "tests/fixtures/hello.txt")
     (click (button "Inspect"))
     (await-work)
-    (expect-work (file-open = 0) (file-read = 4) (file-read-bytes = 84) (main-wake = 4))
+    (expect-work (file-open = 0) (file-read = 5) (file-read-bytes = 105) (main-wake = 4))
     (expect-dump (window :width _ :height _
                    (vstack :views 1
                      (vstack :views 8
@@ -50,7 +50,7 @@
                              (button "Other chunks")
                              (button "Inspect"))))
                        (box :border line:1:separator :fill text-background
-                         (vstack :views 7
+                         (vstack :views 8
                            (hstack :views 4
                              (image doc.text.magnifyingglass)
                              (text "hello.txt" :text-style headline)
@@ -69,6 +69,9 @@
                            (hstack :views 2
                              (text "Chunks" :color secondary-label :text-style caption1)
                              (text "1 with 21 bytes, complete" :design monospaced :text-style callout))
+                           (hstack :views 2
+                             (text "In a job" :color secondary-label :text-style caption1)
+                             (text "86501f780e3b0baedf53a16cae80a0defcffb5ce1bb167c09ebf9c4f2e669c87" :design monospaced :text-style callout))
                            (hstack :views 2
                              (text "URL" :color secondary-label :text-style caption1)
                              (text "file://<app>/tests/fixtures/hello.txt" :design monospaced :text-style callout))))))))))

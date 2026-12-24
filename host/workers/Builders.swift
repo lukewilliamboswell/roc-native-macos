@@ -1,3 +1,4 @@
+import CommonCrypto
 import Foundation
 import HostCore
 import HostObserve
@@ -136,6 +137,12 @@ final class JobFiles {
         reading = JobRead(entry, start, UInt64(list.length), into: .list(list), counting: work)
     }
 
+    /// Digest a range into `list`, then `takeRead`.
+    func digest(_ token: UInt64, _ start: UInt64, _ length: UInt64, into list: RocList) {
+        guard let entry = table.batchFile(token) else { fatal("a job digests a file that it does not hold") }
+        reading = JobRead(entry, start, length, into: .digest(JobDigest(), list), counting: work)
+    }
+
     /// The event of the next piece, or nil when none is to come.
     func nextPiece() -> OpaquePointer? { reading?.next() }
 
@@ -146,12 +153,15 @@ final class JobFiles {
     /// Whether it had given up its place.
     func resumesWithPiece() -> Bool { reading?.wait?.resumes() ?? false }
 
-    /// The bytes that `read` asked for, or none when the file changed or could
-    /// not be read.
+    /// The bytes that `read` or `digest` asked for, or none when the file changed or
+    /// could not be read.
     func takeRead() -> RocList {
-        guard let read = reading, case .list(let list) = read.target else { return .empty }
+        guard let read = reading, let list = read.target.list else { return .empty }
         reading = nil
-        if read.isWhole { return list }
+        if read.isWhole {
+            if case .digest(let digest, let list) = read.target { digest.finish(into: list) }
+            return list
+        }
         list.releaseBytes()
         return .empty
     }
@@ -329,6 +339,21 @@ private final class PieceWait: Sendable {
     }
 }
 
+/// The SHA-256 of what a job reads.
+final class JobDigest {
+    static let count = Int(CC_SHA256_DIGEST_LENGTH)
+    private var context = CC_SHA256_CTX()
+
+    init() { CC_SHA256_Init(&context) }
+
+    func add(_ bytes: UnsafeRawBufferPointer) { CC_SHA256_Update(&context, bytes.baseAddress, CC_LONG(bytes.count)) }
+
+    /// `list` has room for `count` bytes.
+    func finish(into list: RocList) {
+        CC_SHA256_Final(list.elements?.assumingMemoryBound(to: UInt8.self), &context)
+    }
+}
+
 /// A range that a job reads, one piece after another. The read runs in
 /// `FileService.reading`, and the job copies the piece when it wakes. macOS can
 /// take any time to return from a read, and the job may be stopped by then, so
@@ -337,6 +362,16 @@ private final class JobRead {
     enum Target {
         case list(RocList)
         case builder(Builder)
+        /// The digest goes into the list once all of the range has come.
+        case digest(JobDigest, RocList)
+
+        /// What the job gets.
+        var list: RocList? {
+            switch self {
+            case .list(let list), .digest(_, let list): list
+            case .builder: nil
+            }
+        }
 
         func put(_ bytes: UnsafeRawBufferPointer, at offset: Int) -> Bool {
             switch self {
@@ -344,6 +379,9 @@ private final class JobRead {
                 list.elements?.advanced(by: offset).copyMemory(from: bytes.baseAddress!, byteCount: bytes.count)
                 return true
             case .builder(let builder): return builder.write(bytes)
+            case .digest(let digest, _):
+                digest.add(bytes)
+                return true
             }
         }
     }

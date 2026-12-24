@@ -119,6 +119,22 @@ FileInternal := [].{
 			},
 		)
 
+		## In a worker job, the 32-byte SHA-256 digest of the whole file or range,
+		## however large. The host reads it a piece at a time, so the job never holds
+		## the bytes. A file that was changed in place answers `Unreadable`. On the
+		## page, ask `Engine.sha256`.
+		sha256! : File => Try(List(U8), [Unreadable])
+		sha256! = |file| match file.reach {
+			InJob(boxed) => {
+				effects = Box.unbox(boxed)
+				_ = (effects.digest!)(file.blob.token(), file.start, file.len)
+				_ = (effects.wait_read!)()
+				digest = (effects.read_bytes!)()
+				if (digest.len() == 32) Ok(digest) else Err(Unreadable)
+			}
+			OnHost => crash "contract: File.sha256! on \"${file.name}\" outside a worker job"
+		}
+
 		## Carry a file by its read handle across a worker boundary.
 		encoder_for : encoding -> (File, state -> Try(state, err))
 			where [encoding.encode_handle : encoding, { attachment : HandleWire.Attachment, metadata : List(WireCodec.Field) }, state -> Try(state, err)]
@@ -890,6 +906,7 @@ expect {
 		read!: |_, _, _| 0,
 		wait_read!: || 0,
 		read_bytes!: || [],
+		digest!: |_, _, _| 0,
 		size!: |_| 0,
 		mint!: || Box.box(0),
 		open!: |_, _, _| 0,

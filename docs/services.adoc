@@ -785,6 +785,12 @@ file gives no chunk. A loop that stops early leaves nothing to close, and each
 loop over `file.chunks()` starts at the beginning. See
 xref:files.adoc#read-a-file[Read a file you were given].
 
+A file's digest:: `file.sha256!()` gives the 32-byte SHA-256 digest of a file or a range of any size.
+The host reads it a piece at a time, so the job never holds the file's bytes. It answers
+`Err(Unreadable)` for a file that was changed in place. Use it when a job
+opens the files itself or needs the digest for something else. For files that the page
+holds, ask `Engine.sha256`, which needs no job.
+
 Waiting:: A job that reads a file waits for the disk or the network volume
 without a thread, and keeps its worker while the read moves
 (xref:files.adoc#reads-at-once[how many files are read at once]). `System.sleep!(ms)` waits at least that many milliseconds. A job

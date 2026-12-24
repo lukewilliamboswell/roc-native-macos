@@ -6,6 +6,9 @@ Hosted := [].{
 	read_bytes! : () => List(U8)
 	read_bytes! = || crash "roc-star: macOS effects unavailable"
 
+	digest! : U64, U64, U64 => U8
+	digest! = |_, _, _| crash "roc-star: macOS effects unavailable"
+
 	size! : U64 => U64
 	size! = |_| crash "roc-star: macOS effects unavailable"
 

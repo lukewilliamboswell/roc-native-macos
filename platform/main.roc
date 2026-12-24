@@ -49,6 +49,7 @@ platform ""
 		"roc_task_answer_stored": Hosted.answer_stored!,
 		"roc_task_append": Hosted.append!,
 		"roc_task_append_file": Hosted.append_file!,
+		"roc_task_digest": Hosted.digest!,
 		"roc_task_finish": Hosted.finish!,
 		"roc_task_mime": Hosted.mime!,
 		"roc_task_mint": Hosted.mint!,

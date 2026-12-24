@@ -16,6 +16,16 @@ extension JobFiles {
         return list.length == len ? list.bytes : nil
     }
 
+    /// What `File.sha256!` gives a job.
+    func digest(_ token: UInt64, _ start: UInt64, _ len: UInt64) throws -> [UInt8]? {
+        guard holds(token, start, len) else { return nil }
+        digest(token, start, len, into: .unfilledBytes(JobDigest.count))
+        try waitForRead()
+        let list = takeRead()
+        defer { list.releaseBytes() }
+        return list.length == 0 ? nil : list.bytes
+    }
+
     /// What `FileBuilder.append_file!` does.
     func copy(_ file: UInt64, _ start: UInt64, _ len: UInt64, to builder: UInt64) throws -> Bool {
         guard appendFile(builder, file, start, len) == 0 else { return false }
@@ -183,6 +193,13 @@ enum JobFilesTests {
             let work = counts.read()
             try check(work.fileRead == 40 && work.fileReadBytes == Int64(bytes.count - start), "A long read made \(work.fileRead) reads of \(work.fileReadBytes) bytes.")
 
+            let length = UInt64(bytes.count)
+            for range in [0..<length, 3..<length, 7..<7] {
+                guard case .bytes(let onPage)? = FileService.sha256(entry, range.lowerBound, UInt64(range.count), FileJob()) else { return try check(false, "The page has no digest.") }
+                try check(try job.files.digest(token, range.lowerBound, UInt64(range.count)) == onPage, "The digest of \(range) differs from the page's.")
+            }
+            try check(try job.files.digest(token, 1, length) == nil, "A range outside the file has a digest.")
+
             let builder = try job.mint()
             try check(job.files.open(builder, "a", "") == 0 && job.files.copy(token, 0, UInt64(bytes.count), to: builder)
                       && job.files.finish(builder) == 0, "A long file was not copied.")
@@ -194,6 +211,7 @@ enum JobFilesTests {
                 if done == 1 { isShorter = truncate(path, 5 << 18) == 0 }
             }
             try check(isShorter && torn == nil, "A file that changed between two pieces was read.")
+            try check(try job.files.digest(token, 0, length) == nil, "A file that changed has a digest.")
             try check(!wasAtRest && job.waits.countElsewhere == 0, "A job that reads did not wait for the disk, or still waits after its bytes.")
         },
         Case("JobFilesTests.callEnds") {

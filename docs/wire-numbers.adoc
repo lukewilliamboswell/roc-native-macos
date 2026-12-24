@@ -26,7 +26,7 @@ listed prefixes are reserved. Unlisted prefixes are free.
 | Prefix | Owner or purpose
 | `roc_engine_*` | Platform root entry points exported by `platform/main.roc`.
 | `roc_grant_register_*` | Startup registration for `http, workers, audio, sqlite, tcp` and `cmd`.
-| `roc_task_*` | Task file effects `append, append_file, finish, mime, mint`, `open, read` and `size`. `store, stored, remove_stored` and `answer_stored` serve the stored files.
+| `roc_task_*` | Task file effects `append, append_file, digest, finish, mime, mint`, `open, read` and `size`. `store, stored, remove_stored` and `answer_stored` serve the stored files.
 | `roc_wait_*` | Effects that wait, defined in Zig: `sleep`, `stored`, `cmd_output`, `cmd_read`, `cmd_line`, `cmd_write`, `cmd_wait`, `tcp_connect`, `tcp_read`, `tcp_line` and `tcp_write`. A status byte of 254 is `WrongContext`, and 48 is `Closed`, for a handle whose resource went away. The TCP effects also have those of `roc_tcp_*`, and the effects of programs those of `roc_cmd_*`.
 | `roc_job_*` | Job inputs, and a job's clocks and random bytes: `clock_monotonic, clock_now` and `random_bytes`, with a status byte of 0 before the value, 108 `TooLarge` or 254 `WrongContext`.
 | `roc_stream_*` | Updates of a streaming task, defined in Zig: `emit`. A status byte of 0 is success, 144 a job that is no stream, 145 an update that is too large, and 254 `WrongContext`.

@@ -871,7 +871,7 @@ one always comes before the answer, now for HTTP as well. Contacts shows a bar w
 `Engine.sha256(files)` asks for the digests of many files in one request and
 answers in lists of those that are ready. It replaces `file.sha256()`. For one
 file, write `Engine.sha256([file])`. A drop of thousands of files no longer needs
-a higher `max_inflight`.
+a higher `max_inflight`. In a worker job, `file.sha256!()` gives the digest of one file.
 
 Read a file's contents in a job. `read_bytes` and `read_utf8` are gone, and
 `contents!` and `contents_utf8!` take a `max_bytes`, 8 MiB by default. A larger

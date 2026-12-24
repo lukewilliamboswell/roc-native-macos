@@ -26,6 +26,10 @@ Hosted := [].{
 	## host can no longer read the file. The list is fresh and owned by Roc.
 	read_bytes! : () => List(U8)
 
+	## Ask for the SHA-256 digest of the range `start`, `len` of the file behind
+	## `token`. Answers as `read!`, and `read_bytes!` then gives the 32 bytes.
+	digest! : U64, U64, U64 => U8
+
 	## The size in bytes of the file behind `token` (a file the job was
 	## sent, or one a builder finished).
 	size! : U64 => U64

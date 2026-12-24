@@ -17,6 +17,15 @@ extension RocHosted {
         return 0
     }
 
+    static func hostedDigest(_ token: UInt64, _ start: UInt64, _ len: UInt64) -> UInt8 {
+        let context = WorkerContext.job("File.sha256!")
+        guard context.pointee.thread.files.holds(token, start, len) else { return 1 }
+        // As in `hostedRead`.
+        let list = RocList.unfilledBytes(JobDigest.count)
+        context.pointee.thread.files.digest(token, start, len, into: list)
+        return 0
+    }
+
     static func hostedReadBytes() -> RocList {
         WorkerContext.job("File.read!").pointee.thread.files.takeRead()
     }

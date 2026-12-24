@@ -300,6 +300,7 @@ view = || {
 							detail("Starts", cells.look.signal().map(|seen| seen.start)),
 							detail("Whole", cells.look.signal().map(|seen| seen.whole)),
 							detail("Chunks", cells.look.signal().map(|seen| seen.chunks)),
+							detail("In a job", cells.look.signal().map(|seen| seen.digest)),
 							detail("URL", cells.url.signal()),
 							Engine.when(cells.saved.signal().map(Str.is_empty), || Ui.empty(), || Ui.text(cells.saved.signal(), theme.caption)),
 						],
@@ -391,13 +392,13 @@ detail = |label, value|
 	)
 
 ## What each way to read a file answers, for people.
-Look : { start : Str, whole : Str, chunks : Str }
+Look : { start : Str, whole : Str, chunks : Str, digest : Str }
 
 no_look : Look
-no_look = { start: "", whole: "", chunks: "" }
+no_look = { start: "", whole: "", chunks: "", digest: "" }
 
-## Read the start of a file, all of it as text if it is short, and all of it
-## in chunks.
+## Read the start of a file, all of it as text if it is short, all of it
+## in chunks, and its SHA-256 digest.
 look : Worker.Task(File, Look, Worker.Never)
 look = Worker.task({
 	name: "roc-native-macos.fixture/files/look",
@@ -410,7 +411,12 @@ look = Worker.task({
 			Ok(text) => "${text.count_utf8_bytes().to_str()} bytes of text"
 			Err(e) => Str.inspect(e)
 		}
-		Ok({ start, whole, chunks: described(count_chunks!(file.chunks(), no_chunks)) })
+		chunks = described(count_chunks!(file.chunks(), no_chunks))
+		digest = match file.sha256!() {
+			Ok(bytes) => hex(bytes)
+			Err(Unreadable) => "Unreadable"
+		}
+		Ok({ start, whole, chunks, digest })
 	},
 })
 
@@ -463,7 +469,7 @@ received : Engine.Received -> List(Engine.Write(_))
 received = |{ files, refused }| [cells.files.update(|held| held.concat(files)), cells.refused.update(|n| n + refused)]
 
 inspect : File -> List(Engine.Write(_))
-inspect = |file| [cells.selected.set(Picked(file)), cells.digest.set("…"), cells.look.set({ start: "…", whole: "…", chunks: "…" }), cells.url.set("…")]
+inspect = |file| [cells.selected.set(Picked(file)), cells.digest.set("…"), cells.look.set({ start: "…", whole: "…", chunks: "…", digest: "…" }), cells.url.set("…")]
 
 save_copy : Selected -> List(Engine.Write(_))
 save_copy = |s|
