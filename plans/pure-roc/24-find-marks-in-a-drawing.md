@@ -3,7 +3,7 @@ title: Find, highlight and hide the marks of a large drawing
 area: pure-roc
 kind: feature
 size: M
-depends_on: ["Build a large drawing in a worker job", "Report which mark of a surface the pointer is over", "Reach a surface's pickable marks from the keyboard and VoiceOver"]
+depends_on: ["Build a large drawing in a worker job", "Reach a surface's pickable marks from the keyboard and VoiceOver"]
 needs_roc_signals_release: no
 touches: [platform/Ui.roc, platform/Drawing.roc, host/drawing/Drawing.swift, host/drawing/BuiltDrawing.swift, host/drawing/SurfacePick.swift, host/drawing/SurfaceLayers.swift, host/drawing/SurfaceAccessibility.swift, host/elements/SurfaceKind.swift, models/surface_pick.qnt, host/tests/, tests/apps/surface, bench/app, docs/ui.adoc, docs/media.adoc, docs/architecture-media.adoc, docs/search-config.tsv]
 ---

@@ -3,12 +3,12 @@ title: Port the plot, comparison and scorecard planners
 area: pure-roc
 kind: feature
 size: L
-depends_on: ["Port the Viz plan model, ChartCore and SVG export", "Check pure Roc with roc-star correctness and performance suites"]
+depends_on: ["Show a Viz.Plan on a surface with Viz.view", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
 touches: [platform/Plots.roc, platform/PlotFrame.roc, platform/PlotProjection.roc, platform/PlotRisk.roc, platform/PlotLifecycle.roc, platform/PlotMap.roc, platform/PlotMarket.roc, platform/PlotFlow.roc, platform/PlotDistribution.roc, platform/PlotTrend.roc, platform/Comparisons.roc, platform/ComparisonPlots.roc, platform/Scorecards.roc, platform/main.roc, platform/test.roc, tests/star/plots, tests/star/comparisons, docs/data.adoc, examples/business-dashboard/logic, docs/visualize.adoc, docs/search-config.tsv, tests/apps/viz]
 ---
 
-An app can turn keyed observations into any of 33 analytical plots, each a `Viz.Plan` with its table: a tornado, a waterfall bridge, a funnel, a Pareto, a treemap, a Sankey, a forecast fan, a scorecard. A planner validates its input and answers a typed error that names the offending key. Today the platform exposes seven modules (`platform/main.roc`, `exposes`) and has no plot planners. The thirteen modules are copied from `roc-native-windows` (3,366 lines across `Plots`, `Plot*`, `Comparisons`, `ComparisonPlots`, and `Scorecards`); sharing them between the two platforms is later work. They import `Viz`, `Format`, `Radix`, `roc-time`, and each other, and none calls a host function, so they need only the plan model. A label in a currency waits for "Declare bar and line charts with Charts.chart", which adds that to `Format`.
+An app can turn keyed observations into any of 33 analytical plots, each a `Viz.Plan` with its table: a tornado, a waterfall bridge, a funnel, a Pareto, a treemap, a Sankey, a forecast fan, a scorecard. A planner validates its input and answers a typed error that names the offending key. Today the platform exposes seven modules (`platform/main.roc`, `exposes`) and has no plot planners. The thirteen modules are copied from `roc-native-windows` (3,366 lines across `Plots`, `Plot*`, `Comparisons`, `ComparisonPlots`, and `Scorecards`); sharing them between the two platforms is later work. They import `Viz`, `Format`, `Radix`, `roc-time`, and each other, and none calls a host function, so they need only the plan model. A label in a currency waits for "Draw bar and line charts with Charts", which adds that to `Format`.
 
 ## Proposed API
 

@@ -3,7 +3,7 @@ title: Add Canvas for layered, zoomable, pickable drawings in world coordinates
 area: pure-roc
 kind: feature
 size: L
-depends_on: ["Compose a surface from layers that each have a view transform", "Report which mark of a surface the pointer is over", "Reach a surface's pickable marks from the keyboard and VoiceOver", "Add dashes, joins, caps, even-odd fills and clips to surface marks", "Draw text on a drawing surface", "Deliver pointer events on a drawing surface", "Report scroll and pinch gestures on a drawing surface", "Take roc-signals engine 0.10.0 and own the platform's services", "Check pure Roc with roc-star correctness and performance suites", "Port Radix, Evidence, Reports, MarkIds and Geometry", "Port the Viz plan model, ChartCore and SVG export", "Find, highlight and hide the marks of a large drawing"]
+depends_on: ["Compose a surface from layers that each have a view transform", "Reach a surface's pickable marks from the keyboard and VoiceOver", "Add dashes, joins, caps, even-odd fills and clips to surface marks", "Draw bar and line charts with Charts", "Take roc-signals engine 0.10.0 and own the platform's services", "Check pure Roc with roc-star correctness and performance suites", "Port Radix, Evidence, Reports, MarkIds and Geometry", "Show a Viz.Plan on a surface with Viz.view", "Find, highlight and hide the marks of a large drawing"]
 needs_roc_signals_release: no
 touches: [platform/Canvas.roc, platform/main.roc, platform/test.roc, tests/star/canvas, docs/data.adoc, docs/ui.adoc, docs/visualize.adoc, docs/architecture-media.adoc, docs/search-config.tsv, tests/apps/viz]
 ---
@@ -187,9 +187,13 @@ If `WorldRect` has `w <= 0`, `h <= 0`, or non-finite fields (`NaN`, `Inf`), `Can
 
 `Ui.layered_surface` allows at most `16` layers per surface (`Canvas` reserves `1` `OnSurface` layer whenever brush or lasso interaction is enabled, leaving up to `15` user layers, or `16` when drag brush/lasso is disabled; exceeding `16` triggers the host's fatal scene error), and `65,536` points for the page's own marks and `1,048,576` in each drawing from a job. Named marks have no limit of their own: VoiceOver and the keyboard reach all of them.
 
+### Brush and zoom for a chart
+
+A brushed range of a chart zooms to it: `step_brush`, `viewport_for_brush`, `viewport_for_brush_clamped` and `clamp_viewport_zoom` of `roc-native-windows/platform/ChartCore.roc` come with this plan. `Charts.Props` gains `range : [WholeRange, Controlled({ value, on_change })]`. The view moves at once, and when the brush ends the app's job reduces the samples of that range. The history of `plans/pure-roc/16-charts.md` has the details.
+
 ## Host work
 
-None beyond "Report which mark of a surface the pointer is over", which gives a surface `on_hover` and `Press` its `modifiers`: `Canvas.on_hover` and the choice of `shift_drag` or `option_drag` rest on them. `Canvas.marks` runs in the job, and `Canvas.view` builds a `Ui.layered_surface`:
+One thing: `Press` of a surface gains `modifiers : { alt : Bool, shift : Bool, meta : Bool }`, the keys that were down at the press and hold for the whole drag, and the step `drag` takes `:shift`, `:opt` and `:cmd`. The choice of `shift_drag` or `option_drag` rests on them. A press with Control opens the context menu, so there is no `ctrl`. `Canvas.on_hover` rests on the `on_hover` that a surface has from "Draw bar and line charts with Charts". `Canvas.marks` runs in the job, and `Canvas.view` builds a `Ui.layered_surface`:
 
 - `Canvas.marks` walks the columns once: a `Rects` layer of `n` rows gives `n` fills and strokes, each in a `Ui.Pick` group when the layer is pickable. It builds no list of marks. It and `Canvas.inside` use fused `.iter()` pipelines (up to 16 fused ops, backed by `Iter.custom` with `Ok(exact_count)` when the active mark count is known) instead of chained allocating `List.map`/`List.keep_if` calls.
 - `World` layers share one `view` signal, computed from `world`, `fit`, `y_axis`, the viewport, and the surface's size by `Geometry.viewport_for_bounds`. `Contain` uses the surface's `Fit` space; `Cover`, `Fill`, and `NoFit` read the surface's size via `Engine.on_size` kept in `Engine.state`.
@@ -243,7 +247,7 @@ roc-star: a new family `tests/star/canvas/`. The gesture logic is a state machin
 
 This ships with a fixture and no example screen of its own. `tests/apps/viz` gains a scatter with zoom, pan, and brush that prints the viewport and the last event.
 
-Harbourline (`examples/business-dashboard`) is the first app on a canvas. Its Finance screen arrives with "Declare bar and line charts with Charts.chart" and its Territories screen with "Show a thematic map with GeoMap". Each writes the chart code of its screen into the shell that "Add Harbourline, the one example that reads data from plots, maps and tables" builds.
+Harbourline (`examples/business-dashboard`) is the first app on a canvas. Its Finance screen brushes a range of a chart, and its Territories screen with "Show a thematic map with GeoMap". Each writes the chart code of its screen into the shell that "Add Harbourline, the one example that reads data from plots, maps and tables" builds.
 
 ## Decisions
 

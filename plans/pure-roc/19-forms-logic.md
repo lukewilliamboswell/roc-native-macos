@@ -3,7 +3,7 @@ title: "Port the pure half of Forms: checks, masks, numbers, date ranges and und
 area: pure-roc
 kind: feature
 size: L
-depends_on: ["Port Radix, Evidence, Reports, MarkIds and Geometry", "Name packages in the platform and document how an app uses one", "Check pure Roc with roc-star correctness and performance suites"]
+depends_on: ["Name packages in the platform and document how an app uses one", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
 touches: [platform/Forms.roc, platform/FormsValidation.roc, platform/FormsMask.roc, platform/FormsNumber.roc, platform/FormsDateRange.roc, platform/FormsChoice.roc, platform/FormsHistory.roc, platform/main.roc, platform/test.roc, tests/star/forms, docs/data.adoc, examples/contacts, docs/controls.adoc, docs/search-config.tsv]
 ---
@@ -95,8 +95,8 @@ The types and decision rules follow `roc-native-windows` (`roc-native-windows/pl
 - `roc-native-windows` checks take four or five positional strings (`required : Str, Str, Str, Str -> Check(Str)` at `roc-native-windows/platform/FormsValidation.roc:124`), and `min_len`, `date_on_or_after`, `visible_feedback`, `apply_mask`, and `format_number` take 3–4 positional or adjacent same-type arguments. Here each uses a subject plus a named record (e.g., `date_on_or_after : FieldRef, { minimum : GregorianDate, value : GregorianDate } -> Check(GregorianDate)`), and the record builder still aggregates every field's errors through `Check.map2` (`>= 2` fields). The same record grouping applies to `reconcile_mask_edit` (`MaskEdit`) and `step_number` (`StepProps`).
 - `optional` uses `[Absent, Present(a)]` instead of `[None, Some(a)]`. `undo_label` uses `[NothingToUndo, Label(Str)]` instead of `[None, Label(Str)]`.
 - `apply_mask`'s `Bool` becomes `[Typing, Deleting]`, and `MaskResult.complete` becomes `[Incomplete, Complete]`.
-- `LocaleNumberSpec` holds the user's `Format.Region`. `Format` has whole numbers and decimals. This change adds percent, currency if "Declare bar and line charts with Charts.chart" has not, and reading a number in the signs and digits of a region.
-- Numeric fields, expressions, and stepping use Roc's builtin `Dec` directly, rounding to `scale` with `Reports.round_dec` and checking divisors and bounds so overflow and division by zero return `NumberParseError` rather than trapping.
+- `LocaleNumberSpec` holds the user's `Format.Region`. `Format` has whole numbers and decimals. This change adds percent, currency, and reading a number in the signs and digits of a region.
+- Numeric fields, expressions, and stepping use Roc's builtin `Dec` directly, rounding to `scale` with a function of its own (`{ value : Dec, scale : U8, mode : [HalfEven, HalfUp, Down, Up, Truncate] } -> Try(Dec, [ScaleOutOfRange, Overflow])`, with `scale` at most 18), and checking divisors and bounds so overflow and division by zero return `NumberParseError` rather than trapping.
 - `classify_undo_key` and keyboard-chord helpers are not ported: on macOS, Undo and Redo are Edit menu commands with Command-Z and Shift-Command-Z in `Ui.menu_bar`.
 
 Dates drop `roc-native-windows`'s `FluentPickers` (`roc-native-windows/platform/FluentPickers.roc:15-131`, `:280-311`):

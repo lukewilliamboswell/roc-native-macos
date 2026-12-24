@@ -3,7 +3,7 @@ title: Reach a surface's pickable marks from the keyboard and VoiceOver
 area: pure-roc
 kind: feature
 size: M
-depends_on: ["Report which mark of a surface the pointer is over", "Describe a drawing surface and its regions to VoiceOver", "Read the accessibility tree in a spec with expect-accessible", "Check host state machines with Quint models in the gate", "Unit-test the Swift host in the check gate"]
+depends_on: ["Compose a surface from layers that each have a view transform", "Describe a drawing surface and its regions to VoiceOver", "Read the accessibility tree in a spec with expect-accessible", "Check host state machines with Quint models in the gate", "Unit-test the Swift host in the check gate", "Draw bar and line charts with Charts"]
 needs_roc_signals_release: no
 touches: [platform/Ui.roc, host/drawing/Drawing.swift, host/drawing/SurfacePick.swift, host/elements/SurfaceKind.swift, host/drawing/SurfaceAccessibility.swift, host/driver/Script.swift, host/driver/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, models/surface_pick.qnt, docs/ui.adoc, docs/architecture-media.adoc, docs/specs.adoc, docs/accessibility.adoc, docs/releasing.adoc, docs/search-config.tsv, bench/app, tests/star/ui, host/tests/SurfacePickModelTests.swift, tests/apps/surface]
 ---
@@ -35,6 +35,16 @@ Pick({ id: i.to_u32(), name: Named("${b.month}, ${Format.integer(b.units, region
 `Clicked` from Return, Space or VoiceOver's press is the same event as a click, so an app handles one case. `Focused` and `Unfocused` let it show the readout it shows on hover.
 
 Windows names marks through a layer's `a11y: Labelled({ name, role_description, labels })` with a column of labels (`roc-native-windows/platform/Viz.roc:845-901`). A macOS scene has no columns, so the name sits on the group.
+
+## Marks that answer the pointer
+
+This plan brings the marks themselves, which had a plan of their own. `Pick(PickProps)` begins a group of marks and `EndPick` ends it. Groups don't nest, an id is unique in the surface, and where groups overlap the one drawn last answers. `hit : [Painted, Bounds]` tests what the group paints, a stroke at least 8 points wide, or its box. A clip limits both.
+
+Try the simpler events first. `Press` and `Release` name the mark that they are on, and `on_mark` speaks only when the mark under the pointer changes, or when the keyboard chooses one. A click on a mark is then a `Release` with `Click`, which leaves out `Pressed` and `Clicked` and most of what a model has to show. The events that the text below names are the older form. The button on the second side opens the context menu, as everywhere.
+
+One index of the groups' boxes finds the few near a point. "Find, highlight and hide the marks of a large drawing" needs the same for a drawing from a job, so write it once. In a surface of layers, the marks of a later layer answer first, and a place goes through the inverse of the layer's `view`; a view that has no inverse answers nothing. A new scene under a still pointer is tested again, so a mark that has gone is left.
+
+The bench has 100, 1,000 and 10,000 groups. A move within one group is no turn, and `pick-test` stays the same at all sizes. The history of `plans/pure-roc/06-surface-mark-picking.md` has the tests of outlines, texts and shapes with a native source.
 
 ## First step: a large surface under VoiceOver
 

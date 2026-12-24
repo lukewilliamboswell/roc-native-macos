@@ -3,7 +3,7 @@ title: Export a drawing surface as a PNG or PDF file
 area: pure-roc
 kind: feature
 size: M
-depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Draw text on a drawing surface", "Check host state machines with Quint models in the gate", "Unit-test the Swift host in the check gate", "Validate logs of real host runs against the Quint models"]
+depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Draw bar and line charts with Charts", "Check host state machines with Quint models in the gate", "Unit-test the Swift host in the check gate", "Validate logs of real host runs against the Quint models"]
 needs_roc_signals_release: no
 touches: [platform/Ui.roc, host/drawing/Drawing.swift, host/drawing/SurfaceExport.swift, host/elements/SurfaceKind.swift, host/effects/Effects.swift, host/driver/Simulated.swift, host/driver/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, models/surface_export.qnt, docs/ui.adoc, docs/services.adoc, docs/architecture.adoc, docs/architecture-services.adoc, docs/architecture-media.adoc, docs/media.adoc, docs/specs.adoc, docs/wire-numbers.adoc, docs/conventions.adoc, docs/search-config.tsv, examples/business-dashboard, tests/star/ui, host/tests/SurfaceExportModelTests.swift, tests/apps/surface, models/README.md]
 ---

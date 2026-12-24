@@ -3,7 +3,7 @@ title: Compose a surface from layers that each have a view transform
 area: pure-roc
 kind: feature
 size: L
-depends_on: ["Draw text on a drawing surface", "Report which mark of a surface the pointer is over", "Check host state machines with Quint models in the gate", "Unit-test the Swift host in the check gate"]
+depends_on: ["Draw bar and line charts with Charts", "Check host state machines with Quint models in the gate", "Unit-test the Swift host in the check gate"]
 needs_roc_signals_release: no
 touches: [platform/Ui.roc, host/drawing/Drawing.swift, host/drawing/SurfaceLayers.swift, host/drawing/SurfaceMetal.swift, host/elements/SurfaceKind.swift, host/driver/Dump.swift, models/surface_layers.qnt, docs/ui.adoc, docs/media.adoc, docs/architecture-media.adoc, docs/specs.adoc, docs/conventions.adoc, docs/search-config.tsv, tests/star/ui, host/tests/SurfaceLayersModelTests.swift, tests/apps/surface, models/README.md]
 ---
@@ -77,17 +77,17 @@ The layers are attributes of the one `ui-surface` element (`host/elements/Surfac
 
 `SurfaceKind` routes attributes by prefix; an invalid key, a repeated key, or more than 16 layers is caught in `Ui.layered_surface` (building an error/crash or validated via `LayerKey` + `Dict` O(N) uniqueness check) and enforced as a fatal host error naming the surface. Zero layers is valid and draws background only. Any non-finite `Transform` entry (`NaN` / `Inf`) is a fatal surface error naming the layer.
 
-A new `host/drawing/SurfaceLayers.swift` holds, for each layer, its parsed marks and a cached picture (at most 16 cached pictures total per surface, sized to `min(surfaceBackingSize, 16_384)` pixels per side). The picture's cache key is the layer's scene version, its `view` transform, the surface's size and backing scale, and the effective appearance, since scene colours are AppKit's semantic colours and change with dark mode (`host/drawing/Drawing.swift`). An `OnDemand` frame draws each `Shown` layer whose key changed into its picture and composes the 0..16 pictures in order. A `Hidden` layer drops its cached picture immediately, skips drawing, and exposes no pick groups or accessibility regions.
+A new `host/drawing/SurfaceLayers.swift` holds, for each layer, its parsed marks and a cached picture (at most 16 cached pictures total per surface, sized to `min(surfaceBackingSize, 16_384)` pixels per side). The picture's cache key is the layer's scene version, its `view` transform, the surface's size and backing scale, and the effective appearance, since scene colours are AppKit's semantic colours and change with dark mode (`host/drawing/Drawing.swift`). An `OnDemand` frame draws each `Shown` layer whose key changed into its picture and composes the 0..16 pictures in order. A `Hidden` layer drops its cached picture immediately, skips drawing, and exposes no accessibility regions.
 
 - A crosshair move redraws the crosshair layer and composes.
 - A pan redraws every `InScene` layer as vectors under the new view. No scene is parsed and none is sent. That is main thread work in the number of marks, so it fits layers that the page wrote. A layer with the user's own data is a drawing from a job, whose picture is drawn off the main thread ("Build a large drawing in a worker job"). `Layer.scene` takes both once that has landed.
 - A `Display`-paced surface draws every `Shown` layer every frame, as it draws its one scene today (`host/drawing/Drawing.swift`), on either Core Graphics or Metal, and keeps no pictures.
 
-Hit-testing, regions, and transform inversion (`SurfacePick` / `SurfaceLayers`):
+Limits and regions:
 
-- The frame's bound of `Scene.maxPoints` (`65,536` points) counts all `Shown` layers together; `Hidden` layers are still syntax-checked on parse and excluded from the `65,536` draw budget while hidden (changing to `Shown` enforces the combined budget).
-- Pick ids (`PickProps.id`) and region keys must be unique across all `Shown` layers of the surface; later layers' pick groups win over earlier ones.
-- For an `InScene` layer, pointer hit-testing maps surface coordinates through the inverse of `Space` and the inverse of the layer's `view` `Transform` (`det = a*d - b*c`). When `abs(det) < 1e-12` (a singular or degenerate transform), the layer cannot be inverted cleanly: `SurfacePick` skips hit-testing that layer (never dividing by zero or producing `NaN`/`Inf`), and its accessibility child regions collapse to empty/unmapped. `OnSurface` layers use surface points directly, ignoring `Space` and `view`.
+- The frame's bound of `Scene.maxPoints` (`65,536` points) counts all `Shown` layers together. `Hidden` layers are still checked when parsed, and count again once they are shown.
+- Region keys are unique across all `Shown` layers of the surface. The area of a region in an `InScene` layer goes through its `view`. A `view` that has no inverse (`abs(a*d - b*c) < 1e-12`) draws nothing and leaves its regions empty.
+- Marks that answer the pointer come later, with "Reach a surface's pickable marks from the keyboard and VoiceOver", for a surface with layers too.
 
 Everything runs on the main thread. No class or symbol is new.
 
@@ -108,19 +108,19 @@ roc-star: `tests/star/ui/correctness.roc` gains the layer encoder: for generated
 ## Tests
 
 - A two-layer screen of `tests/apps/surface`: changing the second layer's scene leaves the first layer's redraw count unchanged.
-- Changing a layer's `view` to a translation moves a probed pixel and its pick group by that many points (`SurfacePick` transform inversion verified by `(pointer-move ...)`).
+- Changing a layer's `view` to a translation moves a probed pixel and its regions by that many points.
 - An `OnSurface` layer over a `Fit` space: its marks stay at the same points when the window resizes.
-- Hiding a layer removes its pixels, its cached picture, its pick groups, and its accessibility regions.
+- Hiding a layer removes its pixels, its cached picture and its accessibility regions.
 - Seventeen layers or a duplicate/invalid key expects the fatal error.
-- Singular `view` transform (`det == 0`) draws/picks cleanly without crashing or producing `NaN`.
+- Singular `view` transform (`det == 0`) draws cleanly without crashing or producing `NaN`.
 - The same frame from both renderers for a display-paced, two-layer surface.
-- `host/tests/SurfaceLayersTests.swift` exercises 16-layer cache eviction on hide/unmount, singular matrix hit-test skip, and `65,536`-point sum across `Shown` layers.
+- `host/tests/SurfaceLayersTests.swift` exercises 16-layer cache eviction on hide/unmount, a singular matrix, and `65,536`-point sum across `Shown` layers.
 
 ## Documentation
 
-- `docs/ui.adoc`, "Drawing", a new section "Layers" (reference): `layered_surface`, `Layer`, `LayerKey`, `LayerSpace`, `Transform`, the limit of 16 layers, the shared 65,536-point budget across `Shown` layers, singular `Transform` hit-testing, and that a view change sends no scene.
+- `docs/ui.adoc`, "Drawing", a new section "Layers" (reference): `layered_surface`, `Layer`, `LayerKey`, `LayerSpace`, `Transform`, the limit of 16 layers, the shared 65,536-point budget across `Shown` layers, and that a view change sends no scene.
 - `docs/media.adoc`: a how-to, "Split a drawing into layers" (`[specs=…]`), which says when a second layer pays: a part that changes on every pointer move over a part that does not.
-- `docs/architecture-media.adoc`, "Drawing surfaces", a new section "Layers and their pictures" (explanation): the attributes, the picture's key (max 16 cached), inverse-transform hit-testing, and a Mermaid flowchart from each kind of change to the layers it redraws.
+- `docs/architecture-media.adoc`, "Drawing surfaces", a new section "Layers and their pictures" (explanation): the attributes, the picture's key (max 16 cached), and a Mermaid flowchart from each kind of change to the layers it redraws.
 - `docs/specs.adoc` (reference): a layered surface's dump.
 - `docs/conventions.adoc` ("The models") and `models/README.md`: `surface_layers` in the index of models.
 - `docs/search-config.tsv`: add `term` rows for `layered_surface`, `Layer`, `LayerSpace`, and `Transform`.
@@ -150,7 +150,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 ## Acceptance Criteria
 
 - [ ] `platform/Ui.roc` exposes `Transform`, `LayerSpace`, `LayerKey` (including `from_str`, `from_quote`, `to_str`, `to_inspect`, `is_eq : _`, `to_hash : _`), `Layer`, and `layered_surface`, validating `<= 16` layers, `[a-z0-9-]` `1..32`-byte keys, and O(N) key uniqueness via `Dict`.
-- [ ] `host/drawing/SurfaceLayers.swift`, `host/drawing/SurfacePick.swift`, and `host/elements/SurfaceKind.swift` handle `layers`, `scene.KEY`, `view.KEY`, and `shown.KEY`, cache at most 16 `Shown` layer pictures keyed on `(scene, view, size, scale, appearance)`, evict pictures on `Hidden`/unmount, enforce 65,536 points across `Shown` layers, skip hit-testing cleanly on singular `Transform`s (`|det| < 1e-12`), and print per-layer redraw counts in `expect-dump`.
+- [ ] `host/drawing/SurfaceLayers.swift` and `host/elements/SurfaceKind.swift` handle `layers`, `scene.KEY`, `view.KEY`, and `shown.KEY`, cache at most 16 `Shown` layer pictures keyed on `(scene, view, size, scale, appearance)`, evict pictures on `Hidden`/unmount, enforce 65,536 points across `Shown` layers, draw nothing for a singular `Transform` (`|det| < 1e-12`), and print per-layer redraw counts in `expect-dump`.
 - [ ] `models/surface_layers.qnt` passes `quint test` and `quint run --mbt` (all invariants and 2 witnesses); `host/tests/SurfaceLayersModelTests.swift` and `host/tests/SurfaceLayersTests.swift` pass under plain/ASan/TSan.
 - [ ] `tests/star/ui/{correctness,perf}.roc` (`max_growth: Constant` for `view` changes over `64..65,536` marks) and `tests/apps/surface` specs pass; `docs/` (`ui`, `media`, `architecture-media`, `specs`, `conventions`, `models/README.md`, `docs/search-config.tsv`) and release notes are updated; `blueprint run check` and `blueprint run docs` pass.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.

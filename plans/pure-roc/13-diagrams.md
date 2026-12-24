@@ -3,7 +3,7 @@ title: Port Diagrams and add the roc-graph-layout package
 area: pure-roc
 kind: feature
 size: L
-depends_on: ["Port the Viz plan model, ChartCore and SVG export", "Name packages in the platform and document how an app uses one", "Check pure Roc with roc-star correctness and performance suites"]
+depends_on: ["Show a Viz.Plan on a surface with Viz.view", "Name packages in the platform and document how an app uses one", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
 touches: [platform/Diagrams.roc, platform/DiagramBounds.roc, platform/DiagramState.roc, platform/DiagramStrategy.roc, platform/DiagramLayout.roc, platform/DiagramSchedule.roc, platform/DiagramGraph.roc, platform/main.roc, platform/test.roc, tests/star/diagrams, THIRD_PARTY_LICENSES.md, sbom/composition.json, docs/data.adoc, examples/business-dashboard, docs/visualize.adoc, docs/architecture.adoc, docs/search-config.tsv]
 ---

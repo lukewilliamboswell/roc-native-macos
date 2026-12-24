@@ -3,12 +3,18 @@ title: Show a Viz.Plan on a surface with Viz.view
 area: pure-roc
 kind: feature
 size: L
-depends_on: ["Draw text on a drawing surface", "Add dashes, joins, caps, even-odd fills and clips to surface marks", "Report which mark of a surface the pointer is over", "Reach a surface's pickable marks from the keyboard and VoiceOver", "Take roc-signals engine 0.10.0 and own the platform's services", "Check pure Roc with roc-star correctness and performance suites", "Port the Viz plan model, ChartCore and SVG export", "Describe a drawing surface and its regions to VoiceOver", "Find, highlight and hide the marks of a large drawing", "Compose a surface from layers that each have a view transform"]
+depends_on: ["Draw bar and line charts with Charts", "Add dashes, joins, caps, even-odd fills and clips to surface marks", "Reach a surface's pickable marks from the keyboard and VoiceOver", "Take roc-signals engine 0.10.0 and own the platform's services", "Check pure Roc with roc-star correctness and performance suites", "Describe a drawing surface and its regions to VoiceOver", "Find, highlight and hide the marks of a large drawing", "Compose a surface from layers that each have a view transform"]
 needs_roc_signals_release: no
 touches: [platform/Declared.roc, platform/Viz.roc, platform/Column.roc (new), platform/Worker.roc, docs/background.adoc, bench/app, platform/main.roc, platform/test.roc, tests/star/viz, docs/data.adoc, docs/ui.adoc, docs/visualize.adoc, docs/search-config.tsv, examples/business-dashboard, tests/apps/viz]
 ---
 
 An app can put any `Viz.Plan` on screen with one call, and the user can click a bar, or reach it by keyboard or VoiceOver, to select the row behind it. Today a plan can be tested and written as SVG and nothing shows it. A plan is a flat list of boxes, dots, lines, polygons, and texts, so it needs a surface with text, dashes, and picking and none of a canvas's layers or zoom. `Viz.view` therefore shows a plan on `Ui.layered_surface` and does not wait for `Canvas`. A job always makes the plan and draws it, because both cost what the data does. The author of a small plot writes no job: one declaration names the plot and the pure function that plans it, and the platform does the rest.
+
+## The plan model comes with this plan
+
+`Viz.Plan` is planned as data before anything is drawn: marks (`Box`, `Dot`, `Line`, `Polygon`, `Text`) with an ink, a key and a label, the table of rows behind them, and the problems of its layout. `requests`, `layout`, `layout_with`, `reflow` and `fit_label` place its labels, `svg` and `svg_pieces` write it as a file with every text escaped, and `Palette` gives each of eleven inks a colour for light and dark windows and for print. Port them from `roc-native-windows/platform/Viz.roc` with their suite in `tests/star/viz`, and from `ChartCore.roc` what the planners use: histogram bins, `decimate_lttb`, curves, wedges, arrows and `VectorScene`. Layout is linear in the labels and never compares all pairs. `Format` gains compact numbers, percent and durations. The history of `plans/pure-roc/11-viz-plan-chartcore.md` has the whole plan.
+
+A text of a plan can be turned, and can keep its size on screen while the scene is zoomed. The mark `Text` of a surface has neither yet, so this plan adds `turn` and `scaling : [WithScene, Constant]` to it. The history of `plans/pure-roc/04-surface-text.md` says how.
 
 ## Proposed API
 
@@ -140,13 +146,13 @@ Viz.view(cells.bridge.signal(), { selection: Controlled({ value: picked, on_chan
 - A `plan` error is typed and has `explain`, so the platform can show it and the author can still match on it.
 - The picture's name is the plan's `title` and its details the plan's `description`, as in `roc-native-windows`. They fill the surface's `Described` description, whose label and details are signals under "Describe a drawing surface and its regions to VoiceOver".
 - `test_id` is dropped. A spec finds a surface by its label (`docs/specs.adoc`, "Locators"), which is the plan's `title`.
-- `palette` is new and belongs to `plot` and `draw!`. A mark carries an ink role, and the palette says which `Ui.Color` draws it; in `roc-native-windows` a mark carries a Fluent token the theme resolves. `Palette` and `default_palette` are defined in "Port the Viz plan model, ChartCore and SVG export".
+- `palette` is new and belongs to `plot` and `draw!`. A mark carries an ink role, and the palette says which `Ui.Color` draws it; in `roc-native-windows` a mark carries a Fluent token the theme resolves. `Palette` and `default_palette` come with the plan model.
 
 ## First step: compile the forms
 
 Before anything else, the two complete apps, one with `Viz.plot` and one with a task of its own and `Viz.draw!`, compile and run against stubs with the pinned Roc. The stubs have the types above and draw one box. They answer what no plan can: whether `Plot(data, error)` keeps a function and a worker's registration in one value, whether the `where` clause finds `error.explain` and `data.is_eq` for an error and a record that the app defines, and whether an app's own type for `data` crosses with no codec of the author's.
 
-If a type does not work with Roc 0.1.0, the form changes here, before a plan is drawn with it, and "Declare bar and line charts with Charts.chart", "Show a thematic map with GeoMap" and "Offer matches as a person types with Forms.suggestions" take the changed form. A likely change is `explain` as a field of `plot`'s record and not a method that the compiler looks up. A compiler defect gets an issue with a reproducer and a `TODO`, as every workaround does.
+If a type does not work with Roc 0.1.0, the form changes here, before a plan is drawn with it, and "Show a thematic map with GeoMap" and "Offer matches as a person types with Forms.suggestions" take the changed form. A likely change is `explain` as a field of `plot`'s record and not a method that the compiler looks up. A compiler defect gets an issue with a reproducer and a `TODO`, as every workaround does.
 
 ## Host work
 
@@ -217,7 +223,7 @@ Harbourline (`examples/business-dashboard`) gets its weekly plots with this issu
 
 The `roc-native-windows` app is 3,701 lines over `Viz`, `Plots`, `Diagrams`, `Reports`, and `Format`, with eight specs. The quarter's data is in the store and small, so each screen declares its plots with `Viz.plot` and passes them a signal. The reader learns that shape, and the comments say when a plot needs a task of its own. This issue adds `Grants.workers` to its `grants`. Each screen's comments say what to change to show a different measure.
 
-Two parts are outside this issue. The depot bar chart waits for "Declare bar and line charts with Charts.chart", and the shell around the pages, which is Fluent on Windows, belongs to the Harbourline issue. The Excel, Word, and PDF exports use `roc-xlsx`, `roc-docx`, and `roc-pdf`, which the app names as the Windows app does.
+Two parts are outside this issue. The depot bar chart is one of "Draw bar and line charts with Charts", and the shell around the pages, which is Fluent on Windows, belongs to the Harbourline issue. The Excel, Word, and PDF exports use `roc-xlsx`, `roc-docx`, and `roc-pdf`, which the app names as the Windows app does.
 
 The specs' own screen, a bar plan beside a line of text naming the selection, goes to `tests/apps/viz`.
 

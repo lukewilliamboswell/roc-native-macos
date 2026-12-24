@@ -3,12 +3,12 @@ title: Add the other charts and the micro charts to Charts
 area: pure-roc
 kind: feature
 size: L
-depends_on: ["Declare bar and line charts with Charts.chart", "Port Diagrams and add the roc-graph-layout package"]
+depends_on: ["Draw bar and line charts with Charts", "Port Diagrams and add the roc-graph-layout package", "Add Canvas for layered, zoomable, pickable drawings in world coordinates"]
 needs_roc_signals_release: no
 touches: [platform/Charts.roc, platform/test.roc, tests/star/charts, docs/data.adoc, docs/visualize.adoc, docs/search-config.tsv, examples/business-dashboard, tests/apps/viz, bench/app]
 ---
 
-An app can also show an area, histogram, scatter, bubble, donut, pie, heatmap, waterfall, box or Gantt chart, and a small chart in a table cell. "Declare bar and line charts with Charts.chart" has the declaration, the job, the picture and the view. This plan adds builders to them and changes none of them.
+An app can also show an area, histogram, scatter, bubble, donut, pie, heatmap, waterfall, box or Gantt chart, and a small chart in a table cell. "Draw bar and line charts with Charts" has bars, lines, the axes, the legend and the view. This plan adds the rest.
 
 **What is taken over, and what is new.** From `roc-native-windows/platform/Charts.roc` come the builders' names and fields, and the arithmetic of bins, quartiles, fences, slices and cells. New is each chart's drawing, with a part for each series, with its samples and its names for VoiceOver. The micro charts are written new, on one surface of the page's own marks each.
 
@@ -60,11 +60,18 @@ spread.view(order_values, {})
 - `GanttTask` and `GanttDependency` are `DiagramSchedule`'s types. The chart's VoiceOver text formats each task's days with `roc-time`'s `GregorianDate.to_text`.
 - `Charts` re-exports no planner (`ComparisonPlots` keeps the six comparison builders).
 
+Bars and lines gain what the first charts leave out:
+
+- `scale : [Linear, Log, Time]` for an axis, with ticks at whole powers or at whole hours, days and months in the user's time zone.
+- `layout : [Grouped, Stacked, Normalized]` and `orientation : [Vertical, Horizontal]` for bars. A negative value in a normalized chart is an error.
+- `hidden_series` and a legend of checkboxes, one for each series, that hides and shows it.
+- `Charts.chart({ name, build })`, a chart declared once with a job of its own, as `Viz.plot` is, for an author who doesn't want to write the job. The API below assumes it. Decide first whether `reduce` in the app's own job is enough, which it is for bars and lines. The history of `plans/pure-roc/16-charts.md` has its design.
+
 **Edge cases.** `compute_box_summary`, `histogram`, `scatter_plot` and `bubble_chart` leave out `NaN` and infinite samples, and answer `Empty` when none is left. Negative values in a pie or a donut are refused, since a share can't be negative. `bin_count: 0` is one bin. A box plot's outliers are thinned like a scatter's marks.
 
 ## Host work
 
-None. A `Chart` from any builder goes through `draw!` and `Charts.view`. If one needs a change there, the change is made for every chart.
+None. A `Chart` from any builder goes through `Charts.view`. If one needs a change there, the change is made for every chart.
 
 ## Modelling
 
@@ -113,7 +120,8 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 ## Acceptance Criteria
 
 - [ ] The ten builders, `custom_plot`, the five micro charts and `reduce` are exposed with closed tag unions for every option and typed errors.
-- [ ] No builder needed a branch of its own in `Charts.view` or `draw!`.
+- [ ] No builder needed a branch of its own in `Charts.view`.
+- [ ] Log and time scales, stacked and normalized bars and hidden series have expects and a spec.
 - [ ] A scatter and a box plot of 100,000 samples draw a number of marks that the frame bounds.
 - [ ] `tests/star/charts/{correctness,perf}.roc` pass under `macos.roc star`.
 - [ ] `tests/apps/viz` and the documentation above are updated, and `blueprint run check` and `blueprint run docs` pass.

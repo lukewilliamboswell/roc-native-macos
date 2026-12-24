@@ -20,11 +20,11 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-64 plans: 17 small, 27 medium, 20 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+61 plans: 17 small, 25 medium, 19 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
-The milestones come in their order.
+The milestones come in their order, but the ninth waits for a decision.
 
 A capture counts work under a name that says what one unit is, and never where
 the code is. The names are one enumeration, `WorkOp`, and
@@ -38,7 +38,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | `pcm-wait`, `pcm-frames`, `pcm-silent-frames`, `hid-report`, `hid-report-drop`, `process-read`, `counter-read` | `request_work` | the sound, HID and telemetry plans |
 | `mark-decode` | `sync_work` for the page's own marks, `request_work` for a drawing from a job. `mark-draw`, in `idle_work`, is there already | "Compose a surface from layers that each have a view transform" and "Build a large drawing in a worker job", whose index is in "Find, highlight and hide the marks of a large drawing" |
 | `surface-draw`, `text-layout`, `dash-run`, `layer-draw`, `picture-bytes` | `idle_work`, by window | the drawing surface plans |
-| `pick-test` | `idle_work`: outlines tested for the pointer | "Report which mark of a surface the pointer is over" |
+| `pick-test` | `idle_work`: outlines tested for the pointer | "Reach a surface's pickable marks from the keyboard and VoiceOver" |
 | `a11y-element` | `sync_work`: accessibility elements created | "Reach a surface's pickable marks from the keyboard and VoiceOver" |
 | `export-pixels`, `label-measure` | `request_work` | the export and label width plans |
 | `bookmark-write`, `bookmark-write-bytes` | `request_work` | "Reopen a chosen file after a relaunch with a bookmark" |
@@ -52,8 +52,9 @@ says how to add one. A plan that adds a service or a view adds these:
 | 4. Apps and native UI | 1 | 0 | 1 | 0 |
 | 5. Files, desktop and security | 10 | 4 | 6 | 0 |
 | 6. Workers, network and media | 24 | 5 | 11 | 8 |
-| 7. Visualization and Harbourline | 27 | 6 | 9 | 12 |
+| 7. Visualization and Harbourline | 8 | 5 | 1 | 2 |
 | 8. Before a release | 2 | 2 | 0 | 0 |
+| 9. Special charts, if the user wants them | 16 | 1 | 6 | 9 |
 
 ### 1. Ground: toolchain, gate, tests, manual
 
@@ -122,7 +123,7 @@ First what apps of every kind use:
 | 207 | [Package and sign helper programs and run them with `Cmd.helper`](workers/10-helper-programs.md) | workers | M |  |
 | 208 | [Replay TCP connections from fixtures in specs](network/07-tcp-fixtures.md) | network | M | 1 |
 
-Then special hardware and services for few apps. Nothing in milestone 7 waits for them:
+Then special hardware and services for few apps. No later plan waits for them:
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
@@ -142,33 +143,14 @@ Last what only an app that edits documents needs. These wait for such an app:
 | 240 | [Update a prepared state without preparing it again](workers/17-update-a-prepared-state.md) | workers | L | 1 |
 | 238 | [Send only what changed when a person types](ui/text-edits.md) | ui | L |  |
 
-### 7. Visualization and Harbourline
+### 7. Charts and forms
 
-The ports of plain data and logic come first, because they wait for nothing. The surface can grow beside them, and its marks get keys before it draws text and layers, which build on them. The first chart on screen needs both.
+A chart comes first, in steps that land one by one. The forms wait for nothing.
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 216 | [Port Radix, Evidence, Reports, MarkIds and Geometry](pure-roc/01-pure-data-modules.md) | pure-roc | M | 4 |
-| 218 | [Port the Viz plan model, ChartCore and SVG export](pure-roc/11-viz-plan-chartcore.md) | pure-roc | L | 7 |
+| 304 | [Draw bar and line charts with Charts](pure-roc/32-charts.md) | pure-roc | L | 9 |
 | 220 | [Port the pure half of Forms: checks, masks, numbers, date ranges and undo](pure-roc/19-forms-logic.md) | pure-roc | L | 5 |
-| 215 | [Draw text on a drawing surface](pure-roc/04-surface-text.md) | pure-roc | M | 7 |
-| 219 | [Add dashes, joins, caps, even-odd fills and clips to surface marks](pure-roc/05-surface-stroke-fill-clip.md) | pure-roc | M | 2 |
-| 221 | [Report which mark of a surface the pointer is over](pure-roc/06-surface-mark-picking.md) | pure-roc | M | 6 |
-| 222 | [Port the plot, comparison and scorecard planners](pure-roc/12-plot-planners.md) | pure-roc | L | 1 |
-| 223 | [Export a drawing surface as a PNG or PDF file](pure-roc/09-surface-export.md) | pure-roc | M | 1 |
-| 224 | [Port Diagrams and add the roc-graph-layout package](pure-roc/13-diagrams.md) | pure-roc | L | 1 |
-| 225 | [Measure label widths in a worker job](pure-roc/10-measure-labels.md) | pure-roc | S | 1 |
-| 226 | [Reach a surface's pickable marks from the keyboard and VoiceOver](pure-roc/08-surface-marks-keyboard-voiceover.md) | pure-roc | M | 3 |
-| 227 | [Compose a surface from layers that each have a view transform](pure-roc/07-surface-layers.md) | pure-roc | L | 3 |
-| 228 | [Add Harbourline, the one example that reads data from plots, maps and tables](examples/11-business-dashboard.md) | examples | L |  |
-| 262 | [Build a large drawing in a worker job](pure-roc/23-drawings-from-a-job.md) | pure-roc | L | 1 |
-| 263 | [Find, highlight and hide the marks of a large drawing](pure-roc/24-find-marks-in-a-drawing.md) | pure-roc | M | 2 |
-| 229 | [Show a Viz.Plan on a surface with Viz.view](pure-roc/14-viz-view.md) | pure-roc | L | 3 |
-| 230 | [Add Canvas for layered, zoomable, pickable drawings in world coordinates](pure-roc/15-canvas.md) | pure-roc | L | 3 |
-| 231 | [Declare bar and line charts with Charts.chart](pure-roc/16-charts.md) | pure-roc | L | 2 |
-| 264 | [Add the other charts and the micro charts to Charts](pure-roc/25-more-charts.md) | pure-roc | L |  |
-| 232 | [Show a thematic map with GeoMap](pure-roc/17-geomap.md) | pure-roc | L |  |
-| 234 | [Pair a canvas with a data table, and copy or export it](pure-roc/18-canvas-data-table.md) | pure-roc | M |  |
 | 265 | [Add a number field to Forms](pure-roc/26-forms-number-field.md) | pure-roc | S |  |
 | 266 | [Add a masked text field to Forms](pure-roc/27-forms-masked-text-field.md) | pure-roc | S |  |
 | 267 | [Add date range and date and time fields to Forms](pure-roc/28-forms-date-fields.md) | pure-roc | S |  |
@@ -182,3 +164,26 @@ The ports of plain data and logic come first, because they wait for nothing. The
 |---|---|---|---|---|
 | 52 | [Adopt roc-automation's shared nightly workflow and show its badges](foundation/09-shared-nightly.md) | foundation | S | 1 |
 | 59 | [Take an author's first steps in the nightly suite with the release's tool](foundation/10-first-steps-in-suite.md) | foundation | S |  |
+
+### 9. Special charts, if the user wants them
+
+Nothing here starts before the user has decided about special charts: plots from a plan, diagrams, maps, a canvas to zoom and brush, and Harbourline, the example that shows them. Bars and lines need none of it. A plan here is taken up only when that decision names what needs it.
+
+| # | Plan | Area | Size | Unblocks |
+|---|---|---|---|---|
+| 216 | [Port Radix, Evidence, Reports, MarkIds and Geometry](pure-roc/01-pure-data-modules.md) | pure-roc | M | 2 |
+| 219 | [Add dashes, joins, caps, even-odd fills and clips to surface marks](pure-roc/05-surface-stroke-fill-clip.md) | pure-roc | M | 2 |
+| 227 | [Compose a surface from layers that each have a view transform](pure-roc/07-surface-layers.md) | pure-roc | L | 4 |
+| 226 | [Reach a surface's pickable marks from the keyboard and VoiceOver](pure-roc/08-surface-marks-keyboard-voiceover.md) | pure-roc | M | 3 |
+| 262 | [Build a large drawing in a worker job](pure-roc/23-drawings-from-a-job.md) | pure-roc | L | 1 |
+| 263 | [Find, highlight and hide the marks of a large drawing](pure-roc/24-find-marks-in-a-drawing.md) | pure-roc | M | 2 |
+| 229 | [Show a Viz.Plan on a surface with Viz.view](pure-roc/14-viz-view.md) | pure-roc | L | 6 |
+| 222 | [Port the plot, comparison and scorecard planners](pure-roc/12-plot-planners.md) | pure-roc | L | 1 |
+| 224 | [Port Diagrams and add the roc-graph-layout package](pure-roc/13-diagrams.md) | pure-roc | L | 1 |
+| 223 | [Export a drawing surface as a PNG or PDF file](pure-roc/09-surface-export.md) | pure-roc | M | 1 |
+| 225 | [Measure label widths in a worker job](pure-roc/10-measure-labels.md) | pure-roc | S | 1 |
+| 230 | [Add Canvas for layered, zoomable, pickable drawings in world coordinates](pure-roc/15-canvas.md) | pure-roc | L | 3 |
+| 264 | [Add the other charts and the micro charts to Charts](pure-roc/25-more-charts.md) | pure-roc | L |  |
+| 232 | [Show a thematic map with GeoMap](pure-roc/17-geomap.md) | pure-roc | L |  |
+| 234 | [Pair a canvas with a data table, and copy or export it](pure-roc/18-canvas-data-table.md) | pure-roc | M |  |
+| 228 | [Add Harbourline, the one example that reads data from plots, maps and tables](examples/11-business-dashboard.md) | examples | L |  |

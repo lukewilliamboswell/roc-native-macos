@@ -3,7 +3,7 @@ title: Show a thematic map with GeoMap
 area: pure-roc
 kind: feature
 size: L
-depends_on: ["Add Canvas for layered, zoomable, pickable drawings in world coordinates", "Port the Viz plan model, ChartCore and SVG export", "Port Radix, Evidence, Reports, MarkIds and Geometry", "Measure label widths in a worker job", "Show a Viz.Plan on a surface with Viz.view", "Check pure Roc with roc-star correctness and performance suites"]
+depends_on: ["Add Canvas for layered, zoomable, pickable drawings in world coordinates", "Show a Viz.Plan on a surface with Viz.view", "Port Radix, Evidence, Reports, MarkIds and Geometry", "Measure label widths in a worker job", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
 touches: [platform/GeoMap.roc, platform/Viz.roc, platform/main.roc, platform/test.roc, tests/star/geomap, docs/data.adoc, bench/atlas, docs/visualize.adoc, docs/search-config.tsv, examples/business-dashboard, tests/apps/viz]
 ---
@@ -14,7 +14,7 @@ An app can show a thematic map: regions shaded by a classified value, symbols si
 
 ## Proposed API
 
-A map of the app's own figures is a declaration, as a chart is ("Declare bar and line charts with Charts.chart"). The values cross to the job, and the geometry is already there:
+A map of the app's own figures is a declaration, as a plot is ("Show a Viz.Plan on a surface with Viz.view"). The values cross to the job, and the geometry is already there:
 
 ```roc
 sales = GeoMap.thematic({
