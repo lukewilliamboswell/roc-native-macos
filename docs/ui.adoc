@@ -205,6 +205,10 @@ submits the enclosing `form`. The app receives the full text in `on_input`.
   list to refuse it, or store a corrected list. The app decides whether
   to allow duplicates. Completions leave the typed text alone until
   the user chooses a match.
+  When the user goes on with something else in the middle of a name, such as a
+  click on Save, a shortcut or another field, the name becomes a token first.
+  If the app removes the field by itself, the window shows the half-typed name in
+  <<lost-text,a sheet>>.
   See xref:controls.adoc#edit-a-list-of-tags[Edit a list of tags].
 * `combo_box` exposes its label and current text as a combo box. Down
   opens the list. Use Up and Down to highlight a suggestion, then Return
@@ -2014,12 +2018,17 @@ editor closes the label shows the latest `value`, so the handler can
 accept, transform or reject the text. Locking the label, scrolling the
 cell out of the window or reloading the table commits a changed draft.
 
-If the app removes the label or its row during an edit, the window shows a
+[#lost-text]
+=== Text in a control that the app removes
+
+If the app removes an editable label or its row during an edit, the window shows a
 changed draft in a sheet, where typing goes on. *Copy Text* (Shift-Command-C)
 puts it on the clipboard and *Discard* (Command-D) lets it go. Until then the
 window does not close and the app does not quit. A spec finds the sheet by its
 label, "The row that you were editing is no longer in the list." or, outside
-a list, "The text that you were editing is no longer in the window." See
+a list, "The text that you were editing is no longer in the window." The same sheet
+keeps a half-typed token, and the text of a field in which an input method still
+composes. See
 xref:lists.adoc#rename-a-task[Rename a task in place].
 
 [#scroll]

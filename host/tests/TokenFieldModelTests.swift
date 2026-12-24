@@ -24,6 +24,10 @@ enum TokenFieldModelTests {
         var typingReply: ((String) -> [UInt8])?
         var requests: [[String]] = []
         var typing: [String] = []
+        /// What a click on the button of `addButton` does to the page.
+        var clickReply: [UInt8] = []
+        /// How many token requests the app had heard at each click.
+        var clicks: [Int] = []
         var submits = 0
         var cancellations = 0
         private var stub: EngineStubResults
@@ -100,14 +104,24 @@ enum TokenFieldModelTests {
         }
 
         /// The policy 64 pairs the tokens with their edits as `Engine.attr_edited` does.
-        static func listener(_ node: UInt32, _ name: String, _ id: UInt32, policies: UInt32 = 0) -> [UInt8] {
+        static func listener(_ node: UInt32, _ name: String, _ id: UInt32, kind: UInt8 = 0, policies: UInt32 = 0) -> [UInt8] {
             var bytes: [UInt8] = [11]
             Wire.putU32(&bytes, node)
             Wire.putU32(&bytes, id)
             Wire.putStr(&bytes, name)
-            bytes.append(0)
+            bytes.append(kind)
             Wire.putU32(&bytes, policies)
             return bytes
+        }
+
+        struct Button {
+            let view: NSButton
+            @MainActor func press() throws { try check(view.sendAction(view.action, to: view.target), "The button sent no action.") }
+        }
+
+        func addButton() throws -> Button {
+            host.apply([0] + AlertTests.elem("ui-button", 25, in: 10) + Self.listener(25, "click", 7))
+            return Button(view: try require(host.node(25).view as? NSButton, "Missing button."))
         }
 
         static func tokens(_ tokens: [String]) -> [UInt8] {
@@ -130,6 +144,9 @@ enum TokenFieldModelTests {
             case 5:
                 cancellations += 1
                 cmds = AlertTests.remove(30)
+            case 7:
+                clicks.append(requests.count)
+                cmds = clickReply
             default: break
             }
             let list = cmds.isEmpty ? RocList.empty : RocList.ownedBytes([0] + cmds)
@@ -750,6 +767,152 @@ enum TokenFieldModelTests {
                 }
             }
         },
+        Case("TokenFieldModelTests.aClickHearsTheHalfTypedTokenFirst") {
+            for removes in [false, true] {
+                try withField { f in
+                    let button = try f.addButton()
+                    if removes { f.clickReply = AlertTests.remove(10) }
+                    try f.type("c")
+                    try button.press()
+                    try finishPosted(f)
+                    try check(f.requests == [["a", "b", "c"]] && f.clicks == [1] && f.host.lostEdits.isEmpty,
+                              "Removes \(removes): the app saw \(f.requests), and \(f.clicks) of them before the click.")
+                    guard !removes else { return }
+                    try f.checkTokens(["a", "b", "c"], "The field doesn't show the token.")
+                    let editor = try require(f.field.editor, "The click took the focus from the field.")
+                    try check(editor.string.utf16.count == 3, "The text stayed beside its token: \(editor.string.debugDescription).")
+                    try f.type("d")
+                    try button.press()
+                    try finishPosted(f)
+                    try check(f.requests.last == ["a", "b", "c", "d"] && f.clicks == [1, 2], "The next tag: \(f.requests), \(f.clicks).")
+                }
+            }
+        },
+        Case("TokenFieldModelTests.aShortcutHearsTheHalfTypedTokenFirst") {
+            for removes in [false, true] {
+                try withField { f in
+                    f.host.apply([0] + AlertTests.elem("ui-shortcut", 30, in: 10) + AlertTests.attr("keymap-down", "pa----P1:5", at: 30)
+                                 + Fixture.listener(30, "keydown", 7, kind: 4, policies: 16))
+                    if removes { f.clickReply = AlertTests.remove(1) }
+                    try f.type("c")
+                    guard case .delivered(true) = f.host.press("cmd+5") else { throw ItfProblem("The app did not hear Command-5.") }
+                    try finishPosted(f)
+                    try check(f.requests == [["a", "b", "c"]] && f.clicks == [1] && f.host.lostEdits.isEmpty,
+                              "Removes \(removes): the app saw \(f.requests), and \(f.clicks) of them before the key.")
+                }
+            }
+        },
+        // A turn can reorder the rows that a gesture is about to read.
+        Case("TokenFieldModelTests.aGestureRunsTheTurnOfTheHalfTypedTokenFirst") {
+            try withField { f in
+                try f.type("c")
+                f.host.finishEdit()
+                try check(f.requests == [["a", "b", "c"]], "Before the gesture the app saw \(f.requests).")
+            }
+        },
+        Case("TokenFieldModelTests.aRefusedHalfTypedTokenGoes") {
+            try withField { f in
+                let button = try f.addButton()
+                f.reply = { _ in [] }
+                try f.type("c")
+                try button.press()
+                try finishPosted(f)
+                try check(f.requests == [["a", "b", "c"]] && f.field.editor?.string.utf16.count == 2, "The app refused the token, and the text stayed.")
+            }
+        },
+        Case("TokenFieldModelTests.halfTypedTokenAndAKeyBehindAGesture") {
+            let f = try Fixture(edited: true)
+            defer { f.stop() }
+            f.reply = { _ in [] }
+            let button = try f.addButton()
+            try f.type("c")
+            let step = try f.hold()
+            try button.press()
+            try f.keep { try f.type("x") }
+            try button.press()
+            try f.release(step)
+            if let failure = f.keyFailure { throw failure }
+            try check(f.requests == [["a", "b", "c"], ["a", "b", "c", "x"]] && f.clicks == [1, 2],
+                      "The app saw \(f.requests), and \(f.clicks) of them before each click.")
+        },
+        Case("TokenFieldModelTests.leavingTheFieldAddsTheHalfTypedToken") {
+            for removes in [false, true] {
+                try withField { f in
+                    try f.type("c")
+                    try check(f.host.primaryWindow.window.makeFirstResponder(nil), "The field kept the focus.")
+                    if removes { f.host.apply([0] + AlertTests.remove(10)) }
+                    try finishPosted(f)
+                    let heard = removes ? [] : [["a", "b", "c"]]
+                    try check(f.requests == heard && f.host.lostEdits.map(\.draft.text) == (removes ? ["c"] : []),
+                              "Removes \(removes): the app saw \(f.requests), and \(f.host.lostEdits.map(\.draft.text)) is kept.")
+                    if !removes { try f.checkTokens(["a", "b", "c"], "The field doesn't show the token.") }
+                }
+            }
+        },
+        Case("TokenFieldModelTests.halfTypedTokenDuringACorrection") {
+            try withField { f in
+                let button = try f.addButton()
+                f.reply = { _ in Fixture.tokens(["a", "b", "C"]) }
+                try f.type("c,")
+                f.reply = nil
+                try f.type("d")
+                try button.press()
+                try finishPosted(f)
+                try check(f.requests.last?.filter { $0 == "d" } == ["d"] && f.requests.count == 2 && f.field.editor?.string.utf16.count == 4,
+                          "The app saw \(f.requests), and the field shows \(f.field.editor?.string.debugDescription ?? "nothing").")
+            }
+        },
+        Case("TokenFieldModelTests.removedFieldShowsTheHalfTypedToken") {
+            for (waits, text) in [(false, "c"), (true, "d, c")] {
+                try withField { f in
+                    let step = waits ? try f.hold() : nil
+                    if waits { try f.type("d,") }
+                    try f.type("c")
+                    f.host.apply([0] + AlertTests.remove(10))
+                    if let step { try f.release(step) }
+                    try finishPosted(f)
+                    try check(f.requests.isEmpty && f.host.lostEdits.map(\.draft.text) == [text],
+                              "Waits \(waits): the app saw \(f.requests), and \(f.host.lostEdits.map(\.draft.text)) is kept.")
+                    let ignored = f.host.primaryWindow.work.inputIgnored
+                    try check(ignored == 0, "Waits \(waits): \(ignored) events count as ignored, although their text is kept.")
+                }
+            }
+        },
+        // The turn of another edit removes the field. The app doesn't know the text beside it.
+        Case("TokenFieldModelTests.fieldRemovedByItsOwnEditShowsTheRest") {
+            try withField { f in
+                f.reply = { _ in AlertTests.remove(10) }
+                let step = try f.hold()
+                try f.type("d,")
+                try f.type("c")
+                try f.release(step)
+                try finishPosted(f)
+                try check(f.requests == [["a", "b", "d"]] && f.host.lostEdits.map(\.draft.text) == ["c"],
+                          "The app saw \(f.requests), and \(f.host.lostEdits.map(\.draft.text)) is kept.")
+            }
+        },
+        // What is no act of the person's on the page leaves the text half typed.
+        Case("TokenFieldModelTests.halfTypedTokenStaysDuringOtherThings") {
+            try withField { f in
+                f.host.apply([0] + AlertTests.elem("ui-scroll", 50, in: 10) + AlertTests.elem("ui-text", 51, in: 50))
+                try f.type("c")
+                let window = f.host.primaryWindow.window
+                window.setFrameOrigin(NSPoint(x: window.frame.minX + 20, y: window.frame.minY))
+                window.setContentSize(NSSize(width: 500, height: 400))
+                let scroll = try require(f.host.node(50).view as? ScrollBox, "Missing scroll view.")
+                scroll.contentView.scroll(to: NSPoint(x: 0, y: 5))
+                scroll.reflectScrolledClipView(scroll.contentView)
+                for menu in NSApp.mainMenu?.items.compactMap(\.submenu) ?? [] {
+                    menu.delegate?.menuNeedsUpdate?(menu)
+                    menu.delegate?.menuWillOpen?(menu)
+                    menu.delegate?.menuDidClose?(menu)
+                }
+                NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+                NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+                try finishPosted(f)
+                try check(f.requests.isEmpty && f.field.isTyping && f.typing == ["c"], "The app saw \(f.requests).")
+            }
+        },
         Case("TokenFieldModelTests.engineWriteWaitsForTypingAndMarkedText") {
             try withField { f in
                 let editor = try f.focus()
@@ -802,6 +965,7 @@ enum TokenFieldModelTests {
                 try finishPosted(f)
                 try check(f.field.superview == nil && f.typing == ["draft"] && f.requests.isEmpty,
                           "Detaching after typing must not commit the removed draft.")
+                try check(f.host.lostEdits.isEmpty, "The app removed the field in answer to the text.")
             }
             try withField { f in
                 f.reply = { _ in AlertTests.remove(10) }

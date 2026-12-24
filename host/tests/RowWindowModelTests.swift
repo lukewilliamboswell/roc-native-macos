@@ -60,6 +60,7 @@ enum RowWindowModelTests {
         Case("RowWindowModelTests.tilesSelectionAndAccessibility") { try tilesSelectionAndAccessibility() },
         Case("RowWindowModelTests.tileEditDefersStructuralReload") { try tileEditDefersStructuralReload() },
         Case("RowWindowModelTests.scrollingTilesRecoversFocus") { try scrollingTilesRecoversFocus() },
+        Case("RowWindowModelTests.scrollingTilesKeepsAHalfTypedToken") { try scrollingTilesKeepsAHalfTypedToken() },
         // A process looks its assets up in one directory, which it reads at startup.
         Case("RowWindowModelTests.pictureInATileComesBack",
              process: OwnProcess(environment: ["ROC_ASSETS": ElementKindTests.checkout.appendingPathComponent("tests/apps/assets/assets").path])) {
@@ -923,6 +924,26 @@ enum RowWindowModelTests {
             let loop = window.keyViewLoop().filter { view in fields.contains { $0 === view } }
             try check(fields.count > 1 && loop.map(ObjectIdentifier.init) == fields.map(ObjectIdentifier.init),
                       "The scrolled tile controls are missing from the key loop or out of item order.")
+        }
+    }
+
+    private static func scrollingTilesKeepsAHalfTypedToken() throws {
+        try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
+            let box = try mountTiles(host, size: "80 24")
+            var batch: [UInt8] = [0]
+            for offset in 0..<50 { batch += tile(UInt32(100 + 4 * offset)) }
+            batch += AlertTests.elem("ui-token-field", 103, in: 100) + AlertTests.attr("tokens", "a", at: 103) + InputOrderTests.listen("change", at: 103)
+            host.apply(batch)
+            layOut(host, box, width: 185)
+            try drainPosted(host)
+            let field = try require(host.node(103).view as? TokenField, "The field did not mount.")
+            try check(host.primaryWindow.focus(host.node(103)), "The field could not take focus.")
+            try require(field.editor, "The field has no editor.").insertText("we", replacementRange: NSRange(location: 1, length: 0))
+            box.scroll(toRow: 30)
+            box.collection.layoutSubtreeIfNeeded()
+            try drainPosted(host)
+            try check(host.node(103).view == nil && AlertTests.events.map { String(decoding: $0.payload, as: UTF8.self) } == ["a\nwe"],
+                      "The app heard \(AlertTests.events) of a tag in a tile that scrolled away.")
         }
     }
 

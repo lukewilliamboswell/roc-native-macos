@@ -965,3 +965,8 @@ xref:../architecture-build.adoc#sdk-version[The SDK version of a program].
 AppKit Gallery is a new example, `examples/design-system`. It shows the controls of the system in
 eight categories, says when to use each, and keeps a palette of the person's own colours. Each category is
 one module to copy from.
+
+A half-typed name in `Ui.token_field` is no longer lost. It becomes a token when the person goes on
+with something else, such as a click on Save, a shortcut or another field. If the app removes a field
+with half-typed or half-composed text, the window shows that text in a sheet. See
+xref:../ui.adoc#lost-text[Text in a control that the app removes].

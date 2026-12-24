@@ -212,6 +212,8 @@ package final class Host: NSObject {
     /// The labels whose text is being edited.
     var openEditors: [EditableLabel] = []
     var lostEdits: [LostEdit] = []
+    /// The control and the text of the `typing` that has its turn. The app knows that text.
+    var hearing: (control: Node, text: String)?
     var clipboard = Clipboard.current
     /// An AppKit callback that has not returned left something in the queue.
     /// The next job of the main queue runs after it, whatever that job is.
@@ -742,6 +744,9 @@ package final class Host: NSObject {
             event.payload = event.payload.isEmpty ? Array(edit.payload(value).utf8) : [value == "true" ? 1 : 0]
             beginEdit(edit, value, handler: event.handler)
         }
+        let previous = hearing
+        hearing = (event.textInput?.node as? Node).map { ($0, String(decoding: event.payload, as: UTF8.self)) }
+        defer { hearing = previous }
         timed(kind, layout: layout, event: event) {
             engine.event(node: event.node, handler: event.handler, payload: event.payload)
         }
@@ -1784,6 +1789,7 @@ package final class Host: NSObject {
     func releaseTileViews(_ row: Node) {
         let window = controlWindow(of: row)
         for field in openEditors where field.leaves(with: row) { field.end() }
+        for control in window.typedIn where byView[ObjectIdentifier(control)]?.isInside(row) == true { giveUp(control) }
         if let view = shownView(row), deferTokenDetach(in: view, { [weak self, weak row, weak view] in
             if let row, view?.superview == nil { self?.releaseTileViews(row) }
         }) { return }
@@ -1819,6 +1825,7 @@ package final class Host: NSObject {
         if owner == nil, trackingWrites { rootWindow?.syncChanges.addPath(to: n) }
         // Before any view leaves its window, which would end the edit.
         for field in openEditors where field.leaves(with: n) { field.leave() }
+        let kept = keepTyped(under: n)
         // A sheet root owns its views, but the presenting document owns
         // the queue from which the sheet must be retired.
         let presenter = rootWindow?.sheetOwner ?? rootWindow
@@ -1851,6 +1858,8 @@ package final class Host: NSObject {
                         cancelInput(of: event)
                         let inRow = LostEdit.isInRow(label) || (label.view as? EditableLabel)?.editedInRow == true
                         lostEdit(.init(finished: String(decoding: event.payload, as: UTF8.self)), inRow: inRow, from: window?.window)
+                    } else if event.edit != nil || event.textInput != nil, kept.contains(where: { $0 === d }) {
+                        cancelInput(of: event)
                     } else {
                         ignored(event, .elementLeft, at: d, in: window)
                     }

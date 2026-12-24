@@ -1346,6 +1346,15 @@ queue. That ends the open label and commits the text that an input method
 composes in any field. A report that a view makes by itself, and a key that
 the text can use, is `EventKind.passing` and leaves the text alone.
 
+A control that holds something typed which the app has not heard is a
+`TypedControl`, and `commitDrafts` has it give that up too. A token field puts
+its half-typed tokens in the queue at once and remembers them as taken. It shows
+them after their turn, because the app can refuse them.
+An event that the field itself sends ends nothing. If the page removes the field
+first, `Host.keepTyped` hands what is half typed, and what waits in the queue, to
+a `LostEdit`. It leaves out the text that the running turn is about, because the app
+knows that. It does the same for text that is still being composed.
+
 A commit can add, remove and reorder rows. A list's gesture therefore ends
 the edit and runs its turn first, and then reads the positions and the order
 that it sends. It finds the row that was clicked by its node.

@@ -215,11 +215,7 @@ final class EditableLabel: Label, NSTextFieldDelegate {
     }
 
     /// Whether the page removes the label with `node`.
-    func leaves(with node: Node) -> Bool {
-        var cursor = self.node
-        while let current = cursor, current !== node { cursor = current.parent }
-        return cursor != nil
-    }
+    func leaves(with node: Node) -> Bool { self.node?.isInside(node) == true }
 
     /// The page removes the label, so no handler can take the text.
     func leave() {
@@ -292,10 +288,20 @@ final class EditableLabel: Label, NSTextFieldDelegate {
     }
 }
 
+/// A control that can hold something typed which the app has not heard.
+@MainActor
+protocol TypedControl: NSView {
+    var holdsTyped: Bool { get }
+    /// Whether the event that is being sent is the control's own, and ends nothing.
+    var isTelling: Bool { get }
+    /// Put it in the queue. No turn runs in here, and what the control shows stays.
+    func giveUp(at node: Node, to host: Host)
+}
+
 extension Host {
     /// The person did something else while they were typing. The text of a label
-    /// that is open, and text that an input method composes, takes its place in
-    /// the queue first.
+    /// that is open, text that an input method composes, and what another control
+    /// still holds, takes its place in the queue first.
     ///
     /// No turn runs in here. It could remove what the person has just clicked,
     /// and give its id to another element, before the click is in the queue.
@@ -320,6 +326,24 @@ extension Host {
             field.endsInOrder = true
             turnQueue.place(QueuedEvent(InputStep { [weak field] in field?.end() }, in: ObjectIdentifier(owner)))
         }
+        for owner in windows where endsEdits(in: owner) {
+            for control in owner.typedIn where !control.isTelling {
+                guard !turnQueue.givingKey, holdsKeys(of: owner) else {
+                    giveUp(control)
+                    continue
+                }
+                // More of it can wait, before and after this.
+                turnQueue.place(QueuedEvent(InputStep { [weak self, weak control] in
+                    if let self, let control { giveUp(control) }
+                }, in: ObjectIdentifier(owner)))
+            }
+        }
+    }
+
+    /// The app hears what the person typed in the control so far.
+    func giveUp(_ control: any TypedControl) {
+        guard let node = byView[ObjectIdentifier(control)] else { return }
+        control.giveUp(at: node, to: self)
     }
 
     /// Whether what runs now ends an edit in this window. A key that waited is older
@@ -357,7 +381,8 @@ extension Host {
 
     /// Whether the app has not heard all that the person typed.
     var typing: Bool {
-        !openEditors.isEmpty || !unheardText.isEmpty || !turnQueue.queued.isEmpty || windows.contains { !$0.composing.isEmpty }
+        !openEditors.isEmpty || !unheardText.isEmpty || !turnQueue.queued.isEmpty ||
+            windows.contains { !$0.composing.isEmpty || $0.typedIn.contains(where: \.holdsTyped) }
     }
 }
 
@@ -371,10 +396,11 @@ extension WindowHost {
         for editor in composing { host.commit(editor) }
     }
 
-    /// Commit the token that a token field has not made yet.
-    func commitToken() {
-        guard let editor = window.firstResponder as? NSTextView, editor.isFieldEditor,
-              let control = editor.delegate as? NSView, let tokens = control as? TokenField else { return }
-        tokens.commitBeforeTab(in: editor)
+    /// The controls that have the keys, if they can hold what is typed.
+    var typedIn: [any TypedControl] {
+        ([window] + popovers.compactMap(\.nativeWindow)).compactMap { window in
+            if let editor = window.firstResponder as? NSTextView, editor.isFieldEditor { return editor.delegate as? any TypedControl }
+            return window.firstResponder as? any TypedControl
+        }
     }
 }

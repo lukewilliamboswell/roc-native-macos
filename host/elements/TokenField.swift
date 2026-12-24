@@ -8,7 +8,7 @@ final class TokenText: NSObject {
 }
 
 @MainActor
-final class TokenField: NSTokenField, LayoutMeasuring {
+final class TokenField: NSTokenField, LayoutMeasuring, TypedControl {
     /// AppKit measures one line.
     var asksWindow: Bool { true }
     /// The tokens that the field showed last. Others are the person's.
@@ -108,7 +108,22 @@ final class TokenField: NSTokenField, LayoutMeasuring {
         let text: String
     }
 
+    /// What waits in the queue as tokens. The editor has its text until the
+    /// field shows them.
+    private var taken: [Draft] = []
+    /// Half-typed text that the running edit turns into tokens.
+    private var entering: [String] = []
+
+    /// What is half typed, and not in the queue.
     private var drafts: [Draft] {
+        written.compactMap { draft in
+            guard let old = taken.first(where: { $0.after == draft.after }), draft.text.utf8.starts(with: old.text.utf8) else { return draft }
+            let rest = String(decoding: draft.text.utf8.dropFirst(old.text.utf8.count), as: UTF8.self)
+            return rest.isEmpty ? nil : Draft(after: draft.after, text: rest)
+        }
+    }
+
+    private var written: [Draft] {
         var count = 0
         var runs: [Draft] = []
         for object in contents {
@@ -145,7 +160,7 @@ final class TokenField: NSTokenField, LayoutMeasuring {
     }
 
     func commitBeforeTab(in editor: NSTextView) {
-        guard !editor.hasMarkedText(), let draft = activeDraft(in: editor) else { return }
+        guard taken.isEmpty, !editor.hasMarkedText(), let draft = activeDraft(in: editor) else { return }
         // AppKit's focus traversal can end the editor without consulting
         // shouldAdd. Commit the whole draft through the normal delimiter first.
         let end = NSRange(location: draft.end, length: 0)
@@ -153,17 +168,39 @@ final class TokenField: NSTokenField, LayoutMeasuring {
         editor.insertText(",", replacementRange: end)
     }
 
-    /// The app is about to disable the field, and AppKit drops what is half typed.
-    /// It becomes a token when the turn is over, as with Tab.
-    func addDrafts(node: Node, host: Host) {
-        let kept = editor == nil ? [] : drafts.map { (after: $0.after, text: Self.clean($0.text)) }.filter { !$0.text.isEmpty }
-        guard !kept.isEmpty else { return }
-        host.afterInput(at: node) { [weak self, weak host, weak node] in
-            guard let self, let host, let node, host.byView[ObjectIdentifier(self)] === node else { return }
-            var tokens = self.committed
-            for draft in kept.reversed() { tokens.insert(draft.text, at: min(draft.after, tokens.count)) }
-            self.requestTokens(tokens, node: node, host: host, choosing: true)
+    var holdsTyped: Bool { !typed.isEmpty }
+    var isTelling: Bool { inDelegate || writing }
+
+    /// The tokens that the drafts would be.
+    var typed: [String] { drafts.map { Self.clean($0.text) }.filter { !$0.isEmpty } }
+
+    /// The page removes the field. What is half typed and the app doesn't know:
+    /// not the text that it hears now, and not what becomes a token by that.
+    func leave(heard: String?) -> [String] {
+        var left = typed
+        for text in entering + (heard.map { [Self.clean($0)] } ?? []) {
+            if let place = left.firstIndex(where: { Self.sameToken($0, text) }) { left.remove(at: place) }
         }
+        // AppKit ends the editing later, and that adds nothing.
+        taken = written
+        return left
+    }
+
+    /// The person goes on with something else, or the control goes. What is half
+    /// typed becomes tokens, as with Tab. They take their place in the queue at
+    /// once. The field shows them after their turn, when AppKit has returned.
+    func giveUp(at node: Node, to host: Host) {
+        guard !isTelling, host.canTurn() else { return }
+        let native = committed
+        var tokens = native
+        for draft in drafts.reversed() {
+            let text = Self.clean(draft.text)
+            if !text.isEmpty { tokens.insert(text, at: min(draft.after, tokens.count)) }
+        }
+        guard tokens.count > native.count else { return }
+        taken = written
+        lastTyping = ""
+        _ = ask(TokenChange(from: native, to: tokens), node: node, host: host, order: .nextTurn)
     }
 
     func representedObject(_ text: String) -> Any? {
@@ -194,7 +231,7 @@ final class TokenField: NSTokenField, LayoutMeasuring {
     private func show(_ tokens: [String], driven: Bool, discardDraft: Bool) {
         let unfinished = editor == nil ? [] : drafts
         let old = committed
-        guard discardDraft || !old.elementsEqual(tokens, by: Self.sameToken) else {
+        guard discardDraft || !taken.isEmpty || !old.elementsEqual(tokens, by: Self.sameToken) else {
             shown = tokens
             return
         }
@@ -203,6 +240,7 @@ final class TokenField: NSTokenField, LayoutMeasuring {
         writing = true
         defer { writing = false }
         objectValue = tokens.map(TokenText.init)
+        taken = []
         // The assignment can ask for a new size before the open editor shows
         // the new tokens, and the edits below send no change notification.
         defer { invalidateIntrinsicContentSize() }
@@ -221,13 +259,14 @@ final class TokenField: NSTokenField, LayoutMeasuring {
         editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
     }
 
-    private func ask(_ change: TokenChange, node: Node, host: Host, event: Host.EventKind = .action) -> Bool {
+    private func ask(_ change: TokenChange, node: Node, host: Host, event: Host.EventKind = .action,
+                     order: Host.EventOrder = .immediate) -> Bool {
         inDelegate = true
         defer { inDelegate = false }
         let edit = host.turnQueue.edit(node, "tokens") { value in
             change.apply(to: Host.suggestions(value))?.joined(separator: "\n")
         }
-        host.dispatch("change", at: node, edit: edit, event: event)
+        host.dispatch("change", at: node, edit: edit, event: event, order: order)
         return host.byView[ObjectIdentifier(self)] === node && host.canTurn()
     }
 
@@ -267,7 +306,8 @@ final class TokenField: NSTokenField, LayoutMeasuring {
         old.removeSubrange(replaced)
         let previous = host.editingTokenField
         host.editingTokenField = self
-        defer { host.editingTokenField = previous }
+        entering = objects.map(\.text)
+        defer { (host.editingTokenField, entering) = (previous, []) }
         guard ask(change, node: node, host: host) else { return [] }
 
         let wanted = tokens(node: node, host: host), count = wanted.count - old.count
@@ -313,6 +353,7 @@ final class TokenField: NSTokenField, LayoutMeasuring {
     }
 
     func changed(node: Node, host: Host, ending: Bool) {
+        if ending { giveUp(at: node, to: host) }
         guard !writing, !inDelegate, !correctionPending, !host.turnQueue.applying, host.canTurn() else { return }
         host.heard(node)
         // AppKit reports the commit of a composition.
@@ -402,7 +443,11 @@ final class TokenField: NSTokenField, LayoutMeasuring {
     private func requestTokens(_ tokens: [String], node: Node, host: Host, choosing: Bool) {
         let native = committed
         guard choosing || !tokens.elementsEqual(native, by: Self.sameToken) else { return }
-        if choosing { lastTyping = "" }
+        if choosing {
+            lastTyping = ""
+            entering = editor.flatMap { activeDraft(in: $0) }.map { [Self.clean($0.text)] } ?? []
+        }
+        defer { entering = [] }
         guard ask(TokenChange(from: native, to: tokens), node: node, host: host) else { return }
         reconcile(self.tokens(node: node, host: host), driven: true, correcting: true, discardDraft: choosing)
     }

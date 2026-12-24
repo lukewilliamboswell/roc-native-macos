@@ -84,6 +84,42 @@ extension Host {
         lostEdits.append(LostEdit(draft, title: inRow ? .row : .label, in: owner?.sheetOwner ?? owner))
     }
 
+    /// The page removes this part. Nobody is left to hear what the person typed in
+    /// a control there, whether the control still holds it or it waits in the queue.
+    /// Gives the controls whose edits a sheet shows.
+    func keepTyped(under node: Node) -> [Node] {
+        var kept: [Node] = []
+        var controls = turnQueue.edited.values.compactMap { $0 as? Node }
+        for control in windows.flatMap(\.typedIn) {
+            if let node = byView[ObjectIdentifier(control)], !controls.contains(where: { $0 === node }) { controls.append(node) }
+        }
+        for control in controls where control.isInside(node) {
+            guard let text = typedText(of: control), !text.isEmpty else { continue }
+            kept.append(control)
+            lostEdit(.init(finished: text), inRow: LostEdit.isInRow(control), from: control.view?.window)
+        }
+        // The app has heard the rest of the text, but not what an input method still
+        // composes in it. macOS composes nothing in a secure field.
+        for editor in windows.flatMap(\.composing) {
+            guard let control = editedNode(of: editor), control.isInside(node), textEditing(control) != nil,
+                  control.name != "ui-secure-field" else { continue }
+            lostEdit(.init(editor), inRow: LostEdit.isInRow(control), from: editor.window)
+        }
+        return kept
+    }
+
+    private func typedText(of control: Node) -> String? {
+        guard control.name == "ui-token-field" else { return nil }
+        var tokens = Host.suggestions(control.edits?.shown)
+        for old in Host.suggestions(control.edits?.start) {
+            if let place = tokens.firstIndex(where: { TokenField.sameToken($0, old) }) { tokens.remove(at: place) }
+        }
+        if let field = control.view as? TokenField {
+            tokens += field.leave(heard: hearing.flatMap { $0.control === control ? $0.text : nil })
+        }
+        return tokens.joined(separator: ", ")
+    }
+
     /// The label whose commit `event` was, if it is in the part of the page
     /// that leaves with `node`. The label of a row from a template has no
     /// engine id, and that of a tile out of sight has no view.

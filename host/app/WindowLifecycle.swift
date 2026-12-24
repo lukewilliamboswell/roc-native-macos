@@ -151,9 +151,6 @@ extension Host {
         // The keys behind such a gesture can type, so they come first.
         endWaits(in: owner)
         commitDrafts()
-        // A token field takes no token during a turn, so the draft stays in it
-        // for the call that follows the turn.
-        if !turnQueue.applying { for owner in windows { owner.commitToken() } }
         settleInput()
     }
 

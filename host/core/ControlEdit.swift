@@ -51,6 +51,8 @@ package final class WaitingEdits {
     package init() {}
 
     package var isEmpty: Bool { head == entries.count }
+    /// The value that the edits that wait are made to.
+    package var start: String? { base }
     /// What the last edit was of, also after its turn.
     package private(set) var attr: String?
 

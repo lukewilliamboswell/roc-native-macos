@@ -57,6 +57,13 @@ final class Node {
         compact()
         return storage
     }
+    /// Whether this is `node` or below it.
+    func isInside(_ node: Node) -> Bool {
+        var cursor: Node? = self
+        while let current = cursor, current !== node { cursor = current.parent }
+        return cursor != nil
+    }
+
     private var storage: [Node] = []
     private var stale = 0
     private var pending: [(child: Node, before: Node?, tag: Int)] = []

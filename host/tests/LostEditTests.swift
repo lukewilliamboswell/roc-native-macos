@@ -73,6 +73,28 @@ enum LostEditTests {
                 }
             }
         },
+        Case("LostEditTests.composedTextOfARemovedFieldIsKept") {
+            for kind in ["ui-text-field", "ui-search-field", "ui-combo-box", "ui-text-area", "ui-secure-field"] {
+                try AlertTests.withHost { host in
+                    let sheets = QueuedSheets()
+                    host.primaryWindow.sheetPresenter = sheets
+                    host.apply([0] + AlertTests.elem(kind, label, in: 0) + AlertTests.attr("value", "Pack tea", at: label) + InputOrderTests.listen("input", at: label))
+                    host.primaryWindow.window.orderFrontRegardless()
+                    defer { host.primaryWindow.window.orderOut(nil) }
+                    try check(host.primaryWindow.focus(host.node(label)), "\(kind) took no focus.")
+                    let editor = try require(host.primaryWindow.window.firstResponder as? NSTextView, "\(kind) has no editor.")
+                    editor.setMarkedText("にほ", selectedRange: NSRange(location: 2, length: 0), replacementRange: NSRange(location: 5, length: 0))
+                    let composes = kind != "ui-secure-field"
+                    try check(editor.hasMarkedText() == composes, "\(kind) composes: \(!composes).")
+                    host.apply([0] + AlertTests.remove(label))
+                    try settle(host)
+                    guard composes else { return try check(host.lostEdits.isEmpty, "The sheet shows a password.") }
+                    let next = try focused(in: try opened(host))
+                    try check(next.string == "Pack にほtea" && next.markedRange() == NSRange(location: 5, length: 2) && AlertTests.events.isEmpty,
+                              "\(kind): the composition ended with \(next.string.debugDescription).")
+                }
+            }
+        },
         Case("LostEditTests.appGoesOnBehindTheSheet") {
             try withDraft { host, _, _ in
                 host.apply([0] + AlertTests.remove(row))
