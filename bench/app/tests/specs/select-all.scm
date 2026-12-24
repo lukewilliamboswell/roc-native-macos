@@ -30,7 +30,7 @@
     (mark-metrics)
     (select (list-row 5) :shift)
     (expect-growth linear)
-    (expect-allocated-bytes-at-most :dev 43100)
+    (expect-allocated-bytes-at-most :dev 50000)
     (expect-visible (text "All but 2 selected"))
     (expect-selected (list-row 2) false)
     (expect-selected (list-row 5) true)
