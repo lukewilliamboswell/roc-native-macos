@@ -26,10 +26,11 @@ enum AllocationTallyTests {
             stop.initialize(to: Atomic(0))
             let message = UnsafeMutablePointer<UInt8>.allocate(capacity: 512)
             let context = UnsafeMutablePointer<WorkerContext>.allocate(capacity: 1)
-            // The runtime tells it when the test computes for longer than a slice.
-            let worker = WorkerThread(seq: 0) { _, _ in }
+            // The runtime tells it when the test computes for longer than a slice, so the
+            // coroutine keeps it until its last step, as an app's does.
+            let worker = Unmanaged.passRetained(WorkerThread(seq: 0) { _, _ in })
             context.initialize(to: WorkerContext(jump: jump, stop: stop, message: message,
-                                                 tableStart: .init(message), worker: Unmanaged.passUnretained(worker).toOpaque()))
+                                                 tableStart: .init(message), worker: worker.toOpaque()))
             defer {
                 context.discardHeap()
                 context.deinitialize(count: 1)
@@ -41,8 +42,11 @@ enum AllocationTallyTests {
             }
             let page = pageHeap
             // Roc's allocator finds the arena by the coroutine that runs it.
-            let task = try require(zl_spawn({ _ in
+            let task = try require(zl_spawn({ context in
                 arenaFailure.withLock { $0 = AllocationTallyTests.exerciseArena() }
+                // After this the timer thread says nothing more of the worker.
+                zl_stop_landed()
+                Unmanaged.passUnretained(context!.assumingMemoryBound(to: WorkerContext.self).pointee.thread).release()
                 arenaDone.signal()
                 return 0
             }, context, nil), "Could not start a coroutine.")
