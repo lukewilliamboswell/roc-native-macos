@@ -30,8 +30,6 @@ protocol ElementKind: AnyObject {
     /// own answer.
     func layout(_ n: Node, _ item: LayoutItem)
 
-    /// Native lifecycle for descendants of a deferred row.
-    var defersNativeChildren: Bool { get }
     var ownsSeparateWindow: Bool { get }
     var refreshesWithoutViewOnRealize: Bool { get }
     func recycle(_ n: Node, in window: WindowHost)
@@ -53,7 +51,6 @@ extension ElementKind {
     func shownNode(_ n: Node) -> Node? { n }
     func refreshOwner(_ n: Node) -> RefreshOwner { .ancestor }
     func layout(_ n: Node, _ item: LayoutItem) {}
-    var defersNativeChildren: Bool { false }
     var ownsSeparateWindow: Bool { false }
     var refreshesWithoutViewOnRealize: Bool { false }
     func recycle(_ n: Node, in window: WindowHost) {}

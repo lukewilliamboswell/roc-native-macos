@@ -459,6 +459,47 @@ enum RowHeightsTests {
         }
     }
 
+    /// A list in a row of another list makes views for its rows in sight alone, and
+    /// a row shows what the page put in it before that.
+    private static func rowsOfAListInARowWait(_ kind: String) throws {
+        try AlertTests.withHost { host in
+            var batch = AlertTests.elem("ui-list", 10, in: 0) + AlertTests.attr("height", "fixed:300", at: 10)
+            for row: UInt32 in 100..<110 {
+                batch += AlertTests.elem("ui-row", row, in: 10)
+                if row == 108 { continue }
+                batch += AlertTests.elem("ui-box", row + 100, in: row) + AlertTests.attr("height", "fixed:100", at: row + 100)
+            }
+            batch += AlertTests.elem(kind, 20, in: 108) + AlertTests.attr("height", "fixed:200", at: 20)
+            for row: UInt32 in 1000..<1050 {
+                batch += AlertTests.elem(kind == "ui-list" ? "ui-row" : "ui-outline-row", row, in: 20)
+                if kind != "ui-list" { batch += AlertTests.attr("depth", "0", at: row) + AlertTests.attr("disclosure", "leaf", at: row) }
+                batch += AlertTests.elem("ui-box", row + 1000, in: row) + AlertTests.attr("height", "fixed:30", at: row + 1000)
+            }
+            host.apply(commandBatch(batch))
+            let outer = try table(host)
+            settle(outer)
+            try check(host.node(20).view == nil, "The list in a row out of sight has a view.")
+
+            outer.scrollRowToVisible(8)
+            settle(outer)
+            let view = host.node(20).view
+            let inner = try require((view as? ListBox)?.table ?? (view as? OutlineBox)?.table, "Missing the list in the row.")
+            settle(inner)
+            let made = (0..<50).filter { host.node(2000 + $0).view != nil }
+            let shown = inner.rows(in: inner.visibleRect)
+            try check(shown.length > 0 && made.count <= shown.length + 1, "\(made.count) rows have views and \(shown.length) are in sight.")
+
+            host.apply(commandBatch(AlertTests.elem("ui-box", 3000, in: 1040) + AlertTests.attr("height", "fixed:20", at: 3000)))
+            settle(inner)
+            try check(host.node(3000).view == nil, "New content of a row out of sight has a view.")
+            inner.scrollRowToVisible(40)
+            settle(inner)
+            for id: UInt32 in [2040, 3000] {
+                try check(host.node(id).view?.window != nil, "Node \(id) of a row in sight has no view in the window.")
+            }
+        }
+    }
+
     /// The first row is measured before AppKit lays out the table. A text that wraps
     /// has its lasting width by then, so the rows without cells are as high.
     private static func rowsWithoutCellsAreAsHigh(_ kind: String, bar: NSScroller.Style) throws {
@@ -624,6 +665,8 @@ enum RowHeightsTests {
         Case("RowHeightsTests.onlyRowsInSightGetViewsInAListThatWasEmpty") { try onlyRowsInSightGetViews("ui-list", windowed: true, late: true) },
         Case("RowHeightsTests.onlyRowsInSightGetViewsAtAnOpeningHeight") { try onlyRowsInSightGetViews("ui-list", windowed: true, opening: true) },
         Case("RowHeightsTests.onlyRowsInSightGetViewsInAnOutline") { try onlyRowsInSightGetViews("ui-outline") },
+        Case("RowHeightsTests.rowsOfAListInARowWait") { try rowsOfAListInARowWait("ui-list") },
+        Case("RowHeightsTests.rowsOfAnOutlineInARowWait") { try rowsOfAListInARowWait("ui-outline") },
         Case("RowHeightsTests.rowsWithoutCellsAreAsHigh") { try rowsWithoutCellsAreAsHigh("ui-list", bar: .overlay) },
         Case("RowHeightsTests.rowsWithoutCellsAreAsHighBesideABar") { try rowsWithoutCellsAreAsHigh("ui-list", bar: .legacy) },
         Case("RowHeightsTests.outlineRowsWithoutCellsAreAsHigh") { try rowsWithoutCellsAreAsHigh("ui-outline", bar: .overlay) },

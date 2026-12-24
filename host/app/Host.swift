@@ -1745,7 +1745,8 @@ package final class Host: NSObject {
         materialize(row)
         func walk(_ n: Node, _ visit: (Node) -> Void) {
             visit(n)
-            if n.view != nil, n.elementKind?.defersNativeChildren == true { return }
+            // The rows of a list inside get their views when they come in sight.
+            if n.view is RowContainer { return }
             for child in n.children { walk(child, visit) }
         }
         walk(row) { n in

@@ -5,8 +5,6 @@ import HostCore
 final class TilesKind: ElementHandler, ElementKind {
     static let names = ["ui-tiles"]
 
-    var defersNativeChildren: Bool { true }
-
     func make(_ n: Node) -> NSView? {
         guard let host else { return nil }
         let box = TilesBox(host: host)
