@@ -1,0 +1,25 @@
+; Delete in the menu of a row is for the selected people if the row is one of them,
+; and otherwise for the person of the row alone.
+(test "delete-context-menu"
+  (steps
+    (await-work)
+    (select (list-row "Noah Abbott"))
+    (await-work)
+    (context-menu (list-row 3) "Delete")
+    (await-work)
+    (expect-visible (text "199 of 199"))
+    (expect-selected (list-row "Noah Abbott") true)
+    (select (list-row 3) :shift)
+    (await-work)
+    (context-menu (list-row "Noah Abbott") "Delete")
+    (await-work)
+    (expect-visible (text "No contact selected"))
+    (expect-absent (list-row "Noah Abbott"))
+    (expect-visible (text "197 of 197"))
+    (hold-answers)
+    (scroll 149)
+    (context-menu (list-row 150))
+    (await-work)
+    (menu-item "Delete")
+    (await-work)
+    (expect-visible (text "196 of 196"))))

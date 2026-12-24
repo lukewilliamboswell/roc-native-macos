@@ -74,7 +74,7 @@ In a spec, enable the command, then use
 `(menu "File" "New Pinned Note")` to check the same command by its new
 title. See xref:ui.adoc#toolbars[Toolbars] for pull-down menus and gaps.
 
-[specs="examples/starter/tests/specs/queue-context-menu.scm"]
+[specs="examples/starter/tests/specs/queue-context-menu.scm, examples/contacts/tests/specs/delete-context-menu.scm"]
 [#attach-a-context-menu]
 == Attach a context menu
 
@@ -90,7 +90,16 @@ has a context menu.
 include::../examples/starter/src/Panels.roc[tag=queue-context-menu]
 ----
 
-Wrap a `Ui.row` to cover all of its cells. In a spec,
+Wrap a `Ui.row` to cover all of its cells. A `Ui.paged_list` and a `Ui.table_list` take a
+xref:ui.adoc#menus-for-selected-rows[`menu` for their selected rows] instead. Contacts uses the same function for Delete in the
+menu and for its Delete button:
+
+[source,roc]
+----
+include::../examples/contacts/src/main.roc[tag=contact-menu]
+----
+
+In a spec,
 `(context-menu (list-row "Zoe Young") "Rename")` chooses
 the action by title. A scoped locator can distinguish rows in different
 lists.

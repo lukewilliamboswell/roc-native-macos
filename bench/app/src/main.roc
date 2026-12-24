@@ -253,6 +253,7 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	Memory(limit) => memory(limit, size)
 	Timers => timers()
 	Menus => menus(size)
+	LocalMenus => local_menus(size)
 	Shortcuts => Ui.vstack(
 		{ spacing: 4 },
 		[
@@ -271,6 +272,42 @@ scenario = |{ scenario: chosen, size }| match chosen {
 }
 
 # ------------------------------------------------------------------- menus
+
+## A list whose selected rows have a menu, and a menu button with an item for
+## one row in 64.
+local_menus : U64 -> Elem(Engine.StoreRoot(_))
+local_menus = |size| Ui.vstack(
+	{ spacing: 4, align: Fill, width: Fixed(520) },
+	[
+		Ui.menu_button(
+			"Choose",
+			{
+				items: [
+					Engine.table_view(
+						cells.items.rows,
+						{ query: cells.page.query.signal(), plan: Bench.plan, window: Engine.const({ start: 0, count: size // 64 }) },
+						|key, item| Ui.menu_action({ title: item_label(key, item), on_run: Engine.handle_by(key, |id, _| [cells.page.selected.set(Picked(id))]) }),
+					),
+				],
+			},
+		),
+		Ui.table_list(
+			{ label: "Bench table", opening_height: 420 },
+			SelectMany({
+				table: cells.items,
+				menu: |keys| ["Pick", "Play", "Share", "Copy"].map(
+					|title| Ui.menu_action({
+						title,
+						on_run: Engine.handle_by(keys, |found, _| [cells.page.selected.set(found.first().map_ok(|id| Picked(id)) ?? Nobody)]),
+					}),
+				),
+			}),
+			{ query: cells.page.query.signal(), plan: Bench.plan },
+			|key, item| Ui.table_row({}, [Ui.text(item_label(key, item), {})]),
+		),
+		choice_text(),
+	],
+)
 
 ## Every row is an item in a menu of the app's own and one in the standard
 ## File menu, and Open puts one more item in each. A menu item from a row

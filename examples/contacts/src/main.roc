@@ -502,6 +502,16 @@ people_list = |page| Ui.paged_list(
 				Letter(_) => Heading
 			},
 			on_gesture: Engine.handle(|gesture| at_desk(|desk| chosen_by(desk, gesture))),
+			# tag::contact-menu[]
+			# A search can hide selected people, whom Delete leaves alone. So the
+			# title has no number.
+			menu: |rows| [
+				Ui.menu_action({
+					title: "Delete",
+					on_run: Engine.handle_by(cells.cards.signal().lift().map2(rows, |cards, these| (cards, these)), |(cards, these), _| delete_people(cards, these)),
+				}),
+			],
+			# end::contact-menu[]
 		}),
 	},
 	row,
@@ -663,13 +673,19 @@ delete_button = || Ui.button(
 		on_press: Engine.handle_by(
 			cells.cards.signal().map2(cells.desk.signal(), |cards, desk| (cards, desk)),
 			|(cards, desk), _| match desk.chosen().rows() {
-				Ok(rows) => at_desk(|now| now.drop_chosen({ these: rows, holds: |id| desk.chosen().contains(id), cards: open_people(cards) }, without))
+				Ok(rows) => delete_people(cards, rows)
 				Err(Waiting) => [cells.notice.set("The last click is not decided yet, so nobody was deleted. Try again in a moment.")]
 				Err(RowsChanged) => [cells.notice.set("The contacts changed under the last click, so nobody was deleted. Select the contact again.")]
 			},
 		),
 	},
 )
+
+## Delete these people, except those that the search hides.
+delete_people = |cards, rows| {
+	these = no_one.only(rows)
+	at_desk(|desk| desk.drop_chosen({ these: rows, holds: |id| these.contains(id), cards: open_people(cards) }, without))
+}
 
 ## The people whose cards are open.
 open_people : Cards -> List(U64)

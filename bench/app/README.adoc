@@ -87,6 +87,7 @@ roc ../../cli/main.roc observe .macos/specs/list@1000/observatory.db \
 | `read-file` | bytes of one file that a job reads, whole or in chunks
 | `timers` | running intervals
 | `inserts` | rows put into a table one at a time
+| `local-menus` | rows of a list whose selected rows have a menu, and items of a menu button, one for 64 rows
 | `menus` | items of a menu, of the standard File menu, and of a menu whose items have keys
 | `shortcuts` | shortcuts, spread over four windows
 | `keymaps` | shortcuts of one chord whose keymaps all change
@@ -142,7 +143,7 @@ that will remove it.
 * `files` stops at 4,000 files, because a page can hold 4,096.
   `files-limit.scm` goes past that. `digests.scm` and `digests-4000.scm` ask for
   the digests of one drop, and hold them until all are ready.
-* `menus` stops at 256 items in each menu. An app has no more than about 200
+* `menus` and `local-menus` stop at 256 items in each menu. An app has no more than about 200
   keys to give them, so the last 48 have none. It uses 16, 64 and 256, because
   the lists behind a menu double their capacity. Below 16 items they keep their
   smallest one, so 12, 48 and 192 read as growth in `Toggle`, although the
