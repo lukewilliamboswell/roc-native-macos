@@ -6,7 +6,6 @@
     (local-storage "bench-scenario" "table")
     (sizes "bench-size" 2000 20000 200000))
   (limits
-    (event 2 :engine-and-roc 38 :fix "plans/collections/19-select-everything-without-a-list.md")
     ; TODO(free-work-stack)
     (growth 3 :allocated-bytes 1.4 :fix "UPSTREAM_COMPILER_BUGS.md#freeing-a-list-of-lists-in-an-unspecialized-build-allocates"))
   (steps
