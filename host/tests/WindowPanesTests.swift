@@ -38,6 +38,7 @@ enum WindowPanesTests {
         },
         Case("WindowPanesTests.quickTogglesLeaveTheOtherSideHidden") { try quickTogglesLeaveTheOtherSideHidden() },
         Case("WindowPanesTests.panesComeAndGoInALiveWindow") { try panesComeAndGoInALiveWindow() },
+        Case("WindowPanesTests.newRowsOfASidePaneGetTheirPlaces") { try newRowsOfASidePaneGetTheirPlaces() },
         Case("WindowPanesTests.wordsNoHostSavedAreLeftOut") { try wordsNoHostSavedAreLeftOut() },
     ]
 
@@ -198,6 +199,17 @@ enum WindowPanesTests {
             next.toggleSidebar(nil)
             try settle(next)
             try check(isShown(host, 62) && isShown(host, 64), "The new sidebar does not show.")
+        }
+    }
+
+    private static func newRowsOfASidePaneGetTheirPlaces() throws {
+        try withPanes(remember: "rows") { host, _, _ in
+            host.apply([0] + [UInt32](101...103).flatMap { AlertTests.elem("ui-button", $0, in: 6) + AlertTests.attr("title", "Row \($0)", at: $0) })
+            let frames = try [UInt32](100...103).map { id in
+                let row = try require(host.node(id).view, "Missing row.")
+                return row.alignmentRect(forFrame: row.frame)
+            }
+            try check(zip(frames, frames.dropFirst()).allSatisfy { $1.minY >= $0.maxY && $1.width > 0 && $1.height > 0 }, "The rows are at \(frames).")
         }
     }
 

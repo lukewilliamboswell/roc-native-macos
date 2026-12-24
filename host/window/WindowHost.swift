@@ -1149,6 +1149,8 @@ final class WindowHost {
         if settled { _ = resizeLimits(usableContentSize) }
         flexible = flexibleNow
         placePage()
+        // AppKit lays a side pane out only when its size changes.
+        for side in panes?.pages ?? [] { side.place() }
         // Lists show their rows, and controls place their inner views.
         content?.layoutSubtreeIfNeeded()
         fitPanes()

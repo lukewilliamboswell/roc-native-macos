@@ -911,6 +911,9 @@ the step is kept until the area is enabled again.
 
 A menu button keeps its title when another menu opens after a choice from its own.
 
+New content of a sidebar or an inspector gets its places at once. Its rows lay on top of each other
+until the window or the pane changed its size.
+
 An outline that leaves the page frees its rows at once. AppKit kept them for a moment, and
 `test --observe` failed a spec that ended in it.
 
