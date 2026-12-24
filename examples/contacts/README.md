@@ -8,7 +8,8 @@ book as vCard or CSV. A card's categories appear as tags.
 
 Command-N makes a contact and Command-F selects the search text. Shift-click
 selects a range, Command-click adds or removes a person, and Command-A selects
-every search result.
+every search result. Merge All Windows in the Window menu makes the open cards
+tabs of one window.
 
 ![Contacts showing Alma Ruiz in the preview](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/contacts.png)
 

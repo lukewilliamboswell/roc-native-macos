@@ -388,7 +388,7 @@ least one document initially and each declaration needs a close handler.
 The group can also hold the app's menu bar and Dock tile.
 
 Each new document gets a monotonically increasing window ID and a
-generation. The delegate queues activation, close and new-tab callbacks
+generation. The delegate queues activation and close callbacks
 with the originating identity. At delivery the host checks that identity,
 the declaration and the listener. Reusing a node ID cannot redirect a
 queued callback to a new document.

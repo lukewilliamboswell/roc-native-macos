@@ -12,6 +12,7 @@ extension Host {
                                         styleMask: [.titled, .closable, .miniaturizable, .resizable],
                                         backing: .buffered, defer: false)
                 window.isReleasedWhenClosed = false
+                window.tabbingMode = .disallowed
                 window.title = Menus.appName
                 window.delegate = windowDelegate
                 return WindowHost(window, probes: probes)
@@ -205,6 +206,7 @@ extension Host {
         owner.detachFrameName()
         owner.window.delegate = nil
         let wasMain = ownership.lastActivated === owner
+        let tabs = owner.tabs
         ownership.remove(owner)
         if documentWindows.isEmpty { closingWindow = owner }
         if let next = activeWindow {
@@ -213,7 +215,8 @@ extension Host {
                 // A driven app may never become the foreground application.
                 // Let a new presentation or explicit activation take priority.
                 post { [weak self] in
-                    guard let self, self.ownership.lastActivated == nil, let next = self.activeWindow else { return }
+                    guard let self, self.ownership.lastActivated == nil,
+                          let next = tabs?.selectedWindow.flatMap(self.window(for:)) ?? self.activeWindow else { return }
                     self.activateWindow(next)
                 }
             }
@@ -231,6 +234,7 @@ extension Host {
     private func bringForward(_ owner: WindowHost) {
         let before = raising
         raising = true
+        owner.selectTab()
         owner.window.makeKeyAndOrderFront(nil)
         raising = before
         keysFollow(to: owner.window)
@@ -239,6 +243,7 @@ extension Host {
     func activateWindow(_ owner: WindowHost) {
         guard canTurn(), ownership.window(for: owner.identity) === owner else { return }
         if specSteps != nil {
+            owner.selectTab()
             owner.window.orderFrontRegardless()
             becameMain(owner)
         } else {
@@ -247,7 +252,10 @@ extension Host {
     }
 
     func becameMain(_ owner: WindowHost) {
-        guard canTurn(), ownership.activate(owner) else { return }
+        guard canTurn() else { return }
+        let isNew = ownership.activate(owner)
+        owner.cameForward()
+        guard isNew, canTurn() else { return }
         bench?.follow(owner)
         sendWindowEvent("activate", to: owner)
     }

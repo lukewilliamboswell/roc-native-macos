@@ -571,6 +571,27 @@ extension Host {
             if line.verb == "close-window" { requestClose(owner) }
             else { activateWindow(owner) }
             return .next
+        case "merge-windows":
+            guard f.isEmpty else { return .failed("merge-windows takes nothing", nil) }
+            // The menu's command works only while the app lets windows be tabs.
+            NSWindow.allowsAutomaticWindowTabbing = true
+            defer { NSWindow.allowsAutomaticWindowTabbing = false }
+            specWindow.window.mergeAllWindows(nil)
+            guard specWindow.tabCount > 1 else {
+                return .failed("no other window can be a tab beside \(Host.quote(specWindow.window.title)): the windows of one Engine.each can", nil)
+            }
+        case "move-tab-to-window":
+            let (parts, rest) = Host.locator(f)
+            guard parts.count == 1, parts.first?.kind == "window", rest.isEmpty else {
+                return .failed("move-tab-to-window needs a window locator", nil)
+            }
+            let (node, miss) = locateOne(parts, as: "window")
+            guard let node else { return miss }
+            guard let owner = window(of: node), owner.tabCount > 1 else {
+                return .failed("the window is not one of several tabs", nil)
+            }
+            owner.window.moveTabToNewWindow(nil)
+            activateWindow(owner)
         case "move-window":
             guard line.fields.count == 2, let x = Int32(line.fields[0]), let y = Int32(line.fields[1]) else {
                 return .failed("move-window needs two integer coordinates", nil)
@@ -1310,6 +1331,10 @@ extension Host {
 
     private func blockedInteraction(at target: Node) -> Performed? {
         guard let window = window(of: target) else { return nil }
+        let owner = window.sheetOwner ?? window
+        if owner.isBehindTab {
+            return .failed("\(Host.quote(owner.window.title)) is a tab behind another: choose it with activate-window", nil)
+        }
         if let entry = window.drivenAlert,
            !(target.name == "ui-alert-button" && target.parent === entry.node) {
             return .failed("an alert is up: \(Host.quote(entry.node.alertMessage))", nil)
@@ -1549,11 +1574,13 @@ extension Host {
     /// Why a person can't see an element, by the word that `expect-visible` reads.
     private enum Unseen: String {
         case detached, clipped
+        case behindTab = "behind-tab"
     }
 
     /// Why a person could not see `n` if no other app's window covered it, or nil when
     /// they could. An element without a view of its own, such as a menu item, gives nil.
     private func unseen(_ n: Node) -> Unseen? {
+        if let owner = window(of: n), (owner.sheetOwner ?? owner).isBehindTab { return .behindTab }
         let view = presentationView(n, visibleRow: true)
         if let rows = (enclosingScroll(of: n, includingRows: true) as? RowContainer).flatMap(rowsView) {
             // A realized cell can be detached while offscreen.

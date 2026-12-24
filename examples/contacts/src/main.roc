@@ -147,7 +147,8 @@ shown = || cells.desk.signal().map(|desk| desk.shown())
 
 # tag::contact-windows[]
 ## The store owns the open keys. Engine.each keeps a surviving card window
-## mounted while other rows enter or leave.
+## mounted while other rows enter or leave. Its windows can also be tabs of
+## one, by the Window menu or by the person's setting.
 view : () -> Elem(Engine.StoreRoot(_))
 view = || {
 	drafts = Engine.keyed_table(cells.drafts, |held| held ?? blank_editor)

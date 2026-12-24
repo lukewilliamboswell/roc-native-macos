@@ -1274,6 +1274,7 @@ package final class Host: NSObject {
                     }
                 }
                 insert(row, parent: parent, before: before, template: template)
+                row.documentWindow?.canBeTab(besideRowsOf: tpl)
             case 2: // TEXT node hole str
                 let row = node(r.u32()), hole = Int(r.u8())
                 if let lazy = row.lazy {

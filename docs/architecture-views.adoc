@@ -997,6 +997,19 @@ A side opens with a saved width because the host makes that width its only one
 until it is shown, within the limits and the room beside the content. The focus leaves a pane at the moment it starts to go, so that keys typed
 while it moves reach a control that stays.
 
+=== Tabs of windows
+
+Windows from one template have the same `tabbingIdentifier`, and all others are
+`disallowed`. AppKit holds the groups, and the host asks it which tab shows
+(`host/window/WindowTabs.swift`). A tab behind applies every change to its views,
+but its layout, sheets, alerts and popovers wait in `waitForTab` until it shows,
+and are done before the first frame that the person sees. The tab hears of that
+from its group, because it need not become main: another tab can close or
+move out. AppKit then gives it
+the frame of the group, and reports a zoom or full screen only to the tab that
+shows, so the host reads that state from the window. The tab bar takes its room
+from the page without a resize, so the page looks for the bar as it lays out.
+
 === Window presentation
 
 `WindowHost` applies `startup-state` once after showing the window.

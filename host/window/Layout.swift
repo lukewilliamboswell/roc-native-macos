@@ -179,7 +179,7 @@ extension Host {
         }
         LayoutCounts.charging(primaryWindow) { layoutResized() }
         defer {
-            opened.removeAll()
+            opened.removeAll { ($0.window as? HostWindow)?.windowHost?.isBehindTab != true }
             reportOverflow()
         }
         if let started {

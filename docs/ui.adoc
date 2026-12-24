@@ -1239,6 +1239,24 @@ Subsequent windows cascade from the main window. The optional
 already open window forward, give it a unique `focus_name` and send
 `Engine.command(Focus(name))`.
 
+[#window-tabs]
+The windows of one `Engine.each` are of one kind, so a person can merge them
+into tabs with Merge All Windows in the Window menu, or have macOS open them as
+tabs with "Prefer tabs when opening documents" in System Settings. The app does
+nothing for it. A window that you declare by itself stays by itself, and so do
+the windows of another `Engine.each`.
+
+Each tab is still a window of your app. It has its own close request, and its
+`on_activate` handler runs when it comes to the front. A tab behind goes on
+showing the app's state. An alert or a sheet in it waits until the person
+chooses the tab. A tab comes forward by itself only when the person's own action
+needs an answer there, such as closing that tab or quitting with unsaved
+changes in it. If the person has done something else since they closed the tab,
+its question waits too. `Focus(name)` also brings a tab forward.
+Tabs share one size, so a tab that comes to the front makes the window larger
+if its content needs that, and never smaller. A new launch opens the windows
+apart, or as the person's setting says.
+
 All windows share the app's store. A `Ui.shortcut` applies in the window
 that contains it. The native title names each window for accessibility.
 The close button and Command-W request closure of that window.

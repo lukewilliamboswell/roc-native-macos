@@ -61,7 +61,11 @@ also removes its editor in the same turn. The `on_activate` handler
 records which open card became the main window. Close the directory
 and any remaining editors to end the app.
 
-See xref:ui.adoc#several-windows[Several windows] for placement and
+The cards come from one `Engine.each`, so Merge All Windows in the Window
+menu makes them tabs of one window. The directory stays by itself. Your app
+needs no code for it.
+
+See xref:ui.adoc#several-windows[Several windows] for placement, tabs and
 shortcut rules.
 
 [specs="examples/mandelbrot/tests/specs/title-bar.scm"]

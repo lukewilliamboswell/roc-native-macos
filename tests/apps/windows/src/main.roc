@@ -17,6 +17,7 @@ main = Engine.program_store(
 		Ok("multi-hover") => document_windows(Bool.False, Bool.True)
 		Ok("same-title") => document_windows(Bool.True, Bool.False)
 		Ok("shortcuts") => shortcut_windows()
+		Ok("tabs") => tab_windows()
 		Ok("saves") => saving_windows()
 		Ok("switch-mode") => switch_mode()
 		Ok("remember") => remembered(Normal)
@@ -562,6 +563,46 @@ shortcut_window = |number|
 					|key| Ui.shortcut([Ui.command_key(key)], { on_key: Engine.handle(|_| [cells.shortcut_title.set("${key} in window ${number.to_str()}")]) }),
 				),
 			),
+		),
+	)
+
+## Three windows of one kind, and one that no other can be a tab beside.
+tab_windows : () -> Elem(Engine.StoreRoot(_))
+tab_windows = ||
+	Ui.windows([
+		Engine.when(cells.first_open.signal(), || document_window(Bool.True, Bool.True, Bool.False), Ui.empty),
+		Engine.each(Engine.const(Engine.Rows.distinct(["Ada", "Ben", "Cleo"], |name| name)), |row| tab_window(row.item())),
+	])
+
+tab_window : Signal(ctx, Str) -> Elem(ctx)
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+tab_window = |name|
+	Ui.window(
+		{
+			title: name.map(|who| Title(who)),
+			close: Handle(Engine.handle(|_| [])),
+			on_activate: Handle(Engine.handle_by(name, |who, _| [cells.active_title.set(who)])),
+		},
+		Ui.vstack(
+			{},
+			[
+				Ui.text(cells.second_count.signal().map(|n| "Count: ${n.to_str()}"), {}),
+				Ui.text(cells.active_title.signal().map(|who| "Active: ${who}"), {}),
+				Ui.text(cells.shortcut_title.signal().map(|who| "Typed: ${who}"), {}),
+				Ui.button("Count in all", { on_press: Engine.handle(|_| [cells.second_count.update(|n| n + 1)]) }),
+				Ui.button("Add lines to all", { on_press: Engine.handle(|_| [cells.tall.set(Bool.True)]) }),
+				Ui.button("Ask in Cleo", { on_press: Engine.handle(|_| [cells.adding.set(Presented)]) }),
+				Engine.when(cells.tall.signal(), || Ui.text("One\nTwo\nThree\nFour", {}), || Ui.empty()),
+				Ui.text_field(cells.status.signal(), { label: "Note", on_input: Engine.handle_by(name, |who, text| [cells.status.set(text), cells.shortcut_title.set("${text} in ${who}")]) }),
+				Ui.alert(
+					Engine.const("Keep Cleo?"),
+					{
+						presentation: cells.adding.signal().map2(name, |asks, who| if (who == "Cleo") asks else Dismissed),
+						buttons: [Ui.AlertButton.{ title: "Keep", on_press: Engine.handle(|_| [cells.adding.set(Dismissed), cells.saved.set("Kept")]) }],
+					},
+				),
+				Ui.text(cells.saved.signal().map(|word| "Answer: ${word}"), {}),
+			],
 		),
 	)
 

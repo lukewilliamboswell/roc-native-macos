@@ -137,6 +137,7 @@ extension Host {
         case .native: return true
         case .blocked: return false
         case .dispatch:
+            owner.askedToClose = owner.isBehindTab ? lastInput : nil
             sendWindowEvent("close-request", to: owner)
             return false
         }

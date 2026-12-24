@@ -179,14 +179,18 @@ final class AlertPresentations {
 extension WindowHost {
     func syncAlerts(using host: Host) {
         for entry in alerts.ordered { Self.validateAlert(entry.node) }
-        alerts.synchronize { entry, buttons in
-            // Driven alerts suspend requests to the owning window for the
-            // same interval as native alerts, through the last dismissal.
-            if !alertFocusHeld {
-                alertFocusHeld = true
-                beginFocusSheet()
+        if !alerts.ordered.isEmpty, isBehindTab {
+            waitForTabToAsk()
+        } else {
+            alerts.synchronize { entry, buttons in
+                // Driven alerts suspend requests to the owning window for the
+                // same interval as native alerts, through the last dismissal.
+                if !alertFocusHeld {
+                    alertFocusHeld = true
+                    beginFocusSheet()
+                }
+                if let sheetPresenter { showAlert(entry, buttons: buttons, host: host, with: sheetPresenter) }
             }
-            if let sheetPresenter { showAlert(entry, buttons: buttons, host: host, with: sheetPresenter) }
         }
         // A sheet follows the page while it waits behind another and while it
         // is up.

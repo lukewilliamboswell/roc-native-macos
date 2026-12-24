@@ -187,6 +187,7 @@ extension WindowHost {
                 entry.content.window.setAccessibilityLabel(label)
             }
         }
+        guard sheets.ordered.isEmpty || !isBehindTab else { return waitForTabToAsk() }
         sheets.synchronize { entry in
             beginFocusSheet()
             // A token editor can defer native close past page teardown.

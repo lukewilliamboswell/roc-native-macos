@@ -13,7 +13,11 @@ final class WindowOwnership {
     private(set) var mode: Mode?
     private(set) var windows: [WindowHost] = []
     private(set) weak var lastActivated: WindowHost?
-    var active: WindowHost? { lastActivated ?? windows.first }
+    var active: WindowHost? {
+        guard lastActivated == nil, let first = windows.first,
+              let shown = first.tabs?.selectedWindow, shown !== first.window else { return lastActivated ?? windows.first }
+        return window(for: shown) ?? first
+    }
 
     @discardableResult
     func selectMode(_ requested: Mode) -> Bool {

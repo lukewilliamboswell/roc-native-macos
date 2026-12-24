@@ -64,6 +64,8 @@ also shows its distance in points from the window's top edge. A picture
 flush with that edge has `:top-offset 0`.
 
 An edited window includes `:edited #t` on its `(window …)` line.
+A window with tabs includes their number, as in `:tabs 3`, and a tab behind
+another also `:behind #t`.
 A clean window omits the attribute.
 
 Packaged text fonts add a `:font` attribute with AppKit's resolved font name.
@@ -368,8 +370,12 @@ Meanwhile only time and answers can come. A step for other input fails, except
 the close button or Command-W for that window. With one open window,
 `(close-window)` also works. `(activate-window (window "Grace Hopper"))`
 makes that window the app's main window, so subsequent `press` steps send
-keys there. `(quit)` requests the same termination as Command-Q and can open
-the app's unsaved-work alert. Use `(expect-exit)` when closing the last
+keys there. `(merge-windows)` chooses Merge All Windows for the main window,
+which makes tabs of the windows of its kind, and
+`(move-tab-to-window (window "Ada"))` moves one out again. Windows never open
+as tabs in a spec, whatever this Mac's setting is. Input to a tab behind fails
+until `activate-window` chooses it. `(quit)` requests the same termination as
+Command-Q and can open the app's unsaved-work alert. Use `(expect-exit)` when closing the last
 window or quitting should end the run.
 
 The driver finishes posted callbacks and lays out the windows before the
@@ -520,7 +526,7 @@ run. A spec ends after its last step, through the same teardown as quitting.
 
 | `(expect-text LOC "text")` | the one thing LOC finds shows exactly that text: a button, checkbox, disclosure or group box title, a field's value (except a secure field), the chosen label in a dropdown, segmented control or radio group, a slider's, stepper's or level indicator's integer value, a colour well's six lowercase hex digits, a bar's or spinner's `idle`, `busy` or exact count pair such as `3/8`, or a text
 | `(expect-exit)` | the app exited cleanly by the final step. Use it only as the final step. A crash, an earlier exit or a window that stays open fails the spec.
-| `(expect-visible LOC)` | LOC finds exactly one thing, and a person could see it if no other app's window covered it. Its view must be on a window, not hidden, and at least partly inside the visible area
+| `(expect-visible LOC)` | LOC finds exactly one thing, and a person could see it if no other app's window covered it. Its view must be on a window, not hidden, and at least partly inside the visible area, and the window must not be a tab behind another. To check the text of a tab behind, use `expect-text`
 | `(expect-absent LOC)` | LOC finds nothing
 | `(expect-tokens LOC "family" "work")` | the committed tokens match in order. Omit the strings to expect an empty list
 | `(expect-completions LOC "work" "workshop")` | the offered completions match in order, including an empty list when no strings follow the locator

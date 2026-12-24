@@ -44,8 +44,12 @@ struct Main {
         let app = Observe.current != nil ? CaptureApplication.shared : HostApplication.shared
         app.setActivationPolicy(.regular)
         // The keys that this Mac's owner chose in System Settings are not
-        // the app's, so a spec has the same keys on every Mac.
-        if spec != nil { NSMenuItem.usesUserKeyEquivalents = false }
+        // the app's, and neither is their choice to open windows as tabs, so
+        // a spec has the same keys and windows on every Mac.
+        if spec != nil {
+            NSMenuItem.usesUserKeyEquivalents = false
+            NSWindow.allowsAutomaticWindowTabbing = false
+        }
         Observe.current?.launch?.enter(.menus)
         let reloadMode = AppDelegate.reloadMode(development: Settings.current.development, bundlePath: bundle.bundlePath, infoDictionary: bundle.infoDictionary)
         let delegate = AppDelegate(spec: spec, reloadMode: reloadMode, probes: probes)

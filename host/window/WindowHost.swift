@@ -35,6 +35,11 @@ final class WindowHost {
     /// Whether an attribute that can move or resize a view changed since
     /// the last layout pass (`sync`).
     var relayout = false
+    /// Set while a layout, a sheet, an alert or a popover waits until this tab shows.
+    var tabWait: TabWait?
+    /// The person asked this tab to close while it was behind: the number of that input.
+    var askedToClose: UInt64?
+    var hadTabBar = false
     var loopDirty = true
     let keyFocus = KeyFocus()
     var responderShortcut: ResponderShortcut?
@@ -376,6 +381,7 @@ final class WindowHost {
     /// The bar takes its own height at the bottom, and the page the rest,
     /// below a transparent title bar.
     private func placePage() {
+        noticeTabBar()
         guard let holder = pageHolder else { return }
         let room = holder.bounds
         var bottom = 0.0
@@ -587,7 +593,7 @@ final class WindowHost {
             let limits = makeLimits(fit, room: room)
             return (limits, saved.map(limits.clamp) ?? reloaded.map(limits.clamp)
                 ?? limits.sync(fit: fit, current: current, opening: opening ? chosen : nil,
-                               keepCurrent: !opening && (startupUsesExplicitSize || flexible || restoredFit != nil)))
+                               keepCurrent: !opening && (startupUsesExplicitSize || flexible || restoredFit != nil || tabCount > 1)))
         }
         frameLimits = limits
         updateNativeLimits(limits)
@@ -654,6 +660,8 @@ final class WindowHost {
     }
 
     func detach() {
+        tabWait = nil
+        askedToClose = nil
         host?.recordIdleWork(of: self)
         detachFrameName()
         // A new page can declare a window after the old page used a plain root.
@@ -1007,6 +1015,18 @@ final class WindowHost {
         presentationChanged(couldFit: couldFit)
     }
 
+    /// AppKit tells only the tab that shows of a zoom, the Dock and full screen.
+    /// Answers whether that fitted the window again.
+    func takeStateOfTabs() -> Bool {
+        guard !simulatesPresentation, tabCount > 1, !presentation.fullScreenTransitionInFlight else { return false }
+        let couldFit = presentation.canFit
+        presentation.minimized = window.isMiniaturized
+        presentation.fullScreen = window.styleMask.contains(.fullScreen)
+        if !presentation.fullScreen { presentation.zoomed = canZoom && window.isZoomed }
+        presentationChanged(couldFit: couldFit)
+        return !couldFit && presentation.canFit && host?.turnQueue.applying == false
+    }
+
     private func presentationChanged(couldFit: Bool, afterNativeResize: Bool = false) {
         let needsLayout = updateRootPadding() || (!couldFit && presentation.canFit)
         let applying = host?.turnQueue.applying == true
@@ -1058,10 +1078,11 @@ final class WindowHost {
         return (start, end, duration, drawing)
     }
 
-    var needsFullLayout: Bool { relayout && root != nil && content != nil }
+    var needsFullLayout: Bool { relayout && root != nil && content != nil && !isBehindTab }
 
     func measureIfNeeded() {
         guard relayout else { return }
+        guard !isBehindTab else { return waitForTab() }
         measure()
         sizePresentedSpecWindow()
     }
@@ -1187,6 +1208,7 @@ final class WindowHost {
         for popover in popovers.sorted(by: { depth($0.node) < depth($1.node) }) {
             let node = popover.node
             guard node.popoverPresented else { forgetPopover(node); continue }
+            guard !isBehindTab else { waitForTab(); continue }
             let content = node.popoverContent
             popover.sync(anchor: node.popoverAnchor.flatMap { host.presentationView($0, visibleRow: true) },
                          content: content.flatMap(host.layoutChild),

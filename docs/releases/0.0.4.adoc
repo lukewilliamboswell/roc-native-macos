@@ -707,6 +707,11 @@ A window can open minimized, zoomed or in full screen and report its state.
 When a person zooms a window, the app hears `Zoomed`, and `Normal` only when they
 zoom it back or drag its edge. AppKit saves the frame as before.
 
+The windows that one `Engine.each` makes can be tabs of one window, by Merge All
+Windows in the Window menu or by the person's setting for tabs. Other windows
+no longer merge. Specs do this with `(merge-windows)` and
+`(move-tab-to-window (window "Ada"))`, and don't follow this Mac's setting.
+
 `Ui.window` now accepts `frame: Remember(name)` to reopen a window where
 the user left it. Specs can move a window with `(move-window X Y)`.
 

@@ -318,6 +318,8 @@ Spec := [].{
 		Reload,
 		CloseWindow(Loc),
 		ActivateWindow(Loc),
+		MergeWindows,
+		MoveTabToWindow(Loc),
 		Quit,
 		ExpectExit,
 		ExpectDump(Tree),
@@ -1220,7 +1222,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "context-menu", "menu-button", "menu-item", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "require-slices", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "context-menu", "menu-button", "menu-item", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "merge-windows", "move-tab-to-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "require-slices", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -2180,6 +2182,10 @@ step_form = |form, number, source_bytes| {
 		("close-window", _) => return usage("(close-window (window \"Title\")), or (close-window) when there is one window")
 		("activate-window", [l]) => ActivateWindow(window_loc(l)?)
 		("activate-window", _) => return usage("(activate-window (window \"Title\"))")
+		("merge-windows", []) => MergeWindows
+		("merge-windows", _) => return usage("(merge-windows)")
+		("move-tab-to-window", [l]) => MoveTabToWindow(window_loc(l)?)
+		("move-tab-to-window", _) => return usage("(move-tab-to-window (window \"Title\"))")
 		("quit", []) => Quit
 		("quit", _) => return usage("(quit)")
 		("expect-exit", []) => ExpectExit
@@ -3339,6 +3345,8 @@ lowered = |op|
 		CloseWindow([]) => ["close-window"]
 		CloseWindow(l) => ["close-window"].concat(loc_fields(l))
 		ActivateWindow(l) => ["activate-window"].concat(loc_fields(l))
+		MergeWindows => ["merge-windows"]
+		MoveTabToWindow(l) => ["move-tab-to-window"].concat(loc_fields(l))
 		Quit => ["quit"]
 		ExpectExit => ["expect-exit"]
 		ExpectDump(_) => ["dump"]
@@ -3597,6 +3605,8 @@ expectation = |op, seen, mark| {
 				Err("expected ${Spec.show_loc(l)} to be visible, saw it outside the visible area")
 			} else if lines.contains("detached true") {
 				Err("expected ${Spec.show_loc(l)} to be visible, but it is on no window")
+			} else if lines.contains("behind-tab true") {
+				Err("expected ${Spec.show_loc(l)} to be visible, but its window is a tab behind another")
 			} else {
 				Ok({})
 			}
@@ -5619,10 +5629,21 @@ expect {
 		and Spec.judge(parsed, ambiguous, Judged).problems.len() == 1
 }
 
+## Nobody can see what is in a tab behind.
+expect {
+	run = Spec.read_run("@1 obs\n|count 1\n|behind-tab true\n@done\n")
+	Spec.parse("(test \"tabs\" (steps (expect-visible (text \"Count: 1\"))))").map_ok(|spec| Spec.judge(spec, run, Judged).problems.map(|problem| problem.message)) == Ok(["expected (text \"Count: 1\") to be visible, but its window is a tab behind another"])
+}
+
+## The two menu commands for tabs reach the host as they are written.
+expect Spec.parse("(test \"tabs\" (steps (merge-windows) (move-tab-to-window (window \"Ada\"))))").map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tmerge-windows\n2\tmove-tab-to-window\t1\twindow\tAda\n")
+
 ## Activating and closing by locator requires the title of one window.
 expect [
 	"(activate-window)",
 	"(activate-window (button \"Other\"))",
+	"(merge-windows (window \"Other\"))",
+	"(move-tab-to-window)",
 	"(close-window (window))",
 	"(expect-visible (window 1))",
 	"(expect-tree (window \"First\") (vstack))",
