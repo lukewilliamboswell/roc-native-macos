@@ -934,13 +934,13 @@ Ui := [].{
 		width : Length ?? FillAtLeast(240),
 	}
 
-	## The query and plan for a `table_list`. Set `initial_rows` to cover
-	## the opening viewport and some extra rows for scrolling. After the
-	## first measurement the host requests the rows around the viewport.
+	## The query and plan for a `table_list`. The list gets
+	## `initial_rows` rows at first. Once it is measured, the host asks for the
+	## rows around those in sight, so a taller list gets its last ones one turn later.
 	ListView(ctx, q, k, v, s) := {
 		query : Signal(ctx, q),
 		plan : (q -> Engine.QueryPlan(k, v, s)),
-		initial_rows : U64 ?? 100,
+		initial_rows : U64 ?? 40,
 	}
 
 	## A list of the rows of a table that draws only the rows around those in
@@ -978,7 +978,7 @@ Ui := [].{
 	OrderedListView(ctx, q, k, v) := {
 		query : Signal(ctx, q),
 		keep : (q -> (k, v -> Bool)),
-		initial_rows : U64 ?? 100,
+		initial_rows : U64 ?? 40,
 	}
 
 	## A list of the rows of an ordered table, in the order that the user gave

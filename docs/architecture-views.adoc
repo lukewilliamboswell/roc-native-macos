@@ -1179,7 +1179,7 @@ The node tree stays in declaration order.
 A windowed list (`Ui.table_list`, `Ui.ordered_list` or `Ui.paged_list`) keeps a window and shows
 placeholders for the other rows. The engine sends the window's first
 row as `window-start` and the filtered row count as `view-rows`. The first
-window starts at the top with `ListView.initial_rows` rows (default 100). A list or an outline makes and measures its first row in sight before AppKit
+window starts at the top with `ListView.initial_rows` rows (default 40). A list or an outline makes and measures its first row in sight before AppKit
 lays out the table, and gives its height to every row without cells, placeholders too. So AppKit
 makes views only for the rows that fit. When the count changes,
 the presenter inserts and removes rows between those that stay, and any others at the end.

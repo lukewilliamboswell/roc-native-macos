@@ -21,7 +21,7 @@ start = |boot| match gallery_page(boot) {
 	"quick-rows" => store.with_initial(cells.sample_rows.rows, long_section({})).with_initial(cells.chosen, [1]).after([cells.sample_rows.selection.select([1])])
 	"empty-tiles" | "list-empty" => store.with_initial(cells.sample_rows.rows, Table.empty({}))
 	"list-many" => store.with_initial(cells.sample_rows.rows, numbered_rows(5))
-	"list-long" => store.with_initial(cells.sample_rows.rows, numbered_rows(1_000))
+	"list-long" | "list-tall" => store.with_initial(cells.sample_rows.rows, numbered_rows(1_000))
 	"sorted-edit" | "lost-edit" => store.with_initial(cells.sample_rows.rows, Table.from_list([{ key: 1, row: "Ash" }, { key: 2, row: "Birch" }, { key: 3, row: "Cedar" }, { key: 4, row: "Elm" }, { key: 5, row: "Fir" }].concat((6.U64).until(201).map(|key| { key, row: "Sycamore ${key.to_str()}" }).collect())) ?? Table.empty({}))
 	_ => store
 }
@@ -56,6 +56,7 @@ main = Engine.program_store(
 		"tiles" => tiles_gallery()
 		"table-tiles" | "empty-tiles" => table_tiles_gallery()
 		"list-many" | "list-empty" | "list-long" => many_selection()
+		"list-tall" => tall_list()
 		"quick-rows" => quick_rows()
 		"quick-list" => quick_list()
 		"ordered-list" => ordered_list()
@@ -1432,6 +1433,13 @@ many_selection = || {
 }
 
 # end::select-many[]
+
+## A list that shows more rows than it gets at first.
+tall_list : () -> Elem(Engine.StoreRoot(_))
+tall_list = || {
+	{ query, plan } = all_samples()
+	Ui.table_list({ label: "Tall rows", height: AtLeast(120) }, Rows(cells.sample_rows.rows), { query, plan }, |_, name| Ui.table_row({}, [Ui.text(name.signal(), {})]))
+}
 
 # tag::delete-shown[]
 ## A person acts on rows that the list doesn't hold yet, faster than they

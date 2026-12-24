@@ -162,7 +162,7 @@ opens one card per contact.
 Use `kind: SectionHeader` on a row to start a section. The list's
 `section_headers` setting controls whether its headings float.
 The view argument to `Ui.table_list` is now a `Ui.ListView`. Set
-`initial_rows` in that record to change the first window from 100 rows.
+`initial_rows` in that record to change the first window from 40 rows.
 
 The engine keeps the selection of a `Ui.table_list`. Describe the table with
 `Engine.selectable_table` and pass it as `SelectMany({ table })` or
@@ -1073,3 +1073,7 @@ a folder. In a spec, `(expect-quick-look …)` and `(close-quick-look)` stand fo
 xref:../files.adoc#preview-a-file[Show a file in Quick Look].
 
 A list or an outline that is first shown costs less, because only the rows in sight get views.
+
+Breaking: a `Ui.ListView` and a `Ui.OrderedListView` have 40 `initial_rows` by default instead of 100, so
+the turn that first shows a list costs less. A list that shows more than about 30 rows gets its last ones
+one turn later. Set a higher count to have them at once.
