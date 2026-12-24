@@ -5,7 +5,7 @@ kind: feature
 size: M
 depends_on: ["Show a status item with a menu in the menu bar", "Split Host into the app's engine side and a WindowHost per window", "Hide a window without closing it, and show it again"]
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, host/elements/StatusItemKind.swift, host/app/Host.swift, host/window/Layout.swift, host/window/Keys.swift, host/driver/Spec.swift, host/driver/Dump.swift, host/interfaces.json, docs/ui.adoc, docs/specs.adoc, docs/architecture-views.adoc, docs/desktop.adoc, docs/search-config.tsv, models/popover.qnt, host/tests/PopoverModelTests.swift, cli/Spec.roc, scripts/src/Spec.roc, examples/stopwatch]
+touches: [platform/Ui.roc, host/elements/StatusItemKind.swift, host/app/Host.swift, host/window/Layout.swift, host/window/Keys.swift, host/driver/Spec.swift, host/driver/Dump.swift, host/interfaces.json, docs/ui.adoc, docs/specs.adoc, docs/architecture-views.adoc, docs/desktop.adoc, docs/search-config.tsv, models/popover.qnt, host/tests/PopoverModelTests.swift, cli/Spec.roc, scripts/src/Spec.roc, tests/apps/menus]
 ---
 
 A status item can open an `NSPopover` holding arbitrary Roc controls below the menu bar, supporting live readouts, buttons, and forms where a menu only holds menu items. Today `StatusItemContent` supports only `Menu` and `Press`, and layout roots live solely in `WindowHost` (`host/window/WindowHost.swift`).
@@ -88,12 +88,12 @@ Spec steps and dump updates in `cli/{Spec,SpecRun}.roc`, `scripts/src/{Spec,Spec
 - Locators resolve controls inside an open popover just like window controls.
 - `(expect-dump ...)` includes the status item's popover subtree with `open` or `closed`.
 
-Stopwatch specs open the popover, press Start, advance the spec clock, verify the readout updates, click away (`click-away`), and verify unmount while the popover is open from the window. Host unit tests also cover `button.window == nil` safe no-op, `.transient` global mouse monitor install/removal, re-click bounce suppression, and `_NSPopoverWindow` registration for `Host.keyMonitor`/`Ui.shortcut`/`REF` focus/`Ui.edit_command`.
+Specs of `tests/apps/menus` open the popover, press a button in it, advance the spec clock, verify that a text updates, click away (`click-away`), and verify unmount while the popover is open from the window. Host unit tests also cover `button.window == nil` safe no-op, `.transient` global mouse monitor install/removal, re-click bounce suppression, and `_NSPopoverWindow` registration for `Host.keyMonitor`/`Ui.shortcut`/`REF` focus/`Ui.edit_command`.
 
 ## Documentation
 
 - `docs/ui.adoc`, "The menu bar": document `Popover`, `PopoverProps`, `PopoverDismissal`, `PopoverChange`, layout bounds, mounted state retention while closed, and mutual exclusion with `Menu`.
-- `docs/desktop.adoc`, "Show state in the menu bar": add a section replacing the status menu with a popover of live controls using Stopwatch.
+- `docs/desktop.adoc`, "Show state in the menu bar": say when a popover is right in place of a menu, with the source of `tests/apps/menus`.
 - `docs/specs.adoc`, "Steps" and "Dumps": document `click-away` and popover dump output.
 - `docs/architecture-views.adoc`, "Layout": document multi-root popover measurement, closed-popover layout deferral, `closingFromHost` re-entrancy guard, `button.window != nil` guard, `NSApp.activate()` + `.transient` global click monitor, `.leftMouseDown` bounce prevention, and `_NSPopoverWindow` key/focus/edit registration.
 - `docs/search-config.tsv`: add `PopoverProps` / `PopoverDismissal`.
@@ -102,17 +102,18 @@ Release notes: "`Ui.status_item` can show a `Popover` of native controls."
 
 ## Examples
 
-Stopwatch (`examples/stopwatch`) replaces its status menu with a popover showing the large readout, Start/Stop, Lap, Reset, last lap, and a pull-down button for Show Stopwatch and Quit. The readout reuses the exact same view function as the window over shared cells.
+Stopwatch keeps its menu, since a menu holds its commands. The fixture `tests/apps/menus` has the popover, unless an example by then has a function in the menu bar that is too complex for a menu.
 
 ## Decisions
 
+- **Stopwatch keeps its menu**: Apple's page on the menu bar says to show a menu and not a popover, unless the function is too complex for a menu (https://developer.apple.com/design/human-interface-guidelines/the-menu-bar#Menu-bar-extras). The commands of a clock fit one. The manual says this where it describes `Popover`.
 - **Omit a programmatic `open` signal on `PopoverProps`**: Click toggling plus `Transient`/`Sticky` dismissal covers standard menu bar popovers without forcing the app to mirror AppKit's open/close state.
 - **Handle AppKit status-item popover quirks directly in `StatusItemKind`**: Guard `button.window != nil`, activate via `NSApp.activate()` + install/remove a global mouse monitor for cross-app `.transient` dismissal, toggle on `.leftMouseDown` (or event-number tracking) to prevent re-click bounce, and register `_NSPopoverWindow` with `Host` so shortcuts, focus, and edit commands work inside popovers.
 
 ## Performance
 
 - **What can grow:** Views in the popover, turns a second while it is closed or open, and how often it is opened. A closed popover must cost no layout or measuring, whatever it holds.
-- **Record:** Stopwatch's popover specs, and a scenario in `bench/app` with 16, 128 and 1,024 views in a popover, ticking closed, then opening, ticking and closing.
+- **Record:** The popover specs, and a scenario in `bench/app` with 16, 128 and 1,024 views in a popover, ticking closed, then opening, ticking and closing.
 - **Expected cost:** While closed, a tick applies its changed attributes and runs no layout pass and asks no size. Opening does one layout pass. Closing and opening again create no views. The click monitor exists only while a transient popover is shown.
 - **Look for:** Constraint solves for a closed popover, the subtree mounted again on each open, a second copy of the window's readout computed for the popover, and a monitor left installed after close.
 - **Queries:** `turns`, `syncs` (`layout-pass`, `fitting-size`, `view-create`) and `resources`. A popover is a layout root of its own, so its passes are counted under its window id in `syncs`, as a window's are.
@@ -125,7 +126,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] `host/elements/StatusItemKind.swift`, `host/app/Host.swift`, `host/window/Keys.swift`, and `host/window/Layout.swift` host the popover subtree in `NSPopover` + `NSViewController`, guard `button.window != nil`, call `NSApp.activate()` on open (outside `driven` specs), install and remove an `NSEvent` global mouse monitor for `.transient` dismissal, prevent re-click bounce on `mouseDown`/`mouseUp`, register `_NSPopoverWindow` in `Host` key/focus/edit routing (`Host.keyMonitor`, `Ui.shortcut`, `REF` focus, `Ui.edit_command`), clamp layout sizes safely, skip off-screen layout passes while closed, dispatch `Opened`/`Closed` and control events through `TurnQueue.send`, and guard `unmount`/`reload`/`teardown` with `closingFromHost` so removed nodes receive no `Closed` event.
 - [ ] `host/interfaces.json` adds `NSPopover` and `NSViewController` with Apple doc provenance; `blueprint run build -- host --reproduce` passes.
 - [ ] `models/popover.qnt` (all popover invariants and 4 witnesses) and `host/tests/PopoverModelTests.swift` pass in plain, ASan, and TSan runs.
-- [ ] `platform/Ui.roc` `expect`s and Stopwatch popover specs (`click`, `click-away`, unmount while open) pass.
+- [ ] `platform/Ui.roc` `expect`s and the popover specs (`click`, `click-away`, unmount while open) pass.
 - [ ] `docs/ui.adoc`, `docs/desktop.adoc`, `docs/specs.adoc`, `docs/architecture-views.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 

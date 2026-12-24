@@ -109,22 +109,20 @@ view = || {
 }
 
 # tag::hide-window[]
-## Closing the window hides it while a clock runs, and quits when none does. A hidden
-## window keeps its views and effects, so the clocks go on.
+## The app stays in the menu bar when its window closes. A hidden window keeps its views and
+## effects, so the clocks go on.
 clocks_window : Elem(Engine.StoreRoot(_)) -> Elem(Engine.StoreRoot(_))
 clocks_window = |page| Ui.window(
 	{
 		visibility: cells.visibility.signal(),
 		focus_name: Named("clocks"),
-		close: Handle(Engine.handle_by(either_runs(), |runs, _| if (runs) [cells.visibility.set(Hidden)] else quit())),
+		close: Handle(Engine.handle(|_| [cells.visibility.set(Hidden)])),
 	},
 	page,
 )
 
-either_runs : () -> Signal(Engine.StoreRoot(_), Bool)
-either_runs = || cells.watch_state.signal().map2(cells.timer.signal(), |watch, timer| watch == Running or timer.clock.phase() == Running)
-
-## A click on the Dock icon while the window is hidden arrives as `Reopened`.
+## The app has no Dock icon, because `macos.json` has `"dock_icon": false`. When the person
+## opens it again from Finder while the window is hidden, that arrives as `Reopened`.
 reopen_effect : () -> Elem(Engine.StoreRoot(_))
 reopen_effect = || Engine.watch(Engine.const({}), |_| [App.events()], Engine.react(|_, event| if (event == Ok(Reopened)) show_window() else []))
 
@@ -168,8 +166,8 @@ clock_effects = || {
 ## `title` for an icon alone.
 ##
 ## The menu has the commands of the stopwatch's buttons, with the same handlers and
-## dimmed by the same signals. A full menu bar can hide the item, so nothing is only here:
-## a click on the Dock icon shows the window too.
+## dimmed by the same signals. Without a Dock icon, only this menu shows how to quit. A full
+## menu bar can hide the item, so opening the app again shows the window too.
 clock_item : () -> Elem(Engine.StoreRoot(_))
 clock_item = || {
 	watch = cells.elapsed.signal()

@@ -50,7 +50,7 @@ Use `Press(handler)` in place of `Menu(items)` if the item does one thing.
 
 See xref:ui.adoc#status-items[Status items].
 
-[specs="examples/stopwatch/tests/specs/close-while-running.scm, examples/stopwatch/tests/specs/close-while-counting.scm"]
+[specs="tests/apps/windows/tests/specs/hide-reopen.scm"]
 [#keep-running-with-the-window-closed]
 == Keep running with the window closed
 
@@ -62,14 +62,8 @@ button for it. Offer all of these:
 * a command in a status item, if the app has one
 * a command to quit there too, since the person may think that the app has ended
 
-Then hide the window in its close handler, and quit when there is nothing to go on with.
-Stopwatch does so while a clock runs:
-
-[source,roc]
-----
-include::../examples/stopwatch/src/main.roc[tag=hide-window]
-----
-
+Then hide the window in its close handler, and quit there when there is nothing to go on with.
+<<without-a-dock-icon,Live in the menu bar without a Dock icon>> has the code for an app that always goes on.
 Timers, requests and jobs go on in a hidden window, and it is laid out only when it shows.
 
 Hide a window only if the app does something that the person wants meanwhile. Otherwise let the close button
@@ -79,6 +73,39 @@ close it. If text can be unsaved, guard it with `Engine.guard_leave`. The close 
 In a spec, `(expect-window hidden)` checks that the window has gone, and `(reopen)` clicks the Dock icon.
 
 See xref:ui.adoc#hidden-window[Hide a window].
+
+[specs="examples/stopwatch/tests/specs/close-while-running.scm, examples/stopwatch/tests/specs/close-while-counting.scm"]
+[#without-a-dock-icon]
+== Live in the menu bar without a Dock icon
+
+An app that a person uses mostly from its status item needs no place in the Dock. Add this to `macos.json`:
+
+[source,json]
+----
+"dock_icon": false
+----
+
+The app is then in neither the Dock nor the App Switcher (Command-Tab), and macOS shows no menus for it, also while its
+window is in front. So the app has to offer what those did:
+
+* A <<show-state-in-the-menu-bar,status item>> with a command that shows the window and one that quits.
+* A window for `Reopened`, which comes when the person opens the app again from Finder. macOS leaves
+the status item out when the menu bar is full, and then nothing else is left. `dev` says so when
+every window is hidden and nothing takes `Reopened`.
+* Your own commands in the window or in the status item. Those of `Ui.menu_bar` can't be seen.
+The menus are still there, so a key such as Command-C reaches its item.
+
+Hide the window when it closes, as Stopwatch does:
+
+[source,roc]
+----
+include::../examples/stopwatch/src/main.roc[tag=hide-window]
+----
+
+A window that is `Visible` at the start comes up in front, as in any app. Begin with `Hidden` if the person needs only the
+status item then.
+
+See xref:tool.adoc#metadata[`macos.json`].
 
 [specs="examples/checksum/tests/specs/copy-digest.scm, tests/apps/files/tests/specs/clipboard.scm"]
 [#copy-to-the-clipboard]

@@ -1314,6 +1314,7 @@ The app goes on without a window on the screen, and also when its last visible w
 another is hidden. So give the person a way back: a status item, a command in the menu bar, and
 `Reopened` of xref:services.adoc#app-events[`App.events`], which comes when they click the Dock icon. If
 there is neither a status item nor a subscription to `App.events`, `dev` says that nothing brings the window back.
+An app xref:desktop.adoc#without-a-dock-icon[without a Dock icon] needs the subscription even with a status item, and `dev` says so.
 
 While an `Engine.guard_leave` is active, a quit asks a hidden window like any other, and its close handler gets `Quit`. Write
 `Visible` in the same turn as the question. If the question stays in a hidden window, the app doesn't quit, and `dev` names
@@ -1350,7 +1351,7 @@ See xref:background.adoc#show-progress[Show that work is under way].
 [#the-dock-tile]
 == The Dock tile
 
-Mount one `Ui.dock_tile(props)` per app. It takes no room in the window and
+Mount one `Ui.dock_tile(props)` per app. An app with `"dock_icon": false` in `macos.json` has no tile to show it on. It takes no room in the window and
 needs no grants. Put it beside the content in a stack or beside the windows
 in `Ui.windows`. A `Ui.table_list`
 template still needs a row for every record. Its row count comes from the

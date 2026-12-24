@@ -172,11 +172,19 @@ extension Host {
     private func sayIfNothingShows() {
         guard ownership.hidden == documentWindows.count, !saidNothingShows else { return }
         post { [weak self] in
-            guard let self, !saidNothingShows, ownership.hidden == documentWindows.count,
-                  statusItems.all.isEmpty, !OpenRequests.current.isHeard else { return }
+            guard let self, !saidNothingShows, ownership.hidden == documentWindows.count, !OpenRequests.current.isHeard,
+                  let line = Self.nothingShows(dockIcon: NSApp.activationPolicy() != .accessory, statusItem: !statusItems.all.isEmpty) else { return }
             saidNothingShows = true
-            say("Every window is hidden, and nothing takes Reopened of App.events, so a click on the Dock icon shows none.")
+            say(line)
         }
+    }
+
+    /// What the author reads when every window is hidden and nothing takes `Reopened`.
+    static func nothingShows(dockIcon: Bool, statusItem: Bool) -> String? {
+        if !dockIcon {
+            return "Every window is hidden, and nothing takes Reopened of App.events, so opening the app again shows none. It has no Dock icon, and macOS leaves a status item out when the menu bar is full."
+        }
+        return statusItem ? nil : "Every window is hidden, and nothing takes Reopened of App.events, so a click on the Dock icon shows none."
     }
 
     /// Something that the person did asks for a window that the page hides.

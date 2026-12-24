@@ -35,6 +35,7 @@ InfoPlist := [].{
 			Sandboxed([]) => "\t<key>RocSandbox</key><array/>\n${signed}"
 			Sandboxed(grants) => "\t<key>RocSandbox</key><array>${Str.join_with(grants.map(|grant| "<string>${Meta.SandboxGrant.to_str(grant)}</string>"), "")}</array>\n${signed}"
 		}
+		agent = if (meta.dock_icon) "" else "\t<key>LSUIElement</key><true/>\n"
 		transport = transport_exceptions(meta.insecure_http_hosts)
 		schemes = url_types(meta.id, meta.url_schemes)
 		documents = document_types(meta.document_types)
@@ -53,7 +54,7 @@ InfoPlist := [].{
 		\\	<key>NSPrincipalClass</key><string>NSApplication</string>
 		\\	<key>NSHighResolutionCapable</key><true/>
 		\\	<key>LSMinimumSystemVersion</key><string>${meta.minimum_macos}</string>
-		\\${development}${sandbox}${Str.join_with(extra, "")}${transport}${schemes}${documents}</dict>
+		\\${development}${sandbox}${Str.join_with(extra, "")}${agent}${transport}${schemes}${documents}</dict>
 		\\</plist>
 		\\
 	}
@@ -148,6 +149,12 @@ expect {
 	written.contains("\t<key>NSAppTransportSecurity</key>\n\t<dict>\n\t\t<key>NSExceptionDomains</key>\n\t\t<dict>\n${exception("a.example")}${exception("1.2.3.4")}\t\t</dict>\n\t</dict>\n")
 		and written.contains("<key>NSLocalNetworkUsageDescription</key><string>Finds &lt;it&gt; &amp; prints</string>")
 		and !["NSAppTransportSecurity", "NSLocalNetworkUsageDescription"].any(|key| text(Meta.resolve(Meta.none, "counter")).contains(key))
+}
+
+## Only an app that asks for it has no Dock icon.
+expect {
+	text = |dock_icon| InfoPlist.write({ meta: { ..Meta.resolve(Meta.none, "counter"), dock_icon }, executable: "counter", icon: Bool.False, purpose: Distributed })
+	text(Bool.False).contains("\t<key>LSUIElement</key><true/>\n") and !text(Bool.True).contains("LSUIElement")
 }
 
 ## A bundle for this Mac names its sandbox, and only a package is marked as signed into it.

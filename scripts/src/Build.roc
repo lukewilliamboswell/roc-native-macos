@@ -1149,10 +1149,11 @@ Build := [].{
 			"<key>LSMinimumSystemVersion</key><string>${meta.minimum_macos}</string>",
 		]
 		icon_line = if (icon) ["<key>CFBundleIconFile</key><string>AppIcon</string>"] else []
+		agent = if (meta.dock_icon) [] else ["<key>LSUIElement</key><true/>"]
 		optional = [("NSHumanReadableCopyright", meta.copyright), ("LSApplicationCategoryType", meta.category)]
 			.keep_if(|(_, value)| !value.is_empty())
 			.map(|(key, value)| "<key>${key}</key><string>${Build.plist_text(value)}</string>")
-		"${Str.join_with(lines.concat(optional).concat(icon_line).concat(["</dict>", "</plist>"]), "\n")}\n"
+		"${Str.join_with(lines.concat(agent).concat(optional).concat(icon_line).concat(["</dict>", "</plist>"]), "\n")}\n"
 	}
 
 	## Bundle replacement checks the executable the previous plist names.
@@ -1366,6 +1367,9 @@ expect {
 expect Build.suite_check("ATests", "    static let cases: [Case] = []") == Ok({}) and Build.suite_check("ATests", "    static let cases = []").is_err()
 
 expect Build.cases_swift(["ATests", "BTests", "ATests"]) == Err(DuplicateSuiteName("ATests"))
+
+## The example without a Dock icon has none in its archive either.
+expect [Bool.True, Bool.False].map(|dock_icon| Build.info_plist({ ..Meta.resolve(Meta.none, "counter"), dock_icon }, "counter", Bool.False).contains("<key>LSUIElement</key><true/>")) == [Bool.False, Bool.True]
 
 ## Display names and copyright are XML text, and prerelease suffixes stay out of bundle versions.
 expect {

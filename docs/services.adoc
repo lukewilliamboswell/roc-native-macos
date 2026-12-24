@@ -586,7 +586,7 @@ open. It needs no grant.
 | `UrlOpened(Str)` | A link with a scheme from `url_schemes` in `macos.json`. Its text can come from any website or app.
 | `FilesOpened(Engine.Received)` | Files, as a drop gives them. `refused` counts folders, files that cannot be read or that there was no room for, and every file if the app lacks `Grants.files`.
 | `NotificationClicked({ tag : Str, button : [Body, Button(Str)] })` | The person clicked a notification, which is `Body`, or pressed the button of it with this `id`. It can come from an earlier run or version of the app, so what the tag names can be gone.
-| `Reopened` | The person clicked the app's icon in the Dock, or opened the app again, while every window was xref:ui.adoc#hidden-window[hidden]. If a window is on the screen or in the Dock, macOS brings that one forward and this doesn't come.
+| `Reopened` | The person clicked the app's icon in the Dock, or opened the app again from Finder, while every window was xref:ui.adoc#hidden-window[hidden]. If a window is on the screen or in the Dock, macOS brings that one forward and this doesn't come.
 |===
 
 A link, files or a click can come while every window is hidden, and the host shows none. Show the window that

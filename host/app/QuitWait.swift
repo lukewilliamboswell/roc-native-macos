@@ -444,7 +444,7 @@ final class NativeQuitAlert: QuitAlert {
             defer { if let escape { NSEvent.removeMonitor(escape) } }
             guard !ended else { return answered(nil) }
             running = true
-            NSApp.activate()
+            NSApp.comeForward()
             let index = alert.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
             running = false
             answered(!ended && notice.buttons.indices.contains(index) ? notice.buttons[index] : nil)

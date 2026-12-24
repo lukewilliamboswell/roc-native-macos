@@ -5,7 +5,7 @@ kind: feature
 size: M
 depends_on: ["Hide a window without closing it, and show it again"]
 needs_roc_signals_release: no
-touches: [platform/LoginItem.roc, platform/Boot.roc, platform/Grants.roc, platform/GrantHost.roc, platform/main.roc, host/effects/LoginItem.swift, host/effects/Effects.swift, host/app/App.swift, host/driver/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, host/tests, tests/apps/menubar, docs/services.adoc, docs/grants.adoc, docs/security.adoc, docs/specs.adoc, docs/desktop.adoc, docs/architecture-services.adoc, docs/wire-numbers.adoc, docs/search-config.tsv]
+touches: [platform/LoginItem.roc, platform/Boot.roc, platform/Grants.roc, platform/GrantHost.roc, platform/main.roc, host/effects/LoginItem.swift, host/effects/Effects.swift, host/app/App.swift, host/driver/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, host/tests, tests/apps/windows, docs/services.adoc, docs/grants.adoc, docs/security.adoc, docs/specs.adoc, docs/desktop.adoc, docs/architecture-services.adoc, docs/wire-numbers.adoc, docs/search-config.tsv]
 ---
 
 **Waits for the trial.** Apple's pages don't say what macOS does in the cases below, and three parts of the design follow from it. A small app tries them on a real Mac, with the user at it and one logout. Don't write the host before its answers are here.
@@ -65,7 +65,7 @@ The calls are plain first in, first out, so there is no Quint model and no roc-s
 
 ## Example and manual
 
-None of the examples has a reason to open at login: macOS shows the reminders of To-Do also when it isn't running, and a stopwatch starts nothing by itself. The fixture is `tests/apps/menubar`, shared with "Build menu bar apps that have no Dock icon". `Repo.fixture_only` gives this reason.
+None of the examples has a reason to open at login: macOS shows the reminders of To-Do also when it isn't running, and a stopwatch starts nothing by itself. The fixture is `tests/apps/windows`, which has a status item and can start with its window hidden. `Repo.fixture_only` gives this reason.
 
 - `docs/desktop.adoc`, "Open at login", includes the fixture's source: call `enable` only when the person asks for it, offer `open_settings` for `NeedsApproval`, and try it with a packaged app.
 - `docs/services.adoc`, `docs/grants.adoc`, `docs/specs.adoc`, `docs/wire-numbers.adoc`, and the sandbox table in `docs/security.adoc`, *not checked*.

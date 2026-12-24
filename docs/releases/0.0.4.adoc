@@ -1028,9 +1028,14 @@ icon with an app].
 `Ui.window` has `visibility`, a signal of `Visible` or `Hidden`, so an app can hide a window and go on.
 A click on the Dock icon while every window is hidden comes as the new `Reopened` of `App.Event`, so a
 `match` that names every event needs a branch for it. A choice in a status item that shows a window, a sheet or a panel
-now brings the app in front of others. In a spec, `(expect-window …)` and `(reopen)` check it. Stopwatch goes on this
-way after its window is closed. See
+now brings the app in front of others, also after the person hid it with Command-H. In a spec,
+`(expect-window …)` and `(reopen)` check it. See
 xref:../desktop.adoc#keep-running-with-the-window-closed[Keep running with the window closed].
+
+`"dock_icon": false` in `macos.json` makes an app with no icon in the Dock, no place in the App Switcher and no
+menus of its own. Such an app needs `Reopened` beside its status item, because macOS leaves the item out when the
+menu bar is full. Stopwatch is now one: it goes on after its window is closed and ends only with Quit. See
+xref:../desktop.adoc#without-a-dock-icon[Live in the menu bar without a Dock icon].
 
 Breaking: the handler of a window's `close` gets `CloseReason`, `Close` or `Quit`, in place of `{}`. A
 handler that ignores its argument with `_` needs no change.

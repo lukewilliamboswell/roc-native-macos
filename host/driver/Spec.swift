@@ -248,8 +248,11 @@ extension Host {
             case "info-plist":
                 guard line.fields.count == 1 else { fatal("spec input: info-plist expects a JSON object") }
                 if Settings.isInBundle { break }
-                do { try grants.check(infoDictionary: GrantTable.info(json: line.fields[0]), support: Settings.applicationSupport) }
-                catch { fatal(String(describing: error)) }
+                do {
+                    let info = try GrantTable.info(json: line.fields[0])
+                    try grants.check(infoDictionary: info, support: Settings.applicationSupport)
+                    NSApp.setActivationPolicy(Grants.activationPolicy(info))
+                } catch { fatal(String(describing: error)) }
             case "failure-shot":
                 guard line.fields.isEmpty else { fatal("spec input: failure-shot takes no arguments") }
                 steps.captureFailure = true

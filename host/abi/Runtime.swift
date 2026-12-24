@@ -300,6 +300,6 @@ private func stop(_ message: String) -> Never {
     alert.messageText = "\(ProcessInfo.processInfo.processName) stopped"
     alert.informativeText = message
     alert.addButton(withTitle: "Quit")
-    NSApp.activate()
+    NSApp.comeForward()
     alert.runModal()
 }

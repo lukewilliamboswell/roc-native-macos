@@ -864,6 +864,14 @@ enum MenusTests {
         try check(app.sendAction(copyAction, to: nil, from: copy), "AppKit did not send Copy")
         try check(editor.pasteboard.string(forType: .string) == "Swift", "Copy did not serialize the selected text")
 
+        // The key finds the item also in the menu bar of an app without a Dock icon, which nobody sees.
+        editor.pasteboard.clearContents()
+        let key = try require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+                                               windowNumber: 0, context: nil, characters: "c", charactersIgnoringModifiers: "c",
+                                               isARepeat: false, keyCode: 8), "no key event")
+        try check(app.mainMenu?.performKeyEquivalent(with: key) == true && editor.pasteboard.string(forType: .string) == "Swift",
+                  "Command-C did not reach Copy")
+
         editor.setSelectedRange(NSRange(location: original.utf16.count, length: 0))
         let (paste, pasteAction) = try action("Paste")
         try check(app.target(forAction: pasteAction, to: nil, from: paste) as? NSTextView === editor,

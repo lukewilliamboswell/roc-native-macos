@@ -1,5 +1,5 @@
-; Closing the window hides it while a clock runs. The status item goes on, and it or the
-; Dock icon brings the window back.
+; Closing the window hides it, and the clock and the status item go on. The item or opening
+; the app again brings the window back. Only Quit ends the app, also when no clock runs.
 (test "close while running"
   (setup (initial-time 1700000000000))
   (steps
@@ -22,4 +22,6 @@
     (expect-window visible)
     (expect-accessible (button "Start") :enabled true)
     (close-window)
+    (expect-window hidden)
+    (menu-button (status-item "Stopwatch") "Quit Stopwatch")
     (expect-exit)))

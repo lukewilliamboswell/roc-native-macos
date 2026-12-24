@@ -42,7 +42,8 @@ struct Main {
         let spec = SpecSteps.launch(launch.arguments)
         Observe.current?.launch?.enter(.application)
         let app = Observe.current != nil ? CaptureApplication.shared : HostApplication.shared
-        app.setActivationPolicy(.regular)
+        // A wrong text stops the app when it seals its grants.
+        app.setActivationPolicy(Grants.activationPolicy(try? Grants.launchInfo()))
         // The keys that this Mac's owner chose in System Settings are not
         // the app's, and neither is their choice to open windows as tabs, so
         // a spec has the same keys and windows on every Mac.

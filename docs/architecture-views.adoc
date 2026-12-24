@@ -1054,7 +1054,8 @@ each once, so a clock that ticks for days keeps one entry. They are laid out in 
 Its sheets, alerts and popovers wait as those of a tab behind do. `isUnseen` is true for both.
 
 A choice in a status item marks its event (`QueuedEvent.fromStatusItem`), and only the turn of such an event, or of a
-question about quitting, calls `NSApp.activate()`. macOS brings the app forward for the rest: the Dock, a link and a click on a notification.
+question about quitting, calls `NSApp.comeForward()`. That unhides the app before it activates it, because
+nothing in the Dock can undo Command-H for an app without an icon there. macOS brings the app forward for the rest: the Dock, a link and a click on a notification.
 
 === Window presentation
 

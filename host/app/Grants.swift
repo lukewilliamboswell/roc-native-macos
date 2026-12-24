@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import HostCore
 
 /// One seal per app delegate. Only the optional service whose Roc thunk
@@ -20,7 +20,7 @@ package final class Grants {
     func seal() {
         seal(read(), register: Roc.registerGrantsForHost)
         do {
-            let info = try launchInfo()
+            let info = try Self.launchInfo()
             try table.check(infoDictionary: info, support: Settings.applicationSupport)
             if Settings.current.development, let info, info["NSLocalNetworkUsageDescription"] == nil, let host = table.localNetworkHost {
                 fputs("roc-native-macos: The grants list \(host), which is on the local network. macOS asks the person before a packaged app may use it, so say what for in local_network in macos.json.\n", __stderrp)
@@ -32,9 +32,14 @@ package final class Grants {
 
     /// What `macos.json` says: a bundle has it in its own `Info.plist` alone, so nobody can
     /// widen a shipped app from outside. Nil for a program that the tool did not start.
-    private func launchInfo() throws -> [String: Any]? {
+    static func launchInfo() throws -> [String: Any]? {
         if Settings.isInBundle { return Bundle.main.infoDictionary ?? [:] }
         return try Settings.current.infoPlist.map(GrantTable.info)
+    }
+
+    /// Without a Dock icon the app isn't in the App Switcher either, and its menus don't show.
+    static func activationPolicy(_ info: [String: Any]?) -> NSApplication.ActivationPolicy {
+        info?["LSUIElement"] as? Bool == true ? .accessory : .regular
     }
 
     func seal(_ bytes: [UInt8], register: () -> Void) {

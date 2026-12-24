@@ -377,7 +377,9 @@ A program that the app starts inherits the limit.
 
 `Menus.buildStandardBar` builds `NSApp.mainMenu` on `@MainActor` before
 `app.run()`. The builder runs for both `.regular` and `.accessory` apps so
-AppKit can route Edit shortcuts in menu-bar windows and popovers. The
+AppKit can route Edit shortcuts in menu-bar windows and popovers. `Grants.activationPolicy`
+chooses between the two from `LSUIElement`, which `Main` reads in the bundle's `Info.plist` or in
+`ROC_INFO_PLIST`. macOS starts such a bundle without a Dock icon, and the host never changes that later. The
 standard menus dispatch through AppKit's responder chain. Reload targets
 the app delegate directly.
 

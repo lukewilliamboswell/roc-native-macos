@@ -17,7 +17,8 @@ import HostName
 ##   "url_schemes": ["counter-app"],
 ##   "sandbox": ["files"],
 ##   "insecure_http_hosts": ["printer.example.com"],
-##   "local_network": "Finds the label printer on your network."
+##   "local_network": "Finds the label printer on your network.",
+##   "dock_icon": false
 ## }
 ## ```
 ##
@@ -149,6 +150,7 @@ Meta := [].{
 		sandbox : Sandbox,
 		insecure_http_hosts : List(Str),
 		local_network : Str,
+		dock_icon : Bool,
 	}
 
 	## The text field names, in the order the file and help list them. Each is
@@ -158,7 +160,7 @@ Meta := [].{
 
 	## No field given.
 	none : Fields
-	none = { name: "", id: "", version: "", build: "", copyright: "", category: "", minimum_macos: "", url_schemes: [], document_types: [], sandbox: NoSandbox, insecure_http_hosts: [], local_network: "" }
+	none = { name: "", id: "", version: "", build: "", copyright: "", category: "", minimum_macos: "", url_schemes: [], document_types: [], sandbox: NoSandbox, insecure_http_hosts: [], local_network: "", dock_icon: Bool.True }
 
 	## The app's metadata, every field decided. `release` is the version as
 	## given, with any pre-release suffix (`1.0.0-beta.1`), which names the
@@ -178,6 +180,7 @@ Meta := [].{
 		sandbox : Sandbox,
 		insecure_http_hosts : List(Str),
 		local_network : Str,
+		dock_icon : Bool,
 	}
 
 	## The version an app has when nothing names one.
@@ -341,6 +344,7 @@ Meta := [].{
 			sandbox: written.sandbox,
 			insecure_http_hosts: written.insecure_http_hosts,
 			local_network: pick(flags.local_network, written.local_network),
+			dock_icon: written.dock_icon,
 		}
 	}
 
@@ -370,10 +374,11 @@ Meta := [].{
 			sandbox: fields.sandbox,
 			insecure_http_hosts: fields.insecure_http_hosts,
 			local_network: fields.local_network,
+			dock_icon: fields.dock_icon,
 		}
 	}
 
-	## What an app compares with its grants as it starts, as JSON with the keys of
+	## What the host reads as an app starts, as JSON with the keys of
 	## `Info.plist`: for a program outside a bundle, which has no `Info.plist`. The
 	## usage text is left out, because only its presence counts.
 	launch_info : Fields -> Str
@@ -386,7 +391,8 @@ Meta := [].{
 		exceptions = fields.insecure_http_hosts.map(|host| "${quoted(host)}:{\"NSExceptionAllowsInsecureHTTPLoads\":true}")
 		transport = if (exceptions.is_empty()) [] else ["\"NSAppTransportSecurity\":{\"NSExceptionDomains\":{${Str.join_with(exceptions, ",")}}}"]
 		usage = if (fields.local_network.is_empty()) [] else ["\"NSLocalNetworkUsageDescription\":\"\""]
-		"{${Str.join_with(sandbox.concat(transport).concat(usage), ",")}}"
+		agent = if (fields.dock_icon) [] else ["\"LSUIElement\":true"]
+		"{${Str.join_with(sandbox.concat(transport).concat(usage).concat(agent), ",")}}"
 	}
 
 	## The `macos.json` that `init` writes for the app in directory `dir_name`.
@@ -540,6 +546,11 @@ parse_object = |bytes| {
 					$fields = { ..$fields, insecure_http_hosts: value }
 					next
 				}
+				"dock_icon" => {
+					{ value, next } = truth(bytes, value_at, field)?
+					$fields = { ..$fields, dock_icon: value }
+					next
+				}
 				_ => {
 					if !Meta.names.contains(field) {
 						return Err(MetaUnknownField({ field, line: line_at(bytes, $at) }))
@@ -594,6 +605,18 @@ text_value = |bytes, at, field|
 		Err(_) | Ok(',') | Ok('}') | Ok(']') => Err(MetaMalformed({ line: line_at(bytes, at), expected: "a value for ${Str.inspect(field)}" }))
 		Ok(_) => Err(MetaNotText({ field, line: line_at(bytes, at) }))
 	}
+
+truth : List(U8), U64, Str -> Try(Parsed(Bool), ParseError)
+truth = |bytes, at, field| {
+	word = bytes.drop_first(at).take_first(5)
+	if word == "false".to_utf8() {
+		Ok({ value: Bool.False, next: at + 5 })
+	} else if word.take_first(4) == "true".to_utf8() {
+		Ok({ value: Bool.True, next: at + 4 })
+	} else {
+		Err(MetaWrongShape({ field, line: line_at(bytes, at), expected: "true or false" }))
+	}
+}
 
 ## Read a bounded array of values and keep each value's starting byte.
 array : List(U8), U64, { field : Str, most : U64 }, (List(U8), U64 -> Try(Parsed(a), ParseError)) -> Try(Parsed(List({ at : U64, value : a })), ParseError)
@@ -1025,10 +1048,10 @@ expect {
 expect {
 	file = { ..Meta.none, name: "Counter", version: "1.2.0", copyright: "© me" }
 	flags = { ..Meta.none, version: "1.3.0", id: "org.me.counter" }
-	Meta.resolve(Meta.over(flags, file), "counter") == { name: "Counter", id: "org.me.counter", version: "1.3.0", release: "1.3.0", build: "1.3.0", copyright: "© me", category: "", minimum_macos: "15.0", url_schemes: [], document_types: [], sandbox: NoSandbox, insecure_http_hosts: [], local_network: "" }
+	Meta.resolve(Meta.over(flags, file), "counter") == { name: "Counter", id: "org.me.counter", version: "1.3.0", release: "1.3.0", build: "1.3.0", copyright: "© me", category: "", minimum_macos: "15.0", url_schemes: [], document_types: [], sandbox: NoSandbox, insecure_http_hosts: [], local_network: "", dock_icon: Bool.True }
 }
 
-expect Meta.resolve(Meta.none, "counter") == { name: "counter", id: "com.example.counter", version: "0.1", release: "0.1", build: "0.1", copyright: "", category: "", minimum_macos: "15.0", url_schemes: [], document_types: [], sandbox: NoSandbox, insecure_http_hosts: [], local_network: "" }
+expect Meta.resolve(Meta.none, "counter") == { name: "counter", id: "com.example.counter", version: "0.1", release: "0.1", build: "0.1", copyright: "", category: "", minimum_macos: "15.0", url_schemes: [], document_types: [], sandbox: NoSandbox, insecure_http_hosts: [], local_network: "", dock_icon: Bool.True }
 
 expect [Meta.flag_field("--minimum-macos"), Meta.flag_field("--id"), Meta.flag_field("--sign"), Meta.flag_field("name")] == [Ok("minimum_macos"), Ok("id"), Err(NotAField), Err(NotAField)]
 
@@ -1271,5 +1294,15 @@ expect ["http://a.example", "a.example:80", "a.example/", "*.example", "127.1", 
 expect Meta.launch_info(Meta.none) == "{}"
 expect Meta.launch_info({ ..Meta.none, sandbox: Sandboxed([Http, Files]), insecure_http_hosts: ["a.example", "1.2.3.4"], local_network: "Finds \"it\"" })
 	== "{\"RocSandbox\":[\"http\",\"files\"],\"NSAppTransportSecurity\":{\"NSExceptionDomains\":{\"a.example\":{\"NSExceptionAllowsInsecureHTTPLoads\":true},\"1.2.3.4\":{\"NSExceptionAllowsInsecureHTTPLoads\":true}}},\"NSLocalNetworkUsageDescription\":\"\"}"
+
+## An app has its Dock icon unless the file says false.
+expect {
+	icon = |value| Meta.from_json("{\"dock_icon\":${value},\n\"name\":\"A\"}").map_ok(|fields| (fields.dock_icon, fields.name))
+	wrong = Err(MetaWrongShape({ field: "dock_icon", line: 1, expected: "true or false" }))
+	[icon("false"), icon("true"), icon("\"false\""), icon("0"), icon(""), icon("falsey")]
+		== [Ok((Bool.False, "A")), Ok((Bool.True, "A")), wrong, wrong, wrong, Err(MetaMalformed({ line: 1, expected: "a comma or the closing }" }))]
+}
+
+expect Meta.launch_info({ ..Meta.none, dock_icon: Bool.False }) == "{\"LSUIElement\":true}"
 
 expect Meta.from_json("{\"sandbox\":true}") == Err(MetaWrongShape({ field: "sandbox", line: 1, expected: "an array" }))

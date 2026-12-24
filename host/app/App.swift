@@ -357,9 +357,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         host.windowDelegate = self
         host.terminateApplication = { NSApp.terminate(nil) }
         if spec == nil {
-            host.activateApp = { NSApp.activate() }
+            host.activateApp = { NSApp.comeForward() }
             host.callForPerson = {
-                NSApp.activate()
+                NSApp.comeForward()
                 // As for a key that nothing hears, a responder beeps.
                 NSApp.noResponder(for: #selector(NSResponder.keyDown(with:)))
             }
@@ -552,5 +552,14 @@ extension Host {
         }
         // Nodes hold their parents strongly. Break the cycles before release.
         root.walk { $0.parent = nil }
+    }
+}
+
+extension NSApplication {
+    /// In front of other apps, also after Hide. An app without a Dock icon has nothing
+    /// else that shows it again.
+    func comeForward() {
+        if isHidden { unhide(nil) }
+        activate()
     }
 }

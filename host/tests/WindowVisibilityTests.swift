@@ -183,6 +183,20 @@ enum WindowVisibilityTests {
         },
         Case("WindowVisibilityTests.tabHiddenInTheDockLeavesTheOthersThere") { try hiddenTabLeavesTheOthers(minimized: true, behind: false) },
         Case("WindowVisibilityTests.onlyTheStatusItemBringsTheAppForward") { try onlyTheStatusItemBringsTheAppForward() },
+        Case("WindowVisibilityTests.dockIconFollowsTheInfo") {
+            for (info, policy) in [(nil, .regular), ([:], .regular), (["LSUIElement": false], .regular), (["LSUIElement": true], .accessory)]
+                as [([String: Any]?, NSApplication.ActivationPolicy)] {
+                try check(Grants.activationPolicy(info) == policy, "\(info ?? [:]) has the wrong policy.")
+            }
+        },
+        Case("WindowVisibilityTests.authorHearsWhatBringsAHiddenAppBack") {
+            // A status item is enough only beside a Dock icon, because a full menu bar leaves it out.
+            try check(Host.nothingShows(dockIcon: true, statusItem: true) == nil, "The Dock icon and the status item are not enough.")
+            for item in [false, true] {
+                try check(Host.nothingShows(dockIcon: false, statusItem: item)?.contains("opening the app again shows none") == true, "An app without a Dock icon hears nothing.")
+            }
+            try check(Host.nothingShows(dockIcon: true, statusItem: false)?.contains("a click on the Dock icon shows none") == true, "An app without a status item hears nothing.")
+        },
         Case("WindowVisibilityTests.questionAboutQuittingShowsItsWindow") { try questionAboutQuittingShowsItsWindow() },
         Case("WindowVisibilityTests.fullScreenEndsBeforeTheWindowHides") { try fullScreenEndsBeforeTheWindowHides() },
         Case("WindowVisibilityTests.popoverComesBackWithItsWindow") { try popoverComesBackWithItsWindow() },
