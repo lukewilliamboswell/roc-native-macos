@@ -225,6 +225,7 @@ ListWords :: [].{
 			Step({ by, extend }) => "${if (extend) "extend-step" else "step"} ${by.to_str()}"
 			Activate(Focus) => "activate"
 			Activate(At(place)) => "activate ${place.to_str()}"
+			Show => "show"
 			Menu(place) => "menu ${place.to_str()}"
 		}
 		"${number.to_str()} ${order.to_str()} ${text}"
@@ -250,6 +251,7 @@ ListWords :: [].{
 					["extend-step", by] => Step({ by: steps(by)?, extend: Bool.True })
 					["activate"] => Activate(Focus)
 					["activate", place] => Activate(At(count(place)?))
+					["show"] => Show
 					["menu", place] => Menu(count(place)?)
 					_ => return Err(BadGesture(word))
 				}

@@ -52,8 +52,10 @@ enum ListGestureTests {
                 for key in keys {
                     guard case .delivered = host.press(key) else { throw ItfProblem("Could not press \(key).") }
                 }
+                // Return waits for the place of the row that it opens.
+                try MainLoop.wait { host.pending.posted == 0 }
                 try expect(Array(repeating: "step 1", count: 30) + ["step -1", "extend-step 1", "extend-step -1",
-                    "step \(Int64.max)", "extend-step \(-Int64.max)", "toggle", "activate"])
+                    "step \(Int64.max)", "extend-step \(-Int64.max)", "toggle", "show", "activate"])
             }
         },
         Case("ListGestureTests.menuOfTheRowsIsAskedForOnce") {
@@ -126,6 +128,95 @@ enum ListGestureTests {
                     try MainLoop.wait { opened == 1 }
                     try check(asked == ["rows", "gesture", "rows"], "The app was asked \(asked).")
                 }
+            }
+        },
+        Case("ListGestureTests.menuKeyReachesTheSelectedRow") {
+            // The selected row is number 900, and the list holds the first four.
+            for (isOrdered, stays, sent) in [
+                (true, true, ["show", "window", "menu 900"]), (false, true, ["show", "window", "menu 501"]),
+                (true, false, ["show"]), (false, false, ["show"]),
+            ] {
+                try withList(ordered: isOrdered, columns: true, menu: true) { host, box in
+                    host.apply([0] + listen("window", at: list))
+                    try MainLoop.wait { host.pending.posted == 0 }
+                    AlertTests.events.removeAll()
+                    var heard: [String] = [], opened = 0, menus = 0
+                    AlertTests.answer = { event in
+                        let text = String(decoding: event.payload, as: UTF8.self)
+                        let words = text.split(separator: " ").map(String.init)
+                        let asked = { menus += 1; return AlertTests.attr("asked", "\(menus)", at: 50) }
+                        if event.node == 50 {
+                            heard.append("menu \(text)")
+                            return [0] + asked()
+                        }
+                        guard words.count > 2 else {
+                            guard let start = Int(words[0]), start > held, !heard.contains("window") else { return [] }
+                            heard.append("window")
+                            let gone = (0..<UInt32(held)).flatMap { AlertTests.remove(firstRow + $0) }
+                            return [0] + gone + AlertTests.attr("window-start", "899", at: list)
+                                + (500..<504).flatMap(cells) + AlertTests.attr("selected", "true", at: 501)
+                        }
+                        heard.append(words.dropFirst(2).joined(separator: " "))
+                        if words[2] == "show" { return [0] + AlertTests.attr("gesture-answer", words[0] + (stays ? " 900" : ""), at: list) }
+                        return [0] + asked() + AlertTests.attr("gesture-answer", words[0], at: list)
+                    }
+                    host.menuMirror.shows = { _, _, _ in opened += 1 }
+                    box.table.showContextMenuForSelection(nil)
+                    try MainLoop.wait { host.pending.posted == 0 && (opened == 1 || !stays) }
+                    try check(heard == sent && opened == (stays ? 1 : 0) && (box.table as? ListTable)?.waitsForMenu == false && host.primaryWindow.work.inputIgnored == 0,
+                              "Ordered \(isOrdered), the row stays \(stays): the app heard \(heard), and \(opened) menus opened.")
+                }
+            }
+        },
+        Case("ListGestureTests.menuKeyWithoutARowOpensTheMenuAround") {
+            for way in MenuAround.allCases { try menuAround(way) }
+        },
+        Case("ListGestureTests.selectedRowGoesWhileItLoads") {
+            // Return finds that no row starts an edit, and the menu key opens nothing.
+            for (isMenu, wanted) in [(false, ["show", "activate"]), (true, ["show"])] {
+                try withList(ordered: false, keys: true, menu: true) { host, box in
+                    try check(host.primaryWindow.window.makeFirstResponder(box.table), "Could not focus the list.")
+                    let around = Around()
+                    around.nextResponder = box.table.nextResponder
+                    box.table.nextResponder = around
+                    host.requests.begin(900, kind: 8, handler: nil, allowsUpdates: false)
+                    if isMenu {
+                        box.table.showContextMenuForSelection(nil)
+                    } else {
+                        guard case .delivered = host.press("Enter") else { throw ItfProblem("Could not press Return.") }
+                    }
+                    host.apply([0] + AlertTests.attr("gesture-answer", "1 900", at: list))
+                    try MainLoop.wait { host.pending.posted == 0 }
+                    try check(host.waits(in: box), "The list did not wait for the row.")
+                    try expect(["show"])
+                    host.apply([0] + newPlaces())
+                    host.post {}
+                    try MainLoop.wait { host.pending.posted == 0 }
+                    try expect(wanted)
+                    // After Return the list waits for the answer to `activate`.
+                    try check(host.waits(in: box) != isMenu && around.opened == 0 && host.primaryWindow.work.inputIgnored == (isMenu ? 1 : 0),
+                              "Menu \(isMenu): \(around.opened) menus opened, and \(host.primaryWindow.work.inputIgnored) inputs were ignored.")
+                }
+            }
+        },
+        Case("ListGestureTests.showWaitsOnceForAnAppThatDoesNotAnswer") {
+            try withList(ordered: false, keys: true) { host, box in
+                try check(host.primaryWindow.window.makeFirstResponder(box.table), "Could not focus the list.")
+                zl_hold(1)
+                defer { zl_hold(0) }
+                host.requests.begin(900, kind: 8, handler: nil, allowsUpdates: false)
+                @MainActor func enter() throws {
+                    guard case .delivered = host.press("Enter") else { throw ItfProblem("Could not press Return.") }
+                }
+                try enter()
+                try check(host.waits(in: box), "Return did not wait for the app.")
+                try check(zl_skip(5_000) != 0, "The clock did not move.")
+                host.endOverdueDecisions()
+                try MainLoop.wait { host.pending.posted == 0 }
+                try enter()
+                try check(!host.waits(in: box), "Return waited again.")
+                try MainLoop.wait { host.pending.posted == 0 }
+                try expect(["show", "activate", "show", "activate"])
             }
         },
         Case("ListGestureTests.menuThatIsLateStaysClosed") {
@@ -617,6 +708,46 @@ enum ListGestureTests {
         bytes.append(0)
         Wire.putU32(&bytes, 0)
         return bytes
+    }
+
+    /// When the app says that no row is selected, and what the person does before that.
+    private enum MenuAround: CaseIterable {
+        case atOnce, later, afterAKey, underASheet, never
+    }
+
+    /// Takes the place of what is around the list.
+    private final class Around: NSResponder {
+        var opened = 0
+        override func showContextMenuForSelection(_ sender: Any?) { opened += 1 }
+    }
+
+    private static func menuAround(_ way: MenuAround) throws {
+        try withList(ordered: false, menu: true) { host, box in
+            let around = Around()
+            around.nextResponder = box.table.nextResponder
+            box.table.nextResponder = around
+            let answer = [0] + AlertTests.attr("gesture-answer", "1", at: list)
+            host.menuMirror.shows = { _, _, _ in }
+            if way == .atOnce { AlertTests.answer = { _ in answer } }
+            if way != .atOnce { host.requests.begin(900, kind: 8, handler: nil, allowsUpdates: false) }
+            box.table.showContextMenuForSelection(nil)
+            try check(around.opened == (way == .atOnce ? 1 : 0), "\(way): \(around.opened) menus opened with the key.")
+            switch way {
+            case .atOnce, .later: break
+            case .afterAKey: host.personActs(in: host.primaryWindow)
+            case .underASheet: host.primaryWindow.focusSheetCount += 1
+            case .never: host.requests.finish(try require(host.requests[900], "The task is gone.").request)
+            }
+            if way != .atOnce && way != .never { host.apply(answer) }
+            host.post {}
+            try MainLoop.wait { host.pending.posted == 0 }
+            var fired = false
+            RunLoop.main.add(Timer(timeInterval: 0.01, repeats: false) { _ in MainActor.assumeIsolated { fired = true } }, forMode: .common)
+            try MainLoop.wait { fired && host.pending.posted == 0 }
+            try check(around.opened == (way == .atOnce || way == .later ? 1 : 0), "\(way): \(around.opened) menus opened.")
+            try check((box.table as? ListTable)?.waitsForMenu == false && host.primaryWindow.work.inputIgnored == (way == .never ? 1 : 0),
+                      "\(way): the key was counted as ignored \(host.primaryWindow.work.inputIgnored) times.")
+        }
     }
 
     private static func clickPoint(_ box: ListBox, row: Int) -> NSPoint {

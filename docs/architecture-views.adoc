@@ -1187,6 +1187,7 @@ for some verbs a number:
 | `only`, `toggle`, `toggle-alone`, `extend`, `activate`, each with a row | a click, a Command-click in a list of many or one, a Shift-click, a double-click
 | `step`, `extend-step`, each with a count | an arrow key without and with Shift, negative for up. Option sends the greatest count
 | `toggle`, `activate` | Shift-Space and Return, on the row that the user went to last
+| `show` | Return or the menu key, when the list holds no selected row. It asks only for the place of the row that Return opens
 | `everything`, `nothing` | Select All, and a click below the rows
 | `menu`, with a row | a request for the menu of a row, which leaves the selection as it is
 |===
@@ -1214,6 +1215,13 @@ is undecided until the answer names its last gesture. After an arrow key it also
 row that it went to, because the app can decide the next key at once with that row and
 needs a job without it. After one wait that reached its limit of five seconds, no gesture of the list
 waits for the same again: for an answer until one has come, or for the row until that has loaded.
+
+A selected row can be far from the rows that a list holds. For Return and the menu key a list
+then sends `show`, in any kind of list. It scrolls to the place in the answer and waits for that
+row, as after an arrow key in a `paged_list`. Only then does it start the edit, send `activate` or ask for the menu.
+Without a place it sends `activate`, which finds no row either, or shows the menu around the list.
+That menu opens later in the same way as the menu of a row, unless the person has gone on.
+Without any answer, or if the row left while it loaded, no menu opens.
 
 `RowSet` applies the rules of the engine's `Gestures` to the lines that it can see. Both must
 pass the same cases, in `tests/star/collections/gesture-cases.tsv`, and the campaign compares them on

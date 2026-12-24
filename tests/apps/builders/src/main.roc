@@ -22,7 +22,7 @@ start = |boot| match gallery_page(boot) {
 	"empty-tiles" | "list-empty" => store.with_initial(cells.sample_rows.rows, Table.empty({}))
 	"list-many" => store.with_initial(cells.sample_rows.rows, numbered_rows(5))
 	"list-long" => store.with_initial(cells.sample_rows.rows, numbered_rows(1_000))
-	"sorted-edit" | "lost-edit" => store.with_initial(cells.sample_rows.rows, Table.from_list([{ key: 1, row: "Ash" }, { key: 2, row: "Birch" }, { key: 3, row: "Cedar" }, { key: 4, row: "Elm" }, { key: 5, row: "Fir" }]) ?? Table.empty({}))
+	"sorted-edit" | "lost-edit" => store.with_initial(cells.sample_rows.rows, Table.from_list([{ key: 1, row: "Ash" }, { key: 2, row: "Birch" }, { key: 3, row: "Cedar" }, { key: 4, row: "Elm" }, { key: 5, row: "Fir" }].concat((6.U64).until(201).map(|key| { key, row: "Sycamore ${key.to_str()}" }).collect())) ?? Table.empty({}))
 	_ => store
 }
 

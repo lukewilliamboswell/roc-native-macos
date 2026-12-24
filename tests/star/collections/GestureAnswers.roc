@@ -27,6 +27,24 @@ GestureAnswers := [].{
 				},
 			),
 			(
+				"the row that Return opens says where it is, and nothing else changes",
+				{
+					known = asked(decided!(eight, twelve), 2, Show)
+					# Only the worker's lines tell where a row is that the app chose.
+					chosen = asked(start.only(RowSet.Rows.of([9])), 1, Show)
+					found = decided!(chosen, twelve)
+					none = decided!(asked(start, 1, Show), twelve)
+					known.answer_word() == "2 8"
+						and rows_of(known) == Ok([8])
+						and opened(known) == []
+						and chosen.is_waiting()
+						and found.answer_word() == "1 9"
+						and rows_of(found) == Ok([9])
+						and opened(found) == []
+						and none.answer_word() == "1"
+				},
+			),
+			(
 				"a late answer does not undo what the app chose",
 				{
 					late = answer!(eight, twelve)
@@ -100,7 +118,7 @@ GestureAnswers := [].{
 					lost = waits.answered(answer_at!(waits, 8, turned))
 					# Each of these starts from the last row that the user went to.
 					var $onward = []
-					for gesture in [Step({ by: 1, extend: Bool.False }), Step({ by: 1, extend: Bool.True }), ToggleFocus, Activate(Focus)] {
+					for gesture in [Step({ by: 1, extend: Bool.False }), Step({ by: 1, extend: Bool.True }), ToggleFocus, Activate(Focus), Show] {
 						next = asked(lost, 4, gesture)
 						$onward = $onward.append(next.answered(answer!(next, twelve)))
 					}

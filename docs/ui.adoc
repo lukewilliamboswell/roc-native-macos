@@ -2204,7 +2204,6 @@ In a `table_list` or an `ordered_list` the rows are those that the list shows, s
 In a `paged_list` a search can hide selected rows, and the signal has those too.
 Don't put a number in such a title, unless your app knows the exact one. Let the job
 decide which rows to use, and name their number when you ask for confirmation.
-The keyboard opens the menu only if a selected row is on the page that the list holds.
 
 If the job of a `paged_list` failed to decide an earlier click, or takes longer than five
 seconds, a menu asks it again, as the next click does. If the job fails again, your app

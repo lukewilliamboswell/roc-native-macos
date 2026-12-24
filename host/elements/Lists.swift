@@ -312,12 +312,15 @@ final class ListTable: NSTableView, RowTable {
     /// Whether a menu of a row opens later.
     var waitsForMenu: Bool { list?.waitsForMenu == true }
 
+    /// Without a row the menu of what is around the list opens.
+    fileprivate func showMenuAround() {
+        nextResponder?.tryToPerform(#selector(showContextMenuForSelection(_:)), with: nil)
+    }
+
     /// The keyboard opens the menu of the selected row, at that row.
     override func showContextMenuForSelection(_ sender: Any?) {
-        guard list?.hasMenu(ofRow: selectedRow) == true else {
-            nextResponder?.tryToPerform(#selector(showContextMenuForSelection(_:)), with: sender)
-            return
-        }
+        if let list, list.lacksSelection, menu != nil { return list.openMenuOfSelection() }
+        guard list?.hasMenu(ofRow: selectedRow) == true else { return showMenuAround() }
         scrollRowToVisible(selectedRow)
         list?.openingMenu(ofRow: selectedRow) { super.showContextMenuForSelection(sender) }
     }
@@ -332,8 +335,9 @@ final class ListTable: NSTableView, RowTable {
     override func keyDown(with event: NSEvent) {
         if let list {
             if event.keyCode == 36 || event.keyCode == 76 {
-                if event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
-                   list.editSelection() { return }
+                let isPlain = event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty
+                if isPlain, list.editSelection() { return }
+                if isPlain, list.lacksSelection { return list.openSelection() }
                 if list.sendsGestures { return list.send("activate") }
                 if list.activateSelection() { return }
             }
@@ -376,6 +380,8 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         var isAsking = false, isKnown = false
         /// Whether the app's job was asked again.
         var isUndecided = false
+        /// No row is selected, so it is the menu of what is around the list.
+        var isAround = false
 
         init(place: ListPlace, input: UInt64, wasKey: Bool) { (self.place, self.input, self.wasKey) = (place, input, wasKey) }
     }
@@ -450,6 +456,12 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     private var arriving: ListPlace?
     private var undecidedUntil: UInt64 = 0
     private var isStep = false
+    /// What the app said to the last `show`: where the row is, or that there is none.
+    private var shown = Shown.unanswered
+    private enum Shown {
+        case unanswered, noRow, row(ListPlace)
+    }
+    private var isShow = false
     private var undecidedTimer: Timer?
     /// Tells the wait of one gesture from those before it.
     private var decision = 0
@@ -502,8 +514,8 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         !field.locked && field.isEnabled && !field.isHiddenOrHasHiddenAncestor
     }
 
-    fileprivate func editSelection() -> Bool {
-        let index = selectedRow
+    fileprivate func editSelection(at row: Int? = nil) -> Bool {
+        let index = row ?? selectedRow
         guard let row = rowModel.node(at: index), !isSectionHeader(row) else { return false }
         for column in 0..<table.numberOfColumns {
             if let cell = cellForEditing(row: index, column: column),
@@ -1792,8 +1804,9 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         guard request === menuRequest else { return }
         menuRequest = nil
         guard let host, host.menuMirror.openLocal == nil, host.lastInput == request.input,
-              let window = table.window, !request.wasKey || window.isKeyWindow, ownerWindow?.hasAttachedSheet != true,
-              let index = request.place.lastIndex(in: rowModel), !table.visibleRect.intersection(table.rect(ofRow: index)).isEmpty else { return }
+              let window = table.window, !request.wasKey || window.isKeyWindow, ownerWindow?.hasAttachedSheet != true else { return }
+        if request.isAround { return listTable.showMenuAround() }
+        guard let index = request.place.lastIndex(in: rowModel), !table.visibleRect.intersection(table.rect(ofRow: index)).isEmpty else { return }
         openingRows {
             guard let event = listTable.menuClick(onRow: index), let menu = table.menu(for: event) else { return }
             host.menuMirror.popUp(menu, with: event, for: table)
@@ -1932,6 +1945,56 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         if rowIndex(of: target) != nil { host?.dispatch("select", at: target) }
     }
 
+    // MARK: A selected row that the list doesn't hold
+
+    /// No row that the list holds is selected. One that it doesn't hold can be.
+    fileprivate var lacksSelection: Bool { sendsGestures && acceptsSelection && rowModel.selectedIndexes.isEmpty }
+
+    /// Ask where the row is that Return opens, scroll there and wait for it. The input
+    /// after it stays behind `body`.
+    private func reachSelection(_ body: @escaping @MainActor @Sendable (Shown) -> Void) {
+        send("show")
+        inOrder { [self] in body(shown) }
+    }
+
+    /// Return on a row that has to come first: an edit in it, or else what the app does.
+    fileprivate func openSelection() {
+        reachSelection { [weak self] shown in
+            guard let self else { return }
+            if case .row(let place) = shown, let row = place.lastIndex(in: rowModel), editSelection(at: row) { return }
+            send("activate")
+        }
+    }
+
+    /// The menu key does the same for the row's menu.
+    fileprivate func openMenuOfSelection() {
+        guard let host else { return }
+        let request = MenuRequest(place: ListPlace(-1, in: rowModel), input: host.lastInput, wasKey: table.window?.isKeyWindow == true)
+        menuRequest = request
+        request.isAsking = true
+        reachSelection { [weak self] shown in
+            guard let self, request === menuRequest else { return }
+            let isKeyEvent = request.isAsking
+            request.isAsking = false
+            switch shown {
+            case .unanswered: return endMenuRequest()
+            case .noRow: break
+            case .row(let place):
+                guard let row = place.lastIndex(in: rowModel) else { return endMenuRequest() }
+                if hasMenu(ofRow: row) {
+                    request.place = ListPlace(row, in: rowModel)
+                    return waitForMenu(request)
+                }
+            }
+            request.isAround = true
+            guard isKeyEvent else { return openLater(request) }
+            menuRequest = nil
+            listTable.showMenuAround()
+        }
+        request.isAsking = false
+        request.input = host.lastInput
+    }
+
     // MARK: Gestures
     //
     // The engine keeps the selection of a `table_list`, and the app's `RowSet` that
@@ -1967,11 +2030,13 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             gestures += 1
             var hopes = true
             if case .answer? = overdue { hopes = false }
-            isUndecided = owner.attrs["view-order"] == nil && hopes
+            isShow = verb == "show"
+            isUndecided = (isShow || owner.attrs["view-order"] == nil) && hopes
             isStep = steps != nil
+            (arriving, shown) = (nil, .unanswered)
             let words = [String(gestures), order, verb] + [at.map(String.init), steps.map(String.init), number].compactMap { $0 }
             host.dispatch("gesture", at: owner, text: words.joined(separator: " "))
-            if isUndecided { waitForDecision() }
+            if isUndecided || (isShow && arriving.map(isMissing) == true) { waitForDecision() }
         }
     }
 
@@ -2142,6 +2207,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         // A view made again for the same list has sent none of the old ones.
         answeredRow = number == gestures && words.count == 2 ? Int(words[1]) : nil
         if number == gestures {
+            if isShow, words.count == 1 { shown = .noRow }
             isUndecided = false
             askAgain()
         }
@@ -2154,7 +2220,9 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         if let row = answeredRow {
             answeredRow = nil
             if row < rowCount { table.scrollRowToVisible(row) }
-            if isStep, undecided != nil, overdue == nil { arriving = ListPlace(row, in: rowModel) }
+            let place = ListPlace(row, in: rowModel)
+            if isShow { shown = .row(place) }
+            if overdue == nil, isShow || (isStep && undecided != nil) { arriving = place }
         }
         guard !isUndecided, undecided != nil, arriving.map(isMissing) != true else { return }
         decide()

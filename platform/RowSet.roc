@@ -381,7 +381,7 @@ all_lines! = |{ question, version, total }, lines!| {
 is_astray : Ends, Engine.Gesture -> Bool
 is_astray = |ends, gesture| ends == Astray and (
 	match gesture {
-		Extend(_) | Step(_) | ToggleFocus | Activate(Focus) => Bool.True
+		Extend(_) | Step(_) | ToggleFocus | Activate(Focus) | Show => Bool.True
 		_ => Bool.False
 	}
 )
@@ -419,7 +419,7 @@ near_of = |gesture, seen, same, ends| {
 		(_, Step({ by, .. })) if by.abs_diff(0) > margin => []
 		(_, Extend(place)) => if (focus_at.is_empty()) [] else with_anchor(focus_at.append(place))
 		(_, Step({ extend: True, .. })) => with_anchor(focus_at)
-		(_, Step(_)) | (_, ToggleFocus) | (_, Activate(Focus)) => near(focus_at)
+		(_, Step(_)) | (_, ToggleFocus) | (_, Activate(Focus)) | (_, Show) => near(focus_at)
 		_ => near(places_of(gesture))
 	}
 }
@@ -564,20 +564,13 @@ decided = |state, gesture, same, look| match gesture {
 		}
 		Ok({ state: done.state, place: done.place, opens })
 	}
-	# The row at the focus, or else the last selected row that is shown.
-	Activate(Focus) => {
-		at_focus = match state.ends {
-			Ends({ focus, .. }) if state.rows.contains(focus.row) => if (now(focus.row, focus.place, same, look)? == NoPlace) Nothing else Opens(focus.row)
-			_ => Nothing
-		}
-		opens = match at_focus {
-			Opens(row) => Opens(row)
-			Nothing => match block_at(BesideLast, state, look)? {
-				Block({ last, .. }) => Opens(last.row)
-				NoBlock => Nothing
-			}
-		}
-		Ok({ state, place: NoPlace, opens })
+	Activate(Focus) => match opened_spot(state, same, look)? {
+		Opened({ row, .. }) => Ok({ state, place: NoPlace, opens: Opens(row) })
+		NoRow => Ok(still(state))
+	}
+	Show => match opened_spot(state, same, look)? {
+		Opened({ place, .. }) => Ok({ state, place: At(place), opens: Nothing })
+		NoRow => Ok(still(state))
 	}
 	# The menu of a `paged_list` asks for its rows by their numbers.
 	Menu(_) => Ok(still(state))
@@ -586,6 +579,25 @@ decided = |state, gesture, same, look| match gesture {
 	Step({ by, extend: False }) => match stepped(started(state, same, look)?, by, state.rows, look)? {
 		At(place) => only_at(state, place, look)
 		NoPlace => Ok(still(state))
+	}
+}
+
+## What Return opens: the row at the focus, or else the last selected row that is shown.
+opened_spot : State, Bool, Look -> Try([Opened(Spot), NoRow], [Unread])
+opened_spot = |state, same, look| {
+	at_focus = match state.ends {
+		Ends({ focus, .. }) if state.rows.contains(focus.row) => match now(focus.row, focus.place, same, look)? {
+			At(place) => Opened({ row: focus.row, place })
+			NoPlace => NoRow
+		}
+		_ => NoRow
+	}
+	match at_focus {
+		Opened(spot) => Ok(Opened(spot))
+		NoRow => match block_at(BesideLast, state, look)? {
+			Block({ last, .. }) => Ok(Opened(last))
+			NoBlock => Ok(NoRow)
+		}
 	}
 }
 
