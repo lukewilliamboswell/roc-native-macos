@@ -2171,6 +2171,32 @@ The spec accepts that growth, and also bounds the bytes at 200,000 rows, so a
 click that costs even one byte a row fails. With a compiler that has the fix,
 the limit is unneeded and the spec says so. Remove it and the mark.
 
+## `roc glue` crashed once
+
+- Name: `glue-crashed-once`
+- Seen with: 0.1.0
+- Marked in: nothing
+- Upstream: not reported. There is no reproducer.
+
+On 24 December 2026, `blueprint run build -- glue --check` ended once with exit code 139 while
+Contacts was being changed. The same command passed in every later run, so this
+is no input that always crashes:
+
+```
+RUN roc glue glue/SwiftGlue.roc build/glue platform/main.roc
+
+Segmentation fault (SIGSEGV) in the Roc compiler.
+Fault address: 0x30
+
+Work in progress on thread 41409045 (main), outermost first:
+  post-check    monotype
+```
+
+The crash in "Omitted signal defaults crash lambda-set solving" is also in `post-check monotype`, but it comes at every run. Nobody has
+shown that the two have one cause. If this happens again, keep the sources as they were
+and run the command several times before you change anything. Delete this section
+with the next Roc release if it has not come back.
+
 # Other upstream defects
 
 These are not in the compiler.
