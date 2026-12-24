@@ -141,11 +141,14 @@ final class AssetPictures {
         case pixels(PictureFile)
         /// It has no pixels, so it is drawn as it is.
         case vector(NSImage)
+        /// The app no longer has its assets (`Assets.hasGone`). Nothing is drawn.
+        case gone
 
         var size: CGSize {
             switch self {
             case .pixels(let file): file.size
             case .vector(let image): image.size
+            case .gone: .zero
             }
         }
     }
@@ -170,7 +173,7 @@ final class AssetPictures {
     static let budget = 64 << 20
 
     private let budget: Int
-    private let locate: @MainActor (String) -> String
+    private let locate: @MainActor (String) -> String?
     private let decode: @Sendable (PictureFile, Int) -> PictureDecoder.Outcome
     private var sources: [String: Source] = [:]
     /// Every picture that a view shows or that is kept.
@@ -189,7 +192,7 @@ final class AssetPictures {
     private var requests: [Key: (request: Request, waiting: [ObjectIdentifier: WeakView])] = [:]
     private var settling: [CheckedContinuation<Void, Never>] = []
 
-    init(budget: Int = AssetPictures.budget, locate: @escaping @MainActor (String) -> String = Assets.path,
+    init(budget: Int = AssetPictures.budget, locate: @escaping @MainActor (String) -> String? = Assets.path,
          decode: @escaping @Sendable (PictureFile, Int) -> PictureDecoder.Outcome = PictureDecoder.decode) {
         self.budget = budget
         self.locate = locate
@@ -197,15 +200,18 @@ final class AssetPictures {
     }
 
     /// The file's size, for the first layout. The app ships the file, so one that
-    /// is missing or no image is a mistake of the app.
+    /// is missing or no image is a mistake of the app, while the app has its assets.
     func source(_ name: String) -> Source {
         if let source = sources[name] { return source }
-        let path = locate(name)
+        guard let path = locate(name) else { return .gone }
         let source: Source
         if let file = PictureFile(header: path) {
             source = .pixels(file)
         } else {
-            guard let image = NSImage(contentsOfFile: path), image.isValid, image.size.width > 0, image.size.height > 0 else { Assets.unreadable(name, path) }
+            guard let image = NSImage(contentsOfFile: path), image.isValid, image.size.width > 0, image.size.height > 0 else {
+                if Assets.hasGone() { return .gone }
+                Assets.unreadable(name, path)
+            }
             source = .vector(image)
         }
         sources[name] = source

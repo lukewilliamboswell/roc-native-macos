@@ -1004,3 +1004,7 @@ whether something other than the app changed the clipboard after the app's last 
 `Files.asset` opens a file that the app ships in `assets/` as a `File`, and `Files.asset!` does so in
 a worker job. Contacts reads its sample people this way. See
 xref:../files.adoc#ship-data[Ship data with an app].
+
+An app that is moved, replaced or deleted while it runs goes on without its assets. Before, the
+next new image or packaged font stopped it. See xref:../files.adoc#assets[Ship assets and an
+icon with an app].

@@ -3,6 +3,8 @@
 import AppKit
 import CoreText
 import HostCore
+import HostObserve
+import Synchronization
 
 // MARK: - Finding an asset
 
@@ -21,8 +23,8 @@ import HostCore
 ///    passed to `--spec`.
 ///
 /// An asset is found when a view first shows it. A missing one, or a file that
-/// AppKit cannot read as an image, is a fatal error naming it. `AssetPictures`
-/// reads and keeps the pictures.
+/// AppKit cannot read as an image, is a fatal error naming it, unless the whole
+/// folder has gone (`hasGone`). `AssetPictures` reads and keeps the pictures.
 package enum Assets {
     /// The `assets/` folder that the app has. Read it as the app starts, because an app
     /// that is moved later no longer finds its own.
@@ -53,48 +55,68 @@ package enum Assets {
     /// The first of `searched` that is a directory, if any.
     package static let folder: Folder? = searched.lazy.compactMap(Folder.init).first
 
-    package static var directory: String? { folder?.path }
-
     /// The file an asset name stands for. A name is a path inside `assets/`
     /// (`logo.png`, `icons/star.pdf`), never outside it.
-    static func path(_ name: String) -> String {
+    /// Nil when the folder has gone.
+    static func path(_ name: String) -> String? {
         switch lookup(name) {
         case .found(let path): return path
         case .missing(let why): fatal(why)
+        case .gone: return nil
         }
     }
 
-    /// Where an asset name leads: the file, or why there is none, for a
-    /// caller that reports it rather than stopping (`Audio`'s `LoadAsset`).
-    package enum Lookup { case found(String), missing(String) }
+    /// Where an asset name leads: the file, or why there is none.
+    package enum Lookup {
+        case found(String)
+        /// A mistake in the app.
+        case missing(String)
+        /// Nobody's mistake (`hasGone`).
+        case gone(String)
+    }
 
-    package static func lookup(_ name: String, in directory: String? = Assets.directory) -> Lookup {
+    private static let saidGone = Atomic(false)
+
+    /// Whether the app was moved, replaced or deleted since it started, so that it has no
+    /// assets any more. That is no mistake in the app, and stopping could lose a person's
+    /// work, so the app goes on without them. The first time, say so.
+    static func hasGone(_ folder: Folder? = Assets.folder) -> Bool {
+        guard let folder, !folder.isThere else { return false }
+        if !saidGone.exchange(true, ordering: .relaxed) {
+            let line = "The app was moved, replaced or deleted while it runs, so it no longer has its assets (\(folder.path)). New images stay empty, and new text in a packaged font has the system's."
+            fputs("roc-native-macos: \(line)\n", __stderrp)
+            Observe.current?.log("notice", line)
+        }
+        return true
+    }
+
+    package static func lookup(_ name: String, in folder: Folder? = Assets.folder) -> Lookup {
+        func absent(_ why: String) -> Lookup { hasGone(folder) ? .gone(why) : .missing(why) }
         // POSIX splits paths at slash bytes, including a slash followed by a combining mark.
         let parts = name.utf8.split(separator: 0x2f, omittingEmptySubsequences: false)
         if name.utf8.contains(0) || parts.contains(where: {
             $0.isEmpty || $0.elementsEqual(".".utf8) || $0.elementsEqual("..".utf8)
         }) {
-            return .missing("asset \"\(name)\" is not a name inside the app's assets/ directory (such as logo.png or icons/star.pdf)")
+            return absent("asset \"\(name)\" is not a name inside the app's assets/ directory (such as logo.png or icons/star.pdf)")
         }
-        guard let directory else {
+        guard let directory = folder?.path else {
             let looked = Settings.current.assetsDir.map { ["ROC_ASSETS=\($0)"] } ?? searched
             return .missing("asset \"\(name)\": the app has no assets directory (looked in \(looked.joined(separator: ", "))). Run the program from the app's directory, which holds assets/ beside src/, or set ROC_ASSETS to the app's assets directory.")
         }
         guard let path = resolved("\(directory)/\(name)"),
               path.utf8.starts(with: "\(directory == "/" ? "" : directory)/".utf8), status(path).map({ $0.st_mode & 0o170000 }) == 0o100000 else {
-            return .missing("asset \"\(name)\" is not in the app's assets (\(directory)). Put it in the app's assets/ directory, beside src/.")
+            return absent("asset \"\(name)\" is not in the app's assets (\(directory)). Put it in the app's assets/ directory, beside src/.")
         }
-        return .found(path)
+        // The folder of another version can have a file of this name.
+        return hasGone(folder) ? .gone("the app was replaced") : .found(path)
     }
 
     /// Open an asset for `Files.asset`. It blocks, so it runs off the main thread. A name
-    /// that leads to no asset is a mistake in the app and stops it, as for a view. When
-    /// the whole folder has gone it is not, and the app goes on, because stopping could
-    /// lose a person's work. Nil when the app stops.
+    /// that leads to no asset stops the app, as for a view. Nil when it does.
     package static func open(_ name: String, in folder: Folder? = Assets.folder, for job: FileJob) -> StoredFiles.Answer? {
-        switch lookup(name, in: folder?.path) {
+        switch lookup(name, in: folder) {
+        case .gone: return .failed(.unavailable)
         case .missing(let why):
-            if let folder, !folder.isThere { return .failed(.unavailable) }
             // Only the main thread can tell the person.
             MainActorHop.post { fatal(why) }
             return nil
@@ -103,6 +125,7 @@ package enum Assets {
             let last = name.utf8.split(separator: 0x2f).last.map { String(decoding: $0, as: UTF8.self) } ?? name
             switch FileEntry.open(stored: path, name: last, isAppsOwn: true) {
             case .opened(let entry):
+                if hasGone(folder) { return .failed(.unavailable) }
                 job.work?.count(.fileOpen)
                 return .file(entry)
             case .noDescriptor: return .failed(.tooManyHandles)
@@ -175,6 +198,8 @@ enum PackagedFonts {
 
     private static var files: [String: [FileFace]] = [:]
     private static var selected: [FaceKey: CTFontDescriptor] = [:]
+    /// By the attribute. A font that was once found needs its file's place no more.
+    private static var found: [String: CTFontDescriptor] = [:]
 
     static func font(_ attribute: String, size: CGFloat) -> NSFont {
         let fields = attribute.components(separatedBy: "\n")
@@ -185,26 +210,28 @@ enum PackagedFonts {
         }
         let asset = fields[1]
         do {
-            let path = try assetPath(asset)
-            let chosen = try descriptor(path: path, family: fields[2], face: face)
+            let chosen: CTFontDescriptor
+            if let known = found[attribute] { chosen = known } else { chosen = try descriptor(path: assetPath(asset), family: fields[2], face: face) }
+            found[attribute] = chosen
             guard let font = NSFont(descriptor: chosen as NSFontDescriptor, size: size) else {
                 fatal("cannot create the \(face.rawValue) face of \"\(fields[2])\" from font asset \"\(asset)\" at \(size) points")
             }
             return font
         } catch {
-            fatal(error.message)
+            guard Assets.hasGone() else { fatal(error.message) }
+            return .systemFont(ofSize: size, weight: face == .bold || face == .boldItalic ? .bold : .regular)
         }
     }
 
-    static func assetPath(_ asset: String, in directory: String? = Assets.directory) throws(Failure) -> String {
-        switch Assets.lookup(asset, in: directory) {
+    static func assetPath(_ asset: String, in folder: Assets.Folder? = Assets.folder) throws(Failure) -> String {
+        switch Assets.lookup(asset, in: folder) {
         case .found(let path):
             let ext = URL(fileURLWithPath: asset).pathExtension.lowercased()
             guard ext == "ttf" || ext == "otf" else {
                 throw Failure(message: "font asset \"\(asset)\" must have a .ttf or .otf extension")
             }
             return path
-        case .missing(let why):
+        case .missing(let why), .gone(let why):
             throw Failure(message: why)
         }
     }
@@ -305,6 +332,9 @@ final class Picture: NSView, LayoutMeasuring, PictureWaiting {
     override func draw(_ dirtyRect: NSRect) {
         guard let source else { return }
         switch source {
+        case .gone:
+            want(nil)
+            (shown, shownKey) = (nil, nil)
         case .vector(let image):
             want(nil)
             (shown, shownKey) = (nil, nil)
@@ -380,7 +410,7 @@ final class Picture: NSView, LayoutMeasuring, PictureWaiting {
         switch source {
         case .pixels(let file): (file.wide, file.high)
         case .vector(let image): (Int(image.size.width), Int(image.size.height))
-        case nil: (0, 0)
+        case .gone, nil: (0, 0)
         }
     }
 }

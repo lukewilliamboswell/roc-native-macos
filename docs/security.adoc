@@ -42,6 +42,10 @@ https://support.apple.com/guide/terminal/change-profiles-shell-settings-trmlshll
 other apps can start something too. So an app that writes files and opens them may start any program, and `Grants.open_files` allows more
 than its name suggests.
 
+`Workspace` and `Clipboard` refuse a file of `Files.asset` or `Files.stored`. A program that
+`Cmd` starts can have one as an argument, and gets its real path, in the bundle or in the app's folder.
+The program runs as the person, so it could reach that file anyway.
+
 macOS asks the person first only when the file is marked as a download. A browser marks what it
 saves, and a file that the app saves from a marked one keeps the mark. What the app itself writes has no mark. So for a
 file from the network, use `Workspace.show_in_finder` and leave the opening to the person.

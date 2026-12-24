@@ -13,7 +13,7 @@ enum PackagedFontTests {
         directory.appendingPathComponent(name).path
     }
 
-    private static func inAssets(_ body: (String) throws -> Void) throws {
+    private static func inAssets(_ body: (String, Assets.Folder?) throws -> Void) throws {
         let files = FileManager.default
         let root = files.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         let assets = root.appendingPathComponent("assets")
@@ -21,12 +21,13 @@ enum PackagedFontTests {
         defer { try? files.removeItem(at: root) }
         let physical = try require(realpath(assets.path, nil), "Resolve the temporary asset directory.")
         defer { free(physical) }
-        try body(String(cString: physical))
+        let path = String(cString: physical)
+        try body(path, Assets.Folder(path))
     }
 
-    private static func refuseAsset(_ name: String, in assets: String, because reason: String) throws {
+    private static func refuseAsset(_ name: String, in folder: Assets.Folder?, because reason: String) throws {
         do {
-            _ = try PackagedFonts.assetPath(name, in: assets)
+            _ = try PackagedFonts.assetPath(name, in: folder)
             try check(false, "Accepted font asset \(String(reflecting: name)).")
         } catch let failure as PackagedFonts.Failure {
             try check(failure.message.contains(reason), "Unexpected font asset failure: \(failure.message)")
@@ -35,22 +36,22 @@ enum PackagedFontTests {
 
     static let cases: [Case] = [
         Case("packaged-font validates path components as POSIX bytes") {
-            try inAssets { assets in
+            try inAssets { assets, folder in
                 let files = FileManager.default
                 try files.createDirectory(atPath: "\(assets)/fonts", withIntermediateDirectories: false)
                 let filename = "\u{0301}face.ttf"
                 for name in [filename, "fonts/\(filename)"] {
                     let path = "\(assets)/\(name)"
                     try check(files.createFile(atPath: path, contents: Data()), "Create the valid font filename.")
-                    try check(try PackagedFonts.assetPath(name, in: assets) == path, "Resolve a valid Unicode filename.")
+                    try check(try PackagedFonts.assetPath(name, in: folder) == path, "Resolve a valid Unicode filename.")
                 }
                 for name in ["", "fonts/./\(filename)", "fonts//\(filename)", "fonts/../\(filename)", "/fonts/\(filename)", "\(filename)\0extra"] {
-                    try refuseAsset(name, in: assets, because: "is not a name inside the app's assets/")
+                    try refuseAsset(name, in: folder, because: "is not a name inside the app's assets/")
                 }
             }
         },
         Case("packaged-font contains symlinks and checks the extension") {
-            try inAssets { assets in
+            try inAssets { assets, folder in
                 let files = FileManager.default
                 let file = "\(assets)/my.face.OTF"
                 let outside = assets + "-outside"
@@ -60,11 +61,11 @@ enum PackagedFontTests {
                 try files.createSymbolicLink(atPath: "\(assets)/inside.ttf", withDestinationPath: file)
                 try files.createSymbolicLink(atPath: "\(assets)/outside.ttf", withDestinationPath: "\(outside)/face.ttf")
                 try files.createSymbolicLink(atPath: "\(assets)/inside.txt", withDestinationPath: file)
-                try check(try PackagedFonts.assetPath("my.face.OTF", in: assets) == file, "Accept an uppercase font extension.")
-                try check(try PackagedFonts.assetPath("inside.ttf", in: assets) == file, "Resolve a contained link.")
-                try check(try PackagedFonts.assetPath(String(file.dropFirst()), in: "/") == file, "Allow a filesystem-root asset base.")
-                try refuseAsset("outside.ttf", in: assets, because: "is not in the app's assets")
-                try refuseAsset("inside.txt", in: assets, because: "must have a .ttf or .otf extension")
+                try check(try PackagedFonts.assetPath("my.face.OTF", in: folder) == file, "Accept an uppercase font extension.")
+                try check(try PackagedFonts.assetPath("inside.ttf", in: folder) == file, "Resolve a contained link.")
+                try check(try PackagedFonts.assetPath(String(file.dropFirst()), in: Assets.Folder("/")) == file, "Allow a filesystem-root asset base.")
+                try refuseAsset("outside.ttf", in: folder, because: "is not in the app's assets")
+                try refuseAsset("inside.txt", in: folder, because: "must have a .ttf or .otf extension")
             }
         },
         Case("packaged-font matches each face and caches the descriptor") {

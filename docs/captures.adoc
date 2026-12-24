@@ -1058,6 +1058,7 @@ up to 16 KiB, including any truncation marker. A zero byte appears as `\0`.
 The host writes a `notice` for each of these:
 
 * a reload, and input that it ignored or stopped waiting for
+* the first use of an asset after the app was moved, replaced or deleted while it runs
 * the end of a drag of a window's edge, with the size that AppKit asked for last, the size
   that the page allowed and the size that the window has. AppKit asks for no less than the
   constraints of the views need, so a window that stops early shows whether AppKit or the

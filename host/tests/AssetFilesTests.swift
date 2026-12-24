@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 @testable import HostCore
 @testable import HostTestSupport
 @testable import HostWorkers
@@ -59,8 +59,45 @@ enum AssetFilesTests {
                 let assets = app.appendingPathComponent("assets"), moved = app.appendingPathComponent("moved")
                 try FileManager.default.moveItem(at: assets, to: moved)
                 try check(try open("data/note.txt", in: folder).status == StoredFiles.Failure.unavailable.status, "A folder that has gone has another answer.")
-                try FileManager.default.createDirectory(at: assets, withIntermediateDirectories: false)
-                try check(try open("data/note.txt", in: folder).status == StoredFiles.Failure.unavailable.status, "Another version's folder has another answer.")
+                try FileManager.default.createDirectory(at: assets.appendingPathComponent("data"), withIntermediateDirectories: true)
+                try Data("another version".utf8).write(to: assets.appendingPathComponent("data/note.txt"))
+                try check(try open("data/note.txt", in: folder).status == StoredFiles.Failure.unavailable.status, "The app got another version's file.")
+            }
+        },
+        Case("AssetFilesTests.viewsGoOnWhenTheFolderHasGone") {
+            try inApp { app, folder in
+                try FileManager.default.moveItem(at: app.appendingPathComponent("assets"), to: app.appendingPathComponent("moved"))
+                for name in ["data/note.txt", "out.txt", "../outside.txt"] {
+                    guard case .gone = Assets.lookup(name, in: folder) else { throw CheckFailure(message: "\(name) stops the app.", file: #filePath, line: #line) }
+                }
+                let view = Picture(from: AssetPictures(locate: { _ in nil }))
+                view.frame = NSRect(x: 0, y: 0, width: 20, height: 20)
+                view.show("logo.png")
+                view.label("The logo")
+                let bitmap = try require(view.bitmapImageRepForCachingDisplay(in: view.bounds), "No bitmap.")
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+                try check((0..<bitmap.pixelsWide).allSatisfy { bitmap.colorAt(x: $0, y: bitmap.pixelsHigh / 2)?.alphaComponent == 0 }, "The view draws something.")
+                try check(view.accessibilityLabel() == "The logo" && view.isAccessibilityElement(), "VoiceOver no longer reads the image.")
+            }
+        },
+        // The app's own folder, as it is found when the app starts.
+        Case("AssetFilesTests.aFontFallsBackOnceTheFolderHasGone", process: OwnProcess(directory: "ROC_ASSETS", judge: { child in
+            try child.checkPassed()
+            let said = child.errorText.components(separatedBy: "it no longer has its assets").count - 1
+            try check(said == 1, "The app said \(said) times that its assets have gone.")
+        })) {
+            let files = FileManager.default
+            let assets = try require(Settings.current.assetsDir, "The app has no assets."), moved = assets + "-moved"
+            for face in ["Regular", "Bold"] {
+                try files.copyItem(atPath: "tests/apps/windows/assets/fonts/IBMPlexMono-\(face).otf", toPath: "\(assets)/\(face).otf")
+            }
+            let regular = "regular\nRegular.otf\nIBM Plex Mono", bold = "bold\nBold.otf\nIBM Plex Mono"
+            try check(PackagedFonts.font(regular, size: 13).familyName == "IBM Plex Mono", "The font was not found.")
+            try files.moveItem(atPath: assets, toPath: moved)
+            defer { try? files.moveItem(atPath: moved, toPath: assets) }
+            try check(PackagedFonts.font(regular, size: 20).familyName == "IBM Plex Mono", "A font that was found is lost.")
+            for _ in 0..<2 {
+                try check(PackagedFonts.font(bold, size: 13) == .systemFont(ofSize: 13, weight: .bold), "Another font stands in.")
             }
         },
         Case("AssetFilesTests.aJobWaitsForItsAnswer") {

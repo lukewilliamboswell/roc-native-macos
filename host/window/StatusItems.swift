@@ -58,6 +58,9 @@ private final class StatusIcon: PictureWaiting {
             case .pixels(let file):
                 asset = (name, file)
                 pictureChanged()
+            case .gone:
+                // The person still needs something to click.
+                if button?.image == nil { button?.image = symbolImage("app.dashed") }
             }
         } else {
             fatal("ui-status-item: invalid icon \(Host.quote(word))")

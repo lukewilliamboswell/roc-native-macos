@@ -157,7 +157,7 @@ final class AudioService: ServiceHandler, TimingAudio {
             let t = r.u64()
             switch Assets.lookup(r.str()) {
             case .found(let path): load(track: t, entry: nil) { path }
-            case .missing(let why): refuse(track: t, why)
+            case .missing(let why), .gone(let why): refuse(track: t, why)
             }
         case 2: transport(.play)
         case 3: transport(.resume)

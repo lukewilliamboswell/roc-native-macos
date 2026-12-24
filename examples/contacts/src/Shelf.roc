@@ -231,7 +231,10 @@ prepare_book! = |db, { with_samples }| {
 					_ = open.execute!({ sql: sql }) ? failure
 				}
 				for file in samples {
-					_ = read_cards!(open, file, 1) ? |_| no_samples
+					_ = read_cards!(open, file, 1) ? |problem| match problem {
+						NotKept(why) => NotOpened(why)
+						_ => no_samples
+					}
 				}
 				Ok({})
 			},

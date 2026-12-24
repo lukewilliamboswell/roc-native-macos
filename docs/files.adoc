@@ -275,6 +275,12 @@ it is first shown and kept for the rest of the run. A name that is not in
 `assets/`, or a file that is not an image, stops the app with an alert (and a
 line on standard error) naming the asset and the directory it looked in,
 never a blank view.
++
+The user can also move, replace or delete the app while it runs, and then its assets
+have gone. The app goes on, so nobody loses open work. What was loaded stays. An image
+that was not is drawn empty and keeps its description, text in a font that was not has the
+system's, and `LoadAsset` fails as for any song that can't be played. A line on standard error
+says so once, and a notice in the xref:captures.adoc#capture-logs[capture].
 
 The icon:: `assets/icon.png` becomes the app's icon: a square PNG, best 1024 by
 1024 pixels with the transparent margin macOS icons have (16, 32, 64, 128,
