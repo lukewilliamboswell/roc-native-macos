@@ -36,7 +36,10 @@ enum QuitSavesModelTests {
         },
         Case("QuitSavesModelTests.aSaveHoldsAQuitWhileItWaitsForAPlace") {
             try drive(limit: 1) { run in
-                try run.quit(after: [false, true])
+                // It has the only place of their task before the quit lets the save go first.
+                run.host.apply([0] + run.start(saves: false), layout: false)
+                try MainLoop.wait { run.service.work.schedule.isRunning(1) }
+                try run.quit(after: [true])
                 try check(run.waits, "The quit did not wait for a queued save.")
                 try run.end(1)
                 try check(!run.ended && run.waits, "The end of another job let the quit go.")

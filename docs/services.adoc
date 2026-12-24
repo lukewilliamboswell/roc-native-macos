@@ -577,12 +577,18 @@ timed! = |work!| {
 ----
 
 The pool:: The size of the pool is the number of cores but one, from one to
-eight. Jobs start in the order in which the page asked for them. A job in `System.sleep!`
+eight. The jobs of one task start in the order in which the page asked for them. A job of another
+task passes those that wait because their own task has as many as the size of the pool. A job in `System.sleep!`
 does not count, so another starts meanwhile. A job that reads a file counts,
 until the read stalls. When the wait ends, its job goes behind those that are
 ready already. `System.sleep!(0)` lets these go first too, but the job still counts.
-Long jobs:: A long job does not hold up a short one, so there is no need to cut long work into
-pieces. Each job gets 10 ms of computing soon after it starts or wakes. One that needs more
+Long jobs:: A long job does not hold up a short one of another task, so there is no need to cut
+long work into pieces. Of one task, no more jobs than the size of the pool begin, not counting
+those that sleep or wait for a server or a program. The others wait until one of these ends or waits, so what the
+jobs hold in memory does not grow with their number. Give a short job that must not wait for long
+ones a task of its own.
++
+Each job gets 10 ms of computing soon after it starts or wakes. One that needs more
 goes on at once while it is among the oldest such jobs, as many as the size of the
 pool, and otherwise lets others go first. It keeps its state and its files meanwhile, and
 that time counts towards its timeout. So answers can come in another order than
@@ -591,6 +597,10 @@ those in a long call of the host, such as a slow SQL statement, which can't be
 interrupted. On an Intel Mac, and with `--opt=interpreter`, a job keeps its thread until it
 waits or ends. If jobs that slept then wake together and compute, up to twice the size
 of the pool plus one run at once. See xref:architecture-services.adoc#slices[Slices].
+Jobs that wait first:: Any number of jobs can wait at once. If they then all go on with much
+data, such as the answers of many servers, all of it is in memory at once. The program's
+`max_inflight`, 32 by default, is the most that can be. Lower it, or have one job do the
+work of many in turn.
 Stopping:: A stopped job ends at its next allocation or call to the host, or at
 once if it waits, also for a file that never comes. One
 that only computes usually ends within about 20 ms. It takes longer in a loop

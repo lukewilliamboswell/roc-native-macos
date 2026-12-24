@@ -65,9 +65,9 @@ enum WorkerWaitTests {
     }
 
     /// A job that waits until `roc_test_wake(index)`. Its request is `index + 1`.
-    static func start(_ index: Int, id: UInt64? = nil, timeout: UInt32 = 0, preparing: Bool = false, saves: Bool = false, file: UInt64? = nil) -> [UInt8] {
+    static func start(_ index: Int, id: UInt64? = nil, task: String = "wait", timeout: UInt32 = 0, preparing: Bool = false, saves: Bool = false, file: UInt64? = nil) -> [UInt8] {
         var body: [UInt8] = []
-        Wire.putStr(&body, "wait")
+        Wire.putStr(&body, task)
         Wire.putU32(&body, 4)  // input byte count
         Wire.putU32(&body, UInt32(index))
         Wire.putU32(&body, file == nil ? 0 : 1)  // file count

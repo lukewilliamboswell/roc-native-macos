@@ -56,7 +56,7 @@ roc ../../cli/main.roc observe .macos/specs/list@1000/observatory.db \
 | `surface` | marks in one drawing
 | `churn` | rows mounted and unmounted again and again
 | `jobs` | worker jobs waiting and answered
-| `behind` | short jobs behind six without an end, in a pool for two. All answer after four of these had a slice, whatever their number
+| `behind` | short jobs behind six of another task without an end, in a pool for two. All answer after the two that began had a slice, whatever their number
 | `answers` | answers that one watch gets, together, each in a turn of its own, or one out of its order
 | `payloads` | records in one job's input, and in one job's answer
 | `posts` | posts that wait for a free slot, and are sent one after another

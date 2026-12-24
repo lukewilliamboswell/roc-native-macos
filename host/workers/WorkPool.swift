@@ -150,7 +150,7 @@ extension WorkService {
         work.requested[job.id] = job
         work.jobs[id] = job
         job.deadline = timeoutMs > 0 ? job.end(after: timeoutMs) : nil
-        work.schedule.submit(id, key: job.prepared?.key, finish: finish,
+        work.schedule.submit(id, task: job.task, key: job.prepared?.key, finish: finish,
                              deadline: job.deadline,
                              lastEnd: job.end(after: WorkPool.maxTimeoutMs))
         if job.goesFirst { perform(work.schedule.goFirst(id)) }

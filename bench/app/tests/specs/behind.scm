@@ -1,6 +1,6 @@
-; Six jobs without an end are asked for before the short ones, in a pool for two.
-; The first two keep their threads. Each of the others has one slice and then gives
-; way, so every short job answers once five slices are over, whatever their number.
+; Six jobs of one task without an end are asked for before the short ones, in a pool for
+; two. Two of them begin and keep their threads. The other four wait for those, and every
+; short job passes them once a slice is over, whatever their number.
 (test "behind"
   (setup
     (local-storage "bench-scenario" "behind")
@@ -13,27 +13,17 @@
     (expect-growth linear)
     (await-work :computing 2)
     (expect-workers :running 2 :started 2 :answered 0)
-    (advance-time 10 :computing 2)
-    (await-work :computing 3)
-    (advance-time 10 :computing 3)
-    (await-work :computing 4)
-    (advance-time 10 :computing 4)
-    (await-work :computing 5)
-    (advance-time 10 :computing 5)
-    (await-work :computing 6)
-    (expect-workers :running 6 :started 6 :answered 0 :preempted 3)
     ; The page takes input while the pool is full.
     (click (button "Switch appearance"))
     (expect-growth constant)
-    (advance-time 10 :computing 6)
-    (await-work :computing 6)
+    (advance-time 10 :computing 2)
+    (await-work :computing 2)
     (expect-growth linear)
     (expect-visible (text "All answered"))
-    (expect-workers :running 6 :queued 0 :started 7 :preempted 4)
-    ; The two oldest never end, so the other long ones get no second slice.
-    (advance-time 1000 :computing 6)
-    (await-work :computing 6)
-    (expect-workers :running 6 :preempted 4)
+    (expect-workers :running 2 :queued 4 :started 3 :preempted 0)
+    (advance-time 1000 :computing 2)
+    (await-work :computing 2)
+    (expect-workers :running 2 :queued 4 :preempted 0)
     (click (button "Open"))
     (await-work)
-    (expect-workers :running 0 :stopped 6 :lost 0)))
+    (expect-workers :running 0 :queued 0 :stopped 2 :lost 0)))

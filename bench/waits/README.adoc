@@ -13,8 +13,10 @@ The pool has a place for each job that computes and one more.
 
 `reads-16, reads-64, reads-256`:: That many jobs ask for a whole file of 4 MiB at
 once.
+`keeps-16, keeps-64, keeps-256`:: That many jobs of one task make a list of 4 MiB and
+compute without end.
 
-In all but the last, as many jobs then wait four times each and answer, which needs the
+In all but the last two, as many jobs then wait four times each and answer, which needs the
 threads back.
 
 [source,shell]
@@ -36,9 +38,10 @@ The `bench` stage records each spec and compares the recordings:
   jobs wait (`alloc_bytes` in `turns`). An answer copies only the path to its own
   request in the site's index, and that path gets two steps of 72 bytes longer.
 
-* The most memory that all jobs and the page hold at once (`roc_peak_bytes` in
-  `metadata`) stays below 1.5 times that of 16 jobs when 256 read. A job that
-  reads keeps its place in the pool, so only four files are in memory.
+* The most memory that jobs hold at the same time (`peak_bytes` in `worker_jobs`, of
+  those between their start and their end) stays below 1.5 times that of 16 jobs when 256
+  read, and when 256 compute. No job begins while as many of its task as the pool's size
+  have begun and are not waiting, so only four files or lists are in memory.
 
 Only counts are compared. The check prints the threads that jobs ran on but does
 not judge them, because the runtime starts `2 * limit + 2` whatever the jobs do.

@@ -402,7 +402,7 @@ when you expose a module or rename an entry.
 | Requests and denials validated from captures. Model actions replayed
 
 | `worker_pool` for `WorkerSchedule` in `host/core/WorkerSchedule.swift`
-| A job gets at most one answer, and none after a cancel. Each job and each worker is in one place, and jobs start in the order in which they were asked for. At the limit one more starts only when no job is in its first slice since its start. A job that waits counts for nothing. A stopped worker leaves the pool at once. No job is queued while a worker could take it. Nothing is left after teardown.
+| A job gets at most one answer, and none after a cancel. Each job and each worker is in one place, and the jobs of a task start in the order in which they were asked for. At the limit one more starts only when no job is in its first slice since its start. No start takes the jobs of one task that have begun and are not waiting above the limit, and a full task holds up no other. A job that waits counts for nothing. A stopped worker leaves the pool at once. No job is queued while a worker could take it. Nothing is left after teardown.
 | Validated from captures. Generated traces replayed
 
 | `worker_turns` for `Turns` in `host/zig/src/turns.zig`

@@ -20,6 +20,7 @@ main =
 			long_nap.registration(),
 			count.registration(),
 			endless.registration(),
+			endless_beside.registration(),
 			endless_timed.registration(),
 			rested.registration([wake.registration()]),
 			write_large.registration(),
@@ -59,6 +60,10 @@ count = Worker.task({ name: "roc-native-macos.fixture/worker-waits/count", run!:
 ## Jobs that neither allocate nor call the host, so only a stop ends them.
 endless : Worker.Task(U64, U64, Problem)
 endless = Worker.task({ name: "roc-native-macos.fixture/worker-waits/endless", run!: |n| Ok(turn(n)) })
+
+## Another task, because the jobs of one task never start above the pool's limit.
+endless_beside : Worker.Task(U64, U64, Problem)
+endless_beside = Worker.task({ name: "roc-native-macos.fixture/worker-waits/endless-beside", run!: |n| Ok(turn(n)) })
 
 endless_timed : Worker.Task(U64, U64, Problem)
 endless_timed = Worker.task({ name: "roc-native-macos.fixture/worker-waits/endless-timed", run!: |n| Ok(turn(n)), timeout: Ms(100) })
@@ -211,7 +216,7 @@ read_filled = filled.task({ name: "roc-native-macos.fixture/worker-waits/filled/
 size_filled = filled.task({ name: "roc-native-macos.fixture/worker-waits/filled/size", run!: |held, _| Ok(held.bytes.len()), memory_limit: Mib(4) })
 
 ## What the page asks for.
-Scene : [Nothing, Naps, CountBesideNaps, OneNap, Timed, Later, Overdue, Preparing, Endless, Behind, EveryCore, EndlessTimed, TimedBehind, Writing, Reading(Engine.File), Holding, Keeping, LettingGo, Filling, FillingAlone, FillingWithin, PreparingBytes({ init : U64, input : U64 }), SizingBytes, Ending([Crashes, NeverEnds, Prepares]), EndingSoon]
+Scene : [Nothing, Naps, CountBesideNaps, OneNap, Timed, Later, Overdue, Preparing, Endless, Behind, BehindOneTask, EveryCore, EndlessTimed, TimedBehind, Writing, Reading(Engine.File), Holding, Keeping, LettingGo, Filling, FillingAlone, FillingWithin, PreparingBytes({ init : U64, input : U64 }), SizingBytes, Ending([Crashes, NeverEnds, Prepares]), EndingSoon]
 
 Answer : [Napped, Counted, Woken, Written(Engine.File)]
 
@@ -247,6 +252,7 @@ view = ||
 			Ui.button("Nap in a preparation", { on_press: ask_for(Preparing) }),
 			Ui.button("Endless job", { on_press: ask_for(Endless) }),
 			Ui.button("Count behind two endless jobs", { on_press: ask_for(Behind) }),
+			Ui.button("Count behind two endless jobs of one task", { on_press: ask_for(BehindOneTask) }),
 			Ui.button("Count on every core", { on_press: ask_for(EveryCore) }),
 			Ui.button("Press", { on_press: Engine.handle(|_| [cells.presses.update(|n| n + 1)]) }),
 			Ui.text(cells.presses.signal().map(|n| "Presses: ${n.to_str()}"), {}),
@@ -336,7 +342,8 @@ plan = |scene| match scene {
 	EveryCore => List.repeat(count.ask(20_000).map_ok(|_| Napped), 31)
 	EndlessTimed => [endless_timed.ask(2).map_ok(|_| Counted)]
 	# Both give way after a slice, so that what comes after them answers.
-	Behind => [endless.ask(2).map_ok(|_| Counted), endless.ask(2).map_ok(|_| Counted), count.ask(1_000).map_ok(|_| Napped)]
+	Behind => [endless.ask(2).map_ok(|_| Counted), endless_beside.ask(2).map_ok(|_| Counted), count.ask(1_000).map_ok(|_| Napped)]
+	BehindOneTask => List.repeat(endless.ask(2).map_ok(|_| Counted), 2).append(count.ask(1_000).map_ok(|_| Napped))
 	TimedBehind => [endless.ask(2).map_ok(|_| Counted), endless_timed.ask(2).map_ok(|_| Counted)]
 	Writing => [write_large.ask(64).map_ok(|file| Written(file))]
 	# The nap ends while the other job reads, and its answer is what stops it.

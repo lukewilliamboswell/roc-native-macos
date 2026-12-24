@@ -961,7 +961,7 @@ check_workloads! = |runs| {
 		work_queries!(run.capture_path)?
 	}
 	if runs.any(|run| run.example == "bench/waits") {
-		$problems = $problems.concat(capture_waits_work!(cwd)?).concat(capture_reads_memory!(cwd)?)
+		$problems = $problems.concat(capture_waits_work!(cwd)?).concat(capture_held_memory!(cwd)?)
 	}
 	Ok($problems)
 }
@@ -1452,26 +1452,36 @@ capture_waits_work! = |root| {
 	Ok($problems)
 }
 
-## A job that reads keeps its place in the pool, so the jobs of bench/waits that
-## read at once hold a file for each place, however many there are. The page's own
-## part grows with the jobs, and is small beside that.
-capture_reads_memory! : Str => Try(List(Str), _)
-capture_reads_memory! = |root| {
-	var $peaks = []
-	for jobs in ["16", "64", "256"] {
-		path = SpecCase.metadata(root, "bench/waits", "tests/specs/reads-${jobs}.scm").capture_path
-		held = allocation_query!(path, "SELECT value FROM metadata WHERE key='roc_peak_bytes';")?
-		match U64.from_str(held.trim()) {
-			Ok(bytes) if bytes > 0 => {
-				$peaks = $peaks.append(bytes)
+## No start takes a task above the pool's limit, so the jobs of bench/waits that read at
+## once, or that compute with a list, hold one for each place, however many there are. A
+## job that computes tells the recorder of its memory only as it ends, so this adds the
+## peaks of the jobs that were there at the same time.
+capture_held_memory! : Str => Try(List(Str), _)
+capture_held_memory! = |root| {
+	var $problems = []
+	for { name, task, what } in [{ name: "reads", task: "read", what: "read" }, { name: "keeps", task: "keep", what: "keep a list" }] {
+		var $peaks = []
+		for jobs in ["16", "64", "256"] {
+			path = SpecCase.metadata(root, "bench/waits", "tests/specs/${name}-${jobs}.scm").capture_path
+			held = allocation_query!(
+				path,
+				"SELECT COALESCE(MAX(held), 0) FROM (SELECT (SELECT SUM(b.peak_bytes) FROM worker_jobs AS b WHERE b.task=a.task AND b.started_ns<=a.started_ns AND b.ended_ns>a.started_ns) AS held FROM worker_jobs AS a WHERE a.task='bench/waits/${task}' AND a.started_ns IS NOT NULL);",
+			)?
+			match U64.from_str(held.trim()) {
+				Ok(bytes) if bytes > 0 => {
+					$peaks = $peaks.append(bytes)
+				}
+				_ => return Ok(["bench/waits ${name}-${jobs} did not record the memory of its jobs in ${path}: ${Str.inspect(held)}"])
 			}
-			_ => return Ok(["bench/waits reads-${jobs} did not record its peak of memory in ${path}: ${Str.inspect(held)}"])
+		}
+		shown = Str.join_with($peaks.map(U64.to_str), ", ")
+		note!("bench/waits ${name}: at most ${shown} bytes held at once by 16, 64 and 256 jobs")
+		least = $peaks.first() ?? 0
+		if $peaks.any(|peak| 2 * peak > 3 * least) {
+			$problems = $problems.append("bench/waits ${name}: the memory held at once grows with the jobs that ${what}: ${shown} bytes")
 		}
 	}
-	shown = Str.join_with($peaks.map(U64.to_str), ", ")
-	note!("bench/waits reads: at most ${shown} bytes held at once by 16, 64 and 256 jobs")
-	least = $peaks.first() ?? 0
-	Ok(if ($peaks.any(|peak| 2 * peak > 3 * least)) ["bench/waits reads: the memory held at once grows with the jobs that read: ${shown} bytes"] else [])
+	Ok($problems)
 }
 
 ## A stop takes `__TEXT,__text` of an optimized app for Roc's code

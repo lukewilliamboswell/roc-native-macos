@@ -38,8 +38,9 @@ enum WorkerPoolModelTests {
         mutating func resume(_ worker: Int) { hear(.resumed, turn: turn(of: worker) + 1, from: worker) }
         /// Its slice is over.
         mutating func pass(_ worker: Int) { hear(.past, turn: turn(of: worker), from: worker) }
-        mutating func submit(_ id: UInt64, _ key: Int = 0, finish: Bool = false) {
-            schedule.submit(id, key: WorkerPoolModelTests.key(key), finish: finish)
+        /// A job of a task that has no other, unless `task` is one.
+        mutating func submit(_ id: UInt64, _ key: Int = 0, task: Int? = nil, finish: Bool = false) {
+            schedule.submit(id, task: "\(task ?? Int(id))", key: WorkerPoolModelTests.key(key), finish: finish)
             out = []
         }
         mutating func pump() { out = schedule.pump() }
@@ -65,7 +66,7 @@ enum WorkerPoolModelTests {
                       case .record(let values) = step.values, case .map(let answers)? = values["answers"] else {
                     throw ItfProblem("Invalid submission")
                 }
-                submit(UInt64(answers.count), try number("key"), finish: finish)
+                submit(UInt64(answers.count), try number("key"), task: try number("task"), finish: finish)
             case "pump": pump()
             case "cancel": let id = try job(); _ = try end { $0.cancel(id) }
             case "timedOut": let id = try job(); _ = try end { $0.timedOut(id) }
@@ -112,6 +113,17 @@ enum WorkerPoolModelTests {
             }
         }
 
+        /// Whether each job that has begun and is not parked counts once for its task.
+        var countsAgree: Bool {
+            var found: [String: [Int]] = [:]
+            for worker in schedule.view.workers where worker.wait != .parked {
+                guard let job = schedule.view.jobs.first(where: { $0.id == worker.job }) else { continue }
+                let was = found[schedule.name(of: job.task)] ?? [0, 0]
+                found[schedule.name(of: job.task)] = [was[0] + 1, was[1] + (job.isFirst ? 1 : 0)]
+            }
+            return schedule.begun == found
+        }
+
         var state: ItfValue {
             let view = schedule.view, counts = schedule.counts
             func key(_ group: WorkerSchedule.GroupID) -> ItfValue { .int(WorkerPoolModelTests.number(of: group, in: schedule)) }
@@ -122,7 +134,7 @@ enum WorkerPoolModelTests {
                 "limit": .int(schedule.limit), "cap": .int(schedule.waitingCap),
                 "slices": .bool(schedule.slices), "leaving": .int(schedule.leaving),
                 "jobs": .map(Dictionary(uniqueKeysWithValues: view.jobs.map { job in
-                    (.int(Int(job.id)), .record(["key": key(job.group), "first": .bool(job.isFirst), "finish": .bool(job.finish),
+                    (.int(Int(job.id)), .record(["task": .int(Int(schedule.name(of: job.task))!), "key": key(job.group), "first": .bool(job.isFirst), "finish": .bool(job.finish),
                                                  "finishing": .bool(job.finishing), "worker": .int(job.worker ?? 0)]))
                 })),
                 "queue": .list(view.jobs.filter { $0.worker == nil }.map { .int(Int($0.id)) }),
@@ -175,6 +187,7 @@ enum WorkerPoolModelTests {
                 threads = values["threads"]
                 // A worker's own step leaves the pool, and its last commands, alone.
                 guard run.state == pool else { throw ItfProblem("State differs after \(step.action)") }
+                guard run.countsAgree else { throw ItfProblem("The jobs of a task are counted wrong after \(step.action): \(run.schedule.begun)") }
             } catch {
                 throw ReplayFailure(model: model, trace: file.path, step: index,
                                     problem: String(describing: error), expected: expected, observed: run.state)
@@ -186,7 +199,7 @@ enum WorkerPoolModelTests {
     /// The same rules without an index: each step looks through every job and
     /// worker.
     private struct Scan {
-        struct Job { let id: UInt64; var key: Int; let finish: Bool; var isFirst = false, finishing = false, worker: Int? }
+        struct Job { let id: UInt64, task: Int; var key: Int; let finish: Bool; var isFirst = false, finishing = false, worker: Int? }
         struct Worker {
             let id: Int
             var job: UInt64?, key = 0, forgetting = false, idleSince = 0, wait = WorkerSchedule.Wait.never, turn: UInt64 = 0
@@ -210,6 +223,22 @@ enum WorkerPoolModelTests {
             return computing + leaving < 2 * limit + 1
                 && (runnable < limit || busy(.never) == 0 && (slices || runnable < limit + 1))
         }
+        /// The jobs of each task that have begun and are not parked, and those of them that go first.
+        struct Begun: Equatable {
+            var all = 0, first = 0
+            mutating func count(_ job: Job) {
+                all += 1
+                if job.isFirst { first += 1 }
+            }
+        }
+        var begun: [Int: Begun] {
+            let running = Set(workers.filter { $0.wait != .parked }.map(\.id))
+            var found: [Int: Begun] = [:]
+            for job in jobs {
+                if let worker = job.worker, running.contains(worker) { found[job.task, default: Begun()].count(job) }
+            }
+            return found
+        }
         func wanted(_ key: Int) -> Bool { jobs.contains { $0.worker == nil && $0.key == key } }
         /// The holder that rests longest with a state that no job waits for.
         var unwanted: Int? {
@@ -231,8 +260,21 @@ enum WorkerPoolModelTests {
         }
 
         mutating func pump() -> [Command] {
-            var out: [Command] = []
-            for job in jobs.indices where jobs[job].worker == nil && mayStart {
+            var out: [Command] = [], begun = begun
+            func isFull(_ job: Job) -> Bool {
+                let of = begun[job.task] ?? Begun()
+                return (job.isFirst ? of.first : of.all) >= limit
+            }
+            // Whether one may start changes only when one does.
+            var mayStart = mayStart
+            for job in jobs.indices where jobs[job].worker == nil && !isFull(jobs[job]) {
+                guard mayStart else { break }
+                defer {
+                    if jobs[job].worker != nil {
+                        begun[jobs[job].task, default: Begun()].count(jobs[job])
+                        mayStart = self.mayStart
+                    }
+                }
                 let mode: WorkerSchedule.Mode = jobs[job].key == 0 ? .work : .prepare
                 if let worker = holder(jobs[job].key) {
                     if workers[worker].job == nil { out.append(run(job, worker, .ask)) }
@@ -338,7 +380,13 @@ enum WorkerPoolModelTests {
 
         func matches(_ schedule: WorkerSchedule) -> Bool {
             let view = schedule.view
-            func key(_ group: WorkerSchedule.GroupID) -> Int { WorkerPoolModelTests.number(of: group, in: schedule) }
+            var numbers: [WorkerSchedule.GroupID: Int] = [:]
+            func key(_ group: WorkerSchedule.GroupID) -> Int {
+                if let number = numbers[group] { return number }
+                let number = WorkerPoolModelTests.number(of: group, in: schedule)
+                numbers[group] = number
+                return number
+            }
             func order(_ holds: Bool) -> [Int] {
                 workers.filter { $0.job == nil && !$0.forgetting && ($0.key != 0) == holds }
                     .sorted { $0.idleSince < $1.idleSince }.map(\.id)
@@ -354,13 +402,14 @@ enum WorkerPoolModelTests {
                 && Set(view.revoked.map(key)) == revoked && schedule.live == workers.count
                 && schedule.waiting == jobs.filter { $0.worker == nil }.count
                 && schedule.leaving == leaving && schedule.asleep == parked
+                && schedule.begun == Dictionary(uniqueKeysWithValues: begun.map { ("\($0.key)", [$0.value.all, $0.value.first]) })
         }
     }
 
     /// Whether the pool has nothing to do however its running jobs wait and wake.
-    private static func ignoresWaits(_ before: WorkerSchedule) -> Bool {
+    private static func ignoresWaits(_ before: WorkerSchedule, _ workers: [Scan.Worker]) -> Bool {
         var schedule = before, commands: [Command] = []
-        for worker in before.view.workers where worker.job != nil {
+        for worker in workers where worker.job != nil {
             func hear(_ at: WorkerSchedule.Note.Place, _ turn: UInt64) {
                 commands += schedule.heard(.init(at, turn: turn), from: worker.id) + schedule.pump()
             }
@@ -394,10 +443,10 @@ enum WorkerPoolModelTests {
             switch draw(22) {
             case 0...3 where scan.jobs.count < crowd:
                 action = "submit"
-                let key = draw(keys + 1), finish = draw(2) == 0
+                let key = draw(keys + 1), task = draw(3), finish = draw(2) == 0
                 let deadline = draw(3) == 0 ? now + UInt64(1 + draw(60)) : nil
-                schedule.submit(next, key: Self.key(key), finish: finish, deadline: deadline, lastEnd: now + 80)
-                scan.jobs.append(.init(id: next, key: key, finish: finish))
+                schedule.submit(next, task: "\(task)", key: Self.key(key), finish: finish, deadline: deadline, lastEnd: now + 80)
+                scan.jobs.append(.init(id: next, task: task, key: key, finish: finish))
                 ends[next] = deadline
                 next += 1
             case 4, 5:
@@ -470,7 +519,7 @@ enum WorkerPoolModelTests {
                 let heeded = schedule.heedsWaits
                 (got, want) = (schedule.pump(), scan.pump())
                 try check(heeded || !schedule.heedsWaits, "Seed \(seed), step \(step): a pump made waits matter that did not before.")
-                if !schedule.heedsWaits { try check(ignoresWaits(schedule), "Seed \(seed), step \(step): a wait mattered that the pool does not heed.") }
+                if !schedule.heedsWaits { try check(ignoresWaits(schedule, scan.workers), "Seed \(seed), step \(step): a wait mattered that the pool does not heed.") }
             }
             reached.reach(action)
             try check(Set(got) == Set(want) && got.count == want.count, "Seed \(seed), step \(step): \(action) gave \(got), not \(want).")
@@ -495,7 +544,7 @@ enum WorkerPoolModelTests {
         func pump() {
             for case .run(let job, let worker, let mode, _) in schedule.pump() { running.append((job, worker, mode != .work)) }
         }
-        for id in 1...n { schedule.submit(UInt64(id), key: key(id), finish: false, deadline: UInt64(4 * n - id)) }
+        for id in 1...n { schedule.submit(UInt64(id), task: "\(id % 4)", key: key(id), finish: false, deadline: UInt64(4 * n - id)) }
         record("submit", n)
         pump()
         before = schedule.reads
@@ -540,12 +589,35 @@ enum WorkerPoolModelTests {
             var said: [(action: String, args: [Int64])] = []
             var schedule = WorkerSchedule(limit: 2, slices: true, waitingCap: 1)
             schedule.record = { said.append(($0, $1)) }
-            schedule.submit(1, key: nil, finish: false)
+            schedule.submit(1, task: "1", key: nil, finish: false)
             for _ in 0..<62 { _ = schedule.pump() }
             _ = schedule.teardown()
             // The first is before the first step. No job and no worker is left.
             try check(said.count == 66 && said[64].action == "teardown" && said[65].action.isEmpty && said[65].args.suffix(5) == [0, 0, 0, 0, 0],
                       "The end of the pool and the snapshot after it are \(said.suffix(2)).")
+        },
+        // A state that comes free again and again is offered once to a task that is full.
+        Case("WorkerPoolModelTests.aFullTaskIsOfferedAStateOnce") {
+            let key = Self.key(1)
+            var schedule = WorkerSchedule(limit: 1, slices: true), offers: Set<Int> = []
+            func run() throws -> (job: UInt64, worker: Int, turn: UInt64) {
+                for case .run(let job, let worker, _, let turn) in schedule.pump() { return (job, worker, turn) }
+                throw ItfProblem("No job started.")
+            }
+            schedule.submit(1, task: "long", key: nil, finish: false)
+            let long = try run()
+            _ = schedule.heard(.init(.past, turn: long.turn), from: long.worker)
+            schedule.submit(2, task: "long", key: key, finish: false)
+            for id in UInt64(3)..<1_000 {
+                schedule.submit(id, task: "short", key: key, finish: false)
+                let short = try run()
+                try check(short.job == id, "Job \(short.job) started, and not \(id).")
+                try check(schedule.answered(id, by: short.worker, held: true, lost: false).0 == .deliver, "An answer was lost.")
+                offers.insert(schedule.offers)
+            }
+            try check(offers.max()! <= 2, "The tasks have \(offers.max()!) entries for one job that waits.")
+            _ = schedule.answered(1, by: long.worker, held: false, lost: false)
+            try check(try run().job == 2, "The job that was held back did not start.")
         },
         Case("WorkerPoolModelTests.replyRacesCancelTest") {
             var run = Run()
@@ -570,7 +642,7 @@ enum WorkerPoolModelTests {
         },
         Case("WorkerPoolModelTests.finishJobCancelledThenOverrunsTest") {
             var schedule = WorkerSchedule(limit: 2, slices: true)
-            schedule.submit(1, key: nil, finish: true, deadline: nil, lastEnd: 600)
+            schedule.submit(1, task: "1", key: nil, finish: true, deadline: nil, lastEnd: 600)
             _ = schedule.pump()
             try check(schedule.nextDeadline == nil, "A job without a timeout had a deadline.")
             _ = schedule.cancel(1)

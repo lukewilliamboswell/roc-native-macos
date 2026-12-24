@@ -16,19 +16,29 @@ size_key = "waits-jobs"
 main : Engine.Program(_)
 main =
 	Engine.program_store({ storage_keys: [size_key], max_inflight: 4096 }, |_boot| store, |boot| view(size_of(boot)))
-		.with_workers([wait.registration(), nap.registration(), last.registration(), endless.registration(), hold.registration(), make.registration(), read.registration()])
+		.with_workers([wait.registration(), nap.registration(), endless.registration(), hold.registration(), make.registration(), read.registration(), keep.registration()])
 
 size_of = |boot| U64.from_str(Engine.boot_storage(boot, size_key) ?? "") ?? 16
 
 Problem : [WrongContext, NotWritten, NotRead]
 
-## A minute is longer than any spec runs, so only a stop ends this wait.
+## A minute is longer than any spec runs, so only a stop ends a wait of one.
+minute : U64
+minute = 60_000
+
+## The jobs of a task start in the order in which they were asked for. So the last one has
+## started only once all before it have, and its answer says that they all run. Its own wait
+## gives those that compute the time to get going.
+all_run : U64
+all_run = 20
+
+## Wait this many milliseconds.
 wait : Worker.Task(U64, U64, Problem)
 wait = Worker.task({
 	name: "bench/waits/wait",
-	run!: |n| {
-		System.sleep!(60_000)?
-		Ok(n)
+	run!: |ms| {
+		System.sleep!(ms)?
+		Ok(ms)
 	},
 })
 
@@ -45,18 +55,6 @@ nap = Worker.task({
 	},
 })
 
-## It is asked for last and gets a place only once every job before it has
-## started, so its answer says that they all run. Its own wait gives those that
-## compute the time to get going.
-last : Worker.Task(U64, U64, Problem)
-last = Worker.task({
-	name: "bench/waits/last",
-	run!: |n| {
-		System.sleep!(20)?
-		Ok(n)
-	},
-})
-
 ## It neither allocates nor calls the host.
 endless : Worker.Task(U64, U64, Problem)
 endless = Worker.task({ name: "bench/waits/endless", run!: |n| Ok(turn(n)) })
@@ -65,11 +63,11 @@ endless = Worker.task({ name: "bench/waits/endless", run!: |n| Ok(turn(n)) })
 hold : Worker.Task(U64, U64, Problem)
 hold = Worker.task({
 	name: "bench/waits/hold",
-	run!: |n| {
+	run!: |ms| {
 		out = Files.build!({ name: "half.txt" })
 		out.append!("The first half".to_utf8()).map_err(|_| NotWritten)?
-		System.sleep!(60_000)?
-		Ok(n + out.finish!().size())
+		System.sleep!(ms)?
+		Ok(ms + out.finish!().size())
 	},
 })
 
@@ -92,6 +90,21 @@ read = Worker.task({
 	run!: |file| Ok(file.contents!({ max_bytes: file_bytes }).map_err(|_| NotRead)?.len()),
 })
 
+## It makes a list as large as that file and reads it for as long as it computes, which is
+## until a stop. A list that the loop did not read would be gone before it.
+keep : Worker.Task(U64, U64, Problem)
+keep = Worker.task({
+	name: "bench/waits/keep",
+	run!: |n| {
+		ones = List.repeat(1.U8, file_bytes)
+		var $n = n
+		while $n != 1 {
+			$n = if ($n > 1_000) 2 else $n + (ones.get($n) ?? 1).to_u64()
+		}
+		Ok($n)
+	},
+})
+
 turn : U64 -> U64
 turn = |start| {
 	var $n = start
@@ -101,7 +114,7 @@ turn = |start| {
 	$n
 }
 
-Scene : [Nothing, Waiting, Mixed, Holding, Napping, Making, Reading(File)]
+Scene : [Nothing, Waiting, Mixed, Holding, Napping, Making, Reading(File), Keeping]
 
 Answer : [Napped, AllRun, Ended, Made(File), Read(U64)]
 
@@ -126,6 +139,8 @@ view = |size|
 			Ui.button("Stop jobs that hold a file", { on_press: ask_for(Holding) }),
 			Ui.button("Nap", { on_press: ask_for(Napping) }),
 			Ui.button("Read a file in each job", { on_press: ask_for(Making) }),
+			Ui.button("Keep a list in each job", { on_press: ask_for(Keeping) }),
+			Ui.button("Stop them", { on_press: ask_for(Nothing) }),
 			Ui.text(cells.naps.signal().map(|n| "Naps: ${n.to_str()}"), {}),
 			Ui.text(cells.reads.signal().map(|n| "Reads: ${n.to_str()}"), {}),
 			Ui.text(cells.told.signal(), {}),
@@ -135,23 +150,24 @@ view = |size|
 
 ask_for = |scene| Engine.handle(|_| [cells.scene.set(scene), cells.naps.set(0)])
 
-## With `size // 8 + 1` places, one stays free for `last`.
+## With `size // 8 + 1` places, one stays free for those that wait.
 plan : Scene, U64 -> List(Engine.Ask(Answer, Worker.Error(Problem)))
 plan = |scene, size| match scene {
 	Nothing => []
-	Waiting => List.repeat(asked(wait, Ended), size).append(asked(last, AllRun))
+	Waiting => List.repeat(asked(wait, minute, Ended), size).append(asked(wait, all_run, AllRun))
 	Mixed => {
 		computing = size // 8
-		List.repeat(asked(wait, Ended), size - computing).concat(List.repeat(asked(endless, Ended), computing)).append(asked(last, AllRun))
+		List.repeat(asked(wait, minute, Ended), size - computing).concat(List.repeat(asked(endless, 2, Ended), computing)).append(asked(wait, all_run, AllRun))
 	}
-	Holding => List.repeat(asked(hold, Ended), size).append(asked(last, AllRun))
-	Napping => List.repeat(asked(nap, Napped), size)
+	Holding => List.repeat(asked(hold, minute, Ended), size).append(asked(hold, all_run, AllRun))
+	Napping => List.repeat(asked(nap, 2, Napped), size)
 	Making => [make.ask(file_bytes).map_ok(|file| Made(file))]
+	Keeping => List.repeat(asked(keep, 2, Ended), size)
 	Reading(file) => List.repeat(read.ask(file).map_ok(|count| Read(count)), size)
 }
 
-asked : Worker.Task(U64, U64, Problem), Answer -> Engine.Ask(Answer, Worker.Error(Problem))
-asked = |task, answer| task.ask(2).map_ok(|_| answer)
+asked : Worker.Task(U64, U64, Problem), U64, Answer -> Engine.Ask(Answer, Worker.Error(Problem))
+asked = |task, input, answer| task.ask(input).map_ok(|_| answer)
 
 answered : Scene, Try(Answer, Worker.Error(Problem)) -> List(Engine.Write(_))
 answered = |_, result| match result {

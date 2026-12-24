@@ -10,7 +10,8 @@ import Synchronization
 
 /// Jobs that give way after their slice, with Swift's frames below them. The app's
 /// timer asks them to, because an older job computes on the only thread that a job
-/// past its slice can keep (host/zig/src/turns.zig).
+/// past its slice can keep (host/zig/src/turns.zig). The pool here has room for one job
+/// of each task, so jobs that are to have begun together are of different tasks.
 @MainActor
 enum WorkerSliceTests {
     static let cases: [Case] = [
@@ -20,6 +21,7 @@ enum WorkerSliceTests {
         Case("WorkerSliceTests.aSaveGoesBeforeEndlessJobs", process: .own(threads: 1), sanitizerSkip: .coroutineStackSwitch, aSaveGoesBeforeEndlessJobs),
         Case("WorkerSliceTests.aCertainQuitStopsWhatDoesNotSave", process: .own(threads: 1), sanitizerSkip: .coroutineStackSwitch, aCertainQuitStopsWhatDoesNotSave),
         Case("WorkerSliceTests.aTimeoutEndsAJobInTheLine", process: .own(threads: 1), sanitizerSkip: .coroutineStackSwitch, aTimeoutEndsAJobInTheLine),
+        Case("WorkerSliceTests.aSecondJobOfATaskWaitsForTheFirst", process: .own(threads: 1), sanitizerSkip: .coroutineStackSwitch, aSecondJobOfATaskWaitsForTheFirst),
         Case("WorkerSliceTests.jobsComeAfterThePage", jobsComeAfterThePage),
     ]
 
@@ -84,7 +86,7 @@ enum WorkerSliceTests {
             service.work.schedule.limit = 1
             service.holdClock()
             defer { zl_hold(0) }
-            host.apply([0] + WorkerWaitTests.start(0) + WorkerWaitTests.start(1), layout: false)
+            host.apply([0] + WorkerWaitTests.start(0) + WorkerWaitTests.start(1, task: "other"), layout: false)
             for (count, computing) in [1, 2, 2].enumerated() {
                 try MainLoop.wait { service.computing() == computing }
                 try check(service.work.tally.preempted == count / 2, "\(service.work.tally.preempted) jobs gave way after \(count) slices.")
@@ -124,12 +126,12 @@ enum WorkerSliceTests {
         let files = InFlight()
         try withJobAway({ host in
             (host.serviceTable[8] as? WorkService)?.inFlight = files
-            return WorkerWaitTests.start(1, saves: true)
+            return WorkerWaitTests.start(1, task: "save", saves: true)
         }) { host, service in
             let quit = QuitWait(for: files, ask: nil)
             var ends: [Bool] = []
             try check(quit.begin(canStay: true) { ends.append($0) }, "The quit did not wait for the save.")
-            host.apply([0] + WorkerWaitTests.start(1, id: 3, saves: true), layout: false)
+            host.apply([0] + WorkerWaitTests.start(1, id: 3, task: "other save", saves: true), layout: false)
             try check(service.work.jobs[3]?.goesFirst == true && service.work.jobs[1]?.goesFirst == false, "A save that began during the quit waits behind an endless job.")
             roc_test_computing_end()
             try MainLoop.wait { ends == [true] }
@@ -143,7 +145,7 @@ enum WorkerSliceTests {
         let files = InFlight()
         try withJobAway({ host in
             (host.serviceTable[8] as? WorkService)?.inFlight = files
-            return WorkerWaitTests.start(1, saves: true)
+            return WorkerWaitTests.start(1, task: "save", saves: true)
         }) { _, service in
             service.stopStarting()
             try check(service.work.schedule.counts.stopped == 1 && service.isSaving, "The endless job goes on, or the save does not.")
@@ -170,7 +172,7 @@ enum WorkerSliceTests {
                 return service.work.schedule.asleep == 1
             }
             for id in 2...3 {
-                host.apply([0] + WorkerWaitTests.start(0, id: UInt64(id)), layout: false)
+                host.apply([0] + WorkerWaitTests.start(0, id: UInt64(id), task: id == 3 ? "other" : "wait"), layout: false)
                 try MainLoop.wait { roc_test_computing_begun() == id - 1 }
                 if id == 2 { try check(service.moveClock(by: 10), "The clock did not move.") }
             }
@@ -186,6 +188,30 @@ enum WorkerSliceTests {
             try check(ServiceTableTests.received.map(\.id) == [1] && ServiceTableTests.received[0].bytes == Wire.serviceAnswer(tag: 7, [], handleCount: 0, last: true), "The job had another end.")
             host.apply([0] + ServiceTableTests.cancel(2) + ServiceTableTests.cancel(3), layout: false)
             try MainLoop.wait { service.isAtRest() && service.work.schedule.leaving == 0 }
+        }
+    }
+
+    /// A job of another task passes it, and it begins once the first has ended.
+    private static func aSecondJobOfATaskWaitsForTheFirst() throws {
+        try WorkerWaitTests.withService(job: roc_test_computing_job) { host, service in
+            service.work.schedule.limit = 1
+            service.holdClock()
+            defer { zl_hold(0) }
+            roc_test_computing_begin(false)
+            host.apply([0] + WorkerWaitTests.start(0) + WorkerWaitTests.start(1), layout: false)
+            try MainLoop.wait { roc_test_computing_begun() == 1 }
+            try check(service.moveClock(by: 10), "The clock did not move.")
+            // The pool has a place now, which the other task's job takes.
+            host.apply([0] + WorkerWaitTests.start(1, id: 3, task: "other"), layout: false)
+            try MainLoop.wait { service.work.schedule.isRunning(3) }
+            try check(service.work.schedule.isRunning(1) && !service.work.schedule.isRunning(2), "The second job of the task began beside the first.")
+            try MainLoop.wait { roc_test_computing_begun() == 2 }
+            try check(service.moveClock(by: 10), "The clock did not move.")
+            host.apply([0] + ServiceTableTests.cancel(1), layout: false)
+            try MainLoop.wait { service.work.schedule.isRunning(2) }
+            roc_test_computing_end()
+            try MainLoop.wait { service.isAtRest() && service.work.schedule.leaving == 0 }
+            try check(service.work.schedule.counts.answered == 2 && service.work.schedule.counts.stopped == 1, "The jobs ended otherwise: \(service.updatedJobSummary())")
         }
     }
 

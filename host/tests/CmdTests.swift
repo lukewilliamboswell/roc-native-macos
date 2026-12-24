@@ -223,7 +223,7 @@ enum CmdTests {
             host.apply([0] + WorkerWaitTests.start(0), layout: false)
             try MainLoop.wait { service.heedWaits(); return ProcessWatch.count == 1 && service.work.schedule.asleep == 1 }
             try check(service.computing() == nil, "A job that waits for a program was at rest.")
-            host.apply([0] + WorkerWaitTests.start(1) + WorkerWaitTests.start(2), layout: false)
+            host.apply([0] + WorkerWaitTests.start(1) + WorkerWaitTests.start(2, task: "other"), layout: false)
             try MainLoop.wait { roc_test_computing_begun() == 1 }
             try check(service.moveClock(by: 10), "The clock did not move.")
             try MainLoop.wait { roc_test_computing_begun() == 2 }

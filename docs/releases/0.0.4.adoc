@@ -478,6 +478,8 @@ to `worker_jobs` and drops the empty table `preempt_ticker`, and `workers` shows
 A job in a `Sqlite.transaction!` keeps its thread until the transaction ends. A quit has the jobs with `on_quit: Finish` go before all
 others. A spec that needs slices starts with `(require-slices)`. Where this Mac has no slices, no Metal device
 or no real audio and video timing, `test` now lists a spec that requires it as not run, and no longer as passed.
+Of one task, no more jobs than the size of the pool begin, so give a short job that must not
+wait for long ones a task of its own.
 See xref:../architecture-services.adoc#slices[Slices].
 
 A cancelled or timed-out worker job now stops within about 20 ms, even in a

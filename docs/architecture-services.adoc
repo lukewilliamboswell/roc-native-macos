@@ -316,8 +316,8 @@ to return from a read. A stopped job goes at once with its whole heap, and the
 buffer goes when the read returns. Between two pieces the job looks for a stop.
 A read asks the system for 64 KiB at a time and counts each as a step, so a slow
 volume that still answers has not stalled. A job that reads keeps its place in the
-pool, because the whole list is in memory: otherwise every queued job would start,
-and each would hold one. `PieceWait` gives the place away once `FileJobs` says that
+pool, because the whole list is in memory: otherwise every queued job of its task would
+start, and each would hold one. `PieceWait` gives the place away once `FileJobs` says that
 the read has stalled, or that it can't begin because twelve others have.
 `append_file!` copies a range into a builder in the same way. `contents!` compares the length with
 `max_bytes` before it asks. `chunks` is a `Stream` whose state is the position of the
@@ -637,9 +637,20 @@ roc-signals' default `maxWorkers`; the engine's in-flight bound (32 by
 default) bounds the queue. Workers start when a job needs one. `ROC_WORKERS=N`
 sets it, as does a spec's `(worker-pool N)` setup, up to 31: the runtime has 64
 threads at most, and a pool needs two for each place and two more.
-Order:: Jobs start in the order in which they were asked for. Below the limit a
+Order:: Jobs start in the order in which they were asked for, but for those that the limit of
+their task holds back. Below the limit a
 waiting job starts at once. At the limit one more starts only when no job is in its
 first <<slices,slice>> since its start, so a queue of short jobs starts nothing extra.
+Limit of a task:: No start takes the jobs of one task that have begun and are not waiting
+above the limit. Otherwise each job of a long queue would start in its turn and hold its
+memory until it ends, however long the queue is. A job past its slice counts, and so does one that
+reads. A job of another task passes those that wait for this, so a task whose jobs never
+end holds up only itself. Jobs that wake together can take their task above the limit, and
+then the next one starts when enough of them have ended or wait again. Nothing bounds what these
+hold but the app's `max_inflight`. A job that a <<slices,quit waits for>> counts only the others
+of its task that a quit waits for. A prepared state that such a waiting job wants stays with its
+worker meanwhile, one for each input that these jobs ask over. Each task has its own first job in line, so a start looks
+at each task of the app once and at no queue.
 Waits:: A job that waits leaves its place to a queued one. One that wakes takes a
 new place at the end of the line, so it passes nobody who came before. At most
 10,000 waiting jobs leave their places; past that number a waiting job counts,

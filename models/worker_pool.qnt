@@ -9,13 +9,17 @@
 // on it has a thread only while it is among the oldest. The line for a thread, and
 // that nobody waits in it for a job that was asked for later, are in worker_turns.qnt.
 //
+// No start takes the jobs of one task that have begun and are not parked above the
+// limit. So what they hold in memory does not grow with the queue. Jobs that wait and then
+// wake can take a task above it, and nothing more of that task starts until it is below.
+//
 // The limit is state, as it is in Swift. Quint's TypeScript backend mixes up
 // two instances of a nested module that differ in a constant, and captures
 // checked together can have pools of different sizes.
 module worker_pool_machine {
   // A job without a worker is waiting. Key 0 is a job without a preparation.
   // One that is `first` goes before those that are not, because a quit waits for it.
-  type Job = { key: int, first: bool, finish: bool, finishing: bool, worker: int }
+  type Job = { task: int, key: int, first: bool, finish: bool, finishing: bool, worker: int }
   // Wait is that of its order: 0 before its first wait, 1 while parked, 2 while parked
   // in a pool that has no room for one more, 3 once it has waited and runs, and 4 once
   // it has run past its slice. Each order and each wake begins a new turn.
@@ -72,6 +76,13 @@ module worker_pool_machine {
       else inWait(p, 0).union(inWait(p, 3)).union(lettingGo(p)).size() + p.leaving < 2 * p.limit + 1,
     runnable(p) < p.limit or inWait(p, 0) == Set() and (p.slices or runnable(p) < p.limit + 1),
   }
+  // The jobs that hold up one of this task. A quit waits for one that goes first, so
+  // only others that go first count for that one.
+  pure def begun(p: Pool, task: int, first: bool): Set[int] = p.jobs.keys().filter(j => {
+    val job = p.jobs.get(j)
+    job.task == task and (job.first or not(first)) and job.worker != 0 and p.workers.get(job.worker).wait != 1
+  })
+  pure def isFull(p: Pool, j: int): bool = begun(p, p.jobs.get(j).task, p.jobs.get(j).first).size() >= p.limit
   // The workers that hold a state which no job waits for, the longest idle first.
   pure def unwanted(p: Pool): List[int] = p.holders.select(w => not(wanted(p, p.workers.get(w).key)))
   // Above the limit, a worker without a job goes, unless one waits for its
@@ -105,14 +116,14 @@ module worker_pool_machine {
     p.workers.keys().size() > p.limit and p.workers.keys().exists(w => p.workers.get(w).job == 0),
   }
 
-  // Each job in the order in which it was asked for. It goes to the worker that holds
+  // Each job in the order in which it was asked for, but those of a full task wait. It goes to the worker that holds
   // its state, and waits while that one is busy. A job without a held state gets a free
   // worker, or one whose state no job waits for. Otherwise it gets a new worker.
   pure def placed(p: Pool, j: int): Pool = {
     val key = p.jobs.get(j).key
     val holders = holdersOf(p, key)
     val mode = if (key == 0) "work" else "prepare"
-    if (not(mayStart(p))) p
+    if (not(mayStart(p)) or isFull(p, j)) p
     else if (holders != Set()) holders.fold(p, (q, w) => if (p.workers.get(w).job == 0) give(q, w, j, "ask") else q)
     else if (p.idle.length() > 0) give(p, p.idle[p.idle.length() - 1], j, mode)
     else if (active(p) >= p.limit and unwanted(p).length() > 0) give(p, unwanted(p)[0], j, mode)
@@ -125,8 +136,8 @@ module worker_pool_machine {
   }
   pure def pumped(p: Pool): Pool = trimmed(p.queue.foldl(p, placed))
 
-  pure def submitted(p: Pool, j: int, key: int, finish: bool): Pool = {
-    ...p, jobs: p.jobs.put(j, { key: key, first: false, finish: finish, finishing: false, worker: 0 }),
+  pure def submitted(p: Pool, j: int, task: int, key: int, finish: bool): Pool = {
+    ...p, jobs: p.jobs.put(j, { task: task, key: key, first: false, finish: finish, finishing: false, worker: 0 }),
     queue: p.queue.append(j),
   }
   pure def evict(p: Pool, w: int): Pool = tidy(emit({
@@ -279,11 +290,13 @@ module worker_pool_machine {
     answers' = answers, wrong' = wrong, revokedJobs' = revokedJobs.union(Set(j)),
   }
 
-  action submit(j, key, finish) = all {
+  action submit(task, j, key, finish) = all {
     not(pool.closed), not(key.in(pool.revoked)), not(j.in(answers.keys())),
-    main(submitted(current, j, key, finish), true),
+    main(submitted(current, j, task, key, finish), true),
     answers' = answers.put(j, 0), revokedJobs' = revokedJobs, wrong' = wrong,
   }
+  // A job of a task that has no other.
+  action alone(j, key, finish) = submit(j, j, key, finish)
   // Without slices what may compute leaves a thread free when a job starts, and no more
   // than one job is above the limit.
   pure def crowds(before: Pool, after: Pool): bool = and {
@@ -293,13 +306,19 @@ module worker_pool_machine {
       inWait(after, 0).union(inWait(after, 3)).union(lettingGo(after)).size() + before.leaving > 2 * after.limit + 1,
     },
   }
-  // A job that goes first waits, and not for a state, while another one starts.
+  // A start took a task above the limit.
+  pure def exceeds(before: Pool, after: Pool): bool = before.queue.indices().exists(i => {
+    val job = after.jobs.get(before.queue[i])
+    job.worker != 0 and begun(after, job.task, job.first).size() > after.limit
+  })
+  // A job that goes first waits, and neither for a state nor for others of its task, while another one starts.
   pure def overtakes(before: Pool, after: Pool): bool =
-    after.queue.select(j => after.jobs.get(j).first and holdersOf(after, after.jobs.get(j).key) == Set()).length() > 0 and
+    after.queue.select(j => after.jobs.get(j).first and holdersOf(after, after.jobs.get(j).key) == Set() and not(isFull(after, j))).length() > 0 and
       before.queue.select(j => not(before.jobs.get(j).first)).length() > after.queue.select(j => not(after.jobs.get(j).first)).length()
   // It reads all mail first, whoever asked for the pump.
   action pump = all { not(pool.closed), threads.keys().forall(w => threads.get(w).mail == List()), main(pumped(current), false),
     answers' = answers, revokedJobs' = revokedJobs, wrong' = if (crowds(current, pumped(current))) wrong.union(Set("start"))
+      else if (exceeds(current, pumped(current))) wrong.union(Set("task"))
       else if (overtakes(current, pumped(current))) wrong.union(Set("order")) else wrong }
   action cancel(j) = all {
     j.in(pool.jobs.keys()), not(pool.jobs.get(j).finishing),
@@ -453,6 +472,7 @@ module worker_pool_machine {
   val invPlaceKept = inWait(pool, 4).forall(w => pool.jobs.keys().contains(pool.workers.get(w).job)
     and pool.jobs.get(pool.workers.get(w).job).worker == w)
   val invStartsLeaveAThread = not("start".in(wrong))
+  val invNoStartAboveTheTasksLimit = not("task".in(wrong))
   val invFirstGoFirst = not("order".in(wrong))
   val invLeavingAgrees = pool.closed or pool.leaving == threads.keys().exclude(pool.workers.keys()).size()
   // Once the pool has read what a worker posted, it knows whether it waits.
@@ -498,13 +518,14 @@ module worker_pool_machine {
   // After a pump each waiting job waits for a worker that will come free.
   val invNoStarvedQueue = pumpDue or pool.closed or waiting.forall(j => {
     val holders = holdersOf(pool, pool.jobs.get(j).key)
-    not(mayStart(pool)) or (if (holders != Set()) holders.subseteq(busy) else false)
+    not(mayStart(pool)) or isFull(pool, j) or (if (holders != Set()) holders.subseteq(busy) else false)
   })
   // Whatever runs, a job without a state to wait for waits only for the first slice of a
-  // job that started before, or for stopped workers. Without slices it can also wait
+  // job that started before, for stopped workers, or while its own task is full. So a task whose
+  // jobs never end holds up only itself. Without slices it can also wait
   // for one that is above the limit.
   val invWaitsForAFirstSlice = pumpDue or pool.closed or waiting.forall(j => or {
-    holdersOf(pool, pool.jobs.get(j).key) != Set(), inWait(pool, 0) != Set(), pool.leaving >= 2 * pool.limit + 1,
+    holdersOf(pool, pool.jobs.get(j).key) != Set(), inWait(pool, 0) != Set(), pool.leaving >= 2 * pool.limit + 1, isFull(pool, j),
     not(pool.slices) and runnable(pool) + lettingGo(pool).size() + pool.leaving > pool.limit,
   })
   // A wait that matters is never left unread.
@@ -518,7 +539,7 @@ module worker_pool_machine {
   val invCountersAgree = pool.closed or pool.counts.started == pool.workers.keys().size() + pool.counts.stopped + pool.counts.retired
   val allInvariants = and {
     invOneOutcome, invNoAnswerAfterCancel, invSlots, invRoomForWoken, invPlaceKept, invLeavingAgrees, invWaitsAgree, invPlacesAgree, invWorkersAgree, invHeldState,
-    invReleasedStateGoes, invStoppedWorkerLeftPool, invNoStarvedQueue, invWaitsForAFirstSlice, invStartsLeaveAThread, invFirstGoFirst, invWaitsAreHeard, invNothingAfterTeardown, invCountersAgree,
+    invReleasedStateGoes, invStoppedWorkerLeftPool, invNoStarvedQueue, invWaitsForAFirstSlice, invStartsLeaveAThread, invNoStartAboveTheTasksLimit, invFirstGoFirst, invWaitsAreHeard, invNothingAfterTeardown, invCountersAgree,
   }
 }
 
@@ -542,19 +563,19 @@ module worker_pool_rules {
       p.leaving, p.jobs.keys().size())
     val jobs = ordered(p.jobs.keys().filter(j => p.jobs.get(j).first)).concat(ordered(p.jobs.keys().filter(j => not(p.jobs.get(j).first)))).foldl(start,
       (out, j) => { val job = p.jobs.get(j)
-        out.concat(List(j, job.key, bit(job.first), bit(job.finish), bit(job.finishing), job.worker)) })
+        out.concat(List(j, job.task, job.key, bit(job.first), bit(job.finish), bit(job.finishing), job.worker)) })
     ordered(p.workers.keys()).foldl(jobs.append(p.workers.keys().size()),
       (out, w) => { val worker = p.workers.get(w)
         out.concat(List(w, worker.job, worker.key, bit(worker.forgetting), worker.wait, worker.turn)) })
       .concat(counted(p.idle)).concat(counted(p.holders)).concat(counted(ordered(p.revoked)))
   }
   pure def decode(data: List[int]): machine::Pool = {
-    val jobsEnd = 11 + data[10] * 6
+    val jobsEnd = 11 + data[10] * 7
     val workersEnd = jobsEnd + 1 + data[jobsEnd] * 6
     val holdersAt = workersEnd + 1 + data[workersEnd]
     val revokedAt = holdersAt + 1 + data[holdersAt]
-    val jobs = 0.range(data[10]).foldl(Map(), (acc, i) => { val p = 11 + i * 6
-      acc.put(data[p], { key: data[p + 1], first: data[p + 2] == 1, finish: data[p + 3] == 1, finishing: data[p + 4] == 1, worker: data[p + 5] }) })
+    val jobs = 0.range(data[10]).foldl(Map(), (acc, i) => { val p = 11 + i * 7
+      acc.put(data[p], { task: data[p + 1], key: data[p + 2], first: data[p + 3] == 1, finish: data[p + 4] == 1, finishing: data[p + 5] == 1, worker: data[p + 6] }) })
     { ...machine::fresh(data[0], WAITING, data[1] == 1), jobs: jobs, leaving: data[9],
       // A job is numbered as it is submitted, so this is their order.
       queue: ordered(jobs.keys().filter(j => jobs.get(j).worker == 0 and jobs.get(j).first))
@@ -577,7 +598,7 @@ module worker_pool_rules {
   def running(j) = native.jobs.keys().contains(j) and not(machine::isWaiting(native, j))
   def live(j) = native.jobs.keys().contains(j) and not(native.jobs.get(j).finishing)
   action capture_submit(args) = all {
-    not(native.jobs.keys().contains(args[0])), become(machine::submitted(native, args[0], args[1], args[2] == 1)),
+    not(native.jobs.keys().contains(args[0])), become(machine::submitted(native, args[0], args[1], args[2], args[3] == 1)),
   }
   action capture_pump(args) = all { args == List(), not(native.closed), become(machine::pumped(native)) }
   action capture_answered(args) = all {
@@ -625,8 +646,8 @@ module worker_pool {
   action step = {
     nondet rare = 1.to(12).oneOf()
     any {
-      all { nextJob <= JOBS, nondet key = Set(0, 0, 1, 2).oneOf() nondet finish = Set(true, false).oneOf()
-        submit(nextJob, key, finish) },
+      all { nextJob <= JOBS, nondet task = Set(1, 1, 2).oneOf() nondet key = Set(0, 0, 1, 2).oneOf() nondet finish = Set(true, false).oneOf()
+        submit(task, nextJob, key, finish) },
       all { pumpDue, pump },
       all { pool.jobs.keys() != Set(), nondet j = pool.jobs.keys().oneOf() any {
         all { rare == 1, any { cancel(j), timedOut(j), quits(j) } }, all { rare == 2, goesFirst(j) }, overran(j) } },
@@ -643,70 +664,70 @@ module worker_pool {
   run runs(w) = admit(w).then(finished(w)).then(postAnswer(w))
 
   run replyRacesCancelTest = two
-    .then(submit(1, 0, false)).then(pump).then(admit(1)).then(finished(1)).then(postAnswer(1))
+    .then(alone(1, 0, false)).then(pump).then(admit(1)).then(finished(1)).then(postAnswer(1))
     .then(cancel(1)).then(deliver(1))
     .expect(answers.get(1) == 0 and pool.workers.keys() == Set() and allInvariants)
 
   run replyRacesTimeoutTest = two
-    .then(submit(1, 0, false)).then(pump).then(admit(1)).then(finished(1)).then(postAnswer(1))
+    .then(alone(1, 0, false)).then(pump).then(admit(1)).then(finished(1)).then(postAnswer(1))
     .then(timedOut(1)).then(deliver(1))
     .expect(answers.get(1) == 1 and pool.counts.answered == 0 and allInvariants)
 
   run cancelQueuedNeverStartsTest = two
-    .then(submit(1, 0, false)).then(cancel(1)).then(pump)
+    .then(alone(1, 0, false)).then(cancel(1)).then(pump)
     .expect(pool.counts.started == 0 and threads == Map() and allInvariants)
 
   run finishJobCancelledThenOverrunsTest = two
-    .then(submit(1, 0, true)).then(pump).then(admit(1)).then(cancel(1))
+    .then(alone(1, 0, true)).then(pump).then(admit(1)).then(cancel(1))
     .expect(1.in(pool.workers.keys()))
     .then(overran(1)).then(retired(1)).then(left(1))
     .expect(pool.workers.keys() == Set() and threads == Map() and answers.get(1) == 0 and allInvariants)
 
   run preparedJobWaitsForBusyHolderTest = two
-    .then(submit(1, 1, false)).then(submit(2, 1, false)).then(submit(3, 0, false)).then(pump)
+    .then(alone(1, 1, false)).then(alone(2, 1, false)).then(alone(3, 0, false)).then(pump)
     .expect(pool.queue == List(2) and pool.jobs.get(3).worker == 2)
     .then(runs(1)).then(deliver(1)).then(pump)
     .expect(pool.out == Set({ mode: "ask", worker: 1, job: 2, turn: 2 }) and allInvariants)
 
   run longestIdleHolderIsReplacedTest = two
-    .then(submit(1, 1, false)).then(submit(2, 2, false)).then(pump)
+    .then(alone(1, 1, false)).then(alone(2, 2, false)).then(pump)
     .then(runs(2)).then(deliver(2)).then(runs(1)).then(deliver(1))
-    .then(submit(3, 3, false)).then(pump)
+    .then(alone(3, 3, false)).then(pump)
     .expect(pool.workers.get(2).key == 3 and pool.workers.get(1).key == 1 and allInvariants)
 
   run lostWorkerIsReplacedTest = two
-    .then(submit(1, 1, false)).then(submit(2, 1, false)).then(pump)
+    .then(alone(1, 1, false)).then(alone(2, 1, false)).then(pump)
     .then(admit(1)).then(faulted(1)).then(postAnswer(1)).then(deliver(1)).then(pump)
     .expect(pool.out == Set({ mode: "prepare", worker: 1, job: 2, turn: 2 }) and pool.counts.lost == 1 and allInvariants)
 
   run refusedJobLeavesStateTest = two
-    .then(submit(1, 1, false)).then(submit(2, 1, false)).then(submit(3, 1, false)).then(pump)
+    .then(alone(1, 1, false)).then(alone(2, 1, false)).then(alone(3, 1, false)).then(pump)
     .then(runs(1)).then(deliver(1)).then(pump)
     .then(admit(1)).then(refused(1)).then(postAnswer(1)).then(deliver(1)).then(pump)
     .expect(pool.out == Set({ mode: "ask", worker: 1, job: 3, turn: 3 }) and pool.counts.lost == 1 and allInvariants)
 
   run refusedJobLeavesItsNewStateTest = two
-    .then(submit(1, 1, false)).then(submit(2, 1, false)).then(pump)
+    .then(alone(1, 1, false)).then(alone(2, 1, false)).then(pump)
     .then(admit(1)).then(refused(1)).then(postAnswer(1)).then(deliver(1)).then(pump)
     .expect(pool.out == Set({ mode: "ask", worker: 1, job: 2, turn: 2 }) and pool.counts.lost == 1 and allInvariants)
 
   run stopBeforeStartThenReuseTest = two
-    .then(submit(1, 0, false)).then(submit(2, 0, false)).then(submit(3, 0, false)).then(pump)
+    .then(alone(1, 0, false)).then(alone(2, 0, false)).then(alone(3, 0, false)).then(pump)
     .then(cancel(1)).then(retired(1)).then(pump)
     .expect(pool.jobs.get(3).worker == 3 and pool.workers.keys() == Set(2, 3) and allInvariants)
 
   run releasedFileLetsStateGoTest = two
-    .then(submit(1, 1, false)).then(submit(2, 1, false)).then(pump).then(release(1))
+    .then(alone(1, 1, false)).then(alone(2, 1, false)).then(pump).then(release(1))
     .then(runs(1)).then(deliver(1)).then(pump).expect(pool.jobs.get(2).worker == 1)
     .then(runs(1)).then(deliver(1))
     .expect(pool.workers.get(1).forgetting and pool.revoked == Set() and allInvariants)
-    .then(submit(3, 0, false)).then(submit(4, 0, false)).then(pump)
+    .then(alone(3, 0, false)).then(alone(4, 0, false)).then(pump)
     .expect(pool.jobs.get(3).worker == 2 and pool.jobs.get(4).worker == 3 and allInvariants)
     .then(runs(1)).then(deliver(1)).expect(pool.workers.keys() == Set(2, 3) and allInvariants)
 
   run releasedStateGoesWithItsLastJobTest = two
-    .then(submit(1, 1, false)).then(pump).then(runs(1)).then(deliver(1))
-    .then(submit(2, 1, false)).then(release(1)).expect(pool.holders == List(1))
+    .then(alone(1, 1, false)).then(pump).then(runs(1)).then(deliver(1))
+    .then(alone(2, 1, false)).then(release(1)).expect(pool.holders == List(1))
     .then(cancel(2))
     .expect(pool.workers.get(1).forgetting and pool.revoked == Set() and allInvariants)
 
@@ -714,17 +735,17 @@ module worker_pool {
   action wakes(w) = wake(w).then(deliverWait(w))
 
   run queuedJobHearsOfAWaitTest = open(1, 1)
-    .then(submit(1, 0, false)).then(submit(2, 0, false)).then(pump).then(admit(1)).then(park(1))
+    .then(alone(1, 0, false)).then(alone(2, 0, false)).then(pump).then(admit(1)).then(park(1))
     .expect(told and allInvariants)
 
   // Nobody was queued when the first job began to wait, so nobody was told.
   run laterJobFindsAnUnheardWaitTest = open(1, 1)
-    .then(submit(1, 0, false)).then(pump).then(admit(1)).then(park(1)).expect(not(told) and allInvariants)
-    .then(submit(2, 0, false)).then(deliverWait(1)).then(pump)
+    .then(alone(1, 0, false)).then(pump).then(admit(1)).then(park(1)).expect(not(told) and allInvariants)
+    .then(alone(2, 0, false)).then(deliverWait(1)).then(pump)
     .expect(pool.jobs.get(2).worker == 2 and allInvariants)
 
   run queuedJobStartsWhileOtherSleepsTest = open(1, 1)
-    .then(submit(1, 0, false)).then(submit(2, 0, false)).then(pump).expect(pool.queue == List(2))
+    .then(alone(1, 0, false)).then(alone(2, 0, false)).then(pump).expect(pool.queue == List(2))
     .then(naps(1)).then(pump).expect(pool.jobs.get(2).worker == 2 and allInvariants)
     .then(wakes(1)).expect(active(pool) == 2)
     .then(finished(1)).then(postAnswer(1)).then(deliver(1))
@@ -732,18 +753,18 @@ module worker_pool {
     .then(retired(1)).then(left(1)).expect(pool.leaving == 0 and allInvariants)
 
   run idleWorkerLeavesForWokenJobTest = open(1, 1)
-    .then(submit(1, 0, false)).then(pump).then(naps(1)).then(submit(2, 0, false)).then(pump)
+    .then(alone(1, 0, false)).then(pump).then(naps(1)).then(alone(2, 0, false)).then(pump)
     .then(runs(2)).then(deliver(2)).expect(pool.idle == List(2) and active(pool) == 1)
     .then(wakes(1)).expect(pool.workers.keys() == Set(1) and pool.counts.retired == 1 and allInvariants)
 
   run parkedJobStoppedTest = open(1, 1)
-    .then(submit(1, 0, false)).then(pump).then(naps(1)).then(cancel(1))
+    .then(alone(1, 0, false)).then(pump).then(naps(1)).then(cancel(1))
     .expect(pool.workers == Map() and pool.leaving == 1)
     .then(wake(1)).then(retired(1)).then(deliverWait(1)).then(left(1))
     .expect(threads == Map() and pool.leaving == 0 and answers.get(1) == 0 and allInvariants)
 
   run capFullKeepsCountingTest = two
-    .then(submit(1, 0, false)).then(submit(2, 0, false)).then(submit(3, 0, false)).then(submit(4, 0, false))
+    .then(alone(1, 0, false)).then(alone(2, 0, false)).then(alone(3, 0, false)).then(alone(4, 0, false))
     .then(pump).then(naps(1)).then(naps(2)).then(pump)
     .expect(pool.jobs.get(3).worker == 3 and pool.queue == List(4) and allInvariants)
 
@@ -752,67 +773,101 @@ module worker_pool {
 
   // One job more starts for each that is past its slice, and only then.
   run longJobsHoldNothingUpTest = two
-    .then(submit(1, 0, false)).then(submit(2, 0, false)).then(submit(3, 0, false)).then(submit(4, 0, false))
+    .then(alone(1, 0, false)).then(alone(2, 0, false)).then(alone(3, 0, false)).then(alone(4, 0, false))
     .then(pump).then(admit(1)).then(admit(2)).then(turns(1)).then(pump).expect(pool.queue == List(3, 4) and allInvariants)
     .then(turns(2)).then(pump).expect(pool.jobs.get(3).worker == 3 and pool.queue == List(4) and allInvariants)
     .then(runs(3)).then(deliver(3)).expect(pool.idle == List(3) and allInvariants)
     .then(pump).expect(pool.jobs.get(4).worker == 3 and pool.counts.started == 3 and allInvariants)
 
+  // Three jobs of one task in a pool for one. The first is past its slice, and only the
+  // job of the other task starts. The next of its own starts once the first has ended.
+  run fullTaskHoldsUpOnlyItselfTest = open(1, 1)
+    .then(submit(1, 1, 0, false)).then(submit(1, 2, 0, false)).then(submit(1, 3, 0, false)).then(submit(2, 4, 0, false))
+    .then(pump).then(admit(1)).then(turns(1)).then(pump).expect(pool.queue == List(2, 3) and pool.jobs.get(4).worker == 2 and allInvariants)
+    .then(runs(2)).then(deliver(2)).then(pump).expect(pool.queue == List(2, 3) and allInvariants)
+    .then(answer(1)).then(pump).expect(pool.queue == List(3) and allInvariants)
+
+  // Jobs that waited wake together and take their task above the limit. The next one of the
+  // task starts when enough of them have ended.
+  run wokenJobsFillTheirTaskTest = open(1, 3)
+    .then(submit(1, 1, 0, false)).then(pump).then(naps(1)).then(submit(1, 2, 0, false)).then(pump).then(naps(2))
+    .then(wakes(1)).then(wakes(2)).then(submit(1, 3, 0, false)).then(pump)
+    .expect(begun(pool, 1, false).size() == 2 and pool.queue == List(3) and allInvariants)
+    .then(answer(1)).then(pump).expect(pool.queue == List(3) and allInvariants)
+    .then(answer(2)).then(pump).expect(pool.queue == List() and allInvariants)
+
+  // Whatever ends a job takes it off the count once: its cancel while it waits in the queue
+  // or in the host, and a fault.
+  run eachEndIsCountedOnceTest = open(1, 3)
+    .then(submit(1, 1, 0, false)).then(pump).then(naps(1)).expect(begun(pool, 1, false) == Set())
+    .then(submit(1, 2, 0, false)).then(submit(1, 3, 0, false)).then(submit(1, 4, 0, false)).then(pump)
+    .then(cancel(1)).then(cancel(3)).then(pump).expect(begun(pool, 1, false) == Set(2) and pool.queue == List(4) and allInvariants)
+    .then(admit(2)).then(faulted(2)).then(postAnswer(2)).then(deliver(2)).expect(begun(pool, 1, false) == Set() and allInvariants)
+    .then(pump).expect(begun(pool, 1, false) == Set(4) and pool.queue == List() and allInvariants)
+
+  // A quit waits for two jobs whose task is full of others. The first starts beside
+  // those, and the second once the first has ended.
+  run firstJobsPassTheirFullTaskTest = open(1, 1)
+    .then(submit(1, 1, 0, false)).then(submit(1, 2, 0, true)).then(submit(1, 3, 0, true)).then(pump).then(admit(1)).then(turns(1))
+    .then(goesFirst(2)).then(goesFirst(3)).then(pump).expect(pool.jobs.get(2).worker == 2 and pool.queue == List(3) and allInvariants)
+    .then(admit(2)).then(turns(2)).then(pump).expect(pool.queue == List(3) and allInvariants)
+    .then(finished(2)).then(postAnswer(2)).then(deliver(2)).then(pump).expect(pool.jobs.get(3).worker == 2 and allInvariants)
+
   run shortJobsStartNothingExtraTest = two
-    .then(submit(1, 0, false)).then(submit(2, 0, false)).then(submit(3, 0, false)).then(submit(4, 0, false))
+    .then(alone(1, 0, false)).then(alone(2, 0, false)).then(alone(3, 0, false)).then(alone(4, 0, false))
     .then(pump).then(runs(1)).then(deliver(1)).then(pump).then(runs(2)).then(deliver(2)).then(pump)
     .expect(pool.queue == List() and pool.counts.started == 2 and allInvariants)
 
   // Two jobs wake again and again. Neither keeps the third from its start.
   run wokenJobsHoldNothingUpTest = open(1, 3)
-    .then(submit(1, 0, false)).then(pump).then(naps(1)).then(submit(2, 0, false)).then(pump).then(naps(2))
-    .then(wakes(1)).then(wakes(2)).then(submit(3, 0, false)).then(submit(4, 0, false)).then(pump)
+    .then(alone(1, 0, false)).then(pump).then(naps(1)).then(alone(2, 0, false)).then(pump).then(naps(2))
+    .then(wakes(1)).then(wakes(2)).then(alone(3, 0, false)).then(alone(4, 0, false)).then(pump)
     .expect(pool.jobs.get(3).worker == 3 and pool.queue == List(4) and allInvariants)
 
   // The timer's note comes after the job began to wait, and after it woke.
   run lateNoteOfAWaitingJobTest = open(1, 1)
-    .then(submit(1, 0, false)).then(submit(2, 0, false)).then(pump).then(admit(1)).then(pass(1)).then(park(1)).then(deliverWait(1))
+    .then(alone(1, 0, false)).then(alone(2, 0, false)).then(pump).then(admit(1)).then(pass(1)).then(park(1)).then(deliverWait(1))
     .then(say({ worker: 1, turn: 1 })).then(deliverWait(1)).expect(pool.workers.get(1).wait == 1 and allInvariants)
 
   run lateNoteOfAWokenJobTest = open(1, 1)
-    .then(submit(1, 0, false)).then(submit(2, 0, false)).then(pump).then(admit(1)).then(pass(1)).then(park(1)).then(wake(1))
+    .then(alone(1, 0, false)).then(alone(2, 0, false)).then(pump).then(admit(1)).then(pass(1)).then(park(1)).then(wake(1))
     .then(say({ worker: 1, turn: 1 })).then(deliverWait(1))
     .expect(pool.workers.get(1).wait == 3 and allInvariants)
 
   // It waits twice before the pool looks, and is then past its slice.
   run pastAfterTwoUnheardWaitsTest = open(1, 1)
-    .then(submit(1, 0, false)).then(submit(2, 0, false)).then(pump).then(admit(1)).then(park(1)).then(wake(1)).then(park(1)).then(wake(1))
+    .then(alone(1, 0, false)).then(alone(2, 0, false)).then(pump).then(admit(1)).then(park(1)).then(wake(1)).then(park(1)).then(wake(1))
     .then(deliverWait(1)).expect(pool.workers.get(1).turn == 3 and allInvariants)
     .then(turns(1)).expect(pool.workers.get(1).wait == 4 and allInvariants)
 
   // The state that has been idle the longest is wanted. The other one goes.
   run unwantedStateGoesFirstTest = two
-    .then(submit(1, 1, false)).then(submit(2, 2, false)).then(pump).then(runs(1)).then(deliver(1)).then(runs(2)).then(deliver(2))
-    .then(submit(3, 0, false)).then(submit(4, 1, false)).then(pump)
+    .then(alone(1, 1, false)).then(alone(2, 2, false)).then(pump).then(runs(1)).then(deliver(1)).then(runs(2)).then(deliver(2))
+    .then(alone(3, 0, false)).then(alone(4, 1, false)).then(pump)
     .expect(pool.jobs.get(3).worker == 2 and pool.jobs.get(4).worker == 1 and pool.counts.started == 2 and allInvariants)
 
   run lateNoteOfAnEarlierJobTest = open(1, 1)
-    .then(submit(1, 0, false)).then(submit(2, 0, false)).then(pump).then(admit(1)).then(pass(1)).then(finished(1)).then(postAnswer(1))
+    .then(alone(1, 0, false)).then(alone(2, 0, false)).then(pump).then(admit(1)).then(pass(1)).then(finished(1)).then(postAnswer(1))
     .then(deliver(1)).then(pump).then(say({ worker: 1, turn: 1 })).then(deliverWait(1))
     .expect(pool.jobs.get(2).worker == 1 and pool.workers.get(1).wait == 0 and allInvariants)
 
   // A job past its slice waits in a pool that has no room for one more waiting job.
   run countedAgainWhenItWaitsTest = open(1, 1)
-    .then(submit(1, 0, false)).then(pump).then(admit(1)).then(turns(1)).then(submit(2, 0, false)).then(pump).then(naps(2))
-    .then(submit(3, 0, false)).then(pump).then(runs(3)).then(deliver(3)).expect(pool.idle == List(3) and active(pool) == 1)
-    .then(submit(4, 0, false)).then(park(1)).then(deliverWait(1))
+    .then(alone(1, 0, false)).then(pump).then(admit(1)).then(turns(1)).then(alone(2, 0, false)).then(pump).then(naps(2))
+    .then(alone(3, 0, false)).then(pump).then(runs(3)).then(deliver(3)).expect(pool.idle == List(3) and active(pool) == 1)
+    .then(alone(4, 0, false)).then(park(1)).then(deliverWait(1))
     .expect(pool.workers.get(1).wait == 2 and pool.idle == List() and pool.counts.retired == 1 and allInvariants)
 
   // A quit waits for the last of four jobs. It starts before those asked for earlier.
   run goesBeforeEarlierJobsTest = open(1, 1)
-    .then(submit(1, 0, false)).then(submit(2, 0, false)).then(submit(3, 0, false)).then(submit(4, 0, true)).then(pump)
+    .then(alone(1, 0, false)).then(alone(2, 0, false)).then(alone(3, 0, false)).then(alone(4, 0, true)).then(pump)
     .then(goesFirst(4)).then(pump).expect(pool.queue == List(4, 2, 3) and allInvariants)
     .then(admit(1)).then(turns(1)).then(pump).expect(pool.jobs.get(4).worker == 2 and pool.queue == List(2, 3) and allInvariants)
     .then(quits(1)).expect(pool.counts.stopped == 1 and pool.jobs.keys() == Set(2, 3, 4) and allInvariants)
 
   // The worker with its state computes for good, so a job that goes first prepares its own.
   run goesFirstWithItsOwnStateTest = open(1, 1)
-    .then(submit(1, 1, false)).then(pump).then(admit(1)).then(submit(2, 1, true)).then(turns(1)).then(pump)
+    .then(alone(1, 1, false)).then(pump).then(admit(1)).then(alone(2, 1, true)).then(turns(1)).then(pump)
     .expect(pool.queue == List(2)).then(goesFirst(2)).then(pump)
     .expect(pool.jobs.get(2).worker == 2 and pool.workers.get(2).key == 101 and allInvariants)
     .then(runs(2)).then(deliver(2)).expect(pool.workers.get(2).forgetting and allInvariants)
@@ -821,7 +876,7 @@ module worker_pool {
   // its slice is over, which arrives when the worker has the next job. That job's own
   // wait is still heard.
   run lateNoteAfterYieldsTest = open(1, 1)
-    .then(submit(1, 0, false)).then(submit(2, 0, false)).then(pump).then(admit(1)).then(yields(1)).then(yields(1)).then(pass(1))
+    .then(alone(1, 0, false)).then(alone(2, 0, false)).then(pump).then(admit(1)).then(yields(1)).then(yields(1)).then(pass(1))
     .then(finished(1)).then(postAnswer(1)).then(deliverWait(1)).then(deliver(1)).then(pump)
     .expect(pool.jobs.get(2).worker == 1 and pool.workers.get(1).turn == 4)
     .then(say({ worker: 1, turn: 3 })).then(deliverWait(1)).expect(pool.workers.get(1).wait == 0)
@@ -829,48 +884,48 @@ module worker_pool {
 
   // One that only yields is known to be past its start, so the next job starts.
   run yieldingJobHoldsNothingUpTest = open(1, 1)
-    .then(submit(1, 0, false)).then(submit(2, 0, false)).then(pump).then(admit(1)).then(yields(1)).expect(told).then(deliverWait(1)).then(pump)
+    .then(alone(1, 0, false)).then(alone(2, 0, false)).then(pump).then(admit(1)).then(yields(1)).expect(told).then(deliverWait(1)).then(pump)
     .expect(pool.jobs.get(2).worker == 2 and allInvariants).then(yields(1)).expect(threads.get(1).mail != List() and allInvariants)
 
   // A state that takes long to let go leaves its place, also behind an endless job.
   run longForgetLeavesItsPlaceTest = open(1, 1)
-    .then(submit(1, 1, false)).then(pump).then(release(1)).then(runs(1)).then(deliver(1))
+    .then(alone(1, 1, false)).then(pump).then(release(1)).then(runs(1)).then(deliver(1))
     .expect(pool.workers.get(1).forgetting).then(admit(1)).then(turns(1))
     .expect(active(pool) == 0 and allInvariants)
-    .then(submit(2, 0, false)).then(pump).then(runs(2)).then(deliver(2)).then(submit(3, 0, false)).then(pump)
+    .then(alone(2, 0, false)).then(pump).then(runs(2)).then(deliver(2)).then(alone(3, 0, false)).then(pump)
     .expect(pool.jobs.get(3).worker == 2 and pool.counts.started == 2 and allInvariants)
 
   // A later job whose state is held does not pass an earlier one, and keeps its state.
   run heldStateIsNoShortcutTest = open(1, 1)
-    .then(submit(1, 1, false)).then(pump).then(runs(1)).then(deliver(1))
-    .then(submit(2, 0, false)).then(submit(3, 1, false)).then(pump)
+    .then(alone(1, 1, false)).then(pump).then(runs(1)).then(deliver(1))
+    .then(alone(2, 0, false)).then(alone(3, 1, false)).then(pump)
     .expect(pool.jobs.get(2).worker == 2 and pool.queue == List(3) and pool.workers.get(1).key == 1 and allInvariants)
     .then(runs(2)).then(deliver(2)).then(pump)
     .expect({ mode: "ask", worker: 1, job: 3, turn: 2 }.in(pool.out) and allInvariants)
 
   // Without slices one job starts above the limit, and the next waits until one waits or ends.
   run oneStartsAboveTheLimitTest = openWith(1, 3, false)
-    .then(submit(1, 0, false)).then(pump).then(naps(1)).then(wakes(1)).then(submit(2, 0, false)).then(pump)
-    .expect(pool.jobs.get(2).worker == 2).then(naps(2)).then(wakes(2)).then(submit(3, 0, false)).then(pump)
+    .then(alone(1, 0, false)).then(pump).then(naps(1)).then(wakes(1)).then(alone(2, 0, false)).then(pump)
+    .expect(pool.jobs.get(2).worker == 2).then(naps(2)).then(wakes(2)).then(alone(3, 0, false)).then(pump)
     .expect(pool.queue == List(3) and allInvariants)
     .then(finished(1)).then(postAnswer(1)).then(deliver(1)).then(pump)
     .expect(pool.queue == List() and allInvariants)
 
   run cancelledPastItsSliceTest = open(1, 1)
-    .then(submit(1, 0, false)).then(pump).then(admit(1)).then(turns(1)).then(cancel(1))
+    .then(alone(1, 0, false)).then(pump).then(admit(1)).then(turns(1)).then(cancel(1))
     .expect(pool.workers == Map() and pool.leaving == 1 and allInvariants)
 
   run computingJobsLeaveRoomForWokenTest = open(1, 9)
-    .then(submit(1, 0, false)).then(pump).then(cancel(1))
-    .then(submit(2, 0, false)).then(pump).then(cancel(2))
-    .then(submit(3, 0, false)).then(pump).then(cancel(3)).then(submit(4, 0, false)).then(pump)
+    .then(alone(1, 0, false)).then(pump).then(cancel(1))
+    .then(alone(2, 0, false)).then(pump).then(cancel(2))
+    .then(alone(3, 0, false)).then(pump).then(cancel(3)).then(alone(4, 0, false)).then(pump)
     .expect(pool.leaving == 3 and pool.queue == List(4) and allInvariants)
     .then(retired(1)).then(left(1)).then(pump).expect(pool.jobs.get(4).worker == 4 and allInvariants)
 
   run captureTest = recorded::restore(List(2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
-    .then(recorded::capture_submit(List(7, 1, 0))).then(recorded::capture_submit(List(9, 1, 1)))
+    .then(recorded::capture_submit(List(7, 0, 1, 0))).then(recorded::capture_submit(List(9, 1, 1, 1)))
     .then(recorded::capture_pump(List())).then(recorded::capture_release(List(1)))
-    .expect(recorded::matches(List(2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 2, 7, 1, 0, 0, 0, 1, 9, 1, 0, 1, 0, 0,
+    .expect(recorded::matches(List(2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 2, 7, 0, 1, 0, 0, 0, 1, 9, 1, 1, 0, 1, 0, 0,
       1, 1, 7, 1, 0, 0, 1, 0, 0, 1, 1)))
     .then(recorded::capture_past(List(1, 1))).then(recorded::capture_parked(List(1))).then(recorded::capture_resumed(List(1, 2)))
     .expect(recorded::native.workers.get(1).wait == 3 and recorded::native.workers.get(1).turn == 2)
@@ -880,7 +935,7 @@ module worker_pool {
     .expect(recorded::matches(List(2, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 1, 0, 4, 0, 0, 0)))
 
   run snapshotRoundTripTest = {
-    val data = List(2, 0, 8, 9, 1, 3, 2, 4, 3, 1, 3, 6, 2, 1, 1, 0, 0, 4, 0, 0, 0, 0, 4, 8, 2, 0, 0, 0, 0,
+    val data = List(2, 0, 8, 9, 1, 3, 2, 4, 3, 1, 3, 6, 5, 2, 1, 1, 0, 0, 4, 5, 0, 0, 0, 0, 4, 8, 6, 2, 0, 0, 0, 0,
       2, 4, 4, 0, 0, 1, 2, 5, 0, 1, 0, 0, 7, 0, 1, 5, 1, 2)
     recorded::restore(data).expect(recorded::matches(data))
   }

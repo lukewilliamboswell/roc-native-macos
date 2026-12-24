@@ -1,4 +1,4 @@
-; Two jobs without an end and a short one share a pool for one job. Each gets a
+; Two jobs without an end, each of a task of its own, and a short one share a pool for one job. Each gets a
 ; slice of 10 ms. After its own the second gives way, and the short one answers
 ; while both still compute.
 (test "slices"
