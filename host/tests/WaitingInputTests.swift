@@ -21,7 +21,7 @@ enum WaitingInputTests {
         Case("WaitingInputTests.partsThatTakeTheFocusInAText") { try compareFocus(in: .text) },
     ]
 
-    /// Two sequences share their windows. More would come near the limits of a case.
+    /// Each sequence has windows, and so its limits, of its own.
     private static let groups: [(name: String, sequences: [[Step]])] = [
         ("focusMovesBetweenLists", lists),
         ("focusIsThereAlready", places),
@@ -36,10 +36,8 @@ enum WaitingInputTests {
         ("textThatTheAppWrites", writes),
         ("otherWindowsHaveTheKeyboard", windows),
         ("anotherWindowWaitsForNothing", others),
-    ]
-    /// These open a sheet or an alert, and each has windows of its own. AppKit takes a
-    /// quarter of a second to move one, whatever a test asks for.
-    private static let panels: [(name: String, sequences: [[Step]])] = [
+        // These open a sheet or an alert. AppKit takes a quarter of a second to
+        // move one, whatever a test asks for.
         ("sheets", sheets),
         ("alerts", alerts),
         ("keysRightAfterAClick", quick),
@@ -47,14 +45,9 @@ enum WaitingInputTests {
         ("keysBeforeALabelAndASheet", labelsAndSheets),
     ]
     private static var sequences: [Case] {
-        func cases(of groups: [(name: String, sequences: [[Step]])], inEach count: Int) -> [Case] {
-            groups.flatMap { name, sequences in
-                stride(from: 0, to: sequences.count, by: count).map { start in
-                    Case("WaitingInputTests.\(name)\(start / count + 1)") { try compare(sequences[start...].prefix(count)) }
-                }
-            }
+        groups.flatMap { name, sequences in
+            sequences.enumerated().map { index, steps in Case("WaitingInputTests.\(name)\(index + 1)") { try compare(steps) } }
         }
-        return cases(of: groups, inEach: 2) + cases(of: panels, inEach: 1)
     }
 
     /// The person can edit a label in each document window. The other one has tokens
@@ -249,25 +242,20 @@ enum WaitingInputTests {
     /// builds with a sanitizer, and only those search long.
     private static var searches: [Case] {
         #if HOST_TEST_SANITIZED
-        let searches: [(seeds: [UInt64], count: Int)] = [([0x5EED], 50)], process: OwnProcess? = .own
+        let seeds: [UInt64] = [0x5EED], count = 50, process: OwnProcess? = .own
         #else
-        let searches: [(seeds: [UInt64], count: Int)] = [([0x5EED, 0x5EEE], 1), ([0x5EEF, 0x5EF0], 1), ([0x5EF2], 1)], process: OwnProcess? = nil
+        let seeds: [UInt64] = [0x5EED, 0x5EEE, 0x5EEF, 0x5EF0, 0x5EF2], count = 1, process: OwnProcess? = nil
         #endif
-        return searches.enumerated().map { index, search in
-            Case("WaitingInputTests.randomSequences\(index + 1)", process: process) {
-                try withJudge { judge in
-                    for seed in search.seeds { try randomSequences(search.count, from: seed) { _ = try judge($0) } }
-                }
-            }
+        return seeds.enumerated().map { index, seed in
+            Case("WaitingInputTests.randomSequences\(index + 1)", process: process) { try search(count, from: seed) }
         }
     }
 
-    private static func compare(_ sequences: ArraySlice<[Step]>) throws {
+    private static func compare(_ steps: [Step]) throws {
         try withJudge { judge in
-            for steps in sequences {
-                let done = try judge(steps)
-                try check(done.count == steps.count, "Nobody can do more of \(steps) than \(done).")
-            }
+            let verdict = try judge(steps)
+            try check(verdict.done.count == steps.count, "Nobody can do more of \(steps) than \(verdict.done).")
+            try check(verdict.problem == nil, verdict.problem ?? "")
         }
     }
 
@@ -279,13 +267,19 @@ enum WaitingInputTests {
         }
     }
 
-    private static func randomSequences(_ count: Int, from start: UInt64, _ body: ([Step]) throws -> Void) rethrows {
-        var seed = start
+    private static func search(_ count: Int, from start: UInt64) throws {
+        var problems: [String] = [], seed = start
         func below(_ limit: Int) -> Int {
             seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
             return Int((seed >> 33) % UInt64(limit))
         }
-        for _ in 0..<count { try body([.click(.first, 2)] + (0..<(3 + below(7))).map { _ in randomStep(below) }) }
+        try withJudge { judge in
+            for _ in 0..<count where problems.count < 8 {
+                let steps = [.click(.first, 2)] + (0..<(3 + below(7))).map { _ in randomStep(below) }
+                if let problem = try judge(steps).problem, !problems.contains(problem) { problems.append(problem) }
+            }
+        }
+        try check(problems.isEmpty, problems.joined(separator: "\n"))
     }
 
     /// The steps that the person could do in both runs, and how these differ.
@@ -313,12 +307,9 @@ enum WaitingInputTests {
         }
     }
 
-    /// The judge answers with the steps that the person could do. The case fails at
-    /// its end, with what was wrong in every sequence.
-    private static func withJudge(_ body: (_ judge: ([Step]) throws -> [Step]) throws -> Void) throws {
+    private static func withJudge(_ body: (_ judge: ([Step]) throws -> Verdict) throws -> Void) throws {
         try withWorld { world in
             let first = windowsByKind()
-            var problems: [String] = []
             // A closed window goes with its pool, as after an event in the app.
             // AppKit keeps some of its own,
             // such as the list that fills in passwords. A long search has six of those
@@ -332,11 +323,8 @@ enum WaitingInputTests {
                 for (kind, count) in windowsByKind() {
                     try check(count <= max(first[kind] ?? 0, 6), "\(steps) left \(count) windows of the kind \(kind).")
                 }
-                if let problem = found.problem, !problems.contains(problem) { problems.append(problem) }
-                try check(problems.count < 8, problems.joined(separator: "\n"))
-                return found.done
+                return found
             }
-            try check(problems.isEmpty, problems.joined(separator: "\n"))
         }
     }
 
