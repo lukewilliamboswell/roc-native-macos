@@ -747,7 +747,7 @@ answer automatically.
 | Step | Does
 
 | `(stub-http "label" :status 200 :body "…")` | stages the answer the next `run-effect` of an HTTP request gives: a status from 100 to 999 (200 by default), a body, or `:file "path"` for the bytes of a file, `:times N` over if you add it, `:headers (("name" "value") …)`, and with `:url "…"` the URL the request must have. One answer is staged at a time
-| `(fail-http "label" :kind unreachable)` | stages a failure instead. The kinds are `timeout`, `offline`, `name-not-found`, `unreachable`, `connection-lost`, `unknown-issuer`, `expired`, `handshake-failed`, `too-many-redirects`, `too-large`, `disk-full` and `too-many-handles`, for the xref:services.adoc#http-requests[failures of `Engine.http`]. `NotGranted`, `InvalidUrl` and `RefusedHeader` need no step, because the host answers such a request itself. `Unavailable` can't be staged
+| `(fail-http "label" :kind unreachable)` | stages a failure instead. The kinds are `timeout`, `offline`, `name-not-found`, `unreachable`, `connection-lost`, `unknown-issuer`, `expired`, `handshake-failed`, `too-many-redirects`, `too-large`, `disk-full`, `too-many-handles` and `file-unreadable`, for the xref:services.adoc#http-requests[failures of `Engine.http`]. `NotGranted`, `InvalidUrl` and `RefusedHeader` need no step, because the host answers such a request itself. `Unavailable` can't be staged
 | `(http-progress N download BYTES TOTAL)` | delivers a sample to pending HTTP request `N` with progress enabled. Use `upload` for an upload, or `unknown` when the total is unknown. The request stays pending and any staged answer stays available
 | `(run-effect N)` | answers effect `N`, which must be pending: an HTTP request with the staged answer, a timer by firing it at the clock's time
 | `(tick-interval MS)` | ticks every live interval of that period, at the clock's time and in one turn; fails when there is none
@@ -778,7 +778,7 @@ app cancels it at zero.
 | `(expect-pending-effects N)` | `N` HTTP requests, timers, worker jobs and file operations are waiting to be answered (intervals are not counted: see `expect-interval`)
 | `(expect-waiting-effects N)` | `N` posts wait until another request ends, because as many are in flight as the program's `max_inflight` allows
 | `(expect-interval MS N)` | `N` intervals of that period are live
-| `(expect-request N :method "GET" :url "…")` | effect `N` is an HTTP request with those fields, any of `:method, :url, :body` and `:timeout` (in milliseconds, 0 for none)
+| `(expect-request N :method "GET" :url "…")` | effect `N` is an HTTP request with those fields, any of `:method, :url, :body` and `:timeout` (in milliseconds, 0 for none). An upload has the name and the length of its file, `:file "report.csv"` and `:size 1204`, in place of `:body`
 | `(expect-cancelled N)` | the app cancelled effect `N`
 | `(expect-denied N)` | the host refused effect `N` before holding it
 |===

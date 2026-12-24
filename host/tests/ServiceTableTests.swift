@@ -196,13 +196,13 @@ enum ServiceTableTests {
         Case("ServiceTableTests.builtInKindsAndHolds") {
             let host = makeHost()
             defer { host.retire() }
-            let kinds: [UInt16] = [1, 2, 3, 4, 8, 13, 14, 16, 17, 19, 22, 59, 60, 61, 62, 63, 64, 65, 102, 103, 104, 105, 184, 185, 202, 203, 204, 216, 224, 228, 229, 230, 231, 232, 233, 261, 340, 341, 342, 343]
+            let kinds: [UInt16] = [1, 2, 3, 4, 8, 12, 13, 14, 16, 17, 19, 22, 59, 60, 61, 62, 63, 64, 65, 102, 103, 104, 105, 184, 185, 202, 203, 204, 216, 224, 228, 229, 230, 231, 232, 233, 261, 340, 341, 342, 343]
             try check(host.serviceTable.handlers.count == 13, "Expected all core and granted service handlers.")
             try check(host.serviceTable.handlers.flatMap { $0.kinds.map(\.number) }.sorted() == kinds, "Each kind should have exactly one handler.")
             try check(host.serviceTable.personKinds == [59, 60, 65, 203, 216], "Only the panels for files, prints and Quick Look wait for a person here.")
             try check(host.serviceTable.keys.sorted() == kinds, "The dispatch table must contain every kind.")
             let held = kinds.filter { host.serviceTable[$0]?.holds($0) == true }
-            try check(held == [1, 3, 4], "Only HTTP, timers and intervals should be held.")
+            try check(held == [1, 3, 4, 12], "Only HTTP, timers and intervals should be held.")
             let serviceKinds = host.serviceTable.handlers.map { $0.kinds[0].number }
             try check(serviceKinds == [3, 13, 19, 228, 216, 203, 2, 16, 231, 224, 8, 340, 1], "The services were not registered in dispatch order.")
             let teardownKinds = host.serviceTable.teardownHandlers.map { $0.kinds[0].number }
@@ -407,7 +407,7 @@ enum ServiceTableTests {
                     host.apply([0] + effect(id, kind: 1, progressMS: 16, body: body), layout: false)
                     let flight = try require(handler.flights[id], "The HTTP flight did not start.")
                     let request = try require(host.request(id), "The HTTP request was not registered.")
-                    return (flight, flight.task, request)
+                    return (flight, try require(flight.task, "The request has no task."), request)
                 }
 
                 let (stale, staleTask, old) = try issue()

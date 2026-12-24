@@ -1,4 +1,4 @@
-// HTTP requests (service kind 1), performed off the main thread by URLSession.
+// HTTP requests (service kind 1, and 12 for one that sends a file), performed off the main thread by URLSession.
 //
 // The threading model (docs/architecture.adoc, "Effects and threads"):
 //
@@ -156,12 +156,15 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
         let timing: EffectJob?
         let work: RequestWork?
         let body: HttpBody
+        /// The copy that the request sends. URLSession has only its path.
+        let sent: TempFile?
         var redirects = 0
         var failure: HttpFailure?
         var redirectResponse: HTTPURLResponse?
         /// The length that the body must have, when the answer names one.
         var total: UInt64?
-        init(id: UInt64, noStore: Bool, maxBytes: UInt64, progress: HttpProgress?, observing token: ObservedEffect? = nil, counting work: RequestWork? = nil) {
+        init(id: UInt64, noStore: Bool, maxBytes: UInt64, sending sent: TempFile? = nil, progress: HttpProgress?, observing token: ObservedEffect? = nil, counting work: RequestWork? = nil) {
+            self.sent = sent
             self.work = work
             timing = token.map(EffectJob.init)
             self.id = id
@@ -194,12 +197,12 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
 
     /// Main thread: make the task and hand it to the queue, which records it
     /// and resumes it.
-    @MainActor func start(id: UInt64, _ request: URLRequest, noStore: Bool, maxBytes: UInt64, progress: HttpProgress?,
+    @MainActor func start(id: UInt64, _ request: URLRequest, noStore: Bool, maxBytes: UInt64, sending sent: TempFile? = nil, progress: HttpProgress?,
                           observing token: ObservedEffect? = nil, counting work: RequestWork? = nil) -> URLSessionTask {
         live = true
-        let task = session.dataTask(with: request)
+        let task = sent.map { session.uploadTask(with: request, fromFile: URL(fileURLWithPath: $0.path)) } ?? session.dataTask(with: request)
         queue.addOperation {
-            self.transfers[task.taskIdentifier] = Transfer(id: id, noStore: noStore, maxBytes: maxBytes, progress: progress, observing: token, counting: work)
+            self.transfers[task.taskIdentifier] = Transfer(id: id, noStore: noStore, maxBytes: maxBytes, sending: sent, progress: progress, observing: token, counting: work)
             task.resume()
         }
         return task

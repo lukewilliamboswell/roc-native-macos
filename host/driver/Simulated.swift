@@ -215,7 +215,12 @@ extension Host {
                 if case .http(let request) = effect.kind {
                     emit("|request \(effect.number) method \(SpecSteps.escape(request.method))")
                     emit("|request \(effect.number) url \(SpecSteps.escape(request.url))")
-                    emit("|request \(effect.number) body \(SpecSteps.escape(request.body))")
+                    if let upload = request.upload {
+                        emit("|request \(effect.number) file \(SpecSteps.escape(upload.name))")
+                        emit("|request \(effect.number) size \(upload.length)")
+                    } else {
+                        emit("|request \(effect.number) body \(SpecSteps.escape(request.body))")
+                    }
                     emit("|request \(effect.number) timeout \(request.timeoutMs)")
                 }
             }

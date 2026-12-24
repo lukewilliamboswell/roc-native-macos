@@ -61,13 +61,13 @@ package struct EffectRecords {
 
 extension ObservedEffect {
     func transition(_ action: EffectRecords.Action, outcome: ObserveOutcome) {
-        session.step("effect_records", instance, action.rawValue, [id, Int64(kind), outcome.rawValue])
+        session.step("effect_records", instance, action.rawValue, [id, Int64(modelled), outcome.rawValue])
     }
 
     /// Taken on the producing thread, before hopping to the main actor.
     package func resultPosted(_ outcome: ObserveOutcome) {
         transition(.resultPosted, outcome: outcome)
-        switch kind {
+        switch modelled {
         case 1: requestCapture?.record(.finishHttpPosted)
         case 8: requestCapture?.record(.deliverWorkPosted)
         case 13: requestCapture?.record(.fileAnswerPosted)
@@ -126,7 +126,7 @@ package final class EffectObservation: Sendable {
     @MainActor package init(_ session: Observe, id: UInt64?, kind: UInt16, request: ServiceRequest? = nil, allowsUpdates: Bool = false) {
         records = Mutex(EffectRecords())
         token = ObservedEffect(session, id: id, kind: kind, request: request, allowsUpdates: allowsUpdates)
-        session.step("effect_records", token.instance, "", [1, token.id, Int64(kind)])
+        session.step("effect_records", token.instance, "", [1, token.id, Int64(token.modelled)])
         step(.effect)
     }
 
@@ -134,7 +134,7 @@ package final class EffectObservation: Sendable {
     @MainActor package init(_ session: Observe, ticket: UInt64, kind: UInt16) {
         records = Mutex(EffectRecords())
         token = ObservedEffect(session, ticket: ticket, kind: kind)
-        session.step("effect_records", token.instance, "", [1, token.id, Int64(kind)])
+        session.step("effect_records", token.instance, "", [1, token.id, Int64(token.modelled)])
         step(.wait)
     }
 
@@ -190,13 +190,13 @@ package final class EffectObservation: Sendable {
     package func answer(_ payload: [UInt8], last: Bool) {
         if !last {
             // Every other update is of something that the app watches.
-            if token.kind == 1 || token.kind == 8 { step(.progress, bytes: payload.count) }
+            if token.modelled == 1 || token.kind == 8 { step(.progress, bytes: payload.count) }
             return
         }
         let outcome = ObserveOutcome.answer(payload)
         let isRunning = records.withLock { $0.phase } == .running
         let action: EffectRecords.Action
-        switch (token.kind, outcome) {
+        switch (token.modelled, outcome) {
         case (_, .timeout): action = .timedOut
         case (1, _): action = .finishHttp
         case (8, _) where isRunning, (184, _) where isRunning: action = .workerReplied

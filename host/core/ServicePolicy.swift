@@ -19,7 +19,7 @@ package enum ServicePolicy {
     }
 
     static let authorities: [UInt16: Authority] = [
-        1: .grant(.http, denied: .answer(HttpFailure.notGranted.payload)),
+        1: .grant(.http, denied: .answer(HttpFailure.notGranted.payload)), 12: .grant(.http, denied: .answer(HttpFailure.notGranted.payload)),
         2: .free, 3: .free, 4: .free,
         8: .grant(.workers, denied: .stop),
         13: .free, 14: .free, 16: .free, 17: .free, 22: .free,
@@ -54,6 +54,7 @@ package enum ServicePolicy {
     package static func name(of kind: UInt16) -> String {
         switch kind {
         case 1: "HTTP request"
+        case 12: "upload of a file"
         case 2, 17: "storage read"
         case 3: "timer"
         case 8: "worker job"

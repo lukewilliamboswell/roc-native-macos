@@ -1,6 +1,6 @@
 # Raw HTTP fixture
 
-Exercise cancellation, status, progress, timeout and grant denial with the
+Exercise cancellation, status, progress, timeout, grant denial and uploads with the
 specs in `tests/specs`. Run `blueprint run check -- fixtures` from the checkout.
 
 The URL field starts at `https://example.com` or the declared `HTTP_FETCH_URL`.

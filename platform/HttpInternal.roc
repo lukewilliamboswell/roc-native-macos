@@ -39,11 +39,14 @@ HttpInternal := [].{
 		## The body is longer than the request's `max_bytes`.
 		TooLarge,
 
-		## The disk has no room for the body.
+		## The disk has no room for the body, or for a copy of the file to send.
 		DiskFull,
 
 		## The app holds as many files as it can.
 		TooManyHandles,
+
+		## The file to send has gone or changed since the app got it. Ask the user for it again.
+		FileUnreadable,
 
 		## The request's `timeout` ran out.
 		Timeout,
@@ -99,6 +102,7 @@ failure = |class, rest| match (class, rest) {
 		(Ok(code), Ok((domain, end))) if end == rest.len() => Unavailable({ domain, code })
 		_ => bad_answer("a failure of the system needs its code and domain")
 	}
+	(15, []) => FileUnreadable
 	_ => bad_answer("unknown HTTP failure")
 }
 
@@ -108,7 +112,7 @@ bad_answer = |reason| crash "contract: HTTP service result: ${reason}"
 failed : List(U8) -> Try(HttpInternal.Response, HttpInternal.HttpFailure)
 failed = |payload| HttpInternal.http_answer(Answered({ tag: 2, payload, handles: [] }))
 
-expect failed([1]) == Err(InvalidUrl) and failed([8]) == Err(Tls(Expired)) and failed([13]) == Err(TooManyHandles)
+expect failed([1]) == Err(InvalidUrl) and failed([8]) == Err(Tls(Expired)) and failed([13]) == Err(TooManyHandles) and failed([15]) == Err(FileUnreadable)
 expect failed(ServiceWire.put_str([2], "Host")) == Err(RefusedHeader({ name: "Host" }))
 expect failed(ServiceWire.put_str(ServiceWire.put_i64([14], -1022), "NSURLErrorDomain")) == Err(Unavailable({ domain: "NSURLErrorDomain", code: -1022 }))
 expect HttpInternal.http_answer(Answered({ tag: 253, payload: [], handles: [] })) == Err(NotGranted)

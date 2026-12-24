@@ -6,6 +6,8 @@ package enum HttpFailure: Error, Equatable, Sendable {
     case timeout, notGranted, invalidUrl, refusedHeader(name: String), offline, nameNotFound, unreachable, connectionLost
     case unknownIssuer, expired, handshakeFailed
     case tooManyRedirects, tooLarge, diskFull, tooManyHandles
+    /// The file to send has gone or changed since the app got it.
+    case fileUnreadable
     /// The system's own error, for a failure without a name here.
     case unavailable(domain: String, code: Int64)
 
@@ -14,6 +16,7 @@ package enum HttpFailure: Error, Equatable, Sendable {
         "timeout": .timeout, "offline": .offline, "name-not-found": .nameNotFound, "unreachable": .unreachable,
         "connection-lost": .connectionLost, "unknown-issuer": .unknownIssuer, "expired": .expired, "handshake-failed": .handshakeFailed,
         "too-many-redirects": .tooManyRedirects, "too-large": .tooLarge, "disk-full": .diskFull, "too-many-handles": .tooManyHandles,
+        "file-unreadable": .fileUnreadable,
     ]
 
     /// What the transport says.
@@ -22,7 +25,7 @@ package enum HttpFailure: Error, Equatable, Sendable {
         self = error.domain == NSURLErrorDomain ? Self.byCode[error.code] ?? Self.unnamed(error) : Self.unnamed(error)
     }
 
-    /// The disk refused the body.
+    /// The disk refused the body of an answer, or the copy of a file to send.
     package init(errno code: Int32) {
         switch code {
         case ENOSPC, EDQUOT: self = .diskFull
@@ -69,6 +72,7 @@ package enum HttpFailure: Error, Equatable, Sendable {
             Wire.putI64(&bytes, code)
             Wire.putStr(&bytes, domain)
             return bytes
+        case .fileUnreadable: return [2, 15]
         }
     }
 }

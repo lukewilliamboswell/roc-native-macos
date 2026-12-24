@@ -1373,6 +1373,12 @@ Engine := [].{
 	## A response with a body of more than `max_bytes`, 16 MiB unless you say otherwise, is `TooLarge`.
 	HttpProps : HostEffects.HttpProps
 
+	## Configure a request that sends a file. `Content-Type` is the file's type, unless `headers` names one.
+	UploadProps : HostEffects.UploadProps
+
+	## The method of a request that sends a file: any but `GET` and `HEAD`, which have no body.
+	UploadMethod : HostEffects.UploadMethod
+
 	## The HTTP request method, validated as an HTTP token.
 	Method : HostEffects.Method
 
@@ -1388,6 +1394,11 @@ Engine := [].{
 
 	## Send an HTTP request. The app classifies every returned status.
 	http = HostEffects.http
+
+	## Send a file, or a part of one, as the body of an HTTP request. The app never has the bytes.
+	## A change to the file while it is sent doesn't reach the server. One before that is `FileUnreadable`.
+	## `max_bytes` is for the answer, as in `http`.
+	upload = HostEffects.upload
 
 	## Read a fresh sample of the declared boot facts.
 	environment = HostEffects.environment

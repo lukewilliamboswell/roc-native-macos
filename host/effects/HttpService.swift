@@ -12,16 +12,23 @@ final class HttpFlight {
     let request: ServiceRequest
     let progressMs: UInt32
     let progress: HttpProgress?
-    let task: URLSessionTask
+    /// Nil while a job copies the file to send.
+    fileprivate(set) var task: URLSessionTask?
+    fileprivate var freezing: FileJob?
     private let work: RequestWork?
     var timeout: Timer?
 
-    init(request: ServiceRequest, progressMs: UInt32, progress: HttpProgress?, task: URLSessionTask, work: RequestWork?) {
+    init(request: ServiceRequest, progressMs: UInt32, progress: HttpProgress?, work: RequestWork?) {
         self.request = request
         self.progressMs = progressMs
         self.progress = progress
-        self.task = task
         self.work = work
+    }
+
+    /// The network and the file are needed no more.
+    fileprivate func cancel() {
+        task?.cancel()
+        if let freezing { _ = HttpService.freezing.cancel(freezing) }
     }
 
     /// Stop the timer and take no more reports; the task is cancelled separately.
@@ -36,7 +43,10 @@ final class HttpFlight {
 
 @MainActor
 final class HttpService: ServiceHandler {
-    let kinds: [ServiceKind] = [.byItself(1)]
+    let kinds: [ServiceKind] = [.byItself(1), .byItself(12)]
+    /// Copies the files that requests send.
+    nonisolated static let freezing = FileJobs(
+        on: DispatchQueue(label: "roc-native-macos.http.files", qos: .userInitiated, attributes: .concurrent), places: 4)
     private let context: ServiceContext
     private let grants: GrantTable
     /// Transfers go on while a spec holds the clock of jobs, so these go by the real one.
@@ -55,12 +65,11 @@ final class HttpService: ServiceHandler {
         reports = ProgressReports(context)
     }
 
-    func holds(_ kind: UInt16) -> Bool { kind == 1 }
+    func holds(_ kind: UInt16) -> Bool { kind == 1 || kind == 12 }
 
     func start(id: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
-        guard handles.isEmpty else { fatal("an HTTP request expects no handles") }
         guard let ticket = context.requests[id]?.request else { return }
-        let request = HttpRequest(&r, progressMS: progressMS)
+        let (request, file) = context.pageHandles.httpRequest(kind, progressMS: progressMS, handles, &r)
         guard let q = request.urlRequest(), let url = q.url else {
             return context.denyHTTP(id, request, HttpFailure.invalidUrl.payload)
         }
@@ -75,9 +84,26 @@ final class HttpService: ServiceHandler {
         let token = context.observe(id)?.token
         let progress = request.progressMs > 0 ? HttpProgress() : nil
         let work = context.requests[id]?.work
-        let task = transport.start(id: id, q, noStore: request.cache == 2, maxBytes: request.maxBytes, progress: progress, observing: token, counting: work)
-        let flight = HttpFlight(request: ticket, progressMs: request.progressMs, progress: progress, task: task, work: work)
+        let flight = HttpFlight(request: ticket, progressMs: request.progressMs, progress: progress, work: work)
         flights[id] = flight
+        let send: @MainActor (TempFile?) -> Void = { [transport] sent in
+            flight.task = transport.start(id: id, q, noStore: request.cache == 2, maxBytes: request.maxBytes, sending: sent, progress: progress, observing: token, counting: work)
+        }
+        if let file, let part = request.upload {
+            let job = FileJob(counting: work)
+            flight.freezing = job
+            // URLSession reports only once it sends, and a copy can take long.
+            if let progress, progress.slot.put(ProgressReport(.sending, done: 0, total: part.length)) == .first { hasProgress(id: id, task: nil) }
+            Self.freezing.add(job) { job in
+                let copy = TempFile.frozen(file, part.start, part.length, job)
+                MainActorFIFO.shared.post { [weak self] in
+                    work?.count(.mainWake)
+                    self?.froze(id, flight, copy, send)
+                }
+            }
+        } else {
+            send(nil)
+        }
         if request.timeoutMs > 0 {
             let timer = Timer(timeInterval: Double(request.timeoutMs) / 1000, repeats: false) { [weak self, weak flight] _ in
                 MainActor.assumeIsolated {
@@ -90,19 +116,31 @@ final class HttpService: ServiceHandler {
         }
     }
 
+    /// The file is copied, or can't be. A request that has gone meanwhile sends nothing.
+    private func froze(_ id: UInt64, _ flight: HttpFlight, _ copy: TempFile.Frozen, _ send: @MainActor (TempFile?) -> Void) {
+        guard flights[id] === flight else { return }
+        flight.freezing = nil
+        switch copy {
+        case .file(let sent): send(sent)
+        case .unreadable: end(id, flight, .failed(.fileUnreadable))
+        case .refused(let code): end(id, flight, .failed(HttpFailure(errno: code)))
+        case .cancelled: break
+        }
+    }
+
     /// CANCEL: untrack first, then stop the transfer. Its completion still
     /// arrives on the main thread, finds no flight and is dropped.
     func cancel(_ id: UInt64) -> Bool {
         guard let flight = flights.removeValue(forKey: id) else { return false }
         reports.drop(flight.request)
         flight.stop()
-        flight.task.cancel()
+        flight.cancel()
         return true
     }
 
     func expireHttp(id: UInt64) {
         guard let flight = flights.removeValue(forKey: id) else { return }
-        flight.task.cancel()
+        flight.cancel()
         context.woke(flight.request)
         context.trace("HTTP \(id) timed out")
         reports.end(flight.request, flight.lastReport) { context.answer(flight.request, [7], last: true) }
@@ -116,6 +154,10 @@ final class HttpService: ServiceHandler {
             context.trace("HTTP \(id) completion dropped: no longer tracked")
             return
         }
+        end(id, flight, result, span)
+    }
+
+    private func end(_ id: UInt64, _ flight: HttpFlight, _ result: HttpResult, _ span: EffectJob.Result? = nil) {
         flights.removeValue(forKey: id)
         context.trace("HTTP \(id) finished: \(result.summary)")
         reports.end(flight.request, flight.lastReport) {
@@ -155,14 +197,14 @@ final class HttpService: ServiceHandler {
     }
 
     /// The transfer has a report, and had none before.
-    func hasProgress(id: UInt64, task: URLSessionTask) {
+    func hasProgress(id: UInt64, task: URLSessionTask?) {
         guard let flight = flights[id], flight.task === task, flight.progressMs > 0 else { return }
         reports.heard(from: flight.request, every: flight.progressMs, flight.takeReport)
     }
 
     /// Teardown: nothing in flight is delivered afterwards.
     func teardown() {
-        for flight in flights.values { flight.stop(); flight.task.cancel() }
+        for flight in flights.values { flight.stop(); flight.cancel() }
         flights.removeAll()
         reports.teardown()
         transport.invalidate()

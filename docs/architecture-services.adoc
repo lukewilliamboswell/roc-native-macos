@@ -205,6 +205,13 @@ In doubt the host is silent, and the request fails with `Unavailable`. A redirec
 is a granted origin too.
 Request body:: Sent only for a method other than `GET`/`HEAD` and a
 non-empty body, as roc-signals' runtime does.
+Upload:: A request that sends a file (kind 12) goes through all of the above. Its handle becomes a `FileEntry` as the
+batch is applied, so the page can let go of it in the same turn. A job of `HttpService.freezing` then makes a
+copy in the folder of the run with `FileWriter`, and `URLSession.uploadTask(with:fromFile:)` sends that. The session opens the
+file by its path, as often as a redirect needs it, and takes its length first, so
+it must have one that nobody else changes. A whole file is cloned, and a part, or a file on another volume, is copied once.
+The timeout runs meanwhile, and the slot of a request with progress begins with 0 bytes sent. A cancel, a timeout or a teardown stops the copy, and one that comes late finds no flight and sends nothing.
+The transfer holds the copy, which goes when it ends. A spec that holds the request reads no file.
 Cache:: `Default` → `useProtocolCachePolicy`; `NoStore` →
 `reloadIgnoringLocalCacheData`, and the response is not stored
 (`willCacheResponse` answers nil); `Reload` → `reloadIgnoringLocalCacheData`;

@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 @testable import HostCore
 @testable import HostCoreTests
 @testable import HostHttp
@@ -68,6 +69,107 @@ enum HttpServiceTests {
         return results[0]
     }
 
+    /// A server on this Mac that reads each whole request and gives the next of `answers`.
+    private final class UploadServer: Sendable {
+        struct Asked: Sendable { let head: [String], body: [UInt8] }
+        let listener = Listener()
+        private let state: Mutex<(asked: [Asked], answers: [String])>
+
+        /// `reads`: false for a server that answers as soon as it has the head, and goes.
+        init(_ answers: [String] = ["200 OK\r\nContent-Length: 0"], reads: Bool = true) {
+            state = Mutex(([], answers))
+            Thread.detachNewThread { [self] in
+                while let peer = listener.accept() {
+                    var text: [UInt8] = []
+                    while !text.suffix(4).elementsEqual([13, 10, 13, 10]), case let byte = peer.read(1), !byte.isEmpty { text += byte }
+                    let head = String(decoding: text.dropLast(4), as: UTF8.self).components(separatedBy: "\r\n")
+                    let length = head.first { $0.hasPrefix("Content-Length: ") }.flatMap { Int($0.dropFirst(16)) } ?? 0
+                    let body = reads ? peer.read(length) : []
+                    let answer = state.withLock { state in
+                        state.asked.append(Asked(head: head, body: body))
+                        return state.answers.count > 1 ? state.answers.removeFirst() : state.answers[0]
+                    }
+                    peer.write(Array("HTTP/1.1 \(answer)\r\nConnection: close\r\n\r\n".utf8))
+                    peer.close()
+                }
+            }
+        }
+
+        var asked: [Asked] { state.withLock { $0.asked } }
+        var url: String { "http://127.0.0.1:\(listener.port)" }
+    }
+
+    /// Asks a real URLSession to send files to `server`.
+    @MainActor
+    private final class Sender {
+        private final class Answers { var all: [(tag: UInt16, body: [UInt8])] = [] }
+
+        let requests = Requests(pending: Pending()), handles = HandleTable()
+        let http: HttpService
+        private let got = Answers()
+        var answers: [(tag: UInt16, body: [UInt8])] {
+            get { got.all }
+            set { got.all = newValue }
+        }
+
+        init(_ servers: UploadServer...) throws {
+            let ports = servers.map(\.listener.port).sorted()
+            let grants = try GrantTable.decode(HttpOriginTests.response([.http], origins: ports.map { (false, "127.0.0.1", $0) }))
+            // Nobody reads the file of an answer, so it goes at once.
+            http = HttpService(ServiceContext(requests: requests, pageHandles: handles, grants: grants, deliver: { [got, handles] _, tag, body, boxes, _, _ in
+                boxes.forEach(handles.releaseUnsent)
+                got.all.append((tag, body))
+            }))
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.connectionProxyDictionary = [:]
+            http.transport.configuration = configuration
+        }
+
+        /// The page lets go of the file at once, as when the turn that asks drops its cell.
+        func send(_ entry: FileEntry, _ url: String, _ id: UInt64 = 1, method: String = "POST", headers: [(String, String)] = [], part: (UInt64, UInt64)? = nil, progressMS: UInt32 = 0) throws {
+            let box = try require(handles.mint(entry, as: .file), "The file has no handle.")
+            var body: [UInt8] = []
+            Wire.putStr(&body, method)
+            Wire.putStr(&body, url)
+            Wire.putU32(&body, UInt32(headers.count))
+            for (name, value) in headers { Wire.putStr(&body, name); Wire.putStr(&body, value) }
+            Wire.putU64(&body, part?.0 ?? 0)
+            Wire.putU64(&body, part?.1 ?? entry.size)
+            Wire.putU32(&body, 0)
+            body += [1, 1]
+            Wire.putU64(&body, 1 << 20)
+            requests.begin(id, kind: 12, handler: http, allowsUpdates: progressMS > 0)
+            var reader = Reader(body)
+            http.start(id: id, kind: 12, progressMS: progressMS, handles: [RocBoxU64.value(of: box)], &reader)
+            handles.releaseUnsent(box)
+        }
+
+        func end() { http.teardown(); requests.teardown() }
+    }
+
+    private static func withFile(_ bytes: [UInt8], _ name: String = "report.csv", _ body: (URL, FileEntry) throws -> Void) throws {
+        let folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { _ = try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent(name)
+        try Data(bytes).write(to: url)
+        try body(url, try require(FileEntry.open(url.path).file, "The file did not open."))
+    }
+
+    /// Hold up every copy of a file while `body` runs.
+    private static func whileCopiesWait(_ body: () throws -> Void) throws {
+        let gate = DispatchSemaphore(value: 0), blocked = DispatchSemaphore(value: 0)
+        for _ in 0..<4 {
+            HttpService.freezing.add { _ in
+                blocked.signal()
+                gate.wait()
+            }
+        }
+        for _ in 0..<4 { blocked.wait() }
+        defer { for _ in 0..<4 { gate.signal() } }
+        try body()
+    }
+
     private static func bytes(_ head: String, _ body: [UInt8]) -> [UInt8] {
         Array("HTTP/1.1 \(head)\r\n\r\n".utf8) + body
     }
@@ -89,11 +191,12 @@ enum HttpServiceTests {
             var body = Reader(HttpGrantTests.requestBody("https://example.test/"))
             http.start(id: 2, kind: 1, progressMS: 16, handles: [], &body)
             let flight = try require(http.flights[2], "The admitted request did not create a transfer.")
+            let task = try require(flight.task, "The transfer has no task.")
             try check(pending.requests == 0, "An HTTP transfer counted as await-work.")
             requests.teardown()
             http.teardown()
-            http.hasProgress(id: 2, task: flight.task)
-            http.finishHttp(id: 2, task: flight.task, .failed(.connectionLost))
+            http.hasProgress(id: 2, task: task)
+            http.finishHttp(id: 2, task: task, .failed(.connectionLost))
             try check(answers == 0 && http.flights.isEmpty && requests[2] == nil,
                       "A retired transfer remained live or reached its answer.")
         },
@@ -193,6 +296,152 @@ enum HttpServiceTests {
                 try check(http.flights.isEmpty, "The transfer goes on after a \(way).")
                 requests.teardown(); http.teardown()
             }
+        },
+        Case("HttpServiceTests.theServerGetsTheFile", process: .own) {
+            let content = (0..<300_000).map { UInt8(truncatingIfNeeded: $0 &* 7) }
+            let server = UploadServer()
+            defer { server.listener.close() }
+            try withFile(content) { _, entry in
+                let sender = try Sender(server)
+                defer { sender.end() }
+                let parts: [(UInt64, UInt64)] = [(0, 300_000), (1000, 5), (300_000, 0)]
+                for (index, part) in parts.enumerated() {
+                    let headers = index == 1 ? [("Content-Type", "text/x-part")] : []
+                    try sender.send(entry, server.url + "/\(index)", UInt64(index + 1), method: "PUT", headers: headers, part: part)
+                    try MainLoop.wait { sender.answers.count == index + 1 }
+                    let asked = try require(server.asked.last, "Nothing came.")
+                    let kind = asked.head.filter { $0.lowercased().hasPrefix("content-type:") }
+                    try check(asked.head[0] == "PUT /\(index) HTTP/1.1" && asked.head.contains("Content-Length: \(part.1)"), "The head is \(asked.head).")
+                    try check(kind == ["Content-Type: " + (index == 1 ? "text/x-part" : "text/csv")], "The types are \(kind).")
+                    try check(asked.body == Array(content[Int(part.0)..<Int(part.0 + part.1)]), "Part \(index) has other bytes, \(asked.body.count) of them.")
+                }
+                try check(sender.answers.allSatisfy { $0.tag == 21 }, "The answers are \(sender.answers).")
+                for (id, start, length): (UInt64, UInt64, UInt64) in [(4, 300_001, 0), (5, 1, 300_000), (6, 2, .max)] {
+                    sender.answers = []
+                    try sender.send(entry, server.url, id, part: (start, length))
+                    try MainLoop.wait { sender.answers.count == 1 }
+                    try check(sender.answers[0] == (2, [15]), "Outside the file the answer is \(sender.answers).")
+                }
+            }
+            try check(server.asked.count == 3, "The server heard \(server.asked.count) requests.")
+        },
+        Case("HttpServiceTests.theReportsOfAnUpload", process: .own) {
+            let server = UploadServer()
+            defer { server.listener.close() }
+            try withFile([UInt8](repeating: 68, count: 2 << 20)) { _, entry in
+                let sender = try Sender(server)
+                defer { sender.end() }
+                try whileCopiesWait {
+                    try sender.send(entry, server.url, progressMS: 16)
+                    try MainLoop.wait { !sender.answers.isEmpty }
+                    let none = ProgressReport(.sending, done: 0, total: 2 << 20).body
+                    try check(sender.answers.count == 1 && sender.answers[0] == (26, none), "Before the copy the page heard \(sender.answers).")
+                }
+                try MainLoop.wait { sender.answers.last?.tag == 21 }
+                let whole = ProgressReport(.sending, done: 2 << 20, total: 2 << 20).body
+                try check(sender.answers.dropLast().allSatisfy { $0.tag == 26 } && sender.answers.contains { $0.body == whole }, "The page heard \(sender.answers).")
+            }
+        },
+        Case("HttpServiceTests.aFileThatChanges", process: .own) {
+            let server = UploadServer()
+            defer { server.listener.close() }
+            for (what, length) in [("longer", 9), ("shorter", 2)] {
+                try withFile(Array("first".utf8)) { url, entry in
+                    let sender = try Sender(server)
+                    defer { sender.end() }
+                    try check(truncate(url.path, off_t(length)) == 0, "The file kept its length.")
+                    try sender.send(entry, server.url)
+                    try MainLoop.wait { sender.answers.count == 1 }
+                    try check(sender.answers[0] == (2, [15]), "A \(what) file answers \(sender.answers).")
+                }
+            }
+            try check(server.asked.isEmpty, "The server heard of a file that changed.")
+            // Once the copy is made, nothing that happens to the file reaches the server.
+            let content = [UInt8](repeating: 65, count: 4 << 20)
+            try withFile(content) { url, entry in
+                let sender = try Sender(server)
+                defer { sender.end() }
+                try sender.send(entry, server.url)
+                try MainLoop.wait { sender.http.flights[1]?.task != nil || !sender.answers.isEmpty }
+                try check(truncate(url.path, 10) == 0, "The file was not cut.")
+                try MainLoop.wait { sender.answers.count == 1 }
+                try check(sender.answers[0].tag == 21 && server.asked.last?.body == content, "The server has \(server.asked.last?.body.count ?? 0) bytes.")
+            }
+        },
+        Case("HttpServiceTests.noCopyOutlivesItsRequest", process: .own) {
+            let server = UploadServer()
+            defer { server.listener.close() }
+            let ways: [(String, (Sender) -> Void)] = [
+                ("cancel", { _ = $0.http.cancel(1) }), ("timeout", { $0.http.expireHttp(id: 1) }), ("reload", { $0.end() }),
+            ]
+            try withFile(Array("a file".utf8)) { _, entry in
+                for (way, end) in ways {
+                    let sender = try Sender(server)
+                    defer { sender.end() }
+                    try whileCopiesWait {
+                        try sender.send(entry, server.url)
+                        end(sender)
+                    }
+                    let last = DispatchSemaphore(value: 0)
+                    HttpService.freezing.add { _ in last.signal() }
+                    last.wait()
+                    try MainLoop.wait { (try? files().isEmpty) == true }
+                    try check(sender.http.flights.isEmpty && server.asked.isEmpty, "After a \(way) the server heard \(server.asked.count) requests.")
+                }
+                // While it is sent, and once it is answered.
+                for (way, end) in ways + [("answer", { _ in })] {
+                    let heard = UploadServer()
+                    defer { heard.listener.close() }
+                    let sender = try Sender(heard)
+                    defer { sender.end() }
+                    try sender.send(entry, heard.url)
+                    try MainLoop.wait { sender.http.flights[1]?.task != nil || !sender.answers.isEmpty }
+                    end(sender)
+                    if way == "answer" { try MainLoop.wait { sender.answers.count == 1 } }
+                    try MainLoop.wait { (try? files().isEmpty) == true }
+                }
+            }
+        },
+        Case("HttpServiceTests.aRedirectOfAFile", process: .own) {
+            let content = [UInt8](repeating: 66, count: 100_000)
+            try withFile(content) { _, entry in
+                let server = UploadServer(["307 Temporary Redirect\r\nLocation: /next\r\nContent-Length: 0", "200 OK\r\nContent-Length: 0"])
+                defer { server.listener.close() }
+                let sender = try Sender(server)
+                defer { sender.end() }
+                try sender.send(entry, server.url + "/first", method: "PUT")
+                try MainLoop.wait { sender.answers.count == 1 }
+                try check(server.asked.map { $0.head[0] } == ["PUT /first HTTP/1.1", "PUT /next HTTP/1.1"], "The server heard \(server.asked.map(\.head)).")
+                try check(server.asked.allSatisfy { $0.body == content } && sender.answers[0].body.first == 200, "A redirect sent another body.")
+
+                let other = UploadServer()
+                defer { other.listener.close() }
+                let away = UploadServer(["307 Temporary Redirect\r\nLocation: \(other.url)/\r\nContent-Length: 0"])
+                defer { away.listener.close() }
+                // To a server without a grant, and to one with. The app decides about the second.
+                for (sender, answer) in [(try Sender(away), 253), (try Sender(away, other), 21)] as [(Sender, UInt16)] {
+                    defer { sender.end() }
+                    try sender.send(entry, away.url)
+                    try MainLoop.wait { sender.answers.count == 1 }
+                    try check(sender.answers[0].tag == answer && other.asked.isEmpty, "Another server got the file, or the answer is \(sender.answers[0]).")
+                    try check(answer == 253 || sender.answers[0].body.starts(with: [51, 1]), "The app did not get the 307.")
+                }
+            }
+        },
+        Case("HttpServiceTests.aServerThatWantsNoFile", process: .own) {
+            // Far more than the buffers between the two hold.
+            try withFile([UInt8](repeating: 67, count: 32 << 20)) { _, entry in
+                let server = UploadServer(["413 Content Too Large\r\nContent-Length: 0"], reads: false)
+                defer { server.listener.close() }
+                let sender = try Sender(server)
+                defer { sender.end() }
+                try sender.send(entry, server.url)
+                try MainLoop.wait { sender.answers.count == 1 }
+                let answer = sender.answers[0]
+                // Whether the answer or the reset comes first is for the network.
+                try check((answer.tag == 21 && answer.body.starts(with: [157, 1])) || (answer.tag == 2 && [[5], [6]].contains(answer.body)), "The answer is \(answer).")
+            }
+            try MainLoop.wait { (try? files().isEmpty) == true }
         },
         Case("HttpServiceTests.thePageHoldsTheOnlyHandle", process: .own) {
             var answers: [(tag: UInt16, body: [UInt8], handles: [UnsafeMutableRawPointer])] = []

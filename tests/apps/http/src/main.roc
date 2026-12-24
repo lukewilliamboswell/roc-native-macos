@@ -12,7 +12,7 @@ import pf.Worker
 ## whose host `macos.json` lists too.
 ## A request to any other origin fails before opening a connection. Add another
 ## exact origin to this list when the app needs another server.
-grants = Grants.use([Grants.http({ origins: ["https://example.com", "http://127.0.0.1:9", "http://127.0.0.1:8737", "http://printer.invalid"] }), Grants.workers])
+grants = Grants.use([Grants.http({ origins: ["https://example.com", "http://127.0.0.1:9", "http://127.0.0.1:8737", "http://printer.invalid"] }), Grants.files, Grants.workers])
 expect Grants.check(grants) == Ok({})
 # end::http-grants[]
 
@@ -31,7 +31,7 @@ start = |boot| store.with_initial(cells.url, Engine.boot_env(boot, "HTTP_FETCH_U
 # end::http-env[]
 
 ## The request's serial distinguishes successive fetches of the same URL.
-Fetch : { serial : U64, url : Str, timeout : Bool, active : Bool }
+Fetch : { serial : U64, url : Str, timeout : Bool, active : Bool, body : [Nothing, Send(File)] }
 
 ## How the last request went, as the status badge shows it.
 Outcome : [Idle, Fetching, Answered(U16), Failed(Str)]
@@ -41,7 +41,7 @@ store = Engine.store(
 	{
 		url: Engine.cell(""),
 		timeout: Engine.cell(Bool.False),
-		request: Engine.cell({ serial: 0, url: "", timeout: Bool.False, active: Bool.False }),
+		request: Engine.cell({ serial: 0, url: "", timeout: Bool.False, active: Bool.False, body: Nothing }),
 		outcome: Engine.cell(Idle),
 		status: Engine.cell("Enter a URL and press Fetch."),
 		body: Engine.cell(Read),
@@ -88,7 +88,13 @@ view = || {
 								),
 							],
 						),
-						Ui.checkbox("Time out after 2 s", { checked: cells.timeout.signal(), on_change: Engine.handle(|on| [cells.timeout.set(on)]) }),
+						Ui.hstack(
+							{},
+							[
+								Ui.checkbox("Time out after 2 s", { checked: cells.timeout.signal(), on_change: Engine.handle(|on| [cells.timeout.set(on)]) }),
+								Ui.file_button("Send File…", { on_files: Engine.handle_by(starting(), sending) }),
+							],
+						),
 					],
 				),
 			),
@@ -153,30 +159,46 @@ badge_look = |outcome| {
 starting : () -> Signal(ctx, Fetch)
 	where [ctx.store : () -> Engine.Reach(ctx, _)]
 starting = ||
-	{ url: cells.url.signal(), timeout: cells.timeout.signal(), last: cells.request.signal() }.Signal.map(|{ url, timeout, last }| { serial: last.serial + 1, url: url.trim(), timeout, active: Bool.True })
+	{ url: cells.url.signal(), timeout: cells.timeout.signal(), last: cells.request.signal() }.Signal.map(|{ url, timeout, last }| { serial: last.serial + 1, url: url.trim(), timeout, active: Bool.True, body: Nothing })
 
 started : Fetch -> List(Engine.Write(_))
 started = |next| [cells.request.set(next), cells.outcome.set(Fetching), cells.status.set("Fetching ${next.url} (#${next.serial.to_str()})…"), cells.body.set(Read), cells.preview.set("")]
 
 cancelled : Fetch -> List(Engine.Write(_))
-cancelled = |r| [cells.request.set({ ..r, active: Bool.False }), cells.outcome.set(Idle), cells.status.set("Cancelled #${r.serial.to_str()}")]
+cancelled = |r| [cells.request.set({ ..r, active: Bool.False, body: Nothing }), cells.outcome.set(Idle), cells.status.set("Cancelled #${r.serial.to_str()}")]
 
+# tag::http-upload[]
+## The file button hands over the chosen file, and the next request has it. The
+## button takes one file at a time, so there is one or none.
+sending : Fetch, Engine.Received -> List(Engine.Write(_))
+sending = |next, { files, .. }| match files {
+	[file, ..] => started({ ..next, body: Send(file) })
+	[] => []
+}
+
+## A chosen file is the body of the request. Without one the request only asks.
 plan : Fetch -> List(Engine.Ask(Engine.Response, Engine.HttpFailure))
-plan = |r|
-	if (r.active)
-		[Engine.http({ url: r.url, timeout: if (r.timeout) Ms(2000) else Unlimited, cache: NoStore })]
-	else
-		[]
+plan = |r| {
+	timeout = if (r.timeout) Ms(2000) else Unlimited
+	match r.body {
+		_ if !r.active => []
+		Nothing => [Engine.http({ url: r.url, timeout, cache: NoStore })]
+		Send(file) => [Engine.upload(file, { url: r.url, method: "PUT", timeout })]
+	}
+}
+
+# end::http-upload[]
 
 ## The answer for the request it was issued for; a superseded or cancelled
 ## request never gets here.
 answered : Fetch, Try(Engine.Response, Engine.HttpFailure) -> List(Engine.Write(_))
 answered = |r, result| {
-	done = |outcome, text| [cells.request.set({ ..r, active: Bool.False }), cells.outcome.set(outcome), cells.status.set("#${r.serial.to_str()}: ${text}")]
+	done = |outcome, text| [cells.request.set({ ..r, active: Bool.False, body: Nothing }), cells.outcome.set(outcome), cells.status.set("#${r.serial.to_str()}: ${text}")]
 	match result {
 		Ok(response) => done(Answered(response.status), "${Format.bytes(response.body.size(), Format.en_us)} from ${r.url}").concat([cells.body.set(Unread(response.body))])
 		Err(Timeout) => done(Failed("TIMEOUT"), "no answer within 2 s")
 		Err(NotGranted) => done(Failed("NOT GRANTED"), "Grants.http does not list this server")
+		Err(FileUnreadable) => done(Failed("NO FILE"), "the file has changed, so choose it again")
 		Err(why) => done(Failed("FAILED"), Str.inspect(why))
 	}
 }
@@ -202,7 +224,7 @@ preview = |start_of_body| Str.join_with(Str.from_utf8_lossy(start_of_body).split
 expect preview("a\n  b".to_utf8()) == "a b"
 
 ## A cancelled request plan asks for no effects.
-expect plan({ serial: 1, url: "u", timeout: Bool.False, active: Bool.False }).is_empty()
+expect plan({ serial: 1, url: "u", timeout: Bool.False, active: Bool.False, body: Nothing }).is_empty()
 
 ## The badge distinguishes HTTP status from a transfer failure.
 expect [badge_text(Answered(404)), badge_text(Failed("TIMEOUT"))] == ["404", "TIMEOUT"]

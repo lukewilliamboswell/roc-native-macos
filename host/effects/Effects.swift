@@ -209,11 +209,24 @@ package struct ServiceContext {
     }
 
     package func resolve(_ token: UInt64) -> FileEntry {
-        guard let entry = pageHandles.batchFile(token) else { fatal("a request names file token \(token), which the host does not hold") }
-        return entry
+        pageHandles.requested(token)
     }
 
     package func trace(_ line: @autoclosure () -> String) { probes.note(line) }
+}
+
+extension HandleTable {
+    fileprivate func requested(_ token: UInt64) -> FileEntry {
+        guard let entry = batchFile(token) else { fatal("a request names file token \(token), which the host does not hold") }
+        return entry
+    }
+
+    /// An HTTP request (1), or one that sends a file (12), with that file.
+    package func httpRequest(_ kind: UInt16, progressMS: UInt32, _ handles: [UInt64], _ r: inout Reader) -> (request: HttpRequest, file: FileEntry?) {
+        guard handles.count == (kind == 12 ? 1 : 0) else { fatal("an HTTP request of kind \(Int(kind)) has \(handles.count) handles") }
+        let file = handles.first.map(requested)
+        return (HttpRequest(&r, progressMS: progressMS, sending: file.map { ($0.name, $0.mime) }), file)
+    }
 }
 
 /// Window access is weak because the window can be reused at reload.
@@ -382,10 +395,9 @@ extension Host {
             requests.begin(id, kind: kind, handler: nil, allowsUpdates: false, key: waiting.starting?.request.key, ticket: waiting.starting?.ticket) { request in
                 observe(id, kind, request)
             }
-            guard kind == 1 else { return answerDenied(id, payload) }
-            guard handles.isEmpty else { fatal("invalid denied HTTP request") }
-            let request = HttpRequest(&r, progressMS: progressMS)
-            guard r.done else { fatal("effect kind 1 has trailing bytes") }
+            guard kind == 1 || kind == 12 else { return answerDenied(id, payload) }
+            let request = pageHandles.httpRequest(kind, progressMS: progressMS, handles, &r).request
+            guard r.done else { fatal("effect kind \(Int(kind)) has trailing bytes") }
             denyHTTP(id: id, request: request, payload: payload)
             return
         }

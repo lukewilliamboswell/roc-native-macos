@@ -2,7 +2,7 @@ import Foundation
 import HostCore
 import Synchronization
 
-/// A file that a job's builder wrote, that an HTTP answer brought or that another app sent, in the folder of this run. Every
+/// A file that a job's builder wrote, that an HTTP request brought or sends, or that another app sent, in the folder of this run. Every
 /// `FileEntry` naming it holds this, in whichever instance's table or
 /// request it is; the file is removed when the last one goes, and every
 /// one left is removed at quit.
@@ -33,6 +33,39 @@ package final class TempFile: Sendable {
             return state.serial
         }
         return try RunFolder.current.path() + "/\(n)"
+    }
+
+    package enum Frozen: Sendable {
+        case file(TempFile)
+        /// The file changed since the app got it, can't be read, or has no such part.
+        case unreadable
+        /// The `errno` of a disk that refused the copy.
+        case refused(Int32)
+        case cancelled
+    }
+
+    /// A part of `entry` as it is now, which nobody changes while a service sends it. The copy of a whole
+    /// file costs no bytes where the volume can clone it. Blocks.
+    package static func frozen(_ entry: FileEntry, _ start: UInt64, _ length: UInt64, _ job: FileJob) -> Frozen {
+        guard start <= entry.size, length <= entry.size - start else { return .unreadable }
+        let path: String
+        do { path = try unused() } catch { return .refused(error.code) }
+        do throws(FileWriter.Failure) {
+            try FileWriter.write(path, in: AT_FDCWD, mode: 0o600, entry, start, length, job, on: BriefDisk())
+        } catch {
+            switch error {
+            case .unreadable: return .unreadable
+            case .cancelled: return .cancelled
+            case .system(let code): return .refused(code)
+            }
+        }
+        _ = registry.withLock { $0.live.insert(path) }
+        return .file(TempFile(path))
+    }
+
+    /// The copy ends with the request, so it needn't last through a power failure.
+    private struct BriefDisk: Disk {
+        func flush(_ descriptor: Int32, _ name: String) throws(FileWriter.Failure) {}
     }
 
     /// Move a file that another app wrote in the folder of this run to a place that only this

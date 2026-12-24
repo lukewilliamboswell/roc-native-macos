@@ -155,7 +155,7 @@ cancels what it issued.
 HTTP:: Requires xref:services.adoc#grants[`Grants.http`]. `Engine.http({ url, timeout, cache, ... })` through `URLSession`, with
 timeouts, cancellation and transfer progress
 (`Engine.react(...).with_progress(...)`). The answer has the status, the headers and a file with
-the body. See <<http-requests>>, and xref:connections.adoc#fetch-web-api[Fetch from a web API] for a
+the body. `Engine.upload(file, { url, method, ... })` sends a file. See <<http-requests>>, and xref:connections.adoc#fetch-web-api[Fetch from a web API] for a
 complete example.
 
 Timers:: `Engine.timer(ms)` asks for a single tick after a `U32` delay
@@ -451,6 +451,16 @@ An answer that names its length and ends before it is `ConnectionLost`. macOS do
 when a compressed answer is cut off, or when an HTTP/1.1 server that sends its answer in chunks ends without the last one.
 If a short file would do harm, compare it with a length or a digest that the server gives.
 
+`Engine.upload(file, { url, method, headers, timeout, credentials, max_bytes })` sends the file, or the part of it that `slice` made, as
+the body of the request. Only `url` is required. `method` is `POST` unless you say otherwise, and can't be `GET` or `HEAD`.
+`Content-Type` is the media type of the file, or `application/octet-stream` for one without, unless `headers`
+has its own. The host copies the file before it connects, so the server gets all of the file as it was then, and
+`Content-Length` says how long it is. For a whole file on the startup disk the copy takes no room and hardly any time. A
+part made with `slice`, or a file on another disk, needs its full length free on the startup disk, and the time of
+the copy counts for `timeout`. Meanwhile a site with `with_progress` has a report of 0 bytes sent.
+The answer and the failures are those of `Engine.http`, and `max_bytes` is for the answer.
+xref:connections.adoc#upload-file[Upload a file] shows how to use it.
+
 [cols="1,3",options="header"]
 |===
 | Failure | Meaning
@@ -469,8 +479,9 @@ has a line break or a NUL, or it belongs to the connection: `Connection`, `Conte
 | `Tls(HandshakeFailed)` | Another failure to agree on encryption.
 | `TooManyRedirects` | There were more than 20.
 | `TooLarge` | The body is longer than `max_bytes`.
-| `DiskFull` | The disk has no room for the body.
+| `DiskFull` | The disk has no room for the body, or for the copy of a file to send.
 | `TooManyHandles` | The app holds as many files as it can.
+| `FileUnreadable` | Only from `Engine.upload`. The file has gone or changed since the app got it, so nothing was sent.
 | `Timeout` | The request's `timeout` passed.
 | `Refused` | Too many requests are in flight.
 | `Unavailable({ domain, code })` | Another failure, as macOS names it. Code -1022 of `NSURLErrorDomain` is
@@ -478,7 +489,7 @@ xref:grants.adoc#plain-http[plain HTTP that the app bundle does not allow].
 |===
 
 The host follows a redirect within one origin. For a redirect to another origin in the grant the app gets the 3xx
-response itself, and decides whether to send its headers there.
+response itself, and decides whether to send its headers there. A redirect with status 307 or 308 sends a file again.
 
 [#clipboard]
 == Clipboard
@@ -767,7 +778,7 @@ keeps the app open. See xref:ui.adoc#the-window[The window] for close
 handlers and the edited dot.
 
 So a leave guard is only for changes that no job is saving, such as a form that
-is not saved yet, or an edit that a full disk refused. Quit looks at the guard
+is not saved yet, an edit that a full disk refused, or an upload without an answer. Quit waits for no HTTP request. Quit looks at the guard
 when the last job has ended. If the close handler starts a job with
 `on_quit: Finish` and shows no alert, or a button of the alert starts one, Quit
 waits for it. Then the app quits if the guard is off. If it is on, the app stays open, unless the asked window

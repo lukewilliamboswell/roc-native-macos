@@ -193,3 +193,33 @@ Run `roc run macos test loaded superseded rate-limited`. These
 xref:specs.adoc#effects-in-a-spec[simulated responses] run offline.
 The repository dropdown remembers the twenty most recent valid projects
 that returned a list. Only their names enter local storage.
+
+[specs="tests/apps/http/tests/specs/upload.scm, tests/apps/http/tests/specs/upload-failures.scm"]
+[#upload-file]
+== Upload a file
+
+`Engine.upload` sends a file as the body of an HTTP request, and the page never has its bytes. The
+file can be one that the person chose or dropped, one that a job built with `Files.build!`, or a part that
+`slice` made. Large text, such as a JSON document, goes the same way: have a job build a file of it.
+
+. Declare `Grants.http` for the server. The app needs `Grants.files` too for `Ui.file_button`.
+. Keep the file in the value that the request watches, and ask for the upload in its plan. Here the handler of
+  `Ui.file_button` puts the file there, and the server stores it under its URL, so the method is `PUT`.
++
+[source,roc]
+----
+include::../tests/apps/http/src/main.roc[tag=http-upload]
+----
+. Read the answer as that of any other request. For `FileUnreadable`, ask the person to choose the file again:
+  it has changed since the app got it, and nothing was sent.
+. To show how far it is, listen with `with_progress`, as for a download. `transfer.direction` is
+  `Sending` until the server has the file. The first report comes at once, with 0 bytes.
+. Quit doesn't wait for an upload, as for no other request. If the file must not be lost, let `Engine.guard_leave` read true until
+  the answer has come. Quit then asks xref:services.adoc#app-termination[as for an unsaved change].
+
+The host copies the file before it sends it. For a part, or a file on another disk, that takes time and room on
+the startup disk: see xref:services.adoc#http-requests[HTTP requests] before you set a `timeout`.
+
+The method is `POST` unless you name another, and `Content-Type` is the type of the file unless `headers` has
+one. The same section has the failures. See
+xref:specs.adoc#effects-in-a-spec[Effects in a spec] to test an upload without a server.

@@ -42,6 +42,38 @@ ServiceWire := [].{
 		is_eq : _
 	}
 
+	## The method of a request that sends a file.
+	UploadMethod :: Str.{
+
+		## Refuses what `Method` refuses, and `GET` and `HEAD`, which have no body.
+		from_str : Str -> Try(UploadMethod, [NotAMethod(Str), NoBody(Str)])
+		from_str = |spelling| {
+			_ = Method.from_str(spelling)?
+			upper = ascii_upper(spelling)
+			if ["GET", "HEAD"].contains(upper) {
+				return Err(NoBody("${upper} has no body, so it can't send a file"))
+			}
+			Ok(UploadMethod.(spelling))
+		}
+
+		## A literal, checked while the app is compiled.
+		from_quote : Str -> Try(UploadMethod, [BadQuotedBytes(Str)])
+		from_quote = |spelling| {
+			_ = Method.from_quote(spelling)?
+			match UploadMethod.from_str(spelling) {
+				Ok(method) => Ok(method)
+				Err(NotAMethod(note)) | Err(NoBody(note)) => Err(BadQuotedBytes(note))
+			}
+		}
+
+		## Recover the exact authored spelling.
+		text : UploadMethod -> Str
+		text = |UploadMethod.(spelling)| spelling
+
+		## Methods are equal exactly when their retained text is equal.
+		is_eq : _
+	}
+
 	## Cache policy carried by an HTTP request.
 	Cache : [Default, NoStore, Reload, NoCache, ForceCache]
 
@@ -201,4 +233,13 @@ expect {
 		and ServiceWire.Method.from_str("patch").map_ok(|method| method.text()) == Ok("patch")
 		and ServiceWire.Method.from_str("TRACE").is_err()
 		and ServiceWire.Method.from_str("").is_err()
+}
+
+## A method that sends a file has a body, in any case of its letters.
+expect {
+	ServiceWire.UploadMethod.from_quote("PUT").map_ok(|method| method.text()) == Ok("PUT")
+		and ServiceWire.UploadMethod.from_quote("GET").is_err()
+		and ServiceWire.UploadMethod.from_quote("patch").is_err()
+		and ServiceWire.UploadMethod.from_str("hEaD").is_err()
+		and ServiceWire.UploadMethod.from_str("TRACE").is_err()
 }

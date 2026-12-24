@@ -2003,13 +2003,22 @@ read_file = |size| Ui.vstack(
 )
 
 ## "Download" gets an answer of `size` KiB, and "Read" has a job read its file. They
-## are two steps, so what the page pays for the answer stands alone.
+## are two steps, so what the page pays for the answer stands alone. "Send" sends that file.
 download : U64 -> Elem(Engine.StoreRoot(_))
 download = |size| Ui.vstack(
 	{ spacing: 4 },
 	[
 		command("Download", [cells.page.round.update(|round| round + 1)]),
 		Ui.button("Read", { enabled: Engine.const(Bool.True), on_press: Engine.handle_by(cells.files.pile.signal(), |pile, _| [cells.files.reading.set(last_of(pile))]) }),
+		Ui.button("Send", { enabled: Engine.const(Bool.True), on_press: Engine.handle_by(cells.files.pile.signal(), |pile, _| [cells.files.whole.set(last_of(pile))]) }),
+		Engine.watch_changes(
+			cells.files.whole.signal(),
+			|wanted| match wanted {
+				ReadIt(file) => [Engine.upload(file, { url: "https://example.com/body" })]
+				NoFile => []
+			},
+			Engine.react(|_, answer| [cells.page.text.set(if (answer.is_ok()) "Sent" else "Not sent")]),
+		),
 		Engine.watch_changes(
 			cells.page.round.signal(),
 			|_| [Engine.http({ url: "https://example.com/body" })],

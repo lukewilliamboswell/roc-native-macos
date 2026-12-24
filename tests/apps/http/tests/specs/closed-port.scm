@@ -10,7 +10,7 @@
     (run-effect 1)
     (expect-pending-effects 0)
     (expect-visible (text "FAILED"))
-    (expect-dump (window :width 560 :height 274
+    (expect-dump (window :width 560 :height 278
                    (vstack :views 1
                      (vstack :views 5
                        (text "HTTP fetch" :text-style title2 :weight semibold)
@@ -22,7 +22,9 @@
                                (text-field "http://127.0.0.1:9/")
                                (button "Fetch")
                                (button "Cancel" :enabled #f)))
-                           (checkbox "Time out after 2 s" :checked #f)))
+                           (hstack :views 2
+                             (checkbox "Time out after 2 s" :checked #f)
+                             (file-button "Send File…"))))
                        (text "Response" :text-style headline)
                        (hstack :views 3
                          (box :fill orange

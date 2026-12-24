@@ -14,7 +14,7 @@ package final class HeldEffect {
         /// The service has already decoded the body and checked its grant.
         package var service: UInt16 {
             switch self {
-            case .http: return 1
+            case .http(let request): return request.upload == nil ? 1 : 12
             case .timer: return 3
             case .interval: return 4
             }
@@ -37,7 +37,7 @@ package final class HeldEffect {
 
     package var kindName: String {
         switch kind {
-        case .http: return "http"
+        case .http(let request): return request.upload == nil ? "http" : "upload"
         case .timer: return "timer"
         case .interval: return "interval"
         }

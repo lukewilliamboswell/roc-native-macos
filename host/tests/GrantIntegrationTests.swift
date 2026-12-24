@@ -62,7 +62,7 @@ enum GrantIntegrationTests {
             for _ in 0..<2 {
                 let host = ServiceTableTests.makeHost(app.services)
                 defer { host.retire() }
-                try check(host.grants == app.table && host.serviceTable.keys.sorted() == (free + [1]).sorted(),
+                try check(host.grants == app.table && host.serviceTable.keys.sorted() == (free + [1, 12]).sorted(),
                           "The host lost or widened the grant table.")
             }
         },

@@ -255,7 +255,7 @@ transport = |failure| match failure {
 	TooLarge => TooLarge
 	DiskFull => DiskFull
 	# The reader can do nothing about these but try again.
-	NotGranted | InvalidUrl | RefusedHeader(_) | TooManyRedirects | TooManyHandles | Unavailable(_) => Failed
+	NotGranted | InvalidUrl | RefusedHeader(_) | TooManyRedirects | TooManyHandles | FileUnreadable | Unavailable(_) => Failed
 }
 
 decode_failure : Worker.Error([Unreadable, TooLarge, NotJson, NotReleases]) -> Outcome.Result

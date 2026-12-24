@@ -64,6 +64,10 @@ package struct ObservedEffect: Sendable {
         requestCapture = session.requestCapture(key: key, request: request, kind: kind, allowsUpdates: allowsUpdates)
     }
 
+    /// The kind as the models have it, to which a request that sends a file is an HTTP request.
+    var modelled: UInt16 { Self.modelled(kind) }
+    static func modelled(_ kind: UInt16) -> UInt16 { kind == 12 ? 1 : kind }
+
     private static let firstTicket: Int64 = 1 << 52
 
     package func now() -> Int64 { session.now() }

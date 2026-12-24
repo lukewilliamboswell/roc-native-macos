@@ -33,6 +33,12 @@ HostEffects := [].{
 	## A response with a body of more than `max_bytes`, 16 MiB unless you say otherwise, is `TooLarge`.
 	HttpProps := { url : Str, method : ServiceWire.Method ?? "GET", headers : List((Str, Str)) ?? [], body : Str ?? "", timeout : [Unlimited, Ms(Engine.Milliseconds)] ?? Unlimited, cache : Cache ?? Default, credentials : Credentials ?? SameOrigin, max_bytes : U64 ?? 16_777_216 }
 
+	## Configure a request that sends a file. `Content-Type` is the file's type, unless `headers` names one.
+	UploadProps := { url : Str, method : ServiceWire.UploadMethod ?? "POST", headers : List((Str, Str)) ?? [], timeout : [Unlimited, Ms(Engine.Milliseconds)] ?? Unlimited, credentials : Credentials ?? SameOrigin, max_bytes : U64 ?? 16_777_216 }
+
+	## The method of a request that sends a file: any but `GET` and `HEAD`, which have no body.
+	UploadMethod : ServiceWire.UploadMethod
+
 	## The HTTP request method, validated as an HTTP token.
 	Method : ServiceWire.Method
 
@@ -50,8 +56,17 @@ HostEffects := [].{
 	http : HttpProps -> Engine.Ask(HttpInternal.Response, HttpInternal.HttpFailure)
 	http = |HttpProps.({ method, url, headers, body, timeout, cache, credentials, max_bytes })| {
 		head = ServiceWire.request_head({ method: method.text(), url, headers })
-		payload = ServiceWire.request_policy(ServiceWire.put_str(head, body), { timeout, cache, credentials, max_bytes })
-		ask(1, payload, { disposal: Keep, delivery: OneShotWithProgress }, HttpInternal.http_answer)
+		http_ask(1, [], ServiceWire.put_str(head, body), { timeout, cache, credentials, max_bytes })
+	}
+
+	## Send a file, or a part of one, as the body of an HTTP request. The app never has the bytes.
+	## A change to the file while it is sent doesn't reach the server. One before that is `FileUnreadable`.
+	## `max_bytes` is for the answer, as in `http`.
+	upload : FileInternal.File, UploadProps -> Engine.Ask(HttpInternal.Response, HttpInternal.HttpFailure)
+	upload = |file, UploadProps.({ method, url, headers, timeout, credentials, max_bytes })| {
+		head = ServiceWire.request_head({ method: method.text(), url, headers })
+		{ handle, start, len } = FileInternal.file_range(file)
+		http_ask(12, [handle], ServiceWire.put_u64(ServiceWire.put_u64(head, start), len), { timeout, cache: Default, credentials, max_bytes })
 	}
 
 	## Read a fresh sample of the declared boot facts.
@@ -91,6 +106,18 @@ HostEffects := [].{
 	storage_remove : [Local, Session], Str -> Engine.Command
 	storage_remove = |store, key| text_command(if (store == Local) 103 else 105, key)
 }
+
+http_ask : U16, List(EngineHost.HostHandle), List(U8), { timeout : [Unlimited, Ms(Engine.Milliseconds)], cache : ServiceWire.Cache, credentials : ServiceWire.Credentials, max_bytes : U64 } -> Engine.Ask(HttpInternal.Response, HttpInternal.HttpFailure)
+http_ask = |kind, handles, request, policy| EngineHost.service_ask(
+	{
+		kind,
+		payload: ServiceWire.request_policy(request, policy),
+		handles,
+		policy: { dispose: Keep, supersede: Cancel, keep_current: Allow, delivery: OneShotWithProgress, exclusive: 0 },
+		local_refusal: None,
+	},
+	HttpInternal.http_answer,
+)
 
 ask : U16, List(U8), { disposal : [Cancel, Keep], delivery : [OneShot, Parts, Subscription, OneShotWithProgress] }, (EngineHost.ServiceOutcome -> Try(output, error)) -> Engine.Ask(output, error)
 ask = |kind, payload, { disposal, delivery }, read| EngineHost.service_ask(

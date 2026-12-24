@@ -241,6 +241,7 @@ term	api	audio events	Audio/#Audio.events	Audio.events
 term	api	audio status	Audio/#Audio.status	Audio.status
 term	api	audio measurements	Audio/#Audio.analysis	Audio.analysis
 term	api	network request	Engine/#Engine.http	Engine.http
+term	api	upload a file	Engine/#Engine.upload	Engine.upload
 term	api	file handle	Engine/#Engine.File	Engine.File
 term	api	append to output file	Engine/#Engine.Builder	Engine.Builder
 term	api	effect plan	Engine/#Engine.watch	Engine.watch

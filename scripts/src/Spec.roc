@@ -1371,7 +1371,7 @@ Spec := [].{
 
 	## Why a staged HTTP request has no response, as `Engine.HttpFailure` has them.
 	http_failures : List(Str)
-	http_failures = ["timeout", "offline", "name-not-found", "unreachable", "connection-lost", "unknown-issuer", "expired", "handshake-failed", "too-many-redirects", "too-large", "disk-full", "too-many-handles"]
+	http_failures = ["timeout", "offline", "name-not-found", "unreachable", "connection-lost", "unknown-issuer", "expired", "handshake-failed", "too-many-redirects", "too-large", "disk-full", "too-many-handles", "file-unreadable"]
 
 	## The metrics whose `-at-most` bounds `--update` ratchets down.
 	ratcheted : List(Str)
@@ -1452,7 +1452,7 @@ Spec := [].{
 
 	## The fields `expect-request` may name.
 	request_fields : List(Str)
-	request_fields = ["method", "url", "body", "timeout"]
+	request_fields = ["method", "url", "body", "file", "size", "timeout"]
 
 	## The locator kinds.
 	locator_names : List(Str)
@@ -2549,7 +2549,7 @@ step_form = |form, number, source_bytes| {
 		("expect-interval", [Int(ms, _), Int(n, _)]) if ms >= 1 and n >= 0 => ExpectInterval(ms, n)
 		("expect-interval", _) => return usage("(expect-interval MS N), N live intervals of that period")
 		("expect-request", [Int(n, _), .. as rest]) if n >= 1 => ExpectRequest(n, request_pairs(rest)?)
-		("expect-request", _) => return usage("(expect-request N :method \"GET\" :url \"…\"), with any of :method, :url, :body and :timeout")
+		("expect-request", _) => return usage("(expect-request N :method \"GET\" :url \"…\"), with any of :method, :url, :body, :file, :size and :timeout")
 		("expect-cancelled", [Int(n, _)]) if n >= 1 => ExpectEffectState(n, "cancelled")
 		("expect-cancelled", _) => return usage("(expect-cancelled N)")
 		("expect-denied", [Int(n, _)]) if n >= 1 => ExpectEffectState(n, "denied")
@@ -4344,7 +4344,7 @@ expectation = |op, seen, mark| {
 			key = n.to_str()
 			match e.issued.find_first(|x| x.k == key) {
 				Err(_) => Err("expected effect #${key} to be an HTTP request, saw only ${e.issued.len().to_str()} effects issued")
-				Ok(x) if x.kind != "http" => Err("expected effect #${key} to be an HTTP request, saw a ${x.kind}")
+				Ok(x) if x.kind != "http" and x.kind != "upload" => Err("expected effect #${key} to be an HTTP request, saw a ${x.kind}")
 				Ok(_) => {
 					request = request_fields_after_effect(lines, key)
 					first_values = request.fold(Dict.empty(), |acc, { field, value }| if (acc.get(field).is_ok()) acc else acc.insert(field, value))

@@ -27,7 +27,7 @@ package final class ServiceRequestCapture: Sendable {
         self.session = session
         instance = "request-\(key)"
         identity = [Int64(request.id)]
-        prefix = [1, 1] + identity + [Int64(kind), allowsUpdates ? 1 : 0]
+        prefix = [1, 1] + identity + [Int64(ObservedEffect.modelled(kind)), allowsUpdates ? 1 : 0]
         snapshot(State())
         record(.effect)
     }
@@ -59,7 +59,7 @@ package final class ServiceRequestCapture: Sendable {
 
     package func delivery(_ delivery: ServiceDelivery, kind: UInt16, tag: UInt16) {
         let action: Action
-        switch (kind, tag) {
+        switch (ObservedEffect.modelled(kind), tag) {
         case (1, 26), (8, 26): action = .progress
         case (1, 7): action = .expireHttp
         case (1, _): action = .finishHttp

@@ -4,10 +4,19 @@ import Foundation
 let maxHttpTimeoutMs: UInt32 = 600_000
 
 package struct HttpRequest {
+    /// The file whose bytes are the body, or the part of it that is sent.
+    package struct Upload {
+        package let name: String
+        let mime: String
+        package let start: UInt64
+        package let length: UInt64
+    }
+
     package let method: String
     package let url: String
     let headers: [(String, String)]
     package let body: String
+    package let upload: Upload?
     package let timeoutMs: UInt32
     package let cache: UInt8
     package let credentials: UInt8
@@ -15,12 +24,18 @@ package struct HttpRequest {
     package let progressMs: UInt32
 
     /// `method:str url:str n:u32 (name:str value:str)* body:str timeout_ms:u32
-    /// cache:u8 credentials:u8 max_bytes:u64`
-    package init(_ r: inout Reader, progressMS: UInt32) {
+    /// cache:u8 credentials:u8 max_bytes:u64`, and with a file `start:u64 length:u64` in place of `body`.
+    package init(_ r: inout Reader, progressMS: UInt32, sending file: (name: String, mime: String)? = nil) {
         method = r.str()
         url = r.str()
         headers = (0..<r.u32()).map { _ in (r.str(), r.str()) }
-        body = r.str()
+        if let file {
+            body = ""
+            upload = Upload(name: file.name, mime: file.mime, start: r.u64(), length: r.u64())
+        } else {
+            body = r.str()
+            upload = nil
+        }
         timeoutMs = min(r.u32(), maxHttpTimeoutMs)
         cache = r.u8()
         credentials = r.u8()
@@ -75,6 +90,10 @@ package struct HttpRequest {
         q.httpMethod = method
         for (name, value) in headers { q.addValue(value, forHTTPHeaderField: name) }
         if method != "GET" && method != "HEAD" && !body.isEmpty { q.httpBody = Data(body.utf8) }
+        if let upload, !headers.contains(where: { $0.0.lowercased() == "content-type" }) {
+            // URLSession would call it the form of a web page.
+            q.addValue(upload.mime.isEmpty ? "application/octet-stream" : upload.mime, forHTTPHeaderField: "Content-Type")
+        }
         switch cache {
         case 1: q.cachePolicy = .useProtocolCachePolicy
         case 5: q.cachePolicy = .returnCacheDataElseLoad

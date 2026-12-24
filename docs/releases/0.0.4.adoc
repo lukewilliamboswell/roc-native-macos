@@ -1121,7 +1121,7 @@ xref:../connections.adoc#fetch-web-api[Fetch from a web API] shows the whole way
 Breaking: `Engine.HttpFailure` has a name for each failure, such as `Offline`, `NameNotFound`,
 `Tls(Expired)`, `TooLarge` or `NotGranted`, in place of `Network` with a sentence. A header that can't be sent as the
 app wrote it, or that belongs to the connection, as `Host` and `Content-Length` do, answers `RefusedHeader({ name })`. In a spec
-`(stub-http …)` takes `:file "path"` for the body, with `:times N` for a long one, and `(fail-http "label" :kind unreachable)` takes one of twelve kinds instead of
+`(stub-http …)` takes `:file "path"` for the body, with `:times N` for a long one, and `(fail-http "label" :kind unreachable)` takes one of thirteen kinds instead of
 `network` and `:detail`. See xref:../services.adoc#http-requests[HTTP requests].
 
 Breaking: `Fit` of `Ui.Space` takes the rectangle of the scene to show, as `Fit({ x: 0, y: 0, width: 320, height: 160 })`.
@@ -1133,3 +1133,8 @@ In a dump, `:fit` of a surface has these four numbers, so an `expect-dump` of on
 A drawing surface hears the pointer with `on_pointer`, scrolling with `on_scroll` and a pinch with `on_zoom`
 (xref:../ui.adoc#surface-input[Pointer, scroll and pinch]). A spec makes these gestures with `drag`, `wheel` and `pinch`. In Mandelbrot,
 drag or scroll to pan, pinch to zoom, and click a place to centre it. Its View menu pans and zooms as well.
+
+`Engine.upload` sends a file, or a part of one, as the body of an HTTP request, so a large or binary body never enters the
+page. The host sends a copy, so a change to the file while it is sent does no harm. A file that has changed before that answers the new
+`FileUnreadable`. `HttpFailure` is the same type for both, so a `match` on every failure of `Engine.http` must name it too. In a spec, `expect-request`
+takes `:file` and `:size`. See xref:../connections.adoc#upload-file[Upload a file].

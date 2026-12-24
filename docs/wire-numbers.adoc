@@ -66,7 +66,8 @@ Other listed kinds are reserved, and unlisted kinds are free.
 | 9, 10 | Retired. Port call and subscription, respectively.
 | 11 | Retired. File read into the page.
 | 13, 14 | Active requests. Digests of a list of files, and URL, respectively.
-| 12, 15 | HTTP requests with a file body.
+| 12 | Active request. HTTP with a file as its body. It has the handle of the file, and the payload is that of 1 with `start:u64 length:u64` in place of `body:str`.
+| 15 | HTTP request with a file body.
 | 16, 22 | Active requests. Media changes and environment snapshots, respectively (`Engine.media_changes, Engine.environment`).
 | 18 | Retired. Local storage changes from another tab. The former macOS host accepted the subscription without emitting updates.
 | 19, 64 | Active requests. Copy text or HTML, and a PNG file, respectively (`Clipboard`). The body of 19 is `text:str`, then 0, or 1 and `html:str`. That of 64 is `1:u8 start:u64 len:u64`.
@@ -119,7 +120,7 @@ listed tags are reserved, and unlisted tags are free.
 |===
 | Tag | Answer
 | 1 | Retired. HTTP response with a text body.
-| 2 | Active. HTTP failure. The first byte is 1 for an invalid URL, 2 for a refused header, with its `name:str`, 3 for offline, 4 for a name that was not found, 5 for unreachable, 6 for a lost connection, 7 for an unknown issuer, 8 for an expired certificate, 9 for a failed handshake, 10 for too many redirects, 11 for a body that is too large, 12 for a full disk, 13 for too many handles and 14 for another, with `code:i64 domain:str`.
+| 2 | Active. HTTP failure. The first byte is 1 for an invalid URL, 2 for a refused header, with its `name:str`, 3 for offline, 4 for a name that was not found, 5 for unreachable, 6 for a lost connection, 7 for an unknown issuer, 8 for an expired certificate, 9 for a failed handshake, 10 for too many redirects, 11 for a body that is too large, 12 for a full disk, 13 for too many handles, 14 for another, with `code:i64 domain:str`, and 15 for a file to send that can't be read or has changed.
 | 3, 4 | Active. Storage value found and missing, respectively.
 | 5 | Active. Timer or interval tick.
 | 6 | Web only. Popstate.
