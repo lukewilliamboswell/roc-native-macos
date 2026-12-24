@@ -160,9 +160,9 @@ decode_table = |bytes| {
 			1 => {
 				$origins = decode_origins(bytes.sublist({ start: $offset, len: size }))?
 			}
-			2 | 3 | 4 | 7 | 8 | 9 if size == 0 => {}
-			# tests/star/tcp has the endpoints, and platform/GrantHost.roc the programs.
-			5 | 6 if size == 4 => {}
+			2 | 3 | 4 | 7 | 8 | 9 | 11 | 12 if size == 0 => {}
+			# tests/star/tcp has the endpoints, and platform/GrantHost.roc the programs and schemes.
+			5 | 6 | 10 if size == 4 => {}
 			_ => return Err(InvalidTable)
 		}
 		$offset = $offset + size
@@ -199,5 +199,6 @@ expect table_properties({ features: [0], origins: List.repeat(9, 65), mask: 1 })
 expect table_properties({ features: [2, 5], origins: [], mask: 1 })
 expect table_properties({ features: [6, 1], origins: [], mask: 1 })
 expect table_properties({ features: [6, 6], origins: [], mask: 1 })
+expect table_properties({ features: (0.U8).until(12).collect(), origins: [], mask: 1 })
 expect table_properties({ features: [0], origins: [9, 9], mask: 1 })
 expect table_properties({ features: [0], origins: [], mask: 0 })
