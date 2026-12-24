@@ -1,7 +1,7 @@
 ; A quit asks about an edit that failed, and so does the close of the directory, which
 ; the failure opened again. Cards with changes are asked about first.
 (test "quit-full-disk"
-  (setup (worker-pool 1) (database "book" "tests/fixtures/two.db") (database-pages "book" 8))
+  (setup (worker-pool 1) (database "book" "tests/fixtures/two.db") (database-pages "book" 9))
   (steps
     (await-work)
     (activate (list-row "Zoe Young"))

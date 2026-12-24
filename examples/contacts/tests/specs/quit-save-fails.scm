@@ -1,7 +1,7 @@
 ; What a card saves during a quit can fail. The quit stops, and the directory says
 ; what waits.
 (test "quit-save-fails"
-  (setup (worker-pool 1) (database "book" "tests/fixtures/two.db") (database-pages "book" 8))
+  (setup (worker-pool 1) (database "book" "tests/fixtures/two.db") (database-pages "book" 9))
   (steps
     (await-work)
     (activate (list-row "Ada Bell"))

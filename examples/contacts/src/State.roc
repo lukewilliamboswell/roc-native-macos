@@ -17,20 +17,20 @@ State := [Contacts].{
 
 	## Each open card has a form, with separate token typing and validation.
 	## An edit starts from the card as it was opened, which has the parts that the
-	## form does not show.
-	Form : { title : Str, prior : [NoPrior, Prior(Contact)], draft : Contact.Draft, tags : List(Str), typing : Str, nameless_saves : U64, asks : [Nothing, BeforeClose, BeforeDelete] }
+	## form does not show. `photo_before` is there again if macOS can't show `photo`.
+	Form : { title : Str, prior : [NoPrior, Prior(Contact)], opened_photo : Desk.Photo(File), photo_before : Desk.Photo(File), draft : Contact.Draft, tags : List(Str), photo : Desk.Photo(File), photo_error : Str, typing : Str, nameless_saves : U64, asks : [Nothing, BeforeClose, BeforeDelete] }
 
 	blank_form : Form
-	blank_form = { title: "New Contact", prior: NoPrior, draft: Contact.blank, tags: [], typing: "", nameless_saves: 0, asks: Nothing }
+	blank_form = { title: "New Contact", prior: NoPrior, opened_photo: NoPhoto, photo_before: NoPhoto, draft: Contact.blank, tags: [], photo: NoPhoto, photo_error: "", typing: "", nameless_saves: 0, asks: Nothing }
 
 	## Whether closing the card would lose what the person typed.
 	is_changed : Form -> Bool
-	is_changed = |{ prior, draft, tags, typing, .. }| {
+	is_changed = |{ prior, opened_photo, draft, tags, photo, typing, .. }| {
 		opened = match prior {
 			NoPrior => { draft: Contact.blank, tags: [] }
 			Prior(card) => { draft: card.draft(), tags: card.tags }
 		}
-		draft != opened.draft or tags != opened.tags or !typing.trim().is_empty()
+		draft != opened.draft or photo != opened_photo or tags != opened.tags or !typing.trim().is_empty()
 	}
 
 	## A file to import and the first id for its people.
@@ -52,7 +52,7 @@ State := [Contacts].{
 	Drops : { last : U64, places : List({ number : U64, place : Files.DropPlace }) }
 
 	## What a place gets, and how many people could not be read for it.
-	Dropped : { place : Files.DropPlace, made : Try(File, [NoFile]), left_out : U64 }
+	Dropped : { place : Files.DropPlace, made : Try(File, [NoFile]), left_out : Desk.LeftOut }
 
 	is_unsure : Outcome -> Bool
 	is_unsure = |outcome| match outcome {
@@ -61,7 +61,7 @@ State := [Contacts].{
 	}
 
 	## The desk with the database and the selection of this app.
-	People : Desk(Sqlite.Db, Shelf.Chosen)
+	People : Desk(Sqlite.Db, Shelf.Chosen, File)
 
 	## Keep what the person sees and types in one app store. `desk` has the rows of
 	## the book, the questions and the edits that wait, and the open database.
@@ -82,7 +82,7 @@ State := [Contacts].{
 			read: Engine.cell(Idle),
 			unsure: Engine.cell(Known),
 			saving: Engine.outbox_cell({}),
-			left_out: Engine.cell(0),
+			left_out: Engine.cell({ contacts: 0, photos: 0 }),
 			drops: Engine.cell({ last: 0, places: [] }),
 			dropping: Engine.outbox_cell({}),
 			papers: Engine.cell([]),
@@ -113,7 +113,7 @@ State := [Contacts].{
 		read : Engine.Cell(_, Ui.Progress),
 		unsure : Engine.Cell(_, Outcome),
 		saving : Engine.OutboxCell(_, File),
-		left_out : Engine.Cell(_, U64),
+		left_out : Engine.Cell(_, Desk.LeftOut),
 		drops : Engine.Cell(_, Drops),
 		dropping : Engine.OutboxCell(_, Dropped),
 		papers : Engine.Cell(_, List({ number : U64, paper : Paper })),
@@ -141,7 +141,7 @@ State := [Contacts].{
 	}
 
 	## What the last answer said about the book.
-	shown : () -> Signal(ctx, Desk.Shown)
+	shown : () -> Signal(ctx, Desk.Shown(File))
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	shown = || State.cells.desk.signal().map(|desk| desk.shown())
 

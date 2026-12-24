@@ -1,7 +1,7 @@
 ; Somebody types in a card while the alert about failed edits is up. Quit Anyway
 ; then keeps the app open, and the card asks.
 (test "quit-typed-late"
-  (setup (worker-pool 1) (database "book" "tests/fixtures/two.db") (database-pages "book" 8))
+  (setup (worker-pool 1) (database "book" "tests/fixtures/two.db") (database-pages "book" 9))
   (steps
     (await-work)
     (activate (list-row "Ada Bell"))

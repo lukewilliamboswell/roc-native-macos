@@ -51,7 +51,7 @@ Book := [].{
 	## Raise this with each change to the tables, and have `Shelf.roc` bring an
 	## older book to it. `PRAGMA user_version` holds it.
 	version : U64
-	version = 1
+	version = 2
 
 	schema : List(Str)
 	schema = [
@@ -60,6 +60,12 @@ Book := [].{
 		"CREATE INDEX people_by_company ON people (company COLLATE NOCASE)",
 		"CREATE INDEX people_by_city ON people (city COLLATE NOCASE)",
 		"CREATE TABLE imports (first INTEGER PRIMARY KEY, people INTEGER NOT NULL) STRICT",
+	].concat(Book.photos)
+
+	## The table that a book of version 1 does not have.
+	photos : List(Str)
+	photos = [
+		"CREATE TABLE photos (person INTEGER PRIMARY KEY REFERENCES people (id) ON DELETE CASCADE, picture BLOB NOT NULL) STRICT",
 		"PRAGMA user_version = ${Book.version.to_str()}",
 	]
 
@@ -84,6 +90,19 @@ Book := [].{
 	## into a new book before the import runs again there, and that edit stays.
 	add : Str
 	add = "INSERT INTO people (id, name, company, email, phone, city, note, names, tags, family, given) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) ON CONFLICT (id) DO NOTHING"
+
+	put_photo : U64, List(U8) -> Statement
+	put_photo = |person, bytes| { sql: "INSERT INTO photos VALUES (?1, ?2) ON CONFLICT (person) DO UPDATE SET picture = excluded.picture", params: [Int(person.to_i64_wrap()), Blob(bytes)] }
+
+	drop_photo : U64 -> Statement
+	drop_photo = |person| { sql: "DELETE FROM photos WHERE person = ?1", params: [Int(person.to_i64_wrap())] }
+
+	## How many of the people of a statement with `columns` have a photo.
+	photos_among : Statement -> Statement
+	photos_among = |{ sql, params }| { sql: "SELECT count(*) FROM photos WHERE person IN (SELECT id FROM (${sql}))", params }
+
+	photo_of : U64 -> Statement
+	photo_of = |person| { sql: "SELECT picture FROM photos WHERE person = ?1", params: [Int(person.to_i64_wrap())] }
 
 	## The id from which a job numbers new people, made of seven random bytes. Two
 	## copies of the app, or two jobs, number apart. It is above the ids of the

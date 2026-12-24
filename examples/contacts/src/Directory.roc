@@ -2,7 +2,7 @@ import logic.Book
 import logic.Cards
 import logic.Contact
 import logic.Desk
-import pf.Engine exposing [Elem, Signal]
+import pf.Engine exposing [Elem, File, Signal]
 import pf.Format
 import pf.Files
 import pf.RowSet
@@ -250,7 +250,7 @@ dropped = |{ last, places }, dragged, place| match dragged {
 		].concat(State.at_desk(|desk| desk.export({ kind: VCardFile, whom: Some({ chosen: RowSet.none().only(rows), question }), goes_to: Drop(number) })))
 	}
 	Err(_) => [
-		State.cells.dropping.post({ place, made: Err(NoFile), left_out: 0 }),
+		State.cells.dropping.post({ place, made: Err(NoFile), left_out: { contacts: 0, photos: 0 } }),
 		State.cells.notice.set("The contacts changed while you dragged them, so there is no file. Drag them again."),
 	]
 }
@@ -317,14 +317,14 @@ row = |line| {
 }
 
 ## Read a field when the card is present.
-field : Desk.Card, (Contact -> Str) -> Str
+field : Desk.Card(File), (Contact -> Str) -> Str
 field = |chosen, read| match chosen {
 	One({ contact, .. }) => read(contact)
 	_ => ""
 }
 
 ## Show the committed card, with a button to edit it.
-detail : Signal(ctx, Desk.Card) -> Elem(ctx)
+detail : Signal(ctx, Desk.Card(File)) -> Elem(ctx)
 	where [ctx.store : () -> Engine.Reach(ctx, _)]
 detail = |chosen|
 	Ui.vstack(
@@ -333,7 +333,20 @@ detail = |chosen|
 			Ui.hstack(
 				{ spacing: 10, align: Center },
 				[
-					Ui.image("person.crop.circle.fill", { style: LargeTitle, scale: Large, color: Accent }),
+					Editor.portrait(
+						chosen.map(
+							|selection| match selection {
+								One({ photo, .. }) => photo
+								_ => NoPhoto
+							},
+						),
+						# The name is beside it.
+						Engine.const(Decorative),
+						Engine.handle_by(
+							{ chosen, desk: State.cells.desk.signal() }.Engine.Signal,
+							|at, why| photo_not_shown(at, why),
+						),
+					),
 					Ui.text(chosen.map(|s| field(s, |c| c.name)), { style: Title1, weight: Semibold, width: Fill, overflow: Wrap }),
 				],
 			),
@@ -355,8 +368,28 @@ detail = |chosen|
 		],
 	)
 
+## Say that the photo is not shown, and give the card the one back that it had if Save
+## was faster than the look at the new one. A file that could not be read can still be a
+## good photo that the book has already, as when the person ejected its disk after Save.
+photo_not_shown : { chosen : Desk.Card(File), desk : State.People }, Ui.PictureFailure -> List(Engine.Write(_))
+photo_not_shown = |{ chosen, desk }, why| match chosen {
+	One({ id, contact, .. }) => match (why, desk.replaced_photo(id)) {
+		(Unreadable, _) => [State.cells.notice.set("The photo of ${contact.name} could not be read.")]
+		(_, Ok(before)) => {
+			photo = match before {
+				NoPhoto => NoPhoto
+				Photo(file) => Photo(file)
+			}
+			[State.cells.notice.set("macOS can’t show the new photo of ${contact.name}, so it was not kept.")]
+				.concat(State.edit(desk, |now| now.put(Known(id), { contact, photo }, State.alone)))
+		}
+		_ => [State.cells.notice.set("macOS can’t show the photo of ${contact.name}. Choose another one in the card.")]
+	}
+	_ => []
+}
+
 ## Several cards share a count.
-selection_summary : Format.Region, Signal(ctx, Desk.Card) -> Elem(ctx)
+selection_summary : Format.Region, Signal(ctx, Desk.Card(File)) -> Elem(ctx)
 selection_summary = |region, chosen| Ui.text(
 	chosen.map(
 		|state| match state {
@@ -389,7 +422,7 @@ delete_people = |asked, drafts, cards| match asked {
 # tag::contact-tags[]
 ## Each category takes only its natural width. A narrow card gives the
 ## remaining tags another line, in the same reading order.
-tag_chips : Signal(ctx, Desk.Card) -> Elem(ctx)
+tag_chips : Signal(ctx, Desk.Card(File)) -> Elem(ctx)
 tag_chips = |chosen| {
 	tags = chosen.map(
 		|selection| match selection {

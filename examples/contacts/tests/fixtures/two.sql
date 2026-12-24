@@ -9,4 +9,5 @@ CREATE TABLE imports (first INTEGER PRIMARY KEY, people INTEGER NOT NULL) STRICT
 INSERT INTO people VALUES
 	(1, 'Ada Bell', '', '', '', '', '', '6:4:Bell5:3:Ada0:0:0:', '', 'bell', 'ada'),
 	(2, 'Zoe Young', '', '', '', '', '', '7:5:Young5:3:Zoe0:0:0:', '', 'young', 'zoe');
-PRAGMA user_version = 1;
+CREATE TABLE photos (person INTEGER PRIMARY KEY REFERENCES people (id) ON DELETE CASCADE, picture BLOB NOT NULL) STRICT;
+PRAGMA user_version = 2;

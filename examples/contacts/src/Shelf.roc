@@ -25,6 +25,10 @@ Shelf := [].{
 
 	Failure : [Damaged, NotOpened(Str)]
 
+	## The largest photo of a card. A value in a database has at most 16 MiB.
+	photo_limit : U64
+	photo_limit = 15_728_640
+
 	## The selection, as the list keeps it. A row's number is the person's id.
 	Chosen : RowSet(Book.Question)
 
@@ -35,9 +39,9 @@ Shelf := [].{
 	rows_of : Chosen -> RowSet.Rows
 	rows_of = |chosen| chosen.rows() ?? RowSet.Rows.of([])
 
-	Request : Desk.Request(Sqlite.Db, Chosen)
+	Request : Desk.Request(Sqlite.Db, Chosen, File)
 
-	Answer : Desk.Answer(Sqlite.Db, Chosen)
+	Answer : Desk.Answer(Sqlite.Db, Chosen, File)
 
 	# tag::shelf-ask[]
 	## Do what waits at the desk, and answer with the page of rows. The database
@@ -62,17 +66,19 @@ Shelf := [].{
 				Ok({}) => make_gestures!(db, request.gestures, changed)
 				Err(problem) => (nothing_made(changed), Err(problem))
 			}
+			# A slow disk of the person must not hold a transaction open, so read their photos first.
+			{ writes, said } = with_own_photos!(request.writes)
 			kept = match ran {
-				Ok({}) => write_all!(db, request.writes).map_err(explain)
+				Ok({}) => write_all!(db, writes)
 				Err(problem) => Err(problem)
 			}
 			looked = match ran {
-				Ok({}) => look!(db, { ..request, chosen }).map_err(explain)
+				Ok({}) => look!(db, { ..request, chosen, writes }).map_err(explain)
 				Err(problem) => Err(problem)
 			}
 			shown = looked.map_ok(|found| found.shown)
 			companies = looked.map_ok(|found| found.companies) ?? Unchanged
-			Ok({ db, free: free_ids!(), chosen, made, ran, kept, shown, companies })
+			Ok({ db, free: free_ids!(), chosen, made, ran, kept, shown, companies, said })
 		},
 	})
 
@@ -113,7 +119,7 @@ Shelf := [].{
 
 	Export : { name : Str, export : Desk.Export(Chosen) }
 
-	Exported : { made : [File(File), Document(Print.Document)], left_out : U64 }
+	Exported : { made : [File(File), Document(Print.Document)], left_out : Desk.LeftOut }
 
 	## `NobodyLeft`: the people of the export were deleted since.
 	ExportError : [CannotEncode, TooLarge, NotRead, NobodyLeft]
@@ -180,7 +186,15 @@ export! = |{ name, export: { kind, whom, .. } }| {
 				Lines(file) => File(file.finish!())
 				Paper(pages) => Document(pages.finish!())
 			}
-			Ok({ made, left_out: $left_out })
+			# A vCard has none of the photos, and the person must hear of that.
+			photos = match kind {
+				VCardFile => match number!(db, Book.photos_among(wanted)) ? |_| NotRead {
+					[Int(count)] => count.to_u64_wrap()
+					_ => 0
+				}
+				_ => 0
+			}
+			Ok({ made, left_out: { contacts: $left_out, photos } })
 		}
 	}
 }
@@ -298,6 +312,22 @@ prepare_book! = |db, { with_samples }| {
 		}
 		# end::sample-people[]
 	}
+	if version.rows.to_list() == [[Int(1)]] {
+		# Two copies of the app can open an old book, so look again in the transaction.
+		db.transaction!(
+			|open| {
+				if number!(open, { sql: "PRAGMA user_version", params: [] })? == [Int(1)] {
+					for sql in Book.photos {
+						_ = open.execute!({ sql: sql })?
+					}
+				}
+				Ok({})
+			},
+		) ? |problem| match problem {
+			Db(error) => failure(error)
+			User(error) => failure(error)
+		}
+	}
 	for sql in Book.temporary {
 		_ = db.execute!({ sql: sql }) ? failure
 	}
@@ -365,12 +395,12 @@ fill_apart! = |db, question| {
 	Ok(version)
 }
 
-nothing_made : Bool -> Desk.Made(Shelf.Chosen)
+nothing_made : Bool -> Desk.Made(Shelf.Chosen, File)
 nothing_made = |changed| { count: 0, opened: [], asked: [], changed }
 
 ## Make the gestures in order, and say how many were made. They only read, so an edit
 ## that waits for an import doesn't hold them up. One that fails is for the next job.
-make_gestures! : Sqlite.Db, List(Desk.Gesture(Shelf.Chosen)), Bool => (Desk.Made(Shelf.Chosen), Try({}, Desk.Problem))
+make_gestures! : Sqlite.Db, List(Desk.Gesture(Shelf.Chosen)), Bool => (Desk.Made(Shelf.Chosen, File), Try({}, Desk.Problem))
 make_gestures! = |db, gestures, changed| {
 	var $made = nothing_made(changed)
 	for gesture in gestures {
@@ -384,9 +414,13 @@ make_gestures! = |db, gestures, changed| {
 	($made, Ok({}))
 }
 
-make_gesture! : Sqlite.Db, Desk.Gesture(Shelf.Chosen) => Try({ opened : List(Book.Row), asked : List(Desk.Deletion(Shelf.Chosen)) }, Sqlite.QueryError)
+make_gesture! : Sqlite.Db, Desk.Gesture(Shelf.Chosen) => Try({ opened : List(Desk.Person(File)), asked : List(Desk.Deletion(Shelf.Chosen)) }, Sqlite.QueryError)
 make_gesture! = |db, gesture| match gesture {
-	Open(id) => Ok({ opened: person!(db, id)?, asked: [] })
+	Open(id) => {
+		found = person!(db, id)?
+		photo = if (found.is_empty()) NoPhoto else photo!(db, id)?
+		Ok({ opened: found.map(|{ contact, .. }| { id, contact, photo }), asked: [] })
+	}
 	Ask({ question, chosen, seen }) => {
 		pick!(db, Shelf.rows_of(chosen))?
 		{ sql, params } = Book.shown_of_picked(question)
@@ -416,6 +450,18 @@ person! = |db, id| {
 	Ok([found].keep_oks(Book.from_cells))
 }
 
+## The photo of a person. Only an open card asks for it.
+photo! : Sqlite.Db, U64 => Try(Desk.Photo(File), Sqlite.QueryError)
+photo! = |db, id| match number!(db, Book.photo_of(id))? {
+	[Blob(bytes)] => {
+		match photo_file!(bytes) {
+			Photo(file) => Ok(Photo(file))
+			_ => Ok(NoPhoto)
+		}
+	}
+	_ => Ok(NoPhoto)
+}
+
 ## Give the database the selected people in place of those before. However many
 ## there are, people whose ids follow each other are one row.
 pick! : Sqlite.Db, RowSet.Rows => Try({}, Sqlite.QueryError)
@@ -424,8 +470,42 @@ pick! = |db, rows| {
 	db.execute_each!({ sql: Book.pick, rows: rows.runs().map(Book.run_to_cells).iter() }).map_ok(|_| {})
 }
 
+## The edits with a copy of each new photo that belongs to the app. After this nobody
+## needs the person's file, which can be on a disk that they want to eject.
+with_own_photos! : List(Desk.Write(Shelf.Chosen, File)) => { writes : List(Desk.Write(Shelf.Chosen, File)), said : List(Str) }
+with_own_photos! = |writes| {
+	var $own = []
+	var $said = []
+	for write in writes {
+		match write {
+			Put({ id, contact, photo: Photo(file) }) => match file.contents!({ max_bytes: Shelf.photo_limit }) {
+				Ok(bytes) => {
+					$own = $own.append(Put({ id, contact, photo: photo_file!(bytes) }))
+				}
+				Err(_) => {
+					$own = $own.append(Put({ id, contact, photo: Same }))
+					$said = $said.append("The new photo of ${contact.name} could not be read, so it was not saved.")
+				}
+			}
+			_ => {
+				$own = $own.append(write)
+			}
+		}
+	}
+	{ writes: $own, said: $said }
+}
+
+photo_file! : List(U8) => [Same, NoPhoto, Photo(File)]
+photo_file! = |bytes| {
+	builder = Files.build!({ name: "photo" })
+	match builder.append!(bytes) {
+		Ok({}) => Photo(builder.finish!())
+		Err(TooLarge) => Same
+	}
+}
+
 ## One transaction, so the disk is asked once for all the edits that waited.
-write_all! : Sqlite.Db, List(Desk.Write(Shelf.Chosen)) => Try({}, Sqlite.QueryError)
+write_all! : Sqlite.Db, List(Desk.Write(Shelf.Chosen, File)) => Try({}, Desk.Problem)
 write_all! = |db, writes| {
 	if writes.is_empty() {
 		return Ok({})
@@ -434,9 +514,19 @@ write_all! = |db, writes| {
 		|open| {
 			for write in writes {
 				match write {
-					Put(row) => run!(open, { sql: Book.put, params: Book.to_cells(row) })?
+					Put({ id, contact, photo }) => {
+						run!(open, { sql: Book.put, params: Book.to_cells({ id, contact }) }).map_err(explain)?
+						match photo {
+							Same => {}
+							NoPhoto => run!(open, Book.drop_photo(id)).map_err(explain)?
+							Photo(file) => {
+								bytes = file.contents!({ max_bytes: Shelf.photo_limit }) ? |_| Why("The photo of ${contact.name} could not be read.")
+								run!(open, Book.put_photo(id, bytes)).map_err(explain)?
+							}
+						}
+					}
 					Drop(people) => {
-						_ = open.execute_each!({ sql: Book.drop, rows: Shelf.rows_of(people).runs().map(Book.run_to_cells).iter() })?
+						_ = open.execute_each!({ sql: Book.drop, rows: Shelf.rows_of(people).runs().map(Book.run_to_cells).iter() }) ? explain
 					}
 				}
 			}
@@ -444,7 +534,7 @@ write_all! = |db, writes| {
 		},
 	).map_err(
 		|problem| match problem {
-			Db(error) => error
+			Db(error) => explain(error)
 			User(error) => error
 		},
 	)
@@ -453,7 +543,7 @@ write_all! = |db, writes| {
 number! : Sqlite.Db, Book.Statement => Try(List(Sqlite.Cell), Sqlite.QueryError)
 number! = |db, { sql, params }| db.query!({ sql, params, max_rows: 1 }).map_ok(|found| found.rows.to_list().first() ?? [])
 
-look! : Sqlite.Db, Shelf.Request => Try({ shown : Desk.Shown, companies : Desk.Companies }, Sqlite.QueryError)
+look! : Sqlite.Db, Shelf.Request => Try({ shown : Desk.Shown(File), companies : Desk.Companies }, Sqlite.QueryError)
 look! = |db, { asked: { question: asked, window, typing, picks }, shown: before, renew, selects_first, chosen, gestures, writes, .. }| {
 	is_changed = renew or !writes.is_empty()
 	question = { ..asked, group: still!(db, asked.group)? }
@@ -472,7 +562,20 @@ look! = |db, { asked: { question: asked, window, typing, picks }, shown: before,
 	} else {
 		chosen
 	}
-	card = if (is_other or picks != before.picks or !gestures.is_empty()) card!(db, question, now)? else before.card
+	card = if is_other or picks != before.picks or !gestures.is_empty() {
+		match card!(db, question, now)? {
+			Alone({ id, contact }) => {
+				held = held_photo({ before: if (renew) Nobody else before.card, writes }, id)
+				photo = match held {
+					Ok(here) => here
+					Err(NotHeld) => photo!(db, id)?
+				}
+				One({ id, contact, photo })
+			}
+			Nobody => Nobody
+			Several(count) => Several(count)
+		}
+	} else before.card
 	start = window.start.min(base.rows - window.count.min(base.rows))
 	page = Book.page(base.version, { start, count: window.count })
 	found = db.query!({ sql: page.sql, params: page.params, max_rows: window.count.to_u32_wrap() })?
@@ -499,7 +602,7 @@ companies! = |db, group| {
 }
 
 ## Give the question a new version of `shown`, and forget all but the last one.
-fill! : Sqlite.Db, Book.Question, Desk.Shown => Try(Desk.Shown, Sqlite.QueryError)
+fill! : Sqlite.Db, Book.Question, Desk.Shown(File) => Try(Desk.Shown(File), Sqlite.QueryError)
 fill! = |db, question, before| {
 	version = before.version + 1
 	for sql in ["DELETE FROM shown WHERE version <> ?1", "DELETE FROM versions WHERE version <> ?1"] {
@@ -517,16 +620,35 @@ fill! = |db, question, before| {
 	Ok({ ..before, question, version, rows: $counts.sum(), people: $counts.first() ?? 0, total })
 }
 
+## The photo of a card as the page or an edit has it, so that a picture on the
+## screen stays when the book is read again.
+held_photo : { before : Desk.Card(File), writes : List(Desk.Write(Shelf.Chosen, File)) }, U64 -> Try(Desk.Photo(File), [NotHeld])
+held_photo = |{ before, writes }, person| {
+	from_card = match before {
+		One({ id, photo, .. }) if id == person => Ok(photo)
+		_ => Err(NotHeld)
+	}
+	writes.fold(
+		from_card,
+		|held, write| match write {
+			Put({ id, photo: Photo(file), .. }) if id == person => Ok(Photo(file))
+			Put({ id, photo: NoPhoto, .. }) if id == person => Ok(NoPhoto)
+			Drop(people) if people.contains(person) => Err(NotHeld)
+			_ => held
+		},
+	)
+}
+
 ## The card of the only selected person whom the question shows, or how many of
 ## them there are.
-card! : Sqlite.Db, Book.Question, Shelf.Chosen => Try(Desk.Card, Sqlite.QueryError)
+card! : Sqlite.Db, Book.Question, Shelf.Chosen => Try([Nobody, Alone(Book.Row), Several(U64)], Sqlite.QueryError)
 card! = |db, question, chosen| match chosen.rows() {
 	Ok(rows) if chosen.count() > 0 => {
 		pick!(db, rows)?
 		match number!(db, Book.count_picked(question))? {
 			[Int(1), Int(id)] => {
 				cells = number!(db, { sql: "SELECT ${Book.columns} FROM people WHERE id = ?1", params: [Int(id)] })?
-				Ok(Book.from_cells(cells).map_ok(|row| One(row)) ?? Nobody)
+				Ok(Book.from_cells(cells).map_ok(|row| Alone(row)) ?? Nobody)
 			}
 			[Int(seen), _] if seen > 1 => Ok(Several(seen.to_u64_wrap()))
 			_ => Ok(Nobody)

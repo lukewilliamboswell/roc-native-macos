@@ -109,9 +109,9 @@ First what apps of every kind use:
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
 | 303 | [End a quit only when the person has answered for every edit](workers/20-answer-for-every-edit-at-a-quit.md) | workers | M |  |
+| 305 | [Give a window made from a list its own commands, paste and shortcuts](desktop/16-commands-of-a-window-from-a-list.md) | desktop | M |  |
 | 201 | [Give an app a stable identifier of the Mac](workers/07-machine-identifier.md) | workers | S |  |
 | 175 | [Replace Bool and Some/None in Audio and Ui.Shader with named tags](media/01-audio-shader-named-tags.md) | media | M | 2 |
-| 181 | [Show an image from a file handle or from the app's own pixels](media/05-images-from-files-and-pixels.md) | media | M | 1 |
 | 174 | [Give a shader's frame the pointer, the appearance and the backing scale](media/10-shader-frame-pointer-appearance.md) | media | S |  |
 | 180 | [Let an app list the audio outputs and choose one](media/02-audio-output-devices.md) | media | M | 1 |
 | 184 | [Play local video in a view with AVPlayerLayer](media/11-video-view.md) | media | L |  |

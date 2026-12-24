@@ -131,7 +131,7 @@ Layer names, `classify`, and the palette functions follow `roc-native-windows` (
 
 - The geometry and the values stay in the job, which keeps the geometry as a prepared state, and the page has drawings. `SelectionHighlight` is not a layer: the host outlines the selected ids in the drawing (`Ui.Highlight`), so a selection sends ids.
 
-- `RasterUnderlay` is not ported. It needs image marks in a scene, which wait for "Show an image from a file handle or from the app's own pixels".
+- `RasterUnderlay` is not ported. It needs image marks in a scene, which no plan brings yet.
 - Colours are `Rgb` records and `Viz.Ink` tags. The nine map roles `roc-native-windows` names by token (`@map.land`, `@map.water`, `@map.land.stroke`, `@map.separator`, `@map.selection`, `@map.label`, `@map.label.halo`, `@map.scalebar.bg`, `@map.scalebar.ink`) become `Viz.Ink` tags (`MapLand`, `MapWater`, `MapLandStroke`, `MapSeparator`, `MapSelection`, `MapLabel`, `MapLabelHalo`, `MapScalebarBg`, `MapScalebarInk`), and `Viz.Palette` gains their light, dark, and print swatches.
 - `high_contrast_stroke_widths` and the High Contrast branches go: macOS semantic colours already follow Increase Contrast.
 - The map's controls are AppKit controls over the canvas with `Canvas.hud`: zoom and reset buttons, camera presets as a `Ui.segmented`, a selection count with a Clear button, the legend, and the attribution.

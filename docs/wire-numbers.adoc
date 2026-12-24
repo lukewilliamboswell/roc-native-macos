@@ -102,7 +102,7 @@ Other listed kinds are reserved, and unlisted kinds are free.
 | 320, 321 | Serial port and HID device watches, respectively.
 | 340 | Active command. Audio playback control.
 | 341–343 | Active requests. Audio events, status and analysis, respectively.
-| 344–346 | Audio output devices, raster decode and raster binding, respectively.
+| 344 | Audio output devices.
 | 347 | `Video.view` file binding.
 | 350–355 | Page-side `System` services.
 | 356–399 | Remaining worker and network services.
@@ -184,7 +184,6 @@ for the slot and generation fields. Kind 0 is invalid, and kinds 1, 24, 84 and 8
 | 84 | SQLite database, which moves. A job can hold 4, the page 16 and the app 16.
 | 87 | The rows of an open SQLite statement, which stay in their job. A job can hold 16 and the app 16.
 | 85 | Serial port.
-| 86 | Raster image.
 | 88 | An encoded input kept for a preparation. Only the page holds one, and up to 256.
 | 89 | Folder. The app has at most 256 folders and listings open.
 | 90 | Listing of a folder, which stays in its job. A job can hold 16.

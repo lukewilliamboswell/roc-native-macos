@@ -1,7 +1,7 @@
 ; The disk is full. The window says so and keeps the edits, and the book gets
 ; them all when there is room.
 (test "full-disk"
-  (setup (worker-pool 1) (database "book" "tests/fixtures/two.db") (database-pages "book" 7))
+  (setup (worker-pool 1) (database "book" "tests/fixtures/two.db") (database-pages "book" 8))
   (steps
     (await-work)
     (click (toolbar-item "New Contact"))

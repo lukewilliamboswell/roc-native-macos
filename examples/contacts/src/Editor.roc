@@ -1,10 +1,9 @@
 import logic.Cards
 import logic.Contact
 import logic.Desk
-import logic.Book
 import logic.Tags
 import pf.App
-import pf.Engine exposing [Elem, Signal]
+import pf.Engine exposing [Elem, File, Signal]
 import pf.Print
 import pf.Ui
 import Shelf
@@ -34,7 +33,7 @@ Editor := [].{
 	## A new contact is a sheet of the directory. What is typed in it lasts until
 	## the person saves or cancels.
 	sheet : () -> Elem(ctx)
-		where [ctx.store : () -> Engine.Reach(ctx, _)]
+		where [ctx.store : () -> Engine.Reach(ctx, _), ctx.outside_rows : () -> Engine.OutsideRows(ctx)]
 	sheet = || Ui.sheet(
 		{
 			presentation: State.cells.cards.signal().map(|cards| if (cards.keys().contains(Blank)) Presented else Dismissed),
@@ -43,7 +42,11 @@ Editor := [].{
 		},
 		Ui.vstack(
 			{ padding: All(20), width: Fixed(440) },
-			[form(Engine.const(Blank), State.cells.drafts.signal().map(|drafts| drafts.get(Cards.name(Blank)) ?? State.blank_form))],
+			[
+				# A photo that the person pastes. A window of `Engine.each` has no such place.
+				Ui.paste_files({ on_files: take_photo(Engine.const(Blank)), pictures: Take }),
+				form(Engine.const(Blank), State.cells.drafts.signal().map(|drafts| drafts.get(Cards.name(Blank)) ?? State.blank_form)),
+			],
 		),
 	)
 
@@ -56,7 +59,7 @@ Editor := [].{
 	new_contact = || Engine.handle_by(State.cells.cards.signal(), |cards, _| [State.cells.focusing.post("directory"), State.cells.focusing.post(field_name(Blank, "Name"))].concat(if (cards.keys().contains(Blank)) [] else open_editor(cards, Blank, State.blank_form)))
 
 	## Copy the committed values only when the card first opens.
-	edit_contact : Cards, Desk.Card -> List(Engine.Write(_))
+	edit_contact : Cards, Desk.Card(File) -> List(Engine.Write(_))
 	edit_contact = |cards, chosen| match chosen {
 		One(found) => open_editor(cards, Contact(found.id), editor_of(found))
 		_ => []
@@ -64,7 +67,7 @@ Editor := [].{
 
 	## Show the cards that one answer brings. Only the last card comes to the front,
 	## so that is the only one to raise.
-	show_found : Cards, List(Book.Row) -> List(List(Engine.Write(_)))
+	show_found : Cards, List(Desk.Person(File)) -> List(List(Engine.Write(_)))
 	show_found = |cards, found| {
 		is_open = |{ id, .. }| cards.keys().contains(Contact(id))
 		raised = match found.last() {
@@ -86,6 +89,25 @@ Editor := [].{
 			document: Print.of([Heading(name), Print.rows([{ heading: "", cell: |(label, _)| label }, { heading: "", cell: |(_, text)| text, share: 5 }], fields.drop_if(|(_, text)| text.is_empty()))]),
 		}
 	}
+
+	# tag::contact-portrait[]
+	## The photo of a person, or a symbol in its place.
+	portrait : Signal(ctx, Desk.Photo(File)), Signal(ctx, Ui.Description), Engine.HandlerOf(ctx, Ui.PictureFailure) -> Elem(ctx)
+	portrait = |photo, description, on_fail| Engine.when(
+		photo.map(|now| now != NoPhoto),
+		|| Ui.file_image(
+			photo.map(
+				|now| match now {
+					Photo(file) => Show(file)
+					NoPhoto => NoFile
+				},
+			),
+			{ description, scaling: Fill, width: Fixed(64), height: Fixed(64), on_fail: Handled(on_fail) },
+		),
+		|| Ui.image("person.crop.circle.fill", { style: LargeTitle, scale: Large, color: Accent, width: Fixed(64), height: Fixed(64) }),
+	)
+
+	# end::contact-portrait[]
 
 	close_deleted : U64 -> List(Engine.Write(_))
 	close_deleted = |id| [
@@ -176,6 +198,7 @@ form = |key, editing| {
 		{ on_submit: Engine.handle_by(at, |{ key: current, value, desk }, _| save_contact(desk, current, value)), spacing: 7, align: Fill, width: Fill },
 		[
 			Ui.text(key.map(|current| if (current == Blank) "New Contact" else "Edit Contact"), { style: Title2, weight: Semibold }),
+			photo_editor(key, editing),
 			# tag::contact-form[]
 			Ui.form_grid(
 				{ columns: [Trailing, Fill], width: Fill },
@@ -234,6 +257,76 @@ form = |key, editing| {
 }
 
 # end::contact-editor[]
+
+name_or_title : State.Form -> Str
+name_or_title = |{ title, draft, .. }| if (draft.name.trim().is_empty()) title else draft.name
+
+# tag::contact-photo[]
+## Choose a photo or drop it on the one there is. Save keeps it with the rest of the card.
+photo_editor : Signal(ctx, Cards.Key), Signal(ctx, State.Form) -> Elem(ctx)
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+photo_editor = |key, editing| {
+	photo = editing.map(|e| e.photo)
+	take = take_photo(key)
+	Ui.hstack(
+		{ spacing: 10, align: Center, width: Fill },
+		[
+			Ui.drop_zone(
+				{ on_drop: take, padding: All(4), width: Auto },
+				Editor.portrait(
+					photo,
+					editing.map(|e| Described("Photo of ${name_or_title(e)}")),
+					Engine.handle_by(key, |current, why| [update_editor(current, |e| without_photo(e, why))]),
+				),
+			),
+			Ui.vstack(
+				{ spacing: 6, align: Leading, width: Fill },
+				[
+					Ui.hstack(
+						{ spacing: 8 },
+						[
+							Ui.file_button("Choose Photo…", { on_files: take, filters: [Image], size: Small }),
+							Engine.when(
+								photo.map(|now| now != NoPhoto),
+								|| Ui.button("Remove Photo", { on_press: Engine.handle_by(key, |current, _| [update_editor(current, |e| { ..e, photo: NoPhoto, photo_error: "" })]), size: Small }),
+								Ui.empty,
+							),
+						],
+					),
+					Engine.when(editing.map(|e| !e.photo_error.is_empty()), || Ui.text(editing.map(|e| e.photo_error), { style: Caption1, color: Red, overflow: Wrap, width: Fill }), Ui.empty),
+				],
+			),
+		],
+	)
+}
+
+take_photo : Signal(ctx, Cards.Key) -> Engine.FilesHandler(ctx)
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+take_photo = |key| Engine.handle_by(key, |current, received| [update_editor(current, |e| with_photo(e, received))])
+
+with_photo : State.Form, Engine.Received -> State.Form
+with_photo = |e, { files, .. }| match files {
+	[file] if file.size() <= Shelf.photo_limit => { ..e, photo: Photo(file), photo_before: e.photo, photo_error: "" }
+	[_] => { ..e, photo_error: "The photo is over 15 MiB. Choose a smaller one." }
+	[] => { ..e, photo_error: "The photo could not be read. Choose another one." }
+	_ => { ..e, photo_error: "A contact has one photo, so choose one." }
+}
+
+## macOS can't show the file, so the card has the photo of before it again. If that one
+## can't be shown either, it is the one that the card opened with.
+without_photo : State.Form, Ui.PictureFailure -> State.Form
+without_photo = |e, why| {
+	..e,
+	photo: e.photo_before,
+	photo_before: e.opened_photo,
+	photo_error: match why {
+		NotAPicture => "The file has no picture that macOS can show. Choose another one."
+		TooLarge => "The picture is too large. Choose a smaller one."
+		Unreadable => "The photo could not be read. Choose it again."
+	},
+}
+
+# end::contact-photo[]
 
 # tag::contact-tag-editor[]
 ## The editor holds imported categories exactly as read until the
@@ -299,8 +392,8 @@ edit_value = |key, change| Engine.handle_by(
 update_editor : Cards.Key, (State.Form -> State.Form) -> Engine.Write(_)
 update_editor = |key, change| State.cells.drafts.update(|table| table.update(Cards.name(key), change))
 
-editor_of : Book.Row -> State.Form
-editor_of = |{ contact, .. }| { ..State.blank_form, title: contact.name, prior: Prior(contact), draft: contact.draft(), tags: contact.tags }
+editor_of : Desk.Person(File) -> State.Form
+editor_of = |{ contact, photo, .. }| { ..State.blank_form, title: contact.name, prior: Prior(contact), opened_photo: photo, photo_before: photo, photo, draft: contact.draft(), tags: contact.tags }
 
 open_editor : Cards, Cards.Key, State.Form -> List(Engine.Write(_))
 open_editor = |cards, key, draft| {
@@ -333,7 +426,7 @@ close_editor = |key| [
 ## Validate first, and go to the field that is wrong. The desk keeps the contact
 ## until the book has it, and gives a new one its id.
 save_contact : State.People, Cards.Key, State.Form -> List(Engine.Write(_))
-save_contact = |before, key, { prior, draft, tags, .. }| match Contact.validate(draft) {
+save_contact = |before, key, { prior, opened_photo, draft, tags, photo: now, .. }| match Contact.validate(draft) {
 	Err(MissingName) => [update_editor(key, |value| { ..value, nameless_saves: value.nameless_saves + 1 }), State.cells.focusing.post(field_name(key, "Name"))]
 	Ok(valid) => {
 		contact = match prior {
@@ -344,7 +437,22 @@ save_contact = |before, key, { prior, draft, tags, .. }| match Contact.validate(
 			Blank => New
 			Contact(id) => Known(id)
 		}
-		close_editor(key).concat(State.edit(before, |desk| desk.put(known, |id| { id, contact }, State.alone)))
+		photo = match now {
+			_ if now == opened_photo => Same
+			NoPhoto => NoPhoto
+			Photo(file) => Photo(file)
+		}
+		saved = State.edit(
+			before,
+			|desk| {
+				put = desk.put(known, { contact, photo }, State.alone)
+				match (known, photo) {
+					(Known(id), Photo(_)) => put.replacing(id, opened_photo)
+					_ => put
+				}
+			},
+		)
+		close_editor(key).concat(saved)
 	}
 }
 

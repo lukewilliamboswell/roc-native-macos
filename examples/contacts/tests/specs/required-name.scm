@@ -4,8 +4,8 @@
     (await-work)
     (click (toolbar-item "New Contact"))
     (expect-tree (sheet "New Contact") (sheet "New Contact" :width _ :height _
-        (vstack :views 1
-          (form :views 3 _
+        (vstack :views 2 _
+          (form :views 4 _ _
             (form-grid :columns (trailing fill) :rows 7 :height _
               (form-row _ (tooltip "" (text-field "")))
               _ _ _ _ (form-row (labeled "Tags" :placement leading (token-field "Tags" :tokens ())))
@@ -21,8 +21,8 @@
     (expect-accessible (text-field "Name") :label "Name" :help "Enter a name.")
     (expect-announcement 1 "Enter a name.")
     (expect-tree (sheet "New Contact") (sheet "New Contact" :width _ :height _
-        (vstack :views 1
-          (form :views 3 _
+        (vstack :views 2 _
+          (form :views 4 _ _
             (form-grid :columns (trailing fill) :rows 8 :height _
               (form-row _ (tooltip "Enter a name." (text-field "   ")))
               (form-row (text "Enter a name." :color red :text-style caption1))
@@ -37,8 +37,8 @@
     (type (text-field "Name") "M")
     (expect-absent (text "Enter a name."))
     (expect-tree (sheet "New Contact") (sheet "New Contact" :width _ :height _
-        (vstack :views 1
-          (form :views 3 _
+        (vstack :views 2 _
+          (form :views 4 _ _
             (form-grid :columns (trailing fill) :rows 7 :height _
               (form-row _ (tooltip "" (text-field _)))
               _ _ _ _ _ _)

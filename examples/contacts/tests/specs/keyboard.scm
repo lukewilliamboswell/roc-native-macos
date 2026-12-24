@@ -6,8 +6,9 @@
     (expect-accessible (list "Groups") :role table :label "Groups")
     (expect-tab-order (list "Groups") (split 1) (list "Contacts") (button "Edit"))
     (press "cmd+n" :heard true)
+    ; The photo is above the fields, and typing still begins in the name.
     (expect-tab-order
-      (text-field "Name") (text-field "Company") (text-field "Email") (text-field "Phone")
+      (file-button "Choose Photo…") (text-field "Name") (text-field "Company") (text-field "Email") (text-field "Phone")
       (combo-box "City") (token-field "Tags") (text-area "Contact notes") (button "Cancel") (button "Save"))
     (expect-focused (text-field "Name"))
     (press "shift+a") (press "v") (press "a")

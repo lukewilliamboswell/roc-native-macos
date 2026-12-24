@@ -328,7 +328,7 @@ include::../examples/checksum/src/main.roc[tag=show-in-finder]
 
 To test a folder with a link and with one that can't be read, add `:odd` to the step, as in `(folder "path" :odd)`.
 
-[specs="tests/apps/assets/tests/specs/file.scm"]
+[specs="tests/apps/assets/tests/specs/file.scm, examples/contacts/tests/specs/photo.scm"]
 [#show-a-picture]
 === Show a picture that the user gave
 
@@ -359,6 +359,25 @@ and `on_fail` says why:
 | `TooLarge` | the file has more than 256 MiB, or the picture more than 268 million pixels. A photo of 200 megapixels is shown
 | `Unreadable` | the file changed or went after the app got it, or its disk did
 |===
+
+Contacts keeps a photo for each person. The list's preview and the card draw it with one function:
+
+[source,roc]
+----
+include::../examples/contacts/src/Editor.roc[tag=contact-portrait]
+----
+
+The form takes a photo from a panel or a drop, and that of a new contact also from a paste. It puts the one before back when
+the file is no picture:
+
+[source,roc]
+----
+include::../examples/contacts/src/Editor.roc[tag=contact-photo]
+----
+
+The photo is in a table of its own in the database, so no list and no search reads it. A job makes a `File` of it when the card
+of that person is shown. Save copies the photo into the database, and the card then shows a copy too. So the app does not
+keep the person's own file open, and they can eject the disk that it is on.
 
 An app that computes a picture has a job write it to a file in a format that macOS reads. BMP is the simplest, because it is
 a short header and then the pixels.

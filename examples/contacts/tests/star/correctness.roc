@@ -242,7 +242,7 @@ World := {
 
 	## New people who wait for the first id.
 	early : List(Named),
-	cards : List(Book.Row),
+	cards : List(Card),
 	incoming : [NoImport, Running(U64), Unsure(U64)],
 	edits : U64,
 	life : [Runs, Quits, Ended],
@@ -251,9 +251,12 @@ World := {
 	is_eq = |a, b| Str.inspect(a) == Str.inspect(b)
 }
 
-Plain : Desk(U64, List(U64))
+Plain : Desk(U64, List(U64), U64)
 
-Named : { id : U64, name : Str, company : Str }
+Named : { id : U64, name : Str, company : Str, photo : Desk.Photo(U64) }
+
+## A person of the desk. The photo is a number.
+Card : Desk.Person(U64)
 
 ## The rows of one version, in a table of the connection.
 Version : { version : U64, people : List(U64) }
@@ -290,7 +293,7 @@ DeskEvent : [
 ]
 
 seeds : List(Named)
-seeds = [{ id: 1, name: "ann", company: "x" }, { id: 2, name: "bob", company: "x" }, { id: 3, name: "cas", company: "" }]
+seeds = [{ id: 1, name: "ann", company: "x", photo: NoPhoto }, { id: 2, name: "bob", company: "x", photo: NoPhoto }, { id: 3, name: "cas", company: "", photo: Photo(0) }]
 
 desk_machine : Model.Machine(World, DeskEvent)
 desk_machine = {
@@ -469,8 +472,8 @@ desk_step = |world, event| {
 	next = match event {
 		New => {
 			id = desk.next
-			row = { id, name: "new ${world.edits.to_str()}", company: "" }
-			made = { ..world, desk: desk.put(New, |given| card_of({ ..row, id: given }), alone), meant: [id], edits: world.edits + 1 }
+			row = { id, name: "new ${world.edits.to_str()}", company: "", photo: NoPhoto }
+			made = { ..world, desk: desk.put(New, { contact: card_of(row).contact, photo: Same }, alone), meant: [id], edits: world.edits + 1 }
 			if (desk.is_numbered()) { ..made, want: world.want.append(row) } else { ..made, early: world.early.append(row) }
 		}
 		OpenCard => match desk.shown().card {
@@ -484,7 +487,7 @@ desk_step = |world, event| {
 			edited = desk.edits().fold(
 				[],
 				|ids, edit| match edit {
-					Put(row) if shows(desk.shown().question, named(row)) => ids.append(row.id)
+					Put(row) if shows(desk.shown().question, named_edit(row)) => ids.append(row.id)
 					_ => ids
 				},
 			)
@@ -556,19 +559,23 @@ without = |world, people| {
 }
 
 ## A person has one card at most.
-opened : World, List(Book.Row) -> World
+opened : World, List(Card) -> World
 opened = |world, rows| { ..world, cards: rows.fold(world.cards, |cards, row| if (cards.any(|{ id, .. }| id == row.id)) cards else cards.append(row)) }
 
 ## The person changes one field of the oldest card. The other one must stay
 ## what the last edit made it.
 save_card : World -> World
 save_card = |world| match world.cards {
-	[{ id, contact }, .. as rest] => {
+	[{ id, contact, photo }, .. as rest] => {
 		text = "a${world.edits.to_str()}"
-		change = |person| if (world.edits % 2 == 0) { ..person, name: text } else { ..person, company: text }
-		card = change({ id, name: contact.name, company: contact.company })
-		want = if (world.want.any(|person| person.id == id)) world.want.map(|person| if (person.id == id) change(person) else person) else world.want.append(card)
-		{ ..world, desk: world.desk.put(Known(id), |_| card_of(card), alone), want, cards: rest, meant: [id], edits: world.edits + 1 }
+		change = |person| if (world.edits % 2 == 0) { ..person, name: text } else { ..person, company: text, photo: Photo(world.edits) }
+		card = change({ id, name: contact.name, company: contact.company, photo })
+		new : [Same, NoPhoto, Photo(U64)]
+		new = if (world.edits % 2 == 0) Same else Photo(world.edits)
+		# Somebody who was deleted meanwhile comes back without the photo of before.
+		back = if (new == Same) { ..card, photo: NoPhoto } else card
+		want = if (world.want.any(|person| person.id == id)) world.want.map(|person| if (person.id == id) change(person) else person) else world.want.append(back)
+		{ ..world, desk: world.desk.put(Known(id), { contact: card_of(card).contact, photo: new }, alone), want, cards: rest, meant: [id], edits: world.edits + 1 }
 	}
 	_ => world
 }
@@ -581,7 +588,7 @@ import_ends : World, Bool, Bool -> World
 import_ends = |world, wrote, answers| match world.incoming {
 	Running(first) => {
 		is_new = wrote and !world.added.contains(first)
-		row = { id: first, name: "imported a", company: "" }
+		row = { id: first, name: "imported a", company: "", photo: NoPhoto }
 		# A deletion that waits takes them out of a new book as well.
 		is_deleted = played([row], world.desk.edits()).all(|{ id, .. }| id != first)
 		kept = if (is_new) { ..world, people: add_to(world.people, row), want: if (is_deleted) world.want else add_to(world.want, row), added: world.added.append(first) } else world
@@ -620,6 +627,7 @@ ran = |world, how| match world.desk.job() {
 			kept,
 			shown: if (reads) Ok(looked.shown) else Err(if (how == Breaks) Damaged else Why("Nothing was read.")),
 			companies: Unchanged,
+			said: [],
 		}
 		desk = world.desk.answer(answer, settled)
 		first = 100 * world.seen.job
@@ -660,7 +668,7 @@ settled = |here, { alone: who, .. }| match who {
 	Same => here
 }
 
-Making : { opened : List(Book.Row), asked : List(Desk.Deletion(List(U64))) }
+Making : { opened : List(Card), asked : List(Desk.Deletion(List(U64))) }
 
 make : Making, Desk.Gesture(List(U64)), List(Named) -> Making
 make = |before, gesture, people| match gesture {
@@ -679,7 +687,7 @@ make = |before, gesture, people| match gesture {
 rows_of : List(Version), U64 -> Try(List(U64), [NotFound])
 rows_of = |versions, wanted| versions.find_first(|{ version, .. }| version == wanted).map_ok(|{ people, .. }| people).map_err(|_| NotFound)
 
-look : List(Version), List(Named), Desk.Request(U64, List(U64)) -> { tables : List(Version), shown : Desk.Shown }
+look : List(Version), List(Named), Desk.Request(U64, List(U64), U64) -> { tables : List(Version), shown : Desk.Shown(U64) }
 look = |tables, people, request| {
 	before = request.shown
 	is_changed = request.renew or !request.writes.is_empty()
@@ -694,7 +702,7 @@ look = |tables, people, request| {
 	versions = if (is_other) tables.keep_if(|kept| kept.version == before.version).append({ version, people: rows }) else tables
 	chosen = if (request.selects_first) rows.take_first(1) else request.chosen
 	there = rows.map(|id| people.find_first(|person| person.id == id)).keep_oks(|person| person)
-	lines = there.map(|{ id, name, company }| Person({ id, name, company, city: "", email: "", going: Bool.False }))
+	lines = there.map(|{ id, name, company, .. }| Person({ id, name, company, city: "", email: "", going: Bool.False }))
 	card = match there.keep_if(|{ id, .. }| chosen.contains(id)) {
 		[] => Nobody
 		[one] => One(card_of(one))
@@ -713,8 +721,8 @@ found = |people, question| people.keep_if(|person| shows(question, person)).sort
 shows : Book.Question, Named -> Bool
 shows = |{ group, search, .. }, { name, company, .. }| name.contains(search) and (group == Everyone or group == Company(company))
 
-named : Book.Row -> Named
-named = |{ id, contact }| { id, name: contact.name, company: contact.company }
+named_edit : { id : U64, contact : Contact, photo : [Same, NoPhoto, Photo(U64)] } -> Named
+named_edit = |{ id, contact, .. }| { id, name: contact.name, company: contact.company, photo: NoPhoto }
 
 ## A job that ends without the database, before or after it wrote.
 died : World, Bool -> World
@@ -728,7 +736,7 @@ died = |world, wrote| match world.desk.job() {
 }
 
 ## What the edits make of a book.
-played : List(Named), List(Desk.Write(List(U64))) -> List(Named)
+played : List(Named), List(Desk.Write(List(U64), U64)) -> List(Named)
 played = |people, writes| writes.fold(
 	people,
 	|all, edit| match edit {
@@ -737,17 +745,22 @@ played = |people, writes| writes.fold(
 	},
 )
 
-put_in : List(Named), Book.Row -> List(Named)
-put_in = |people, { id, contact }| {
-	row = { id, name: contact.name, company: contact.company }
+put_in : List(Named), { id : U64, contact : Contact, photo : [Same, NoPhoto, Photo(U64)] } -> List(Named)
+put_in = |people, { id, contact, photo }| {
+	now = match photo {
+		Same => people.find_first(|person| person.id == id).map_ok(|person| person.photo) ?? NoPhoto
+		NoPhoto => NoPhoto
+		Photo(number) => Photo(number)
+	}
+	row = { id, name: contact.name, company: contact.company, photo: now }
 	if (people.any(|person| person.id == id)) people.map(|person| if (person.id == id) row else person) else people.append(row)
 }
 
 same : List(Named), List(Named) -> Bool
 same = |a, b| a.sort_by(|{ id, .. }| id) == b.sort_by(|{ id, .. }| id)
 
-card_of : Named -> Book.Row
-card_of = |{ id, name, company }| { id, contact: Contact.validate({ ..Contact.blank, name, company }) ?? crash "The generated name is required." }
+card_of : Named -> Card
+card_of = |{ id, name, company, photo }| { id, photo, contact: Contact.validate({ ..Contact.blank, name, company }) ?? crash "The generated name is required." }
 
 desk_explore = Model.explore_target({
 	name: "desk-explore",

@@ -383,6 +383,7 @@ answered = |cards, desk, result| {
 						Unchanged => []
 					},
 				)
+				.append(if (answer.said.is_empty()) [] else [State.cells.notice.set(Str.join_with(answer.said, " ")), State.cells.directory_open.set(Bool.True)])
 				.append(if (answer.made.changed) [State.cells.notice.set("The contacts changed, so the last click selected nobody. Select the contact again.")] else []),
 		)
 		Err(Failed(Damaged)) => (desk.lost(Damaged), [])
@@ -498,7 +499,7 @@ exported = |drops, export, answer| State.at_desk(|desk| desk.export_over()).conc
 ## panel, so the person can still cancel.
 on_paper : Try(Shelf.Exported, Worker.Error(Shelf.ExportError)) -> List(Engine.Write(_))
 on_paper = |answer| match answer {
-	Ok({ made: Document(document), left_out }) => {
+	Ok({ made: Document(document), left_out: { contacts: left_out, .. } }) => {
 		notice = if (left_out == 0) "" else if (left_out == 1) "The pages lack 1 contact that could not be read." else "The pages lack ${left_out.to_str()} contacts that could not be read."
 		[
 			State.print({ document, title: "Contacts", orientation: Landscape, notice }),
@@ -571,8 +572,8 @@ as_file : State.Drops, Desk.Exporting(Shelf.Chosen), Try(Shelf.Exported, Worker.
 as_file = |{ last, places }, export, answer| {
 	(made, left_out, said) = match answer {
 		Ok({ made: File(file), left_out: lost }) => (Ok(file), lost, "")
-		Err(Failed(NobodyLeft)) => (Err(NoFile), 0, "The selected contacts are no longer in the address book, so nothing was exported.")
-		_ => (Err(NoFile), 0, "The contacts could not be exported.")
+		Err(Failed(NobodyLeft)) => (Err(NoFile), { contacts: 0, photos: 0 }, "The selected contacts are no longer in the address book, so nothing was exported.")
+		_ => (Err(NoFile), { contacts: 0, photos: 0 }, "The contacts could not be exported.")
 	}
 	handed_over = match export {
 		Export({ file: { goes_to: Drop(number), .. }, .. }) => [
@@ -586,24 +587,33 @@ as_file = |{ last, places }, export, answer| {
 	handed_over.append(State.cells.notice.set(said))
 }
 
+## People keep an export as a copy of the book, so it says what is not in it.
+exported_text : Str, Desk.LeftOut -> Str
+exported_text = |name, { contacts, photos }| {
+	some = |count, thing| if (count == 0) [] else if (count == 1) ["1 ${thing}"] else ["${count.to_str()} ${thing}s"]
+	unread = some(contacts, "contact").map(|text| "${text} that could not be read")
+	lacks = some(photos, "photo").concat(unread)
+	if (lacks.is_empty()) "Exported ${name}." else "Exported ${name} without ${Str.join_with(lacks, " and ")}."
+}
+
+expect exported_text("A.vcf", { contacts: 0, photos: 0 }) == "Exported A.vcf."
+expect exported_text("A.vcf", { contacts: 1, photos: 0 }) == "Exported A.vcf without 1 contact that could not be read."
+expect exported_text("A.vcf", { contacts: 2, photos: 1 }) == "Exported A.vcf without 1 photo and 2 contacts that could not be read."
+
 ## Say whether the dropped file is there. A failed export has said so already.
 dropped : State.Dropped, Try({}, Files.FinishDropError) -> List(Engine.Write(_))
 dropped = |{ made, left_out, .. }, answer| match (made, answer) {
 	(Err(NoFile), _) => []
-	(_, Ok({})) if left_out == 1 => [State.cells.notice.set("Exported Contacts.vcf without 1 contact that could not be read.")]
-	(_, Ok({})) if left_out > 0 => [State.cells.notice.set("Exported Contacts.vcf without ${left_out.to_str()} contacts that could not be read.")]
-	(_, Ok({})) => [State.cells.notice.set("Exported Contacts.vcf.")]
+	(_, Ok({})) => [State.cells.notice.set(exported_text("Contacts.vcf", left_out))]
 	(_, Err(DiskFull)) => [State.cells.notice.set("The disk is full, so the contacts were not exported. Free some space and try again.")]
 	(_, Err(AccessDenied)) => [State.cells.notice.set("Contacts may not write there, so nothing was exported. Drop them in another folder.")]
 	(_, Err(_)) => [State.cells.notice.set("The contacts could not be written there. Drop them in another folder.")]
 }
 
 ## Say whether the user's file was saved, and what to do if it was not.
-saved : U64, Try(Files.SaveResult, Files.SaveError) -> List(Engine.Write(_))
+saved : Desk.LeftOut, Try(Files.SaveResult, Files.SaveError) -> List(Engine.Write(_))
 saved = |left_out, answer| match answer {
-	Ok(Saved(file)) if left_out == 1 => [State.cells.notice.set("Exported ${file.name()} without 1 contact that could not be read.")]
-	Ok(Saved(file)) if left_out > 0 => [State.cells.notice.set("Exported ${file.name()} without ${left_out.to_str()} contacts that could not be read.")]
-	Ok(Saved(file)) => [State.cells.notice.set("Exported ${file.name()}.")]
+	Ok(Saved(file)) => [State.cells.notice.set(exported_text(file.name(), left_out))]
 	Ok(Canceled) => []
 	Err(DiskFull) => [State.cells.notice.set("The disk is full, so the contacts were not exported. Free some space and try again.")]
 	Err(AccessDenied) => [State.cells.notice.set("Contacts may not write there, so nothing was exported. Choose another folder.")]
