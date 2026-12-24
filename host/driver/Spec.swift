@@ -259,6 +259,11 @@ extension Host {
                 steps.captureFailure = true
             case "time":
                 if !reloading { steps.clock.now = Int64(line.fields.first ?? "") ?? 0 }
+            case "time-zone":
+                guard let name = line.fields.first, let zone = NSTimeZone(name: name) else {
+                    fatal("(initial-time-zone \(Host.quote(line.fields.first ?? ""))) names no time zone that macOS knows")
+                }
+                NSTimeZone.default = zone as TimeZone
             case "screen-size":
                 guard let size = SpecScreen.size(line.fields) else {
                     fatal("spec input: screen-size needs a positive width and height")

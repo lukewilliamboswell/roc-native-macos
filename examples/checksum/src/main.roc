@@ -633,8 +633,10 @@ size = |bytes| {
 	if bytes < 1_000 {
 		return if (bytes == 1) "1 byte" else "${bytes.to_str()} bytes"
 	}
-	(unit, suffix) = if (bytes < 1_000_000) (1_000, "KB") else if (bytes < 1_000_000_000) (1_000_000, "MB") else (1_000_000_000, "GB")
-	"${(bytes // unit).to_str()}.${((bytes % unit) // (unit // 10)).to_str()} ${suffix}"
+	# A size that rounds up to 1000.0 KB is 1.0 MB.
+	(unit, suffix) = if (bytes < 999_950) (1_000, "KB") else if (bytes < 999_950_000) (1_000_000, "MB") else (1_000_000_000, "GB")
+	tenths = (bytes + unit // 20) // (unit // 10)
+	"${(tenths // 10).to_str()}.${(tenths % 10).to_str()} ${suffix}"
 }
 
 ## Only one panel opens at a time.
@@ -833,5 +835,5 @@ ask_signatures = |{ files, refused, .. }| [
 ].concat(if (files.is_empty()) [] else [cells.signing.post(files), cells.signatures.update(|held| { ..held, waiting: held.waiting + 1 })])
 
 ## Finder sizes and a useful refusal message.
-expect [1, 999, 1000, 1_500_000, 4_294_967_296].map(size) == ["1 byte", "999 bytes", "1.0 KB", "1.5 MB", "4.2 GB"]
+expect [1, 999, 1000, 999_949, 999_950, 1_567_890, 4_294_967_296].map(size) == ["1 byte", "999 bytes", "1.0 KB", "999.9 KB", "1.0 MB", "1.6 MB", "4.3 GB"]
 expect refusal(0).is_empty() and refusal(2).contains("2 items") and refusal(2).contains("4,096 files")

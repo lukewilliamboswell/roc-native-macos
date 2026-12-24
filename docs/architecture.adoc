@@ -441,7 +441,7 @@ and ends at section 11. Section 12 is read only at mount.
 | 7 time | now, in ms
 | 8 seed | 16 bytes from `arc4random_buf`
 | 9 languages | `Locale.preferredLanguages` (1–16, each ≤ 64 bytes; `en-US` if none)
-| 10 time zone | the system zone (UTC in a spec) over the declared days each side of now, with its transitions
+| 10 time zone | the system zone (in a spec that of `(initial-time-zone …)`, or UTC) over the declared days each side of now, with its transitions
 | 11 session storage | the declared keys this process has stored
 | 12 environment | the declared names with valid process values at mount, or values from spec setup
 | 13 mount root | an HTML `div`, or a profile-1 program's declared root

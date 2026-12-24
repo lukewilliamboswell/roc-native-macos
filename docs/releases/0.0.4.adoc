@@ -1089,3 +1089,7 @@ one turn later. Set a higher count to have them at once.
 
 The title of a button, checkbox or menu button with `title_display: Hidden` is no longer laid out. It
 still names the control to VoiceOver and in specs.
+
+Releases shows the day on which a release came out in the user's time zone, and no longer that of UTC.
+Releases and Checksum round a file's size, so 1,567,890 bytes is 1.6 MB. In a spec,
+`(initial-time-zone "Australia/Sydney")` sets the xref:../specs.adoc#setup[time zone].

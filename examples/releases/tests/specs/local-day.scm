@@ -1,0 +1,13 @@
+; A release shows its day in the user's time zone. In Sydney the first came out a day later
+; than in UTC, the second did not in winter time, and the third did in the summer time of 2015.
+(test "local-day"
+  (setup (initial-time 1796083200000) (initial-time-zone "Australia/Sydney"))
+  (steps
+    (click (button "Load"))
+    (stub-http "page" :status 200 :body "[{\"id\":1,\"tag_name\":\"v3\",\"published_at\":\"2026-11-25T22:04:29Z\"},{\"id\":2,\"tag_name\":\"v2\",\"published_at\":\"2026-06-30T13:30:00Z\"},{\"id\":3,\"tag_name\":\"v1\",\"published_at\":\"2015-01-01T13:30:00Z\"}]")
+    (run-effect 1)
+    (await-work)
+    (expect-visible (text "2026-06-30"))
+    (expect-visible (text "2015-01-02"))
+    (click (button "v2"))
+    (expect-visible (text "2026-11-26"))))

@@ -477,7 +477,7 @@ Spec := [].{
 	## The setup gives the worker count, virtual time in Unix milliseconds,
 	## local and session storage pairs, environment pairs, databases by name and the
 	## pages they can grow to, live effects, and offline audio mode.
-	Setup : { pool : U64, hold_answers : Bool, time : I64, storage : List((Str, Str)), stored : List((Str, Str)), session : List((Str, Str)), env : List((Str, Str)), databases : List((Str, Str)), database_pages : List((Str, I64)), media : List((Str, Bool)), live : LiveEffects, audio_manual : Bool, screen : [DefaultScreen, Screen(I64, I64)], sizes : Sizes, asked : List({ op : Op, pos : Pos }) }
+	Setup : { pool : U64, hold_answers : Bool, time : I64, zone : Str, storage : List((Str, Str)), stored : List((Str, Str)), session : List((Str, Str)), env : List((Str, Str)), databases : List((Str, Str)), database_pages : List((Str, I64)), media : List((Str, Bool)), live : LiveEffects, audio_manual : Bool, screen : [DefaultScreen, Screen(I64, I64)], sizes : Sizes, asked : List({ op : Op, pos : Pos }) }
 
 	## A parsed spec, and whether it is a demo, `(demo …)`, rather than a
 	## test, `(test …)`.
@@ -548,7 +548,7 @@ Spec := [].{
 		kind = if (demo) "demo" else "test"
 		match rest {
 			[Text(name, _), .. as sections] => {
-				var $setup = { pool: 0, hold_answers: Bool.False, time: 0, storage: [], stored: [], session: [], env: [], databases: [], database_pages: [], media: [], live: None, audio_manual: Bool.False, screen: DefaultScreen, sizes: Once, asked: [] }
+				var $setup = { pool: 0, hold_answers: Bool.False, time: 0, zone: "", storage: [], stored: [], session: [], env: [], databases: [], database_pages: [], media: [], live: None, audio_manual: Bool.False, screen: DefaultScreen, sizes: Once, asked: [] }
 				var $steps = []
 				var $limits = []
 				var $jobs = []
@@ -767,6 +767,7 @@ Spec := [].{
 			.concat(record)
 			.concat(if (failure_shot == SaveFailureShot) ["0\tfailure-shot"] else [])
 			.append("0\ttime\t${setup.time.to_str()}")
+			.concat(if (setup.zone.is_empty()) [] else ["0\ttime-zone\t${escape(setup.zone)}"])
 			.concat(
 				match setup.screen {
 					DefaultScreen => []
@@ -2003,6 +2004,8 @@ setup_form = |setup, form|
 		List([Sym("hold-answers", p), ..], _) => Err({ pos: p, message: "(hold-answers) takes no arguments" })
 		List([Sym("initial-time", _), Int(ms, _)], _) => Ok({ ..setup, time: ms })
 		List([Sym("initial-time", p), ..], _) => Err({ pos: p, message: "(initial-time MS) takes milliseconds since 1970" })
+		List([Sym("initial-time-zone", _), Text(name, _)], _) if !name.is_empty() => Ok({ ..setup, zone: name })
+		List([Sym("initial-time-zone", p), ..], _) => Err({ pos: p, message: "(initial-time-zone \"NAME\") takes a zone's name, such as \"Australia/Sydney\"" })
 		List([Sym("screen-size", _), Int(w, _), Int(h, _)], _) if w >= 1 and h >= 1 => Ok({ ..setup, screen: Screen(w, h) })
 		List([Sym("screen-size", p), ..], _) => Err({ pos: p, message: "(screen-size W H) takes a positive width and height" })
 		List([Sym("initial-media", _), Text(query, pos), Sym(value, value_pos)], _) => {
@@ -2075,7 +2078,7 @@ setup_form = |setup, form|
 		List([Sym("click-notification", pos), Text(tag, _)], _) => Ok({ ..setup, asked: setup.asked.append({ op: ClickNotification({ tag, button: Body }), pos }) })
 		List([Sym("click-notification", pos), Text(tag, _), Text(id, _)], _) => Ok({ ..setup, asked: setup.asked.append({ op: ClickNotification({ tag, button: Button(id) }), pos }) })
 		List([Sym("click-notification", pos), ..], _) => Err({ pos, message: "(click-notification \"tag\") starts the app with a click on a notification, and (click-notification \"tag\" \"button\") with a button of it" })
-		List([head, ..], _) => Err({ pos: pos_of(head), message: "unknown setup form ${show(head)}; the setup forms are worker-pool, hold-answers, initial-time, screen-size, initial-media, local-storage, session-storage, sizes, stored-file, env, database, database-pages, live-effects, audio-clock, open-url, open-files, notifications, posted-notification and click-notification" })
+		List([head, ..], _) => Err({ pos: pos_of(head), message: "unknown setup form ${show(head)}; the setup forms are worker-pool, hold-answers, initial-time, initial-time-zone, screen-size, initial-media, local-storage, session-storage, sizes, stored-file, env, database, database-pages, live-effects, audio-clock, open-url, open-files, notifications, posted-notification and click-notification" })
 		other => Err({ pos: pos_of(other), message: "a setup form is a list, such as (worker-pool 1)" })
 	}
 
@@ -6081,6 +6084,13 @@ expect {
 expect {
 	source = "(test \"confirm\" (steps (click (within (alert \"Delete the file?\") (button \"Delete\")))))"
 	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tclick\t2\talert\tDelete the file?\tbutton\tDelete\n")
+}
+
+## A spec without a zone runs in UTC.
+expect {
+	parse = |form| Spec.parse("(test \"zone\" (setup ${form}) (steps (reload)))")
+	parse("(initial-time-zone \"Australia/Sydney\")").map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n0\ttime-zone\tAustralia/Sydney\n1\treload\n")
+		and parse("(initial-time-zone \"\")").is_err()
 }
 
 ## Media queries lower with an initial value, a change and live subscription counts.

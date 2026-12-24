@@ -1154,6 +1154,7 @@ changing the compiler and record the bounds with the profile that ships.
 | `(initial-media "QUERY" true)` | sets a declared media query to `true` or `false` at boot. Omitted queries start false. Declare each at most once
 | `(screen-size W H)` | sets the virtual screen’s available content size in points before the window mounts
 | `(initial-time MS)` | the virtual clock at mount, in milliseconds since 1970 (0 by default); the boot facts and held timer and interval ticks read it
+| `(initial-time-zone "Australia/Sydney")` | the time zone of the Mac, by its name in the IANA database (UTC by default)
 | `(local-storage "key" "value")` | a pair in local storage at mount, which starts empty
 | `(sizes "key" SMALL MEDIUM LARGE)` | runs the spec once at each of three sizes, with the size in local storage (xref:specs.adoc#growth[Growth])
 | `(stored-file "key" "path")` | a copy of the fixture stored under the key at mount, as `Files.store` leaves it

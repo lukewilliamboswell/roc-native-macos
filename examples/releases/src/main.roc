@@ -5,6 +5,7 @@
 app [grants, main] {
 	logic: "../logic/main.roc",
 	pf: platform "../../../platform/main.roc",
+	time: "https://github.com/lukewilliamboswell/roc-time/releases/download/0.6.1/roc-time-BXJSgpnY5WHHL3ww6LnqE4M8K3uYU8p9G5bvvn2pdQAb.tar.zst",
 }
 
 import logic.Outcome
@@ -16,6 +17,8 @@ import pf.Grants
 import pf.Ui
 import pf.Worker
 import pf.Workspace
+import time.FixedOffset
+import time.OffsetTimestamp
 import "../config/selected/api-origin.txt" as origin : Str
 
 ## Select the API before compiling. Demo recordings use a loopback-only build.
@@ -49,9 +52,10 @@ main = browser(api_origin)
 
 browser : Str -> Engine.Program(_)
 browser = |base| Engine.program_store(
-	{ storage_keys: ["recent"], env_vars: if (base == github) ["RELEASES_GITHUB_TOKEN"] else [] },
+	# A release can be older than the year of time-zone changes that an app gets by default.
+	{ storage_keys: ["recent"], zone_days: 7305, env_vars: if (base == github) ["RELEASES_GITHUB_TOKEN"] else [] },
 	|boot| start(boot).sending([browsing]),
-	|boot| view(base, Engine.boot_storage(boot, "recent").is_ok()),
+	|boot| view(base, boot.zone, Engine.boot_storage(boot, "recent").is_ok()),
 ).with_workers([decoder.registration(), opener.registration()])
 
 store = Engine.store(
@@ -310,8 +314,8 @@ expect transport(Timeout) == Timeout and transport(Network("offline")) == Networ
 
 ## Submit starts or replaces a load. The combo box combines free input
 ## with a dropdown of the last twenty projects that returned a release list.
-view : Str, Bool -> Elem(Engine.StoreRoot(_))
-view = |base, loaded_before| {
+view : Str, Engine.Zone, Bool -> Elem(Engine.StoreRoot(_))
+view = |base, zone, loaded_before| {
 	entry = { name: cells.name.signal(), serial: cells.serial.signal(), token: cells.token.signal() }.Signal.map(|v| v)
 	items = cells.items.signal()
 	selection = cells.selected.signal()
@@ -399,7 +403,7 @@ view = |base, loaded_before| {
 												Ui.hstack(
 													{ align: Center },
 													[
-														Ui.text(item.map(|r| date(r.published_at)), { style: Caption1, color: SecondaryLabel }),
+														Ui.text(item.map(|r| published(r.published_at, |ms| zone.offset_at(ms) ?? 0)), { style: Caption1, color: SecondaryLabel }),
 														Ui.spacer(),
 														Ui.text(active.map(|yes| if (yes) "Selected" else ""), { style: Caption1, weight: Medium, color: Accent }),
 													],
@@ -418,7 +422,7 @@ view = |base, loaded_before| {
 							Engine.when(
 								items.map(List.is_empty),
 								|| Ui.text("Choose a release to read its notes and see the available files.", { color: SecondaryLabel, overflow: Wrap, width: Fill }),
-								|| details(picked.map(|choice| choice ?? crash "The selected release must belong to the displayed page.")),
+								|| details(zone, picked.map(|choice| choice ?? crash "The selected release must belong to the displayed page.")),
 							),
 						),
 					),
@@ -477,8 +481,8 @@ downloads = |release| {
 	Engine.Rows.from_list(rows, |item| "${item.index.to_str()}/${item.file.name}") ?? crash "Asset positions must be unique."
 }
 
-details : Signal(Engine.StoreRoot(_), Release) -> Elem(Engine.StoreRoot(_))
-details = |item| {
+details : Engine.Zone, Signal(Engine.StoreRoot(_), Release) -> Elem(Engine.StoreRoot(_))
+details = |zone, item| {
 	kind = item.map(|r| r.status)
 	Ui.vstack(
 		{ align: Fill, width: Fill, spacing: 10 },
@@ -488,7 +492,7 @@ details = |item| {
 				{ align: Center, spacing: 10 },
 				[
 					Ui.box_s(kind.map(badge), Ui.text(kind.map(|s| if (s == Prerelease) "Prerelease" else "Stable"), { style: Caption1, weight: Bold })),
-					Ui.text(item.map(|r| date(r.published_at)), { color: SecondaryLabel }),
+					Ui.text(item.map(|r| published(r.published_at, |ms| zone.offset_at(ms) ?? 0)), { color: SecondaryLabel }),
 					Ui.text(item.map(|r| r.tag_name), { design: Monospaced, style: Caption1, overflow: TruncateMiddle, squeeze: Yield }),
 					Ui.spacer(),
 					Ui.status_text(cells.unopened.signal(), { text: { style: Caption1, color: SecondaryLabel } }),
@@ -527,15 +531,17 @@ badge = |status| {
 	{ fill, radius: 5, padding: Axes({ horizontal: 7, vertical: 3 }) }
 }
 
-date : Str -> Str
-date = |text| {
-	if text.is_empty() {
-		return "Undated"
-	}
-	match text.split_first("T") {
-		Ok({ before, .. }) if before.count_utf8_bytes() == 10 => before
-		_ => text
-	}
+## GitHub gives the time of a release in UTC. Show the day that it was for the user then,
+## from the minutes that the user's clock was ahead.
+published : Str, (I64 -> I32) -> Str
+published = |text, minutes_ahead| if (text.is_empty()) "Undated" else local_day(text, minutes_ahead) ?? text
+
+local_day : Str, (I64 -> I32) -> Try(Str, _)
+local_day = |text, minutes_ahead| {
+	boundary = OffsetTimestamp.parse(text)?.boundary()?
+	offset = FixedOffset.from_seconds(minutes_ahead(boundary.to_microseconds() // 1_000) * 60)
+	{ before: day, .. } = offset.project({ boundary, calendar: Gregorian })?.to_gregorian_text()?.split_first("T")?
+	Ok(day)
 }
 
 size : U64 -> Str
@@ -543,12 +549,25 @@ size = |bytes|
 	if bytes < 1000 {
 		count(bytes, "byte")
 	}
-	else if bytes < 1000000 {
-		"${(bytes // 1000).to_str()}.${((bytes // 100) % 10).to_str()} KB"
+	else if bytes < 999950 {
+		"${tenths(bytes, 1000)} KB"
 	}
 	else {
-		"${(bytes // 1000000).to_str()}.${((bytes // 100000) % 10).to_str()} MB"
+		"${tenths(bytes, 1000000)} MB"
 	}
 
+tenths : U64, U64 -> Str
+tenths = |bytes, unit| {
+	rounded = (bytes + unit // 20) // (unit // 10)
+	"${(rounded // 10).to_str()}.${(rounded % 10).to_str()}"
+}
+
 ## Date and size labels stay meaningful for drafts and tiny files.
-expect date("2026-01-02T12:00:00Z") == "2026-01-02" and date("") == "Undated" and size(1) == "1 byte" and size(1567890) == "1.5 MB"
+expect {
+	ahead = |hours| |_| hours * 60
+	late = "2026-01-02T20:00:00Z"
+	published(late, ahead(0)) == "2026-01-02" and published(late, ahead(11)) == "2026-01-03" and published("2026-01-02T03:00:00Z", ahead(-5)) == "2026-01-01"
+		and published("", ahead(0)) == "Undated" and published("soon", ahead(0)) == "soon"
+}
+
+expect [1, 999949, 999950, 1567890].map(size) == ["1 byte", "999.9 KB", "1.0 MB", "1.6 MB"]

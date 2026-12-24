@@ -740,7 +740,7 @@ outside. Behind an edge, a spec and a person run the same code.
 | Edge | When a person uses the app | In a spec
 
 | Input | AppKit's events and the pointer | A step sends the control's action or a key, after an event of its own in AppKit's queue
-| Time | The Mac's clock and time zone | A clock that steps move, in UTC
+| Time | The Mac's clock and time zone | A clock that steps move, in UTC unless the setup names a zone
 | Frames | The display paces and shows them | The `frame` step paces them, and an image takes them
 | Drawing | The display draws a changed window at its next refresh | Each visible window draws what is pending before the next step
 | HTTP and timers | The network and the run loop | Held until a step answers
