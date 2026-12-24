@@ -281,6 +281,18 @@ ListWords :: [].{
 		if (ListWords.gesture_word(found) == word) Ok(found) else Err(BadGesture(word))
 	}
 
+	## Read a gesture of a paged list. When the rows have changed places, the list
+	## adds the number of the row that the user saw, if it held that row.
+	parse_page_gesture : Str -> Try({ asked : Engine.AskedGesture, row : [Row(U64), NoRow] }, [BadGesture(Str)])
+	parse_page_gesture = |word| match word.split_on(" ") {
+		[number, "1", verb, place, row] => {
+			asked = ListWords.parse_gesture("${number} 1 ${verb} ${place}") ? |_| BadGesture(word)
+			found = U64.from_str(row) ? |_| BadGesture(word)
+			if (found.to_str() == row) Ok({ asked, row: Row(found) }) else Err(BadGesture(word))
+		}
+		_ => Ok({ asked: ListWords.parse_gesture(word)?, row: NoRow })
+	}
+
 	## Read the change, the total and the runs, which must lie within it.
 	## `Replaced` without rows clears the selection. `Changed` names a row.
 	parse_row_ranges : Str -> Try(RowRanges, [BadRowRanges(Str)])
@@ -670,3 +682,8 @@ expect [Expanded, FirstCollapsed, SecondCollapsed].all(|value| ListWords.parse_s
 
 ## An unknown value must never silently expand a pane.
 expect ListWords.parse_split_collapse("left") == Err(BadSplitCollapse("left"))
+
+## A row that left the page is known by its number.
+expect ListWords.parse_page_gesture("3 1 only 9 120") == Ok({ asked: { number: 3, order: 1, gesture: Only(9) }, row: Row(120) })
+expect ListWords.parse_page_gesture("3 0 step -1") == Ok({ asked: { number: 3, order: 0, gesture: Step({ by: -1, extend: Bool.False }) }, row: NoRow })
+expect ["3 0 only 9 120", "3 1 only 9 +1", "3 1 only 9 1 2"].all(|word| ListWords.parse_page_gesture(word) == Err(BadGesture(word)))

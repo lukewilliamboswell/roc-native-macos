@@ -187,7 +187,7 @@ played! = |one, page, late| {
 				question = $questions.len() - 1
 				lines = $questions.last() ?? []
 				held = lines.sublist({ start: page.start, len: page.count })
-				$set = $set.asked(RowSet.gesture({ number: $number, order: 0, gesture }, { question, version: 7, total: lines.len(), start: page.start, lines: held }))
+				$set = $set.asked(RowSet.gesture({ asked: { number: $number, order: 0, gesture }, row: NoRow }, { question, version: 7, total: lines.len(), start: page.start, lines: held }))
 				if !late {
 					$set = decided!($set, $questions)
 				}
@@ -225,6 +225,7 @@ played! = |one, page, late| {
 judged : Case, Str, Str, List(U64), RowSet(Question) -> Try({}, Str)
 judged = |one, who, does, leaves, set| match set.rows() {
 	Err(Waiting) => Err("${one.name}: after `${does}` ${who} still waits")
+	Err(RowsChanged) => Err("${one.name}: after `${does}` ${who} does not know the rows")
 	Ok(rows) => {
 		got = rows.runs().map(|{ first, count }| List.repeat({}, count).map_with_index(|_, index| first + index)).join()
 		if (got == leaves and set.count() == leaves.len() and leaves.all(|row| set.contains(row))) Ok({}) else Err(said(one, who, does, leaves, got))

@@ -490,7 +490,7 @@ table_rows = || {
 ## Rows of a collection the page never holds. Each request makes its page
 ## from the positions asked for, as a worker would read them. A job decides the
 ## gestures that reach further.
-paged_rows : U64, [Sorted, Shuffled] -> Elem(Engine.StoreRoot(_))
+paged_rows : U64, [Sorted, Shuffled, Scattered] -> Elem(Engine.StoreRoot(_))
 paged_rows = |total, order| Ui.vstack(
 	{ spacing: 4, align: Fill, width: Fixed(520) },
 	[
@@ -523,7 +523,7 @@ paged_rows = |total, order| Ui.vstack(
 	],
 )
 
-choose_rows : Worker.Task({ chosen : RowSet({}), total : U64, order : [Sorted, Shuffled] }, RowSet.Applied({}), {})
+choose_rows : Worker.Task({ chosen : RowSet({}), total : U64, order : [Sorted, Shuffled, Scattered] }, RowSet.Applied({}), {})
 choose_rows = Worker.task({
 	name: "bench/app/choose-rows",
 	run!: |{ chosen, total, order }| chosen.applied!(|{ start, count, .. }| Ok({ version: 0, total, lines: Bench.page({ start, count }, { total, order }).map(|id| Row(id)) })),

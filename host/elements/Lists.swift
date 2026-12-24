@@ -184,10 +184,14 @@ struct ListPlace {
     let node: Node?
     /// A row that was not held is known by its place alone.
     private let revision: Int
+    /// The number by which a paged list's app knows the row, also when the list
+    /// doesn't hold it any more.
+    let number: String?
 
     init(_ index: Int, in rows: RowModel) {
         self.index = index
         node = rows.node(at: index)
+        number = node.flatMap(rows.number(of:)).flatMap { $0.isEmpty ? nil : $0 }
         revision = rows.placesRevision
     }
 
@@ -349,7 +353,10 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     // showing the app's selection then would lose where the drag began.
     private var tracksMouse = false
     /// Where the press that AppKit follows began, while the row stays there.
-    private var pressedRow: (index: Int, node: Node?, order: String?)?
+    private var pressedRow: Press?
+    private struct Press {
+        let place: ListPlace, order: String?
+    }
     /// Whether that row could be selected when it was pressed.
     private var pressSelects = false
     /// The row that starts with what the user types.
@@ -369,6 +376,14 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     private var undecidedUntil: UInt64 = 0
     private var isStep = false
     private var undecidedTimer: Timer?
+    /// Tells the wait of one gesture from those before it.
+    private var decision = 0
+    /// What the list waited for in vain. Until it comes, no gesture waits again: the
+    /// window would be deaf for as long once more for each.
+    private var overdue: Overdue?
+    private enum Overdue {
+        case answer, row(ListPlace)
+    }
     /// A person thinks that a window is broken when it hears nothing for so long,
     /// and a worker that is well has read a list many times over.
     private static let longestDecision: UInt64 = 5_000_000_000
@@ -1191,7 +1206,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
                 quiet = false
             }
         }
-        pressedRow = (pressed, rowModel.node(at: pressed), selectionOwner?.attrs["view-order"])
+        pressedRow = Press(place: ListPlace(pressed, in: rowModel), order: selectionOwner?.attrs["view-order"])
         tracksMouse = true
         track()
         tracksMouse = false
@@ -1488,7 +1503,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     /// that a pressed row can, also when a turn makes it a heading. `sendDrag`
     /// leaves it out.
     private func startsDrag(at index: Int) -> Bool {
-        guard tracksMouse, pressSelects, let pressed = pressedRow, let node = pressed.node else { return false }
+        guard tracksMouse, pressSelects, let node = pressedRow?.place.node else { return false }
         return rowModel.node(at: index) === node
     }
 
@@ -1501,6 +1516,8 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     func selectionWord(for row: Node) -> String? {
         rowAttribute("selected", for: row)
     }
+
+    func number(of row: Node) -> String? { rowAttribute("row-number", for: row) }
 
     /// Read a row signal without materializing a deferred view.
     private func rowAttribute(_ name: String, for row: Node) -> String? {
@@ -1552,7 +1569,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         var next = selectedRows
         let pressing = tracksMouse, press = pressedRow, typed = typedRow != nil
         // A turn during a drag can give the row another place.
-        let pressedNode = pressedRow.flatMap { rowModel.node(at: $0.index) === $0.node ? $0 : nil }
+        let pressedNode = pressedRow.map(\.place).flatMap { rowModel.node(at: $0.index) === $0.node ? $0 : nil }
         let replaces = tracksMouse || typedRow != nil || !allowsMultipleSelection
         typedRow = nil
         // The drag is over. A handler's own answer can show again.
@@ -1583,7 +1600,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     }
 
     private func change(to next: IndexSet, added: IndexSet, removed: IndexSet, renews: Bool, replaces: Bool, pressing: Bool,
-                        from pressedNode: (index: Int, node: Node?, order: String?)?) {
+                        from pressedNode: ListPlace?) {
         beginGesture()
         if !replaces {
             if next.isEmpty, handlesDeselect {
@@ -1814,36 +1831,44 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 
     /// Send a gesture on the row that the user saw at a place. An open edit and
     /// the input that waits have their turns first, and can move the row.
+    /// A paged list's app is told which row it was, or that nobody can know that.
     fileprivate func send(_ verb: String, at place: ListPlace? = nil, by steps: Int64? = nil) {
         host?.inOrder(of: self) { [self] in
             guard let host, let owner = selectionOwner else { return ignoreClick() }
-            var order = owner.attrs["view-order"] ?? "0", at: Int?
+            var order = owner.attrs["view-order"] ?? "0", at: Int?, number: String?
             if let place {
                 at = place.index(in: rowModel)
                 if at == nil, owner.attrs["view-order"] == nil {
-                    // The app has to say that this means no row any more.
-                    (at, order) = (place.index, place.keepsPlace(in: rowModel) ? "0" : "1")
+                    at = place.index
+                    if !place.keepsPlace(in: rowModel) { (order, number) = ("1", place.number) }
                 }
                 guard let at, at >= 0, order == "1" || at < rowModel.total else { return ignoreClick() }
             }
             gestures += 1
-            isUndecided = owner.attrs["view-order"] == nil
+            isUndecided = owner.attrs["view-order"] == nil && overdue == nil
             isStep = steps != nil
-            let words = [String(gestures), order, verb] + [at.map(String.init), steps.map(String.init)].compactMap { $0 }
+            let words = [String(gestures), order, verb] + [at.map(String.init), steps.map(String.init), number].compactMap { $0 }
             host.dispatch("gesture", at: owner, text: words.joined(separator: " "))
             if isUndecided { waitForDecision() }
         }
     }
 
     private func waitForDecision() {
+        decision += 1
         // The host also ends the wait, when nothing is left that can answer.
-        undecided = host?.keepPlace(of: self) { [weak self] in
-            self?.undecided = nil
-            self?.decide()
+        undecided = host?.keepPlace(of: self) { [weak self, decision] in
+            guard let self, self.decision == decision else { return }
+            undecided = nil
+            decide()
         }
         guard undecided != nil else { return isUndecided = false }
         undecidedUntil = zl_clock() + Self.longestDecision
-        let timer = Timer(timeInterval: HostClock.seconds(Self.longestDecision), repeats: false) { [weak self] _ in
+        endDecision(after: Self.longestDecision)
+    }
+
+    private func endDecision(after time: UInt64) {
+        undecidedTimer?.invalidate()
+        let timer = Timer(timeInterval: HostClock.seconds(time), repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.endOverdueDecision() }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -1864,11 +1889,23 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     /// A job that never ends must not leave the window deaf. A command behind the
     /// gesture then finds that the selection still waits.
     func endOverdueDecision() {
-        guard undecided != nil, zl_clock() >= undecidedUntil, let host else { return }
-        guard isUndecided else { return decide() }
+        guard undecided != nil, let host else { return }
+        let now = zl_clock()
+        // The timer and this clock don't have to agree.
+        guard now >= undecidedUntil else { return endDecision(after: undecidedUntil - now) }
         (ownerWindow ?? host.primaryWindow).work.gestureOverdue += 1
-        Observe.current?.log("notice", "The app did not decide a gesture on a list within 5 seconds, so the input behind it went on.")
+        if !isUndecided, let arriving {
+            overdue = .row(arriving)
+            Observe.current?.log("notice", "The app did not load the row that a key went to within 5 seconds, so the input behind it went on.")
+        } else {
+            overdue = .answer
+            Observe.current?.log("notice", "The app did not decide a gesture on a list within 5 seconds, so the input behind it went on.")
+        }
         decide()
+    }
+
+    private func isMissing(_ place: ListPlace) -> Bool {
+        place.keepsPlace(in: rowModel) && place.index < rowModel.total && rowModel.node(at: place.index) == nil
     }
 
     /// A click that needs no drag. AppKit follows any other, unless the row has
@@ -1912,20 +1949,27 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 
     /// The rows that AppKit highlighted at the release, a click included. A turn
     /// during the drag can have moved or taken away the row under the press.
-    private func sendDrag(over highlighted: IndexSet, from press: (index: Int, node: Node?, order: String?)?) {
+    private func sendDrag(over highlighted: IndexSet, from press: Press?) {
+        let rows = highlighted as NSIndexSet
         // A row that the drag scrolled out of the held rows kept its place in the
         // same order. It can be held again by now, as another node.
         let pressed = press.flatMap { press -> Int? in
-            guard let node = press.node else { return press.index }
-            return rowModel.index(of: node) ?? (press.order == selectionOwner?.attrs["view-order"] ? press.index : nil)
+            press.place.index(in: rowModel) ?? (press.order.map { $0 == selectionOwner?.attrs["view-order"] } ?? press.place.keepsPlace(in: rowModel)
+                ? press.place.index : nil)
         }
-        // A click means its row, wherever that is now.
-        if let press, highlighted.count == 1, highlighted.first == press.index {
+        // A click means its row, wherever that is now. The app of a paged list can
+        // know where that is when the list doesn't hold it any more.
+        if let press, press.order == nil, pressed == nil {
+            send("only", at: press.place)
+            let end = rows.firstIndex < press.place.index ? rows.firstIndex : rows.lastIndex
+            if allowsMultipleSelection, end != NSNotFound, end != press.place.index { send("extend", at: ListPlace(end, in: rowModel)) }
+            return
+        }
+        if let press, highlighted.count == 1, highlighted.first == press.place.index {
             guard let pressed, !isSectionHeader(at: pressed) else { return ignoreClick() }
             return send("only", at: ListPlace(pressed, in: rowModel))
         }
         // Only the two ends count, so look for a row from each.
-        let rows = highlighted as NSIndexSet
         let goesUp = pressed == rows.lastIndex
         let refused = { (row: Int) in row != NSNotFound && (row >= self.rowModel.total || self.isSectionHeader(at: row)) }
         var first = rows.firstIndex, last = rows.lastIndex
@@ -1973,6 +2017,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         // A view made again for the same list has sent none of the old ones.
         answeredRow = number == gestures && words.count == 2 ? Int(words[1]) : nil
         if number == gestures { isUndecided = false }
+        if case .answer? = overdue { overdue = nil }
     }
 
     /// Show the row that a gesture went to, once the batch's rows are in place.
@@ -1982,8 +2027,8 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             if row < rowCount { table.scrollRowToVisible(row) }
             if isStep, undecided != nil { arriving = ListPlace(row, in: rowModel) }
         }
-        guard !isUndecided, undecided != nil else { return }
-        if let arriving, arriving.keepsPlace(in: rowModel), arriving.index < rowModel.total, rowModel.node(at: arriving.index) == nil { return }
+        if case .row(let row)? = overdue, !isMissing(row) { overdue = nil }
+        guard !isUndecided, undecided != nil, arriving.map(isMissing) != true else { return }
         decide()
     }
 

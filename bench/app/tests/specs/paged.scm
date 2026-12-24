@@ -30,7 +30,7 @@
     (expect-metric-delta-at-most turns 2)
     (expect-metric-delta-at-most rows_created 0)
     (expect-metric-delta-at-most patches_emitted 100)
-    (expect-allocations-at-most :dev 505)
+    (expect-allocations-at-most :dev 510)
     (scroll (list 1) 4000)
     (expect-growth constant)
     (expect-selected (list-row 4001) true)

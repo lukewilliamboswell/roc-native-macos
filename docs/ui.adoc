@@ -357,7 +357,7 @@ the table gives a different default. Sizes are in points.
 | `TableRows(ctx, st, k, v)` | `[Rows(Engine.Cell(st, Engine.Table(k, v))), SelectOne(Selecting(ctx, st, k, v)), SelectMany(Selecting(ctx, st, k, v))]`
 | `Selecting(ctx, st, k, v)` | `table : Engine.SelectableTable(st, k, v)` (required), `on_change : [Ignored, Handled(HandlerOf(ctx, Engine.Chosen(k)))] ?? Ignored, on_activate : [Ignored, Handled(HandlerOf(ctx, k))] ?? Ignored`
 | `TableRowProps(ctx)` | `kind : Signal(ctx, RowKind) ?? Engine.const(Item), spacing : U32 ?? 8, padding : Insets ?? Zero, align : VerticalAlign ?? Center`
-| `PageSource(ctx, q, item)` | `page : Signal(ctx, ListPage(q, item))`, `key : item -> Str` and `on_window : HandlerOf(ctx, Engine.Window)` (all required), `selection : [Unselectable, SelectOne(PageSelecting(ctx, q, item)), SelectMany(PageSelecting(ctx, q, item))] ?? Unselectable`
+| `PageSource(ctx, q, item)` | `page : Signal(ctx, ListPage(q, item))`, `key : item -> Str`, which no two rows of a page share, and `on_window : HandlerOf(ctx, Engine.Window)` (all required), `selection : [Unselectable, SelectOne(PageSelecting(ctx, q, item)), SelectMany(PageSelecting(ctx, q, item))] ?? Unselectable`
 | `ListPage(q, item)` | `{ question : q, version : U64, total : U64, start : U64, rows : List(item) }`, one answer about a long list
 | `PageSelecting(ctx, q, item)`, for `paged_list` | `chosen : Signal(ctx, RowSet(q))`, `line : item -> RowSet.Line` and `on_gesture : HandlerOf(ctx, RowSet.Gesture(q))` (all required)
 | `SelectChange` | `[Replaced, Added, Removed]`
@@ -1693,29 +1693,40 @@ task that calls `applied!` with the set, and give its answer to `answered`:
 | `applied!(lines!)` | decides them, in the worker. It asks `lines!` for the lines that it needs, and for all of them only when nothing less can tell
 | `answered(set)` | takes the worker's answer. Gestures made meanwhile stay, and an answer that comes too late does nothing
 | `count()`, `contains(row)` | how many rows are selected, those outside the page and those that a search hides too, and whether one is
-| `rows()` | the selected rows for a command, as `RowSet.Rows`, or `Err(Waiting)` while a gesture can still change them
+| `rows()` | the selected rows for a command, as `RowSet.Rows`, also those that a search hides. `Err(Waiting)` while a gesture can still change them, and `Err(RowsChanged)` when the last click came to nothing
 | `only(rows)`, `without(rows)` | the app selects these rows alone, or takes rows out that it deleted
 | `opened()` | the rows that a double-click or Return opened. Read it with `Engine.watch_changes`
 |===
 
 `applied!` answers `Applied(set)`, or `RowsChanged(set)` if the user clicked a row that had
 not loaded and the data has changed since. Nobody can tell which row the user saw
-there, so that click selects none, and the app says so. A gesture on a loaded row still
-means that row. After such a click a range starts only at the next one. If `lines!` fails, so
+there. The click selects none and takes away the selection of before, so a *Delete* behind it
+has nothing to delete, and the app says so. A gesture on a loaded row still
+means that row, also if it has left the page by the time that the gesture has its turn. After a click
+that came to nothing, a range or an arrow key has no row to start from. The same comes of it
+until the user clicks a row. If `lines!` fails, so
 does `applied!`. The gestures are still in the set, and go with the next job. A set that
 still waits doesn't ask by itself: ask again when the set, or what made the
 job fail, changes.
 
+`lines!` gets the `start` and the `count` of the lines wanted, never more than there are. It answers
+with the version that the lines are from and with the `total`.
+
+A command must act only on rows that the user sees. Give the search to its job, and let the
+job keep the selected rows that the search finds.
+
 `Rows.runs` gives the numbers in runs that follow each other. A set takes at most a bit for
-each number near a selected one, and crosses to a worker as bytes.
-A million rows in any order take 125 KB.
+each number near a selected one, or eight bytes for a row that has none near it. It crosses to a
+worker as bytes. A million rows in any order take 125 KB if their numbers go up to a million, and
+8 MB if they are random in 64 bits.
 
 While a gesture waits, the list holds back what the person does after it in that
 window, so *Delete* right behind a click means the row that was clicked. The rest goes on
 when the gesture is decided, or when no request is open any more that could
 still decide it. A stream, a subscription and a timer don't count. After five seconds
 it goes on in any case, and the `findings` report names the gesture that took so long.
-*Delete* then finds `Waiting`: delete nothing, and say so.
+*Delete* then finds `Waiting`: delete nothing, and say so. Until an answer comes, later gestures of
+that list don't hold back the input again.
 
 See xref:lists.adoc#keep-rows-in-a-worker[Keep the rows in a worker] for an app that does this.
 

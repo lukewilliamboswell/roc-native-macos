@@ -925,7 +925,7 @@ Ui := [].{
 	ListPage(q, item) : { question : q, version : U64, total : U64, start : U64, rows : List(item) }
 
 	## What a `paged_list` draws and how it asks for more. `key` names a row on the
-	## page, and a second row with the same key is left out. `on_window` gets the
+	## page, so no two rows of a page have the same one. `on_window` gets the
 	## rows wanted around those in sight. `selection` says whether the user can
 	## select one row or any number, and without it the rows only show something.
 	PageSource(ctx, q, item) := {
@@ -993,6 +993,20 @@ Ui := [].{
 			SelectMany(selecting) => ("many", gesture_attrs(selecting, page))
 		}
 		drawn = |record| {
+			numbered = match selection {
+				Unselectable => []
+				SelectOne({ line, .. }) | SelectMany({ line, .. }) => [
+					Engine.attr_s(
+						"row-number",
+						record.item().map(
+							|item| match line(item) {
+								Row(number) => number.to_str()
+								Heading => ""
+							},
+						),
+					),
+				]
+			}
 			chosen = match selection {
 				Unselectable => Unselectable
 				SelectOne(selecting) | SelectMany(selecting) => {
@@ -1013,12 +1027,12 @@ Ui := [].{
 					)
 				}
 			}
-			table_row_elem(template(record), chosen)
+			table_row_elem(numbered_row(template(record), numbered), chosen)
 		}
 		Engine.element(
 			"ui-list",
 			page_attrs(props, mode, page, on_window).concat(attrs),
-			[page_marker(page), Engine.each(page.map(|{ rows, .. }| Engine.Rows.distinct(rows, key)), drawn)],
+			[page_marker(page), Engine.each(page.map(|{ rows, .. }| page_rows(rows, key)), drawn)],
 		)
 	}
 
@@ -4343,6 +4357,9 @@ list_attrs = |props, selection|
 		|> add_focus(props.focus_name)
 
 ## The row that a template described, with what the list adds.
+numbered_row : Ui.TableRow(ctx), List(Engine.Attr(ctx)) -> Ui.TableRow(ctx)
+numbered_row = |{ attrs, kids }, numbered| { attrs: attrs.concat(numbered), kids }
+
 table_row_elem : Ui.TableRow(ctx), [Unselectable, Selectable(Engine.Attr(ctx))] -> Engine.Elem(ctx)
 table_row_elem = |{ attrs, kids }, selection|
 	Engine.element(
@@ -4392,6 +4409,23 @@ page_attrs = |props, mode, page, on_window| list_attrs(props, mode)
 ## A new marker tells the host that positions now mean other rows.
 page_marker = |page| Engine.remount_on(page.map(|{ question, version, .. }| { question, version }), || Engine.element("ui-list-question", [], []))
 
+## A second row with a key would leave the list, and the places of all rows after it
+## would be those of their neighbours.
+page_rows : List(item), (item -> Str) -> Engine.Rows(item)
+page_rows = |rows, key| match Engine.Rows.from_list(rows, key) {
+	Ok(keyed) => keyed
+	Err(_) => {
+		again = rows.fold(
+			{ seen: Set.empty(), twice: "" },
+			|{ seen, twice }, row| {
+				name = key(row)
+				if (seen.contains(name)) { seen, twice: name } else { seen: seen.insert(name), twice }
+			},
+		)
+		crash "contract: Ui.paged_list: two rows of a page have the key ${Str.inspect(again.twice)}. Give `key` something that each row has for itself, such as its id in the database."
+	}
+}
+
 ## Listen for each gesture, and answer the last one that is decided. The lines
 ## of the page go with it, read in the turn that delivers it.
 gesture_attrs : Ui.PageSelecting(ctx, q, item), Engine.Signal(ctx, Ui.ListPage(q, item)) -> List(Engine.Attr(ctx))
@@ -4402,7 +4436,7 @@ gesture_attrs = |{ chosen, line, on_gesture }, page| [
 		on_gesture.from_payload_by(
 			page,
 			|{ question, version, total, start, rows }, word| RowSet.gesture(
-				ListWords.parse_gesture(word) ?? crash "Ui.paged_list: unknown gesture ${Str.inspect(word)}",
+				ListWords.parse_page_gesture(word) ?? crash "Ui.paged_list: unknown gesture ${Str.inspect(word)}",
 				{ question, version, total, start, lines: rows.map(line) },
 			),
 		),

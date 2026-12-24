@@ -191,7 +191,8 @@ the user scrolls. Its template returns a `Ui.table_row`.
 
 A `Ui.paged_list` that selects rows takes `SelectOne` or `SelectMany` with a `RowSet`,
 which holds the selected rows and the gestures that only the worker can decide. Every click
-and arrow key counts, also on a row that has not loaded. See
+and arrow key counts, also on a row that has not loaded. No two rows of a page may have the
+same `key`: the app stops and names it. See
 xref:../ui.adoc#paged-list-selection[Rows of a paged list].
 
 Click a `Ui.editable_text` label to edit it in place. To-Do uses it

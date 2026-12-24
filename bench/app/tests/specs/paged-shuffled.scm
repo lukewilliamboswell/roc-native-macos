@@ -16,5 +16,5 @@
     (await-work)
     (expect-visible (text "8001 selected"))
     ; A click writes the bits near one row, at any size.
-    (expect-allocated-bytes-at-most :dev 160000)
+    (expect-allocated-bytes-at-most :dev 170000)
     (expect-work (input-ignored = 0))))

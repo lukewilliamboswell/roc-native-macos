@@ -909,7 +909,8 @@ The wait lasts as long as a request that loads the row is open: one
   job at a time, and ask for the gesture only once an older job has ended. So when the gesture's turn began no
   request, it waits for every open request that ends by itself, and for what those lead to. A stream, a subscription and
   a timer don't count. And after five seconds the input goes on in any case, because a job that never
-  ends must not leave the window deaf. `gesture-overdue` counts that. A command then finds that the selection still waits.
+  ends must not leave the window deaf. That limit is for the window: the list doesn't wait again until an
+  answer has come. `gesture-overdue` counts it. A command then finds that the selection still waits.
   Closing the window and quitting end the wait first,
   and deliver what stands behind it. So do the keys for both. The
   keys that hide the app or minimize the window work at once too, and leave the rest waiting.

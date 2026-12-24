@@ -46,6 +46,8 @@ protocol RowPresenter: AnyObject {
     func isSelectable(_ row: Node) -> Bool
     func isSectionHeader(_ row: Node) -> Bool
     func selectionWord(for row: Node) -> String?
+    /// The number by which the app knows the row.
+    func number(of row: Node) -> String?
     func selectionTarget(for row: Node) -> Node?
     func reportWindow(_ window: RowWindow?, for owner: Node)
     /// Keep the place of a gesture in the order of the input until `release`.
@@ -57,6 +59,7 @@ protocol RowPresenter: AnyObject {
 
 extension RowPresenter {
     func isSectionHeader(_ row: Node) -> Bool { false }
+    func number(of row: Node) -> String? { nil }
     var ranges: Bool { false }
 }
 
@@ -174,6 +177,8 @@ final class RowModel {
     private var waiting: Waiting?
     /// Counts how often the positions came to mean other rows.
     private(set) var placesRevision = 0
+
+    func number(of row: Node) -> String? { presenter?.number(of: row) }
 
     var pendingRow: Int? { waiting.flatMap { $0.click == nil ? nil : $0.rows.lowerBound } }
     var pendingRangeBounds: ClosedRange<Int>? { waiting.flatMap { $0.again == nil ? nil : $0.rows } }

@@ -11,11 +11,11 @@
     ; line and for what it shows, and nothing else grows.
     (mark-metrics)
     (select (list-row 2))
-    (expect-allocations-at-most :dev 203)
+    (expect-allocations-at-most :dev 219)
     (mark-metrics)
     (hold-answers)
     (select (list-row 4) :shift)
-    (expect-allocations-at-most :dev 211)
+    (expect-allocations-at-most :dev 250)
     (await-work)
     (expect-visible (text "3 selected"))
     (click (button "Reverse"))

@@ -32,13 +32,14 @@ extension Host {
     }
 
     /// Do `body` in the order of the input. It reads what the gestures before it
-    /// selected, so it stays behind one that waits in the same window.
+    /// selected, so it stays behind all that has yet to run in the same window.
     func inOrder(of view: NSView, _ body: @escaping @MainActor @Sendable () -> Void) {
         guard canTurn() else { return }
         personActs(in: gestureWindow(of: view))
         finishEdit()
-        guard waits(in: view), let owner = gestureWindow(of: view) else { return body() }
+        guard let owner = gestureWindow(of: view), turnQueue.mustWait(in: ObjectIdentifier(owner)) else { return body() }
         turnQueue.place(QueuedEvent(InputStep(asInput(of: view, body)), in: ObjectIdentifier(owner)))
+        if !waits(in: view) { post {} }
     }
 
     /// Whether a gesture in the view's window waits for its row.

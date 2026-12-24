@@ -14,6 +14,7 @@ grants = Grants.use([Grants.workers])
 ## selection is a `RowSet`, and the worker decides what the page can't.
 ## `records` in local storage sets how many rows the worker prepares.
 ## *Change Records* takes the first record away and adds one at the end.
+# tag::paged-program[]
 main : Engine.Program(_)
 main =
 	Engine.program_store(
@@ -28,6 +29,8 @@ main =
 			)
 		},
 	).with_workers([records.registration([find.registration(), choose.registration()])])
+
+# end::paged-program[]
 
 Record : { id : U64, name : Str }
 
@@ -122,6 +125,7 @@ expect {
 expect page_of(records_at(10), { search: "Record 7", order: Oldest }, { start: 4, count: 3 }).rows == [{ id: 7, name: "Record 7" }]
 expect page_of(records_at(2), { search: "none", order: Newest }, { start: 4, count: 3 }).total == 0
 
+# tag::paged-store[]
 store = Engine.store(
 	Paged,
 	{
@@ -136,6 +140,8 @@ store = Engine.store(
 		ticks: Engine.cell(0.U64),
 	}.Engine.Cells,
 )
+
+# end::paged-store[]
 
 # TODO(open-top-level)
 cells : {
@@ -195,6 +201,7 @@ view = |count, selects, more| Ui.vstack(
 	].concat(more),
 )
 
+# tag::paged-delete[]
 ## Delete says what it would remove, so that a spec can tell whether an
 ## earlier click came first. The line below says whether one still waits.
 deleting : () -> Elem(Engine.StoreRoot(_))
@@ -213,6 +220,7 @@ deleting = || Engine.state(
 						|_, set| match set.rows() {
 							Ok(rows) => "Deleted ${set.count().to_str()} from ${(rows.runs().first() ?? { first: 0, count: 0 }).first.to_str()}"
 							Err(Waiting) => "Nothing deleted"
+							Err(RowsChanged) => "No record to delete"
 						},
 					),
 				},
@@ -220,6 +228,8 @@ deleting = || Engine.state(
 		],
 	),
 )
+
+# end::paged-delete[]
 
 ## The app selects the next record itself. The list doesn't scroll to it.
 selecting_next : () -> Elem(Engine.StoreRoot(_))
@@ -230,7 +240,7 @@ selecting_next = || Ui.button(
 			cells.chosen.update(
 				|set| match set.rows() {
 					Ok(rows) => set.only(RowSet.Rows.of(rows.runs().map(|{ first, .. }| first + 1)))
-					Err(Waiting) => set
+					Err(_) => set
 				},
 			),
 		]),

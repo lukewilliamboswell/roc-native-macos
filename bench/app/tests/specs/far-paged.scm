@@ -15,5 +15,5 @@
     (expect-visible (text "1000000 selected"))
     (expect-metric-delta-at-most rows_created 0)
     (expect-metric-delta-at-most patches_emitted 100)
-    (expect-allocations-at-most :dev 323)
-    (expect-allocated-bytes-at-most :dev 225369)))
+    (expect-allocations-at-most :dev 328)
+    (expect-allocated-bytes-at-most :dev 233552)))

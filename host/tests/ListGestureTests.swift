@@ -18,7 +18,32 @@ enum ListGestureTests {
 
     static let cases: [Case] = End.allCases.map { end in
         Case("ListGestureTests.decisionEnds.\(end)") { try decisionEnds(end) }
+    } + Arrival.allCases.map { end in
+        Case("ListGestureTests.rowOfAKeyComes.\(end)") { try rowOfAKeyComes(end) }
     } + [
+        Case("ListGestureTests.releaseOfAPagedRow") {
+            // Rows 0 to 3 are on the page, and the page after the press has others.
+            for (first, last, sends) in [(5, 5, ["1 1 only 5"]), (1, 1, ["1 1 only 1 101"]), (1, 3, ["1 1 only 1 101", "2 0 extend 3"])] {
+                try drag(ordered: false, from: first, to: last, sends: sends) { host in
+                    host.apply([0] + newPlaces() + AlertTests.remove(firstRow + 1) + row(99, before: firstRow))
+                }
+            }
+        },
+        Case("ListGestureTests.clickThatWaitsKeepsItsRow") {
+            // The page changes while the click stands behind another one.
+            try withList(ordered: false) { host, box in
+                host.requests.begin(900, kind: 8, handler: nil, allowsUpdates: false)
+                box.select(row: 900, gesture: .plain)
+                box.select(row: 2, gesture: .command)
+                box.select(row: 800, gesture: .shift)
+                host.apply([0] + newPlaces() + AlertTests.remove(firstRow + 2))
+                for number in 1...3 {
+                    host.apply([0] + AlertTests.attr("gesture-answer", "\(number)", at: list))
+                    try MainLoop.wait { host.pending.posted == 0 }
+                }
+                try expect(["1 0 only 900", "2 1 toggle 2 102", "3 1 extend 800"])
+            }
+        },
         Case("ListGestureTests.keysAreSentOneByOne") {
             try withList(keys: true) { host, box in
                 try check(host.primaryWindow.window.makeFirstResponder(box.table), "Could not focus the list.")
@@ -257,13 +282,75 @@ enum ListGestureTests {
                 try check(ran.isEmpty && host.primaryWindow.work.gestureOverdue == 0, "The wait ended before its limit.")
                 try check(zl_skip(1) != 0, "The clock did not move.")
                 host.endOverdueDecisions()
+                try MainLoop.wait { host.pending.posted == 0 }
+                // The list waits only once for an app that doesn't answer.
+                box.select(row: 800, gesture: .plain)
+                try check(!box.isUndecided && !host.waits(in: box), "The list waited again.")
+                host.apply([0] + AlertTests.attr("gesture-answer", "2 800", at: list))
+                box.select(row: 700, gesture: .plain)
+                try check(box.isUndecided, "The list did not wait for an app that answers again.")
+                host.apply([0] + AlertTests.attr("gesture-answer", "3 700", at: list))
             }
             host.post {}
             try MainLoop.wait { host.pending.posted == 0 }
             try check(ran == [1, 2] && !box.isUndecided, "The keys behind the gesture ran as \(ran).")
             try check(host.primaryWindow.work.gestureOverdue == (end == .limit ? 1 : 0), "The wait was counted wrongly.")
-            if end != .listLeaves { try expect(["only 900"]) }
+            if end != .listLeaves { try expect(end == .limit ? ["only 900", "only 800", "only 700"] : ["only 900"]) }
         }
+    }
+
+    /// How the wait for the row that an arrow key went to ends, once the app has
+    /// decided the key.
+    private enum Arrival: CaseIterable {
+        case loaded, loadEnded, placesChanged, limit
+    }
+
+    private static func rowOfAKeyComes(_ end: Arrival) throws {
+        try withList(ordered: false, keys: true) { host, box in
+            try check(host.primaryWindow.window.makeFirstResponder(box.table), "Could not focus the list.")
+            if end == .limit { zl_hold(1) }
+            defer { if end == .limit { zl_hold(0) } }
+            host.requests.begin(900, kind: 8, handler: nil, allowsUpdates: false)
+            @MainActor func arrow() throws {
+                guard case .delivered = host.press("ArrowDown") else { throw ItfProblem("Could not press the key.") }
+            }
+            try arrow()
+            try arrow()
+            host.apply([0] + AlertTests.attr("gesture-answer", "1 \(held)", at: list))
+            try MainLoop.wait { host.pending.posted == 0 }
+            try expect(["step 1"], "The second key did not wait for the row of the first.")
+            let load = [0] + row(firstRow + UInt32(held))
+            switch end {
+            case .loaded: host.apply(load)
+            case .loadEnded: host.requests.finish(try require(host.requests[900], "The load is gone.").request)
+            case .placesChanged: host.apply([0] + newPlaces())
+            case .limit:
+                try check(zl_skip(5_000) != 0, "The clock did not move.")
+                host.endOverdueDecisions()
+            }
+            host.post {}
+            try MainLoop.wait { host.pending.posted == 0 }
+            try expect(["step 1", "step 1"])
+            try check(host.primaryWindow.work.gestureOverdue == (end == .limit ? 1 : 0), "The wait was counted wrongly.")
+            if end == .limit {
+                try arrow()
+                try check(!host.waits(in: box), "The list waited again for a row that does not come.")
+                host.apply(load)
+                try arrow()
+                try check(host.waits(in: box), "The list did not wait after the row had come.")
+            }
+        }
+    }
+
+    /// The page answers another question now, so each place can mean another row.
+    private static func newPlaces() -> [UInt8] {
+        var bytes: [UInt8] = [8]
+        for value in [90, list, firstRow] { Wire.putU32(&bytes, value) }
+        bytes.append(0)
+        Wire.putStr(&bytes, "")
+        Wire.putStr(&bytes, "ui-list-question")
+        bytes.append(0)
+        return bytes
     }
 
     private static func withList(ordered: Bool = true, selection: String = "many", columns: Bool = false, listens: Bool = true, keys: Bool = false, rows: Int = total, _ run: (Host, ListBox) throws -> Void) throws {
@@ -305,6 +392,7 @@ enum ListGestureTests {
         Wire.putStr(&bytes, "ui-row")
         bytes.append(0)
         return bytes + AlertTests.attr("kind", "item", at: id) + AlertTests.attr("selected", "false", at: id)
+            + AlertTests.attr("row-number", String(id), at: id)
             + AlertTests.text("Row \(id)", id + 1_000, in: id)
     }
 
@@ -337,17 +425,17 @@ enum ListGestureTests {
     /// release at another row or at the same one. The turn can find the pointer at
     /// that row, on its way there or still at the press, or its first move can wait
     /// for the turn. The list sends the same.
-    private static func drag(selection: String = "many", columns: Bool = false, from first: Int, to last: Int, sends wanted: [String],
+    private static func drag(ordered: Bool = true, selection: String = "many", columns: Bool = false, from first: Int, to last: Int, sends wanted: [String],
                              _ change: @escaping @MainActor (Host) -> Void = { _ in }) throws {
         let turns = first == last ? [(first, false)] : [(last, true), (first, false), ((first + last) / 2, false), (last, false)]
         for (reached, moveWaits) in turns {
-            try drag(selection: selection, columns: columns, from: first, to: last, reached: reached, moveWaits: moveWaits, sends: wanted, change)
+            try drag(ordered: ordered, selection: selection, columns: columns, from: first, to: last, reached: reached, moveWaits: moveWaits, sends: wanted, change)
         }
     }
 
-    private static func drag(selection: String, columns: Bool, from first: Int, to last: Int, reached: Int, moveWaits: Bool, sends wanted: [String],
+    private static func drag(ordered: Bool, selection: String, columns: Bool, from first: Int, to last: Int, reached: Int, moveWaits: Bool, sends wanted: [String],
                              _ change: @escaping @MainActor (Host) -> Void) throws {
-        try withList(selection: selection, columns: columns, rows: few) { host, box in
+        try withList(ordered: ordered, selection: selection, columns: columns, rows: few) { host, box in
             // The rows are measured as they are drawn, so ask for the place late. The
             // release keeps the place of the last drag, because the row can be gone.
             var place = NSPoint.zero
@@ -388,6 +476,9 @@ enum ListGestureTests {
             follows.tracking = false
             try check(box.contentView.bounds.minY == top, "The list scrolled during the drag.")
             try check(follows.changed, "The turn did not arrive while AppKit followed the mouse: step \(step).")
+            // The end of a drag stands behind its start, which nobody answers here.
+            host.post {}
+            try MainLoop.wait { host.pending.posted == 0 }
             try expect(wanted, "The turn found the pointer at row \(reached)\(moveWaits ? ", before the list knew" : "").")
         }
     }
@@ -454,10 +545,12 @@ enum ListGestureTests {
                               inMode: .eventTracking, dequeue: true) != nil {}
     }
 
-    /// The gestures sent, which are numbered from the first of the list on.
+    /// The gestures sent, which are numbered from the first of the list on. What a
+    /// test wants can start with the number and the order.
     private static func expect(_ wanted: [String], _ when: String = "") throws {
         let words = AlertTests.events.map { String(decoding: $0.payload, as: UTF8.self).split(separator: " ", maxSplits: 2).map(String.init) }
-        try check(words.map { $0.last ?? "" } == wanted, "The list sent \(words) in place of \(wanted). \(when)")
+        let isWhole = wanted.first?.first?.isNumber == true
+        try check(words.map { isWhole ? $0.joined(separator: " ") : $0.last ?? "" } == wanted, "The list sent \(words) in place of \(wanted). \(when)")
         let numbers = words.compactMap { $0.first.flatMap { Int($0) } }
         try check(zip(numbers, numbers.dropFirst()).allSatisfy { $1 == $0 + 1 }, "The gestures are numbered \(numbers).")
     }

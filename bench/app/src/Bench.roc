@@ -9,7 +9,7 @@ import pf.Ui
 ## (setup (local-storage "bench-scenario" "list") (sizes "bench-size" 1000 8000 64000))
 ## ```
 Bench := [].{
-	Scenario : [Rows, TableRows, Heights([InSight, Whole]), Paged([Sorted, Shuffled]), Outline, Tiles, Breadth, Branches, Depth, Readers, Resize, LongText, MixedText, WrappedText, Tags, Combo, Handles, FormFields, Grid, Views, Windows, Sheet, Popover, Images, Surface, Churn, Jobs, Behind, Clocks, Answers, Payloads, Posts, Kept, Streams([OneLong, ManyShort]), Reports([OneBusy, ManyCalm]), Memory([Limited, Free]), Timers, Inserts, Menus, Shortcuts, Keymaps, Files, StoreFile, StoreMany, ReadFile, Database(Grows), DatabaseBook, Tcp(TcpWay), ProgramLines, Wasteful]
+	Scenario : [Rows, TableRows, Heights([InSight, Whole]), Paged([Sorted, Shuffled, Scattered]), Outline, Tiles, Breadth, Branches, Depth, Readers, Resize, LongText, MixedText, WrappedText, Tags, Combo, Handles, FormFields, Grid, Views, Windows, Sheet, Popover, Images, Surface, Churn, Jobs, Behind, Clocks, Answers, Payloads, Posts, Kept, Streams([OneLong, ManyShort]), Reports([OneBusy, ManyCalm]), Memory([Limited, Free]), Timers, Inserts, Menus, Shortcuts, Keymaps, Files, StoreFile, StoreMany, ReadFile, Database(Grows), DatabaseBook, Tcp(TcpWay), ProgramLines, Wasteful]
 
 	## What a database scenario has more of.
 	Grows : [InTable, InAnswer, InResult, InRow, InCell, InSession, InJob, InStream, InWrite, InTurns]
@@ -36,6 +36,7 @@ Bench := [].{
 		("heights-whole", Heights(Whole)),
 		("paged", Paged(Sorted)),
 		("paged-shuffled", Paged(Shuffled)),
+		("paged-scattered", Paged(Scattered)),
 		("outline", Outline),
 		("tiles", Tiles),
 		("breadth", Breadth),
@@ -163,12 +164,20 @@ Bench := [].{
 	}
 
 	## The rows of a list that the page never holds, at the places of a window.
-	## A shuffled list has each number once too, far from those beside it.
-	page : Engine.Window, { total : U64, order : [Sorted, Shuffled] } -> List(U64)
+	## A shuffled list has each number once too, far from those beside it. The numbers
+	## of a scattered one lie anywhere in 64 bits, as random ids do.
+	page : Engine.Window, { total : U64, order : [Sorted, Shuffled, Scattered] } -> List(U64)
 	page = |{ start, count }, { total, order }| {
 		from = U64.min(start, total)
 		size = U64.min(count, total - from)
-		List.repeat({}, size).map_with_index(|_, index| if (order == Sorted) from + index else (from + index) * 7919 % total)
+		List.repeat({}, size).map_with_index(
+			|_, index| match order {
+				Sorted => from + index
+				Shuffled => (from + index) * 7919 % total
+				# An odd factor gives each place a number of its own.
+				Scattered => (from + index).times_wrap(0x9e37_79b9_7f4a_7c15)
+			},
+		)
 	}
 
 	## How many of `total` rows are selected. Near all of them it counts those

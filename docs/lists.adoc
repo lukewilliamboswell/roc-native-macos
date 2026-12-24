@@ -131,15 +131,46 @@ try again.
 Typing to select searches only the rows the list holds. Offer a search field,
 and let the worker search all of them.
 
-Keep the selection in a `RowSet`, a set of ids. The rows on the page decide most
+Keep the selection in a `RowSet`, a set of ids, in a cell. Here `no_rows` is
+`RowSet.none()`:
+
+[source,roc]
+----
+include::../tests/apps/paged/src/main.roc[tag=paged-store]
+----
+
+Register both tasks with the preparation that has the rows:
+
+[source,roc]
+----
+include::../tests/apps/paged/src/main.roc[tag=paged-program]
+----
+
+The rows on the page decide most
 clicks and arrow keys, which then show at once. A click on a row that has not loaded, or a
 range that ends there, waits in the set for the worker. Send it the whole set while
 `is_waiting`. A failure loses no click, because the set still has them, and the next click asks
 again for all.
 
 The worker compares the version that the user saw with its own. If its data has changed and
-the row had not loaded, it answers `RowsChanged`, and the app asks the user to select again.
-See xref:ui.adoc#paged-list-selection[Rows of a paged list].
+the row had not loaded, it answers `RowsChanged`. No row is selected then, and the app asks the
+user to select again.
+
+A command asks the set for its `rows()`. When the last click has not been decided or came to
+nothing, they are an error. Do nothing then, and say so:
+
+[source,roc]
+----
+include::../tests/apps/paged/src/main.roc[tag=paged-delete]
+----
+
+`rows()` includes the rows that a search hides. A job that deletes must keep to those that the
+search finds, because a command acts only on what the user sees. When a job selects rows by
+itself with `only` after it has finished, a *Delete* that waits behind a click means those rows,
+so select them in answer to what the user does.
+
+A double-click or Return puts the row in `opened()`. Watch that with `Engine.watch_changes`, and open
+the row in the plan. See xref:ui.adoc#paged-list-selection[Rows of a paged list].
 
 [specs="examples/contacts/tests/specs/sections.scm"]
 [#group-rows]

@@ -30,7 +30,8 @@ RowSet(q) :: {
 	parser_for : _
 
 	## The numbers of rows. They take at most a bit for each number that lies near
-	## one of them, however many there are, and cross to a worker as bytes.
+	## one of them, or eight bytes for a row that has none near it, and cross to a
+	## worker as bytes.
 	Rows :: { numbers : RowNumbers }.{
 
 		is_eq : _
@@ -56,22 +57,31 @@ RowSet(q) :: {
 	## `start` on, in the version of the data that the user saw.
 	Reading(q) : { question : q, version : U64, start : U64, count : U64 }
 
-	## The lines asked for, or as many as there are. `version` is the one that they
-	## are from: another one if that asked for is gone. `total` counts all lines.
+	## The lines asked for, or as many of them as there are. `version` is the one that
+	## they are from: another one if that asked for is gone. `total` counts all lines.
 	Lines : { version : U64, total : U64, lines : List(Line) }
 
 	## A gesture on a `paged_list`, with the lines that the list then held.
-	Gesture(q) :: { number : U64, gesture : Engine.Gesture, fits : Bool, question : q, version : U64, look : Look }
+	Gesture(q) :: { number : U64, gesture : Engine.Gesture, from : From, question : q, version : U64, look : Look }
 
 	## What the worker made of the gestures. `RowsChanged` says that one was a click
 	## on a row that had not loaded, and the rows have changed since. Nobody can
-	## tell which row the user saw there, so it selected none. Tell the user.
+	## tell which row the user saw there. No row is selected then, and `rows` has
+	## none to give until the user selects one again. Tell the user.
 	Applied(q) : [Applied(RowSet(q)), RowsChanged(RowSet(q))]
 
 	## Read a gesture as the list sends it. Any order but 0 says that the lines
-	## have changed places since the user saw them.
-	gesture : Engine.AskedGesture, { question : q, version : U64, total : U64, start : U64, lines : List(Line) } -> RowSet.Gesture(q)
-	gesture = |{ number, order, gesture: made }, { question, version, total, start, lines }| { number, gesture: made, fits: order == 0, question, version, look: { start, total, lines } }
+	## have changed places since the user saw them. `row` is then the row that the
+	## user saw, if the list held it.
+	gesture : { asked : Engine.AskedGesture, row : [Row(U64), NoRow] }, { question : q, version : U64, total : U64, start : U64, lines : List(Line) } -> RowSet.Gesture(q)
+	gesture = |{ asked: { number, order, gesture: made }, row }, { question, version, total, start, lines }| {
+		from = match row {
+			_ if order == 0 => Here
+			Row(saw) => Moved(saw)
+			NoRow => Lost
+		}
+		{ number, gesture: made, from, question, version, look: { start, total, lines } }
+	}
 
 	## No selected row, for the start. To take the selection away later, use
 	## `only`: it knows of the gestures that wait.
@@ -88,30 +98,40 @@ RowSet(q) :: {
 	contains : RowSet(q), U64 -> Bool
 	contains = |set, row| in_sight(set).contains(row)
 
-	## The selected rows, for a command that acts on them. While a gesture waits,
-	## nobody knows yet which rows the user means.
+	## The selected rows, for a command that acts on them, also those that a search
+	## hides. A command must act only on rows that the user sees, so its task keeps
+	## those that the search finds.
 	##
 	## The list holds back the keys and clicks behind a gesture until the worker has
-	## answered. So a command finds `Waiting` only if the task has failed or takes
-	## longer than 5 seconds, or if the command doesn't come from the list's window.
-	## Tell the user then, and do nothing.
-	rows : RowSet(q) -> Try(Rows, [Waiting])
+	## answered. So a command finds `Waiting`, when nobody knows yet which rows the
+	## user means, only if the task has failed or takes longer than 5 seconds, or if
+	## the command doesn't come from the list's window. `RowsChanged` says that the
+	## last click came to nothing, because the rows are others now. Tell the user in
+	## both cases, and do nothing.
+	rows : RowSet(q) -> Try(Rows, [Waiting, RowsChanged])
 	rows = |set| {
-		waits = set.later.fold(
-			Bool.False,
+		known = set.later.fold(
+			if (set.ends == Astray) Lost else Known,
 			|before, item| match item {
-				Made(_) => Bool.True
-				Chose(_) => Bool.False
+				Made(_) => Waits
+				Chose(_) => Known
 				Took(_) => before
 			},
 		)
-		if (waits) Err(Waiting) else Ok({ numbers: in_sight(set) })
+		match known {
+			Known => Ok({ numbers: in_sight(set) })
+			Waits => Err(Waiting)
+			Lost => Err(RowsChanged)
+		}
 	}
 
 	## Select these rows alone, by the app's own choice. The gestures that wait
 	## came before it, so they no longer decide what is selected. A range still
 	## starts at the row that they went to, and a double-click among them opens
 	## its row.
+	##
+	## Call it in answer to what the user does. If a task that has finished calls
+	## it, a Delete that the list holds back behind a click deletes these rows.
 	only : RowSet(q), Rows -> RowSet(q)
 	only = |set, { numbers }| by_app(set, Chose(numbers))
 
@@ -125,14 +145,22 @@ RowSet(q) :: {
 	## those that come after it.
 	asked : RowSet(q), RowSet.Gesture(q) -> RowSet(q)
 		where [q.is_eq : q, q -> Bool]
-	asked = |set, { number, gesture: made, fits, question, version, look }| {
+	asked = |set, { number, gesture: sent, from, question, version, look }| {
 		before = { ..set, opened: [] }
-		at_once = if (fits and set.later.is_empty() and !is_astray(set.ends, made)) applied_one(before, { number, gesture: made, question, version }, look) else Err(Unread)
+		# A row that moved can be on the page in its new place.
+		(made, now_from) = match from {
+			Moved(row) => match place_of(look, row) {
+				Ok(At(place)) => (with_places(sent, [place]), Here)
+				_ => (sent, from)
+			}
+			_ => (sent, from)
+		}
+		at_once = if (now_from == Here and set.later.is_empty() and !is_astray(set.ends, made)) applied_one(before, { number, gesture: made, question, version }, look) else Err(Unread)
 		match at_once {
 			Ok(done) => done
 			Err(Unread) => {
-				seen = if fits {
-					Seen(
+				seen = match now_from {
+					Here => Seen(
 						places_of(made).map(
 							|place| match line_at(look, place) {
 								Ok(Row(row)) => Known({ row, place })
@@ -140,10 +168,10 @@ RowSet(q) :: {
 							},
 						),
 					)
-				} else {
-					Lost
+					Moved(row) => Moved(row)
+					Lost => Lost
 				}
-				{ ..before, later: set.later.append(Made({ number, gesture: made, question, version, seen })) }
+				{ ..before, later: set.later.append(Made({ number, gesture: made, question, version, total: look.total, seen })) }
 			}
 		}
 	}
@@ -155,10 +183,10 @@ RowSet(q) :: {
 	## Apply the gestures that wait, in a worker that can read any line. A click
 	## reads the lines around it, and a range those between its ends. All lines of
 	## a question are read, once, when only they can tell: for the last selected row,
-	## and for the place of a row in another order.
+	## and for the place of a row in another order. `count` is then all that there are.
 	##
-	## After `RowsChanged`, a range has no end that the user knows of, so it needs a
-	## new click.
+	## After `RowsChanged` a range or an arrow key has no row to start from that the
+	## user knows of, so the same comes of it until a click, a drag or Select All.
 	applied! : RowSet(q), (RowSet.Reading(q) => Try(RowSet.Lines, e)) => Try(RowSet.Applied(q), e)
 		where [q.is_eq : q, q -> Bool]
 	applied! = |set, lines!| {
@@ -174,17 +202,17 @@ RowSet(q) :: {
 				Took(these) => {
 					$set = settled($set, Took(these))
 				}
-				Made({ number, gesture: made, question, version, seen }) => {
-					near = near_of(made, seen, same_order($set.order, question, version), $set.ends)
-					small = match near {
-						Near({ start, count: wanted }) => Read({ start, found: lines!({ question, version, start, count: wanted })? })
-						Far => Unread
+				Made({ number, gesture: made, question, version, total, seen }) => {
+					var $tried = Err(Unread)
+					for { start, count: wanted } in near_of(made, seen, same_order($set.order, question, version), $set.ends) {
+						if $tried == Err(Unread) and !is_astray($set.ends, made) {
+							found = lines!({ question, version, start, count: wanted })?
+							if found.version == version {
+								$tried = applied_one($set, { number, gesture: made, question, version }, { start, total: found.total, lines: found.lines })
+							}
+						}
 					}
-					tried = match small {
-						Read({ start, found: { version: of, total, lines } }) if of == version => applied_one($set, { number, gesture: made, question, version }, { start, total, lines })
-						_ => Err(Unread)
-					}
-					result = match tried {
+					result = match $tried {
 						Ok(done) => Ok(done)
 						Err(Unread) => if seen == Lost or is_astray($set.ends, made) {
 							Err(NoRow)
@@ -194,13 +222,13 @@ RowSet(q) :: {
 								Unread => Bool.False
 							}
 							if !is_read {
-								$all = Read({ question, version, found: lines!({ question, version, start: 0, count: U64.highest })? })
+								$all = Read({ question, version, found: all_lines!({ question, version, total }, lines!)? })
 							}
 							match $all {
 								Read({ found, .. }) => {
-									look = { start: 0, total: found.lines.len(), lines: found.lines }
+									look = { start: 0, total: found.total, lines: found.lines }
 									moved_with(made, seen, found.version == version, look).map_ok(
-										|placed| applied_one($set, { number, gesture: placed, question, version: found.version }, look) ?? crash "contract: RowSet.applied!: lines! gave fewer lines than there are",
+										|placed| applied_one($set, { number, gesture: placed, question, version: found.version }, look) ?? crash "internal: RowSet.applied!: all lines are not enough",
 									)
 								}
 								Unread => crash "internal: RowSet.applied!: no lines"
@@ -211,7 +239,7 @@ RowSet(q) :: {
 						Ok(done) => done
 						Err(NoRow) => {
 							$changed = Bool.True
-							{ ..$set, done: $set.done + 1, ends: Astray, went: { number, place: NoPlace } }
+							{ ..$set, rows: RowNumbers.none(), done: $set.done + 1, ends: Astray, went: { number, place: NoPlace } }
 						}
 					}
 				}
@@ -283,10 +311,14 @@ Spot : { row : U64, place : U64 }
 ## After a click that came to nothing the user is `Astray`.
 Ends : [NoEnds, Astray, Ends({ stands : Bool, clear : { from : U64, to : U64 }, anchor : [NoAnchor, Anchor(Spot)], focus : { row : U64, place : U64, was : [Chosen, Out, BesideFirst, BesideLast] } })]
 
-## What a gesture saw at the places that it names.
-Seen : [Seen(List([Known(Spot), Unknown(U64)])), Lost]
+## Whether the places of a gesture are those of the page that comes with it. A row
+## that moved has only its number.
+From : [Here, Moved(U64), Lost]
 
-Asked(q) : { number : U64, gesture : Engine.Gesture, question : q, version : U64, seen : Seen }
+## What a gesture saw at the places that it names.
+Seen : [Seen(List([Known(Spot), Unknown(U64)])), Moved(U64), Lost]
+
+Asked(q) : { number : U64, gesture : Engine.Gesture, question : q, version : U64, total : U64, seen : Seen }
 
 ## The lines from `start` on, of `total` in the order that the list shows.
 Look : { start : U64, total : U64, lines : List(RowSet.Line) }
@@ -317,11 +349,26 @@ places_of = |gesture| match gesture {
 	_ => []
 }
 
-## Whether a gesture makes a range after a click that came to nothing.
+## Every line of a question. The version that the user saw can be gone, and then the
+## one that is there now can have more lines.
+all_lines! : { question : q, version : U64, total : U64 }, (RowSet.Reading(q) => Try(RowSet.Lines, e)) => Try(RowSet.Lines, e)
+all_lines! = |{ question, version, total }, lines!| {
+	found = lines!({ question, version, start: 0, count: total })?
+	if found.lines.len() == found.total {
+		Ok(found)
+	} else if found.total > total {
+		all_lines!({ question, version: found.version, total: found.total }, lines!)
+	} else {
+		crash "contract: RowSet.applied!: lines! gave ${found.lines.len().to_str()} of the ${found.total.to_str()} lines that it was asked for"
+	}
+}
+
+## Whether a gesture starts from the last one, and that was a click that came to
+## nothing.
 is_astray : Ends, Engine.Gesture -> Bool
 is_astray = |ends, gesture| ends == Astray and (
 	match gesture {
-		Extend(_) | Step({ extend: True, .. }) => Bool.True
+		Extend(_) | Step(_) | ToggleFocus | Activate(Focus) => Bool.True
 		_ => Bool.False
 	}
 )
@@ -333,35 +380,33 @@ same_order = |order, question, version| match order {
 	Ordered(last) => last.version == version and last.question == question
 }
 
-## The lines that most likely decide a gesture: from the first to the last place
-## that it is about, and a few around them.
-near_of : Engine.Gesture, Seen, Bool, Ends -> [Near({ start : U64, count : U64 }), Far]
+## The lines that most likely decide a gesture, and more of them if those did not: a
+## few around the places that it is about. A range that is whole changes only between
+## its last end and the new one, however long it is.
+near_of : Engine.Gesture, Seen, Bool, Ends -> List({ start : U64, count : U64 })
 near_of = |gesture, seen, same, ends| {
 	margin = 64.U64
 	near = |places| match places {
-		[] => Far
+		[] => []
 		[one, .. as more] => {
-			start = more.fold(one, U64.min) - U64.min(margin, more.fold(one, U64.min))
-			Near({ start, count: more.fold(one, U64.max) - start + margin })
+			low = more.fold(one, U64.min)
+			start = low - U64.min(margin, low)
+			[{ start, count: more.fold(one, U64.max) - start + margin }]
 		}
 	}
-	ends_at = match ends {
-		Ends({ anchor: Anchor(anchor), focus, .. }) if same => Ok([anchor.place, focus.place])
-		Ends({ focus, .. }) if same => Ok([focus.place])
-		_ => Err(Elsewhere)
+	(anchor_at, focus_at) = match ends {
+		Ends({ anchor: Anchor(anchor), focus, .. }) if same => ([anchor.place], [focus.place])
+		Ends({ focus, .. }) if same => ([], [focus.place])
+		_ => ([], [])
 	}
+	with_anchor = |places| if (places.is_empty() or anchor_at.is_empty()) near(places) else near(places).concat(near(places.concat(anchor_at)))
 	match (seen, gesture) {
-		(Lost, _) => Far
-		(_, Everything) => Far
-		(_, Step({ by, .. })) if by.abs_diff(0) > margin => Far
-		(_, Extend(place)) => match ends_at {
-			Ok(places) => near(places.append(place))
-			Err(_) => Far
-		}
-		(_, Step(_)) | (_, ToggleFocus) | (_, Activate(Focus)) => match ends_at {
-			Ok(places) => near(if (gesture == Step({ by: 1, extend: Bool.False }) or gesture == Step({ by: -1, extend: Bool.False })) places.take_last(1) else places)
-			Err(_) => Far
-		}
+		(Lost, _) | (Moved(_), _) => []
+		(_, Everything) => []
+		(_, Step({ by, .. })) if by.abs_diff(0) > margin => []
+		(_, Extend(place)) => if (focus_at.is_empty()) [] else with_anchor(focus_at.append(place))
+		(_, Step({ extend: True, .. })) => with_anchor(focus_at)
+		(_, Step(_)) | (_, ToggleFocus) | (_, Activate(Focus)) => near(focus_at)
 		_ => near(places_of(gesture))
 	}
 }
@@ -371,6 +416,10 @@ near_of = |gesture, seen, same, ends| {
 moved_with : Engine.Gesture, Seen, Bool, Look -> Try(Engine.Gesture, [NoRow])
 moved_with = |gesture, seen, same, look| match seen {
 	Lost => Err(NoRow)
+	Moved(row) => match place_of(look, row) {
+		Ok(At(place)) => Ok(with_places(gesture, [place]))
+		_ => Err(NoRow)
+	}
 	Seen(_) if same => Ok(gesture)
 	Seen(spots) => {
 		var $places = []
@@ -385,25 +434,26 @@ moved_with = |gesture, seen, same, look| match seen {
 				}
 			}
 		}
-		Ok(
-			match (gesture, $places) {
-				(Only(_), [place]) => Only(place)
-				(Toggle(_), [place]) => Toggle(place)
-				(ToggleAlone(_), [place]) => ToggleAlone(place)
-				(Extend(_), [place]) => Extend(place)
-				(Activate(At(_)), [place]) => Activate(At(place))
-				(Drag(_), [from, to]) => Drag({ from, to })
-				_ => gesture
-			},
-		)
+		Ok(with_places(gesture, $places))
 	}
+}
+
+with_places : Engine.Gesture, List(U64) -> Engine.Gesture
+with_places = |gesture, places| match (gesture, places) {
+	(Only(_), [place]) => Only(place)
+	(Toggle(_), [place]) => Toggle(place)
+	(ToggleAlone(_), [place]) => ToggleAlone(place)
+	(Extend(_), [place]) => Extend(place)
+	(Activate(At(_)), [place]) => Activate(At(place))
+	(Drag(_), [from, to]) => Drag({ from, to })
+	_ => gesture
 }
 
 ## The app changed the selection, so the last range may not be whole any more.
 unsteady : Ends -> Ends
 unsteady = |ends| match ends {
 	Ends({ clear, anchor, focus, .. }) => Ends({ stands: Bool.False, clear, anchor, focus })
-	_ => NoEnds
+	NoEnds | Astray => ends
 }
 
 applied_one : RowSet(q), { number : U64, gesture : Engine.Gesture, question : q, version : U64 }, Look -> Try(RowSet(q), [Unread])
@@ -453,7 +503,11 @@ by_app = |set, change| if set.later.is_empty() {
 settled : RowSet(q), [Chose(RowNumbers), Took(RowNumbers)] -> RowSet(q)
 settled = |set, change| {
 	rows = changed(set.rows, change)
-	{ ..set, rows, showing: Rows, ends: unsteady(set.ends), done: set.done + 1 }
+	ends = match (change, unsteady(set.ends)) {
+		(Chose(_), Astray) => NoEnds
+		(_, other) => other
+	}
+	{ ..set, rows, showing: Rows, ends, done: set.done + 1 }
 }
 
 changed : RowNumbers, [Chose(RowNumbers), Took(RowNumbers)] -> RowNumbers

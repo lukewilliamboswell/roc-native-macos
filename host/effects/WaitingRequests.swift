@@ -57,7 +57,7 @@ package final class WaitingRequests {
     /// The requests that began to wait after this ticket, besides those of one kind.
     func open(since ticket: UInt64, besides kind: UInt16? = nil) -> Set<ServiceRequest> {
         guard ticket < latest else { return [] }
-        return Set((ticket + 1...latest).filter { waiting[$0].map { $0.kind != kind } == true }.map(Self.request))
+        return waiting.reduce(into: []) { if $1.key > ticket, $1.value.kind != kind { $0.insert(Self.request($1.key)) } }
     }
 
     func add(_ ticket: UInt64, _ request: Waiting) {

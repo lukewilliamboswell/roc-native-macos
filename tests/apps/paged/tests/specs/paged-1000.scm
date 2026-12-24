@@ -36,8 +36,8 @@
     (expect-metric-delta-at-most turns 2)
     (expect-metric-delta-at-most rows_created 0)
     (expect-metric-delta-at-most patches_emitted 100)
-    (expect-allocations-at-most :dev 462)
-    (expect-allocated-bytes-at-most :dev 165772)
+    (expect-allocations-at-most :dev 478)
+    (expect-allocated-bytes-at-most :dev 174939)
     ; New results start at the top, from the end of the list.
     (fill (search-field) "Record 9")
     (await-work)

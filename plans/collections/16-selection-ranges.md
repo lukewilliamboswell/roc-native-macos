@@ -51,7 +51,7 @@ count : RowSet(q) -> U64
 contains : RowSet(q), U64 -> Bool           # what the list shows
 
 ## The rows, for a command. While a gesture waits, nobody knows them.
-rows : RowSet(q) -> Try(Rows, [Waiting])
+rows : RowSet(q) -> Try(Rows, [Waiting, RowsChanged])
 
 ## The app's own changes. A later answer can't undo them.
 only : RowSet(q), Rows -> RowSet(q)
@@ -94,7 +94,7 @@ Engine.watch_latest(
 
 `SelectOne` takes the same fields as `SelectMany`, so a click on a row that hasn't loaded counts in either kind of list. A list without `selection` only shows its rows.
 
-**What `lines!` reads.** A click asks for a few lines around its place, and a range for the lines between its ends. All lines of a question are read, once in a batch, only when nothing less can tell: for the last selected row after a sort, and for the new place of a row in another order. The version asked for is the one that the person saw. If it is gone, the task answers with the one that it has, and names it.
+**What `lines!` reads.** A click asks for a few lines around its place, and a range for those between its last end and the new one. All lines of a question are read, once in a batch, only when nothing less can tell: for the last selected row after a sort, and for the new place of a row in another order. The version asked for is the one that the person saw. If it is gone, the task answers with the one that it has, and names it.
 
 **A command never gets an old selection.** The host holds the later keys, clicks and commands of the window until the list has the answer to its gesture, as it does today while a click waits for its row. So a press of Delete right after a click on a row that hasn't loaded reaches the app when the click is decided. `rows` is the only way for a command to get the rows, and says `Waiting` where that can't hold: the task failed, or the command came from another window or a timer. The app then says so and deletes nothing.
 
@@ -102,12 +102,12 @@ Engine.watch_latest(
 
 - The list gets the answer to its gesture, also if that is `RowsChanged`.
 - No request that could still decide it is open any more. That covers a task that failed, one that was stopped, an app that never asked, and an answer after which gestures still wait. If the gesture's own turn began no request, any request that ends by itself counts, because an app can do one job at a time. A stream, a subscription and a timer don't count.
-- Five seconds have passed. A job that never ends must not leave the window deaf. `gesture-overdue` counts it, and `findings` names it.
+- Five seconds have passed. A job that never ends must not leave the window deaf, so the list doesn't wait again until an answer has come. `gesture-overdue` counts it, and `findings` names it.
 - The list leaves its window, or the window closes.
 
 **When a job fails or is stopped,** its gestures are still in the set, and go with the next ask. A new gesture changes the set, so the watch asks again. An answer settles every gesture that it was asked about, so the set can't ask for ever by itself.
 
-**When the data has changed,** a place names another row than the one the person saw. A gesture on a loaded row carries its number and still counts. One on a row that hasn't loaded can't be decided, and nothing is guessed. `applied!` then answers `RowsChanged`, which an author has to match, and the app says so. A Shift-click after it selects nothing until the next plain click, because its range would start at a row that nobody meant. A new order or search is no such change, because the gesture carries its question.
+**When the data has changed,** a place names another row than the one the person saw. A gesture on a loaded row carries its number and still counts. One on a row that hasn't loaded can't be decided, and nothing is guessed. `applied!` then answers `RowsChanged`, which an author has to match, and the app says so. Then no row is selected, and `rows` says `RowsChanged`, so a Delete behind the click has nothing to delete. The same comes of a Shift-click or an arrow key after it, until the next plain click, because they would start at a row that nobody meant. A new order or search is no such change, because the gesture carries its question.
 
 **The app's own changes stand.** `only` and `without` keep their place behind the gestures that wait, and show at once. The answer to those gestures doesn't undo them. Neither changes `opened`, and a double-click that waits still opens its row.
 
@@ -117,7 +117,7 @@ Engine.watch_latest(
 
 **The list scrolls** to the row that a gesture went to, also when the worker decided it. The set holds the number of the last gesture and its place for that.
 
-**What a set costs.** Numbers are cut into blocks of 4,096. A block is full, a few numbers, or 512 bytes of bits, and blocks without a row aren't kept. So a set costs at most a bit for each number in the blocks that it uses, whatever the order of the rows, and a click writes one block. The bits cross to the worker as bytes.
+**What a set costs.** Numbers are cut into blocks of 4,096. A block is full, up to 16 numbers of eight bytes each, or 512 bytes of bits, and blocks without a row aren't kept. So a set costs at most a bit for each number in the blocks that it uses or eight bytes for each row, whatever the order of the rows. A click writes one block, and many rows are merged with the set in one pass. The bits cross to the worker as bytes.
 
 ## Contacts
 
@@ -182,6 +182,6 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] `tests/apps/paged` and Contacts have no queue, fold or runs of their own for the selection, and Contacts has no table of selected people.
 - [ ] "Keep the rows in a worker" in the manual needs only two tasks, a `RowSet` and the list.
 - [ ] `count`, `on_select_range` and `on_select_all` are gone, with a line in the release notes.
-- [ ] `paged` in `bench/app` is `constant` on the page at its three sizes, up to a million rows, also for a long range. In a shuffled order only the bits of the set grow.
+- [ ] `paged` in `bench/app` is `constant` on the page at its three sizes, up to a million rows, also for a long range. In a shuffled order only the bits of the set grow, and with random ids nothing grows.
 - [ ] `docs/ui.adoc` says at `Ui.list` and `Ui.table_list` when to choose a paged list instead.
 - [ ] Its captures show that it is efficient, as "Performance" asks.

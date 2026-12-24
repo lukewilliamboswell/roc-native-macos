@@ -89,7 +89,99 @@ GestureAnswers := [].{
 					range = asked(after, 2, Extend(2))
 					range_after = range.answered(answer_at!(range, 7, twelve))
 					again = asked(range_after, 3, Only(2))
-					changed!(eight, 8, turned) and rows_of(after) == Ok([]) and changed!(range, 7, twelve) and rows_of(range_after) == Ok([]) and rows_of(again) == Ok([2])
+					changed!(eight, 8, turned) and rows_of(after) == Err(RowsChanged) and changed!(range, 7, twelve) and rows_of(range_after) == Err(RowsChanged) and rows_of(again) == Ok([2])
+				},
+			),
+			(
+				"a click that came to nothing leaves no row of before to act on",
+				{
+					before = asked(asked(start, 1, Only(0)), 2, Extend(3))
+					waits = asked(before, 3, Only(8))
+					lost = waits.answered(answer_at!(waits, 8, turned))
+					# Each of these starts from the last row that the user went to.
+					var $onward = []
+					for gesture in [Step({ by: 1, extend: Bool.False }), Step({ by: 1, extend: Bool.True }), ToggleFocus, Activate(Focus)] {
+						next = asked(lost, 4, gesture)
+						$onward = $onward.append(next.answered(answer!(next, twelve)))
+					}
+					rows_of(before) == Ok([0, 1, 2, 3])
+						and rows_of(lost) == Err(RowsChanged)
+						and lost.count() == 0
+						and $onward.all(|after| rows_of(after) == Err(RowsChanged) and after.count() == 0 and opened(after) == [])
+						and rows_of(lost.without(RowSet.Rows.of([1]))) == Err(RowsChanged)
+						and rows_of(lost.only(RowSet.Rows.of([1]))) == Ok([1])
+						and rows_of(asked(lost, 4, Nothing)) == Ok([])
+						and rows_of(asked(lost, 4, Toggle(2))) == Ok([2])
+						and rows_of(asked(lost, 4, Drag({ from: 1, to: 2 }))) == Ok([1, 2])
+				},
+			),
+			(
+				"a click on a row that left the page means that row",
+				{
+					# The click waited while a page of version 8 came. The page starts at 8.
+					clicked = |page, row| start.asked(RowSet.gesture({ asked: { number: 1, order: 1, gesture: Only(3) }, row }, page))
+					away = { question: {}, version: 8, total: 12, start: 8, lines: turned.drop_first(8) }
+					there = clicked(away, Row(1))
+					far = clicked(away, Row(9))
+					gone = clicked(away, Row(99))
+					rows_of(there) == Ok([1])
+						and rows_of(far) == Err(Waiting)
+						and rows_of(far.answered(answer_at!(far, 8, turned))) == Ok([9])
+						and changed!(gone, 8, turned)
+						and rows_of(gone.answered(answer_at!(gone, 8, turned))) == Err(RowsChanged)
+						and rows_of(clicked({ ..away, start: 0, lines: turned }, Row(3))) == Ok([3])
+				},
+			),
+			(
+				"a click on an unknown row and an arrow key wait together, and both come to nothing",
+				{
+					waits = asked(asked(asked(start, 1, Only(2)), 2, Only(8)), 3, Step({ by: 1, extend: Bool.False }))
+					rows_of(waits.answered(answer_at!(waits, 8, turned))) == Err(RowsChanged)
+				},
+			),
+			(
+				"all lines are asked for by their number, also when there are more by now",
+				{
+					every = asked(start, 1, Everything)
+					more = twelve.concat([Row(12), Row(13)])
+					answer = every.applied!(
+						|{ version, start: first, count, .. }| {
+							known = if (version == 7) 12 else 14
+							if (first != 0 or count != known) Err(NotAsked(count)) else Ok({ version: 8, total: 14, lines: more.sublist({ start: first, len: count }) })
+						},
+					)
+					match answer {
+						Ok(Applied(done)) => every.answered(done).count() == 14
+						_ => Bool.False
+					}
+				},
+			),
+			(
+				"a longer range reads only the lines around its end",
+				{
+					# The lines are read in a list of a thousand, with none on the page.
+					many = List.repeat({}, 1000).map_with_index(|_, row| Row(row))
+					var $set = start
+					var $reads_little = Bool.True
+					for number in 1.U64..<8 {
+						gesture = match number {
+							1 => Only(100)
+							2 => Extend(800)
+							_ => Step({ by: 1, extend: Bool.True })
+						}
+						most = if (number > 2) 130 else 1000
+						$set = $set.asked(RowSet.gesture({ asked: { number, order: 0, gesture }, row: NoRow }, { question: {}, version: 7, total: 1000, start: 0, lines: [] }))
+						done = $set.applied!(|{ start: first, count, .. }| if (count > most) Err(NotAsked(count)) else Ok({ version: 7, total: 1000, lines: many.sublist({ start: first, len: count }) }))
+						match done {
+							Ok(Applied(now)) => {
+								$set = $set.answered(now)
+							}
+							_ => {
+								$reads_little = Bool.False
+							}
+						}
+					}
+					$set.count() == 706 and $reads_little
 				},
 			),
 			(
@@ -110,9 +202,9 @@ turned : List(RowSet.Line)
 turned = twelve.rev()
 
 asked : RowSet({}), U64, Engine.Gesture -> RowSet({})
-asked = |set, number, gesture| set.asked(RowSet.gesture({ number, order: 0, gesture }, { question: {}, version: 7, total: 12, start: 0, lines: twelve.take_first(4) }))
+asked = |set, number, gesture| set.asked(RowSet.gesture({ asked: { number, order: 0, gesture }, row: NoRow }, { question: {}, version: 7, total: 12, start: 0, lines: twelve.take_first(4) }))
 
-rows_of : RowSet({}) -> Try(List(U64), [Waiting])
+rows_of : RowSet({}) -> Try(List(U64), [Waiting, RowsChanged])
 rows_of = |set| set.rows().map_ok(|rows| rows.runs().map(|{ first, count }| List.repeat({}, count).map_with_index(|_, index| first + index)).join())
 
 opened : RowSet({}) -> List(U64)

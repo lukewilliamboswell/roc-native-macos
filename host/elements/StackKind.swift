@@ -46,6 +46,8 @@ final class StackKind: ElementHandler, ElementKind {
 
     func write(_ n: Node, _ name: String, _ value: String?, record: Bool) -> Bool {
         guard let host else { return false }
+        // The list reads it when a gesture needs it.
+        if n.name == "ui-row", name == "row-number" { return true }
         guard Self.affectsRowState(n, name) else { return false }
         if n.name != "ui-outline-row" {
             if name == "selected" { _ = RowModel.wantsSelection(value) }
