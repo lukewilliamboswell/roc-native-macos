@@ -39,7 +39,18 @@ OWN = re.compile(r"\bTPIDR|%[gf]s:", re.IGNORECASE)
 # Constants and tables that compilers put among the code.
 DATA = re.compile(r"^l_*anon_\d+$|^lCPI\d+_\d+$|^LCPI\d+_\d+$|^l_switch\.table\.|^lJTI\d+_\d+$|^LJTI\d+_\d+$|^ltmp\d+$|^l_crypto\.blake3\.msg_schedule$")
 PAGE = re.compile(r"^(x\d+), .*?(0x[0-9a-f]+)")
-BASE = re.compile(r"\[?(x\d+)(?:, #(0x[0-9a-f]+|\d+))?\]?$")
+BASE = re.compile(r"^\[?(x\d+)(?:, #(0x[0-9a-f]+|\d+))?(?:, lsl #(12))?\]?$")
+REGISTER = re.compile(r"^[xw](\d+)$")
+# arm64 instructions whose first operand is only read: stores but for those that
+# say whether they worked, comparisons and jumps.
+READS = re.compile(r"^(st(?!l?xp|l?xr)\w*|cmp|cmn|tst|ccmp|ccmn|cbn?z|tbn?z|br\w*|ret\w*|msr|prfu?m)$")
+# These answer with the old value in the second operand.
+SWAPS = re.compile(r"^(swp(?!p)|ld(add|clr|eor|set|[su]max|[su]min))[a-z]*$")
+PAIRS = re.compile(r"^(ldn?p|ldpsw|lda?xp|casp\w*)$")
+# The register that holds the address is moved: `[x8, #0x10]!`, `[x8], #0x10`.
+MOVED = re.compile(r"\[(x\d+)(?:[^\]]*\]!|\], )")
+# What a function may leave changed.
+CALLED = {f"x{number}" for number in (*range(19), 30)}
 RELATIVE = re.compile(r"\(%rip\).*?(0x[0-9a-f]+)")
 JUMP = re.compile(r"^(b|b\.\w+|bl|cbn?z|tbn?z|callq?|j\w+)$")
 TARGET = re.compile(r"0x([0-9a-f]+)(?: <[^>]*>)?$")
@@ -96,8 +107,15 @@ def faults(listing, local=(), text=(), names=None, host=()):
         code = follow(lines)
         # Only a jump through a register can lead to code that was not found.
         hidden = any(at in code and THROUGH.match(f"{name} {rest}") for at, name, rest, _ in lines)
-        pages = {}
+        # The page in each register, and the registers that have had another value
+        # since. The code after a jump, or where one goes to, is reached from
+        # elsewhere, where that value may not have been written.
+        pages, stale, ended = {}, set(), False
+        starts = {to for *_, to in lines}
         for at, name, rest, to in lines:
+            if ended or at in starts:
+                stale.clear()
+            ended = bool(ENDS.match(name))
             place = f"{function} at 0x{at:x}"
             if at not in code and not hidden:
                 skipped += 1
@@ -122,15 +140,36 @@ def faults(listing, local=(), text=(), names=None, host=()):
                     found.append(f"{place} goes to 0x{to:x}, which nothing names: {name} {rest}")
             elif name == "adrp" and (page := PAGE.match(rest)):
                 pages[page[1]] = int(page[2], 16)
-            elif name in ("add", "ldr") and "," in rest and (base := BASE.search(rest.split(", ", 1)[1].split(" ;")[0])) and base[1] in pages:
-                target = pages[base[1]] + int(base[2] or "0", 0)
+                stale.discard(page[1])
+            elif name in ("add", "ldr") and "," in rest and (base := BASE.search(rest.split(", ", 1)[1].split(" ;")[0])) and base[1] in pages and base[1] not in stale:
+                target = pages[base[1]] + (int(base[2] or "0", 0) << int(base[3] or "0"))
             elif relative := RELATIVE.search(rest):
                 target = int(relative[1], 16)
+            if name != "adrp":
+                stale |= written(name, rest)
             if target is not None and within(local, target):
                 found.append(f"{place} uses a thread-local: {name} {rest}")
+            elif name == "add" and target is not None and target not in names:
+                # An address can be made in more than one step.
+                pages[rest.split(",")[0]] = target
+                stale.discard(rest.split(",")[0])
             if target in names and names[target].lstrip("_") not in PURE:
                 found.append(f"{place} uses {names[target]}, which may answer with what belongs to the thread: {name} {rest}")
     return found, count, skipped
+
+
+def written(name, rest):
+    """The registers that an instruction of arm64 leaves changed."""
+    if name.startswith("bl"):
+        return CALLED
+    operands = [f"x{found[1]}" if (found := REGISTER.match(part)) else "" for part in re.split(r", | ", rest)]
+    if SWAPS.match(name):
+        changed = operands[1:2]
+    elif READS.match(name):
+        changed = []
+    else:
+        changed = operands[:2] if PAIRS.match(name) else operands[:1]
+    return set(changed) - {""} | set(MOVED.findall(rest))
 
 
 def follow(lines):
@@ -168,6 +207,13 @@ KNOWN = [
     ("uses _pthread_self", "callq 0x6000 <_a>"),
     ("uses _pthread_self", "b 0x6000 <_a>"),
     ("uses _pthread_self", "adrp x8, 0x7000 <_a>\nldr x8, [x8, #0x8]"),
+    ("uses _pthread_self", "adrp x8, 0x7000 <_a>\nadd x8, x8, #0x4\nldr x8, [x8, #0x4]"),
+    ("uses _pthread_self", "adrp x8, 0x7000 <_a>\nadd x8, x8, #0x8"),
+    ("uses _pthread_self", "adrp x8, 0x7000 <_a>\ncmp x8, #0x0\nstr x8, [sp, #0x8]\nswp x8, x9, [x10]\nldr x8, [x8, #0x8]"),
+    ("uses _pthread_self", "adrp x19, 0x7000 <_a>\nbl 0x8000 <_a>\nldr x8, [x19, #0x8]"),
+    # What is written on a way that ends says nothing about the other way.
+    ("uses _pthread_self", "adrp x19, 0x7000 <_a>\ncbz x0, 0x1010 <_a>\nldp x20, x19, [sp], #0x20\nret\nldr x8, [x19, #0x8]"),
+    ("uses _pthread_self", "adrp x8, 0x7000 <_a>\ncbnz x0, 0x1010 <_a>\nbl 0x8000 <_a>\nret\nldr x8, [x8, #0x8]"),
     ("which nothing names", "bl 0x9000 <_a>"),
     ("cannot be read", "<unknown>"),
     ("cannot be read", "(bad)"),
@@ -177,6 +223,14 @@ KNOWN = [
     ("", "jmpq *%rax\ndecl -0x6600001(%rsp,%rsi,8)"),
     ("", "stp x29, x30, [sp, #-0x90]!\nstur x8, [sp, #-0x80]\nmovq %rax, -0x80(%rsp)"),
     ("", "adrp x0, 0x4000 <_a>\nldr x8, [x0, #0x10]\nbl 0x6010 <_a>\nbl 0x8000 <_a>\nret\n<unknown>"),
+    # The register has something else by then, so its page counts no more.
+    ("", "adrp x8, 0x7000 <_a>\nadd x8, sp, #0x7e8\nldr x8, [x8, #0x8]"),
+    ("", "adrp x8, 0x7000 <_a>\nmov w8, #0x1\nldr x8, [x8, #0x8]"),
+    ("", "adrp x8, 0x7000 <_a>\nldp x9, x8, [sp, #0x10]\nldr x8, [x8, #0x8]"),
+    ("", "adrp x8, 0x7000 <_a>\nldr x9, [x8, #0x10]!\nldr x8, [x8, #0x8]"),
+    ("", "adrp x8, 0x7000 <_a>\nstr x9, [x8], #0x10\nldr x8, [x8, #0x8]"),
+    ("", "adrp x8, 0x7000 <_a>\nswp x9, x8, [x10]\nldr x8, [x8, #0x8]"),
+    ("", "adrp x8, 0x7000 <_a>\nbl 0x8000 <_a>\nldr x8, [x8, #0x8]"),
 ]
 
 
