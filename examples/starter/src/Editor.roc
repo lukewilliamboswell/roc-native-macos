@@ -1,4 +1,5 @@
 import pf.Engine exposing [Elem, File, Signal]
+import pf.Format
 import pf.Ui
 import pf.Worker
 import logic.Library
@@ -470,7 +471,7 @@ Editor := [].{
 					{ spacing: 8 },
 					[
 						Ui.slider(held.map(Editor.thousandths), { label: held.map(|p| "${p.name} value"), range: Engine.const({ min: 0, max: 1000 }), on_input: Editor.on_param(row, Editor.slid), enabled: held.map(|p| p.follows == Fixed), width: Fill }),
-						Ui.text(held.map(Editor.value_text), { style: Caption1, design: MonospacedDigits, width: Fixed(110) }),
+						Ui.text(held.map2(Store.cells.region.signal(), Editor.value_text), { style: Caption1, design: MonospacedDigits, width: Fixed(110) }),
 					],
 				),
 			],
@@ -499,16 +500,14 @@ Editor := [].{
 	}
 
 	## A param's value as text, or what it follows over its range.
-	value_text : Preset.Param -> Str
-	value_text = |p|
+	value_text : Preset.Param, Format.Region -> Str
+	value_text = |p, region| {
+		number = |value| Format.decimal(value, UpTo(4), region)
 		match p.follows {
-			Fixed => Editor.decimal(p.value)
-			Feature(_) => "${Editor.decimal(p.low)}–${Editor.decimal(p.high)}"
+			Fixed => number(p.value)
+			Feature(_) => "${number(p.low)}–${number(p.high)}"
 		}
-
-	## A number to four places.
-	decimal : Dec -> Str
-	decimal = |d| ((d * 10000).round() / 10000).to_str()
+	}
 
 	## A stage's source, edited in place: an empty source is no stage.
 	source_area : [Warp, Composite] -> Elem(ctx)

@@ -3,12 +3,14 @@ title: Port the Viz plan model, ChartCore and SVG export
 area: pure-roc
 kind: feature
 size: L
-depends_on: ["Port Radix, Evidence, Reports, MarkIds and Geometry", "Port Format with its locale presets", "Check pure Roc with roc-star correctness and performance suites"]
+depends_on: ["Port Radix, Evidence, Reports, MarkIds and Geometry", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
 touches: [platform/Viz.roc, platform/ChartCore.roc, platform/main.roc, platform/test.roc, tests/star/viz, docs/data.adoc, docs/extending.adoc, docs/checking.adoc, docs/visualize.adoc (new), docs/index.adoc, docs/architecture.adoc, docs/search-config.tsv]
 ---
 
 An app can describe a chart or diagram as a `Viz.Plan`: its marks, the table of rows behind them and any layout problems, all as plain data. It can check that plan in a test, lay its labels out, and write it as an SVG file. Nothing here draws on screen; "Show a Viz.Plan on a surface with Viz.view" does that. The model lands first, so every planner is ported and tested before any host work exists. Today the platform exposes seven modules (`platform/main.roc`, `exposes`) and has no chart model or vector export. `Viz` and `ChartCore` are copied from `roc-native-windows` (`roc-native-windows/platform/Viz.roc`, 999 lines, and `roc-native-windows/platform/ChartCore.roc`, 2,989 lines); sharing them between the two platforms is later work.
+
+`Format` has dates, times, whole numbers, decimals and sizes of files in the user's `Format.Region`. This change adds what the ticks and labels need besides: compact numbers (`1.2M`), percent, durations and times relative to now. A chart has its values as `F64` and `Format.decimal` takes a `Dec`, so it also adds a function for an `F64`, which shows `NaN`, `∞` and `-∞` for the values that are no number. Where the code of Windows takes a `Format.LocaleInfo`, it takes a `Format.Region`.
 
 ## Proposed API
 

@@ -1098,6 +1098,14 @@ one turn later. Set a higher count to have them at once.
 The title of a button, checkbox or menu button with `title_display: Hidden` is no longer laid out. It
 still names the control to VoiceOver and in specs.
 
+An app writes dates, times, numbers and the sizes of files as the user's region does, with
+xref:../services.adoc#region[`Format`] and the new `boot.region`. The date and time pickers follow a change
+of the region while the app is open. In a spec, `(initial-region "de-DE")` and `(set-region "de-DE")` set it,
+and it is `en-US` otherwise. To-Do shows the time of a reminder beside the due date.
+
+Breaking: an app is in English, unless `language` in `macos.json` names another language. The menus
+and panels that macOS adds to it follow that language and no longer the user's.
+
 Releases shows the day on which a release came out in the user's time zone, and no longer that of UTC.
 Releases and Checksum round a file's size, so 1,567,890 bytes is 1.6 MB. In a spec,
 `(initial-time-zone "Australia/Sydney")` sets the xref:../specs.adoc#setup[time zone].

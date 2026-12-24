@@ -1701,9 +1701,37 @@ row. What it changed is undone.
 `Engine.program_boot` passes an `Engine.Boot` to the view. With
 `Engine.program_store`, the store initializer receives it. At launch,
 the location is `/` and online and visible are true. The host samples the
-clock, a random seed, preferred languages, the current time zone and its
+clock, a random seed, preferred languages, the user's region, the current time zone and its
 transitions, and the declared media queries. A link or a file that started the app is not
 among them. It comes from xref:services.adoc#app-events[`App.events`].
+
+[#region]
+=== The user's region
+
+`boot.region` is a `Format.Region`: how the user's Mac writes dates, times and numbers, also with
+what the user changed in System Settings, such as a clock of 24 hours. `Engine.environment({})`
+reads it again. The functions of `Format` are pure, so a view, a job and an `expect` can call them.
+
+[cols="2,3,2",options="header"]
+|===
+| Function | Gives | In `Format.en_us`
+
+| `Format.date(day, region)` | a `GregorianDate` with the short name of its month, or in digits where that is usual | `May 3, 2028`
+| `Format.time(time, region)` | the hour and minute of a `ClockTime` | `2:30 PM`
+| `Format.integer(n, region)` | a whole number with its groups | `1,234,567`
+| `Format.decimal(value, places, region)` | a `Dec` rounded to `Exactly(n)` places, or to `UpTo(n)` without the zeros at the end. There are at most 9 | `1,234.5`
+| `Format.bytes(count, region)` | the size of a file, where 1 KB is 1,000 bytes as in Finder | `1.6 MB`
+|===
+
+`Format.date` always uses the Gregorian calendar. The names of months are in the app's own
+language, which xref:tool.adoc#metadata[`language`] in `macos.json` names, in the order of the
+user's region. The units of `Format.bytes` are the same in every language. In Germany an app in English writes `3. May 2028`, `14:30` and `1.234.567,5`. The space
+before AM or PM is a plain one. Where macOS names the part of the day, as in Taiwan, `Format.time` has the
+words for morning and afternoon. `Format.en_us` is the region of an `expect`. A spec has it too, unless
+xref:specs.adoc#setup[`initial-region`] or `set-region` names another.
+
+xref:controls.adoc#write-dates-and-numbers[Write dates and numbers as the user does] shows how an app
+uses it. For a text that a program reads, such as a file, use `day.to_text()` and `n.to_str()`.
 
 [#system-media]
 === Appearance and accessibility

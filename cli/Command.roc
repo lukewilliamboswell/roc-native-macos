@@ -426,6 +426,7 @@ Command := [].{
 			"version" => "${given} is not a version: write one to three whole numbers separated by dots, such as 1.2.0, with no v, and optionally a pre-release suffix, such as 1.2.0-beta.1."
 			"build" => "${given} is not a build number: write one to three whole numbers separated by dots, such as 7 or 1.2.0, with no suffix."
 			"minimum_macos" => "${given} is not a macOS version this platform runs on: write ${Meta.oldest_macos} or later, such as 26.0."
+			"language" => "${given} is not a language: write its code, such as en, de or pt-BR."
 			"category" => "${given} is not an App Store category: write public.app-category. and the category's name, such as public.app-category.utilities."
 			"url_schemes" => "${Command.source(field, from)} needs at most 16 distinct URL schemes."
 			"document_types" => "${Command.source(field, from)} needs at most 16 document types, each with 1 to 16 types or extensions and a name of 1 to 128 UTF-8 bytes after trimming, without control characters, U+FFFE, or U+FFFF."

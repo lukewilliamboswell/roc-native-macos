@@ -233,7 +233,7 @@ final class CivilPicker: NSDatePicker, TypedControl {
     static func make(showsDate: Bool) -> CivilPicker {
         let picker = CivilPicker(frame: .zero)
         picker.showsDate = showsDate
-        picker.timeZone = TimeZone(secondsFromGMT: 0)
+        picker.takeRegion()
         picker.datePickerStyle = .textFieldAndStepper
         picker.datePickerElements = showsDate ? .yearMonthDay : .hourMinute
         // What `applyControlSize` gives. A new picker has another font object
@@ -241,6 +241,13 @@ final class CivilPicker: NSDatePicker, TypedControl {
         picker.font = .systemFont(ofSize: NSFont.systemFontSize)
         picker.applyValue([:], nil)
         return picker
+    }
+
+    /// Show the parts of a date or time in the order and calendar of the user's region.
+    func takeRegion() {
+        locale = Region.locale
+        calendar = Region.locale.calendar
+        timeZone = TimeZone(secondsFromGMT: 0)
     }
 
     func setStyle(_ word: String?) {
@@ -356,10 +363,9 @@ final class CivilPicker: NSDatePicker, TypedControl {
         }
     }
 
-    /// The calendar whose parts the picker shows, or that of the person.
+    /// The calendar whose parts the picker shows.
     private var presentedCalendar: NSCalendar {
-        let own = value(forKey: #keyPath(NSDatePicker.calendar)) ?? (NSCalendar.self as AnyObject).value(forKey: "currentCalendar")
-        guard let calendar = (own as? NSCalendar)?.copy() as? NSCalendar, let utc = TimeZone(secondsFromGMT: 0) else {
+        guard let calendar = (value(forKey: #keyPath(NSDatePicker.calendar)) as? NSCalendar)?.copy() as? NSCalendar, let utc = TimeZone(secondsFromGMT: 0) else {
             fatal("\(words.kind): there is no calendar")
         }
         calendar.timeZone = utc

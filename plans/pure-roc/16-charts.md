@@ -3,14 +3,14 @@ title: Declare bar and line charts with Charts.chart
 area: pure-roc
 kind: feature
 size: L
-depends_on: ["Add Canvas for layered, zoomable, pickable drawings in world coordinates", "Show a Viz.Plan on a surface with Viz.view", "Port the Viz plan model, ChartCore and SVG export", "Port Format with its locale presets", "Add Ui.wrap and Ui.grid for content that flows onto new lines", "Check pure Roc with roc-star correctness and performance suites"]
+depends_on: ["Add Canvas for layered, zoomable, pickable drawings in world coordinates", "Show a Viz.Plan on a surface with Viz.view", "Port the Viz plan model, ChartCore and SVG export", "Add Ui.wrap and Ui.grid for content that flows onto new lines", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
 touches: [platform/Charts.roc, platform/ChartCore.roc, platform/main.roc, platform/test.roc, tests/star/charts, docs/data.adoc, examples/business-dashboard, docs/visualize.adoc, docs/search-config.tsv, tests/apps/viz]
 ---
 
 An app can show a bar chart or a line chart of its own data. An author declares it with one pure function from the data, and the platform makes and draws it in a job. The page shows it, follows the pointer with a crosshair and a readout, zooms to a brushed range and hides a series from its legend. Today an author draws every chart by hand from `Ui.surface` marks. The other charts follow in "Add the other charts and the micro charts to Charts", which adds builders to what is finished here.
 
-**What is taken over, and what is new.** From `roc-native-windows` (`platform/Charts.roc`, 4,877 lines, and `platform/ChartCore.roc`) come the names of the builders and their fields, the arithmetic of scales, ticks, bars and decimation, the brush's steps, and the properties of the test suite. New here are the `Chart` value that a pure builder gives, the declaration with its job, `draw!` and its picture, the one view for every chart, and the crosshair and legend on the page. The Windows builders give elements that lay out on the page, so their bodies are not copied. Sharing the pure part between the two platforms is later work.
+**What is taken over, and what is new.** From `roc-native-windows` (`platform/Charts.roc`, 4,877 lines, and `platform/ChartCore.roc`) come the names of the builders and their fields, the arithmetic of scales, ticks, bars and decimation, the brush's steps, and the properties of the test suite. New here are the `Chart` value that a pure builder gives, the declaration with its job, `draw!` and its picture, the one view for every chart, and the crosshair and legend on the page. The Windows builders give elements that lay out on the page, so their bodies are not copied. Sharing the pure part between the two platforms is later work. `Format` has no currency yet, so this change adds `Format.currency` with its symbol, places and position, which the host reports in `Format.Conventions`.
 
 ## Proposed API
 

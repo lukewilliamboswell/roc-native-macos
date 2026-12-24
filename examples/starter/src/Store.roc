@@ -1,6 +1,7 @@
 import pf.App
 import pf.SystemFacts
 import pf.Engine exposing [File, Signal]
+import pf.Format
 import pf.Files
 import pf.Ui
 import pf.Worker
@@ -107,6 +108,9 @@ Store := [Music].{
 				reading_all: Engine.cell(Bool.False),
 			}.Engine.Cells,
 
+			## How the user writes numbers.
+			region: Engine.cell(Format.en_us),
+
 			## What the picture may do on this Mac.
 			picture: {
 				facts: Engine.cell(SystemFacts.usual),
@@ -169,6 +173,7 @@ Store := [Music].{
 			lyric_size : Engine.Cell(_, Prefs.LyricSize),
 			reading_all : Engine.Cell(_, Bool),
 		},
+		region : Engine.Cell(_, Format.Region),
 		picture : {
 			facts : Engine.Cell(_, SystemFacts),
 			show_motion : Engine.Cell(_, Bool),
@@ -210,6 +215,7 @@ Store := [Music].{
 		saved_prefs = Prefs.decode(Engine.boot_storage(boot, Store.prefs_key) ?? "")
 		chosen = Library.find(mine, saved_prefs.preset) ?? Library.default
 		Store.store
+			.with_initial(Store.cells.region, boot.region)
 			.with_initial(Store.cells.picture.facts, SystemFacts.at_boot(boot) ?? SystemFacts.usual)
 			.with_initial(Store.cells.presets.mine, mine)
 			.with_initial(Store.cells.presets.chosen, chosen.id)

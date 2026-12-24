@@ -121,6 +121,7 @@ package struct Settings: Sendable {
     package let frames: Frames
 
     private let spec: Bool
+    var usesSpecRegion: Bool { spec }
     /// The zone of the Mac as it is now. Foundation keeps the first that it read, and a
     /// person can travel while the app is open.
     package var timeZone: TimeZone {

@@ -48,7 +48,7 @@ DiagramSchedule := [].{
 		tasks : List(GanttTask),
 		dependencies : List(GanttDependency) ?? [],
 		calendar : Workdays ?? AllDays,
-		locale : Format.LocaleInfo ?? Format.en_us,
+		locale : Format.Region ?? Format.en_us,
 		revision : U64 ?? 0,
 	}
 }

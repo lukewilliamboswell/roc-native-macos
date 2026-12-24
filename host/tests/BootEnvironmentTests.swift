@@ -1,4 +1,4 @@
-import Darwin
+import Foundation
 @testable import HostCore
 @testable import HostTestSupport
 @testable import RocHost
@@ -59,6 +59,23 @@ enum BootEnvironmentTests {
                     try check(live.body == spec.body, "Boot section \(live.tag) tells an app that a spec is running.")
                 }
             }
+        },
+        Case("BootEnvironmentTests.regions") {
+            func region(_ name: String) throws -> (digits: [String], signs: [String], sizes: [UInt8], patterns: [String], months: [String], halves: [String]) {
+                var body = Reader(Region.bytes(Locale(identifier: name)))
+                func words(_ count: Int) -> [String] { (0..<count).map { _ in body.str() } }
+                let found = (words(10), words(3), body.raw(3), words(2), words(12), words(2))
+                try check(body.done, "The region \(name) has bytes after its end.")
+                return found
+            }
+            try check(Region.setSpec("en-ES") && Region.setSpec("zh-Hant-TW") && !Region.setSpec("en-QQ") && !Region.setSpec("qq-DE") && !Region.setSpec("") && Region.setSpec("en-US"),
+                      "A spec can't name each region that macOS formats, or can name another.")
+            let german = try region("de_DE"), indian = try region("en_IN"), egyptian = try region("ar_EG")
+            try check(german.signs == [",", ".", "-"] && german.sizes == [3, 0, 1] && german.patterns == ["dd.MM.y", "HH:mm"],
+                      "Germany: \(german)")
+            try check(german.digits == (0...9).map(String.init) && german.months.count == 12 && german.halves == ["AM", "PM"], "Germany: \(german)")
+            try check(indian.sizes == [3, 2, 1] && indian.patterns[0] == "d MMM y", "India: \(indian)")
+            try check(egyptian.digits[1] == "\u{661}" && egyptian.signs[0] == "\u{66b}", "Egypt: \(egyptian)")
         },
         Case("BootEnvironmentTests.valuesAndLimits") {
             let empty = "MACOS_BOOT_TEST_EMPTY"

@@ -3,7 +3,7 @@ title: Add a number field to Forms
 area: pure-roc
 kind: feature
 size: S
-depends_on: ["Port the pure half of Forms: checks, masks, numbers, date ranges and undo", "Report the user's number and currency conventions to Format", "Check pure Roc with roc-star correctness and performance suites"]
+depends_on: ["Port the pure half of Forms: checks, masks, numbers, date ranges and undo", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
 touches: [platform/Forms.roc, platform/FormsNumber.roc, platform/test.roc, tests/star/forms, tests/apps/builders, examples/business-dashboard, docs/data.adoc, docs/controls.adoc, docs/search-config.tsv]
 ---
@@ -19,7 +19,7 @@ Forms := [].{
 	NumberFieldProps(ctx) := {
 		label : Str,
 		format : NumberFormat ?? Plain,
-		locale : Format.LocaleInfo ?? Format.en_us,
+		locale : Format.Region ?? Format.en_us,
 		step : Dec ?? 1.0,
 		min : [NoMin, Min(Dec)] ?? NoMin,
 		max : [NoMax, Max(Dec)] ?? NoMax,
@@ -33,7 +33,7 @@ Forms := [].{
 Forms.number_field(amount, { label: "Amount", format: Currency, locale, on_change: set_amount })
 ```
 
-It is `number_box` in `roc-native-windows`, with the same bounds and steps. It pairs `Ui.caret_field` with `Ui.stepper`. Roc parses and formats, through `Forms.parse_number` and the user's `Format.LocaleInfo`, and not the host's `NumberFormatter`. So an expression works, an error is a typed `NumberParseError`, and a spec gives the same result on every machine.
+It is `number_box` in `roc-native-windows`, with the same bounds and steps. It pairs `Ui.caret_field` with `Ui.stepper`. Roc parses and formats, through `Forms.parse_number` and the user's `Format.Region`, `boot.region`, and not the host's `NumberFormatter`. So an expression works, an error is a typed `NumberParseError`, and a spec gives the same result on every machine.
 
 ## Host work
 
@@ -47,7 +47,7 @@ roc-star: `tests/star/forms/correctness.roc` gains a `Model` machine of the draf
 
 ## Tests
 
-In `tests/apps/builders`: `(fill (text-field "Amount") "1.234,50")` under `(locale "de-DE")` commits `1234.50`. Up steps it to `1235.50`. A value over `max` shows a message and commits nothing.
+In `tests/apps/builders`: `(fill (text-field "Amount") "1.234,50")` under `(initial-region "de-DE")` commits `1234.50`. Up steps it to `1235.50`. A value over `max` shows a message and commits nothing.
 
 ## Documentation
 

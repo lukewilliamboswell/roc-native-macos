@@ -295,7 +295,7 @@ is 1583-01-01 through 9999-12-31. A `Limit(date)` moves one endpoint
 within that range. If the limits cross, the minimum becomes both
 endpoints. Clamping a bound or a displayed value emits no change.
 
-The time picker follows the system's 12- or 24-hour display. With
+The time picker follows the clock of 12 or 24 hours in the user's region. With
 `Minutes` precision, edits deliver zero seconds. With `Seconds`,
 edits deliver whole seconds. Both controls require a value, so use a
 checkbox to mark an optional value and drive the picker's `enabled` signal.

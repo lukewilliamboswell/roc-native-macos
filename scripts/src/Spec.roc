@@ -404,6 +404,7 @@ Spec := [].{
 		AwaitAnswer(I64),
 		AwaitComputing(I64),
 		SetMedia(Str, Bool),
+		SetRegion(Str),
 		ExpectMediaSubscriptions(Str, I64),
 		ExpectPendingEffects(I64),
 		ExpectWaitingEffects(I64),
@@ -479,7 +480,7 @@ Spec := [].{
 	## The setup gives the worker count, virtual time in Unix milliseconds,
 	## local and session storage pairs, environment pairs, databases by name and the
 	## pages they can grow to, live effects, and offline audio mode.
-	Setup : { pool : U64, hold_answers : Bool, time : I64, zone : Str, storage : List((Str, Str)), stored : List((Str, Str)), session : List((Str, Str)), env : List((Str, Str)), databases : List((Str, Str)), database_pages : List((Str, I64)), media : List((Str, Bool)), live : LiveEffects, audio_manual : Bool, screen : [DefaultScreen, Screen(I64, I64)], sizes : Sizes, asked : List({ op : Op, pos : Pos }) }
+	Setup : { pool : U64, hold_answers : Bool, time : I64, zone : Str, region : Str, storage : List((Str, Str)), stored : List((Str, Str)), session : List((Str, Str)), env : List((Str, Str)), databases : List((Str, Str)), database_pages : List((Str, I64)), media : List((Str, Bool)), live : LiveEffects, audio_manual : Bool, screen : [DefaultScreen, Screen(I64, I64)], sizes : Sizes, asked : List({ op : Op, pos : Pos }) }
 
 	## A parsed spec, and whether it is a demo, `(demo …)`, rather than a
 	## test, `(test …)`.
@@ -550,7 +551,7 @@ Spec := [].{
 		kind = if (demo) "demo" else "test"
 		match rest {
 			[Text(name, _), .. as sections] => {
-				var $setup = { pool: 0, hold_answers: Bool.False, time: 0, zone: "", storage: [], stored: [], session: [], env: [], databases: [], database_pages: [], media: [], live: None, audio_manual: Bool.False, screen: DefaultScreen, sizes: Once, asked: [] }
+				var $setup = { pool: 0, hold_answers: Bool.False, time: 0, zone: "", region: "", storage: [], stored: [], session: [], env: [], databases: [], database_pages: [], media: [], live: None, audio_manual: Bool.False, screen: DefaultScreen, sizes: Once, asked: [] }
 				var $steps = []
 				var $limits = []
 				var $jobs = []
@@ -770,6 +771,7 @@ Spec := [].{
 			.concat(if (failure_shot == SaveFailureShot) ["0\tfailure-shot"] else [])
 			.append("0\ttime\t${setup.time.to_str()}")
 			.concat(if (setup.zone.is_empty()) [] else ["0\ttime-zone\t${escape(setup.zone)}"])
+			.concat(if (setup.region.is_empty()) [] else ["0\tregion\t${escape(setup.region)}"])
 			.concat(
 				match setup.screen {
 					DefaultScreen => []
@@ -2008,6 +2010,8 @@ setup_form = |setup, form|
 		List([Sym("initial-time", p), ..], _) => Err({ pos: p, message: "(initial-time MS) takes milliseconds since 1970" })
 		List([Sym("initial-time-zone", _), Text(name, _)], _) if !name.is_empty() => Ok({ ..setup, zone: name })
 		List([Sym("initial-time-zone", p), ..], _) => Err({ pos: p, message: "(initial-time-zone \"NAME\") takes a zone's name, such as \"Australia/Sydney\"" })
+		List([Sym("initial-region", _), Text(name, _)], _) if !name.is_empty() => Ok({ ..setup, region: name })
+		List([Sym("initial-region", p), ..], _) => Err({ pos: p, message: "(initial-region \"NAME\") takes a language and a region, such as \"de-DE\"" })
 		List([Sym("screen-size", _), Int(w, _), Int(h, _)], _) if w >= 1 and h >= 1 => Ok({ ..setup, screen: Screen(w, h) })
 		List([Sym("screen-size", p), ..], _) => Err({ pos: p, message: "(screen-size W H) takes a positive width and height" })
 		List([Sym("initial-media", _), Text(query, pos), Sym(value, value_pos)], _) => {
@@ -2080,7 +2084,7 @@ setup_form = |setup, form|
 		List([Sym("click-notification", pos), Text(tag, _)], _) => Ok({ ..setup, asked: setup.asked.append({ op: ClickNotification({ tag, button: Body }), pos }) })
 		List([Sym("click-notification", pos), Text(tag, _), Text(id, _)], _) => Ok({ ..setup, asked: setup.asked.append({ op: ClickNotification({ tag, button: Button(id) }), pos }) })
 		List([Sym("click-notification", pos), ..], _) => Err({ pos, message: "(click-notification \"tag\") starts the app with a click on a notification, and (click-notification \"tag\" \"button\") with a button of it" })
-		List([head, ..], _) => Err({ pos: pos_of(head), message: "unknown setup form ${show(head)}; the setup forms are worker-pool, hold-answers, initial-time, initial-time-zone, screen-size, initial-media, local-storage, session-storage, sizes, stored-file, env, database, database-pages, live-effects, audio-clock, open-url, open-files, notifications, posted-notification and click-notification" })
+		List([head, ..], _) => Err({ pos: pos_of(head), message: "unknown setup form ${show(head)}; the setup forms are worker-pool, hold-answers, initial-time, initial-time-zone, initial-region, screen-size, initial-media, local-storage, session-storage, sizes, stored-file, env, database, database-pages, live-effects, audio-clock, open-url, open-files, notifications, posted-notification and click-notification" })
 		other => Err({ pos: pos_of(other), message: "a setup form is a list, such as (worker-pool 1)" })
 	}
 
@@ -2512,6 +2516,8 @@ step_form = |form, number, source_bytes| {
 		("await-work", _) => return usage("(await-work), (await-work N), N counting the held requests from 1, or (await-work :computing N), N counting the jobs that compute from 1")
 		("set-media", [Text(query, qp), Sym(value, bp)]) => SetMedia(media_query(query, qp)?, boolean(value, bp)?)
 		("set-media", _) => return usage("(set-media \"QUERY\" true|false)")
+		("set-region", [Text(name, _)]) if !name.is_empty() => SetRegion(name)
+		("set-region", _) => return usage("(set-region \"NAME\"), with a language and a region, such as \"de-DE\"")
 		("expect-media-subscriptions", [Text(query, qp), Int(count, _)]) if count >= 0 => ExpectMediaSubscriptions(media_query(query, qp)?, count)
 		("expect-media-subscriptions", _) => return usage("(expect-media-subscriptions \"QUERY\" COUNT), with a non-negative count")
 		("expect-pending-effects", [Int(n, _)]) if n >= 0 => ExpectPendingEffects(n)
@@ -3769,6 +3775,7 @@ lowered = |op|
 		AwaitWork => ["await-work"]
 		AwaitAnswer(n) => ["await-work", n.to_str()]
 		AwaitComputing(n) => ["await-work", "computing", n.to_str()]
+		SetRegion(name) => ["set-region", name]
 		SetMedia(query, matches) => ["set-media", query, if (matches) "true" else "false"]
 		ExpectMediaSubscriptions(query, _) => ["media-subscriptions", query]
 		ExpectPendingEffects(_) | ExpectWaitingEffects(_) => ["effects"]
@@ -6125,6 +6132,12 @@ expect {
 	parse = |form| Spec.parse("(test \"zone\" (setup ${form}) (steps (reload)))")
 	parse("(initial-time-zone \"Australia/Sydney\")").map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n0\ttime-zone\tAustralia/Sydney\n1\treload\n")
 		and parse("(initial-time-zone \"\")").is_err()
+}
+
+expect {
+	parse = |text| Spec.parse("(test \"region\" ${text})")
+	parse("(setup (initial-region \"de-DE\")) (steps (set-region \"en-US\"))").map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n0\tregion\tde-DE\n1\tset-region\ten-US\n")
+		and ["(setup (initial-region \"\")) (steps (reload))", "(setup (initial-region)) (steps (reload))", "(steps (set-region \"\"))", "(steps (set-region 1))"].all(|text| parse(text).is_err())
 }
 
 ## Media queries lower with an initial value, a change and live subscription counts.

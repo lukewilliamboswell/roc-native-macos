@@ -2,6 +2,7 @@ app [grants, main] { pf: platform "../../../../platform/main.roc" }
 
 import pf.Clipboard
 import pf.Engine exposing [Elem, File, Signal]
+import pf.Format
 import pf.Files
 import pf.Grants
 import pf.Ui
@@ -347,7 +348,7 @@ view = || {
 												{ spacing: 1 },
 												[
 													Ui.text(item.map(|i| i.file.name()), { overflow: TruncateMiddle }),
-													Ui.text(item.map(|i| "${size(i.file.size())} · ${kind(i.file)}"), theme.caption),
+													Ui.text(item.map(|i| "${Format.bytes(i.file.size(), Format.en_us)} · ${kind(i.file)}"), theme.caption),
 												],
 											),
 											Ui.spacer(),
@@ -461,7 +462,7 @@ view = || {
 				},
 				Engine.react(
 					|_, result| match result {
-						Ok(Saved(f)) => [cells.saved.set("Saved ${f.name()}, ${size(f.size())}.")]
+						Ok(Saved(f)) => [cells.saved.set("Saved ${f.name()}, ${Format.bytes(f.size(), Format.en_us)}.")]
 						Ok(Canceled) => [cells.saved.set("Not saved.")]
 						Err(why) => [cells.saved.set("Not saved: ${Str.inspect(why)}.")]
 					},
@@ -591,17 +592,6 @@ summary = |{ files, refused }| {
 kind : File -> Str
 kind = |f| if (f.mime().is_empty()) "unknown type" else f.mime()
 
-## A byte count for people: bytes, KB or MB (1000s, as the Finder counts).
-size : U64 -> Str
-size = |bytes|
-	if bytes < 1000 {
-		"${bytes.to_str()} bytes"
-	} else if bytes < 1_000_000 {
-		"${(bytes // 1000).to_str()}.${((bytes % 1000) // 100).to_str()} KB"
-	} else {
-		"${(bytes // 1_000_000).to_str()}.${((bytes % 1_000_000) // 100_000).to_str()} MB"
-	}
-
 ## Lowercase hexadecimal.
 hex : List(U8) -> Str
 hex = |bytes| {
@@ -646,6 +636,3 @@ expect as_text([104, 105, 0xE2, 0x82]) == "hi"
 
 ## Show binary when no tested prefix is valid UTF-8.
 expect as_text([0xFF, 0xFE, 0xFD, 0xFC, 0xFB]) == "binary"
-
-## Report file sizes in decimal units.
-expect [size(12), size(1_256), size(3_400_000)] == ["12 bytes", "1.2 KB", "3.4 MB"]

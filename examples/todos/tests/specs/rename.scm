@@ -27,7 +27,7 @@
     (await-work)
     (expect-checked (checkbox "Pack green tea") true)
     (expect-checked (checkbox "Buy biscuits") false)
-    (expect-visible (text "Due 2028-02-29"))
+    (expect-visible (text "Due Feb 29, 2028, 2:30 AM"))
     (click (button "Details for Pack green tea"))
     (expect-text (text-area "Task notes") "Bring a mug")
     (expect-date (date-picker "Due date") (date 2028 2 29))

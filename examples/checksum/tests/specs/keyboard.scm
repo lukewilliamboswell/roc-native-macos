@@ -25,7 +25,7 @@
                                 (table "Results" :rows 1
                                   (unknown :enabled #f
                                     (static-text :value "Guide.txt")
-                                    (static-text :value "43 bytes")
+                                    (static-text :value "43 B")
                                     (static-text :value "✓")
                                     (static-text :value "Matches")
                                     (static-text :value "db63d1790f91ee7b4a53c5ddbe554d5338f089c478f8a0a4432c0d2e03d9e55c")

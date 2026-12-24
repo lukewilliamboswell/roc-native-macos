@@ -3,7 +3,7 @@ title: "Port the pure half of Forms: checks, masks, numbers, date ranges and und
 area: pure-roc
 kind: feature
 size: L
-depends_on: ["Port Radix, Evidence, Reports, MarkIds and Geometry", "Port Format with its locale presets", "Name packages in the platform and document how an app uses one", "Check pure Roc with roc-star correctness and performance suites"]
+depends_on: ["Port Radix, Evidence, Reports, MarkIds and Geometry", "Name packages in the platform and document how an app uses one", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
 touches: [platform/Forms.roc, platform/FormsValidation.roc, platform/FormsMask.roc, platform/FormsNumber.roc, platform/FormsDateRange.roc, platform/FormsChoice.roc, platform/FormsHistory.roc, platform/main.roc, platform/test.roc, tests/star/forms, docs/data.adoc, examples/contacts, docs/controls.adoc, docs/search-config.tsv]
 ---
@@ -48,9 +48,9 @@ Forms := [].{
 	NumberFormat : [Plain, Grouping, Currency, Percent]
 	NumberValue := { raw : Str, parsed : [NoValue, Parsed(Dec)] }
 	NumberParseError : [Empty, InvalidSyntax, UnbalancedParens, DivisionByZero, Overflow, NonFinite, OutOfBounds({ min : Dec, max : Dec })]
-	NumberParseProps := { locale : Format.LocaleInfo ?? Format.en_us, scale : U8 ?? 2, min : [NoMin, Min(Dec)] ?? NoMin, max : [NoMax, Max(Dec)] ?? NoMax, clamp : [RejectOutOfBounds, ClampToBounds] ?? RejectOutOfBounds }
-	StepProps := { locale : Format.LocaleInfo ?? Format.en_us, step : Dec, min : [NoMin, Min(Dec)] ?? NoMin, max : [NoMax, Max(Dec)] ?? NoMax }
-	LocaleNumberSpec := { locale : Format.LocaleInfo }
+	NumberParseProps := { locale : Format.Region ?? Format.en_us, scale : U8 ?? 2, min : [NoMin, Min(Dec)] ?? NoMin, max : [NoMax, Max(Dec)] ?? NoMax, clamp : [RejectOutOfBounds, ClampToBounds] ?? RejectOutOfBounds }
+	StepProps := { locale : Format.Region ?? Format.en_us, step : Dec, min : [NoMin, Min(Dec)] ?? NoMin, max : [NoMax, Max(Dec)] ?? NoMax }
+	LocaleNumberSpec := { locale : Format.Region }
 	parse_number : Str, NumberParseProps -> Try(NumberValue, NumberParseError)
 	format_number : NumberValue, { format : NumberFormat, spec : LocaleNumberSpec } -> Str
 	step_number : NumberValue, StepProps -> Try(NumberValue, NumberParseError)
@@ -95,7 +95,7 @@ The types and decision rules follow `roc-native-windows` (`roc-native-windows/pl
 - `roc-native-windows` checks take four or five positional strings (`required : Str, Str, Str, Str -> Check(Str)` at `roc-native-windows/platform/FormsValidation.roc:124`), and `min_len`, `date_on_or_after`, `visible_feedback`, `apply_mask`, and `format_number` take 3–4 positional or adjacent same-type arguments. Here each uses a subject plus a named record (e.g., `date_on_or_after : FieldRef, { minimum : GregorianDate, value : GregorianDate } -> Check(GregorianDate)`), and the record builder still aggregates every field's errors through `Check.map2` (`>= 2` fields). The same record grouping applies to `reconcile_mask_edit` (`MaskEdit`) and `step_number` (`StepProps`).
 - `optional` uses `[Absent, Present(a)]` instead of `[None, Some(a)]`. `undo_label` uses `[NothingToUndo, Label(Str)]` instead of `[None, Label(Str)]`.
 - `apply_mask`'s `Bool` becomes `[Typing, Deleting]`, and `MaskResult.complete` becomes `[Incomplete, Complete]`.
-- `LocaleNumberSpec.from_locale_info` takes `Format.LocaleInfo` in its macOS shape, reading `grouping : List(U8)` without currency pattern codes.
+- `LocaleNumberSpec` holds the user's `Format.Region`. `Format` has whole numbers and decimals. This change adds percent, currency if "Declare bar and line charts with Charts.chart" has not, and reading a number in the signs and digits of a region.
 - Numeric fields, expressions, and stepping use Roc's builtin `Dec` directly, rounding to `scale` with `Reports.round_dec` and checking divisors and bounds so overflow and division by zero return `NumberParseError` rather than trapping.
 - `classify_undo_key` and keyboard-chord helpers are not ported: on macOS, Undo and Redo are Edit menu commands with Command-Z and Shift-Command-Z in `Ui.menu_bar`.
 
@@ -105,7 +105,7 @@ Dates drop `roc-native-windows`'s `FluentPickers` (`roc-native-windows/platform/
 - `CivilDateTime` and `parse_date_time` (`roc-native-windows/platform/FormsDateRange.roc:66-81`, `:229-249`) are `roc-time`'s `LocalDateTime` and `LocalDateTime.parse_gregorian`.
 - `Check.date_on_or_after` and the other date checks take `GregorianDate`.
 
-What is written here is what `roc-time` has no word for: `DateRange`, the ten named presets resolved against `today` via `GregorianDate.add_days` / `to_fields` / `from_fields`, and `parse_date_range`. The first day of a week comes from `System.LocaleInfo` as a `GregorianDate.Weekday`.
+What is written here is what `roc-time` has no word for: `DateRange`, the ten named presets resolved against `today` via `GregorianDate.add_days` / `to_fields` / `from_fields`, and `parse_date_range`. The first day of a week, a `GregorianDate.Weekday`, joins what the host reports in `Format.Conventions` with this change.
 
 ### Bounds, caps, and error edge cases
 

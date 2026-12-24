@@ -6,4 +6,4 @@
     (open-files "tests/fixtures/Guide.txt" :times 2048)
     (expect-work (roc-turn <= 2))
     (await-work)
-    (expect-visible (text "2048 wait for a digest"))))
+    (expect-visible (text "2,048 wait for a digest"))))

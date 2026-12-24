@@ -29,6 +29,6 @@
                          (box :fill green
                            (text "200" :color adaptive:ffffff:ffffff :text-style caption1 :weight bold))
                          (spinner "Request" idle)
-                         (text "#1: 13 bytes from https://example.com/" :color secondary-label))
+                         (text "#1: 13 B from https://example.com/" :color secondary-label))
                        (box :border line:1:separator :fill text-background
                          (text "Hello, world." :design monospaced :text-style callout))))))))

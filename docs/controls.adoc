@@ -96,6 +96,24 @@ happens then.
 include::../examples/todos/src/main.roc[tag=todo-pickers]
 ----
 
+[#write-dates-and-numbers]
+== Write dates and numbers as the user does
+
+A date that reads `03/05/2028` is a day in March to one person and in May to another. xref:services.adoc#region[`Format`]
+writes dates, times, numbers and the sizes of files as the user's region does. To-Do keeps `boot.region`
+beside today's date, and shows when a task is due:
+
+[specs="examples/todos/tests/specs/region.scm"]
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=due-text]
+----
+
+The user can choose another region while the app is open. The window's `on_activate` handler of To-Do
+asks for `Engine.environment({})`, so the rows change once the user comes back from System Settings. The date
+and time pickers follow by themselves. An app that shows few dates can pass `boot.region` to its view,
+as Releases does. Its texts then keep that region until the user opens the app again.
+
 [#say-what-an-icon-button-does]
 == Say what an icon button does
 

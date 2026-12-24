@@ -119,6 +119,13 @@ The host sends it only messages that take and give numbers and dates, so the
 class is the one new symbol. `nm -m` on an executable compiled from a small
 Swift probe identifies CoreFoundation as its provider.
 
+How the user's region writes dates and numbers comes from
+[NSDateFormatter](https://developer.apple.com/documentation/foundation/nsdateformatter) and
+[NSNumberFormatter](https://developer.apple.com/documentation/foundation/nsnumberformatter),
+both in Foundation, and the
+[notification](https://developer.apple.com/documentation/foundation/nslocale/currentlocaledidchangenotification)
+of a change is in CoreFoundation, as `nm -m` on such a probe shows.
+
 The Dock tile validates attribute words by UTF-8 code unit. The compiled
 host references the nominal descriptor, type metadata and subscript
 getter of Swift's public `Substring.UTF8View` in

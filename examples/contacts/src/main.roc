@@ -11,6 +11,7 @@ import logic.Cards
 import logic.Desk
 import pf.App
 import pf.Engine exposing [Elem, File, Signal, Table]
+import pf.Format
 import pf.Files
 import pf.Grants
 import pf.RowSet
@@ -33,19 +34,19 @@ expect Grants.check(grants) == Ok({})
 ## in sight and the card beside them, and `Desk` says what to ask for next.
 ## A form edits a draft. So the page stays quick however many people there are.
 main : Engine.Program(_)
-main = Engine.program_store({ storage_keys: ["book"] }, start, |_boot| view())
+main = Engine.program_store({ storage_keys: ["book"] }, start, |boot| view(boot.region))
 	.with_workers([Shelf.ask.registration(), Shelf.import_cards.registration(), Shelf.export_file.registration(), Shelf.drop_file.registration()])
 
 ## The number of the book is 1 until a person starts a new one beside a
 ## damaged one.
 start : Engine.Boot -> Engine.Store(_, _)
-start = |boot| State.store.with_initial(State.cells.book, U64.from_str(Engine.boot_storage(boot, "book") ?? "") ?? 1).sending(senders())
+start = |boot| State.store.with_initial(State.cells.book, U64.from_str(Engine.boot_storage(boot, "book") ?? "") ?? 1).sending(senders(boot.region))
 
-view : () -> Elem(Engine.StoreRoot(_))
-view = || Ui.windows(
+view : Format.Region -> Elem(Engine.StoreRoot(_))
+view = |region| Ui.windows(
 	[
 		# The directory has the whole menu bar. Without it, an open card can still be printed.
-		Engine.when(State.cells.directory_open.signal(), directory_window, || Ui.menu_bar({ file: [print_item()] }, [])),
+		Engine.when(State.cells.directory_open.signal(), || directory_window(region), || Ui.menu_bar({ file: [print_item()] }, [])),
 		Editor.windows(),
 	].concat(effect_sites()),
 )
@@ -56,15 +57,15 @@ view = || Ui.windows(
 ## A quit asks the windows that are `edited`. This one is the last of them: what
 ## a card saves on the way can still fail, and the alert here is the one that can
 ## end the app. A close with open questions and changed cards takes the same way.
-directory_window : () -> Elem(Engine.StoreRoot(_))
-directory_window = ||
+directory_window : Format.Region -> Elem(Engine.StoreRoot(_))
+directory_window = |region|
 	Ui.window(
 		{
 			title: Engine.const(Title("Contacts")),
 			focus_name: Named("directory"),
 			on_activate: Handle(Engine.handle(|_| [State.cells.cards.update(|cards| cards.step(Leave))])),
 			startup: { size: Size({ width: 1080, height: 620 }) },
-			status_bar: StatusBar(status_bar()),
+			status_bar: StatusBar(status_bar(region)),
 			edited: open_questions().map2(State.has_changes(), |questions, typed| !questions.is_empty() and !typed),
 			close: Handle(
 				Engine.handle_by(
@@ -75,18 +76,18 @@ directory_window = ||
 		},
 		Ui.panes(
 			{
-				sidebar: Pane({ width: Between({ min: 180, max: 320 }) }, Directory.sidebar()),
+				sidebar: Pane({ width: Between({ min: 180, max: 320 }) }, Directory.sidebar(region)),
 				remember: Remember("contacts"),
 			},
-			content(),
+			content(region),
 		),
 	)
 
 # tag::contact-content[]
 ## The people beside the card, under the toolbar. A vCard can be dropped anywhere
 ## on them. The menu bar has the commands too.
-content : () -> Elem(Engine.StoreRoot(_))
-content = ||
+content : Format.Region -> Elem(Engine.StoreRoot(_))
+content = |region|
 	Ui.vstack(
 		{ align: Fill },
 		[
@@ -137,12 +138,12 @@ content = ||
 				{ on_drop: Engine.handle_by(at_import(), receive), padding: Zero, height: Fill },
 				Ui.split(
 					{ opening_primary: 560, min_primary: 300, min_secondary: 240, remember: Remember("contacts-card") },
-					{ primary: Directory.table(), secondary: Directory.card() },
+					{ primary: Directory.table(), secondary: Directory.card(region) },
 				),
 			),
 			desk_notes(),
 			unsaved_alert(),
-			Directory.delete_alert(),
+			Directory.delete_alert(region),
 			Editor.sheet(),
 		],
 	)
@@ -178,11 +179,11 @@ has_card : () -> Signal(ctx, Bool)
 has_card = || State.shown().map(|{ card, .. }| card != Nobody)
 
 ## How many people the list has, and what the files came to.
-status_bar : () -> Elem(Engine.StoreRoot(_))
-status_bar = || Ui.hstack(
+status_bar : Format.Region -> Elem(Engine.StoreRoot(_))
+status_bar = |region| Ui.hstack(
 	{ spacing: 8, align: Center, width: Fill },
 	[
-		Ui.text(State.shown().map(|{ is_ready, people, total, .. }| if (is_ready) "${people.to_str()} of ${total.to_str()}" else ""), { style: Caption1, color: SecondaryLabel, design: MonospacedDigits }),
+		Ui.text(State.shown().map(|{ is_ready, people, total, .. }| if (is_ready) "${Format.integer(people, region)} of ${Format.integer(total, region)}" else ""), { style: Caption1, color: SecondaryLabel, design: MonospacedDigits }),
 		# tag::import-bar[]
 		# Only this bar reads the cell, so a report draws nothing else.
 		Engine.when(State.cells.read.signal().map(|read| read != Idle), || Ui.progress_bar(State.cells.read.signal(), { label: "Import", size: Small, width: Fixed(160) }), Ui.empty),
@@ -326,8 +327,8 @@ effect_sites = || [
 
 # tag::contact-senders[]
 ## What sends each outbox, for as long as the app runs.
-senders : () -> List(Engine.StoreSender(_))
-senders = || [
+senders : Format.Region -> List(Engine.StoreSender(_))
+senders = |region| [
 	State.cells.focusing.sent_by(Engine.on_post(|name| [Engine.command(Focus(name))], Engine.ignore({}))),
 	State.cells.quitting.sent_by(Engine.on_post(|command| [Engine.command(command)], Engine.ignore({}))),
 	State.cells.picking.sent_by(
@@ -350,7 +351,7 @@ senders = || [
 		Engine.on_post_by(
 			State.cells.book.signal(),
 			|book, { file, first }| [Shelf.import_cards.ask({ name: Shelf.name_of(book), file, first })],
-			Engine.react(|asked, answer| imported(asked, answer))
+			Engine.react(|asked, answer| imported(region, asked, answer))
 				.with_progress({ every_ms: 100 }, Engine.react_progress(|_, { done, total, .. }| [State.cells.read.set(share_of(done, total))])),
 		),
 	),
@@ -423,11 +424,11 @@ receive = |{ desk, unsure }, { files, refused, .. }|
 
 ## The rows are read again once, with all the new people. A job that ended
 ## without an answer can have kept them, so the page offers to ask again.
-imported : State.Import, Try(U64, Worker.Error(Shelf.ImportError)) -> List(Engine.Write(_))
-imported = |asked, answer| {
+imported : Format.Region, State.Import, Try(U64, Worker.Error(Shelf.ImportError)) -> List(Engine.Write(_))
+imported = |region, asked, answer| {
 	# A job that did not look at the book leaves the question of an earlier one.
 	(text, ended) = match answer {
-		Ok(count) => (if (count == 1) "Imported 1 contact." else "Imported ${count.to_str()} contacts.", |_| Known)
+		Ok(count) => (if (count == 1) "Imported 1 contact." else "Imported ${Format.integer(count, region)} contacts.", |_| Known)
 		Err(Lost(_)) => ("The import stopped, and its contacts may be in the book or not. Import again to be sure. Nobody is added twice.", |_| Unsure(asked))
 		Err(Failed(NotSeen(why))) => ("${why} Import again to be sure that the contacts are there. Nobody is added twice.", still_open)
 		Err(Failed(error)) => (import_problem(Failed(error)), |_| Known)

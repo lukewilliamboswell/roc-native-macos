@@ -2951,8 +2951,48 @@
           "evidence": "`nominal type descriptor for Foundation.Date`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$s10Foundation6LocaleV10identifierACSS_tcfC",
+          "evidence": "`Foundation.Locale.init(identifier: Swift.String) -> Foundation.Locale`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
           "name": "_$s10Foundation6LocaleV18preferredLanguagesSaySSGvgZ",
           "evidence": "`static Foundation.Locale.preferredLanguages.getter : [Swift.String]`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$s10Foundation6LocaleV19_bridgeToObjectiveCSo8NSLocaleCyF",
+          "evidence": "`Foundation.Locale._bridgeToObjectiveC() -> __C.NSLocale`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$s10Foundation6LocaleV20availableIdentifiersSaySSGvgZ",
+          "evidence": "`static Foundation.Locale.availableIdentifiers.getter : [Swift.String]`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$s10Foundation6LocaleV7currentACvgZ",
+          "evidence": "`static Foundation.Locale.current.getter : Foundation.Locale`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$s10Foundation6LocaleV8calendarAA8CalendarVvg",
+          "evidence": "`Foundation.Locale.calendar.getter : Foundation.Calendar`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$s10Foundation6LocaleVMa",
+          "evidence": "`type metadata accessor for Foundation.Locale`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$s10Foundation8CalendarV10IdentifierO9gregorianyA2EmFWC",
+          "evidence": "`enum case for Foundation.Calendar.Identifier.gregorian`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$s10Foundation8CalendarV10IdentifierOMa",
+          "evidence": "`type metadata accessor for Foundation.Calendar.Identifier`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$s10Foundation8CalendarV10identifierA2C10IdentifierOh_tcfC",
+          "evidence": "`Foundation.Calendar.init(identifier: Foundation.Calendar.Identifier) -> Foundation.Calendar`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$s10Foundation8CalendarV19_bridgeToObjectiveCSo10NSCalendarCyF",
+          "evidence": "`Foundation.Calendar._bridgeToObjectiveC() -> __C.NSCalendar`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation8IndexSetV0B0VMa",
@@ -3085,6 +3125,10 @@
         {
           "name": "_$sSa10FoundationE36_unconditionallyBridgeFromObjectiveCySayxGSo7NSArrayCSgFZ",
           "evidence": "`static (extension in Foundation):Swift.Array._unconditionallyBridgeFromObjectiveC(__C.NSArray?) -> [A]`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$sSi10FoundationE19_bridgeToObjectiveCSo8NSNumberCyF",
+          "evidence": "`(extension in Foundation):Swift.Int._bridgeToObjectiveC() -> __C.NSNumber`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$sSy10FoundationE20replacingOccurrences2of4with7options5rangeSSqd___qd_0_So22NSStringCompareOptionsVSnySS5IndexVGSgtSyRd__SyRd_0_r0_lF",
@@ -4503,6 +4547,10 @@
           "evidence": "the Objective-C class NSData (https://developer.apple.com/documentation/foundation/nsdata), used by host/driver/Capture.swift to atomically write a spec PNG with the system's write error"
         },
         {
+          "name": "_OBJC_CLASS_$_NSDateFormatter",
+          "evidence": "the Objective-C class NSDateFormatter (https://developer.apple.com/documentation/foundation/nsdateformatter), which reports how the user's region writes a date and a time"
+        },
+        {
           "name": "_OBJC_CLASS_$_NSFileManager",
           "evidence": "the Objective-C class NSFileManager (https://developer.apple.com/documentation/foundation/filemanager), which provides changeCurrentDirectoryPath and currentDirectoryPath"
         },
@@ -4525,6 +4573,10 @@
         {
           "name": "_OBJC_CLASS_$_NSNumber",
           "evidence": "the Objective-C class NSNumber (https://developer.apple.com/documentation/foundation/nsnumber), used by host/core/Settings.swift to identify the plist boolean true by identity"
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSNumberFormatter",
+          "evidence": "the Objective-C class NSNumberFormatter (https://developer.apple.com/documentation/foundation/nsnumberformatter), which reports how the user's region writes a number"
         },
         {
           "name": "_OBJC_CLASS_$_NSOperationQueue",
@@ -4625,6 +4677,10 @@
         {
           "name": "_CFStringTokenizerGetCurrentTokenRange",
           "evidence": "Core Foundation public declaration, CFStringTokenizerGetCurrentTokenRange (https://developer.apple.com/documentation/corefoundation/cfstringtokenizergetcurrenttokenrange(_:))"
+        },
+        {
+          "name": "_NSCurrentLocaleDidChangeNotification",
+          "evidence": "the name of the notification that the user's region changed (https://developer.apple.com/documentation/foundation/nslocale/currentlocaledidchangenotification). A small Swift probe that uses it resolves it to CoreFoundation (nm -m)."
         },
         {
           "name": "_OBJC_CLASS_$_NSArray",

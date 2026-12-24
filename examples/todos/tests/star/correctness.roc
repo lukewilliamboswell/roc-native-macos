@@ -104,8 +104,7 @@ due_dates = Fuzz.target_with({
 		date = today.add_days(day.to_i64() - 128) ?? crash "Invalid generated date"
 		task = { title: "", notes: "", state: Open, due: Due(date), reminder: NoReminder }
 		if Todos.overdue(task, today) == (day < 128)
-			and !Todos.overdue({ ..task, state: Done }, today)
-			and (day != 128 or Todos.due_text(task, today) == "Due 2028-02-29") {
+			and !Todos.overdue({ ..task, state: Done }, today) {
 			Fuzz.keep
 		} else {
 			crash "A task is overdue on the wrong day."

@@ -437,6 +437,7 @@ and ends at section 11. Section 12 is read only at mount.
 | 1 location | `/`
 | 2 local storage | the declared keys that exist in `UserDefaults`
 | 3, 4 online, visible | true
+| 5 region | how the user's region writes dates, times and numbers (in a spec that of `(initial-region …)`, or `en-US`), by `DateFormatter` and `NumberFormatter`: ten digits, the decimal, grouping and minus signs, three group sizes, the date and time patterns, twelve months, AM and PM. `Format.region` reads the patterns, and one that it can't read becomes that of ISO 8601
 | 6 media | One flag per declared xref:services.adoc#system-media[appearance or accessibility query], in declaration order
 | 7 time | now, in ms
 | 8 seed | 16 bytes from `arc4random_buf`

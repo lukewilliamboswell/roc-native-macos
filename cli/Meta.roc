@@ -14,6 +14,7 @@ import HostName
 ##   "copyright": "© 2026 Jane Doe",
 ##   "category": "public.app-category.utilities",
 ##   "minimum_macos": "26.0",
+##   "language": "en",
 ##   "url_schemes": ["counter-app"],
 ##   "sandbox": ["files"],
 ##   "insecure_http_hosts": ["printer.example.com"],
@@ -145,6 +146,7 @@ Meta := [].{
 		copyright : Str,
 		category : Str,
 		minimum_macos : Str,
+		language : Str,
 		url_schemes : List(Scheme),
 		document_types : List(DocumentType),
 		sandbox : Sandbox,
@@ -156,11 +158,11 @@ Meta := [].{
 	## The text field names, in the order the file and help list them. Each is
 	## also a flag, `--minimum-macos` for `minimum_macos`.
 	names : List(Str)
-	names = ["name", "id", "version", "build", "copyright", "category", "minimum_macos", "local_network"]
+	names = ["name", "id", "version", "build", "copyright", "category", "minimum_macos", "language", "local_network"]
 
 	## No field given.
 	none : Fields
-	none = { name: "", id: "", version: "", build: "", copyright: "", category: "", minimum_macos: "", url_schemes: [], document_types: [], sandbox: NoSandbox, insecure_http_hosts: [], local_network: "", dock_icon: Bool.True }
+	none = { name: "", id: "", version: "", build: "", copyright: "", category: "", minimum_macos: "", language: "", url_schemes: [], document_types: [], sandbox: NoSandbox, insecure_http_hosts: [], local_network: "", dock_icon: Bool.True }
 
 	## The app's metadata, every field decided. `release` is the version as
 	## given, with any pre-release suffix (`1.0.0-beta.1`), which names the
@@ -175,6 +177,7 @@ Meta := [].{
 		copyright : Str,
 		category : Str,
 		minimum_macos : Str,
+		language : Str,
 		url_schemes : List(Scheme),
 		document_types : List(DocumentType),
 		sandbox : Sandbox,
@@ -204,6 +207,7 @@ Meta := [].{
 			"copyright" => Ok({ ..fields, copyright: text })
 			"category" => Ok({ ..fields, category: text })
 			"minimum_macos" => Ok({ ..fields, minimum_macos: text })
+			"language" => Ok({ ..fields, language: text })
 			"local_network" => Ok({ ..fields, local_network: text })
 			_ => Err(UnknownField(name))
 		}
@@ -238,6 +242,7 @@ Meta := [].{
 			("copyright", fields.copyright),
 			("category", fields.category),
 			("minimum_macos", fields.minimum_macos),
+			("language", fields.language),
 			("local_network", fields.local_network),
 		]
 		for (field, value) in given {
@@ -273,6 +278,7 @@ Meta := [].{
 					_ => Bool.False
 				}
 			"category" => valid_category(value)
+			"language" => valid_language(value)
 			_ =>
 				!value.to_utf8().any(|b| b < 0x20 or b == 0x7F)
 					and !value.contains("\u(fffe)")
@@ -339,6 +345,7 @@ Meta := [].{
 			copyright: pick(flags.copyright, written.copyright),
 			category: pick(flags.category, written.category),
 			minimum_macos: pick(flags.minimum_macos, written.minimum_macos),
+			language: pick(flags.language, written.language),
 			url_schemes: written.url_schemes,
 			document_types: written.document_types,
 			sandbox: written.sandbox,
@@ -350,8 +357,8 @@ Meta := [].{
 
 	## Every field decided, for the app whose directory is named `dir_name`:
 	## the name is `dir_name`, the bundle identifier `com.example.<dir_name>`, the
-	## version 0.1, the build number the version's numbers, and the oldest
-	## macOS 15.0.
+	## version 0.1, the build number the version's numbers, the oldest
+	## macOS 15.0 and the language English.
 	resolve : Fields, Str -> Resolved
 	resolve = |fields, dir_name| {
 		given_or = |given, default| if (given.is_empty()) default else given
@@ -369,6 +376,7 @@ Meta := [].{
 			copyright: fields.copyright,
 			category: fields.category,
 			minimum_macos: given_or(fields.minimum_macos, Meta.oldest_macos),
+			language: given_or(fields.language, "en"),
 			url_schemes: fields.url_schemes,
 			document_types: fields.document_types,
 			sandbox: fields.sandbox,
@@ -420,6 +428,26 @@ valid_id = |id| {
 			},
 		)
 }
+
+## A language as macOS names it: two or three letters, and then parts of 2 to 8 letters
+## and digits, as in `zh-Hant` and `pt-BR`.
+valid_language : Str -> Bool
+valid_language = |value| match value.split_on("-") {
+	[code, .. as parts] => {
+		is_letter = |b| (b >= 'a' and b <= 'z') or (b >= 'A' and b <= 'Z')
+		letters = code.to_utf8()
+		letters.len() >= 2 and letters.len() <= 3 and letters.all(is_letter) and parts.len() <= 3
+			and parts.all(
+				|part| {
+					bytes = part.to_utf8()
+					bytes.len() >= 2 and bytes.len() <= 8 and bytes.all(|b| is_letter(b) or (b >= '0' and b <= '9'))
+				},
+			)
+	}
+	[] => Bool.False
+}
+
+expect ["en", "zh-Hant", "pt-BR", "es-419", "gsw", "e", "english", "en_GB", "en-", "", "12"].map(|language| Meta.valid("language", language)) == [Bool.True, Bool.True, Bool.True, Bool.True, Bool.True, Bool.False, Bool.False, Bool.False, Bool.False, Bool.False, Bool.False]
 
 ## Whether `category` is an `LSApplicationCategoryType`:
 ## `public.app-category.` and a lower-case name, such as `utilities`.
@@ -1048,10 +1076,10 @@ expect {
 expect {
 	file = { ..Meta.none, name: "Counter", version: "1.2.0", copyright: "© me" }
 	flags = { ..Meta.none, version: "1.3.0", id: "org.me.counter" }
-	Meta.resolve(Meta.over(flags, file), "counter") == { name: "Counter", id: "org.me.counter", version: "1.3.0", release: "1.3.0", build: "1.3.0", copyright: "© me", category: "", minimum_macos: "15.0", url_schemes: [], document_types: [], sandbox: NoSandbox, insecure_http_hosts: [], local_network: "", dock_icon: Bool.True }
+	Meta.resolve(Meta.over(flags, file), "counter") == { name: "Counter", id: "org.me.counter", version: "1.3.0", release: "1.3.0", build: "1.3.0", copyright: "© me", category: "", minimum_macos: "15.0", language: "en", url_schemes: [], document_types: [], sandbox: NoSandbox, insecure_http_hosts: [], local_network: "", dock_icon: Bool.True }
 }
 
-expect Meta.resolve(Meta.none, "counter") == { name: "counter", id: "com.example.counter", version: "0.1", release: "0.1", build: "0.1", copyright: "", category: "", minimum_macos: "15.0", url_schemes: [], document_types: [], sandbox: NoSandbox, insecure_http_hosts: [], local_network: "", dock_icon: Bool.True }
+expect Meta.resolve(Meta.none, "counter") == { name: "counter", id: "com.example.counter", version: "0.1", release: "0.1", build: "0.1", copyright: "", category: "", minimum_macos: "15.0", language: "en", url_schemes: [], document_types: [], sandbox: NoSandbox, insecure_http_hosts: [], local_network: "", dock_icon: Bool.True }
 
 expect [Meta.flag_field("--minimum-macos"), Meta.flag_field("--id"), Meta.flag_field("--sign"), Meta.flag_field("name")] == [Ok("minimum_macos"), Ok("id"), Err(NotAField), Err(NotAField)]
 

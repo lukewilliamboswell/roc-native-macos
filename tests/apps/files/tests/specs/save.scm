@@ -8,7 +8,7 @@
     (click (button "Save Copy…"))
     (save-file-at "copy.txt")
     (await-work)
-    (expect-visible (text "Saved copy.txt, 21 bytes."))
+    (expect-visible (text "Saved copy.txt, 21 B."))
     (expect-saved-text "copy.txt" "hello from a fixture\n")
     (click (button "Save Copy…"))
     (cancel-save-file)

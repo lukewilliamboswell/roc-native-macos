@@ -20,7 +20,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-73 plans: 19 small, 33 medium, 21 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+71 plans: 19 small, 31 medium, 21 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
@@ -51,8 +51,8 @@ says how to add one. A plan that adds a service or a view adds these:
 | 3. The front of the lists | 0 | 0 | 0 | 0 |
 | 4. Apps and native UI | 1 | 0 | 1 | 0 |
 | 5. Files, desktop and security | 10 | 4 | 6 | 0 |
-| 6. Workers, network and media | 29 | 6 | 14 | 9 |
-| 7. Visualization and Harbourline | 31 | 7 | 12 | 12 |
+| 6. Workers, network and media | 29 | 7 | 13 | 9 |
+| 7. Visualization and Harbourline | 29 | 6 | 11 | 12 |
 | 8. Before a release | 2 | 2 | 0 | 0 |
 
 ### 1. Ground: toolchain, gate, tests, manual
@@ -111,7 +111,7 @@ First what apps of every kind use:
 | 179 | [Answer an HTTP request with a file, and give its failures types](network/01-http-typed-failures.md) | network | L | 3 |
 | 187 | [Send a file as an HTTP request body](network/02-http-file-bodies.md) | network | S | 1 |
 | 191 | [Give HTTP a `NotGranted` tag, header rules and redirects a spec can drive](network/03-http-grant-checks.md) | network | M |  |
-| 201 | [Answer clocks, regional settings and a machine identifier with `System`](workers/07-system-facts-on-the-page.md) | workers | M | 1 |
+| 201 | [Give an app a stable identifier of the Mac](workers/07-machine-identifier.md) | workers | S |  |
 | 175 | [Replace Bool and Some/None in Audio and Ui.Shader with named tags](media/01-audio-shader-named-tags.md) | media | M | 3 |
 | 176 | [Deliver pointer events on a drawing surface](media/06-surface-pointer-events.md) | media | M | 3 |
 | 181 | [Show an image from a file handle or from the app's own pixels](media/05-images-from-files-and-pixels.md) | media | M | 1 |
@@ -154,7 +154,6 @@ The ports of plain data and logic come first, because they wait for nothing. The
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
 | 216 | [Port Radix, Evidence, Reports, MarkIds and Geometry](pure-roc/01-pure-data-modules.md) | pure-roc | M | 4 |
-| 217 | [Port Format with its locale presets](pure-roc/02-format.md) | pure-roc | M | 4 |
 | 218 | [Port the Viz plan model, ChartCore and SVG export](pure-roc/11-viz-plan-chartcore.md) | pure-roc | L | 7 |
 | 220 | [Port the pure half of Forms: checks, masks, numbers, date ranges and undo](pure-roc/19-forms-logic.md) | pure-roc | L | 5 |
 | 247 | [Send a surface only the marks that changed](pure-roc/22-send-only-the-marks-that-changed.md) | pure-roc | M | 1 |
@@ -176,7 +175,6 @@ The ports of plain data and logic come first, because they wait for nothing. The
 | 264 | [Add the other charts and the micro charts to Charts](pure-roc/25-more-charts.md) | pure-roc | L |  |
 | 232 | [Show a thematic map with GeoMap](pure-roc/17-geomap.md) | pure-roc | L |  |
 | 234 | [Pair a canvas with a data table, and copy or export it](pure-roc/18-canvas-data-table.md) | pure-roc | M |  |
-| 235 | [Report the user's number and currency conventions to Format](pure-roc/03-locale-conventions.md) | pure-roc | S | 1 |
 | 236 | [Label a form's fields, show their messages and guard unsaved work](pure-roc/20-forms-fields.md) | pure-roc | M | 1 |
 | 265 | [Add a number field to Forms](pure-roc/26-forms-number-field.md) | pure-roc | S |  |
 | 266 | [Add a masked text field to Forms](pure-roc/27-forms-masked-text-field.md) | pure-roc | S |  |

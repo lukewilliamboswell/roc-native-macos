@@ -203,6 +203,7 @@ document types it opens.
   "copyright": "© 2026 Jane Doe",
   "category": "public.app-category.utilities",
   "minimum_macos": "26.0",
+  "language": "en",
   "url_schemes": ["roc-counter"],
   "document_types": [
     {
@@ -229,6 +230,7 @@ document types it opens.
 | `copyright`, `--copyright TEXT` | `NSHumanReadableCopyright` | shown in the panel opened by App > About _name_
 | `category`, `--category CATEGORY` | `LSApplicationCategoryType` | an App Store category, `public.app-category.` and its name, such as `utilities` or `developer-tools`
 | `minimum_macos`, `--minimum-macos 26.0` | `LSMinimumSystemVersion` | the oldest macOS the app opens on; by default 15.0, the oldest the platform runs on, and never earlier
+| `language`, `--language en` | `CFBundleDevelopmentRegion` | the language of the app's own texts, such as `de` or `pt-BR`; by default `en`. The names of months that xref:services.adoc#region[`Format`] writes are in this language, in the order of the user's region. The menus, panels and dialogs that macOS adds to the app are in it too, and not in the user's language, so all texts of the app fit each other
 | `local_network`, `--local-network TEXT` | `NSLocalNetworkUsageDescription` | what the app uses the local network for. macOS shows it as it asks the person for permission
 | `url_schemes` | `CFBundleURLTypes` | up to 16 distinct schemes, all under the resolved bundle identifier with role `Viewer`
 | `sandbox` | `RocSandbox` | the names of the app's grants that need an entitlement: `http`, `tcp`, `files` and `print`. `package` then signs the app into the xref:ship.adoc#app-sandbox[App Sandbox]. `[]` asks for the sandbox with none of them

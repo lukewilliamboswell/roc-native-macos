@@ -14,7 +14,7 @@
     (expect-text (spinner "Computing digests") "busy")
     (advance-time 100)
     (expect-text (progress "Computing digests") "150/196")
-    (expect-visible (text "150 bytes of 196 bytes"))
+    (expect-visible (text "150 B of 196 B"))
     (await-work)
     (expect-absent (progress "Computing digests"))
     (expect-text (spinner "Computing digests") "idle")

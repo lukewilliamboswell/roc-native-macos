@@ -90,7 +90,7 @@ enum MediaServiceTests {
                         try check(bytes == [0, 0], "A driven snapshot missed a change or read the system appearance.")
                     }
                 }
-                try check(tags == [1, 2, 3, 4, 6, 7, 8, 9, 10, 11] && answer.done,
+                try check(tags == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] && answer.done,
                           "An environment snapshot included mount-only sections or trailing bytes.")
                 try check(host.request(9) != nil && host.request(10) == nil,
                           "The update closed a subscription or the snapshot left its request open.")

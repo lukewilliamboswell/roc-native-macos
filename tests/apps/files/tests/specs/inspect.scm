@@ -51,7 +51,7 @@
                              (image doc)
                              (vstack :views 2
                                (text "hello.txt")
-                               (text "21 bytes · text/plain" :color secondary-label :text-style caption1))
+                               (text "21 B · text/plain" :color secondary-label :text-style caption1))
                              (spacer)
                              (button "First chunk")
                              (button "Other chunks")

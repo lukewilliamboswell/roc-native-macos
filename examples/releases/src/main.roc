@@ -12,12 +12,14 @@ import logic.Outcome
 import logic.Repo
 import logic.Release
 import pf.Engine exposing [Elem, File, Signal]
+import pf.Format
 import pf.Files
 import pf.Grants
 import pf.Ui
 import pf.Worker
 import pf.Workspace
 import time.FixedOffset
+import time.GregorianDate
 import time.OffsetTimestamp
 import "../config/selected/api-origin.txt" as origin : Str
 
@@ -55,7 +57,7 @@ browser = |base| Engine.program_store(
 	# A release can be older than the year of time-zone changes that an app gets by default.
 	{ storage_keys: ["recent"], zone_days: 7305, env_vars: if (base == github) ["RELEASES_GITHUB_TOKEN"] else [] },
 	|boot| start(boot).sending([browsing]),
-	|boot| view(base, boot.zone, Engine.boot_storage(boot, "recent").is_ok()),
+	|boot| view(base, { zone: boot.zone, region: boot.region }, Engine.boot_storage(boot, "recent").is_ok()),
 ).with_workers([decoder.registration(), opener.registration()])
 
 store = Engine.store(
@@ -312,10 +314,13 @@ expect plan(github, Idle).is_empty()
 ## The user sees a sentence for transport and worker failures alike.
 expect transport(Timeout) == Timeout and transport(Network("offline")) == Network and decode_failure(Failed(NotJson)) == NotJson and decode_failure(Refused) == Interrupted
 
+## Where the user is, which decides on what day a release came out and how to write it.
+Place : { zone : Engine.Zone, region : Format.Region }
+
 ## Submit starts or replaces a load. The combo box combines free input
 ## with a dropdown of the last twenty projects that returned a release list.
-view : Str, Engine.Zone, Bool -> Elem(Engine.StoreRoot(_))
-view = |base, zone, loaded_before| {
+view : Str, Place, Bool -> Elem(Engine.StoreRoot(_))
+view = |base, place, loaded_before| {
 	entry = { name: cells.name.signal(), serial: cells.serial.signal(), token: cells.token.signal() }.Signal.map(|v| v)
 	items = cells.items.signal()
 	selection = cells.selected.signal()
@@ -403,7 +408,7 @@ view = |base, zone, loaded_before| {
 												Ui.hstack(
 													{ align: Center },
 													[
-														Ui.text(item.map(|r| published(r.published_at, |ms| zone.offset_at(ms) ?? 0)), { style: Caption1, color: SecondaryLabel }),
+														Ui.text(item.map(|r| published(r.published_at, |ms| place.zone.offset_at(ms) ?? 0, place.region)), { style: Caption1, color: SecondaryLabel }),
 														Ui.spacer(),
 														Ui.text(active.map(|yes| if (yes) "Selected" else ""), { style: Caption1, weight: Medium, color: Accent }),
 													],
@@ -422,7 +427,7 @@ view = |base, zone, loaded_before| {
 							Engine.when(
 								items.map(List.is_empty),
 								|| Ui.text("Choose a release to read its notes and see the available files.", { color: SecondaryLabel, overflow: Wrap, width: Fill }),
-								|| details(zone, picked.map(|choice| choice ?? crash "The selected release must belong to the displayed page.")),
+								|| details(place, picked.map(|choice| choice ?? crash "The selected release must belong to the displayed page.")),
 							),
 						),
 					),
@@ -481,8 +486,8 @@ downloads = |release| {
 	Engine.Rows.from_list(rows, |item| "${item.index.to_str()}/${item.file.name}") ?? crash "Asset positions must be unique."
 }
 
-details : Engine.Zone, Signal(Engine.StoreRoot(_), Release) -> Elem(Engine.StoreRoot(_))
-details = |zone, item| {
+details : Place, Signal(Engine.StoreRoot(_), Release) -> Elem(Engine.StoreRoot(_))
+details = |place, item| {
 	kind = item.map(|r| r.status)
 	Ui.vstack(
 		{ align: Fill, width: Fill, spacing: 10 },
@@ -492,7 +497,7 @@ details = |zone, item| {
 				{ align: Center, spacing: 10 },
 				[
 					Ui.box_s(kind.map(badge), Ui.text(kind.map(|s| if (s == Prerelease) "Prerelease" else "Stable"), { style: Caption1, weight: Bold })),
-					Ui.text(item.map(|r| published(r.published_at, |ms| zone.offset_at(ms) ?? 0)), { color: SecondaryLabel }),
+					Ui.text(item.map(|r| published(r.published_at, |ms| place.zone.offset_at(ms) ?? 0, place.region)), { color: SecondaryLabel }),
 					Ui.text(item.map(|r| r.tag_name), { design: Monospaced, style: Caption1, overflow: TruncateMiddle, squeeze: Yield }),
 					Ui.spacer(),
 					Ui.status_text(cells.unopened.signal(), { text: { style: Caption1, color: SecondaryLabel } }),
@@ -514,7 +519,7 @@ details = |zone, item| {
 							[
 								Ui.image("doc.zipper", { color: SecondaryLabel }),
 								Ui.text(file.map(|f| f.name), { width: Fill, overflow: Wrap }),
-								Ui.text(file.map(|f| size(f.size_bytes)), { color: SecondaryLabel, design: MonospacedDigits, style: Caption1 }),
+								Ui.text(file.map(|f| Format.bytes(f.size_bytes, place.region)), { color: SecondaryLabel, design: MonospacedDigits, style: Caption1 }),
 							],
 						)
 					},
@@ -533,41 +538,21 @@ badge = |status| {
 
 ## GitHub gives the time of a release in UTC. Show the day that it was for the user then,
 ## from the minutes that the user's clock was ahead.
-published : Str, (I64 -> I32) -> Str
-published = |text, minutes_ahead| if (text.is_empty()) "Undated" else local_day(text, minutes_ahead) ?? text
+published : Str, (I64 -> I32), Format.Region -> Str
+published = |text, minutes_ahead, region| if (text.is_empty()) "Undated" else local_day(text, minutes_ahead).map_ok(|day| Format.date(day, region)) ?? text
 
-local_day : Str, (I64 -> I32) -> Try(Str, _)
+local_day : Str, (I64 -> I32) -> Try(GregorianDate, _)
 local_day = |text, minutes_ahead| {
 	boundary = OffsetTimestamp.parse(text)?.boundary()?
 	offset = FixedOffset.from_seconds(minutes_ahead(boundary.to_microseconds() // 1_000) * 60)
 	{ before: day, .. } = offset.project({ boundary, calendar: Gregorian })?.to_gregorian_text()?.split_first("T")?
-	Ok(day)
+	GregorianDate.parse(day)
 }
 
-size : U64 -> Str
-size = |bytes|
-	if bytes < 1000 {
-		count(bytes, "byte")
-	}
-	else if bytes < 999950 {
-		"${tenths(bytes, 1000)} KB"
-	}
-	else {
-		"${tenths(bytes, 1000000)} MB"
-	}
-
-tenths : U64, U64 -> Str
-tenths = |bytes, unit| {
-	rounded = (bytes + unit // 20) // (unit // 10)
-	"${(rounded // 10).to_str()}.${(rounded % 10).to_str()}"
-}
-
-## Date and size labels stay meaningful for drafts and tiny files.
+## A draft has no date, and a text that is no date stays as it is.
 expect {
 	ahead = |hours| |_| hours * 60
 	late = "2026-01-02T20:00:00Z"
-	published(late, ahead(0)) == "2026-01-02" and published(late, ahead(11)) == "2026-01-03" and published("2026-01-02T03:00:00Z", ahead(-5)) == "2026-01-01"
-		and published("", ahead(0)) == "Undated" and published("soon", ahead(0)) == "soon"
+	published(late, ahead(0), Format.en_us) == "Jan 2, 2026" and published(late, ahead(11), Format.en_us) == "Jan 3, 2026" and published("2026-01-02T03:00:00Z", ahead(-5), Format.en_us) == "Jan 1, 2026"
+		and published("", ahead(0), Format.en_us) == "Undated" and published("soon", ahead(0), Format.en_us) == "soon"
 }
-
-expect [1, 999949, 999950, 1567890].map(size) == ["1 byte", "999.9 KB", "1.0 MB", "1.6 MB"]

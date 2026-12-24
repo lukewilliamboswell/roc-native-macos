@@ -101,6 +101,14 @@ enum DatePickerModelTests {
                 try check(AlertTests.events.map { String(decoding: $0.payload, as: UTF8.self) } == ["2026-05-01"], "The app heard \(AlertTests.events).")
             }
         },
+        Case("DatePickerModelTests.aNewRegionHearsTheDigitThatAppKitHolds") {
+            try withPicker("ui-date-picker", "2026-05-24", part: 0) { host, _, press in
+                try press("1")
+                NotificationCenter.default.post(name: NSLocale.currentLocaleDidChangeNotification, object: nil)
+                try settle(host)
+                try check(AlertTests.events.map { String(decoding: $0.payload, as: UTF8.self) } == ["2026-05-01"], "The app heard \(AlertTests.events).")
+            }
+        },
         // AppKit has no use for the key, and the picker shows less than the app's value.
         Case("DatePickerModelTests.removedPickerWithoutAChangeOpensNoSheet") {
             for (kind, value, limit) in [("ui-time-picker", "09:15:30", ""), ("ui-date-picker", "2026-05-24", "2026-06-01")] {
@@ -355,6 +363,10 @@ enum DatePickerModelTests {
             host.apply([0] + AlertTests.elem("ui-time-picker", 20, in: 0)
                        + AlertTests.attr("value", "09:15:47.123456", at: 20) + listen(20))
             let time = try require(host.node(20).view as? CivilPicker, "Missing native time picker.")
+            time.locale = Locale(identifier: "th_TH")
+            time.calendar = Calendar(identifier: .buddhist)
+            NotificationCenter.default.post(name: NSLocale.currentLocaleDidChangeNotification, object: nil)
+            try check(time.locale?.identifier == Region.locale.identifier && time.calendar?.identifier == Region.locale.calendar.identifier, "A picker kept its region when the user's changed.")
             time.calendar = Calendar(identifier: .buddhist)
             run.picker.calendar = Calendar(identifier: .japanese)
             try check(time.timeZone?.secondsFromGMT() == 0 && run.picker.timeZone?.secondsFromGMT() == 0, "A picker followed the process time zone.")

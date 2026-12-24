@@ -543,6 +543,7 @@ Check the question with the alert locator and each answer by its title.
 | `(screenshot "name")` | saves the window content as `.macos/specs/<spec>/name.png` and reports the path
 | `(window)` | prints `window <number> id <id>` on standard error for each live document window. Use the native number with `screencapture -l<number>`. The host assigns each new window an increasing ID, including new windows created on reload.
 | `(set-media "QUERY" true)` | sets a declared match to `true` or `false` and delivers changes to live subscribers. Other queries and the drawn appearance stay as they were
+| `(set-region "de-DE")` | changes the user's region, as a person does in System Settings. The pickers follow at once. The app reads it with its next `Engine.environment({})`
 | `(wait MS)` | lets `MS` milliseconds of real time pass, leaving the virtual clock unchanged
 | `(reload)` | reloads as Command-R does (xref:develop.adoc#hot-reloading[Hot reloading]). Later steps drive the fresh engine and view tree. While a print panel is open, the reload comes after the step that answers it. Apps using `Ui.windows` mount fresh windows.
 |===
@@ -1157,6 +1158,7 @@ changing the compiler and record the bounds with the profile that ships.
 | `(screen-size W H)` | sets the virtual screen’s available content size in points before the window mounts
 | `(initial-time MS)` | the virtual clock at mount, in milliseconds since 1970 (0 by default); the boot facts and held timer and interval ticks read it
 | `(initial-time-zone "Australia/Sydney")` | the time zone of the Mac, by its name in the IANA database (UTC by default)
+| `(initial-region "de-DE")` | how the Mac writes dates, times and numbers: any language and any region that macOS knows (`en-US` by default). For an app in English that a German uses, take `en-DE`
 | `(local-storage "key" "value")` | a pair in local storage at mount, which starts empty
 | `(sizes "key" SMALL MEDIUM LARGE)` | runs the spec once at each of three sizes, with the size in local storage (xref:specs.adoc#growth[Growth])
 | `(stored-file "key" "path")` | a copy of the fixture stored under the key at mount, as `Files.store` leaves it

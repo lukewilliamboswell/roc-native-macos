@@ -1,3 +1,5 @@
+import Format
+
 ## Boot environment facts and declaration limits for macOS programs. Neither
 ## an entry route nor the reactive store is needed to encode or decode these values.
 Boot := [].{
@@ -161,10 +163,10 @@ Boot := [].{
 	## Facts decoded for a boot-based first render or an environment result:
 	## the initial route, declared storage keys' values (missing keys are absent),
 	## connectivity and visibility flags, declared media query values, wall time,
-	## entropy seed, languages, time zone, declared session keys and environment
+	## entropy seed, languages, region, time zone, declared session keys and environment
 	## variables. All fields have defaults: a URL of
 	## `/`, empty available storage, online and visible, with no media queries,
-	## wall time and seed zero, en-US, full-range UTC. Each returned record is an immutable sample; another
+	## wall time and seed zero, English as in the United States, full-range UTC. Each returned record is an immutable sample; another
 	## environment request samples again, and timers supply time through timer or interval requests.
 	Facts := {
 		url : Str ?? "/",
@@ -179,6 +181,7 @@ Boot := [].{
 		now_ms : I64 ?? 0,
 		seed : U128 ?? 0,
 		languages : List(Str) ?? ["en-US"],
+		region : Format.Region ?? Format.en_us,
 		zone : Zone ?? utc,
 	}.{
 
@@ -261,7 +264,8 @@ Boot := [].{
 		local = put_section(location, 2, $storage)
 		online = put_section(local, 3, [if (boot.online) 1 else 0])
 		visible = put_section(online, 4, [if (boot.visible) 1 else 0])
-		media = put_section(visible, 6, boot.media.map(|(_, matches)| if (matches) 1 else 0))
+		region = put_section(visible, 5, put_region(Format.conventions(boot.region)))
+		media = put_section(region, 6, boot.media.map(|(_, matches)| if (matches) 1 else 0))
 		time = put_section(media, 7, put_u64([], boot.now_ms.to_u64_wrap()))
 		seed = put_section(time, 8, put_u128([], boot.seed))
 		languages = boot.languages.fold(put_u32([], boot.languages.len().to_u32_wrap()), put_str)
@@ -363,6 +367,27 @@ format_section_body_error = |err| match err {
 	InvalidZone(zone_err) => Boot.format_zone_error(zone_err)
 }
 
+## The ten digits, the signs and sizes of numbers, and then the patterns and words of a
+## date and a time.
+put_region : Format.Conventions -> List(U8)
+put_region = |c| {
+	signs = [c.decimal, c.grouping, c.minus].fold(c.digits.fold([], put_str), put_str)
+	sizes = [c.last_group, c.other_groups, c.least_before].fold(signs, |bytes, size| bytes.append(size.to_u8_wrap()))
+	[c.morning, c.afternoon].fold(c.months.fold(put_str(put_str(sizes, c.date), c.time), put_str), put_str)
+}
+
+take_strs : List(U8), U64, U64 -> Try((List(Str), U64), Boot.SectionBodyError)
+take_strs = |body, from, count| {
+	var $at = from
+	var $strs = List.with_capacity(count)
+	while $strs.len() < count {
+		(text, after) = boot_str(body, $at) ? lift_str_err
+		$strs = $strs.append(text)
+		$at = after
+	}
+	Ok(($strs, $at))
+}
+
 put_u32 : List(U8), U32 -> List(U8)
 put_u32 = |buf, v| buf.append(v.to_u8_wrap()).append(v.shr_zf_wrap(8).to_u8_wrap()).append(v.shr_zf_wrap(16).to_u8_wrap()).append(v.shr_zf_wrap(24).to_u8_wrap())
 
@@ -432,6 +457,26 @@ boot_sections = |queries| [
 			visible = boot_flag(body, 0) ? |_| ExpectedFlag
 			boot_end(body, 1) ? |_| TrailingBytes
 			Ok({ ..boot, visible })
+		},
+	},
+	{
+		tag: 5,
+		name: "region",
+		read: |boot, body| {
+			(digits, after_digits) = take_strs(body, 0, 10)?
+			(decimal, after_decimal) = boot_str(body, after_digits) ? lift_str_err
+			(grouping, after_grouping) = boot_str(body, after_decimal) ? lift_str_err
+			(minus, at) = boot_str(body, after_grouping) ? lift_str_err
+			last_group = (body.get(at) ? |_| TruncatedLength).to_u64()
+			other_groups = (body.get(at + 1) ? |_| TruncatedLength).to_u64()
+			least_before = (body.get(at + 2) ? |_| TruncatedLength).to_u64()
+			(date, after_date) = boot_str(body, at + 3) ? lift_str_err
+			(time, after_time) = boot_str(body, after_date) ? lift_str_err
+			(months, after_months) = take_strs(body, after_time, 12)?
+			(morning, after_morning) = boot_str(body, after_months) ? lift_str_err
+			(afternoon, end) = boot_str(body, after_morning) ? lift_str_err
+			boot_end(body, end) ? |_| TrailingBytes
+			Ok({ ..boot, region: Format.region({ digits, decimal, grouping, minus, last_group, other_groups, least_before, date, time, months, morning, afternoon }) })
 		},
 	},
 	{
@@ -752,7 +797,8 @@ expect {
 ## A media body has one strict flag per declared query, with no ignored tail.
 expect {
 	bytes = Boot.write_environment({ media: [("a", True)] })
-	[Boot.read_environment(bytes, []).is_err(), Boot.read_environment(bytes, ["a", "b"]).is_err(), Boot.read_environment(bytes.take_first(37).append(2).concat(bytes.drop_first(38)), ["a"]).is_err(), Boot.read_environment(bytes.append(0), ["a"]).is_err()] == [True, True, True, True]
+	flag = 37 + 5 + put_region(Format.conventions(Format.en_us)).len()
+	[Boot.read_environment(bytes, []).is_err(), Boot.read_environment(bytes, ["a", "b"]).is_err(), Boot.read_environment(bytes.take_first(flag).append(2).concat(bytes.drop_first(flag + 1)), ["a"]).is_err(), Boot.read_environment(bytes.append(0), ["a"]).is_err()] == [True, True, True, True]
 }
 
 ## The media catalogue rejects duplicates and oversize declarations.
@@ -776,6 +822,19 @@ expect {
 	boot : Boot.Facts
 	boot = { now_ms: -9223372036854775808, seed: 340282366920938463463374607431768211455, languages: ["", "en-AU"], zone: Boot.zone_unchecked({ name: "test", from_ms: -100, until_ms: 100, offsets: [{ from_ms: -100, minutes: -60 }, { from_ms: 0, minutes: 90 }] }) }
 	read_default(Boot.write_environment(boot)) == Ok(boot)
+}
+
+## A region survives the wire, and a section that ends early is refused.
+expect {
+	c = Format.conventions(Format.en_us)
+	region = Format.region({ ..c, digits: ["٠", "١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩"], decimal: "٫", other_groups: 2, least_before: 2, date: "d. MMM y", time: "HH:mm", months: c.months.map(|name| "${name}é") })
+	body = put_region(Format.conventions(region))
+	boot : Boot.Facts
+	boot = { region, now_ms: 7 }
+	read = |bytes| read_default(put_section(Boot.write_snapshot(boot).take_first(32), 5, bytes)).map_err(Boot.format_environment_error)
+	read_default(Boot.write_environment(boot)) == Ok(boot)
+		and read(body.drop_last(1)) == Err("contract: boot section 5 (region) truncated text")
+		and read(body.append(0)) == Err("contract: boot section 5 (region) unexpected trailing bytes in body")
 }
 
 ## Zone lookup includes both endpoints and rejects malformed tables.

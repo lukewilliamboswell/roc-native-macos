@@ -1140,6 +1140,7 @@ Build := [].{
 			"<key>CFBundleDisplayName</key><string>${Build.plist_text(meta.name)}</string>",
 			Build.executable_plist_key(executable),
 			"<key>CFBundlePackageType</key><string>APPL</string>",
+			"<key>CFBundleDevelopmentRegion</key><string>${meta.language}</string>",
 			"<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>",
 			"<key>CFBundleShortVersionString</key><string>${meta.version}</string>",
 			"<key>CFBundleVersion</key><string>${meta.build}</string>",

@@ -48,6 +48,7 @@ InfoPlist := [].{
 		\\	<key>CFBundleDisplayName</key><string>${InfoPlist.escape(meta.name)}</string>
 		\\	<key>CFBundleExecutable</key><string>${executable}</string>
 		\\	<key>CFBundlePackageType</key><string>APPL</string>
+		\\	<key>CFBundleDevelopmentRegion</key><string>${meta.language}</string>
 		\\	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 		\\	<key>CFBundleShortVersionString</key><string>${meta.version}</string>
 		\\	<key>CFBundleVersion</key><string>${meta.build}</string>

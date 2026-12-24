@@ -399,6 +399,7 @@ metadata_help =
 	\\  --copyright TEXT      NSHumanReadableCopyright, shown in About
 	\\  --category CATEGORY   LSApplicationCategoryType, such as public.app-category.utilities
 	\\  --minimum-macos 26.0  LSMinimumSystemVersion (by default 15.0, the oldest it runs on)
+	\\  --language en         the language of its texts (CFBundleDevelopmentRegion)
 	\\  --local-network TEXT  what the app uses the local network for, which macOS shows
 	\\                        as it asks the person (NSLocalNetworkUsageDescription)
 	\\

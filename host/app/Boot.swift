@@ -81,7 +81,7 @@ private func processEnvironmentValue(_ name: String) -> String? {
     return String(validating: bytes, as: UTF8.self)
 }
 
-/// The boot bytes: sections 1–4 and 6–14 in ascending tag order.
+/// The boot bytes: sections 1–14 in ascending tag order.
 @MainActor
 func bootBytes(_ d: Declarations, media: [UInt8] = [], now: Int64? = nil, specEnvironment: [[UInt8]: String]? = nil, mounting: Bool = true) -> [UInt8] {
     var out: [UInt8] = []
@@ -106,6 +106,7 @@ func bootBytes(_ d: Declarations, media: [UInt8] = [], now: Int64? = nil, specEn
     section(2, pairs(d.localKeys) { LocalStorage.current.get($0) })
     section(3, [1])  // online
     section(4, [1])  // visible
+    section(5, Region.bytes(Region.locale))
     section(6, media)
     var time: [UInt8] = []
     Wire.putI64(&time, nowMs)

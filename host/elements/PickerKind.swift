@@ -5,6 +5,27 @@ import HostCore
 final class PickerKind: ElementHandler, ElementKind {
     static let names = ["ui-date-picker", "ui-time-picker"]
 
+    override init(_ host: Host) {
+        super.init(host)
+        NotificationCenter.default.addObserver(self, selector: #selector(regionDidChange), name: NSLocale.currentLocaleDidChangeNotification, object: nil)
+    }
+
+    @objc nonisolated private func regionDidChange() {
+        if Thread.isMainThread { MainActor.assumeIsolated { takeRegion() } } else { MainActorHop.post { [weak self] in self?.takeRegion() } }
+    }
+
+    private func takeRegion() {
+        guard let host else { return }
+        // An edit can have its turn here, which changes the views.
+        for node in host.byView.values.filter({ $0.view is CivilPicker }) {
+            guard let picker = node.view as? CivilPicker else { continue }
+            // AppKit drops a typed digit that it holds when the locale changes.
+            picker.giveUp(at: node, to: host)
+            picker.takeRegion()
+            host.sizeAsked(node)
+        }
+    }
+
     func make(_ n: Node) -> NSView? {
         let picker = CivilPicker.make(showsDate: n.name == "ui-date-picker")
         picker.target = self

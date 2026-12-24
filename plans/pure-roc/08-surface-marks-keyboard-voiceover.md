@@ -27,7 +27,7 @@ MarkChange : [Entered, Left, Pressed, Clicked, SecondaryClicked, Focused, Unfocu
 ```
 
 ```roc
-Pick({ id: i.to_u32(), name: Named("${b.month}, ${Format.integer(b.units, {})} units") })
+Pick({ id: i.to_u32(), name: Named("${b.month}, ${Format.integer(b.units, region)} units") })
 ```
 
 `MarkEvent` gains `name : Str`, the group's name, so a readout needs no table on the page.

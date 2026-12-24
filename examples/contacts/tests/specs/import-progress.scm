@@ -13,4 +13,4 @@
     (expect-work (progress-given = 1) (roc-turn = 1) (view-create = 0) (row-materialize = 0) (attr-apply = 1))
     (await-work)
     (expect-absent (progress "Import"))
-    (expect-visible (text "Imported 10000 contacts."))))
+    (expect-visible (text "Imported 10,000 contacts."))))

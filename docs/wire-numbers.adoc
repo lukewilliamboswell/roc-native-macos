@@ -224,7 +224,7 @@ An environment snapshot includes the boot facts through session storage
 (section 11). Environment variables and the engine's mount and startup
 sections belong only to the launch sample.
 
-Tags 13 and 14 belong to the engine. Tag 5 is retired, and tag 16 is
+Tags 13 and 14 belong to the engine. The declaration of tag 5 is retired, and tag 16 is
 reserved. The other listed tags belong to the platform. Unlisted tags
 are free on macOS.
 
@@ -235,7 +235,7 @@ are free on macOS.
 | 2 | Local storage keys | Local storage pairs
 | 3 | — | Connectivity
 | 4 | — | Visibility
-| 5 | Ports | —
+| 5 | Ports (retired) | How the user's region writes dates, times and numbers
 | 6 | Media queries | Match flag per query
 | 7 | — | Current time
 | 8 | — | Entropy seed

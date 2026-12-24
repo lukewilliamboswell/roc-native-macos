@@ -18,6 +18,7 @@ import pf.App
 import pf.Clipboard
 import pf.Engine exposing [Elem, File, Signal]
 import pf.Files
+import pf.Format
 import pf.Grants
 import pf.Ui
 import pf.Worker
@@ -42,7 +43,7 @@ grants = Grants.use([
 expect Grants.check(grants) == Ok({})
 
 main : Engine.Program(_)
-main = Engine.program_store({}, |boot| store.with_initial(cells.now, { ..beginning, page: boot.seed.to_u64_wrap() }).sending(senders()), |_| view()).with_workers([
+main = Engine.program_store({}, |boot| store.with_initial(cells.now, { ..beginning, page: boot.seed.to_u64_wrap() }).sending(senders()), |boot| view(boot.region)).with_workers([
 	Checks.check.registration(),
 	Checks.compare.registration(),
 	Checks.look.registration(),
@@ -196,8 +197,8 @@ run_of : Now -> Results.Run
 run_of = |{ page, round, .. }| { page, round }
 
 ## The native text field stays mounted while values and outcomes change.
-view : () -> Elem(Engine.StoreRoot(_))
-view = || {
+view : Format.Region -> Elem(Engine.StoreRoot(_))
+view = |region| {
 	input = cells.input.signal()
 	totals = cells.page.signal().map(|{ totals: held, .. }| held)
 	now = cells.now.signal()
@@ -292,8 +293,8 @@ view = || {
 				],
 			),
 			notice(input.map(note)),
-			notice(cells.refused.signal().map(refusal)),
-			notice(totals.map(|{ left_out, .. }| omission(left_out))),
+			notice(cells.refused.signal().map(|count| refusal(count, region))),
+			notice(totals.map(|{ left_out, .. }| omission(left_out, region))),
 			Ui.checkbox("Only problems", { checked: only_problems, on_change: Engine.handle(|is_on| [want(|wanted| { ..wanted, only_problems: is_on })]) }),
 			Engine.when(
 				cells.page.signal().map(|{ list, .. }| list.rows.is_empty()),
@@ -302,13 +303,13 @@ view = || {
 					# The scroll view gives way to a message below it, so the window keeps its size.
 					Ui.scroll({ opening_height: 270, padding: All(14) }, Ui.text(status.map2(only_problems, no_rows), { color: SecondaryLabel })),
 				),
-				results,
+				|| results(region),
 			),
 			Ui.hstack(
 				{ align: Center, spacing: 10 },
 				[
-					Ui.text(totals.map2(is_checking, Verdict.summary), { weight: Semibold, design: MonospacedDigits }),
-					how_far(is_checking),
+					Ui.text(totals.map2(is_checking, |all, is_on| Verdict.summary(all, is_on, |count| Format.integer(count, region))), { weight: Semibold, design: MonospacedDigits }),
+					how_far(is_checking, region),
 					# VoiceOver reads this when it changes.
 					Ui.status_text(
 						cells.signatures.signal().map(|{ waiting, found }| if (waiting > 0) "Checking signatures…" else Signature.summary(found.map(|one| one.answer))),
@@ -376,8 +377,8 @@ view = || {
 # tag::digest-bar[]
 ## One bar for all that is being checked. A short check ends with its first report, so it
 ## has only the spinner.
-how_far : Signal(Engine.StoreRoot(_), Bool) -> Elem(Engine.StoreRoot(_))
-how_far = |is_checking| {
+how_far : Signal(Engine.StoreRoot(_), Bool), Format.Region -> Elem(Engine.StoreRoot(_))
+how_far = |is_checking, region| {
 	sizes = cells.checking.signal().map(
 		|{ waiting, jobs, .. }| {
 			waiting: waiting.fold(Known(0), |sum, source| Bytes.plus(sum, size_of(source))),
@@ -396,7 +397,7 @@ how_far = |is_checking| {
 			{ align: Center, spacing: 8 },
 			[
 				Ui.progress_bar(read.map(Bytes.bar), { label: "Computing digests", width: Fixed(120) }),
-				Ui.text(read.map(|now| Bytes.text(now, size)), { style: Caption1, color: SecondaryLabel, design: MonospacedDigits }),
+				Ui.text(read.map(|now| Bytes.text(now, |count| Format.bytes(count, region))), { style: Caption1, color: SecondaryLabel, design: MonospacedDigits }),
 			],
 		),
 		|| Ui.progress_spinner(is_checking.map(|is_on| if (is_on) Indeterminate else Idle), { label: "Computing digests", size: Small }),
@@ -568,8 +569,8 @@ notice = |value| Engine.when(value.map(Str.is_empty), || Ui.empty(), || Ui.text(
 
 ## The jobs have the rows, and the page only those near the ones in sight. So a folder of
 ## thousands mounts no more views than a drop of ten.
-results : () -> Elem(Engine.StoreRoot(_))
-results = || Ui.paged_list(
+results : Format.Region -> Elem(Engine.StoreRoot(_))
+results = |region| Ui.paged_list(
 	{
 		label: "Results",
 		filter: cells.page.signal().map(|{ list, .. }| if (list.question.only_problems) "problems" else ""),
@@ -582,7 +583,7 @@ results = || Ui.paged_list(
 		key: |row| "${if (row.verdict == Missing or row.verdict == Unseen) "lacking " else ""}${row.id.to_str()}",
 		on_window: Engine.handle(|window| [want(|wanted| { ..wanted, window })]),
 	},
-	|row| Ui.table_row({}, [result_card(row.item())]),
+	|row| Ui.table_row({}, [result_card(region, row.item())]),
 )
 
 ## Why the list has no rows.
@@ -596,9 +597,9 @@ no_rows = |{ totals, is_checking, is_judged, .. }, only_problems| {
 
 ## Name and size identify the file. A symbol accompanies each verdict.
 ## The two lines of a mismatch mark the exact differing hex digits.
-result_card : Signal(ctx, Verdict.Row) -> Elem(ctx)
+result_card : Format.Region, Signal(ctx, Verdict.Row) -> Elem(ctx)
 	where [ctx.store : () -> Engine.Reach(ctx, _)]
-result_card = |item| Ui.vstack(
+result_card = |region, item| Ui.vstack(
 	{ align: Fill, spacing: 5, width: Fill },
 	[
 		Ui.hstack(
@@ -606,7 +607,7 @@ result_card = |item| Ui.vstack(
 			[
 				Ui.image("doc", { color: SecondaryLabel }),
 				Ui.text(item.map(|i| i.name), { style: Headline, overflow: TruncateMiddle, width: Fill }),
-				Ui.text(item.map(|i| if (i.verdict == Missing or i.verdict == Unseen) "" else size(i.size)), { style: Caption1, color: SecondaryLabel }),
+				Ui.text(item.map(|i| if (i.verdict == Missing or i.verdict == Unseen) "" else Format.bytes(i.size, region)), { style: Caption1, color: SecondaryLabel }),
 				Ui.text(item.map(|i| Verdict.symbol(i.verdict)), { weight: Bold }),
 				Ui.text(item.map(|i| Verdict.label(i.verdict)), { weight: Medium }),
 			],
@@ -665,18 +666,6 @@ icon_button = |help, symbol, title, enabled, on_press| Ui.tooltip(
 	Engine.const(help),
 	Ui.button(title, { enabled, on_press, icon: Symbol(symbol), title_display: Hidden, bezel: Borderless, size: Small }),
 )
-
-## Use the same decimal scale as Finder.
-size : U64 -> Str
-size = |bytes| {
-	if bytes < 1_000 {
-		return if (bytes == 1) "1 byte" else "${bytes.to_str()} bytes"
-	}
-	# A size that rounds up to 1000.0 KB is 1.0 MB.
-	(unit, suffix) = if (bytes < 999_950) (1_000, "KB") else if (bytes < 999_950_000) (1_000_000, "MB") else (1_000_000_000, "GB")
-	tenths = (bytes + unit // 20) // (unit // 10)
-	"${(tenths // 10).to_str()}.${(tenths % 10).to_str()} ${suffix}"
-}
 
 ## Only one panel opens at a time.
 pick : Engine.Write(_) -> List(Engine.Write(_))
@@ -768,18 +757,18 @@ new_round = |{ expected, folder, refused }| [
 	cells.signatures.set(no_signatures),
 ]
 
-refusal : U64 -> Str
-refusal = |count| match count {
+refusal : U64, Format.Region -> Str
+refusal = |count, region| match count {
 	0 => ""
 	1 => "One item did not arrive or could not be opened. Add at most 4,096 files at once. Drop a folder here, or use Choose Folder."
-	_ => "${count.to_str()} items did not arrive or could not be opened. Add at most 4,096 files at once. Drop a folder here, or use Choose Folder."
+	_ => "${Format.integer(count, region)} items did not arrive or could not be opened. Add at most 4,096 files at once. Drop a folder here, or use Choose Folder."
 }
 
-omission : U64 -> Str
-omission = |count| match count {
+omission : U64, Format.Region -> Str
+omission = |count, region| match count {
 	0 => ""
 	1 => "One item in the folder can’t be read, so it is not listed here."
-	_ => "${count.to_str()} items in the folder can’t be read, so they are not listed here."
+	_ => "${Format.integer(count, region)} items in the folder can’t be read, so they are not listed here."
 }
 
 ## A job has ended. Files that it left say so, because no job is there to check them.
@@ -882,6 +871,5 @@ ask_signatures = |{ files, refused, .. }| [
 	cells.message.set(""),
 ].concat(if (files.is_empty()) [] else [cells.signing.post(files), cells.signatures.update(|held| { ..held, waiting: held.waiting + 1 })])
 
-## Finder sizes and a useful refusal message.
-expect [1, 999, 1000, 999_949, 999_950, 1_567_890, 4_294_967_296].map(size) == ["1 byte", "999 bytes", "1.0 KB", "999.9 KB", "1.0 MB", "1.6 MB", "4.3 GB"]
-expect refusal(0).is_empty() and refusal(2).contains("2 items") and refusal(2).contains("4,096 files")
+## A useful refusal message.
+expect refusal(0, Format.en_us).is_empty() and refusal(2, Format.en_us).contains("2 items") and refusal(2, Format.en_us).contains("4,096 files")

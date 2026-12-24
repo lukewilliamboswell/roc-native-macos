@@ -13,6 +13,7 @@ import logic.Todos
 import pf.App
 import pf.Clipboard
 import pf.Engine exposing [Elem, HandlerOf, OrderedTable, Signal, State]
+import pf.Format
 import pf.Grants
 import pf.Notifications
 import pf.Sqlite
@@ -312,7 +313,8 @@ explain = |problem| match problem {
 }
 
 ## `next_morning` is the day of a new reminder: today until nine, and then tomorrow.
-CalendarClock : { today : GregorianDate, next_morning : GregorianDate, next : [Wait(U32), Sample] }
+## `region` says how the user writes dates and times.
+CalendarClock : { today : GregorianDate, next_morning : GregorianDate, region : Format.Region, next : [Wait(U32), Sample] }
 
 calendar_reading : Engine.Boot -> CalendarClock
 calendar_reading = |boot| {
@@ -320,6 +322,7 @@ calendar_reading = |boot| {
 	{
 		today: Todos.calendar_today(boot.now_ms, offset),
 		next_morning: Todos.next_morning(boot.now_ms, offset),
+		region: boot.region,
 		next: Wait(Todos.calendar_delay(boot.now_ms, |at| boot.zone.offset_at(at) ?? offset)),
 	}
 }
@@ -382,7 +385,7 @@ view = || {
 			# Keep the Add field and the filters visible while resizing.
 			min_size: Engine.const(Constrained({ width: Points(480), height: Points(500) })),
 			edited: at_risk().map(|why| why != ""),
-			# The user can have been in System Settings, or in another time zone.
+			# The user can have been in System Settings, or in another time zone or region.
 			on_activate: Handle(Engine.handle(|_| [cells.calendar_clock.update(|clock| { ..clock, next: Sample })])),
 			close: Handle(Engine.handle_by(at_risk(), |why, _| if (why == "") leave(App.quit()) else [cells.leaving.set(Presented)])),
 		},
@@ -938,12 +941,13 @@ reminder_news = || {
 			{ spacing: 8 },
 			[
 				Ui.text(
-					news.map(
-						|what| match what {
+					news.map2(
+						cells.calendar_clock.signal().map(|clock| clock.region),
+						|what, region| match what {
 							NoneYet => "To-Do can remind you once you allow notifications."
 							AllOff => "Notifications are off for To-Do, so no reminder will come. Turn them on in System Settings."
 							SomeWrong => "Some reminders could not be changed. To-Do tries again after the next change."
-							SetUntil(day) => "Reminders are set until ${day.to_text()}. Open To-Do before then for the later ones."
+							SetUntil(day) => "Reminders are set until ${Format.date(day, region)}. Open To-Do before then for the later ones."
 							Nothing => ""
 						},
 					),
@@ -1062,7 +1066,7 @@ row = |key, held| {
 	title = held.map(|task| task.title)
 	remove_title = title.map(|name| "Remove ${name}")
 	done = held.map(|task| Todos.matches(task, Done))
-	due_status = { task: held, today: cells.calendar_clock.signal().map(|clock| clock.today) }.Signal
+	due_status = { task: held, clock: cells.calendar_clock.signal().map(|clock| { today: clock.today, region: clock.region }) }.Signal
 
 	Ui.table_row(
 		{ spacing: 8, padding: Axes({ horizontal: 8, vertical: 7 }) },
@@ -1084,8 +1088,8 @@ row = |key, held| {
 			Engine.when(
 				held.map(|task| task.due != NoDueDate),
 				|| Ui.text_s(
-					due_status.map(|{ task, today }| Todos.due_text(task, today)),
-					due_status.map(|{ task, today }| { style: Caption1, color: if (Todos.overdue(task, today)) Red else SecondaryLabel }),
+					due_status.map(|{ task, clock }| due_text(task, clock)),
+					due_status.map(|{ task, clock }| { style: Caption1, color: if (Todos.overdue(task, clock.today)) Red else SecondaryLabel }),
 				),
 				|| Ui.empty(),
 			),
@@ -1106,6 +1110,32 @@ row = |key, held| {
 		],
 	)
 }
+
+# tag::due-text[]
+## The due date and the time of the reminder, as the user's region writes them. Overdue
+## tasks have a text cue as well as a color cue.
+due_text : Todos.Todo, { today : GregorianDate, region : Format.Region } -> Str
+due_text = |task, { today, region }| match task.due {
+	NoDueDate => ""
+	Due(day) => {
+		date = Format.date(day, region)
+		moment = match task.reminder {
+			Reminder(time) => "${date}, ${Format.time(time, region)}"
+			NoReminder => date
+		}
+		if (Todos.overdue(task, today)) "Overdue · ${moment}" else "Due ${moment}"
+	}
+}
+
+expect {
+	today = GregorianDate.parse("2028-02-29") ?? crash "Invalid test date"
+	noon = ClockTime.parse("12:00:00") ?? crash "Invalid test time"
+	text = |due, reminder| due_text({ title: "Pack tea", state: Open, notes: "", due, reminder }, { today, region: Format.en_us })
+	yesterday = today.add_days(-1) ?? crash "Invalid test date"
+	[text(NoDueDate, NoReminder), text(Due(today), NoReminder), text(Due(yesterday), Reminder(noon))]
+		== ["", "Due Feb 29, 2028", "Overdue · Feb 28, 2028, 12:00 PM"]
+}
+# end::due-text[]
 
 # tag::task-popover[]
 ## `cells.notes` holds the notes being edited in each open popover. A row that

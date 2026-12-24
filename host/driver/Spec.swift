@@ -264,6 +264,12 @@ extension Host {
                     fatal("(initial-time-zone \(Host.quote(line.fields.first ?? ""))) names no time zone that macOS knows")
                 }
                 NSTimeZone.default = zone as TimeZone
+            // The region belongs to the Mac, which a reload leaves as it is.
+            case "region" where reloading: break
+            case "region":
+                guard Region.setSpec(line.fields.first ?? "") else {
+                    fatal("(initial-region \(Host.quote(line.fields.first ?? ""))) names no region that macOS knows")
+                }
             case "screen-size":
                 guard let size = SpecScreen.size(line.fields) else {
                     fatal("spec input: screen-size needs a positive width and height")
@@ -1159,6 +1165,9 @@ extension Host {
             let isUp = owner.window.isVisible || owner.window.isMiniaturized || owner.isBehindTab
             emit("@\(line.k) obs")
             emit("|window \(isUp ? "visible" : "hidden")")
+        case "set-region":
+            guard Region.setSpec(f.first ?? "") else { return .failed("\(Host.quote(f.first ?? "")) names no region that macOS knows", nil) }
+            NotificationCenter.default.post(name: NSLocale.currentLocaleDidChangeNotification, object: nil)
         case "wait":
             return .wait(Double(f.first ?? "") ?? 0)
         case "reload":

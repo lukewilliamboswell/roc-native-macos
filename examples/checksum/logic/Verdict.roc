@@ -28,8 +28,9 @@ Verdict := [Reading, Stopped, Waiting, Matches, Different, Absent, Unclear, Miss
 
 	## The line under the results names each count that isn't 0. `is_checking` tells a file
 	## whose turn is still to come from one that nobody will check.
-	summary : Totals, Bool -> Str
-	summary = |totals, is_checking| {
+	## `write` writes a count.
+	summary : Totals, Bool, (U64 -> Str) -> Str
+	summary = |totals, is_checking, write| {
 		one_or_more = |count, one, more| (count, if (count == 1) one else more)
 		found = [
 			one_or_more(totals.matches, "matches", "match"),
@@ -41,7 +42,7 @@ Verdict := [Reading, Stopped, Waiting, Matches, Different, Absent, Unclear, Miss
 			one_or_more(totals.waiting, "waits for a digest", "wait for a digest"),
 			(totals.reading, if (is_checking) "to check" else "not checked"),
 		].keep_if(|(count, _)| count > 0)
-		if (found.is_empty()) "No files" else Str.join_with(found.map(|(count, text)| "${count.to_str()} ${text}"), ", ")
+		if (found.is_empty()) "No files" else Str.join_with(found.map(|(count, text)| "${write(count)} ${text}"), ", ")
 	}
 
 	## A row that waits for its digest says so only while a job is there to compute it.
@@ -147,11 +148,11 @@ expect {
 
 ## A good release reads as good, and a check that was cut short doesn't.
 expect {
-	text = |totals| Verdict.summary(totals, Bool.False)
+	text = |totals| Verdict.summary(totals, Bool.False, U64.to_str)
 	nothing = Verdict.nothing
 	text(nothing) == "No files" and
 		text({ ..nothing, matches: 3 }) == "3 match" and
 			text({ ..nothing, matches: 1, different: 2, missing: 1, failed: 1, unseen: 1 }) == "1 matches, 2 do not match, 1 missing, 2 could not be checked" and
 				text({ ..nothing, different: 1, reading: 4 }) == "1 does not match, 4 not checked" and
-					Verdict.summary({ ..nothing, reading: 4 }, Bool.True) == "4 to check"
+					Verdict.summary({ ..nothing, reading: 4 }, Bool.True, U64.to_str) == "4 to check"
 }

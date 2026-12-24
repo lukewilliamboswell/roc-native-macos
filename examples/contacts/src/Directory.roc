@@ -3,6 +3,7 @@ import logic.Cards
 import logic.Contact
 import logic.Desk
 import pf.Engine exposing [Elem, Signal]
+import pf.Format
 import pf.Files
 import pf.RowSet
 import pf.Ui
@@ -19,9 +20,9 @@ Directory := [].{
 	## Everyone, and the largest companies. The job picks and counts them, so the page
 	## has at most 100. They have a cell of their own, and `Engine.derive` lets only a
 	## new total or another choice through. So the list does nothing when a person types.
-	sidebar : () -> Elem(ctx)
+	sidebar : Format.Region -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
-	sidebar = || Engine.derive(
+	sidebar = |region| Engine.derive(
 		State.cells.desk.signal().map(
 			|desk| {
 				{ total, is_ready, .. } = desk.shown()
@@ -41,7 +42,7 @@ Directory := [].{
 						},
 						[
 							Ui.text(entry.map(|{ name, .. }| name), { width: Fill, squeeze: Yield }),
-							Ui.text(entry.map(|{ people, .. }| people.to_str()), { color: SecondaryLabel, design: MonospacedDigits }),
+							Ui.text(entry.map(|{ people, .. }| Format.integer(people, region)), { color: SecondaryLabel, design: MonospacedDigits }),
 						],
 					)
 				},
@@ -79,9 +80,9 @@ Directory := [].{
 
 	## The preview describes the selected people that the search lets the person
 	## see. The job that answered counted them, and read the card if it is one.
-	card : () -> Elem(ctx)
+	card : Format.Region -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
-	card = || {
+	card = |region| {
 		chosen = State.shown().map(|now| now.card)
 		Ui.box(
 			{ fill: TextBackground, padding: All(20), border: Line({ color: Separator, width: 1 }), radius: 12, width: Fill, height: Fill },
@@ -101,7 +102,7 @@ Directory := [].{
 							_ => Bool.False
 						},
 					),
-					|| selection_summary(chosen),
+					|| selection_summary(region, chosen),
 					|| detail(chosen),
 				),
 			),
@@ -124,15 +125,15 @@ Directory := [].{
 	# tag::contact-question[]
 	## The one question before people go from the directory, however the person asked for
 	## it. The desk holds whom it is about. Return chooses the first button.
-	delete_alert : () -> Elem(ctx)
+	delete_alert : Format.Region -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
-	delete_alert = || {
+	delete_alert = |region| {
 		question = State.cells.desk.signal().map(|desk| desk.asking())
 		Ui.alert(
 			question.map(
 				|asked| match asked {
 					Delete({ count: 1, name, .. }) => "Delete “${name}”?"
-					Delete({ count, .. }) => "Delete ${count.to_str()} contacts?"
+					Delete({ count, .. }) => "Delete ${Format.integer(count, region)} contacts?"
 					NoQuestion => ""
 				},
 			),
@@ -355,11 +356,11 @@ detail = |chosen|
 	)
 
 ## Several cards share a count.
-selection_summary : Signal(ctx, Desk.Card) -> Elem(ctx)
-selection_summary = |chosen| Ui.text(
+selection_summary : Format.Region, Signal(ctx, Desk.Card) -> Elem(ctx)
+selection_summary = |region, chosen| Ui.text(
 	chosen.map(
 		|state| match state {
-			Several(count) => "${count.to_str()} contacts selected"
+			Several(count) => "${Format.integer(count, region)} contacts selected"
 			_ => ""
 		},
 	),

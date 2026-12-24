@@ -314,6 +314,13 @@ term	api	sql query	Sqlite/#Sqlite.Db.query!	Sqlite.Db.query!
 term	api	permission to open and save files	Grants/#Grants.files	Grants.files
 term	api	permission to copy	Grants/#Grants.clipboard	Grants.clipboard
 term	api	permission to notify	Grants/#Grants.notifications	Grants.notifications
+term	api	date format	Format/#Format.date	Format.date
+term	api	time format	Format/#Format.time	Format.time
+term	api	thousands separator	Format/#Format.integer	Format.integer
+term	api	decimal separator	Format/#Format.decimal	Format.decimal
+term	api	file size	Format/#Format.bytes	Format.bytes
+term	api	locale	Format/#Format.Region	Format.Region
+term	api	user's region	Format/#Format.Region	Format.Region
 term	api	notification	Notifications/#Notifications.post	Notifications.post
 term	api	reminder	Notifications/#Notifications.post	Notifications.post
 term	api	notification button	Notifications/#Notifications.Button	Notifications.Button

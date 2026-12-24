@@ -1,6 +1,7 @@
 app [grants, main] { pf: platform "../../../../platform/main.roc" }
 
 import pf.Engine exposing [Elem, Signal]
+import pf.Format
 import pf.Grants
 import pf.Ui
 
@@ -161,7 +162,7 @@ answered : Fetch, Try(Engine.Response, Engine.HttpFailure) -> List(Engine.Write(
 answered = |r, result| {
 	done = |outcome, text| [cells.request.set({ ..r, active: Bool.False }), cells.outcome.set(outcome), cells.status.set("#${r.serial.to_str()}: ${text}")]
 	match result {
-		Ok(response) => done(Answered(response.status), "${size(response.body.count_utf8_bytes())} from ${r.url}").concat([cells.preview.set(preview(response.body))])
+		Ok(response) => done(Answered(response.status), "${Format.bytes(response.body.count_utf8_bytes(), Format.en_us)} from ${r.url}").concat([cells.preview.set(preview(response.body))])
 		Err(Network(message)) => done(Failed("NETWORK"), message)
 		Err(Timeout) => done(Failed("TIMEOUT"), "no answer within 2 s")
 		Err(Refused) => done(Failed("REFUSED"), "too many requests in flight")
@@ -171,22 +172,11 @@ answered = |r, result| {
 receiving : Fetch, Engine.Transfer -> List(Engine.Write(_))
 receiving = |r, transfer| {
 	of = match transfer.total {
-		Known(total) => " of ${size(total)}"
+		Known(total) => " of ${Format.bytes(total, Format.en_us)}"
 		Unknown => ""
 	}
-	[cells.status.set("Fetching #${r.serial.to_str()}: ${size(transfer.done)}${of}")]
+	[cells.status.set("Fetching #${r.serial.to_str()}: ${Format.bytes(transfer.done, Format.en_us)}${of}")]
 }
-
-## A byte count for people: bytes, KB or MB (1000s, as the Finder counts).
-size : U64 -> Str
-size = |bytes|
-	if bytes < 1000 {
-		"${bytes.to_str()} bytes"
-	} else if bytes < 1_000_000 {
-		"${(bytes // 1000).to_str()}.${((bytes % 1000) // 100).to_str()} KB"
-	} else {
-		"${(bytes // 1_000_000).to_str()}.${((bytes % 1_000_000) // 100_000).to_str()} MB"
-	}
 
 ## Flatten up to 400 bytes of the decoded response text onto one line.
 preview : Str -> Str
@@ -197,9 +187,6 @@ expect preview("a\n  b") == "a b"
 
 ## A cancelled request plan asks for no effects.
 expect plan({ serial: 1, url: "u", timeout: Bool.False, active: Bool.False }).is_empty()
-
-## Report response sizes in decimal units.
-expect [size(512), size(1_256), size(3_400_000)] == ["512 bytes", "1.2 KB", "3.4 MB"]
 
 ## The badge distinguishes HTTP status from a transfer failure.
 expect [badge_text(Answered(404)), badge_text(Failed("NETWORK"))] == ["404", "NETWORK"]

@@ -93,21 +93,6 @@ Todos := [].{
 	remaining_badge : U64 -> [NoBadge, Badge(Str)]
 	remaining_badge = |open| if (open == 0) NoBadge else Badge(open.to_str())
 
-	## Show the due date even when the task is complete. Overdue tasks
-	## have a text cue as well as a color cue.
-	due_text : Todo, GregorianDate -> Str
-	due_text = |todo, today| match todo.due {
-		NoDueDate => ""
-		Due(due) => {
-			date = due.to_text()
-			if Todos.overdue(todo, today) {
-				"Overdue · ${date}"
-			} else {
-				"Due ${date}"
-			}
-		}
-	}
-
 	overdue : Todo, GregorianDate -> Bool
 	overdue = |todo, today| match todo.due {
 		Due(due) => todo.state == Open and due.is_lt(today)

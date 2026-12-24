@@ -743,6 +743,7 @@ counter_plist =
 	\\	<key>CFBundleDisplayName</key><string>Tom &amp; Jerry</string>
 	\\	<key>CFBundleExecutable</key><string>counter</string>
 	\\	<key>CFBundlePackageType</key><string>APPL</string>
+	\\	<key>CFBundleDevelopmentRegion</key><string>en</string>
 	\\	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 	\\	<key>CFBundleShortVersionString</key><string>0.1</string>
 	\\	<key>CFBundleVersion</key><string>0.1</string>

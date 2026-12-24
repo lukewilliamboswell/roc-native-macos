@@ -1434,10 +1434,10 @@ Engine := [].{
 	## Facts decoded for a boot-based first render or an environment result:
 	## the initial route, declared storage keys' values (missing keys are absent),
 	## connectivity and visibility flags, declared media query values, wall time,
-	## entropy seed, languages, time zone, declared session keys and environment
+	## entropy seed, languages, region, time zone, declared session keys and environment
 	## variables. All fields have defaults: a URL of
 	## `/`, empty available storage, online and visible, with no media queries,
-	## wall time and seed zero, en-US, full-range UTC. Each returned record is an immutable sample; another
+	## wall time and seed zero, English as in the United States, full-range UTC. Each returned record is an immutable sample; another
 	## environment request samples again, and timers supply time through timer or interval requests.
 	Boot : HostBoot.Facts
 
