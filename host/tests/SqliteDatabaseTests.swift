@@ -564,6 +564,42 @@ enum SqliteDatabaseTests {
                 }
             }
         },
+        // As two jobs do that an app starts with. SQLite itself refuses neither, so one is in at once.
+        Case("SqliteDatabaseTests.twoThreadsOpenANewDatabaseTogether") {
+            let read = query("SELECT name FROM sqlite_schema")
+            for round in 1...200 {
+                try temporary { path in
+                    let here = Atomic(0), opened = Mutex<[SqliteDatabase]>([]), atOnce = Atomic(0), faults = Mutex<[String]>([]), ended = DispatchGroup()
+                    for _ in 1...2 {
+                        ended.enter()
+                        Thread.detachNewThread {
+                            defer { ended.leave() }
+                            here.add(1, ordering: .sequentiallyConsistent)
+                            while here.load(ordering: .sequentiallyConsistent) < 2 {}
+                            var isFirst = true
+                            while true {
+                                do throws(SqliteDatabase.Failure) {
+                                    let database = try SqliteDatabase(path: path, readOnly: false, counts: { nil }) { _ in 0 }
+                                    opened.withLock { $0.append(database) }
+                                    if isFirst { atOnce.add(1, ordering: .sequentiallyConsistent) }
+                                    let answer = read.withUnsafeBytes(database.run)
+                                    if answer.first != 0 { faults.withLock { $0.append("a read answered \(answer)") } }
+                                    return
+                                } catch {
+                                    guard case .sql(SQLITE_BUSY, SqliteDatabase.isOpening) = error else { return faults.withLock { $0.append("\(error)") } }
+                                    isFirst = false
+                                    sched_yield()
+                                }
+                            }
+                        }
+                    }
+                    ended.wait()
+                    for database in opened.withLock({ $0 }) { database.close() }
+                    let why = faults.withLock { $0 }, first = atOnce.load(ordering: .sequentiallyConsistent)
+                    try check(why.isEmpty && first > 0, "Round \(round): \(first) opened at once, \(why)")
+                }
+            }
+        },
         // Without a write-ahead log a reader keeps others from writing.
         Case("SqliteDatabaseTests.aDatabaseThatLeavesHoldsNobodyUp") {
             try temporary { path in

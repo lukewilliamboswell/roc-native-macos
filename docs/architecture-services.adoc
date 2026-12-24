@@ -1465,6 +1465,10 @@ do not go through the codec of worker messages.
   answers at once that the database is busy, and when, and `Sqlite.roc` waits with
   `WaitHost.look_again!`, which holds no worker, and asks again. SQLite also reads the
   tables' definitions as it compiles a statement, so that can find it busy too.
+* *Two jobs can open a new database together.* SQLite can refuse both of two connections
+  that give the same file its write-ahead log at once. So the host lets one open the
+  file and answers the other that the database is busy (`opening`). That job asks again
+  as above. A file that another program holds can still be busy for both.
 * *A picked file that is at rest stays alone.* A database in write-ahead mode
   without commits in its log opens with `immutable=1`, so SQLite makes no `-shm` beside a
   person's file. The host reads the header through the descriptor that it has, and

@@ -46,6 +46,11 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
     private let picked: FileEntry?
     /// The databases that keep no write-ahead log, which the console says once.
     private static let withoutLog = Mutex(Set<String>())
+    /// The paths of the files that a connection gives a write-ahead log now. SQLite can
+    /// refuse both of two that do so at once to a new file, so the second is refused here
+    /// before it touches the file. Its job asks again, and holds no thread meanwhile.
+    private static let opening = Mutex(Set<String>())
+    static let isOpening = "another job opens the database"
     private let readOnly: Bool
     private let room: AppDatabases.Room?
     /// The pages of `room` that SQLite knows.
@@ -96,6 +101,9 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
          counts: @escaping () -> RequestWork? = { WorkerContext.current?.pointee.thread.files.work },
          stop: @escaping @convention(c) (UnsafeMutableRawPointer?) -> Int32) throws(Failure) {
         guard sqlite3_threadsafe() != 0 else { fatal("this Mac's SQLite was built without thread safety, so no job can use it") }
+        let givesLog = !readOnly && path != ":memory:"
+        guard !givesLog || Self.opening.withLock({ $0.insert(path).inserted }) else { throw .sql(code: SQLITE_BUSY, message: Self.isOpening) }
+        defer { if givesLog { Self.opening.withLock { _ = $0.remove(path) } } }
         let mode = readOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE
         var opened: OpaquePointer?
         let status = sqlite3_open_v2(still != nil ? Self.stillURI(path) : path, &opened, mode | SQLITE_OPEN_FULLMUTEX | (still != nil ? SQLITE_OPEN_URI : 0), nil)
@@ -122,10 +130,12 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
                 // Read the header now, so a file that is no database fails here.
                 try execute("PRAGMA schema_version")
                 if still == nil { hasReaders = try journalMode() != "wal" }
-            } else if path != ":memory:" {
+            } else if givesLog {
                 // The system's build syncs no commit in this mode unless asked,
                 // and its syncs stop at the drive's own cache unless asked.
                 try execute(lasts ? "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA fullfsync=ON" : "PRAGMA journal_mode=WAL; PRAGMA synchronous=OFF")
+                // The first read of the log makes its index, which refuses others too.
+                try execute("PRAGMA schema_version")
                 let mode = try journalMode()
                 hasWriters = true
                 hasReaders = mode != "wal"
