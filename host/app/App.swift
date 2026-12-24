@@ -295,6 +295,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         self.host = host
         host.windowDelegate = self
         host.terminateApplication = { NSApp.terminate(nil) }
+        if spec == nil {
+            host.callForPerson = {
+                NSApp.activate()
+                // As for a key that nothing hears, a responder beeps.
+                NSApp.noResponder(for: #selector(NSResponder.keyDown(with:)))
+            }
+        }
         host.replyToTermination = { [weak self] allow in
             // A cancelled termination or a fatal never waits.
             if allow, !halted, self?.host?.finishWork({ NSApp.reply(toApplicationShouldTerminate: true) }) == true { return }

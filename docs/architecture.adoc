@@ -490,7 +490,10 @@ window's `edited` attribute supplies its native document-edited state.
 For a guarded Quit, `applicationShouldTerminate` prefers the key or main
 document when it is edited, then the first edited document with a
 close listener. A sheet on a different document does not hold this
-request open. The delegate returns
+request open, unless the person changed something in it. AppKit does not ask the
+delegate at all while a sheet has `preventsApplicationTerminationWhenModal`, so the host
+clears that for its own sheets and `WindowLifecycle.quit` decides. File
+panels and most alerts keep it. The delegate returns
 `.terminateLater` before posting the close request. While AppKit runs
 its modal-panel run loop, the host continues to deliver main-actor
 callbacks for close, sheet and file operations. A save that the page waits
@@ -500,10 +503,12 @@ the held quit, after the sheet answer and its resulting batch have run.
 [mermaid]
 ....
 flowchart TD
-    Quit[Quit requested] --> Guard{Guard and close handler?}
+    Quit[Quit requested] --> Typed{Something entered in a sheet?}
+    Typed -->|Yes| Decline
+    Typed -->|No| Guard{Guard and close handler?}
     Guard -->|No| Exit[Terminate]
     Guard -->|Yes| Sheet{Already held or target has a sheet?}
-    Sheet -->|Yes| Decline[Decline this request]
+    Sheet -->|Yes| Decline[Decline this request and show the window]
     Sheet -->|No| Await[Return terminateLater and post the close request]
     Await --> Decide{Close handler or later turn}
     Decide -->|Quit now or last window unmounts| Allow[Reply true]

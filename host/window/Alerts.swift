@@ -227,6 +227,15 @@ extension WindowHost {
         return AccessibilityProbe.element(alert.buttons[index])
     }
 
+    /// Whether AppKit refuses a quit while the alert is up. An alert decides that
+    /// from its style and buttons when it is laid out, so it need not open.
+    var drivenAlertRefusesQuit: Bool {
+        guard let node = drivenAlert?.node else { return false }
+        let alert = Self.nativeAlert(node, buttons: node.alertButtons)
+        alert.layout()
+        return alert.window.preventsApplicationTerminationWhenModal
+    }
+
     private static func validateAlert(_ node: Node) {
         let buttons = node.alertButtons
         guard (1...3).contains(buttons.count) else {

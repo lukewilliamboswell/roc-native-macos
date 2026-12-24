@@ -38,6 +38,9 @@ final class ScriptedFilePanels: FilePanels {
     }
 
     private var saves: [Panel] = []
+    private var opens: [Panel] = []
+
+    var hasOpenPanel: Bool { firstSave != nil || opens.contains(where: \.isOpen) }
 
     /// The oldest save that is open.
     var firstSave: Panel? {
@@ -46,7 +49,9 @@ final class ScriptedFilePanels: FilePanels {
     }
 
     func open(over window: NSWindow, chosen: @escaping @MainActor ([NSURL]?) -> Void) -> FilePanel {
-        Panel("") { path in chosen(path.map { [NSURL(fileURLWithPath: $0)] }) }
+        let panel = Panel("") { path in chosen(path.map { [NSURL(fileURLWithPath: $0)] }) }
+        opens = opens.filter(\.isOpen) + [panel]
+        return panel
     }
 
     func save(_ name: String, over window: NSWindow, chosen: @escaping @MainActor (String?) -> Void) -> FilePanel {

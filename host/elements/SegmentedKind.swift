@@ -44,6 +44,7 @@ final class SegmentedKind: ElementHandler, ElementKind {
             host.applyControlEnabled(control, n, value)
         case "label":
             host.applyControlLabel(control, value)
+        case "tabs": break  // Read by Host.noteEdit.
         default: return false
         }
         return true

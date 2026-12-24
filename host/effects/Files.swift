@@ -339,6 +339,7 @@ extension Host {
         trace("files \(type): \(boxes.count) minted, \(files.count - boxes.count) refused, \(pageHandles.liveCount(of: .file)) live")
         let previous = observeTick(owner)
         defer { endTick(previous) }
+        noteEdit(type, at: listener, in: owner)
         let event = QueuedEvent(node: id, handler: handler, payload: head + record, sheetID: owner.sheetID)
         timed(.event, event: event, handles: true) {
             engine.handles(node: id, handler: handler, record: event.payload, handles: boxes)

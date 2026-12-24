@@ -114,6 +114,14 @@ extension Host {
         exit(status)
     }
 
+    /// What `NSApp.terminate` does. AppKit refuses a quit without asking the app
+    /// under a file panel and most alerts. Neither opens in a spec.
+    func specTerminates(keyWindow: NSWindow?) {
+        let hasPanel = (fileService?.filePanels as? ScriptedFilePanels)?.hasOpenPanel == true
+        if hasPanel || windows.contains(where: \.drivenAlertRefusesQuit) { return }
+        if shouldTerminate(keyWindow: keyWindow) == .terminateNow { cleanSpecExit() }
+    }
+
     /// End as an app that a person quits does, once its last work is done.
     /// Nobody can give up what never ends, so after `limit` the spec fails and
     /// says what the app waits for.
@@ -579,7 +587,7 @@ extension Host {
             return .next
         case "quit":
             guard line.fields.isEmpty else { return .failed("quit takes no arguments", nil) }
-            if shouldTerminate(keyWindow: specWindow.window) == .terminateNow { cleanSpecExit() }
+            specTerminates(keyWindow: specWindow.window)
             return .next
         case "expect-exit":
             return .failed("the app is still running", nil)

@@ -36,6 +36,8 @@ package final class Host: NSObject {
     var committingDrafts = false
     var terminateApplication: (() -> Void)?
     var replyToTermination: ((Bool) -> Void)?
+    /// Brings the app to the front with a beep. Nil in a spec.
+    var callForPerson: (() -> Void)?
     lazy var quitWait: QuitWait = {
         let ask: QuitWait.Ask = { NativeQuitAlert($0, $1) }
         return QuitWait(ask: Settings.current.alerts && specSteps == nil ? ask : nil)
@@ -103,8 +105,9 @@ package final class Host: NSObject {
         self.ignore("select", mounted ? .unavailable : .elementLeft, in: node.flatMap { self.window(of: $0) })
     }, dispatch: { [weak self] node, type in
         guard let self, self.canTurn(), let id = self.route(node), let listener = node.listeners[type] else { return false }
-        let edit = type == "change" ? self.flipping(node) : nil
-        self.send(id, listener.handler, [], sheetID: self.window(of: node)?.sheetID, edit: edit)
+        let edit = type == "change" ? self.flipping(node) : nil, owner = self.window(of: node)
+        self.noteEdit(type, at: node, in: owner)
+        self.send(id, listener.handler, [], sheetID: owner?.sheetID, edit: edit)
         if edit != nil { self.menuMirror.attribute(node, "checked") }
         return true
     })
@@ -938,6 +941,14 @@ package final class Host: NSObject {
         case deferred(ObserveRunLoop.DeferredInput?)
     }
 
+    /// What the person puts in a sheet keeps the app open. Another tab and an
+    /// open section only show something else.
+    func noteEdit(_ type: String, at node: Node, in owner: WindowHost?) {
+        guard let owner, owner.sheetID != nil, ["input", "change", "commit", "typing", "drop"].contains(type),
+              node.name != "ui-disclosure", node.attrs["tabs"] == nil else { return }
+        owner.wasEdited = true
+    }
+
     /// Dispatch an AppKit event of `type` at `target`: the nearest element at
     /// or above it that listens for `type` handles it, routed through the
     /// nearest node at or above that element with an engine id.
@@ -956,6 +967,7 @@ package final class Host: NSObject {
         while let node = cursor, window(of: node) === owner {
             if let listener = node.listeners[type] {
                 guard let id = route(node) else { return ignore(type, .elementLeft, in: owner) }
+                noteEdit(type, at: node, in: owner)
                 let payload: [UInt8]
                 switch listener.kind {
                 case 10: payload = [0, 0]  // Click: no modifiers, not a link

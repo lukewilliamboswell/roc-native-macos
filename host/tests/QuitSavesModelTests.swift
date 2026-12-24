@@ -81,6 +81,20 @@ enum QuitSavesModelTests {
                 }
             }
         },
+        Case("QuitSavesModelTests.aSheetFilledDuringTheSaveKeepsTheApp") {
+            try drive { run in
+                run.host.lifecycle.guardOn = true
+                run.handler = "Saves"
+                try run.quit(after: [])
+                run.handler = ""
+                run.host.apply([0] + AlertTests.elem("ui-sheet", 10, in: 1) + AlertTests.elem("ui-text-field", 11, in: 10)
+                    + WindowOwnershipModelTests.listener(11, handler: 92, type: "input"))
+                run.host.dispatch("input", at: run.host.node(11), text: "Ada")
+                run.guardAfter = false
+                try run.end(1)
+                try check(!run.ended && !run.waits, "The quit went on without what the person typed.")
+            }
+        },
         Case("QuitSavesModelTests.onlyTheAnswerOfThePersonIsOne") {
             // An autosave begins while the page's alert is open. It has ended, or runs, when
             // the person presses Cancel, and is no answer. A save that the press begins is.

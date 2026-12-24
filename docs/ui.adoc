@@ -1352,6 +1352,11 @@ takes no layout space. `Ui.SheetProps(ctx)` has these fields.
 The sheet fits its content within the owner's screen and scrolls when
 the content needs more room. Its owner stays visible, with the owner's
 controls and shortcuts blocked. Other windows remain responsive.
+A sheet that the person has not changed does not stop Quit. When they have typed or
+changed something in it, or picked or dropped a file, Quit is refused, with or without a leave guard. The app and the
+window come to the front with a beep, and the sheet stays as it is. Another tab of `Ui.tabs` or an open disclosure is no change.
+See xref:services.adoc#app-termination[App termination].
+
 Sibling sheets wait in presentation order. A sheet may hold one
 view-bearing child, such as a form or stack. Nesting sheets is an error.
 

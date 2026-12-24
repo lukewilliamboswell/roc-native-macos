@@ -85,7 +85,7 @@ enum AlertTests {
         return bytes
     }
 
-    private static func button(_ title: String, _ role: String, _ id: UInt32, in parent: UInt32) -> [UInt8] {
+    static func button(_ title: String, _ role: String, _ id: UInt32, in parent: UInt32) -> [UInt8] {
         var listen: [UInt8] = [11]
         Wire.putU32(&listen, id)
         Wire.putU32(&listen, id + 100)

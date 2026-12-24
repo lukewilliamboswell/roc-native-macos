@@ -231,7 +231,7 @@ enum WindowOwnershipModelTests {
                 host.replyToTermination = { replies.append($0) }
                 let edited = host.documentWindows[1]
                 let declaration = try require(edited.declarationNode, "Missing the edited document.")
-                let target = WindowLifecycle.Candidate(id: 20, edited: true, hasHandler: true, hasSheet: false)
+                let target = WindowLifecycle.Candidate(id: 20, edited: true, hasHandler: true, hasSheet: false, hasEditedSheet: false)
                 try check(host.lifecycle.quit(key: 10, windows: [target]) == .ask(20) && host.lifecycle.beginAsk(20),
                           "The edited document did not hold quit.")
                 host.askToClose(edited, declaration: declaration) {
@@ -1058,7 +1058,135 @@ enum WindowOwnershipModelTests {
                           "A real terminateLater did not run the close handler and resume.")
             }
         },
+        Case("WindowOwnershipModelTests.nativeQuitUnderASheetAsksTheApp", process: .own) {
+            try withNativeQuit { host, quits in
+                host.apply([0] + AlertTests.elem("ui-sheet", 10, in: 0) + AlertTests.elem("ui-text-field", 11, in: 10)
+                    + listener(11, handler: 12, type: "input"))
+                let sheet = try require(host.primaryWindow.sheets.ordered.first, "Missing the sheet.")
+                try MainLoop.wait { host.primaryWindow.window.attachedSheet === sheet.content.window }
+                try check(quits.ask() == .terminateNow && quits.calls == 0, "A sheet that nobody touched stopped the quit.")
+            }
+            try withNativeQuit { host, quits in
+                host.apply([0] + AlertTests.elem("ui-sheet", 10, in: 0) + AlertTests.elem("ui-text-field", 11, in: 10)
+                    + listener(11, handler: 12, type: "input"))
+                let sheet = try require(host.primaryWindow.sheets.ordered.first, "Missing the sheet.")
+                try MainLoop.wait { host.primaryWindow.window.attachedSheet === sheet.content.window }
+                host.dispatch("input", at: host.node(11), text: "Ada")
+                let reply = quits.ask()
+                try check(reply == .terminateCancel && quits.calls == 1 && host.canTurn(),
+                          "With text in a sheet the app answered \(reply.map { Int($0.rawValue) } ?? -1), and called the person \(quits.calls) times.")
+                try check(host.primaryWindow.window.attachedSheet === sheet.content.window && !host.lifecycle.terminationPending,
+                          "The refused quit took the sheet away.")
+            }
+        },
+        Case("WindowOwnershipModelTests.whatThePersonPutsInASheetKeepsTheApp") {
+            try withSheet { host in
+                host.dispatch("change", at: host.node(15), text: "0")
+                host.dispatch("change", at: host.node(16), flag: true)
+                try check(host.shouldTerminate(keyWindow: nil) == .terminateNow, "A look at another tab stopped the quit.")
+            }
+            try withSheet { host in
+                try check(host.menuMirror.dispatch(host.node(14), "change"), "The menu item was not heard.")
+                try check(host.shouldTerminate(keyWindow: nil) == .terminateCancel && host.canTurn(), "The app quit over a checked menu item.")
+            }
+            try withSheet { host in
+                host.node(12).listeners["drop"] = (handler: 90, kind: 2, policies: 0)
+                host.deliverFiles(["host/tests/corpus/todos-declarations.bin"], type: "drop", at: host.node(12))
+                try MainLoop.wait { host.pending.posted == 0 }
+                try check(host.shouldTerminate(keyWindow: nil) == .terminateCancel && host.canTurn(), "The app quit over a dropped file.")
+            }
+        },
+        Case("WindowOwnershipModelTests.specQuitUnderAnAlertIsTheNativeOne", process: .own) {
+            var answers: Set<Bool> = []
+            let alerts = [("informational", ["OK"]), ("informational", ["Reset"]), ("warning", ["Delete", "Cancel"]), ("critical", ["OK"])]
+            for (style, buttons) in alerts {
+                try withNativeQuit { host, quits in
+                    var alert = AlertTests.elem("ui-alert", 50, in: 0) + AlertTests.text("Question", 51, in: 50)
+                    alert += AlertTests.attr("style", style, at: 50)
+                    for (index, title) in buttons.enumerated() {
+                        alert += AlertTests.button(title, index == 1 ? "cancel" : "normal", UInt32(52 + 2 * index), in: 50)
+                    }
+                    host.apply([0] + alert)
+                    let owner = host.primaryWindow
+                    try MainLoop.wait { owner.window.attachedSheet != nil }
+                    let refuses = quits.ask() == nil
+                    answers.insert(refuses)
+                    try check(owner.drivenAlertRefusesQuit == refuses,
+                              "AppKit \(refuses ? "refuses" : "allows") a quit under a \(style) alert with \(buttons), and a spec does not.")
+                }
+            }
+            try check(answers == [true, false], "Every alert answered a quit alike.")
+        },
+        Case("WindowOwnershipModelTests.appEndsUnderAnAlert", process: .own) {
+            try withNativeQuit { host, quits in
+                host.apply([0] + AlertTests.alert("Question", id: 50))
+                try MainLoop.wait { host.primaryWindow.window.attachedSheet != nil }
+                try check(quits.ask() == nil, "AppKit asked the app under an alert.")
+                host.terminateApplication = { NSApplication.shared.terminate(nil) }
+                host.lifecycleCommands.append(.quitNow)
+                host.settleWindowLifecycle()
+                try MainLoop.wait { quits.last != nil }
+            }
+        },
     ]
+
+    /// Hears whether AppKit asks the app about a quit, and never lets it end the tests.
+    @MainActor private final class NativeQuits: NSObject, NSApplicationDelegate {
+        let host: Host
+        private(set) var last: NSApplication.TerminateReply?
+        var calls = 0
+
+        init(_ host: Host) { self.host = host }
+
+        /// The app's answer to a real quit, or nil if AppKit refused it.
+        func ask() -> NSApplication.TerminateReply? {
+            last = nil
+            NSApplication.shared.terminate(nil)
+            return last
+        }
+
+        func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
+            last = host.shouldTerminate(keyWindow: app.keyWindow)
+            return .terminateCancel
+        }
+    }
+
+    /// A sheet with a drop zone, a menu with a checked item, a tab bar and a section.
+    private static func withSheet(_ run: (Host) throws -> Void) throws {
+        try ServiceTableTests.recording(.core) { host in
+            ServiceTableTests.answersOnly = false
+            var batch: [UInt8] = [0]
+            batch += AlertTests.elem("ui-sheet", 10, in: 0)
+            batch += AlertTests.elem("ui-vstack", 11, in: 10)
+            batch += AlertTests.elem("ui-drop-zone", 12, in: 11)
+            batch += AlertTests.elem("ui-menu-button", 13, in: 11)
+            batch += AlertTests.elem("ui-menu", 17, in: 13)
+            batch += AlertTests.elem("ui-menu-item", 14, in: 17)
+            batch += AlertTests.attr("title", "Favorite", at: 14)
+            batch += AlertTests.attr("checked", "false", at: 14)
+            batch += listener(14, handler: 91, type: "change")
+            batch += AlertTests.elem("ui-segmented", 15, in: 11)
+            batch += AlertTests.attr("tabs", "true", at: 15)
+            batch += listener(15, handler: 92, type: "change")
+            batch += AlertTests.elem("ui-disclosure", 16, in: 11)
+            batch += listener(16, handler: 93, type: "change")
+            host.apply(batch)
+            try run(host)
+        }
+    }
+
+    private static func withNativeQuit(_ run: (Host, NativeQuits) throws -> Void) throws {
+        try AlertTests.withHost { host in
+            host.primaryWindow.sheetPresenter = NativeSheets()
+            host.primaryWindow.window.makeKeyAndOrderFront(nil)
+            defer { host.primaryWindow.window.orderOut(nil) }
+            let quits = NativeQuits(host), previous = NSApplication.shared.delegate
+            NSApplication.shared.delegate = quits
+            defer { NSApplication.shared.delegate = previous }
+            host.callForPerson = { quits.calls += 1 }
+            try run(host, quits)
+        }
+    }
 
     private static let closeEvent = QueuedEvent(node: 1, handler: 90, payload: [])
 
@@ -1421,6 +1549,7 @@ enum WindowOwnershipModelTests {
             case "dispatchWindowEvent", "dispatchActivate": try ownership.perform(.dispatch)
             case "setWindowEdited": try ownership.perform(.edited(int("declaration"), bool("edited")))
             case "sheet": try ownership.perform(.sheet(int("declaration"), bool("show")))
+            case "typeInSheet": try ownership.perform(.type(int("declaration")))
             case "alert": try ownership.perform(.alert(int("declaration"), bool("show")))
             case "dirtyWindow": try ownership.perform(.dirty(int("declaration")))
             case "syncWindows": try ownership.perform(.sync)
@@ -1442,7 +1571,7 @@ enum WindowOwnershipModelTests {
             case start(WindowOwnership.Mode), selectMode(WindowOwnership.Mode)
             case mount(Int), unmount(Int), activate(Int), resign(Int), close(Int)
             case newTab(Int, correctGeneration: Bool), dispatch
-            case edited(Int, Bool), sheet(Int, Bool), alert(Int, Bool)
+            case edited(Int, Bool), sheet(Int, Bool), type(Int), alert(Int, Bool)
             case dirty(Int), sync, guardQuit(Bool), quit, dispatchQuit, reply(Bool), settle, reload
         }
 
@@ -1481,6 +1610,10 @@ enum WindowOwnershipModelTests {
         private(set) var holds = 0
         private(set) var allowed = 0
         private(set) var refused = 0
+
+        func hasSheet(_ declaration: Int) -> Bool {
+            table.windows.contains { created[$0.windowID]!.declaration == declaration && !$0.sheets.ordered.isEmpty }
+        }
 
         var declarations: [Int] {
             table.windows.map { created[$0.windowID]!.declaration }
@@ -1566,7 +1699,8 @@ enum WindowOwnershipModelTests {
 
         private func candidate(_ owner: WindowHost) -> WindowLifecycle.Candidate {
             .init(id: UInt64(ordinal(owner.windowID)), edited: owner.window.isDocumentEdited,
-                  hasHandler: table.mode != .bare, hasSheet: owner.hasAttachedSheet)
+                  hasHandler: table.mode != .bare, hasSheet: owner.hasAttachedSheet,
+                  hasEditedSheet: owner.sheets.ordered.contains { $0.content.wasEdited })
         }
 
         private func dispatch(_ event: Event) {
@@ -1594,6 +1728,9 @@ enum WindowOwnershipModelTests {
             switch lifecycle.quit(key: key, windows: table.windows.map(candidate)) {
             case .now: decision = "now"
             case .cancel: decision = "cancel"
+            case .blocked(let id):
+                decision = "cancel"
+                target = try require(table.windows.first { candidate($0).id == id }, "A removed window kept the app.").windowID
             case .ask(let id):
                 let window = try require(table.windows.first { candidate($0).id == id }, "Quit targeted a removed window.")
                 decision = "later"
@@ -1653,6 +1790,8 @@ enum WindowOwnershipModelTests {
                 try owner(declaration).window.isDocumentEdited = edited
             case .sheet(let declaration, let show):
                 presentSheet(try owner(declaration), show)
+            case .type(let declaration):
+                try require(owner(declaration).sheets.ordered.first, "No sheet to type in.").content.wasEdited = true
             case .alert(let declaration, let show):
                 presentAlert(try owner(declaration), show)
             case .dirty(let declaration):
@@ -1730,6 +1869,7 @@ enum WindowOwnershipModelTests {
                     "declaration": .int(created[window.windowID]!.declaration), "windowID": .int(id),
                     "generation": .int(id), "edited": .bool(window.window.isDocumentEdited),
                     "sheet": .bool(!window.sheets.ordered.isEmpty), "alert": .bool(!window.alerts.ordered.isEmpty),
+                    "typed": .bool(window.sheets.ordered.contains { $0.content.wasEdited }),
                 ])
             }
             func numbers(_ ids: Set<UInt64>) -> ItfValue {
@@ -1779,7 +1919,7 @@ enum WindowOwnershipModelTests {
 
         func candidate(_ owner: Int) -> WindowLifecycle.Candidate {
             .init(id: UInt64(owner), edited: edited.contains(owner),
-                  hasHandler: handlers.contains(owner), hasSheet: covered.contains(owner))
+                  hasHandler: handlers.contains(owner), hasSheet: covered.contains(owner), hasEditedSheet: false)
         }
 
         mutating func reply(_ allow: Bool) {
@@ -1798,7 +1938,7 @@ enum WindowOwnershipModelTests {
         private mutating func decide() {
             switch lifecycle.quit(key: UInt64(key), windows: mounted.sorted().map(candidate)) {
             case .now: decision = "now"
-            case .cancel: decision = "cancel"
+            case .cancel, .blocked: decision = "cancel"
             case .ask(let id):
                 pending = Int(id)
                 target = pending
@@ -1980,6 +2120,7 @@ enum WindowOwnershipModelTests {
                         case 4: try perform(.newTab(owner, correctGeneration: draw(2) == 0))
                         case 5: try perform(.edited(owner, draw(2) == 0))
                         case 6: try perform(.sheet(owner, draw(2) == 0))
+                        case 16 where run.hasSheet(owner): try perform(.type(owner))
                         case 7: try perform(.alert(owner, draw(2) == 0))
                         case 8: try perform(.dirty(owner))
                         case 9: try perform(.sync)
@@ -1996,7 +2137,7 @@ enum WindowOwnershipModelTests {
                 }
             } }
         }
-        try owned.requireAll(["mount", "unmount", "activate", "resign", "close", "newTab", "edited", "sheet", "alert", "dirty",
+        try owned.requireAll(["mount", "unmount", "activate", "resign", "close", "newTab", "edited", "sheet", "type", "alert", "dirty",
                               "sync", "guardQuit", "quit", "dispatchQuit", "reload", "settle", "reply", "dispatch"])
     }
 

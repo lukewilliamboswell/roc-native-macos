@@ -9,9 +9,12 @@ struct WindowLifecycle {
         let edited: Bool
         let hasHandler: Bool
         let hasSheet: Bool
+        /// The person changed something in a sheet of the window.
+        let hasEditedSheet: Bool
     }
 
-    enum Quit: Equatable { case now, cancel, ask(UInt64) }
+    /// `blocked` names the window whose sheet keeps the app open.
+    enum Quit: Equatable { case now, cancel, blocked(UInt64), ask(UInt64) }
     enum Close: Equatable { case native, blocked, dispatch }
     enum Command: UInt16, CaseIterable { case cancel = 231, quit = 232, quitNow = 233 }
     private enum Hold { case waiting(UInt64), asking, writing }
@@ -39,10 +42,16 @@ struct WindowLifecycle {
     }
 
     /// The first time a quit looks at every window, and it ends the app if none can
-    /// answer. After an answer only a window with changes can take it further.
+    /// answer. After an answer only a window with changes can take it further. What
+    /// the person entered in a sheet keeps the app open, also without a guard,
+    /// because no window can ask about it while the sheet is up.
     mutating func quit(key: UInt64?, windows: [Candidate]) -> Quit {
         if exiting { return .now }
         if terminationPending { return .cancel }
+        if let held = Self.editedSheet(key: key, windows: windows) {
+            round = []
+            return .blocked(held)
+        }
         if !guardOn { return .now }
         let isFirst = round.isEmpty, edited = windows.filter { window in window.edited && (isFirst || round.contains { $0 == window.id }) }
         let eligible = (isFirst && edited.isEmpty ? windows : edited).filter(\.hasHandler)
@@ -50,11 +59,16 @@ struct WindowLifecycle {
         if target == nil, isFirst { return .now }
         guard let target, !target.hasSheet else {
             round = []
-            return .cancel
+            return target.map { .blocked($0.id) } ?? .cancel
         }
         if isFirst { round = windows.map(\.id) }
         hold = .waiting(target.id)
         return .ask(target.id)
+    }
+
+    /// The window whose sheet has something that the person entered.
+    static func editedSheet(key: UInt64?, windows: [Candidate]) -> UInt64? {
+        (windows.first { $0.hasEditedSheet && $0.id == key } ?? windows.first(where: \.hasEditedSheet))?.id
     }
 
     mutating func beginAsk(_ id: UInt64) -> Bool {
@@ -109,7 +123,8 @@ extension Host {
 
     private func closeCandidate(_ owner: WindowHost, node: Node?) -> WindowLifecycle.Candidate {
         .init(id: owner.windowID, edited: node?.attrs["edited"] == "true",
-              hasHandler: node?.listeners["close-request"] != nil, hasSheet: owner.hasAttachedSheet)
+              hasHandler: node?.listeners["close-request"] != nil, hasSheet: owner.hasAttachedSheet,
+              hasEditedSheet: owner.sheets.ordered.contains { $0.content.wasEdited })
     }
 
     func shouldClose(_ native: NSWindow) -> Bool {
@@ -170,6 +185,12 @@ extension Host {
         }
         guard !lifecycle.terminationPending else { return .terminateCancel }
         if lostEditKeepsApp() { return .terminateCancel }
+        // No save changes this answer, so the person need not wait for one.
+        let (key, candidates) = quitCandidates(keyWindow)
+        if let held = WindowLifecycle.editedSheet(key: key, windows: candidates) {
+            showWhatKeepsApp(held)
+            return .terminateCancel
+        }
         if waitToQuit(keyWindow: keyWindow) { return .terminateLater }
         return decideQuit(keyWindow: keyWindow)
     }
@@ -208,16 +229,19 @@ extension Host {
         }
     }
 
+    /// The window of a plain root has no declaration, and can have a sheet.
+    private func quitCandidates(_ keyWindow: NSWindow?) -> (UInt64?, [WindowLifecycle.Candidate]) {
+        let preferred = window(for: keyWindow)
+        return ((preferred?.sheetOwner ?? preferred ?? activeWindow)?.windowID,
+                documentWindows.map { closeCandidate($0, node: $0.declarationNode) })
+    }
+
     private func decideQuit(keyWindow: NSWindow?) -> NSApplication.TerminateReply {
         if lostEditKeepsApp() {
             quitWait.cancel()
             return .terminateCancel
         }
-        let candidates = documentWindows.compactMap { owner in
-            owner.declarationNode.map { closeCandidate(owner, node: $0) }
-        }
-        let preferred = window(for: keyWindow)
-        let key = (preferred?.sheetOwner ?? preferred ?? activeWindow)?.windowID
+        let (key, candidates) = quitCandidates(keyWindow)
         switch lifecycle.quit(key: key, windows: candidates) {
         case .now:
             _ = lifecycle.finish(allow: true)
@@ -225,6 +249,10 @@ extension Host {
         case .cancel:
             // What the person said of this quit is not said of the next one.
             quitWait.cancel()
+            return .terminateCancel
+        case .blocked(let id):
+            quitWait.cancel()
+            showWhatKeepsApp(id)
             return .terminateCancel
         case .ask(let id):
             // AppKit must receive terminateLater before the close handler can reply,
@@ -246,6 +274,16 @@ extension Host {
             }
             return .terminateLater
         }
+    }
+
+    private func showWhatKeepsApp(_ id: UInt64) {
+        if let owner = documentWindows.first(where: { $0.windowID == id }) { showWhatKeepsApp(owner) }
+    }
+
+    /// The quit is refused because of what is in this window, so the person sees it.
+    func showWhatKeepsApp(_ owner: WindowHost) {
+        activateWindow(owner)
+        callForPerson?()
     }
 
     /// Ordering the edited window front can synchronously run its activation
@@ -279,7 +317,7 @@ extension Host {
             post { [weak self] in
                 guard let self else { return }
                 self.quitScheduled = false
-                if self.shouldTerminate(keyWindow: self.activeWindow?.window) == .terminateNow { self.cleanSpecExit() }
+                self.specTerminates(keyWindow: self.activeWindow?.window)
             }
         } else {
             MainActorHop.post { [weak self] in
@@ -342,9 +380,14 @@ extension Host {
     /// The page saved, so the quit goes on unless something is still unsaved.
     private func goOnAfterSaves(_ quit: Bool) {
         guard quit else { return finishTermination(allow: false) }
-        guard !lifecycle.guardOn else { return endAsking() }
-        lifecycleCommands.append(.quitNow)
-        settleWindowLifecycle()
+        if lifecycle.guardOn { endAsking() } else { decideAgain() }
+    }
+
+    /// The person can have typed in a sheet of another window meanwhile.
+    private func decideAgain() {
+        // A turn of the input that comes first can settle too, and must not decide.
+        lifecycle.beginWriting(held: false)
+        resumeQuit(true, keyWindow: nil)
     }
 
     /// The asked window decided and nothing is pending. One that closed agreed, so
@@ -352,10 +395,7 @@ extension Host {
     /// open kept the quit back.
     private func endAsking() {
         guard askedWindow == nil else { return finishTermination(allow: false) }
-        guard lifecycle.guardOn else { return goOnAfterSaves(true) }
-        // A turn of the input that comes first can settle too, and must not decide.
-        lifecycle.beginWriting(held: false)
-        resumeQuit(true, keyWindow: nil)
+        decideAgain()
     }
 
     private func commitTermination(allow: Bool, closeWindow: Bool = false) {
@@ -376,6 +416,14 @@ extension Host {
                 } else if reply {
                     replyToTermination?(true)
                 } else {
+                    // The app decided to end, so no sheet or panel may refuse it.
+                    for owner in windows {
+                        var sheet = owner.attachedSheet
+                        while let attached = sheet {
+                            attached.preventsApplicationTerminationWhenModal = false
+                            sheet = attached.attachedSheet
+                        }
+                    }
                     terminateApplication?()
                 }
             }

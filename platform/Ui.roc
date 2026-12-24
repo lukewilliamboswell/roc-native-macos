@@ -2244,14 +2244,19 @@ Ui := [].{
 	## between them by default. Switching tabs disposes the old page's state.
 	## VoiceOver names the control from `props.label`.
 	tabs : Signal(ctx, Str), TabsProps(ctx) -> Elem(ctx)
-	tabs = |selected, props|
+	tabs = |selected, props| {
+		labeled = { tag: "ui-segmented", label: props.label, placement: Hidden, frame: Framed({ width: Auto, height: Auto, squeeze: Standard }), focus_name: props.focus_name }
+		look = { choices: props.choices, on_change: props.on_change, enabled: Engine.const(Bool.True), size: props.size }
+		# The host tells a look at another tab from a changed value by this.
+		bar = wrap_labeled(labeled, choice_attrs("Ui.tabs", labeled, selected, look).append(Engine.attr("tabs", "true")))
 		vstack(
 			{ spacing: props.spacing, align: Fill },
 			[
-				hstack({ width: Fill }, [spacer(), segmented(selected, { label: props.label, choices: props.choices, on_change: props.on_change, size: props.size, enabled: Engine.const(Bool.True), focus_name: props.focus_name }), spacer()]),
+				hstack({ width: Fill }, [spacer(), bar, spacer()]),
 				Engine.switch(selected, props.choices.map(|item| item.key), props.page),
 			],
 		)
+	}
 
 	## Describe what an image tells the reader. Leave it out of the
 	## accessibility tree if nearby text already says the same thing.

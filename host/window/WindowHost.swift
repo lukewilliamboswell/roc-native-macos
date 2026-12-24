@@ -57,6 +57,8 @@ final class WindowHost {
     var sheetID: UInt64?
     private(set) var popovers: [PopoverHost] = []
     var closedForPopovers = false
+    /// The person put something in this sheet.
+    var wasEdited = false
     var alertFocusHeld = false
     /// Nil in a spec, which answers sheets and alerts that don't open.
     var sheetPresenter: (any SheetPresenting)? = Settings.current.alerts ? NativeSheets() : nil

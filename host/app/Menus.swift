@@ -560,7 +560,7 @@ extension Menus {
         private let checked: (Node) -> String?
         /// Whether the element or button that has the menu can be used.
         private let localMenuAvailable: (Node) -> Bool
-        private let dispatch: (Node, String) -> Bool
+        let dispatch: (Node, String) -> Bool
         /// A choice that was on offer, and came to nothing.
         private let refused: (Node?) -> Void
         /// The menu that is open, or was last. AppKit sends the choice after it has

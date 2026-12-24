@@ -263,6 +263,12 @@ its window open and all sheets and saves settle, the host cancels the
 held termination. If it closes its window and others are open, Quit goes on. It ends the app if the guard is off,
 and otherwise asks the next edited window. Without one, the host cancels it.
 
+Quit is refused, and the app and that window come to the front with a beep, while a
+sheet holds something that the person entered, or while a sheet is over the window that Quit
+would ask. This also holds without a leave guard. AppKit itself refuses Quit under
+a file panel and under an alert that is critical or has a button besides *OK*, and then the app hears nothing. A spec's `(quit)`
+follows the same rules. `App.quit_now` ends the app in each case.
+
 Quit waits for the files that the app stores or saves, for those that the user
 has just dropped or picked, and for worker jobs with `on_quit: Finish`, with or
 without a leave guard. No other job holds it. The app keeps running

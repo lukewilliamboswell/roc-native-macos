@@ -168,7 +168,7 @@ extension Host {
     func lostEditKeepsApp() -> Bool {
         guard !lostEdits.isEmpty, !lifecycle.windowClosed,
               let owner = documentWindows.first(where: \.holdsLostEdit) ?? documentWindows.first else { return false }
-        activateWindow(owner)
+        showWhatKeepsApp(owner)
         return true
     }
 }

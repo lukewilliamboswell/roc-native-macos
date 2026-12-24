@@ -136,6 +136,8 @@ module window_ownership_rules {
   // models above and below, which also exercise their single-window races.
   type OwnedWindow = {
     declaration: int, windowID: int, generation: int, edited: bool, sheet: bool, alert: bool,
+    // The person entered something in the sheet.
+    typed: bool,
   }
   type WindowEvent = { kind: str, windowID: int, generation: int }
   type Teardown = { windowID: int, kind: str }
@@ -182,7 +184,7 @@ module window_ownership_rules {
 
   pure def mount(o: Ownership, declaration: int): Ownership = {
     val id = o.sequence + 1
-    val w = { declaration: declaration, windowID: id, generation: id, edited: false, sheet: false, alert: false }
+    val w = { declaration: declaration, windowID: id, generation: id, edited: false, sheet: false, alert: false, typed: false }
     { ...o, sequence: id, mounted: o.mounted.append(w),
       mainWindow: if (o.mainWindow == 0) id else o.mainWindow,
       settled: false, dirtyWindows: o.dirtyWindows.union(Set(id)) }
@@ -284,7 +286,14 @@ module window_ownership_rules {
 
   action sheet(declaration, show) = all {
     canChangeWindows, liveDeclarations.contains(declaration),
-    updateWindow({ ...owned(ownership, declaration), sheet: show }),
+    val w = owned(ownership, declaration)
+    updateWindow({ ...w, sheet: show, typed: show and w.typed }),
+  }
+
+  action typeInSheet(declaration) = all {
+    canChangeWindows, liveDeclarations.contains(declaration),
+    val w = owned(ownership, declaration)
+    all { w.sheet, not(w.alert), updateWindow({ ...w, typed: true }) },
   }
 
   action alert(declaration, show) = all {
@@ -313,12 +322,17 @@ module window_ownership_rules {
     val edited = o.mounted.select(w => w.edited and (isFirst or o.round.contains(w.windowID)))
     val eligible = if (isFirst and edited.length() == 0) o.mounted else edited
     val main = eligible.select(w => w.windowID == o.mainWindow)
+    val typed = o.mounted.select(w => w.typed)
+    val mainTyped = typed.select(w => w.windowID == o.mainWindow)
       if (o.terminationPending) { ...o, decision: "cancel" }
+      // The window with what the person entered comes to the front, guarded or not.
+      else if (typed.length() > 0)
+        { ...o, decision: "cancel", target: if (mainTyped.length() > 0) mainTyped[0].windowID else typed[0].windowID }
       else if (not(o.guardOn) or (isFirst and eligible.length() == 0) or o.mode == "Bare") { ...reply(o, true), decision: "now" }
       else if (eligible.length() == 0) { ...o, decision: "cancel" }
       else {
         val w = if (main.length() > 0) main[0] else eligible[0]
-        if (w.sheet or w.alert) { ...o, decision: "cancel" }
+        if (w.sheet or w.alert) { ...o, decision: "cancel", target: w.windowID }
         else { ...o, round: if (isFirst) o.mounted.foldl(Set(), (ids, m) => ids.union(Set(m.windowID))) else o.round,
           terminationPending: true, pendingAsk: event(w, "close-request"),
           decision: "later", target: w.windowID, holds: o.holds + 1 }
@@ -332,7 +346,7 @@ module window_ownership_rules {
   pure def decideWindowsAgain(o: Ownership): Ownership = {
     val decided = decideQuit({ ...o, terminationPending: false, asked: 0 })
     if (decided.decision == "later") { ...decided, holds: o.holds }
-    else { ...reply(o, decided.decision == "now"), decision: decided.decision }
+    else { ...reply(o, decided.decision == "now"), decision: decided.decision, target: decided.target }
   }
 
   action dispatchQuit = all {
@@ -617,6 +631,8 @@ module window_ownership_rules {
     nondet show = Bool.oneOf()
     sheet(declaration, show),
     nondet declaration = liveDeclarations.oneOf()
+    typeInSheet(declaration),
+    nondet declaration = liveDeclarations.oneOf()
     nondet show = Bool.oneOf()
     alert(declaration, show),
     nondet declaration = liveDeclarations.oneOf()
@@ -755,6 +771,19 @@ module window_ownership {
     .then(sheet(1, true)).then(setWindowEdited(2, true)).then(guardQuit(true)).then(quit)
     .then(dispatchQuit).then(settleWindows)
     .expect(allInvariants and ownership.refused == 1 and not(ownership.terminationPending))
+
+  run untouchedSheetDoesNotStopQuitTest = init.then(startWindows("MultiWindow"))
+    .then(sheet(1, true)).then(quit).expect(allInvariants and ownership.exited and ownership.decision == "now")
+
+  run typedSheetKeepsAppTest = init.then(startWindows("MultiWindow"))
+    .then(sheet(2, true)).then(typeInSheet(2)).then(quit)
+    .expect(allInvariants and ownership.decision == "cancel" and ownership.target == 2 and not(ownership.exited))
+    .then(sheet(2, false)).then(quit).expect(allInvariants and ownership.exited)
+
+  run typedSheetEndsHeldQuitTest = init.then(startWindows("MultiWindow"))
+    .then(setWindowEdited(1, true)).then(guardQuit(true)).then(quit).then(dispatchQuit)
+    .then(sheet(2, true)).then(typeInSheet(2)).then(unmountWindow(1)).then(settleWindows)
+    .expect(allInvariants and ownership.refused == 1 and ownership.target == 2 and not(ownership.exited))
 
   run quitAsksEachChangedWindowTest = init.then(startWindows("MultiWindow")).then(mountWindow(3))
     .then(setWindowEdited(1, true)).then(setWindowEdited(2, true)).then(guardQuit(true)).then(quit)

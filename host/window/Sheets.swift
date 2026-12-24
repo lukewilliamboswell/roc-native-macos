@@ -117,6 +117,8 @@ extension Host {
         let content = LayoutCounts.opening {
             let native = HostWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
             native.isReleasedWhenClosed = false
+            // AppKit then asks the app about a quit, and `WindowLifecycle.quit` decides.
+            native.preventsApplicationTerminationWhenModal = false
             native.appearance = owner.window.appearance
             return WindowHost(native, probes: probes)
         }
