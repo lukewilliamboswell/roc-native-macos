@@ -43,8 +43,8 @@ Without this grant every open answers `NotGranted`.
 too. Any other path answers `NotGranted` before the host looks at the disk.
 | `Grants.files`
 | Permits xref:files.adoc#work-with-files[files that the user gives the app]: `Ui.file_button`, `Ui.drop_zone`,
-`Files.pick_files`, `Files.pick_folder` and `Files.save_file`. The app gets handles to what the user chose. It also lets <<workspace,`Workspace.show_in_finder`>> show files that the app holds. This grant opens no path. Without this grant the app stops when it shows a file button or a drop
-zone, with a message naming the grant, and a pick or a save answers `NotGranted` without a panel, as does showing a file in Finder.
+`Ui.paste_files`, `Files.pick_files`, `Files.pick_folder` and `Files.save_file`. The app gets handles to what the user chose. It also lets <<workspace,`Workspace.show_in_finder`>> show files that the app holds. This grant opens no path. Without this grant the app stops when it shows a file button, a drop
+zone or `Ui.paste_files`, with a message naming the grant, and a pick or a save answers `NotGranted` without a panel, as does showing a file in Finder.
 Everything else with a file is free: reading, digests, URLs, and files that the app ships,
 builds or stores with `Files.store`. A worker job that does so needs `Grants.workers`.
 | `Grants.clipboard`
@@ -211,9 +211,9 @@ Session storage:: Declare `session_keys` at boot, read with
 `Engine.session_get(key)` and pass `Session` to `storage_set` and
 `storage_remove`. These values last until the process exits.
 
-Files:: `Ui.file_button` and `Ui.drop_zone` require xref:services.adoc#grants[`Grants.files`].
+Files:: `Ui.file_button`, `Ui.drop_zone` and `Ui.paste_files` require xref:services.adoc#grants[`Grants.files`].
 What an app does with a `File` that it holds needs no grant. A file the user gives the app
-reaches it as a `File` handle, never as bytes. `file_button` and `drop_zone` deliver
+reaches it as a `File` handle, never as bytes. `file_button`, `drop_zone` and `paste_files` deliver
 `Received`, `{ files : List(File), refused : U64 }`. `refused` counts
 everything else the user gave: folders, files that cannot be read, and files
 over the 4,096 that the page may hold at once. An event can carry refusals
@@ -232,7 +232,8 @@ file was deleted, replaced or changed). A file button opens its panel on
 its own window. `sha256` and `object_url` also work as functions on `Engine`, for
 example `Engine.sha256(file)`. The page can't read what is in a file. Give
 the file to a <<workers,worker job>>, which answers with what the window shows.
-File paste is unavailable on macOS.
+`Ui.paste_files` takes the files that the user copied, for example in Finder, and pastes with *Edit > Paste* or
+Command-V. See xref:ui.adoc#edit-commands[Answer the commands of the Edit menu] for who gets a paste.
 See xref:files.adoc#work-with-files[Work with files the user gives the app].
 
 Folders:: `Files.pick_folder()` opens a panel for one folder. It answers `Ok(PickedFolder(folder))`,

@@ -34,6 +34,13 @@ enum AlertTests {
                 }
             }
             stub.eventCall = { _, _, payload in payload.releaseBytes() }
+            stub.handlesCall = { node, handler, record, handles in
+                MainActor.assumeIsolated {
+                    AlertTests.events.append(QueuedEvent(node: node, handler: handler, payload: record.bytes))
+                    ServiceTableTests.letGo(of: handles)
+                }
+                record.releaseBytes()
+            }
             roc_test_engine_set_results(stub)
             let host = HostSplitTests.makeHost(window: window, services: services, deferredWindow: deferredWindow, nativeKeys: nativeKeys)
             defer {

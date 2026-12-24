@@ -327,17 +327,19 @@ enum RowDragTests {
     }
 }
 
-/// What AppKit tells a list about a drag over it.
-private final class DragInfo: NSObject, NSDraggingInfo {
+/// What AppKit tells a list or a drop zone about a drag over it.
+@MainActor
+final class DragInfo: NSObject, NSDraggingInfo {
     private let source: NSTableView?
-    init(from source: NSTableView?) { self.source = source }
+    let draggingPasteboard: NSPasteboard
+
+    init(from source: NSTableView?, with board: NSPasteboard = NSPasteboard(name: .drag)) { (self.source, draggingPasteboard) = (source, board) }
 
     var draggingSource: Any? { source }
     var draggingDestinationWindow: NSWindow? { source?.window }
     let draggingSourceOperationMask: NSDragOperation = .move
     let draggingLocation = NSPoint.zero, draggedImageLocation = NSPoint.zero
     let draggedImage: NSImage? = nil
-    var draggingPasteboard: NSPasteboard { NSPasteboard(name: .drag) }
     let draggingSequenceNumber = 1
     var draggingFormation = NSDraggingFormation.default
     var animatesToDestination = false

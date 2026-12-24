@@ -171,6 +171,8 @@ package final class FileService: ServiceHandler {
     var hasSaveWork: Bool { activeStores != 0 || questions.values.contains { $0.save != nil } }
     /// Files opened for selections since the last `takeWork`.
     private var opens: Int64 = 0
+    /// Files asked of a pasteboard since then.
+    private var asked: Int64 = 0
     /// The panels on screen, at most one for each window.
     private var panels: [(panel: any FilePanel, owner: ObjectIdentifier)] = []
     private var closed = false
@@ -393,9 +395,13 @@ package final class FileService: ServiceHandler {
     /// The files one selection opened, whether or not the app took them.
     func opened(_ count: Int) { opens += Int64(count) }
 
+    /// How many files of a paste or a drop the main thread asked another process for.
+    func askedPasteboard(for count: Int) { asked += Int64(count) }
+
     package func takeWork(into work: inout WorkCounters) {
         work.fileOpen += opens
-        opens = 0
+        work.pasteboardRead += asked
+        (opens, asked) = (0, 0)
     }
 
     /// `end` runs once: when the files arrive, or at once when the window or

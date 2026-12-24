@@ -38,6 +38,23 @@
     (click (button "Release all"))
     (expect-growth linear)
     (expect-visible (text "0 held"))
+    ; The same files from the clipboard cost the same.
+    (copy-files "tests/fixtures/note.txt" :times size)
+    (mark-metrics)
+    (press "cmd+v")
+    ; This judges pasteboard-read too: the main thread asks once for each file.
+    (expect-growth linear)
+    (expect-work (view-create = 0) (attr-apply <= 2))
+    (expect-visible (text "All held"))
+    (expect-metric-delta turns 1)
+    (copy-files "tests/fixtures/note.txt")
+    (mark-metrics)
+    (press "cmd+v")
+    (expect-growth constant)
+    (expect-work (view-create = 0) (attr-apply <= 2))
+    (expect-visible (text "One more held"))
+    (expect-metric-delta turns 1)
+    (click (button "Release all"))
     ; The same files from the panel of a request cost the same.
     (click (button "Pick files…"))
     (mark-metrics)

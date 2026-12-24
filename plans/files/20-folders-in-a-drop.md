@@ -18,7 +18,7 @@ A person can drop a folder on a window, as they can choose one with `Files.pick_
 Ui.drop_zone({ on_drop: Engine.handle(receive), folders: Received }, content)
 ```
 
-`folders : [Refused, Received] ?? Refused`. With `Received`, the folders of a drop arrive in a new field, `Received.folders : List(Files.Folder)`, which is empty everywhere else. A folder past the app's limit of open folders counts in `refused`.
+`folders : [Refused, Received] ?? Refused`. `Ui.paste_files` gets the same choice, because a pasted folder counts in `refused` too. With `Received`, the folders of a drop arrive in a new field, `Received.folders : List(Files.Folder)`, which is empty everywhere else. A folder past the app's limit of open folders counts in `refused`.
 
 ## Host work
 

@@ -8,7 +8,7 @@ package enum WorkOp: Int, CaseIterable {
     case fileOpen, fileRead, fileReadBytes, updateSent, updateGiven, updateWait, progressMade, progressGiven, mainWake, wakeWithoutTurn, windowClose, queueVisit, readersTested, pictureDecode, requestBytes, shortcutVisit, rowHeight
     case databaseStep, databasePrepare, databaseRow
     case tcpReceive, tcpReceiveBytes, tcpSend, tcpSendBytes, lineCopyBytes, lineSearchBytes
-    case entryScan
+    case entryScan, pasteboardRead
 
     package var name: String {
         switch self {
@@ -62,6 +62,7 @@ package enum WorkOp: Int, CaseIterable {
         case .lineCopyBytes: "line-copy-bytes"
         case .lineSearchBytes: "line-search-bytes"
         case .entryScan: "entry-scan"
+        case .pasteboardRead: "pasteboard-read"
         }
     }
 }
@@ -146,6 +147,7 @@ package struct WorkCounters {
     package var lineCopyBytes: Int64 = 0
     package var lineSearchBytes: Int64 = 0
     package var entryScan: Int64 = 0
+    package var pasteboardRead: Int64 = 0
 
     package init(rocTurn: Int64 = 0, commandBytes: Int64 = 0, viewCreate: Int64 = 0, viewRemove: Int64 = 0,
                  attrApply: Int64 = 0, refresh: Int64 = 0, arrange: Int64 = 0, layoutPass: Int64 = 0,
@@ -157,7 +159,8 @@ package struct WorkCounters {
                  updateSent: Int64 = 0, updateGiven: Int64 = 0, updateWait: Int64 = 0, progressMade: Int64 = 0, progressGiven: Int64 = 0, mainWake: Int64 = 0, requestBytes: Int64 = 0,
                  wakeWithoutTurn: Int64 = 0, databaseStep: Int64 = 0, databasePrepare: Int64 = 0,
                  databaseRow: Int64 = 0, tcpReceive: Int64 = 0, tcpReceiveBytes: Int64 = 0, tcpSend: Int64 = 0,
-                 tcpSendBytes: Int64 = 0, lineCopyBytes: Int64 = 0, lineSearchBytes: Int64 = 0, entryScan: Int64 = 0) {
+                 tcpSendBytes: Int64 = 0, lineCopyBytes: Int64 = 0, lineSearchBytes: Int64 = 0, entryScan: Int64 = 0,
+                 pasteboardRead: Int64 = 0) {
         self.rocTurn = rocTurn
         self.commandBytes = commandBytes
         self.viewCreate = viewCreate
@@ -200,6 +203,7 @@ package struct WorkCounters {
         self.lineCopyBytes = lineCopyBytes
         self.lineSearchBytes = lineSearchBytes
         self.entryScan = entryScan
+        self.pasteboardRead = pasteboardRead
     }
 
     package subscript(op: WorkOp) -> Int64 {
@@ -255,6 +259,7 @@ package struct WorkCounters {
             case .lineCopyBytes: lineCopyBytes
             case .lineSearchBytes: lineSearchBytes
             case .entryScan: entryScan
+            case .pasteboardRead: pasteboardRead
             }
         }
         set {
@@ -309,6 +314,7 @@ package struct WorkCounters {
             case .lineCopyBytes: lineCopyBytes = newValue
             case .lineSearchBytes: lineSearchBytes = newValue
             case .entryScan: entryScan = newValue
+            case .pasteboardRead: pasteboardRead = newValue
             }
         }
     }
@@ -514,7 +520,7 @@ package enum WorkBudget {
     /// (docs/checking.adoc, "Watch a running app's budget").
     package static let layout: [WorkOp] = [.constraintPass, .sizeRequest]
     /// Work that no change in the app asks for. It has rows of its own.
-    package static let idle: [WorkOp] = layout + ofNoUpdate + [.fileOpen, .pictureDecode, .rowHeight]
+    package static let idle: [WorkOp] = layout + ofNoUpdate + [.fileOpen, .pasteboardRead, .pictureDecode, .rowHeight]
     /// Work whose moment the app doesn't choose, so neither an update nor a
     /// step of a spec counts it.
     package static let ofNoUpdate: [WorkOp] = [.analysisWake, .textDraw, .wakeWithoutTurn]

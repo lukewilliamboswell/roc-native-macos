@@ -496,6 +496,7 @@ its own work. A dropped sync takes all its work rows with it.
 | `input-ignored` | Clicks, keys, edits and other single actions that the app could not hear, because their element had left the page, their window, sheet or popover had closed or changed, an alert had come to ask something else, a tile could no longer be selected, or the row of a click did not load. The capture has a `notice` in `logs` for each, with the event and the reason. `(expect-work (input-ignored = 0))` checks a step
 | `gesture-overdue` | Clicks and keys on a xref:lists.adoc[list] that the app had not decided after 5 seconds, or whose row had not loaded by then, so that the input behind them went on. `logs` has a `notice` for each, and `findings` lists them as `held`
 | `file-open` | Files the host opened: for a choice or a drop, in `idle_work` of the main window, and by a save, a store, a stored file that opens or a job that builds a file, opens a path in a folder (each folder on the way counts too) or keeps the rest of a stream of rows, in `request_work`. A read opens nothing, because the app holds the file open
+| `pasteboard-read` | Files of a paste or a drop that the main thread asked the pasteboard for, in `idle_work`. It asks for all files of a drop at once and for those of a paste 16 at a time, and stops once the app has no room for more
 | `entry-scan` | Entries that a job's listing of a folder read from the disk, hidden ones included, in `request_work`
 | `file-read` | Calls that read from a file, in `request_work`. One call asks for at most 64 KiB. What a library or macOS reads itself is not counted: SQLite's reads of a database, and the audio that AVFoundation decodes. A volume that clones a file reads nothing
 | `file-read-bytes` | Bytes those calls read, with the same exceptions. A store or a save of a whole file reads none where the volume can clone it
@@ -543,7 +544,7 @@ work, so `sync_work` leaves it out and `idle_work` records it. Each
 start of the next, or to the window's close. The first one covers the
 window's setup, before any turn. It gives the window, the time it ended,
 one of `constraint-pass`, `size-request`, `analysis-wake`, `text-draw`,
-`file-open`, `wake-without-turn`, `window-close`, `picture-decode` and `row-height`, and its positive count. The sentry does not judge these
+`file-open`, `pasteboard-read`, `wake-without-turn`, `window-close`, `picture-decode` and `row-height`, and its positive count. The sentry does not judge these
 rows, because a live resize can do any amount of this work. In a window
 at rest, a large count shows a control that never settles.
 

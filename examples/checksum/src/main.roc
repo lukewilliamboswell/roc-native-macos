@@ -194,6 +194,9 @@ view = || {
 					],
 				),
 			),
+			# Command-V takes files that were copied in Finder, also while Expected has the
+			# focus. A copied digest still goes into the field.
+			Ui.paste_files({ on_files: Engine.handle_by(selection, receive) }),
 			# Files that a person opens with the app come here too, also those that start it.
 			Engine.watch(
 				Engine.const({}),

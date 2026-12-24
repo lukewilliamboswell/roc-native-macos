@@ -203,7 +203,7 @@ package final class Host: NSObject {
     let bench: Bench?
     private let captureProbe: CaptureProbe?
     let documentKeys = DocumentKeys()
-    /// The mounted `ui-edit-command` nodes, the newest last.
+    /// The mounted `ui-edit-command` and `ui-paste-files` nodes, the newest last.
     var editCommands: [Node] = []
     /// Items to measure again (LayoutBridge.swift).
     var resized: [LayoutItem] = []
@@ -986,7 +986,7 @@ package final class Host: NSObject {
     /// What the person puts in a sheet keeps the app open. Another tab and an
     /// open section only show something else.
     func noteEdit(_ type: String, at node: Node, in owner: WindowHost?) {
-        guard let owner, owner.sheetID != nil, ["input", "change", "commit", "typing", "drop"].contains(type),
+        guard let owner, owner.sheetID != nil, ["input", "change", "commit", "typing", "drop", "paste"].contains(type),
               node.name != "ui-disclosure", node.attrs["tabs"] == nil else { return }
         owner.wasEdited = true
     }

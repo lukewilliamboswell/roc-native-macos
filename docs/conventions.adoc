@@ -713,8 +713,8 @@ reaches the app, in the order in which it was made, with a turn of its own.
 * **Keep only the latest of a continuous value.** A pointer position, a scroll
   offset or a slider that is being dragged may skip values in between. The last
   one always arrives.
-* **Let files arrive when they are ready.** The host opens dropped files in the
-  background, and a click must not wait for a slow disk. So a drop reaches the
+* **Let files arrive when they are ready.** The host opens dropped and pasted files in the
+  background, and a click must not wait for a slow disk. So a drop or a paste reaches the
   app like an answer, after the clicks made in the meantime. It is never lost, and
   quitting waits for it.
 * **Ignore only what has no meaning.** A click on a disabled control or a

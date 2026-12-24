@@ -95,6 +95,7 @@ import time.GregorianDate
 ## | `toolbar_sidebar_separator`, `toolbar_inspector_separator` | `ui-toolbar-sidebar-separator`, `ui-toolbar-inspector-separator` | separators that follow the panes |
 ## | `shortcut` | `ui-shortcut` | none: a document key handler |
 ## | `edit_command` | `ui-edit-command` | none: answers an item of the Edit menu |
+## | `paste_files` | `ui-paste-files` | none: takes the files of Edit > Paste |
 ## | `file_button` | `ui-file-button` | `NSButton` opening an `NSOpenPanel` |
 ## | `drop_zone` | `ui-drop-zone` | a dashed drop target around one child |
 ## | `hover` | `ui-hover` | none: its child's view, hit-tested on each pointer move |
@@ -2550,6 +2551,22 @@ Ui := [].{
 			[],
 		)
 	}
+
+	## What an app does with files that the user pastes.
+	PasteFilesProps(ctx) := { on_files : Engine.FilesHandler(ctx) }
+
+	## Take the files that the user copied, for example in Finder, and pastes
+	## with Edit > Paste or Command-V. It draws nothing. `on_files` receives the
+	## handles together, as `on_drop` of a `drop_zone` does, so both can have one
+	## handler. They come here also while a text field or area has the focus, and
+	## everything else that is pasted goes to the text. The newest one mounted in
+	## the window counts, and one inside a pane of `panes`, a side of a `split` or a
+	## popover is only for the focus there. A paste never moves or deletes a file. Requires `Grants.files`: without it
+	## the app stops when it shows this.
+	## `Ui.paste_files({ on_files: Engine.handle(received) })`.
+	paste_files : PasteFilesProps(ctx) -> Elem(ctx)
+		where [ctx.outside_rows : () -> Engine.OutsideRows(ctx)]
+	paste_files = |props| Engine.element("ui-paste-files", [Engine.on_files(Paste, props.on_files)], [])
 
 	## The chord of Command and `key` (a lower-case letter, or a key name
 	## such as `"Enter"`).

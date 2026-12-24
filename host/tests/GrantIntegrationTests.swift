@@ -232,6 +232,9 @@ enum GrantIntegrationTests {
         Case("GrantIntegrationTests.dropZone", fatalMessage: "Ui.drop_zone needs Grants.files in the app's grants") {
             try showUngranted("ui-drop-zone")
         },
+        Case("GrantIntegrationTests.pasteFiles", fatalMessage: "Ui.paste_files needs Grants.files in the app's grants") {
+            try showUngranted("ui-paste-files")
+        },
         Case("GrantIntegrationTests.audioCommand", fatalMessage: "Audio.send needs Grants.audio in the app's grants") {
             ServiceTableTests.makeHost(.core).apply([0] + ServiceTableTests.command(340, body: []), layout: false)
         },

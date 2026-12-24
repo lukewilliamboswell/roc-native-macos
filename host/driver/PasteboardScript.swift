@@ -14,6 +14,9 @@ final class ScriptedPasteboard: Pasteboard {
     func clearContents() -> Int { board.clearContents() }
     func releaseGlobally() { board.releaseGlobally() }
 
+    var types: [NSPasteboard.PasteboardType]? { board.types }
+    var pasteboardItems: [NSPasteboardItem]? { board.pasteboardItems }
+
     func writeObjects(_ objects: [any NSPasteboardWriting]) -> Bool {
         if refusesNext {
             refusesNext = false
@@ -31,14 +34,22 @@ extension PasteboardService {
     }
 
     func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed? {
-        guard line.verb == "clipboard-busy" || line.verb == "observe-clipboard" else { return nil }
-        guard line.fields.isEmpty else { return .failed("\(line.verb) takes no arguments", nil) }
+        guard ["clipboard-busy", "copy-files", "observe-clipboard"].contains(line.verb) else { return nil }
+        guard line.fields.isEmpty != (line.verb == "copy-files") else { return .failed(line.fields.isEmpty ? "copy-files takes the files to copy" : "\(line.verb) takes no arguments", nil) }
         guard let scripted = host.clipboard.board as? ScriptedPasteboard, let board = scripted.board as? NSPasteboard else {
             return .failed("the spec has no clipboard", nil)
         }
         if line.verb == "clipboard-busy" {
             scripted.refusesNext = true
             return .next
+        }
+        // Another app copies them, so this goes around what refuses the app's own copies.
+        if line.verb == "copy-files" {
+            board.clearContents()
+            // The pasteboard accepts the URL of a relative path, and then has nothing.
+            let directory = FileManager.default.currentDirectoryPath
+            let files: [any NSPasteboardWriting] = line.fields.map(host.scratched).map { NSURL(fileURLWithPath: $0.hasPrefix("/") ? $0 : directory + "/" + $0) }
+            return board.writeObjects(files) ? .next : .failed("the clipboard did not take the files", nil)
         }
         host.emit("@\(line.k) obs")
         // macOS offers more forms than the app wrote, such as a TIFF of a PNG.

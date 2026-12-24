@@ -87,7 +87,7 @@ The shape adapts Windows' `Clipboard` API to macOS:
 - `Denied` handles `NSPasteboard.accessBehavior` (added in macOS 15.4). Because the platform deployment target is macOS 15.0, the host guards the property with `#available(macOS 15.4, *)`, treating macOS 15.0–15.3 as allowed unless a read itself returns empty while the type is present.
 - Zero-argument functions take `()`, never `{}`.
 
-`Ui.EditCommand` gets `Paste`, so that an app answers Edit > Paste outside text by reading the pasteboard. A focused text keeps it. If "Deliver files pasted with Edit > Paste to a files handler" has landed, its element comes first when the pasteboard has files.
+`Ui.EditCommand` gets `Paste`, so that an app answers Edit > Paste outside text by reading the pasteboard. A focused text keeps it. `Ui.paste_files` comes first when the pasteboard has files.
 
 ## Host work
 

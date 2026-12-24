@@ -114,6 +114,24 @@ include::../examples/checksum/src/main.roc[tag=file-sums]
 Handle each failure before you replace what the window shows. Checksum says
 which line of the list is wrong and keeps the digests that it computed.
 
+[specs="examples/checksum/tests/specs/pasted-files.scm"]
+[#paste-files]
+=== Take files that the user pastes
+
+Mount `Ui.paste_files` once in the window, with the handler of your drop zone. The user copies files in
+Finder and presses Command-V. The files reach the app also while a text field has the focus, and any other
+paste goes to the field. So in Checksum, where the Expected field has the focus from the start, the user can paste both
+the downloads and the digest. A paste leaves the files where they are, and folders count in `refused`.
+If an app in the App Sandbox pastes one copy of more than 1,000 files twice, the second paste brings the first 1,000 and
+counts the others in `refused`.
+
+To test it, put files on the clipboard of the spec with `copy-files`, and press the key:
+
+[source,scheme]
+----
+include::../examples/checksum/tests/specs/pasted-files.scm[]
+----
+
 [specs="examples/checksum/tests/specs/open-panel.scm"]
 [#open-files-from-a-command]
 === Open files from a menu command

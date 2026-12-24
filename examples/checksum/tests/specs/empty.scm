@@ -25,7 +25,7 @@
                               (static-text :value ""))))
     (expect-dump (window :width 700 :height 567
                    (vstack :views 1
-                     (form :views 7
+                     (form :views 8
                        (hstack :views 5
                          (image checkmark.seal.fill)
                          (text "Checksum" :text-style title1 :weight semibold)
@@ -36,6 +36,7 @@
                          (vstack :views 2
                            (text "Drop downloads and a SHA256SUMS file here" :text-style headline)
                            (text "Or paste the publisher’s SHA-256 below to check a single download." :color secondary-label :text-style caption1)))
+                       (paste-files)
                        (hstack :views 2
                          (text "Expected" :weight medium)
                          (text-field ""))

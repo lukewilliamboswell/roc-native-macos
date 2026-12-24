@@ -91,6 +91,14 @@ enum ServiceTableTests {
     static var answersOnly = true
     private static var laterEventResults: EngineStubResults?
 
+    /// Free the handles of an event, as Roc does once nothing holds them.
+    static func letGo(of handles: RocList) {
+        guard let elements = handles.elements else { return }
+        let boxes = elements.assumingMemoryBound(to: UnsafeMutableRawPointer.self)
+        for index in 0..<handles.length { rocDealloc(RocBoxU64.allocation(of: boxes[index]), RocBoxU64.alignment) }
+        rocDealloc(elements - Int(ROC_BOX_U64_LIST_HEADER_BYTES), RocBoxU64.alignment)
+    }
+
     static func recording(_ services: ServiceRegistry = .builtIn,
                           grants: GrantTable? = nil,
                           firstEventBatch: [UInt8] = [],
@@ -114,11 +122,7 @@ enum ServiceTableTests {
                 let boxes = handles.elements?.assumingMemoryBound(to: UnsafeMutableRawPointer.self)
                 let tokens = (0..<handles.length).map { RocBoxU64.value(of: boxes![$0]) }
                 if node == Wire.effectNode || !ServiceTableTests.answersOnly { ServiceTableTests.received.append(Frame(id: UInt64(handler), bytes: record.bytes, handles: tokens)) }
-                guard let boxes, let elements = handles.elements else { return }
-                for index in 0..<handles.length {
-                    rocDealloc(RocBoxU64.allocation(of: boxes[index]), RocBoxU64.alignment)
-                }
-                rocDealloc(elements - Int(ROC_BOX_U64_LIST_HEADER_BYTES), RocBoxU64.alignment)
+                ServiceTableTests.letGo(of: handles)
             }
             record.releaseBytes()
         }

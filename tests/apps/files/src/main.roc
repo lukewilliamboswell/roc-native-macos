@@ -220,6 +220,7 @@ view = || {
 					Ui.button("Clear", { on_press: Engine.handle(|_| [cells.files.set([]), cells.selected.set(Nothing), cells.refused.set(0)]), enabled: files.map(|held| !held.is_empty()) }),
 				],
 			),
+			Ui.paste_files({ on_files: Engine.handle(received) }),
 			Ui.shortcut([Ui.command_key("l")], { on_key: Engine.does([cells.focusing.post({})]) }),
 			Ui.drop_zone(
 				{ on_drop: Engine.handle(received), padding: All(24) },

@@ -187,6 +187,7 @@ BuilderCost := [].{
 		case("file_button size", (14, 2220, 110), || Ui.file_button("File", { on_files: Engine.handle(|_| []), size: Small })),
 		case("drop_zone", (15, 2332, 102), || Ui.drop_zone({ on_drop: Engine.handle(|_| []) }, Ui.empty())),
 		case("drop_zone radius", (17, 3055, 128), || Ui.drop_zone({ on_drop: Engine.handle(|_| []), radius: 4 }, Ui.empty())),
+		case("paste_files", (9, 1257, 60), || Ui.paste_files({ on_files: Engine.handle(|_| []) })),
 		case("hover", (13, 1858, 71), || Ui.hover({ on_hover: Engine.handle(|_| []) }, Ui.empty())),
 		case("tooltip", (7, 1149, 77), || Ui.tooltip("Help", Ui.empty())),
 		case("popover", (34, 5714, 220), || Ui.popover({ presentation: Engine.const(Dismissed), on_dismiss: Engine.handle(|_| []), label: "Popover", content: || Ui.text("Shown", {}) }, Ui.empty())),

@@ -291,7 +291,7 @@ A file the user gives the app reaches Roc as a handle, never as bytes, as in
 roc-signals (design.md, "Files"). `Ui.file_button(label, handler)` opens an
 `NSOpenPanel` and delivers a files-kind
 `change` event; `Ui.drop_zone(label, handler)` is an `NSView` registered for
-dragged file URLs and delivers `drop`. Both take an `Engine.FilesHandler`,
+dragged file URLs and delivers `drop`. `Ui.paste_files` delivers `paste`. All three take an `Engine.FilesHandler`,
 whose payload is `Received` (`{ files : List(File), refused : U64 }`).
 `refused` counts the folders, the unreadable paths and the files past the
 bound, so whatever the user gives makes one event. Each window can show a
@@ -308,8 +308,8 @@ type of the suggested name's ending, and it adds an ending itself, so it asks ab
 replacing the file that is written.
 
 Grant:: `Grants.files` is checked where files come in and go out. The host looks it up
-once when it makes a file button or a drop zone, and stops the app if it is
-missing. A panel and a drop deliver only to one of these, and so does a spec's step,
+once when it makes a file button or a drop zone or mounts a `ui-paste-files`, and stops the app if it is
+missing. A panel, a drop and a paste deliver only to one of these, and so does a spec's step,
 which fails when the host has not drawn the control. The grants never change, so `deliverFiles` has no check of its own. `ServicePolicy` looks it up for
 each save. A read, a digest, a URL and a stored file need a handle that the app already
 holds, so they are free. A worker job gets its files from the page or builds them, and
@@ -319,7 +319,18 @@ Opening:: `deliverFiles` opens the files on their own serial queue, so a
 large selection or a slow volume never holds the main thread. They open one
 selection at a time, in the order they were made. A selection on a volume that
 has stopped answering gives up its place, so a later one can arrive first. The path of a dragged file is looked up
-there too. The files go to the engine's node, whether or not
+there too.
+The addresses of a paste or a drop come from another process, which takes about a tenth of a millisecond for
+each. Apple does not document `NSPasteboard` as safe on other threads, so `PasteboardFiles` reads them on the main
+thread, and stops once the app has no room for more. Apple promises the pasteboard of a drag only for the call
+that delivers the drop, so a drop is read whole in it. A paste is read 16 at a time between other work, and the
+first part at once. A `NSPasteboardItem` is valid until something else is copied, so what was not read by then counts in
+`refused`. Before the first file opens, `deliverFiles` ends what the person was still typing.
+In the App Sandbox, macOS gives access to a pasted file as its address is read, and only once for each copy.
+It has room for about 2,000 files at a time. So `Clipboard` keeps the access of the first 1,000 files of a copy until something
+else is copied, and a second paste of that copy works. The access to a file past those ends once it is open, so
+a second paste counts it in `refused`. The look at the clipboard for the menu, and at a drag over a drop zone, is only at the
+type and gets no access. The files go to the engine's node, whether or not
 it has a view at the time, as a tile out of sight has none. Closing the window or the page stops the opening and closes what is
 open. `FileEntry.open` resolves symbolic links
 and opens the result with `O_NOFOLLOW` and `O_NONBLOCK`, so a path replaced

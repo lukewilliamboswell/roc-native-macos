@@ -31,7 +31,7 @@ Spec := [].{
 
 	## The counters of native work: what the windows did, and what was done for
 	## requests.
-	WorkCounter : [RocTurn, CommandBytes, ViewCreate, ViewRemove, AttrApply, Refresh, Arrange, LayoutPass, ConstraintPass, SizeRequest, FittingSize, ViewMeasure, TextLayout, WindowResize, ListReload, ListRowReload, RowMaterialize, MenuItemInsert, DisplayForced, AnalysisWake, InputIgnored, GestureOverdue, FileOpen, FileRead, FileReadBytes, UpdateSent, UpdateGiven, UpdateWait, ProgressMade, ProgressGiven, MainWake, WindowClose, QueueVisit, ReadersTested, PictureDecode, RequestBytes, ShortcutVisit, RowHeight, DatabaseStep, DatabasePrepare, DatabaseRow, TcpReceive, TcpReceiveBytes, TcpSend, TcpSendBytes, LineCopyBytes, LineSearchBytes, EntryScan]
+	WorkCounter : [RocTurn, CommandBytes, ViewCreate, ViewRemove, AttrApply, Refresh, Arrange, LayoutPass, ConstraintPass, SizeRequest, FittingSize, ViewMeasure, TextLayout, WindowResize, ListReload, ListRowReload, RowMaterialize, MenuItemInsert, DisplayForced, AnalysisWake, InputIgnored, GestureOverdue, FileOpen, FileRead, FileReadBytes, UpdateSent, UpdateGiven, UpdateWait, ProgressMade, ProgressGiven, MainWake, WindowClose, QueueVisit, ReadersTested, PictureDecode, RequestBytes, ShortcutVisit, RowHeight, DatabaseStep, DatabasePrepare, DatabaseRow, TcpReceive, TcpReceiveBytes, TcpSend, TcpSendBytes, LineCopyBytes, LineSearchBytes, EntryScan, PasteboardRead]
 	WorkBound : [AtMost, Exact, AtLeast]
 	WorkRule : { counter : WorkCounter, bound : WorkBound, limit : U64 }
 
@@ -321,6 +321,7 @@ Spec := [].{
 		FailSaveFile([DiskFull, AccessDenied, DiskUnavailable]),
 		ExpectSavedText(Str, Str),
 		ClipboardBusy,
+		CopyFiles(Paths),
 		ExpectClipboard(Str),
 		ExpectClipboardTypes(List(Str)),
 		FailOpen,
@@ -1292,7 +1293,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "context-menu", "menu-button", "menu-item", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "cancel-files", "folder", "drop", "open-url", "open-files", "answer-notifications", "notifications", "click-notification", "expect-notification", "expect-waiting-notification", "expect-no-notification", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "drag-row", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "reopen", "expect-window", "merge-windows", "move-tab-to-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-aligned", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "clipboard-busy", "expect-clipboard", "expect-clipboard-types", "fail-open", "expect-opened", "expect-shown-in-finder", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "require-slices", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "context-menu", "menu-button", "menu-item", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "cancel-files", "folder", "drop", "open-url", "open-files", "answer-notifications", "notifications", "click-notification", "expect-notification", "expect-waiting-notification", "expect-no-notification", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "drag-row", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "reopen", "expect-window", "merge-windows", "move-tab-to-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-aligned", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "clipboard-busy", "copy-files", "expect-clipboard", "expect-clipboard-types", "fail-open", "expect-opened", "expect-shown-in-finder", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "require-slices", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1552,6 +1553,7 @@ known_counters = [
 	{ name: "line-copy-bytes", counter: LineCopyBytes, varies: ByThreads },
 	{ name: "line-search-bytes", counter: LineSearchBytes, varies: ByWork },
 	{ name: "entry-scan", counter: EntryScan, varies: ByWork },
+	{ name: "pasteboard-read", counter: PasteboardRead, varies: ByWork },
 ]
 
 work_counter_name : Spec.WorkCounter -> Str
@@ -2279,6 +2281,8 @@ step_form = |form, number, source_bytes| {
 		("expect-saved-text", _) => return usage("(expect-saved-text \"name\" \"text\")")
 		("clipboard-busy", []) => ClipboardBusy
 		("clipboard-busy", _) => return usage("(clipboard-busy)")
+		("copy-files", [Text(_, _), ..]) => CopyFiles(file_paths(args, "(copy-files \"path\" …)")?)
+		("copy-files", _) => return usage("(copy-files \"path\" …)")
 		("expect-clipboard", [Text(text, _)]) => ExpectClipboard(text)
 		("expect-clipboard", _) => return usage("(expect-clipboard \"text\")")
 		("expect-clipboard-types", given) => {
@@ -2724,7 +2728,7 @@ most_times_of = |op| match op {
 
 gives_each_size : Spec.Step -> Bool
 gives_each_size = |step| match step.op {
-	Files(_, { times: EachSize, .. }) | Drop(_, { times: EachSize, .. }) | OpenFiles({ times: EachSize, .. }) | ChooseFolder({ times: EachSize, .. }) => Bool.True
+	Files(_, { times: EachSize, .. }) | Drop(_, { times: EachSize, .. }) | OpenFiles({ times: EachSize, .. }) | CopyFiles({ times: EachSize, .. }) | ChooseFolder({ times: EachSize, .. }) => Bool.True
 	_ => Bool.False
 }
 
@@ -2733,6 +2737,7 @@ op_at_size = |op, size| match op {
 	Files(at, { once, times: EachSize }) => Files(at, { once, times: Count(size.to_u64_wrap()) })
 	Drop(at, { once, times: EachSize }) => Drop(at, { once, times: Count(size.to_u64_wrap()) })
 	OpenFiles({ once, times: EachSize }) => OpenFiles({ once, times: Count(size.to_u64_wrap()) })
+	CopyFiles({ once, times: EachSize }) => CopyFiles({ once, times: Count(size.to_u64_wrap()) })
 	ChooseFolder({ path, times: EachSize }) => ChooseFolder({ path, times: Count(size.to_u64_wrap()) })
 	_ => op
 }
@@ -3567,6 +3572,7 @@ lowered = |op|
 		]
 		ExpectSavedText(name, _) => ["observe-saved", name]
 		ClipboardBusy => ["clipboard-busy"]
+		CopyFiles(paths) => ["copy-files"].concat(every_path(paths))
 		ExpectClipboard(_) | ExpectClipboardTypes(_) => ["observe-clipboard"]
 		FailOpen => ["fail-open"]
 		ExpectOpened(_) => ["observe-opened"]

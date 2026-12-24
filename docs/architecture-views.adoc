@@ -105,6 +105,7 @@ and native wrappers.
 | `ui-list-question` | Viewless first child of a `paged_list`, replaced when its page answers another question or has another version. The host then drops its Shift-click anchor and any waiting click, because positions mean other rows
 | `ui-shortcut` | A hidden `Engine.on_document_key` handler
 | `ui-edit-command` | A hidden element that answers an Edit command, with `command`, `enabled` and `title`
+| `ui-paste-files` | A hidden element that takes the files of a paste
 | `ui-toolbar`, `ui-toolbar-item`, `ui-toolbar-menu`, `ui-toolbar-space`, `ui-toolbar-flexible-space`, `ui-toolbar-toggle-sidebar`, `ui-toolbar-sidebar-separator`, `ui-toolbar-toggle-inspector`, `ui-toolbar-inspector-separator` | Viewless declarations for the window's <<toolbar-delegate,toolbar>>.
 | `ui-toolbar-search` | `NSSearchField` that an `NSSearchToolbarItem` holds. The page has no layout for it
 | `ui-context-menu` | Viewless wrapper around content and its context menu.
@@ -1634,7 +1635,11 @@ The items of the Edit menu have no target. To show one, AppKit asks `NSApplicati
 To run it, it calls `sendAction` without a target and then does a search of its own. `HostApplication` overrides
 both, and `Menus.target` does the search for a key or for a command that waited.
 All three ask `EditAnswers.find` first. It answers for a window of the app or a popover
-on one that has a `ui-edit-command`, unless the focused text keeps the command. `NSWindow` itself answers
+on one that has a `ui-edit-command`, or a `ui-paste-files` for *Paste*, unless the focused text keeps the command.
+*Paste* belongs to a `ui-paste-files` that the focus can reach when the clipboard has the type of a file, and otherwise to the text.
+The menu bar, the key and the context menu of a text all ask there. An address
+is read only when it runs. If none of the first 16 is usable, the text gets the paste, and with no text there the capture notes it as
+ignored. `NSWindow` itself answers
 `undo:` and `redo:` for its texts, so a method in `HostWindow` would take these commands from them.
 `EditAnswers` looks up the element again when the command runs. `node(for:in:)` alone decides which one it is:
 the newest one, and for a command that `staysInPane` the one of the popover, the pane or the side of a split with the focus. The Delete key comes to it at

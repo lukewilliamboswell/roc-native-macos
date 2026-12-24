@@ -523,6 +523,7 @@ Check the question with the alert locator and each answer by its title.
 | `(notifications allowed)` | the person leaves the app and changes the permission in System Settings. Use `denied` for turning it off. Coming back to the app is `(activate-window LOC)`
 | `(click-notification "tag")` | clicks a notification that is shown, which takes it away. The step fails when none with this tag is. `(click-notification "tag" "button")` presses the button with this `id` and leaves the notification there. It fails when the notification has no such button
 | `(clipboard-busy)` | makes the clipboard refuse the next copy, which answers `Unavailable`. The clipboard of a spec is its own, starts empty and never touches the person's
+| `(copy-files "path" …)` | copies files as Finder does, to the clipboard of the spec. `(press "cmd+v")` then pastes them for `Ui.paste_files`. `:times` works as in `files`
 | `(fail-open)` | makes the next `Workspace.open_url` or `Workspace.open_file` answer `NotOpened`. No spec ever opens another app, a browser or Finder
 | `(hover LOC)` | moves the pointer to the middle of the nearest `Ui.hover` at or around what LOC finds
 | `(move X Y)` | moves the pointer to that point of the active window's content, in points from its top-left corner

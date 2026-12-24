@@ -1,8 +1,9 @@
 import AppKit
 import HostCore
 import HostObserve
+import Synchronization
 
-/// Where copies go. AppKit's own does all of it. A spec gives one that can refuse.
+/// Where copies go, and what a paste reads. AppKit's own does all of it. A spec gives one that can refuse.
 protocol Pasteboard: AnyObject {
     /// Changes with every copy, by any app.
     var changeCount: Int { get }
@@ -10,13 +11,158 @@ protocol Pasteboard: AnyObject {
     @discardableResult func clearContents() -> Int
     /// False when it takes nothing.
     func writeObjects(_ objects: [any NSPasteboardWriting]) -> Bool
+    /// The types of all that it has.
+    var types: [NSPasteboard.PasteboardType]? { get }
+    var pasteboardItems: [NSPasteboardItem]? { get }
     /// The system keeps a pasteboard that a process made until this.
     func releaseGlobally()
 }
 
 extension NSPasteboard: Pasteboard {}
 
-/// The clipboard as the process writes it. It outlives a page, because a copy that
+extension Pasteboard {
+    /// Whether it says that it has a file. In the App Sandbox, to read an address is to get access
+    /// to the file, so what only wants to know looks at the type.
+    var hasFiles: Bool { types?.contains(.fileURL) == true }
+
+    /// Whether one of the first files has a usable address. An app can give the type without one.
+    var hasFileAddress: Bool {
+        guard types?.contains(.fileURL) == true, let items = pasteboardItems else { return false }
+        return items.lazy.filter { $0.types.contains(.fileURL) }.prefix(PasteboardFiles.part).contains { $0.fileURL != nil }
+    }
+}
+
+extension NSPasteboardItem {
+    /// Another process answers, so this takes about a tenth of a millisecond.
+    var fileURL: NSURL? {
+        guard let list = propertyList(forType: .fileURL), let url = NSURL(pasteboardPropertyList: list, ofType: .fileURL),
+              url.isFileURL else { return nil }
+        return url
+    }
+}
+
+/// The files of one paste or drop. Apple doesn't say that a pasteboard may be used off
+/// the main thread, so that thread reads them. A drop is read whole at once, because its
+/// pasteboard is there only while macOS delivers it. A paste is read a few at a time between
+/// other work, and the first few at once. When something else is copied meanwhile, the items
+/// that are left have nothing, and count as refused.
+@MainActor
+final class PasteboardFiles {
+    struct Part: Sendable {
+        /// Nil for a thing that is no file, or that is gone.
+        var given: [GivenFile?] = []
+        /// How many things the part has, also when none was read.
+        var count = 0
+    }
+
+    nonisolated static let part = 16
+    /// How many are only counted at a time, which asks no other process.
+    private static let counted = 1024
+    /// An address of any kind (https://developer.apple.com/documentation/uniformtypeidentifiers/uttype-swift.struct/url).
+    private static let address = NSPasteboard.PasteboardType("public.url")
+
+    private var items: ArraySlice<NSPasteboardItem>
+    /// The file for an address, and the place of its item.
+    private let give: (NSURL, Int) -> GivenFile
+    private let heard: (Int) -> Void
+    private var first: Part?
+
+    /// `heard` is told how many items each part asked for. With `room`, all is read now: as
+    /// many files as there is room for, and the number of the others.
+    init(_ board: any Pasteboard, atOnce room: Int? = nil, heard: @escaping (Int) -> Void, _ give: @escaping (NSURL, Int) -> GivenFile) {
+        (items, self.give, self.heard) = ((board.pasteboardItems ?? [])[...], give, heard)
+        guard let room else {
+            first = read()
+            return
+        }
+        var whole = Part(), files = 0
+        while let part = files < room ? read(room - files) : count() {
+            files += part.given.count { $0 != nil }
+            whole.given += part.given
+            whole.count += part.count
+        }
+        first = whole
+    }
+
+    /// Nil after the last. A file is read only while there is room for one.
+    private func next(hasRoom: Bool) -> Part? {
+        if let first {
+            self.first = nil
+            return first
+        }
+        return hasRoom ? read() : count()
+    }
+
+    private func take(_ most: Int) -> [(place: Int, item: NSPasteboardItem)]? {
+        guard !items.isEmpty else { return nil }
+        let some = zip(items.indices, items.prefix(most))
+        items = items.dropFirst(most)
+        return some.filter { _, item in
+            let types = item.types
+            // It has none once something else was copied.
+            return types.isEmpty || types.contains(.fileURL) || types.contains(Self.address)
+        }
+    }
+
+    private func read(_ most: Int = part) -> Part? {
+        guard let some = take(min(most, Self.part)) else { return nil }
+        heard(some.count)
+        return Part(given: some.map { place, item in item.fileURL.map { give($0, place) } }, count: some.count)
+    }
+
+    /// Let go of the items here, where they were read.
+    nonisolated func end() { MainActorHop.post { (self.first, self.items) = (nil, []) } }
+
+    private func count() -> Part? { take(Self.counted).map { Part(count: $0.count) } }
+
+    private final class Answer: Sendable {
+        let part = Mutex<Part?>(nil)
+        let ready = DispatchSemaphore(value: 0)
+    }
+
+    /// The next part, for a job that opens the files on another thread. The main thread
+    /// can be busy for long, and that isn't a job that has stalled.
+    nonisolated func next(hasRoom: Bool, for job: FileJob) -> Part? {
+        let answer = Answer()
+        MainActorHop.post {
+            let part = self.next(hasRoom: hasRoom)
+            answer.part.withLock { $0 = part }
+            answer.ready.signal()
+        }
+        while true {
+            switch answer.ready.wait(timeout: .now() + 0.25) {
+            case .success: return answer.part.withLock { $0 }
+            case .timedOut: guard job.next() else { return nil }
+            }
+        }
+    }
+}
+
+/// The access that a paste got to its files in the App Sandbox. macOS gives it once for each copy,
+/// as the address is read, so it lasts as long as the copy. Then the person can paste that again.
+/// macOS gives access to about 2,000 files at a time, so this keeps no more than `most`. The
+/// others keep theirs until they are open.
+@MainActor
+final class PastedAccess {
+    nonisolated static let usual = 1000
+
+    let changeCount: Int
+    private let most: Int
+    private let end: @Sendable (NSURL) -> Void
+    private var kept: [Int: GivenFile] = [:]
+
+    init(changeCount: Int, most: Int, end: @escaping @Sendable (NSURL) -> Void) { (self.changeCount, self.most, self.end) = (changeCount, most, end) }
+
+    func give(_ url: NSURL, at place: Int) -> GivenFile {
+        if let file = kept[place] { return file }
+        guard kept.count < most else { return GivenFile(url, isBrief: true, end: end) }
+        let file = GivenFile(url, end: end)
+        kept[place] = file
+        return file
+    }
+}
+
+/// The clipboard as the process writes it, and the access to what was pasted from it. It outlives a page, because a copy that
 /// a page asked for still happens after the page has gone.
 @MainActor
 package final class Clipboard {
@@ -41,8 +187,29 @@ package final class Clipboard {
     private var asks: UInt64 = 0
     /// The change that the newest copy made, and its place.
     private var last: (count: Int, serial: UInt64)?
+    private var pasted: PastedAccess?
+    private let mostPasted: Int
+    private let endAccess: @Sendable (NSURL) -> Void
 
-    init(_ board: (any Pasteboard)? = nil) { given = board }
+    init(_ board: (any Pasteboard)? = nil, mostPasted: Int = PastedAccess.usual,
+         endAccess: @escaping @Sendable (NSURL) -> Void = GivenFile.endAccess) {
+        (given, self.mostPasted, self.endAccess) = (board, mostPasted, endAccess)
+    }
+
+    /// Whether there are files to paste. It also ends the access to those of an earlier copy.
+    var hasFiles: Bool {
+        if let pasted, pasted.changeCount != board.changeCount { self.pasted = nil }
+        return board.hasFiles
+    }
+
+    /// The access to the files of the copy that is there now.
+    func pastedAccess() -> PastedAccess {
+        let count = board.changeCount
+        if let pasted, pasted.changeCount == count { return pasted }
+        let access = PastedAccess(changeCount: count, most: mostPasted, end: endAccess)
+        pasted = access
+        return access
+    }
 
     /// An empty pasteboard that no other process has. The names of `withUniqueName`
     /// are only the time, and two apps that ask at once get the same pasteboard. The

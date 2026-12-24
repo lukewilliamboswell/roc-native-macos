@@ -1,8 +1,8 @@
 // Files (roc-signals design.md, "Files"): handles, picking, reading,
 // digests and saving, performed natively.
 //
-// A file the user gives the app (picked in an open panel or dropped on a
-// drop zone) reaches Roc as a handle, never as bytes: the host keeps the
+// A file the user gives the app (picked in an open panel, dropped on a
+// drop zone or pasted) reaches Roc as a handle, never as bytes: the host keeps the
 // file open, with its size, name and type, under a token, mints a `Box(U64)` holding
 // that token in its handle table, and the engine pairs each handle with the
 // file record into a `File`. Roc's reference count decides when the app is
@@ -27,9 +27,13 @@ import Synchronization
 final class GivenFile: Sendable {
     private let url: NSURL
     private let end: @Sendable (NSURL) -> Void
+    /// The app has the open file alone and not its path, so the access ends once it is open.
+    let isBrief: Bool
 
-    init(_ url: NSURL, end: @escaping @Sendable (NSURL) -> Void = { $0.stopAccessingSecurityScopedResource() }) {
-        (self.url, self.end) = (url, end)
+    static let endAccess: @Sendable (NSURL) -> Void = { $0.stopAccessingSecurityScopedResource() }
+
+    init(_ url: NSURL, isBrief: Bool = false, end: @escaping @Sendable (NSURL) -> Void = GivenFile.endAccess) {
+        (self.url, self.isBrief, self.end) = (url, isBrief, end)
     }
 
     /// A path that came without access from the system, as a spec's files do. Never use it
@@ -119,7 +123,7 @@ package final class FileEntry: HostResource, Sendable {
     /// Open the regular file at `given`. Blocks, so it runs off the main
     /// thread. `read` can wait as long as a volume that is gone.
     static func open(_ file: GivenFile, read: @escaping Read = FileEntry.system) -> Opening {
-        file.path.map { open($0, given: file, read: read) } ?? .notAFile
+        file.path.map { open($0, given: file.isBrief ? nil : file, read: read) } ?? .notAFile
     }
 
     /// The last name in a path. An accent can follow a slash, and to Swift the two are then one
@@ -320,16 +324,31 @@ struct OpenedFiles: Sendable {
     /// Nil is something that has gone. Holds at most `room`
     /// descriptors at once. None when `job` is cancelled.
     init(_ given: [GivenFile?], room: Int, _ job: FileJob) {
+        if !open(given, room: room, job) { (entries, count) = ([], 0) }
+    }
+
+    /// As above, for files that the main thread still reads. It reads no more of them than
+    /// there is room for, and counts the rest.
+    init(_ files: PasteboardFiles, room: Int, _ job: FileJob) {
+        while job.next(), let part = files.next(hasRoom: entries.count < room, for: job) {
+            let isOpen = open(part.given, room: room, job)
+            count += part.count - part.given.count
+            if !isOpen { break }
+        }
+        files.end()
+        if job.isCancelled { (entries, count) = ([], 0) }
+    }
+
+    /// False when `job` is cancelled.
+    private mutating func open(_ given: [GivenFile?], room: Int, _ job: FileJob) -> Bool {
         for file in given {
-            if !job.next() {
-                (entries, count) = ([], 0)
-                return
-            }
+            guard job.next() else { return false }
             count += 1
             guard let file, case .opened(let entry) = FileEntry.open(file) else { continue }
             opens += 1
             if entries.count < room { entries.append(entry) }
         }
+        return true
     }
 
     /// Things that the app may not have.
@@ -357,8 +376,8 @@ struct OpenedFiles: Sendable {
 extension Host {
     // MARK: Files-kind events
 
-    /// Deliver files the user picked or dropped as a files-kind `type` event
-    /// (`change` or `drop`) at `target`. The files open on their own serial
+    /// Deliver files the user picked, dropped or pasted as a files-kind `type` event
+    /// (`change`, `drop` or `paste`) at `target`. The files open on their own serial
     /// queue, so a selection of any size or a slow volume never holds the
     /// main thread, and deliveries keep their order. The page settles its
     /// posted work only after they arrive, and quitting waits for them.
@@ -368,12 +387,32 @@ extension Host {
     /// The path of each is found on that queue too: a dragged file can be named by its
     /// identity, and the system then looks its path up on the disk.
     func deliverFiles(_ given: @escaping @Sendable () -> [GivenFile?], type: String, at target: Node) {
+        deliverFiles(type: type, at: target) { room in { job in OpenedFiles(job.next() ? given() : [], room: room, job) } }
+    }
+
+    /// The same for the files of a pasteboard, with the access that `give` finds for each.
+    /// `atOnce` reads the pasteboard before this returns.
+    func deliverFiles(from board: any Pasteboard, atOnce: Bool = false, type: String, at target: Node, _ give: @escaping (NSURL, Int) -> GivenFile) {
+        deliverFiles(type: type, at: target) { room in
+            let files = PasteboardFiles(board, atOnce: atOnce ? room : nil, heard: { [weak fileService] in fileService?.askedPasteboard(for: $0) }, give)
+            return { job in OpenedFiles(files, room: room, job) }
+        }
+    }
+
+    /// `prepare` runs now, and what it answers opens the files off the main thread.
+    private func deliverFiles(type: String, at target: Node, _ prepare: (_ room: Int) -> @Sendable (FileJob) -> OpenedFiles) {
+        // What the person was still typing comes before the files.
+        commitDrafts()
         // An open group of answers keeps the handles that its handlers let go, and
         // its commands can take the target away.
         closeAnswers()
         personActs(in: window(of: target))
         guard canTurn(), let owner = window(of: target), filesTargetIsMounted(target, in: owner) else { return }
-        openFiles(given, for: owner) { [weak self, weak target, weak owner] opened, given in
+        let open = prepare(pageHandles.free(of: .file))
+        openGiven(for: owner, { job in
+            let result = open(job)
+            return (result, result.opens)
+        }) { [weak self, weak target, weak owner] (opened: OpenedFiles, given) in
             self?.post { [weak self, weak target, weak owner] in
                 guard let self, let target, let owner else { return given.end() }
                 self.deliver(opened, given, type: type, at: target, in: owner)
@@ -516,7 +555,7 @@ final class DropZoneView: Surface {
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override func draggingEntered(_ info: NSDraggingInfo) -> NSDragOperation {
-        targeted = info.draggingPasteboard.canReadItem(withDataConformingToTypes: [NSPasteboard.PasteboardType.fileURL.rawValue])
+        targeted = info.draggingPasteboard.hasFiles
         return targeted ? .copy : []
     }
 
@@ -524,10 +563,10 @@ final class DropZoneView: Surface {
 
     override func performDragOperation(_ info: NSDraggingInfo) -> Bool {
         targeted = false
-        let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self]) as? [NSURL] ?? []
-        let given = urls.map { GivenFile($0) }
-        guard let host, urls.contains(where: \.isFileURL), let n = host.byView[ObjectIdentifier(self)] else { return false }
-        host.deliverFiles({ given }, type: "drop", at: n)
+        let board = info.draggingPasteboard
+        // To read an address is to get access to the file, so a zone that has gone reads none.
+        guard let host, let n = host.byView[ObjectIdentifier(self)], board.hasFileAddress else { return false }
+        host.deliverFiles(from: board, atOnce: true, type: "drop", at: n) { url, _ in GivenFile(url) }
         return true
     }
 }

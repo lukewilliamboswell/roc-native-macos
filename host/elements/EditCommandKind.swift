@@ -1,12 +1,18 @@
 import AppKit
 import HostCore
 
-/// An app's answer to a command of the Edit menu. It has no look.
+/// An app's answer to a command of the Edit menu, or to Paste when files are on
+/// the clipboard. It has no look.
 @MainActor
 final class EditCommandKind: ElementHandler, ElementKind {
-    static let names = ["ui-edit-command"]
+    static let names = ["ui-edit-command", "ui-paste-files"]
 
-    func mount(_ n: Node) { host?.editCommands.append(n) }
+    func mount(_ n: Node) {
+        if n.name == "ui-paste-files", host?.grants.contains(.files) == false {
+            fatal("Ui.paste_files needs Grants.files in the app's grants")
+        }
+        host?.editCommands.append(n)
+    }
 
     func make(_ n: Node) -> NSView? {
         let view = NSView()
@@ -15,7 +21,7 @@ final class EditCommandKind: ElementHandler, ElementKind {
     }
 
     func set(_ n: Node, _ name: String, _ value: String?) -> Bool {
-        if name == "command", let value, EditCommand(rawValue: value) == nil {
+        if name == "command", let value, EditCommand(rawValue: value) == nil || value == EditCommand.paste.rawValue {
             fatal("ui-edit-command: unknown command \(Host.quote(value))")
         }
         return true
@@ -31,7 +37,7 @@ final class EditCommandKind: ElementHandler, ElementKind {
 
 /// The commands of the Edit menu that an app can answer.
 enum EditCommand: String {
-    case undo, redo, cut, copy, delete
+    case undo, redo, cut, copy, paste, delete
 
     init?(_ action: Selector?) {
         switch action {
@@ -39,6 +45,7 @@ enum EditCommand: String {
         case #selector(EditAnswers.redo(_:)): self = .redo
         case #selector(EditAnswers.cut(_:)): self = .cut
         case #selector(EditAnswers.copy(_:)): self = .copy
+        case #selector(EditAnswers.paste(_:)): self = .paste
         case #selector(EditAnswers.delete(_:)): self = .delete
         default: return nil
         }
@@ -50,6 +57,7 @@ enum EditCommand: String {
         case .redo: "Redo"
         case .cut: "Cut"
         case .copy: "Copy"
+        case .paste: "Paste"
         case .delete: "Delete"
         }
     }
@@ -59,17 +67,19 @@ enum EditCommand: String {
     var staysInPane: Bool {
         switch self {
         case .undo, .redo: false
-        case .cut, .copy, .delete: true
+        case .cut, .copy, .paste, .delete: true
         }
     }
 
     /// Whether a text keeps the command. It always keeps Cut, Copy and Delete, so
-    /// that no row leaves or is copied because the text had no selection.
+    /// that no row leaves or is copied because the text had no selection. `isKept` has the
+    /// exception for the files of a paste.
     @MainActor
     func belongs(to text: NSTextView) -> Bool {
         if text.hasMarkedText() { return true }
         switch self {
         case .cut, .copy, .delete: return true
+        case .paste: return text.isEditable
         case .undo: return text.isEditable && text.undoManager?.canUndo == true
         case .redo: return text.isEditable && text.undoManager?.canRedo == true
         }
@@ -94,14 +104,20 @@ final class EditAnswers: NSObject, NSMenuItemValidation {
         let behindPanel = key is NSColorPanel && !command.staysInPane
         let owner = host?.window(for: key) ?? (behindPanel ? host?.window(for: main?.attachedSheet ?? main) : nil)
         if let owner, owner.editAnswers.waits(command, in: key) { return owner.editAnswers }
-        guard let owner,
-              (key.firstResponder as? NSTextView).map(command.belongs(to:)) != true,
+        guard let owner, !owner.editAnswers.isKept(command, in: key),
               owner.editAnswers.node(for: command, in: key) != nil else {
             // Not every view that takes the command next gives the item its title.
             if item.title != command.title { item.title = command.title }
             return nil
         }
         return owner.editAnswers
+    }
+
+    /// Whether the text with the focus keeps the command. Files are for the app when it can
+    /// take them there, because a plain text would only get their names.
+    private func isKept(_ command: EditCommand, in key: NSWindow) -> Bool {
+        guard let text = key.firstResponder as? NSTextView, command.belongs(to: text) else { return false }
+        return command != .paste || text.hasMarkedText() || available(.paste, in: key) == nil
     }
 
     /// The Delete key deletes rows, or acts on the window when nothing has the
@@ -161,12 +177,16 @@ final class EditAnswers: NSObject, NSMenuItemValidation {
         return nil
     }
 
+    private static func answers(_ node: Node, _ command: EditCommand) -> Bool {
+        command == .paste ? node.name == "ui-paste-files" : node.attrs["command"] == command.rawValue
+    }
+
     /// Of several answers in one place, the one that was mounted last counts. The pane
     /// with the focus comes first, then what is outside all panes. Without a focus the answer
     /// of a pane counts only if no other pane has one, because nobody said which is meant.
     private func node(for command: EditCommand, in window: NSWindow?) -> Node? {
         guard let owner, let host = owner.host else { return nil }
-        var mounted = host.editCommands.filter { $0.attrs["command"] == command.rawValue && host.window(of: $0) === owner }
+        var mounted = host.editCommands.filter { Self.answers($0, command) && host.window(of: $0) === owner }
         guard command.staysInPane, let window else { return mounted.last }
         // The page behind a popover is not what the person looks at, nor the other way round.
         let popover = owner.popovers.first { $0.nativeWindow === window }?.node
@@ -191,14 +211,22 @@ final class EditAnswers: NSObject, NSMenuItemValidation {
     private func available(_ command: EditCommand, in window: NSWindow?) -> Node? {
         guard let owner, !waits(command, in: window), !owner.hasAttachedSheet, !owner.alertFocusHeld, let node = node(for: command, in: window),
               node.attrs["enabled"] != "false" else { return nil }
-        return node
+        // Asked last, because an app that takes no files need not know what was copied.
+        return command != .paste || owner.host?.clipboard.hasFiles == true ? node : nil
     }
 
     private func run(_ command: EditCommand, in window: NSWindow? = nil) {
         guard let owner, let host = owner.host else { return }
-        guard let node = available(command, in: window ?? keyWindow), let id = node.id, let listener = node.listeners["select"] else {
-            return host.ignore("menu command", .unavailable, in: owner)
+        guard let node = available(command, in: window ?? keyWindow) else { return host.ignore("menu command", .unavailable, in: owner) }
+        if command == .paste {
+            guard host.clipboard.board.hasFileAddress else {
+                // The app gets nothing, so the text gets what it takes of this.
+                if let text = (window ?? keyWindow)?.firstResponder as? NSTextView, command.belongs(to: text) { return text.paste(nil) }
+                return host.ignore("menu command", .unavailable, in: owner)
+            }
+            return host.deliverFiles(from: host.clipboard.board, type: "paste", at: node, host.clipboard.pastedAccess().give)
         }
+        guard let id = node.id, let listener = node.listeners["select"] else { return host.ignore("menu command", .unavailable, in: owner) }
         host.send(id, listener.handler, [], sheetID: owner.sheetID)
     }
 
@@ -214,5 +242,6 @@ final class EditAnswers: NSObject, NSMenuItemValidation {
     @objc func cut(_ sender: Any?) { run(.cut) }
     // NSObject has a `copy()` of its own, which this doesn't replace.
     @objc func copy(_ sender: Any?) { run(.copy) }
+    @objc func paste(_ sender: Any?) { run(.paste) }
     @objc func delete(_ sender: Any?) { run(.delete) }
 }

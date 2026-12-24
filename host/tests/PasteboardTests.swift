@@ -19,6 +19,8 @@ enum PasteboardTests {
         func clearContents() -> Int { board.clearContents() }
         func releaseGlobally() { board.releaseGlobally() }
         func writeObjects(_ objects: [any NSPasteboardWriting]) -> Bool { false }
+        var types: [NSPasteboard.PasteboardType]? { board.types }
+        var pasteboardItems: [NSPasteboardItem]? { board.pasteboardItems }
     }
 
     private struct Copies {
@@ -106,6 +108,9 @@ enum PasteboardTests {
     }
 
     static let cases: [Case] = [
+        Case("PasteboardTests.readsFilesInParts") { try readsFilesInParts() },
+        Case("PasteboardTests.readsADropWhole") { try readsADropWhole() },
+        Case("PasteboardTests.accessLastsAsLongAsTheCopy") { try accessLastsAsLongAsTheCopy() },
         Case("PasteboardTests.eachCopyIsThere") {
             try withCopies { copies in
                 let host = copies.host, board = copies.board
@@ -320,4 +325,126 @@ enum PasteboardTests {
             }
         },
     ]
+
+    /// One read of 16,000 files would hold the main thread for seconds.
+    private static func readsFilesInParts() throws {
+        let board = Clipboard.ownBoard(), part = PasteboardFiles.part
+        defer { board.releaseGlobally() }
+        let path = FileManager.default.currentDirectoryPath + "/host/tests/corpus/todos-declarations.bin"
+        func files(_ count: Int) -> [any NSPasteboardWriting] { (0..<count).map { _ in NSURL(fileURLWithPath: path) } }
+        // Beside a text, how many are copied, how many the app has room for, and whether
+        // something else is copied after the first part. Then what is read, and how many arrive.
+        for (copied, room, isReplaced, parts, given) in [(40, 100, false, [part - 1, part, 41 - 2 * part], 40), (40, part, false, [part - 1, part], part),
+                                                         (40, 100, true, [part - 1, part, 41 - 2 * part], part - 1), (3000, 1, false, [part - 1], 1)] {
+            board.clearContents()
+            try check(board.writeObjects(["words" as NSString] + files(copied)), "The files were not copied.")
+            var heard: [Int] = []
+            let paste = PasteboardFiles(board, heard: { heard.append($0) }) { url, _ in GivenFile(url) }
+            try check(heard.count == 1, "The first files were not read with the paste.")
+            if isReplaced {
+                board.clearContents()
+                try check(board.writeObjects(files(1)), "The other file was not copied.")
+            }
+            let result = Result()
+            DispatchQueue.global().async {
+                let opened = OpenedFiles(paste, room: room, FileJob())
+                result.opened.withLock { $0 = opened }
+            }
+            try MainLoop.wait { result.opened.withLock { $0 != nil } }
+            let opened = try require(result.opened.withLock { $0 }, "Nothing arrived.")
+            try check(opened.entries.count == given && opened.count == copied, "\(opened.entries.count) of \(opened.count) files arrived.")
+            try check(heard == parts, "The main thread read the files in parts of \(heard).")
+        }
+    }
+
+    /// The pasteboard of a drag is there only while macOS delivers the drop.
+    private static func readsADropWhole() throws {
+        let board = Clipboard.ownBoard()
+        defer { board.releaseGlobally() }
+        let path = FileManager.default.currentDirectoryPath + "/host/tests/corpus/todos-declarations.bin"
+        func files(_ count: Int) -> [any NSPasteboardWriting] { (0..<count).map { _ in NSURL(fileURLWithPath: path) } }
+        // How many are dropped with a text among them, and how many the app has room for.
+        for (dropped, room, read) in [(40, 100, 40), (40, 20, 20), (300, 0, 0)] {
+            board.clearContents()
+            try check(board.writeObjects(["words" as NSString] + files(dropped)), "The files were not put there.")
+            var heard = 0
+            let drop = PasteboardFiles(board, atOnce: room, heard: { heard += $0 }) { url, _ in GivenFile(url) }
+            try check(heard == read, "\(heard) of \(dropped) files were read with room for \(room).")
+            board.clearContents()
+            let result = Result()
+            DispatchQueue.global().async {
+                let opened = OpenedFiles(drop, room: room, FileJob())
+                result.opened.withLock { $0 = opened }
+            }
+            try MainLoop.wait { result.opened.withLock { $0 != nil } }
+            let opened = try require(result.opened.withLock { $0 }, "Nothing arrived.")
+            try check(opened.entries.count == read && opened.count == dropped, "\(opened.entries.count) of \(opened.count) files arrived.")
+        }
+        try AlertTests.withHost(services: .core, deferredWindow: false) { host in
+            host.apply([0] + AlertTests.elem("ui-drop-zone", 71, in: 0))
+            let zone = try require(host.node(71).view as? DropZoneView, "Missing drop zone.")
+            let service = try require(host.fileService, "Missing file service.")
+            @MainActor func asks() -> Int64 {
+                var work = WorkCounters()
+                service.takeWork(into: &work)
+                return work.pasteboardRead
+            }
+            board.clearContents()
+            try check(board.writeObjects(files(40)), "The files were not put there.")
+            try check(zone.performDragOperation(DragInfo(from: nil, with: board)), "The zone refused the files.")
+            try check(asks() == 40, "The drop ended before its files were read.")
+            // A zone that has gone reads no address, because macOS gives access with it.
+            let provider = Provider(), item = NSPasteboardItem()
+            item.setDataProvider(provider, forTypes: [.fileURL])
+            board.clearContents()
+            try check(board.writeObjects([item]), "The promise of an address was not put there.")
+            host.byView.removeValue(forKey: ObjectIdentifier(zone))
+            try check(!zone.performDragOperation(DragInfo(from: nil, with: board)), "A zone that has gone took a drop.")
+            try check(provider.asks == 0, "A zone that has gone read the address of a file.")
+        }
+    }
+
+    private final class Provider: NSObject, NSPasteboardItemDataProvider {
+        var asks = 0
+        func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) { asks += 1 }
+    }
+
+    /// macOS gives access once for each copy, so to end it with the first paste would leave the
+    /// second without its files.
+    private static func accessLastsAsLongAsTheCopy() throws {
+        let board = Clipboard.ownBoard(), ended = Ended()
+        defer { board.releaseGlobally() }
+        let folder = FileManager.default.currentDirectoryPath + "/host/tests/corpus/"
+        let names = ["todos-declarations.bin", "todos-declarations.bin", "todos-declarations.bin"]
+        func copy() throws {
+            board.clearContents()
+            try check(board.writeObjects(names.map { NSURL(fileURLWithPath: folder + $0) }), "The files were not copied.")
+        }
+        func ends(_ count: Int, _ when: String) throws {
+            do { try MainLoop.wait { ended.count.withLock { $0 } >= count } } catch {}
+            try check(ended.count.withLock { $0 } == count, "\(when) the access to \(ended.count.withLock { $0 }) files has ended.")
+        }
+        let clipboard = Clipboard(board, mostPasted: 2, endAccess: { _ in ended.count.withLock { $0 += 1 } })
+        try copy()
+        try check(clipboard.hasFiles, "The menu finds no files.")
+        try ends(0, "After a look at the type")
+        for paste in 1...2 {
+            let result = Result(), files = PasteboardFiles(board, heard: { _ in }, clipboard.pastedAccess().give)
+            DispatchQueue.global().async {
+                let opened = OpenedFiles(files, room: 10, FileJob())
+                result.opened.withLock { $0 = opened }
+            }
+            try MainLoop.wait { result.opened.withLock { $0 != nil } }
+            try check(result.opened.withLock { $0?.entries.count } == 3, "Paste \(paste) lacks a file.")
+            // The third is past the bound, so it kept its access only until it was open.
+            try ends(paste, "With the files of paste \(paste) open")
+        }
+        try ends(2, "After the app let go of both pastes")
+        try copy()
+        try check(clipboard.hasFiles, "The menu finds no files of the new copy.")
+        try ends(4, "After another copy")
+    }
+
+    private final class Ended: Sendable { let count = Mutex(0) }
+    private final class Result: Sendable { let opened = Mutex<OpenedFiles?>(nil) }
 }

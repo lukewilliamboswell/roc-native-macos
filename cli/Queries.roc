@@ -2088,7 +2088,8 @@ sql_idle_work =
 	\\-- zero while playback is paused. text-draw counts the characters given to
 	\\-- AppKit to draw long labels, whenever it drew them. It follows what a window
 	\\-- shows, and never the length of a text. file-open counts the files opened
-	\\-- for a choice or a drop. wake-without-turn counts the times a timer or a
+	\\-- for a choice or a drop, and pasteboard-read those that a paste or a drop
+	\\-- asked the pasteboard for. wake-without-turn counts the times a timer or a
 	\\-- callback of the host ran and changed nothing. window-close has a row for
 	\\-- each window that closed, at the time of the close. picture-decode counts the
 	\\-- pictures of assets that began to be decoded.

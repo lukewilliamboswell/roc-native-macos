@@ -125,6 +125,28 @@ enum InputOrderTests {
                 try expect([commit, "select"], "A menu command overtook the text that was being edited.")
             }
         },
+        Case("InputOrderTests.givenFilesFollowOpenDraft") {
+            let page = AlertTests.elem("ui-paste-files", 70, in: 0) + listen("paste", at: 70, kind: 2)
+                + AlertTests.elem("ui-drop-zone", 71, in: 0) + listen("drop", at: 71, kind: 2)
+            let board = Clipboard.ownBoard()
+            defer { board.releaseGlobally() }
+            board.clearContents()
+            let file = FileManager.default.currentDirectoryPath + "/host/tests/corpus/todos-declarations.bin"
+            try check(board.writeObjects([NSURL(fileURLWithPath: file)]), "The file was not copied.")
+            for isPaste in [true, false] {
+                try withDraft(extra: page, services: .files) { host, _ in
+                    host.clipboard = Clipboard(board)
+                    if isPaste {
+                        host.primaryWindow.editAnswers.paste(nil)
+                    } else {
+                        let zone = try require(host.node(71).view as? DropZoneView, "Missing drop zone.")
+                        try check(zone.performDragOperation(DragInfo(from: nil, with: board)), "The drop zone refused a file.")
+                    }
+                    try settle(host)
+                    try expect([commit, isPaste ? "paste" : "drop"], "Files overtook the text that was being edited.")
+                }
+            }
+        },
         Case("InputOrderTests.quitFollowsOpenDraft") {
             try withDraft { host, _ in
                 try check(host.shouldTerminate(keyWindow: host.primaryWindow.window) == .terminateNow, "The app did not quit.")
@@ -628,6 +650,8 @@ enum InputOrderTests {
             case 32: return "select"
             case 50: return "input \(text)"
             case 60: return "close-request"
+            case 70: return "paste"
+            case 71: return "drop"
             default: return "node \(event.node)"
             }
         }

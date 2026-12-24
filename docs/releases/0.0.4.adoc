@@ -1034,3 +1034,10 @@ xref:../desktop.adoc#keep-running-with-the-window-closed[Keep running with the w
 
 Breaking: the handler of a window's `close` gets `CloseReason`, `Close` or `Quit`, in place of `{}`. A
 handler that ignores its argument with `_` needs no change.
+
+`Ui.paste_files` gives an app the files that the user copied, for example in Finder, and pastes with
+Command-V, also while a text field has the focus. Any other paste still goes to the field. Checksum
+takes them as it takes dropped ones. In a spec, `(copy-files …)` puts files on the clipboard. See
+xref:../files.adoc#paste-files[Take files that the user pastes].
+
+A drop on a `Ui.drop_zone` now ends an edit that is still open before the app gets the files.

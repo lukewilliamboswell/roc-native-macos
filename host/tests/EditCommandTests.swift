@@ -16,6 +16,8 @@ enum EditCommandTests {
         Case("EditCommandTests.sideOfASplitKeepsItsDelete") { try sideOfASplitKeepsItsDelete() },
         Case("EditCommandTests.aSplitInASplitGoesOutwards") { try aSplitInASplitGoesOutwards() },
         Case("EditCommandTests.aPopoverHasSidesOfItsOwn") { try aPopoverHasSidesOfItsOwn() },
+        Case("EditCommandTests.pastedFilesFollowTheFocus") { try pastedFilesFollowTheFocus() },
+        Case("EditCommandTests.aTextKeepsPasteOutOfReachOfTheApp") { try aTextKeepsPasteOutOfReachOfTheApp() },
         Case("EditCommandTests.colourPanelLeavesUndoToThePage") { try colourPanelLeavesUndoToThePage() },
     ]
 
@@ -33,7 +35,7 @@ enum EditCommandTests {
         try withMenu(over: page, body)
     }
 
-    private static func withMenu(over page: [UInt8], _ body: (Host, NSWindow, NSMenu) throws -> Void) throws {
+    private static func withMenu(over page: [UInt8], services: ServiceRegistry = ServiceRegistry(), _ body: (Host, NSWindow, NSMenu) throws -> Void) throws {
         let app = try require(KeyWindowApplication.shared as? KeyWindowApplication, "Expected the application of the tests.")
         let delegate = AppDelegate(spec: nil, reloadMode: nil)
         let menus = (app.mainMenu, app.servicesMenu, app.windowsMenu)
@@ -44,7 +46,7 @@ enum EditCommandTests {
         }
         Menus.buildStandardBar(delegate: delegate)
         let edit = try require(app.mainMenu?.item(withTitle: "Edit")?.submenu, "Missing Edit menu.")
-        try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
+        try AlertTests.withHost(services: services, deferredWindow: false, nativeKeys: true) { host in
             host.apply([0] + page)
             AlertTests.answer = { event in
                 event.node == area ? [0] + AlertTests.attr("value", String(decoding: event.payload, as: UTF8.self), at: area) : []
@@ -69,6 +71,137 @@ enum EditCommandTests {
 
     private static func choose(_ selector: Selector, in menu: NSMenu) throws {
         menu.performActionForItem(at: menu.index(of: try item(selector, in: menu)))
+    }
+
+    private static func pasteFiles(_ id: UInt32, in parent: UInt32 = 0) -> [UInt8] {
+        AlertTests.elem("ui-paste-files", id, in: parent) + InputOrderTests.listen("paste", at: id, kind: 2)
+    }
+
+    /// The menu item, from the clipboard to the open files. A spec can't show what a text
+    /// keeps, because AppKit's own Paste reads the person's clipboard.
+    private static func pastedFilesFollowTheFocus() throws {
+        let pasting = #selector(EditAnswers.paste(_:)), corpus = FileManager.default.currentDirectoryPath + "/host/tests/corpus"
+        let file = corpus + "/todos-declarations.bin"
+        let page = AlertTests.elem("ui-text-area", area, in: 0) + InputOrderTests.listen("input", at: area, kind: 1)
+            + AlertTests.elem("ui-text", 2, in: 0) + pasteFiles(30) + pasteFiles(31)
+        try withMenu(over: page, services: .files) { host, window, edit in
+            let board = Clipboard.ownBoard()
+            defer { board.releaseGlobally() }
+            host.clipboard = Clipboard(board)
+            window.makeFirstResponder(nil)
+            try expect(edit, pasting, "Paste", false, "With an empty clipboard")
+            board.clearContents()
+            try check(board.writeObjects(["words" as NSString]), "The text was not copied.")
+            try expect(edit, pasting, "Paste", false, "With a text on the clipboard")
+            board.clearContents()
+            try check(board.writeObjects([file, corpus, file].map { NSURL(fileURLWithPath: $0) }), "The files were not copied.")
+            try expect(edit, pasting, "Paste", true, "With files on the clipboard")
+
+            let text = try require(host.primaryWindow.focusView(host.node(area)) as? NSTextView, "Expected a text view.")
+            window.makeFirstResponder(text)
+            let item = try item(pasting, in: edit)
+            @MainActor func answers(_ item: NSMenuItem) -> Bool { EditAnswers.find(for: item, in: window, main: window) != nil }
+            try check(answers(item), "A text with the focus kept the files.")
+            let click = try require(NSEvent.mouseEvent(with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                                                       context: nil, eventNumber: 0, clickCount: 1, pressure: 1), "Missing click.")
+            let offered = try require(text.menu(for: click)?.items.first { $0.action == pasting }, "The context menu of a text has no Paste.")
+            try check(offered.target == nil && answers(offered), "Paste in the context menu of a text isn't the one of the Edit menu.")
+            let matching = NSMenuItem(title: "Paste and Match Style", action: #selector(NSTextView.pasteAsPlainText(_:)), keyEquivalent: "")
+            try check(!answers(matching), "The app took Paste and Match Style from a text.")
+            text.setMarkedText("あ", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+            try check(!answers(item), "The app took Paste from a text while an input method was composing.")
+            text.unmarkText()
+            for other in ["words" as NSString, try require(NSURL(string: "https://example.com/a.txt"), "Missing URL.")] as [any NSPasteboardWriting] {
+                board.clearContents()
+                try check(board.writeObjects([other]) && !answers(item), "The app took \(other) from a text.")
+            }
+            let broken = NSPasteboardItem()
+            broken.setString("", forType: .fileURL)
+            board.clearContents()
+            try check(board.writeObjects([broken]) && board.types?.contains(.fileURL) == true, "The board has no address to refuse.")
+            AlertTests.events = []
+            let other = PasteCounter(frame: NSRect(x: 0, y: 0, width: 50, height: 20))
+            window.contentView?.addSubview(other)
+            try check(window.makeFirstResponder(other) && answers(item), "The app doesn't answer a paste of files.")
+            host.primaryWindow.editAnswers.paste(nil)
+            try check(other.pastes == 1, "The text didn't get back a paste without a usable address.")
+            window.makeFirstResponder(nil)
+            other.removeFromSuperview()
+            let ignored = host.primaryWindow.work.inputIgnored
+            host.primaryWindow.editAnswers.paste(nil)
+            try check(host.primaryWindow.work.inputIgnored == ignored + 1 && AlertTests.events.isEmpty, "Nobody heard that the paste has no file.")
+            window.makeFirstResponder(text)
+            let picture = NSPasteboardItem()
+            picture.setData(Data([1]), forType: .png)
+            board.clearContents()
+            try check(board.writeObjects([picture]) && !answers(item), "The app took a picture from a text.")
+            board.clearContents()
+            try check(board.writeObjects([file, corpus, file].map { NSURL(fileURLWithPath: $0) }), "The files were not copied again.")
+            window.makeFirstResponder(nil)
+
+            host.primaryWindow.alertFocusHeld = true
+            try expect(edit, pasting, "Paste", false, "Under an alert")
+            host.primaryWindow.alertFocusHeld = false
+            try expect(edit, pasting, "Paste", true, "After the alert")
+
+            try MainLoop.wait { host.pending.posted == 0 }
+            AlertTests.events = []
+            try choose(pasting, in: edit)
+            try check(host.pending.posted == 1, "The files were opened on the main thread, or not at all: \(host.pending.posted) posted.")
+            try MainLoop.wait { host.pending.posted == 0 }
+            // Two files and a refused folder, for the handler that was mounted last.
+            try check(AlertTests.events.map { [UInt8($0.node)] + $0.payload.prefix(8) } == [[31, 2, 0, 0, 0, 1, 0, 0, 0]],
+                      "The paste arrived as \(AlertTests.events.map { ($0.node, Array($0.payload.prefix(8))) }).")
+
+            host.apply([0] + AlertTests.remove(30) + AlertTests.remove(31))
+            try expect(edit, pasting, "Paste", false, "Without a handler")
+        }
+    }
+
+    /// A text of AppKit would read the person's clipboard.
+    private final class PasteCounter: NSTextView {
+        var pastes = 0
+        override func paste(_ sender: Any?) { pastes += 1 }
+    }
+
+    /// Files on the clipboard, a handler on the page, and the focus in a text elsewhere.
+    private static func aTextKeepsPasteOutOfReachOfTheApp() throws {
+        let board = Clipboard.ownBoard()
+        defer { board.releaseGlobally() }
+        board.clearContents()
+        try check(board.writeObjects([NSURL(fileURLWithPath: "/etc/hosts")]), "The file was not copied.")
+        func text(in parent: UInt32) -> [UInt8] { AlertTests.elem("ui-text-area", area, in: parent) + InputOrderTests.listen("input", at: area, kind: 1) }
+        let split = AlertTests.elem("ui-split", 40, in: 0) + AlertTests.elem("ui-vstack", 41, in: 40) + AlertTests.elem("ui-vstack", 42, in: 40)
+        let sheet = AlertTests.elem("ui-sheet", 40, in: 0) + AlertTests.elem("ui-vstack", 41, in: 40)
+        let popover = AlertTests.elem("ui-popover", 40, in: 0) + AlertTests.attr("presentation", "presented", at: 40) + InputOrderTests.listen("dismiss", at: 40)
+            + AlertTests.elem("ui-popover-anchor", 42, in: 40) + AlertTests.elem("ui-text", 43, in: 42) + AlertTests.elem("ui-vstack", 41, in: 40)
+            + AlertTests.attr("width", "fixed:300", at: 41) + AlertTests.attr("height", "fixed:200", at: 41)
+        // What the page has, where a handler is out of reach, and where one is in reach.
+        for (place, page, far, near) in [("the other side of a split", split, UInt32(42), UInt32(41)), ("a sheet", sheet, 0, 41), ("a popover", popover, 0, 41)] {
+            try withMenu(over: [], services: .files) { host, window, edit in
+                // A popover opens only from a window that is on the screen.
+                window.setFrameOrigin(NSPoint(x: -2400, y: -1600))
+                window.orderFront(nil)
+                defer { window.orderOut(nil) }
+                host.clipboard = Clipboard(board)
+                host.apply([0] + page + text(in: 41) + pasteFiles(30, in: far))
+                let entry = host.primaryWindow.popover(host.node(40))
+                if let entry { try MainLoop.wait { entry.nativeWindow != nil } }
+                let owner = host.primaryWindow.drivenSheet?.content ?? host.primaryWindow
+                let key = entry?.nativeWindow ?? owner.window
+                let view = try require(owner.focusView(host.node(area)) as? NSTextView, "Expected a text view in \(place).")
+                try check(key.makeFirstResponder(view), "The text in \(place) took no focus.")
+                let item = try item(#selector(EditAnswers.paste(_:)), in: edit)
+                try check(EditAnswers.find(for: item, in: key, main: window) == nil, "A text in \(place) lost Paste to a handler that isn't there.")
+                host.apply([0] + pasteFiles(31, in: near))
+                try check(EditAnswers.find(for: item, in: key, main: window) === owner.editAnswers, "A text in \(place) kept the files from the handler beside it.")
+                guard owner !== host.primaryWindow else { return }
+                try check(!owner.wasEdited, "The sheet counts as edited before the paste.")
+                owner.editAnswers.paste(nil)
+                try MainLoop.wait { host.pending.posted == 0 }
+                try check(owner.wasEdited, "A quit doesn't ask about the files pasted in a sheet.")
+            }
+        }
     }
 
     private static func count(_ id: UInt32) -> Int { AlertTests.events.count { $0.node == id } }
