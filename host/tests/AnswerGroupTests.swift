@@ -182,15 +182,18 @@ enum AnswerGroupTests {
             }
         },
         Case("AnswerGroupTests.anAnswerWithItsReportEndsTheTurnOfASpec") {
-            // Two jobs of one pass each give their last report and their answer.
+            // Two jobs each give their last report and their answer. A pass begins no
+            // other callback once it has taken its share of a frame, so one gives both.
             @MainActor func turns(inASpec: Bool) throws -> [EngineStubCall] {
                 var made: [EngineStubCall] = []
                 try AlertTests.withHost { host in
                     if inASpec { host.answerTurns.limit = 1 }
-                    for id in 1...2 as ClosedRange<UInt64> {
+                    let requests = try (1...2 as ClosedRange<UInt64>).map { id in
                         host.requests.begin(id, kind: 8, handler: nil, allowsUpdates: true)
-                        let request = try require(host.request(id), "The request is not in flight.")
-                        MainActorFIFO.shared.post {
+                        return try require(host.request(id), "The request is not in flight.")
+                    }
+                    MainActorFIFO.shared.post {
+                        for request in requests {
                             host.answeringTogether(limit: .max) {
                                 host.answer(request, tag: ProgressReport.tag, ProgressReport(done: 1, total: nil).body, last: false)
                                 host.answer(request, tag: 0, [], last: true)
@@ -214,13 +217,20 @@ enum AnswerGroupTests {
                     Wire.putStr(&key, "AnswerGroupTests.missing")
                     batch += ServiceTableTests.effect(id, kind: id % 2 == 0 ? 2 : 17, body: key)
                 }
+                // A slow Mac needs more passes. The reads of each share its turn.
+                var passes = 0, counts = true
+                @MainActor func count() {
+                    passes += 1
+                    if counts { MainActorFIFO.shared.afterPass { count() } }
+                }
+                MainActorFIFO.shared.afterPass { count() }
+                defer { counts = false }
                 let calls = try during(host) {
                     host.apply(batch, layout: false)
                     try MainLoop.wait { host.request(20) == nil }
                 }
-                // A slow Mac can need a second pass.
                 let settled = calls.all.count { $0 == ROC_TEST_SETTLE }
-                try check(calls.all.count { $0 == ROC_TEST_COLLECT } == 20 && settled <= 3, "20 reads took \(settled) turns.")
+                try check(calls.all.count { $0 == ROC_TEST_COLLECT } == 20 && settled <= passes, "20 reads took \(settled) turns in \(passes) passes.")
             }
         },
     ]
