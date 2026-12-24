@@ -98,7 +98,7 @@ roc ../../cli/main.roc observe .macos/specs/list@1000/observatory.db \
 | `status-items` | entries in the menu of a status item
 | `hidden-window` | texts in a window that is hidden while they change
 | `menus` | items of a menu, of the standard File menu, and of a menu whose items have keys
-| `shortcuts` | shortcuts, spread over four windows
+| `shortcuts` | shortcuts in four windows, of which the two made from a list have at most 64 each
 | `keymaps` | shortcuts of one chord whose keymaps all change
 | `wasteful` | nothing. It repeats writes on purpose, and the work sentry must say so (`tests/specs/sentry/`)
 |===

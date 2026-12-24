@@ -1060,6 +1060,9 @@ file. In a spec, `(copy-pictures …)` puts pictures on the clipboard. See xref:
 `Ui.paste_text` takes the plain text that the user pastes while no editable text has the focus. To-Do adds a task for each line of it.
 In a spec, `(copy-other-text "text")` puts the text on the clipboard. See xref:../commands.adoc#paste-text[Take the text that the user pastes].
 
+A window made with `Engine.each` can have a paste, Edit commands and shortcuts of its own, in the new prop `commands` of
+`Ui.window`. See xref:../windows.adoc#open-a-window-for-each-item[Open a window for each item].
+
 `Ui.drop_zone` takes files that another app promises, such as an attachment from Mail, a photo from Photos or
 a picture from a browser. They come in the same `on_drop`, once the other app has written them. Until then the zone shows a
 spinner and a Stop button. In a spec, `(drop (promise "path"))`, `(deliver-promise …)`, `(fail-promise …)`

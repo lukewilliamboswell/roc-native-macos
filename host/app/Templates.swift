@@ -38,11 +38,16 @@ extension Host {
                 let policies = r.u32()
                 var target = root
                 for i in path { target = target.children[i] }
-                target.listeners[type] = (UInt32(handler), payloadKind, policies)
+                target.listen(type, handler: UInt32(handler), kind: payloadKind, policies: policies)
             case 6: attr = Host.propertyName(r.u8())
             default: break
             }
             holes.append(Template.Hole(kind: kind, path: path, attr: attr))
+        }
+        var documentKeys: [[Int]] = []
+        for hole in holes where hole.kind == 3 && !documentKeys.contains(hole.path) {
+            let target = hole.path.reduce(root) { $0.children[$1] }
+            if target.hearsDocument("keydown") || target.hearsDocument("keyup") { documentKeys.append(hole.path) }
         }
         var hasPresentationNodes = false
         root.walk {
@@ -54,6 +59,6 @@ extension Host {
             default: break
             }
         }
-        return Template(root: root, holes: holes, hasPresentationNodes: hasPresentationNodes)
+        return Template(root: root, holes: holes, hasPresentationNodes: hasPresentationNodes, documentKeys: documentKeys)
     }
 }

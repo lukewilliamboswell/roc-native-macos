@@ -112,6 +112,24 @@ final class Node {
 
     /// Event type → (handler number, payload kind).
     var listeners: [String: (handler: UInt32, kind: UInt8, policies: UInt32)] = [:]
+
+    /// A shortcut hears the keys of its whole window. The engine marks only a handler
+    /// that is outside all rows so, and a window can be made from a row.
+    func listen(_ type: String, handler: UInt32, kind: UInt8, policies: UInt32) {
+        listeners[type] = (handler, kind, name == "ui-shortcut" && kind == 4 ? policies | Self.documentKeyPolicy : policies)
+    }
+
+    /// Whether the listener is for the keys of the whole window, wherever the focus is.
+    func hearsDocument(_ type: String) -> Bool {
+        listeners[type].map { $0.kind == 4 && $0.policies & Self.documentKeyPolicy != 0 } ?? false
+    }
+
+    private static let documentKeyPolicy: UInt32 = 16
+
+    /// Whether it only answers keys or commands of its window, and draws nothing.
+    var isWindowCommand: Bool {
+        name.map { ShortcutKind.names.contains($0) || EditCommandKind.names.contains($0) } ?? false
+    }
     /// Where a row's template puts one of its values: the row itself or a
     /// node below it, which the row already owns.
     struct Target {
@@ -240,6 +258,8 @@ struct Template {
     let root: Node
     let holes: [Hole]
     let hasPresentationNodes: Bool
+    /// Where the nodes are that hear the keys of the whole window.
+    let documentKeys: [[Int]]
     /// Whether a list row of it can wait to be built: its holes are only
     /// text, attributes and listeners, none an engine id or a ref, which
     /// commands could name before the row is shown.

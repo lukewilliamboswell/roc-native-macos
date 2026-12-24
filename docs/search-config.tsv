@@ -80,6 +80,8 @@ term	api	WindowActivate	Ui/#Ui.WindowActivate	Ui.WindowActivate
 term	api	WindowProps	Ui/#Ui.WindowProps	Ui.WindowProps
 term	api	WindowStatusBar	Ui/#Ui.WindowStatusBar	Ui.WindowStatusBar
 term	api	status_bar	Ui/#Ui.WindowStatusBar	Ui.WindowStatusBar
+term	api	WindowCommand	Ui/#Ui.WindowCommand	Ui.WindowCommand
+term	api	commands	Ui/#Ui.WindowCommand	Ui.WindowCommand
 term	api	WindowClose	Ui/#Ui.WindowClose	Ui.WindowClose
 term	api	open links and files	App/#App.events	App.events
 term	api	url scheme	App/#App.events	App.events

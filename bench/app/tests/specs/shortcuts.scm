@@ -1,5 +1,5 @@
-; Four windows share the shortcuts, and most of them have a chord that others have
-; too. A key press goes over what listens for its chord in its window. A page
+; Four windows have shortcuts, and most have a chord that others have too. Two are made
+; from a list and hold at most 64 each, so only Bench and Window 1 grow. A key press goes over what listens for its chord in its window. A page
 ; change goes over only the shortcuts that it mounts or releases.
 (test "shortcuts"
   (setup

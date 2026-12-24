@@ -250,7 +250,7 @@ final class EditAnswers: NSObject, NSMenuItemValidation {
         guard let owner, let host = owner.host else { return }
         if command == .paste { return paste(in: window ?? keyWindow, of: owner, host) }
         guard let node = available(command, in: window ?? keyWindow) else { return host.ignore("menu command", .unavailable, in: owner) }
-        guard let id = node.id, let listener = node.listeners["select"] else { return host.ignore("menu command", .unavailable, in: owner) }
+        guard let id = host.route(node), let listener = node.listeners["select"] else { return host.ignore("menu command", .unavailable, in: owner) }
         host.send(id, listener.handler, [], sheetID: owner.sheetID)
     }
 

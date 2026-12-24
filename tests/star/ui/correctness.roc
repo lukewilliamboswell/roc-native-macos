@@ -84,7 +84,7 @@ shortcut_ok = |sample| {
 	word = Str.join_with(sample.map(chord_word), "")
 	name = ServiceWire.put_str([0, 8, 1, 0, 0, 0].concat(List.repeat(0, 13)), "ui-shortcut").append(0)
 	keymap = ServiceWire.put_str([21, 1, 0, 0, 0, 4], word)
-	listener = ServiceWire.put_str([11, 1, 0, 0, 0, 0, 0, 0, 0], "keydown").concat([4, 16, 0, 0, 0])
+	listener = ServiceWire.put_str([11, 1, 0, 0, 0, 0, 0, 0, 0], "keydown").concat([4, 0, 0, 0, 0])
 	commands == name.concat(keymap).concat(listener)
 }
 

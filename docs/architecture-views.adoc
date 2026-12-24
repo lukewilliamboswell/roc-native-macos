@@ -104,7 +104,7 @@ and native wrappers.
 | `ui-date-picker, ui-time-picker` | `NSDatePicker` edits a date or a time of day
 | `ui-progress`, `ui-spinner` | `NSProgressIndicator` with the bar or spinning style
 | `ui-list-question` | Viewless first child of a `paged_list`, replaced when its page answers another question or has another version. The host then drops its Shift-click anchor and any waiting click, because positions mean other rows
-| `ui-shortcut` | A hidden `Engine.on_document_key` handler
+| `ui-shortcut` | A hidden `Engine.on_key` handler that the host hears for the whole window, by the name of the element. The engine's own `on_document_key` can't be in a row, and a window can be made from one
 | `ui-edit-command` | A hidden element that answers an Edit command, with `command`, `enabled` and `title`
 | `ui-paste-files` | A hidden element that takes the files of a paste, and with `pictures` its pictures
 | `ui-paste-text` | A hidden element that takes the text of a paste. `paste` carries the text and `paste-failed` why there is none

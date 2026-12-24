@@ -1355,6 +1355,9 @@ package final class Host: NSObject {
                     }
                 }
                 insert(row, parent: parent, before: before, template: template)
+                for path in template.documentKeys {
+                    documentKeys.mounted(path.reduce(row) { $0.children[$1] }, asksMenu: true)
+                }
                 row.documentWindow?.canBeTab(besideRowsOf: tpl)
             case 2: // TEXT node hole str
                 let row = node(r.u32()), hole = Int(r.u8())
@@ -1427,10 +1430,9 @@ package final class Host: NSObject {
             case 11: // LISTEN node handler type kind policies
                 let n = node(r.u32()), handler = r.u32(), type = r.str(), kind = r.u8()
                 let policies = r.u32()
-                if kind == 4, policies & 16 != 0 {
-                    documentKeys.mounted(n, asksMenu: type == "keydown" && n.listeners[type]?.handler != handler)
-                }
-                n.listeners[type] = (handler, kind, policies)
+                let before = n.listeners[type]?.handler
+                n.listen(type, handler: handler, kind: kind, policies: policies)
+                if n.hearsDocument(type) { documentKeys.mounted(n, asksMenu: type == "keydown" && before != handler) }
                 recordNodeWrite(n)
             case 12: // SETTEXT node text
                 let n = node(r.u32()), t = r.str()

@@ -132,7 +132,7 @@ final class DocumentKeys {
     }
 
     private func keymap(of node: Node, _ type: String, _ name: String) -> Keymap? {
-        guard let listener = node.listeners[type], listener.kind == 4, listener.policies & 16 != 0 else { return nil }
+        guard node.hearsDocument(type) else { return nil }
         return node.attrs[name].map { Keymap($0) }
     }
 }

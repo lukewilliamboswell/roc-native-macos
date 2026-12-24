@@ -186,6 +186,16 @@ Ui := [].{
 	## Optional bar pinned at the bottom of a window.
 	WindowStatusBar(ctx) : [NoStatusBar, StatusBar(Elem(ctx))]
 
+	## What a window answers while it is in front: the files or the text of Paste, a
+	## command of the Edit menu, or a key. Each takes the props of `paste_files`,
+	## `paste_text`, `edit_command` or `shortcut`.
+	WindowCommand(ctx) : [
+		PasteFiles(PasteFilesProps(ctx)),
+		PasteText(PasteTextProps(ctx)),
+		Edit(EditCommand, EditCommandProps(ctx)),
+		Shortcut(List(Engine.Chord), ShortcutProps(ctx)),
+	]
+
 	## Reactive title, subtitle, limits and edited state, with fixed startup settings.
 	WindowProps(ctx) := {
 		title : Signal(ctx, WindowTitle) ?? Engine.const(AppTitle),
@@ -203,6 +213,7 @@ Ui := [].{
 		focus_name : FocusName(ctx) ?? Unnamed,
 		edited : Signal(ctx, Bool) ?? Engine.const(Bool.False),
 		status_bar : WindowStatusBar(ctx) ?? NoStatusBar,
+		commands : List(WindowCommand(ctx)) ?? [],
 	}
 
 	## Encode the app name or a literal title for the native host.
@@ -258,8 +269,10 @@ Ui := [].{
 
 	## Configure one native window. Use it as the sole root or as a child
 	## of `windows`. A `Focus` command to its `focus_name` brings it forward.
+	## A window that `Engine.each` makes gets its paste, Edit commands and shortcuts
+	## from `commands`, because their elements can't be in a row.
 	window : WindowProps(ctx), Elem(ctx) -> Elem(ctx)
-	window = |WindowProps.({ title, subtitle, startup: WindowStartup.({ position, size, state }), frame, appearance, min_size, max_size, resizing, visibility, close, on_state_change, on_activate, focus_name, edited, status_bar }), content|
+	window = |WindowProps.({ title, subtitle, startup: WindowStartup.({ position, size, state }), frame, appearance, min_size, max_size, resizing, visibility, close, on_state_change, on_activate, focus_name, edited, status_bar, commands }), content|
 		Engine.element(
 			"ui-window",
 			window_attrs(
@@ -283,7 +296,7 @@ Ui := [].{
 			match status_bar {
 				NoStatusBar => [content]
 				StatusBar(bar) => [content, Engine.element("ui-status-bar", [], [bar])]
-			},
+			}.concat(commands.map(window_command)),
 		)
 
 	## Mount independent native windows over one store. Use this as the app’s
@@ -2578,8 +2591,7 @@ Ui := [].{
 	## `Ui.shortcut([Ui.command_key("n")], { on_key: Engine.handle(|_key| ...) })`.
 	shortcut : List(Engine.Chord), ShortcutProps(ctx) -> Elem(ctx)
 		where [ctx.outside_rows : () -> Engine.OutsideRows(ctx)]
-	shortcut = |chords, props|
-		Engine.element("ui-shortcut", [Engine.on_document_key({ keymap: Engine.const(Engine.Keymap.prevent(chords)) }, props.on_key)], [])
+	shortcut = |chords, props| window_command(Shortcut(chords, props))
 
 	## A command of the standard Edit menu that an app can answer.
 	EditCommand : [Undo, Redo, Cut, Copy, Delete]
@@ -2608,18 +2620,7 @@ Ui := [].{
 	## `Ui.edit_command(Undo, { on_run: undo, enabled: can_undo, title: Titled(undo_title) })`.
 	edit_command : EditCommand, EditCommandProps(ctx) -> Elem(ctx)
 		where [ctx.outside_rows : () -> Engine.OutsideRows(ctx)]
-	edit_command = |command, props| {
-		attrs = [Engine.attr("command", edit_command_word(command)), Engine.on("select", props.on_run)]
-			|> add_set_s("enabled", props.enabled.map(bool_word), usual.enabled)
-		Engine.element(
-			"ui-edit-command",
-			match props.title {
-				StandardTitle => attrs
-				Titled(title) => attrs.append(Engine.attr_s("title", title))
-			},
-			[],
-		)
-	}
+	edit_command = |command, props| window_command(Edit(command, props))
 
 	## What an app does with files that the user pastes.
 	## `folders` says whether folders arrive too, as for `drop_zone`. With `pictures: Take`
@@ -2646,13 +2647,7 @@ Ui := [].{
 	## `Ui.paste_files({ on_files: Engine.handle(received) })`.
 	paste_files : PasteFilesProps(ctx) -> Elem(ctx)
 		where [ctx.outside_rows : () -> Engine.OutsideRows(ctx)]
-	paste_files = |props| Engine.element(
-		"ui-paste-files",
-		[Engine.on_files(Paste, props.on_files)]
-			|> add_set("folders", folders_word(props.folders), "refuse")
-			|> add_set("pictures", pictures_word(props.pictures), "skip"),
-		[],
-	)
+	paste_files = |props| window_command(PasteFiles(props))
 
 	## What an app does with a text that the user pastes. `TooLarge`: it is over 1 MiB
 	## (1,048,576 bytes of UTF-8). `Unavailable`: the app that it was copied in did not
@@ -2668,14 +2663,7 @@ Ui := [].{
 	## `Ui.paste_text({ on_text: Engine.handle(pasted) })`.
 	paste_text : PasteTextProps(ctx) -> Elem(ctx)
 		where [ctx.outside_rows : () -> Engine.OutsideRows(ctx)]
-	paste_text = |props| Engine.element(
-		"ui-paste-text",
-		[
-			Engine.on("paste", props.on_text.from_payload_by(Engine.const({}), |_, words| Ok(words))),
-			Engine.on("paste-failed", props.on_text.from_payload_by(Engine.const({}), |_, why| Err(if (why == "too-large") TooLarge else Unavailable))),
-		],
-		[],
-	)
+	paste_text = |props| window_command(PasteText(props))
 
 	## The chord of Command and `key` (a lower-case letter, or a key name
 	## such as `"Enter"`).
@@ -5253,14 +5241,49 @@ expect {
 	word = "pa----P1:lpaC----1:apa-----6:Escapepa--S--1:xpa-A---1:x"
 	# Batch, element 1, no template/path, empty namespace and hints.
 	element = ServiceWire.put_str([0, 8, 1, 0, 0, 0].concat(List.repeat(0, 13)), "ui-shortcut").append(0)
-	# Property 4 on element 1, followed by one document keydown listener.
+	# Property 4 on element 1, followed by one keydown listener. The host hears it for the window.
 	prop = ServiceWire.put_str([21, 1, 0, 0, 0, 4], word)
-	listener = ServiceWire.put_str([11, 1, 0, 0, 0, 0, 0, 0, 0], "keydown").concat([4, 16, 0, 0, 0])
+	listener = ServiceWire.put_str([11, 1, 0, 0, 0, 0, 0, 0, 0], "keydown").concat([4, 0, 0, 0, 0])
 	commands == element.concat(prop).concat(listener)
 }
 
 menu_slot : Str, List(Elem(ctx)) -> Elem(ctx)
 menu_slot = |slot, items| Engine.element("ui-menu", [Engine.attr("slot", slot)], items)
+
+## The element that answers one command of a window. It draws nothing. The host takes
+## it from the window in front, so a window made from a row can have it. Only `window`
+## gives it without evidence that the context is outside all rows.
+window_command : Ui.WindowCommand(ctx) -> Elem(ctx)
+window_command = |command| match command {
+	PasteFiles(props) => Engine.element(
+		"ui-paste-files",
+		[Engine.on_files(Paste, props.on_files)]
+			|> add_set("folders", folders_word(props.folders), "refuse")
+			|> add_set("pictures", pictures_word(props.pictures), "skip"),
+		[],
+	)
+	PasteText(props) => Engine.element(
+		"ui-paste-text",
+		[
+			Engine.on("paste", props.on_text.from_payload_by(Engine.const({}), |_, words| Ok(words))),
+			Engine.on("paste-failed", props.on_text.from_payload_by(Engine.const({}), |_, why| Err(if (why == "too-large") TooLarge else Unavailable))),
+		],
+		[],
+	)
+	Edit(answered, props) => {
+		attrs = [Engine.attr("command", edit_command_word(answered)), Engine.on("select", props.on_run)]
+			|> add_set_s("enabled", props.enabled.map(bool_word), usual.enabled)
+		Engine.element(
+			"ui-edit-command",
+			match props.title {
+				StandardTitle => attrs
+				Titled(title) => attrs.append(Engine.attr_s("title", title))
+			},
+			[],
+		)
+	}
+	Shortcut(chords, props) => Engine.element("ui-shortcut", [Engine.on_key({ keymap: Engine.const(Engine.Keymap.prevent(chords)) }, props.on_key)], [])
+}
 
 edit_command_word : Ui.EditCommand -> Str
 edit_command_word = |command| match command {

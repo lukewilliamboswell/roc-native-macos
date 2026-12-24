@@ -1,0 +1,28 @@
+; Each window of one `Engine.each` has its own shortcut, Edit command and paste.
+(test "Windows from a list have their own commands"
+  (setup (local-storage "window-start" "commands"))
+  (steps
+    (activate-window (window "Ada"))
+    (press "cmd+k" :heard true)
+    (expect-visible (within (window "Ada") (text "Shortcut in Ada")))
+    (activate-window (window "Ben"))
+    (press "cmd+k" :heard true)
+    (expect-visible (within (window "Ben") (text "Shortcut in Ben")))
+    (press "Backspace")
+    (expect-visible (within (window "Ben") (text "Delete in Ben")))
+    (copy-other-text "Tea")
+    (press "cmd+v")
+    (expect-visible (within (window "Ben") (text "Tea pasted in Ben")))
+    (activate-window (window "Ada"))
+    (press "cmd+v")
+    (expect-visible (within (window "Ada") (text "Tea pasted in Ada")))
+    (press "Backspace")
+    (expect-visible (within (window "Ada") (text "Delete in Ada")))
+    ; A window that closes takes its own along.
+    (close-window (window "Ada"))
+    (activate-window (window "First"))
+    (press "cmd+k" :heard true)
+    (expect-visible (within (window "First") (text "Shortcut: First")))
+    (activate-window (window "Ben"))
+    (press "cmd+k" :heard true)
+    (expect-visible (within (window "Ben") (text "Shortcut in Ben")))))

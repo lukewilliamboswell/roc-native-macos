@@ -286,7 +286,7 @@ extension Host {
     /// another copy can replace it. The app that copied it can make it only when it is asked, and Apple documents
     /// no way to ask without waiting.
     func deliverText(from board: any Pasteboard, at node: Node, in owner: WindowHost) {
-        guard let id = node.id, let taken = node.listeners["paste"], let failed = node.listeners["paste-failed"] else {
+        guard let id = route(node), let taken = node.listeners["paste"], let failed = node.listeners["paste-failed"] else {
             return ignore("paste", .elementLeft, in: owner)
         }
         fileService?.askedPasteboard(for: 1)

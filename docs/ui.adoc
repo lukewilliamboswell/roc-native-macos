@@ -1203,6 +1203,7 @@ described below.
 | `close` | A `WindowClose(ctx)` value. `UseDefaultClose` (the default) closes the window and ends the app. `Handle(handler)` calls a `HandlerOf(ctx, CloseReason)` and leaves the window open. The reason is `Close` for the close button and Command-W, and `Quit` for a quit that an active `Engine.guard_leave` holds. Without one the app quits, and no handler hears of it.
 | `edited` | A `Signal(ctx, Bool)` for the window's edited dot. The default is `Bool.False`.
 | `status_bar` | A `WindowStatusBar(ctx)` value. `NoStatusBar` (the default) leaves the bottom edge clear. `StatusBar(element)` pins one element, often a stack, to the bottom edge.
+| `commands` | A list of `WindowCommand(ctx)`, what the window answers while it is in front. `PasteFiles(props)`, `PasteText(props)`, `Edit(command, props)` and `Shortcut(chords, props)` take the props of <<edit-commands,`Ui.paste_files`, `Ui.paste_text`, `Ui.edit_command`>> and `Ui.shortcut`, and work as if those stood at the end of the page. The default is an empty list.
 |===
 
 `startup.state` is a `WindowState`. Choose `Normal` (the default),
@@ -2489,6 +2490,8 @@ those in menu bar windows and popovers.
 
 `Ui.edit_command(command, props)` lets the app answer `Undo`, `Redo`, `Cut`, `Copy` or `Delete` of
 the Edit menu in its window. It draws nothing, and can be anywhere in the page except in a row.
+A page made with `Engine.each` is in a row, so a window that is made so has them in its <<the-window,`commands`>>.
+The same holds for `Ui.paste_files`, `Ui.paste_text` and `Ui.shortcut`.
 The newest one mounted for a command counts, also while its `enabled` is false. When it leaves
 the page, the one before it answers again. Each pane and each popover has a newest `Cut`, `Copy` and
 `Delete` of its own.

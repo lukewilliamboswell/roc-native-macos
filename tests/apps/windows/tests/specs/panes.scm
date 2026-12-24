@@ -13,7 +13,8 @@
                            (button "Read")))
                        (inspector
                          (vstack :views 1
-                           (checkbox "Starred" :checked #f)))))
+                           (checkbox "Starred" :checked #f))))
+                     (shortcut))
                    (toolbar :style automatic
                      (toggle-sidebar)
                      (sidebar-separator)
@@ -22,6 +23,9 @@
                      (toggle-inspector))
                    (status-bar
                      (text "Ready"))))
+    ; The window's own shortcut works beside panes.
+    (press "cmd+k" :heard true)
+    (expect-visible (text "Shortcut heard"))
     (type (text-field "Search") "atlas")
     (press "ctrl+cmd+s")
     (expect-absent (button "Archive"))

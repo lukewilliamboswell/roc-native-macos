@@ -283,7 +283,7 @@ final class WindowHost {
         guard let host else { return }
         let next = children.first { $0.name == "ui-panes" }
         guard next != nil || panes != nil else { return }
-        for child in children where next != nil && child !== next && child.name != "ui-status-bar" && (child.name == "ui-panes" || host.layoutChild(child) != nil) {
+        for child in children where next != nil && child !== next && child.name != "ui-status-bar" && !child.isWindowCommand && (child.name == "ui-panes" || host.layoutChild(child) != nil) {
             fatal("Ui.panes must be the app's whole view or the one child of Ui.window")
         }
         guard panes?.node !== next, let content else { return }

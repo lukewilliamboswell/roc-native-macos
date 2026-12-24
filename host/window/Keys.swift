@@ -177,7 +177,7 @@ extension Host {
     private func hears(_ map: @autoclosure () -> Keymap?, down: Bool, key: String, code: String, flags: UInt8, inText: Bool,
                        on node: Node, document: Bool, scope: DocumentShortcutScope? = nil) -> HeardKey? {
         guard let listener = node.listeners[down ? "keydown" : "keyup"], listener.kind == 4,
-              (listener.policies & 16 != 0) == document,
+              node.hearsDocument(down ? "keydown" : "keyup") == document,
               let heard = map()?.match(key: key, code: code, flags: flags, inText: inText, shortcutScope: scope)
         else { return nil }
         return (listener.handler, heard.mods, heard.key, heard.prevent, heard.command)

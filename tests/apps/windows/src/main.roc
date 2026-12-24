@@ -22,6 +22,7 @@ main = Engine.program_store(
 		Ok("same-title") => document_windows(Bool.True, Bool.False)
 		Ok("shortcuts") => shortcut_windows()
 		Ok("tabs") => tab_windows()
+		Ok("commands") => command_windows()
 		Ok("saves") => saving_windows()
 		Ok("switch-mode") => switch_mode()
 		Ok("remember") => remembered(Normal)
@@ -60,6 +61,7 @@ store = Engine.store(
 		opened: Engine.cell(1.U64),
 		visibility: Engine.cell(Visible),
 		asks_hidden: Engine.cell(Bool.False),
+		listed: Engine.cell(["Ada", "Ben"]),
 	}.Engine.Cells,
 )
 
@@ -86,6 +88,7 @@ cells : {
 	opened : Engine.Cell(_, U64),
 	visibility : Engine.Cell(_, [Visible, Hidden]),
 	asks_hidden : Engine.Cell(_, Bool),
+	listed : Engine.Cell(_, List(Str)),
 }
 cells = store.cells()
 
@@ -134,7 +137,7 @@ look_at = |index| match index {
 
 ## A library in the sidebar beside the page that the person reads.
 pane_window : () -> Elem(Engine.StoreRoot(_))
-pane_window = || Ui.window({ title: Engine.const(Title("Library")), frame: Remember("library"), status_bar: StatusBar(Ui.text(cells.status.signal(), {})) }, library())
+pane_window = || Ui.window({ title: Engine.const(Title("Library")), frame: Remember("library"), status_bar: StatusBar(Ui.text(cells.status.signal(), {})), commands: [Shortcut([Ui.command_key("k")], { on_key: Engine.handle(|_| [cells.status.set("Shortcut heard")]) })] }, library())
 
 # tag::window-panes[]
 library : () -> Elem(Engine.StoreRoot(_))
@@ -628,6 +631,32 @@ tab_window = |name|
 			],
 		),
 	)
+
+## Windows from a list with the same commands. Each says what it was asked.
+command_windows : () -> Elem(Engine.StoreRoot(_))
+command_windows = ||
+	Ui.windows([
+		document_window(Bool.True, Bool.True, Bool.False),
+		Engine.each(cells.listed.signal().map(|names| Engine.Rows.distinct(names, |name| name)), |row| command_window(row.item())),
+	])
+
+command_window : Signal(ctx, Str) -> Elem(ctx)
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+command_window = |name| {
+	told = |what| Engine.handle_by(name, |who, _| [cells.saved.set("${what} in ${who}")])
+	Ui.window(
+		{
+			title: name.map(|who| Title(who)),
+			close: Handle(Engine.handle_by(name, |who, _| [cells.listed.update(|names| names.drop_if(|other| other == who))])),
+			commands: [
+				Shortcut([Ui.command_key("k")], { on_key: told("Shortcut") }),
+				Edit(Delete, { on_run: told("Delete"), title: Titled(name.map(|who| "Delete ${who}")) }),
+				PasteText({ on_text: Engine.handle_by(name, |who, pasted| [cells.saved.set("${pasted ?? "nothing"} pasted in ${who}")]) }),
+			],
+		},
+		Ui.text(cells.saved.signal(), {}),
+	)
+}
 
 ## The root may choose its window mode at launch only.
 switch_mode : () -> Elem(Engine.StoreRoot(_))

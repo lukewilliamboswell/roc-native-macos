@@ -107,7 +107,7 @@ view = |config| match config.scenario {
 			Ui.empty,
 		),
 	])
-	Shortcuts => Ui.windows([bench_window(config), shortcut_window(1, config.size), shortcut_window(2, config.size), shortcut_window(3, config.size)])
+	Shortcuts => Ui.windows([bench_window(config), shortcut_window(1, config.size), listed_shortcut_windows(config.size)])
 	_ => bench_window(config)
 }
 
@@ -488,6 +488,24 @@ shortcut_window = |place, size| Ui.window(
 		close: Handle(Engine.handle_by(Engine.const({}), |_, _| [])),
 	},
 	window_shortcuts(place, size),
+)
+
+## Two more, made from a list, with their shortcuts among the window's commands.
+## Such a window has room for a little over a hundred of them.
+listed_shortcut_windows : U64 -> Elem(Engine.StoreRoot(_))
+listed_shortcut_windows = |size| Engine.each(
+	Engine.const(Engine.Rows.distinct([2.U64, 3], U64.to_str)),
+	|row| Ui.window(
+		{
+			title: row.item().map(|place| Title("Window ${place.to_str()}")),
+			startup: { size: Size({ width: 320, height: 200 }) },
+			close: Handle(Engine.handle_by(Engine.const({}), |_, _| [])),
+			commands: List.from_iter((0.U64).until(U64.min(size // 4, 64))).map(
+				|index| Shortcut([Bench.shortcut_chord(index)], { on_key: Engine.handle_by(row.item(), |place, _| [cells.page.selected.set(Picked(place * 10000 + index))]) }),
+			),
+		},
+		Ui.text("Listed", {}),
+	),
 )
 
 # ------------------------------------------------------------------- lists

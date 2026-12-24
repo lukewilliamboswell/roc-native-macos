@@ -31,6 +31,7 @@ BuilderCost := [].{
 	builders = [
 		case("window", (33, 5847, 499), || Ui.window({}, Ui.empty())),
 		case("window frame", (35, 7524, 529), || Ui.window({ frame: Remember("a") }, Ui.empty())),
+		case("window commands", (29, 7600, 640), || Ui.window({ commands: [Shortcut([Ui.command_key("k")], { on_key: Engine.handle(|_| []) })] }, Ui.empty())),
 		case("windows", (2, 489, 33), || Ui.windows([])),
 		case("vstack", (2, 489, 32), || Ui.vstack({}, [])),
 		case("vstack spacing", (5, 933, 60), || Ui.vstack({ spacing: 12 }, [])),
