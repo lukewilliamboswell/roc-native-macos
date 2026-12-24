@@ -415,8 +415,9 @@ App := [].{
 	## Start `roc src/main.roc`, from `.macos/` (`dev_run`), with this terminal, until it ends: Roc's
 	## run mode, which rebuilds the app when a file it reads is saved and swaps
 	## the new code in, for Command-R (*Reload*) to remount. The bare program
-	## finds the app's `assets/`; `macos.json` and the icon belong to the
-	## `.app`, which this does not make.
+	## finds the app's `assets/`. It compares `macos.json` with its grants as a
+	## bundle does. The rest of the file and the icon belong to the `.app`, which this
+	## does not make.
 	dev! : PlatformOverride.Choice, Observing.Observing => Try({}, _)
 	dev! = |override, observing| {
 		entry = App.entry!()?
@@ -427,6 +428,7 @@ App := [].{
 		if !Cmd.check_available!("roc") {
 			return Err(RocMissing)
 		}
+		info = Meta.launch_info(App.fields!()?)
 		replacements = App.replacement_args!(entry, override)?
 		selection = VariantFiles.select!(DevCmd, DefaultVariant)?
 		if selection != NoSelection {
@@ -434,7 +436,7 @@ App := [].{
 		}
 		Path.create_all!(Path.utf8(App.work))?
 		Stdout.line!("Running ${entry} with `roc ${entry}`: it rebuilds when you save, and Command-R in the app shows the new code.")?
-		dev = App.dev_run(entry, Env.var_str!(OsStr.from_str("ROC_ASSETS")).is_ok(), replacements)
+		dev = App.dev_run(entry, Env.var_str!(OsStr.from_str("ROC_ASSETS")).is_ok(), info, replacements)
 		VariantFiles.verify!(selection)?
 		observed = App.dev_observation(observing, Env.var_str!(OsStr.from_str("ROC_HOST_OBSERVE")).is_ok())
 		recording = match observed {
@@ -589,12 +591,13 @@ App := [].{
 	## for the list of files it watches) lands in `.macos/`, not in the
 	## app's directory. The app then looks for its images in `../assets`, the
 	## app's `assets/`, unless `ROC_ASSETS` already says where they are.
-	## `ROC_DEV` gives the app its *Reload* command.
-	dev_run : Str, Bool, List(Str) -> { dir : Str, args : List(Str), env : List((Str, Str)) }
-	dev_run = |entry, assets_set, replacements| {
+	## `ROC_DEV` gives the app its *Reload* command, and `ROC_INFO_PLIST` what a
+	## bundle would read in its `Info.plist`.
+	dev_run : Str, Bool, Str, List(Str) -> { dir : Str, args : List(Str), env : List((Str, Str)) }
+	dev_run = |entry, assets_set, info, replacements| {
 		dir: App.work,
 		args: replacements.append("../${entry}"),
-		env: [("ROC_DEV", "1")].concat(if (assets_set) [] else [("ROC_ASSETS", "../${App.assets}")]),
+		env: [("ROC_DEV", "1"), ("ROC_INFO_PLIST", info)].concat(if (assets_set) [] else [("ROC_ASSETS", "../${App.assets}")]),
 	}
 
 	## Whether the app can run here: a Mac runs it, Apple silicon or Intel,
@@ -846,7 +849,7 @@ expect {
 expect Observing.host_variable(App.dev_observation(Unrecorded, Bool.False)) == Set("sentry,to=none")
 expect Observing.host_variable(App.dev_observation(Unrecorded, Bool.True)) == Cleared
 expect [Bool.True, Bool.False].all(|inherited| App.dev_observation(Recorded({}), inherited) == Recorded({}))
-expect [App.dev_run("src/main.roc", Bool.False, []), App.dev_run("src/main.roc", Bool.True, [])] == [{ dir: ".macos", args: ["../src/main.roc"], env: [("ROC_DEV", "1"), ("ROC_ASSETS", "../assets")] }, { dir: ".macos", args: ["../src/main.roc"], env: [("ROC_DEV", "1")] }]
+expect [App.dev_run("src/main.roc", Bool.False, "{}", []), App.dev_run("src/main.roc", Bool.True, "{}", [])] == [{ dir: ".macos", args: ["../src/main.roc"], env: [("ROC_DEV", "1"), ("ROC_INFO_PLIST", "{}"), ("ROC_ASSETS", "../assets")] }, { dir: ".macos", args: ["../src/main.roc"], env: [("ROC_DEV", "1"), ("ROC_INFO_PLIST", "{}")] }]
 
 ## Preserve the declaration in the pure arguments and put compiler flags
 ## before the app entry in dev, since arguments after it reach the app.
@@ -858,5 +861,5 @@ expect {
 		and App.replace_args({ header, override: next }) == Ok(expected)
 		and App.replace_args({ header: "", override: DefaultPlatform }) == Ok([])
 		and App.replace_args({ header: "app [main!] { pkg: \"../logic/main.roc\" }", override: next }) == Err(NoPlatformInHeader)
-		and App.dev_run("src/main.roc", Bool.False, expected).args == expected.append("../src/main.roc")
+		and App.dev_run("src/main.roc", Bool.False, "{}", expected).args == expected.append("../src/main.roc")
 }

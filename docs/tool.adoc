@@ -212,7 +212,9 @@ document types it opens.
       "rank": "alternate"
     }
   ],
-  "sandbox": ["files"]
+  "sandbox": ["files", "http"],
+  "insecure_http_hosts": ["printer.example.com"],
+  "local_network": "Finds the label printer on your network."
 }
 ----
 
@@ -227,8 +229,10 @@ document types it opens.
 | `copyright`, `--copyright TEXT` | `NSHumanReadableCopyright` | shown in the panel opened by App > About _name_
 | `category`, `--category CATEGORY` | `LSApplicationCategoryType` | an App Store category, `public.app-category.` and its name, such as `utilities` or `developer-tools`
 | `minimum_macos`, `--minimum-macos 26.0` | `LSMinimumSystemVersion` | the oldest macOS the app opens on; by default 15.0, the oldest the platform runs on, and never earlier
+| `local_network`, `--local-network TEXT` | `NSLocalNetworkUsageDescription` | what the app uses the local network for. macOS shows it as it asks the person for permission
 | `url_schemes` | `CFBundleURLTypes` | up to 16 distinct schemes, all under the resolved bundle identifier with role `Viewer`
 | `sandbox` | `RocSandbox` | the names of the app's grants that need an entitlement: `http`, `tcp` and `files`. `package` then signs the app into the xref:ship.adoc#app-sandbox[App Sandbox]. `[]` asks for the sandbox with none of them
+| `insecure_http_hosts` | `NSAppTransportSecurity` | up to 64 distinct hosts that the app reaches over plain `http://`, each a DNS name or an IPv4 address as in an xref:services.adoc#http-origins[HTTP origin], without a scheme or port. Subdomains are not included. xref:grants.adoc#plain-http[Reach a server over plain HTTP] says which hosts need this
 | `document_types` | `CFBundleDocumentTypes` | up to 16 file type declarations, each with a name and 1 to 16 types, extensions or both
 |===
 
@@ -236,7 +240,7 @@ The flags on `build`, `run` and `package` override the text fields, so a
 release can set `--version` and leave the rest in `macos.json`. The
 lists have no flags. Leaving out `url_schemes` or `document_types`, or writing `[]`, omits its plist
 key. An app without `sandbox` runs outside the App Sandbox. Unknown or repeated keys, values of the wrong shape and invalid
-fields such as version `v1.2` stop the build. The app name and copyright
+fields such as version `v1.2` stop the build. The app name, the copyright and `local_network`
 also have to be XML text without ASCII control characters or DEL.
 
 [#url-schemes-and-document-types]
@@ -302,6 +306,7 @@ standard error and opens normally.
 | `ROC_APPEARANCE=dark` (or `light`) | overrides each window's `scheme` and sets the live app-wide colour-scheme matches. A window's own appearance leaves those matches unchanged. In a spec, `initial-media` and `set-media` control the matches separately
 | `ROC_HOST_OBSERVE` | selects SQLite capture, budget checks and Instruments intervals with the xref:tool.adoc#recording-options[recording settings]
 | `ROC_DEV=1` | adds View > Reload to a bare program and View > Rebuild and Reload to a bundle. `dev` sets it, because only `dev` can answer the second one
+| `ROC_INFO_PLIST=<json>` | what `macos.json` says about the sandbox, plain HTTP and the local network, with the keys of `Info.plist`. `dev` sets it, so that the app compares it with its grants as a bundle does. A program in a bundle reads only its own `Info.plist`
 | `ROC_TRACE=1` | logs effect requests, cancellations, minted and released file handles, worker jobs (queued, placed, answered, stopped, timed out, dropped) and workers (started, unwound, ended), the teardown (`DROP`), and each turn's engine and host time, including turns that deliver files
 | `ROC_BENCH=1` | times each operation (a mount, an event, a pointer move, a timer, a file delivery, a spec's scroll) in four phases: engine, applying the commands, layout and a forced display, and shows them live in a panel over the window; `stats` prints them with the view count and RSS
 | `ROC_POISON=1` | fills every new allocation with `Z`, to expose reads of uninitialised memory

@@ -21,6 +21,7 @@ InfoPlist := [].{
 		optional = [
 			("NSHumanReadableCopyright", meta.copyright),
 			("LSApplicationCategoryType", meta.category),
+			("NSLocalNetworkUsageDescription", meta.local_network),
 			("CFBundleIconFile", if (icon) Icon.bundled.drop_suffix(".icns") else ""),
 		]
 		extra = optional.keep_if(|(_, value)| !value.is_empty()).map(|(key, value)| "\t<key>${key}</key><string>${InfoPlist.escape(value)}</string>\n")
@@ -34,6 +35,7 @@ InfoPlist := [].{
 			Sandboxed([]) => "\t<key>RocSandbox</key><array/>\n${signed}"
 			Sandboxed(grants) => "\t<key>RocSandbox</key><array>${Str.join_with(grants.map(|grant| "<string>${Meta.SandboxGrant.to_str(grant)}</string>"), "")}</array>\n${signed}"
 		}
+		transport = transport_exceptions(meta.insecure_http_hosts)
 		schemes = url_types(meta.id, meta.url_schemes)
 		documents = document_types(meta.document_types)
 		\\<?xml version="1.0" encoding="UTF-8"?>
@@ -51,7 +53,7 @@ InfoPlist := [].{
 		\\	<key>NSPrincipalClass</key><string>NSApplication</string>
 		\\	<key>NSHighResolutionCapable</key><true/>
 		\\	<key>LSMinimumSystemVersion</key><string>${meta.minimum_macos}</string>
-		\\${development}${sandbox}${Str.join_with(extra, "")}${schemes}${documents}</dict>
+		\\${development}${sandbox}${Str.join_with(extra, "")}${transport}${schemes}${documents}</dict>
 		\\</plist>
 		\\
 	}
@@ -59,6 +61,24 @@ InfoPlist := [].{
 	## Text as XML character data.
 	escape : Str -> Str
 	escape = |text| text.replace_each("&", "&amp;").replace_each("<", "&lt;").replace_each(">", "&gt;")
+}
+
+## Plain HTTP to exactly these hosts. Everything else stays with TLS.
+transport_exceptions : List(Str) -> Str
+transport_exceptions = |hosts| {
+	if hosts.is_empty() {
+		return ""
+	}
+	entries = hosts.map(
+		|host|
+			\\			<key>${InfoPlist.escape(host)}</key>
+			\\			<dict>
+			\\				<key>NSExceptionAllowsInsecureHTTPLoads</key><true/>
+			\\				<key>NSIncludesSubdomains</key><false/>
+			\\			</dict>
+			\\
+	)
+	"\t<key>NSAppTransportSecurity</key>\n\t<dict>\n\t\t<key>NSExceptionDomains</key>\n\t\t<dict>\n${Str.join_with(entries, "")}\t\t</dict>\n\t</dict>\n"
 }
 
 url_types : Str, List(Meta.Scheme) -> Str
@@ -117,6 +137,17 @@ document_type = |doc, key, kinds| {
 	\\			<key>LSHandlerRank</key><string>${rank}</string>
 	\\		</dict>
 	\\
+}
+
+## Each host has one exception of its own, and no key widens it.
+expect {
+	meta = { ..Meta.resolve(Meta.none, "counter"), insecure_http_hosts: ["a.example", "1.2.3.4"], local_network: "Finds <it> & prints" }
+	text = |given| InfoPlist.write({ meta: given, executable: "counter", icon: Bool.False, purpose: Distributed })
+	exception = |host| "\t\t\t<key>${host}</key>\n\t\t\t<dict>\n\t\t\t\t<key>NSExceptionAllowsInsecureHTTPLoads</key><true/>\n\t\t\t\t<key>NSIncludesSubdomains</key><false/>\n\t\t\t</dict>\n"
+	written = text(meta)
+	written.contains("\t<key>NSAppTransportSecurity</key>\n\t<dict>\n\t\t<key>NSExceptionDomains</key>\n\t\t<dict>\n${exception("a.example")}${exception("1.2.3.4")}\t\t</dict>\n\t</dict>\n")
+		and written.contains("<key>NSLocalNetworkUsageDescription</key><string>Finds &lt;it&gt; &amp; prints</string>")
+		and !["NSAppTransportSecurity", "NSLocalNetworkUsageDescription"].any(|key| text(Meta.resolve(Meta.none, "counter")).contains(key))
 }
 
 ## A bundle for this Mac names its sandbox, and only a package is marked as signed into it.

@@ -19,8 +19,25 @@ package final class Grants {
 
     func seal() {
         seal(read(), register: Roc.registerGrantsForHost)
-        do { try Sandbox(infoDictionary: Bundle.main.infoDictionary)?.check(table, support: Settings.applicationSupport) }
-        catch { fatal(String(describing: error)) }
+        do {
+            let info = try launchInfo()
+            try table.check(infoDictionary: info, support: Settings.applicationSupport)
+            if Settings.current.development, let info, info["NSLocalNetworkUsageDescription"] == nil, let host = table.localNetworkHost {
+                fputs("roc-native-macos: The grants list \(host), which is on the local network. macOS asks the person before a packaged app may use it, so say what for in local_network in macos.json.\n", __stderrp)
+            }
+        } catch {
+            fatal(String(describing: error))
+        }
+    }
+
+    /// What `macos.json` says: a bundle has it in its own `Info.plist` alone, so nobody can
+    /// widen a shipped app from outside. Nil for a program that the tool did not start.
+    private func launchInfo() throws -> [String: Any]? {
+        let bundle = Bundle.main
+        if Settings.isApplicationBundle(bundlePath: bundle.bundlePath, infoDictionary: bundle.infoDictionary) {
+            return bundle.infoDictionary ?? [:]
+        }
+        return try Settings.current.infoPlist.map(GrantTable.info)
     }
 
     func seal(_ bytes: [UInt8], register: () -> Void) {

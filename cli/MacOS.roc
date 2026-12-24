@@ -399,10 +399,13 @@ metadata_help =
 	\\  --copyright TEXT      NSHumanReadableCopyright, shown in About
 	\\  --category CATEGORY   LSApplicationCategoryType, such as public.app-category.utilities
 	\\  --minimum-macos 26.0  LSMinimumSystemVersion (by default 15.0, the oldest it runs on)
+	\\  --local-network TEXT  what the app uses the local network for, which macOS shows
+	\\                        as it asks the person (NSLocalNetworkUsageDescription)
 	\\
 	\\In macos.json the fields above are text, such as { "version": "1.2.0" }.
 	\\To declare URL schemes or file associations, set url_schemes or document_types
-	\\in macos.json.
+	\\in macos.json. To reach a server over plain http://, list its host in
+	\\insecure_http_hosts there.
 
 ## Each help page names its usage and the release.
 expect Command.commands.all(|command| MacOS.command_usage(command).contains("Usage: ${Command.tool_name} ${command}") and MacOS.command_usage(command).contains("roc-native-macos ${Bundle.version}"))

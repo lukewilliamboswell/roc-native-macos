@@ -43,7 +43,7 @@ package enum Feature: Hashable, Sendable {
 
 /// The App Sandbox that `macos.json` asks for, compared with the grants before the app
 /// starts, because macOS refuses what the entitlements lack without a reason.
-package struct Sandbox: Equatable, Sendable {
+struct Sandbox: Equatable, Sendable {
     private static let entitled: [(name: String, feature: Feature)] = [("http", .http), ("tcp", .tcp), ("files", .files)]
 
     private let listed: [Feature]
@@ -51,13 +51,13 @@ package struct Sandbox: Equatable, Sendable {
     private let signed: Bool
 
     /// The list in a bundle's `Info.plist`, or nil when the app asks for no sandbox.
-    package init?(infoDictionary: [String: Any]?) throws {
+    init?(infoDictionary: [String: Any]?) throws {
         guard let value = infoDictionary?["RocSandbox"] else { return nil }
         guard let names = value as? [String] else { throw GrantProblem("RocSandbox in Info.plist is not a list of names") }
         try self.init(names: names, signed: infoDictionary?["RocSandboxSigned"] != nil)
     }
 
-    package init(names: [String], signed: Bool = false) throws {
+    private init(names: [String], signed: Bool) throws {
         listed = try names.map { name in
             guard let feature = Self.entitled.first(where: { $0.name == name })?.feature else {
                 throw GrantProblem("the sandbox lists \"\(name)\", which no entitlement allows")
@@ -68,7 +68,7 @@ package struct Sandbox: Equatable, Sendable {
     }
 
     /// `support` is the Application Support folder, which macOS puts in the app's container.
-    package func check(_ grants: GrantTable, support: String) throws {
+    func check(_ grants: GrantTable, support: String) throws {
         if grants.contains(.cmd) {
             throw GrantProblem("Grants.cmd does not work in the App Sandbox, where a program that the app starts has the app's own limits: remove the grant, or remove \"sandbox\" from macos.json")
         }
@@ -109,6 +109,48 @@ package struct GrantTable: Equatable, Sendable {
     package func validateWorkerDeclarations(present: Bool) throws {
         if present && !contains(.workers) {
             throw GrantProblem("the app declares worker tasks, which need Grants.workers in its grants")
+        }
+    }
+
+    /// Compare the grants with what `macos.json` says, in the `Info.plist` of a bundle or
+    /// in `ROC_INFO_PLIST` or a spec's input. macOS holds an app to both, so a difference
+    /// would fail for a person later without a reason.
+    package func check(infoDictionary: [String: Any]?, support: String) throws {
+        guard let infoDictionary else { return }
+        try Sandbox(infoDictionary: infoDictionary)?.check(self, support: support)
+        let transport = infoDictionary["NSAppTransportSecurity"] as? [String: Any]
+        // The tool never writes this, but someone can make a bundle by hand.
+        if transport?["NSAllowsArbitraryLoads"] as? Bool == true { return }
+        let exceptions = transport?["NSExceptionDomains"] as? [String: Any]
+        for origin in origins where !origin.secure && origin.needsException {
+            let exception = exceptions?[origin.host] as? [String: Any]
+            guard exception?["NSExceptionAllowsInsecureHTTPLoads"] as? Bool == true else {
+                throw GrantProblem("Grants.http lists http://\(origin.host), which macOS refuses in an app bundle. Add \"\(origin.host)\" to insecure_http_hosts in macos.json.")
+            }
+        }
+    }
+
+    /// The JSON of `ROC_INFO_PLIST` and of a spec's `info-plist`.
+    package static func info(json: String) throws -> [String: Any] {
+        guard let info = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else {
+            throw GrantProblem("what the tool read in macos.json did not arrive as a JSON object: \(json)")
+        }
+        return info
+    }
+
+    /// A granted host that is surely on the local network, where macOS asks the person first.
+    package var localNetworkHost: String? {
+        let named = endpoints.compactMap { if case .exact(let host, _) = $0 { host } else { nil } }
+        return (origins.map(\.host) + named).first { host in
+            let parts = host.split(separator: ".")
+            guard HttpOrigin.isAddress(host), let second = Int(parts[1]) else { return host.hasSuffix(".local") }
+            switch parts[0] {
+            case "10": return true
+            case "172": return (16...31).contains(second)
+            case "192": return second == 168
+            case "169": return second == 254
+            default: return false
+            }
         }
     }
 
@@ -295,6 +337,19 @@ private struct HttpOrigin: Equatable, Sendable {
               let host = ns.host, Self.canonicalHost(host) == origin.host,
               (ns.port?.intValue ?? Self.defaultPort(secure: origin.secure)) == Int(origin.port) else { return nil }
         self = origin
+    }
+
+    /// Whether macOS refuses plain HTTP to this host in a bundle that has no exception for it.
+    /// It lets names of one label, `.local` names and this Mac through. Where that is not
+    /// certain the answer is no, because an app that works must not stop.
+    var needsException: Bool {
+        guard host.utf8.contains(46) else { return false }
+        return Self.isAddress(host) ? !host.hasPrefix("127.") : ![".local", ".localhost"].contains { host.hasSuffix($0) }
+    }
+
+    /// A canonical host whose last label is a number is an IPv4 address of four parts.
+    static func isAddress(_ host: String) -> Bool {
+        host.utf8.split(separator: 46).last?.allSatisfy(isDigit) == true
     }
 
     func precedes(_ other: Self) -> Bool {

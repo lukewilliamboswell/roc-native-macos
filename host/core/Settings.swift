@@ -85,6 +85,8 @@ package struct Settings: Sendable {
     package let bench: Bool
     /// `roc run macos dev` started the app and waits for it.
     package let development: Bool
+    /// What `macos.json` says, for a program outside a bundle (`Grants`).
+    package let infoPlist: String?
     let poisonAllocations: Bool
     let countAllocations: Bool
     package let assetsDir: String?
@@ -126,6 +128,7 @@ package struct Settings: Sendable {
         trace = environment["ROC_TRACE"] != nil
         bench = environment["ROC_BENCH"] != nil
         development = environment["ROC_DEV"] == "1"
+        infoPlist = environment["ROC_INFO_PLIST"]
         poisonAllocations = environment["ROC_POISON"] != nil
         countAllocations = spec || observing
         assetsDir = environment["ROC_ASSETS"]

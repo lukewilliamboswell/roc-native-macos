@@ -257,7 +257,7 @@ a tracked file, regenerate `cli/Bundle.roc` with
 drift. The gate builds both examples and runs their tests.
 
 A script cannot import a module outside `scripts/`, so
-`scripts/src/{BuildProfile,Icon,Meta,Spec,SpecFile,SpecRun}.roc` are byte-identical
+`scripts/src/{BuildProfile,HostName,Icon,Meta,Spec,SpecFile,SpecRun}.roc` are byte-identical
 copies of the corresponding modules in `cli/`. The `tool` stage checks
 each pair. Change the one in `cli/`, then copy it over.
 

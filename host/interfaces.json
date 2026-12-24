@@ -4415,6 +4415,10 @@
           "evidence": "the Objective-C class NSHTTPURLResponse (https://developer.apple.com/documentation/foundation/nshttpurlresponse)"
         },
         {
+          "name": "_OBJC_CLASS_$_NSJSONSerialization",
+          "evidence": "the Objective-C class NSJSONSerialization (https://developer.apple.com/documentation/foundation/jsonserialization), used by host/core/GrantTable.swift to read what the tool found in macos.json"
+        },
+        {
           "name": "_OBJC_CLASS_$_NSMachPort",
           "evidence": "the Objective-C class NSMachPort (https://developer.apple.com/documentation/foundation/nsmachport), whose message starts the next pass over waiting answers in MainActorHop.nextPass"
         },

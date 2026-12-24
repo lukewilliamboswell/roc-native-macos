@@ -70,7 +70,7 @@ enum GrantIntegrationTests {
             let container = "/Users/a/Library/Containers/com.example.a/Data/Library/Application Support"
             func problem(_ info: [String: Any], _ features: Set<Feature>, support: String = "/Users/a/Library/Application Support") -> String? {
                 let table = try! GrantTable.decode(HttpOriginTests.response(features))
-                do { try Sandbox(infoDictionary: info)?.check(table, support: support) } catch { return String(describing: error) }
+                do { try table.check(infoDictionary: info, support: support) } catch { return String(describing: error) }
                 return nil
             }
             try check(problem([:], [.files, .cmd]) == nil, "An app without a sandbox was checked.")
@@ -82,6 +82,38 @@ enum GrantIntegrationTests {
             let signed: [String: Any] = ["RocSandbox": ["files"], "RocSandboxSigned": true]
             try check(problem(signed, [.files])?.contains("outside it") == true, "A lost sandbox passed.")
             try check(problem(signed, [.files], support: container) == nil, "An app in its container was refused.")
+        },
+        Case("GrantIntegrationTests.plainHttpNeedsAnException") {
+            func problem(_ hosts: [String], secure: Bool = false, _ info: [String: Any]?) -> String? {
+                let table = try! GrantTable.decode(HttpOriginTests.response([.http], origins: hosts.sorted().map { (secure, $0, 80) }))
+                do { try table.check(infoDictionary: info, support: "/") } catch { return String(describing: error) }
+                return nil
+            }
+            func allowing(_ hosts: String...) -> [String: Any] {
+                ["NSAppTransportSecurity": ["NSExceptionDomains": Dictionary(uniqueKeysWithValues: hosts.map { ($0, ["NSExceptionAllowsInsecureHTTPLoads": true]) })]]
+            }
+            for host in ["printer.example.com", "192.168.1.20", "localhost.example"] {
+                try check(problem([host], [:]) == "Grants.http lists http://\(host), which macOS refuses in an app bundle. Add \"\(host)\" to insecure_http_hosts in macos.json.", "\(host) passed without an exception.")
+                try check(problem([host], allowing(host, "unused.example")) == nil, "The exception for \(host) was not seen.")
+                try check(problem([host], secure: true, [:]) == nil, "HTTPS to \(host) needed an exception.")
+                try check(problem([host], nil) == nil, "A program that the tool did not start was checked.")
+                try check(problem([host], ["NSAppTransportSecurity": ["NSAllowsArbitraryLoads": true]]) == nil, "A bundle that allows every load was stopped.")
+            }
+            try check(problem(["localhost", "127.0.0.1", "printer", "printer.local"], [:]) == nil, "A host that macOS lets through was stopped.")
+            try check(problem(["a.printer.example"], allowing("printer.example"))?.contains("Add \"a.printer.example\"") == true, "An exception took in a subdomain.")
+            try check(problem(["printer.example"], ["NSAppTransportSecurity": "yes"]) != nil, "A malformed exception passed.")
+            for json in ["", "[]", "{"] {
+                try check((try? GrantTable.info(json: json)) == nil, "\(json) was taken for an object.")
+            }
+        },
+        Case("GrantIntegrationTests.localNetworkHosts") {
+            func local(_ hosts: [String]) -> String? {
+                try! GrantTable.decode(HttpOriginTests.response([.http], origins: hosts.sorted().map { (true, $0, 443) })).localNetworkHost
+            }
+            for host in ["10.0.0.1", "172.16.0.1", "172.31.0.1", "192.168.1.20", "169.254.1.1", "printer.local"] {
+                try check(local(["example.com", host]) == host, "\(host) was not seen as local.")
+            }
+            try check(local(["8.8.8.8", "172.15.0.1", "172.32.0.1", "192.169.0.1", "10.example.com", "localhost", "127.0.0.1", "printer"]) == nil, "A host that may not be local was named.")
         },
         Case("GrantIntegrationTests.filesNeedNoRegistration") {
             let app = Grants()

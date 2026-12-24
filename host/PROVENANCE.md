@@ -299,6 +299,11 @@ A folder that a person gives the app is listed with `getattrlistbulk`
 entries in one call. The compiled Swift host imports it from libSystem's
 libsystem_kernel, whose calls section 2 of the manual describes.
 
+A program that `dev` or a spec starts reads what `macos.json` says as JSON, with
+Foundation's `JSONSerialization`
+(https://developer.apple.com/documentation/foundation/jsonserialization). The
+linked runner of the host's tests imports its class from Foundation.
+
 ## Capture sampler
 
 The observatory registers each recording thread with `pthread_self` and

@@ -5,11 +5,12 @@ import pf.Grants
 import pf.Ui
 
 # tag::http-grants[]
-## Allow the default URL, the closed port used by its failure spec, and the
-## recording server that serves the Releases fixture on loopback.
+## Allow the default URL, the closed port used by its failure spec, the recording
+## server that serves the Releases fixture on loopback, and a device with plain HTTP,
+## whose host `macos.json` lists too.
 ## A request to any other origin fails before opening a connection. Add another
 ## exact origin to this list when the app needs another server.
-grants = Grants.use([Grants.http({ origins: ["https://example.com", "http://127.0.0.1:9", "http://127.0.0.1:8737"] })])
+grants = Grants.use([Grants.http({ origins: ["https://example.com", "http://127.0.0.1:9", "http://127.0.0.1:8737", "http://printer.invalid"] })])
 expect Grants.check(grants) == Ok({})
 # end::http-grants[]
 

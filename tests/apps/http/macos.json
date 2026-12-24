@@ -1,0 +1,7 @@
+{
+  "name": "HTTP Check",
+  "id": "com.example.roc-http-check",
+  "version": "1.0.0",
+  "insecure_http_hosts": ["printer.invalid"],
+  "local_network": "Checks a device on your network."
+}

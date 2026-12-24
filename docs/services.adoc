@@ -64,6 +64,7 @@ xref:security.adoc#what-opening-a-file-can-do[What opening a file can do]. Witho
 | Pure validation returning `Ok({})` or `Err(problem)`. It runs no service.
 |===
 
+[#http-origins]
 === HTTP origins
 
 An origin is `http://` or `https://`, a host and an optional decimal
@@ -79,6 +80,9 @@ non-digit. A final label that looks like a hexadecimal number, as in
 zeros. Shorthand and hexadecimal addresses, IPv6, wildcards, credentials,
 percent escapes, whitespace, non-ASCII bytes, paths (even `/`), queries
 and fragments are invalid in a declaration.
+
+macOS refuses plain `http://` from an app bundle to most hosts that `macos.json` does not list. See
+xref:grants.adoc#plain-http[Reach a server over plain HTTP].
 
 === TCP endpoints
 
@@ -1197,7 +1201,8 @@ line behind it when you call it again.
 
 The first connection to a machine on the local network makes macOS ask the person
 for permission. They can take longer than 5 seconds, so give such an address a longer
-`connect_timeout`. A connection to this Mac asks nothing.
+`connect_timeout`. A connection to this Mac asks nothing. See
+xref:grants.adoc#local-network[Reach a device on the local network].
 
 [#cmd]
 == Programs

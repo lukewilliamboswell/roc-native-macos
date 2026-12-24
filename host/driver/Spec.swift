@@ -244,8 +244,9 @@ extension Host {
                 if !reloading {
                     Observe.current?.specRule("jobs", place: "", measure: line.fields[0], most: line.fields[1], fix: "")
                 }
-            case "sandbox":
-                do { try Sandbox(names: line.fields).check(grants, support: Settings.applicationSupport) }
+            case "info-plist":
+                guard line.fields.count == 1 else { fatal("spec input: info-plist expects a JSON object") }
+                do { try grants.check(infoDictionary: GrantTable.info(json: line.fields[0]), support: Settings.applicationSupport) }
                 catch { fatal(String(describing: error)) }
             case "failure-shot":
                 guard line.fields.isEmpty else { fatal("spec input: failure-shot takes no arguments") }

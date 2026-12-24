@@ -585,6 +585,9 @@ tool! = || {
 	if Path.read_utf8!(Path.utf8("cli/Queries.roc")) != Ok(Release.query_module(capture_schema!()?, query_sources!()?)) {
 		$problems = $problems.append("cli/Queries.roc differs from observatory/queries/ or the schema version in host/observe/ObserveSchema.swift: run `blueprint run check -- tool --update` and review the diff")
 	}
+	if Path.read_utf8!(Path.utf8("cli/HostName.roc"))? != Path.read_utf8!(Path.utf8("platform/HostName.roc"))? {
+		$problems = $problems.append("cli/HostName.roc differs from platform/HostName.roc, which it must copy byte for byte: change platform/HostName.roc, then copy it over")
+	}
 	for name in Repo.shared_modules {
 		if Path.read_utf8!(Path.utf8("cli/${name}"))? != Path.read_utf8!(Path.utf8("scripts/src/${name}"))? {
 			$problems = $problems.append("scripts/src/${name} differs from cli/${name}, which it must copy byte for byte: change cli/${name}, then copy it over")

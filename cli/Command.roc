@@ -429,7 +429,7 @@ Command := [].{
 			"category" => "${given} is not an App Store category: write public.app-category. and the category's name, such as public.app-category.utilities."
 			"url_schemes" => "${Command.source(field, from)} needs at most 16 distinct URL schemes."
 			"document_types" => "${Command.source(field, from)} needs at most 16 document types, each with 1 to 16 types or extensions and a name of 1 to 128 UTF-8 bytes after trimming, without control characters, U+FFFE, or U+FFFF."
-			"name" | "copyright" => "${Command.source(field, from)} needs text without control characters, U+FFFE, or U+FFFF."
+			"name" | "copyright" | "local_network" => "${Command.source(field, from)} needs text without control characters, U+FFFE, or U+FFFF."
 			_ => "${given} holds a control character, such as a tab or a line break, which an app's ${field} cannot."
 		}
 	}

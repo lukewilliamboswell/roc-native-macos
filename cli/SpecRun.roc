@@ -218,10 +218,7 @@ SpecRun := [].{
 		} else {
 			Meta.none
 		}
-		input = match fields.sandbox {
-			NoSandbox => lowered
-			Sandboxed(grants) => Spec.in_sandbox(lowered, grants.map(Meta.SandboxGrant.to_str))
-		}
+		input = Spec.with_info(lowered, Meta.launch_info(fields))
 		if observe and input.count_utf8_bytes() > Spec.input_limit {
 			return Ok(Refused(refused("${spec}: the observed spec steps exceed the 1 MiB input limit")))
 		}

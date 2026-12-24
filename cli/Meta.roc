@@ -1,3 +1,5 @@
+import HostName
+
 ## The app's metadata: what `Info.plist` says about it, from `macos.json`
 ## beside `main.roc` and from the command line's flags, which override it.
 ##
@@ -13,7 +15,9 @@
 ##   "category": "public.app-category.utilities",
 ##   "minimum_macos": "26.0",
 ##   "url_schemes": ["counter-app"],
-##   "sandbox": ["files"]
+##   "sandbox": ["files"],
+##   "insecure_http_hosts": ["printer.example.com"],
+##   "local_network": "Finds the label printer on your network."
 ## }
 ## ```
 ##
@@ -141,16 +145,18 @@ Meta := [].{
 		url_schemes : List(Scheme),
 		document_types : List(DocumentType),
 		sandbox : Sandbox,
+		insecure_http_hosts : List(Str),
+		local_network : Str,
 	}
 
 	## The text field names, in the order the file and help list them. Each is
 	## also a flag, `--minimum-macos` for `minimum_macos`.
 	names : List(Str)
-	names = ["name", "id", "version", "build", "copyright", "category", "minimum_macos"]
+	names = ["name", "id", "version", "build", "copyright", "category", "minimum_macos", "local_network"]
 
 	## No field given.
 	none : Fields
-	none = { name: "", id: "", version: "", build: "", copyright: "", category: "", minimum_macos: "", url_schemes: [], document_types: [], sandbox: NoSandbox }
+	none = { name: "", id: "", version: "", build: "", copyright: "", category: "", minimum_macos: "", url_schemes: [], document_types: [], sandbox: NoSandbox, insecure_http_hosts: [], local_network: "" }
 
 	## The app's metadata, every field decided. `release` is the version as
 	## given, with any pre-release suffix (`1.0.0-beta.1`), which names the
@@ -168,6 +174,8 @@ Meta := [].{
 		url_schemes : List(Scheme),
 		document_types : List(DocumentType),
 		sandbox : Sandbox,
+		insecure_http_hosts : List(Str),
+		local_network : Str,
 	}
 
 	## The version an app has when nothing names one.
@@ -191,6 +199,7 @@ Meta := [].{
 			"copyright" => Ok({ ..fields, copyright: text })
 			"category" => Ok({ ..fields, category: text })
 			"minimum_macos" => Ok({ ..fields, minimum_macos: text })
+			"local_network" => Ok({ ..fields, local_network: text })
 			_ => Err(UnknownField(name))
 		}
 
@@ -224,6 +233,7 @@ Meta := [].{
 			("copyright", fields.copyright),
 			("category", fields.category),
 			("minimum_macos", fields.minimum_macos),
+			("local_network", fields.local_network),
 		]
 		for (field, value) in given {
 			if !value.is_empty() and !Meta.valid(field, value) {
@@ -327,6 +337,8 @@ Meta := [].{
 			url_schemes: written.url_schemes,
 			document_types: written.document_types,
 			sandbox: written.sandbox,
+			insecure_http_hosts: written.insecure_http_hosts,
+			local_network: pick(flags.local_network, written.local_network),
 		}
 	}
 
@@ -354,7 +366,25 @@ Meta := [].{
 			url_schemes: fields.url_schemes,
 			document_types: fields.document_types,
 			sandbox: fields.sandbox,
+			insecure_http_hosts: fields.insecure_http_hosts,
+			local_network: fields.local_network,
 		}
+	}
+
+	## What an app compares with its grants as it starts, as JSON with the keys of
+	## `Info.plist`: for a program outside a bundle, which has no `Info.plist`. The
+	## usage text is left out, because only its presence counts.
+	launch_info : Fields -> Str
+	launch_info = |fields| {
+		quoted = |text| "\"${text}\""
+		sandbox = match fields.sandbox {
+			NoSandbox => []
+			Sandboxed(listed) => ["\"RocSandbox\":[${Str.join_with(listed.map(|grant| quoted(SandboxGrant.to_str(grant))), ",")}]"]
+		}
+		exceptions = fields.insecure_http_hosts.map(|host| "${quoted(host)}:{\"NSExceptionAllowsInsecureHTTPLoads\":true}")
+		transport = if (exceptions.is_empty()) [] else ["\"NSAppTransportSecurity\":{\"NSExceptionDomains\":{${Str.join_with(exceptions, ",")}}}"]
+		usage = if (fields.local_network.is_empty()) [] else ["\"NSLocalNetworkUsageDescription\":\"\""]
+		"{${Str.join_with(sandbox.concat(transport).concat(usage), ",")}}"
 	}
 
 	## The `macos.json` that `init` writes for the app in directory `dir_name`.
@@ -494,13 +524,18 @@ parse_object = |bytes| {
 					next
 				}
 				"document_types" => {
-					{ value, next } = array(bytes, value_at, "document_types", document)?
+					{ value, next } = array(bytes, value_at, { field: "document_types", most: 16 }, document)?
 					$fields = { ..$fields, document_types: value.map(|entry| entry.value) }
 					next
 				}
 				"sandbox" => {
 					{ value, next } = sandbox_grants(bytes, value_at)?
 					$fields = { ..$fields, sandbox: Sandboxed(value) }
+					next
+				}
+				"insecure_http_hosts" => {
+					{ value, next } = http_hosts(bytes, value_at)?
+					$fields = { ..$fields, insecure_http_hosts: value }
 					next
 				}
 				_ => {
@@ -559,8 +594,8 @@ text_value = |bytes, at, field|
 	}
 
 ## Read a bounded array of values and keep each value's starting byte.
-array : List(U8), U64, Str, (List(U8), U64 -> Try(Parsed(a), ParseError)) -> Try(Parsed(List({ at : U64, value : a })), ParseError)
-array = |bytes, start, field, item| {
+array : List(U8), U64, { field : Str, most : U64 }, (List(U8), U64 -> Try(Parsed(a), ParseError)) -> Try(Parsed(List({ at : U64, value : a })), ParseError)
+array = |bytes, start, { field, most }, item| {
 	if bytes.get(start) != Ok('[') {
 		return Err(MetaWrongShape({ field, line: line_at(bytes, start), expected: "an array" }))
 	}
@@ -574,8 +609,8 @@ array = |bytes, start, field, item| {
 			Err(_) | Ok(',') | Ok(']') => return Err(MetaMalformed({ line: line_at(bytes, $at), expected: "an array item" }))
 			Ok(_) => {}
 		}
-		if $items.len() == 16 {
-			return Err(MetaInvalid({ field, line: line_at(bytes, $at), expected: "at most 16 entries" }))
+		if $items.len() == most {
+			return Err(MetaInvalid({ field, line: line_at(bytes, $at), expected: "at most ${most.to_str()} entries" }))
 		}
 		{ value, next: after_item } = item(bytes, $at)?
 		$items = $items.append({ at: $at, value })
@@ -592,7 +627,7 @@ array = |bytes, start, field, item| {
 
 schemes : List(U8), U64 -> Try(Parsed(List(Meta.Scheme)), ParseError)
 schemes = |bytes, at| {
-	{ value: entries, next } = array(bytes, at, "url_schemes", scheme)?
+	{ value: entries, next } = array(bytes, at, { field: "url_schemes", most: 16 }, scheme)?
 	values = entries.map(|entry| entry.value)
 	match duplicate_scheme(values) {
 		Ok({ index, scheme: repeated }) => {
@@ -606,7 +641,7 @@ schemes = |bytes, at| {
 ## The grants in the order of the entitlements, however they are written.
 sandbox_grants : List(U8), U64 -> Try(Parsed(List(Meta.SandboxGrant)), ParseError)
 sandbox_grants = |bytes, at| {
-	{ value: entries, next } = array(bytes, at, "sandbox", sandbox_grant)?
+	{ value: entries, next } = array(bytes, at, { field: "sandbox", most: 16 }, sandbox_grant)?
 	var $seen = []
 	for { at: here, value } in entries {
 		if $seen.contains(value) {
@@ -624,6 +659,28 @@ sandbox_grant = |bytes, at| {
 	{ value, next } = text_value(bytes, at, "sandbox")?
 	grant = Meta.SandboxGrant.from_str(value) ? |why| MetaSandboxGrant({ line: line_at(bytes, at), value, why })
 	Ok({ value: grant, next })
+}
+
+## Hosts in the form that a grant has, as many as `Grants.http` takes origins.
+http_hosts : List(U8), U64 -> Try(Parsed(List(Str)), ParseError)
+http_hosts = |bytes, at| {
+	{ value: entries, next } = array(bytes, at, { field: "insecure_http_hosts", most: 64 }, http_host)?
+	var $seen = []
+	for { at: here, value } in entries {
+		if $seen.contains(value) {
+			return Err(MetaDuplicate({ field: "insecure HTTP host ${value}", line: line_at(bytes, here) }))
+		}
+		$seen = $seen.append(value)
+	}
+	Ok({ value: $seen, next })
+}
+
+http_host : List(U8), U64 -> Try(Parsed(Str), ParseError)
+http_host = |bytes, at| {
+	field = "insecure_http_hosts"
+	{ value, next } = text_value(bytes, at, field)?
+	host = HostName.name(value) ? |_| MetaInvalid({ field, line: line_at(bytes, at), expected: "host names or IPv4 addresses, without a scheme, a port or a path, such as \"printer.example.com\"" })
+	Ok({ value: host, next })
 }
 
 scheme : List(U8), U64 -> Try(Parsed(Meta.Scheme), ParseError)
@@ -667,7 +724,7 @@ document = |bytes, start| {
 					next
 				}
 				"types" => {
-					{ value, next } = array(bytes, value_at, path, uti)?
+					{ value, next } = array(bytes, value_at, { field: path, most: 16 }, uti)?
 					if value.is_empty() {
 						return Err(MetaInvalid({ field: path, line: line_at(bytes, value_at), expected: "at least one UTI" }))
 					}
@@ -675,7 +732,7 @@ document = |bytes, start| {
 					next
 				}
 				"extensions" => {
-					{ value, next } = array(bytes, value_at, path, extension)?
+					{ value, next } = array(bytes, value_at, { field: path, most: 16 }, extension)?
 					if value.is_empty() {
 						return Err(MetaInvalid({ field: path, line: line_at(bytes, value_at), expected: "at least one extension" }))
 					}
@@ -966,10 +1023,10 @@ expect {
 expect {
 	file = { ..Meta.none, name: "Counter", version: "1.2.0", copyright: "© me" }
 	flags = { ..Meta.none, version: "1.3.0", id: "org.me.counter" }
-	Meta.resolve(Meta.over(flags, file), "counter") == { name: "Counter", id: "org.me.counter", version: "1.3.0", release: "1.3.0", build: "1.3.0", copyright: "© me", category: "", minimum_macos: "15.0", url_schemes: [], document_types: [], sandbox: NoSandbox }
+	Meta.resolve(Meta.over(flags, file), "counter") == { name: "Counter", id: "org.me.counter", version: "1.3.0", release: "1.3.0", build: "1.3.0", copyright: "© me", category: "", minimum_macos: "15.0", url_schemes: [], document_types: [], sandbox: NoSandbox, insecure_http_hosts: [], local_network: "" }
 }
 
-expect Meta.resolve(Meta.none, "counter") == { name: "counter", id: "com.example.counter", version: "0.1", release: "0.1", build: "0.1", copyright: "", category: "", minimum_macos: "15.0", url_schemes: [], document_types: [], sandbox: NoSandbox }
+expect Meta.resolve(Meta.none, "counter") == { name: "counter", id: "com.example.counter", version: "0.1", release: "0.1", build: "0.1", copyright: "", category: "", minimum_macos: "15.0", url_schemes: [], document_types: [], sandbox: NoSandbox, insecure_http_hosts: [], local_network: "" }
 
 expect [Meta.flag_field("--minimum-macos"), Meta.flag_field("--id"), Meta.flag_field("--sign"), Meta.flag_field("name")] == [Ok("minimum_macos"), Ok("id"), Err(NotAField), Err(NotAField)]
 
@@ -1188,4 +1245,29 @@ expect {
 }
 
 expect Meta.from_json("{\"sandbox\":[\"http\",\n\"http\"]}") == Err(MetaDuplicate({ field: "sandbox grant http", line: 2 }))
+
+## A host is kept as a grant writes it, up to 64 of them, each once.
+expect {
+	hosts = |list| Meta.from_json("{\"insecure_http_hosts\":${list}}").map_ok(|fields| fields.insecure_http_hosts)
+	many = |count| "[${Str.join_with(List.repeat({}, count).map_with_index(|_, index| "\"h${index.to_str()}.example\""), ",")}]"
+	hosts("[]") == Ok([])
+		and hosts("[\"Printer.Example.COM.\",\"192.168.1.20\"]") == Ok(["printer.example.com", "192.168.1.20"])
+		and hosts(many(64)).map_ok(List.len) == Ok(64)
+		and hosts(many(65)) == Err(MetaInvalid({ field: "insecure_http_hosts", line: 1, expected: "at most 64 entries" }))
+		and hosts("[\"a.example\",\n\"A.example\"]") == Err(MetaDuplicate({ field: "insecure HTTP host a.example", line: 2 }))
+		and hosts("[1]") == Err(MetaNotText({ field: "insecure_http_hosts", line: 1 }))
+		and hosts("\"a.example\"") == Err(MetaWrongShape({ field: "insecure_http_hosts", line: 1, expected: "an array" }))
+}
+
+expect ["http://a.example", "a.example:80", "a.example/", "*.example", "127.1", "::1", "", "a b"].all(
+	|bad| match Meta.from_json("{\"insecure_http_hosts\":[\n\"${bad}\"]}") {
+		Err(MetaInvalid({ field, line, .. })) => field == "insecure_http_hosts" and line == 2
+		_ => Bool.False
+	},
+)
+
+expect Meta.launch_info(Meta.none) == "{}"
+expect Meta.launch_info({ ..Meta.none, sandbox: Sandboxed([Http, Files]), insecure_http_hosts: ["a.example", "1.2.3.4"], local_network: "Finds \"it\"" })
+	== "{\"RocSandbox\":[\"http\",\"files\"],\"NSAppTransportSecurity\":{\"NSExceptionDomains\":{\"a.example\":{\"NSExceptionAllowsInsecureHTTPLoads\":true},\"1.2.3.4\":{\"NSExceptionAllowsInsecureHTTPLoads\":true}}},\"NSLocalNetworkUsageDescription\":\"\"}"
+
 expect Meta.from_json("{\"sandbox\":true}") == Err(MetaWrongShape({ field: "sandbox", line: 1, expected: "an array" }))

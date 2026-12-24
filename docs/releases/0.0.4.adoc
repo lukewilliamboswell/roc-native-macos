@@ -970,6 +970,13 @@ Each app that the tool builds also has a UUID of its own, by which macOS tells a
 local network permission. See
 xref:../architecture-build.adoc#program-uuid[The UUID of a program].
 
+An app that grants an `http://` origin lists its host in `insecure_http_hosts` in `macos.json`, or it
+stops at its start, because macOS would refuse the requests of the bundle. This Mac, names without a dot and `.local` names need no entry.
+`local_network` is the text that macOS shows as it asks for the local network. `dev` now also compares `sandbox`
+with the grants. See
+xref:../grants.adoc#plain-http[Reach a server over plain HTTP] and
+xref:../grants.adoc#local-network[Reach a device on the local network].
+
 AppKit Gallery is a new example, `examples/design-system`. It shows the controls of the system in
 eight categories, says when to use each, and keeps a palette of the person's own colours. Each category is
 one module to copy from.
