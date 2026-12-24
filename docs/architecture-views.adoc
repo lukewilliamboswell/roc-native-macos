@@ -1181,7 +1181,8 @@ placeholders for the other rows. The engine sends the window's first
 row as `window-start` and the filtered row count as `view-rows`. The first
 window starts at the top with `ListView.initial_rows` rows (default 40). A list or an outline makes and measures its first row in sight before AppKit
 lays out the table, and gives its height to every row without cells, placeholders too. So AppKit
-makes views only for the rows that fit. When the count changes,
+makes views only for the rows that fit. What the page puts in a row that has not been in sight, such as
+the content of a `Ui.when`, gets its views with the row. When the count changes,
 the presenter inserts and removes rows between those that stay, and any others at the end.
 AppKit then keeps the selection and the height of each row that stays, and tells VoiceOver of
 no change. If no held row stays, there is nothing to keep and the presenter reloads the table.

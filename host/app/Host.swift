@@ -1669,7 +1669,7 @@ package final class Host: NSObject {
             if !row || template.hasPresentationNodes {
                 n.walk { child in
                     if row, window(of: child)?.sheetOwner == nil { return }
-                    if tileDefersView(child) { return }
+                    if waitsForSight(child) { return }
                     // A control's font and title cost as much as itself.
                     Observe.first(child.name ?? "text") {
                         makeView(child)
@@ -1680,19 +1680,20 @@ package final class Host: NSObject {
             }
         } else {
             mountPresentationNode(n)
-            if createView, !tileDefersView(n) { makeView(n) }
+            if createView, !waitsForSight(n) { makeView(n) }
         }
         if trackingWrites { n.walk(recordNodeWrite) }
         (p.view as? RowContainer)?.rowModel.inserted(n, in: p)
         markChildren(p, changed: n)
     }
 
-    private func tileDefersView(_ node: Node) -> Bool {
+    /// Whether the node is in a row or a tile that has not been in sight yet. It gets
+    /// its views then, with the rest of the row.
+    private func waitsForSight(_ node: Node) -> Bool {
         var cursor: Node? = node
         while let current = cursor {
             if current.elementKind?.ownsSeparateWindow == true { return false }
-            if let parent = current.parent, parent.view != nil,
-               parent.elementKind?.defersNativeChildren == true { return shownView(current) == nil }
+            if let rows = current.parent?.view as? RowContainer { return !rows.isRealized(current) }
             cursor = current.parent
         }
         return false

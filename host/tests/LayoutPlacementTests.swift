@@ -343,7 +343,8 @@ enum LayoutPlacementTests {
     }
 
     /// Each row that scrolls into sight is measured once, when its cell is in
-    /// the window, so its checkbox is asked once. Its text is not AppKit's to measure.
+    /// the window, so its checkbox is asked once. A text is asked for its own width and
+    /// for its height at the row's.
     private static func rowsInSightAskTheirWindowOnce() throws {
         let wasInstalled = LayoutCounts.installed
         defer { if !wasInstalled { LayoutCounts.remove() } }
@@ -378,7 +379,7 @@ enum LayoutPlacementTests {
         }
         let plain = try perRow("ui-text"), checkbox = try perRow("ui-checkbox")
         try check(plain.rows > 40 && checkbox.rows == plain.rows, "Only \(plain.rows) and \(checkbox.rows) rows came into sight.")
-        try check(plain.asked == 0 && checkbox.asked == checkbox.rows,
-                  "\(checkbox.rows) rows measured their checkbox \(checkbox.asked) times, and rows with text alone measured \(plain.asked) times.")
+        try check(plain.asked == 4 * plain.rows && checkbox.asked == 3 * checkbox.rows,
+                  "\(checkbox.rows) rows measured a text and a checkbox \(checkbox.asked) times, and rows with two texts measured \(plain.asked) times.")
     }
 }

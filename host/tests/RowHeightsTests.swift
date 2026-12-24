@@ -446,7 +446,7 @@ enum RowHeightsTests {
             settle(table)
             let shown = table.rows(in: table.visibleRect)
             try check(shown.location == 0 && shown.length < 8, "The rows in sight are \(shown).")
-            let made = (0..<count).filter { host.node(1100 + $0).view?.window != nil }
+            let made = (0..<count).filter { host.node(1100 + $0).view != nil }
             try check(made.count <= shown.length + 1, "\(made.count) rows have views and \(shown.length) are in sight.")
             for row in shown.location..<shown.length {
                 let height = table.rect(ofRow: row).height - table.intercellSpacing.height

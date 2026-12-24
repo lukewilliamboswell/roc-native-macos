@@ -439,13 +439,13 @@ enum OutlineRowsModelTests {
                 let window = run.host.primaryWindow
                 let table = run.box.table
                 let first = try require(run.field(1).view, "Missing first editable cell.")
-                let later = try require(run.field(31).view, "Missing later editable cell.")
                 try check(table.nextKeyView === first, "The outline did not link the first visible cell after the table.")
-                try check(!window.keyViewLoop().contains { $0 === later }, "An offscreen cell was already a Tab stop.")
+                try check(run.field(31).view == nil, "A row out of sight already has views.")
 
                 run.box.scroll(toRow: 30)
                 table.layoutSubtreeIfNeeded()
-                try MainLoop.wait { table.nextKeyView === later }
+                try MainLoop.wait { run.field(31).view != nil && table.nextKeyView === run.field(31).view }
+                let later = try require(run.field(31).view, "Missing later editable cell.")
                 let order = window.keyViewLoop()
                 try check(table.nextKeyView === later && order.contains { $0 === later } &&
                           !order.contains { $0 === first },

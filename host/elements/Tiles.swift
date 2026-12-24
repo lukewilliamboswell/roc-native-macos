@@ -663,6 +663,8 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
 
     func requestSelectAll() {}
 
+    func isRealized(_ row: Node) -> Bool { host?.shownView(row) != nil }
+
     func isSelected(_ row: Node) -> Bool { index(of: row).map(selectedRows.contains) ?? false }
 
     private func index(of node: Node) -> Int? {

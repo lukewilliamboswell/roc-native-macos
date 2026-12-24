@@ -1072,7 +1072,8 @@ leave to the author. See xref:../security.adoc#what-grants-protect[What grants p
 a folder. In a spec, `(expect-quick-look …)` and `(close-quick-look)` stand for the panel. See
 xref:../files.adoc#preview-a-file[Show a file in Quick Look].
 
-A list or an outline that is first shown costs less, because only the rows in sight get views.
+A list or an outline that is first shown costs less, because only the rows in sight get views. The content of a
+`Ui.when` in the other rows gets its views when they come in sight.
 
 Breaking: a `Ui.ListView` and a `Ui.OrderedListView` have 40 `initial_rows` by default instead of 100, so
 the turn that first shows a list costs less. A list that shows more than about 30 rows gets its last ones

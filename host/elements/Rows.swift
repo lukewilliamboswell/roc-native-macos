@@ -155,6 +155,8 @@ protocol RowContainer: AnyObject {
     func activate(_ row: Node)
     func deselectAll()
     func isSelected(_ row: Node) -> Bool
+    /// Whether the row has views, because it has been in sight.
+    func isRealized(_ row: Node) -> Bool
     func refreshCell(_ row: Node)
     func scroll(toRow row: Int)
 }
