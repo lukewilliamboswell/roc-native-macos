@@ -20,6 +20,7 @@ final class ScriptedFilePanels: FilePanels {
         enum Question {
             case save(String)
             case open(FileChoice)
+            case folder
         }
 
         let question: Question
@@ -59,6 +60,15 @@ final class ScriptedFilePanels: FilePanels {
         let panel = Panel(.open(choice), over: window) { [weak self] paths in
             self?.opens.removeAll { !$0.isOpen }
             chosen(paths?.map { GivenFile(withoutAccessTo: $0) })
+        }
+        opens.append(panel)
+        return panel
+    }
+
+    func openFolder(over window: NSWindow, chosen: @escaping @MainActor (GivenFile?) -> Void) -> FilePanel {
+        let panel = Panel(.folder, over: window) { [weak self] paths in
+            self?.opens.removeAll { !$0.isOpen }
+            chosen(paths?.first.map { GivenFile(withoutAccessTo: $0) })
         }
         opens.append(panel)
         return panel

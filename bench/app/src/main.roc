@@ -32,7 +32,7 @@ main = Engine.program_store(
 		}
 	},
 	|boot| view(Bench.from_boot(boot)),
-).with_workers([cache.registration([churn.registration()]), echo.registration(), endless.registration(), count_people.registration(), make_people.registration(), feed.registration(), reporter.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), read_whole.registration(), read_chunks.registration(), make_files.registration(), build_picture.registration(), read_clocks.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration(), ask_book.registration(), choose_rows.registration(), named_people.registration([page_of_people.registration()]), talk.registration(), count_lines.registration()])
+).with_workers([cache.registration([churn.registration()]), echo.registration(), endless.registration(), count_people.registration(), make_people.registration(), feed.registration(), reporter.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), read_whole.registration(), read_chunks.registration(), look_in_folder.registration(), make_files.registration(), build_picture.registration(), read_clocks.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration(), ask_book.registration(), choose_rows.registration(), named_people.registration([page_of_people.registration()]), talk.registration(), count_lines.registration()])
 
 grants = Grants.use([Grants.workers, Grants.files, Grants.clipboard, Grants.sqlite, Grants.cmd({ programs: ["/usr/bin/seq"] }), Grants.tcp({ endpoints: (0.U16).until(16).map(|server| Exact("127.0.0.1", 47_017 + server)).collect() })])
 
@@ -276,6 +276,7 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	Copies => copied_things(size)
 	StoreMany => stored_files(size)
 	ReadFile => read_file(size)
+	Folder => chosen_folder(size)
 	Wasteful => wasteful()
 }
 
@@ -1966,6 +1967,85 @@ read_chunks = Worker.task({
 			$lines = $lines + part.count_if(|byte| byte == '\n')
 		}
 		Ok({ bytes: $bytes, lines: $lines })
+	},
+})
+
+## A folder that the person chooses, with one file or one folder for each step of the size.
+chosen_folder : U64 -> Elem(Engine.StoreRoot(_))
+chosen_folder = |size| Engine.state(
+	{ round: 0.U64, folder: Nothing, job: Idle, words: "Nothing chosen" },
+	|st| {
+		ask = |job| st.update(|now| { ..now, job, round: now.round + 1 })
+		asked = st.signal().map(|now| { round: now.round, folder: now.folder, job: now.job })
+		Ui.vstack(
+			{ spacing: 4 },
+			[
+				Ui.button("Choose", { on_press: ask(Idle) }),
+				Ui.button("List", { on_press: ask(ListAll) }),
+				Ui.button("List the first piece", { on_press: ask(ListFirst) }),
+				Ui.button("List every folder", { on_press: ask(ListInside) }),
+				Ui.button("Open one", { on_press: ask(OpenOne) }),
+				Engine.watch_changes(
+					st.signal().map(|now| { round: now.round, job: now.job }),
+					|now| if (now.job == Idle) [Files.pick_folder()] else [],
+					st.on_result(
+						|now, _, answer| match answer {
+							Ok(PickedFolder(folder)) => { ..now, folder: Held(folder), words: "Chosen" }
+							_ => { ..now, words: "Not chosen" }
+						},
+					),
+				),
+				Engine.watch_changes(
+					asked,
+					|{ folder, job, .. }| match folder {
+						Held(held) if job != Idle => [look_in_folder.ask({ folder: held, job })]
+						_ => []
+					},
+					st.on_result(
+						|now, _, answer| {
+							..now,
+							words: match answer {
+								Ok(count) => if (count == size) "All found" else if (count > 0) "Some found" else "None found"
+								Err(_) => "Not read"
+							},
+						},
+					),
+				),
+				Ui.text(st.signal().map(|now| now.words), {}),
+			],
+		)
+	},
+)
+
+FolderJob : [Idle, ListAll, ListFirst, ListInside, OpenOne]
+
+## Count what the job found.
+look_in_folder : Worker.Task({ folder : Files.Folder, job : FolderJob }, U64, [Unlisted, Unopened])
+look_in_folder = Worker.task({
+	name: "bench/app/look-in-folder",
+	run!: |{ folder, job }| {
+		if job == OpenOne {
+			_opened = folder.open_file!("1 inside/a.txt") ? |_| Unopened
+			return Ok(1)
+		}
+		var $count = 0.U64
+		for! piece in folder.entries({}) {
+			{ list, .. } = piece ? |_| Unlisted
+			if job == ListInside {
+				for { name, .. } in list {
+					inside = folder.open_folder!(name) ? |_| Unopened
+					for! below in inside.entries({}) {
+						$count = $count + (below ? |_| Unlisted).list.len()
+					}
+				}
+			} else {
+				$count = $count + list.len()
+			}
+			if job == ListFirst {
+				return Ok($count)
+			}
+		}
+		Ok($count)
 	},
 })
 

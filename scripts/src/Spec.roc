@@ -31,7 +31,7 @@ Spec := [].{
 
 	## The counters of native work: what the windows did, and what was done for
 	## requests.
-	WorkCounter : [RocTurn, CommandBytes, ViewCreate, ViewRemove, AttrApply, Refresh, Arrange, LayoutPass, ConstraintPass, SizeRequest, FittingSize, ViewMeasure, TextLayout, WindowResize, ListReload, ListRowReload, RowMaterialize, MenuItemInsert, DisplayForced, AnalysisWake, InputIgnored, GestureOverdue, FileOpen, FileRead, FileReadBytes, UpdateSent, UpdateGiven, UpdateWait, ProgressMade, ProgressGiven, MainWake, WindowClose, QueueVisit, ReadersTested, PictureDecode, RequestBytes, ShortcutVisit, RowHeight, DatabaseStep, DatabasePrepare, DatabaseRow, TcpReceive, TcpReceiveBytes, TcpSend, TcpSendBytes, LineCopyBytes, LineSearchBytes]
+	WorkCounter : [RocTurn, CommandBytes, ViewCreate, ViewRemove, AttrApply, Refresh, Arrange, LayoutPass, ConstraintPass, SizeRequest, FittingSize, ViewMeasure, TextLayout, WindowResize, ListReload, ListRowReload, RowMaterialize, MenuItemInsert, DisplayForced, AnalysisWake, InputIgnored, GestureOverdue, FileOpen, FileRead, FileReadBytes, UpdateSent, UpdateGiven, UpdateWait, ProgressMade, ProgressGiven, MainWake, WindowClose, QueueVisit, ReadersTested, PictureDecode, RequestBytes, ShortcutVisit, RowHeight, DatabaseStep, DatabasePrepare, DatabaseRow, TcpReceive, TcpReceiveBytes, TcpSend, TcpSendBytes, LineCopyBytes, LineSearchBytes, EntryScan]
 	WorkBound : [AtMost, Exact, AtLeast]
 	WorkRule : { counter : WorkCounter, bound : WorkBound, limit : U64 }
 
@@ -315,6 +315,7 @@ Spec := [].{
 		SaveFileAt(Str),
 		CancelSaveFile,
 		CancelFiles,
+		ChooseFolder({ path : Str, times : [Count(U64), EachSize] }),
 		FailSaveFile([DiskFull, AccessDenied, DiskUnavailable]),
 		ExpectSavedText(Str, Str),
 		ClipboardBusy,
@@ -616,10 +617,10 @@ Spec := [].{
 				match $steps.find_first(gives_each_size) {
 					Ok(step) if (
 						match $setup.sizes {
-							Each({ large, .. }) => large > most_times
+							Each({ large, .. }) => large > most_times_of(step.op)
 							Once => Bool.True
 						}
-					) => return Err({ pos: step.pos, message: ":times size gives as many as the run's size, so the setup needs (sizes \"key\" SMALL MEDIUM LARGE), with at most ${most_times.to_str()}" })
+					) => return Err({ pos: step.pos, message: ":times size gives as many as the run's size, so the setup needs (sizes \"key\" SMALL MEDIUM LARGE), with at most ${most_times_of(step.op).to_str()}" })
 					_ => {}
 				}
 				grows = $steps.find_first(
@@ -1283,11 +1284,11 @@ Spec := [].{
 
 	## The kinds of handle `expect-handles` may name.
 	handle_kinds : List(Str)
-	handle_kinds = ["file", "connection", "process", "database", "rows", "kept"]
+	handle_kinds = ["file", "folder", "connection", "process", "database", "rows", "listing", "kept"]
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "context-menu", "menu-button", "menu-item", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "cancel-files", "drop", "open-url", "open-files", "answer-notifications", "notifications", "click-notification", "expect-notification", "expect-waiting-notification", "expect-no-notification", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "drag-row", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "merge-windows", "move-tab-to-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-aligned", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "clipboard-busy", "expect-clipboard", "expect-clipboard-types", "fail-open", "expect-opened", "expect-shown-in-finder", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "require-slices", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "context-menu", "menu-button", "menu-item", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "cancel-files", "folder", "drop", "open-url", "open-files", "answer-notifications", "notifications", "click-notification", "expect-notification", "expect-waiting-notification", "expect-no-notification", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "drag-row", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "merge-windows", "move-tab-to-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-aligned", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "clipboard-busy", "expect-clipboard", "expect-clipboard-types", "fail-open", "expect-opened", "expect-shown-in-finder", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "require-slices", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1546,6 +1547,7 @@ known_counters = [
 	{ name: "tcp-send-bytes", counter: TcpSendBytes, varies: ByWork },
 	{ name: "line-copy-bytes", counter: LineCopyBytes, varies: ByThreads },
 	{ name: "line-search-bytes", counter: LineSearchBytes, varies: ByWork },
+	{ name: "entry-scan", counter: EntryScan, varies: ByWork },
 ]
 
 work_counter_name : Spec.WorkCounter -> Str
@@ -2257,6 +2259,10 @@ step_form = |form, number, source_bytes| {
 		("save-file-at", _) => return usage("(save-file-at \"name\")")
 		("cancel-files", []) => CancelFiles
 		("cancel-files", _) => return usage("(cancel-files)")
+		("folder", [Text(path, _)]) => ChooseFolder({ path, times: Count(1) })
+		("folder", [Text(path, _), Sym(":times", _), Int(n, _)]) if n >= 1 and n <= most_folder_times => ChooseFolder({ path, times: Count(n.to_u64_wrap()) })
+		("folder", [Text(path, _), Sym(":times", _), Sym("size", _)]) => ChooseFolder({ path, times: EachSize })
+		("folder", _) => return usage("(folder \"path\") or (folder \"path\" :times N)")
 		("cancel-save-file", []) => CancelSaveFile
 		("cancel-save-file", _) => return usage("(cancel-save-file)")
 		("fail-save-file", [Sym("disk-full", _)]) => FailSaveFile(DiskFull)
@@ -2693,9 +2699,19 @@ file_paths = |args, shape| match args {
 most_times : I64
 most_times = 10_000
 
+## The host fills a folder itself, so its size is in no list of paths.
+most_folder_times : I64
+most_folder_times = 100_000
+
+most_times_of : Spec.Op -> I64
+most_times_of = |op| match op {
+	ChooseFolder(_) => most_folder_times
+	_ => most_times
+}
+
 gives_each_size : Spec.Step -> Bool
 gives_each_size = |step| match step.op {
-	Files(_, { times: EachSize, .. }) | Drop(_, { times: EachSize, .. }) | OpenFiles({ times: EachSize, .. }) => Bool.True
+	Files(_, { times: EachSize, .. }) | Drop(_, { times: EachSize, .. }) | OpenFiles({ times: EachSize, .. }) | ChooseFolder({ times: EachSize, .. }) => Bool.True
 	_ => Bool.False
 }
 
@@ -2704,6 +2720,7 @@ op_at_size = |op, size| match op {
 	Files(at, { once, times: EachSize }) => Files(at, { once, times: Count(size.to_u64_wrap()) })
 	Drop(at, { once, times: EachSize }) => Drop(at, { once, times: Count(size.to_u64_wrap()) })
 	OpenFiles({ once, times: EachSize }) => OpenFiles({ once, times: Count(size.to_u64_wrap()) })
+	ChooseFolder({ path, times: EachSize }) => ChooseFolder({ path, times: Count(size.to_u64_wrap()) })
 	_ => op
 }
 
@@ -3522,6 +3539,10 @@ lowered = |op|
 		SaveFileAt(name) => ["save-file-at", name]
 		CancelSaveFile => ["cancel-save-file"]
 		CancelFiles => ["cancel-files"]
+		ChooseFolder({ path, times }) => match times {
+			Count(n) if n > 1 => ["folder", path, n.to_str()]
+			_ => ["folder", path]
+		}
 		FailSaveFile(result) => [
 			"fail-save-file",
 			match result {
@@ -4744,11 +4765,11 @@ expect {
 
 ## A spec changes a copy of a fixture, named by the fixture's path.
 expect {
-	source = "(test \"x\" (steps (save-file-at \"a.txt\") (expect-saved-text \"a.txt\" \"one\ttwo\") (cancel-save-file) (fail-save-file access-denied) (cancel-files)))"
+	source = "(test \"x\" (steps (save-file-at \"a.txt\") (expect-saved-text \"a.txt\" \"one\ttwo\") (cancel-save-file) (fail-save-file access-denied) (cancel-files) (folder \"tests/fixtures/release\")))"
 	run = |line| Spec.read_run("@2 obs\n|${line}\n@done\n")
 	match Spec.parse(source) {
 		Ok(spec) =>
-			Spec.lower(spec) == "roc-spec 1\n0\ttime\t0\n1\tsave-file-at\ta.txt\n2\tobserve-saved\ta.txt\n3\tcancel-save-file\n4\tfail-save-file\taccess-denied\n5\tcancel-files\n"
+			Spec.lower(spec) == "roc-spec 1\n0\ttime\t0\n1\tsave-file-at\ta.txt\n2\tobserve-saved\ta.txt\n3\tcancel-save-file\n4\tfail-save-file\taccess-denied\n5\tcancel-files\n6\tfolder\ttests/fixtures/release\n"
 				and Spec.judge(spec, run("text one\\ttwo"), Judged).problems.is_empty()
 				and !Spec.judge(spec, run("missing"), Judged).problems.is_empty()
 				and !Spec.judge(spec, run("text one"), Judged).problems.is_empty()
@@ -4849,7 +4870,7 @@ expect {
 	source = |step| "(test \"x\" (steps ${step}))"
 	message = |step| Spec.parse(source(step)).map_ok(|_| "").map_err(|problem| problem.message)
 	Spec.parse(source("(expect-handles :file 2)")).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\thandles\n")
-		and message("(expect-handles :tcp 2)") == Err("unknown kind of handle :tcp; they are :file, :connection, :process, :database, :rows, :kept")
+		and message("(expect-handles :tcp 2)") == Err("unknown kind of handle :tcp; they are :file, :folder, :connection, :process, :database, :rows, :listing, :kept")
 		and message("(expect-workers :files 2)").is_err()
 		and counts_match([{ field: "file", count: 2 }], ["file 2"], "the app's open handles to be") == Ok({})
 		and counts_match([{ field: "file", count: 2 }], ["file 3"], "the app's open handles to be") == Err("expected the app's open handles to be :file 2, saw :file 3")
@@ -6228,7 +6249,9 @@ expect {
 	steps = |step| sized("(sizes \"n\" 2 4 8)", step).map_ok(|parsed| Spec.lower(Spec.at_size(parsed, 4)))
 	steps("(files \"a\" \"b\" :times size)") == steps("(files \"a\" \"b\" :times 4)")
 		and steps("(drop \"a\" :times size)") == steps("(drop \"a\" :times 4)")
+		and steps("(folder \"a\" :times size)") == steps("(folder \"a\" :times 4)")
 		and sized("(sizes \"n\" 100 1000 20000)", "(drop \"a\" :times size)").is_err()
+		and sized("(sizes \"n\" 100 1000 20000)", "(folder \"a\" :times size)").is_ok()
 		and Spec.parse("(test \"x\" (steps (drop \"a\" :times size)))").is_err()
 }
 

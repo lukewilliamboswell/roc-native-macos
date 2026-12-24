@@ -555,6 +555,7 @@ extension Host {
         }
         switch line.verb {
         case "files" where openPanel != nil: break
+        case "folder": break
         case "files", "drop":
             if !isMultiWindow, let blocked = blockedInteraction(at: root) { return blocked }
         case "move", "sweep", "scroll":
@@ -1004,8 +1005,9 @@ extension Host {
             }
             if let problem { return .failed(problem, nil) }
         case "files" where openPanel != nil: return specChoose(f)
+        case "folder": return specChooseFolder(f)
         case "cancel-files":
-            guard let openPanel else { return .failed("no files panel is open", nil) }
+            guard let openPanel else { return .failed("no panel for files or a folder is open", nil) }
             openPanel.cancel(nil)
             return .next
         case "files", "drop", "files-at", "drop-at":
@@ -1402,7 +1404,7 @@ extension Host {
         }
         if fileService?.hasPanel(window) == true {
             let asksForFiles = scriptedPanels?.opens.contains { $0.window === window.window } == true
-            return .failed(asksForFiles ? "a files panel is open; answer it with files or cancel-files"
+            return .failed(asksForFiles ? "a panel for files or a folder is open; answer it with files, folder or cancel-files"
                 : "a save panel is open; answer it with save-file-at, cancel-save-file or fail-save-file", nil)
         }
         return nil
@@ -1412,7 +1414,7 @@ extension Host {
     private static let inputVerbs: Set<String> = [
         "click", "context-menu", "menu-button", "toolbar-menu", "menu", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token",
         "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse",
-        "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "drop", "files", "move", "sweep", "scroll",
+        "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "drop", "files", "folder", "move", "sweep", "scroll",
         "drag-divider", "drag-row", "increment", "decrement", "set-date", "set-time", "slide", "pick", "choose-at", "drop-at", "files-at", "scroll-at",
         "close-window", "window-size",
     ]
@@ -1579,6 +1581,22 @@ extension Host {
         let paths = files.map(scratched)
         if let refusal = choice.refusal(of: paths) { return .failed("the files panel \(refusal)", nil) }
         openPanel.choose(paths)
+        return .next
+    }
+
+    private func specChooseFolder(_ f: [String]) -> Performed {
+        guard let openPanel, case .folder = openPanel.question else { return .failed("no folder panel is open", nil) }
+        let path = f.first ?? ""
+        var info = stat()
+        // S_IFMT and S_IFDIR (POSIX <sys/stat.h>).
+        guard stat(path, &info) == 0, info.st_mode & 0o170000 == 0o040000 else {
+            return .failed("\(SpecSteps.quote(path)) is no folder, so nobody can choose it", nil)
+        }
+        guard f.count == 2 else { openPanel.choose([path]); return .next }
+        guard let times = Int(f[1]), let filled = specSteps?.scratch.folder(like: path, times: times) else {
+            return .failed("could not fill a folder from \(SpecSteps.quote(path))", nil)
+        }
+        openPanel.choose([filled])
         return .next
     }
 

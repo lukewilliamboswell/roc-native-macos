@@ -25,6 +25,12 @@ final class NotedFilePanels: FilePanels {
         return panel
     }
 
+    func openFolder(over window: NSWindow, chosen: @escaping @MainActor (GivenFile?) -> Void) -> FilePanel {
+        let panel = panels.openFolder(over: window, chosen: chosen)
+        opens.append((panel, window))
+        return panel
+    }
+
     func save(_ name: String, over window: NSWindow, chosen: @escaping @MainActor (GivenFile?) -> Void) -> FilePanel {
         let panel = panels.save(name, over: window, chosen: chosen)
         saves.append((panel, window))

@@ -13,6 +13,8 @@ package enum HandleKind: UInt8, CaseIterable {
     case database = 84
     case rows = 87
     case kept = 88
+    case folder = 89
+    case listing = 90
 
     package var name: String {
         switch self {
@@ -22,6 +24,8 @@ package enum HandleKind: UInt8, CaseIterable {
         case .database: return "database"
         case .rows: return "rows"
         case .kept: return "kept"
+        case .folder: return "folder"
+        case .listing: return "listing"
         }
     }
 
@@ -46,9 +50,9 @@ package enum HandleKind: UInt8, CaseIterable {
 
     package var sending: Sending {
         switch self {
-        case .file, .kept: return .copies
+        case .file, .kept, .folder: return .copies
         case .database: return .moves
-        case .rows, .connection, .process: return .stays
+        case .rows, .connection, .process, .listing: return .stays
         }
     }
 
@@ -69,6 +73,8 @@ package enum HandleKind: UInt8, CaseIterable {
         case .database: return HandleCount.database
         case .rows: return HandleCount.rows
         case .kept: return HandleCount.kept
+        case .folder: return HandleCount.folder
+        case .listing: return HandleCount.listing
         }
     }
 
@@ -86,6 +92,7 @@ package struct HandleLimits: Sendable {
     let kept: Int
     let connections: Int
     let processes: Int
+    let listings: Int
     /// The most that all tables can hold together.
     let databasesInApp: Int
     /// What each costs is in docs/architecture-services.adoc ("TCP connections").
@@ -97,12 +104,13 @@ package struct HandleLimits: Sendable {
 
     /// The rows of a statement stay in the job that reads them. A request says how
     /// many inputs the page may keep, and a job has none.
-    package static let page = HandleLimits(capacity: pageHandleCapacity, databases: 16, rows: 0, kept: pageHandleCapacity, connections: 0, processes: 0, databasesInApp: sharedDatabases)
-    package static let job = HandleLimits(capacity: workerHandleCapacity, databases: 4, rows: 16, kept: 0, connections: workerHandleCapacity, processes: 16, databasesInApp: sharedDatabases)
+    package static let page = HandleLimits(capacity: pageHandleCapacity, databases: 16, rows: 0, kept: pageHandleCapacity, connections: 0, processes: 0, listings: 0, databasesInApp: sharedDatabases)
+    package static let job = HandleLimits(capacity: workerHandleCapacity, databases: 4, rows: 16, kept: 0, connections: workerHandleCapacity, processes: 16, listings: 16, databasesInApp: sharedDatabases)
 
     func inTable(_ kind: HandleKind) -> Int {
         switch kind {
-        case .file: return capacity
+        case .file, .folder: return capacity
+        case .listing: return listings
         case .connection: return connections
         case .process: return processes
         case .database: return databases
@@ -113,7 +121,9 @@ package struct HandleLimits: Sendable {
 
     func inApp(_ kind: HandleKind) -> Int {
         switch kind {
-        case .file, .rows, .kept: return .max
+        case .file, .folder, .rows, .kept: return .max
+        // All folders and listings share the places of `FolderDescriptor`.
+        case .listing: return .max
         case .database: return databasesInApp
         case .connection: return connectionsInApp
         case .process: return processesInApp
@@ -126,6 +136,7 @@ private final class HandleCount: Sendable {
     let open = Atomic<Int>(0), closing = Atomic<Int>(0), closed = Atomic<Int>(0)
 
     static let file = HandleCount(), database = HandleCount(), rows = HandleCount(), kept = HandleCount(), connection = HandleCount(), process = HandleCount()
+    static let folder = HandleCount(), listing = HandleCount()
 
     /// Count one more, unless `limit` are open.
     func take(limit: Int) -> Bool {

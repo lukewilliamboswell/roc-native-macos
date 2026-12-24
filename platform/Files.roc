@@ -1,4 +1,5 @@
 import FileInternal
+import FolderInternal
 import Effects
 import Engine
 import Hosted
@@ -114,6 +115,39 @@ Files := [].{
 	## (`Engine.on_post`), which stays, and not from a view that can go.
 	pick_files : PickFilesProps -> Engine.Ask(PickFilesResult, PickFilesError)
 	pick_files = FileInternal.pick_files
+
+	## A folder that the user chose, or one inside it. Its methods are at
+	## `FolderInternal.Folder`: `name`, and in a worker task's job `entries`,
+	## `open_file!` and `open_folder!`.
+	Folder : FolderInternal.Folder
+
+	## Whether `folder.entries` lists the entries that Finder hides.
+	EntriesProps : FolderInternal.EntriesProps
+
+	## One piece of a folder's listing, and one entry in it.
+	Entries : FolderInternal.Entries
+	Entry : FolderInternal.Entry
+
+	## Why a listing ended early, and why a path in a folder was not opened.
+	ListError : FolderInternal.ListError
+	OpenError : FolderInternal.OpenError
+
+	## The folder the user chose. `Canceled`: the user pressed Cancel, or the
+	## window under the panel closed.
+	PickFolderResult : FolderInternal.PickFolderResult
+
+	## Why there is no folder. `NotPermitted`: macOS gives the app no access to
+	## it. `TooManyHandles`: the app holds 256 folders open. `Unavailable`: the
+	## app has no window for the panel, or the folder has gone. `NotGranted`:
+	## the app's grants do not list `Grants.files`. `Refused`: the app has too
+	## many requests open.
+	PickFolderError : FolderInternal.PickFolderError
+
+	## Ask the user for a folder. Everything about `pick_files` holds here too.
+	## Listing the folder needs `Grants.workers` beside `Grants.files`, because
+	## only a worker task's job can do it.
+	pick_folder : () -> Engine.Ask(PickFolderResult, PickFolderError)
+	pick_folder = FolderInternal.pick_folder
 
 	## `suggested_name` is what the panel proposes. The user can change it.
 	## When they type a name without an ending, macOS adds the usual one of the

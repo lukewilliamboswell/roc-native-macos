@@ -376,6 +376,10 @@
           "evidence": "fwrite (ISO C 7.21.8.2), in libSystem's libsystem_c"
         },
         {
+          "name": "_getattrlistbulk",
+          "evidence": "getattrlistbulk (macOS, man 2 getattrlistbulk), in libSystem's libsystem_kernel, to list a folder that a person gave the app"
+        },
+        {
           "name": "_getenv",
           "evidence": "getenv (ISO C 7.22.4.6), in libSystem's libsystem_c"
         },

@@ -505,7 +505,8 @@ Check the question with the alert locator and each answer by its title.
 | `(files LOC "path" …), (files "path" …)` | gives files to the enabled file button LOC finds without opening a panel. The step fails if the control is in a row or tile that is not drawn, so scroll to it first. It also fails for files that a person could not choose in the button's panel: a file that no filter takes, judged by its ending alone, or several files without `MultipleFiles`. The short form uses the sole file button, or the sole drop zone if there are no file buttons. Paths are relative to the app's directory. End the step with `:times N` to give the paths `N` times over, for a large selection, or with `:times size` for as many times as the size of the run (xref:specs.adoc#growth[Growth]).
 | `(files "path" …)` while a files panel is open
 | chooses these files in the panel that `Files.pick_files` or a click on a file button opened in the active window, or in the only one. The step fails for files that the panel would refuse, as for a file button. Without an open panel it goes to the only file button or drop zone, so it does not show that a command opened one. `cancel-files` does
-| `(cancel-files)` | closes the files panel without a choice, as its Cancel button does, and fails when none is open
+| `(folder "path")` | chooses this folder in the panel that `Files.pick_folder` opened, and fails when none is open. The path is relative to the app's directory. End the step with `:times N` or `:times size` to choose a folder that holds each thing in this one `N` times, with `N` up to 100,000. The copies of `a.txt` are named `1 a.txt`, `2 a.txt` and so on
+| `(cancel-files)` | closes the panel for files or a folder without a choice, as its Cancel button does, and fails when none is open
 | `(drop LOC "path" …), (drop "path" …)` | drops files on the drop zone LOC finds, which must be drawn as for `files`. The short form needs exactly one drop zone. `:times` works as in `files`.
 | `(open-url "scheme:…")` | has macOS ask the running app to open this link. `macos.json` must declare the scheme, because otherwise nobody could follow it
 | `(open-files "path" …)` | has macOS ask the running app to open these files, as from Finder. `macos.json` must declare `document_types`. `:times` works as in `files`. Folders and missing files arrive in `refused`
@@ -578,7 +579,7 @@ run. A spec ends after its last step, through the same teardown as quitting.
 | `(expect-aligned LOC LOC …)` | the views begin at one leading edge of their window, such as the titles in a sidebar. It compares their frames exactly, not the drawn letters, and from the right in a right-to-left layout. Supply at least two locators. All views must be in one window, and a person must be able to see each, as for `expect-visible`
 | `(expect-media-subscriptions "QUERY" N)` | exactly `N` subscriptions to that declared query are active
 | `(expect-workers …)` | the worker pool's counts it names, such as `:answered 8`, are these
-| `(expect-handles :file N :connection N :process N :database N :rows N :kept N)` | the page and its workers hold this many open files and builders, TCP connections, programs, databases, streams of a database's rows, or xref:services.adoc#kept-inputs[inputs kept for a preparation], together. Name at least one kind. A file counts until nothing in the app holds it any more, so a small drop shows that the app lets go of its files
+| `(expect-handles :file N :connection N :process N :database N :rows N :kept N :folder N :listing N)` | the page and its workers hold this many open files and builders, TCP connections, programs, databases, streams of a database's rows, or xref:services.adoc#kept-inputs[inputs kept for a preparation], folders or listings of a folder, together. Name at least one kind. A file counts until nothing in the app holds it any more, so a small drop shows that the app lets go of its files
 | `(expect-saved-text "name" "text")` | the file saved under that name holds this text, of at most 64 KiB
 | `(expect-stored-file "key" "path")` | the file stored under the key has the same bytes as the fixture
 | `(expect-no-stored-file "key")` | nothing is stored under the key
@@ -944,7 +945,7 @@ expected view-create = 0 for (click (button "+")), saw 12 (moved: view-create 12
 === Work of requests
 
 `expect-work` also bounds what the action's requests did: `file-open`,
-`file-read`, `file-read-bytes`, `update-sent`, `update-given`, `update-wait`,
+`entry-scan`, `file-read`, `file-read-bytes`, `update-sent`, `update-given`, `update-wait`,
 `progress-made`, `progress-given`, `database-step`, `database-prepare`,
 `database-row`, `tcp-receive`, `tcp-receive-bytes`, `tcp-send`, `tcp-send-bytes`,
 `line-copy-bytes`, `line-search-bytes` and `main-wake`. Work counts

@@ -64,7 +64,7 @@ package final class FileEntry: HostResource, Sendable {
     /// the entry.
     private let backing: TempFile?
     /// Where the file was when it was opened, without links.
-    private let place: String
+    private let place: String?
     /// How the app may use the file's path, when a person gave it.
     private let given: GivenFile?
     /// It is in the app's store, under a name that means nothing to a person.
@@ -122,19 +122,23 @@ package final class FileEntry: HostResource, Sendable {
         file.path.map { open($0, given: file, read: read) } ?? .notAFile
     }
 
+    /// The last name in a path. An accent can follow a slash, and to Swift the two are then one
+    /// character, so this looks at the bytes.
+    static func name(at path: String) -> String {
+        path.utf8.split(separator: UInt8(ascii: "/")).last.map { String(decoding: $0, as: UTF8.self) } ?? path
+    }
+
     static func open(_ path: String, given: GivenFile? = nil, read: @escaping Read = FileEntry.system) -> Opening {
         guard let resolved = realpath(path, nil) else { return .notAFile }
         let path = String(cString: resolved)
         free(resolved)
-        let name = path.split(separator: "/").last.map(String.init) ?? path
-        let ext = name.lastIndex(of: ".").map { String(name[name.index(after: $0)...]) } ?? ""
-        return open(resolved: path, name: name, mime: mimeType(ext), backing: nil, given: given, read: read)
+        let name = Self.name(at: path)
+        return open(resolved: path, name: name, mime: mime(of: name), backing: nil, given: given, read: read)
     }
 
     /// Open the app's own copy, under the name the app knows it by.
     static func open(stored path: String, name: String, isKept: Bool, given: GivenFile? = nil) -> Opening {
-        let ext = name.lastIndex(of: ".").map { String(name[name.index(after: $0)...]) } ?? ""
-        return open(resolved: path, name: name, mime: mimeType(ext), backing: nil, given: given, isStored: isKept)
+        return open(resolved: path, name: name, mime: mime(of: name), backing: nil, given: given, isStored: isKept)
     }
 
     /// Open the finished temporary file a job built.
@@ -157,7 +161,22 @@ package final class FileEntry: HostResource, Sendable {
         return .opened(FileEntry(descriptor, info, place: path, name: name, mime: mime, backing: backing, given: given, isStored: isStored, read: read))
     }
 
-    init(_ descriptor: Int32, _ info: stat, place: String, name: String, mime: String, backing: TempFile?, given: GivenFile?, isStored: Bool, read: @escaping Read) {
+    /// Take over the descriptor of what a folder has under `name`. It is closed when that
+    /// is no regular file.
+    convenience init?(takingOver descriptor: Int32, name: String, given: GivenFile?) {
+        var info = stat()
+        guard fstat(descriptor, &info) == 0, Self.isRegular(info) else {
+            Darwin.close(descriptor)
+            return nil
+        }
+        self.init(descriptor, info, place: Self.path(of: descriptor), name: name, mime: Self.mime(of: name), backing: nil, given: given, isStored: false, read: Self.system)
+    }
+
+    private static func mime(of name: String) -> String {
+        mimeType(name.lastIndex(of: ".").map { String(name[name.index(after: $0)...]) } ?? "")
+    }
+
+    init(_ descriptor: Int32, _ info: stat, place: String?, name: String, mime: String, backing: TempFile?, given: GivenFile?, isStored: Bool, read: @escaping Read) {
         self.descriptor = descriptor
         readBytes = read
         stamp = Stamp(info)
@@ -244,14 +263,10 @@ package final class FileEntry: HostResource, Sendable {
     /// when it was deleted or replaced. Blocks, so it runs off the main thread.
     package func currentPath() -> String? {
         guard isUnchanged else { return nil }
-        return withUnsafeTemporaryAllocation(byteCount: Int(MAXPATHLEN), alignment: 1) { buffer in
-            let path = buffer.baseAddress!.assumingMemoryBound(to: CChar.self)
-            guard roc_file_path(descriptor, path) == 0 else { return nil }
-            // The system can remember the path of a file that has gone.
-            var info = stat()
-            guard stat(path, &info) == 0, Stamp(info) == stamp else { return nil }
-            return String(cString: path)
-        }
+        // The system can remember the path of a file that has gone.
+        var info = stat()
+        guard let path = Self.path(of: descriptor), stat(path, &info) == 0, Stamp(info) == stamp else { return nil }
+        return path
     }
 
     /// Where the file is now, to open it in another app as Finder would. Unlike
@@ -261,19 +276,25 @@ package final class FileEntry: HostResource, Sendable {
     /// The descriptor knows a new name. After another app has saved by swapping in a new
     /// file, it can name one that has gone, and the new one is at the old place.
     func presentPath() -> String? {
+        if let path = namedPath() { return path }
         var info = stat()
-        return namedPath() ?? (stat(place, &info) == 0 && Self.isRegular(info) ? place : nil)
+        guard let place, stat(place, &info) == 0, Self.isRegular(info) else { return nil }
+        return place
     }
 
     /// The path of the file at the descriptor's own name, if one is there.
     private func namedPath() -> String? {
+        // The system can remember the path of a file that has gone.
+        var info = stat()
+        guard let path = Self.path(of: descriptor), stat(path, &info) == 0, Self.isRegular(info) else { return nil }
+        return path
+    }
+
+    /// What the system says the path of a descriptor is, or nil when it can't say.
+    private static func path(of descriptor: Int32) -> String? {
         withUnsafeTemporaryAllocation(byteCount: Int(MAXPATHLEN), alignment: 1) { buffer in
             let path = buffer.baseAddress!.assumingMemoryBound(to: CChar.self)
-            guard roc_file_path(descriptor, path) == 0 else { return nil }
-            // The system can remember the path of a file that has gone.
-            var info = stat()
-            guard stat(path, &info) == 0, Self.isRegular(info) else { return nil }
-            return String(cString: path)
+            return roc_file_path(descriptor, path) == 0 ? String(cString: path) : nil
         }
     }
 
@@ -367,14 +388,26 @@ extension Host {
     @discardableResult
     func openFiles(_ list: @escaping @Sendable () -> [GivenFile?], for owner: WindowHost?, onStall: (@Sendable () -> Void)? = nil,
                    _ opened: @escaping @MainActor @Sendable (OpenedFiles, InFlightClaim) -> Void) -> FileJob? {
-        guard let files = fileService else { return nil }
         let room = pageHandles.free(of: .file)
+        return openGiven(for: owner, onStall: onStall, { job in
+            let result = OpenedFiles(job.next() ? list() : [], room: room, job)
+            return (result, result.opens)
+        }, opened)
+    }
+
+    /// Run `open` for something that a person gave, in the order of `openFiles`. It also
+    /// says how many files it opened.
+    @discardableResult
+    func openGiven<Opened: Sendable>(for owner: WindowHost?, onStall: (@Sendable () -> Void)? = nil,
+                                     _ open: @escaping @Sendable (FileJob) -> (Opened, Int),
+                                     _ opened: @escaping @MainActor @Sendable (Opened, InFlightClaim) -> Void) -> FileJob? {
+        guard let files = fileService else { return nil }
         pending.begin(.posted)
         let (job, given) = files.beginSelection(for: owner, onStall: onStall) { [pending] in pending.end(.posted) }
         files.opening.add(job) { [weak files] job in
-            let result = OpenedFiles(job.next() ? list() : [], room: room, job)
+            let (result, opens) = open(job)
             MainActorHop.post {
-                files?.opened(result.opens)
+                files?.opened(opens)
                 // The next job is counted before this one ends.
                 guard let end = files?.takeSelection(job) else { return }
                 defer { end() }

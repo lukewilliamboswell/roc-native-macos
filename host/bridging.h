@@ -9,8 +9,10 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <sys/attr.h>
 #include <sys/stat.h>
 #include <sys/clonefile.h>
+#include <sys/vnode.h>
 #include <unistd.h>
 
 // Import a fixed-arity call to POSIX openat. This keeps the variadic C
@@ -27,6 +29,26 @@ static inline int roc_observe_create(const char *path) {
 // replacement and is refused.
 static inline int roc_file_open_read(const char *path) {
     return openat(AT_FDCWD, path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
+}
+
+// One part of a path in an open folder. With O_NOFOLLOW a link would fail as something
+// that is no folder.
+static inline int roc_folder_open_in(int folder, const char *name) {
+    return openat(folder, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC);
+}
+
+static inline int roc_file_open_in(int folder, const char *name) {
+    return openat(folder, name, O_RDONLY | O_NONBLOCK | O_NOFOLLOW_ANY | O_CLOEXEC);
+}
+
+// The next entries of an open folder, as many as fit, or 0 after the last one.
+static inline int roc_folder_read(int folder, void *entries, size_t bytes) {
+    struct attrlist wanted = {
+        .bitmapcount = ATTR_BIT_MAP_COUNT,
+        .commonattr = ATTR_CMN_RETURNED_ATTRS | ATTR_CMN_ERROR | ATTR_CMN_NAME | ATTR_CMN_OBJTYPE | ATTR_CMN_FLAGS,
+        .fileattr = ATTR_FILE_DATALENGTH,
+    };
+    return getattrlistbulk(folder, &wanted, entries, bytes, 0);
 }
 
 // A new file for writing in an open folder. It refuses to replace anything.
@@ -72,7 +94,7 @@ static inline void roc_programs_begin(void) {
     sigaction(SIGCHLD, &action, NULL);
 }
 
-// Open a folder of the user's to name files in, without a lock.
+// Open a folder of the user's, without a lock. The path can lead through links.
 static inline int roc_folder_open(const char *path) {
     return openat(AT_FDCWD, path, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
 }

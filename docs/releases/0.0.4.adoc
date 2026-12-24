@@ -957,6 +957,10 @@ spec, `(files …)` chooses in the open panel and `(cancel-files)` closes it, an
 button opens its panel. See
 xref:../files.adoc#open-files-from-a-command[Open files from a menu command].
 
+`Files.pick_folder` asks for a folder. A worker job lists it with `folder.entries` and opens what is
+inside with `folder.open_file!` and `folder.open_folder!`, and no path or link leads out of it. In a spec, `(folder "path")` chooses one. See
+xref:../files.adoc#read-a-folder[Read a folder].
+
 An app that the tool builds now names the macOS 15 SDK, and no longer the macOS 11 one that Roc
 writes. macOS then stops an app whose native code enters the page from a wrong thread. A direct
 `roc build` and plain `dev` still name macOS 11. See

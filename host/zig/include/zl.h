@@ -208,6 +208,11 @@ void zl_host_cmd_line(uint64_t token);
 void zl_host_cmd_write(uint64_t token, RocList bytes);
 void zl_host_cmd_wait(uint64_t token);
 
+// They begin a call of platform/FolderHost.roc.
+void zl_host_folder_open(uint64_t token, RocList request);
+void zl_host_folder_entries(uint64_t token, uint8_t with_hidden);
+void zl_host_folder_more(uint64_t token, uint64_t number);
+
 // The hosted functions of platform/TcpHost.roc that wait.
 RocList roc_wait_tcp_connect(RocList request);
 RocList roc_wait_tcp_read(uint64_t token, uint64_t max);
@@ -220,6 +225,11 @@ RocList roc_wait_cmd_read(uint64_t token, uint8_t stream);
 RocList roc_wait_cmd_line(uint64_t token);
 RocList roc_wait_cmd_write(uint64_t token, RocList bytes);
 RocList roc_wait_cmd_wait(uint64_t token);
+
+// The hosted functions of platform/FolderHost.roc that wait.
+RocList roc_wait_folder_open(uint64_t token, RocList request);
+RocList roc_wait_folder_entries(uint64_t token, uint8_t with_hidden);
+RocList roc_wait_folder_more(uint64_t token, uint64_t number);
 
 // Where the first of these bytes is in a text, or `count` when it has none.
 uint64_t zl_find(const uint8_t *text, uint64_t count, uint8_t byte);

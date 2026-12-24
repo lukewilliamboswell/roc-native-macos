@@ -6,6 +6,7 @@ import RocABI
 @MainActor
 package final class SpecScratch {
     private var directory: String?
+    private var folders = 0
     private var copies: [String: (place: String, name: String)] = [:]
 
     /// The copy that stands for `path`, or `path` itself.
@@ -36,6 +37,20 @@ package final class SpecScratch {
         guard let directory = made() else { return nil }
         let folder = directory + "/saves"
         return mkdir(folder, 0o700) == 0 || __error().pointee == EEXIST ? folder : nil
+    }
+
+    /// A folder that holds each thing in `path` so many times, under names of their own.
+    package func folder(like path: String, times: Int) -> String? {
+        guard let directory = made(), let names = try? FileManager.default.contentsOfDirectory(atPath: path) else { return nil }
+        let folder = directory + "/folder-\(folders)"
+        folders += 1
+        guard mkdir(folder, 0o700) == 0 else { return nil }
+        for name in names {
+            for number in 1...times {
+                guard (try? FileManager.default.copyItem(atPath: path + "/" + name, toPath: folder + "/\(number) \(name)")) != nil else { return nil }
+            }
+        }
+        return folder
     }
 
     private func made() -> String? {

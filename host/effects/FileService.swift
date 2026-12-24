@@ -26,6 +26,7 @@ extension NSSavePanel: FilePanel {}
 @MainActor
 protocol FilePanels {
     func open(_ choice: FileChoice, over window: NSWindow, chosen: @escaping @MainActor ([GivenFile]?) -> Void) -> FilePanel
+    func openFolder(over window: NSWindow, chosen: @escaping @MainActor (GivenFile?) -> Void) -> FilePanel
     func save(_ name: String, over window: NSWindow, chosen: @escaping @MainActor (GivenFile?) -> Void) -> FilePanel
 }
 
@@ -39,6 +40,17 @@ struct NativeFilePanels: FilePanels {
         panel.beginSheetModal(for: window) { [weak panel] response in
             guard response == .OK, let panel else { return chosen(nil) }
             chosen(panel.urls.map { GivenFile($0 as NSURL) })
+        }
+        return panel
+    }
+
+    func openFolder(over window: NSWindow, chosen: @escaping @MainActor (GivenFile?) -> Void) -> FilePanel {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.beginSheetModal(for: window) { [weak panel] response in
+            guard response == .OK, let panel else { return chosen(nil) }
+            chosen((panel.url as NSURL?).map { GivenFile($0) })
         }
         return panel
     }
@@ -72,9 +84,14 @@ private final class SavedFilePlace: HostResource {
     func close() {}
 }
 
+private enum ChosenFolder: Sendable {
+    case folder(FolderEntry)
+    case problem(FolderProblem)
+}
+
 @MainActor
 package final class FileService: ServiceHandler {
-    package let kinds: [ServiceKind] = [.byItself(13), .byItself(14), .byPerson(59), .byItself(61), .byItself(62), .byItself(63), .byPerson(65)]
+    package let kinds: [ServiceKind] = [.byItself(13), .byItself(14), .byPerson(59), .byPerson(60), .byItself(61), .byItself(62), .byItself(63), .byPerson(65)]
     nonisolated static let chunk = 64 << 10
     nonisolated static let unreadable: UInt8 = 1, tooLarge: UInt8 = 2, unavailable: UInt8 = 3
     let queue = DispatchQueue(label: "roc-native-macos.files", qos: .userInitiated, attributes: .concurrent)
@@ -120,6 +137,7 @@ package final class FileService: ServiceHandler {
         enum Panel {
             case save(Save)
             case pick(FileChoice)
+            case folder
         }
 
         let request: ServiceRequest
@@ -167,7 +185,7 @@ package final class FileService: ServiceHandler {
 
     package func start(id: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
         if kind == 65 { return startSave(id: id, progressMS: progressMS, handles: handles, &r) }
-        if kind == 59 { return startPick(id: id, progressMS: progressMS, handles: handles, &r) }
+        if kind == 59 || kind == 60 { return startPick(id: id, kind: kind, progressMS: progressMS, handles: handles, &r) }
         if kind >= 61, kind <= 63 { return startStored(id: id, kind: kind, progressMS: progressMS, handles: handles, &r) }
         if kind == 13 { return startDigests(id: id, progressMS: progressMS, handles: handles, &r) }
         guard handles.count == 1, progressMS == 0 else { fatal("a file request expects one handle and no progress") }
@@ -459,7 +477,7 @@ package final class FileService: ServiceHandler {
                 waitingQuestions.remove(at: next)
                 switch question.panel {
                 case .save(let save): finish(save, .failed(Self.unavailable))
-                case .pick: finishPick(question.request, .failed(Self.unavailable))
+                case .pick, .folder: finishPick(question.request, .failed(Self.unavailable))
                 }
                 continue
             }
@@ -481,6 +499,12 @@ package final class FileService: ServiceHandler {
                 shown = present(over: owner, { filePanels.open(choice, over: $0, chosen: $1) }) { [weak self, weak owner] files in
                     guard let self else { return }
                     if let files { return open(files, for: request, in: owner) }
+                    afterInput(in: owner) { [weak self] in self?.finishPick(request, .bytes([42])) }
+                }
+            case .folder:
+                shown = present(over: owner, { filePanels.openFolder(over: $0, chosen: $1) }) { [weak self, weak owner] folder in
+                    guard let self else { return }
+                    if let folder { return open(folder, for: request, in: owner) }
                     afterInput(in: owner) { [weak self] in self?.finishPick(request, .bytes([42])) }
                 }
             }
@@ -520,15 +544,33 @@ package final class FileService: ServiceHandler {
 
     // MARK: Picks
 
-    private func startPick(id: UInt64, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
-        guard handles.isEmpty, progressMS == 0 else { fatal("a pick of files expects no handle and no progress") }
+    private func startPick(id: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
+        guard handles.isEmpty, progressMS == 0 else { fatal("a choice of files or a folder expects no handle and no progress") }
         guard let request = context.requests[id]?.request else { return }
-        ask(request, .pick(FileChoice(several: r.u8() != 0, filters: r.str())))
+        ask(request, kind == 60 ? .folder : .pick(FileChoice(several: r.u8() != 0, filters: r.str())))
     }
 
     /// The user chose files, so the app gets them even if the window closes
     /// meanwhile. They open as those of a file button do.
     private func open(_ files: [GivenFile], for request: ServiceRequest, in owner: WindowHost?) {
+        open(for: request, in: owner, { host, opened in host.openFiles({ files }, for: nil, opened) }) { $0.answer(request, $1) }
+    }
+
+    private func open(_ folder: GivenFile, for request: ServiceRequest, in owner: WindowHost?) {
+        open(for: request, in: owner, { host, opened in
+            host.openGiven(for: nil, { _ in
+                do throws(FolderProblem) {
+                    return (ChosenFolder.folder(try FolderEntry(folder)), 1)
+                } catch {
+                    return (ChosenFolder.problem(error), 0)
+                }
+            }, opened)
+        }) { $0.answer(request, $1) }
+    }
+
+    private func open<Opened: Sendable>(for request: ServiceRequest, in owner: WindowHost?,
+                                        _ start: (Host, @escaping @MainActor @Sendable (Opened, InFlightClaim) -> Void) -> FileJob?,
+                                        answer: @escaping @MainActor @Sendable (FileService, Opened) -> Void) {
         guard let host = window.host else { return finishPick(request, .failed(Self.unavailable)) }
         context.requests.holdPending(request)
         // An open group of answers keeps the handles that its handlers let go. An
@@ -537,11 +579,11 @@ package final class FileService: ServiceHandler {
         host.personActs(in: owner)
         guard context.requests.contains(request) else { return }
         context.observe(request.id)?.step(.startWork)
-        let job = host.openFiles({ files }, for: nil) { [weak self, weak owner] opened, given in
+        let job = start(host) { [weak self, weak owner] opened, given in
             guard let self else { return given.end() }
             context.woke(request)
             afterInput(in: owner) { [weak self] in
-                self?.answer(request, opened)
+                if let self { answer(self, opened) }
                 given.end()
             }
         }
@@ -555,6 +597,26 @@ package final class FileService: ServiceHandler {
         activeReads.removeValue(forKey: request.id)
         let (record, handles) = opened.mint(in: context.pageHandles)
         context.answer(request, tag: 75, record, handles: handles, last: true)
+    }
+
+    private func answer(_ request: ServiceRequest, _ opened: ChosenFolder) {
+        context.closeAnswers()
+        guard context.requests.contains(request) else { return }
+        activeReads.removeValue(forKey: request.id)
+        let failure: UInt8
+        switch opened {
+        case .folder(let folder):
+            if let box = context.pageHandles.mint(folder, as: .folder) {
+                var body: [UInt8] = []
+                Wire.putStr(&body, folder.name)
+                return context.answer(request, tag: 76, body, handles: [box], last: true)
+            }
+            failure = StoredFiles.Failure.tooManyHandles.status
+        case .problem(.tooManyHandles): failure = StoredFiles.Failure.tooManyHandles.status
+        case .problem(.notPermitted): failure = 9
+        case .problem: failure = Self.unavailable
+        }
+        context.answer(request, [13, failure], last: true)
     }
 
     private func finishPick(_ request: ServiceRequest, _ outcome: FileOutcome) {

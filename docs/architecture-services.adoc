@@ -318,10 +318,21 @@ name and a media type from a short extension table, `""` when unknown) under
 a token, and mints a `Box(U64)` holding the token in the page's handle table.
 The event carries the file record `minted:u32 refused:u32 (size:u64 name:str
 type:str)*` and a `List(Box(U64))` of the handles into `roc_engine_handles`.
+Folders:: `Files.pick_folder` shares the panel queue of `Files.pick_files`. A `FolderEntry` holds the folder's
+descriptor. Everything that a job does with it starts from there, so a folder that was moved or replaced
+changes nothing. A path is opened one part at a time with `openat` and `O_NOFOLLOW_ANY`, never as a whole.
+The path is checked as bytes when it arrives (`FolderPath`), because Swift takes a slash and an accent after it for one character.
+A listing is a resource of its own, because two that shared a descriptor would share its position. It
+asks `getattrlistbulk` for names, kinds, sizes and flags together, so no entry costs a call. Roc numbers
+the pieces, and one that was already given answers `AlreadyRead`. The host reads nothing ahead. macOS lists a deleted
+folder as empty, so the listing checks at its first piece and at its end that the folder's path still leads to it. These calls
+run in a `FileJobs` of their own, where a disk that hangs holds up no other files. The job waits without its thread, and a
+descriptor closes only after its last call returned. The limit of 256 is counted on the descriptors
+and not on handles, because copies share one (`FoldersTests`).
 Access:: macOS begins an app's access to each URL that a panel gives it, and a sandboxed
 app has to end it. A `GivenFile` holds the very URL from the moment that it arrives, and ends
 the access when nothing holds it any more. The `FileEntry` keeps it, because audio, SQLite
-and the clipboard use the path after the file was opened. The same file picked twice has
+and the clipboard use the path after the file was opened. What a job opens in a folder keeps the folder's. The same file picked twice has
 two, and each ends its own. A saved file keeps the one of its save panel.
 Release:: Roc owns the boxes. When the last `File` holding one goes, Roc
 frees it with `roc_dealloc(payload - 8)`. `roc_dealloc` offers every address
@@ -407,7 +418,7 @@ more. `FileEntry.currentPath` asks the open file where it is with `F_GETPATH`
 on the file queue, and the audio player opens a loaded file in the same
 places as a read; the browser's limit of 16
 ranges per handle does not apply.
-Panels:: `FileService` keeps one queue of the requests that ask the user, picks (59) and saves (65),
+Panels:: `FileService` keeps one queue of the requests that ask the user, picks (59), folders (60) and saves (65),
 in the order in which they were made. After the turn, each opens as a sheet of the window that asked, or waits
 for the panel there. The one that ends lets the next in from a later turn, because
 AppKit can drop a sheet that is queued while another ends. When a window closes, its panel answers
@@ -1542,7 +1553,7 @@ a child process, keeps its own list that `Host.stop` clears, as `TempFile` does.
   answer for the app, such as "too many connections". For files it is a
   `resource_limit` fault.
 * `sending` says what a handle in a message gives the other side. A file and
-  a kept input copy access. The rows of a statement stay in their job. Every other kind moves
+  a kept input copy access. A folder is shared as a file is. The rows of a statement and the listing of a folder stay in their job. Every other kind moves
   (<<handle-moves,A handle that moves changes tables>>).
 * A stale token is a contract fault. Its slot is free only after Roc dropped the
   box, so the mistake is in the module that made the call.

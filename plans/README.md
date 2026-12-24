@@ -20,7 +20,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-90 plans: 22 small, 45 medium, 23 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+91 plans: 23 small, 46 medium, 22 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
@@ -33,7 +33,6 @@ says how to add one. A plan that adds a service or a view adds these:
 
 | `op` | Where it is counted | Added by |
 |---|---|---|
-| `entry-scan`, `entry-stat` | `request_work` | "Add folder handles: choose a folder, list it and open its children" |
 | `pasteboard-read`, `drop-validate` | `idle_work` in a drag or a menu, `request_work` for an ask | the pasteboard, paste and drag plans |
 | `print-page`, `image-decode`, `png-encode` | `request_work` | the print, dock tile and pasteboard plans |
 | `pcm-wait`, `pcm-frames`, `pcm-silent-frames`, `hid-report`, `hid-report-drop`, `process-read`, `counter-read` | `request_work` | the sound, HID and telemetry plans |
@@ -51,7 +50,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. The front of the lists | 0 | 0 | 0 | 0 |
 | 4. Apps and native UI | 1 | 0 | 1 | 0 |
-| 5. Files, desktop and security | 25 | 6 | 17 | 2 |
+| 5. Files, desktop and security | 26 | 7 | 18 | 1 |
 | 6. Workers, network and media | 31 | 7 | 15 | 9 |
 | 7. Visualization and Harbourline | 31 | 7 | 12 | 12 |
 | 8. Before a release | 2 | 2 | 0 | 0 |
@@ -91,7 +90,7 @@ The pasteboard and drag plans use the file types that the files plans add.
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 165 | [Add folder handles: choose a folder, list it and open its children](files/05-folder-handles.md) | files | L | 2 |
+| 165 | [Check a whole folder in Checksum](files/05-check-a-folder.md) | files | M |  |
 | 155 | [Let an app opt in to the App Sandbox](security/06-app-sandbox.md) | security | S | 2 |
 | 142 | [Accept promised files on a drop zone](files/09-promised-files-on-drop.md) | files | S |  |
 | 144 | [Open a packaged asset as a `File`](files/13-open-packaged-asset.md) | files | S | 1 |
@@ -113,7 +112,8 @@ The pasteboard and drag plans use the file types that the files plans add.
 | 297 | [Take a drop of 4,096 files in less time](files/19-take-a-large-drop-in-time.md) | files | M |  |
 | 170 | [Save changes back to a file the user opened](files/08-save-back-to-opened-file.md) | files | M |  |
 | 171 | [Find out what a Mac App Store submission needs from the tool and the host](security/08-mac-app-store.md) | security | M |  |
-| 172 | [Write, copy, rename and delete files inside a chosen folder](files/06-folder-writes.md) | files | M |  |
+| 304 | [Accept folders on a drop zone](files/20-folders-in-a-drop.md) | files | S |  |
+| 172 | [Write, rename and delete files inside a chosen folder](files/06-folder-writes.md) | files | M |  |
 | 173 | [Bookmark a folder so an app can reopen it in a later launch](files/07-folder-bookmarks.md) | files | S |  |
 | 271 | [Show new code when it is saved, and release the state of the old code](tooling/07-remount-when-the-code-changes.md) | tooling | M |  |
 

@@ -43,7 +43,7 @@ Without this grant every open answers `NotGranted`.
 too. Any other path answers `NotGranted` before the host looks at the disk.
 | `Grants.files`
 | Permits xref:files.adoc#work-with-files[files that the user gives the app]: `Ui.file_button`, `Ui.drop_zone`,
-`Files.pick_files` and `Files.save_file`. The app gets handles to what the user chose. It also lets <<workspace,`Workspace.show_in_finder`>> show files that the app holds. This grant opens no path. Without this grant the app stops when it shows a file button or a drop
+`Files.pick_files`, `Files.pick_folder` and `Files.save_file`. The app gets handles to what the user chose. It also lets <<workspace,`Workspace.show_in_finder`>> show files that the app holds. This grant opens no path. Without this grant the app stops when it shows a file button or a drop
 zone, with a message naming the grant, and a pick or a save answers `NotGranted` without a panel, as does showing a file in Finder.
 Everything else with a file is free: reading, digests, URLs, and files that the app ships,
 builds or stores with `Files.store`. A worker job that does so needs `Grants.workers`.
@@ -222,6 +222,49 @@ example `Engine.sha256(file)`. The page can't read what is in a file. Give
 the file to a <<workers,worker job>>, which answers with what the window shows.
 File paste is unavailable on macOS.
 See xref:files.adoc#work-with-files[Work with files the user gives the app].
+
+Folders:: `Files.pick_folder()` opens a panel for one folder. It answers `Ok(PickedFolder(folder))`,
+`Ok(Canceled)`, or an error as for files, and also `NotPermitted` if macOS allows no access to the
+folder and `TooManyHandles` if the app holds too many. A `Folder` is a handle to that folder. It
+stays the same one when the user renames or moves it. The page can keep it, compare it, read its `name` and
+send it to a <<workers,worker job>>. Only a job can use what is inside:
++
+[cols="1,2",options="header"]
+|===
+| Call | Answer
+
+| `folder.entries({ hidden })` | A stream of `Entries`, `{ list, unreadable, hidden }`, with at most 256
+entries each. An entry has `name`, `is_hidden` and its `kind`: `File({ size })`, `Folder`, `Link` or `Other`. Without `hidden: List` the hidden
+entries are only counted. An error is the last item.
+| `folder.open_file!(path)` | A `File`, as if the user had chosen it.
+| `folder.open_folder!(path)` | A `Folder` inside this one.
+|===
++
+A path has names with `/` between them and at most 4,096 bytes. It can't start or end with `/` or
+have an empty part, `.` or `..` (`InvalidPath`), and no part of it may be a link (`IsLink`). So it
+never leads out of the folder, even when somebody changes the folder meanwhile. An entry that stays as
+it is while a job lists the folder comes exactly once, except perhaps on a network volume. One that
+is added, removed or renamed meanwhile may be missing or come under both names. A folder that was deleted answers
+`NotFound`, and one in the Trash still lists. The app can have 256 folders and listings open
+together, and a job 16 listings. See xref:files.adoc#read-a-folder[Read a folder].
+
+Errors of a folder:: A failure of a folder has one of these names:
++
+[cols="1,2,1",options="header"]
+|===
+| Error | Meaning | From
+
+| `InvalidPath` | The path breaks one of the rules above. | A path
+| `NotFound` | Nothing has that name, or the folder was deleted. | A path or a listing
+| `IsLink` | A part of the path is a link. | A path
+| `NotAFile`, `NotAFolder` | Something else has that name, such as a folder for `open_file!`. | A path
+| `NotPermitted` | The user or macOS allows no access. | All three
+| `TooManyHandles` | The app has 256 folders and listings open, or the job 16 listings or 256 files. Let some go and try again. | All three
+| `AlreadyRead` | A copy of the stream has read on, and a listing gives each piece once. | A listing
+| `NotListable` | The disk's format can't be listed. | A listing
+| `Unavailable` | The disk failed, or for `pick_folder` the app has no window for the panel or the folder has gone. | All three
+| `NotGranted`, `Refused` | The grant is missing, or the app has too many requests open. | `pick_folder`
+|===
 
 Asking for files:: `Files.pick_files({ selection, filters })` opens a files panel from a command in
 the menu bar or a key. For a button in a window, use `Ui.file_button`, which needs no

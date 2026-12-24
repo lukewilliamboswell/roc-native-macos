@@ -315,6 +315,10 @@ enum FileServiceTests {
             return panel
         }
 
+        func openFolder(over window: NSWindow, chosen: @escaping @MainActor (GivenFile?) -> Void) -> FilePanel {
+            ScriptedFilePanels().openFolder(over: window, chosen: chosen)
+        }
+
         func save(_ name: String, over window: NSWindow, chosen: @escaping @MainActor (GivenFile?) -> Void) -> FilePanel {
             ScriptedFilePanels().save(name, over: window, chosen: chosen)
         }

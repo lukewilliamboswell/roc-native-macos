@@ -272,7 +272,7 @@ final class JobFiles {
 }
 
 /// A `zl_event`, which any thread may set.
-private final class WaitEvent: Sendable {
+final class WaitEvent: Sendable {
     private let address = UInt(bitPattern: zl_event_new())
 
     deinit { zl_event_free(event) }

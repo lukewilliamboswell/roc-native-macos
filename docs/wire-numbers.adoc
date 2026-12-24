@@ -27,13 +27,14 @@ listed prefixes are reserved. Unlisted prefixes are free.
 | `roc_engine_*` | Platform root entry points exported by `platform/main.roc`.
 | `roc_grant_register_*` | Startup registration for `http, workers, audio, sqlite, tcp` and `cmd`.
 | `roc_task_*` | Task file effects `append, append_file, digest, finish, mime, mint`, `open, read` and `size`. `store, stored, remove_stored` and `answer_stored` serve the stored files.
-| `roc_wait_*` | Effects that wait, defined in Zig: `sleep`, `stored`, `cmd_output`, `cmd_read`, `cmd_line`, `cmd_write`, `cmd_wait`, `tcp_connect`, `tcp_read`, `tcp_line` and `tcp_write`. A status byte of 254 is `WrongContext`, and 48 is `Closed`, for a handle whose resource went away. The TCP effects also have those of `roc_tcp_*`, and the effects of programs those of `roc_cmd_*`.
+| `roc_wait_*` | Effects that wait, defined in Zig: `sleep`, `stored`, `cmd_output`, `cmd_read`, `cmd_line`, `cmd_write`, `cmd_wait`, `folder_open`, `folder_entries`, `folder_more`, `tcp_connect`, `tcp_read`, `tcp_line` and `tcp_write`. A status byte of 254 is `WrongContext`, and 48 is `Closed`, for a handle whose resource went away. The TCP effects also have those of `roc_tcp_*`, the effects of programs those of `roc_cmd_*`, and the effects of folders those of `roc_folder_*`.
 | `roc_job_*` | Job inputs, and a job's clocks and random bytes: `clock_monotonic, clock_now` and `random_bytes`, with a status byte of 0 before the value, 108 `TooLarge` or 254 `WrongContext`.
 | `roc_stream_*` | Updates of a streaming task, defined in Zig: `emit`. A status byte of 0 is success, 144 a job that is no stream, 145 an update that is too large, and 254 `WrongContext`.
 | `roc_progress_*` | How far a job has come: `report`. A status byte of 0 is success, 144 a job that is a stream, and 254 `WrongContext`.
 | `roc_sqlite_*` | SQLite effects `boxed, open` and `run`. A status byte is 0 for a result, 48 `Closed`, 217 `InvalidFile`, 218 `TooManyDatabases`, 219 `Sql`, 220 `NotPrepared`, 221 `Refused`, 222 busy with the host's clock in milliseconds, 223 `FileChanged`, 224 no place yet, with 16 bytes for the next try, 225 `JournalOutOfReach`, 253 `NotGranted` and 254 `WrongContext`.
 | `roc_tcp_*` | TCP effects `boxed` and `close`. The status bytes of TCP are 0 for a result, 64 `NameNotFound`, 65 `Refused`, 66 `Unreachable`, 67 a connect that `TimedOut`, 68 `TooManyConnections` with its limit, 69 a connect that is `Unavailable`, 70 `InvalidEndpoint`, 71 `LocalNetworkDenied`, 72 `Closed` by the peer, 74 `Reset`, 75 a read or write that `TimedOut`, 76 `TooLarge` with its limit, 77 a read or write that is `Unavailable`, 78 a line that is `Unended` with its bytes, 79 a failure of TLS (1 `UnknownIssuer`, 2 `Expired`, 3 `NameMismatch`, 4 `InvalidRoots`, 5 `HandshakeFailed`) with an `I32`, and 253 `NotGranted`. `Unavailable` has a source, 0 `NoFixture`, 1 `Posix`, 2 `Dns` or 3 `Tls`, and an `I32`.
 | `roc_cmd_*` | Effects on programs: `spawn`, `boxed`, `close_input` and `kill`. The status bytes of programs are 0 for a result, 160 `NotFound`, 161 `NotExecutable`, 162 `InvalidArgument` with its index, 163 `FileArgument` with its index, 164 `InvalidSetting`, 165 `TooManyProcesses` with its limit, 166 `TooLarge` with its limit, 167 `Unavailable` and 253 `NotGranted`. `Unavailable` has a source, 0 `NoFixture` or 1 `Posix`, and an `I32`. How a program ended is a byte, 0 `Exited` or 1 `Signalled`, and its number.
+| `roc_folder_*` | Effects on folders: `boxed`. The status bytes of folders are 0 for a result, 180 `InvalidPath`, 181 `NotFound`, 182 `IsLink`, 183 `NotAFile`, 184 `NotAFolder`, 185 `NotPermitted`, 186 `TooManyHandles`, 187 `Unavailable`, 188 `AlreadyRead`, 189 `NotListable` and 190 the end of a listing.
 | `roc_pty_*` | Interactive consoles.
 | `roc_audio_*, roc_audio_decode_*, roc_device_*` | PCM output, worker audio decoding and devices.
 | `roc_system_*, roc_surface_*` | System services and drawing surfaces.
@@ -74,7 +75,7 @@ Other listed kinds are reserved, and unlisted kinds are free.
 | 49, 50 | Create or open a folder bookmark, respectively.
 | 53–58 | `create_dir, write_bytes, write_file, copy_file, rename_file, delete_file`, respectively.
 | 59 | Active request. Ask the user for files (`Files.pick_files`).
-| 60 | `pick_folder`.
+| 60 | Active request. Ask the user for a folder (`Files.pick_folder`). It has no body.
 | 61, 62, 63 | Active requests. Store a file, open a stored file and remove one, respectively (`Files`).
 | 65 | Active request. Save a file where the user chooses (`Files.save_file`).
 | 102, 103 | Active commands. Local storage set and remove, respectively.
@@ -134,8 +135,9 @@ listed tags are reserved, and unlisted tags are free.
 | 32–33 | `quick_look`.
 | 34–39 | File and folder bookmarks.
 | 40, 41 | Active. A stored file was written or removed, and a stored or saved file with its handle, respectively.
-| 42 | Active. The user cancelled a save or a pick of files.
+| 42 | Active. The user cancelled a save or a pick of files or a folder.
 | 75 | Active. The files the user picked, with their handles. The record is that of a file event.
+| 76 | Active. The folder the user picked, as `name:str`, with its handle.
 | 81–83 | Allocated. Environment snapshot failures. `Environment` decodes unsampled fact, timeout and refusal, respectively.
 | 84 | Allocated. Clock unavailable. `HostEffects` decodes this tag.
 | 192 | Active. Updates of a streaming worker job.
@@ -156,8 +158,8 @@ listed tags are reserved, and unlisted tags are free.
 
 A handle kind is the `U8` in bits 16–23 of a `HandleTable` token. See
 xref:architecture-services.adoc#handle-kind-numbers[Handle token layout]
-for the slot and generation fields. Kind 0 is invalid, and kinds 1, 24, 84, 87 and
-88 are active. The remaining listed kinds are reserved. Unlisted kinds are free.
+for the slot and generation fields. Kind 0 is invalid, and kinds 1, 24, 84 and 87 to
+90 are active. The remaining listed kinds are reserved. Unlisted kinds are free.
 
 [cols="1,4",options="header"]
 |===
@@ -174,6 +176,8 @@ for the slot and generation fields. Kind 0 is invalid, and kinds 1, 24, 84, 87 a
 | 85 | Serial port.
 | 86 | Raster image.
 | 88 | An encoded input kept for a preparation. Only the page holds one, and up to 256.
+| 89 | Folder. The app has at most 256 folders and listings open.
+| 90 | Listing of a folder, which stays in its job. A job can hold 16.
 |===
 
 [#worker-fault-classes]

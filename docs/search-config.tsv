@@ -237,6 +237,8 @@ term	api	parallel effect requests	Engine/#Engine.gather	Engine.gather
 term	api	create worker output file	Files/#Files.build!	Files.build!
 term	api	save a file where the user chooses	Files/#Files.save_file	Files.save_file
 term	api	open a files panel from a menu or key	Files/#Files.pick_files	Files.pick_files
+term	api	choose a folder or directory	Files/#Files.pick_folder	Files.pick_folder
+term	api	list the files in a directory	Files/#Files.Folder.entries	Files.Folder.entries
 term	api	background job	Worker/#Worker.task	Worker.task
 term	api	ask for worker job	Worker/#Worker.Task	Worker.Task
 term	api	ask for prepared job	Worker/#Worker.PreparedTask	Worker.PreparedTask

@@ -8,6 +8,7 @@ package enum WorkOp: Int, CaseIterable {
     case fileOpen, fileRead, fileReadBytes, updateSent, updateGiven, updateWait, progressMade, progressGiven, mainWake, wakeWithoutTurn, windowClose, queueVisit, readersTested, pictureDecode, requestBytes, shortcutVisit, rowHeight
     case databaseStep, databasePrepare, databaseRow
     case tcpReceive, tcpReceiveBytes, tcpSend, tcpSendBytes, lineCopyBytes, lineSearchBytes
+    case entryScan
 
     package var name: String {
         switch self {
@@ -60,6 +61,7 @@ package enum WorkOp: Int, CaseIterable {
         case .tcpSendBytes: "tcp-send-bytes"
         case .lineCopyBytes: "line-copy-bytes"
         case .lineSearchBytes: "line-search-bytes"
+        case .entryScan: "entry-scan"
         }
     }
 }
@@ -143,6 +145,7 @@ package struct WorkCounters {
     package var tcpSendBytes: Int64 = 0
     package var lineCopyBytes: Int64 = 0
     package var lineSearchBytes: Int64 = 0
+    package var entryScan: Int64 = 0
 
     package init(rocTurn: Int64 = 0, commandBytes: Int64 = 0, viewCreate: Int64 = 0, viewRemove: Int64 = 0,
                  attrApply: Int64 = 0, refresh: Int64 = 0, arrange: Int64 = 0, layoutPass: Int64 = 0,
@@ -154,7 +157,7 @@ package struct WorkCounters {
                  updateSent: Int64 = 0, updateGiven: Int64 = 0, updateWait: Int64 = 0, progressMade: Int64 = 0, progressGiven: Int64 = 0, mainWake: Int64 = 0, requestBytes: Int64 = 0,
                  wakeWithoutTurn: Int64 = 0, databaseStep: Int64 = 0, databasePrepare: Int64 = 0,
                  databaseRow: Int64 = 0, tcpReceive: Int64 = 0, tcpReceiveBytes: Int64 = 0, tcpSend: Int64 = 0,
-                 tcpSendBytes: Int64 = 0, lineCopyBytes: Int64 = 0, lineSearchBytes: Int64 = 0) {
+                 tcpSendBytes: Int64 = 0, lineCopyBytes: Int64 = 0, lineSearchBytes: Int64 = 0, entryScan: Int64 = 0) {
         self.rocTurn = rocTurn
         self.commandBytes = commandBytes
         self.viewCreate = viewCreate
@@ -196,6 +199,7 @@ package struct WorkCounters {
         self.tcpSendBytes = tcpSendBytes
         self.lineCopyBytes = lineCopyBytes
         self.lineSearchBytes = lineSearchBytes
+        self.entryScan = entryScan
     }
 
     package subscript(op: WorkOp) -> Int64 {
@@ -250,6 +254,7 @@ package struct WorkCounters {
             case .tcpSendBytes: tcpSendBytes
             case .lineCopyBytes: lineCopyBytes
             case .lineSearchBytes: lineSearchBytes
+            case .entryScan: entryScan
             }
         }
         set {
@@ -303,6 +308,7 @@ package struct WorkCounters {
             case .tcpSendBytes: tcpSendBytes = newValue
             case .lineCopyBytes: lineCopyBytes = newValue
             case .lineSearchBytes: lineSearchBytes = newValue
+            case .entryScan: entryScan = newValue
             }
         }
     }
@@ -345,6 +351,7 @@ package final class RequestCounts: Sendable {
     private let tcpSendBytes = Atomic<Int64>(0)
     private let lineCopyBytes = Atomic<Int64>(0)
     private let lineSearchBytes = Atomic<Int64>(0)
+    private let entryScan = Atomic<Int64>(0)
 
     package init() {}
 
@@ -370,6 +377,7 @@ package final class RequestCounts: Sendable {
         case .tcpSendBytes: tcpSendBytes.add(amount, ordering: .relaxed)
         case .lineCopyBytes: lineCopyBytes.add(amount, ordering: .relaxed)
         case .lineSearchBytes: lineSearchBytes.add(amount, ordering: .relaxed)
+        case .entryScan: entryScan.add(amount, ordering: .relaxed)
         default: fatal("a request does not count \(op.name)")
         }
     }
@@ -387,7 +395,8 @@ package final class RequestCounts: Sendable {
                      databaseRow: databaseRow.load(ordering: .relaxed),
                      tcpReceive: tcpReceive.load(ordering: .relaxed), tcpReceiveBytes: tcpReceiveBytes.load(ordering: .relaxed),
                      tcpSend: tcpSend.load(ordering: .relaxed), tcpSendBytes: tcpSendBytes.load(ordering: .relaxed),
-                     lineCopyBytes: lineCopyBytes.load(ordering: .relaxed), lineSearchBytes: lineSearchBytes.load(ordering: .relaxed))
+                     lineCopyBytes: lineCopyBytes.load(ordering: .relaxed), lineSearchBytes: lineSearchBytes.load(ordering: .relaxed),
+                     entryScan: entryScan.load(ordering: .relaxed))
     }
 
     /// The counts since the last call.
@@ -400,7 +409,8 @@ package final class RequestCounts: Sendable {
                      databaseRow: databaseRow.exchange(0, ordering: .relaxed),
                      tcpReceive: tcpReceive.exchange(0, ordering: .relaxed), tcpReceiveBytes: tcpReceiveBytes.exchange(0, ordering: .relaxed),
                      tcpSend: tcpSend.exchange(0, ordering: .relaxed), tcpSendBytes: tcpSendBytes.exchange(0, ordering: .relaxed),
-                     lineCopyBytes: lineCopyBytes.exchange(0, ordering: .relaxed), lineSearchBytes: lineSearchBytes.exchange(0, ordering: .relaxed))
+                     lineCopyBytes: lineCopyBytes.exchange(0, ordering: .relaxed), lineSearchBytes: lineSearchBytes.exchange(0, ordering: .relaxed),
+                     entryScan: entryScan.exchange(0, ordering: .relaxed))
     }
 }
 

@@ -294,6 +294,11 @@ from libSystem's libsystem_kernel. Where the volume cannot clone, the copy
 gets the file's extended attributes from `fcopyfile` (`man 3 copyfile`), which
 the compiled Swift host imports from libSystem's libcopyfile.
 
+A folder that a person gives the app is listed with `getattrlistbulk`
+(`man 2 getattrlistbulk`), which gives the names, kinds, sizes and flags of many
+entries in one call. The compiled Swift host imports it from libSystem's
+libsystem_kernel, whose calls section 2 of the manual describes.
+
 ## Capture sampler
 
 The observatory registers each recording thread with `pthread_self` and

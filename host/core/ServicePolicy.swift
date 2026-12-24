@@ -27,7 +27,7 @@ package enum ServicePolicy {
         261: .grant(.clipboard, denied: .answer([253])),
         228: .grant(.openURLs, denied: .answer([253])), 229: .grant(.openFiles, denied: .answer([253])),
         230: .grant(.files, denied: .answer([253])),
-        59: .grant(.files, denied: .answer([253])), 61: .free, 62: .free, 63: .free, 65: .grant(.files, denied: .answer([253])), 102: .free, 103: .free, 104: .free, 105: .free,
+        59: .grant(.files, denied: .answer([253])), 60: .grant(.files, denied: .answer([253])), 61: .free, 62: .free, 63: .free, 65: .grant(.files, denied: .answer([253])), 102: .free, 103: .free, 104: .free, 105: .free,
         184: .grant(.workers, denied: .stop), 185: .grant(.workers, denied: .stop),
         208: .grant(.notifications, denied: .answer([253])), 209: .grant(.notifications, denied: .answer([253])),
         210: .grant(.notifications, denied: .answer([253])), 211: .grant(.notifications, denied: .answer([253])),
@@ -59,6 +59,7 @@ package enum ServicePolicy {
         case 14: "file URL"
         case 19: "copy of text"
         case 59: "choice of files"
+        case 60: "choice of a folder"
         case 61: "file store"
         case 62: "stored file"
         case 63: "file removal"

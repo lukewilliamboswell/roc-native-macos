@@ -65,6 +65,7 @@ These source paths belong to the platform’s checkout tests.
 
 | `Audio.band_centres_hz` | `tests/apps/audio` | The equalizer fixture labels its gain controls with the equalizer’s centre frequencies.
 | `Audio.band_edges_hz` | `tests/apps/audio` | The signal analysis fixture labels the loudest band with its frequency bounds.
+| `Files.pick_folder` | `tests/apps/folders` | The folder fixture chooses a folder, and jobs list it and open what is inside.
 | `Files.remove` | `tests/apps/stored-files` | The page removes a stored file and checks that nothing is left.
 | `Files.remove!` | `tests/apps/stored-files` | A job removes a stored file.
 | `Files.store!` | `tests/apps/stored-files` | A job stores a file and reports a full disk.

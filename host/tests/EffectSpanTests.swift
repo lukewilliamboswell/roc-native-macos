@@ -29,6 +29,10 @@ enum EffectSpanTests {
             ScriptedFilePanels().open(choice, over: window, chosen: chosen)
         }
 
+        func openFolder(over window: NSWindow, chosen: @escaping @MainActor (GivenFile?) -> Void) -> FilePanel {
+            ScriptedFilePanels().openFolder(over: window, chosen: chosen)
+        }
+
         func save(_ name: String, over window: NSWindow, chosen: @escaping @MainActor (GivenFile?) -> Void) -> FilePanel {
             let panel = ScriptedFilePanels.Panel(.save(name), over: window) { chosen($0?.first.map { GivenFile(withoutAccessTo: $0) }) }
             MainActorHop.post { panel.choose([folder + "/" + name]) }

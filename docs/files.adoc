@@ -2,8 +2,8 @@
 :form: how-to
 :audience: author
 
-Use the file picker and a drop zone to receive files. This guide also
-covers bundling assets, choosing an app icon and exporting CSV.
+Use the file picker and a drop zone to receive files, and read a folder that
+the user chooses. This guide also covers bundling assets, choosing an app icon and exporting CSV.
 
 [specs="examples/checksum/tests/specs/sums-file.scm, examples/checksum/tests/specs/report.scm"]
 [#work-with-files]
@@ -139,6 +139,59 @@ include::../examples/checksum/src/main.roc[tag=pick-files]
 ----
 
 In a spec, `(files "path")` chooses in the open panel and `(cancel-files)` closes it.
+
+[specs="tests/apps/folders/tests/specs/panel.scm, tests/apps/folders/tests/specs/listing.scm, tests/apps/folders/tests/specs/paths.scm"]
+[#read-a-folder]
+=== Read a folder
+
+`Files.pick_folder()` opens a panel for one folder and answers with a `Folder`. The app reaches
+what is in it and nothing beside it. Only a worker job can look inside, so
+list `Grants.workers` beside `Grants.files`. Ask from an outbox, as for files:
+
+[source,roc]
+----
+include::../tests/apps/folders/src/main.roc[tag=pick-folder]
+----
+
+`folder.entries({})` is a stream of pieces with at most 256 entries each. A folder can hold any
+number of files, so send each piece as it comes. The user then sees the first names at
+once, and the job never holds more than a piece:
+
+[source,roc]
+----
+include::../tests/apps/folders/src/main.roc[tag=list-folder]
+----
+
+A listing gives what is in one folder. To read the folders inside it as well, let the job keep their
+paths, and open them with `folder.open_folder!(path)` one after another. The app can have only 256
+folders and listings open together, so don't keep the folders themselves.
+
+A few things in a folder need a decision:
+
+* Entries come in the order of the disk, so sort the names if order matters.
+* `hidden: List` also gives what Finder hides. Without it, a piece only counts
+  those entries in `hidden`.
+* `unreadable` counts entries that the disk could not describe or whose name is not
+  valid text. Tell the user when something is missing from what you show.
+* A link has the kind `Link`, and neither a listing nor a path follows it. Links can lead out of the folder
+  or back to its start.
+* A package, such as an app, is a folder too.
+
+Open a file by its path in the folder. Pass each name back
+as you got it, because two spellings of an accented letter can look the same. The host checks
+every part of the path, so a name from elsewhere, such as a line of a list, can't lead
+out of the folder.
+
+[source,roc]
+----
+include::../tests/apps/folders/src/main.roc[tag=open-in-folder]
+----
+
+An answer to the page can carry 64 files. For more, let the job do the work and answer with what
+the window shows. For example, `file.sha256!()` gives a file's digest in the job.
+
+If a file is only in iCloud, opening or reading it can wait for the download. The job waits, and the window
+doesn't. In a spec, `(folder "path")` chooses in the open panel, and `(cancel-files)` closes it.
 
 [specs="examples/starter/tests/specs/plain.scm"]
 [#limit-a-panel]

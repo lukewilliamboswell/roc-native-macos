@@ -96,6 +96,9 @@ void zl_host_cmd_read(uint64_t token, uint8_t stream) { check(token == 7 && stre
 void zl_host_cmd_line(uint64_t token) { check(token == 7, "the program reaches its host"); }
 void zl_host_cmd_write(uint64_t token, RocList bytes) { check(token == 7 && bytes.length == 3, "the bytes reach their host"); }
 void zl_host_cmd_wait(uint64_t token) { check(token == 7, "the program reaches its host"); }
+void zl_host_folder_open(uint64_t token, RocList request) { check(token == 7 && request.length == 3, "a path in a folder reaches its host"); }
+void zl_host_folder_entries(uint64_t token, uint8_t with_hidden) { check(token == 7 && with_hidden == 1, "a listing reaches its host"); }
+void zl_host_folder_more(uint64_t token, uint64_t number) { check(token == 7 && number == 9, "a piece names its listing and number"); }
 zl_event *zl_host_call_next(uint64_t *wait_ms) {
     if (zl_current() == NULL || tcp_steps == 3 || ++tcp_steps == 3) return NULL;
     if (tcp_steps == 2) zl_event_set(peer_event);
@@ -290,6 +293,8 @@ static uint8_t wait_on_a_held_clock(void *context) {
     check(roc_wait_tcp_read(7, 9).length == 5 && roc_wait_tcp_write(7, list).length == 5 && roc_wait_cmd_output(list).length == 5, "a call answers");
     check(roc_wait_cmd_read(7, 1).length == 5 && roc_wait_cmd_line(7).length == 5 &&
           roc_wait_cmd_write(7, list).length == 5 && roc_wait_cmd_wait(7).length == 5, "a call of a program answers");
+    check(roc_wait_folder_open(7, list).length == 5 && roc_wait_folder_entries(7, 1).length == 5 &&
+          roc_wait_folder_more(7, 9).length == 5, "a call of a folder answers");
     zl_event_free(peer_event);
     return 0;
 }

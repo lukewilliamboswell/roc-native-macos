@@ -3,7 +3,7 @@ title: Bookmark a folder so an app can reopen it in a later launch
 area: files
 kind: feature
 size: S
-depends_on: ["Reopen a chosen file after a relaunch with a bookmark", "Add folder handles: choose a folder, list it and open its children", "Check host state machines with Quint models in the gate", "Validate logs of real host runs against the Quint models", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
+depends_on: ["Reopen a chosen file after a relaunch with a bookmark", "Check host state machines with Quint models in the gate", "Validate logs of real host runs against the Quint models", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
 needs_roc_signals_release: no
 touches: [platform/Files.roc, platform/FileInternal.roc, host/core/BookmarkStore.swift, host/effects/Bookmarks.swift, host/effects/Folders.swift, host/effects/FileService.swift, host/effects/Effects.swift, host/core/HandleTable.swift, host/driver/Spec.swift, host/tests/BookmarksModelTests.swift, cli/Spec.roc, scripts/src/Spec.roc, models/bookmarks.qnt, tests/star/files/, examples/checksum, tests/apps/files, docs/services.adoc, docs/files.adoc, docs/specs.adoc, docs/architecture-services.adoc, docs/security.adoc, docs/conventions.adoc, docs/wire-numbers.adoc, docs/search-config.tsv]
 ---
@@ -12,7 +12,9 @@ An app can remember a folder the user chose and reopen it across launches—a pl
 
 ## Proposed API
 
-Added to `Files.Folder` and `Files` in `platform/Files.roc` (backed by `platform/FileInternal.roc`):
+A folder has a handle kind of its own (`HandleKind.folder`), and its `FolderEntry` holds the `GivenFile` that ends a sandboxed app's access. A reopened folder is made in the same way and counts to the same limit of 256.
+
+Added to `Files.Folder` and `Files` in `platform/Files.roc` (backed by `platform/FolderInternal.roc`):
 
 ```roc
 	## Remember this folder (`Folder` method).
@@ -43,13 +45,13 @@ Engine.on_post(
 Builds on `BookmarkStore` (`host/core/BookmarkStore.swift`) and `Bookmarks` (`host/effects/Bookmarks.swift`):
 
 - Each record stores its kind (`.file` or `.folder`).
-- `Folder.bookmark` (`kind 49`, `Authority.grant(.files, denied: .answer([253]))`) checks that the handle is a folder (`NotWholeFile` otherwise), resolves its current path via `fcntl(fd, F_GETPATH)`, deduplicates against existing `.folder` records for the same canonical `(dev, ino)` identity (returning the existing token without consuming another of the 256 slots), enforces the 256-record cap (`TooManyBookmarks`), and creates bookmark data on `Files.queue` with `[.withSecurityScope]` (read-write, matching folder writes in `files/06`) before storing on `@MainActor`.
-- `Files.open_bookmark` (`kind 50`, `Authority.grant(.files, denied: .answer([253]))`) checks `BookmarkStore` on `@MainActor` (`UnknownBookmark` if absent, `WrongKind` immediately if the record is `.file`), reserves 1 `pageHandles` slot (`TooManyHandles` / `Refused` if full), and resolves on `Files.queue` with `[.withSecurityScope, .withoutUI, .withoutMounting]` under the 10-second folder timeout:
+- `Folder.bookmark` (`kind 49`, `Authority.grant(.files, denied: .answer([253]))`) checks that the handle is a folder (`NotWholeFile` otherwise), resolves its current path via `fcntl(fd, F_GETPATH)`, deduplicates against existing `.folder` records for the same canonical `(dev, ino)` identity (returning the existing token without consuming another of the 256 slots), enforces the 256-record cap (`TooManyBookmarks`), and creates bookmark data on `Files.queue` with `[.withSecurityScope]` (read-write, which folder writes in `files/06` need) before storing on `@MainActor`.
+- `Files.open_bookmark` (`kind 50`, `Authority.grant(.files, denied: .answer([253]))`) checks `BookmarkStore` on `@MainActor` (`UnknownBookmark` if absent, `WrongKind` immediately if the record is `.file`), reserves 1 `pageHandles` slot (`TooManyHandles` / `Refused` if full), and resolves on `Files.queue` with `[.withSecurityScope, .withoutUI, .withoutMounting]`, in `FolderEntry.jobs`:
   - Immediately after resolution, calls `url.startAccessingSecurityScopedResource()` (wrapping the exact resolved `URL` in a `GivenFile`) *before* checking `isStale` and refreshing bookmark data, so refreshing a stale bookmark under App Sandbox has active security scope.
   - If `isStale == true`, rebuilds bookmark data with `[.withSecurityScope]` on `Files.queue` while `GivenFile` is active and updates `BookmarkStore` on `@MainActor` **only if** `forget_bookmark` did not remove the token while the resolve was in flight (`invForgetRevokes`); otherwise drops `GivenFile` (calling `stopAccessingSecurityScopedResource()`), closes any opened FD, releases the reserved slot, and answers `UnknownBookmark`.
   - If the resolved target is not a directory (`open(..., O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)` fails with `ENOTDIR`/`ELOOP`), drops `GivenFile` (`stopAccessingSecurityScopedResource()`), releases the slot, and answers `WrongKind`.
-  - If the 10-second timeout fires (`Unavailable`) or `CANCEL` arrives, releases the reserved slot and ensures any late resolve drops `GivenFile` (`stopAccessingSecurityScopedResource()`) and closes its FD cleanly.
-  - Retains the `GivenFile` on the reopened `Folder`'s `FileEntry` and shares it across every child `FileEntry` and subfolder opened under it, balancing `stopAccessingSecurityScopedResource()` on every error, cancel, forget, and final-release path so access ends only once the folder and every child handle opened from it are gone.
+  - If the request is cancelled, releases the reserved slot and ensures any late resolve drops `GivenFile` (`stopAccessingSecurityScopedResource()`) and closes its FD cleanly.
+  - Retains the `GivenFile` on the reopened `Folder`'s `FolderEntry` and shares it across every child `FileEntry` and subfolder opened under it, balancing `stopAccessingSecurityScopedResource()` on every error, cancel, forget, and final-release path so access ends only once the folder and every child handle opened from it are gone.
 
 No new symbol joins `host/interfaces.json`.
 
@@ -74,7 +76,7 @@ roc-star. The `files` family gains:
 
 Spec runs store bookmark records in memory (`(bookmark "bm-…01" "tests/fixtures/release")` paired with `(local-storage "recent" "bm-…01")` in `cli/Spec.roc`, `scripts/src/Spec.roc`, and `host/driver/Spec.swift`).
 
-Checksum specs cover reopening a recent folder at launch, handling a deleted folder (`FileGone` + Remove button), and bookmarking + reopening across `(reload)`. `tests/apps/files` tests `WrongKind` (passing a folder bookmark to `open_file_bookmark` and a file bookmark to `open_bookmark`), timeout cleanup, and deduplication when bookmarking the same folder twice.
+Checksum specs cover reopening a recent folder at launch, handling a deleted folder (`FileGone` + Remove button), and bookmarking + reopening across `(reload)`. `tests/apps/files` tests `WrongKind` (passing a folder bookmark to `open_file_bookmark` and a file bookmark to `open_bookmark`), and deduplication when bookmarking the same folder twice.
 
 ## Documentation
 
@@ -100,7 +102,7 @@ Checksum (`examples/checksum`) maintains a bounded Recent list (10 folders max) 
 ## Performance
 
 - **What can grow:** stored bookmarks (to 256), folders reopened at launch and children then opened. Reopening one must not depend on how many are stored, and reopening opens no children.
-- **Record:** Checksum's recent-folder specs, including `(reload)`. Add a scenario in `bench/app` that reopens 1, 16 and 256 remembered folders at launch.
+- **Record:** Checksum's recent-folder specs, including `(reload)`. Add a scenario in `bench/app` that reopens 1, 16 and 128 remembered folders at launch. An app can hold 256 folders and listings, so 256 would leave no place to list one.
 - **Expected cost:** one request and one answer turn for each reopened folder, linear in all. Resolution runs on `Files.queue`, and only the record lookup runs on the main thread. The record store is written only when a bookmark is made, refreshed or forgotten. Nothing watches or polls a folder afterwards.
 - **Look for:** all records decoded or written to `UserDefaults` for each request, `F_GETPATH` and `stat` of every record to deduplicate one, and a recent list drawn again once for each answer.
 - **Queries:** `effects`, `turns`, `allocations`, `syncs` and `slow_ticks` for launch.
@@ -110,7 +112,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 ## Acceptance Criteria
 
 - [ ] `Folder.bookmark`, `Files.open_bookmark`, and `ReopenError` (`WrongKind`) are exposed over `SERVICE_FX` kinds `49` and `50` with `Authority.grant(.files, denied: .answer([253]))`.
-- [ ] `host/effects/Bookmarks.swift` and `host/effects/Folders.swift` create folder bookmarks with `[.withSecurityScope]`, resolve with `[.withSecurityScope, .withoutUI, .withoutMounting]`, call `startAccessingSecurityScopedResource()` before checking `isStale` and refreshing bookmark data, enforce `.file`/`.folder` kind separation (`WrongKind`), deduplicate canonical folders, clean up on 10 s timeout/error/cancel/`forget_bookmark`, and retain `GivenFile` shared across the reopened `Folder` and its opened child `FileEntry` handles.
+- [ ] `host/effects/Bookmarks.swift` and `host/effects/Folders.swift` create folder bookmarks with `[.withSecurityScope]`, resolve with `[.withSecurityScope, .withoutUI, .withoutMounting]`, call `startAccessingSecurityScopedResource()` before checking `isStale` and refreshing bookmark data, enforce `.file`/`.folder` kind separation (`WrongKind`), deduplicate canonical folders, clean up on error, cancel and `forget_bookmark`, and retain `GivenFile` shared across the reopened `Folder` and its opened child `FileEntry` handles.
 - [ ] `models/bookmarks.qnt` (`invBookmarkKindKept`, `invReopenedFolderScoped`), `host/tests/BookmarksModelTests.swift` (plain/ASan/TSan), capture validation, and `tests/star/files/correctness.roc` + `examples/checksum/tests/star/correctness.roc` pass.
 - [ ] `(bookmark …)` specs in `examples/checksum` and `tests/apps/files` pass; `blueprint run check` and `blueprint run docs` pass.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.

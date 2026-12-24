@@ -26,6 +26,11 @@ package protocol RocHostedFunctions {
     /// moves to Roc.
     static func cmdHostSpawn(_ arg0: RocList) -> RocList
 
+    /// `FolderHost.boxed! : U64 => Box(U64)` (`roc_folder_boxed`). A list argument is the
+    /// host's to release (`releaseBytes`); a list or box it returns
+    /// moves to Roc.
+    static func folderHostBoxed(_ arg0: UInt64) -> UnsafeMutableRawPointer
+
     /// `JobInputHost.clock_monotonic! : {} => List(U8)` (`roc_job_clock_monotonic`). A list argument is the
     /// host's to release (`releaseBytes`); a list or box it returns
     /// moves to Roc.
@@ -165,6 +170,12 @@ public func roc_cmd_kill_export(_ arg0: UInt64) -> UInt8 {
 public func roc_cmd_spawn_export(_ arg0: RocList) -> RocList {
     guard let hosted = workerRuntimeHooks?.hosted else { fatal("`roc_cmd_spawn` needs Grants.workers in the app's grants") }
     return hosted.cmdHostSpawn(arg0)
+}
+
+@_cdecl("roc_folder_boxed")
+public func roc_folder_boxed_export(_ arg0: UInt64) -> UnsafeMutableRawPointer {
+    guard let hosted = workerRuntimeHooks?.hosted else { fatal("`roc_folder_boxed` needs Grants.workers in the app's grants") }
+    return hosted.folderHostBoxed(arg0)
 }
 
 @_cdecl("roc_job_clock_monotonic")
