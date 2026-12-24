@@ -37,6 +37,7 @@ module row_window_rules {
   pure def removeAt(rows, at) = rows.slice(0, at).concat(rows.slice(at + 1, rows.length()))
   pure def rowAt(rows, held, index) =
     if (index >= held.start and index < held.start + held.count) rows[index - held.start] else -1
+  pure def hasRow(rows, id) = rows.indices().exists(i => rows[i] == id)
   action inserted(at, amount) = all {
     state.open, at >= 0, at <= state.children.length(), amount > 0,
     val added = 0.to(amount - 1).fold(List(), (out, _) => out.append(state.nextID + out.length()))
@@ -66,13 +67,15 @@ module row_window_rules {
     val held = clamp({ start: start, count: count }, total)
     val pending = if (stale or total < state.total) -1 else state.pending
     val arrives = pending >= held.start and pending < held.start + held.count
+    // Rows that were held and still are stay in the table, and others come and go around them.
+    val kept = state.rows.slice(0, state.held.count).select(row => hasRow(state.children, row)).length() > 0
     val change = if (state.windowed)
-      (if (total != state.total or stale) "reload" else "refresh")
+      (if (stale) "reload" else if (total == state.total) "refresh" else if (kept) "resize" else "reload")
       else if (state.cleared or state.changes > 64 or (state.presenter == "Tiles" and state.changes > 0)) "reload"
       else if (state.changes > 0) "patch" else "none"
     val visible = if (state.presenter == "Tiles") visibleTiles(state.topLine, state.shownLines, state.perLine, total)
       else clamp(state.visible, total)
-    val owners = if (change == "reload") Set() else keepVisible(state.itemOwner, visible)
+    val owners = if (change == "reload" or change == "resize") Set() else keepVisible(state.itemOwner, visible)
       .filter(b => rowAt(state.children, held, b.index) == b.node)
     state' = { ...state, open: false, total: total, held: held, rows: state.children, itemOwner: owners,
       // Keep an unanswered request. Forget one whose answer other rows have replaced.
@@ -196,7 +199,7 @@ module row_window_rules {
     }
   }
   val invReloadOrPatch = not(state.finished) or
-    (if (state.windowed) state.change == "reload" or state.change == "refresh"
+    (if (state.windowed) state.change == "reload" or state.change == "resize" or state.change == "refresh"
      else if (state.changes > 64 or state.cleared or (state.presenter == "Tiles" and state.changes > 0)) state.change == "reload"
      else if (state.changes > 0) state.change == "patch" else state.change == "none")
   val invPendingInTable = state.pending == -1 or
@@ -237,6 +240,10 @@ module row_window_rules {
     .then(begin).then(engineWindow(45)).then(finish).then(report)
     .expect(state.request == { start: 95, count: 48 } and allInvariants)
     .then(report).expect(state.request == empty and allInvariants)
+  run rowAddedInWindowTest = init.then(mount).then(begin).then(engineCount(201)).then(inserted(0, 1)).then(finish)
+    .expect(state.change == "resize" and state.held.count == 66 and allInvariants)
+  run otherRowsReloadTest = init.then(mount).then(begin).then(cleared).then(engineCount(100)).then(inserted(0, 30)).then(finish)
+    .expect(state.change == "reload" and allInvariants)
   run bulkReloadTest = init.then(begin).then(inserted(0, 65)).then(finish)
     .expect(state.rows.length() == 65 and state.change == "reload" and allInvariants)
   run widenChangesWindowTest = init.then(useTiles).then(mount).then(resize(4)).then(scroll(24))

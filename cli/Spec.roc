@@ -273,7 +273,7 @@ Spec := [].{
 		Clear(Loc),
 		Submit(Loc),
 		Toggle(Loc),
-		Select(Loc, [Plain, Command, Shift]),
+		Select(Loc, [Plain, Command, Shift, While]),
 		SelectAll,
 
 		## The next steps, this many, follow one another without a wait.
@@ -1994,7 +1994,8 @@ media_query = |query, pos| {
 }
 
 ## The forms of the steps, one each. `(at-once STEP …)` becomes a step that
-## says how many follow it without a wait, and then those.
+## says how many follow it without a wait, and then those. In the same way the
+## step in `(select LOCATOR :while STEP)` follows the one that holds the mouse.
 each_step : List(Spec.Sx) -> Try(List(Spec.Sx), Spec.Problem)
 each_step = |forms| {
 	var $out = List.with_capacity(forms.len())
@@ -2012,6 +2013,17 @@ each_step = |forms| {
 				}
 				$out = $out.append(List([Sym("at-once", pos), Int(inputs.len().to_i64_wrap(), pos)], range)).concat(inputs)
 			}
+			List([Sym("select", pos), row, Sym(":while", while_pos), .. as rest], range) => {
+				match rest {
+					[List([Sym(name, name_pos), ..], _)] => {
+						if !held_steps.contains(name) {
+							return Err({ pos: name_pos, message: "select :while holds only what the app does by itself: ${Str.join_with(held_steps, ", ")}" })
+						}
+						$out = $out.append(List([Sym("select", pos), row, Sym(":while", while_pos)], range)).concat(rest)
+					}
+					_ => return Err({ pos, message: "select is written (select LOCATOR :while STEP), with one step" })
+				}
+			}
 			_ => {
 				$out = $out.append(form)
 			}
@@ -2019,6 +2031,9 @@ each_step = |forms| {
 	}
 	Ok($out)
 }
+
+held_steps : List(Str)
+held_steps = ["tick-interval", "fire-timer", "advance-time", "await-work"]
 
 at_once_steps : List(Str)
 at_once_steps = ["click", "press", "select", "select-all", "deselect", "activate", "type", "fill"]
@@ -2077,7 +2092,8 @@ step_form = |form, number, source_bytes| {
 		("select", [l]) => Select(loc(l)?, Plain)
 		("select", [l, Sym(":command", _)]) => Select(loc(l)?, Command)
 		("select", [l, Sym(":shift", _)]) => Select(loc(l)?, Shift)
-		("select", _) => return usage("(select LOCATOR [:command|:shift])")
+		("select", [l, Sym(":while", _)]) => Select(loc(l)?, While)
+		("select", _) => return usage("(select LOCATOR [:command|:shift]) or (select LOCATOR :while STEP)")
 		("at-once", [Int(count, _)]) if count > 1 => AtOnce(count.to_u64_wrap())
 		("select-all", []) => SelectAll
 		("select-all", _) => return usage("(select-all)")
@@ -3280,6 +3296,7 @@ lowered = |op|
 				Plain => []
 				Command => ["command"]
 				Shift => ["shift"]
+				While => ["while"]
 			},
 		)
 		AtOnce(count) => ["at-once", count.to_str()]
@@ -5887,4 +5904,11 @@ expect {
 	source = |steps| "(test \"keys\" (steps ${steps} (expect-exit)))"
 	Spec.parse(source("(at-once (press \"ArrowDown\") (select-all))")).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tat-once\t2\n2\tpress\tArrowDown\t\n3\tselect-all\n4\texpect-exit\n")
 		and ["(at-once (select-all))", "(at-once)", "(at-once (select-all) (wait 1))", "(at-once 2)"].all(|steps| Spec.parse(source(steps)).is_err())
+}
+
+## So does the step during which the mouse is held.
+expect {
+	source = |steps| "(test \"mouse\" (steps ${steps} (expect-exit)))"
+	Spec.parse(source("(select (list-row \"Fir\") :while (tick-interval 1000))")).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tselect\t1\tlist-row\tFir\twhile\n2\ttick-interval\t1000\n3\texpect-exit\n")
+		and ["(select (list-row 1) :while)", "(select (list-row 1) :while (press \"Enter\"))", "(select (list-row 1) :while (await-work) (await-work))", "(select (list-row 1) :while 1)"].all(|steps| Spec.parse(source(steps)).is_err())
 }

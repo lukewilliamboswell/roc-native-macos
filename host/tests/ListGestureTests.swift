@@ -225,10 +225,31 @@ enum ListGestureTests {
                 host.apply([0] + AlertTests.attr("kind", "section", at: firstRow + 3))
             }
         },
+        // The rows that were highlighted when the turn came stay so until the mouse moves.
         Case("ListGestureTests.dragOnFromARowThatLeaves") {
-            try dragOn(over: [4, 2, 4], shows: { Array(1...$0) }, sends: ["only 1", "extend 4"]) { host in
+            try dragOn(over: [4, 2, 4], shows: { Array(1...$0) }, atTheTurn: [1, 2, 3], sends: ["only 1", "extend 4"]) { host in
                 host.apply(commandBatch(AlertTests.attr("view-order", "2", at: list), AlertTests.attr("view-rows", String(few - 1), at: list),
                                         AlertTests.remove(firstRow + 1)))
+            }
+        },
+        Case("ListGestureTests.dragOnFromTheLastRowThatLeaves") {
+            // Where the pressed row was, the drag is on no row that anyone pressed.
+            try dragOn(from: 3, over: [1, 2, 0], shows: { $0 == 2 ? [] : Array($0...2) }, sends: ["only 2", "extend 0"]) { host in
+                host.apply(commandBatch(AlertTests.attr("view-order", "2", at: list), AlertTests.attr("view-rows", "3", at: list),
+                                        AlertTests.remove(firstRow + 3)))
+            }
+        },
+        Case("ListGestureTests.dragOnFromARowThatMovesUp") {
+            try dragOn(from: 2, over: [4, 0, 3], shows: { Array(min(1, $0)...max(1, $0)) }, atTheTurn: [1, 2, 3], sends: ["only 1", "extend 3"]) { host in
+                host.apply(commandBatch(AlertTests.attr("view-order", "2", at: list), AlertTests.attr("view-rows", String(few - 1), at: list),
+                                        AlertTests.remove(firstRow)))
+            }
+        },
+        // The pointer ends where the pressed row was, on a row that nobody pressed.
+        Case("ListGestureTests.dragBackToARowThatLeft") {
+            try dragOn(over: [3, 0], shows: { $0 == 0 ? [] : Array(0...$0) }, atTheTurn: [0, 1], sends: []) { host in
+                host.apply(commandBatch(AlertTests.attr("view-order", "2", at: list), AlertTests.attr("view-rows", String(few - 2), at: list),
+                                        AlertTests.remove(firstRow), AlertTests.remove(firstRow + 1)))
             }
         },
         Case("ListGestureTests.dragOnInANewOrder") {
@@ -269,9 +290,63 @@ enum ListGestureTests {
             }
         },
         Case("ListGestureTests.clickOnARowThatLeaves") {
-            try drag(from: 1, to: 1, sends: []) { host in
-                host.apply([0] + AlertTests.attr("view-order", "2", at: list) + AlertTests.attr("view-rows", String(few - 1), at: list)
-                    + AlertTests.remove(firstRow + 1))
+            for selection in ["many", "one"] {
+                try drag(selection: selection, from: 1, to: 1, sends: []) { host in
+                    host.apply([0] + AlertTests.attr("view-order", "2", at: list) + AlertTests.attr("view-rows", String(few - 1), at: list)
+                        + AlertTests.remove(firstRow + 1))
+                }
+            }
+        },
+        Case("ListGestureTests.clickStaysOnItsRowWhenRowsCome") {
+            for selection in ["many", "one"] {
+                try drag(selection: selection, from: 2, to: 2, sends: ["1 2 only 3"]) { host in
+                    host.apply([0] + AlertTests.attr("view-order", "2", at: list) + AlertTests.attr("view-rows", String(few + 1), at: list)
+                        + row(99, before: firstRow))
+                }
+                // The pressed row moves to the front.
+                try drag(selection: selection, from: 2, to: 2, sends: ["1 2 only 0"]) { host in
+                    var move: [UInt8] = [4]
+                    for id in [firstRow + 2, firstRow] { Wire.putU32(&move, id) }
+                    host.apply([0] + AlertTests.attr("view-order", "2", at: list) + AlertTests.attr("view-rows", String(few + 1), at: list)
+                        + row(99, before: firstRow + 1) + move)
+                }
+            }
+        },
+        Case("ListGestureTests.clickOnAPagedRowThatLeaves") {
+            for (last, sends) in [(2, ["1 1 only 2 102"]), (3, ["1 1 only 2 102", "2 0 extend 3"])] {
+                try drag(ordered: false, from: 2, to: last, sends: sends) { host in
+                    host.apply([0] + newPlaces() + AlertTests.attr("view-rows", String(few - 2), at: list)
+                        + AlertTests.remove(firstRow) + AlertTests.remove(firstRow + 2))
+                }
+            }
+        },
+        Case("ListGestureTests.clickInAListOfTheApp") {
+            // A `Ui.list` sends the click to the row itself.
+            let changes: [([UInt8], [UInt32])] = [(row(99, before: firstRow), [firstRow + 2]), (AlertTests.remove(firstRow), [firstRow + 2]), (AlertTests.remove(firstRow + 2), [])]
+            for windowed in [true, false] {
+                for (change, heard) in changes {
+                    try withList(ordered: false, selection: "one", listens: false, windowed: windowed, rows: held) { host, box in
+                        host.apply([0] + (0..<UInt32(held)).flatMap { listen("select", at: firstRow + $0) })
+                        let total = held + (change.first == AlertTests.remove(1).first ? -1 : 1)
+                        try hold(host, box.table, row: 2) { host.apply([0] + (windowed ? AlertTests.attr("view-rows", String(total), at: list) : []) + change) }
+                        try check(AlertTests.events.map(\.node) == heard, "Windowed \(windowed): the click went to \(AlertTests.events.map(\.node)) and not \(heard).")
+                    }
+                }
+            }
+        },
+        Case("ListGestureTests.dragRestsBeyondTheEdge") {
+            // A row goes, and then the mouse rests below the list, which scrolls.
+            try withList { host, box in
+                let table = box.table
+                var reached: [Int] = []
+                try hold(host, table, row: 2, drags: { NSPoint(x: 20, y: box.convert(NSPoint(x: 0, y: box.bounds.maxY + 30), to: nil).y) }, ticks: 60, watch: {
+                    reached.append(box.visibleRowRange().upperBound - 1)
+                }) {
+                    host.apply(commandBatch(AlertTests.attr("view-order", "2", at: list), AlertTests.attr("view-rows", String(total - 1), at: list), AlertTests.remove(firstRow)))
+                }
+                let first = try require(reached.first, "Nothing was seen."), last = try require(reached.last, "Nothing was seen.")
+                try check(last > first, "The list did not scroll: it showed row \(first) and then \(last).")
+                try expect(["only 1", "extend \(last)"])
             }
         },
         Case("ListGestureTests.dragInANewOrder") {
@@ -487,11 +562,11 @@ enum ListGestureTests {
         return bytes
     }
 
-    private static func withList(ordered: Bool = true, selection: String = "many", columns: Bool = false, listens: Bool = true, keys: Bool = false, menu: Bool = false, rows: Int = total, _ run: (Host, ListBox) throws -> Void) throws {
+    private static func withList(ordered: Bool = true, selection: String = "many", columns: Bool = false, listens: Bool = true, keys: Bool = false, menu: Bool = false, windowed: Bool = true, rows: Int = total, _ run: (Host, ListBox) throws -> Void) throws {
         try AlertTests.withHost(deferredWindow: !keys, nativeKeys: keys) { host in
             var batch: [UInt8] = [0] + AlertTests.elem("ui-list", list, in: 0)
-            for (name, value) in [("label", "Rows"), ("selection", selection), ("height", "fixed:200"), ("window-start", "0"),
-                                  ("view-rows", String(rows))] + (ordered ? [("view-order", "1")] : []) {
+            for (name, value) in [("label", "Rows"), ("selection", selection), ("height", "fixed:200")]
+                + (windowed ? [("window-start", "0"), ("view-rows", String(rows))] : []) + (ordered ? [("view-order", "1")] : []) {
                 batch += AlertTests.attr(name, value, at: list)
             }
             if listens { batch += listen("gesture", at: list) }
@@ -676,13 +751,13 @@ enum ListGestureTests {
         }
     }
 
-    /// Press row 1, go to each row of `path` in turn and release at the last. The
+    /// Press a row, go to each row of `path` in turn and release at the last. The
     /// turn comes while the first move waits, or after it. From then on the list
     /// highlights at each step the rows that it would send.
-    private static func dragOn(over path: [Int], shows wanted: (Int) -> [Int], sends: [String], _ change: @escaping @MainActor (Host) -> Void) throws {
+    private static func dragOn(from pressed: Int = 1, over path: [Int], shows wanted: (Int) -> [Int], atTheTurn: [Int]? = nil, sends: [String], _ change: @escaping @MainActor (Host) -> Void) throws {
         for moveWaits in [true, false] {
             try withList(rows: few) { host, box in
-                var place = clickPoint(box, row: 1), shown: [[Int]] = [], step = 0
+                var place = clickPoint(box, row: pressed), shown: [[Int]] = [], step = 0
                 let mouse: @MainActor (NSEvent.EventType) -> NSEvent? = { type in
                     NSEvent.mouseEvent(with: type, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                        windowNumber: box.window?.windowNumber ?? 0, context: nil, eventNumber: 1, clickCount: 1,
@@ -713,10 +788,46 @@ enum ListGestureTests {
                 defer { script.invalidate() }
                 box.table.mouseDown(with: press)
                 let when = moveWaits ? "The first move waited for the turn." : "The turn came after the first move."
-                try check(shown == path.map(wanted), "The list highlighted \(shown) in place of \(path.map(wanted)). \(when)")
+                var expected = path.map(wanted)
+                if !moveWaits, let atTheTurn { expected[0] = atTheTurn }
+                try check(shown == expected, "The list highlighted \(shown) in place of \(expected). \(when)")
                 try expect(sends, when)
             }
         }
+    }
+
+    /// Press a row, and let go only after `change` has come. The mouse can go to
+    /// another place meanwhile, and stay there for `ticks` of the clock.
+    static func hold(_ host: Host, _ table: NSTableView, row: Int, clicks: Int = 1, drags to: (@MainActor () -> NSPoint)? = nil, ticks: Int = 4,
+                     watch: @escaping @MainActor () -> Void = {}, _ change: @escaping @MainActor () -> Void) throws {
+        host.primaryWindow.window.styleMask = [.borderless]
+        host.primaryWindow.window.contentView?.layoutSubtreeIfNeeded()
+        var place = table.convert(NSPoint(x: table.rect(ofRow: row).minX + 60, y: table.rect(ofRow: row).midY), to: nil), step = 0
+        let mouse: @MainActor (NSEvent.EventType) -> NSEvent? = { type in
+            NSEvent.mouseEvent(with: type, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                               windowNumber: table.window?.windowNumber ?? 0, context: nil, eventNumber: 1, clickCount: clicks, pressure: type == .leftMouseUp ? 0 : 1)
+        }
+        let tick: @MainActor () -> Void = {
+            step += 1
+            if step == 1 { change() }
+            if step == 2, let to {
+                place = to()
+                if let event = mouse(.leftMouseDragged) { NSApp.postEvent(event, atStart: false) }
+            }
+            if step > 2 { watch() }
+            if step == ticks, let event = mouse(.leftMouseUp) { NSApp.postEvent(event, atStart: false) }
+        }
+        let script = Timer(timeInterval: 0.005, repeats: true) { _ in MainActor.assumeIsolated { tick() } }
+        let press = try require(mouse(.leftMouseDown), "Could not make the press.")
+        try check(host.primaryWindow.window.makeFirstResponder(table), "Could not focus the list.")
+        AlertTests.events.removeAll()
+        while NSApp.nextEvent(matching: [.leftMouseUp, .leftMouseDragged], until: .distantPast, inMode: .eventTracking, dequeue: true) != nil {}
+        RunLoop.main.add(script, forMode: .eventTracking)
+        defer { script.invalidate() }
+        table.mouseDown(with: press)
+        try check(step >= ticks, "The list did not follow the mouse.")
+        host.post {}
+        try MainLoop.wait { host.pending.posted == 0 }
     }
 
     private static func click(_ box: ListBox, row: Int, _ modifiers: NSEvent.ModifierFlags = [], clicks: Int = 1, dragTo last: Int? = nil) throws {

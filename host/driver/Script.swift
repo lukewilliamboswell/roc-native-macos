@@ -243,3 +243,102 @@ final class SpecMenuCommands: MenuCommands {
         return NSApp.sendAction(action, to: target, from: item)
     }
 }
+
+/// A spec's hand on a row, while the app goes on by itself.
+///
+/// AppKit follows no mouse in a window that isn't key, and a spec leaves the keyboard to
+/// the person at the Mac. So this stands in for AppKit's part of a press: it takes
+/// events until the mouse is up, and then highlights the row that is under it.
+@MainActor
+private final class HeldPress {
+    /// Longer than the wait of the step, which then names what is left.
+    private static let limit = Duration.seconds(40)
+    private let table: NSTableView
+    private let release: NSEvent
+    private let step: () async -> Host.Performed
+    private let track: (() -> Void) -> Void
+    private var result: Host.Performed?
+
+    init(_ table: NSTableView, until release: NSEvent, step: @escaping () async -> Host.Performed, track: @escaping (() -> Void) -> Void) {
+        (self.table, self.release, self.step, self.track) = (table, release, step, track)
+    }
+
+    /// The press comes from the run loop, as a person's does, so that turns run during
+    /// it. From inside the spec's own task none would.
+    func run() async -> Host.Performed {
+        await withCheckedContinuation { done in
+            RunLoop.main.perform(inModes: [.common]) {
+                MainActor.assumeIsolated { self.track(self.follow) }
+                done.resume()
+            }
+        }
+        return result ?? .next
+    }
+
+    private func follow() {
+        guard let window = release.window else { return }
+        Task { @MainActor in
+            end(await step())
+        }
+        let late = Task { @MainActor in
+            do { try await ContinuousClock().sleep(for: Self.limit) } catch { return }
+            end(.failed("the mouse was still held after 40 s, because its step did not end", nil))
+        }
+        defer { late.cancel() }
+        while result == nil {
+            _ = window.nextEvent(matching: [.leftMouseUp])
+        }
+        let row = table.row(at: table.convert(release.locationInWindow, from: nil))
+        if row >= 0 { table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false) }
+    }
+
+    private func end(_ how: Host.Performed) {
+        guard result == nil else { return }
+        result = how
+        NSApp.postEvent(release, atStart: false)
+    }
+}
+
+extension Host {
+    /// Press the row, do the next step of the spec, and let go.
+    func press(_ index: Int?, of box: any RowContainer) -> Performed {
+        guard let list = box as? ListBox, let index else { return .failed("select :while holds the mouse on a row of a list", nil) }
+        guard let steps = specSteps, steps.next < steps.lines.count else { return .failed("select :while needs a step", nil) }
+        let table = list.table
+        let line = steps.lines[steps.next]
+        steps.next += 1
+        table.scrollRowToVisible(index)
+        table.window?.contentView?.layoutSubtreeIfNeeded()
+        let row = table.rect(ofRow: index).intersection(table.visibleRect)
+        let place = table.convert(NSPoint(x: row.midX, y: row.midY), to: nil)
+        guard !row.isEmpty, let window = table.window,
+              let up = NSEvent.mouseEvent(with: .leftMouseUp, location: place, modifierFlags: [], timestamp: HostClock.seconds(HostClock.now()),
+                                          windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0)
+        else { return .failed("the row is not in sight", nil) }
+        let held = HeldPress(table, until: up, step: { [self] in
+            let result = await performed(line)
+            await pending.settled(.posted)
+            return result
+        }, track: { list.whileTracking(from: index, $0) })
+        return .later { await held.run() }
+    }
+
+    /// The step and all that it waits for.
+    private func performed(_ line: SpecSteps.Line) async -> Performed {
+        var performed = perform(line)
+        while case .later(let work) = performed { performed = await work() }
+        guard case .awaitWork = performed else { return performed }
+        return await awaitedWork().map { .failed($0, nil) } ?? .next
+    }
+
+    /// Wait for the work that is under way. The answer says why it didn't end.
+    func awaitedWork() async -> String? {
+        let ended = await awaitWorkOrTimeout()
+        if !Task.isCancelled, ended != .settled, canTurn() {
+            let why = ended == .waitsForClock ? Host.onlyClockIsLeftText : "after 30 s this was still under way: \(pending.left)"
+            return "\(why): \(serviceTable[8]?.updatedJobSummary() ?? "no worker pool")"
+        }
+        held?.awaitedWork()
+        return nil
+    }
+}

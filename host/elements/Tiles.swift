@@ -310,7 +310,7 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
         quiet = true
         defer { quiet = previous }
         switch change {
-        case .reloadAll, .patch:
+        case .reloadAll, .patch, .resize:
             guard !deferReload(in: collection) else { return }
             for item in Array(hosts.values) { detach(item) }
             collection.reloadData()

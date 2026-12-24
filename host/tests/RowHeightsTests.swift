@@ -180,6 +180,116 @@ enum RowHeightsTests {
         }
     }
 
+    private static func place(_ row: UInt32, before next: UInt32) -> [UInt8] {
+        var bytes: [UInt8] = [4]
+        for id in [row, next] { Wire.putU32(&bytes, id) }
+        return bytes
+    }
+
+    /// Rows come and go above those in sight, also while the mouse is down. The
+    /// first row in sight stays where it is, and each keeps its height.
+    private static func firstRowStays(windowed: Bool, held: Bool) throws {
+        let changes: [(what: String, gone: Range<UInt32>, new: UInt32)] = [
+            ("One row above went", 5..<6, 0), ("Many rows above went", 0..<70, 0), ("Three rows came", 0..<0, 3), ("Some came and went", 10..<40, 3),
+        ]
+        for change in changes {
+            try AlertTests.withHost { host in
+                let count: UInt32 = 200
+                var batch = rows("ui-list", count, columns: "one") { styles[Int($0) % styles.count] }
+                if windowed { batch += AlertTests.attr("window-start", "0", at: 10) + AlertTests.attr("view-rows", "\(count)", at: 10) }
+                host.apply(batch)
+                let table = try table(host), clip = try require(table.enclosingScrollView?.contentView, "Missing the clip.")
+                let box = try require(host.node(10).view as? ListBox, "Missing the list.")
+                settle(table)
+                table.scrollRowToVisible(120)
+                settle(table)
+                let top = table.rows(in: table.visibleRect).location, label = try require(host.node(UInt32(1000 + top)).view, "Missing the row.")
+                let before = table.rect(ofRow: top).minY - clip.bounds.minY
+                var next: [UInt8] = []
+                for row in change.gone { next += AlertTests.remove(100 + row) }
+                for row in 0..<change.new {
+                    next += AlertTests.elem("ui-row", 5000 + row, in: 10) + AlertTests.elem("ui-text", 6000 + row, in: 5000 + row)
+                        + AlertTests.attr("text-style", "large-title", at: 6000 + row) + AlertTests.text("New", 7000 + row, in: 6000 + row)
+                        + place(5000 + row, before: 100 + 80)
+                }
+                if windowed { next += AlertTests.attr("view-rows", "\(count + change.new - UInt32(change.gone.count))", at: 10) }
+                var problems: [String] = []
+                let run = {
+                    host.apply(commandBatch(next))
+                    settle(table)
+                    let row = table.row(for: label), now = table.rect(ofRow: max(row, 0)).minY - clip.bounds.minY
+                    if row != top + Int(change.new) - change.gone.count { problems.append("the first row in sight is at \(row)") }
+                    if abs(now - before) >= 1 { problems.append("it moved from \(before) to \(now)") }
+                    let shown = table.rows(in: table.visibleRect)
+                    for row in shown.location..<shown.location + shown.length {
+                        let has = table.rect(ofRow: row).height - table.intercellSpacing.height
+                        if has != (table as? any RowTable)?.height(ofRow: row) { problems.append("row \(row) is \(has) points high") }
+                    }
+                }
+                if held { box.whileTracking(from: top, run) } else { run() }
+                try check(problems.isEmpty, "\(change.what), and \(problems.joined(separator: ", ")).")
+            }
+        }
+    }
+
+    /// A row is drawn as a header when AppKit gets it. Headers and rows come and
+    /// go in a windowed list, and each is still drawn as what it is.
+    private static func headersStayHeaders() throws {
+        try AlertTests.withHost { host in
+            let headers: Set<UInt32> = [100, 104, 108]
+            var batch = rows("ui-list", 12, columns: "one") { _ in styles[0] }
+            for id in headers { batch += AlertTests.attr("kind", "section", at: id) }
+            host.apply(batch + AlertTests.attr("window-start", "0", at: 10) + AlertTests.attr("view-rows", "12", at: 10))
+            let box = try require(host.node(10).view as? ListBox, "Missing the list.")
+            settle(box.table)
+            @MainActor func new(_ id: UInt32, _ kind: String, before next: UInt32) -> [UInt8] {
+                AlertTests.elem("ui-row", id, in: 10) + AlertTests.attr("kind", kind, at: id) + AlertTests.elem("ui-text", id + 100, in: id)
+                    + AlertTests.text("New", id + 200, in: id + 100) + place(id, before: next)
+            }
+            let changes: [(String, [UInt8], Int)] = [
+                ("a row above", new(5000, "item", before: 100), 13),
+                ("a header between", new(5001, "section", before: 106), 14),
+                ("no header 104", AlertTests.remove(104), 13),
+                ("a header in the place of a row", AlertTests.remove(101) + AlertTests.remove(102) + new(5002, "section", before: 103), 12),
+                ("three changes at once", new(5003, "item", before: 5000) + new(5004, "section", before: 107) + AlertTests.remove(111), 13),
+            ]
+            for (what, change, total) in changes {
+                host.apply(commandBatch(change, AlertTests.attr("view-rows", "\(total)", at: 10)))
+                settle(box.table)
+                for index in 0..<total {
+                    let view = box.table.rowView(atRow: index, makeIfNecessary: true)
+                    try check(view?.isGroupRowStyle == box.isSectionHeader(at: index), "After \(what), row \(index) is drawn as the wrong kind.")
+                }
+            }
+        }
+    }
+
+    /// The first row in sight goes, and the next one takes its place. At the very
+    /// top, a new first row is seen.
+    private static func nextRowTakesThePlace(windowed: Bool) throws {
+        try AlertTests.withHost { host in
+            var batch = rows("ui-list", 100, columns: "one") { styles[Int($0) % styles.count] }
+            if windowed { batch += AlertTests.attr("window-start", "0", at: 10) + AlertTests.attr("view-rows", "100", at: 10) }
+            host.apply(batch)
+            let table = try table(host), clip = try require(table.enclosingScrollView?.contentView, "Missing the clip.")
+            settle(table)
+            let start = clip.bounds.minY
+            host.apply(commandBatch(AlertTests.elem("ui-row", 5000, in: 10), AlertTests.elem("ui-text", 6000, in: 5000), AlertTests.text("New", 7000, in: 6000),
+                                    place(5000, before: 100), windowed ? AlertTests.attr("view-rows", "101", at: 10) : []))
+            settle(table)
+            let new = try require(host.node(6000).view, "The new row is not shown.")
+            try check(clip.bounds.minY == start && table.row(for: new) == 0, "The list left its top for \(clip.bounds.minY).")
+            table.scrollRowToVisible(60)
+            settle(table)
+            let top = table.rows(in: table.visibleRect).location, y = table.rect(ofRow: top).minY - clip.bounds.minY
+            let next = try require(host.node(UInt32(1000 + top)).view, "Missing the next row.")
+            host.apply(commandBatch(AlertTests.remove(UInt32(100 + top - 1)), windowed ? AlertTests.attr("view-rows", "100", at: 10) : []))
+            settle(table)
+            let now = table.rect(ofRow: top).minY - clip.bounds.minY
+            try check(table.row(for: next) == top && abs(now - y) < 1, "The next row is at \(table.row(for: next)), \(now) and not \(top), \(y).")
+        }
+    }
+
     /// Content that grows within its largest height gets a higher row, so nothing
     /// of it is cut off meanwhile.
     private static func growingContentIsNotCutOff() throws {
@@ -410,6 +520,13 @@ enum RowHeightsTests {
         Case("RowHeightsTests.returningOutlineRowsMoveNothing") { try returningRowsMoveNothing("ui-outline") },
         Case("RowHeightsTests.filterShowsTheTop") { try filterShowsTheTop("ui-list") },
         Case("RowHeightsTests.outlineFilterShowsTheTop") { try filterShowsTheTop("ui-outline") },
+        Case("RowHeightsTests.firstRowStays") { try firstRowStays(windowed: false, held: false) },
+        Case("RowHeightsTests.firstRowStaysInAWindow") { try firstRowStays(windowed: true, held: false) },
+        Case("RowHeightsTests.firstRowStaysInADrag") { try firstRowStays(windowed: false, held: true) },
+        Case("RowHeightsTests.firstRowStaysInADragInAWindow") { try firstRowStays(windowed: true, held: true) },
+        Case("RowHeightsTests.nextRowTakesThePlace") { try nextRowTakesThePlace(windowed: false) },
+        Case("RowHeightsTests.nextRowTakesThePlaceInAWindow") { try nextRowTakesThePlace(windowed: true) },
+        Case("RowHeightsTests.headersStayHeaders") { try headersStayHeaders() },
         Case("RowHeightsTests.growingContentIsNotCutOff", process: .own) { try growingContentIsNotCutOff() },
         Case("RowHeightsTests.editedRowStaysInSight") { try editedRowStaysInSight() },
         Case("RowHeightsTests.barThatComesAndGoesSettles") { try barThatComesAndGoesSettles("ui-list") },

@@ -64,6 +64,72 @@ enum OutlineRowsModelTests {
                 try check(run.events == ["1:expand", "1:collapse"], "The app saw \(run.events).")
             }
         },
+        Case("OutlineRowsModelTests.clickMeansThePressedRow") {
+            let changes: [(String, (Run) -> Void, Bool)] = [
+                ("a row came above", { $0.insert(9, at: 0, depth: 0) }, true),
+                ("the row above went", { $0.remove(1) }, true),
+                ("the row moved", { $0.move(2, to: 0, depth: 0) }, true),
+                ("the row went", { $0.remove(2) }, false),
+            ]
+            for (what, change, stays) in changes {
+                for clicks in [1, 2] {
+                    try withRun { run in
+                        for key in 1...4 { run.insert(key, depth: 0) }
+                        for key in 1...4 { run.batch += Run.listen("activate", at: UInt32(key) * 10 + 100, handler: 3) }
+                        run.finish()
+                        try ListGestureTests.hold(run.host, run.box.table, row: 1, clicks: clicks) {
+                            change(run)
+                            run.finish()
+                        }
+                        let heard = AlertTests.events.map { [Int($0.node), Int($0.handler)] }
+                        let wanted = !stays ? [] : clicks == 1 ? [[120, 2]] : [[120, 2], [120, 3]]
+                        try check(heard == wanted, "After \(clicks) clicks while \(what), the app heard \(heard) and not \(wanted).")
+                    }
+                }
+            }
+        },
+        Case("OutlineRowsModelTests.clickWhoseTurnChangesTheRows") {
+            let changes: [(String, (Run) -> Void, Bool)] = [
+                ("moved the row", { $0.move(2, to: 0, depth: 0) }, true),
+                ("removed the row", { $0.remove(2) }, false),
+            ]
+            for (what, change, stays) in changes {
+                for clicks in [1, 2] {
+                    try withRun { run in
+                        for key in 1...4 { run.insert(key, depth: 0) }
+                        for key in 1...4 { run.batch += Run.listen("activate", at: UInt32(key) * 10 + 100, handler: 3) }
+                        run.finish()
+                        AlertTests.answer = { event in
+                            guard event.handler == 2 else { return [] }
+                            change(run)
+                            defer { run.batch = [0] }
+                            return run.batch
+                        }
+                        try ListGestureTests.hold(run.host, run.box.table, row: 1, clicks: clicks) {}
+                        let heard = AlertTests.events.map(\.handler), ignored = run.host.primaryWindow.work.inputIgnored
+                        try check(heard == (stays && clicks == 2 ? [2, 3] : [2]) && ignored == (stays || clicks == 1 ? 0 : 1),
+                                  "After \(clicks) clicks whose turn \(what), the app heard \(heard), and \(ignored) were ignored.")
+                    }
+                }
+            }
+        },
+        Case("OutlineRowsModelTests.clickOnARowThatWasSelected") {
+            // The app selects another row, or none, while the mouse is down.
+            for (selects, moves) in [(true, false), (true, true), (false, false), (false, true)] {
+                try withRun { run in
+                    for key in 1...4 { run.insert(key, depth: 0, selected: key == 2) }
+                    run.finish()
+                    try ListGestureTests.hold(run.host, run.box.table, row: 1) {
+                        run.batch += AlertTests.attr("selected", "false", at: 120)
+                        if selects { run.batch += AlertTests.attr("selected", "true", at: 140) }
+                        if moves { run.move(2, to: 0, depth: 0) }
+                        run.finish()
+                    }
+                    let heard = AlertTests.events.map { [Int($0.node), Int($0.handler)] }
+                    try check(heard == [[120, 2]], "Another row selected \(selects), rows moved \(moves): the app heard \(heard).")
+                }
+            }
+        },
         Case("OutlineRowsModelTests.leftRightKeysTest") {
             try withRun { run in
                 run.insert(1, depth: 0, disclosure: "collapsed", selected: true)

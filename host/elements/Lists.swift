@@ -166,6 +166,7 @@ extension NSTableView {
 @MainActor
 private final class FocusListCell: RegionCell {
     weak var list: ListBox?
+    weak var row: Node?
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         if newWindow == nil, window != nil {
@@ -174,6 +175,11 @@ private final class FocusListCell: RegionCell {
         }
         super.viewWillMove(toWindow: newWindow)
     }
+}
+
+/// The rows in sight before a change, with how far each is below the list's top.
+private struct RowsInSight {
+    let rows: [(node: Node?, y: CGFloat)]
 }
 
 /// A row that the user acted on: where it was, and which it was if the list
@@ -402,9 +408,32 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     private var pressedRow: Press?
     private struct Press {
         let place: ListPlace, order: String?
+        /// Where the drag begins and ends now. If a row goes, the next one that is
+        /// left takes its place.
+        var from: Int, to: Int
+        /// AppKit can lose where a drag began when rows come or go, so from then on
+        /// the list says itself which rows the drag is over.
+        var rowsMoved = false
+        /// Where the mouse was dragged to last, in the window.
+        var mouse: NSPoint?
+
+        /// Whether the mouse is on the pressed row, or let go there.
+        func isClick(over highlighted: IndexSet) -> Bool {
+            rowsMoved ? from == to : highlighted.count == 1 && highlighted.first == place.index
+        }
+
+        /// Each end after a change of the rows. A click stays on the pressed row.
+        @MainActor mutating func move(in rows: RowModel, _ change: (Int) -> Int) {
+            let last = max(rows.total - 1, 0), isClick = from == to
+            from = place.node.flatMap(rows.index(of:)) ?? min(change(from), last)
+            to = isClick ? from : min(change(to), last)
+            rowsMoved = true
+        }
     }
     /// Whether that row could be selected when it was pressed.
     private var pressSelects = false
+    /// Whether AppKit said at the release which rows are highlighted.
+    private var pressReported = false
     /// The row that starts with what the user types.
     private var typedRow: Int?
     private var reloadsAfterTracking = false
@@ -1016,10 +1045,36 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         guard row < rowCount else { return }
         var bounds = contentView.bounds
         let y = table.rect(ofRow: row).minY + offset
-        guard y != bounds.minY else { return }
+        // A sum can differ from its place by less than can be seen. A scroll there
+        // could end the momentum of the user's own.
+        guard abs(y - bounds.minY) > 0.1 else { return }
         bounds.origin.y = y
         contentView.scroll(to: contentView.constrainBoundsRect(bounds).origin)
         reflectScrolledClipView(contentView)
+    }
+
+    /// The rows in sight, unless the list is at its top. New rows are seen there.
+    private func rowsInSight() -> RowsInSight? {
+        let clip = contentView
+        let top = clip.constrainBoundsRect(NSRect(origin: NSPoint(x: clip.bounds.minX, y: -.greatestFiniteMagnitude), size: clip.bounds.size)).minY
+        guard clip.bounds.minY > top else { return nil }
+        let rows = visibleRowRange().map { index in
+            (node: (table.view(atColumn: 0, row: index, makeIfNecessary: false) as? FocusListCell)?.row,
+             y: table.rect(ofRow: index).minY - clip.bounds.minY)
+        }
+        return RowsInSight(rows: rows)
+    }
+
+    /// Rows came, went or moved. The first row in sight stays where it is, or the
+    /// next one that is left takes its place. In another order there is none.
+    private func keepInPlace(_ before: RowsInSight) {
+        let now = rowModel.indexes(of: before.rows.map(\.node))
+        let left = now.enumerated().compactMap { at, index in index.map { (at: at, index: $0) } }
+        let stay = RowOrder.rising(left.map(\.index))
+        guard let first = stay.first, 2 * stay.count >= left.count else { return }
+        let row = left[first], top = before.rows[0]
+        let y = top.node == nil ? before.rows[row.at].y : top.y
+        scrollToTop(row: row.index, below: -y)
     }
 
     func visibleRowRange() -> Range<Int> {
@@ -1100,6 +1155,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         defer { quiet = previous }
         let owner = host?.byView[ObjectIdentifier(self)]
         let workWindow = owner.flatMap { host?.window(of: $0) }
+        let place = change.movesRows && !returnsToTop ? rowsInSight() : nil
         let movingField: EditableLabel?
         let movingDraft: EditableLabel.DraftSnapshot?
         if let field = editedField, let row = editedRow, let index = rowModel.index(of: row),
@@ -1140,6 +1196,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
                 // place, and reload once the mouse is up.
                 reloadsAfterTracking = true
                 table.noteNumberOfRowsChanged()
+                pressedRow?.move(in: rowModel) { $0 }
                 refresh = rowsWithViews()
             } else {
                 workWindow?.work.listReload += 1
@@ -1158,9 +1215,27 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
                 }
             }
             table.endUpdates()
+            pressedRow?.move(in: rowModel) { RowOrder.place($0, after: patches) }
         case .refreshRows(let indices, let replacing):
             refresh = indices
             replace = replacing
+        case .resize(let edits, let replacing):
+            rememberFocusedRow()
+            refreshFocusLoop()
+            wheelInput = nil
+            reportInput = nil
+            table.beginUpdates()
+            for edit in edits.reversed() {
+                if edit.removed > 0 { table.removeRows(at: IndexSet(integersIn: edit.at..<edit.at + edit.removed), withAnimation: []) }
+                if edit.inserted > 0 { table.insertRows(at: IndexSet(integersIn: edit.at..<edit.at + edit.inserted), withAnimation: []) }
+            }
+            table.endUpdates()
+            table.noteNumberOfRowsChanged()
+            pressedRow?.move(in: rowModel) { RowOrder.nearest($0, after: edits) }
+            replace = replacing
+            for index in rowsWithViews() where !replacing.contains(index) && isDisplayedRowStale(at: index, expected: rowModel.node(at: index)) {
+                refresh.insert(index)
+            }
         case .none:
             break
         }
@@ -1188,6 +1263,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
                 table.reloadData(forRowIndexes: IndexSet(integer: index), columnIndexes: IndexSet(integersIn: 0..<table.numberOfColumns))
             }
         }
+        if let place { keepInPlace(place) }
         showSelection(indexes)
         showDrag()
         if returnsToTop {
@@ -1209,6 +1285,9 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 
     private func movesEditor(_ field: EditableLabel, to index: Int, in change: RowBatchChange) -> Bool {
         switch change {
+        case .resize(let edits, let replacing):
+            let previous = table.row(for: field)
+            return previous >= 0 && (replacing.contains(index) || RowOrder.place(previous, after: edits) != index)
         case .patch(let patches, _):
             return patches.contains { patch in
                 if case .move = patch { return true }
@@ -1241,20 +1320,37 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
                 quiet = false
             }
         }
-        pressedRow = Press(place: ListPlace(pressed, in: rowModel), order: selectionOwner?.attrs["view-order"])
+        pressedRow = Press(place: ListPlace(pressed, in: rowModel), order: selectionOwner?.attrs["view-order"], from: pressed, to: pressed)
         tracksMouse = true
+        pressReported = false
         track()
         tracksMouse = false
+        let press = pressedRow
         pressedRow = nil
         let previous = quiet
         quiet = true
-        defer { quiet = previous }
         if reloadsAfterTracking {
             reloadsAfterTracking = false
             ownerWindow?.work.listReload += 1
             reloadRows()
         }
         showSelection(rowModel.selectedIndexes)
+        quiet = previous
+        // AppKit forgets a row that is taken out, also when it is put in elsewhere, and
+        // then reports nothing at the release.
+        if let press, press.rowsMoved, !pressReported, pressSelects, acceptsSelection { released(press, over: table.selectedRowIndexes) }
+    }
+
+    /// The mouse was let go.
+    private func released(_ press: Press, over highlighted: IndexSet) {
+        let rows = rowsOfDrag(press) ?? highlighted
+        if sendsGestures { return sendDrag(over: rows, from: press) }
+        let place = press.isClick(over: rows) ? press.place : rows.first.map { ListPlace($0, in: rowModel) }
+        guard let place else { return }
+        inOrder { [self] in
+            guard let row = place.index(in: rowModel) else { return ignoreClick() }
+            if canSelect(row), rowModel.selectedIndexes != IndexSet(integer: row) { select(at: row) }
+        }
     }
 
     fileprivate func whileTyping(_ type: () -> Void) {
@@ -1283,13 +1379,36 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         return -1
     }
 
-    func tableViewSelectionIsChanging(_ note: Notification) { showDrag() }
+    func tableViewSelectionIsChanging(_ note: Notification) {
+        if let row = rowUnderDrag() { pressedRow?.to = row }
+        showDrag()
+    }
+
+    /// The row in sight that the mouse is over or nearest to, or nil below the last row.
+    private func rowUnderDrag() -> Int? {
+        guard tracksMouse, let event = NSApp.currentEvent else { return nil }
+        if event.type == .leftMouseDragged { pressedRow?.mouse = event.locationInWindow }
+        // While the mouse rests beyond the edge, the list scrolls and there is no drag event.
+        guard let place = pressedRow?.mouse, event.type != .leftMouseUp else { return nil }
+        let point = table.convert(place, from: nil), sight = table.visibleRect
+        let row = table.row(at: NSPoint(x: sight.midX, y: min(max(point.y, sight.minY), sight.maxY - 1)))
+        return row >= 0 ? row : nil
+    }
+
+    /// The rows of the drag, if the list has to say it itself. A click on a row that
+    /// has gone is on none.
+    private func rowsOfDrag(_ press: Press?) -> IndexSet? {
+        guard let press, press.rowsMoved else { return nil }
+        if rowCount == 0 || (press.from == press.to && press.place.node != nil && press.place.index(in: rowModel) == nil) { return IndexSet() }
+        guard allowsMultipleSelection else { return IndexSet(integer: press.to) }
+        return IndexSet(integersIn: min(press.from, press.to)..<max(press.from, press.to) + 1)
+    }
 
     /// AppKit can hold a heading in the range of a drag: the row that was pressed,
     /// or one that a turn made a heading. Highlight only what the drag sends.
     private func showDrag() {
         guard tracksMouse else { return }
-        let held = table.selectedRowIndexes
+        let held = rowsOfDrag(pressedRow) ?? table.selectedRowIndexes
         table.enumerateAvailableRowViews { [self] view, index in
             let shown = held.contains(index) && canSelect(index)
             if view.isSelected != shown { view.isSelected = shown }
@@ -1411,6 +1530,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         for _ in 0..<(section ? 1 : max(columns.count, 1)) {
             let cell = FocusListCell()
             cell.list = self
+            cell.row = node
             cell.onHeight = { [weak self, weak cell] in
                 if let self, let cell { listTable.heights.check(cell, in: table) }
             }
@@ -1729,6 +1849,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         guard acceptsSelection else { return }
         let next = selectedRows
         let pressing = tracksMouse, press = pressedRow, typed = typedRow != nil
+        if pressing { pressReported = true }
         typedRow = nil
         // The drag is over. A handler's own answer can show again.
         tracksMouse = false
@@ -1737,6 +1858,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         quiet = true
         showSelection(shown)
         quiet = false
+        if pressing, let press, press.rowsMoved { return released(press, over: next) }
         if sendsGestures {
             if pressing || typed { sendDrag(over: next, from: press) } else { sendChange(from: shown, to: next) }
             return
@@ -1829,6 +1951,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     /// Send a gesture on the row that the user saw at a place. An open edit and
     /// the input that waits have their turns first, and can move the row.
     /// A paged list's app is told which row it was, or that nobody can know that.
+    /// `passed` is the order of rows that the place is in, if that is not the order now.
     fileprivate func send(_ verb: String, at place: ListPlace? = nil, by steps: Int64? = nil) {
         host?.inOrder(of: self) { [self] in
             guard let host, let owner = selectionOwner else { return ignoreClick() }
@@ -1958,20 +2081,21 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             press.place.index(in: rowModel) ?? (press.order.map { $0 == selectionOwner?.attrs["view-order"] } ?? press.place.keepsPlace(in: rowModel)
                 ? press.place.index : nil)
         }
-        // A click means its row, wherever that is now. The app of a paged list can
-        // know where that is when the list doesn't hold it any more.
+        // The app of a paged list can know where the pressed row is when the list
+        // doesn't hold it any more.
         if let press, press.order == nil, pressed == nil {
             send("only", at: press.place)
-            let end = rows.firstIndex < press.place.index ? rows.firstIndex : rows.lastIndex
-            if allowsMultipleSelection, end != NSNotFound, end != press.place.index { send("extend", at: ListPlace(end, in: rowModel)) }
+            let end = rows.firstIndex < press.from ? rows.firstIndex : rows.lastIndex
+            if allowsMultipleSelection, !press.isClick(over: highlighted), end != NSNotFound, end != press.from { send("extend", at: ListPlace(end, in: rowModel)) }
             return
         }
-        if let press, highlighted.count == 1, highlighted.first == press.place.index {
+        // A click means its row, wherever that is now, and no other if it has gone.
+        if let press, press.isClick(over: highlighted) {
             guard let pressed, !isSectionHeader(at: pressed) else { return ignoreClick() }
             return send("only", at: ListPlace(pressed, in: rowModel))
         }
         // Only the two ends count, so look for a row from each.
-        let goesUp = pressed == rows.lastIndex
+        let goesUp = (pressed ?? press?.from) == rows.lastIndex
         let refused = { (row: Int) in row != NSNotFound && (row >= self.rowModel.total || self.isSectionHeader(at: row)) }
         var first = rows.firstIndex, last = rows.lastIndex
         while refused(first) { first = rows.indexGreaterThanIndex(first) }

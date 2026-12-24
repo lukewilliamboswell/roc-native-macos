@@ -168,6 +168,12 @@ gives them, and selects and scrolls as a `table_list` does. Return
 `selection.show(key)` from a handler to scroll a list to a row that the user moved or
 added.
 
+A list keeps the first row in sight where it is when rows come or go above it, also while the
+mouse is down. At the very top it stays at the top. A list that gets longer or shorter no
+longer announces a selection that didn't change. A click selects the row that was pressed,
+also if rows come, go or move before the mouse is let go. A spec shows it with
+`(select LOC :while STEP)`.
+
 A row of a `table_list` or a `paged_list` is no longer blank after its text was edited, it was scrolled out
 of sight and the order changed. Starting an edit no longer reloads the list.
 

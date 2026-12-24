@@ -11,6 +11,30 @@ import class RocHost.Picture
 enum RowWindowModelTests {
     static let model = "row_window"
     static let cases: [Case] = [
+        Case("RowWindowModelTests.editsPutEachRowInItsPlace") {
+            // Rows from 0 on are old, and those from 100 on are new.
+            var random: UInt64 = 7
+            func next(_ below: Int) -> Int {
+                random = random &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+                return Int(random >> 33) % below
+            }
+            for _ in 0..<300 {
+                let before = Array(0..<next(12))
+                var after: [Int] = []
+                for row in before where next(4) > 0 { after.insert(row, at: next(3) == 0 ? next(after.count + 1) : after.count) }
+                for new in 0..<next(5) { after.insert(100 + new, at: next(after.count + 1)) }
+                let both = after.enumerated().filter { $0.element < 100 }.map { (from: $0.element, to: $0.offset) }
+                let stay = RowOrder.rising(both.map(\.from)).map { both[$0] }
+                let edits = RowOrder.edits(stay)
+                var rows = before
+                for edit in edits.reversed() {
+                    rows.replaceSubrange(edit.at..<edit.at + edit.removed, with: repeatElement(-1, count: edit.inserted))
+                }
+                try check(stay.allSatisfy { rows.indices.contains($0.to) && rows[$0.to] == $0.from && RowOrder.place($0.from, after: edits) == $0.to
+                              && RowOrder.nearest($0.from, after: edits) == $0.to },
+                          "\(before) became \(rows) and not \(after), after \(edits).")
+            }
+        },
         Case("RowWindowModelTests.scrollPastWindowTest") { try scrollPastWindow() },
         Case("RowWindowModelTests.firstRequestAtTheTopTest") { try firstRequestAtTheTop() },
         Case("RowWindowModelTests.filterShrinksUnderScrollTest") { try filterShrinksUnderScroll() },
@@ -181,7 +205,10 @@ enum RowWindowModelTests {
             rowModel.finish(owner)
             committed = rowModel.rows
             if tiles {
-                if case .reloadAll = presenter.change { itemOwner.removeAll() }
+                switch presenter.change {
+                case .reloadAll, .resize: itemOwner.removeAll()
+                default: break
+                }
                 tileGeometry()
             }
         }
@@ -299,6 +326,7 @@ enum RowWindowModelTests {
             case .patch: batch = "patch"
             case .reloadAll: batch = "reload"
             case .refreshRows: batch = "refresh"
+            case .resize: batch = "resize"
             }
             return .record([
                 "presenter": .text(tiles ? "Tiles" : "Table"), "perLine": .int(perLine),

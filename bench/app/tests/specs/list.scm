@@ -54,6 +54,12 @@
     (expect-work (row-materialize <= 150))
     (expect-visible (text "Item 1 is 1"))
     (mark-metrics)
+    ; Rows that match the first letter were in sight before, and stay.
+    (fill (text-field "Filter rows") "9")
+    (expect-growth linear)
+    (expect-metric-delta-at-most rows_created 150)
+    (expect-work (row-materialize <= 150) (list-reload = 0))
+    (mark-metrics)
     (fill (text-field "Filter rows") "99")
     (expect-growth linear)
     (expect-metric-delta-at-most rows_created 150)

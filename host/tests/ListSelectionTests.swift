@@ -1161,6 +1161,12 @@ enum ListSelectionTests {
         }
     }
 
+    @MainActor
+    private final class Notices: NSObject {
+        var count = 0
+        @objc func heard(_ note: Notification) { count += 1 }
+    }
+
     private static func newFilterStartsAtTheTop() throws {
         try witness([("engineWindow", 0, 1_000), ("finish", 0, 1_000)]) { run in
             @MainActor func first() -> Int { run.box.table.rows(in: run.box.table.visibleRect).location }
@@ -1185,11 +1191,17 @@ enum ListSelectionTests {
             try check(window.makeFirstResponder(field), "Could not focus the search field.")
             let responder = window.firstResponder
             AlertTests.events.removeAll()
+            // VoiceOver reads the selection again when AppKit says that it changed.
+            let notices = Notices()
+            NotificationCenter.default.addObserver(notices, selector: #selector(Notices.heard), name: NSTableView.selectionDidChangeNotification, object: run.box.table)
+            defer { NotificationCenter.default.removeObserver(notices) }
             run.host.apply([0] + AlertTests.attr("filter", "a", at: 10) + AlertTests.attr("view-rows", "950", at: 10))
             try check(first() == 0, "A new filter did not start at the top.")
             try check(window.firstResponder === responder, "Going to the top took the keyboard focus.")
             try check(Array(run.box.selectedRows) == [1] && run.events.allSatisfy { $0.handler == 4 },
                       "Going to the top changed the selection.")
+            for total in [951, 940] { run.host.apply([0] + AlertTests.attr("view-rows", "\(total)", at: 10)) }
+            try check(notices.count == 0, "AppKit told of \(notices.count) changes of the selection, and there was none.")
         }
     }
 
@@ -1200,7 +1212,8 @@ enum ListSelectionTests {
     }
 
     /// A turn can end the drag's reason to exist. AppKit still follows the
-    /// mouse to its release, and only rows that remain can be asked for.
+    /// mouse to its release, and only rows that remain can be asked for. The engine
+    /// gives other rows a new order, and takes a place in the old one for none.
     private static func dragOutlivesItsList() throws {
         let changes: [(String, @MainActor (Run) -> Void)] = [
             ("removed", { run in run.host.apply([0] + AlertTests.remove(10)) }),
@@ -1212,11 +1225,13 @@ enum ListSelectionTests {
             }),
             ("under a sheet", { run in run.host.apply([0] + AlertTests.elem("ui-sheet", 20, in: 0)) }),
             ("emptied", { run in
+                run.host.apply([0] + AlertTests.attr("view-order", "2", at: 10))
                 run.next.total = 0
                 run.next.rows = []
                 try? run.finish(settle: false)
             }),
             ("cut short", { run in
+                run.host.apply([0] + AlertTests.attr("view-order", "2", at: 10))
                 run.next.total = 1
                 run.next.rows = [run.next.rows[0]]
                 try? run.finish(settle: false)
@@ -1227,8 +1242,8 @@ enum ListSelectionTests {
                 _ = try follow(run) { change(run) }
                 if name == "removed" { try check(run.events.isEmpty, "A removed list sent \(run.events.map(\.handler)).") }
                 for text in run.gestures {
-                    let place = text.split(separator: " ").last.flatMap { Int($0) }
-                    try check(place.map { $0 < run.next.total } == true, "A list that was \(name) sent \(text).")
+                    let words = text.split(separator: " "), place = words.last.flatMap { Int($0) }
+                    try check(String(words[1]) == run.host.node(10).attrs["view-order"] && place.map { $0 < run.next.total } == true, "A list that was \(name) sent \(text).")
                 }
             }
         }

@@ -1622,8 +1622,10 @@ again. The list doesn't follow it. When the user moved or added the row, return
 [#list-filter]
 === Where a list goes after a change
 
-A list keeps its scroll position when its rows change, so an edit, a new
-order or a refresh leaves the user in place. A new filter starts at the top.
+A list keeps its place when its rows change, so an edit, a new
+order or a refresh leaves the user there. When rows come or go above, the first row in sight
+stays where it is on the screen. If that row goes, the next one that is left takes its place.
+A list that is at the very top stays there, so a new first row is seen. A new filter starts at the top.
 Pass `filter` to any of the list builders, a text that stands for
 whatever decides which rows are shown. It can be the search text, the key of
 the chosen tag or mailbox, or several of them joined. When it changes, the

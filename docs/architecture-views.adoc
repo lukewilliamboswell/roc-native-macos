@@ -1129,8 +1129,11 @@ A windowed list (`Ui.table_list`, `Ui.ordered_list` or `Ui.paged_list`) keeps a 
 placeholders for the other rows. The engine sends the window's first
 row as `window-start` and the filtered row count as `view-rows`. The first
 window starts at the top with `ListView.initial_rows` rows (default 100). Placeholders use the height of the
-first drawn row. The presenter reloads the table when its count changes,
-and when the window moves at the same count it refreshes only the rows that have views
+first drawn row. When the count changes,
+the presenter inserts and removes rows between those that stay, and any others at the end.
+AppKit then keeps the selection and the height of each row that stays, and tells VoiceOver of
+no change. If no held row stays, there is nothing to keep and the presenter reloads the table.
+After either, and when the window moves at the same count, it refreshes only the rows that have views
 and show something else. Those are the rows around the ones in sight. AppKit also keeps
 the row whose text was edited last while it is out of sight, and doesn't ask for its
 cells again when it comes back. If another row has taken its place meanwhile, it would be
@@ -1214,8 +1217,17 @@ the text of the rows it holds instead, without building deferred ones.
 
 Turns run while the user drags over the rows. AppKit extends the drag from
 the table's own selection, so until the release the list neither shows the
-app's selection nor reloads the table. It then sends the two ends of the rows that
+app's selection nor reloads the table. AppKit can lose where the drag began when rows come
+or go. From then on the list keeps both ends of the drag itself. If the row at one end goes, the
+next one that is left takes its place. At the release the list sends the two ends of the rows that
 were highlighted, by their place in the order on screen.
+
+A click means the row that was pressed, by its key and not by its number. If the row moved
+before the release, the click goes to it there. If it has gone, the capture records the click
+as ignored. A `paged_list` sends it all the same, with the row's own number, because the row can
+have left only the page: the app then finds no record for it, selects none and can say why.
+A click with Command or Shift and a double-click in a `table_list` or a `paged_list`
+are sent when the mouse goes down.
 
 [mermaid]
 ----
@@ -1247,7 +1259,7 @@ sequenceDiagram
     Host->>Engine: Deliver start and count
     Engine->>Host: Apply window attributes and row commands
     Host->>Rows: Finish row batch
-    Rows->>List: Reload or refresh stale prepared rows
+    Rows->>List: Insert and remove rows, and refresh stale ones
 ----
 
 The `list` and `table` scenarios of `bench/app` run at 1,000 to 64,000 rows:

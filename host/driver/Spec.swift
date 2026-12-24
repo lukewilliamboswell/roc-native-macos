@@ -332,15 +332,13 @@ extension Host {
                     await host.finishSpec()
                 case .awaitWork:
                     steps.measureAgain()
-                    let ended = await host.awaitWorkOrTimeout()
+                    let problem = await host.awaitedWork()
                     guard !Task.isCancelled else { return }
-                    if ended != .settled, host.canTurn() {
-                        let why = ended == .waitsForClock ? Host.onlyClockIsLeftText : "after 30 s this was still under way: \(host.pending.left)"
-                        host.emit("@\(line.k) fail \(why): \(host.serviceTable[8]?.updatedJobSummary() ?? "no worker pool")")
+                    if let problem {
+                        host.emit("@\(line.k) fail \(problem)")
                         host.failureScreenshot()
                         host.endSpec(1)
                     }
-                    host.held?.awaitedWork()
                 case .failed(let message, let located):
                     host.emit("@\(line.k) fail \(message)")
                     if let located {
@@ -838,11 +836,12 @@ extension Host {
         case "select", "activate":
             let (parts, rest) = Host.locator(f)
             let gesture: RowSelectionGesture
+            let holds = rest.first == "while"
             switch rest.first {
-            case nil: gesture = .plain
+            case nil, "while": gesture = .plain
             case "command": gesture = .command
             case "shift": gesture = .shift
-            default: return .failed("select accepts :command or :shift", nil)
+            default: return .failed("select accepts :command, :shift or :while", nil)
             }
             if let last = parts.last, last.kind == "list-row#" || last.kind == "tile#" {
                 let scope = locate(Host.allButLast(parts))
@@ -871,6 +870,7 @@ extension Host {
                     guard let now = box.rowModel.index(of: row) else { return missRow(of: box) }
                     place = now
                 }
+                if holds { return press(place, of: box) }
                 if line.verb == "select" { box.select(row: place, gesture: gesture) } else { box.activate(row: place) }
             } else {
                 let (n, miss) = one(parts.last?.kind == "tile" ? "tile" : "list row", observationOnly: false)
@@ -882,6 +882,7 @@ extension Host {
                 if let failed = focusRows(box) { return failed }
                 finishEdit()
                 guard rowContainer(containing: n) === box else { return missRow(of: box) }
+                if holds { return press(box.rowModel.index(of: n) ?? n.parent.flatMap(box.rowModel.index(of:)), of: box) }
                 if line.verb == "select" { box.select(n, gesture: gesture) } else { box.activate(n) }
             }
         case "deselect", "select-all":

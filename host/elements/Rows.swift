@@ -22,7 +22,92 @@ enum RowBatchChange {
     case reloadAll
     case patch([RowPatchOp], replacing: IndexSet)
     case refreshRows(IndexSet, replacing: IndexSet)
+    /// A windowed list has another length, and rows that it held are still there.
+    /// The edits put those in their places, the last one first, and any other
+    /// rows come or go at the end.
+    case resize([RowEdit], replacing: IndexSet)
     case none
+
+    var movesRows: Bool {
+        if case .none = self { return false }
+        return true
+    }
+}
+
+/// Rows that come or go in one place, which counts the rows as they were.
+struct RowEdit: Equatable {
+    let at: Int, removed: Int, inserted: Int
+}
+
+enum RowOrder {
+    /// The most items whose values go up, by their index.
+    static func rising(_ values: [Int]) -> [Int] {
+        // The end of the best series of each length, and what comes before an item.
+        var ends: [Int] = [], before = [Int](repeating: -1, count: values.count)
+        for (index, value) in values.enumerated() {
+            var low = 0, high = ends.count
+            while low < high {
+                let middle = (low + high) / 2
+                if values[ends[middle]] < value { low = middle + 1 } else { high = middle }
+            }
+            if low > 0 { before[index] = ends[low - 1] }
+            if low == ends.count { ends.append(index) } else { ends[low] = index }
+        }
+        var series: [Int] = [], at = ends.last ?? -1
+        while at >= 0 {
+            series.append(at)
+            at = before[at]
+        }
+        return series.reversed()
+    }
+
+    /// Where the rows come and go between those that stay, given the place that
+    /// each of them had and has.
+    static func edits(_ stay: [(from: Int, to: Int)]) -> [RowEdit] {
+        var edits: [RowEdit] = [], shift = 0
+        for row in stay {
+            let change = row.to - row.from - shift
+            if change < 0 { edits.append(RowEdit(at: row.from + change, removed: -change, inserted: 0)) }
+            if change > 0 { edits.append(RowEdit(at: row.from, removed: 0, inserted: change)) }
+            shift += change
+        }
+        return edits
+    }
+
+    /// Where a row is after the edits, or the one that took its place.
+    static func nearest(_ row: Int, after edits: [RowEdit]) -> Int {
+        var at = row
+        for edit in edits.reversed() where row >= edit.at {
+            at += edit.inserted - min(edit.removed, row - edit.at)
+        }
+        return at
+    }
+
+    static func place(_ row: Int, after patches: [RowPatchOp]) -> Int {
+        var at = row
+        for patch in patches {
+            switch patch {
+            case .insert(let index): if index <= at { at += 1 }
+            case .remove(let index): if index < at { at -= 1 }
+            case .move(let from, let to):
+                if from == at { at = to }
+                else if from < at, at <= to { at -= 1 }
+                else if to <= at, at < from { at += 1 }
+            }
+        }
+        return at
+    }
+
+    /// Where a row is after the edits, or nil if it went.
+    static func place(_ row: Int, after edits: [RowEdit]) -> Int? {
+        var shift = 0
+        for edit in edits {
+            if row < edit.at { break }
+            if row < edit.at + edit.removed { return nil }
+            shift += edit.inserted - edit.removed
+        }
+        return row + shift
+    }
 }
 
 enum RowSelectionGesture: String {
@@ -193,6 +278,16 @@ final class RowModel {
         return start + offset
     }
 
+    /// Where these rows are, found in one pass over the rows.
+    func indexes(of wanted: [Node?]) -> [Int?] {
+        var places: [ObjectIdentifier: Int] = [:], found = [Int?](repeating: nil, count: wanted.count)
+        for (at, row) in wanted.enumerated() { if let row { places[ObjectIdentifier(row)] = at } }
+        for (offset, row) in rows.enumerated() where start + offset < total {
+            if let at = places[ObjectIdentifier(row)] { found[at] = start + offset }
+        }
+        return found
+    }
+
     func queueReport() {
         guard windowed, !reportQueued else { return }
         reportQueued = true
@@ -286,7 +381,7 @@ final class RowModel {
         guard let presenter else { return }
         let previousTotal = total
         let previousStart = start
-        let previousCount = rows.count
+        let previousRows = rows
         let reordered = orderChanged
         orderChanged = false
         if windowed || bulk {
@@ -303,10 +398,11 @@ final class RowModel {
         // twice. Once its answer is replaced by rows elsewhere, or by fewer
         // rows, or the positions mean other rows, the list may send it again.
         let lostAnswer = asked.map {
-            $0.isWithin(start: previousStart, count: previousCount) && !$0.isWithin(start: start, count: rows.count)
+            $0.isWithin(start: previousStart, count: previousRows.count) && !$0.isWithin(start: start, count: rows.count)
         } ?? false
         if previousTotal != total || reordered || lostAnswer { asked = nil }
 
+        let edits = windowed && previousTotal != total && !stale ? resized(previousRows, from: previousStart, of: previousTotal) : nil
         var sections: [ObjectIdentifier: (node: Node, index: Int)] = [:]
         var reloadSections = IndexSet()
         var replaced = IndexSet()
@@ -333,7 +429,9 @@ final class RowModel {
         // Invalidate its former index even after its node leaves the window.
         if windowed {
             var formerIndexes = IndexSet(), sectionIndexes = IndexSet()
-            for (_, former) in sectionRows { formerIndexes.insert(former.index) }
+            for (_, former) in sectionRows {
+                if let place = RowOrder.place(former.index, after: edits ?? []) { formerIndexes.insert(place) }
+            }
             for (_, current) in sections { sectionIndexes.insert(current.index) }
             replaced = formerIndexes.symmetricDifference(sectionIndexes).intersection(IndexSet(integersIn: 0..<total))
             for (id, current) in sections where sectionRows[id]?.index != current.index {
@@ -344,7 +442,9 @@ final class RowModel {
 
         let change: RowBatchChange
         if windowed {
-            if previousTotal != total || stale {
+            if let edits {
+                change = .resize(edits, replacing: replaced)
+            } else if previousTotal != total || stale {
                 change = .reloadAll
             } else {
                 var staleRows = reloadSections
@@ -379,6 +479,19 @@ final class RowModel {
             }
         }
         queueReport()
+    }
+
+    /// What puts the rows that were held before and still are in their places, or
+    /// nil if there is none.
+    private func resized(_ before: [Node], from first: Int, of count: Int) -> [RowEdit]? {
+        var places: [ObjectIdentifier: Int] = [:]
+        for (offset, row) in before.enumerated() where first + offset < count { places[ObjectIdentifier(row)] = first + offset }
+        var stay: [(from: Int, to: Int)] = []
+        for (offset, row) in rows.enumerated() {
+            if let from = places[ObjectIdentifier(row)] { stay.append((from, start + offset)) }
+        }
+        guard !stay.isEmpty else { return nil }
+        return RowOrder.edits(RowOrder.rising(stay.map(\.from)).map { stay[$0] })
     }
 
     static func wantsSelection(_ word: String?) -> Bool {

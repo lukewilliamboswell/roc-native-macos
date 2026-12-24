@@ -66,7 +66,7 @@ final class OutlineTable: NSOutlineView, RowTable {
             outline?.deselectAll()
             return
         }
-        super.mouseDown(with: event)
+        if let outline { outline.whileTracking(from: index, event) { super.mouseDown(with: event) } } else { super.mouseDown(with: event) }
     }
 
     override func selectAll(_ sender: Any?) {}
@@ -283,6 +283,7 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
         quiet = true
         defer { quiet = false }
         if indexRows() {
+            press?.rowsChanged = true
             rememberFocusedRow()
             refreshFocusLoop()
             cells = cells.filter { indexes[$0.key] != nil }
@@ -337,6 +338,33 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
         // finish the gesture before a page turn can update that tree.
         if let row = item as? Node { requestDisclosure(row, expand: expand, order: .nextTurn) }
         return false
+    }
+
+    /// A click means the row that was pressed. When rows change before the release,
+    /// AppKit forgets that row and reports nothing, or the row that is there now.
+    private var press: Press?
+    private struct Press {
+        let row: Node?, selected: Int?
+        var rowsChanged = false, isReported = false, isOpened = false
+    }
+
+    fileprivate func whileTracking(from index: Int, _ event: NSEvent, _ track: () -> Void) {
+        let row = rowModel.node(at: index)
+        press = Press(row: row, selected: rowModel.selectedIndexes.first)
+        track()
+        let press = press
+        self.press = nil
+        guard let press, let row, !quiet, let host else { return }
+        let index = indexes[ObjectIdentifier(row)], opens = event.clickCount == 2 && press.rowsChanged && !press.isOpened
+        // The app can also have selected another row since.
+        let isSelected = index.map(rowModel.selectedIndexes.contains) ?? false
+        let selects = !press.isReported && !isSelected && (press.rowsChanged || press.selected != rowModel.selectedIndexes.first)
+        guard index != nil else {
+            if selects || opens { host.ignore(selects ? "select" : "activate", .elementLeft, in: ownerWindow) }
+            return
+        }
+        if selects { select(row, gesture: .plain) }
+        if opens { activate(row) }
     }
 
     fileprivate func tookPress() { host?.press?.reached(table) }
@@ -453,9 +481,15 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
     func outlineViewSelectionDidChange(_ note: Notification) {
         guard !quiet, let host, !host.turnQueue.applying else { return }
         let picked = selectedRow >= 0 ? table.item(atRow: selectedRow) as? Node : nil
+        let isTheClicks = selectedRows != rowModel.selectedIndexes
         quiet = true
         showSelection(rowModel.selectedIndexes)
         quiet = false
+        if press?.rowsChanged == true { return }
+        // AppKit reports at the release what the app selected while the mouse was down.
+        if !isTheClicks, let press, press.row != nil, press.selected != rowModel.selectedIndexes.first { return }
+        // The turn of this click can change the rows, and must not make it a second one.
+        press?.isReported = true
         if let picked, isSelectable(picked), let target = target(of: picked) { host.dispatch("select", at: target) }
         else if let owner, owner.listeners["deselect"] != nil { host.dispatch("deselect", at: owner) }
     }
@@ -473,7 +507,11 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
         else { host.dispatch("select", at: target) }
     }
 
-    @objc private func doubleClick() { activate(row: table.clickedRow) }
+    @objc private func doubleClick() {
+        if press?.rowsChanged == true { return }
+        press?.isOpened = true
+        activate(row: table.clickedRow)
+    }
 
     @discardableResult
     private func dispatchActivation(_ row: Node) -> Bool {
