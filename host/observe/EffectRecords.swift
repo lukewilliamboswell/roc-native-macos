@@ -210,7 +210,7 @@ extension ObserveOutcome {
     static func answer(_ payload: [UInt8]) -> Self {
         guard payload.count >= 12, payload[0] == 32 else { return .failed }
         switch UInt16(payload[2]) | UInt16(payload[3]) << 8 {
-        case 2, 12, 13, 253: return .failed
+        case 2, 12, 13, 30, 33, 194, 195, 243, 249, 253, 261, 266: return .failed
         case 7: return .timeout
         case 11: return payload.count > 12 ? fault(payload[12]) : .failed
         default: return .ok

@@ -1,6 +1,7 @@
 import AppKit
 import EngineStub
 @testable import HostCore
+@testable import HostObserve
 @testable import HostTestSupport
 import RocABI
 import Synchronization
@@ -234,6 +235,28 @@ enum PasteboardTests {
                 let both = try run(host, picture(10, file) + picture(11, words, 5))
                 try check(Set(both.map(\.id)) == [10, 11] && both.contains(.init(id: 10, bytes: done)) && board.data(forType: .png) == png,
                           "A later copy that failed took the earlier one with it.")
+            }
+        },
+        // The first is read, and then finds that the clipboard has something newer.
+        Case("PasteboardTests.theRecordingSaysThatACopyFailed", process: .own) {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            Observe.start(.init(lossless: true, destination: folder.path))
+            let capture = try require(Observe.current, "The capture did not start.")
+            defer { capture.stop() }
+            try withCopies { copies in
+                let host = copies.host
+                let file = try copies.file("point.png", png), words = try copies.file("words.txt", Data("words".utf8))
+                try whileReadsWait(host) { host.apply([0] + picture(1, file) + text(2, "newer"), layout: false) }
+                try check(try run(host, []).contains(.init(id: 1, bytes: failed(.overtaken))), "The picture did not say that it was replaced.")
+                try check(try run(host, picture(3, words, 5)) == [.init(id: 3, bytes: failed(.notAPicture))], "A text was copied as a picture.")
+            }
+            try check(capture.writer.stop() == .complete, "The capture failed to close.")
+            let db = try SqliteLibrary(path: capture.output.path, flags: SqliteLibrary.reader)
+            for (id, read) in [(UInt64(1), 0), (3, 3)] {
+                let steps = try EffectSpanTests.steps(db, of: id)
+                try check(steps == "effect 0, startWork 0, post 0, resultPosted \(read), resultDelivered \(read), complete 3, send 0", "Copy \(id) is recorded as \(steps).")
             }
         },
         Case("PasteboardTests.aCopyThatWaitedIsAsOldAsItsPost") {

@@ -1193,3 +1193,8 @@ An asset image that is drawn very large is made with at most 8,192 pixels on a s
 An app can remember a file that the user chose and open it again in a later launch, with `Files.remember`,
 `Files.remembered` and `Files.forget`. The file is found after it was renamed or moved on its disk. See
 xref:../files.adoc#open-a-file-again[Open a file again in the next launch]. Music, the starter app, keeps its queue with it.
+
+A recording says that a request failed when a copy, an open in another app, Quick Look or a print failed, when
+notifications were not allowed or the app has no bundle for them, when a dropped file came too late, or when a
+worker's input was not kept or its job was not sent. It said `ok` for all of these, so the count of failed requests
+in `effects.sql` was too low.
