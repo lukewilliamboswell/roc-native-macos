@@ -46,6 +46,7 @@ enum WindowPanesTests {
         Case("WindowPanesTests.newRowsOfASidePaneGetTheirPlaces") { try newRowsOfASidePaneGetTheirPlaces() },
         Case("WindowPanesTests.newControlsAreLaidOutOnce") { try newControlsAreLaidOutOnce() },
         Case("WindowPanesTests.toolbarOutlivesItsPanes") { try toolbarOutlivesItsPanes() },
+        Case("WindowPanesTests.listOfGroupsShowsThePaneBehindIt") { try listOfGroupsShowsThePaneBehindIt() },
         Case("WindowPanesTests.wordsNoHostSavedAreLeftOut") { try wordsNoHostSavedAreLeftOut() },
     ]
 
@@ -299,6 +300,38 @@ enum WindowPanesTests {
                 RadioGroup.layouts[ObjectIdentifier(try require(host.node(group.id).view, "Missing group."))] ?? 0
             }
             try check(counts == [1, 1, 1, 1], "AppKit laid out the new controls of the page and the sidebar \(counts) times.")
+        }
+    }
+
+    /// The strip under the title bar and the list are one surface.
+    private static func listOfGroupsShowsThePaneBehindIt() throws {
+        for (kind, row) in [("ui-list", "ui-row"), ("ui-outline", "ui-outline-row")] {
+            for (style, clear) in [("source-list", true), ("automatic", true), ("inset", false)] {
+                try withPanes(remember: "groups") { host, owner, _ in
+                    var batch: [UInt8] = [0] + AlertTests.elem(kind, 8, in: 3) + AlertTests.attr("style", style, at: 8)
+                    batch += AlertTests.attr("width", "fill", at: 8) + AlertTests.attr("height", "fixed:120", at: 8)
+                    batch += AlertTests.elem(row, 9, in: 8)
+                    if kind == "ui-outline" { batch += AlertTests.attr("depth", "0", at: 9) + AlertTests.attr("disclosure", "leaf", at: 9) }
+                    batch += AlertTests.elem(row, 10, in: 8)
+                    if kind == "ui-outline" { batch += AlertTests.attr("depth", "0", at: 10) + AlertTests.attr("disclosure", "leaf", at: 10) }
+                    for (symbol, id, row) in [("music.note", 11, 9), ("music.note", 12, 9), ("person.2", 13, 10)] as [(String, UInt32, UInt32)] {
+                        batch += AlertTests.elem("ui-image", id, in: row) + AlertTests.attr("symbol", symbol, at: id)
+                    }
+                    host.apply(batch)
+                    host.sync()
+                    owner.window.contentView?.layoutSubtreeIfNeeded()
+                    let list = try require(host.node(8).view as? NSScrollView, "Missing \(kind).")
+                    let picture = try require(list.bitmapImageRepForCachingDisplay(in: list.bounds), "No picture.")
+                    list.cacheDisplay(in: list.bounds, to: picture)
+                    let points = [(0, picture.pixelsHigh / 2), (picture.pixelsWide / 2, picture.pixelsHigh - 8)]
+                    let paint = points.map { picture.colorAt(x: $0.0, y: $0.1)?.alphaComponent ?? -1 }
+                    let state = "paints \(paint) at its edge and below its rows, draws \(list.drawsBackground), border \(list.borderType.rawValue), \(list.bounds)"
+                    try check(paint.allSatisfy { $0 == (clear ? 0 : 1) }, "A \(style) \(kind) in a sidebar \(state).")
+                    let symbols = try [UInt32](11...13).map { try require(host.node($0).view, "Missing symbol.") }
+                    let widths = symbols.map { $0.alignmentRect(forFrame: $0.frame).width }
+                    try check(widths[1] > 0 && widths[1] < widths[2] && widths[0] == widths[clear ? 2 : 1], "Symbols in a \(style) \(kind) take \(widths).")
+                }
+            }
         }
     }
 

@@ -971,3 +971,9 @@ with something else, such as a click on Save, a shortcut or another field. If th
 with half-typed or half-composed text, the window shows that text in a sheet. The same goes for a
 single digit in a date or time picker, which waits for a second one. See
 xref:../ui.adoc#lost-text[Text in a control that the app removes].
+
+The titles in a sidebar begin at one edge after symbols of different widths. Only a symbol wider
+than `person.2` still moves its title. A `SourceList`,
+and an `Automatic` list or outline in a sidebar, no longer paints a white surface with a frame over
+the pane. The spec step `(expect-aligned LOC LOC …)` checks that views begin at one edge. See
+xref:../specs.adoc#expectations[Expectations].

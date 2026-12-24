@@ -566,7 +566,8 @@ Ui := [].{
 	}
 
 	## Aligns form rows in columns, with trailing-aligned labels and leading controls
-	## by default. Each short row spans its last cell across the remaining
+	## by default. It also suits details that are only read, with a name or a
+	## described symbol before each value. Each short row spans its last cell across the remaining
 	## columns. The column list must be nonempty. Use `list` for tabular data.
 	form_grid : FormGridProps, List(Elem(ctx)) -> Elem(ctx)
 	form_grid = |props, rows| {

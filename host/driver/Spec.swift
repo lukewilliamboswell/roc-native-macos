@@ -966,6 +966,8 @@ extension Host {
             }
         case "tab-order":
             return specTabOrder(f, number: line.k)
+        case "leading-edges":
+            return specLeadingEdges(f, number: line.k)
         case "press":
             let target = specScope
             if let blocked = blockedInteraction(at: target) { return blocked }
@@ -1266,6 +1268,34 @@ extension Host {
             if let done = performEffect(line) { return done }
             fatal("spec input: unknown step \(line.verb); this host and the macos.roc tool are from different releases")
         }
+        return .next
+    }
+
+    /// How far each view begins from the leading side of their window, in points.
+    private func specLeadingEdges(_ fields: [String], number: Int) -> Performed {
+        var offset = 0
+        var edges: [CGFloat] = []
+        var owner: NSWindow?
+        while offset < fields.count {
+            let parts = Host.takeLocator(fields, at: &offset)
+            let (node, miss) = locateOne(parts, as: "view to compare")
+            guard let node else { return miss }
+            switch unseen(node) {
+            case .clipped: return .failed("\(Host.describe(parts)) is hidden, or outside the visible area", nil)
+            case .behindTab: return .failed("\(Host.describe(parts)) is in a window that is a tab behind another", nil)
+            case .detached, nil: break
+            }
+            guard let view = node.view, let window = view.window, let content = window.contentView else {
+                return .failed("\(Host.describe(parts)) is not in a window", nil)
+            }
+            if let owner, owner !== window { return .failed("expect-aligned compares views of one window", nil) }
+            owner = window
+            content.layoutSubtreeIfNeeded()
+            let frame = view.convert(view.alignmentRect(forFrame: view.bounds), to: content)
+            edges.append(content.userInterfaceLayoutDirection == .rightToLeft ? content.bounds.maxX - frame.maxX : frame.minX)
+        }
+        emit("@\(number) obs")
+        for edge in edges { emit("|edge \(Double(edge))") }
         return .next
     }
 

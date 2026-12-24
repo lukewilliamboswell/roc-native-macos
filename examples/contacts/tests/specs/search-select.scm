@@ -15,6 +15,7 @@
     (expect-work (view-create <= 40))
     (expect-accessible (image "Email") :role image :label "Email")
     (expect-accessible (image "City") :role image :label "City")
+    (expect-aligned (text "alma.ruiz@example.com" 2) (text "+1-415-555-0100") (text "Send the updated workshop schedule on Friday."))
     (screenshot "readme")
     (expect-selected (list-row "Alma Ruiz") true)
     (expect-selected (within (list "Contacts") (list-row 12)) true)

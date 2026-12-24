@@ -1,4 +1,5 @@
 import AppKit
+import HostCore
 
 // Even a nil description lets AppKit supply a name such as "trash".
 // Only the button title or the image's explicit label should be spoken.
@@ -26,6 +27,8 @@ private extension NSImageView {
 @MainActor
 final class SymbolKind: ElementHandler, ElementKind {
     static let names = ["ui-image"]
+    /// As wide as nearly every symbol, for each text style and scale.
+    private var columns: [String: Double] = [:]
 
     func make(_ n: Node) -> NSView? {
         let image = NSImageView()
@@ -33,6 +36,43 @@ final class SymbolKind: ElementHandler, ElementKind {
         image.contentTintColor = Host.color("label")
         image.describeSymbol("")
         return image
+    }
+
+    /// At the start of a row in a sidebar, symbols of different widths take one column,
+    /// so that the titles after them begin at one edge.
+    func layout(_ n: Node, _ item: LayoutItem) {
+        guard case .leaf(let own) = item.content else { return }
+        item.content = .leaf { [weak self, weak n] width in
+            var answer = own(width)
+            if let self, let n, beginsSidebarRow(n) { answer.width = max(answer.width, column(n)) }
+            return answer
+        }
+    }
+
+    private func column(_ n: Node) -> Double {
+        let style = n.attrs["text-style"] ?? "body", scale = n.attrs["scale"] ?? "medium"
+        let key = style + " " + scale
+        if let known = columns[key] { return known }
+        let configuration = NSImage.SymbolConfiguration(textStyle: Host.textStyle(style), scale: Host.symbolScale(scale))
+        let usual = symbolImage("person.2")?.withSymbolConfiguration(configuration)
+        let width = Double(usual?.alignmentRect.width.rounded(.up) ?? 0)
+        columns[key] = width
+        return width
+    }
+
+    private func beginsSidebarRow(_ symbol: Node) -> Bool {
+        guard let host else { return false }
+        var node = symbol
+        while let parent = node.parent {
+            if parent.name == "ui-popover", parent.popoverAnchor !== node { return false }
+            if parent.view != nil {
+                guard let item = symbol.item, parent.item?.children.first === item else { return false }
+                let table = host.rowList(of: parent)?.0.table ?? host.rowOutline(of: parent)?.0.table
+                return table?.effectiveStyle == .sourceList
+            }
+            node = parent
+        }
+        return false
     }
 
     func isPaintOnly(_ attr: String) -> Bool {

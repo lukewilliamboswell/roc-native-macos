@@ -15,12 +15,12 @@
     (expect-tree (split 1)
       (split :axis side-by-side :primary 480 :collapsed expanded _
         (box :border line:1:separator :fill text-background
-          (vstack :views 10 _ (wrap :lines 1 _ _ _ _ _ _) _ _ _ _ _ _ _ _))))
+          (vstack :views 6 _ (wrap :lines 1 _ _ _ _ _ _) _ _ _ _))))
     (window-size 1080 630)
     (expect-tree (split 1)
       (split :axis side-by-side :primary 480 :collapsed expanded _
         (box :border line:1:separator :fill text-background
-          (vstack :views 10 _ (wrap :lines 2 _ _ _ _ _ _) _ _ _ _ _ _ _ _))))
+          (vstack :views 6 _ (wrap :lines 2 _ _ _ _ _ _) _ _ _ _))))
     (expect-visible (text "Photography"))
     (click (button "Edit"))
     (fill (text-field "Company") "Juniper Books")

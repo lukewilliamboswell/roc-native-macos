@@ -140,6 +140,14 @@ final class RowHeights {
 }
 
 extension NSScrollView {
+    /// The rows of a sidebar lie on the pane itself, without a surface or a frame of
+    /// their own. AppKit knows an automatic table's style once it is in its window.
+    func joinPane(_ table: NSTableView) {
+        guard table.effectiveStyle == .sourceList else { return }
+        drawsBackground = false
+        borderType = .noBorder
+    }
+
     /// AppKit makes room for a header above the rows, and doesn't scroll by it. So
     /// the first row would open under the header.
     func keepFirstRow(_ tile: () -> Void) {

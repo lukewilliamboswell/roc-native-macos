@@ -227,6 +227,12 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
         case "source-list": table.style = .sourceList
         default: fatal("\(name): unknown style")
         }
+        joinPane(table)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil { joinPane(table) }
     }
 
     static let rowStateAttributes: Set<String> = ["depth", "disclosure", "selected"]

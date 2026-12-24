@@ -308,11 +308,17 @@ detail = |chosen|
 			),
 			tag_chips(chosen),
 			Ui.divider(),
-			detail_line("building.2", "Company", chosen.map(|s| field(s, |c| c.company))),
-			detail_line("envelope", "Email", chosen.map(|s| field(s, |c| c.email))),
-			detail_line("phone", "Phone", chosen.map(|s| field(s, |c| c.phone))),
-			detail_line("mappin.and.ellipse", "City", chosen.map(|s| field(s, |c| c.city))),
-			detail_line("note.text", "Note", chosen.map(|s| field(s, |c| c.note))),
+			# Each symbol is the label of its value. The grid gives all values one edge.
+			Ui.form_grid(
+				{ columns: [Center, Fill], column_spacing: 9, row_spacing: 11, width: Fill },
+				[
+					detail_line("building.2", "Company", chosen.map(|s| field(s, |c| c.company))),
+					detail_line("envelope", "Email", chosen.map(|s| field(s, |c| c.email))),
+					detail_line("phone", "Phone", chosen.map(|s| field(s, |c| c.phone))),
+					detail_line("mappin.and.ellipse", "City", chosen.map(|s| field(s, |c| c.city))),
+					detail_line("note.text", "Note", chosen.map(|s| field(s, |c| c.note))),
+				],
+			),
 			Ui.spacer(),
 			Ui.button("Edit", { on_press: Engine.handle_by(State.cells.cards.signal().map2(chosen, |cards, selection| (cards, selection)), |(cards, selection), _| Editor.edit_contact(cards, selection)) }),
 		],
@@ -387,6 +393,6 @@ detail_line : Str, Str, Signal(ctx, Str) -> Elem(ctx)
 detail_line = |symbol, label, value|
 	Engine.when(
 		value.map(|text| !text.is_empty()),
-		|| Ui.hstack({ spacing: 9 }, [Ui.image(symbol, { description: Described(label), color: SecondaryLabel }), Ui.text(value, { overflow: Wrap, width: Fill })]),
+		|| Ui.form_row([Ui.image(symbol, { description: Described(label), color: SecondaryLabel }), Ui.text(value, { overflow: Wrap, width: Fill })]),
 		|| Ui.empty(),
 	)

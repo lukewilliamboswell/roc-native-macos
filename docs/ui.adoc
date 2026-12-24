@@ -75,7 +75,7 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.wrap[`wrap`] | `WrapProps, List(Elem(ctx)) -> Elem(ctx)` | flows native views onto new lines
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.grid[`grid`] | `GridProps, List(Elem(ctx)) -> Elem(ctx)` | flows native views into equal-width columns
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.form[`form`] | `FormProps(ctx), List(Elem(ctx)) -> Elem(ctx)` | vertical stack; Return in a text field, or its `submit_button`, runs `on_submit`
-| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.form_grid[`form_grid`] | `FormGridProps, List(Elem(ctx)) -> Elem(ctx)` | a grid for aligning a form's labels and controls
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.form_grid[`form_grid`] | `FormGridProps, List(Elem(ctx)) -> Elem(ctx)` | a grid for aligning labels and controls, or the lines of a card
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.form_row[`form_row`] | `List(Elem(ctx)) -> Elem(ctx)` | a row of cells inside a `form_grid`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.box[`box`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.box_s[`box_s`] | `BoxProps, Elem(ctx) -> Elem(ctx)` | a surface: a rounded fill and border around one child
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.group_box[`group_box`] | `GroupBoxProps(ctx), Elem(ctx) -> Elem(ctx)` | native `NSBox` with one child
@@ -1439,7 +1439,8 @@ control column. For each column, `ColumnPlacement` is `Leading`,
 `LastBaseline` or `Unaligned`. Spacing is in points.
 A `Fill` column takes the spare width. Without one, each column is as
 wide as its widest cell, and a grid that is wider than its columns leaves the
-rest empty after the last one.
+rest empty after the last one. A grid also suits details that are only read, with a
+name or a described symbol before each value.
 
 A short row spans its last cell across the remaining columns. Put a
 divider in a one-cell row to span the grid. A grid with no rows takes
@@ -1779,7 +1780,17 @@ keeps its changes across `(reload)`.
 
 `ListStyle` is `Automatic`, `Inset`, `FullWidth`, `Plain`, or `SourceList`.
 `Automatic` lets AppKit follow the list's placement, including a source
-list in a sidebar. `stripes: Striped` asks AppKit for alternating row backgrounds.
+list in a sidebar.
+
+A list or an outline has the look of a sidebar with `SourceList`, or with `Automatic` in a
+sidebar. Its rows lie on the pane, without a surface or a frame of their own. A `Ui.image`
+that is the first child of its row is centred in a column of one width, so that titles after
+symbols of different widths begin at the same edge. Any other symbol keeps its own width: a
+later one, one in a stack, box or button in the row, a `Ui.asset_image`, and one in another
+list style. The column is as wide as `person.2`. The few symbols that are wider, such as
+`person.3`, still move their titles. Use <<form-grid,`Ui.form_grid`>> to line up symbols elsewhere.
+
+`stripes: Striped` asks AppKit for alternating row backgrounds.
 
 With table focus, Option-Left and Option-Right highlight a column.
 Press Option-Space to sort by a highlighted sortable column.

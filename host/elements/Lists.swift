@@ -804,6 +804,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             table.noteNumberOfRowsChanged()
         default: fatal("\(name): unknown style")
         }
+        joinPane(table)
         switch owner.attrs["column-order"] ?? "fixed" {
         case "fixed": table.allowsColumnReordering = false
         case "reorderable": table.allowsColumnReordering = hasColumns
@@ -983,6 +984,8 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             reportInput = nil
             rowModel.endWait()
             decide()
+        } else {
+            joinPane(table)
         }
     }
 

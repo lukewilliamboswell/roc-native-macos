@@ -349,6 +349,7 @@ Spec := [].{
 		ExpectDisabled(Loc, Bool),
 		ExpectFocused(Loc),
 		ExpectTabOrder(List(Loc)),
+		ExpectAligned(List(Loc)),
 		ExpectWorkers(List({ field : Str, count : I64 })),
 		ExpectHandles(List({ field : Str, count : I64 })),
 		ExpectAnnouncement(I64, Str, Politeness),
@@ -1255,7 +1256,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "context-menu", "menu-button", "menu-item", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "cancel-files", "drop", "open-url", "open-files", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "drag-row", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "merge-windows", "move-tab-to-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "clipboard-busy", "expect-clipboard", "expect-clipboard-types", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "require-slices", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "context-menu", "menu-button", "menu-item", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "cancel-files", "drop", "open-url", "open-files", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "drag-row", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "merge-windows", "move-tab-to-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-aligned", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "clipboard-busy", "expect-clipboard", "expect-clipboard-types", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "require-slices", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -2328,7 +2329,8 @@ step_form = |form, number, source_bytes| {
 		("expect-disabled", _) => return usage("(expect-disabled LOCATOR true)")
 		("expect-focused", [l]) => ExpectFocused(loc(l)?)
 		("expect-focused", _) => return usage("(expect-focused LOCATOR)")
-		("expect-tab-order", _) => parse_tab_order(args, pos)?
+		("expect-tab-order", _) => ExpectTabOrder(locators(args, { pos, least: 1, message: "expect-tab-order takes at least one locator" })?)
+		("expect-aligned", _) => ExpectAligned(locators(args, { pos, least: 2, message: "expect-aligned takes at least two locators" })?)
 		("expect-announcement", [Int(n, _), Text(text, _)]) if n >= 1 => ExpectAnnouncement(n, text, Polite)
 		("expect-announcement", [Int(n, _), Text(text, _), Sym(":politeness", _), Sym("polite", _)]) if n >= 1 =>
 			ExpectAnnouncement(n, text, Polite)
@@ -2532,16 +2534,16 @@ menu_path = |head, titles| {
 	Ok($path)
 }
 
-parse_tab_order : List(Spec.Sx), Spec.Pos -> Try(Spec.Op, Spec.Problem)
-parse_tab_order = |args, pos| {
-	if args.is_empty() {
-		return Err({ pos, message: "expect-tab-order takes at least one locator" })
+locators : List(Spec.Sx), { pos : Spec.Pos, least : U64, message : Str } -> Try(List(Spec.Loc), Spec.Problem)
+locators = |args, { pos, least, message }| {
+	if args.len() < least {
+		return Err({ pos, message })
 	}
 	var $targets = List.with_capacity(args.len())
 	for target in args {
 		$targets = $targets.append(loc(target)?)
 	}
-	Ok(ExpectTabOrder($targets))
+	Ok($targets)
 }
 
 check_description : Str -> Str
@@ -3470,6 +3472,7 @@ lowered = |op|
 		ExpectDisabled(l, _) => ["find"].concat(loc_fields(l))
 		ExpectFocused(l) => ["focused"].concat(loc_fields(l))
 		ExpectTabOrder(ls) => ["tab-order"].concat(ls.join_map(loc_fields))
+		ExpectAligned(ls) => ["leading-edges"].concat(ls.join_map(loc_fields))
 		ExpectWorkers(_) => ["workers"]
 		ExpectHandles(_) => ["handles"]
 		ExpectAnnouncement(n, _, _) => ["announcements", n.to_str()]
@@ -3628,7 +3631,7 @@ clipboard_types = ["text", "html", "png", "files"]
 observes : Spec.Op -> Bool
 observes = |op|
 	match op {
-		Screenshot(_) | ExpectExit | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectTokenList(_, _, _) | ExpectTextRange(_, _, _) | ExpectChecked(_, _) | ExpectSelected(_, _) | ExpectExpanded(_, _) | ExpectSort(_) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectWorkers(_) | ExpectHandles(_) | ExpectStoredFile(_, _) | ExpectNoStoredFile(_) | ExpectSavedText(_, _) | ExpectClipboard(_) | ExpectClipboardTypes(_) => Bool.True
+		Screenshot(_) | ExpectExit | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectTokenList(_, _, _) | ExpectTextRange(_, _, _) | ExpectChecked(_, _) | ExpectSelected(_, _) | ExpectExpanded(_, _) | ExpectSort(_) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectAligned(_) | ExpectWorkers(_) | ExpectHandles(_) | ExpectStoredFile(_, _) | ExpectNoStoredFile(_) | ExpectSavedText(_, _) | ExpectClipboard(_) | ExpectClipboardTypes(_) => Bool.True
 		Picker(_, { set, .. }) => !set
 		ExpectMediaSubscriptions(_, _) | ExpectPendingEffects(_) | ExpectWaitingEffects(_) | ExpectInterval(_, _) | ExpectRequest(_, _) | ExpectEffectState(_, _) => Bool.True
 		ExpectWork(_) | ExpectGrowth(_) | ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_) | ExpectAllocatedBytesAtMost(_) | ExpectNoNewLiveAllocations => Bool.True
@@ -3638,6 +3641,21 @@ observes = |op|
 		ExpectAvOffset(_) | ExpectFramePacing(_) => Bool.True
 		_ => Bool.False
 	}
+
+## The first view that begins elsewhere than the one before it is the fault.
+aligned : List(Spec.Loc), List(Str) -> Try({}, Str)
+aligned = |want, lines| {
+	if lines.len() != want.len() {
+		return Err("expected ${want.len().to_str()} leading edges, saw ${lines.len().to_str()}")
+	}
+	views = want.map2(lines, |view, line| (Spec.show_loc(view), line.drop_prefix("edge ")))
+	for ((before, edge), (after, saw)) in views.map2(views.drop_first(1), |a, b| (a, b)) {
+		if edge != saw {
+			return Err("expected ${after} to begin where ${before} does, at ${edge} points, saw it at ${saw}")
+		}
+	}
+	Ok({})
+}
 
 tab_order_matches : List(Spec.Loc), List(Str) -> Try({}, Str)
 tab_order_matches = |want, lines| {
@@ -3820,6 +3838,7 @@ expectation = |op, seen, mark| {
 				Err("expected focus on ${Spec.show_loc(l)}")
 			}
 		ExpectTabOrder(want) => tab_order_matches(want, lines)
+		ExpectAligned(want) => aligned(want, lines)
 		ExpectWorkers(counts) => counts_match(counts, lines, "the worker pool's")
 		ExpectHandles(counts) => counts_match(counts, lines, "the app's open handles to be")
 		ExpectStoredFile(key, path) => match lines {
@@ -5556,6 +5575,21 @@ expect {
 		(Err({ pos: empty_pos, .. }), Err({ pos: bad_pos, .. })) => empty_pos == { line: 2, column: 3 } and bad_pos.line == 2 and bad_pos.column > empty_pos.column
 		_ => Bool.False
 	}
+}
+
+## Leading edges need two views, and one that begins elsewhere is named.
+expect {
+	source = "(test \"edges\" (steps (expect-aligned (text \"Mail\") (text \"Files\"))))"
+	run = |rows| Spec.read_run("@1 obs\n${rows}@done\n")
+	alone = Spec.parse("(test \"edges\" (steps (expect-aligned (text \"Mail\"))))")
+	alone.is_err() and Spec.parse(source).map_ok(
+		|parsed| {
+			good = Spec.judge(parsed, run("|edge 44.5\n|edge 44.5\n"), Judged)
+			off = Spec.judge(parsed, run("|edge 44.5\n|edge 48.0\n"), Judged)
+			missing = Spec.judge(parsed, run("|edge 44.5\n"), Judged)
+			good.problems.is_empty() and off.problems.len() == 1 and missing.problems.len() == 1
+		},
+	) == Ok(Bool.True)
 }
 
 ## Tab judgments reject missing, extra and reordered controls.

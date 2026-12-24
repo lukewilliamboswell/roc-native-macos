@@ -567,6 +567,7 @@ run. A spec ends after its last step, through the same teardown as quitting.
 | `(expect-text-range LOC START END)` | the focused editor's selection begins and ends at these Unicode scalar offsets
 | `(expect-focused LOC)` | the control owns keyboard focus, including a text field's field editor
 | `(expect-tab-order LOC …)` | the window's complete key-view loop contains the given controls, in order. Supply at least one locator
+| `(expect-aligned LOC LOC …)` | the views begin at one leading edge of their window, such as the titles in a sidebar. It compares their frames exactly, not the drawn letters, and from the right in a right-to-left layout. Supply at least two locators. All views must be in one window, and a person must be able to see each, as for `expect-visible`
 | `(expect-media-subscriptions "QUERY" N)` | exactly `N` subscriptions to that declared query are active
 | `(expect-workers …)` | the worker pool's counts it names, such as `:answered 8`, are these
 | `(expect-handles :file N :connection N :process N :database N :rows N :kept N)` | the page and its workers hold this many open files and builders, TCP connections, programs, databases, streams of a database's rows, or xref:services.adoc#kept-inputs[inputs kept for a preparation], together. Name at least one kind. A file counts until nothing in the app holds it any more, so a small drop shows that the app lets go of its files

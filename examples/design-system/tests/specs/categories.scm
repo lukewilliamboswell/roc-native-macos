@@ -15,6 +15,8 @@
     (press "Enter")
     (expect-visible (text "Choose between options, or set a value in a range."))
     (clear (toolbar-search))
+    ; The symbols have different widths.
+    (expect-aligned (within (list "Categories") (text "Buttons")) (within (list "Categories") (text "Collections")) (within (list "Categories") (text "Feedback")))
     (select (within (list "Categories") (list-row "Collections")))
     (collapse (outline-row "Buttons"))
     (expect-absent (outline-row "Menu button"))
