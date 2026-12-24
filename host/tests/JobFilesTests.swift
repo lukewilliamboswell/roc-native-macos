@@ -214,6 +214,21 @@ enum JobFilesTests {
             try check(try job.files.digest(token, 0, length) == nil, "A file that changed has a digest.")
             try check(!wasAtRest && job.waits.countElsewhere == 0, "A job that reads did not wait for the disk, or still waits after its bytes.")
         },
+        Case("JobFilesTests.anEmptyFileThatWasFilledHasNoDigest") {
+            let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
+            defer { unlink(path) }
+            try Data().write(to: URL(fileURLWithPath: path))
+            let job = Job()
+            defer { job.table.discard() }
+            let entry = try require(FileEntry.open(path).file, "Could not open the file.")
+            let token = RocBoxU64.value(of: try require(job.table.mint(entry, as: .file), "The table is full."))
+            guard case .bytes(let onPage)? = FileService.sha256(entry, 0, 0, FileJob()) else { return try check(false, "The page has no digest of an empty file.") }
+            try check(try job.files.digest(token, 0, 0) == onPage, "The digest of an empty file differs from the page's.")
+            let handle = try require(FileHandle(forWritingAtPath: path), "The file did not open to write.")
+            try handle.write(contentsOf: Data([1]))
+            try handle.close()
+            try check(try job.files.digest(token, 0, 0) == nil, "A file that was filled since has the digest of nothing.")
+        },
         Case("JobFilesTests.callEnds") {
             let job = Job()
             defer { job.table.discard() }

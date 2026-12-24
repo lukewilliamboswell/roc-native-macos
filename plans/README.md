@@ -90,7 +90,7 @@ The pasteboard and drag plans use the file types that the files plans add.
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 165 | [Check a whole folder in Checksum](files/05-check-a-folder.md) | files | M |  |
+| 165 | [Check a whole folder in Checksum](files/05-check-a-folder.md) | files | M | 2 |
 | 155 | [Let an app opt in to the App Sandbox](security/06-app-sandbox.md) | security | S | 2 |
 | 142 | [Accept promised files on a drop zone](files/09-promised-files-on-drop.md) | files | S |  |
 | 144 | [Open a packaged asset as a `File`](files/13-open-packaged-asset.md) | files | S | 1 |

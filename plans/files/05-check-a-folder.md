@@ -19,7 +19,8 @@ The page must not own the rows. A table on the page is copied whole for each bat
 - Several jobs have it open at once, as with `open_app_db!`. Its names are apart from those.
 - Another running copy of the app never sees it.
 - It stays while no job has it open, and goes when the app ends. What a crash leaves behind is removed at a later start, or by macOS.
-- It is a file and not in Application Support, so the disk can be full. A commit need not wait for the disk.
+- It is in `runs/<random name>` in the app's folder in Application Support. Each run holds a lock on its own folder, and a start removes those whose lock is free, off the main thread. macOS can empty the temporary folder of an app that is open for days.
+- The disk can be full, and a commit need not wait for it.
 - `Grants.sqlite` covers it.
 
 ## Then: Checksum

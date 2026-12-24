@@ -137,9 +137,9 @@ Files := [].{
 	PickFolderResult : FolderInternal.PickFolderResult
 
 	## Why there is no folder. `NotPermitted`: macOS gives the app no access to
-	## it. `TooManyHandles`: the app holds 256 folders open. `Unavailable`: the
-	## app has no window for the panel, or the folder has gone. `NotGranted`:
-	## the app's grants do not list `Grants.files`. `Refused`: the app has too
+	## it. `TooManyHandles`: the app has 256 folders and listings open.
+	## `Unavailable`: the app has no window for the panel, or the folder has gone.
+	## `NotGranted`: the app's grants do not list `Grants.files`. `Refused`: the app has too
 	## many requests open.
 	PickFolderError : FolderInternal.PickFolderError
 

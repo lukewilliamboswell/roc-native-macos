@@ -406,6 +406,9 @@ private final class JobRead {
     private let work: RequestWork?
     private let buffer: Buffer
     private var done: UInt64 = 0
+    /// Each piece says whether the file is still the version that was opened. So a
+    /// digest of nothing asks for one empty piece.
+    private var mustLook: Bool
     private var asked: (job: FileJob, count: UInt64)?
     /// For the piece that was asked for last.
     private(set) var wait: PieceWait?
@@ -416,10 +419,11 @@ private final class JobRead {
         self.length = length
         self.target = target
         self.work = work
+        mustLook = if case .digest = target { true } else { false }
         buffer = Buffer(Int(min(length, Self.piece)))
     }
 
-    var isWhole: Bool { done == length }
+    var isWhole: Bool { done == length && !mustLook }
 
     /// Use the piece that has come, and ask for the next one.
     func next() -> OpaquePointer? {
@@ -427,6 +431,7 @@ private final class JobRead {
             asked = nil
             guard buffer.isFilled.exchange(false, ordering: .acquiring), target.put(UnsafeRawBufferPointer(rebasing: buffer.bytes[..<Int(count)]), at: Int(done)) else { return nil }
             done += count
+            mustLook = false
         }
         guard !isWhole else { return nil }
         let wait = PieceWait()

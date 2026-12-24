@@ -3,7 +3,7 @@ title: Bookmark a folder so an app can reopen it in a later launch
 area: files
 kind: feature
 size: S
-depends_on: ["Reopen a chosen file after a relaunch with a bookmark", "Check host state machines with Quint models in the gate", "Validate logs of real host runs against the Quint models", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
+depends_on: ["Check a whole folder in Checksum", "Reopen a chosen file after a relaunch with a bookmark", "Check host state machines with Quint models in the gate", "Validate logs of real host runs against the Quint models", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
 needs_roc_signals_release: no
 touches: [platform/Files.roc, platform/FileInternal.roc, host/core/BookmarkStore.swift, host/effects/Bookmarks.swift, host/effects/Folders.swift, host/effects/FileService.swift, host/effects/Effects.swift, host/core/HandleTable.swift, host/driver/Spec.swift, host/tests/BookmarksModelTests.swift, cli/Spec.roc, scripts/src/Spec.roc, models/bookmarks.qnt, tests/star/files/, examples/checksum, tests/apps/files, docs/services.adoc, docs/files.adoc, docs/specs.adoc, docs/architecture-services.adoc, docs/security.adoc, docs/conventions.adoc, docs/wire-numbers.adoc, docs/search-config.tsv]
 ---
