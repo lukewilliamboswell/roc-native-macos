@@ -202,7 +202,7 @@ enum PackagedFonts {
 /// frame of another shape. `label` names it to VoiceOver; without one it is
 /// decorative and VoiceOver skips it.
 @MainActor
-final class Picture: NSView, LayoutMeasuring {
+final class Picture: NSView, LayoutMeasuring, PictureWaiting {
     private let pictures: AssetPictures
     private(set) var name = ""
     private var source: AssetPictures.Source?
@@ -289,6 +289,8 @@ final class Picture: NSView, LayoutMeasuring {
         (shown, shownKey, shownName) = (picture, key, key.name)
         needsDisplay = true
     }
+
+    func pictureChanged() { needsDisplay = true }
 
     /// The picture that this view waited for can't be made. What it draws of
     /// that asset stays, and that of another one goes.

@@ -87,11 +87,9 @@ package final class Host: NSObject {
     private var serviceWork = WorkCounters()
     var specRecording: SpecRecording?
     let dockTile = DockTile(screen: Settings.current.screen)
+    let statusItems = StatusItems(inMenuBar: Settings.current.alerts)
     lazy var menuMirror: Menus.Mirror = Menus.Mirror(standard: Menus.standard, blocked: { [weak self] node in
-        guard let self else { return true }
-        guard let owner = self.window(of: node) ?? self.activeWindow else { return true }
-        return owner.sheetOwner != nil || owner.attachedSheet != nil
-            || owner.drivenSheet != nil || owner.drivenAlert != nil || owner.alertFocusHeld
+        self?.refusesCommands(at: node) != false
     }, toolbarMenuAvailable: { [weak self] node in
         self?.window(of: node)?.toolbar.isAvailable(node) == true
     }, localMenuAvailable: { [weak self] owner in
@@ -103,6 +101,10 @@ package final class Host: NSObject {
         guard let self else { return }
         let mounted = node.flatMap { self.route($0) } != nil
         self.ignore("select", mounted ? .unavailable : .elementLeft, in: node.flatMap { self.window(of: $0) })
+    }, built: { [weak self] node in
+        guard let self, self.trackingWrites else { return }
+        // An item beside the windows is in none of them.
+        (self.window(of: node) ?? self.activeWindow)?.recordWrite(node)
     }, dispatch: { [weak self] node, type in
         guard let self, self.canTurn(), let id = self.route(node), let listener = node.listeners[type] else { return false }
         let edit = type == "change" ? self.flipping(node) : nil, owner = self.window(of: node)
@@ -1018,6 +1020,13 @@ package final class Host: NSObject {
             }
             cursor = node.parent
         }
+    }
+
+    /// Whether the menu bar and the app's status items wait for a sheet or an alert.
+    func refusesCommands(at node: Node) -> Bool {
+        guard let owner = window(of: node) ?? activeWindow else { return true }
+        return owner.sheetOwner != nil || owner.attachedSheet != nil
+            || owner.drivenSheet != nil || owner.drivenAlert != nil || owner.alertFocusHeld
     }
 
     /// The engine id an event at `node` is routed through: the nearest node

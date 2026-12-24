@@ -280,6 +280,7 @@ focus to the draft after a task is added.
 `Ui.alert` asks a question in a native alert attached to the window.
 `Ui.sheet` presents a sheet on a window.
 `Ui.dock_tile` shows a badge and progress on the app’s Dock icon.
+`Ui.status_item` puts an item with a title and a menu or a press handler in the menu bar.
 
 `Ui.window` sets a window's title, subtitle, size limits and starting size
 and place. Breaking: `Engine.title` is removed; set `title` on `Ui.window`.

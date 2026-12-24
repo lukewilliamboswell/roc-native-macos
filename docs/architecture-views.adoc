@@ -94,6 +94,7 @@ and native wrappers.
 | `ui-sheet` | Attached `HostWindow` with a content stack outside the owner layout
 | `ui-alert, ui-alert-button` | `NSAlert` sheet and answer buttons outside the view layout
 | `ui-dock-tile` | `NSDockTile` with a badge and a bar outside the window layout
+| `ui-status-item` | `NSStatusItem` in the menu bar, with a menu or a handler, outside the window layout
 | `ui-link` | `LinkButton` gives the borderless button a link accessibility role
 | `ui-disclosure` | A disclosure `NSButton` takes its accessibility name from `label`. Its stack holds title text and a conditional body
 | `ui-radio-group` | One view with native radio buttons and the radio group accessibility role. `direction` takes `vertical` or `horizontal`
@@ -136,6 +137,13 @@ UTF-8 label without NUL bytes. Its `progress` is `idle`, `indeterminate`
 or `determinate C T`, with unsigned decimal counts separated by single
 spaces. A determinate pair satisfies `T >= 1` and `C <= T`. The host stops
 on malformed attributes or a second mounted declaration.
+
+A `ui-status-item` has a `key`, a `label`, a `title`, an `icon` of `symbol:` or `asset:` followed by
+a name, and `opens`, which is `menu` or `press`. With `menu` its one child is a `ui-menu`. With
+`press` it listens for `click`. `StatusItems` in `host/window/StatusItems.swift` keeps the native
+items, and `StatusItemPlace` is the only type that knows whether an item is in the menu bar. In a
+run that no person sees, such as a spec, its button is in no window. An asset is decoded away from
+the main thread, as for a picture in a window.
 
 `TextKind`, `TextFieldKind` and `TokenFieldKind` each handle their own
 `NSTextField` subclasses. Secure, search and combo fields take `label` for
@@ -1561,6 +1569,14 @@ VoiceOver, which finds a menu only on an element, and its label is the texts in 
 A `ui-menu-button` takes a single `ui-menu`. The first item of its menu holds
 its title and icon.
 Only bar commands install key equivalents.
+A `ui-status-item` has a `LocalMenu` too. Its choices follow the rule of the menu bar and not that of a
+window, so a sheet or an alert of the window in front refuses them, and a press as well. When the
+element leaves or the page reloads, its menu closes first and the native item goes after it. A choice
+that comes later is recorded as ignored.
+
+While one menu is open, AppKit can ask about another one, for example when the pointer moves from one
+status item to the next. So the menu that is open and the one that was asked about last both have
+their items, whichever order AppKit closes and opens them in. All others are empty.
 
 A table has one `LocalMenu` for all rows, which exists once a row has a menu. AppKit
 sets the clicked row and outlines it. A click, a key and VoiceOver's action on the table

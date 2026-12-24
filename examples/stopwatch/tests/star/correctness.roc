@@ -22,6 +22,7 @@ target = Star.suite([
 	duration_text,
 	duration_numbers,
 	clock_format,
+	clock_short,
 ])
 
 Event : [Start, Tick(U64), Pause, Resume, Repeat, Reset, SetTarget(U64)]
@@ -186,5 +187,26 @@ clock_format = Fuzz.target_with({
 		Fuzz.example({ name: "before-a-minute", revision: "1", make: || 59_999 }),
 		Fuzz.example({ name: "a-minute", revision: "1", make: || 60_000 }),
 		Fuzz.example({ name: "past-an-hour", revision: "1", make: || 3_661_019 }),
+	],
+})
+
+## Read the short form back and recover the whole seconds.
+clock_short = Fuzz.target_with({
+	name: "clock-short",
+	generator: Fuzz.u64_in(0, 60_000_000),
+	test: |ms| {
+		fields = Clock.short(ms).split_on(":")
+		seconds = fields.fold(0.U64, |total, field| total * 60 + (U64.from_str(field) ?? 0))
+		padded = fields.drop_first(1).all(|field| field.to_utf8().len() == 2)
+		if seconds == ms // 1000 and padded and fields.len() == (if (ms < 3_600_000) 2 else 3) and fields.first() != Ok("") {
+			Fuzz.keep
+		} else {
+			crash "Short clock text did not represent its input as m:ss or h:mm:ss."
+		}
+	},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "before-an-hour", revision: "1", make: || 3_599_999 }),
+		Fuzz.example({ name: "an-hour", revision: "1", make: || 3_600_000 }),
 	],
 })

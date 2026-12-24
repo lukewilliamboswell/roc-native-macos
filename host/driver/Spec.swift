@@ -649,6 +649,13 @@ extension Host {
                 owner.closeAlert(alert, id: entry.id, host: self)
                 return .next
             }
+            if let item = statusItems[n] {
+                let name = Host.describe(Host.locator(f).0)
+                guard item.menu == nil else { return .failed("\(name) opens a menu, so choose from it with (menu-button \(name) \"item title\")", nil) }
+                if let refusal = refusal(of: n, name) { return refusal }
+                guard item.place.button.sendSpecAction() else { return .failed("\(name) has no active target", nil) }
+                return .next
+            }
             guard let b = n.view as? NSButton, n.name == "ui-button" || n.name == "ui-file-button" || n.name == "ui-checkbox" || n.name == "ui-link" else { return .failed("\(Host.describe(Host.locator(f).0)) is not a button", nil) }
             if !b.isEnabled { return .failed("\(Host.describe(Host.locator(f).0)) is disabled", nil) }
             if n.name == "ui-checkbox" { b.state = b.state == .on ? .off : .on }
@@ -1165,7 +1172,9 @@ extension Host {
             guard let node else { return miss }
             let fact: Result<String, AccessibilityProbe.Failure>
             let owner = window(of: node)
-            if let holder = owner?.popover(node)?.holder {
+            if let item = statusItems[node] {
+                fact = AccessibilityProbe.element(item.place.button)
+            } else if let holder = owner?.popover(node)?.holder {
                 fact = AccessibilityProbe.element(holder)
             } else if let owner, ToolbarDelegate.isCommand(node), let item = owner.toolbar.item(node) {
                 fact = AccessibilityProbe.toolbarItem(item, in: owner.window)
@@ -1382,12 +1391,22 @@ extension Host {
         guard let node else { return miss }
         if let blocked = blockedInteraction(at: node) { return blocked }
         if asContext { return open(contextMenu(at: node), of: parts, path, waitsIn: shownNode(node).flatMap(rowList(of:))?.0) }
+        if let item = statusItems[node] {
+            let name = Host.describe(parts)
+            guard let menu = item.menu else { return .failed("\(name) has no menu, so press it with (click \(name))", nil) }
+            return refusal(of: node, name) ?? open(menu, of: parts, path, waitsIn: nil)
+        }
         let menu = (node.view as? NSPopUpButton).flatMap { $0.isEnabled ? $0.menu : nil }
         guard let menu = menu as? LocalMenu else {
             let isDisabled = (node.view as? NSPopUpButton)?.menu is LocalMenu
             return .failed("\(Host.describe(parts)) is \(isDisabled ? "disabled" : "not a menu button")", nil)
         }
         return open(menu, of: parts, path, waitsIn: nil)
+    }
+
+    /// In an app with several windows an item is in none of them, so it is asked itself.
+    private func refusal(of statusItem: Node, _ name: String) -> Performed? {
+        refusesCommands(at: statusItem) ? .failed("\(name) waits for the sheet or alert that is open", nil) : nil
     }
 
     private func open(_ menu: NSMenu?, of parts: [LocPart], _ path: [String], waitsIn list: ListBox?) -> Performed {
@@ -1817,6 +1836,12 @@ extension Host {
                 let value = n.attrs["value"] ?? ""
                 if value.utf8.elementsEqual(text.utf8) { nodes.append(n) } else { note(value) }
             }
+        case "status-item":
+            // They belong to the app, so no window's tree has them.
+            for item in statusItems.all where scope.contains({ $0 === item.node }) {
+                let name = item.node.attrs["label"] ?? ""
+                if name == text { nodes.append(item.node) } else { note(name) }
+            }
         case "toolbar-item":
             walkSpecTree(scope) { n in
                 guard ToolbarDelegate.isCommand(n), let toolbar = window(of: n)?.toolbar,
@@ -2107,6 +2132,7 @@ extension Host {
         if n.name == "ui-alert" { return n.alertMessage }
         if n.name == "ui-popover" { return n.popoverLabel }
         if n.name == "ui-menu-button" { return n.attrs["title"] ?? "" }
+        if let item = statusItems[n] { return item.place.button.title }
         if ToolbarDelegate.isCommand(n) { return n.attrs["title"] ?? window(of: n)?.toolbar.item(n)?.label ?? "" }
         switch n.view {
         case let popup as NSPopUpButton: return popup.titleOfSelectedItem ?? ""

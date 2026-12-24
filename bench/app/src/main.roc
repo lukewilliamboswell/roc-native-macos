@@ -260,6 +260,7 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	Timers => timers()
 	Menus => menus(size)
 	LocalMenus => local_menus(size)
+	StatusItems => status_items()
 	Shortcuts => Ui.vstack(
 		{ spacing: 4 },
 		[
@@ -311,6 +312,28 @@ local_menus = |size| Ui.vstack(
 			}),
 			{ query: cells.page.query.signal(), plan: Bench.plan },
 			|key, item| Ui.table_row({}, [Ui.text(item_label(key, item), {})]),
+		),
+		choice_text(),
+	],
+)
+
+## A status item whose menu has every row, and whose title shows the round.
+status_items : () -> Elem(Engine.StoreRoot(_))
+status_items = || Ui.vstack(
+	{ spacing: 4 },
+	[
+		Ui.button("Tick", { on_press: Engine.handle(|_| [cells.page.round.update(|round| round + 1)]) }),
+		Ui.status_item(
+			"Bench item",
+			{ icon: Engine.const(Symbol("stopwatch")), title: cells.page.round.signal().map(|round| round.to_str()) },
+			Menu([
+				rows(
+					|key, item| Ui.menu_toggle(
+						key.map(|id| "Item ${id.to_str()}"),
+						{ checked: item.signal().map(|value| value % 2 == 1), on_toggle: Engine.handle_by(key, |id, _| [cells.page.selected.set(Picked(id))]) },
+					),
+				),
+			]),
 		),
 		choice_text(),
 	],

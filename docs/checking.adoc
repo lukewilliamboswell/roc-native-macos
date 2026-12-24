@@ -334,6 +334,9 @@ A list that gives its rows new views again and again gets nothing more for
 it. Rows built between updates, as while the user scrolls, count in the next
 update, because their attribute writes are charged there too.
 
+The menu of an element or a button makes its items each time it opens. They count
+as changed in the next update, which `menu-item-insert` is charged to.
+
 One change can lay out a whole window, so AppKit's own work has an
 allowance that follows the window. `constraint-pass` gets 256, plus 1 for
 each view the window holds or that the update removes, because the host places

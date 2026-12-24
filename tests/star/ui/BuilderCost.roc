@@ -165,6 +165,8 @@ BuilderCost := [].{
 		case("context_menu", (3, 1015, 85), || Ui.context_menu([], Ui.empty())),
 		case("menu_button", (4, 975, 95), || Ui.menu_button("Menu", { items: [] })),
 		case("menu_button icon", (4, 1330, 129), || Ui.menu_button("Menu", { items: [], icon: Symbol("plus") })),
+		case("status_item", (5, 1806, 207), || Ui.status_item("Item", { icon: Engine.const(Symbol("star")) }, Menu([]))),
+		case("status_item press", (7, 2771, 201), || Ui.status_item("Item", { icon: Engine.const(Symbol("star")) }, Press(Engine.handle(|_| [])))),
 		case("menu_bar", (33, 4640, 377), || Ui.menu_bar({}, [])),
 		case("menu_bar view", (36, 5687, 417), || Ui.menu_bar({ view: [Ui.menu_separator()] }, [])),
 		case("toolbar", (2, 489, 33), || Ui.toolbar({}, [])),

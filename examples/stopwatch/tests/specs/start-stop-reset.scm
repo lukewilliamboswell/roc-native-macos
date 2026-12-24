@@ -15,8 +15,8 @@
     (expect-metric-delta set_text 1)
     ; Measured with both clocks mounted, native initial focus, and the packaged face.
     ; TODO(slow-lambda-sets)
-    (expect-allocations-at-most :dev 37)
-    (expect-allocated-bytes-at-most :dev 8436)
+    (expect-allocations-at-most :dev 45)
+    (expect-allocated-bytes-at-most :dev 9172)
     (click (button "Lap"))
     (advance-time 750)
     (tick-interval 47)
@@ -72,7 +72,8 @@
                                  (spacer)
                                  (text "0:01.25" :color secondary-label :font "IBMPlexMono-Medm"))))
                            (shortcut)))
-                       (vstack :views 0)))))
+                       (vstack :views 0)))
+                   (status-item "Stopwatch" :icon "symbol:stopwatch" :title "0:02" :items ("Start" "Lap" "Reset"))))
     (click (button "Reset"))
     (expect-visible (text "0:00.00"))
     (expect-absent (text "Lap 1"))
@@ -99,4 +100,5 @@
                              (vstack :views 1
                                (text "Press Lap while the watch runs." :color secondary-label)))
                            (shortcut)))
-                       (vstack :views 0)))))))
+                       (vstack :views 0)))
+                   (status-item "Stopwatch" :icon "symbol:stopwatch" :items ("Start" "Lap" "Reset"))))))

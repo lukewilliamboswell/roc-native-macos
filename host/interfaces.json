@@ -3975,6 +3975,10 @@
           "evidence": "the Objective-C class NSStackView (https://developer.apple.com/documentation/appkit/nsstackview)"
         },
         {
+          "name": "_OBJC_CLASS_$_NSStatusBar",
+          "evidence": "the AppKit class NSStatusBar, from which StatusItemPlace in host/window/StatusItems.swift takes each item of the menu bar and gives it back (https://developer.apple.com/documentation/appkit/nsstatusbar)"
+        },
+        {
           "name": "_OBJC_CLASS_$_NSSwitch",
           "evidence": "The native switch in host/elements/SwitchKind.swift uses AppKit NSSwitch (https://developer.apple.com/documentation/appkit/nsswitch). The pinned arm64 and x86_64 builds both import the class (nm -u SwitchKind.o)."
         },

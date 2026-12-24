@@ -3,7 +3,7 @@ import AppKit
 @testable import HostTestSupport
 @testable import RocHost
 
-/// The menus of elements, rows and buttons, which have no item until they open.
+/// The menus of elements, rows, buttons and status items, which have no item until they open.
 @MainActor
 enum LocalMenuModelTests {
     static let model = "local_menu"
@@ -18,12 +18,20 @@ enum LocalMenuModelTests {
             + AlertTests.elem("ui-menu", menu(index), in: wrapper(index))
     }
 
+    private static func statusItem(_ index: Int) -> [UInt8] {
+        let id = wrapper(index)
+        return AlertTests.elem("ui-status-item", id, in: 0) + AlertTests.attr("key", "item \(index)", at: id)
+            + AlertTests.attr("opens", "menu", at: id) + AlertTests.elem("ui-menu", menu(index), in: id)
+    }
+
     private static func item(_ id: Int, in parent: UInt32) -> [UInt8] {
         AlertTests.elem("ui-menu-item", item(id), in: parent) + AlertTests.attr("title", "Item \(id)", at: item(id))
             + InputOrderTests.listen("select", at: item(id))
     }
 
     private static let list: UInt32 = 60
+    private static let elements = 0..<3, ids = 0..<6
+    private static func home(_ id: Int) -> Int { id % elements.count }
 
     private static func native(_ element: Int, in host: Host) throws -> NSMenu {
         if let box = host.nodes[list]?.view as? ListBox {
@@ -31,26 +39,38 @@ enum LocalMenuModelTests {
             let event = try require((box.table as? any RowTable)?.menuClick(onRow: index), "Could not make a mouse event.")
             return try require(box.table.menu(for: event), "The row has no menu.")
         }
+        if let item = host.statusItems[host.node(wrapper(element))] { return try require(item.menu, "The status item has no menu.") }
         return try require(host.shownView(host.node(wrapper(element)))?.menu, "The element has no menu.")
     }
+
+    /// What has the menus. The rows of a list share one, and the others have their own.
+    private enum Owner { case row, element, statusItem }
 
     @MainActor
     private final class Replay {
         private let host: Host
+        private let shared: Bool
         private var held: [Int: NSMenuItem] = [:]
-        private var opened: (element: Int, menu: NSMenu)?
-        private var tracking = false
+        /// The menus that were asked for, by element.
+        private var menus: [Int: NSMenu] = [:]
+        private var opened: Int?
+        private var tracking: Set<Int> = []
         private var chosen = -1, sent: Set<Int> = [], refused: Set<Int> = []
 
-        /// The rows of a list share one native menu.
-        init(_ host: Host, inRows: Bool) {
+        init(_ host: Host, of owner: Owner) {
             self.host = host
+            shared = owner == .row
             var batch: [UInt8] = [0]
-            if inRows { batch += AlertTests.elem("ui-list", list, in: 0) + AlertTests.attr("label", "Rows", at: list) }
-            for element in 0..<2 {
-                batch += inRows ? LocalMenuModelTests.element(element, in: list, content: "ui-row") : LocalMenuModelTests.element(element)
+            if shared { batch += AlertTests.elem("ui-list", list, in: 0) + AlertTests.attr("label", "Rows", at: list) }
+            for index in elements {
+                let made = switch owner {
+                case .row: LocalMenuModelTests.element(index, in: list, content: "ui-row")
+                case .element: LocalMenuModelTests.element(index)
+                case .statusItem: LocalMenuModelTests.statusItem(index)
+                }
+                batch += made
             }
-            for id in 0..<4 { batch += LocalMenuModelTests.item(id, in: menu(id % 2)) }
+            for id in ids { batch += LocalMenuModelTests.item(id, in: menu(home(id))) }
             host.apply(batch)
             host.primaryWindow.window.contentView?.layoutSubtreeIfNeeded()
         }
@@ -61,49 +81,48 @@ enum LocalMenuModelTests {
 
         /// The items that AppKit has, by their numbers in the model.
         private func native() -> Set<Int> {
-            Set((0..<4).filter { id in
+            Set(ids.filter { id in
                 guard let node = host.nodes[item(id)], let item = host.menuMirror.item(node) else { return false }
-                return opened?.menu.items.contains(item) == true
+                return menus[home(id)]?.items.contains(item) == true
             })
         }
+
+        private var filled: Set<Int> { Set(elements.filter { host.nodes[menu($0)].map(host.menuMirror.isFilled) == true }) }
 
         private func hold() {
             for id in native() { held[id] = host.nodes[item(id)].flatMap(host.menuMirror.item) }
         }
 
+        /// AppKit lets go of the items of a menu that was filled for something else.
+        private func fill(_ element: Int) throws {
+            let menu = try LocalMenuModelTests.native(element, in: host)
+            let before = filled
+            menus[element] = menu
+            menu.delegate?.menuNeedsUpdate?(menu)
+            let after = filled
+            if after != before { held = held.filter { after.contains(home($0.key)) } }
+            hold()
+        }
+
         func open(_ element: Int) throws {
             clear()
-            let menu = try LocalMenuModelTests.native(element, in: host)
-            if opened?.element != element { held.removeAll() }
-            opened = (element, menu)
-            menu.delegate?.menuNeedsUpdate?(menu)
+            try fill(element)
+            let menu = try require(menus[element], "No menu.")
             menu.delegate?.menuWillOpen?(menu)
-            tracking = true
-            hold()
+            opened = element
+            tracking.insert(element)
         }
 
         func ask(_ element: Int) throws {
             clear()
-            let menu = try LocalMenuModelTests.native(element, in: host)
-            menu.delegate?.menuNeedsUpdate?(menu)
-            guard !tracking else { return }
-            if opened?.element != element { held.removeAll() }
-            opened = (element, menu)
-            hold()
+            try fill(element)
         }
 
-        /// AppKit asks about the menu that it has, and nobody clicked.
-        func askAgain() throws {
+        func close(_ element: Int) {
             clear()
-            let menu = try require(opened?.menu, "No menu was open.")
-            menu.delegate?.menuNeedsUpdate?(menu)
-            hold()
-        }
-
-        func close() {
-            clear()
-            if let menu = opened?.menu { menu.delegate?.menuDidClose?(menu) }
-            tracking = false
+            if let menu = menus[element] { menu.delegate?.menuDidClose?(menu) }
+            tracking.remove(element)
+            if opened == element { opened = nil }
         }
 
         func turn(_ change: String, _ target: Int, choice: Int) throws {
@@ -113,7 +132,7 @@ enum LocalMenuModelTests {
             switch change {
             case "remove-item": if isMounted(item(target)) { batch = AlertTests.remove(item(target)) }
             case "add-item":
-                if !isMounted(item(target)), isMounted(menu(target % 2)) { batch = LocalMenuModelTests.item(target, in: menu(target % 2)) }
+                if !isMounted(item(target)), isMounted(menu(home(target))) { batch = LocalMenuModelTests.item(target, in: menu(home(target))) }
             case "disable", "enable":
                 if isMounted(item(target)) { batch = AlertTests.attr("enabled", change == "enable" ? "true" : "false", at: item(target)) }
             case "remove-element": batch = AlertTests.remove(wrapper(target))
@@ -130,24 +149,26 @@ enum LocalMenuModelTests {
             sent = Set(AlertTests.events.map { Int($0.node) - 200 })
             if host.primaryWindow.work.inputIgnored == ignored + 1 { refused = [choice] }
             else { try check(host.primaryWindow.work.inputIgnored == ignored, "One choice was refused more than once.") }
-            if change == "remove-element", opened?.element == target {
+            if change == "remove-element", tracking.remove(target) != nil {
                 // AppKit closes the menu as it was told.
-                if let menu = opened?.menu { menu.delegate?.menuDidClose?(menu) }
-                (opened, tracking) = (nil, false)
+                if let menu = menus[target] { menu.delegate?.menuDidClose?(menu) }
+                if opened == target { opened = nil }
             }
             hold()
         }
 
         var state: ItfValue {
             func set(_ ids: Set<Int>) -> ItfValue { .set(Set(ids.map(ItfValue.int))) }
-            let mounted = Set((0..<2).filter { isMounted(wrapper($0)) })
-            let items = (0..<4).filter { isMounted(item($0)) }.map { id in
-                (ItfValue.int(id), ItfValue.record(["element": .int(id % 2), "enabled": .bool(host.node(item(id)).attrs["enabled"] != "false")]))
+            let mounted = Set(elements.filter { isMounted(wrapper($0)) })
+            let items = ids.filter { isMounted(item($0)) }.map { id in
+                (ItfValue.int(id), ItfValue.record(["element": .int(home(id)), "enabled": .bool(host.node(item(id)).attrs["enabled"] != "false")]))
             }
+            // The mirror says which menu is open, and AppKit which it did not close.
+            let open = tracking.first { menus[$0] === host.menuMirror.openLocal && (!shared || $0 == opened) }
             return .record(["state": .record([
                 "mounted": set(mounted), "items": .map(Dictionary(uniqueKeysWithValues: items)),
-                "opened": .int(opened?.element ?? -1), "native": set(native()), "held": set(Set(held.keys)),
-                "tracking": .bool(tracking), "chosen": .int(chosen), "sent": set(sent), "refused": set(refused),
+                "shared": .bool(shared), "opened": .int(open ?? -1), "tracking": set(tracking),
+                "filled": set(filled), "native": set(native()), "held": set(Set(held.keys)), "chosen": .int(chosen), "sent": set(sent), "refused": set(refused),
             ])])
         }
 
@@ -157,7 +178,7 @@ enum LocalMenuModelTests {
             case "init": break
             case "open": try open(number("element"))
             case "ask": try ask(number("element"))
-            case "close": close()
+            case "close": try close(number("element"))
             case "turn":
                 if case .text(let change) = step.picks["change"] {
                     try turn(change, number("target"), choice: number("choice"))
@@ -171,8 +192,10 @@ enum LocalMenuModelTests {
 
     static func replay(_ file: URL, report: (ReplayEvent) throws -> Void) throws -> Int {
         let trace = try ItfTrace(data: Data(contentsOf: file))
-        for inRows in [false, true] { try AlertTests.withHost { host in
-            let run = Replay(host, inRows: inRows)
+        guard case .record(let all) = try trace.state(at: 0).values, case .record(let first)? = all["state"],
+              case .bool(let shared)? = first["shared"] else { throw ItfProblem("The trace doesn't say who has the menus.") }
+        for owner in shared ? [Owner.row] : [.element, .statusItem] { try AlertTests.withHost { host in
+            let run = Replay(host, of: owner)
             for index in trace.states.indices {
                 let step = try trace.state(at: index)
                 @MainActor func failure(_ problem: String, stopped: Bool = false) -> ReplayFailure {
@@ -187,8 +210,8 @@ enum LocalMenuModelTests {
         return trace.states.count - 1
     }
 
-    private static func withRun(_ body: (Replay) throws -> Void) throws {
-        for inRows in [false, true] { try AlertTests.withHost { try body(Replay($0, inRows: inRows)) } }
+    private static func withRun(of owners: [Owner] = [.row, .element, .statusItem], _ body: (Replay) throws -> Void) throws {
+        for owner in owners { try AlertTests.withHost { try body(Replay($0, of: owner)) } }
     }
 
     private static func ends(_ run: Replay, sent: [Int], refused: [Int]) throws {
@@ -229,6 +252,34 @@ enum LocalMenuModelTests {
                 try ends(run, sent: [0], refused: [])
             }
         },
+        Case("LocalMenuModelTests.otherRowIsAskedAboutWhileTheMenuIsOpenTest") {
+            try withRun(of: [.row]) { run in
+                try run.open(0)
+                try run.ask(1)
+                try run.turn("nothing", 0, choice: 0)
+                try ends(run, sent: [0], refused: [])
+            }
+        },
+        Case("LocalMenuModelTests.nextMenuOpensBeforeTheFirstClosesTest") {
+            try withRun(of: [.element, .statusItem]) { run in
+                try run.open(0)
+                try run.ask(1)
+                try run.open(1)
+                run.close(0)
+                try run.turn("nothing", 0, choice: 1)
+                try ends(run, sent: [1], refused: [])
+            }
+        },
+        Case("LocalMenuModelTests.nextMenuOpensAfterTheFirstClosedTest") {
+            try withRun { run in
+                try run.open(0)
+                run.close(0)
+                try run.ask(1)
+                try run.open(1)
+                try run.turn("nothing", 0, choice: 1)
+                try ends(run, sent: [1], refused: [])
+            }
+        },
         Case("LocalMenuModelTests.buttonLeavesWhileItsMenuIsOpen") {
             try AlertTests.withHost { host in
                 host.apply([0] + AlertTests.elem("ui-menu-button", 60, in: 0) + AlertTests.elem("ui-menu", 61, in: 60) + item(0, in: 61))
@@ -264,7 +315,7 @@ enum LocalMenuModelTests {
         Case("LocalMenuModelTests.choiceComesAfterTheMenuClosedTest") {
             try withRun { run in
                 try run.open(0)
-                run.close()
+                run.close(0)
                 try run.turn("nothing", 0, choice: 0)
                 try ends(run, sent: [0], refused: [])
             }
@@ -303,8 +354,8 @@ enum LocalMenuModelTests {
         Case("LocalMenuModelTests.closedMenuIsAskedAboutBeforeTheChoiceTest") {
             try withRun { run in
                 try run.open(0)
-                run.close()
-                try run.askAgain()
+                run.close(0)
+                try run.ask(0)
                 try run.turn("nothing", 0, choice: 0)
                 try ends(run, sent: [0], refused: [])
             }

@@ -9,7 +9,7 @@ import pf.Ui
 ## (setup (local-storage "bench-scenario" "list") (sizes "bench-size" 1000 8000 64000))
 ## ```
 Bench := [].{
-	Scenario : [Rows, TableRows, Heights([InSight, Whole]), Paged([Sorted, Shuffled, Scattered]), Outline, Tiles, Breadth, Branches, Depth, Readers, Resize, LongText, MixedText, WrappedText, Tags, Combo, Choices, Handles, FormFields, Grid, Views, Windows, Sheet, Popover, Sidebar, Images, Surface, Churn, Jobs, Behind, Clocks, Answers, Payloads, Posts, Kept, Streams([OneLong, ManyShort]), Reports([OneBusy, ManyCalm]), Memory([Limited, Free]), Timers, Inserts, DragRows([OneRow, ManyRows]), Menus, LocalMenus, Shortcuts, Keymaps, Files, Copies, StoreFile, StoreMany, ReadFile, Database(Grows), DatabaseBook, Tcp(TcpWay), ProgramLines, Wasteful]
+	Scenario : [Rows, TableRows, Heights([InSight, Whole]), Paged([Sorted, Shuffled, Scattered]), Outline, Tiles, Breadth, Branches, Depth, Readers, Resize, LongText, MixedText, WrappedText, Tags, Combo, Choices, Handles, FormFields, Grid, Views, Windows, Sheet, Popover, Sidebar, Images, Surface, Churn, Jobs, Behind, Clocks, Answers, Payloads, Posts, Kept, Streams([OneLong, ManyShort]), Reports([OneBusy, ManyCalm]), Memory([Limited, Free]), Timers, Inserts, DragRows([OneRow, ManyRows]), Menus, LocalMenus, StatusItems, Shortcuts, Keymaps, Files, Copies, StoreFile, StoreMany, ReadFile, Database(Grows), DatabaseBook, Tcp(TcpWay), ProgramLines, Wasteful]
 
 	## What a database scenario has more of.
 	Grows : [InTable, InAnswer, InResult, InRow, InCell, InSession, InJob, InStream, InWrite, InTurns]
@@ -80,6 +80,7 @@ Bench := [].{
 		("drag-rows", DragRows(ManyRows)),
 		("menus", Menus),
 		("local-menus", LocalMenus),
+		("status-items", StatusItems),
 		("shortcuts", Shortcuts),
 		("keymaps", Keymaps),
 		("files", Files),

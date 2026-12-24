@@ -52,6 +52,15 @@ extension WindowHost {
             if tile.progress != .idle { form += " :progress \(Host.quote(tile.progress.dockWord))" }
             out.append(form + ")")
         }
+        if let host, host.primaryWindow === self {
+            for item in host.statusItems.all {
+                let attrs = item.node.attrs, title = item.place.button.title
+                var form = "  (status-item \(Host.quote(attrs["label"] ?? "")) :icon \(Host.quote(attrs["icon"] ?? ""))"
+                if !title.isEmpty { form += " :title \(Host.quote(title))" }
+                if item.key != "main" { form += " :key \(Host.quote(item.key))" }
+                out.append(form + (item.menu == nil ? "" : " \(localMenuItems(item.node))") + ")")
+            }
+        }
         // The absolute path shown by a view can affect its natural size.
         // Preserve measurements for dumps whose size does not depend on it.
         if let specSteps = host?.specSteps, out.contains(where: { specSteps.normalize($0) != $0 }) {

@@ -20,7 +20,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-93 plans: 22 small, 47 medium, 24 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+92 plans: 22 small, 46 medium, 24 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
@@ -34,7 +34,6 @@ says how to add one. A plan that adds a service or a view adds these:
 | `op` | Where it is counted | Added by |
 |---|---|---|
 | `entry-scan`, `entry-stat` | `request_work` | "Add folder handles: choose a folder, list it and open its children" |
-| `menu-item-build`, `status-item-write` | `sync_work` | the menu and status item plans |
 | `pasteboard-read`, `drop-validate` | `idle_work` in a drag or a menu, `request_work` for an ask | the pasteboard, paste and drag plans |
 | `print-page`, `image-decode`, `png-encode` | `request_work` | the print, dock tile and pasteboard plans |
 | `pcm-wait`, `pcm-frames`, `pcm-silent-frames`, `hid-report`, `hid-report-drop`, `process-read`, `counter-read` | `request_work` | the sound, HID and telemetry plans |
@@ -52,7 +51,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. The front of the lists | 0 | 0 | 0 | 0 |
 | 4. Apps and native UI | 1 | 0 | 1 | 0 |
-| 5. Files, desktop and security | 28 | 6 | 19 | 3 |
+| 5. Files, desktop and security | 27 | 6 | 18 | 3 |
 | 6. Workers, network and media | 31 | 7 | 15 | 9 |
 | 7. Visualization and Harbourline | 31 | 7 | 12 | 12 |
 | 8. Before a release | 2 | 2 | 0 | 0 |
@@ -94,7 +93,6 @@ The pasteboard and drag plans use the file types that the files plans add.
 |---|---|---|---|---|
 | 165 | [Add folder handles: choose a folder, list it and open its children](files/05-folder-handles.md) | files | L | 2 |
 | 155 | [Let an app opt in to the App Sandbox](security/06-app-sandbox.md) | security | S | 2 |
-| 153 | [Show a status item with a menu in the menu bar](desktop/08-status-item.md) | desktop | M | 2 |
 | 149 | [Post notifications with the user's permission](desktop/06-post-notifications.md) | desktop | L | 1 |
 | 142 | [Accept promised files on a drop zone](files/09-promised-files-on-drop.md) | files | S |  |
 | 144 | [Open a packaged asset as a `File`](files/13-open-packaged-asset.md) | files | S | 1 |

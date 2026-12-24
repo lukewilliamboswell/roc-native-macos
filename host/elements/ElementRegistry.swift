@@ -120,6 +120,7 @@ final class ElementRegistry {
         register(SplitKind(host))
         register(StackKind(host))
         register(StatusBarKind(host))
+        register(StatusItemKind(host))
         register(StatusTextKind(host))
         register(StepperKind(host))
         register(SwitchKind(host))

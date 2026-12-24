@@ -131,7 +131,7 @@ enum ElementKindTests {
         case (_, "width"), (_, "height"): "length"
         case ("ui-hstack", "align"), ("ui-row", "align"), ("ui-outline-row", "align"): "align_across"
         case ("ui-vstack", "align"), ("ui-form", "align"), ("ui-wrap", "align"): "align_down"
-        case ("ui-tile", _), ("ui-sheet", _): nil
+        case ("ui-tile", _), ("ui-sheet", _), ("ui-status-item", _): nil
         case ("ui-labeled", "placement"): "placement"
         case ("ui-labeled", _): nil
         case (_, "spacing-x"), (_, "spacing-y"), (_, "row-spacing"), (_, "column-spacing"), (_, "line-spacing"), (_, "spacing"): "spacing"
@@ -357,7 +357,7 @@ enum ElementKindTests {
         case radioGroup = "ui-radio-group", slider = "ui-slider", stepper = "ui-stepper", level = "ui-level"
         case datePicker = "ui-date-picker", timePicker = "ui-time-picker", colorWell = "ui-color-well", progress = "ui-progress", spinner = "ui-spinner"
         case windows = "ui-windows", window = "ui-window", statusBar = "ui-status-bar", sheet = "ui-sheet", alert = "ui-alert", alertButton = "ui-alert-button"
-        case announce = "ui-announce", dockTile = "ui-dock-tile", hover = "ui-hover", tooltip = "ui-tooltip", popoverAnchor = "ui-popover-anchor"
+        case announce = "ui-announce", dockTile = "ui-dock-tile", statusItem = "ui-status-item", hover = "ui-hover", tooltip = "ui-tooltip", popoverAnchor = "ui-popover-anchor"
         case popover = "ui-popover", shortcut = "ui-shortcut", menuBar = "ui-menu-bar", menu = "ui-menu", menuItem = "ui-menu-item"
         case menuSeparator = "ui-menu-separator", toolbar = "ui-toolbar", toolbarItem = "ui-toolbar-item", toolbarMenu = "ui-toolbar-menu"
         case toolbarSearch = "ui-toolbar-search", toolbarSpace = "ui-toolbar-space", toolbarFlexibleSpace = "ui-toolbar-flexible-space"
@@ -397,7 +397,7 @@ enum ElementKindTests {
             .attribute("size", "mini", "regular")
         case .progress, .disclosure: .attribute("size", "mini", "regular")
         case .divider, .spacer, .surface, .textArea, .level: .length
-        case .formRow, .listQuestion, .windows, .window, .alert, .alertButton, .announce, .dockTile, .hover, .tooltip, .popoverAnchor, .popover,
+        case .formRow, .listQuestion, .windows, .window, .alert, .alertButton, .announce, .dockTile, .statusItem, .hover, .tooltip, .popoverAnchor, .popover,
              .shortcut, .editCommand, .menuBar, .menu, .menuItem, .menuSeparator, .toolbar, .toolbarItem, .toolbarMenu, .toolbarSearch, .toolbarSpace, .toolbarFlexibleSpace,
              .toolbarToggleSidebar, .toolbarSidebarSeparator, .toolbarToggleInspector, .toolbarInspectorSeparator, .panes, .pane, .contextMenu: .none
         }
@@ -488,6 +488,7 @@ enum ElementKindTests {
         case "ui-tiles": ["window-start", "view-rows", "tile-size"]
         case "ui-toolbar-item", "ui-toolbar-menu": ["key"]
         case "ui-pane": ["role"]
+        case "ui-status-item": ["key", "opens", "label", "icon", "title"]
         default: []
         }
     }
@@ -1257,6 +1258,10 @@ enum ElementKindTests {
             host.dockTile.node === node && host.dockTile.badge == "2"
                 && host.dockTile.progress == .determinate(completed: 3, total: 8)
         },
+        Fixture("status-item", paint: [("key", "main"), ("opens", "press"), ("label", "Watch"), ("icon", "symbol:stopwatch"), ("title", "0:01")]) { host, node in
+            let item = host.statusItems[node]
+            return item?.key == "main" && item?.menu == nil && item?.place.button.title == "0:01" && item?.place.button.image != nil
+        },
         Fixture("hover") { host, node in
             let child = text(host, "Hover over this", in: node)
             return host.shownNode(node) === child
@@ -1463,6 +1468,9 @@ enum ElementKindTests {
         switch node.name {
         case "ui-dock-tile":
             return { try check(host.dockTile.node == nil && host.dockTile.badge == nil, "Removal retained Dock state.") }
+        case "ui-status-item":
+            let button = try require(host.statusItems[node]?.place.button, "Missing the status item.")
+            return { try check(host.statusItems.all.isEmpty && button.target == nil && button.action == nil, "Removal retained the status item.") }
         case "ui-alert":
             return { try check(window.alerts.ordered.isEmpty, "Removal retained an alert presentation.") }
         case "ui-sheet":

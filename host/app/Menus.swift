@@ -571,11 +571,15 @@ extension Menus {
         /// Whether the element or button that has the menu can be used.
         private let localMenuAvailable: (Node) -> Bool
         let dispatch: (Node, String) -> Bool
+        /// The node got its item because the menu that has it opens.
+        private let built: (Node) -> Void
         /// A choice that was on offer, and came to nothing.
         private let refused: (Node?) -> Void
-        /// The menu that is open, or was last. AppKit sends the choice after it has
-        /// closed the menu, so its items stay until another one opens.
-        private var local: (root: Node, menu: LocalMenu)?
+        /// The menus that have their items: the one that is open, or was last, and the
+        /// one that AppKit asked about since. AppKit sends the choice after it has closed
+        /// the menu, so its items stay until another one opens. From one status item to
+        /// the next, it can ask for the second menu before it has closed the first.
+        private var filled: [(root: Node, menu: LocalMenu)] = []
         /// Shows a menu on the screen, and returns once it has closed. No menu shows
         /// where no alert does.
         var shows: ((NSMenu, NSEvent, NSView) -> Void)? = Settings.current.alerts ? { NSMenu.popUpContextMenu($0, with: $1, for: $2) } : nil
@@ -603,6 +607,7 @@ extension Menus {
              localMenuAvailable: @escaping (Node) -> Bool = { _ in true },
              checked: @escaping (Node) -> String? = { $0.attrs["checked"] },
              refused: @escaping (Node?) -> Void = { _ in },
+             built: @escaping (Node) -> Void = { _ in },
              dispatch: @escaping (Node, String) -> Bool) {
             self.standard = standard
             self.blocked = blocked
@@ -610,6 +615,7 @@ extension Menus {
             self.localMenuAvailable = localMenuAvailable
             self.checked = checked
             self.refused = refused
+            self.built = built
             self.dispatch = dispatch
             super.init()
         }
@@ -644,7 +650,7 @@ extension Menus {
             init(_ item: AppMenuItem) { self.item = item }
         }
 
-        static let localOwners: Set<String> = ["ui-context-menu", "ui-menu-button", "ui-list"]
+        static let localOwners: Set<String> = ["ui-context-menu", "ui-menu-button", "ui-list", "ui-status-item"]
 
         /// The outermost `ui-menu` around the node, or the node itself. Its parent
         /// is the bar, or what has the menu.
@@ -669,7 +675,10 @@ extension Menus {
                 barChanged = true
                 return
             }
-            if Self.isLocal(node), local?.root === node || local?.root !== Self.root(of: node) { return }
+            if Self.isLocal(node) {
+                let root = Self.root(of: node)
+                if root === node || !isFilled(root) { return }
+            }
 
             let native: NSMenuItem
             switch name {
@@ -697,7 +706,7 @@ extension Menus {
 
         func mark(_ parent: Node?) {
             guard let parent else { return }
-            if parent.name == "ui-menu", item(parent) != nil || local?.root === parent {
+            if parent.name == "ui-menu", item(parent) != nil || isFilled(parent) {
                 marked[ObjectIdentifier(parent)] = parent
             } else if parent === activeBar {
                 barChanged = true
@@ -705,7 +714,7 @@ extension Menus {
         }
 
         func forget(_ node: Node) {
-            if local?.root === node { closeLocal() }
+            closeLocal(node)
             mark(node.parent)
             if node.name == "ui-menu-bar" {
                 if node === activeBar { barChanged = true }
@@ -793,11 +802,11 @@ extension Menus {
                     if node.parent === activeBar { barChanged = true }
                     continue
                 }
-                if let local, local.root === node {
-                    let heading = local.menu.heading
-                    arrange(node.children.compactMap(item), in: Slot(menu: local.menu, anchor: heading, afterAnchor: true),
-                            replacing: local.menu.items.filter { $0 !== heading })
-                    local.menu.showHeading()
+                if let menu = filled.first(where: { $0.root === node })?.menu {
+                    let heading = menu.heading
+                    arrange(node.children.compactMap(item), in: Slot(menu: menu, anchor: heading, afterAnchor: true),
+                            replacing: menu.items.filter { $0 !== heading })
+                    menu.showHeading()
                     continue
                 }
                 guard let menu = item(node)?.submenu else { continue }
@@ -937,44 +946,50 @@ extension Menus {
 
         /// AppKit asks before it shows a menu, and at other times too.
         func menuNeedsUpdate(_ menu: NSMenu) {
-            // An open menu stays what it was opened for, whatever is there now and
-            // whichever menu this is about.
-            guard let menu = menu as? LocalMenu, !retired, openLocal == nil else { return }
-            guard let root = menu.declaration() else {
-                if local?.menu === menu { letGo() }
-                return
-            }
+            // An open menu stays what it was opened for, whatever is there now.
+            guard let menu = menu as? LocalMenu, !retired, openLocal !== menu else { return }
+            guard let root = menu.declaration() else { return letGo { $0.menu === menu } }
             // What the page changes since goes into these items as it comes.
-            if local?.menu === menu, local?.root === root { return }
-            letGo()
-            local = (root, menu)
-            root.walk { if $0 !== root { mount($0) } }
+            if filled.contains(where: { $0.menu === menu && $0.root === root }) { return }
+            letGo { $0.menu !== openLocal }
+            // An item is in one menu at a time.
+            if isFilled(root) { return }
+            filled.append((root, menu))
+            root.walk { node in
+                guard node !== root else { return }
+                mount(node)
+                built(node)
+            }
             mark(root)
             rebuildMarked()
         }
 
-        /// What the menu was for has left the page.
-        private func closeLocal() {
-            guard let menu = local?.menu else { return }
+        /// Whether the menu of this `ui-menu` has its items.
+        func isFilled(_ root: Node) -> Bool { filled.contains { $0.root === root } }
+
+        /// What the menu of this `ui-menu` was for leaves the page.
+        func closeLocal(_ root: Node) {
+            guard let menu = filled.first(where: { $0.root === root })?.menu else { return }
             menu.cancelTracking()
             menuDidClose(menu)
-            letGo()
+            letGo { $0.root === root }
         }
 
-        private func letGo() {
-            guard let (root, menu) = local else { return }
-            local = nil
-            root.walk { node in
-                let key = ObjectIdentifier(node)
-                marked.removeValue(forKey: key)
-                if let item = items.removeValue(forKey: key) { owned.remove(ObjectIdentifier(item)) }
+        private func letGo(where goes: ((root: Node, menu: LocalMenu)) -> Bool) {
+            for (root, menu) in filled where goes((root, menu)) {
+                root.walk { node in
+                    let key = ObjectIdentifier(node)
+                    marked.removeValue(forKey: key)
+                    if let item = items.removeValue(forKey: key) { owned.remove(ObjectIdentifier(item)) }
+                }
+                for item in menu.items where item !== menu.heading { menu.removeItem(item) }
+                menu.showHeading()
             }
-            for item in menu.items where item !== menu.heading { menu.removeItem(item) }
-            menu.showHeading()
+            filled.removeAll(where: goes)
         }
 
         func retire() {
-            closeLocal()
+            for (root, _) in filled { closeLocal(root) }
             retired = true
             bars.removeAll()
             projectActiveBar()
@@ -1002,6 +1017,8 @@ extension Menus {
             while let ancestor = parent {
                 if ancestor === activeBar { return original === item && !blocked(node) ? node : nil }
                 if ancestor.name == "ui-toolbar-menu" { return toolbarMenuAvailable(ancestor) ? node : nil }
+                // It belongs to the app and not to a window, as the menu bar does.
+                if ancestor.name == "ui-status-item" { return blocked(node) ? nil : node }
                 if let name = ancestor.name, Self.localOwners.contains(name) { return localMenuAvailable(ancestor) ? node : nil }
                 parent = ancestor.parent
             }

@@ -13,8 +13,8 @@ or as `.witnessOnly`. A witness-only model cannot have saved traces.
 `key_dispatch` replays focused and document keymaps with standard AppKit menu
 equivalents and app items that can be mounted, removed, or retargeted.
 `menu_mirror` replays menu order, stacked bars, toggles, and stale actions
-during tracking on the main actor. `local_menu` replays the menus of elements and
-buttons while the page changes behind them. Run them with
+during tracking on the main actor. `local_menu` replays the menus of elements, rows,
+buttons and status items while the page changes behind them. Run them with
 `blueprint run test-models -- key_dispatch menu_mirror local_menu`.
 
 `toolbar_items` replays native toolbar order, repeated spaces, visibility,

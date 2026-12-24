@@ -57,6 +57,10 @@ Calling `orderOut(nil)` does not close the window, so AppKit does not invoke `ap
 
 Add `Reopened([Visible, NoneVisible])` to `App.Event`: the person activated the running app from Finder or the Dock. It waits in `OpenRequests` with the links and files, and a spec makes one with `(reopen)`. `AppDelegate` implements `applicationShouldHandleReopen(_:hasVisibleWindows:)`: return `true` when any non-hidden (`visibility == Visible`) `WindowHost` is `isMiniaturized` (so Dock un-minimize works) or when no `App.events` subscriber is mounted and no window is intentionally `Hidden`; return `false` when a window is intentionally `Hidden` so AppKit does not reveal it behind the `visibility` signal.
 
+`Ui.status_item` never brings the app forward by itself, and an app cannot ask for it today: `Engine.command(Focus(name))` orders a window to the front of the app's own windows, behind those of another app. So this plan also lets a choice in a status item bring a window forward that is visible but behind another app, with the same `NSApp.activate()`.
+
+The menu bar and the menus of status items refuse every command while the active window has a sheet or an alert. A window that was hidden with one would refuse "Show Window" too, so a hidden window must not count as the active one there.
+
 On `AppDelegate.reload()`, the freshly mounted engine applies its initial `visibility` value to the existing `WindowHost`.
 
 No new `host/interfaces.json` symbol, `Info.plist` key, or user prompt is required.

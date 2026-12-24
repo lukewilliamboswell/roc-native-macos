@@ -39,7 +39,8 @@
                              (vstack :views 1
                                (text "Press Lap while the watch runs." :color secondary-label)))
                            (shortcut)))
-                       (vstack :views 0)))))
+                       (vstack :views 0)))
+                   (status-item "Stopwatch" :icon "symbol:stopwatch" :items ("Start" "Lap" "Reset"))))
     ; Before and after the focused view, the key goes over the new page's one shortcut.
     (press "l" :heard true)
     (expect-work (shortcut-visit = 2))

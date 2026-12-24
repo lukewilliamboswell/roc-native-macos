@@ -1383,7 +1383,7 @@ Spec := [].{
 
 	## The locator kinds.
 	locator_names : List(Str)
-	locator_names = ["button", "menu-button", "toolbar-item", "toolbar-search", "link", "checkbox", "disclosure", "group-box", "text", "editable-text", "text-field", "secure-field", "search-field", "combo-box", "token-field", "text-area", "list-row", "outline-row", "tile", "hover-target", "split", "dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "image", "file-button", "drop-zone", "list", "outline", "tiles", "scroll", "surface", "alert", "sheet", "window", "status-bar", "popover", "color-well", "date-picker", "time-picker", "within"]
+	locator_names = ["button", "menu-button", "status-item", "toolbar-item", "toolbar-search", "link", "checkbox", "disclosure", "group-box", "text", "editable-text", "text-field", "secure-field", "search-field", "combo-box", "token-field", "text-area", "list-row", "outline-row", "tile", "hover-target", "split", "dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "image", "file-button", "drop-zone", "list", "outline", "tiles", "scroll", "surface", "alert", "sheet", "window", "status-bar", "popover", "color-well", "date-picker", "time-picker", "within"]
 }
 
 # ------------------------------------------------------------------ reader
@@ -2882,7 +2882,7 @@ locator_target = |kind, args, pos| {
 		[] if control or field or kind == "sheet" or kind == "status-bar" or kind == "toolbar-search" => Ok(Only)
 		[Text(text, p)] if named_control =>
 			if (text.is_empty()) Err({ pos: p, message: "${kind} takes non-empty text; omit the text and write (${kind}), or use ${shape()}" }) else Ok(Named(text))
-		[Text(text, _)] if text_nth or kind == "toolbar-item" or kind == "menu-button" or kind == "list-row" or kind == "outline-row" or kind == "tile" or kind == "surface" or kind == "alert" or kind == "sheet" or kind == "window" =>
+		[Text(text, _)] if text_nth or kind == "toolbar-item" or kind == "menu-button" or kind == "status-item" or kind == "list-row" or kind == "outline-row" or kind == "tile" or kind == "surface" or kind == "alert" or kind == "sheet" or kind == "window" =>
 			Ok(Named(text))
 		[Text(_, p)] if control => Err({ pos: p, message: "${kind} is written ${shape()}" })
 		[arg] if control or kind == "list-row" or kind == "outline-row" or kind == "tile" or kind == "hover-target" or kind == "split" =>
@@ -2922,6 +2922,7 @@ locator_shape = |kind, control, named_control, labelled, text_nth|
 			"window" => "(window \"title\")"
 			"status-bar" | "toolbar-search" => "(${kind})"
 			"toolbar-item" | "menu-button" => "(${kind} \"title\")"
+			"status-item" => "(status-item \"name\")"
 			_ => "(surface \"label\")"
 		}
 	}

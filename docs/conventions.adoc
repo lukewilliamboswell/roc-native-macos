@@ -281,8 +281,8 @@ when you expose a module or rename an entry.
 | Menu order, active bar, and item validation and selection during tracking.
 | Replay only, with tracking and selection tests
 
-| `models/local_menu.qnt` for the menus of elements, rows and buttons in `Menus.Mirror`
-| A menu that didn't open has no native items. Each choice reaches the app or is recorded as ignored, also when its item or element leaves during the turn in which it was made.
+| `models/local_menu.qnt` for the menus of elements, rows, buttons and status items in `Menus.Mirror`
+| A menu that didn't open has no native items, and moving from one open menu to the next leaves both with their own. Each choice reaches the app or is recorded as ignored, also when its item or element leaves during the turn in which it was made.
 | Replay only, with four witnesses and native AppKit checks
 
 | `models/file_panels.qnt` for the panels of `FileService` in `host/effects/FileService.swift`

@@ -78,6 +78,7 @@ import time.GregorianDate
 ## | `image`, `image_s` | `ui-image` | `NSImageView` of an SF Symbol |
 ## | `asset_image`, `asset_image_s` | `ui-asset-image` | a view drawing an image from the app's `assets/` |
 ## | `dock_tile` | `ui-dock-tile` | the app’s Dock tile, outside the window layout |
+## | `status_item` | `ui-status-item` | `NSStatusItem` in the menu bar, outside the window layout |
 ## | `progress_bar`, `progress_spinner` | `ui-progress`, `ui-spinner` | `NSProgressIndicator` (bar or ring) |
 ## | `menu_bar` | `ui-menu-bar` | app menu bar declaration |
 ## | `menu` | `ui-menu` | native menu or submenu |
@@ -2675,6 +2676,45 @@ Ui := [].{
 			[Engine.element("ui-menu", [], props.items)],
 		)
 
+	## What a status item draws: an SF Symbol by name, or an image from
+	## `assets/`. Both are drawn in the one colour of the menu bar, and of an
+	## image only its transparency counts.
+	StatusIcon : [Symbol(Str), Asset(Str)]
+
+	## The icon, and a title beside it, which starts out empty. Two items
+	## of an app need different keys. macOS remembers under its key where the
+	## person dragged an item to.
+	StatusItemProps(ctx) := {
+		icon : Signal(ctx, StatusIcon),
+		title : Signal(ctx, Str) ?? Engine.const(""),
+		key : Str ?? "main",
+	}
+
+	## Whether a click on the item opens a menu or runs a handler.
+	StatusItemContent(ctx) : [Menu(List(Elem(ctx))), Press(HandlerOf(ctx, Engine.Click))]
+
+	## An item on the right of the menu bar, for as long as the element is
+	## mounted. The first argument names it to VoiceOver and shows when the
+	## pointer rests on it. It takes no space in the window, so it cannot
+	## replace the row that a `table_list` template must return for each
+	## record. A full menu bar can hide the item, so offer what it does in a
+	## window or the app's menus too. The host omits item key equivalents
+	## from its menu.
+	status_item : Signal(ctx, Str), StatusItemProps(ctx), StatusItemContent(ctx) -> Elem(ctx)
+	status_item = |name, props, content| {
+		icon = props.icon.map(
+			|chosen| match chosen {
+				Symbol(symbol) => "symbol:${symbol}"
+				Asset(path) => "asset:${path}"
+			},
+		)
+		attrs = |opens| [Engine.attr("key", props.key), Engine.attr("opens", opens), Engine.attr_s("label", name), Engine.attr_s("icon", icon), Engine.attr_s("title", props.title)]
+		match content {
+			Menu(items) => Engine.element("ui-status-item", attrs("menu"), [Engine.element("ui-menu", [], items)])
+			Press(handler) => Engine.element("ui-status-item", attrs("press").append(Engine.on_click(handler)), [])
+		}
+	}
+
 	## How the toolbar sits against the title.
 	ToolbarStyle : UiWords.ToolbarStyle
 
@@ -3183,6 +3223,18 @@ Ui := [].{
 	## `box`, `overlay`, and `hover` skip it.
 	empty : () -> Elem(ctx)
 	empty = || Engine.text("")
+}
+
+## A status item has a menu or a handler, and says which.
+expect {
+	words = |content| {
+		(_, batch, _) = (ProgramCore.driver(Engine.program(|| Ui.status_item("Watch", { icon: Engine.const(Symbol("stopwatch")) }, content))).init)([])
+		Str.from_utf8_lossy(batch)
+	}
+	menu = words(Menu([Ui.menu_separator()]))
+	press = words(Press(Engine.does([])))
+	["ui-status-item", "main", "symbol:stopwatch", "Watch", "ui-menu-separator"].all(|word| menu.contains(word))
+		and press.contains("click") and !press.contains("ui-menu")
 }
 
 ## The Dock tile mounts only attributes, with defaults for both signals.

@@ -41,7 +41,8 @@
                              (vstack :views 1
                                (text "Press Lap while the watch runs." :color secondary-label)))
                            (shortcut)))
-                       (vstack :views 0)))))
+                       (vstack :views 0)))
+                   (status-item "Stopwatch" :icon "symbol:stopwatch" :items ("Start" "Lap" "Reset"))))
     (choose "Timer")
     (expect-text (segmented) "Timer")
     (expect-tab-order (segmented) (button "1 min") (button "5 min") (button "10 min") (button "25 min")
@@ -98,4 +99,5 @@
                              (button "Reset")
                              (button "Start"))
                            (shortcut)))
-                       (vstack :views 0)))))))
+                       (vstack :views 0)))
+                   (status-item "Stopwatch" :icon "symbol:stopwatch" :items ("Start" "Lap" "Reset"))))))

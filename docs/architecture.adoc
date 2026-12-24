@@ -385,7 +385,7 @@ Mount chooses the window mode for the lifetime of the page. The host
 waits for the root before it creates a window. A bare root and a lone
 `ui-window` each get a single window. A `ui-windows` group must open at
 least one document initially and each declaration needs a close handler.
-The group can also hold the app's menu bar and Dock tile.
+The group can also hold the app's menu bar, Dock tile and status items.
 
 Each new document gets a monotonically increasing window ID and a
 generation. The delegate queues activation and close callbacks

@@ -125,6 +125,15 @@ final class DecodedPicture {
     }
 }
 
+/// What shows a picture, and gets it once it is decoded.
+@MainActor
+protocol PictureWaiting: AnyObject {
+    func take(_ key: AssetPictures.Key, _ picture: DecodedPicture)
+    func fail(_ key: AssetPictures.Key)
+    /// Another size of its picture is there, for one that has none.
+    func pictureChanged()
+}
+
 /// Reads each file's size once, and each picture once at each size.
 @MainActor
 final class AssetPictures {
@@ -151,7 +160,7 @@ final class AssetPictures {
     }
 
     private struct WeakPicture { weak var value: DecodedPicture? }
-    private struct WeakView { weak var value: Picture? }
+    private struct WeakView { weak var value: (any PictureWaiting)? }
 
     static let shared = AssetPictures()
     nonisolated static let queue = DispatchQueue(label: "roc-native-macos.pictures", qos: .userInitiated)
@@ -224,7 +233,7 @@ final class AssetPictures {
     }
 
     /// Decode the picture and then draw `view` again. True if this began it.
-    func request(_ key: Key, _ file: PictureFile, for view: Picture) -> Bool {
+    func request(_ key: Key, _ file: PictureFile, for view: any PictureWaiting) -> Bool {
         // Try once more only for a view that has nothing to draw.
         if failed.contains(key), other(of: key.name) != nil { return false }
         let began = requests[key] == nil
@@ -243,7 +252,7 @@ final class AssetPictures {
 
     /// `view` has gone or wants another picture. A decode that nobody waits
     /// for is given up.
-    func withdraw(_ key: Key, _ view: Picture) {
+    func withdraw(_ key: Key, _ view: any PictureWaiting) {
         without[key.name]?[ObjectIdentifier(view)] = nil
         guard let entry = requests[key] else { return }
         requests[key]?.waiting[ObjectIdentifier(view)] = nil
@@ -266,7 +275,7 @@ final class AssetPictures {
             // The views take it before the limit can. One that wants another
             // picture by now no longer waits here.
             for view in entry.waiting.values { view.value?.take(key, picture) }
-            for view in (without.removeValue(forKey: key.name) ?? [:]).values { view.value?.needsDisplay = true }
+            for view in (without.removeValue(forKey: key.name) ?? [:]).values { view.value?.pictureChanged() }
             keep(key, picture)
         case .unreadable:
             guard made.contains(key.name) else { Assets.unreadable(key.name, file.path) }

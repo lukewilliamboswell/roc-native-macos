@@ -63,6 +63,8 @@ main = Engine.program_store(
 		Ok("element-menus") => element_menus_page()
 		Ok("selected-menus") => selected_menus_page()
 		Ok("outline-menus") => outline_menus_page()
+		Ok("status-items") => status_items_page()
+		Ok("status-item-windows") => Ui.windows([read_window(), tools_item(), ring_item("ring")])
 		Ok("edit-commands") => edit_commands_page()
 		_ => menu_page()
 	},
@@ -179,6 +181,45 @@ menu_row = |name| {
 		Ui.row({ selected: Engine.const(Unselected), on_select: Engine.handle(|_| []) }, [Ui.text(name, {})]),
 	)
 }
+
+## Two status items beside each other. One goes from its own menu, or a second
+## after the button, and the other makes way for one that has its key.
+status_items_page : () -> Engine.Elem(Engine.StoreRoot(_))
+status_items_page = || Ui.vstack(
+	{ spacing: 10, padding: All(16), width: AtLeast(360) },
+	[
+		Ui.button("Take Tools Away Soon", { on_press: Engine.does([cells.removing.set(Bool.True)]) }),
+		Ui.button("Bring Tools Back", { on_press: Engine.does([cells.removing.set(Bool.False), cells.shown.set(Bool.False)]) }),
+		Ui.button("Replace Ring", { on_press: Engine.handle(|_| [cells.trailing.update(|on| !on)]) }),
+		Engine.watch_latest(
+			cells.removing.signal(),
+			|removing| if (removing) [Engine.timer(1000)] else [],
+			Engine.react(|_, _| [cells.shown.set(Bool.True)]),
+		),
+		Engine.when(cells.shown.signal(), Ui.empty, tools_item),
+		Engine.when(cells.trailing.signal(), || ring_item("second ring"), || ring_item("ring")),
+		Ui.text(cells.last.signal(), {}),
+	],
+)
+
+tools_item : () -> Engine.Elem(Engine.StoreRoot(_))
+tools_item = || Ui.status_item(
+	"Tools",
+	{ icon: Engine.const(Symbol("hammer")), title: cells.checked.signal().map(|on| if (on) "Busy" else "") },
+	Menu([
+		action("Choose", "Tools chosen"),
+		Ui.menu("More", [Ui.menu_toggle("Busy", { checked: cells.checked.signal(), on_toggle: Engine.handle(|on| [cells.checked.set(on)]) })]),
+		Ui.menu_separator(),
+		Ui.menu_action({ title: "Take Away", on_run: Engine.does([cells.shown.set(Bool.True), cells.last.set("Taken away")]) }),
+	]),
+)
+
+ring_item : Str -> Engine.Elem(Engine.StoreRoot(_))
+ring_item = |name| Ui.status_item(
+	Engine.const("The ${name}"),
+	{ icon: Engine.const(Asset("icon.png")), key: "ring" },
+	Press(Engine.handle(|_| [cells.last.set("Rang the ${name}")])),
+)
 
 ## A menu for the selected rows, in a list for many of them and one for a single row.
 selected_menus_page : () -> Engine.Elem(Engine.StoreRoot(_))

@@ -11,6 +11,17 @@ Clock := [].{
 		"${minutes.to_str()}:${pad(seconds)}.${pad(centis)}"
 	}
 
+	## Display whole seconds as M:SS, or H:MM:SS from an hour on. The menu bar has
+	## little room, and hundredths of a second would never stand still there.
+	short : U64 -> Str
+	short = |ms| {
+		seconds = ms // 1000
+		pad = |n| if (n < 10) "0${n.to_str()}" else n.to_str()
+		(hours, minutes) = (seconds // 3600, (seconds // 60) % 60)
+		tail = pad(seconds % 60)
+		if (hours == 0) "${minutes.to_str()}:${tail}" else "${hours.to_str()}:${pad(minutes)}:${tail}"
+	}
+
 	## Why the duration was refused.
 	Problem : [Empty, NonNumeric(Str), Negative, SecondsOutOfRange, ZeroDuration, Overflow]
 
@@ -61,6 +72,9 @@ Clock := [].{
 
 ## Formatting keeps seconds and centiseconds at two decimal places.
 expect Clock.format(83_456) == "1:23.45" and Clock.format(600_004) == "10:00.00"
+
+## The short form drops the part of a second, and has hours only when it needs them.
+expect Clock.short(999) == "0:00" and Clock.short(59 * 60_000 + 59_999) == "59:59" and Clock.short(3_723_000) == "1:02:03"
 
 ## A sample at the high-water mark or below adds nothing. A new sample
 ## above it adds only the new time.

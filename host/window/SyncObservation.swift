@@ -74,7 +74,7 @@ struct SyncChanges {
              "ui-group-box", "ui-hstack", "ui-image", "ui-labeled", "ui-level", "ui-link", "ui-list", "ui-list-question", "ui-outline", "ui-outline-row",
              "ui-menu-button", "ui-menu-bar", "ui-menu", "ui-menu-item", "ui-menu-separator", "ui-overlay", "ui-pane", "ui-panes", "ui-popover", "ui-popover-anchor",
              "ui-progress", "ui-radio-group", "ui-row", "ui-tiles", "ui-tile",
-             "ui-scroll", "ui-segmented", "ui-sheet", "ui-shortcut", "ui-slider", "ui-spacer", "ui-spinner", "ui-split", "ui-status-bar", "ui-status-text", "ui-stepper",
+             "ui-scroll", "ui-segmented", "ui-sheet", "ui-shortcut", "ui-slider", "ui-spacer", "ui-spinner", "ui-split", "ui-status-bar", "ui-status-item", "ui-status-text", "ui-stepper",
              "ui-surface", "ui-switch", "ui-text", "ui-text-area", "ui-text-field", "ui-time-picker", "ui-tooltip", "ui-vstack",
              "ui-toolbar", "ui-toolbar-item", "ui-toolbar-menu", "ui-toolbar-space", "ui-toolbar-flexible-space", "ui-toolbar-search",
              "ui-toolbar-toggle-sidebar", "ui-toolbar-sidebar-separator", "ui-toolbar-toggle-inspector", "ui-toolbar-inspector-separator",

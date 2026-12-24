@@ -94,6 +94,7 @@ view = || {
 				},
 			),
 			clock_effects(),
+			watch_item(),
 			Engine.watch(Engine.const({}), |_| [Engine.command(Focus("start-stop"))], Engine.ignore({})),
 		],
 	)
@@ -126,6 +127,36 @@ clock_effects = || {
 
 # end::clock-effects[]
 
+# tag::watch-item[]
+## The stopwatch in the menu bar, whichever tab the window shows. The countdown
+## has no item: add one with a `key` of its own. Leave out `title` for an icon alone.
+##
+## The menu has the commands of the stopwatch's buttons, with the same handlers and
+## dimmed by the same signals. A full menu bar can hide the item, so nothing is only here.
+watch_item : () -> Elem(Engine.StoreRoot(_))
+watch_item = || {
+	watch = cells.elapsed.signal()
+	running = cells.watch_state.signal().map(|state| state == Running)
+	Ui.status_item(
+		"Stopwatch",
+		{
+			icon: Engine.const(Symbol("stopwatch")),
+			# The clock ticks 21 times a second, and the menu bar hears of it when this text changes.
+			title: watch.map(|reading| if (reading.elapsed_ms == 0) "" else Clock.short(reading.elapsed_ms)),
+		},
+		Menu([
+			Ui.menu_action({ title: running.map(start_or_stop), on_run: Engine.handle_by(running, |on, _| toggle_watch(on)) }),
+			Ui.menu_action({ title: "Lap", on_run: Engine.handle_by(watch, |reading, _| record_lap(reading.elapsed_ms)), enabled: running }),
+			Ui.menu_separator(),
+			Ui.menu_action({ title: "Reset", on_run: Engine.handle(|_| reset_watch()) }),
+		]),
+	)
+}
+
+start_or_stop = |running| if (running) "Stop" else "Start"
+
+# end::watch-item[]
+
 # tag::clock-font[]
 # Fixed-pitch digits keep the readout and laps steady as time changes.
 # To change the face, ship its file in assets/ and use its declared family here.
@@ -154,7 +185,7 @@ watch_page = || {
 				[
 					Ui.button("Reset", { on_press: Engine.handle(|_| reset_watch()), size: Large }),
 					Ui.button("Lap", { on_press: Engine.handle_by(watch, |reading, _| record_lap(reading.elapsed_ms)), enabled: running, size: Large }),
-					Ui.button(running.map(|on| if (on) "Stop" else "Start"), { on_press: Engine.handle_by(running, |on, _| toggle_watch(on)), focus_name: Named("start-stop"), role: Default, size: Large }),
+					Ui.button(running.map(start_or_stop), { on_press: Engine.handle_by(running, |on, _| toggle_watch(on)), focus_name: Named("start-stop"), role: Default, size: Large }),
 				],
 			),
 			Ui.hstack(

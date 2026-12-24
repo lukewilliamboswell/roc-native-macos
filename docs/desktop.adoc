@@ -28,6 +28,28 @@ include::../examples/releases/src/main.roc[tag=release-dock]
 
 See xref:ui.adoc#the-dock-tile[The Dock tile].
 
+[specs="examples/stopwatch/tests/specs/status-item.scm"]
+[#show-state-in-the-menu-bar]
+== Show state in the menu bar
+
+Mount a `Ui.status_item` outside the pages that come and go, so that it stays while the
+window shows something else. In an app with several windows it goes beside them in
+`Ui.windows`. Stopwatch has its time there, with a menu of its commands:
+
+[source,roc]
+----
+include::../examples/stopwatch/src/main.roc[tag=watch-item]
+----
+
+Give the menu the handlers and `enabled` signals of the controls in the window, so that both
+do the same. Keep the title short, because the menu bar is shared by every app. Format it so
+that it changes only when a person would want to see it change. The host hears of a title only
+when its text is another one, so a clock that ticks often costs the menu bar one change a second.
+
+Use `Press(handler)` in place of `Menu(items)` if the item does one thing.
+
+See xref:ui.adoc#status-items[Status items].
+
 [specs="examples/checksum/tests/specs/copy-digest.scm, tests/apps/files/tests/specs/clipboard.scm"]
 [#copy-to-the-clipboard]
 == Copy to the clipboard

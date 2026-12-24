@@ -1233,8 +1233,8 @@ just that part of the layout, as the starter's panels do.
 
 Use `Ui.windows(children)` as the app's sole outermost element. Its
 children are `Ui.window` declarations, including windows yielded by
-`Engine.each` or `Engine.when`. App-level `Ui.menu_bar` and `Ui.dock_tile`
-declarations can be siblings. Put views inside a window.
+`Engine.each` or `Engine.when`. App-level `Ui.menu_bar`, `Ui.dock_tile` and
+`Ui.status_item` declarations can be siblings. Put views inside a window.
 Every window is a sibling of the others. A window inside another window
 or a sheet is invalid.
 
@@ -1327,6 +1327,43 @@ specialization.
 
 Unmounting the tile, reloading or quitting clears the badge and progress.
 See xref:desktop.adoc#show-a-count-or-progress-on-the-dock-icon[Show a count or progress on the Dock icon].
+
+[#status-items]
+== Status items
+
+`Ui.status_item(name, props, content)` puts an item on the right of the menu bar for as
+long as the element is mounted. It needs no grants, takes no room in the window and goes
+where the Dock tile can go. An app still ends with its last window, and its items go with it.
+
+The `name` is what VoiceOver calls the item, and shows when the pointer rests on it.
+VoiceOver reads the title as the item's value.
+
+[cols="1,3",options="header"]
+|===
+| Prop | Meaning
+
+| `icon` | `Symbol(name)` for an SF Symbol, or `Asset(path)` for an image from `assets/`. Both are drawn in the one colour of the menu bar, light or dark. Of an image only the transparency counts, so use one with a transparent background. A taller one is drawn 18 points high. A symbol that macOS doesn't have stops the app with a sentence.
+| `title` | Text beside the icon, which starts out empty. It is one line, so a line break becomes a space. Its digits have one width, so a clock doesn't move the items beside it.
+| `key` | `"main"` unless you say otherwise. macOS remembers under it where the person dragged the item to. Two items with one key stop the app with a sentence.
+|===
+
+The `content` is one of these:
+
+* `Menu(items)` opens a menu of `Ui.menu_action`, `Ui.menu_toggle`, `Ui.menu` and
+`Ui.menu_separator`. The menu shows no item key equivalents and answers none, so a command
+that is in the menu bar too runs once for its key.
+* `Press(handler)` runs a handler for a click.
+
+An item belongs to the app and not to a window, as the menu bar does. While the window in
+front has a sheet or an alert, the entries of the menu are dimmed and a click does nothing.
+A sheet or a panel that a choice opens belongs to the window that was in front last. The
+app doesn't come forward because its item was used, and it can't bring itself forward yet:
+`Focus(name)` orders only the app's own windows. So a sheet or panel can stay behind another app.
+
+macOS leaves an item out when the menu bar is full. So offer everything in it in a window
+or in the app's menus too.
+
+See xref:desktop.adoc#show-state-in-the-menu-bar[Show state in the menu bar].
 
 [#alerts]
 == Alerts
@@ -2240,8 +2277,8 @@ when only the icon is visible, and reports when the button is disabled.
 With Keyboard navigation on, Tab moves focus to the enabled button.
 Press Space to open the menu, use the arrow keys to move between items,
 and press Return to choose an item or Escape to close the menu.
-An empty `items` list is valid, and the menu then shows nothing. Context menus and menu buttons omit
-item key equivalents.
+An empty `items` list is valid, and the menu then shows nothing. Context menus, menu buttons
+and xref:#status-items[status items] omit item key equivalents.
 
 Keep context menus short and relevant to the clicked content. Offer the
 same commands in a button or the menu bar too, because nothing shows that an
