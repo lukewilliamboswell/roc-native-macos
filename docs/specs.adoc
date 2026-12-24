@@ -121,10 +121,14 @@ is up again when the window has that size or no longer moves. The step fails whe
 the window stops at another width than its limits allow. The edge of the Mac's screen
 also stops the mouse, and a window under a sheet can't be resized. When AppKit asks for
 no size in the drag of a window that has room to grow, the step drags once more, and fails when
-that is lost too. To see each `Lost drag` and what AppKit asked for, run
+that is lost too. To see each `Lost drag` and what AppKit asked for, record the spec and run
 `roc run macos observe CAPTURE logs`. Every loss on record is from
 a time when the screen was locked and several apps ran at once. It then met all of them, for
-seconds or minutes. The cause is not known, so run such a spec again by itself.
+seconds or minutes. The cause is not known. When this is all that fails a spec, `test` prints `LOST`
+and runs the spec once more after all the others, with no other spec of this run beside it. The second
+result counts, and the output says that it was repeated. A recorded spec keeps the first recording beside
+the second, as `observatory-first.db`. Apart from a wait that its recording could not explain, nothing
+else makes `test` run a spec twice.
 
 A mounted Dock tile appears directly under the window, for example
 `(dock-tile :badge "3" :progress "determinate 40 100")`. The `:badge`
@@ -1392,7 +1396,8 @@ uses `_` for width and height since the length of the path can affect its
 size.
 
 The app writes the output of each step before the next one starts, and exits
-0 after `@done`. When a step cannot run, the app ends with `@k fail MESSAGE` and exits 1. A platform-dependent
+0 after `@done`. When a step cannot run, the app ends with `@k fail MESSAGE` and exits 1.
+A `window-size` whose drag was lost ends with `@k lost-drag MESSAGE` instead. A platform-dependent
 prerequisite can print `@k skip REASON` followed by `@done` and exit 0.
 Before `@done`, `@late` and its `|step NAME COUNT` lines give what requests did
 after the last measurement.

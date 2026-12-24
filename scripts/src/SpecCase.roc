@@ -37,6 +37,57 @@ SpecCase := [].{
 	metadata : Str, Str, Str -> Recording
 	metadata = |root, example, spec| { example, spec, capture_path: "${root}/${SpecCase.directory}/${SpecCase.capture(example, spec)}" }
 
+	## Where the recording of a spec stays when the spec runs again.
+	first_directory : Str
+	first_directory = "build/observatory-first"
+
+	## Keep a recording there, and give its path. `why` keeps the two reasons
+	## to run a spec again apart.
+	keep_first! : Recording, [Unsure, LostDrag] => Try(Str, _)
+	keep_first! = |run, why| {
+		Path.create_all!(Path.utf8(SpecCase.first_directory))?
+		name = SpecCase.capture(run.example, run.spec)
+		path = "${SpecCase.first_directory}/${if (why == LostDrag) "${name.drop_suffix(".db")}.lost-drag.db" else name}"
+		SpecCase.copy_closed!(Path.utf8(run.capture_path), path)?
+		Ok(path)
+	}
+
+	## Remove a spec's recording before it runs again, so that an old one
+	## cannot stand in for a missing one.
+	clear! : Str, Str => Try({}, _)
+	clear! = |dir, spec| {
+		for suffix in ["", "-shm", "-wal"] {
+			path = Path.utf8("${SpecCase.directory}/${SpecCase.capture(dir, spec)}${suffix}")
+			if Path.exists!(path)? {
+				Path.delete!(path)?
+			}
+		}
+		Ok({})
+	}
+
+	## Make room for a second recording, and give the path of the first.
+	set_aside! : Run => Try(Str, _)
+	set_aside! = |{ dir, spec, .. }| {
+		path = SpecCase.keep_first!(SpecCase.metadata(".", dir, spec), LostDrag)?
+		SpecCase.clear!(dir, spec)?
+		Ok(path)
+	}
+
+	## The app tool owns the destination of variant recordings. Once it
+	## exits, keep its database and WAL together. A fresh read-only SQLite
+	## connection can rebuild the shared-memory index from the log.
+	copy_closed! : Path.Path, Str => Try({}, _)
+	copy_closed! = |source, destination| {
+		Path.copy!(source, Path.utf8(destination))?
+		wal = Path.utf8("${source.display()}-wal")
+		target = Path.utf8("${destination}-wal")
+		if Path.exists!(wal)? {
+			Path.copy!(wal, target)
+		} else {
+			Path.write_utf8!(target, "")
+		}
+	}
+
 	settings : Recording -> (Str, Str)
 	settings = |run| ("ROC_HOST_OBSERVE", "lossless,sentry,to=${run.capture_path}")
 
@@ -79,12 +130,14 @@ SpecCase := [].{
 	run! : Run => Try(Verdict, _)
 	run! = |run| {
 		started = SpecCase.start!(run)?
-		SpecCase.end!(run, started).map_ok(|ended| ended.verdict)
+		SpecCase.end!(run, started, First).map_ok(|ended| ended.verdict)
 	}
 
 	## Run specs at most `limit` at once. They share only their program,
 	## because a spec supplies the storage and files that its app sees. Print
 	## each result as its run ends, and give the problems and the bounds kept.
+	## A spec whose drag macOS lost runs once more after all others,
+	## with no other beside it.
 	run_all! : U64, List(Run), Bool => Try({ problems : List(Str), kept : List(Kept) }, _)
 	run_all! = |limit, runs, colour| TcpServer.during!(runs.map(|{ dir, spec, .. }| { dir, spec }), || SpecCase.run_each!(limit, runs, colour))
 
@@ -95,40 +148,64 @@ SpecCase := [].{
 		var $not_run = []
 		var $kept = []
 		var $ended = 0
-		var $waiting = runs
+		var $waiting = runs.map(|run| { run, turn: First, first: "" })
 		var $running = []
-		while !$waiting.is_empty() or !$running.is_empty() {
+		var $lost = []
+		while !$waiting.is_empty() or !$running.is_empty() or !$lost.is_empty() {
+			if $waiting.is_empty() and $running.is_empty() {
+				$waiting = $lost.take_first(1)
+				$lost = $lost.drop_first(1)
+			}
 			while $running.len() < limit and !$waiting.is_empty() {
-				for run in $waiting.take_first(1) {
+				for case in $waiting.take_first(1) {
 					started = Monotonic.now!()
-					$running = $running.append((run, SpecCase.start!(run)?, started))
+					$running = $running.append((case, SpecCase.start!(case.run)?, started))
 				}
 				$waiting = $waiting.drop_first(1)
 			}
 			var $still = []
-			for (run, child, started) in $running {
+			for (case, child, started) in $running {
+				{ run, turn, first } = case
 				if SpecCase.is_running!(child) {
-					$still = $still.append((run, child, started))
+					$still = $still.append((case, child, started))
 				} else {
 					ms = Monotonic.elapsed!(started).to_millis()
-					{ verdict, held } = SpecCase.end!(run, child)?
-					$kept = $kept.append({ file: "${run.dir}/${SpecFile.source_file(run.spec)}", held })
-					$ended = $ended + 1
-					name = "${run.dir}/${run.spec}"
-					label = match verdict {
-						Ok(Passed) => "PASS"
-						Ok(Recorded) => "SAVE"
-						Ok(NotRun(_)) => "SKIP"
-						Err(_) => "FAIL"
-					}
-					Stdout.line!(Repo.progress({ index: $ended, total: runs.len(), name, outcome: Repo.paint(label, colour), ms }))?
-					match verdict {
-						Ok(NotRun(why)) => {
-							$not_run = $not_run.append("  ${name}: ${why}")
+					over = SpecCase.end!(run, child, turn)?
+					{ held, .. } = over
+					# A recording that can't be kept fails its own spec only.
+					(verdict, runs_again, aside) = if over.runs_again and run.how != RunMode {
+						match SpecCase.set_aside!(run) {
+							Ok(path) => (over.verdict, Bool.True, path)
+							Err(problem) => (Err("macOS lost its drag, and its recording could not be kept: ${Str.inspect(problem)}"), Bool.False, "")
 						}
-						Ok(_) => {}
-						Err(problem) => {
-							$problems = $problems.append("${name}: ${problem}")
+					} else {
+						(over.verdict, over.runs_again, "")
+					}
+					name = "${run.dir}/${run.spec}"
+					if runs_again {
+						Stdout.line!("LOST ${name}: ${SpecRun.put_off}")?
+						$lost = $lost.append({ run, turn: Repeated, first: aside })
+					} else {
+						$kept = $kept.append({ file: "${run.dir}/${SpecFile.source_file(run.spec)}", held })
+						$ended = $ended + 1
+						label = match verdict {
+							Ok(Passed) => "PASS"
+							Ok(Recorded) => "SAVE"
+							Ok(NotRun(_)) => "SKIP"
+							Err(_) => "FAIL"
+						}
+						Stdout.line!(Repo.progress({ index: $ended, total: runs.len(), name, outcome: Repo.paint(label, colour), ms }))?
+						if turn == Repeated {
+							Stdout.line!("  ${SpecRun.repeated}${if (first.is_empty()) "" else " The first recording is in ${first}."}")?
+						}
+						match verdict {
+							Ok(NotRun(why)) => {
+								$not_run = $not_run.append("  ${name}: ${why}")
+							}
+							Ok(_) => {}
+							Err(problem) => {
+								$problems = $problems.append("${name}: ${problem}")
+							}
 						}
 					}
 				}
@@ -186,31 +263,32 @@ SpecCase := [].{
 		if (apart and (Path.is_dir!(Path.utf8("${dir}/assets")) ?? Bool.False)) [("ROC_ASSETS", "${root}/${dir}/assets")] else []
 	}
 
-	end! : Run, [Unbuilt(Str), Begun([Ended(SpecRun.Result), Started(SpecRun.Running)])] => Try({ verdict : Verdict, held : List(Spec.Held) }, _)
-	end! = |{ dir, spec, how, .. }, started| {
-		{ outcome, held, shots, stderr, .. } = match started {
-			Unbuilt(problem) => return Ok({ verdict: Err(problem), held: [] })
-			Begun(Ended(result)) => result
+	end! : Run, [Unbuilt(Str), Begun([Ended(SpecRun.Result), Started(SpecRun.Running)])], SpecRun.Turn => Try({ verdict : Verdict, held : List(Spec.Held), runs_again : Bool }, _)
+	end! = |{ dir, spec, how, .. }, started, turn| {
+		result = match started {
+			Unbuilt(problem) => return Ok({ verdict: Err(problem), held: [], runs_again: Bool.False })
+			Begun(Ended(refusal)) => refusal
 			Begun(Started(running)) => SpecRun.end!(running)?
 		}
+		{ outcome, held, shots, stderr, .. } = result
 		root = Env.cwd!().map_ok(|cwd| cwd.display()) ?? "."
 		recording = SpecCase.metadata(root, dir, spec)
 		if !is_failed(outcome) {
 			if how != RunMode {
 				match SpecCase.check_peak!(recording.capture_path, stderr) {
 					Ok({}) => {}
-					Err(message) => return Ok({ verdict: Err(message), held: [] })
+					Err(message) => return Ok({ verdict: Err(message), held: [], runs_again: Bool.False })
 				}
 			}
 			for shot in shots {
 				match check_screenshot!(dir, shot) {
 					Ok({}) => {}
-					Err(problem) => return Ok({ verdict: Err(problem), held: [] })
+					Err(problem) => return Ok({ verdict: Err(problem), held: [], runs_again: Bool.False })
 				}
 				if is_surface_shot(dir, spec) {
 					match check_surface_screenshot!("${dir}/${shot.path}") {
 						Ok({}) => {}
-						Err(problem) => return Ok({ verdict: Err(problem), held: [] })
+						Err(problem) => return Ok({ verdict: Err(problem), held: [], runs_again: Bool.False })
 					}
 				}
 
@@ -233,7 +311,7 @@ SpecCase := [].{
 			NotRun(why) => Ok(NotRun(why))
 			Failed(problems) => Err(Str.join_with(problems, "\n  "))
 		}
-		Ok({ verdict, held })
+		Ok({ verdict, held, runs_again: SpecRun.runs_again(result, turn) })
 	}
 }
 

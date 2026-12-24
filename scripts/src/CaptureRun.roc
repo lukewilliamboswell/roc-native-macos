@@ -17,7 +17,7 @@ CaptureRun := [].{
 	## Every run starts with an empty directory.
 	prepare! : () => Try({}, _)
 	prepare! = || {
-		for dir in [SpecCase.directory, CaptureRun.first_directory] {
+		for dir in [SpecCase.directory, SpecCase.first_directory] {
 			if Path.exists!(Path.utf8(dir))? {
 				Path.delete_all!(Path.utf8(dir))?
 			}
@@ -26,48 +26,6 @@ CaptureRun := [].{
 			Path.delete!(Path.utf8("build/observatory.run"))?
 		}
 		Path.create_all!(Path.utf8(SpecCase.directory))
-	}
-
-	## Where the recording of a spec that failed on time stays when the spec
-	## runs again.
-	first_directory : Str
-	first_directory = "build/observatory-first"
-
-	## Keep a recording there, and give its path.
-	keep_first! : SpecCase.Recording => Try(Str, _)
-	keep_first! = |run| {
-		Path.create_all!(Path.utf8(CaptureRun.first_directory))?
-		path = "${CaptureRun.first_directory}/${SpecCase.capture(run.example, run.spec)}"
-		CaptureRun.copy_closed!(Path.utf8(run.capture_path), path)?
-		Ok(path)
-	}
-
-	## Remove a spec's recording before it runs again, so that an old one
-	## cannot stand in for a missing one.
-	clear! : Str, Str => Try({}, _)
-	clear! = |dir, spec| {
-		for suffix in ["", "-shm", "-wal"] {
-			path = Path.utf8("${SpecCase.directory}/${SpecCase.capture(dir, spec)}${suffix}")
-			if Path.exists!(path)? {
-				Path.delete!(path)?
-			}
-		}
-		Ok({})
-	}
-
-	## The app tool owns the destination of variant recordings. Once it
-	## exits, keep its database and WAL together. A fresh read-only SQLite
-	## connection can rebuild the shared-memory index from the log.
-	copy_closed! : Path.Path, Str => Try({}, _)
-	copy_closed! = |source, destination| {
-		Path.copy!(source, Path.utf8(destination))?
-		wal = Path.utf8("${source.display()}-wal")
-		target = Path.utf8("${destination}-wal")
-		if Path.exists!(wal)? {
-			Path.copy!(wal, target)
-		} else {
-			Path.write_utf8!(target, "")
-		}
 	}
 
 	## Every spec this run judged has one recording, and nothing else

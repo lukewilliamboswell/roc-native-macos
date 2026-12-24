@@ -28,6 +28,7 @@ enum WindowPanesTests {
         Case("WindowPanesTests.dragPastTheScreenFails") { try dragPastTheScreenFails() },
         Case("WindowPanesTests.dragThatTheHostRefusesFails") { try dragThatTheHostRefusesFails(natively: false) },
         Case("WindowPanesTests.dragPastTheNativeLimitFails") { try dragThatTheHostRefusesFails(natively: true) },
+        Case("WindowPanesTests.lostDragHasAnOutcomeOfItsOwn") { try lostDragHasAnOutcomeOfItsOwn() },
         Case("WindowPanesTests.oneDragHidesTheSidebarOnce") { try oneDragHidesTheSidebarOnce(standard: false) },
         Case("WindowPanesTests.oneDragHidesAStandardSidebarOnce") { try oneDragHidesTheSidebarOnce(standard: true) },
         Case("WindowPanesTests.sideShownByHandKeepsItsRoom") { try sideShownByHandKeepsItsRoom() },
@@ -691,7 +692,7 @@ enum WindowPanesTests {
             let content = try require(owner.window.contentView, "The window is empty.")
             content.widthAnchor.constraint(greaterThanOrEqualToConstant: 650).isActive = true
             let stopped = owner.dragCorner(to: NSSize(width: 500, height: height))
-            try check(stopped == "the window stopped at a width of 650 points, not 500", "The drag said \(stopped ?? "nothing").")
+            try check(stopped?.reason == "the window stopped at a width of 650 points, not 500" && stopped?.isLost == false, "The drag said \(stopped?.reason ?? "nothing").")
         } }
         let drags = ["500", "900", "650"].map { "AppKit asked for \($0) by" }
         let expected = ["the sidebar went at", drags[0], "the sidebar came at", drags[1], "the sidebar went at 900 points: a menu command.", drags[2]]
@@ -706,7 +707,7 @@ enum WindowPanesTests {
             window.setFrameOrigin(NSPoint(x: area.maxX - window.frame.width, y: area.minY))
             let size = owner.usableContentSize, width = Int(size.width)
             let stopped = owner.dragCorner(to: NSSize(width: size.width + 100, height: size.height))
-            try check(stopped == "the window stopped at a width of \(width) points, not \(width + 100)", "The drag said \(stopped ?? "nothing").")
+            try check(stopped?.reason == "the window stopped at a width of \(width) points, not \(width + 100)" && stopped?.isLost == false, "The drag said \(stopped?.reason ?? "nothing").")
         } }
         let drags = notes.filter { $0.contains("the window kept its size") }
         try check(drags.count == 1 && drags[0].hasPrefix("Drag without effect"), "The capture has \(notes).")
@@ -742,12 +743,36 @@ enum WindowPanesTests {
             let refusal = Refusal(app), size = owner.usableContentSize, width = Int(size.width)
             if natively { window.contentMaxSize.width = size.width } else { window.delegate = refusal }
             let stopped = owner.dragCorner(to: NSSize(width: size.width + 60, height: size.height))
-            try check(stopped == "the window stopped at a width of \(width) points, not \(width + 60)", "The drag said \(stopped ?? "nothing").")
+            try check(stopped?.reason == "the window stopped at a width of \(width) points, not \(width + 60)" && stopped?.isLost == false, "The drag said \(stopped?.reason ?? "nothing").")
             try check(natively || refusal.drags == 1, "The hand dragged \(refusal.drags) times.")
         } }
         let drags = notes.filter { $0.contains("the window kept its size") }
         try check(drags.count == 1 && drags[0].hasPrefix("Drag without effect") && drags[0].contains(natively ? "asked for no size" : "asked for a size"),
                   "The capture has \(notes).")
+    }
+
+    /// Answers AppKit itself in every drag, so that for the host AppKit asked for no size.
+    @MainActor
+    private final class Unheard: NSObject, NSWindowDelegate {
+        var drags = 0
+
+        func windowWillStartLiveResize(_ note: Notification) { drags += 1 }
+        func windowWillResize(_ sender: NSWindow, to size: NSSize) -> NSSize { sender.frame.size }
+    }
+
+    /// The hand drags once more, and then the step says that the drag was lost, not only that it failed.
+    private static func lostDragHasAnOutcomeOfItsOwn() throws {
+        let notes = try captured { try withPanes(remember: "lost") { host, owner, _ in
+            let unheard = Unheard(), app = owner.window.delegate, size = owner.usableContentSize
+            owner.window.delegate = unheard
+            defer { owner.window.delegate = app }
+            let fields = [size.width + 60, size.height].map { "\(Int($0))" }
+            let result = host.perform(SpecSteps.Line(k: 1, verb: "window-size", fields: fields))
+            guard case .lostDrag(let reason) = result else { return try check(false, "The step ended with \(result).") }
+            try check(reason.contains("asked for no size") && unheard.drags == 2, "The hand dragged \(unheard.drags) times: \(reason)")
+        } }
+        let drags = notes.filter { $0.hasPrefix("Lost drag") }
+        try check(drags.count == 2, "The capture has \(notes).")
     }
 
     /// In a window this many points narrower than the sidebar needs.

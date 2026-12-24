@@ -115,15 +115,23 @@ private final class CornerDrag {
 }
 
 extension WindowHost {
+    /// A drag that left the window at another width than the page allows.
+    struct StoppedDrag {
+        let reason: String
+        /// Whether AppKit lost it, and lost it again.
+        let isLost: Bool
+    }
+
     /// Give the window this content size as a person does. Says so when it stops at
     /// another width than the page allows.
     @discardableResult
-    func dragCorner(to usable: NSSize) -> String? {
+    func dragCorner(to usable: NSSize) -> StoppedDrag? {
         // A person whose drag did nothing drags again. Why AppKit loses one is not known.
-        if drags(to: usable) { _ = drags(to: usable) }
+        let isLost = drags(to: usable) && drags(to: usable)
         let reached = usableContentSize.width, allowed = allowedWidth(usable)
         guard abs(reached - allowed) >= 1 else { return nil }
-        return "the window stopped at a width of \(Int(reached)) points, not \(Int(allowed))"
+        let why = isLost ? ", because macOS began to resize it and asked for no size" : ""
+        return StoppedDrag(reason: "the window stopped at a width of \(Int(reached)) points, not \(Int(allowed))\(why)", isLost: isLost)
     }
 
     /// Whether AppKit lost the drag.

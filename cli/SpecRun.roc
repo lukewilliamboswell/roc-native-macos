@@ -55,8 +55,23 @@ SpecRun := [].{
 	}
 
 	## The result of the run, the measurements of any bounds it did not judge,
-	## and the bounds that it kept when everything held.
-	Result : { outcome : Outcome, reported : List(Str), held : List(Spec.Held), shots : List(Shot), stderr : Str }
+	## and the bounds that it kept when everything held. `lost_drag` is whether
+	## it failed only because macOS lost the drag of a window's edge.
+	Result : { outcome : Outcome, reported : List(Str), held : List(Spec.Held), shots : List(Shot), stderr : Str, lost_drag : Bool }
+
+	## Which run of a spec this is. The first can lose a drag, and then the
+	## spec runs once more after all others, with no other spec of the run beside
+	## it. That result counts.
+	Turn : [First, Repeated]
+
+	runs_again : Result, Turn -> Bool
+	runs_again = |{ lost_drag, .. }, turn| lost_drag and turn == First
+
+	## What a runner says when it puts a spec off, and with the result.
+	put_off : Str
+	put_off = "macOS lost the drag of the window's edge, so this spec runs once more at the end, with no other spec of this run beside it."
+	repeated : Str
+	repeated = "Ran once more, with no other spec of this run beside it, because macOS lost the drag of the window's edge the first time."
 
 	## A saved image and its expected size in backing pixels.
 	Shot : { path : Str, width : U32, height : U32 }
@@ -247,7 +262,7 @@ SpecRun := [].{
 			},
 		)
 		if metrics and output.status == Exited(0) and run.done and run.skipped.is_err() {
-			return Ok({ outcome: Measured(Spec.measure(parsed, run).map(|{ pos, text }| SpecFile.located(spec, { pos, message: text }))), reported: [], held: [], shots, stderr })
+			return Ok({ outcome: Measured(Spec.measure(parsed, run).map(|{ pos, text }| SpecFile.located(spec, { pos, message: text }))), reported: [], held: [], shots, stderr, lost_drag: Bool.False })
 		}
 		(judged, wrote) = if update and output.status == Exited(0) and run.done {
 			rewritten = Spec.update(source, parsed, run, bounds)
@@ -259,7 +274,7 @@ SpecRun := [].{
 						Path.write_utf8!(path, rewritten)?
 						(again, Bool.True)
 					}
-					Err(problem) => return Ok({ outcome: Failed([SpecFile.located(spec, { ..problem, message: "could not record the updated spec because ${problem.message}" })]), reported: [], held: [], shots, stderr })
+					Err(problem) => return Ok({ outcome: Failed([SpecFile.located(spec, { ..problem, message: "could not record the updated spec because ${problem.message}" })]), reported: [], held: [], shots, stderr, lost_drag: Bool.False })
 				}
 			}
 		} else {
@@ -280,7 +295,7 @@ SpecRun := [].{
 		} else {
 			Failed(all.concat(SpecFile.tail(stderr)))
 		}
-		Ok({ outcome, reported: reported.map(|line| SpecFile.located(spec, line)), held: if (all.is_empty()) held else [], shots, stderr })
+		Ok({ outcome, reported: reported.map(|line| SpecFile.located(spec, line)), held: if (all.is_empty()) held else [], shots, stderr, lost_drag: output.status == Exited(1) and Spec.lost_drag(judged, run, problems) })
 	}
 
 	## The bounds that the runs of each spec file kept, a list for each run.
@@ -340,7 +355,14 @@ SpecRun := [].{
 }
 
 refused : Str -> SpecRun.Result
-refused = |problem| { outcome: Failed([problem]), reported: [], held: [], shots: [], stderr: "" }
+refused = |problem| { outcome: Failed([problem]), reported: [], held: [], shots: [], stderr: "", lost_drag: Bool.False }
+
+## Only the first run is repeated, and only for a lost drag.
+expect {
+	failed = refused("a problem")
+	lost = { ..failed, lost_drag: Bool.True }
+	SpecRun.runs_again(lost, First) and !SpecRun.runs_again(lost, Repeated) and !SpecRun.runs_again(failed, First)
+}
 
 ## Clear screenshot PNGs, preserving the frames listed by a demo's index.
 ## Leave the observatory database in place and never follow redirected directories.

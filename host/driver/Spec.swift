@@ -283,7 +283,7 @@ extension Host {
                 switch result {
                 case .next:
                     break
-                case .failed(let reason, _):
+                case .failed(let reason, _), .lostDrag(let reason):
                     fatal("spec input: \(reason)")
                 case .wait, .awaitWork, .handedOver, .later, .skipped:
                     fatal("spec input: setup \(line.verb) returned a step-only result")
@@ -350,6 +350,11 @@ extension Host {
                         host.emit("|want \(SpecSteps.escape(located.want))")
                         for c in located.candidates { host.emit("|candidate \(SpecSteps.escape(c))") }
                     }
+                    host.failureScreenshot()
+                    host.endSpec(1)
+                case .lostDrag(let reason):
+                    // The tool runs a spec that ended so once more, alone.
+                    host.emit("@\(line.k) lost-drag \(reason)")
                     host.failureScreenshot()
                     host.endSpec(1)
                 }
@@ -519,6 +524,8 @@ extension Host {
         case later(@MainActor () async -> Performed)
         case skipped(String)
         case failed(String, Located?)
+        /// AppKit lost the drag of the window's edge.
+        case lostDrag(String)
     }
 
     /// One step; its observation, if it makes one, is printed here.

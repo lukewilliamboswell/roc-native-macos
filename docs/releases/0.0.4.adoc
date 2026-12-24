@@ -977,3 +977,7 @@ than `person.2` still moves its title. A `SourceList`,
 and an `Automatic` list or outline in a sidebar, no longer paints a white surface with a frame over
 the pane. The spec step `(expect-aligned LOC LOC …)` checks that views begin at one edge. See
 xref:../specs.adoc#expectations[Expectations].
+
+When macOS loses the drag of a window's edge in a spec's `(window-size W H)`, and nothing else failed,
+`roc run macos test` runs that spec once more at the end, with no other beside it, and says so. The second result counts. See
+xref:../specs.adoc#dumps[Dumps].

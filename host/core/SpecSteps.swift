@@ -6,7 +6,7 @@ import Foundation
 /// line break. The host performs each step and, for an expectation,
 /// prints its observation on standard output as `@k obs` and one `|line`
 /// per fact; a step it cannot take prints `@k fail MESSAGE` and ends the
-/// run. `@done` marks the end of a run. The tool compares; the host never
+/// run, or `@k lost-drag MESSAGE` when macOS lost the drag of a window's edge. `@done` marks the end of a run. The tool compares; the host never
 /// judges an expectation.
 package final class SpecSteps {
     package struct Line {
