@@ -258,6 +258,15 @@ token. In Contacts, use Return once to add a tag and again to save.
 Turn on Keyboard navigation in System Settings, and VoiceOver with Command-F5. VO
 stands for Control-Option. Each step says what to hear.
 
+First run `blueprint run build -- --platform --native`. Then build Music in
+`examples/starter`, Contacts in `examples/contacts` and To-Do in `examples/todos`, and open
+the `.app` that each directory has from the Finder. On an Intel Mac the target is `x64mac`.
+
+[source,shell]
+----
+roc ../../cli/main.roc -- build --target arm64mac
+----
+
 In Music:
 
 . When the window opens, the keyboard is on Play and not in the list of presets.
@@ -266,26 +275,32 @@ In Music:
 . Go to Presets. Hear which one is selected, and choose another with the arrow keys.
 . Press Play and stay on Position for ten seconds. Hear the time in words, such as “10 seconds”, and not a large number,
   and not so often that it is in the way. An arrow key says the new time once.
-. Open the EQ panel and press Right Arrow on 250 Hz. Hear its name and the decibels
-  that the window shows, also below zero.
-. Open the queue. Hear which song is the current one. VO-Shift-M on a row opens Play and Remove from
+. Choose EQ in Player panel, the row of buttons under the player. Go to 250 Hz, press Right
+  Arrow, and then Left Arrow until it is below zero. Hear its name and the decibels that the
+  window shows.
+. Choose Queue in Player panel. Hear which song is the current one. VO-Shift-M on a row opens Play and Remove from
   Queue. Choose File > Open…, and Escape goes back to the same place.
+. Add a song and make it the current one. Press Command-Q and open Music again. The songs are still
+  in the queue, and VoiceOver says which one is current.
 
 In Contacts:
 
 . Press Command-N, then Return without a name, twice. Hear “Enter a name.” and that
   the focus is in Name.
 . Go through the fields with Tab. Hear each name once. Control-Tab leaves the notes.
+  Press Escape to close the sheet.
 . In the list of contacts press Down Arrow several times. Hear each person once, and that the
   row is selected.
-. Move the VoiceOver cursor far past the last row in sight. Hear people, and not “Loading”
+. Go into the list with VO-Shift-Down Arrow and hold VO-Down Arrow until you are far past the
+  last row that was in sight. Hear people. A short “Loading” now and then is expected, but not
   for every row.
-. Select a person and search for something that keeps the person. The row isn't read again.
+. Select Alma Ruiz, press Command-F and type “Alma”, which keeps her in the list. The row
+  isn't read again.
 
 In To-Do:
 
-. Add a task. Hear that the focus is back in New to-do.
-. Go through a task. Hear its name, whether it is done, and “Remove” with the name, but never
+. Add two tasks. Hear each time that the focus is back in New to-do.
+. Go through the first task. Hear its name, whether it is done, and “Remove” with the name, but never
   “trash”. Remove it, and hear the checkbox of the next task.
 
 [#popovers-by-hand]
