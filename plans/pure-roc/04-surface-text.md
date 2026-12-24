@@ -3,7 +3,7 @@ title: Draw text on a drawing surface
 area: pure-roc
 kind: feature
 size: M
-depends_on: ["Check pure Roc with roc-star correctness and performance suites", "Send a surface only the marks that changed", "Count the work of each request in the capture"]
+depends_on: ["Check pure Roc with roc-star correctness and performance suites", "Count the work of each request in the capture"]
 needs_roc_signals_release: no
 touches: [platform/Ui.roc, host/drawing/Drawing.swift, host/drawing/SurfaceText.swift, host/drawing/SurfaceMetal.swift, host/elements/SurfaceKind.swift, host/window/Look.swift, host/driver/Dump.swift, host/interfaces.json, host/PROVENANCE.md, docs/ui.adoc, docs/architecture-media.adoc, docs/specs.adoc, docs/search-config.tsv, tests/star/ui, tests/apps/surface, examples/mandelbrot]
 ---
@@ -61,9 +61,9 @@ The scene's wire form is one mark a line (`platform/Ui.roc:1417-1420`, `docs/arc
 
 `host/drawing/SurfaceText.swift` lays a text out with Core Text (`CTLineCreateWithAttributedString`) and draws the line with `CTLineDraw` in the Core Graphics renderer. It shapes Latin, CJK, combining marks, emoji and right-to-left runs. The font is the system font that `Ui.text` uses at that size, weight and design. The box comes from `CTLineGetTypographicBounds`. Core Text is documented as safe on several threads that share no mutable object, and AppKit's string drawing is not, so a drawing that a job builds can use the same code ("Build a large drawing in a worker job"). The view is flipped (`host/drawing/Drawing.swift`), so the text matrix flips the glyphs. With `Constant`, the host maps `at` through the current transform, applies `turn` about that point, and draws at identity scale.
 
-A laid out line belongs to its mark. "Send a surface only the marks that changed" keeps parsed marks from one scene to the next, so a text that did not change keeps its line. Beside it, one cache for the process holds the lines used last, keyed by text, size, weight and design and up to 4,096 entries. A new scene, another surface or a new appearance finds its lines there, because a line holds no colour. The least recently used entry goes first. Fonts are kept the same way, by size, weight and design.
+One cache for the process holds the lines used last, keyed by text, size, weight and design and up to 4,096 entries. A new scene, another surface or a new appearance finds its lines there, because a line holds no colour. The least recently used entry goes first. Fonts are kept the same way, by size, weight and design.
 
-The page's own marks are drawn on the main thread, where a surface draws. Their number is the app's own choice, and a changed mark costs that mark.
+The page's own marks are drawn on the main thread, where a surface draws. Their number is the app's own choice, and a mark that changes often has a layer of its own ("Compose a surface from layers that each have a view transform").
 
 `host/interfaces.json` gains Core Text with `CTFontCreateUIFontForLanguage`, `CTLineCreateWithAttributedString`, `CTLineGetTypographicBounds`, `CTLineDraw` and the attribute names for the font and for the colour of the context, each with its page of Apple's documentation as evidence. Nothing comes from the SDK's `.tbd` files or headers. The build's audit names any other symbol.
 

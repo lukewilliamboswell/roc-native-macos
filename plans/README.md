@@ -20,7 +20,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-66 plans: 18 small, 28 medium, 20 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+65 plans: 18 small, 27 medium, 20 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
@@ -36,7 +36,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | `drop-validate` | `idle_work` in a drag | the drag plans |
 | `image-decode`, `png-encode` | `request_work` | the dock tile and pasteboard plans |
 | `pcm-wait`, `pcm-frames`, `pcm-silent-frames`, `hid-report`, `hid-report-drop`, `process-read`, `counter-read` | `request_work` | the sound, HID and telemetry plans |
-| `mark-decode` | `sync_work` for the page's own marks, `request_work` for a drawing from a job. `mark-draw`, in `idle_work`, is there already | "Send a surface only the marks that changed" and "Build a large drawing in a worker job", whose index is in "Find, highlight and hide the marks of a large drawing" |
+| `mark-decode` | `sync_work` for the page's own marks, `request_work` for a drawing from a job. `mark-draw`, in `idle_work`, is there already | "Compose a surface from layers that each have a view transform" and "Build a large drawing in a worker job", whose index is in "Find, highlight and hide the marks of a large drawing" |
 | `surface-draw`, `text-layout`, `dash-run`, `layer-draw`, `picture-bytes` | `idle_work`, by window | the drawing surface plans |
 | `pick-test` | `idle_work`: outlines tested for the pointer | "Report which mark of a surface the pointer is over" |
 | `a11y-element` | `sync_work`: accessibility elements created | "Reach a surface's pickable marks from the keyboard and VoiceOver" |
@@ -52,7 +52,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 4. Apps and native UI | 1 | 0 | 1 | 0 |
 | 5. Files, desktop and security | 10 | 4 | 6 | 0 |
 | 6. Workers, network and media | 25 | 6 | 11 | 8 |
-| 7. Visualization and Harbourline | 28 | 6 | 10 | 12 |
+| 7. Visualization and Harbourline | 27 | 6 | 9 | 12 |
 | 8. Before a release | 2 | 2 | 0 | 0 |
 
 ### 1. Ground: toolchain, gate, tests, manual
@@ -152,7 +152,6 @@ The ports of plain data and logic come first, because they wait for nothing. The
 | 216 | [Port Radix, Evidence, Reports, MarkIds and Geometry](pure-roc/01-pure-data-modules.md) | pure-roc | M | 4 |
 | 218 | [Port the Viz plan model, ChartCore and SVG export](pure-roc/11-viz-plan-chartcore.md) | pure-roc | L | 7 |
 | 220 | [Port the pure half of Forms: checks, masks, numbers, date ranges and undo](pure-roc/19-forms-logic.md) | pure-roc | L | 5 |
-| 247 | [Send a surface only the marks that changed](pure-roc/22-send-only-the-marks-that-changed.md) | pure-roc | M | 1 |
 | 215 | [Draw text on a drawing surface](pure-roc/04-surface-text.md) | pure-roc | M | 7 |
 | 219 | [Add dashes, joins, caps, even-odd fills and clips to surface marks](pure-roc/05-surface-stroke-fill-clip.md) | pure-roc | M | 2 |
 | 221 | [Report which mark of a surface the pointer is over](pure-roc/06-surface-mark-picking.md) | pure-roc | M | 6 |

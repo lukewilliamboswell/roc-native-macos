@@ -538,7 +538,9 @@ Ui.surface(
 ----
 
 A new scene redraws that one view. There is no view per shape and no layout
-pass, so a scene can change at every turn.
+pass, so a scene can change at every turn. Each change sends and draws all of the
+scene's marks. Give what changes often, such as a crosshair over a large plot, a surface of its own
+in a `Ui.overlay`.
 
 *Description.* Choose a `GraphicDescription(ctx)` for every surface.
 Use `Described({ label, details })` for an informative picture.

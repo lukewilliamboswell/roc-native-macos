@@ -10,7 +10,7 @@ touches: [platform/Drawing.roc (new), platform/Ui.roc, platform/Hosted.roc, plat
 
 A chart of a hundred thousand points, a map or a graph never costs the main thread its size. A job plans it and writes its marks into the host. The page gets a handle, puts it in a layer and moves it with a transform. The host draws the layer's picture off the main thread.
 
-A scene that the page writes is right for a crosshair, a selection or a small dial. Its marks have keys, so a changed mark costs that mark ("Send a surface only the marks that changed"). But the first scene still has to be built, encoded and parsed, and a pan draws every mark again. With data of the user's own size, that work does not belong on the page. This plan is the one place where it moves off, and `Viz`, `Canvas`, `Charts` and `GeoMap` all draw through it.
+A scene that the page writes is right for a crosshair, a selection or a small dial. A mark that changes often has a layer of its own. But a scene has to be built, encoded and parsed whole, and a pan draws every mark again. With data of the user's own size, that work does not belong on the page. This plan is the one place where it moves off, and `Viz`, `Canvas`, `Charts` and `GeoMap` all draw through it.
 
 ## First step: measure Core Graphics off the main thread
 
