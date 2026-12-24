@@ -5,7 +5,7 @@ kind: feature
 size: L
 depends_on: ["Run other programs from a worker task with `Cmd`", "Simulate programs in a spec with process fixtures", "Move a handle between the page and a job", "Add Grants and refuse services an app did not declare", "Validate logs of real host runs against the Quint models", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
-touches: [platform/Pty.roc, platform/PtyHost.roc, platform/Grants.roc, platform/GrantHost.roc, platform/main.roc, glue/SwiftGlue.roc, scripts/src/Build.roc, host/workers/Pty.swift (new), host/zig/src/pty.zig (new), host/zig/include/zl.h, host/bridging.h, host/workers/Cmd.swift, host/workers/WorkPool.swift, host/workers/WorkerContext.swift, host/app/Grants.swift, host/core/GrantTable.swift, host/interfaces.json, host/roc_swift_abi.h, host/RocGlue.swift, models/pty_session.qnt, host/tests/PtySessionModelTests.swift, host/tests/PtyTests.swift, tests/star/pty/, tests/star/host/PtyHost.roc, cli/Fixture.roc, cli/Spec.roc, scripts/src/Spec.roc, tests/apps/cmd/, docs/background.adoc, docs/services.adoc, docs/specs.adoc, docs/grants.adoc, docs/test.adoc, docs/architecture-services.adoc, docs/wire-numbers.adoc]
+touches: [platform/Pty.roc, platform/PtyHost.roc, platform/Grants.roc, platform/GrantHost.roc, platform/main.roc, glue/SwiftGlue.roc, scripts/src/Build.roc, host/workers/Pty.swift (new), host/zig/src/pty.zig (new), host/zig/include/zl.h, host/bridging.h, host/workers/HostedCmd.swift, host/workers/WorkPool.swift, host/workers/WorkerContext.swift, host/app/Grants.swift, host/core/GrantTable.swift, host/interfaces.json, host/roc_swift_abi.h, host/RocGlue.swift, models/pty_session.qnt, host/tests/PtySessionModelTests.swift, host/tests/PtyTests.swift, tests/star/pty/, tests/star/host/PtyHost.roc, cli/Fixture.roc, cli/Spec.roc, scripts/src/Spec.roc, tests/apps/cmd/, docs/background.adoc, docs/services.adoc, docs/specs.adoc, docs/grants.adoc, docs/test.adoc, docs/architecture-services.adoc, docs/wire-numbers.adoc]
 ---
 
 Once this lands a worker task can run a program that needs a terminal: a
@@ -38,7 +38,6 @@ Pty := [].{
 		WrongContext,
 		NotFound,
 		NotExecutable,
-		InvalidProgram,
 		InvalidArgument({ index : U64 }),
 		InvalidSetting,
 		InvalidSize,
@@ -88,19 +87,22 @@ What differs from Windows, and why:
 - `TooManySessions` replaces `TooManyHandles`, since here only sessions
   count toward the cap.
 
-A `Session` and a `Control` are moving handles. The usual shape is the one
+A `Session` and a `Control` are moving handles. A `Process` of `Cmd` stays in its job, so
+a program that has to outlive the job that started it is a `Session`. The usual shape is the one
 Windows documents: one task starts the session and answers both halves; a
 streaming task is sent the `Session` and streams `output()`; the page
 keeps the `Control` and sends it to a short task for each write or resize.
 
 The grant is `Grants.pty` (`platform/Grants.roc`, `platform/GrantHost.roc`,
 `host/app/Grants.swift`, `host/core/GrantTable.swift`). Like `Grants.cmd`
-it lets every dependency run any program as the user, and text pasted
-into a shell can run commands.
+it lists the programs that may start, by whole path, and another one answers
+`NotGranted`. A terminal lists the user's shell, which lets every dependency run any
+program as the user, and text pasted into it can run commands.
 
 ## Host work
 
-A new `host/workers/Pty.swift` builds on `Cmd`'s start path (`host/workers/Cmd.swift`).
+A new `host/workers/Pty.swift` builds on `Cmd`'s start path (`ChildProcess` in
+`host/workers/ChildProcess.swift`, `ProcessWatch` in `host/workers/ProcessWatch.swift`).
 The functions that can wait (`output`, `write!` and `wait!`) are Zig in
 `host/zig/src/pty.zig` (excluded from `RocHostedFunctions` in
 `glue/SwiftGlue.roc` and added to `Build.parking` in `scripts/src/Build.roc`),
@@ -108,8 +110,8 @@ pinning the handle slot across the call, calling Swift helpers declared
 in `host/zig/include/zl.h` (`Build.defined_for_zig`), and parking at the
 session's `zl_event` as `Cmd`'s do.
 
-Starting. Input validation runs before allocating a PTY: empty or
-NUL-containing `program` (`InvalidProgram`), `columns == 0 || rows == 0`
+Starting. Input validation runs before allocating a PTY: a `program`
+that the grant doesn't list (`NotGranted`), `columns == 0 || rows == 0`
 (`InvalidSize`), NUL in `args` (`InvalidArgument({ index })`), or NUL /
 invalid `env` / `term` / `working_dir` (`InvalidSetting`). Then `openpty`
 gives the master/slave ends and slave name, with `winsize` set to
@@ -182,7 +184,7 @@ Limits. `16` live `Session`s for the app and `8` for one job
 In a spec no terminal opens (`host/driver/Simulated.swift`). A `pty`
 fixture (`cli/Fixture.roc`: process fixture format plus `resize COLUMNS
 ROWS`) drives the simulated session; without one, `spawn!` answers
-`Unavailable(NoFixture)` (wire code `160`).
+`Unavailable(NoFixture)` (wire code `167`, as for `Cmd`).
 
 Catalog, `libSystem`, new: `_openpty` (or `_posix_openpt` / `_grantpt` /
 `_unlockpt` / `_ptsname` if used; evidence: `openpty(3)` in

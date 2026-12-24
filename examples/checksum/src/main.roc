@@ -9,23 +9,32 @@ app [grants, main] {
 }
 
 import logic.Digest
+import logic.Signature
 import logic.Sums
 import logic.Verdict
+import pf.Cmd
 import pf.Engine exposing [Elem, File, Signal, State, Table]
 import pf.Files
 import pf.Grants
 import pf.Ui
 import pf.Worker
 
+# tag::signature-grant[]
 ## One worker reads the publisher's list, and one builds the file handed to
-## the Save panel. Selecting files and hashing them need no worker.
-grants = Grants.use([Grants.workers])
+## the Save panel. Selecting files and hashing them need no worker. A third runs
+## the program of macOS that checks a signature, and the app can start no other.
+grants = Grants.use([
+	Grants.workers,
+	Grants.cmd({ programs: ["/usr/sbin/spctl"] }),
+])
 
-## The app registers both of its jobs below.
+# end::signature-grant[]
+
+## The app registers all of its jobs below.
 expect Grants.check(grants) == Ok({})
 
 main : Engine.Program(_)
-main = Engine.program_store({}, |_| store.sending(senders()), |_| view()).with_workers([look_up.registration(), report.registration()])
+main = Engine.program_store({}, |_| store.sending(senders()), |_| view()).with_workers([look_up.registration(), report.registration(), check_signatures.registration()])
 
 ## A fresh ID distinguishes two files with the same name. Completed rows
 ## retain only the name, size and outcome, so Clear can discard them all.
@@ -45,6 +54,15 @@ Lookup : { file : File, names : List(Str) }
 ## What the worker looks for now. A new list or none stops its job.
 Looking : [Nothing, Names(Lookup)]
 
+## What macOS said about a file.
+Signed : { name : Str, answer : Signature.Answer }
+
+## The choices of files that wait for an answer, and every answer so far.
+Signatures : { waiting : U64, found : List(Signed) }
+
+no_signatures : Signatures
+no_signatures = { waiting: 0, found: [] }
+
 Comparison : { source : Verdict.Expected, note : Str }
 
 store = Engine.store(
@@ -59,6 +77,9 @@ store = Engine.store(
 		hashing: Engine.outbox_cell({}),
 		looking: Engine.cell(Nothing),
 		reporting: Engine.outbox_cell({}),
+		checking: Engine.outbox_cell({}),
+		signatures: Engine.cell(no_signatures),
+		cleared: Engine.cell(0.U64),
 		saving: Engine.outbox_cell({}),
 		focus: Engine.outbox_cell({}),
 		message: Engine.cell(""),
@@ -80,6 +101,9 @@ cells : {
 	hashing : Engine.OutboxCell(_, Drop),
 	looking : Engine.Cell(_, Looking),
 	reporting : Engine.OutboxCell(_, List(U8)),
+	checking : Engine.OutboxCell(_, List(File)),
+	signatures : Engine.Cell(_, Signatures),
+	cleared : Engine.Cell(_, U64),
 	saving : Engine.OutboxCell(_, File),
 	focus : Engine.OutboxCell(_, Engine.Command),
 	message : Engine.Cell(_, Str),
@@ -117,6 +141,7 @@ view = || {
 					Ui.image("checkmark.seal.fill", { style: Title1, color: Accent }),
 					Ui.text("Checksum", { style: Title1, weight: Semibold }),
 					Ui.spacer(),
+					Ui.file_button("Check Signature…", { on_files: Engine.handle(ask_signatures), icon: Symbol("signature") }),
 					Ui.file_button("Choose Files…", { focus_name: Named("open"), on_files: Engine.handle_by(selection, receive), icon: Symbol("doc.badge.plus") }),
 				],
 			),
@@ -165,11 +190,17 @@ view = || {
 						tally.map(|counts| if (counts.reading > 0) Indeterminate else Idle),
 						{ label: "Computing digests", size: Small },
 					),
+					# VoiceOver reads this when it changes.
+					Ui.status_text(
+						cells.signatures.signal().map(|{ waiting, found }| if (waiting > 0) "Checking signatures…" else Signature.summary(found.map(|one| one.answer))),
+						{},
+					),
 					Ui.spacer(),
 					Ui.button("Clear", { on_press: Engine.handle_by(cells.next.signal(), |next, _| clear(next)) }),
 					Ui.submit_button("Save Report…", { enabled: ready, icon: Symbol("square.and.arrow.up") }),
 				],
 			),
+			signed_files(cells.signatures.signal().map(|held| held.found)),
 			notice(cells.message.signal()),
 			Ui.shortcut(
 				[Ui.command_key("o"), Ui.command_key("l")],
@@ -209,6 +240,24 @@ senders = || [
 		).restarted_by(cells.first.signal()),
 	),
 	# end::file-hash[]
+	# Each choice of files has a job, and its answers come when it ends. Clear
+	# changes `cleared`, which stops every job and the program that it runs.
+	# tag::stop-signatures[]
+	cells.checking.sent_by(
+		Engine.on_post(
+			|files| [check_signatures.ask(files)],
+			Engine.react(
+				|_, answer| match answer {
+					Ok(found) => [cells.signatures.update(|held| { waiting: held.waiting - 1, found: held.found.concat(found) })]
+					Err(_) => [
+						cells.signatures.update(|held| { ..held, waiting: held.waiting - 1 }),
+						cells.message.set("Could not check the signatures. Choose fewer files at once."),
+					]
+				},
+			),
+		).restarted_by(cells.cleared.signal()),
+	),
+	# end::stop-signatures[]
 	cells.reporting.sent_by(
 		Engine.on_post(
 			|bytes| [report.ask(bytes)],
@@ -247,6 +296,17 @@ report_saved = |answer| match answer {
 ## Expose messages as readable text, without relying on a colour.
 notice : Signal(ctx, Str) -> Elem(ctx)
 notice = |value| Engine.when(value.map(Str.is_empty), || Ui.empty(), || Ui.text(value, { width: Fill, style: Caption1, overflow: Wrap }))
+
+## The answers scroll, so that many of them leave the results in sight.
+signed_files : Signal(ctx, List(Signed)) -> Elem(ctx)
+signed_files = |found| Engine.when(
+	found.map(|all| all.is_empty()),
+	|| Ui.empty(),
+	|| Ui.scroll(
+		{ height: Fixed(72), width: Fill },
+		Ui.text(found.map(|all| Str.join_with(all.map(|one| Signature.line(one.name, one.answer)), "\n")), { width: Fill, style: Caption1, overflow: Wrap }),
+	),
+)
 
 ## The list draws only the files near those in sight, so a drop of
 ## thousands mounts no more views than a drop of ten. The table keeps which
@@ -416,7 +476,7 @@ added = |held, { first, files }| held.apply(files.map_with_index(|file, index| P
 ## Release the pending reads, and stop looking for names in the list. The next ID
 ## becomes the first one, and the digests asked for under the old one end with it.
 clear : U64 -> List(Engine.Write(_))
-clear = |next| [cells.entries.rows.set(Table.empty({})), cells.first.set(next), cells.tally.set(Verdict.no_files), cells.input.set(Typed("")), cells.refused.set(0), cells.message.set(""), cells.looking.set(Nothing)]
+clear = |next| [cells.entries.rows.set(Table.empty({})), cells.first.set(next), cells.tally.set(Verdict.no_files), cells.input.set(Typed("")), cells.refused.set(0), cells.message.set(""), cells.signatures.set(no_signatures), cells.cleared.update(|times| times + 1), cells.looking.set(Nothing)]
 
 refusal : U64 -> Str
 refusal = |count| match count {
@@ -544,6 +604,44 @@ request_report = |{ board: { all, source }, counts }| {
 		Err(_) => [cells.message.set("Could not encode the report as CSV.")]
 	}
 }
+
+## A signature needs no digest to compare with, so these files get no row.
+ask_signatures : Engine.Received -> List(Engine.Write(_))
+ask_signatures = |{ files, refused }| [
+	cells.refused.set(refused),
+	cells.message.set(""),
+].concat(if (files.is_empty()) [] else [cells.checking.post(files), cells.signatures.update(|held| { ..held, waiting: held.waiting + 1 })])
+
+## Ask macOS who signed each file and whether this Mac would open it. It reads
+## all of a file, which can take long for a large one, and the job waits.
+# tag::check-signature[]
+check_signatures : Worker.Task(List(File), List(Signed), {})
+check_signatures = Worker.task({
+	name: "checksum/check-signatures",
+	run!: |files| {
+		var $found = []
+		for file in files {
+			$found = $found.append({ name: file.name(), answer: check_signature!(file) })
+		}
+		Ok($found)
+	},
+})
+
+check_signature! : File => Signature.Answer
+check_signature! = |file| {
+	name = file.name().with_ascii_lowercased()
+	installs = name.ends_with(".pkg") or name.ends_with(".mpkg")
+	kind = if (installs) ["--type", "install"] else ["--type", "open", "--context", "context:primary-signature"]
+	answer = Cmd.new("/usr/sbin/spctl").args(["--assess", "-vvvv"].concat(kind)).arg_file(file).stderr(MergeStdout).output!()
+	match answer {
+		Ok({ exit: Exited(status), stdout, .. }) => Signature.read(status, stdout)
+		Ok({ exit: Signalled(_), .. }) => NotChecked("the check was cut short, so try again")
+		Err(FileArgument(_)) => NotChecked("it has gone or changed, so choose it again")
+		Err(_) => NotChecked("this Mac could not start the check")
+	}
+}
+
+# end::check-signature[]
 
 ## The worker turns encoded CSV into a File without opening a path.
 report : Worker.Task(List(U8), File, [TooLarge])

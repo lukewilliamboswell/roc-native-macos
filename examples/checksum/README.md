@@ -6,6 +6,10 @@ drop the publisher’s `SHA256SUMS`, `.sha256` or `.sha256sum` list as well.
 Each result names the file and says whether it matches. A mismatch marks
 the first differing digit in both values.
 
+Check Signature asks macOS who signed a disk image or an installer package, and whether
+this Mac would open it. A file gets a check mark only when macOS accepts it and names the
+signer. See whether that is the name you expect. Many honest downloads aren't signed.
+
 ![Checksum comparing four files with a publisher’s list](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/checksum.png)
 
 Command-O focuses Choose Files. Press Space to open the picker. Command-L

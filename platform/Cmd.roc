@@ -192,13 +192,6 @@ Cmd := [].{
 		to_inspect : Process -> Str
 		to_inspect = |_| "Process"
 	}
-
-	## Private to the platform's tests: every answer has one tag.
-	decode_output : List(U8) -> Try(Output, RunError)
-	decode_output = |answer| ran(answer)
-
-	encode : Command -> List(U8)
-	encode = |command| command_request(command, Pipe)
 }
 
 ## `program:str has_folder:u8 [folder:str] errors:u8`, then a count and the
@@ -351,10 +344,10 @@ expect {
 	head = [2, 0, 0, 0, '/', 'a', 1, 1, 0, 0, 0, '/', 0]
 	arguments = [2, 0, 0, 0, 0, 1, 0, 0, 0, 'b', 0, 0, 0, 0, 0]
 	variables = [1, 0, 0, 0, 1, 0, 0, 0, 'N', 1, 0, 0, 0, 'v']
-	Cmd.encode(command) == head.concat(arguments).concat(variables)
+	command_request(command, Pipe) == head.concat(arguments).concat(variables)
 }
 
-expect Cmd.encode(Cmd.new("").stderr(MergeStdout)) == [0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0]
+expect command_request(Cmd.new("").stderr(MergeStdout), Pipe) == [0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0]
 expect ran([0, 0, 3, 1, 0, 0, 0, 0, 0, 0, 0, 'o', 'e', 'r']) == Ok({ exit: Exited(3), stdout: ['o'], stderr: ['e', 'r'] })
 expect ran([0, 1, 9, 0, 0, 0, 0, 0, 0, 0, 0]) == Ok({ exit: Signalled(9), stdout: [], stderr: [] })
 expect ran([160]) == Err(NotFound)

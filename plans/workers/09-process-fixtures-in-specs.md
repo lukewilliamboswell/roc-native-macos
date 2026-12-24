@@ -5,7 +5,7 @@ kind: tooling
 size: M
 depends_on: ["Run other programs from a worker task with `Cmd`", "Let a worker job wait without holding a pool slot", "Fire due timers when a spec's clock advances, and run chosen effects live", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
-touches: [cli/Fixture.roc (new), cli/Spec.roc, cli/SpecRun.roc, cli/MacOS.roc, scripts/src/Spec.roc, scripts/src/SpecRun.roc, host/driver/Spec.swift, host/driver/Simulated.swift, host/workers/Cmd.swift, host/workers/WorkPool.swift, host/zig/src/wait.zig, models/worker_pool.qnt, models/cmd_process.qnt, host/tests/WorkerPoolModelTests.swift, host/tests/CmdProcessModelTests.swift, tests/star/fixture/ (new), tests/apps/cmd/, examples/checksum/, docs/test.adoc, docs/specs.adoc, docs/tool.adoc, docs/conventions.adoc]
+touches: [cli/Fixture.roc (new), cli/Spec.roc, cli/SpecRun.roc, cli/MacOS.roc, scripts/src/Spec.roc, scripts/src/SpecRun.roc, host/driver/Spec.swift, host/driver/Simulated.swift, host/workers/HostedCmd.swift, host/workers/WorkPool.swift, host/zig/src/wait.zig, models/worker_pool.qnt, models/cmd_process.qnt, host/tests/WorkerPoolModelTests.swift, host/tests/CmdProcessModelTests.swift, tests/star/fixture/ (new), tests/apps/cmd/, examples/checksum/, docs/test.adoc, docs/specs.adoc, docs/tool.adoc, docs/conventions.adoc]
 ---
 
 Once this lands an app that runs programs can be tested in the gate
@@ -113,7 +113,7 @@ way every other spec line already reaches it (`host/driver/Spec.swift`).
 has no second parser, and `macos.roc test --check` validates fixture files
 on any OS.
 
-The host plays them (`host/driver/Simulated.swift`, `host/workers/Cmd.swift`).
+The host plays them (`host/driver/Simulated.swift`, `host/workers/HostedCmd.swift`).
 Under `ROC_SPEC`, `Cmd`'s start path runs every real check first and in
 the real order: context, grant, argument rules, caps. Then, where it
 would call `posix_spawn`, it takes the next block for the resolved
@@ -243,7 +243,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 ## Acceptance Criteria
 
 - [ ] `cli/Fixture.roc` parses and prints `roc-spec-io 1 process` fixtures (rejecting bad headers, unknown directives, steps after `exit`/`signal`, and invalid numbers with `ParseError`); `cli/Spec.roc` / `cli/SpecRun.roc` parse `(process-fixture ...)` and are copied byte-identically to `scripts/src/{Spec,SpecRun}.roc`.
-- [ ] `host/driver/Simulated.swift`, `host/workers/Cmd.swift`, and `host/zig/src/wait.zig` enforce context/grant/arg/cap checks before consuming fixture blocks, report `FixtureExhausted` / `FixtureMismatch`, enforce `1 MiB` pipe bounds, and drive `wait MS` and `System.sleep!` on the spec virtual clock via `(advance-time)` and `(await-work)`.
+- [ ] `host/driver/Simulated.swift`, `host/workers/HostedCmd.swift`, and `host/zig/src/wait.zig` enforce context/grant/arg/cap checks before consuming fixture blocks, report `FixtureExhausted` / `FixtureMismatch`, enforce `1 MiB` pipe bounds, and drive `wait MS` and `System.sleep!` on the spec virtual clock via `(advance-time)` and `(await-work)`.
 - [ ] `macos.roc record-fixtures` writes recorded fixture files atomically only when the full spec passes, failing in one sentence via `MacOS.explain` on errors.
 - [ ] `models/worker_pool.qnt` (virtual clock invariants/witnesses) and `models/cmd_process.qnt` (`invFixtureAskedLast`) pass `quint test` and `quint run --mbt`; `CmdProcessModelTests.swift` and `WorkerPoolModelTests.swift` pass in plain/ASan/TSan builds; `Trace.roc` validates `ROC_HOST_OBSERVE=lossless` captures.
 - [ ] `tests/star/fixture/{correctness,perf}.roc` (`max_growth: Linear`), `tests/apps/cmd/` specs, `examples/checksum/` Check Signature fixture specs, `docs/`, `blueprint run check`, and `blueprint run docs` pass.

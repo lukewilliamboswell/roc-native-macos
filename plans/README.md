@@ -20,15 +20,12 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-116 plans: 27 small, 57 medium, 32 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+115 plans: 27 small, 57 medium, 31 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
-The front comes before the milestones, in this order:
-
-1. `collections/16`, where a list gives up a gesture or selects the wrong rows.
-2. `workers/08`, other programs with `Cmd`. It proves the pattern of workers,
-   handles and grants that later services follow.
+The front comes before the milestones: `collections/16`, where a list gives up a
+gesture or selects the wrong rows.
 
 Then come the milestones in their order. `workers/14`, which preempts a job that
 computes for long, is written and in review. It lands when it is accepted, and
@@ -42,7 +39,6 @@ says how to add one. A plan that adds a service or a view adds these:
 | `op` | Where it is counted | Added by |
 |---|---|---|
 | `entry-scan`, `entry-stat` | `request_work` | "Add folder handles: choose a folder, list it and open its children" |
-| the work of a program a job runs | `request_work` | "Run other programs from a worker task with `Cmd`" |
 | `menu-item-build`, `status-item-write` | `sync_work` | the menu and status item plans |
 | `pasteboard-read`, `drop-validate` | `idle_work` in a drag or a menu, `request_work` for an ask | the pasteboard, paste and drag plans |
 | `print-page`, `image-decode`, `png-encode` | `request_work` | the print, dock tile and pasteboard plans |
@@ -63,7 +59,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 3. The front of the lists | 1 | 0 | 1 | 0 |
 | 4. Apps and native UI | 16 | 4 | 7 | 5 |
 | 5. Files, desktop and security | 33 | 7 | 22 | 4 |
-| 6. Workers, network and media | 33 | 7 | 15 | 11 |
+| 6. Workers, network and media | 32 | 7 | 15 | 10 |
 | 7. Visualization and Harbourline | 31 | 7 | 12 | 12 |
 | 8. Before a release | 2 | 2 | 0 | 0 |
 
@@ -158,7 +154,6 @@ First what apps of every kind use:
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 198 | [Run other programs from a worker task with `Cmd`](workers/08-run-programs-with-cmd.md) | workers | L | 3 |
 | 303 | [End a quit only when the person has answered for every edit](workers/20-answer-for-every-edit-at-a-quit.md) | workers | M |  |
 | 179 | [Answer an HTTP request with a file, and give its failures types](network/01-http-typed-failures.md) | network | L | 3 |
 | 187 | [Send a file as an HTTP request body](network/02-http-file-bodies.md) | network | S | 1 |

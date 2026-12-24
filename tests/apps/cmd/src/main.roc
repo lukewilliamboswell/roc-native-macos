@@ -64,7 +64,6 @@ ends = Worker.task({
 	},
 })
 
-# tag::lines[]
 ## Take each line as the program writes it, and then ask how it ended.
 listing : Worker.Task(Str, List(Str), Problem)
 listing = Worker.task({
@@ -80,9 +79,8 @@ listing = Worker.task({
 	},
 })
 
-# end::lines[]
-
-## Write to a program and read each answer, end its input, and see it end.
+# tag::talk[]
+## Write a line, take the answer, and in the end close the input. `cat` ends then.
 talking : Worker.Task(List(Str), List(Str), Problem)
 talking = Worker.task({
 	name: "roc-native-macos.fixture/cmd/talking",
@@ -98,10 +96,11 @@ talking = Worker.task({
 		}
 		_ = program.close_input!()
 		exit = program.wait!() ? |problem| Talk(problem)
-		closed = program.write!(['a'])
-		Ok($answers.concat([Str.inspect(exit), Str.inspect(closed)]))
+		Ok($answers.append(Str.inspect(exit)))
 	},
 })
+
+# end::talk[]
 
 ## What it wrote before the kill can still be read.
 killed : Worker.Task({}, List(Str), Problem)
@@ -122,7 +121,8 @@ killed = Worker.task({
 		}
 		_ = program.kill!()
 		exit = program.wait!() ? |problem| Talk(problem)
-		Ok([Str.from_utf8_lossy($errors).trim(), Str.inspect(exit)])
+		closed = program.write!(['a'])
+		Ok([Str.from_utf8_lossy($errors).trim(), Str.inspect(exit), Str.inspect(closed)])
 	},
 })
 

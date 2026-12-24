@@ -260,3 +260,58 @@ include::../examples/contacts/src/main.roc[tag=import-bar]
 So a report draws the bar and leaves the list alone. The cell is `Indeterminate` when
 an import starts, and `Idle` again when it ends. See
 xref:services.adoc#report-progress[Say how far a job has come].
+
+[specs="examples/checksum/tests/specs/signature.scm, examples/checksum/tests/specs/signature-cleared.scm, tests/apps/cmd/tests/specs/talk.scm"]
+[#run-other-programs]
+== Run other programs
+
+Use `Cmd` for something that a program of the Mac already does, such as asking `spctl` who
+signed a file or converting a picture with `sips`. A worker job runs it, so the window
+answers meanwhile.
+
+. List each program in the grants by its whole path. The app can start no other. Avoid
+  `/bin/sh`, `/usr/bin/env` and other programs that run what they are told, because
+  listing one lets the app run anything.
++
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=signature-grant]
+----
+. Give each argument by itself. No shell reads them, so a name with a space or a quote
+  needs no care. Put `"--"` before a value from outside, if the program knows it, so
+  that a value like `-rf` is no option. `arg_file` gives the whole path of a file that a
+  person chose.
++
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=check-signature]
+----
+. Read `exit` as the program's manual page says, and what the program wrote with it.
+  `spctl` ends with 3 for a file that macOS doesn't accept, which is an answer for the
+  person, and with 1 when it couldn't look. It ends with 0 also when its checks are
+  switched off, so `Signature.read` wants a source that it knows as well. Never show a
+  success for an answer that the app doesn't know.
+. To write to a program or to read while it runs, use `spawn!`. A program that reads its
+  input to the end, such as `cat` or `sort`, ends only after `close_input!`. Ask `wait!`
+  last, because the output also ends when the program is killed.
++
+[source,roc]
+----
+include::../tests/apps/cmd/src/main.roc[tag=talk]
+----
+. To let a person stop a program, stop its job: the program ends with it. Here the jobs of
+  an outbox stop when `cleared` changes, and Clear adds 1 to it. A job that
+  `Engine.watch_latest` asked for stops when the plan changes to `[]`. Inside the job,
+  `kill!` ends one program.
++
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=stop-signatures]
+----
+. Give the job a `timeout` if the program could hang. To show each line at once, send it as
+  an update of xref:services.adoc#streaming-tasks[a streaming task].
+
+A spec starts no programs, and `output!` answers `Unavailable(NoFixture)`. To run them for
+real, set `(live-effects cmd)`. Run `roc run macos test signature` in `examples/checksum`
+to see Checksum ask `spctl`. xref:services.adoc#cmd[Programs] lists every function, error
+and limit.

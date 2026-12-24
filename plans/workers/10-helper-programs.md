@@ -5,7 +5,7 @@ kind: feature
 size: M
 depends_on: ["Run other programs from a worker task with `Cmd`", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
-touches: [platform/Cmd.roc, host/workers/Cmd.swift, host/elements/Assets.swift, host/core/Settings.swift, cli/App.roc, cli/Package.roc, cli/Archive.roc, cli/Sign.roc, cli/Universal.roc, cli/MacOS.roc, tests/star/tool/, tests/apps/cmd/, scripts/build.roc, docs/background.adoc, docs/get-started.adoc, docs/ship.adoc, docs/tool.adoc, docs/services.adoc, docs/architecture-services.adoc]
+touches: [platform/Cmd.roc, platform/Grants.roc, platform/GrantHost.roc, host/core/GrantTable.swift, docs/grants.adoc, host/workers/HostedCmd.swift, host/elements/Assets.swift, host/core/Settings.swift, cli/App.roc, cli/Package.roc, cli/Archive.roc, cli/Sign.roc, cli/Universal.roc, cli/MacOS.roc, tests/star/tool/, tests/apps/cmd/, scripts/build.roc, docs/background.adoc, docs/get-started.adoc, docs/ship.adoc, docs/tool.adoc, docs/services.adoc, docs/architecture-services.adoc]
 ---
 
 Once this lands an app can ship a command-line tool inside its `.app` and
@@ -35,13 +35,16 @@ Windows calls this `Cmd.asset(name)` and finds the program in the asset
 catalog. Here it is `helper` and has its own directory, because a Mac
 bundle keeps code apart from resources and signs it separately. A script
 is still an asset: ship it in `assets/` and give it to its interpreter with
-`arg_asset`.
+`arg_asset`, which this plan adds to `Cmd.Command`: it takes an asset's name and gives
+the program its path, checked as a helper's name is.
 
-A helper's name is checked at the door in `platform/Cmd.roc` /
-`host/workers/Cmd.swift`: empty `""`, `"."`, `".."`, any `/`, `\`, or
-NUL byte answers `InvalidProgram`; a name resolving outside the
-`helpers/` directory (including symlink escapes verified by `realpath`)
-is refused as `InvalidProgram`; a missing file answers `NotFound`.
+`Grants.cmd` lists whole paths, and an author can't know the path of a program
+inside the bundle. So this plan adds a list of names beside it:
+`Grants.cmd({ programs: [], helpers: ["converter"] })`. A helper that isn't in the
+list answers `NotGranted`, as a program does. `Grants.check` refuses a name that is
+empty, `.` or `..`, or that has a `/`, a `\` or a NUL byte, so no such name can be
+granted. The host looks up the granted name in `helpers/` and answers `NotFound` for
+a file that is missing or that a symlink leads out of the directory (`realpath`).
 
 ## Host work
 
@@ -70,7 +73,7 @@ Windows without calling any macOS binary:
   there. The steps stay plain command lines in a list (`cli/Sign.roc`),
   one per helper, then the bundle.
 
-The host (`host/workers/Cmd.swift`, `host/elements/Assets.swift`).
+The host (`host/workers/HostedCmd.swift`, `host/elements/Assets.swift`).
 `Cmd.helper(name)` resolves inside the job's call, reading
 `Settings.current.assetsDir` (`host/core/Settings.swift`, never calling
 `getenv`) in the same search order assets use: `helpers/` beside the
@@ -127,8 +130,8 @@ committed.
 - `docs/background.adoc`, "Run other programs" (how-to): "A tool that ships
   with the app" (`helpers/`, `Cmd.helper`, the architecture rule, and
   shipping scripts in `assets/`).
-- `docs/services.adoc`, "Workers" > "Cmd" (reference): `Cmd.helper` and
-  `InvalidProgram` rules.
+- `docs/services.adoc`, "Workers" > "Cmd" (reference): `Cmd.helper`, its
+  names and its errors. `docs/grants.adoc`: `helpers` of `Grants.cmd`.
 - `docs/get-started.adoc`, project layout, and `docs/ship.adoc`, "Package
   an app" (reference): `helpers/`, `Contents/Helpers`, and nested signing
   before notarization.
@@ -167,7 +170,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 
 ## Acceptance Criteria
 
-- [ ] `Cmd.helper` in `platform/Cmd.roc` and `host/workers/Cmd.swift` validates single-component helper names (rejecting `""`, `.`, `..`, `/`, `\`, NUL, and symlink escapes with `InvalidProgram`) and resolves `helpers/` using `Settings.current.assetsDir` and bundle layout.
+- [ ] `Cmd.helper` in `platform/Cmd.roc` and `host/workers/HostedCmd.swift` starts only helpers that `Grants.cmd` lists (`NotGranted` for others), `Grants.check` refuses a name that isn't one component, a symlink out of the directory answers `NotFound`, and the host resolves `helpers/` using `Settings.current.assetsDir` and bundle layout.
 - [ ] `cli/App.roc`, `cli/Universal.roc`, `cli/Package.roc`, `cli/Archive.roc`, and `cli/Sign.roc` copy `helpers/` to `Contents/Helpers/`, validate Mach-O architectures on any OS without calling macOS binaries, assign zip mode `0755`, and sign helpers before the bundle.
 - [ ] `tests/star/tool/{correctness,perf}.roc` (`max_growth: Constant` Mach-O header read, `Linear` signing steps) and `cli/` `expect`s pass.
 - [ ] `tests/apps/cmd/` builds `helpers/echo-args` via `scripts/build.roc` (never committed), passes `(live-effects cmd)` and fixture specs, and passes `bundle` zip-mode + `codesign --verify --strict` checks.

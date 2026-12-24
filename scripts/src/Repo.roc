@@ -737,7 +737,7 @@ Repo := [].{
 
 	## Modules whose public builders and services need example or fixture coverage.
 	coverage_modules : List(Str)
-	coverage_modules = ["Ui", "Audio", "Files", "Worker"]
+	coverage_modules = ["Ui", "Audio", "Cmd", "Files", "Worker"]
 
 	## A directory's relevant files, keyed by path relative to the app.
 	ExampleFiles : { name : Str, files : Dict(Str, List(U8)) }

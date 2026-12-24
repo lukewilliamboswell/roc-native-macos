@@ -38,6 +38,8 @@ grants entry 1, Grants.http, cannot be sealed: "https://example.com/" is not an 
   and port, `Exact("imap.example.com", 993)`. Admit every host at a port with
   `AnyHostOn(993)` only when the person types the name of the server, and avoid
   `AnyEndpoint`.
+  For another program of the Mac, add `Grants.cmd` with its whole path, such as
+  `/usr/sbin/spctl`, and never a shell.
   Restart the app after changing the list.
 
 See xref:services.adoc#grants[Grants] for the rules and

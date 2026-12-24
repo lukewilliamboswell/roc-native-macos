@@ -808,4 +808,4 @@ A job can run another program of the Mac: `Cmd.new("/usr/bin/codesign").args(lis
 answers with how it ended and what it wrote, and `spawn!` gives its output while it
 runs, by lines or bytes, and takes its input. `Grants.cmd` lists the programs by their whole
 paths, and no shell reads the command. A program ends with its job and with the app. In a
-spec, set `(live-effects cmd)` to start programs.
+spec, set `(live-effects cmd)` to start programs. Checksum checks signatures with it.
