@@ -169,7 +169,7 @@ ServiceWire := [].{
 	request_policy = |bytes, { timeout, cache, credentials, max_bytes }| {
 		ms = match timeout {
 			Unlimited => 0
-			Ms(value) => value.to_u32().min(600000)
+			Ms(value) => value.to_u32()
 		}
 		cache_byte = match cache {
 			Default => 1
@@ -224,6 +224,12 @@ expect ServiceWire.response_head([200, 0, 1, 0, 0, 0, 1, 0, 0, 0]).is_err()
 expect {
 	bytes = ServiceWire.put_i64(ServiceWire.put_u64([], 0x0102030405060708), -42)
 	ServiceWire.get_u64(bytes, 0) == Ok(0x0102030405060708) and ServiceWire.get_i64(bytes, 8) == Ok(-42)
+}
+
+## A timeout of 30 minutes, and the longest that the type has, reach the host as they are.
+expect {
+	policy = |timeout| ServiceWire.request_policy([], { timeout, cache: Default, credentials: SameOrigin, max_bytes: 0 }).take_first(4)
+	policy(Ms(1_800_000)) == [0x40, 0x77, 0x1b, 0] and policy(Ms(4_294_967_295)) == [255, 255, 255, 255] and policy(Unlimited) == [0, 0, 0, 0]
 }
 
 ## HTTP methods reject forbidden and malformed spellings.

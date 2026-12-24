@@ -4,7 +4,7 @@ import Foundation
 
 @MainActor
 enum HttpRequestTests {
-    private static func requestBytes(method: String, headers: [(String, String)], body: String) -> [UInt8] {
+    private static func requestBytes(method: String, headers: [(String, String)], body: String, timeoutMS: UInt32 = .max) -> [UInt8] {
         var bytes: [UInt8] = []
         Wire.putStr(&bytes, method)
         Wire.putStr(&bytes, "https://example.test/")
@@ -14,7 +14,7 @@ enum HttpRequestTests {
             Wire.putStr(&bytes, value)
         }
         Wire.putStr(&bytes, body)
-        Wire.putU32(&bytes, UInt32.max)
+        Wire.putU32(&bytes, timeoutMS)
         bytes += [1, 2]
         Wire.putU64(&bytes, 1 << 40)
         return bytes
@@ -32,10 +32,19 @@ enum HttpRequestTests {
             var reader = Reader(requestBytes(method: "POST", headers: [("Content-Type", "text/plain")], body: "Roc 🐦"))
             let request = HttpRequest(&reader, progressMS: 20)
             let url = try require(request.urlRequest(), "A valid HTTPS request did not decode.")
-            try check(reader.done && request.timeoutMs == 600_000 && request.maxBytes == 1 << 40 && request.progressMs == 20, "The timeout, the longest body or the progress did not decode.")
+            try check(reader.done && request.timeoutMs == .max && request.maxBytes == 1 << 40 && request.progressMs == 20, "The timeout, the longest body or the progress did not decode.")
             try check(url.httpMethod == "POST" && url.httpBody == Data("Roc 🐦".utf8), "The POST body did not decode.")
             try check(url.value(forHTTPHeaderField: "Content-Type") == "text/plain" && url.httpShouldHandleCookies,
                       "The header or credentials policy did not decode.")
+        },
+        Case("HttpRequestTests.theTimeoutIsTheApps") {
+            // Until then nothing need move. The host's timer keeps a shorter one.
+            for (ms, idle) in [(0, 600), (2000, 600), (1_800_000, 1800), (.max, 4_294_967.295)] as [(UInt32, TimeInterval)] {
+                var reader = Reader(requestBytes(method: "GET", headers: [], body: "", timeoutMS: ms))
+                let request = HttpRequest(&reader, progressMS: 0)
+                let url = try require(request.urlRequest(), "A valid HTTPS request did not decode.")
+                try check(request.timeoutMs == ms && url.timeoutInterval == idle, "\(ms) ms became \(request.timeoutMs) ms, and \(url.timeoutInterval) s without movement.")
+            }
         },
         Case("HttpRequestTests.truncatedRequest", fatalMessage: "command stream truncated") {
             var reader = Reader(Array(requestBytes(method: "GET", headers: [], body: "").dropLast()))

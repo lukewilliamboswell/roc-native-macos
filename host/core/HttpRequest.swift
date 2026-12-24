@@ -1,7 +1,7 @@
 import Foundation
 
-/// The engine already caps `timeout_ms` at 600 s; the host caps it again.
-let maxHttpTimeoutMs: UInt32 = 600_000
+/// How many seconds a request may go without any movement, unless its own timeout is longer.
+let httpIdleLimit: TimeInterval = 600
 
 package struct HttpRequest {
     /// The file whose bytes are the body, or the part of it that is sent.
@@ -36,7 +36,7 @@ package struct HttpRequest {
             body = r.str()
             upload = nil
         }
-        timeoutMs = min(r.u32(), maxHttpTimeoutMs)
+        timeoutMs = r.u32()
         cache = r.u8()
         credentials = r.u8()
         maxBytes = r.u64()
@@ -102,7 +102,7 @@ package struct HttpRequest {
         q.httpShouldHandleCookies = credentials == 2
         // URLSession's own idle timeout; the request's `timeout_ms` is the
         // host's timer, so it answers `Timeout` exactly when asked.
-        q.timeoutInterval = Double(maxHttpTimeoutMs) / 1000
+        q.timeoutInterval = max(httpIdleLimit, Double(timeoutMs) / 1000)
         return q
     }
 }

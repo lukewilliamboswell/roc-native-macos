@@ -465,6 +465,9 @@ media type is the one in `content-type`. The names of the headers are in lower c
 The body is on the disk of the Mac until the app lets go of the file, or ends. Only the person who runs the app can
 read it there. To keep it, store it with `Files.store`.
 
+`timeout: Ms(n)` ends a request that has no whole answer after `n` ms (`Timeout`), and can be as long as `Engine.Milliseconds`
+allows. With `Unlimited`, the default, a request ends when nothing has moved for 10 minutes, also with `Timeout`.
+
 `max_bytes` is the longest body that the app takes, 16 MiB unless you say otherwise. A longer one
 stops the transfer. The bytes count as they are after the host has unpacked a compressed answer.
 
@@ -503,7 +506,7 @@ has a line break or a NUL, or it belongs to the connection: `Connection`, `Conte
 | `DiskFull` | The disk has no room for the body, or for the copy of a file to send.
 | `TooManyHandles` | The app holds as many files as it can.
 | `FileUnreadable` | Only from `Engine.upload`. The file has gone or changed since the app got it, so nothing was sent.
-| `Timeout` | The request's `timeout` passed.
+| `Timeout` | The request's `timeout` passed, or nothing moved for 10 minutes and it had none.
 | `Refused` | Too many requests are in flight.
 | `Unavailable({ domain, code })` | Another failure, as macOS names it. Code -1022 of `NSURLErrorDomain` is
 xref:grants.adoc#plain-http[plain HTTP that the app bundle does not allow].

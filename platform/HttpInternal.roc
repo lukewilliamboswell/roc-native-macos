@@ -48,7 +48,7 @@ HttpInternal := [].{
 		## The file to send has gone or changed since the app got it. Ask the user for it again.
 		FileUnreadable,
 
-		## The request's `timeout` ran out.
+		## The request's `timeout` ran out, or nothing moved for 10 minutes and it had none.
 		Timeout,
 
 		## Too many requests are in flight.

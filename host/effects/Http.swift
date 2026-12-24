@@ -182,7 +182,12 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
     private let grants: GrantTable
     private var transfers: [Int: Transfer] = [:]
     /// How the session loads. Its first task makes it.
-    @MainActor var configuration = URLSessionConfiguration.default
+    @MainActor var configuration = {
+        let configuration = URLSessionConfiguration.default
+        // The default of 7 days for a whole transfer is less than a request's `timeout_ms` can be.
+        configuration.timeoutIntervalForResource = 365 * 24 * 60 * 60
+        return configuration
+    }()
     @MainActor private lazy var session = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
     @MainActor private var live = false
 

@@ -434,6 +434,10 @@ enum HttpServiceTests {
                 }
             }
         },
+        Case("HttpServiceTests.noTransferEndsBeforeItsTimeout") {
+            let most = HttpTransport(grants: try HttpGrantTests.table()).configuration.timeoutIntervalForResource
+            try check(most > Double(UInt32.max) / 1000, "A transfer may take \(most) s.")
+        },
         Case("HttpServiceTests.aServerThatWantsNoFile", process: .own) {
             // URLSession can lose the answer to a longer body: see UPSTREAM_COMPILER_BUGS.md, `urlsession-early-answer`.
             try withFile([UInt8](repeating: 67, count: 1 << 20)) { _, entry in

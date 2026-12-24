@@ -2537,8 +2537,8 @@ tries with 1 MiB. `HttpServiceTests.aServerThatWantsNoFile` therefore sends 1 Mi
 
 The host works around nothing. To it, such a task looks the same as one whose server is slow to read or to answer,
 so a shorter limit would also end good uploads. Every task that was seen ended at the request's `timeout`, or
-after the time without any movement that `timeoutInterval` allows, which the host sets to 10 minutes. The manual says
-so where it describes uploads.
+after the time without any movement that `timeoutInterval` allows. The host sets that to 10 minutes, or to the
+request's `timeout` if it is longer. The manual says so where it describes uploads.
 
 `Expect: 100-continue` lets a server refuse before the body is sent. But `URLSession` then waits about 5 seconds for
 an HTTP/1.1 server that doesn't know the question, on every long upload to such a server, and a refusal in the
