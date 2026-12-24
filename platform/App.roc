@@ -16,16 +16,17 @@ App := [].{
 	##   drop gives them. `refused` counts the folders, the files that cannot be read
 	##   or that there was no room for, and every file if the app lacks
 	##   `Grants.files`. All of them can be refused, so tell the person.
-	## - `NotificationClicked({ tag })`: the person clicked a notification of
-	##   `Notifications`. It can be from an earlier run or version of the app, so what
-	##   the tag names can be gone.
+	## - `NotificationClicked({ tag, button })`: the person clicked a notification of
+	##   `Notifications`, or pressed the button of it with this `id`. It can be from an
+	##   earlier run or version of the app, so what the tag names can be gone. A press
+	##   leaves the person in the app that they use, so say there what they must know.
 	## - `Reopened`: the person clicked the app's icon in the Dock or opened the app
 	##   again while none of its windows was on the screen or in the Dock. Show one.
 	##
 	## A link, files and a notification reach an app that hides its windows too. macOS
-	## brings the app forward but shows no hidden window. To show one, write `Visible`
+	## brings the app forward, except for a button, but shows no hidden window. To show one, write `Visible`
 	## and send `Focus` with its name in the same turn, and load what it shows after that.
-	Event : [UrlOpened(Str), FilesOpened(Engine.Received), NotificationClicked({ tag : Str }), Reopened]
+	Event : [UrlOpened(Str), FilesOpened(Engine.Received), NotificationClicked({ tag : Str, button : [Body, Button(Str)] }), Reopened]
 
 	## Subscribe to what macOS asks the app to open. Each request arrives once, in a
 	## turn of its own and in the order in which it was made. Only files on a volume
@@ -77,7 +78,8 @@ events_kind = 224
 events_answer : U16
 events_answer = 256
 
-## A byte for what was asked, then a link's text, the records of the files or a tag.
+## A byte for what was asked, then a link's text, the records of the files, or a tag
+## with 0 for a click on the notification itself, or 1 and the button.
 read_event : List(U8), List(EngineHost.HostHandle) -> Try(App.Event, [Malformed])
 read_event = |bytes, handles|
 	match bytes.get(0) {
@@ -91,7 +93,14 @@ read_event = |bytes, handles|
 		}
 		Ok(3) if handles.is_empty() => {
 			(tag, end) = ServiceWire.get_str(bytes, 1) ? |_| Malformed
-			if (end == bytes.len()) Ok(NotificationClicked({ tag: tag })) else Err(Malformed)
+			match bytes.get(end) {
+				Ok(0) if end + 1 == bytes.len() => Ok(NotificationClicked({ tag, button: Body }))
+				Ok(1) => {
+					(id, last) = ServiceWire.get_str(bytes, end + 1) ? |_| Malformed
+					if (last == bytes.len()) Ok(NotificationClicked({ tag, button: Button(id) })) else Err(Malformed)
+				}
+				_ => Err(Malformed)
+			}
 		}
 		Ok(4) if handles.is_empty() and bytes.len() == 1 => Ok(Reopened)
 		_ => Err(Malformed)
@@ -104,8 +113,14 @@ expect
 	}
 
 expect
-	match read_event(ServiceWire.put_str([3], "task-4"), []) {
-		Ok(NotificationClicked({ tag })) => tag == "task-4"
+	match read_event(ServiceWire.put_str([3], "task-4").append(0), []) {
+		Ok(NotificationClicked({ tag, button })) => tag == "task-4" and button == Body
+		_ => Bool.False
+	}
+
+expect
+	match read_event(ServiceWire.put_str(ServiceWire.put_str([3], "task-4").append(1), "done"), []) {
+		Ok(NotificationClicked({ tag, button })) => tag == "task-4" and button == Button("done")
 		_ => Bool.False
 	}
 
@@ -115,7 +130,7 @@ expect
 		_ => Bool.False
 	}
 
-expect [[], [0], [3], [5], [4, 0], [1, 9, 0, 0, 0, 65], ServiceWire.put_str([1], "a").append(0)].all(|bytes| read_event(bytes, []).is_err())
+expect [[], [0], [3], [5], [4, 0], [1, 9, 0, 0, 0, 65], ServiceWire.put_str([1], "a").append(0), ServiceWire.put_str([3], "a"), ServiceWire.put_str([3], "a").append(1), ServiceWire.put_str([3], "a").concat([0, 0])].all(|bytes| read_event(bytes, []).is_err())
 
 expect
 	match read_event([2, 0, 0, 0, 0, 3, 0, 0, 0], []) {

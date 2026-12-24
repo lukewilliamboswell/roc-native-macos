@@ -302,7 +302,9 @@ Spec := [].{
 		## The notifications that macOS holds, and what the person does with them.
 		NotificationsAre([Allowed, Denied]),
 		PostedNotification(Notification),
-		ClickNotification(Str),
+
+		## With the `id` of a button when it presses one.
+		ClickNotification({ tag : Str, button : [Body, Button(Str)] }),
 		AnswerNotifications([Allowed, Denied, Later]),
 		ExpectNotification(Notification),
 		ExpectNoNotification(Str),
@@ -2049,8 +2051,9 @@ setup_form = |setup, form|
 			posted = notification(args) ? |_| { pos, message: "(posted-notification \"tag\" \"title\" \"body\") is one that macOS shows, and with (date YEAR MONTH DAY) (time HOUR MINUTE [SECOND]) one that waits" }
 			Ok({ ..setup, asked: setup.asked.append({ op: PostedNotification(posted), pos }) })
 		}
-		List([Sym("click-notification", pos), Text(tag, _)], _) => Ok({ ..setup, asked: setup.asked.append({ op: ClickNotification(tag), pos }) })
-		List([Sym("click-notification", pos), ..], _) => Err({ pos, message: "(click-notification \"tag\") starts the app with a click on a notification" })
+		List([Sym("click-notification", pos), Text(tag, _)], _) => Ok({ ..setup, asked: setup.asked.append({ op: ClickNotification({ tag, button: Body }), pos }) })
+		List([Sym("click-notification", pos), Text(tag, _), Text(id, _)], _) => Ok({ ..setup, asked: setup.asked.append({ op: ClickNotification({ tag, button: Button(id) }), pos }) })
+		List([Sym("click-notification", pos), ..], _) => Err({ pos, message: "(click-notification \"tag\") starts the app with a click on a notification, and (click-notification \"tag\" \"button\") with a button of it" })
 		List([head, ..], _) => Err({ pos: pos_of(head), message: "unknown setup form ${show(head)}; the setup forms are worker-pool, hold-answers, initial-time, screen-size, initial-media, local-storage, session-storage, sizes, stored-file, env, database, database-pages, live-effects, audio-clock, open-url, open-files, notifications, posted-notification and click-notification" })
 		other => Err({ pos: pos_of(other), message: "a setup form is a list, such as (worker-pool 1)" })
 	}
@@ -2239,8 +2242,9 @@ step_form = |form, number, source_bytes| {
 		("notifications", [Sym("allowed", _)]) => NotificationsAre(Allowed)
 		("notifications", [Sym("denied", _)]) => NotificationsAre(Denied)
 		("notifications", _) => return usage("(notifications allowed) or (notifications denied)")
-		("click-notification", [Text(tag, _)]) => ClickNotification(tag)
-		("click-notification", _) => return usage("(click-notification \"tag\")")
+		("click-notification", [Text(tag, _)]) => ClickNotification({ tag, button: Body })
+		("click-notification", [Text(tag, _), Text(id, _)]) => ClickNotification({ tag, button: Button(id) })
+		("click-notification", _) => return usage("(click-notification \"tag\") or (click-notification \"tag\" \"button\")")
 		("expect-notification", [_, _, _]) => ExpectNotification(notification(args) ? |_| { pos, message: "use (expect-notification \"tag\" \"title\" \"body\")" })
 		("expect-notification", _) => return usage("(expect-notification \"tag\" \"title\" \"body\")")
 		("expect-waiting-notification", [_, _, _, _, _]) => ExpectNotification(notification(args) ? |_| { pos, message: "use ${waiting_usage}" })
@@ -3521,7 +3525,8 @@ lowered = |op|
 		OpenFiles(paths) => ["open-files"].concat(every_path(paths))
 		NotificationsAre(answer) => ["notifications", if (answer == Allowed) "allowed" else "denied"]
 		PostedNotification(posted) => ["posted-notification"].concat(notification_fields(posted))
-		ClickNotification(tag) => ["click-notification", tag]
+		ClickNotification({ tag, button: Body }) => ["click-notification", tag]
+		ClickNotification({ tag, button: Button(id) }) => ["click-notification", tag, id]
 		AnswerNotifications(answer) => [
 			"answer-notifications",
 			match answer {
@@ -4814,8 +4819,8 @@ expect {
 
 ## Notifications in a spec, and what the host reports of them.
 expect {
-	source = "(test \"x\" (setup (notifications allowed) (posted-notification \"a\" \"A\" \"\" (date 2028 2 29) (time 9 0)) (click-notification \"a\")) (steps (answer-notifications later) (click-notification \"a\") (expect-no-notification \"a\")))"
-	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n0\tnotifications\tallowed\n0\tposted-notification\ta\tA\t\t2028\t2\t29\t32400\n0\tclick-notification\ta\n1\tanswer-notifications\tlater\n2\tclick-notification\ta\n3\tobserve-notifications\n")
+	source = "(test \"x\" (setup (notifications allowed) (posted-notification \"a\" \"A\" \"\" (date 2028 2 29) (time 9 0)) (click-notification \"a\")) (steps (answer-notifications later) (click-notification \"a\" \"done\") (expect-no-notification \"a\")))"
+	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n0\tnotifications\tallowed\n0\tposted-notification\ta\tA\t\t2028\t2\t29\t32400\n0\tclick-notification\ta\n1\tanswer-notifications\tlater\n2\tclick-notification\ta\tdone\n3\tobserve-notifications\n")
 }
 
 expect {

@@ -9,7 +9,7 @@ import time.GregorianDate
 ##
 ## Every notification has a tag, the app's own name for it. Posting another with
 ## the same tag replaces the one that waits, and `App.events` gives the tag when the
-## person clicks. macOS shows a notification also when the app is in front, or isn't
+## person clicks, with the button if they pressed one. macOS shows a notification also when the app is in front, or isn't
 ## running at its time. An app that doesn't want one to show doesn't post it.
 Notifications := [].{
 
@@ -24,14 +24,23 @@ Notifications := [].{
 	## twice the first one counts.
 	Moment : { day : GregorianDate, time : ClockTime }
 
+	## A button that macOS shows with a notification. `App.events` gives its `id` when
+	## the person presses it, also when that starts the app. Neither can be empty.
+	Button : { id : Str, label : Str }
+
 	## One notification. `tag` and `title` can't be empty. Other people can see a
 	## notification on a locked screen, so leave private text out.
+	##
+	## Each button has an `id` of its own. A banner has room for the first two. Use the
+	## same labels again where you can, because macOS learns each new group of buttons
+	## before the post.
 	Post := {
 		tag : Str,
 		title : Str,
 		body : Str ?? "",
 		sound : [DefaultSound, Silent] ?? DefaultSound,
 		when : [Now, At(Moment)] ?? Now,
+		buttons : List(Button) ?? [],
 	}
 
 	Change : [Put(Post), Remove(Str)]
@@ -42,7 +51,8 @@ Notifications := [].{
 
 	## A tag for which macOS did not do what was asked. `InPast`: its time had passed.
 	## `TooManyWaiting`: there was no room for it, or it lost its place to a later
-	## one. `Unavailable`: macOS didn't take it. `Invalid`: the tag or the title is empty.
+	## one. `Unavailable`: macOS didn't take it. `Invalid`: the tag, the title or a text of
+	## a button is empty, or two buttons have the same `id`.
 	## `NotRemoved`: macOS still held it two seconds after it was to be removed.
 	Missing : { tag : Str, why : [InPast, TooManyWaiting, Unavailable, Invalid, NotRemoved] }
 
@@ -124,18 +134,20 @@ request = |kind, payload, dispose| {
 }
 
 ## The number of changes, and then for each 0 and a tag, or 1, the tag, the title, the
-## body, 1 for a sound, and 0 or the moment after a 1.
+## body, 1 for a sound, 0 or the moment after a 1, and the number of buttons with the
+## `id` and the label of each.
 change_payload : List(Notifications.Change) -> List(U8)
 change_payload = |changes| changes.fold(
 	ServiceWire.put_u32([], changes.len().to_u32_wrap()),
 	|out, change| match change {
 		Remove(tag) => ServiceWire.put_str(out.append(0), tag)
-		Put({ tag, title, body, sound, when }) => {
+		Put({ tag, title, body, sound, when, buttons }) => {
 			text = [tag, title, body].fold(out.append(1), ServiceWire.put_str).append(if (sound == Silent) 0 else 1)
-			match when {
+			timed = match when {
 				Now => text.append(0)
 				At(moment) => put_moment(text.append(1), moment)
 			}
+			buttons.fold(ServiceWire.put_u32(timed, buttons.len().to_u32_wrap()), |all, { id, label }| ServiceWire.put_str(ServiceWire.put_str(all, id), label))
 		}
 	},
 )
@@ -280,8 +292,9 @@ some_moment = {
 }
 
 ## The bytes that the host reads.
-expect change_payload([Remove("a"), Put({ tag: "b", title: "é" })]) == [2, 0, 0, 0, 0, 1, 0, 0, 0, 97, 1, 1, 0, 0, 0, 98, 2, 0, 0, 0, 195, 169, 0, 0, 0, 0, 1, 0]
-expect change_payload([Put({ tag: "b", title: "c", sound: Silent, when: At(some_moment) })]).drop_first(19) == [0, 1, 236, 7, 0, 0, 0, 0, 0, 0, 2, 29, 2, 1, 0, 0]
+expect change_payload([Remove("a"), Put({ tag: "b", title: "é" })]) == [2, 0, 0, 0, 0, 1, 0, 0, 0, 97, 1, 1, 0, 0, 0, 98, 2, 0, 0, 0, 195, 169, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0]
+expect change_payload([Put({ tag: "b", title: "c", sound: Silent, when: At(some_moment) })]).drop_first(19) == [0, 1, 236, 7, 0, 0, 0, 0, 0, 0, 2, 29, 2, 1, 0, 0, 0, 0, 0, 0]
+expect change_payload([Put({ tag: "b", title: "c", buttons: [{ id: "d", label: "é" }] })]).drop_first(21) == [1, 0, 0, 0, 1, 0, 0, 0, 100, 2, 0, 0, 0, 195, 169]
 
 expect {
 	text = |bytes, value| ServiceWire.put_str(bytes, value)

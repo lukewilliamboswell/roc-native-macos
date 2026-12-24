@@ -18,6 +18,7 @@ final class OwnNotifications: NotificationCentre {
     private var held: [(one: AppNotification, instant: Int)] = []
     private var seen: [AppNotification] = []
     private var marks: [String: String] = [:]
+    private var offered: [String: [NotificationButton]] = [:]
 
     let isAvailable = true
     var now: Double { clock() }
@@ -79,7 +80,15 @@ final class OwnNotifications: NotificationCentre {
         answer(decided == .allowed)
     }
 
-    /// macOS takes away one that the person clicks.
+    func offer(_ groups: [String: [NotificationButton]], _ done: @escaping @MainActor @Sendable () -> Void) {
+        offered = groups
+        done()
+    }
+
+    /// The buttons that the person sees with it: those of a group that macOS has.
+    func buttons(of one: AppNotification) -> [NotificationButton] { offered[NotificationButtons.name(one.buttons)] ?? [] }
+
+    /// macOS takes away one that the person clicks. Apple doesn't say so of a button.
     func clicked(_ tag: String) { seen.removeAll { $0.tag == tag } }
 
     func remove(_ tags: Set<String>, areShown: Bool) {
@@ -110,15 +119,21 @@ extension NotificationService {
             let when = numbers.count == 4 ? NotificationMoment(year: numbers[0], month: numbers[1], day: numbers[2], second: numbers[3]) : nil
             own.put(AppNotification(tag: f[0], title: f[1], body: f[2], when: when), at: when)
         case "click-notification":
-            guard f.count == 1 else { return .failed("click-notification needs a tag", nil) }
+            guard (1...2).contains(f.count) else { return .failed("click-notification needs a tag, and the id of a button if it presses one", nil) }
+            let button = f.count == 2 ? f[1] : nil
             // One in the setup starts the app.
             if line.k > 0 {
-                guard own.shows.contains(where: { $0.tag == f[0] }) else {
+                guard let one = own.shows.first(where: { $0.tag == f[0] }) else {
                     return .failed("no notification \(SpecSteps.quote(f[0])) is shown", nil)
                 }
+                let ids = own.buttons(of: one).map { $0.id }
+                if let button, !ids.contains(button) {
+                    let others = ids.isEmpty ? "it has none" : "it has \(ids.map { SpecSteps.quote($0) }.joined(separator: ", "))"
+                    return .failed("the notification \(SpecSteps.quote(f[0])) has no button \(SpecSteps.quote(button)), \(others)", nil)
+                }
             }
-            own.clicked(f[0])
-            Notifications.current.clicked(f[0])
+            if button == nil { own.clicked(f[0]) }
+            Notifications.current.clicked(f[0], button: button)
         default:
             host.emit("@\(line.k) obs")
             for one in own.shows { host.emit("|shown \(Self.fields(one))") }

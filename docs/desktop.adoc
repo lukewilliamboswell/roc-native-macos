@@ -120,7 +120,7 @@ fail with `(clipboard-busy)`.
 
 See xref:services.adoc#clipboard[Clipboard] for the limits and each error.
 
-[specs="examples/todos/tests/specs/reminders.scm, examples/todos/tests/specs/reminder-permission.scm, examples/todos/tests/specs/reminder-allowed.scm, examples/todos/tests/specs/reminder-limit.scm, examples/todos/tests/specs/reminder-missed.scm, examples/todos/tests/specs/reminder-together.scm, examples/todos/tests/specs/reminder-later.scm, examples/todos/tests/specs/reminder-more.scm, examples/todos/tests/specs/reminder-click.scm"]
+[specs="examples/todos/tests/specs/reminders.scm, examples/todos/tests/specs/reminder-permission.scm, examples/todos/tests/specs/reminder-allowed.scm, examples/todos/tests/specs/reminder-limit.scm, examples/todos/tests/specs/reminder-missed.scm, examples/todos/tests/specs/reminder-together.scm, examples/todos/tests/specs/reminder-later.scm, examples/todos/tests/specs/reminder-more.scm, examples/todos/tests/specs/reminder-click.scm, examples/todos/tests/specs/reminder-buttons.scm, examples/todos/tests/specs/reminder-button-starts.scm, examples/todos/tests/specs/reminder-button-full-disk.scm, examples/todos/tests/specs/reminder-button-unreadable.scm"]
 [#remind-the-person]
 == Remind the person of something
 
@@ -179,12 +179,40 @@ time came on the way there is posted again with `Now`.
 A click arrives through `App.events`, like a link, and it can start the app. See
 <<open-files-and-links-from-finder>>. The task can be gone by then.
 
+A reminder of To-Do has two buttons, *Done* and *In an Hour*. A press arrives as the same event, with the
+button's `id`:
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=notification-buttons]
+----
+
+A button leaves the person in the app that they use, so answer it without a window:
+
+* The notification can be older than your data, so check that there is still something to do.
+* A press can start the app. Keep it until the data is there, and ask before a quit that would lose it.
+* Withdraw the notification yourself, because Apple doesn't say that macOS does it after a press. To-Do does so once the
+change is saved, so a failure loses nothing.
+* Give no button to what needs a window. The person clicks the notification itself for that.
+
+Nobody may see your window. If the change can't be saved, say so in a notification. A click on that one brings the
+app forward:
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=press-news]
+----
+
+When a button starts the app, macOS leaves the app in the background. Its window opens there without coming in front, unless
+it starts out xref:ui.adoc#hidden-window[hidden], and the app stays open afterwards.
+
 Other people can read a notification on a locked screen. To-Do puts the title there, and not the notes.
 
 A program without a bundle has no notifications, so start the app with `roc run macos dev --bundle`
 while you work on them. A spec has notifications of its own and shows you nothing.
 `(notifications allowed)` in its setup is what the person decided earlier, `(answer-notifications denied)` answers the dialog, and
-`(expect-notification …)`, `(expect-waiting-notification …)` and `(click-notification "tag")` stand for the person. One that waits is shown
+`(expect-notification …)` and `(expect-waiting-notification …)` check what macOS holds. `(click-notification "tag")` clicks a
+notification, and `(click-notification "tag" "button")` presses a button of it. One that waits is shown
 when `(advance-time MS)` reaches its time.
 
 See xref:services.adoc#notifications[Notifications] for each function and error.

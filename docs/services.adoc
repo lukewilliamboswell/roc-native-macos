@@ -448,7 +448,12 @@ A notification is a record:
 | `sound` | `DefaultSound` | or `Silent`
 | `when` | `Now` | or `At({ day, time })`, with a `GregorianDate` and a `ClockTime` of
 https://github.com/lukewilliamboswell/roc-time[roc-time], to the second
+| `buttons` | `[]` | A list of `{ id, label }`. `App.events` gives the `id` of the one that the person presses, also when that starts the app. Neither text can be empty, and each `id` is there once. A banner has room for the first two.
 |===
+
+macOS learns each new group of buttons before the post, and shows them also with a notification of an earlier run. A post
+with the same buttons as another one costs nothing more, so keep a label the same for all where you can. macOS closes a notification without a word to the app,
+so there is no event for that.
 
 A moment is on the person's clock and has no time zone, so 9:00 stays 9:00 when the person travels.
 A time that the change to summer time skips means the first moment after it. Of a time that comes
@@ -464,7 +469,7 @@ twice, the first one counts.
 | `InPast` | `post`, a tag of `change` | Its time has passed.
 | `TooManyWaiting` | `post`, a tag of `change` | 64 notifications of the app wait already (`Notifications.most_waiting`), or macOS dropped it.
 | `Unavailable` | `post`, a tag of `change` | macOS did not take it.
-| `Invalid` | `post`, a tag of `change` | Its tag or title is empty.
+| `Invalid` | `post`, a tag of `change` | Its tag, its title or a text of a button is empty, or two buttons have the same `id`.
 | `NotRemoved` | `remove`, a tag of `change` | macOS still held it after two seconds. It can go later. A new one with this tag was not posted, and one that you post later can still go with it.
 | `Refused` | all | The page has too many requests in flight. One that is posted (`Engine.on_post`) waits instead and never gets this.
 |===
@@ -532,12 +537,13 @@ open. It needs no grant.
 
 | `UrlOpened(Str)` | A link with a scheme from `url_schemes` in `macos.json`. Its text can come from any website or app.
 | `FilesOpened(Engine.Received)` | Files, as a drop gives them. `refused` counts folders, files that cannot be read or that there was no room for, and every file if the app lacks `Grants.files`.
-| `NotificationClicked({ tag : Str })` | The person clicked a notification. It can come from an earlier run or version of the app, so what the tag names can be gone.
+| `NotificationClicked({ tag : Str, button : [Body, Button(Str)] })` | The person clicked a notification, which is `Body`, or pressed the button of it with this `id`. It can come from an earlier run or version of the app, so what the tag names can be gone.
 | `Reopened` | The person clicked the app's icon in the Dock, or opened the app again, while every window was xref:ui.adoc#hidden-window[hidden]. If a window is on the screen or in the Dock, macOS brings that one forward and this doesn't come.
 |===
 
 A link, files or a click can come while every window is hidden, and the host shows none. Show the window that
-answers it, with `Visible` and `Focus`.
+answers it, with `Visible` and `Focus`. macOS brings the app forward for all but a button of a notification. The
+person stays where they are after that, and a window in the Dock stays there.
 
 Each request arrives once, in a turn of its own and in the order in which it was made. Only a
 request for files on a volume that does not answer lets later ones pass, and it arrives when

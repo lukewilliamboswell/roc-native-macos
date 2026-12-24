@@ -87,7 +87,7 @@ Other listed kinds are reserved, and unlisted kinds are free.
 | 200–203 | `trash_file, replace_file, drag_out, quick_look`, respectively.
 | 204 | Active request. Open a file of `assets/` (`Files.asset`). The body is `name:str`.
 | 205–207 | File bookmarks.
-| 208–211 | Active requests. What the person decided about notifications, asking them, a change and the list (`Notifications`). Only 210 has a body: the number of changes, and for each `0:u8 tag:str`, or `1:u8 tag:str title:str body:str sound:u8` and 0, or 1 and a moment. A moment is `year:i64 month:u8 day:u8 second_of_day:u32`.
+| 208–211 | Active requests. What the person decided about notifications, asking them, a change and the list (`Notifications`). Only 210 has a body: the number of changes, and for each `0:u8 tag:str`, or `1:u8 tag:str title:str body:str sound:u8`, 0, or 1 and a moment, and then the number of buttons with `id:str label:str` for each. A moment is `year:i64 month:u8 day:u8 second_of_day:u32`.
 | 224 | Active request. `App.events`, a subscription without a grant or handles. An answer begins with 1 for a link, 2 for files, 3 for a click on a notification and 4 for `Reopened`.
 | 228, 229, 230 | Active requests. Open a URL, open a file and show 1 to 256 files in Finder, respectively (`Workspace`). The body of 228 is `url:str`. The others have only handles.
 | 212–223, 225–227, 234–260, 262–299 | Desktop, windows, printing and menus. Includes 216–219 print, 234–237 login item, 241 `Canvas.copy_picture` and 262–265 additional clipboard operations.
@@ -148,7 +148,7 @@ listed tags are reserved, and unlisted tags are free.
 | 244, 248–250 | Notifications and printing, respectively.
 | 253 | Active. `NotGranted`. HTTP uses this tag with a denial sentence, and a file save, a pick, a copy, an open and notifications alone. Audio also recognizes it.
 | 254 | `WrongContext` service answer. Grant registration already uses its own status byte with this same value.
-| 256 | Active. What macOS asks the app to open. A byte of 1 comes before a link's text, and 2 before the number of files, the number refused and a record for each file, with its handle. After a byte of 3 comes the tag of a notification that the person clicked.
+| 256 | Active. What macOS asks the app to open. A byte of 1 comes before a link's text, and 2 before the number of files, the number refused and a record for each file, with its handle. After a byte of 3 comes the tag of a notification that the person clicked, and then 0, or 1 and the `id` of the button that they pressed.
 | 265, 266 | Active. A copy is on the clipboard, and it is not. Its byte is 1 when the pasteboard refused it, 2 for a file that is no PNG, 3 for one that can't be read, 4 for one that has gone, 5 for one that the person has not saved and 6 when a later copy came first.
 | 260, 261 | Active. A link or file was given to another app or shown in Finder, and it was not. For kind 230, 260 has a `U16`, how many files are missing. The byte of 261 is 1 for an invalid URL, 2 when macOS did not open it, 3 for a file that is gone and 4 for one that the person has not saved.
 | 257–259, 268–272, 274–276 | Desktop services, including recent documents, clipboard and login items.

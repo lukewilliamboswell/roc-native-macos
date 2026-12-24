@@ -25,7 +25,9 @@ Reminders := [].{
 
 	## What a job compares with the tasks. Without the permission nothing can be posted.
 	## The page knows `told` from its last round, and the table from an earlier launch.
-	Question : { held : Held, permission : [Given, Missing], told : [Unknown, Known(Last)] }
+	## `postponed`: the user put these off with a button, so what is shown of them goes
+	## with the post of the new time, and not before.
+	Question : { held : Held, permission : [Given, Missing], told : [Unknown, Known(Last)], postponed : List(Str) }
 
 	## `last`: what `told` is once macOS has made the changes. `before`: what it is until
 	## then, so that a reminder can come twice when To-Do ends in between, and is never
@@ -123,7 +125,7 @@ Reminders := [].{
 	## changes no reminder asks macOS for nothing. A notification that was shown stays
 	## while its task is open and has the same title, because it is still true.
 	plan : Question, { next : List(List(Todos.Cell)), shown : List(List(Todos.Cell)), missed : List(List(Todos.Cell)) }, Last -> Try(Plan, [NotATask])
-	plan = |{ held, permission, .. }, { next, shown, missed }, told| {
+	plan = |{ held, permission, postponed, .. }, { next, shown, missed }, told| {
 		{ now, notifications } = held
 		var $open = Dict.empty()
 		for cells in shown {
@@ -164,7 +166,7 @@ Reminders := [].{
 			match state {
 				# This one names no task, and stays until the user has seen it.
 				Shown if tag == Reminders.missed_name => {}
-				Shown => if $open.get(tag) == Ok(title) {
+				Shown => if $open.get(tag) == Ok(title) and !(postponed.contains(tag) and $by_tag.contains(tag)) {
 					$seen = $seen.insert(tag)
 				} else {
 					$gone = $gone.insert(tag)
@@ -208,6 +210,14 @@ Reminders := [].{
 	missed_name : Str
 	missed_name = "missed"
 
+	## The name of the notification that a change made in another one is not saved.
+	unsaved_name : Str
+	unsaved_name = "unsaved"
+
+	## Leave that one alone while it is true. Otherwise a round withdraws it.
+	without_unsaved : Held -> Held
+	without_unsaved = |held| { ..held, notifications: held.notifications.keep_if(|{ tag, .. }| tag != Reminders.unsaved_name) }
+
 	missed_text : { count : I64, titles : List(Str) } -> { title : Str, body : Str }
 	missed_text = |{ count, titles }| {
 		others = count - titles.len().to_i64_wrap()
@@ -242,11 +252,11 @@ Reminders := [].{
 	## `again`: something was saved during a round, so another follows. `checked`: the
 	## time when macOS was last asked. `waits`, `last` and `wake_ms` are those of the plan.
 	## `told` follows `last` when macOS has made the changes.
-	Round := { round : U64, step : Step, again : Bool, permission : Permission, checked : [Never, At(Moment)], waits : Bool, last : Last, told : [Unknown, Known(Last)], wake_ms : U32, failed : Bool }.{
+	Round := { round : U64, step : Step, again : Bool, permission : Permission, checked : [Never, At(Moment)], waits : Bool, last : Last, told : [Unknown, Known(Last)], wake_ms : U32, failed : Bool, postponed : List(Str) }.{
 		is_eq : _
 
 		none : Round
-		none = { round: 0, step: Rest, again: Bool.False, permission: Unknown, checked: Never, waits: Bool.False, last: HasAll, told: Unknown, wake_ms: 0, failed: Bool.False }
+		none = { round: 0, step: Rest, again: Bool.False, permission: Unknown, checked: Never, waits: Bool.False, last: HasAll, told: Unknown, wake_ms: 0, failed: Bool.False, postponed: [] }
 
 		## Begin a round, or another one after this one.
 		start : Round -> Round
@@ -254,6 +264,10 @@ Reminders := [].{
 			Rest | Wake(_) => { ..at, round: at.round + 1, step: AskPermission, again: Bool.False }
 			_ => { ..at, again: Bool.True }
 		}
+
+		## The reminder of this name has a new time, and the old notification may still show.
+		postpone : Round, Str -> Round
+		postpone = |at, tag| { ..at, postponed: at.postponed.append(tag) }
 
 		permitted : Round, Permission -> Round
 		permitted = |at, permission| match permission {
@@ -264,7 +278,7 @@ Reminders := [].{
 		looked : Round, Held -> Round
 		looked = |at, held| {
 			permission = if (at.permission == Allowed) Given else Missing
-			{ ..at, checked: At(held.now), step: Compare({ held, permission, told: at.told }) }
+			{ ..at, checked: At(held.now), step: Compare({ held, permission, told: at.told, postponed: at.postponed }) }
 		}
 
 		planned : Round, Plan -> Round
@@ -311,7 +325,8 @@ Reminders := [].{
 					last = if (lost or unnamed) Reminders.earlier(asked.last, asked.before) else asked.last
 					made = untold(asked.changes, { last, names })
 					failed = lost or missing.any(|{ why, .. }| why != InPast and why != TooManyWaiting)
-					next = { ..at, last: made.last, failed }
+					gone = |tag| asked.changes.contains(Withdraw(tag)) and !reasons.contains(tag)
+					next = { ..at, last: made.last, failed, postponed: at.postponed.keep_if(|tag| !gone(tag)) }
 					if !late.is_empty() {
 						{ ..next, step: TellNow({ late, made }) }
 					} else if Reminders.posts(asked) {
@@ -435,7 +450,7 @@ row : I64, Str, Str, Str -> List(Todos.Cell)
 row = |id, title, day, time| [Int(id), Text(title), Text(day), Text(time)]
 
 question : List({ tag : Str, title : Str, body : Str, state : [Shown, Waiting(Reminders.Moment)] }) -> Reminders.Question
-question = |notifications| { held: { now: noon, notifications }, permission: Given, told: Unknown }
+question = |notifications| { held: { now: noon, notifications }, permission: Given, told: Unknown, postponed: [] }
 
 waits_for : Str, Str, Reminders.Moment -> { tag : Str, title : Str, body : Str, state : [Shown, Waiting(Reminders.Moment)] }
 waits_for = |tag, title, when| { tag, title, body: "", state: Waiting(when) }
@@ -465,6 +480,20 @@ expect {
 		and last == HasAll
 		and waits
 		and wake_ms == 3_601_000
+}
+
+## What is shown of a reminder that was put off goes with the new one, and stays while
+## there is none.
+expect {
+	at = moment("2028-02-28", "13:00:00")
+	asked = { ..question([shows("task-1", "Tea")]), postponed: ["task-1"] }
+	open = { next: [], shown: [[Int(1), Text("Tea")]], missed: [] }
+	moved = Reminders.plan(asked, { ..open, next: [row(1, "Tea", "2028-02-28", "13:00:00")] }, HasAll)?
+	round = { ..Reminders.Round.none, step: Tell(moved), postponed: ["task-1"] }
+	Reminders.plan(asked, open, HasAll)?.changes == []
+		and moved.changes == [Withdraw("task-1"), Remind({ tag: "task-1", title: "Tea", at, was_shown: Bool.False })]
+		and round.answered([]).postponed == []
+		and round.answered([{ tag: "task-1", why: NotRemoved }]).postponed == ["task-1"]
 }
 
 ## With more reminders than places, the next ones have them until the first has passed.

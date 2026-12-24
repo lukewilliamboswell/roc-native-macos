@@ -1731,12 +1731,36 @@
           "evidence": "static Swift.CommandLine.arguments.getter (swiftlang/swift, stdlib/public/core/CommandLine.swift), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$ss10_HashTableV8nextHole9atOrAfterAB6BucketVAF_tF",
+          "evidence": "`Swift._HashTable.nextHole(atOrAfter: Swift._HashTable.Bucket) -> Swift._HashTable.Bucket`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst): macOS takes the groups of buttons as a Set of UNNotificationCategory (host/notifications/SystemNotifications.swift)"
+        },
+        {
+          "name": "_$ss10__CocoaSetV12makeIteratorAB0D0CyF",
+          "evidence": "`Swift.__CocoaSet.makeIterator() -> Swift.__CocoaSet.Iterator`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst): macOS takes the groups of buttons as a Set of UNNotificationCategory (host/notifications/SystemNotifications.swift)"
+        },
+        {
+          "name": "_$ss10__CocoaSetV5countSivg",
+          "evidence": "`Swift.__CocoaSet.count.getter : Swift.Int`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst): macOS takes the groups of buttons as a Set of UNNotificationCategory (host/notifications/SystemNotifications.swift)"
+        },
+        {
+          "name": "_$ss10__CocoaSetV6member3foryXlSgyXl_tF",
+          "evidence": "`Swift.__CocoaSet.member(for: Swift.AnyObject) -> Swift.AnyObject?`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst): macOS takes the groups of buttons as a Set of UNNotificationCategory (host/notifications/SystemNotifications.swift)"
+        },
+        {
+          "name": "_$ss10__CocoaSetV8IteratorC4nextyXlSgyF",
+          "evidence": "`Swift.__CocoaSet.Iterator.next() -> Swift.AnyObject?`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst): macOS takes the groups of buttons as a Set of UNNotificationCategory (host/notifications/SystemNotifications.swift)"
+        },
+        {
           "name": "_$ss11_SetStorageC4copy8originalAByxGs05__RawaB0C_tFZ",
           "evidence": "`static Swift._SetStorage.copy(original: Swift.__RawSetStorage) -> Swift._SetStorage<A>`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$ss11_SetStorageC6resize8original8capacity4moveAByxGs05__RawaB0C_SiSbtFZ",
           "evidence": "`static Swift._SetStorage.resize(original: Swift.__RawSetStorage, capacity: Swift.Int, move: Swift.Bool) -> Swift._SetStorage<A>`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$ss11_SetStorageC7convert_8capacityAByxGs07__CocoaA0V_SitFZ",
+          "evidence": "`static Swift._SetStorage.convert(_: Swift.__CocoaSet, capacity: Swift.Int) -> Swift._SetStorage<A>`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst): macOS takes the groups of buttons as a Set of UNNotificationCategory (host/notifications/SystemNotifications.swift)"
         },
         {
           "name": "_$ss11_SetStorageC8allocate8capacityAByxGSi_tFZ",
@@ -2751,6 +2775,10 @@
           "evidence": "`Foundation.Notification.object.getter : Any?`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$s10Foundation12NotificationV8userInfoSDys11AnyHashableVypGSgvg",
+          "evidence": "`Foundation.Notification.userInfo.getter : [Swift.AnyHashable : Any]?`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst): why macOS started the app (host/app/App.swift)"
+        },
+        {
           "name": "_$s10Foundation12NotificationVMa",
           "evidence": "`type metadata accessor for Foundation.Notification`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -3177,6 +3205,14 @@
         {
           "name": "_$s10ObjectiveC8SelectorV2eeoiySbAC_ACtFZ",
           "evidence": "`static ObjectiveC.Selector.== infix(ObjectiveC.Selector, ObjectiveC.Selector) -> Swift.Bool`, a declaration of Swift's ObjectiveC overlay (swiftlang/swift, stdlib/public/Darwin/ObjectiveC), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$sSo8NSObjectC10ObjectiveCE13_rawHashValue4seedS2i_tF",
+          "evidence": "`(extension in ObjectiveC):__C.NSObject._rawHashValue(seed: Swift.Int) -> Swift.Int`, a declaration of Swift's ObjectiveC overlay (swiftlang/swift, stdlib/public/Darwin/ObjectiveC), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst): macOS takes the groups of buttons as a Set of UNNotificationCategory (host/notifications/SystemNotifications.swift)"
+        },
+        {
+          "name": "_$sSo8NSObjectCSH10ObjectiveCMc",
+          "evidence": "`protocol conformance descriptor for __C.NSObject : Swift.Hashable in ObjectiveC`, a declaration of Swift's ObjectiveC overlay (swiftlang/swift, stdlib/public/Darwin/ObjectiveC), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst): macOS takes the groups of buttons as a Set of UNNotificationCategory (host/notifications/SystemNotifications.swift)"
         },
         {
           "name": "_$sSo8NSObjectC10ObjectiveCE2eeoiySbAB_ABtFZ",
@@ -3689,6 +3725,10 @@
         {
           "name": "_NSPasteboardTypeString",
           "evidence": "AppKit plain text pasteboard type used by the token field delegate (https://developer.apple.com/documentation/appkit/nspasteboard/pasteboardtype/string)"
+        },
+        {
+          "name": "_NSApplicationLaunchUserNotificationKey",
+          "evidence": "AppKit's NSApplication.launchUserNotificationUserInfoKey (https://developer.apple.com/documentation/appkit/nsapplication/launchusernotificationuserinfokey): macOS started the app for a notification (host/app/App.swift)"
         },
         {
           "name": "_NSScrollViewDidEndLiveScrollNotification",
@@ -5133,6 +5173,14 @@
         {
           "name": "_OBJC_CLASS_$_UNNotification",
           "evidence": "the Objective-C class UNNotification (https://developer.apple.com/documentation/usernotifications/unnotification): one that macOS shows, or that the person clicked (host/notifications/SystemNotifications.swift)"
+        },
+        {
+          "name": "_OBJC_CLASS_$_UNNotificationAction",
+          "evidence": "the Objective-C class UNNotificationAction (https://developer.apple.com/documentation/usernotifications/unnotificationaction): a button of a notification (host/notifications/SystemNotifications.swift)"
+        },
+        {
+          "name": "_OBJC_CLASS_$_UNNotificationCategory",
+          "evidence": "the Objective-C class UNNotificationCategory (https://developer.apple.com/documentation/usernotifications/unnotificationcategory): a group of buttons that macOS shows with a notification (host/notifications/SystemNotifications.swift)"
         },
         {
           "name": "_OBJC_CLASS_$_UNNotificationRequest",

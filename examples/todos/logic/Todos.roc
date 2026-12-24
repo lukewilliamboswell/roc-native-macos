@@ -122,6 +122,19 @@ Todos := [].{
 		Todos.calendar_today(ms.plus_saturated(later), offset_minutes)
 	}
 
+	## An hour from now on the user's clock, to the minute. When the clock is put back
+	## meanwhile, an hour later can show the same time as now. The reminder then comes at
+	## the time after it, because one for a time that has passed never comes.
+	in_an_hour : I64, (I64 -> I32) -> { day : GregorianDate, time : ClockTime }
+	in_an_hour = |ms, offset_at| {
+		later = ms.plus_saturated(3_600_000)
+		offset = offset_at(ms).max(offset_at(later))
+		local = later - (later // day_ms) * day_ms + offset_ms(offset)
+		of_day = local - whole_days(local) * day_ms
+		minute = of_day // 60_000 * 60_000
+		{ day: Todos.calendar_today(later, offset), time: ClockTime.from_microseconds_since_midnight(minute * 1_000) ?? crash "To-Do: a time outside of its day" }
+	}
+
 	## Wake at nine, at local midnight or at an earlier offset transition. At a
 	## transition the app takes a new sample and schedules using the new
 	## offset, including when the clock skips or repeats midnight itself.
@@ -333,17 +346,23 @@ Todos := [].{
 	# tag::todo-unsaved[]
 	## The changes that are not in the database yet. One job at a time takes all
 	## that wait, so they are saved in the order in which they were made.
-	## `job` counts the jobs, because two in a row can save the same.
-	Unsaved := { job : U64, sent : List(Save), waiting : List(Save), trouble : [NoTrouble, Trouble(Str)] }.{
+	## `job` counts the jobs, because two in a row can save the same. `presses` counts
+	## the buttons of notifications whose changes go with the next answer or the one after
+	## it, and `failed_presses` those that a job could not save.
+	Unsaved := { job : U64, sent : List(Save), waiting : List(Save), trouble : [NoTrouble, Trouble(Str)], presses : U64, failed_presses : U64 }.{
 
 		is_eq : _
 
 		none : Unsaved
-		none = { job: 0, sent: [], waiting: [], trouble: NoTrouble }
+		none = { job: 0, sent: [], waiting: [], trouble: NoTrouble, presses: 0, failed_presses: 0 }
 
 		## Take a change, and send it unless a job runs.
 		add : Unsaved, Save -> Unsaved
 		add = |unsaved, save| { ..unsaved, waiting: unsaved.waiting.append(save) }.next()
+
+		## The user made a change in a notification, and may not see the window.
+		pressed : Unsaved -> Unsaved
+		pressed = |unsaved| { ..unsaved, presses: unsaved.presses + 1 }
 
 		## Send what waits, unless a job runs.
 		next : Unsaved -> Unsaved
@@ -355,12 +374,15 @@ Todos := [].{
 
 		## The job saved all it had.
 		saved : Unsaved -> Unsaved
-		saved = |unsaved| { ..unsaved, sent: [], trouble: NoTrouble }.next()
+		saved = |unsaved| {
+			rest = { ..unsaved, sent: [], trouble: NoTrouble, failed_presses: 0 }.next()
+			if (rest.sent.is_empty()) { ..rest, presses: 0 } else rest
+		}
 
 		## The job saved nothing. Its changes wait again, before the later ones,
 		## until the next change or `next`.
 		failed : Unsaved, Str -> Unsaved
-		failed = |{ job, sent, waiting, .. }, why| { job, sent: [], waiting: sent.concat(waiting), trouble: Trouble(why) }
+		failed = |{ job, sent, waiting, presses, failed_presses, .. }, why| { job, sent: [], waiting: sent.concat(waiting), trouble: Trouble(why), presses: 0, failed_presses: failed_presses + presses }
 	}
 	# end::todo-unsaved[]
 }
@@ -481,11 +503,15 @@ expect {
 	busy.sent == [of(1)]
 		and busy.waiting == [of(2), of(3)]
 		and busy.saved().sent == [of(2), of(3)]
-		and busy.saved().saved() == { job: 2, sent: [], waiting: [], trouble: NoTrouble }
+		and busy.saved().saved() == { job: 2, sent: [], waiting: [], trouble: NoTrouble, presses: 0, failed_presses: 0 }
 		and after.sent.is_empty()
 		and after.trouble == Trouble("The disk is full.")
 		and after.add(of(4)).sent == [1, 2, 3, 4].map(of)
 		and after.next().sent == [1, 2, 3].map(of)
+		and busy.pressed().failed("The disk is full.").next().failed_presses == 1
+		and after.pressed().add(of(4)).failed_presses == 0
+		and busy.pressed().saved().presses == 1
+		and busy.pressed().saved().saved().presses == 0
 }
 
 ## The oldest steps leave above each of the bounds, and the last one always stays.
@@ -544,6 +570,18 @@ expect {
 	[9 * hour - 1, 9 * hour, 24 * hour - 1].map(|at| Todos.next_morning(at, 0).to_text()) == ["1970-01-01", "1970-01-02", "1970-01-02"]
 		and Todos.next_morning(8 * hour, 60).to_text() == "1970-01-02"
 		and Todos.calendar_delay(9 * hour, |_| 0) == (15 * hour).to_u32_wrap()
+}
+
+## In an hour is the next day before midnight. The clock goes forward or back at two.
+expect {
+	minute = 60_000.I64
+	at = |now, offset_at| {
+		{ day, time } = Todos.in_an_hour(now * minute + 59_000, offset_at)
+		"${day.to_text()} ${time.to_text()}"
+	}
+	changes = |after| |ms| if (ms < 120 * minute) 0 else after
+	[at(23 * 60 + 30, |_| 0), at(90, changes(60)), at(90, changes(-60)), at(150, changes(-60))]
+		== ["1970-01-02 00:30:00", "1970-01-01 03:30:00", "1970-01-01 02:30:00", "1970-01-01 02:30:00"]
 }
 
 ## Offsets move the civil date on either side of the epoch.

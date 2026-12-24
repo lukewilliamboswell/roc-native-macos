@@ -521,7 +521,7 @@ Check the question with the alert locator and each answer by its title.
 | `(fail-save-file disk-full)` | answers the save panel, and the disk then fails with `DiskFull`. Use `access-denied` for `AccessDenied` and `unavailable` for `Unavailable`
 | `(answer-notifications allowed)` | answers the dialog in which macOS asks whether the app may post notifications. Use `denied` for a No, and `later` for closing it without a choice. The step fails when the app has not asked
 | `(notifications allowed)` | the person leaves the app and changes the permission in System Settings. Use `denied` for turning it off. Coming back to the app is `(activate-window LOC)`
-| `(click-notification "tag")` | clicks a notification that is shown, which takes it away. The step fails when none with this tag is
+| `(click-notification "tag")` | clicks a notification that is shown, which takes it away. The step fails when none with this tag is. `(click-notification "tag" "button")` presses the button with this `id` and leaves the notification there. It fails when the notification has no such button
 | `(clipboard-busy)` | makes the clipboard refuse the next copy, which answers `Unavailable`. The clipboard of a spec is its own, starts empty and never touches the person's
 | `(fail-open)` | makes the next `Workspace.open_url` or `Workspace.open_file` answer `NotOpened`. No spec ever opens another app, a browser or Finder
 | `(hover LOC)` | moves the pointer to the middle of the nearest `Ui.hover` at or around what LOC finds
@@ -1157,7 +1157,7 @@ changing the compiler and record the bounds with the profile that ships.
 | `(open-url "scheme:…")` | has macOS ask the app to open this link when it starts the app. `macos.json` must declare the scheme
 | `(notifications allowed)` | the person allowed the app's notifications earlier. Use `denied` for a No. Without this line they were never asked
 | `(posted-notification "tag" "title" "body")` | macOS shows this notification from an earlier run. With `(date YEAR MONTH DAY) (time HOUR MINUTE [SECOND])` it waits for that time
-| `(click-notification "tag")` | starts the app with a click on a notification, which need not be there
+| `(click-notification "tag")` | starts the app with a click on a notification, which need not be there. `(click-notification "tag" "button")` starts it with a button, whose `id` nothing checks here. Several of these lines arrive in their order
 | `(open-files "path" …)` | has macOS ask the app to open these files when it starts the app. `macos.json` must declare `document_types`. Several such lines, also with `(open-url …)`, make their requests in order
 | `(audio-clock manual)` | renders the playback session offline on a manual clock, which only `(render MS)` moves (xref:specs.adoc#surfaces-and-audio[Drawing surfaces and audio])
 |===

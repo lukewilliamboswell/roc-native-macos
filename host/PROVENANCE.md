@@ -354,12 +354,27 @@ name, and `nm -m` lists the class as the only symbol that comes from it.
 
 The host posts an app's notifications with Apple's
 [User Notifications](https://developer.apple.com/documentation/usernotifications).
-The catalog has the six classes and the one constant that the build's audit names, each
+The catalog has the classes and constants of that framework that the build's audit names, each
 with its page. A date and a time go to macOS as
 [DateComponents](https://developer.apple.com/documentation/foundation/datecomponents), which
 brings the type `Calendar` of an empty field. The moment that the app asked for is kept in the
-notification's `userInfo`, whose keys are `AnyHashable`. `nm -m` and `otool -L` on our own linked
-host test runner give the provider of each and the framework's install name.
+notification's `userInfo`, whose keys are `AnyHashable`. AppKit's
+[launchUserNotificationUserInfoKey](https://developer.apple.com/documentation/appkit/nsapplication/launchusernotificationuserinfokey)
+says that macOS started the app for a notification. `otool -L` on our own linked host test runner
+gives the framework's install name, and `nm -m` on it the provider of each of these symbols.
+
+macOS takes the buttons as a
+[Set](https://developer.apple.com/documentation/usernotifications/unusernotificationcenter/setnotificationcategories(_:))
+of objects, for which the optimized host calls the inner parts of Swift's `Set` and the hash of an
+`NSObject`. The build's audit of the host names them. The test runner imports only the
+`Hashable` conformance of `NSObject`, so `nm -m` gives the provider of that one alone. For the
+others the evidence is the module in the mangled name
+([Mangling.rst](https://github.com/swiftlang/swift/blob/main/docs/ABI/Mangling.rst)): the
+parts of `Set` belong to the standard library
+([stdlib/public/core](https://github.com/swiftlang/swift/tree/main/stdlib/public/core)), and the
+hash of an `NSObject` to Swift's ObjectiveC overlay. To confirm it, a linked To-Do that
+imports them from these libraries starts in a spec with `DYLD_BIND_AT_LAUNCH=1`, which has macOS
+look up every import first.
 
 ## Programs a job runs
 

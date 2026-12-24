@@ -53,6 +53,8 @@ store = Engine.store(
 		commands: Engine.outbox_cell({}),
 		copies: Engine.outbox_cell({}),
 		permission_asks: Engine.outbox_cell({}),
+		postponed: Engine.outbox_cell({}),
+		not_postponed: Engine.cell(0.U64),
 		reminders: Engine.cell(Reminders.Round.none),
 		message: Engine.cell(""),
 		calendar_clock: Engine.cell(calendar_reading({})),
@@ -82,6 +84,8 @@ cells : {
 	commands : Engine.OutboxCell(_, Engine.Command),
 	copies : Engine.OutboxCell(_, Copy),
 	permission_asks : Engine.OutboxCell(_, {}),
+	postponed : Engine.OutboxCell(_, U64),
+	not_postponed : Engine.Cell(_, U64),
 	reminders : Engine.Cell(_, Reminders.Round),
 	message : Engine.Cell(_, Str),
 	calendar_clock : Engine.Cell(_, CalendarClock),
@@ -110,6 +114,7 @@ start = |boot| store.sending([
 		),
 	),
 	# end::ask-permission[]
+	cells.postponed.sent_by(Engine.on_post(|_| [Engine.environment({})], Engine.react_by(cells.todos.rows.signal(), postponed))),
 ]).with_initial(cells.calendar_clock, calendar_reading(boot))
 
 # tag::load-todos[]
@@ -142,7 +147,7 @@ loaded = |{ early, links }, answer| match answer.map_ok(|found| Todos.all_from_c
 			check_reminders,
 		]
 			.concat(early.map_with_index(|title, at| inserted(todos, first + at, title)).join())
-			.concat(links.map(|link| followed(todos, link)).join())
+			.concat(followed_all(todos, links))
 	}
 	Ok(Err(NotATask)) => [cells.loading.set(Failed("This version of To-Do can't read one of the tasks, so it changes none. Open them with the version that saved them."))]
 	Err(problem) => [cells.loading.set(Failed(explain(problem)))]
@@ -152,7 +157,7 @@ loaded = |{ early, links }, answer| match answer.map_ok(|found| Todos.all_from_c
 
 # tag::follow-link[]
 ## What leads to a task from outside the app.
-Target : [Link(Str), Notification(Str)]
+Target : [Link(Str), Notification(Str), Pressed({ tag : Str, button : Str })]
 
 ## Follow the links that macOS gives the app, and the notifications that the user
 ## clicks. One that started the app comes before the tasks have been read, so it waits
@@ -165,7 +170,8 @@ link_opener = || Engine.watch(
 		{ loading: cells.loading.signal(), todos: cells.todos.rows.signal() }.Signal.map(|at| at),
 		|{ loading, todos }, _, asked| match asked {
 			Ok(UrlOpened(link)) => arrived(loading, todos, Link(link))
-			Ok(NotificationClicked({ tag })) => arrived(loading, todos, Notification(tag))
+			Ok(NotificationClicked({ tag, button: Body })) => arrived(loading, todos, Notification(tag))
+			Ok(NotificationClicked({ tag, button: Button(button) })) => arrived(loading, todos, Pressed({ tag, button }))
 			# `macos.json` declares no kind of file, so nobody opens one with this app.
 			_ => []
 		},
@@ -181,14 +187,20 @@ arrived = |loading, todos, target| if (loading == Here) followed(todos, target) 
 ## Several can be followed in one turn, so each write updates what the one before it
 ## wrote.
 followed : OrderedTable(U64, Todos.Todo), Target -> List(Engine.Write(_))
-followed = |todos, target| {
-	(task_id, nowhere) = match target {
-		Link(url) => (Link.task(url), "The link leads to no task here.")
-		Notification(tag) => (Reminders.task(tag), "The task of this notification is no longer in the list.")
-	}
+followed = |todos, target| match target {
+	Link(url) => task_shown(todos, Link.task(url), "The link leads to no task here.")
+	Notification(tag) if tag == Reminders.missed_name or tag == Reminders.unsaved_name => [cells.message.update(|_| ""), cells.not_postponed.update(|_| 0)]
+	Notification(tag) => task_shown(todos, Reminders.task(tag), task_is_gone)
+	Pressed(press) => pressed(todos, press)
+}
+
+task_is_gone : Str
+task_is_gone = "The task of this notification is no longer in the list."
+
+task_shown : OrderedTable(U64, Todos.Todo), Try(U64, [NotATask]), Str -> List(Engine.Write(_))
+task_shown = |todos, task_id, nowhere| {
 	found = task_id.map_ok(|id| (id, todos.get(id)))
 	match found {
-		_ if target == Notification(Reminders.missed_name) => [cells.message.update(|_| "")]
 		Ok((id, Ok(task))) => [
 			cells.filter.update(|filter| if (Todos.matches(task, filter)) filter else All),
 			cells.todos.selection.select([id]),
@@ -200,6 +212,98 @@ followed = |todos, target| {
 }
 
 # end::follow-link[]
+
+# tag::notification-buttons[]
+## The buttons of a reminder. To-Do can have ended since macOS showed it, so a press
+## can be what starts To-Do again.
+reminder_buttons : List(Notifications.Button)
+reminder_buttons = [{ id: "done", label: "Done" }, { id: "later", label: "In an Hour" }]
+
+## Change the task. The notification can be older than the list, so nothing happens to a
+## task that is done or gone. The next round withdraws the notification, and not before
+## the change is saved, so that a failure leaves it there.
+pressed : OrderedTable(U64, Todos.Todo), { tag : Str, button : Str } -> List(Engine.Write(_))
+pressed = |todos, { tag, button }| match Reminders.task(tag).map_ok(|id| (id, todos.get(id))) {
+	Ok((id, Ok(task))) if task.state == Open => if (button == "later") [cells.postponed.post(id)] else changed_by_press(todos, id, task, after_press(task, button))
+	Ok((_, Ok(_))) => [check_reminders]
+	_ => [check_reminders, cells.message.update(|_| task_is_gone)]
+}
+
+after_press : Todos.Todo, Str -> Todos.Todo
+after_press = |task, button| if (button == "done") { ..task, state: Done } else task
+
+## Several can have waited for the tasks, and each finds what the one before it did.
+followed_all : OrderedTable(U64, Todos.Todo), List(Target) -> List(Engine.Write(_))
+followed_all = |todos, links| links.fold(
+	{ now: todos, writes: [] },
+	|{ now, writes }, target| {
+		after = match target {
+			Pressed({ tag, button }) => match Reminders.task(tag).map_ok(|id| (id, now.get(id))) {
+				Ok((id, Ok(task))) => now.apply([Put(id, after_press(task, button), Last)])
+				_ => now
+			}
+			_ => now
+		}
+		{ now: after, writes: writes.concat(followed(now, target)) }
+	},
+).writes
+
+## The hour begins when To-Do hears of the press, so ask what time it is.
+postponed : OrderedTable(U64, Todos.Todo), U64, Try(Engine.Boot, Engine.EnvironmentError) -> List(Engine.Write(_))
+postponed = |todos, id, answer| match (answer, todos.get(id)) {
+	(Ok(boot), Ok(task)) if task.state == Open => {
+		now_offset = boot.zone.offset_at(boot.now_ms) ?? 0
+		{ day, time } = Todos.in_an_hour(boot.now_ms, |at| boot.zone.offset_at(at) ?? now_offset)
+		[cells.reminders.update(|round| round.postpone(Reminders.name(id))), cells.not_postponed.set(0)]
+			.concat(changed_by_press(todos, id, task, { ..task, due: Due(day), reminder: Reminder(time) }))
+	}
+	(Err(_), Ok(_)) => [cells.not_postponed.update(|count| count + 1)]
+	_ => []
+}
+
+changed_by_press : OrderedTable(U64, Todos.Todo), U64, Todos.Todo, Todos.Todo -> List(Engine.Write(_))
+changed_by_press = |todos, id, was, now| if (now == was) [check_reminders] else edited(todos, id, was, now).append(cells.unsaved.update(|unsaved| unsaved.pressed()))
+
+# end::notification-buttons[]
+
+# tag::press-news[]
+## Why what the user did in a notification is not saved. `presses` tells a new press
+## from an earlier one that had the same trouble.
+Unheard : [Saved, NotSaved({ title : Str, why : Str, presses : U64 })]
+
+unheard : () -> Signal(ctx, Unheard)
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+unheard = || { unsaved: cells.unsaved.signal(), loading: cells.loading.signal(), links: cells.links.signal(), not_postponed: cells.not_postponed.signal() }.Signal.map(
+	|{ unsaved, loading, links, not_postponed }| match (unsaved.trouble, loading) {
+		(Trouble(why), _) if unsaved.failed_presses > 0 => NotSaved({ title: "To-Do can’t save your change", why, presses: unsaved.failed_presses })
+		(_, Failed(why)) if presses_in(links) > 0 => NotSaved({ title: "To-Do can’t read your tasks", why, presses: presses_in(links) })
+		_ if not_postponed > 0 => NotSaved({ title: "To-Do can’t move your reminder", why: "Open To-Do and set the time there.", presses: not_postponed })
+		_ => Saved
+	},
+)
+
+presses_in : List(Target) -> U64
+presses_in = |links| links.count_if(
+	|target| match target {
+		Pressed(_) => Bool.True
+		_ => Bool.False
+	},
+)
+
+## Whoever pressed a button is in another app and doesn't see the window, so a
+## notification says it to them. The window says it too, with *Try Again*. A click on the
+## notification brings it in front. Once all is saved, the next round takes it back.
+press_news : () -> Elem(Engine.StoreRoot(_))
+press_news = || Engine.watch(
+	unheard(),
+	|news| match news {
+		NotSaved({ title, why, .. }) => [Notifications.post({ tag: Reminders.unsaved_name, title: title, body: why })]
+		Saved => []
+	},
+	Engine.ignore({}),
+)
+
+# end::press-news[]
 
 explain : Worker.Error(Str) -> Str
 explain = |problem| match problem {
@@ -291,6 +395,7 @@ view = || {
 				link_opener(),
 				saver(),
 				reminder_keeper(),
+				press_news(),
 				Engine.guard_leave(at_risk().map(|why| why != "")),
 				unsaved_alert(),
 				calendar_refresh(),
@@ -313,12 +418,13 @@ at_risk = || {
 	unsaved: cells.unsaved.signal(),
 	early: cells.early.signal(),
 	loading: cells.loading.signal(),
+	links: cells.links.signal(),
 	notes: cells.notes.signal(),
 	todos: cells.todos.rows.signal(),
 }.Signal.map(
 	|at| match (at.unsaved.trouble, at.loading) {
 		(Trouble(why), _) => why
-		(_, Failed(why)) if !at.early.is_empty() => why
+		(_, Failed(why)) if !at.early.is_empty() or presses_in(at.links) > 0 => why
 		_ => if (at.notes.to_list().any(|(id, typed)| at.todos.get(id).map_ok(|task| task.notes != typed) == Ok(Bool.True))) "The notes of a task are not saved." else ""
 	},
 )
@@ -724,13 +830,14 @@ reminder_keeper = || Engine.watch_latest(
 		TellNow({ late, .. }) => [tell(late, |_| Now)]
 		Keep(told) => [Shelf.keep.ask(told).map(|_| Ok(Kept))]
 	},
-	Engine.react(
-		|_, answer| [
+	Engine.react_by(
+		unheard(),
+		|news, _, answer| [
 			cells.reminders.update(
 				|round| match answer {
 					Ok(Woke) => round.start()
 					Ok(Permitted(permission)) => round.permitted(permission)
-					Ok(Looked(held)) => round.looked(held)
+					Ok(Looked(held)) => round.looked(if (news == Saved) held else Reminders.without_unsaved(held))
 					Ok(Planned(plan)) => round.planned(plan)
 					Ok(Told(missing)) => round.answered(missing)
 					Ok(Kept) => round.kept()
@@ -758,7 +865,7 @@ tell = |changes, when| Notifications.change(
 	changes.map(
 		|change| match change {
 			Withdraw(tag) => Remove(tag)
-			Remind({ tag, title, at, .. }) => Put({ tag: tag, title: title, when: when(at) })
+			Remind({ tag, title, at, .. }) => Put({ tag: tag, title: title, when: when(at), buttons: reminder_buttons })
 			Missed(missed) => {
 				{ title, body } = Reminders.missed_text(missed)
 				Put({ tag: Reminders.missed_name, title: title, body: body })
@@ -1315,6 +1422,13 @@ expect {
 expect {
 	after = store.after(loaded({ early: [], links: [] }, Ok(Sqlite.Rows.from_list([[Int(1), Text("Milk"), Int(0), Text(""), Text("some day"), Text("")]]))))
 	after.read(cells.loading) != Here and after.read(cells.todos.rows).len() == 0
+}
+
+## Without the time a press changes nothing, and the user hears of it.
+expect {
+	tasks = OrderedTable.from_list([{ key: 7, row: Todos.new_task("Milk") }]) ?? OrderedTable.empty({})
+	after = store.after(postponed(tasks, 7, Err(TimedOut)))
+	after.read(cells.not_postponed) == 1 and after.read(cells.unsaved) == Todos.Unsaved.none and after.read(cells.reminders).postponed == []
 }
 
 expect quit_detail("") == "Your changes are saved now."

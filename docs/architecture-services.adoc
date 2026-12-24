@@ -533,6 +533,20 @@ dialog is open reads the setting first.
 Clicks:: `NotificationListener` is the delegate. It is set while the page is made, before launch
 ends, as Apple asks for a click that starts the app. A click goes to `OpenRequests` as a link does, so there is one queue and one subscription
 for all that comes from outside.
+Buttons:: macOS knows the buttons of a notification only as a category that the app has registered, and
+https://developer.apple.com/documentation/usernotifications/unusernotificationcenter/setnotificationcategories(_:)[each registration]
+replaces all others. `NotificationButtons` makes the name of a category from its buttons, so a notification of an
+earlier run says itself which ones it needs. Apple asks for the registration at launch and doesn't say that macOS keeps
+it for the next one. `Notifications.begin` therefore reads what macOS holds, before the first request of a run, and
+registers those groups again. Before a change with a new group, the host reads the list once more and registers the
+groups of all its posts with those still in use, so groups that nothing uses go. A post with a group that is there registers nothing.
+A press:: The identifier of a button is a name of the same kind, so none is taken for Apple's own click. The press goes through
+`OpenRequests` like a click, but takes no window out of the Dock. Apple says that macOS starts the
+app https://developer.apple.com/documentation/usernotifications/declaring-your-actionable-notification-types[in the
+background] for it, and brings it forward only for a button with the option `foreground`, which the host never sets.
+So `AppDelegate` calls `NSApp.activate()` at each launch but one that macOS made for a notification. It knows that one by
+https://developer.apple.com/documentation/appkit/nsapplication/launchusernotificationuserinfokey[`launchUserNotificationUserInfoKey`],
+or by a button that waits in `OpenRequests`. For a click on the notification itself, macOS brings the app forward.
 Quitting:: A quit waits for these requests for two seconds in all, counted from the first one that it waits for.
 Every request but the dialog is in `InFlight` until the page has had its turn for the
 answer. In that turn it can ask for the next one, so a quit right after a change still

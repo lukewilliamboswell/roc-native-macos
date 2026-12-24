@@ -14,7 +14,7 @@ enum NotificationTests {
     private final class Slow: NotificationCentre {
         let own = OwnNotifications()
         let isAvailable: Bool
-        var asks = 0, lags: [Int] = [], removals = 0, unlisted = 0
+        var asks = 0, lags: [Int] = [], removals = 0, unlisted = 0, offers = 0
         /// Whether a removal takes only what is in the list.
         var sparesUnlisted = false
         /// With those that the list has instead, still from an earlier post.
@@ -46,6 +46,10 @@ enum NotificationTests {
                 self.own.add(notification, mark: mark, at: moment, answer)
             }
         }
+        func offer(_ groups: [String: [NotificationButton]], _ done: @escaping @MainActor @Sendable () -> Void) {
+            offers += 1
+            later { self.own.offer(groups, done) }
+        }
         func remove(_ tags: Set<String>, areShown: Bool) {
             removals += 1
             late.append((lags.isEmpty ? 1 : lags.removeFirst(), tags, areShown))
@@ -68,8 +72,9 @@ enum NotificationTests {
     private static let noon = NotificationMoment(year: 2028, month: 2, day: 28, second: 43_200)
     private static let utc = TimeZone(secondsFromGMT: 0)!
 
-    private static func one(_ tag: String, _ title: String = "Tea", in seconds: Int? = nil) -> AppNotification {
-        AppNotification(tag: tag, title: title, when: seconds.map { NotificationMoment(local: noon.local + $0) })
+    private static func one(_ tag: String, _ title: String = "Tea", in seconds: Int? = nil, buttons: [String] = []) -> AppNotification {
+        AppNotification(tag: tag, title: title, when: seconds.map { NotificationMoment(local: noon.local + $0) },
+                        buttons: buttons.map { NotificationButton(id: $0, label: "Do \($0)") })
     }
 
     private static func notifications(_ centre: any NotificationCentre, own: OwnNotifications) -> Notifications {
@@ -208,6 +213,46 @@ enum NotificationTests {
             try check(missing.map { $0.tag } == (64..<70).map(String.init) && missing.allSatisfy { $0.why == .tooManyWaiting } && all.waits.count == 64, "It dropped \(missing).")
             try check(try change(full, [.put(one("3", "Jam", in: 61)), .remove("4"), .put(one("64", in: 99))]) == .done([]), "One in the place of another did not fit.")
         },
+        Case("NotificationTests.aNameHoldsItsButtons") {
+            for buttons in [[], [("done", "Done")], [("a:1", "é"), ("2:b", "3:"), ("com.apple.UNNotificationDefaultActionIdentifier", " ")]] {
+                let buttons = buttons.map { NotificationButton(id: $0.0, label: $0.1) }, name = NotificationButtons.name(buttons)
+                try check(NotificationButtons.read(name) == buttons, "\(name) lost its buttons.")
+            }
+            for name in ["", "com.apple.UNNotificationDefaultActionIdentifier", "buttons 1", "buttons 1:a", "buttons 2:a", "buttons -1:a1:b", "buttons x:a1:b", "buttons 1:a1:bc"] {
+                try check(NotificationButtons.read(name) == nil, "\(name) has buttons.")
+            }
+        },
+        // `buttons(of:)` has only those of a group that macOS got.
+        Case("NotificationTests.eachPostKeepsItsButtons") {
+            let slow = Slow(), own = slow.own, made = notifications(slow, own: own)
+            let all = [one("a", buttons: ["x"]), one("b", in: 60, buttons: ["x", "y"]), one("c")]
+            try check(try change(made, [.put(all[0]), .put(one("d", buttons: ["x"]))]) == .done([]) && slow.offers == 1, "macOS got the buttons \(slow.offers) times.")
+            slow.unlisted = 2
+            try check(try change(made, [.put(all[1]), .put(all[2])]) == .done([]) && slow.offers == 2, "The second group was not offered.")
+            for one in all { try check(own.buttons(of: one) == one.buttons, "\(one.tag) has \(own.buttons(of: one)).") }
+            try check(try change(made, [.put(all[0]), .put(one("e", in: 70, buttons: ["x", "y"]))]) == .done([]) && slow.offers == 2, "Known buttons were offered again.")
+            // Buttons that nothing shows any more go with the next new group.
+            try check(try change(made, [.remove("b"), .remove("e"), .put(one("f", buttons: ["z"])), .put(one("g", in: 80, buttons: ["y"]))]) == .done([]), "The change failed.")
+            try check(try change(made, [.put(one("f", buttons: ["w"]))]) == .done([]) && own.buttons(of: all[1]).isEmpty && own.buttons(of: all[0]) == all[0].buttons, "The groups pile up.")
+            // macOS has the group `t`, and nothing shows it. The new `v` must not take it from `i`.
+            for step in [NotificationChange.put(one("j", buttons: ["t"])), .remove("j")] { try check(try change(made, [step]) == .done([]), "The change failed.") }
+            let both = [one("i", buttons: ["t"]), one("k", buttons: ["v"])]
+            try check(try change(made, both.map { .put($0) }) == .done([]), "The change failed.")
+            for one in both { try check(own.buttons(of: one) == one.buttons, "\(one.tag) has \(own.buttons(of: one)).") }
+            let offers = slow.offers, wrong = [one("h", buttons: [""]), one("i", buttons: ["x", "x"])]
+            try check(try change(made, wrong.map { .put($0) }) == .done(wrong.map { .init(tag: $0.tag, why: .invalid) }) && slow.offers == offers, "It took a wrong button.")
+        },
+        // The app was started again, and macOS has forgotten the groups.
+        Case("NotificationTests.buttonsOfAnEarlierRunWork") {
+            let slow = Slow(), own = slow.own, held = [one("a", buttons: ["x"]), one("b", in: 60, buttons: ["y"])]
+            for one in held { own.put(one, at: one.when) }
+            let made = notifications(slow, own: own)
+            for id in [UInt64(1), 2] {
+                try withService(made) { host in _ = try answer(host, changes(id, [one("c", buttons: ["x"])])) }
+            }
+            for one in held { try check(own.buttons(of: one) == one.buttons, "\(one.tag) has \(own.buttons(of: one)).") }
+            try check(slow.offers == 1, "It offered them \(slow.offers) times.")
+        },
         // A page can go between a post and its removal, and both still happen in order.
         Case("NotificationTests.changesHappenInOrderAndOutliveThePage") {
             let slow = Slow(), made = notifications(slow, own: slow.own)
@@ -341,10 +386,13 @@ enum NotificationTests {
             body.append(1)
             for text in [one.tag, one.title, one.body] { Wire.putStr(&body, text) }
             body += [1, one.when == nil ? 0 : 1]
-            guard let when = one.when else { continue }
-            Wire.putI64(&body, Int64(when.year))
-            body += [UInt8(when.month), UInt8(when.day)]
-            Wire.putU32(&body, UInt32(when.second))
+            if let when = one.when {
+                Wire.putI64(&body, Int64(when.year))
+                body += [UInt8(when.month), UInt8(when.day)]
+                Wire.putU32(&body, UInt32(when.second))
+            }
+            Wire.putU32(&body, UInt32(one.buttons.count))
+            for button in one.buttons { for text in [button.id, button.label] { Wire.putStr(&body, text) } }
         }
         return ServiceTableTests.effect(id, kind: 210, body: body)
     }

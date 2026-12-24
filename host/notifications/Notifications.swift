@@ -14,6 +14,13 @@ enum NotificationPermission: UInt8, Sendable { case notAsked, allowed, denied }
 struct AppNotification: Equatable, Sendable {
     var tag: String, title: String, body = "", sounds = true
     var when: NotificationMoment?
+    var buttons: [NotificationButton] = []
+
+    /// Whether macOS can take it, and an app can tell its buttons apart.
+    var isValid: Bool {
+        var ids = Set<String>()
+        return !tag.isEmpty && !title.isEmpty && buttons.allSatisfy { !$0.id.isEmpty && !$0.label.isEmpty && ids.insert($0.id).inserted }
+    }
 
     /// When it comes, in seconds since 1970.
     func due(in zone: TimeZone) -> Double { when.map { Double($0.next(in: zone).instant) } ?? 0 }
@@ -51,6 +58,9 @@ protocol NotificationCentre: AnyObject {
     /// Post it, at a moment that has a next one. False when it was not taken. `mark` is
     /// of this post alone, and `held` gives it back.
     func add(_ notification: AppNotification, mark: String, at moment: NotificationMoment?, _ answer: @escaping Answer<Bool>)
+    /// Have these groups of buttons and no others, each under its name, and answer when
+    /// that is done. A notification shows its buttons only while their group is there.
+    func offer(_ groups: [String: [NotificationButton]], _ done: @escaping @MainActor @Sendable () -> Void)
     /// Take back those that wait, or those that are shown. macOS does this later without
     /// a word, and can do before it what it is asked for behind it.
     func remove(_ tags: Set<String>, areShown: Bool)
@@ -91,6 +101,9 @@ final class Notifications {
     private var queue: [@MainActor (@escaping @MainActor () -> Void) -> Void] = []
     private var isBusy = false
     private var asking: [Answer<NotificationPermission>] = []
+    /// The groups of buttons that macOS has from this run.
+    private var offered: [String: [NotificationButton]] = [:]
+    private var hasBegun = false
     private var saidNoBundle = false
 
     init() {}
@@ -100,6 +113,36 @@ final class Notifications {
     func inOrder(_ work: @escaping @MainActor (@escaping @MainActor () -> Void) -> Void) {
         queue.append(work)
         next()
+    }
+
+    /// Before the first change of this run, give macOS the buttons of what it still holds.
+    /// Apple doesn't say that it keeps them when the app has ended.
+    func begin() {
+        guard !hasBegun else { return }
+        hasBegun = true
+        inOrder { done in self.offer(adding: [:], done) }
+    }
+
+    /// Have the buttons of these posts before macOS gets the posts.
+    private func offer(for changes: [NotificationChange], _ done: @escaping @MainActor () -> Void) {
+        var needed: [String: [NotificationButton]] = [:], isThere = true
+        for case .put(let one) in changes where !one.buttons.isEmpty && one.isValid {
+            let name = NotificationButtons.name(one.buttons)
+            needed[name] = one.buttons
+            isThere = isThere && offered[name] != nil
+        }
+        if isThere { done() } else { offer(adding: needed, done) }
+    }
+
+    /// macOS replaces all groups at once, so it gets all that the posts need with those that a
+    /// notification still needs. The others go, so labels that change don't pile up.
+    private func offer(adding needed: [String: [NotificationButton]], _ done: @escaping @MainActor () -> Void) {
+        list { held, _ in
+            var groups = needed
+            for one in held.waiting + held.shown where !one.buttons.isEmpty { groups[NotificationButtons.name(one.buttons)] = one.buttons }
+            self.offered = groups
+            if groups.isEmpty { done() } else { self.centre.offer(groups) { done() } }
+        }
     }
 
     private func next() {
@@ -177,11 +220,13 @@ final class Notifications {
             guard permission == .allowed else {
                 return self.make(removals[...], waiting: [:]) { _ in answer(.notAllowed(permission)) }
             }
-            guard times else { return self.make(changes[...], waiting: [:], answer) }
-            self.list { held, _ in
-                let zone = self.timeZone(), waiting = held.waiting.map { ($0.tag, $0.due(in: zone)) }
-                self.make(changes[...], waiting: Dictionary(waiting) { $1 }) { outcome in
-                    self.list { held, _ in answer(self.compare(outcome, held)) }
+            self.offer(for: changes) {
+                guard times else { return self.make(changes[...], waiting: [:], answer) }
+                self.list { held, _ in
+                    let zone = self.timeZone(), waiting = held.waiting.map { ($0.tag, $0.due(in: zone)) }
+                    self.make(changes[...], waiting: Dictionary(waiting) { $1 }) { outcome in
+                        self.list { held, _ in answer(self.compare(outcome, held)) }
+                    }
                 }
             }
         }
@@ -296,7 +341,7 @@ final class Notifications {
     }
 
     private func refusal(_ one: AppNotification, _ instant: Int) -> MissingNotification.Reason? {
-        if one.tag.isEmpty || one.title.isEmpty { return .invalid }
+        if !one.isValid { return .invalid }
         guard one.when != nil else { return nil }
         // Within the last second its moment could pass on the way to macOS.
         if Double(instant) < centre.now + 1 { return .inPast }
@@ -322,9 +367,10 @@ final class Notifications {
         }
     }
 
-    func clicked(_ tag: String) {
+    /// The person clicked it, or pressed this button of it.
+    func clicked(_ tag: String, button: String? = nil) {
         unlisted[tag] = nil
-        OpenRequests.clicked(tag)
+        OpenRequests.clicked(tag, button: button)
     }
 }
 
@@ -347,6 +393,7 @@ final class NotificationService: ServiceHandler {
         let time = context.specTime
         if notifications.centre.isAvailable {
             notifications.centre.listen { time().map { Double($0) / 1000 } ?? NotificationMoment.wallClock() }
+            notifications.begin()
         }
     }
 
@@ -430,6 +477,7 @@ final class NotificationService: ServiceHandler {
             if r.u8() == 1 {
                 one.when = NotificationMoment(year: Int(Int64(bitPattern: r.u64())), month: Int(r.u8()), day: Int(r.u8()), second: Int(r.u32()))
             }
+            one.buttons = (0..<Int(r.u32())).map { _ in NotificationButton(id: r.str(), label: r.str()) }
             return .put(one)
         }
     }

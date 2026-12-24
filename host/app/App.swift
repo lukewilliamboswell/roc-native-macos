@@ -211,9 +211,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         launch?.enter(.draw)
         if let spec {
             host.run(spec: spec)
-        } else if host.documentWindows.contains(where: { !$0.startsMinimized && $0.isPresented }) {
+        } else if Self.comesForward(at: note.userInfo, with: openRequests.waiting.first?.asked), host.documentWindows.contains(where: { !$0.startsMinimized && $0.isPresented }) {
             NSApp.activate()
         }
+    }
+
+    /// Every start comes forward but one that macOS made for a notification, which is known
+    /// from the launch or from the button that waits. For a click on the notification
+    /// itself, macOS brings the app forward.
+    static func comesForward(at launch: [AnyHashable: Any]?, with first: OpenRequests.Asked?) -> Bool {
+        if case .notification(_, button: .some) = first { return false }
+        return launch?[NSApplication.launchUserNotificationUserInfoKey] == nil
     }
 
     /// macOS can call this before the app has a page.

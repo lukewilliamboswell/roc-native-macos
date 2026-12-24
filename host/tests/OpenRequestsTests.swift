@@ -70,9 +70,10 @@ enum OpenRequestsTests {
             try withLinks { host, queue in
                 queue.add(links("a"))
                 queue.add(clicked: "x:b")
+                queue.add(clicked: "x:c", button: "d")
                 host.apply([0] + subscribe(1))
                 try MainLoop.wait { queue.waiting.isEmpty }
-                try expect(["1 a", "1 b"])
+                try expect(["1 a", "1 b\0", "1 c\u{1}\u{1}\0\0\0d"])
                 var said: [String] = []
                 queue.say = { said.append($0) }
                 queue.add(clicked: "b")
@@ -197,6 +198,18 @@ enum OpenRequestsTests {
                 try MainLoop.wait { later }
                 try check(queue.waiting.map(\.stalled) == [false], "The notice of another opening marked this one.")
             }
+        },
+        Case("OpenRequestsTests.onlyAStartForANotificationStaysBehind") {
+            let isDefault = "NSApplicationLaunchIsDefaultLaunchKey"
+            // Nothing known, Finder or a terminal, a link or a file, and one of them that is there already.
+            let forward: [([AnyHashable: Any]?, OpenRequests.Asked?)] = [
+                (nil, nil), ([:], nil), ([isDefault: true], nil), ([isDefault: false], nil),
+                ([isDefault: false], .link("a:b")), ([isDefault: false], .files(["a"])), ([:], .notification("a", button: nil)),
+            ]
+            for (launch, first) in forward { try check(AppDelegate.comesForward(at: launch, with: first), "\(launch ?? [:]) with \(String(describing: first)) stays behind.") }
+            let notification: [AnyHashable: Any] = [NSApplication.launchUserNotificationUserInfoKey: NSObject()]
+            try check(!AppDelegate.comesForward(at: notification, with: nil) && !AppDelegate.comesForward(at: [:], with: .notification("a", button: "done")),
+                      "A start for a notification comes forward.")
         },
         Case("OpenRequestsTests.documentTypesNeedTheGrant") {
             let info: [String: Any] = ["CFBundleDocumentTypes": [["CFBundleTypeName": "Data"]]]

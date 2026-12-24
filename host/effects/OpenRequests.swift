@@ -2,7 +2,7 @@ import AppKit
 import HostCore
 
 /// The links and files that macOS asks the app to open and the notifications that the
-/// person clicked, in order. They wait here
+/// person clicked or answered with a button, in order. They wait here
 /// until a turn of the app has read them: before the first turn, during a reload
 /// and while nothing subscribes. So the app keeps this, and not a page. It has no
 /// limit, because each entry is something that a person did.
@@ -10,12 +10,12 @@ import HostCore
 package final class OpenRequests {
     static let current = OpenRequests()
 
-    enum Asked: Equatable { case link(String), files([String]), notification(String), reopened }
+    enum Asked: Equatable { case link(String), files([String]), notification(String, button: String?), reopened }
 
-    /// The person clicked the notification with this tag.
-    package static func clicked(_ tag: String) {
-        guard let app = NSApp?.delegate as? AppDelegate else { return current.add(clicked: tag) }
-        app.takeRequest { $0.add(clicked: tag) }
+    /// The person clicked the notification with this tag, or pressed this button of it.
+    package static func clicked(_ tag: String, button: String?) {
+        guard let app = NSApp?.delegate as? AppDelegate else { return current.add(clicked: tag, button: button) }
+        app.takeRequest { $0.add(clicked: tag, button: button) }
     }
 
     enum Stage {
@@ -75,8 +75,8 @@ package final class OpenRequests {
     /// Whether something subscribes.
     var isHeard: Bool { service != nil }
 
-    func add(clicked tag: String) {
-        waiting.append(Request(.notification(tag)))
+    func add(clicked tag: String, button: String? = nil) {
+        waiting.append(Request(.notification(tag, button: button)))
         service?.changed()
     }
 
@@ -96,7 +96,7 @@ package final class OpenRequests {
             let what = switch request.asked {
             case .link(let url): "a link of the scheme \(url.prefix { $0 != ":" })"
             case .files(let paths): paths.joined(separator: ", ")
-            case .notification(let tag): "what the notification \(tag) is about"
+            case .notification(let tag, _): "what the notification \(tag) is about"
             case .reopened: "its windows again"
             }
             say("the app ends before it could open \(what)")
@@ -223,9 +223,11 @@ final class OpenRequestService: ServiceHandler {
                 var body: [UInt8] = [1]
                 Wire.putStr(&body, url)
                 return send(request, body, [])
-            case (.waits, .notification(let tag)):
+            case (.waits, .notification(let tag, let button)):
                 var body: [UInt8] = [3]
                 Wire.putStr(&body, tag)
+                body.append(button == nil ? 0 : 1)
+                if let button { Wire.putStr(&body, button) }
                 return send(request, body, [])
             case (.waits, .reopened): return send(request, [4], [])
             case (.waits, .files):
@@ -270,7 +272,8 @@ final class OpenRequestService: ServiceHandler {
     }
 
     private func send(_ request: OpenRequests.Request, _ body: [UInt8], _ handles: [UnsafeMutableRawPointer]) {
-        context.showWindow()
+        // A button leaves the person where they are.
+        if case .notification(_, button: .some) = request.asked {} else { context.showWindow() }
         guard let subscriber = subscribers.last else {
             for handle in handles { context.pageHandles.releaseUnsent(handle) }
             return

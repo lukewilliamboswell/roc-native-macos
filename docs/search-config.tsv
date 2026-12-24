@@ -309,6 +309,7 @@ term	api	permission to copy	Grants/#Grants.clipboard	Grants.clipboard
 term	api	permission to notify	Grants/#Grants.notifications	Grants.notifications
 term	api	notification	Notifications/#Notifications.post	Notifications.post
 term	api	reminder	Notifications/#Notifications.post	Notifications.post
+term	api	notification button	Notifications/#Notifications.Button	Notifications.Button
 term	api	take back a notification	Notifications/#Notifications.remove	Notifications.remove
 term	api	ask to notify	Notifications/#Notifications.ask_permission	Notifications.ask_permission
 term	api	clipboard	Clipboard/#Clipboard.copy_text	Clipboard.copy_text

@@ -1003,6 +1003,10 @@ xref:../specs.adoc#dumps[Dumps].
 `App.Event`, so a `match` that names every event needs a branch for it. To-Do reminds the person of
 its tasks this way. See xref:../desktop.adoc#remind-the-person[Remind the person].
 
+A notification can have `buttons`. A press comes as `NotificationClicked` with `Button(id)` and leaves the person in the
+app that they use, also when it starts yours. A reminder of To-Do has *Done* and *In an Hour*. In a spec,
+`(click-notification "tag" "button")` presses one.
+
 An app can open links and files in other apps, and show files in Finder, with the new module
 `Workspace`. `Grants.open_urls` lists the schemes of the links, and opening a file needs
 `Grants.open_files`. In a spec nothing opens, and `(expect-opened …)`, `(expect-shown-in-finder …)`

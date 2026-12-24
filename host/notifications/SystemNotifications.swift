@@ -59,7 +59,8 @@ final class SystemNotifications: NotificationCentre {
         let moment = numbers.count == 4
             ? NotificationMoment(year: numbers[0], month: numbers[1], day: numbers[2], second: numbers[3])
             : NotificationMoment(local: 0)
-        return AppNotification(tag: request.identifier, title: content.title, body: NotificationBody.read(content.body), when: moment)
+        return AppNotification(tag: request.identifier, title: content.title, body: NotificationBody.read(content.body), when: moment,
+                               buttons: NotificationButtons.read(content.categoryIdentifier) ?? [])
     }
 
     func add(_ notification: AppNotification, mark: String, at moment: NotificationMoment?, _ answer: @escaping Answer<Bool>) {
@@ -67,6 +68,7 @@ final class SystemNotifications: NotificationCentre {
         content.title = notification.title
         content.body = NotificationBody.written(notification.body)
         if notification.sounds { content.sound = .default }
+        if !notification.buttons.isEmpty { content.categoryIdentifier = NotificationButtons.name(notification.buttons) }
         content.userInfo = [Self.markKey: mark]
         if let when = notification.when {
             content.userInfo[Self.when] = "\(when.year) \(when.month) \(when.day) \(when.second)"
@@ -81,6 +83,18 @@ final class SystemNotifications: NotificationCentre {
             let isTaken = error == nil
             MainActorHop.post { answer(isTaken) }
         }
+    }
+
+    /// The registration has no answer. The read behind it gives macOS time for it, though Apple
+    /// doesn't promise the order.
+    func offer(_ groups: [String: [NotificationButton]], _ done: @escaping @MainActor @Sendable () -> Void) {
+        var categories = Set<UNNotificationCategory>()
+        for (name, buttons) in groups {
+            let actions = buttons.map { UNNotificationAction(identifier: NotificationButtons.name([$0]), title: $0.label) }
+            categories.insert(UNNotificationCategory(identifier: name, actions: actions, intentIdentifiers: []))
+        }
+        centre.setNotificationCategories(categories)
+        centre.getNotificationCategories { _ in MainActorHop.post(done) }
     }
 
     func remove(_ tags: Set<String>, areShown: Bool) {
@@ -110,9 +124,10 @@ final class NotificationListener: NSObject, UNUserNotificationCenterDelegate, Se
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler done: @escaping () -> Void) {
-        if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+        let action = response.actionIdentifier, button = NotificationButtons.read(action)?.first?.id
+        if button != nil || action == UNNotificationDefaultActionIdentifier {
             let tag = response.notification.request.identifier
-            MainActorFIFO.shared.post { Notifications.current.clicked(tag) }
+            MainActorFIFO.shared.post { Notifications.current.clicked(tag, button: button) }
         }
         done()
     }
