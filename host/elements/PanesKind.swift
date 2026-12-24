@@ -27,7 +27,7 @@ final class PanesKind: ElementHandler, ElementKind {
         guard let host, n.name == "ui-pane", n.parent != nil else { return }
         let children = n.children.compactMap(host.layoutChild)
         guard children.count == 1 else {
-            fatal("A pane of Ui.panes must hold exactly one element that is shown, and this one has \(children.count)")
+            fatal("Ui.panes: the \(n.attrs["role"] ?? "content") must hold one element, and has \(children.count). Put a conditional inside a Ui.box")
         }
         let window = host.controlWindow(of: n)
         window.work.arrange += 1

@@ -353,6 +353,9 @@ the table gives a different default. Sizes are in points.
 | `FormGridProps` | `columns : List(ColumnPlacement) ?? [Trailing, Leading], row_spacing : U32 ?? 8, column_spacing : U32 ?? 8, baseline : GridBaseline ?? FirstBaseline, width : Length ?? Auto`
 | `BoxProps` | `fill : Color ?? ControlBackground, border : Border ?? NoBorder, radius : U32 ?? 8, padding : Insets ?? All(12)`, frame
 | `GroupBoxProps(ctx)` | `title : Signal(ctx, Str)` (required), `padding : Insets ?? All(12)`, frame
+| `PanesProps(ctx)` | `sidebar : SidePane(ctx) ?? NoPane, inspector : SidePane(ctx) ?? NoPane, remember : [Forget, Remember(Str)] ?? Forget`
+| `SidePane(ctx)` | `NoPane` or `Pane(SidePaneProps, Elem(ctx))`
+| `SidePaneProps` | `opening : PaneState ?? Shown` (`Shown` or `Collapsed`) and `width : PaneWidth ?? Standard` (`Standard` or `Between({ min : U32, max : U32 })`)
 | `SplitPanes(ctx)` | `primary : Elem(ctx)` and `secondary : Elem(ctx)` (both required)
 | `SplitProps(ctx)` | `axis : SplitAxis ?? SideBySide, opening_primary : U32 ?? 260, min_primary : U32 ?? 140, min_secondary : U32 ?? 180, divider : SplitDivider ?? Thin, remember : [Forget, Remember(Str)] ?? Forget, collapsed : Signal(ctx, SplitCollapse) ?? Engine.const(Expanded), on_collapse : [Ignored, Handled(HandlerOf(ctx, SplitCollapse))] ?? Ignored, width : Length ?? Fill, height : Length ?? Fill, focus_name : FocusName(ctx) ?? Unnamed`
 | `ScrollProps` | `axis : ScrollAxis ?? Vertical, opening_width : U32 ?? 320, opening_height : U32 ?? 240, height : Length ?? AtLeast(80), width : Length ?? Fill, spacing : U32 ?? 8, padding : Insets ?? Zero`
@@ -1366,7 +1369,7 @@ for a divider inside the page.
 * `sidebar` and `inspector` are each `Pane(props, element)`, or `NoPane`. Each pane and
   the content hold one element, so wrap several controls in a stack. Put a conditional
   that can show nothing inside a `Ui.box`.
-* `opening` is `Shown` or `Collapsed`, for the first time the window opens.
+* `opening` is `Shown` or `Collapsed`, for a window with nothing remembered.
 * `width` is `Standard`, which leaves the width to AppKit, or
   `Between({ min, max })` in points. The largest width must not be below the least.
   A standard inspector has one width and can't be dragged wider.
@@ -1379,6 +1382,13 @@ The person shows and hides a pane by dragging its edge, with *Show Sidebar*
 a <<toolbar-panes,button in the toolbar>>. The menu has each item while a window
 of the app has such a pane. An app can't show or hide a pane itself, and isn't
 told when one changes.
+
+A toolbar, a menu bar, sheets, alerts and shortcuts go inside the content or a pane,
+for example in the stack that holds the page. The status bar of the window is under
+the content alone.
+
+A side pane doesn't grow for its views, and scrolls when they are wider. Give
+them `width: Fill`. A text field or a list otherwise asks for a width that a narrow pane lacks.
 
 The content has the width that its views need. When the person makes the window
 too narrow for all, AppKit hides panes, and shows them again once there is
@@ -2169,7 +2179,9 @@ See xref:commands.adoc#share-a-command[Share a command with the toolbar].
 In a window with <<window-panes,`Ui.panes`>>, the toolbar can have AppKit's own
 buttons for the sidebar and the inspector, and a separator for each. Items before the sidebar's
 separator stay over the sidebar, and items after the inspector's stay over the
-inspector. A toolbar has each of these four at most once. Without the pane, its button is dimmed.
+inspector. A toolbar has each of these four at most once. Without the pane, its button is dimmed,
+so leave both out. VoiceOver reads the buttons as "Sidebar" and "Inspector", which are
+also their names in a spec.
 
 [#toolbar-search]
 === A search field in the toolbar

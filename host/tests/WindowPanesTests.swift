@@ -14,13 +14,15 @@ enum WindowPanesTests {
         Case("WindowPanesTests.typingGoesOnWhileASidebarMoves") { try typingGoesOnWhileASidebarMoves() },
         Case("WindowPanesTests.dividerIsTheirs") { try dividerIsTheirs() },
         Case("WindowPanesTests.savedWidthsLeaveAUsableWindow") { try savedWidthsLeaveAUsableWindow() },
+        Case("WindowPanesTests.quickTogglesLeaveTheOtherSideHidden") { try quickTogglesLeaveTheOtherSideHidden() },
+        Case("WindowPanesTests.panesComeAndGoInALiveWindow") { try panesComeAndGoInALiveWindow() },
         Case("WindowPanesTests.wordsNoHostSavedAreLeftOut") { try wordsNoHostSavedAreLeftOut() },
     ]
 
     private static let sidebar: UInt32 = 2, sideField: UInt32 = 4, sideScroll: UInt32 = 5, contentField: UInt32 = 21
 
     /// A sidebar with a field over a long scroll area, beside a page with a field.
-    private static func withPanes(remember: String, saved: String? = nil, opening: String = "shown",
+    private static func withPanes(remember: String, saved: String? = nil, inspector: Bool = false,
                                   _ body: (Host, WindowHost, WindowPanes) throws -> Void) throws {
         let key = try require(LocalStorage.panePrefixes["sidebar"], "The sidebar has no key.") + remember
         if let saved { LocalStorage.current.set(key, saved) } else { LocalStorage.current.remove(key) }
@@ -32,13 +34,17 @@ enum WindowPanesTests {
             for (name, value) in attrs { batch += AlertTests.attr(name, value, at: id) }
         }
         element("ui-panes", 1, [("remember", remember)])
-        element("ui-pane", sidebar, in: 1, [("role", "sidebar"), ("opening", opening), ("min-width", "180"), ("max-width", "320")])
+        element("ui-pane", sidebar, in: 1, [("role", "sidebar"), ("opening", "shown"), ("min-width", "180"), ("max-width", "320")])
         element("ui-vstack", 3, in: sidebar)
         element("ui-text-field", sideField, in: 3, [("value", "Side")])
         element("ui-scroll", sideScroll, in: 3, [("height", "fill")])
         element("ui-vstack", 6, in: sideScroll)
-        for row in UInt32(100)..<160 { element("ui-button", row, in: 6) }
+        for row in UInt32(100)..<(inspector ? 101 : 160) { element("ui-button", row, in: 6) }
         element("ui-pane", 20, in: 1)
+        if inspector {
+            element("ui-pane", 30, in: 1, [("role", "inspector"), ("opening", "collapsed"), ("min-width", "60"), ("max-width", "90")])
+            element("ui-button", 31, in: 30)
+        }
         element("ui-text-field", contentField, in: 20, [("value", "Page"), ("width", "fill-at-least:420")])
         batch += InputOrderTests.listen("input", at: contentField, kind: 1)
         try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
@@ -106,6 +112,48 @@ enum WindowPanesTests {
             try check(page.stringValue == "abcdef" && owner.focusResponder === page,
                       "Of what was typed while the sidebar went and came, \(page.stringValue) is there.")
             try check(isShown(host, sideField), "The sidebar did not come back: \(panes.splitViewItems.map(\.isCollapsed)), \(panes.splitView.arrangedSubviews.map { "\($0.frame) \($0.isHidden)" }), \(String(describing: side.window)), \(side.isHidden).")
+        }
+    }
+
+    private static func quickTogglesLeaveTheOtherSideHidden() throws {
+        try withPanes(remember: "quick", inspector: true) { host, owner, panes in
+            owner.dragCorner(to: NSSize(width: 560, height: owner.usableContentSize.height))
+            try MainLoop.wait { !isShown(host, sideField) }
+            panes.toggleInspector(nil)
+            panes.toggleInspector(nil)
+            try settle(panes)
+            try check(panes.splitViewItems.map(\.isCollapsed) == [true, false, true],
+                      "Two quick presses for the inspector left \(panes.splitViewItems.map(\.isCollapsed)) hidden.")
+            // The menu finds the panes also when nothing has the focus.
+            owner.setFocus(nil)
+            let item = NSMenuItem(title: "", action: #selector(NSSplitViewController.toggleInspector(_:)), keyEquivalent: "")
+            try check(Menus.isAvailable(item, in: owner.window) && item.title == "Show Inspector",
+                      "The menu item for the inspector is dimmed, or is called \(item.title).")
+        }
+    }
+
+    private static func panesComeAndGoInALiveWindow() throws {
+        try withPanes(remember: "live") { host, owner, panes in
+            panes.toggleSidebar(nil)
+            try settle(panes)
+            host.apply([0] + AlertTests.remove(1) + AlertTests.elem("ui-text-field", 50, in: 0))
+            try check(owner.panes == nil && isShown(host, 50) && owner.window.contentView is ContentView,
+                      "The window does not show its page after the panes left.")
+            var batch: [UInt8] = [0]
+            batch += AlertTests.remove(50)
+            batch += AlertTests.elem("ui-panes", 60, in: 0)
+            batch += AlertTests.attr("remember", "live", at: 60)
+            batch += AlertTests.elem("ui-pane", 61, in: 60)
+            batch += AlertTests.attr("role", "sidebar", at: 61)
+            batch += AlertTests.elem("ui-text-field", 62, in: 61)
+            batch += AlertTests.elem("ui-pane", 63, in: 60)
+            batch += AlertTests.elem("ui-text-field", 64, in: 63)
+            host.apply(batch)
+            let next = try require(owner.panes, "The panes did not come back.")
+            try check(isShown(host, 64) && !isShown(host, 62), "The new panes do not have the person's choice.")
+            next.toggleSidebar(nil)
+            try settle(next)
+            try check(isShown(host, 62) && isShown(host, 64), "The new sidebar does not show.")
         }
     }
 

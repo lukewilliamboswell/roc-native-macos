@@ -615,3 +615,7 @@ expect ListWords.parse_split_collapse("left") == Err(BadSplitCollapse("left"))
 expect ListWords.parse_page_gesture("3 1 only 9 120") == Ok({ asked: { number: 3, order: 1, gesture: Only(9) }, row: Row(120) })
 expect ListWords.parse_page_gesture("3 0 step -1") == Ok({ asked: { number: 3, order: 0, gesture: Step({ by: -1, extend: Bool.False }) }, row: NoRow })
 expect ["3 0 only 9 120", "3 1 only 9 +1", "3 1 only 9 1 2"].all(|word| ListWords.parse_page_gesture(word) == Err(BadGesture(word)))
+
+expect ListWords.pane_widths(Standard) == Ok(Unset)
+	and ListWords.pane_widths(Between({ min: 180, max: 180 })) == Ok(Limits({ min: "180", max: "180" }))
+	and ListWords.pane_widths(Between({ min: 181, max: 180 })) == Err(MinAboveMax)

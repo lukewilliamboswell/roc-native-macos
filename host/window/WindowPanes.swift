@@ -54,9 +54,9 @@ final class WindowPanes: NSSplitViewController {
     private var placed = false
     /// How many panes are moving.
     private var moves = 0
-    /// A person was faster than the move before. AppKit can end such a pair of
-    /// moves with the state after the first.
-    private var overlapped = false
+    /// Whether the person wants each side hidden that they moved in these moves.
+    /// AppKit can end two quick moves of a side with the state after the first.
+    private var wanted: [Int: Bool] = [:]
     private var beforeMove: [CGFloat] = []
     private var settling: [CheckedContinuation<Void, Never>] = []
 
@@ -175,7 +175,8 @@ final class WindowPanes: NSSplitViewController {
         let side = sides[index]
         guard let width = side.choice.width else { return }
         let least = max(1, side.least), most = side.most < 0 ? .infinity : side.most
-        let chosen = max(least, min(width, most, splitView.bounds.width - contentWidth - 2 * splitView.dividerThickness - 16))
+        let others = sideWidth - (side.item.isCollapsed ? 0 : frame(side.item).width)
+        let chosen = max(least, min(width, most, splitView.bounds.width - others - contentWidth - 2 * splitView.dividerThickness - 16))
         side.item.minimumThickness = chosen
         side.item.maximumThickness = chosen
     }
@@ -185,12 +186,13 @@ final class WindowPanes: NSSplitViewController {
     private func release(_ index: Int) {
         let side = sides[index]
         view.layoutSubtreeIfNeeded()
-        let place = splitViewItems.firstIndex { $0 === side.item }, now = frame(side.item)
+        // A divider's place counts from the leading edge, also from right to left.
+        let place = splitViewItems.firstIndex { $0 === side.item }, now = frame(side.item).width
         let isLeading = place == 0
         side.item.minimumThickness = side.least
         side.item.maximumThickness = side.most
         guard let place, side.choice.width != nil, !side.item.isCollapsed else { return }
-        (splitView as? PanesSplitView)?.place(isLeading ? now.maxX : now.minX - splitView.dividerThickness, divider: isLeading ? 0 : place - 1)
+        (splitView as? PanesSplitView)?.place(isLeading ? now : splitView.bounds.width - now - splitView.dividerThickness, divider: isLeading ? 0 : place - 1)
         view.layoutSubtreeIfNeeded()
     }
 
@@ -209,14 +211,15 @@ final class WindowPanes: NSSplitViewController {
     func has(_ role: String) -> Bool { sides.contains { $0.role == role } }
 
     private func toggle(_ index: Int, _ change: () -> Void) {
-        overlapped = overlapped || moves > 0
+        let hides = !sides[index].item.isCollapsed
+        wanted[index] = hides
         moves += 1
         pin(index)
         owner?.focusWillChange(in: sides[index].item.viewController.view)
         NSAnimationContext.runAnimationGroup({ _ in change() }, completionHandler: { [weak self] in
             MainActor.assumeIsolated { self?.moved() }
         })
-        sides[index].choice.collapsed = sides[index].item.isCollapsed
+        sides[index].choice.collapsed = hides
         save(index)
         // The next key goes to a control that stays.
         owner?.syncFocus()
@@ -227,10 +230,10 @@ final class WindowPanes: NSSplitViewController {
         changed()
         guard moves == 0 else { return }
         for index in sides.indices {
-            if overlapped, sides[index].item.isCollapsed != sides[index].choice.collapsed { sides[index].item.isCollapsed.toggle() }
+            if let hides = wanted[index], sides[index].item.isCollapsed != hides { sides[index].item.isCollapsed = hides }
             release(index)
         }
-        overlapped = false
+        wanted = [:]
         for waiting in settling { waiting.resume() }
         settling = []
     }

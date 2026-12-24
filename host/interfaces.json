@@ -3747,6 +3747,10 @@
           "evidence": "the Objective-C class NSViewController (https://developer.apple.com/documentation/appkit/nsviewcontroller)"
         },
         {
+          "name": "_OBJC_CLASS_$_NSAnimationContext",
+          "evidence": "WindowPanes learns from NSAnimationContext.runAnimationGroup(_:completionHandler:) that a sidebar has stopped moving (https://developer.apple.com/documentation/appkit/nsanimationcontext)"
+        },
+        {
           "name": "_OBJC_CLASS_$_NSAppearance",
           "evidence": "the Objective-C class NSAppearance (https://developer.apple.com/documentation/appkit/nsappearance)"
         },
@@ -3945,10 +3949,6 @@
         {
           "name": "_OBJC_CLASS_$_NSSplitViewItem",
           "evidence": "WindowPanes makes an NSSplitViewItem for each side and for the content (https://developer.apple.com/documentation/appkit/nssplitviewitem)"
-        },
-        {
-          "name": "_OBJC_CLASS_$_NSAnimationContext",
-          "evidence": "WindowPanes learns from NSAnimationContext.runAnimationGroup(_:completionHandler:) that a sidebar has stopped moving (https://developer.apple.com/documentation/appkit/nsanimationcontext)"
         },
         {
           "name": "_OBJC_CLASS_$_NSStackView",

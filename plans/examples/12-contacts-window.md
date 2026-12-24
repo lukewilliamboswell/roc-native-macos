@@ -19,13 +19,14 @@ This issue waits for all six builders and wires them together in `examples/conta
   - `src/List.roc`: left pane of `Ui.split({ axis: SideBySide, opening_primary: 300, remember: Remember("contacts-split") }, { primary: list_pane, secondary: card_pane })` holding the `Ui.table_list` filtered by active group and toolbar search query.
   - `src/Card.roc`: right pane of `Ui.split` showing the selected contact card only (plus empty/no-match states).
   - `src/Editor.roc`: New Contact and Edit form presented inside `Ui.sheet({ presentation, on_cancel, label }, ...)` with Escape/Cancel (`role: Cancel`) and Save (`Ui.submit_button`).
-  - `src/Toolbar.roc`: `Ui.toolbar({ style: Unified }, [Ui.toolbar_button(new_cmd, { key: "new" }), Ui.toolbar_button(delete_cmd, { key: "delete" }), Ui.toolbar_flexible_space(), Ui.toolbar_search(cells.search.signal(), { label: "Contacts", on_input: ... })])`. The inline search field above the list is removed; `Edit > Find…` (`Command-F`) focuses `toolbar_search` automatically.
+  - `src/Toolbar.roc`: `Ui.toolbar({ style: Unified }, [Ui.toolbar_toggle_sidebar(), Ui.toolbar_sidebar_separator(), Ui.toolbar_button(new_cmd, { key: "new" }), Ui.toolbar_button(delete_cmd, { key: "delete" }), Ui.toolbar_flexible_space(), Ui.toolbar_search(cells.search.signal(), { label: "Contacts", on_input: ... })])`. The inline search field above the list is removed; `Edit > Find…` (`Command-F`) focuses `toolbar_search` automatically.
 - The groups come from the database, because the book lives there. `GroupId : [AllContacts, Company(Str)]` is in `logic/Book.roc` with the statements that use it:
   - the sidebar is `SELECT company, count(*) FROM people WHERE trim(company) <> '' GROUP BY company HAVING count(*) >= 3 ORDER BY company`, over an index on `company`. The job that opens the book answers it, and so does each job that changed a contact. A selection, a search and a scroll do not ask it;
   - the group is one more condition in the question that fills `shown`, so a search inside a group is one question and one pass;
   - the status bar shows the number that `shown` answered with, beside the total. Nothing is counted on the page.
   A company of spaces alone is in `AllContacts` only.
 - Each module in `src/` opens with `##` doc comments naming the builder it demonstrates and linking to its manual how-to.
+- The root loses its `width: AtLeast(1020)`, which leaves no room for a sidebar in a common window.
 - Leaf features (columns/sorting, section headers, multiple selection, context menus, City combo box, tags, separate card windows, SQLite, Forms fields, drag-out) remain in their own issues.
 
 ## Host work
@@ -34,7 +35,7 @@ None.
 
 ## Modelling
 
-Quint: none. The six builder issues own their models (`window_panes.qnt`, `split_panes.qnt`, `toolbar_items.qnt`, `window_ownership.qnt`, `window_frame.qnt`); this issue adds no host state.
+Quint: none. The six builder issues own their models (`split_panes.qnt`, `toolbar_items.qnt`, `window_ownership.qnt`, `window_frame.qnt`); this issue adds no host state.
 
 roc-star, extending `examples/contacts/tests/star/`:
 

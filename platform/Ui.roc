@@ -650,7 +650,7 @@ Ui := [].{
 	## Each pane holds one element. Use a stack for several controls.
 	SplitPanes(ctx) : { primary : Elem(ctx), secondary : Elem(ctx) }
 
-	## Whether a side pane is shown when its window opens for the first time.
+	## Whether a side pane is shown in a window that has nothing remembered.
 	PaneState : [Shown, Collapsed]
 
 	## The widths that a person can drag a pane to. `Standard` leaves them to

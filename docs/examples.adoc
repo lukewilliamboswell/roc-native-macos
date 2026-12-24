@@ -103,6 +103,7 @@ These source paths belong to the platform’s checkout tests.
 | `Ui.list` | `tests/apps/builders` | The control fixture displays a list of fixed rows from an in-memory collection.
 | `Ui.outline` | `tests/apps/builders` | The project tree checks keyboard navigation and expansion with one or two columns.
 | `Ui.outline_row` | `tests/apps/builders` | The project tree checks that a node can reject a disclosure request and keep its children hidden.
+| `Ui.panes` | `tests/apps/windows` | The windows fixture checks a sidebar and an inspector in a wide, a narrow and a reopened window.
 | `Ui.radio_group` | `tests/apps/builders` | The toggle fixture checks vertical and horizontal radio choices, disabled groups and selection by key.
 | `Ui.regions_text` | `tests/apps/surface` | The chart checks how its key, spoken value and bar rectangle travel together when the week changes.
 | `Ui.row` | `tests/apps/builders` | The list fixture gives a short list rows of its own, and refuses a second selected row.
@@ -115,9 +116,13 @@ These source paths belong to the platform’s checkout tests.
 | `Ui.toolbar` | `tests/apps/menus` | The menus fixture changes the toolbar style and display mode and removes the toolbar at runtime.
 | `Ui.toolbar_button` | `tests/apps/menus` | The menus fixture checks that the same command works from a menu and a toolbar button.
 | `Ui.toolbar_flexible_space` | `tests/apps/menus` | The menus fixture moves a command across a flexible space.
+| `Ui.toolbar_inspector_separator` | `tests/apps/windows` | The windows fixture has the inspector's separator in its toolbar.
 | `Ui.toolbar_menu` | `tests/apps/menus` | The menus fixture checks enabled and disabled sorting commands in a toolbar menu.
 | `Ui.toolbar_search` | `tests/apps/menus` | The menus fixture finds with Command-F, and moves a button past the field that has the focus.
+| `Ui.toolbar_sidebar_separator` | `tests/apps/windows` | The windows fixture has the sidebar's separator in its toolbar.
 | `Ui.toolbar_space` | `tests/apps/menus` | The menus fixture checks that two adjacent fixed spaces keep distinct positions.
+| `Ui.toolbar_toggle_inspector` | `tests/apps/windows` | The windows fixture has AppKit's button for the inspector in its toolbar.
+| `Ui.toolbar_toggle_sidebar` | `tests/apps/windows` | The windows fixture has AppKit's button for the sidebar in its toolbar.
 | `Ui.with_alt` | `tests/apps/builders` | The keyboard fixture sends an Option shortcut with a button focused.
 | `Ui.with_shift` | `tests/apps/builders` | The keyboard fixture checks that a popup button can claim a shifted letter.
 | `Worker.explain_not_kept` | `tests/apps/workers` | The file job shows why its text was not kept. No example asks a worker again about one large input yet.

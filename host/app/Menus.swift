@@ -187,6 +187,8 @@ enum Menus {
     /// Such a menu has services too, in a menu of its own, and those name a target.
     static func actsOnFocus(_ item: NSMenuItem, in press: Press? = nil) -> Bool {
         guard !(item is AppMenuItem) else { return false }
+        // The focus leaves a pane that hides.
+        if let standard, item === standard.sidebar || item === standard.inspector { return true }
         var menu = item.menu
         while let above = menu, let parent = above.supermenu, parent !== standard?.bar { menu = parent }
         if let edit = standard?.slots["edit"]?.menu, menu === edit { return true }

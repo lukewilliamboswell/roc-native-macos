@@ -254,6 +254,8 @@ final class WindowHost {
         }
         guard panes?.node !== next, let content else { return }
         let size = usableContentSize
+        // Other panes under the same name keep what the person chose.
+        if let panes, let next, panes.node.attrs["remember"] == next.attrs["remember"] { paneChoices = panes.choices }
         removePanes()
         if let next {
             let panes = WindowPanes(owner: self, node: next, choices: paneChoices)

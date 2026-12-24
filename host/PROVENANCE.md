@@ -173,9 +173,22 @@ for a pull-down menu and [NSSearchToolbarItem](https://developer.apple.com/docum
 for a search field. AppKit's standard identifiers for
 [space](https://developer.apple.com/documentation/appkit/nstoolbaritem/identifier/space)
 and [flexibleSpace](https://developer.apple.com/documentation/appkit/nstoolbaritem/identifier/flexiblespace)
-supply the two kinds of gap. The catalog lists the four class references
-and two identifier constants under AppKit. On the linked host test runner,
-`nm -um` reports AppKit as the provider of all six references.
+supply the two kinds of gap. For the panes of a window it has AppKit's items for
+[toggleSidebar](https://developer.apple.com/documentation/appkit/nstoolbaritem/identifier/togglesidebar),
+[sidebarTrackingSeparator](https://developer.apple.com/documentation/appkit/nstoolbaritem/identifier/sidebartrackingseparator),
+[toggleInspector](https://developer.apple.com/documentation/appkit/nstoolbaritem/identifier/toggleinspector) and
+[inspectorTrackingSeparator](https://developer.apple.com/documentation/appkit/nstoolbaritem/identifier/inspectortrackingseparator).
+The catalog lists the four class references
+and six identifier constants under AppKit. On the linked host test runner,
+`nm -um` reports AppKit as the provider of the four classes and of the constants for the gaps.
+
+A window's sidebar and inspector are in `WindowPanes`, a subclass of
+[NSSplitViewController](https://developer.apple.com/documentation/appkit/nssplitviewcontroller) with an
+[NSSplitViewItem](https://developer.apple.com/documentation/appkit/nssplitviewitem) for each pane. An
+[NSAnimationContext](https://developer.apple.com/documentation/appkit/nsanimationcontext) group tells it when a pane has
+stopped moving. It observes `isCollapsed` and reads
+[isPrior](https://developer.apple.com/documentation/foundation/nskeyvalueobservedchange/isprior) from the change, to move the
+focus before AppKit hides a pane.
 
 The host hears each change of an editor's text from its
 [NSTextStorage](https://developer.apple.com/documentation/appkit/nstextstorage),

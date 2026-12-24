@@ -37,8 +37,18 @@ final class HostWindow: NSWindow {
     @objc func findInToolbar(_ sender: Any?) { windowHost?.toolbar.find() }
 
     override func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        item.action == #selector(findInToolbar(_:)) ? windowHost?.toolbar.canFind == true : super.validateMenuItem(item)
+        switch item.action {
+        case #selector(findInToolbar(_:)): windowHost?.toolbar.canFind == true
+        case #selector(toggleSidebar(_:)), #selector(toggleInspector(_:)):
+            // AppKit gives the item its title too.
+            windowHost?.hasAttachedSheet == false && windowHost?.panes?.validateUserInterfaceItem(item) == true
+        default: super.validateMenuItem(item)
+        }
     }
+
+    // The panes are not behind the window for a search that starts at it.
+    @objc func toggleSidebar(_ sender: Any?) { windowHost?.panes?.toggleSidebar(sender) }
+    @objc func toggleInspector(_ sender: Any?) { windowHost?.panes?.toggleInspector(sender) }
 
     override func sendEvent(_ event: NSEvent) {
         let previous = dispatchingKey

@@ -134,7 +134,7 @@ library = || Ui.panes(
 			Ui.vstack(
 				{ padding: All(12) },
 				[
-					Ui.text_field(cells.saved.signal(), { label: "Search", on_input: Engine.handle(|text| [cells.saved.set(text)]) }),
+					Ui.text_field(cells.saved.signal(), { label: "Search", on_input: Engine.handle(|text| [cells.saved.set(text)]), width: Fill }),
 					Ui.button("Archive", { on_press: Engine.handle(|_| [cells.status.set("Archive opened")]) }),
 				],
 			),
