@@ -299,6 +299,15 @@ extension Host {
         }
     }
 
+    /// A pane that hides takes the focus away, so showing and hiding one waits as a
+    /// key does, whether the person used the menu, a key or the toolbar.
+    func keepPaneChange(in owner: WindowHost, _ body: @escaping @MainActor @Sendable () -> Void) -> Bool {
+        guard !turnQueue.givingKey, holdsKeys(of: owner) else { return false }
+        personActs(in: owner)
+        press?.land()
+        return keep("pane change", newKey(for: owner.window), in: owner, staysHere: true) { _ in body() }
+    }
+
     private func give(_ event: NSEvent, to window: NSWindow) {
         guard let event = event.sent(to: window) else {
             if event.type == .keyDown { ignore("keydown", .surfaceUnavailable, in: nil) }

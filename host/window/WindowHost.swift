@@ -23,7 +23,7 @@ final class WindowHost {
     /// The split view around the page, for a window with a sidebar.
     private(set) var panes: WindowPanes?
     /// What the person chose for the panes of the page before a reload.
-    private var paneChoices: [String: WindowPanes.Choice] = [:]
+    private var paneChoices: (name: String?, sides: [String: WindowPanes.Choice]) = (nil, [:])
     private static let sizeWithPanes = NSSize(width: 900, height: 600)
     private var effectView: NSVisualEffectView?
     private var appearanceSize: NSSize?
@@ -254,11 +254,9 @@ final class WindowHost {
         }
         guard panes?.node !== next, let content else { return }
         let size = usableContentSize
-        // Other panes under the same name keep what the person chose.
-        if let panes, let next, panes.node.attrs["remember"] == next.attrs["remember"] { paneChoices = panes.choices }
         removePanes()
         if let next {
-            let panes = WindowPanes(owner: self, node: next, choices: paneChoices)
+            let panes = WindowPanes(owner: self, node: next, choices: paneChoices.name == next.attrs["remember"] ? paneChoices.sides : [:])
             let controller = NSViewController()
             controller.view = content
             controller.addChild(panes)
@@ -271,7 +269,7 @@ final class WindowHost {
         } else {
             page.document.hold(root?.view, root?.item)
         }
-        paneChoices = [:]
+        paneChoices = (nil, [:])
         movePage()
         if presentation.canFit, startupApplied, appearanceSize == nil { appearanceSize = size }
         updateNativeTitleBar()
@@ -642,7 +640,7 @@ final class WindowHost {
         // A new page can declare a window after the old page used a plain root.
         // Keep the old content size through the new page's first measurement.
         reloadSize = usableContentSize
-        paneChoices = panes?.choices ?? [:]
+        paneChoices = (panes?.node.attrs["remember"], panes?.choices ?? [:])
         removePanes()
         toolbar.detach()
         presentation.resetReport()

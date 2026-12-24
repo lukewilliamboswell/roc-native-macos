@@ -54,9 +54,12 @@ final class WindowPanes: NSSplitViewController {
     private var placed = false
     /// How many panes are moving.
     private var moves = 0
-    /// Whether the person wants each side hidden that they moved in these moves.
-    /// AppKit can end two quick moves of a side with the state after the first.
+    /// The sides that the person moved in these moves, and whether each is to be
+    /// hidden. AppKit can end two quick moves with the state after the first. When
+    /// the person has dragged a divider or the window since, that decides instead.
     private var wanted: [Int: Bool] = [:]
+    /// The names that the open windows remember their panes under.
+    private static var names: Set<String> = []
     private var beforeMove: [CGFloat] = []
     private var settling: [CheckedContinuation<Void, Never>] = []
 
@@ -64,6 +67,9 @@ final class WindowPanes: NSSplitViewController {
         self.owner = owner
         self.node = node
         remember = node.attrs["remember"]
+        if let remember, !Self.names.insert(remember).inserted {
+            fatal("Ui.panes: another open window has remember \(Host.quote(remember)) too. Give each window its own name")
+        }
         let content = NSViewController()
         content.view = center
         centerItem = NSSplitViewItem(viewController: content)
@@ -75,6 +81,7 @@ final class WindowPanes: NSSplitViewController {
         let split = PanesSplitView()
         split.beforeMove = { [weak self] in self.map { $0.beforeMove = $0.extents } }
         split.onMove = { [weak self] in self?.dividerMoved() }
+        split.onResize = { [weak self] in self?.wanted = [:] }
         split.isVertical = true
         split.dividerStyle = .thin
         splitView = split
@@ -199,24 +206,50 @@ final class WindowPanes: NSSplitViewController {
     // MARK: What the person does
 
     override func toggleSidebar(_ sender: Any?) {
-        guard let index = sides.firstIndex(where: { $0.role == "sidebar" }) else { return }
-        toggle(index) { super.toggleSidebar(sender) }
+        change("sidebar")
     }
 
     override func toggleInspector(_ sender: Any?) {
-        guard let index = sides.firstIndex(where: { $0.role == "inspector" }) else { return }
-        toggle(index) { super.toggleInspector(sender) }
+        change("inspector")
+    }
+
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        let role: String? = switch item.action {
+        case #selector(toggleSidebar(_:)): "sidebar"
+        case #selector(toggleInspector(_:)): "inspector"
+        default: nil
+        }
+        if let role, !has(role) || owner?.hasAttachedSheet != false { return false }
+        // AppKit gives a menu item its title too.
+        return super.validateUserInterfaceItem(item)
+    }
+
+    private func change(_ role: String) {
+        guard let owner, let host = owner.host else { return }
+        let now: @MainActor @Sendable () -> Void = { [weak self, weak owner, weak host] in
+            // The input before it can have opened a sheet or taken the pane away.
+            guard let self, self.owner != nil, owner?.hasAttachedSheet == false, let index = sides.firstIndex(where: { $0.role == role }) else {
+                host?.ignore("pane change", .noTarget, in: owner)
+                return
+            }
+            toggle(index)
+        }
+        if !host.keepPaneChange(in: owner, now) { now() }
     }
 
     func has(_ role: String) -> Bool { sides.contains { $0.role == role } }
 
-    private func toggle(_ index: Int, _ change: () -> Void) {
+    private func moveSide(_ role: String) {
+        if role == "sidebar" { super.toggleSidebar(nil) } else { super.toggleInspector(nil) }
+    }
+
+    private func toggle(_ index: Int) {
         let hides = !sides[index].item.isCollapsed
         wanted[index] = hides
         moves += 1
         pin(index)
         owner?.focusWillChange(in: sides[index].item.viewController.view)
-        NSAnimationContext.runAnimationGroup({ _ in change() }, completionHandler: { [weak self] in
+        NSAnimationContext.runAnimationGroup({ _ in moveSide(sides[index].role) }, completionHandler: { [weak self] in
             MainActor.assumeIsolated { self?.moved() }
         })
         sides[index].choice.collapsed = hides
@@ -252,6 +285,7 @@ final class WindowPanes: NSSplitViewController {
         let now = extents
         for index in sides.indices where now[index] != beforeMove[index] {
             let item = sides[index].item
+            wanted[index] = nil
             sides[index].choice.collapsed = item.isCollapsed
             if !item.isCollapsed { sides[index].choice.width = item.viewController.view.frame.width }
             save(index)
@@ -284,6 +318,7 @@ final class WindowPanes: NSSplitViewController {
 
     func detach() {
         for side in sides { side.observation?.invalidate() }
+        if owner != nil, let remember { Self.names.remove(remember) }
         owner = nil
     }
 }
@@ -304,6 +339,14 @@ final class PaneView: NSView {
 final class PanesSplitView: NSSplitView {
     var beforeMove: (() -> Void)?
     var onMove: (() -> Void)?
+    var onResize: (() -> Void)?
+
+    /// AppKit hides a side for lack of room only while the person resizes the
+    /// window. A pane that moves is a live resize of this view too.
+    override func setFrameSize(_ size: NSSize) {
+        if size.width != frame.width, window?.inLiveResize == true { onResize?() }
+        super.setFrameSize(size)
+    }
 
     override func mouseDown(with event: NSEvent) {
         beforeMove?()

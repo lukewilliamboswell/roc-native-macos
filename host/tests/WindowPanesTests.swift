@@ -13,16 +13,31 @@ enum WindowPanesTests {
         Case("WindowPanesTests.narrowWindowKeepsWhatASidebarHolds") { try narrowWindowKeepsWhatASidebarHolds() },
         Case("WindowPanesTests.typingGoesOnWhileASidebarMoves") { try typingGoesOnWhileASidebarMoves() },
         Case("WindowPanesTests.dividerIsTheirs") { try dividerIsTheirs() },
-        Case("WindowPanesTests.savedWidthsLeaveAUsableWindow") { try savedWidthsLeaveAUsableWindow() },
+        Case("WindowPanesTests.savedWidthIsKept") { try savedWidth("shown 250.0", shows: true) },
+        Case("WindowPanesTests.badSavedWidthLeavesAUsableWindow") { try savedWidth("shown 0.5", shows: true) },
+        Case("WindowPanesTests.hiddenSidebarComesBackWithItsWidth") { try savedWidth("collapsed 250", shows: false) },
+        Case("WindowPanesTests.menuChoiceFollowsKeysThatWait") { try hidingFollowsKeysThatWait(.menu) },
+        Case("WindowPanesTests.shortcutFollowsKeysThatWait") { try hidingFollowsKeysThatWait(.shortcut) },
+        Case("WindowPanesTests.toolbarButtonFollowsKeysThatWait") { try hidingFollowsKeysThatWait(.toolbar) },
+        Case("WindowPanesTests.menuItemIsDimmedUnderAnAlert") { try menuItemIsDimmedUnderAnAlert() },
+        Case("WindowPanesTests.toolbarButtonIsDimmedWithoutItsPane") { try toolbarButtonIsDimmedWithoutItsPane() },
+        Case("WindowPanesTests.narrowWindowWinsOverQuickToggles") { try narrowWindowWinsOverQuickToggles() },
+        Case("WindowPanesTests.widthIsKeptFromRightToLeft") { try widthIsKeptFromRightToLeft() },
+        Case("WindowPanesTests.windowsShareNoName", fatalMessage: "Ui.panes: another open window has remember \"twice\" too. Give each window its own name") {
+            try withPanes(remember: "twice") { _, owner, panes in _ = WindowPanes(owner: owner, node: panes.node, choices: [:]) }
+        },
         Case("WindowPanesTests.quickTogglesLeaveTheOtherSideHidden") { try quickTogglesLeaveTheOtherSideHidden() },
         Case("WindowPanesTests.panesComeAndGoInALiveWindow") { try panesComeAndGoInALiveWindow() },
         Case("WindowPanesTests.wordsNoHostSavedAreLeftOut") { try wordsNoHostSavedAreLeftOut() },
     ]
 
-    private static let sidebar: UInt32 = 2, sideField: UInt32 = 4, sideScroll: UInt32 = 5, contentField: UInt32 = 21
+    private static let sidebar: UInt32 = 2, sideField: UInt32 = 4, sideScroll: UInt32 = 5, contentField: UInt32 = 21, lateList: UInt32 = 7
 
-    /// A sidebar with a field over a long scroll area, beside a page with a field.
-    private static func withPanes(remember: String, saved: String? = nil, inspector: Bool = false,
+    /// A sidebar with a field over a scroll area, beside a page with a field.
+    /// AppKit moves a pane for `moving` seconds, and by itself for a quarter of a
+    /// second. While the window gets narrow, a pane must move for longer than the
+    /// time between two events of the mouse, or AppKit shows it again at once.
+    private static func withPanes(remember: String, saved: String? = nil, inspector: Bool = false, rows: UInt32 = 1, moving: Double = 0.001,
                                   _ body: (Host, WindowHost, WindowPanes) throws -> Void) throws {
         let key = try require(LocalStorage.panePrefixes["sidebar"], "The sidebar has no key.") + remember
         if let saved { LocalStorage.current.set(key, saved) } else { LocalStorage.current.remove(key) }
@@ -39,24 +54,34 @@ enum WindowPanesTests {
         element("ui-text-field", sideField, in: 3, [("value", "Side")])
         element("ui-scroll", sideScroll, in: 3, [("height", "fill")])
         element("ui-vstack", 6, in: sideScroll)
-        for row in UInt32(100)..<(inspector ? 101 : 160) { element("ui-button", row, in: 6) }
+        for row in 100..<(100 + rows) { element("ui-button", row, in: 6) }
         element("ui-pane", 20, in: 1)
         if inspector {
             element("ui-pane", 30, in: 1, [("role", "inspector"), ("opening", "collapsed"), ("min-width", "60"), ("max-width", "90")])
             element("ui-button", 31, in: 30)
         }
         element("ui-text-field", contentField, in: 20, [("value", "Page"), ("width", "fill-at-least:420")])
-        batch += InputOrderTests.listen("input", at: contentField, kind: 1)
+        for field in [sideField, contentField] { batch += InputOrderTests.listen("input", at: field, kind: 1) }
         try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
             let owner = host.primaryWindow
             owner.window.styleMask.insert(.resizable)
             owner.window.alphaValue = 0
             defer { owner.window.orderOut(nil) }
             host.apply(batch)
-            AlertTests.answer = { $0.node == contentField ? [0] + AlertTests.attr("value", String(decoding: $0.payload, as: UTF8.self), at: contentField) : [] }
+            AlertTests.answer = { event in
+                [sideField, contentField].contains(event.node) ? [0] + AlertTests.attr("value", String(decoding: event.payload, as: UTF8.self), at: event.node) : []
+            }
             owner.window.orderFrontRegardless()
-            try body(host, owner, try require(owner.panes, "The window has no panes."))
+            let panes = try require(owner.panes, "The window has no panes.")
+            move(panes, for: moving)
+            try body(host, owner, panes)
         }
+    }
+
+    private static func move(_ panes: WindowPanes, for seconds: Double) {
+        let move = CABasicAnimation()
+        move.duration = seconds
+        for item in panes.splitViewItems { item.animations = ["collapsed": move] }
     }
 
     private static func isShown(_ host: Host, _ id: UInt32) -> Bool {
@@ -71,7 +96,7 @@ enum WindowPanesTests {
     }
 
     private static func narrowWindowKeepsWhatASidebarHolds() throws {
-        try withPanes(remember: "narrow") { host, owner, panes in
+        try withPanes(remember: "narrow", rows: 60, moving: 0.1) { host, owner, panes in
             let field = try require(host.node(sideField).view as? NSTextField, "The sidebar has no field.")
             let scroll = try require(host.node(sideScroll).view as? NSScrollView, "The sidebar has no scroll area.")
             try check(isShown(host, sideField) && panes.sideWidth >= 180, "The sidebar takes \(panes.sideWidth) points.")
@@ -97,7 +122,7 @@ enum WindowPanesTests {
     }
 
     private static func typingGoesOnWhileASidebarMoves() throws {
-        try withPanes(remember: "typing") { host, owner, panes in
+        try withPanes(remember: "typing", moving: 0.03) { host, owner, panes in
             let side = try require(host.node(sideField).view as? NSTextField, "The sidebar has no field.")
             let page = try require(host.node(contentField).view as? NSTextField, "The page has no field.")
             try check(owner.setFocus(side), "The sidebar takes no focus.")
@@ -111,12 +136,12 @@ enum WindowPanesTests {
             page.currentEditor()?.insertText("ef")
             try check(page.stringValue == "abcdef" && owner.focusResponder === page,
                       "Of what was typed while the sidebar went and came, \(page.stringValue) is there.")
-            try check(isShown(host, sideField), "The sidebar did not come back: \(panes.splitViewItems.map(\.isCollapsed)), \(panes.splitView.arrangedSubviews.map { "\($0.frame) \($0.isHidden)" }), \(String(describing: side.window)), \(side.isHidden).")
+            try check(isShown(host, sideField), "The sidebar did not come back.")
         }
     }
 
     private static func quickTogglesLeaveTheOtherSideHidden() throws {
-        try withPanes(remember: "quick", inspector: true) { host, owner, panes in
+        try withPanes(remember: "quick", inspector: true, moving: 0.1) { host, owner, panes in
             owner.dragCorner(to: NSSize(width: 560, height: owner.usableContentSize.height))
             try MainLoop.wait { !isShown(host, sideField) }
             panes.toggleInspector(nil)
@@ -150,6 +175,7 @@ enum WindowPanesTests {
             batch += AlertTests.elem("ui-text-field", 64, in: 63)
             host.apply(batch)
             let next = try require(owner.panes, "The panes did not come back.")
+            move(next, for: 0.001)
             try check(isShown(host, 64) && !isShown(host, 62), "The new panes do not have the person's choice.")
             next.toggleSidebar(nil)
             try settle(next)
@@ -198,21 +224,164 @@ enum WindowPanesTests {
         }
     }
 
-    private static func savedWidthsLeaveAUsableWindow() throws {
-        for (saved, shown) in [("shown 250.0", true), ("shown 0.5", true), ("collapsed 250", false)] {
-            try withPanes(remember: "saved", saved: saved) { host, owner, panes in
-                let content = panes.center.frame.width
-                try check(isShown(host, sideField) == shown, "After \(Host.quote(saved)) the sidebar is \(shown ? "hidden" : "shown").")
-                try check(!shown || (180...340).contains(panes.sideWidth), "After \(Host.quote(saved)) the sidebar has \(panes.sideWidth) points.")
-                try check(content >= 420 && owner.usableContentSize.width <= 1000,
-                          "After \(Host.quote(saved)) the page has \(content) of \(owner.usableContentSize.width) points.")
-                if !shown {
-                    panes.toggleSidebar(nil)
-                    try settle(panes)
-                    try check(panes.splitViewItems[0].viewController.view.frame.width == 250, "The sidebar was hidden with 250 points, and comes back with \(panes.sideWidth).")
-                }
-                if saved == "shown 250.0" { try check(panes.splitViewItems[0].viewController.view.frame.width == 250, "The saved width became \(panes.sideWidth).") }
+    private static func savedWidth(_ saved: String, shows: Bool) throws {
+        try withPanes(remember: saved, saved: saved) { host, owner, panes in
+            let content = panes.center.frame.width
+            try check(isShown(host, sideField) == shows, "The sidebar is \(shows ? "hidden" : "shown").")
+            try check(!shows || (180...340).contains(panes.sideWidth), "The sidebar has \(panes.sideWidth) points.")
+            try check(content >= 420 && owner.usableContentSize.width <= 1000,
+                      "The page has \(content) of \(owner.usableContentSize.width) points.")
+            if !shows {
+                panes.toggleSidebar(nil)
+                try settle(panes)
             }
+            let width = panes.splitViewItems[0].viewController.view.frame.width
+            try check(!saved.contains("250") || width == 250, "The width of 250 points became \(width).")
+        }
+    }
+
+    // MARK: The person hides a pane
+
+    /// The app with its menu bar, whose keyboard is at the window with the panes.
+    private static func withMenuBar(remember: String, _ body: (Host, WindowHost, WindowPanes, KeyWindowApplication) throws -> Void) throws {
+        let app = try require(KeyWindowApplication.shared as? KeyWindowApplication, "Expected the application of the tests.")
+        let delegate = AppDelegate(spec: nil, reloadMode: nil)
+        let menus = (app.mainMenu, app.servicesMenu, app.windowsMenu)
+        app.delegate = delegate
+        defer {
+            app.delegate = nil
+            (app.mainMenu, app.servicesMenu, app.windowsMenu) = menus
+        }
+        Menus.buildStandardBar(delegate: delegate)
+        try withPanes(remember: remember) { host, owner, panes in
+            delegate.host = host
+            app.testKeyWindow = owner.window
+            defer { (delegate.host, app.testKeyWindow) = (nil, nil) }
+            try body(host, owner, panes, app)
+        }
+    }
+
+    private static func lateRow(_ id: UInt32) -> [UInt8] {
+        AlertTests.elem("ui-row", id, in: lateList) + AlertTests.attr("kind", "item", at: id) + AlertTests.attr("selected", "false", at: id)
+    }
+
+    private enum Way { case menu, shortcut, toolbar }
+
+    private static func key(_ letter: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = [], in window: NSWindow) throws -> NSEvent {
+        try require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: window.windowNumber, context: nil,
+            characters: letter, charactersIgnoringModifiers: letter, isARepeat: false, keyCode: code), "Could not make a key.")
+    }
+
+    /// The person clicks a row that is not there yet, types, and hides the sidebar.
+    private static func hidingFollowsKeysThatWait(_ way: Way) throws {
+        try withMenuBar(remember: "waits \(way)") { host, owner, panes, app in
+            var batch: [UInt8] = [0]
+            batch += AlertTests.elem("ui-list", lateList, in: 3)
+            for (name, value) in [("height", "fixed:110"), ("window-start", "0"), ("view-rows", "3"), ("view-order", "1")] {
+                batch += AlertTests.attr(name, value, at: lateList)
+            }
+            batch += lateRow(71)
+            batch += lateRow(72)
+            batch += AlertTests.elem("ui-toolbar", 80, in: 3)
+            batch += AlertTests.elem("ui-toolbar-toggle-sidebar", 81, in: 80)
+            host.apply(batch)
+            let window = owner.window
+            let side = try require(host.node(sideField).view as? NSTextField, "The sidebar has no field.")
+            let list = try require(host.node(lateList).view as? ListBox, "The sidebar has no list.")
+            let item = try require(Menus.standard?.sidebar, "The View menu has no item for the sidebar.")
+            try MainLoop.wait { host.pending.posted == 0 }
+            try check(owner.setFocus(side), "The sidebar takes no focus.")
+            host.requests.begin(901, kind: 0, handler: nil, allowsUpdates: false)
+            let loads = Set(host.requests.open(since: 0))
+            host.loads[lateList] = loads
+            list.select(row: 2, gesture: .plain)
+            for (letter, code) in [("a", UInt16(0)), ("b", 11)] {
+                try check(host.receive(try key(letter, code, in: window)) == nil, "The key \(letter) does not wait for the row.")
+            }
+            switch way {
+            case .menu:
+                let menu = try require(item.menu, "The item is in no menu.")
+                menu.performActionForItem(at: menu.index(of: item))
+            case .shortcut:
+                try check(!item.isHidden && item.keyEquivalent == "s", "The menu has no shortcut for the sidebar.")
+                try check(host.receive(try key("s", 1, [.command, .control], in: window)) == nil, "The shortcut does not wait.")
+            case .toolbar:
+                // AppKit sends the button's action during the press.
+                let button = try require(owner.toolbar.item(host.node(81)), "The toolbar has no button for the sidebar.")
+                button.validate()
+                try check(button.isEnabled, "The button for the sidebar is dimmed.")
+                let press = try require(host.beginPress(try mouse(.leftMouseDown, 20, in: window)), "The press has no place.")
+                try check(app.sendAction(try require(button.action, "The button does nothing."), to: button.target ?? window, from: button), "Nothing took the press.")
+                host.endPress(press)
+            }
+            try check(!panes.splitViewItems[0].isCollapsed && side.stringValue == "Side", "Hiding the sidebar overtook the keys before it.")
+
+            host.apply([0] + lateRow(73))
+            for request in loads { host.requests.finish(request) }
+            try MainLoop.wait { panes.splitViewItems[0].isCollapsed }
+            try settle(panes)
+            let page = host.node(contentField).view as? NSTextField
+            try check(side.stringValue == "ab" && page?.stringValue == "Page",
+                      "The sidebar's field has \(side.stringValue), and the page's has \(page?.stringValue ?? "gone").")
+            try check(!isShown(host, sideField), "The sidebar did not hide.")
+        }
+    }
+
+    /// The panel of an alert is a window of AppKit's, so the search for who acts
+    /// goes on in the window below it.
+    private static func menuItemIsDimmedUnderAnAlert() throws {
+        try withMenuBar(remember: "alert") { host, owner, _, _ in
+            let sheets = QueuedSheets()
+            owner.sheetPresenter = sheets
+            let item = try require(Menus.standard?.sidebar, "The View menu has no item for the sidebar.")
+            let side = try require(host.node(sideField).view, "The sidebar has no field.")
+            try check(owner.setFocus(side) && Menus.isAvailable(item, in: owner.window), "The item is dimmed before the alert opens.")
+            host.apply([0] + AlertTests.alert("Sure?", id: 40, in: 3))
+            let panel = try require(sheets.attached(to: owner.window), "No alert opened.")
+            try check(owner.window.focusResponder === side, "The alert took the focus from the sidebar's field.")
+            try check(!Menus.isAvailable(item, in: panel, main: owner.window), "The item acts on the window under an alert.")
+            host.apply([0] + AlertTests.remove(40))
+            try check(sheets.count == 0 && Menus.isAvailable(item, in: owner.window), "The item stays dimmed after the alert.")
+        }
+    }
+
+    private static func toolbarButtonIsDimmedWithoutItsPane() throws {
+        try withPanes(remember: "button") { host, owner, _ in
+            var batch: [UInt8] = [0]
+            batch += AlertTests.elem("ui-toolbar", 80, in: 3)
+            batch += AlertTests.elem("ui-toolbar-toggle-sidebar", 81, in: 80)
+            batch += AlertTests.elem("ui-toolbar-toggle-inspector", 82, in: 80)
+            host.apply(batch)
+            let buttons = [UInt32(81), 82].compactMap { owner.toolbar.item(host.node($0)) }
+            for button in buttons { button.validate() }
+            try check(buttons.map(\.isEnabled) == [true, false], "The buttons for the sidebar and a missing inspector are \(buttons.map(\.isEnabled)).")
+        }
+    }
+
+    // MARK: What wins
+
+    /// The window gets narrow while the sidebar goes and comes back.
+    private static func narrowWindowWinsOverQuickToggles() throws {
+        try withPanes(remember: "wins", moving: 0.15) { host, owner, panes in
+            panes.toggleSidebar(nil)
+            panes.toggleSidebar(nil)
+            owner.dragCorner(to: NSSize(width: 500, height: owner.usableContentSize.height))
+            try settle(panes)
+            try MainLoop.wait { !isShown(host, sideField) || !panes.splitViewItems[0].isCollapsed }
+            try check(!isShown(host, sideField) && owner.usableContentSize.width == 500,
+                      "The sidebar came back in a window of \(owner.usableContentSize.width) points.")
+        }
+    }
+
+    private static func widthIsKeptFromRightToLeft() throws {
+        try withPanes(remember: "right", saved: "collapsed 250") { _, owner, panes in
+            panes.splitView.userInterfaceLayoutDirection = .rightToLeft
+            panes.toggleSidebar(nil)
+            try settle(panes)
+            let frame = panes.splitView.arrangedSubviews[0].frame
+            try check(frame.maxX == panes.splitView.bounds.width, "The sidebar is at \(frame) of \(panes.splitView.bounds.width) points.")
+            try check(panes.splitViewItems[0].viewController.view.frame.width == 250, "The width of 250 points became \(panes.sideWidth).")
         }
     }
 }

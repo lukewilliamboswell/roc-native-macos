@@ -39,10 +39,16 @@ final class HostWindow: NSWindow {
     override func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
         case #selector(findInToolbar(_:)): windowHost?.toolbar.canFind == true
-        case #selector(toggleSidebar(_:)), #selector(toggleInspector(_:)):
-            // AppKit gives the item its title too.
-            windowHost?.hasAttachedSheet == false && windowHost?.panes?.validateUserInterfaceItem(item) == true
+        case #selector(toggleSidebar(_:)), #selector(toggleInspector(_:)): validateUserInterfaceItem(item)
         default: super.validateMenuItem(item)
+        }
+    }
+
+    // AppKit asks this for the buttons of the toolbar.
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        switch item.action {
+        case #selector(toggleSidebar(_:)), #selector(toggleInspector(_:)): windowHost?.panes?.validateUserInterfaceItem(item) == true
+        default: super.validateUserInterfaceItem(item)
         }
     }
 

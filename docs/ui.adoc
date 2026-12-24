@@ -1375,7 +1375,9 @@ for a divider inside the page.
   A standard inspector has one width and can't be dragged wider.
 * `Remember(name)` keeps the widths that the person chose and which panes they hid,
   and they win over `opening` and AppKit's opening width. The name must be
-  nonempty, and each window needs its own. A width that is out of range is brought into it.
+  nonempty, and each open window needs its own. A width that is out of range is brought into it.
+  When other panes take the place of these in a window, they start with their own `opening`
+  and widths, unless they remember under the same name.
 
 The person shows and hides a pane by dragging its edge, with *Show Sidebar*
 (Control-Command-S) and *Show Inspector* (Control-Command-I) in the View menu, or with
