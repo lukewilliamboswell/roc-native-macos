@@ -20,7 +20,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-75 plans: 20 small, 34 medium, 21 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+74 plans: 20 small, 33 medium, 21 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
@@ -51,7 +51,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 3. The front of the lists | 0 | 0 | 0 | 0 |
 | 4. Apps and native UI | 1 | 0 | 1 | 0 |
 | 5. Files, desktop and security | 10 | 4 | 6 | 0 |
-| 6. Workers, network and media | 31 | 7 | 15 | 9 |
+| 6. Workers, network and media | 30 | 7 | 14 | 9 |
 | 7. Visualization and Harbourline | 31 | 7 | 12 | 12 |
 | 8. Before a release | 2 | 2 | 0 | 0 |
 
@@ -146,8 +146,7 @@ Last what only an app that edits documents needs. These wait for such an app:
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
 | 240 | [Update a prepared state without preparing it again](workers/17-update-a-prepared-state.md) | workers | L | 1 |
-| 238 | [Send only what changed when a person types](ui/text-edits.md) | ui | L | 1 |
-| 249 | [Make outline items only for what is in sight](collections/21-make-outline-items-in-sight.md) | collections | M |  |
+| 238 | [Send only what changed when a person types](ui/text-edits.md) | ui | L |  |
 
 ### 7. Visualization and Harbourline
 

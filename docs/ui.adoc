@@ -2170,8 +2170,11 @@ column's width by eight points within its limits. Column order is fixed.
 
 Supply all visible rows, including the ones below the viewport.
 Every supplied row needs a node. Only the rows in view need native
-cells at mount, and collapsed descendants have no nodes. For a long
-flat table, `Ui.table_list` can also limit the nodes to a window.
+cells at mount, and collapsed descendants have no nodes. So an outline
+keeps every open item on the page, and opening a branch or changing the
+items costs more the more items are open. For data that grows with the
+user, use a `Ui.paged_list`: a job has the data and gives the page only
+the rows near those in sight.
 See xref:lists.adoc#show-a-tree[Show a tree].
 
 [#grids-of-tiles]

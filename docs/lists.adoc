@@ -414,6 +414,11 @@ and the request to call `Tree.toggle_folder`, then derive the visible
 rows again. The walk skips missing IDs, repeated links and links back
 to an ancestor. This example treats an empty folder as a leaf.
 
+An outline keeps every open item on the page, so its work grows with the open
+items. That suits a tree that a person opens by hand. For data that grows with the
+user, such as the files of a whole folder, show a list instead, whose job gives the
+rows in sight (`Ui.paged_list`), as Checksum does.
+
 In the builders' Files tree, open Project and select Read me. Close
 Project. Only its descendants disappear. Try opening Restricted to
 see a branch whose handler declines the request. For several columns,

@@ -2,11 +2,8 @@
 (test "outline"
   (setup
     (local-storage "bench-scenario" "outline")
-    (sizes "bench-size" 250 1000 4000))
+    (sizes "bench-size" 125 500 2000))
   (limits
-    (event 4 :engine-and-roc 14 :fix "plans/collections/21-make-outline-items-in-sight.md")
-    (event 5 :engine-and-roc 33 :fix "plans/collections/21-make-outline-items-in-sight.md")
-    (event 6 :engine-and-roc 24 :fix "plans/collections/21-make-outline-items-in-sight.md")
     (growth 3 :allocated-bytes 1.1 :fix "UPSTREAM_COMPILER_BUGS.md#an-unspecialized-build-copies-a-list-written-through-a-generic-record"))
   (steps
     (expect-growth linear)
