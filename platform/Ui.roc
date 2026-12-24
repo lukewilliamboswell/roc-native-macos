@@ -2576,21 +2576,37 @@ Ui := [].{
 	}
 
 	## What an app does with files that the user pastes.
-	## `folders` says whether folders arrive too, as for `drop_zone`.
-	PasteFilesProps(ctx) := { on_files : Engine.FilesHandler(ctx), folders : [Refuse, Take] ?? Refuse }
+	## `folders` says whether folders arrive too, as for `drop_zone`. With `pictures: Take`
+	## the app also gets pictures, such as a screenshot or one copied in a browser. Without
+	## it a picture alone leaves Paste dimmed.
+	PasteFilesProps(ctx) := {
+		on_files : Engine.FilesHandler(ctx),
+		folders : [Refuse, Take] ?? Refuse,
+		pictures : [Skip, Take] ?? Skip,
+	}
 
 	## Take the files that the user copied, for example in Finder, and pastes
 	## with Edit > Paste or Command-V. It draws nothing. `on_files` receives the
 	## handles together, as `on_drop` of a `drop_zone` does, so both can have one
 	## handler. They come here also while a text field or area has the focus, and
-	## everything else that is pasted goes to the text. The newest one mounted in
+	## everything else that is pasted goes to the text. A picture comes as a file named
+	## `Pasted picture.png` or `Pasted picture.jpg`, unless a text has the focus and there is
+	## a text beside the picture. A TIFF becomes a PNG. `refused` counts a picture over
+	## 32 MiB, and those after the first 256 MiB of one paste. The file is the app's own copy and goes with its last handle, so save it
+	## with `Files.save_file` or store it to keep it. The newest one mounted in
 	## the window counts, and one inside a pane of `panes`, a side of a `split` or a
 	## popover is only for the focus there. A paste never moves or deletes a file. Requires `Grants.files`: without it
 	## the app stops when it shows this.
 	## `Ui.paste_files({ on_files: Engine.handle(received) })`.
 	paste_files : PasteFilesProps(ctx) -> Elem(ctx)
 		where [ctx.outside_rows : () -> Engine.OutsideRows(ctx)]
-	paste_files = |props| Engine.element("ui-paste-files", [Engine.on_files(Paste, props.on_files)] |> add_set("folders", folders_word(props.folders), "refuse"), [])
+	paste_files = |props| Engine.element(
+		"ui-paste-files",
+		[Engine.on_files(Paste, props.on_files)]
+			|> add_set("folders", folders_word(props.folders), "refuse")
+			|> add_set("pictures", pictures_word(props.pictures), "skip"),
+		[],
+	)
 
 	## The chord of Command and `key` (a lower-case letter, or a key name
 	## such as `"Enter"`).
@@ -3975,6 +3991,12 @@ choice_attrs = |labeled, selected, props|
 		.append(Engine.attr_s("value", selected))
 		.append(Engine.on("change", props.on_change))
 		|> add_control(props.enabled, props.size)
+
+pictures_word : [Skip, Take] -> Str
+pictures_word = |pictures| match pictures {
+	Skip => "skip"
+	Take => "take"
+}
 
 folders_word : [Refuse, Take] -> Str
 folders_word = |folders| match folders {

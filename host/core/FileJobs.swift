@@ -9,6 +9,7 @@ package final class FileJob: Sendable {
     fileprivate let serial = FileJob.made.add(1, ordering: .relaxed).newValue
     private let cancelled = Atomic(false)
     private let steps = Atomic<UInt64>(0)
+    private let computing = Atomic(false)
     /// Where the job counts what it does, or nil when nobody asks.
     package let work: RequestWork?
     /// The list that this job is one of. To cancel that cancels this.
@@ -40,6 +41,20 @@ package final class FileJob: Sendable {
         steps.add(1, ordering: .relaxed)
         return !isCancelled
     }
+
+    /// Do work that needs only the processor and memory. It can take long and still ends, so the
+    /// job doesn't count as stalled, and no later one passes it. Never wait here for a volume or another process.
+    package func compute<Answer>(_ work: () -> Answer) -> Answer {
+        _ = next()
+        computing.store(true, ordering: .relaxed)
+        defer {
+            computing.store(false, ordering: .relaxed)
+            _ = next()
+        }
+        return work()
+    }
+
+    fileprivate var isComputing: Bool { computing.load(ordering: .relaxed) }
 
     /// Grows with each step.
     package var progress: UInt64 { steps.load(ordering: .relaxed) }
@@ -204,7 +219,7 @@ package final class FileJobs: Sendable {
             var stalled: [FileJob] = []
             for (id, running) in state.running {
                 let progress = running.job.progress
-                if running.progress != progress {
+                if running.progress != progress || running.job.isComputing {
                     state.running[id]?.progress = progress
                     continue
                 }

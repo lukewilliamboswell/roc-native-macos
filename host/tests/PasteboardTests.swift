@@ -111,6 +111,8 @@ enum PasteboardTests {
     static let cases: [Case] = [
         Case("PasteboardTests.readsFilesInParts") { try readsFilesInParts() },
         Case("PasteboardTests.readsADropWhole") { try readsADropWhole() },
+        Case("PasteboardTests.picturesBecomeFiles") { try picturesBecomeFiles() },
+        Case("PasteboardTests.picturesOverALimitAreRefused") { try picturesOverALimitAreRefused() },
         Case("PasteboardTests.accessLastsAsLongAsTheCopy") { try accessLastsAsLongAsTheCopy() },
         Case("PasteboardTests.eachCopyIsThere") {
             try withCopies { copies in
@@ -357,6 +359,105 @@ enum PasteboardTests {
             try check(opened.entries.count == given && opened.count == copied, "\(opened.entries.count) of \(opened.count) files arrived.")
             try check(heard == parts, "The main thread read the files in parts of \(heard).")
         }
+    }
+
+    /// Pixels of any kind, as the TIFF that AppKit puts on a pasteboard.
+    private static func tiff(_ wide: Int, _ high: Int) throws -> Data {
+        let bitmap = try require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: wide, pixelsHigh: high, bitsPerSample: 8, samplesPerPixel: 3, hasAlpha: false,
+                                                  isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0), "No bitmap.")
+        arc4random_buf(try require(bitmap.bitmapData, "No pixels."), bitmap.bytesPerRow * high)
+        // As a screen with two pixels for each point has it.
+        bitmap.size = NSSize(width: wide / 2, height: high / 2)
+        return try require(bitmap.tiffRepresentation, "No TIFF.")
+    }
+
+    private static func item(_ forms: [(NSPasteboard.PasteboardType, Data)]) -> NSPasteboardItem {
+        let item = NSPasteboardItem()
+        for (type, bytes) in forms { item.setData(bytes, forType: type) }
+        return item
+    }
+
+    private static func open(_ board: NSPasteboard, room: Int = 100, _ limits: PastedPicture.Limits = .init(), _ meanwhile: () -> Void = {}) throws -> (opened: OpenedFiles, heard: Int) {
+        var heard = 0
+        let paste = PasteboardFiles(board, mostPictures: room, limits, heard: { heard += $0 }) { url, _ in GivenFile(url) }
+        meanwhile()
+        let result = Result()
+        DispatchQueue.global().async {
+            let opened = OpenedFiles(paste, room: room, FileJob())
+            result.opened.withLock { $0 = opened }
+        }
+        try MainLoop.wait { result.opened.withLock { $0 != nil } }
+        return (try require(result.opened.withLock { $0 }, "Nothing arrived."), heard)
+    }
+
+    /// Each item is one file, in order, whatever else is copied right after the paste.
+    private static func picturesBecomeFiles() throws {
+        let board = Clipboard.ownBoard(), jpeg = NSPasteboard.PasteboardType("public.jpeg"), empty = Provider()
+        defer { board.releaseGlobally() }
+        let photo = try require(NSBitmapImageRep(data: try tiff(8, 4))?.representation(using: .jpeg, properties: [:]), "No JPEG.")
+        let screen = try tiff(8, 4), notDelivered = NSPasteboardItem()
+        notDelivered.setDataProvider(empty, forTypes: [.png])
+        board.clearContents()
+        let file = NSURL(fileURLWithPath: FileManager.default.currentDirectoryPath + "/host/tests/corpus/todos-declarations.bin")
+        try check(board.writeObjects([item([(.tiff, screen), (.png, png)]), file, "words" as NSString, item([(jpeg, photo), (.tiff, screen)]), item([(.tiff, screen)]), notDelivered]),
+                  "The pictures were not copied.")
+        let (opened, heard) = try open(board) { board.clearContents() }
+        // The address of the file is read with the first part, before the other copy.
+        try check(opened.entries.map(\.name) == ["Pasted picture.png", "todos-declarations.bin", "Pasted picture.jpg", "Pasted picture.png"],
+                  "The paste has \(opened.entries.map(\.name)).")
+        try check(opened.count == 5 && heard == 5, "\(opened.count) things were pasted, and \(heard) asked for.")
+        try check([0, 2, 3].map { opened.entries[$0].mime } == ["image/png", "image/jpeg", "image/png"], "The types are \(opened.entries.map(\.mime)).")
+        try check(opened.entries[0].size == UInt64(png.count) && opened.entries[2].size == UInt64(photo.count), "A PNG or a JPEG was changed.")
+        try check(opened.entries[0].isTemporary, "The person would have a file of this picture.")
+        var bytes = Data(count: Int(opened.entries[3].size))
+        try check(bytes.withUnsafeMutableBytes { opened.entries[3].fill($0, from: 0, for: FileJob()) }, "The PNG can't be read.")
+        let converted = try require(NSBitmapImageRep(data: bytes), "The TIFF became no picture.")
+        try check(converted.pixelsWide == 8 && converted.pixelsHigh == 4 && converted.size == NSSize(width: 4, height: 2),
+                  "The TIFF became \(converted.pixelsWide) × \(converted.pixelsHigh) pixels at \(converted.size).")
+    }
+
+    private static func picturesOverALimitAreRefused() throws {
+        let board = Clipboard.ownBoard()
+        defer { board.releaseGlobally() }
+        let screen = try picture(.tiff, on: board, try tiff(64, 32)), small = try picture(.png, on: board, png)
+        for (what, pasted, limits, isOpen) in [("A PNG at the limit", small, PastedPicture.Limits(bytes: png.count), true), ("A PNG over the limit", small, .init(bytes: png.count - 1), false),
+                                                ("A TIFF at the limit", screen, .init(pixels: 64 * 32), true), ("A TIFF with too many pixels", screen, .init(pixels: 64 * 32 - 1), false),
+                                                ("A TIFF that makes a large PNG", screen, .init(bytes: 1000), false), ("What is no PNG", try picture(.png, on: board, Data("no".utf8)), .init(), false),
+                                                ("What is no TIFF", try picture(.tiff, on: board, Data("no".utf8)), .init(), false)] {
+            try check((pasted.open(limits, for: FileJob()) != nil) == isOpen, "\(what) was \(isOpen ? "refused" : "taken").")
+        }
+        // The queue must know that the picture is being made, or the next paste could arrive first.
+        let job = FileJob()
+        try check(screen.open(for: job) != nil && job.progress == 2, "A TIFF is not made into a PNG by `compute`.")
+        // How many bytes one paste may ask for, of three pictures. Then how many come, and how many are asked for.
+        for (asked, come, heard) in [(3 * png.count, 3, 3), (2 * png.count, 2, 2), (2 * png.count - 1, 1, 2)] {
+            board.clearContents()
+            try check(board.writeObjects((0..<3).map { _ in item([(.png, png)]) }), "The pictures were not copied.")
+            let paste = try open(board, .init(asked: asked))
+            try check(paste.opened.entries.count == come && paste.opened.count == 3 && paste.heard == heard,
+                      "With \(asked) bytes, \(paste.opened.entries.count) of \(paste.opened.count) came, and \(paste.heard) were asked for.")
+        }
+        _ = try picture(PastedPicture.jpeg, on: board, Data([0xFF]))
+        try check(board.hasPictures, "A JPEG alone is no picture.")
+        // A picture beside the address of a file can be its icon.
+        let file = item([(.png, png)])
+        file.setString(URL(fileURLWithPath: FileManager.default.currentDirectoryPath + "/host/tests/corpus/todos-declarations.bin").absoluteString, forType: .fileURL)
+        board.clearContents()
+        try check(board.writeObjects([file]) && !board.hasPictures, "A file counts as a picture.")
+        try check(try open(board).opened.entries.map(\.name) == ["todos-declarations.bin"], "A file came as its icon.")
+        // There is no room for the last.
+        board.clearContents()
+        try check(board.writeObjects((0..<3).map { _ in item([(.png, png)]) }), "The pictures were not copied.")
+        let (opened, heard) = try open(board, room: 2)
+        try check(opened.entries.count == 2 && opened.count == 3 && heard == 2, "\(opened.entries.count) of \(opened.count) pictures came, and \(heard) were asked for.")
+    }
+
+    private static func picture(_ type: NSPasteboard.PasteboardType, on board: NSPasteboard, _ bytes: Data) throws -> PastedPicture {
+        board.clearContents()
+        try check(board.writeObjects([item([(type, bytes)])]), "The picture was not copied.")
+        let copied = try require(board.pasteboardItems?.first, "The clipboard is empty.")
+        let form = try require(PastedPicture.form(of: copied), "No picture.")
+        return PastedPicture(form: form, bytes: try require(copied.data(forType: form.type), "No bytes."))
     }
 
     /// The pasteboard of a drag is there only while macOS delivers the drop.

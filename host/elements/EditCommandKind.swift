@@ -1,8 +1,8 @@
 import AppKit
 import HostCore
 
-/// An app's answer to a command of the Edit menu, or to Paste when files are on
-/// the clipboard. It has no look.
+/// An app's answer to a command of the Edit menu, or to Paste when files or pictures are
+/// on the clipboard. It has no look.
 @MainActor
 final class EditCommandKind: ElementHandler, ElementKind {
     static let names = ["ui-edit-command", "ui-paste-files"]
@@ -24,6 +24,7 @@ final class EditCommandKind: ElementHandler, ElementKind {
         if name == "command", let value, EditCommand(rawValue: value) == nil || value == EditCommand.paste.rawValue {
             fatal("ui-edit-command: unknown command \(Host.quote(value))")
         }
+        if name == "pictures", let value, value != "take" { fatal("ui-paste-files: unknown pictures \(Host.quote(value))") }
         return true
     }
 
@@ -72,8 +73,8 @@ enum EditCommand: String {
     }
 
     /// Whether a text keeps the command. It always keeps Cut, Copy and Delete, so
-    /// that no row leaves or is copied because the text had no selection. `isKept` has the
-    /// exception for the files of a paste.
+    /// that no row leaves or is copied because the text had no selection. `EditAnswers.taken` has the
+    /// exceptions for a paste.
     @MainActor
     func belongs(to text: NSTextView) -> Bool {
         if text.hasMarkedText() { return true }
@@ -113,8 +114,7 @@ final class EditAnswers: NSObject, NSMenuItemValidation {
         return owner.editAnswers
     }
 
-    /// Whether the text with the focus keeps the command. Files are for the app when it can
-    /// take them there, because a plain text would only get their names.
+    /// Whether the text with the focus keeps the command.
     private func isKept(_ command: EditCommand, in key: NSWindow) -> Bool {
         guard let text = key.firstResponder as? NSTextView, command.belongs(to: text) else { return false }
         return command != .paste || text.hasMarkedText() || available(.paste, in: key) == nil
@@ -208,26 +208,49 @@ final class EditAnswers: NSObject, NSMenuItemValidation {
         return (window.firstResponder as? NSTextView).map(command.belongs(to:)) == true || node(for: command, in: window) == nil
     }
 
+    private func isHeldBack(_ command: EditCommand, in window: NSWindow?) -> Bool {
+        waits(command, in: window) || owner.map { $0.hasAttachedSheet || $0.alertFocusHeld } ?? true
+    }
+
     private func available(_ command: EditCommand, in window: NSWindow?) -> Node? {
-        guard let owner, !waits(command, in: window), !owner.hasAttachedSheet, !owner.alertFocusHeld, let node = node(for: command, in: window),
+        guard let owner, !isHeldBack(command, in: window), let node = node(for: command, in: window),
               node.attrs["enabled"] != "false" else { return nil }
         // Asked last, because an app that takes no files need not know what was copied.
-        return command != .paste || owner.host?.clipboard.hasFiles == true ? node : nil
+        guard command == .paste else { return node }
+        return owner.host.flatMap { taken(by: node, from: $0.clipboard, in: window) } == nil ? nil : node
+    }
+
+    private enum Taken { case files, pictures }
+
+    /// What the app gets of a paste, or nil when it gets nothing. This is the one place with the order:
+    /// files, then plain text for the text with the focus, then pictures. A plain text would only get the names of
+    /// the files. Spreadsheets put a picture beside the text, and a text can't take one.
+    private func taken(by node: Node, from clipboard: Clipboard, in window: NSWindow?, files: Bool = true) -> Taken? {
+        if clipboard.hasFiles, files { return .files }
+        guard node.attrs["pictures"] == "take" else { return nil }
+        let keepsText = (window?.firstResponder as? NSTextView).map(EditCommand.paste.belongs(to:)) == true
+        return !(keepsText && clipboard.board.hasText) && clipboard.board.hasPictures ? .pictures : nil
     }
 
     private func run(_ command: EditCommand, in window: NSWindow? = nil) {
         guard let owner, let host = owner.host else { return }
+        if command == .paste { return paste(in: window ?? keyWindow, of: owner, host) }
         guard let node = available(command, in: window ?? keyWindow) else { return host.ignore("menu command", .unavailable, in: owner) }
-        if command == .paste {
-            guard host.clipboard.board.hasFileAddress else {
-                // The app gets nothing, so the text gets what it takes of this.
-                if let text = (window ?? keyWindow)?.firstResponder as? NSTextView, command.belongs(to: text) { return text.paste(nil) }
-                return host.ignore("menu command", .unavailable, in: owner)
-            }
-            return host.deliverFiles(from: host.clipboard.board, type: "paste", at: node, host.clipboard.pastedAccess().give)
-        }
         guard let id = node.id, let listener = node.listeners["select"] else { return host.ignore("menu command", .unavailable, in: owner) }
         host.send(id, listener.handler, [], sheetID: owner.sheetID)
+    }
+
+    /// Another app can copy something after the menu asked who takes the paste. So this looks again, and
+    /// what is there now goes to whoever takes that.
+    private func paste(in window: NSWindow?, of owner: WindowHost, _ host: Host) {
+        guard !isHeldBack(.paste, in: window) else { return host.ignore("menu command", .unavailable, in: owner) }
+        let board = host.clipboard.board
+        if let node = node(for: .paste, in: window), taken(by: node, from: host.clipboard, in: window, files: board.hasFileAddress) != nil {
+            return host.deliverFiles(from: board, type: "paste", at: node, host.clipboard.pastedAccess().give)
+        }
+        // The app gets nothing, so the text gets what it takes of this.
+        if let text = window?.firstResponder as? NSTextView, EditCommand.paste.belongs(to: text) { return text.paste(nil) }
+        host.ignore("menu command", .unavailable, in: owner)
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {

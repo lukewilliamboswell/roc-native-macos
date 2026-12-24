@@ -43,15 +43,15 @@ extension NSPasteboardItem {
     }
 }
 
-/// The files of one paste. Apple doesn't say that a pasteboard may be used off
+/// The files of one paste, and its pictures if the app takes them. Apple doesn't say that a pasteboard may be used off
 /// the main thread, so that thread reads them, a few at a time between
 /// other work, and the first few at once. When something else is copied meanwhile, the items
-/// that are left have nothing, and count as refused. A drop is read whole (`DroppedThings`).
+/// that are left have nothing, and count as refused. The pictures are read at once, because the
+/// copy of a picture is the only one there is. A drop is read whole (`DroppedThings`).
 @MainActor
 final class PasteboardFiles {
     struct Part: Sendable {
-        /// Nil for a thing that is no file, or that is gone.
-        var given: [GivenFile?] = []
+        var things: [PastedThing] = []
         /// How many things the part has, also when none was read.
         var count = 0
     }
@@ -63,15 +63,36 @@ final class PasteboardFiles {
     static let address = NSPasteboard.PasteboardType("public.url")
 
     private var items: ArraySlice<NSPasteboardItem>
+    /// By the place of its item, until its part is read.
+    private var pictures: [Int: PastedThing] = [:]
     /// The file for an address, and the place of its item.
     private let give: (NSURL, Int) -> GivenFile
     private let heard: (Int) -> Void
     private var first: Part?
 
-    /// `heard` is told how many items each part asked for.
-    init(_ board: any Pasteboard, heard: @escaping (Int) -> Void, _ give: @escaping (NSURL, Int) -> GivenFile) {
+    /// `mostPictures` is how many the app has room for, and `heard` is told how many items each part asked for.
+    init(_ board: any Pasteboard, mostPictures: Int = 0, _ limits: PastedPicture.Limits = .init(), heard: @escaping (Int) -> Void, _ give: @escaping (NSURL, Int) -> GivenFile) {
         (items, self.give, self.heard) = ((board.pasteboardItems ?? [])[...], give, heard)
+        if mostPictures > 0, board.hasPictures { takePictures(mostPictures, limits) }
         first = read()
+    }
+
+    private func takePictures(_ most: Int, _ limits: PastedPicture.Limits) {
+        var asked = 0, bytes = 0
+        for (place, item) in zip(items.indices, items) {
+            guard let form = PastedPicture.form(of: item) else { continue }
+            guard asked < most, bytes < limits.asked else {
+                // It still counts.
+                pictures[place] = .gone
+                continue
+            }
+            asked += 1
+            // Nil when the app that copied it doesn't deliver.
+            let picture = item.data(forType: form.type).map { PastedPicture(form: form, bytes: $0) }
+            bytes += picture?.bytes.count ?? 0
+            pictures[place] = picture.flatMap { $0.fits(limits) && bytes <= limits.asked ? .picture($0) : nil } ?? .gone
+        }
+        if asked > 0 { heard(asked) }
     }
 
     /// Nil after the last. A file is read only while there is room for one.
@@ -87,7 +108,8 @@ final class PasteboardFiles {
         guard !items.isEmpty else { return nil }
         let some = zip(items.indices, items.prefix(most))
         items = items.dropFirst(most)
-        return some.filter { _, item in
+        return some.filter { place, item in
+            if pictures[place] != nil { return true }
             let types = item.types
             // It has none once something else was copied.
             return types.isEmpty || types.contains(.fileURL) || types.contains(Self.address)
@@ -96,12 +118,21 @@ final class PasteboardFiles {
 
     private func read() -> Part? {
         guard let some = take(Self.part) else { return nil }
-        heard(some.count)
-        return Part(given: some.map { place, item in item.fileURL.map { give($0, place) } }, count: some.count)
+        var things: [PastedThing] = [], asked = 0
+        for (place, item) in some {
+            if let picture = pictures.removeValue(forKey: place) {
+                things.append(picture)
+            } else {
+                asked += 1
+                things.append(item.fileURL.map { .file(give($0, place)) } ?? .gone)
+            }
+        }
+        heard(asked)
+        return Part(things: things, count: some.count)
     }
 
     /// Let go of the items here, where they were read.
-    nonisolated func end() { MainActorHop.post { (self.first, self.items) = (nil, []) } }
+    nonisolated func end() { MainActorHop.post { (self.first, self.items, self.pictures) = (nil, [], [:]) } }
 
     private func count() -> Part? { take(Self.counted).map { Part(count: $0.count) } }
 

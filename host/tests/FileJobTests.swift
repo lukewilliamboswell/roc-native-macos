@@ -132,6 +132,29 @@ enum FileJobTests {
             ended.wait()
             try check(ran.withLock { $0 } == [1, 2], "A new job took the place of a withdrawn one.")
         },
+        Case("FileJobTests.nothingPassesAJobThatComputes") {
+            let timer = Timer()
+            let jobs = FileJobs(on: queue(), places: 1, later: timer.later)
+            let gate = DispatchSemaphore(value: 0), begun = DispatchSemaphore(value: 0), ended = DispatchSemaphore(value: 0)
+            let ran = Mutex<[Int]>([])
+            jobs.add { job in
+                job.compute {
+                    begun.signal()
+                    gate.wait()
+                }
+                ran.withLock { $0.append(1) }
+            }
+            jobs.add { _ in
+                ran.withLock { $0.append(2) }
+                ended.signal()
+            }
+            begun.wait()
+            for _ in 0..<3 { try timer.fire() }
+            try check(jobs.load == (1, 0, 1), "A job that computes counts as stalled. \(jobs.load)")
+            gate.signal()
+            ended.wait()
+            try check(ran.withLock { $0 } == [1, 2], "A later job passed one that computes.")
+        },
         Case("FileJobTests.aJobThatNeverReturnsGivesItsPlaceAway") {
             let timer = Timer()
             let jobs = FileJobs(on: queue(), places: 4, spares: 4, later: timer.later)

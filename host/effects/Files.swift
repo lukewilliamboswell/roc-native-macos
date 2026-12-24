@@ -430,8 +430,8 @@ struct OpenedFiles: Sendable {
     /// there is room for, and counts the rest.
     init(_ files: PasteboardFiles, room: Int, folderRoom: Int = 0, _ job: FileJob) {
         while job.next(), let part = files.next(hasRoom: entries.count < room || (folders.count < folderRoom && count < room + folderRoom), for: job) {
-            let isOpen = open(part.given, room: room, folderRoom, job)
-            count += part.count - part.given.count
+            let isOpen = open(part.things, room: room, folderRoom, job)
+            count += part.count - part.things.count
             if !isOpen { break }
         }
         files.end()
@@ -443,6 +443,19 @@ struct OpenedFiles: Sendable {
         for file in given {
             guard job.next() else { return false }
             if let file { add(file, room: room, folderRoom) } else { add(nil, room: room) }
+        }
+        return true
+    }
+
+    /// False when `job` is cancelled.
+    private mutating func open(_ things: [PastedThing], room: Int, _ folderRoom: Int, _ job: FileJob) -> Bool {
+        for thing in things {
+            guard job.next() else { return false }
+            switch thing {
+            case .file(let file): add(file, room: room, folderRoom)
+            case .picture(let picture): add(picture.open(for: job), room: room)
+            case .gone: add(nil, room: room)
+            }
         }
         return true
     }
@@ -491,10 +504,11 @@ extension Host {
         deliverFiles(type: type, at: target) { room, folderRoom in { job in OpenedFiles(job.next() ? given() : [], room: room, folderRoom: folderRoom, job) } }
     }
 
-    /// The same for the files of a pasteboard, with the access that `give` finds for each.
+    /// The same for the files of a pasteboard, with the access that `give` finds for each, and for its pictures if `target` takes them.
     func deliverFiles(from board: any Pasteboard, type: String, at target: Node, _ give: @escaping (NSURL, Int) -> GivenFile) {
         deliverFiles(type: type, at: target) { room, folderRoom in
-            let files = PasteboardFiles(board, heard: { [weak fileService] in fileService?.askedPasteboard(for: $0) }, give)
+            let files = PasteboardFiles(board, mostPictures: target.attrs["pictures"] == "take" ? room : 0,
+                                        heard: { [weak fileService] in fileService?.askedPasteboard(for: $0) }, give)
             return { job in OpenedFiles(files, room: room, folderRoom: folderRoom, job) }
         }
     }

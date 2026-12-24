@@ -140,7 +140,7 @@ Follow a builder's name to its exact Roc type in the API reference.
 | `toolbar_sidebar_separator`, `toolbar_inspector_separator` | `() -> Elem(ctx)` | separator that follows the pane's edge
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.shortcut[`shortcut`] | `List(Engine.Chord), ShortcutProps(ctx) -> Elem(ctx)` | none: a document key handler
 | `edit_command` | `EditCommand, EditCommandProps(ctx) -> Elem(ctx)` | none: answers an item of the Edit menu
-| `paste_files` | `PasteFilesProps(ctx) -> Elem(ctx)` | none: takes the files of *Edit > Paste*, and with `folders: Take` the folders
+| `paste_files` | `PasteFilesProps(ctx) -> Elem(ctx)` | none: takes the files of *Edit > Paste*, with `folders: Take` the folders and with `pictures: Take` the pictures
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.command_key[`command_key`] | `Str -> Engine.Chord` | the chord of Command and a key
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.plain_key[`plain_key`] | `Str -> Engine.Chord` | a key with no modifiers, such as `"Escape"`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.file_button[`file_button`] | `Signal(ctx, Str), FileButtonProps(ctx) -> Elem(ctx)` | `NSButton` opening an `NSOpenPanel`, as in xref:files.adoc#work-with-files[Checksum]. For a menu command or a key, xref:files.adoc#open-files-from-a-command[use `Files.pick_files`]. Requires xref:services.adoc#grants[`Grants.files`]
@@ -480,7 +480,7 @@ the table gives a different default. Sizes are in points.
 | `MenuButtonProps(ctx)` | `items : List(Elem(ctx))` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), bezel : Bezel ?? Push, icon : Icon ?? NoIcon, title_display : TitleDisplay ?? Visible, size : ControlSize ?? Regular, width : Length ?? Auto, squeeze : Squeeze ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
 | `EditCommandProps(ctx)` | `on_run : Handler(ctx)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), title : EditTitle(ctx) ?? StandardTitle`
 | `EditCommand` | `[Undo, Redo, Cut, Copy, Delete]`
-| `PasteFilesProps(ctx)` | `on_files : Engine.FilesHandler(ctx)` (required), `folders : [Refuse, Take] ?? Refuse`
+| `PasteFilesProps(ctx)` | `on_files : Engine.FilesHandler(ctx)` (required), `folders : [Refuse, Take] ?? Refuse, pictures : [Skip, Take] ?? Skip`
 | `EditTitle(ctx)` | `[StandardTitle, Titled(Signal(ctx, Str))]`
 | `ShortcutProps(ctx)` | `on_key : HandlerOf(ctx, Engine.Key)` (required)
 | `FileButtonProps(ctx)` | `on_files : Engine.FilesHandler(ctx)` (required), `selection : [SingleFile, MultipleFiles] ?? SingleFile, filters : List(Files.FileFilter) ?? [], bezel, icon, title_display, size, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
@@ -1047,7 +1047,7 @@ the props' defaults, so it fails to type-check where the props are expected.
 | `shortcut` (`on_key`) | `keydown` | the `Engine.Key`; compare its `heard` with a chord to tell several apart
 | `file_button` (`on_files`) | `change` | the chosen files, as `Engine.Received`
 | `drop_zone` (`on_drop`) | `drop` | the dropped files and folders, as `Engine.Received`
-| `paste_files` (`on_files`) | `paste` | the pasted files and folders, as `Engine.Received`
+| `paste_files` (`on_files`) | `paste` | the pasted files, folders and pictures, as `Engine.Received`
 | `drag_source` (`on_drop`), `paged_list` (`drag_out`) | `drag-out` | somebody has taken what the user dragged out of the app, and waits for the file. The payload is the place, as `Files.DropPlace`. In a list the handler also gets the rows that were dragged
 | `popover` (`on_dismiss`) | `dismiss` | Escape or a click outside requests dismissal with `{}`; the app decides whether to close
 | `hover` (`on_hover`) | `hover` | `True` when the pointer enters its child, `False` when it leaves it or the window, or when a grid recycles its tile or its popover closes
@@ -2456,10 +2456,16 @@ of the command, so one press never does both.
 xref:services.adoc#clipboard[`Clipboard`], and a cut removes its rows when the answer is `Ok`.
 
 `Ui.paste_files({ on_files })` takes *Paste* when files are on the clipboard, such as those that the
-user copied in Finder. With `folders: Take` it gives the app xref:files.adoc#read-a-folder[folders] too. It gets them also while a text has the focus, unless an input method is composing there, and everything
-else that the user pastes goes to the text. *Paste and Match Style* always goes to the text. A `paste_files`
+user copied in Finder. With `folders: Take` it gives the app xref:files.adoc#read-a-folder[folders] too, and with
+`pictures: Take` pictures, such as a screenshot. Who gets a paste goes in this order:
+
+. Files go to `paste_files`, also while a text has the focus. Pictures that were copied with them come along.
+. A plain text goes to the editable text with the focus, also when there is a picture beside it, as a spreadsheet puts there.
+. Pictures go to `paste_files`, also while a text has the focus, because a text can't take one.
+
+While an input method composes, everything goes to the text, and *Paste and Match Style* always does. A `paste_files`
 in a pane, a side of a split, a popover or a sheet is only for the focus there, as a `Cut` or `Copy` is.
-An app can't answer *Paste* for anything but files yet. See
+An app can't answer *Paste* for a text yet. See
 xref:files.adoc#paste-files[Take files that the user pastes].
 
 `Select All` needs no answer in a list, which selects its rows itself.

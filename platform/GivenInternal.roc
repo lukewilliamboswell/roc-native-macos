@@ -11,7 +11,7 @@ GivenInternal := [].{
 	## What the user gave in one pick, drop or paste. `folders` is for a drop zone or a
 	## `Ui.paste_files` with `folders: Take`, and is empty everywhere else. `refused` counts
 	## the other things that did not arrive: folders where none are taken, files that
-	## cannot be read, and what there is no room for: the page may hold 4,096 files and
+	## cannot be read, pictures that are too large, and what there is no room for: the page may hold 4,096 files and
 	## folders together, and gets folders until the app has 192 open. Tell the user when it is not zero.
 	Received : { files : List(FileInternal.File), folders : List(FolderInternal.Folder), refused : U64 }
 

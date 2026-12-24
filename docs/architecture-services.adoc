@@ -325,6 +325,13 @@ each. Apple does not document `NSPasteboard` as safe on other threads, so the ma
 that delivers the drop, so `DroppedThings` reads a drop whole in it. `PasteboardFiles` reads a paste 16 at a time between
 other work, the first part at once, and stops once the app has no room for more. A `NSPasteboardItem` is valid until something else is copied, so what was not read by then counts in
 `refused`. Before the first file opens, `deliverFiles` ends what the person was still typing.
+A paste of pictures (`pictures` is `take`) reads their bytes at once, as AppKit gives them only on the main thread and another copy
+can replace them. `PastedPicture` takes one form of each item: PNG or JPEG, whichever the item names first, or else TIFF. An item with the address of a
+file is that file, because its picture can be an icon. Nothing tells how large a picture is before it is read, so a paste asks for no more once it has 256 MiB,
+and the rest counts in `refused`. The queue of the given
+files writes a PNG or a JPEG as it is, and Image I/O turns a TIFF into a PNG after its header has shown that it isn't too large to decode. That can
+take longer than the queue waits for a job that doesn't move, so it runs in `FileJob.compute`, and a later paste never arrives first. The result is a
+`TempFile`.
 In the App Sandbox, macOS gives access to a pasted file as its address is read, and only once for each copy.
 It has room for about 2,000 files at a time. So `Clipboard` keeps the access of the first 1,000 files of a copy until something
 else is copied, and a second paste of that copy works. The access to a file past those ends once it is open, so

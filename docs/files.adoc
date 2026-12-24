@@ -134,13 +134,14 @@ which line of the list is wrong and keeps the digests that it computed.
 === Take files that the user pastes
 
 Mount `Ui.paste_files` once in the window, with the handler of your drop zone. The user copies files in
-Finder and presses Command-V. The files reach the app also while a text field has the focus, and any other
-paste goes to the field. So in Checksum, where the Expected field has the focus from the start, the user can paste both
+Finder and presses Command-V. The files reach the app also while a text field has the focus, and a
+text goes to the field. So in Checksum, where the Expected field has the focus from the start, the user can paste both
 the downloads and the digest. A paste leaves the files where they are, and Checksum takes folders with `folders: Take`.
+With `pictures: Take` the handler also gets a screenshot or a picture that the user copied in a browser.
 If an app in the App Sandbox pastes one copy of more than 1,000 files twice, the second paste brings the first 1,000 and
 counts the others in `refused`.
 
-To test it, put files on the clipboard of the spec with `copy-files`, and press the key:
+To test it, put files on the clipboard of the spec with `copy-files`, or pictures with `copy-pictures`, and press the key:
 
 [source,scheme]
 ----
