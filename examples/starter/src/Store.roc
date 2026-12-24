@@ -418,8 +418,9 @@ Store := [Music].{
 	previous : Now -> List(Engine.Write(_))
 	previous = |now| Store.queue_moved(now, Queue.previous)
 
+	## Play this song of the queue, whether another plays or none does.
 	selected : Now, U64 -> List(Engine.Write(_))
-	selected = |now, id| Store.queue_moved(now, |q| Queue.select(q, id))
+	selected = |now, id| Store.queue_moved({ ..now, player: { ..now.player, status: Playing } }, |q| Queue.select(q, id))
 
 	removed : Now, U64 -> List(Engine.Write(_))
 	removed = |now, id| [Store.cells.lyrics.reads.update(|held| held.drop_if(|r| r.entry == id))].concat(Store.queue_moved(now, |q| Queue.removed(q, id)))

@@ -15,6 +15,5 @@
     (await-work)
     (context-menu (button "Play tones-44100") "Play")
     (await-work)
-    (click (button "Play"))
     (render 200)
     (expect-audio-status :state "Playing" :track 3)))
