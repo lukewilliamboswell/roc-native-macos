@@ -3,6 +3,7 @@ app [grants, main] { pf: platform "../../../../platform/main.roc" }
 import pf.Cmd
 import pf.Engine
 import pf.Grants
+import pf.System
 import pf.Ui
 import pf.Worker
 
@@ -24,6 +25,8 @@ main =
 			killed.registration(),
 			refused.registration(),
 			held.registration(),
+			endless.registration(),
+			said_first.registration(),
 			prepared.registration([ask_prepared.registration()]),
 		])
 
@@ -155,6 +158,33 @@ held = Worker.task({
 	},
 })
 
+## It computes until it is stopped.
+endless : Worker.Task({}, List(Str), Problem)
+endless = Worker.task({
+	name: "roc-native-macos.fixture/cmd/endless",
+	run!: |_| Ok(never_ends(2)),
+})
+
+## It runs a program, waits, which a spec can see, and computes until it is stopped.
+said_first : Worker.Task({}, List(Str), Problem)
+said_first = Worker.task({
+	name: "roc-native-macos.fixture/cmd/said-first",
+	run!: |_| {
+		done = Cmd.new("/bin/echo").args(["first"]).output!() ? |problem| Start(problem)
+		_ = System.sleep!(10)
+		Ok(never_ends(done.stdout.len()))
+	},
+})
+
+never_ends : U64 -> List(Str)
+never_ends = |start| {
+	var $n = start + 2
+	while $n != 1 {
+		$n = if ($n > 1_000) 2 else $n + 1
+	}
+	[]
+}
+
 ## A preparation starts no program.
 prepared : Worker.Preparation({}, Str, Problem)
 prepared = Worker.preparation({
@@ -168,12 +198,13 @@ ask_prepared = prepared.task({ name: "roc-native-macos.fixture/cmd/prepared/ask"
 
 Problem : [Start(Cmd.RunError), Talk(Cmd.IoError), Write(Cmd.WriteError), Line(Cmd.LineError)]
 
-Scene : [Nothing, Saying, Showing(Engine.File), Ending, Listing(Str), Talking, Killing, Refused, Held, Preparing]
+Scene : [Nothing, Saying, Showing(Engine.File), Ending, Listing(Str), Talking, Killing, Refused, Held, Computing, Preparing]
 
 store = Engine.store(
 	Programs,
 	{
 		scene: Engine.cell(Nothing),
+		beside: Engine.cell(Bool.False),
 		told: Engine.cell([]),
 	}.Engine.Cells,
 )
@@ -181,6 +212,7 @@ store = Engine.store(
 # TODO(open-top-level)
 cells : {
 	scene : Engine.Cell(_, Scene),
+	beside : Engine.Cell(_, Bool),
 	told : Engine.Cell(_, List(Str)),
 }
 cells = store.cells()
@@ -208,10 +240,13 @@ view = || Ui.vstack(
 		Ui.button("Kill", { on_press: ask_for(Killing) }),
 		Ui.button("Refused", { on_press: ask_for(Refused) }),
 		Ui.button("Hold", { on_press: ask_for(Held) }),
+		Ui.button("Say first, behind an endless job", { on_press: ask_for(Computing) }),
+		Ui.button("Say beside them", { on_press: Engine.handle(|_| [cells.beside.set(Bool.True)]) }),
 		Ui.button("In a preparation", { on_press: ask_for(Preparing) }),
 		Ui.button("Cancel", { on_press: ask_for(Nothing) }),
 		Ui.text(cells.told.signal().map(|lines| Str.join_with(lines, "\n")), {}),
 		Engine.watch_latest(cells.scene.signal(), plan, Engine.react(received)),
+		Engine.watch_latest(cells.beside.signal(), |beside| if (beside) [say.ask("In between")] else [], Engine.react(received)),
 	],
 )
 
@@ -228,10 +263,11 @@ plan = |scene| match scene {
 	Killing => [killed.ask({})]
 	Refused => [refused.ask({})]
 	Held => [held.ask({})]
+	Computing => [endless.ask({}), said_first.ask({})]
 	Preparing => [ask_prepared.ask({ init: Value({}), input: {} })]
 }
 
-received : Scene, Try(List(Str), Worker.Error(Problem)) -> List(Engine.Write(_))
+received : _, Try(List(Str), Worker.Error(Problem)) -> List(Engine.Write(_))
 received = |_, result| [
 	cells.told.set(
 		match result {

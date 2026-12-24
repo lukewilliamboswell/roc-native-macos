@@ -83,6 +83,7 @@ fn run(task: *Task) void {
         task.awaitTurn();
         task.onThread();
         const goes_on = task.step(task.context) != 0;
+        task.was_outside = false;
         task.offThread();
         if (!goes_on) break;
         timers.leave(task, .waits);

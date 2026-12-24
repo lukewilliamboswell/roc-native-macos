@@ -262,7 +262,7 @@ static void turns(void) {
     for (unsigned i = 0; i < limit + 2; i++) begin(&line[i], counting_job);
     for (unsigned i = 0; i < limit + 1; i++) await(&line[i].running, "start of a job");
     usleep(50 * 1000);
-    check(zl_settled(zl_mark()), "something was due while the clock was held");
+    check(zl_settled(zl_mark(), 0), "something was due while the clock was held");
     check(!atomic_load(&line[limit + 1].running), "a slice ended while the clock was held");
     check(zl_skip(10) == 1, "the clock did not move");
     await(&line[limit + 1].running, "first slice after the clock moved");
@@ -313,7 +313,7 @@ static void keeps_and_goes_first(void) {
     zl_skip(10);
     ask_often(&keeping, 1000);
     check(test_slices(keeping.handle) == 0 && !atomic_load(&late.running), "a job gave way with what others wait for");
-    check(zl_settled(zl_mark()), "a job that keeps its thread was due");
+    check(zl_settled(zl_mark(), 0), "a job that keeps its thread was due");
     zl_skip(10);
     await(&late.running, "first slice beside a job that keeps its thread");
     check(test_slices(keeping.handle) == 0, "a job gave way with what others wait for");

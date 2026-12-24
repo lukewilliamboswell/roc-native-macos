@@ -80,6 +80,7 @@ fn away(task: *Task) callconv(.c) noreturn {
     // An older job can have ended since the signal was sent. This one then goes on.
     if (timers.isToGiveWay(task)) {
         c.zl_host_parked(task.context, c.ZL_PARK_SLICE);
+        task.was_outside = false;
         task.offThread();
         timers.giveWay(task);
         task.awaitTurn();

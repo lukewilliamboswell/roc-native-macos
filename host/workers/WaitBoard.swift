@@ -45,7 +45,7 @@ final class WaitBoard: Sendable {
     func waitsElsewhere(_ waits: Bool) { elsewhere.add(waits ? 1 : -1, ordering: .sequentiallyConsistent) }
 
     /// Look at this before `take`: a job that has just gone on is in the changes.
-    var noneElsewhere: Bool { elsewhere.load(ordering: .sequentiallyConsistent) == 0 }
+    var countElsewhere: Int { elsewhere.load(ordering: .sequentiallyConsistent) }
 
     /// Whether the caller must tell the main thread to take the changes. A `quiet` note
     /// changes nothing that the main thread would do, so it waits for another.

@@ -551,7 +551,9 @@ that write to one database take turns in a spec too. How long a job has looked i
 read from `zl_clock`. The timer of a wait is armed before the main thread hears that the
 job waits, so it can move the clock at once. The jobs are at rest once each of these has looked again
 after the last thing that another job did, that the page let go or that closed. A job that
-waits for a stored file is not at rest, because the disk ends its wait and no clock does.
+waits for a disk, a peer or a program is not at rest, because no clock ends its wait. Once
+that wait has ended and the job only lacks a thread, it counts as one that computes: others
+have the threads, and with a held clock none of them has to give way.
 Nor is a pool at rest while a worker lets go of a prepared state or leaves, because a queued job can
 wait for either.
 No lost wake-up:: Whoever ends a wait first publishes the reason, such as the

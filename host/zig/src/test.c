@@ -273,7 +273,7 @@ static uint8_t count_steps(void *context) {
 
 // The host can act as soon as it hears that a task waits.
 static void move_the_clock(void) { check(zl_skip(60000) == 1, "the clock did not move"); }
-static void ask_if_settled(void) { check(zl_settled(zl_mark()) == 0, "a task that is to look again counted as settled"); }
+static void ask_if_settled(void) { check(zl_settled(zl_mark(), 0) == 0, "a task that is to look again counted as settled"); }
 static uint8_t wait_on_a_held_clock(void *context) {
     (void)context;
     atomic_store(&as_it_parks, move_the_clock);

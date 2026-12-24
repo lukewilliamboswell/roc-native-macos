@@ -190,11 +190,11 @@ enum JobFilesTests {
 
             var isShorter = false, wasAtRest = false
             let torn = job.files.read(token, 0, UInt64(bytes.count)) { done in
-                if job.waits.noneElsewhere { wasAtRest = true }
+                if job.waits.countElsewhere == 0 { wasAtRest = true }
                 if done == 1 { isShorter = truncate(path, 5 << 18) == 0 }
             }
             try check(isShorter && torn == nil, "A file that changed between two pieces was read.")
-            try check(!wasAtRest && job.waits.noneElsewhere, "A job that reads did not wait for the disk, or still waits after its bytes.")
+            try check(!wasAtRest && job.waits.countElsewhere == 0, "A job that reads did not wait for the disk, or still waits after its bytes.")
         },
         Case("JobFilesTests.callEnds") {
             let job = Job()
@@ -211,14 +211,14 @@ enum JobFilesTests {
         Case("JobFilesTests.aStoredFileIsAwaitedUntilItsAnswerIsTaken") {
             let job = Job(), tooLong = String(repeating: "k", count: StoredFiles.longestKey + 1)
             defer { job.table.discard() }
-            try check(job.waits.noneElsewhere, "A job waited before it asked.")
+            try check(job.waits.countElsewhere == 0, "A job waited before it asked.")
             job.files.ask(.read, tooLong)
-            try check(!job.waits.noneElsewhere, "A job that asked for a stored file did not wait for it.")
-            try check(job.files.takeAnswer(0) == StoredFiles.Failure.keyTooLong.status && job.waits.noneElsewhere, "A job still waits after its answer.")
+            try check(job.waits.countElsewhere > 0, "A job that asked for a stored file did not wait for it.")
+            try check(job.files.takeAnswer(0) == StoredFiles.Failure.keyTooLong.status && job.waits.countElsewhere == 0, "A job still waits after its answer.")
             job.files.ask(.read, tooLong)
             job.files.ask(.read, tooLong)
             job.files.end()
-            try check(job.waits.noneElsewhere, "A job that ended still waits.")
+            try check(job.waits.countElsewhere == 0, "A job that ended still waits.")
         },
     ]
 }

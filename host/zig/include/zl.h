@@ -113,9 +113,11 @@ uint8_t zl_skip(uint64_t ms);
 
 // Whether nothing is due by the clock, no task is to give way, and every task in
 // zl_look_again has looked after the call of zl_mark that answered since. The
-// host has heard of each wait that ended by then.
+// host has heard of each wait that ended by then. outside is how many tasks the
+// host knows to wait for a disk or a peer. Each of them must have what it waited
+// for and only lack a thread, which it gets when another task lets one go.
 uint64_t zl_mark(void);
-uint8_t zl_settled(uint64_t since);
+uint8_t zl_settled(uint64_t since, uint64_t outside);
 
 // Waits until the event is set, and clears it. One task at a time may wait
 // for an event. A zero deadline looks without waiting.

@@ -125,8 +125,9 @@ pub fn mark() callconv(.c) u64 {
 
 /// Whether nothing is due: no wait or slice, no task that is to give way, and no task
 /// that has not looked for what other work frees since `since`. The host heard of
-/// each task that woke before this says so.
-pub fn settled(since: u64) callconv(.c) u8 {
+/// each task that woke before this says so. It knows of `outside` tasks that wait for
+/// what no clock ends, and each must have its answer already and only lack a thread.
+pub fn settled(since: u64, outside: u64) callconv(.c) u8 {
     mutex.lock();
     defer mutex.unlock();
     if (to_send != null) return 0;
@@ -135,6 +136,12 @@ pub fn settled(since: u64) callconv(.c) u8 {
         const task: *Task = @fieldParentPtr("turn", turn_);
         if (turn_.asked and !task.keeps) return 0;
     }
+    var in_line: u64 = 0;
+    for (turns.line.items.items) |turn_| {
+        const task: *Task = @fieldParentPtr("turn", turn_);
+        if (task.was_outside) in_line += 1;
+    }
+    if (in_line < outside) return 0;
     if (waits.first()) |entry| {
         if (entry.due <= clock()) return 0;
     }

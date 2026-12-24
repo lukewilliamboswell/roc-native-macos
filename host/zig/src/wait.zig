@@ -50,6 +50,8 @@ pub const Task = struct {
     nudges: u8 = 0,
     /// It holds what others wait for, and so gives way only after that.
     keeps: bool = false,
+    /// Its last wait was for what no clock ends, such as a disk or a peer.
+    was_outside: bool = false,
     /// Armed while the task is stopped and on a thread.
     pursuit: timers.Entry = .{ .due_to = .interrupt },
     /// It needs no signal any more, because its job has unwound.
@@ -164,6 +166,11 @@ pub fn readWait(event: ?*c.zl_event) u8 {
     return wait("a read requires a worker coroutine", .{ .event = Event.of(event), .ms = c.ZL_NO_DEADLINE, .on = .file });
 }
 
+/// For the answer about a stored file.
+pub fn storedWait(event: ?*c.zl_event) void {
+    _ = wait("a stored file requires a worker coroutine", .{ .event = Event.of(event), .ms = c.ZL_NO_DEADLINE, .on = .stored });
+}
+
 /// For what a peer outside the app does. The deadline is on the Mac's own time,
 /// as the peer is, also while the app's clock is held.
 pub fn peerWait(event: ?*c.zl_event, ms: u64) u8 {
@@ -183,13 +190,13 @@ const Wait = struct {
     ms: u64,
     /// Set for a wait between two looks for the same thing.
     tries: ?u64 = null,
-    on: enum { app, file, peer } = .app,
+    on: enum { app, stored, file, peer } = .app,
 
     fn kind(what: Wait) u8 {
         switch (what.on) {
             .file => return c.ZL_PARK_READ,
             .peer => return c.ZL_PARK_PEER,
-            .app => {},
+            .app, .stored => {},
         }
         if (what.tries) |tries| return if (tries == 0) c.ZL_PARK_WAIT else c.ZL_PARK_LOOK;
         return if (what.event == null and what.ms == 0) c.ZL_PARK_YIELD else c.ZL_PARK_WAIT;
@@ -219,6 +226,7 @@ fn wait(comptime misuse: []const u8, what: Wait) u8 {
         }
     }
     c.zl_host_parked(task.context, kind);
+    task.was_outside = what.on != .app;
     task.offThread();
     timers.leave(task, if (at_once) .waited else .waits);
     task.awaitTurn();

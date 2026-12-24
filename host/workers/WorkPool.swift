@@ -560,8 +560,10 @@ extension WorkService {
     /// them ends or waits. Nil otherwise. No slice is over, and nobody is to give way.
     func computing() -> Int? {
         // First, because a wait that ends is on the board before it counts as settled.
-        let settled = zl_settled(work.lastChange) != 0
-        guard !work.pumpQueued, !work.schedule.isChangingWorkers, work.waits.noneElsewhere, !work.waits.isMessageOnItsWay,
+        // A job whose wait for the disk or a peer has ended can lack a thread until the
+        // clock moves, because the others compute.
+        let settled = zl_settled(work.lastChange, UInt64(work.waits.countElsewhere)) != 0
+        guard !work.pumpQueued, !work.schedule.isChangingWorkers, !work.waits.isMessageOnItsWay,
               context.requests.isQuiet else {
             work.lastChange = zl_mark()
             return nil

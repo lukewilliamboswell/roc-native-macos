@@ -165,6 +165,7 @@ enum CmdTests {
                 try check(output("/bin/pwd") == ended(0, "/\n") && output("/bin/pwd", folder: "/usr") == ended(0, "/usr\n"), "A program started in another folder.")
             }
         },
+        Case("CmdTests.aProgramEndsWhileOthersHaveTheThreads", process: .own(threads: 1), sanitizerSkip: .coroutineStackSwitch, endsWithoutAThread),
         Case("CmdTests.aStopEndsWhatItStarted") { try ends { $0.apply([0] + ServiceTableTests.cancel(1), layout: false) } },
         Case("CmdTests.aQuitEndsWhatItStarted") {
             defer { ProcessWatch.open() }
@@ -200,6 +201,41 @@ enum CmdTests {
             end(host)
             try MainLoop.wait { numbers().allSatisfy { kill($0, 0) != 0 && errno == ESRCH } }
         }) { _ in _ = output("/bin/sh", ["-c", "sleep 60 & echo $! >> \"$0\"; echo $$ >> \"$0\"; wait", note]) }
+    }
+
+    /// The program of the oldest job ends while two others compute, one of them in its first
+    /// slice. A spec's clock is held, so that slice ends only when the spec goes on.
+    private static func endsWithoutAThread() throws {
+        let table = try GrantTable.decode(HttpOriginTests.response([.cmd], programs: programs))
+        CmdService.grants.withLock { $0 = table }
+        defer { CmdService.grants.withLock { $0 = .empty } }
+        let end = NSTemporaryDirectory() + "roc-cmd-end-\(getpid())"
+        defer { unlink(end) }
+        cmdJob.withLock { $0 = { _ = output("/bin/sh", ["-c", "until [ -e \"$0\" ]; do sleep 0.01; done", end]) } }
+        try WorkerWaitTests.withService(job: { bytes, handles in
+            bytes.bytes.suffix(4) == [0, 0, 0, 0] ? runsCmdJob(bytes, handles) : roc_test_computing_job(bytes, handles)
+        }) { host, service in
+            service.work.schedule.limit = 1
+            service.holdClock()
+            defer { zl_hold(0) }
+            roc_test_computing_begin(false)
+            defer { roc_test_computing_end() }
+            host.apply([0] + WorkerWaitTests.start(0), layout: false)
+            try MainLoop.wait { service.heedWaits(); return ProcessWatch.count == 1 && service.work.schedule.asleep == 1 }
+            try check(service.computing() == nil, "A job that waits for a program was at rest.")
+            host.apply([0] + WorkerWaitTests.start(1) + WorkerWaitTests.start(2), layout: false)
+            try MainLoop.wait { roc_test_computing_begun() == 1 }
+            try check(service.moveClock(by: 10), "The clock did not move.")
+            try MainLoop.wait { roc_test_computing_begun() == 2 }
+            try check(FileManager.default.createFile(atPath: end, contents: nil), "Could not end the program.")
+            try MainLoop.wait { service.computing() == 3 }
+            try check(ServiceTableTests.received.isEmpty && service.work.tally.preempted == 0, "A job gave way before its slice was over.")
+            try check(service.moveClock(by: 10), "The clock did not move.")
+            try MainLoop.wait { service.computing() == 2 }
+            try check(ServiceTableTests.received.map(\.id) == [1] && service.work.tally.preempted == 1, "The program's job did not get the thread of the one that gave way.")
+            roc_test_computing_end()
+            try MainLoop.wait { service.isAtRest() && HandleKind.process.open == 0 && ProcessWatch.count == 0 }
+        }
     }
 
     private static let programs = ["/bin/echo", "/bin/sh", "/bin/cat", "/bin/pwd", "/bin/sleep", "/usr/bin/yes", "/usr/bin/env", "/usr/bin/nothing-here", "/etc/hosts", "/usr"]
