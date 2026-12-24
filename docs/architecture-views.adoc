@@ -997,6 +997,22 @@ A side opens with a saved width because the host makes that width its only one
 until it is shown, within the limits and the room beside the content. The focus leaves a pane at the moment it starts to go, so that keys typed
 while it moves reach a control that stays.
 
+[#new-controls]
+==== What a new control costs
+
+Opening a large panel can take longer than its
+xref:captures.adoc#time-targets[time target], because AppKit makes and measures
+each new control on the main thread. That time grows in proportion to the
+controls and stays below a freeze, so the host neither keeps closed controls to
+use them again nor opens a panel in parts.
+
+The host puts off work that a new control would otherwise do several times. A
+slider arranges its parts at each change of a property, so one that is in no
+window waits for its next layout. A text area lays out its text to scroll to the
+selection, so one that is in no window scrolls after the first layout in one.
+A control measures itself again to tell its last baseline, so the host asks for
+that only below a grid that lines up last lines.
+
 === Tabs of windows
 
 Windows from one template have the same `tabbingIdentifier`, and all others are

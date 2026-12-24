@@ -174,10 +174,11 @@ extension Host {
     /// The item of a new view: a leaf that asks AppKit, until its kind gives
     /// it other content.
     func makeItem(for n: Node, _ view: NSView) -> LayoutItem {
-        let item = LayoutItem(.leaf { [weak self, weak view] width in
-            guard let self, let view else { return LayoutAnswer() }
-            return self.ask(view, width: width)
-        })
+        let item = LayoutItem(.leaf { _ in LayoutAnswer() })
+        item.content = .leaf { [weak self, weak view, weak item] width in
+            guard let self, let view, let item else { return LayoutAnswer() }
+            return self.ask(view, width: width, last: item.lastLineCounts)
+        }
         item.view = view
         item.asksWindow = (view as? any LayoutMeasuring)?.asksWindow ?? true
         if let label = view as? Label { item.lineHeight = { [weak label] in label?.lineHeight ?? 0 } }
@@ -186,8 +187,9 @@ extension Host {
         return item
     }
 
-    /// AppKit's answer for one control, or the control's own.
-    private func ask(_ view: NSView, width: Double?) -> LayoutAnswer {
+    /// AppKit's answer for one control, or the control's own. Its last baseline
+    /// is asked for only if it counts, because AppKit measures the control again.
+    private func ask(_ view: NSView, width: Double?, last: Bool) -> LayoutAnswer {
         let window = (view.window?.contentView as? ContentView)?.windowHost ?? byView[ObjectIdentifier(view)].flatMap(window(of:))
         var answer: LayoutAnswer
         if let view = view as? any LayoutMeasuring {
@@ -208,9 +210,12 @@ extension Host {
         }
         answer.leastHeight = answer.height
         if view is NSControl {
-            let first = Double(view.firstBaselineOffsetFromTop), last = Double(view.lastBaselineOffsetFromBottom)
+            let first = Double(view.firstBaselineOffsetFromTop)
             if first > 0, first <= answer.height { answer.baseline = first }
-            if last > 0, last < answer.height { answer.lastBaseline = answer.height - last }
+            if last {
+                let below = Double(view.lastBaselineOffsetFromBottom)
+                if below > 0, below < answer.height { answer.lastBaseline = answer.height - below }
+            }
         }
         return answer
     }

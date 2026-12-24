@@ -2,8 +2,6 @@
 ; this app does not read: each time the editor says which field needs
 ; attention, and the picture keeps the last valid preset.
 (test "problem"
-  (limits
-    (event 3 :whole-turn 25 :fix "plans/foundation/16-open-and-close-a-panel.md"))
   (steps
     ; The song is open, so its length shows.
     (await-work)

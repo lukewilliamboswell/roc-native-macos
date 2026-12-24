@@ -4,7 +4,7 @@
 ; keeps drawing with the last good warp. Mending it runs it again.
 (test "broken"
   (limits
-    (event 4 :whole-turn 25 :fix "plans/foundation/16-open-and-close-a-panel.md"))
+    (event 4 :whole-turn 11 :fix "UPSTREAM_COMPILER_BUGS.md#appkit-measures-a-new-control-before-its-app-can-ask"))
   (steps
     ; The song is open, so its length shows.
     (await-work)

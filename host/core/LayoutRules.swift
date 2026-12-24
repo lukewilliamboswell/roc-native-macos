@@ -15,7 +15,7 @@ package struct LayoutAnswer: Equatable {
     var firmHeight: Double?
     /// From the top to the first baseline, or nil for a view without text.
     package var baseline: Double?
-    /// The same for the last line, or nil if it is the first.
+    /// The same for the last line, or nil if it is the first or doesn't count.
     package var lastBaseline: Double?
     /// Whether the view has no width of its own, as a text field or a slider.
     package var takesWidth = false
@@ -128,7 +128,9 @@ package final class LayoutItem {
         case container(any LayoutContainer)
     }
 
-    package var content: Content
+    package var content: Content {
+        didSet { if passesLastLine(content) != passesLastLine(oldValue) { for child in children { child.forgetAll() } } }
+    }
     /// The native view that gets this item's frame.
     package weak var view: AnyObject?
     /// What gives a root item its size, and hears when its answer changes.
@@ -183,9 +185,21 @@ package final class LayoutItem {
     package init(_ content: Content) { self.content = content }
 
     package func hold(_ next: [LayoutItem]) {
+        // A child may have answered before anything asked for its last line.
+        let joined = passesLastLine(content) ? next.filter { $0.parent !== self } : []
         for child in children where child.parent === self { child.parent = nil }
         children = next
         for child in next { child.parent = self }
+        for child in joined { child.forgetAll() }
+    }
+
+    /// Whether a grid lines this view up on its last line, by itself or in a
+    /// box. A control works that line out for nothing else.
+    package var lastLineCounts: Bool { parent.map { $0.passesLastLine($0.content) } ?? false }
+
+    private func passesLastLine(_ content: Content) -> Bool {
+        guard case let .container(container) = content else { return false }
+        return (container as? LayoutGrid).map { $0.baseline == .last } ?? lastLineCounts
     }
 
     // MARK: Measuring

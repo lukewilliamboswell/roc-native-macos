@@ -122,9 +122,12 @@ that will remove it.
   time in one turn.
 * `grid` stops at 640 cells. Changing them all in one turn costs the same for each
   cell, so more cells would show nothing new.
-* `churn` stops at 192 rows for now, because a turn that makes the views of more
-  is a long freeze, nearly all of it in AppKit's own controls
-  (`plans/foundation/16-open-and-close-a-panel.md`). It starts at 24, because
+* `churn` stops at 192 rows, which are about 580 views. Its turns grow in
+  proportion to them, and nearly all of their time is AppKit's own work for
+  each control that it makes
+  (link:../../docs/architecture-views.adoc#new-controls[What a new control
+  costs]). With more rows than any panel shows, such a turn is a freeze and
+  shows nothing new. It starts at 24, because
   its lists are still small with 12 rows, and hiding them then costs less for
   each row. The middle size is 72, because labels from 100 on have one more
   digit to lay out.

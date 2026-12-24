@@ -58,7 +58,10 @@ enum GridTests {
 
                 host.setAttr(gridNode, "baseline", "last-baseline")
                 host.sync()
+                grid.window?.contentView?.layoutSubtreeIfNeeded()
                 try check(item.grid?.baseline == .last, "A grid should support last-baseline alignment.")
+                try check(abs(lastBaseline(of: first, in: grid) - lastBaseline(of: editor, in: grid)) < 0.5,
+                          "The first label and its editor should align on the last baseline.")
                 host.setAttr(gridNode, "baseline", "unaligned")
                 host.sync()
                 try check(item.grid?.baseline == LayoutGrid.Baseline.none, "A grid can turn baseline alignment off.")
@@ -272,6 +275,11 @@ enum GridTests {
             host.markText(node)
         }
         return node
+    }
+
+    private static func lastBaseline(of view: NSView, in grid: NSView) -> CGFloat {
+        let bottom = view.convert(view.bounds, to: grid)
+        return grid.isFlipped ? bottom.maxY - view.lastBaselineOffsetFromBottom : bottom.minY + view.lastBaselineOffsetFromBottom
     }
 
     private static func baseline(of view: NSView, in grid: NSView) -> CGFloat {

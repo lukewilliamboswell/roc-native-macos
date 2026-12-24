@@ -8,7 +8,13 @@ final class InputSlider: NSSlider {
     override var lastBaselineOffsetFromBottom: CGFloat {
         super.lastBaselineOffsetFromBottom - alignmentRect(forFrame: frame).height + intrinsicContentSize.height
     }
-    override var firstBaselineOffsetFromTop: CGFloat { intrinsicContentSize.height - lastBaselineOffsetFromBottom }
+    override var firstBaselineOffsetFromTop: CGFloat { alignmentRect(forFrame: frame).height - super.lastBaselineOffsetFromBottom }
+
+    /// AppKit arranges the slider's parts again at each change of a property. A
+    /// slider that is in no window yet is arranged once, when it is laid out.
+    override func updateCell(_ cell: NSCell) {
+        if window == nil { needsLayout = true } else { super.updateCell(cell) }
+    }
 
     private var press: NSEvent?
     /// What the value belongs to. A drag that began with another one counts for

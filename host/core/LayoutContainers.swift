@@ -40,6 +40,7 @@ package struct LayoutFrameContainer: LayoutContainer {
         answer.firmWidth = answer.firmWidth.map { $0 + insets.across }
         answer.firmHeight = answer.firmHeight.map { $0 + insets.down }
         answer.baseline = answer.baseline.map { $0 + insets.top }
+        answer.lastBaseline = answer.lastBaseline.map { $0 + insets.top }
         return answer
     }
 

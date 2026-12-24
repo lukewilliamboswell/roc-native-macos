@@ -672,5 +672,18 @@ enum TextEditingTests {
                       "An equivalent spelling can still change the number of scalars.")
             try check(f.events.isEmpty, "A batch should not leak selection events.")
         },
+        Case("TextEditingTests.aNewTextAreaShowsItsSelection") {
+            let text = (0..<60).map { "Line \($0)" }.joined(separator: "\n")
+            for (selection, isEnd) in [("0,0", false), ("400,400", true)] {
+                let host = HostSplitTests.makeHost(deferredWindow: true)
+                defer { host.stop() }
+                var batch = [UInt8(0)] + AlertTests.elem("ui-text-area", 1, in: 0)
+                for (name, value) in [("height", "fixed:100"), ("value", text), ("selection", selection)] { batch += AlertTests.attr(name, value, at: 1) }
+                host.apply(batch)
+                let scroll = try require(host.node(1).view as? NSScrollView, "Expected a text area.")
+                try check((scroll.documentVisibleRect.minY > 200) == isEnd && host.unseenText.isEmpty,
+                          "A new text area with its selection at \(selection) shows \(scroll.documentVisibleRect).")
+            }
+        },
     ]
 }

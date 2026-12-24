@@ -81,6 +81,8 @@ final class TextEditing {
     private(set) var toldRange = NSRange(location: 0, length: 0)
     private(set) var waiting = false
     private(set) var applyingHostWrite = false
+    /// Whether the selection moved while a text area was in no window.
+    private(set) var unseen = false
     /// The focus left during a composition, and AppKit may still store its text.
     private var closing = false
     /// What Undo or Redo left, until the app has it. An input method can start
@@ -198,7 +200,10 @@ final class TextEditing {
             target = selection
         }
         if target != active.selectedRange() { active.setSelectedRange(target) }
-        if replacing || selection != target { active.scrollRangeToVisible(target) }
+        // Before the layout in a window, the control has no size to scroll in.
+        if replacing || selection != target {
+            if active.window == nil { unseen = true } else { active.scrollRangeToVisible(target) }
+        }
         toldRange = active.selectedRange()
     }
 
@@ -212,6 +217,13 @@ final class TextEditing {
 
     /// The app's value waits for the person's edit.
     func wait() { waiting = true }
+
+    /// Scroll to the selection that no window showed, once one has.
+    func see() {
+        guard unseen, let active = editor, active.window != nil else { return }
+        unseen = false
+        active.scrollRangeToVisible(active.selectedRange())
+    }
 
     func begin() {
         guard hasSelection, let active = editor, focusedEditor !== active, matches(active.string) else { return }
@@ -347,6 +359,7 @@ extension Host {
         guard let control = textControls.removeValue(forKey: id) else { return }
         control.retire()
         dirtyText.remove(id)
+        unseenText.remove(id)
     }
 
     func textEditing(_ node: Node) -> TextEditing? { textControls[ObjectIdentifier(node)] }
@@ -371,6 +384,16 @@ extension Host {
     /// of that edit settles the control.
     fileprivate func settle(_ control: TextEditing) {
         if holdsEdit(control.node, named: control.unheard) { control.wait() } else { control.reconcile() }
+        if control.unseen { unseenText.insert(ObjectIdentifier(control.node)) }
+    }
+
+    /// A layout has given the text areas of the windows their sizes.
+    func seeText() {
+        guard !unseenText.isEmpty else { return }
+        unseenText = unseenText.filter { id in
+            textControls[id]?.see()
+            return textControls[id]?.unseen == true
+        }
     }
 
     func holdsEdit(_ node: Node, named type: @autoclosure () -> String?) -> Bool {

@@ -263,6 +263,37 @@ enum ChoiceControlsTests {
                           "An arrow left the range, or the slider lost the focus. \(events)")
             }
         },
+        Case("ChoiceControlsTests.aNewSliderIsArrangedOnceItIsInAWindow") {
+            try withControl("slider", listens: "input") { host, node in
+                let old = try require(node.view as? InputSlider, "Expected a native slider.")
+                let content = try require(host.primaryWindow.window.contentView, "Expected a window's content.")
+                let new = InputSlider(frame: old.frame)
+                @MainActor func parts(_ view: NSView) -> [NSRect] { view.subviews.flatMap { [$0.frame] + parts($0) } }
+                @MainActor func picture(_ slider: NSSlider) throws -> Data? {
+                    let image = try require(slider.bitmapImageRepForCachingDisplay(in: slider.bounds), "A slider has no picture.")
+                    slider.cacheDisplay(in: slider.bounds, to: image)
+                    return image.tiffRepresentation
+                }
+                let before = parts(new)
+                for slider in [old, new] { slider.minValue = 0; slider.maxValue = 100; slider.doubleValue = 80 }
+                try check(parts(new) == before, "A slider outside a window arranged its parts at a write.")
+                content.addSubview(new)
+                content.layoutSubtreeIfNeeded()
+                let shown = try picture(old)
+                try check(try picture(new) == shown && parts(new) == parts(old) && new.doubleValue == 80,
+                          "The new slider's parts are at \(parts(new)), and the old one's at \(parts(old)).")
+                new.doubleValue = 20
+                content.layoutSubtreeIfNeeded()
+                let moved = try picture(new)
+                try check(moved != shown, "A slider in a window kept its thumb where it was: \(parts(new)).")
+                // One that changes while it is out of its window.
+                new.removeFromSuperview()
+                new.doubleValue = 80
+                content.addSubview(new)
+                content.layoutSubtreeIfNeeded()
+                try check(try picture(new) == shown && new.needsDisplay, "A slider came back with its thumb where it was: \(parts(new)).")
+            }
+        },
         Case("ChoiceControlsTests.theSpokenTextIsOfTheAppsValue") {
             try withControl("slider", listens: "input") { host, node in
                 let slider = try require(node.view as? InputSlider, "Expected a native slider.")

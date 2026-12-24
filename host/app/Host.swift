@@ -155,6 +155,8 @@ package final class Host: NSObject {
     /// Nodes whose view needs its children or text refreshed after a batch.
     var dirty: [Node] = []
     var textControls: [ObjectIdentifier: TextEditing] = [:]
+    /// Text areas to scroll to their selection once a window shows them.
+    var unseenText: Set<ObjectIdentifier> = []
     var dirtyText = Set<ObjectIdentifier>()
     /// The controls whose value the turn that runs can change, and those that
     /// show it before AppKit goes on, because more edits of theirs wait.
@@ -1538,6 +1540,7 @@ package final class Host: NSObject {
         }
         if !lostEdits.isEmpty { openLostEdits() }
         syncWindows()
+        seeText()
         if !lostEdits.isEmpty { focusLostEdits() }
         if presentingWindows { presentDocuments() }
     }

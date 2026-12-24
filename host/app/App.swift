@@ -482,6 +482,7 @@ extension Host {
         NotificationCenter.default.removeObserver(self, name: NSTextView.didChangeSelectionNotification, object: nil)
         NotificationCenter.default.removeObserver(self, name: NSTextStorage.didProcessEditingNotification, object: nil)
         textControls.removeAll()
+        unseenText.removeAll()
         dirtyText.removeAll()
         touchedControls.removeAll()
         lateControls.removeAll()

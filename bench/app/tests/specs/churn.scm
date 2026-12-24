@@ -4,8 +4,8 @@
     (local-storage "bench-scenario" "churn")
     (sizes "bench-size" 24 72 192))
   (limits
-    (event 2 :whole-turn 25 :fix "plans/foundation/16-open-and-close-a-panel.md")
-    (event 4 :whole-turn 25 :fix "plans/foundation/16-open-and-close-a-panel.md")
+    (event 2 :whole-turn 11 :fix "UPSTREAM_COMPILER_BUGS.md#appkit-measures-a-new-control-before-its-app-can-ask")
+    (event 4 :whole-turn 11 :fix "UPSTREAM_COMPILER_BUGS.md#appkit-measures-a-new-control-before-its-app-can-ask")
     (growth 6 :allocated-bytes 1.1 :fix "UPSTREAM_COMPILER_BUGS.md#an-unspecialized-build-copies-a-list-written-through-a-generic-record"))
   (steps
     (expect-growth linear)

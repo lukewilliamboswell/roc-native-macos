@@ -5,8 +5,6 @@
 ; transport, the panel switcher and the editor's last controls are all
 ; there to reach.
 (test "small-screen"
-  (limits
-    (event 3 :whole-turn 25 :fix "plans/foundation/16-open-and-close-a-panel.md"))
   (steps
     ; The song is open, so its length shows.
     (await-work)

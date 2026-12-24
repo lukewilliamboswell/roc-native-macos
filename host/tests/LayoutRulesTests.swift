@@ -451,6 +451,48 @@ enum LayoutRulesTests {
             LayoutFrame(x: 0, y: 33, width: 90, height: 16), LayoutFrame(x: 98, y: 30, width: 302, height: 22),
             LayoutFrame(x: 140, y: 60, width: 260, height: 16),
         ], "The grid placed its cells at \(items.map(\.frame)).")
+        try lastLinesLineUp()
+    }
+
+    /// A view tells its last line when that counts and only then, also in a box
+    /// and when the grid begins to ask for it.
+    private static func lastLinesLineUp() throws {
+        var last = 12.0, told = 0
+        let text = LayoutItem(.leaf { _ in LayoutAnswer() })
+        text.content = .leaf { [unowned text] _ in
+            guard text.lastLineCounts else { return LayoutAnswer(width: 60, height: last + 4, baseline: 12) }
+            told += 1
+            return LayoutAnswer(width: 60, height: last + 4, baseline: 12, lastBaseline: last)
+        }
+        // The least height keeps the size when the text gains a line.
+        text.height.least = 60
+        let box = LayoutItem(.container(LayoutFrameContainer(insets: LayoutInsets(top: 5)))), beside = leaf(60, 16, baseline: 12)
+        box.hold([text])
+        var rule = LayoutGrid(cells: [.init(row: 0, column: 0, spans: false), .init(row: 0, column: 1, spans: false)], rows: 1, columns: [.start, .start])
+        let grid = LayoutItem(.container(rule))
+        grid.hold([box, beside])
+        func place() -> Double {
+            grid.place(LayoutFrame(width: 128, height: grid.measure(128).height), scale: 1, mirrored: false) { _ in }
+            return beside.frame.y
+        }
+        try check(place() == 5 && told == 0, "On first lines, the view beside is at \(beside.frame.y), after \(told) questions for the last.")
+        last = 28
+        _ = LayoutItem.changed([text])
+        try check(place() == 5 && told == 0, "Another last line moved a row of first lines to \(beside.frame.y).")
+        rule.baseline = .last
+        grid.content = .container(rule)
+        _ = LayoutItem.changed([grid])
+        try check(place() == 21 && told == 1, "On last lines, the view beside is at \(beside.frame.y), after \(told) questions.")
+        last = 44
+        let tops = LayoutItem.changed([text])
+        try check(tops.count == 1 && tops[0] === grid && place() == 37, "The text gained a line, and the view beside is at \(beside.frame.y).")
+        // The box answers outside the grid, and joins it again.
+        grid.hold([])
+        _ = LayoutItem.changed([text])
+        _ = box.measure()
+        grid.hold([box, beside])
+        _ = LayoutItem.changed([grid])
+        try check(place() == 37, "The box joined the grid, and the view beside is at \(beside.frame.y).")
     }
 
     private static func row(_ views: [LayoutItem], _ width: Double, _ change: (inout LayoutStack) -> Void = { _ in }) -> [LayoutFrame] {

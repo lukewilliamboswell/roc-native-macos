@@ -2240,6 +2240,53 @@ It prints `expanded: false` for both states, and `true` only after the call.
 of the state, and `DisclosureGroupTests` checks both. Remove the call when the
 script prints `expanded: true` for state 1 without it.
 
+## AppKit measures a new control before its app can ask
+
+- Name: `appkit-new-control-size`
+- Seen with: macOS 26.3
+- Marked in: nothing
+- Upstream: not reported.
+
+AppKit works out a checkbox's size twice while it makes the checkbox, before
+its title is final and before anything asks for a size. It also lays out the
+inside of each button again when it gives the view its layer, before the first
+drawing. Save this as `checkbox.swift` and run `swift checkbox.swift`. It shows
+no window.
+
+```swift
+import AppKit
+
+final class CountingCell: NSButtonCell {
+	static var sizes = 0
+	override func cellSize(forBounds rect: NSRect) -> NSSize {
+		Self.sizes += 1
+		return super.cellSize(forBounds: rect)
+	}
+}
+final class Checkbox: NSButton {
+	override class var cellClass: AnyClass? { get { CountingCell.self } set {} }
+}
+func count(_ what: String, _ work: () -> Void) {
+	CountingCell.sizes = 0
+	work()
+	print(what, CountingCell.sizes)
+}
+var box: Checkbox!
+count("made:") { box = Checkbox(checkboxWithTitle: "Keep", target: nil, action: nil) }
+count("size:") { _ = box.intrinsicContentSize }
+count("the same size again:") { _ = box.intrinsicContentSize }
+count("first baseline:") { _ = box.firstBaselineOffsetFromTop }
+```
+
+It prints `made: 2`. A button that measures itself only when it is asked would
+print 0.
+
+The cost is a constant for each control, so there is no workaround. A turn that
+makes hundreds of controls still takes most of its time here. The limits of
+`bench/app/tests/specs/churn.scm` and `examples/starter/tests/specs/broken.scm`
+name this section, because such a turn can be a freeze in a dev build on a slow
+Mac. Remove a limit when its spec says that it is unneeded.
+
 ## roc-docs refuses a manual of this size
 
 - Name: `roc-docs-run-limit`
