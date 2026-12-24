@@ -199,11 +199,15 @@ enum HostSplitTests {
             try check(fresh.pageHandles.drainReleased() == [token],
                       "Roc's deallocator did not route to the fresh host.")
             old.send(1, 1, [])
+            old.engine.collect(request: 1, record: [], handles: [])
+            try check(old.engine.settle().isEmpty && old.engine.event(node: 1, handler: 1, payload: []).isEmpty,
+                      "A late answer or event got commands from the released engine.")
+            old.stop()
             var calls = [EngineStubCall](repeating: ROC_TEST_ASK, count: 16)
             let count = roc_test_engine_calls(&calls, calls.count)
-            try check(Array(calls.prefix(count)) == [ROC_TEST_VERSION, ROC_TEST_KEYS, ROC_TEST_INIT, ROC_TEST_EVENT, ROC_TEST_GRANTS,
+            try check(Array(calls.prefix(count)) == [ROC_TEST_VERSION, ROC_TEST_KEYS, ROC_TEST_INIT, ROC_TEST_EVENT, ROC_TEST_GRANTS, ROC_TEST_DROP,
                                                     ROC_TEST_VERSION, ROC_TEST_KEYS, ROC_TEST_INIT, ROC_TEST_EVENT],
-                      "Reload ran the abandoned engine again.")
+                      "Reload did not release the old engine once, or ran it again.")
         },
         Case("HostSplitTests.mountCallbackAndAcknowledgementOrder") {
             try withMountCallback { host in

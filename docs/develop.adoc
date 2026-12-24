@@ -60,8 +60,7 @@ Limits:: Roc doesn't load a change to the type of a store's cell into the runnin
 app. It prints `hot reload changed the platform host interface` and keeps the old
 code, and Command-R starts that old code again. Quit the app and run
 `roc run macos dev` again. A change to the platform's interface needs the same. The
-type of an `Engine.state` can change while the app runs. A reload keeps the old
-state's memory, which is harmless while you develop.
+type of an `Engine.state` can change while the app runs.
 Compiler:: Use Roc 0.1.0. `roc --opt=interpreter
 src/main.roc` runs the app too, but only the default development backend hot
 reloads.

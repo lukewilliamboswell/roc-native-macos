@@ -510,8 +510,7 @@ extension Host {
     }
 
     /// Reload's half of teardown: cancel every effect in flight and stop
-    /// listening, but leave the engine's state unreleased. Only a development
-    /// run or a spec reloads, and it keeps one state for each reload.
+    /// listening, then release the engine, as `finishStop` does.
     func retire() {
         guard !turnQueue.retired else { return }
         closeAnswers()
@@ -519,7 +518,7 @@ extension Host {
         cancelHeldTermination()
         retireTurns()
         teardown()
-        engine.abandon()
+        engine.drop()
         pageHandles.discard()
         deactivatePage(self)
     }

@@ -535,8 +535,9 @@ A bare development reload retires the old host and discards its handle resources
 A single window can keep its native frame across reload. For a group
 the old host ends its sheets and alerts and closes every document. The
 new engine mounts a fresh page with an empty handle table. Its store
-determines which windows reopen, each with a fresh ID. The abandoned engine never runs again, and its
-state stays in memory until the program ends.
+determines which windows reopen, each with a fresh ID. The old host also calls
+`roc_engine_drop` once, and its engine never runs again. Roc doesn't load code that
+lays out the store differently, so the new code can release the old state.
 A spec's `(reload)` step also remounts in the running process.
 
 The *Rebuild and Reload* menu item in a development bundle waits for the
