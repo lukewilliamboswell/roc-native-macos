@@ -1194,6 +1194,14 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             var gone: [ObjectIdentifier] = []
             for (key, entry) in cells where entry.row.parent !== owner { gone.append(key) }
             for key in gone { cells.removeValue(forKey: key) }
+            // AppKit can keep the view of a row that went, and say only later that
+            // it is gone.
+            var left: [(view: ObjectIdentifier, row: ObjectIdentifier)] = []
+            for (view, row) in anchorRows where row.parent !== owner { left.append((view, ObjectIdentifier(row))) }
+            for anchor in left {
+                anchorRows.removeValue(forKey: anchor.view)
+                rowAnchors.removeValue(forKey: anchor.row)
+            }
         }
         var refresh = IndexSet()
         var replace = IndexSet()

@@ -290,6 +290,29 @@ enum RowHeightsTests {
         }
     }
 
+    /// A list with columns knows which row each view stands for. AppKit can say later
+    /// that the view of a row that went is gone, and the list lets go of the row in the
+    /// turn that removes it.
+    private static func rowThatWentIsFreed(windowed: Bool) throws {
+        try AlertTests.withHost { host in
+            let view = NSTableRowView()
+            weak var gone: Node?
+            try autoreleasepool {
+                var batch = rows("ui-list", 40, columns: columns)
+                if windowed { batch += AlertTests.attr("window-start", "0", at: 10) + AlertTests.attr("view-rows", "40", at: 10) }
+                host.apply(batch)
+                let box = try require(host.node(10).view as? ListBox, "Missing the list.")
+                settle(box.table)
+                box.tableView(box.table, didAdd: view, forRow: 1)
+                gone = host.node(101)
+                try check(box.anchoredNode(at: view, pointer: nil) === gone, "The view does not stand for its row.")
+                host.apply(commandBatch(AlertTests.remove(101), windowed ? AlertTests.attr("view-rows", "39", at: 10) : []))
+                try check(box.anchoredNode(at: view, pointer: nil) == nil, "The view still stands for a row that went.")
+            }
+            try check(gone == nil, "The list still holds a row that went.")
+        }
+    }
+
     /// Content that grows within its largest height gets a higher row, so nothing
     /// of it is cut off meanwhile.
     private static func growingContentIsNotCutOff() throws {
@@ -527,6 +550,8 @@ enum RowHeightsTests {
         Case("RowHeightsTests.nextRowTakesThePlace") { try nextRowTakesThePlace(windowed: false) },
         Case("RowHeightsTests.nextRowTakesThePlaceInAWindow") { try nextRowTakesThePlace(windowed: true) },
         Case("RowHeightsTests.headersStayHeaders") { try headersStayHeaders() },
+        Case("RowHeightsTests.rowThatWentIsFreed") { try rowThatWentIsFreed(windowed: false) },
+        Case("RowHeightsTests.rowThatWentIsFreedInAWindow") { try rowThatWentIsFreed(windowed: true) },
         Case("RowHeightsTests.growingContentIsNotCutOff", process: .own) { try growingContentIsNotCutOff() },
         Case("RowHeightsTests.editedRowStaysInSight") { try editedRowStaysInSight() },
         Case("RowHeightsTests.barThatComesAndGoesSettles") { try barThatComesAndGoesSettles("ui-list") },
