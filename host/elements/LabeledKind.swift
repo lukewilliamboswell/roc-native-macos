@@ -44,12 +44,11 @@ final class LabeledKind: ElementHandler, ElementKind {
 extension Host {
     func linkControlTitle(_ owner: Node) {
         guard let children = owner.labeledChildren,
-              let label = children.label.view as? NSTextField,
+              let label = children.label.view as? Label,
               let control = children.control.controlAccessibilityView else {
             fatal("ui-labeled: expected a text label and a control")
         }
-        label.setAccessibilityElement(false)
-        label.cell?.setAccessibilityElement(false)
+        label.isControlTitle = true
         control.setAccessibilityLabel(nil)
         control.setAccessibilityTitleUIElement(label)
         // Some controls expose their cell, or expose both view and cell.

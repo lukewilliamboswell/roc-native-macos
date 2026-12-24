@@ -21,10 +21,8 @@
                               (scroll-area :enabled #f
                                 (static-text :value "No files to show. Choose files or a folder to see their SHA-256 digests."))
                               (static-text :value "No files")
-                              (static-text :value "")
                               (button "Clear")
-                              (button "Save Report…" :enabled #f)
-                              (static-text :value ""))))
+                              (button "Save Report…" :enabled #f))))
     (expect-dump (window :width 700 :height 595
                    (vstack :views 1
                      (form :views 9

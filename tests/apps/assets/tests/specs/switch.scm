@@ -15,7 +15,7 @@
     (expect-accessible (image "The chosen image") :role image :label "The chosen image")
     (expect-accessibility (window "assets-fixture" :enabled #f :focused #t
                             (scroll-area :enabled #f
-                              (image "The chosen image" :enabled #f)
+                              (image "The chosen image")
                               (static-text :value "About")
                               (static-text :value "Version 1.0")
                               (radio-group "Image format"

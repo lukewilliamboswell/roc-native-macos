@@ -295,6 +295,8 @@ final class Picture: NSView, LayoutMeasuring, PictureWaiting {
         super.init(frame: .zero)
         setAccessibilityElement(false)
         setAccessibilityRole(.image)
+        // Without this VoiceOver takes the picture for a disabled one.
+        setAccessibilityEnabled(true)
     }
 
     required init?(coder: NSCoder) { fatal("Picture is not archived") }

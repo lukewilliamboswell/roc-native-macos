@@ -47,10 +47,9 @@
                             (scroll-area :enabled #f
                               (static-text :value "Music")
                               (static-text :value "tones-44100")
-                              (static-text :value "")
                               (button "Add lyrics…")
                               (check-box "Lyrics" :value 0)
-                              (image "Visualizer, Orb Garden" :help "Playing tones-44100" :enabled #f)
+                              (image "Visualizer, Orb Garden" :help "Playing tones-44100")
                               (static-text :value "Presets")
                               (static-text :value "Simple visuals")
                               (static-text :value "Using Orb Garden")

@@ -61,7 +61,6 @@
                                     (button "Remove Book a haircut" :help "Remove Book a haircut")
                                     (button "Details for Book a haircut"))))
                               (static-text :value "3 of 5 left")
-                              (static-text :value "")
                               (button "Clear Completed"))))
     (choose "Done")
     ; The hidden title names the button. Its trash symbol has no separate name.

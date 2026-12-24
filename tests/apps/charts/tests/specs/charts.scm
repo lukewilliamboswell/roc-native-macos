@@ -48,7 +48,7 @@
                                 (radio-button "Long" :value 0)
                                 (radio-button "Sizes" :value 0))
                               (static-text :value "Ok(\"a chart\")")
-                              (group "Balance" :enabled #f
+                              (group "Balance"
                                 (image "First quarter, 2025" :value "120")
                                 (image "First quarter, 2026" :value "150")
                                 (image "Second quarter, 2025" :value "-45.5")

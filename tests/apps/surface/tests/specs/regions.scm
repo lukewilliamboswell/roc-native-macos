@@ -30,7 +30,7 @@
                                 (radio-button "Shaders" :value 0)
                                 (radio-button "Gallery" :value 0)
                                 (radio-button "Chart" :value 1))
-                              (group "Library visits" :help "180 visits in total" :enabled #f
+                              (group "Library visits" :help "180 visits in total"
                                 (image "Monday" :value "40")
                                 (image "Tuesday" :value "60")
                                 (image "Wednesday" :value "80"))
@@ -48,7 +48,7 @@
                                 (radio-button "Shaders" :value 0)
                                 (radio-button "Gallery" :value 0)
                                 (radio-button "Chart" :value 1))
-                              (group "Library visits" :help "150 visits in total" :enabled #f
+                              (group "Library visits" :help "150 visits in total"
                                 (image "Monday" :value "40")
                                 (image "Tuesday" :value "30")
                                 (image "Wednesday" :value "80"))

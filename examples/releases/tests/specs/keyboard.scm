@@ -40,7 +40,6 @@
                               (scroll-area :enabled #f
                                 (button "v2")
                                 (static-text :value "Undated")
-                                (static-text :value "")
                                 (button "v1" :focused #t)
                                 (static-text :value "Undated")
                                 (static-text :value "Selected"))
@@ -49,7 +48,6 @@
                                 (static-text :value "Stable")
                                 (static-text :value "Undated")
                                 (static-text :value "v1")
-                                (static-text :value "")
                                 (button "View on GitHub" :enabled #f)
                                 (static-text :value "Release notes")
                                 (static-text :value "Original notes.")

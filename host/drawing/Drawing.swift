@@ -639,6 +639,8 @@ package final class DrawingSurface: NSView {
         clipsToBounds = true
         setAccessibilityElement(false)
         setAccessibilityRole(.image)
+        // Without this VoiceOver takes the drawing for a disabled one.
+        setAccessibilityEnabled(true)
         _ = FrameClock.shared
     }
 

@@ -17,7 +17,6 @@
                               (static-text :value "Nothing to do")
                               (static-text :value "Add a task above to start your list.")
                               (static-text :value "0 of 0 left")
-                              (static-text :value "")
                               (button "Clear Completed" :enabled #f))))
     (fill (text-field) "Review the longer task in the larger window")
     (submit (text-field))

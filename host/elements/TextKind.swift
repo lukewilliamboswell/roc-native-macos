@@ -108,7 +108,16 @@ class Label: NSTextField, LayoutMeasuring {
     func show(_ text: String) -> Bool {
         if (stringValue as NSString).isEqual(to: text) { return false }
         stringValue = text
+        updateAccessibility()
         return true
+    }
+
+    /// Whether the label is the title of a control, which VoiceOver reads with the control.
+    var isControlTitle = false { didSet { updateAccessibility() } }
+
+    /// VoiceOver gets the cell of a label. It skips a title, and a text that is empty.
+    func updateAccessibility() {
+        cell?.setAccessibilityElement(!isControlTitle && (stringValue as NSString).length > 0)
     }
 
     private func look(of cell: NSTextFieldCell, width: CGFloat) -> LabelText.Look {
@@ -210,6 +219,7 @@ final class TextKind: ElementHandler, ElementKind {
     func make(_ n: Node) -> NSView? {
         let label = Label(labelWithString: "")
         host?.setOverflow(label, "truncate-tail")
+        label.updateAccessibility()
         return label
     }
 

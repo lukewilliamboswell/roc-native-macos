@@ -128,13 +128,16 @@ extension Host {
         guard !handled, !key.characters.isEmpty else { return .delivered(handled) }
         // The raw loop keeps spec focus independent of the system's
         // Keyboard navigation preference. Active inline editors handle
-        // Tab through AppKit so they can end the edit or move cells.
-        if down, key.name == "Tab", modifiers.isEmpty || modifiers == .shift,
+        // Tab through AppKit so they can end the edit or move cells. A text
+        // area types a Tab, and Control-Tab leaves it.
+        let textArea = (owner.window.firstResponder as? NSTextView)?.isFieldEditor == false
+        let leaving: NSEvent.ModifierFlags = textArea ? .control : []
+        if down, key.name == "Tab", modifiers == leaving || modifiers == leaving.union(.shift),
            (owner.focusResponder as? EditableLabel)?.editing != true,
            (owner.window.firstResponder as? NSTextView)?.hasMarkedText() != true {
             let loop = owner.keyViewLoop()
             if !loop.isEmpty {
-                let backward = modifiers == .shift
+                let backward = modifiers.contains(.shift)
                 let index: Int
                 if let current = loop.firstIndex(where: { $0 === owner.focusResponder }) {
                     index = (current + (backward ? loop.count - 1 : 1)) % loop.count

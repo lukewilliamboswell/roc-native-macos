@@ -60,7 +60,7 @@ enum RegionTests {
                     let view = try surface(host)
                     let child = try require(children(view).first, "The surface's child was not mounted.")
                     let fact = try AccessibilityProbe.element(view).get()
-                    try check(fact == #"(group "Plot" :help "Total 10" :enabled #f)"#, "Unexpected native plot. \(fact)")
+                    try check(fact == #"(group "Plot" :help "Total 10")"#, "Unexpected native plot. \(fact)")
                     try checkFrame(child, in: view, local: NSRect(x: 60, y: 20, width: 30, height: 15))
                     host.apply([0] + AlertTests.remove(1))
                 }
@@ -113,7 +113,7 @@ enum RegionTests {
 
         host.apply([0] + attr("regions", "") + attr("details", ""))
         let image = try AccessibilityProbe.element(view).get()
-        try check(image == #"(image "Quarter" :enabled #f)"# && children(view).isEmpty,
+        try check(image == #"(image "Quarter")"# && children(view).isEmpty,
                   "Clearing the regions and details should leave a plain image. \(image)")
         try check(notifications == 3, "Changing from a group to an image should post once.")
 

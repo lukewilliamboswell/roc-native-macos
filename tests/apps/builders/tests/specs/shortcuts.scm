@@ -35,8 +35,8 @@
                               (button "Reset Count…")
                               (static-text :value "ACCESSIBLE CONTENT")
                               (scroll-area :enabled #f
-                                (image "Sample artwork" :enabled #f)
-                                (image "Sample drawing" :enabled #f)
+                                (image "Sample artwork")
+                                (image "Sample drawing")
                                 (static-text :value "Drawing caption")
                                 (button "Count from form")
                                 (scroll-area :enabled #f

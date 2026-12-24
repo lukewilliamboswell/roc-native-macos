@@ -17,10 +17,9 @@
                             (scroll-area :enabled #f
                               (static-text :value "Music")
                               (static-text :value "Polymorphic Defunctionalization Through Lambda Set Specialization")
-                              (static-text :value "")
                               (button "Add lyrics…")
                               (check-box "Lyrics" :value 0)
-                              (image "Visualizer, Orb Garden" :enabled #f)
+                              (image "Visualizer, Orb Garden")
                               (static-text :value "Presets")
                               (static-text :value "Simple visuals")
                               (static-text :value "Using Orb Garden")

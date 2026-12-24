@@ -13,6 +13,7 @@ final class StatusTextKind: ElementHandler, ElementKind {
     func make(_ n: Node) -> NSView? {
         let label = Label(labelWithString: "")
         host?.setOverflow(label, "truncate-tail")
+        label.updateAccessibility()
         return label
     }
 

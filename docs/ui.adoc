@@ -182,6 +182,9 @@ Use `label_placement` to display the same name
 xref:ui.adoc#ui-looks[above or beside a control]. Lists and tabs keep
 their label hidden.
 
+In a `text_area` the Tab key types a tab, and Shift-Tab does nothing. Control-Tab goes on to the next control, and
+Control-Shift-Tab back to the one before.
+
 Give `secure_field, search_field` and `combo_box` a short `label` that
 VoiceOver can use even when typed text replaces the placeholder.
 The same rules for blank labels apply. Return
@@ -1102,6 +1105,7 @@ and `decode_window_title_bar` functions return `Err` for an unknown word.
 keeps keyboard focus in place and announces changes after its first
 mount. If a batch changes its text repeatedly, the final value is the
 one announced. An empty or whitespace-only final value is silent.
+VoiceOver skips a `Ui.text` or `Ui.status_text` for as long as its text is empty.
 
 `StatusTextProps` has two fields. Its `text` field accepts the same
 `TextProps` as `Ui.text` and defaults to `{}`. Its `announcement` field

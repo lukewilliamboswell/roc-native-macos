@@ -13,7 +13,6 @@
                               (button "Lap" :enabled #f)
                               (button "Start" :focused #t)
                               (static-text :value "Laps")
-                              (static-text :value "")
                               (static-text :value "Press Lap while the watch runs."))))
     (expect-interval 47 0)
     (expect-disabled (button "Lap") true)
