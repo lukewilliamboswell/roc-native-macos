@@ -26,6 +26,11 @@ enum WindowPanesTests {
         Case("WindowPanesTests.oneDragHidesTheSidebarOnce") { try oneDragHidesTheSidebarOnce(standard: false) },
         Case("WindowPanesTests.oneDragHidesAStandardSidebarOnce") { try oneDragHidesTheSidebarOnce(standard: true) },
         Case("WindowPanesTests.sideShownByHandKeepsItsRoom") { try sideShownByHandKeepsItsRoom() },
+        Case("WindowPanesTests.newPanesLeaveANarrowWindowNarrow") { try newPanesKeepTheWidth(500, shows: false) },
+        Case("WindowPanesTests.newSidebarHidesOnePointUnderItsRoom") { try newPanesKeepTheWidth(607, shows: false) },
+        Case("WindowPanesTests.newSidebarShowsWhereItJustFits") { try newPanesKeepTheWidth(608, shows: true) },
+        Case("WindowPanesTests.movedWindowZoomsAgain") { try movedWindowZoomsAgain() },
+        Case("WindowPanesTests.zoomAndBackHidesTheSidebarAgain") { try zoomAndBackHidesTheSidebarAgain() },
         Case("WindowPanesTests.resizingKeepsTheChosenWidth") { try resizingKeepsTheChosenWidth() },
         Case("WindowPanesTests.widthIsKeptFromRightToLeft") { try widthIsKeptFromRightToLeft() },
         Case("WindowPanesTests.windowsShareNoName", fatalMessage: "Ui.panes: another open window has remember \"twice\" too. Give each window its own name") {
@@ -513,6 +518,63 @@ enum WindowPanesTests {
             try drag(607, "inspector")
             try drag(479, "")
             try drag(480, "inspector")
+        }
+    }
+
+    private static func newPanesKeepTheWidth(_ width: CGFloat, shows: Bool) throws {
+        let name = "replaced \(Int(width))"
+        try withPanes(remember: name) { host, owner, panes in
+            owner.dragCorner(to: NSSize(width: width, height: owner.usableContentSize.height))
+            try check(panes.splitViewItems[0].isCollapsed != shows, "The sidebar is wrong at \(width) points.")
+            var batch: [UInt8] = [0]
+            batch += AlertTests.remove(1)
+            batch += AlertTests.elem("ui-panes", 60, in: 0)
+            batch += AlertTests.attr("remember", name, at: 60)
+            batch += AlertTests.elem("ui-pane", 61, in: 60)
+            for (name, value) in [("role", "sidebar"), ("min-width", "180"), ("max-width", "320")] { batch += AlertTests.attr(name, value, at: 61) }
+            batch += AlertTests.elem("ui-text-field", 62, in: 61)
+            batch += AlertTests.elem("ui-pane", 63, in: 60)
+            batch += AlertTests.elem("ui-text-field", 64, in: 63)
+            batch += AlertTests.attr("width", "fill-at-least:420", at: 64)
+            host.apply(batch)
+            let next = try require(owner.panes, "The new panes did not come.")
+            try check(next !== panes && next.splitViewItems[0].isCollapsed != shows && owner.usableContentSize.width == width,
+                      "The new sidebar is \(next.splitViewItems[0].isCollapsed ? "hidden" : "shown") at \(owner.usableContentSize.width) points, after \(width).")
+            try check(next.choices["sidebar"]?.collapsed == false, "The person's choice became \(next.choices).")
+            owner.dragCorner(to: NSSize(width: 1000, height: owner.usableContentSize.height))
+            try check(!next.splitViewItems[0].isCollapsed, "The new sidebar stays away at 1000 points.")
+        }
+    }
+
+    private static func zoomAndBackHidesTheSidebarAgain() throws {
+        try withPanes(remember: "zoom") { _, owner, panes in
+            owner.dragCorner(to: NSSize(width: 500, height: owner.usableContentSize.height))
+            let changes = Changes(of: panes)
+            defer { changes.end() }
+            // The menu's item does this.
+            owner.window.performZoom(nil)
+            try MainLoop.wait { owner.usableContentSize.width > 608 }
+            try check(owner.state == .zoomed, "After a zoom the window is \(owner.state).")
+            try check(changes.hidden == [false], "Zoom to \(owner.usableContentSize.width) points showed the sidebar as \(changes.hidden).")
+            owner.window.performZoom(nil)
+            try MainLoop.wait { owner.usableContentSize.width <= 608 }
+            try check(owner.state == .normal, "After the way back the window is \(owner.state).")
+            try check(changes.hidden == [false, true] && owner.usableContentSize.width == 500,
+                      "The way back gave \(owner.usableContentSize.width) points, and hid the sidebar as \(changes.hidden).")
+        }
+    }
+
+    private static func movedWindowZoomsAgain() throws {
+        try withPanes(remember: "moved") { _, owner, panes in
+            let window = owner.window
+            owner.dragCorner(to: NSSize(width: 500, height: owner.usableContentSize.height))
+            window.performZoom(nil)
+            let zoomed = window.frame
+            window.setFrameOrigin(NSPoint(x: zoomed.minX + 60, y: zoomed.minY - 60))
+            try check(owner.state == .zoomed && !window.isZoomed, "A moved window is \(owner.state), and for AppKit \(window.isZoomed ? "" : "not ")zoomed.")
+            window.performZoom(nil)
+            try check(window.frame == zoomed && owner.state == .zoomed && !panes.splitViewItems[0].isCollapsed,
+                      "The second zoom gave \(window.frame), not \(zoomed), and the window is \(owner.state).")
         }
     }
 

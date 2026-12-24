@@ -115,6 +115,12 @@ final class HostWindow: NSWindow {
         if let sheetCancel { sheetCancel() } else { super.cancelOperation(sender) }
     }
 
+    override func zoom(_ sender: Any?) {
+        windowHost?.zoomStarts()
+        super.zoom(sender)
+        windowHost?.zoomEnded()
+    }
+
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
         Settings.current.screen == .virtual ? frameRect : super.constrainFrameRect(frameRect, to: screen)
     }

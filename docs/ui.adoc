@@ -1413,7 +1413,8 @@ person has shown by hand goes last. Each comes back once there is room, for exam
 full screen, with the width that the person gave it as far as that fits. None of this is
 remembered as the person's choice. When the person shows a pane
 in a narrow window, the window gets wider, or the other pane hides if the screen has no
-room for both. A hidden pane keeps its
+room for both. A pane that can't fit at all hides again. A window that was closed narrow
+opens as narrow, without the panes that have no room. A hidden pane keeps its
 views, with their text, selection and scroll position. Its controls leave the
 Tab order and the accessibility tree, and the focus moves from them to the next
 control in the window.

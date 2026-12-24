@@ -67,6 +67,8 @@ final class WindowPanes: NSSplitViewController {
     private var gap: CGFloat = 0
     /// Whether the person is resizing the window.
     private var isResizing = false
+    /// Whether the first measurement has decided which sides show.
+    private var begun = false
     /// Whether the person holds a divider. A turn can lay the window out meanwhile, and
     /// `choice` doesn't yet have what they do.
     private var holdsDivider = false
@@ -171,6 +173,26 @@ final class WindowPanes: NSSplitViewController {
         }
     }
 
+    /// Hide the sides while the window gets its saved frame, or they would widen it.
+    func awaitFrame() {
+        guard !begun else { return }
+        for side in sides { side.item.isCollapsed = true }
+    }
+
+    /// Show the sides before the window's size is chosen: all those that the person
+    /// didn't hide, or those that have room in the `width` that the window is to keep.
+    func begin(in width: CGFloat?, shownByHand role: String?) {
+        guard !begun else { return }
+        begun = true
+        shownByHand = sides.firstIndex { $0.role == role }
+        for side in sides { side.item.isCollapsed = side.choice.collapsed }
+        guard let width else { return }
+        view.layoutSubtreeIfNeeded()
+        for index in sides.indices { measureEdge(index) }
+        makeRoom(in: width)
+        for side in sides where side.item.isCollapsed { owner?.focusWillChange(in: side.item.viewController.view) }
+    }
+
     /// Give the sides the widths that the person chose, once the window has its size.
     func open() {
         guard !placed, splitView.bounds.width > 0 else { return }
@@ -205,15 +227,19 @@ final class WindowPanes: NSSplitViewController {
         let side = sides[index]
         view.layoutSubtreeIfNeeded()
         let now = frame(side.item).width
-        if !side.item.isCollapsed {
-            sides[index].edge = max(side.edge, now - side.item.viewController.view.frame.width)
-            let shown = splitViewItems.filter { !$0.isCollapsed }
-            let rest = splitView.bounds.width - shown.reduce(0) { $0 + frame($1).width }
-            gap = max(gap, min(splitView.dividerThickness, rest / CGFloat(max(1, shown.count - 1))))
-        }
+        measureEdge(index)
         side.item.minimumThickness = isResizing ? 1 : side.least
         side.item.maximumThickness = side.most
         if side.choice.width != nil, !side.item.isCollapsed { setWidth(index, now) }
+    }
+
+    private func measureEdge(_ index: Int) {
+        let side = sides[index]
+        guard !side.item.isCollapsed else { return }
+        sides[index].edge = max(side.edge, frame(side.item).width - side.item.viewController.view.frame.width)
+        let shown = splitViewItems.filter { !$0.isCollapsed }
+        let rest = splitView.bounds.width - shown.reduce(0) { $0 + frame($1).width }
+        gap = max(gap, min(splitView.dividerThickness, rest / CGFloat(max(1, shown.count - 1))))
     }
 
     /// AppKit asks for no size below the sides' least widths, so these don't count while
@@ -326,6 +352,8 @@ final class WindowPanes: NSSplitViewController {
         }
         if !host.keepPaneChange(in: owner, now) { now() }
     }
+
+    var roleShownByHand: String? { shownByHand.map { sides[$0].role } }
 
     func has(_ role: String) -> Bool { sides.contains { $0.role == role } }
 

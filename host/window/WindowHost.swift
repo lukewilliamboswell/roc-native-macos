@@ -80,6 +80,11 @@ final class WindowHost {
     private var frameNeedsRestore = false
     private var settingFrame = false
     private var widthBeforeFullScreen: CGFloat?
+    private var widthBeforeZoom: CGFloat?
+    /// AppKit moves a window to its zoomed frame and back as a live resize.
+    private var isZooming = false
+    /// The window's width, and the side last shown by hand, when the page replaces its panes.
+    private var oldPanes: (width: CGFloat, shownByHand: String?)?
     /// The width that the window opened with, or that the person gave it. A
     /// window without a declaration follows its content, but not below this.
     private var chosenWidth: CGFloat
@@ -285,6 +290,7 @@ final class WindowHost {
 
     private func removePanes() {
         guard let panes else { return }
+        oldPanes = (usableContentSize.width, panes.roleShownByHand)
         self.panes = nil
         panes.detach()
         panes.view.removeFromSuperview()
@@ -550,6 +556,7 @@ final class WindowHost {
             settingFrame = false
             if window.frame != originalFrame { recordMovedOrResizedFrame() }
         }
+        panes?.awaitFrame()
         let savedFrame = restoreFrame()
         let reloaded = reloadSize
         reloadSize = nil
@@ -573,6 +580,9 @@ final class WindowHost {
         }
         let room = (restoredScreen ?? screen?.1).map { usableSize(window.contentRect(forFrameRect: $0).size) } ?? windowRoom()
         let saved = savedFrame.map { usableSize(window.contentRect(forFrameRect: $0).size) }
+        let kept = (saved?.width ?? oldPanes?.width).map { max(min($0, room.width), declaration.minimum.width) }
+        panes?.begin(in: kept, shownByHand: oldPanes?.shownByHand)
+        oldPanes = nil
         let (limits, target) = chooseSize { fit in
             let limits = makeLimits(fit, room: room)
             return (limits, saved.map(limits.clamp) ?? reloaded.map(limits.clamp)
@@ -901,10 +911,29 @@ final class WindowHost {
         return NSRect(x: window.frame.minX, y: window.frame.maxY - size.height, width: size.width, height: size.height)
     }
 
+    /// AppKit gives no frame that is narrower than the sides allow, so they go first.
+    func zoomStarts() {
+        isZooming = true
+        if !zoomGoesBack {
+            widthBeforeZoom = usableContentSize.width
+        } else if let widthBeforeZoom {
+            panes?.makeRoom(in: widthBeforeZoom)
+            window.layoutIfNeeded()
+        }
+    }
+
+    func zoomEnded() {
+        isZooming = false
+        fitPanes()
+    }
+
+    /// After the person moves a zoomed window, AppKit zooms it again instead.
+    private var zoomGoesBack: Bool { presentation.zoomed && window.isZoomed }
+
     func shouldZoom() -> Bool {
         guard declaration?.resizable != false, !simulatesPresentation, canZoom || presentation.zoomed else { return false }
         let couldFit = presentation.canFit
-        presentation.zoom(canZoom: canZoom)
+        if zoomGoesBack || !presentation.zoomed { presentation.zoom(canZoom: canZoom) }
         // AppKit asks before setting the frame. A handler may change what fits
         // or cause a nested layout, so let AppKit finish a native resize first.
         presentationChanged(couldFit: couldFit, afterNativeResize: true)
@@ -919,7 +948,7 @@ final class WindowHost {
 
     func resized(inLiveResize: Bool) {
         let couldFit = presentation.canFit
-        presentation.resize(inLiveResize: inLiveResize)
+        presentation.resize(inLiveResize: inLiveResize && !isZooming)
         if inLiveResize {
             panes?.restoreWidths()
             presentationChanged(couldFit: couldFit, afterNativeResize: true)
@@ -1058,6 +1087,7 @@ final class WindowHost {
             if let declaration = declaration ?? (panes == nil ? nil : WindowDeclaration([:])) {
                 measureWindow(declaration, current: current, flexible: keeps)
             } else {
+                oldPanes = nil
                 let restored = startupApplied ? reloadSize : nil
                 reloadSize = nil
                 let (limits, size) = chooseSize { fit in

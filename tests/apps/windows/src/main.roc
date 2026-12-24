@@ -123,7 +123,7 @@ look_at = |index| match index {
 
 ## A library in the sidebar beside the page that the person reads.
 pane_window : () -> Elem(Engine.StoreRoot(_))
-pane_window = || Ui.window({ title: Engine.const(Title("Library")), status_bar: StatusBar(Ui.text(cells.status.signal(), {})) }, library())
+pane_window = || Ui.window({ title: Engine.const(Title("Library")), frame: Remember("library"), status_bar: StatusBar(Ui.text(cells.status.signal(), {})) }, library())
 
 # tag::window-panes[]
 library : () -> Elem(Engine.StoreRoot(_))
