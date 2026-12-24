@@ -156,7 +156,7 @@ chart = || {
 			modes(),
 			# tag::accessible-bars[]
 			Ui.surface(
-				regions.map(|parts| parts.map(|part| Fill(Rect(part.area), Blue))),
+				regions.map(|parts| parts.map(|part| Fill(Rect(part.area), Blue)).concat(parts.map(day_name))),
 				{
 					description: Described({
 						label: Engine.const("Library visits"),
@@ -182,6 +182,10 @@ chart = || {
 		],
 	)
 }
+
+## The name of a day, at the foot of its bar.
+day_name : Ui.Region -> Ui.Mark
+day_name = |{ label, area, .. }| Text({ text: label, at: { x: area.x + area.width / 2, y: area.y + area.height }, color: Adaptive({ light: 0xffffff, dark: 0xffffff }), anchor: Bottom, max_width: AtMost(area.width) })
 
 Day : { day : Str, visits : U64 }
 

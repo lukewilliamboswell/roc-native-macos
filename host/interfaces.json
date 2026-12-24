@@ -4743,6 +4743,10 @@
           "evidence": "Core Text public declaration, CTLineCreateWithAttributedString (https://developer.apple.com/documentation/coretext/ctlinecreatewithattributedstring(_:))."
         },
         {
+          "name": "_CTLineCreateTruncatedLine",
+          "evidence": "Core Text public declaration, CTLineCreateTruncatedLine (https://developer.apple.com/documentation/coretext/ctlinecreatetruncatedline(_:_:_:_:))."
+        },
+        {
           "name": "_CTLineDraw",
           "evidence": "Core Text public declaration, CTLineDraw (https://developer.apple.com/documentation/coretext/ctlinedraw(_:_:))."
         },
@@ -4793,6 +4797,10 @@
         {
           "name": "_kCTFontTraitsAttribute",
           "evidence": "Core Text public declaration, kCTFontTraitsAttribute (https://developer.apple.com/documentation/coretext/kctfonttraitsattribute)."
+        },
+        {
+          "name": "_kCTForegroundColorFromContextAttributeName",
+          "evidence": "Core Text public declaration, kCTForegroundColorFromContextAttributeName (https://developer.apple.com/documentation/coretext/kctforegroundcolorfromcontextattributename)."
         }
       ]
     },

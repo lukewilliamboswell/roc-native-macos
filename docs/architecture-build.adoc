@@ -297,7 +297,7 @@ exports it for that target alone. The platform bundle carries these
 generated stubs, never an SDK file.
 
 The `CoreText` entry covers process-scoped registration and descriptor
-lookup for packaged fonts. Its symbol evidence comes from Apple's public
+lookup for packaged fonts, and the lines of a printed page and of a drawing. Its symbol evidence comes from Apple's public
 Core Text declarations and the compiled host's imports.
 
 The `libswiftos` entry covers

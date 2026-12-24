@@ -233,7 +233,7 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	)
 	FileImages => file_images(size)
 	Surface => Ui.surface(
-		cells.items.rows.signal().map(Bench.marks),
+		cells.items.rows.signal().map2(cells.page.shown.signal(), |table, shown| if (shown) Bench.marks(table) else Bench.captions(table)),
 		{
 			description: Described({ label: cells.page.corner.signal().map(|{ x, y }| "Bench drawing from ${x.to_str()}, ${y.to_str()}") }),
 			space: cells.page.corner.signal().map(|{ x, y }| Fit({ x, y, width: 480, height: 320 })),

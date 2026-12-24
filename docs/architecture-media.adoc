@@ -50,6 +50,7 @@ series, `INDEX` from 0 below 4,096; past the series' end it reads 0.
 ----
 fill COLOUR SHAPE
 stroke COLOUR N SHAPE
+text X Y SIZE WIDTH WEIGHT DESIGN ANCHOR COLOUR TEXT
 save | restore
 translate N N | rotate N | scale N N | matrix A B C D TX TY | opacity N
 
@@ -61,6 +62,12 @@ SHAPE: rect X Y W H | oval X Y W H
      | bars SOURCE X Y W H LOW HIGH GAP
      | lissajous SOURCE SOURCE X Y W H LOW HIGH
 ----
+
+The text of a `text` line is everything after the space that follows its colour, and may be empty.
+`Ui` writes a space for each control character, so a text can't add a mark. `WIDTH` is the most room,
+or `any`. `ANCHOR` is `center`, `top`, `bottom`, `left`, `right` or a corner such as `top-left`.
+Core Text lays the line out when it is drawn (`host/drawing/SurfaceText.swift`). It is safe on any
+thread, so a picture that is drawn away from the main thread has its text as well.
 
 The other attributes:
 
@@ -81,7 +88,7 @@ as a text payload: `none, running, fallback`, or `failed` and then one
 The host parses a scene once, when it arrives. A word outside the grammar,
 a number that is not finite or is beyond ±1,000,000, a count above the
 point bound, or a `restore` without a `save` is a fatal error naming the
-line. A frame may draw at most 65,536 points, sources' series included, and
+line. A frame may draw at most 65,536 points, sources' series included, a byte of text counts as one, and
 a series may hold at most 4,096 values.
 
 === Frames
@@ -217,7 +224,7 @@ the same order.
 * **Metal** (`host/drawing/SurfaceMetal.swift`) draws a display-paced surface while
   it is on the frame clock, and an on-demand surface with shaders, or with a trail that Metal began, when the Mac has a Metal device
   (`MTLCreateSystemDefaultDevice`).
-* **Core Graphics** draws everything else: any other on-demand surface, any surface
+* **Core Graphics** draws everything else: any other on-demand surface, a scene with a `text`, any surface
   on a Mac or virtual machine without a device, and every surface of a
   spec unless the spec asks for Metal. It is the reference renderer.
 

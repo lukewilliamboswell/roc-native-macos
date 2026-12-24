@@ -391,6 +391,8 @@ struct Tessellation {
                     fill: fill, start: start, count: count, cover: cover,
                     red: Float(Double(rgb?.redComponent ?? 0) * a), green: Float(Double(rgb?.greenComponent ?? 0) * a),
                     blue: Float(Double(rgb?.blueComponent ?? 0) * a), alpha: Float(a)))
+            // A surface that holds text draws with Core Graphics.
+            case .text: break
             case .save:
                 saved.append(ctm)
                 savedAlpha.append(alpha)

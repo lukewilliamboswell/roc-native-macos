@@ -1164,6 +1164,35 @@ enum WindowFrameModelTests {
                 try check(surface.metal?.awaiting == 0, "The stepped clock waits for a frame of the display.")
             }
         },
+        Case("WindowFrameModelTests.aTextLeavesMetalAndIsDrawn") {
+            guard let made = try SurfaceMetalTests.readyRenderer() else { return }
+            for pacing in ["on-demand", "display"] {
+                try withPresentationHost { host, _, _ in
+                    let renderer = SurfaceRenderer.choice, layers = HeldLayers(), setup = MetalSetup.shared
+                    SurfaceRenderer.choice = .metal
+                    MetalSetup.use(MetalSetup(makeLayer: layers.make) { made })
+                    defer {
+                        SurfaceRenderer.choice = renderer
+                        MetalSetup.use(setup)
+                    }
+                    mountWindow(host, child: "ui-surface")
+                    host.apply([0] + attr("shader-composite", "float4 composite(Frame f, Params p) { return opaque(float3(1.0, 0.0, 0.0)); }", 2) + attr("pacing", pacing, 2))
+                    let surface = try require(host.node(2).view as? DrawingSurface, "Missing native drawing surface.")
+                    surface.setFrameSize(NSSize(width: 40, height: 30))
+                    host.primaryWindow.shown()
+                    try MainLoop.wait { surface.metal != nil && surface.shaderWord == "running" }
+                    // A full block covers the middle of its box.
+                    host.apply([0] + attr("scene", "text 20 15 20 any regular proportional center adaptive:0000ff:0000ff \u{2588}", 2))
+                    try MainLoop.wait { surface.shaderWord == "fallback" }
+                    try check(surface.metal == nil, "Metal still draws a scene with a text, \(pacing).")
+                    if surface.ticking { surface.tick(at: 1) }
+                    let found = surface.probe(20, 15)
+                    try check(found[2] > 90 && found[0] < 10 && found[3] > 90, "The text is \(found), \(pacing).")
+                    host.apply([0] + attr("scene", "", 2))
+                    try MainLoop.wait { surface.metal != nil && surface.shaderWord == "running" }
+                }
+            }
+        },
         Case("WindowFrameModelTests.metalDrawsOnDemand") {
             guard let made = try SurfaceMetalTests.readyRenderer() else { return }
             try withPresentationHost { host, window, app in

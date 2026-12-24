@@ -3172,8 +3172,29 @@ Ui := [].{
 	## a source can drive it; a width below 0 draws as 0, so nothing.
 	Pen : { color : Color, width : Number }
 
+	## The part of a text's box that is at its place. A scene is never
+	## mirrored, so these are the sides that a person sees.
+	TextAnchor : [Center, Top, Bottom, Left, Right, TopLeft, TopRight, BottomLeft, BottomRight]
+
+	## One line of text in a scene. `anchor` says which part of it is at `at`.
+	## `size` is the size of the font and `max_width` the most room it may take,
+	## both in the scene's units, so they grow with it. A longer text ends in
+	## an ellipsis, and with room for neither it is not drawn. Line breaks, tabs and other control characters are spaces.
+	SceneText := {
+		text : Str,
+		at : Point,
+		color : Color ?? Label,
+		size : F64 ?? 11,
+		weight : Weight ?? Regular,
+		design : Design ?? Proportional,
+		anchor : TextAnchor ?? Center,
+		max_width : [Unbounded, AtMost(F64)] ?? Unbounded,
+	}.{
+		is_eq : _
+	}
+
 	## One step of a surface's scene, drawn in order, as a canvas draws.
-	## `Fill` and `Stroke` draw a shape; `Translate`, `Rotate` (radians,
+	## `Fill` and `Stroke` draw a shape, and `Text` a line of text; `Translate`, `Rotate` (radians,
 	## clockwise), `Scale` and `Matrix` (`x' = a x + c y + tx`, `y' = b x + d y
 	## + ty`) move what is drawn after them, and `Opacity` multiplies its
 	## opacity; `Save` keeps the current transform and opacity, and the
@@ -3181,6 +3202,7 @@ Ui := [].{
 	Mark : [
 		Fill(Shape, Color),
 		Stroke(Shape, Pen),
+		Text(SceneText),
 		Save,
 		Restore,
 		Translate(Number, Number),
@@ -4545,6 +4567,7 @@ mark_line = |mark|
 	match mark {
 		Fill(shape, color) => "fill ${color_word(color)} ${shape_words(shape)}"
 		Stroke(shape, { color, width }) => "stroke ${color_word(color)} ${number_word(width)} ${shape_words(shape)}"
+		Text(text) => text_line(text)
 		Save => "save"
 		Restore => "restore"
 		Translate(x, y) => "translate ${number_word(x)} ${number_word(y)}"
@@ -4553,6 +4576,53 @@ mark_line = |mark|
 		Matrix({ a, b, c, d, tx, ty }) => "matrix ${nums([a, b, c, d, tx, ty])}"
 		Opacity(amount) => "opacity ${number_word(amount)}"
 	}
+
+## The text is the rest of the line, so it may have spaces but no line end.
+text_line : Ui.SceneText -> Str
+text_line = |{ text, at, color, size, weight, design, anchor, max_width }| {
+	room = match max_width {
+		Unbounded => "any"
+		# A width that an app works out can come out below 0 in a small window.
+		AtMost(width) if width > 0 => num(width.min(1_000_000))
+		AtMost(_) => "0"
+	}
+	"text ${point_words(at)} ${num(size)} ${room} ${weight_word(weight)} ${design_word(design)} ${anchor_word(anchor)} ${color_word(color)} ${one_line(text)}"
+}
+
+## A byte below 32 is never a part of another character.
+one_line : Str -> Str
+one_line = |text| {
+	bytes = text.to_utf8()
+	if (bytes.any(|byte| byte < 32)) Str.from_utf8(bytes.map(|byte| if (byte < 32) 32 else byte)) ?? "" else text
+}
+
+anchor_word : Ui.TextAnchor -> Str
+anchor_word = |anchor|
+	match anchor {
+		Center => "center"
+		Top => "top"
+		Bottom => "bottom"
+		Left => "left"
+		Right => "right"
+		TopLeft => "top-left"
+		TopRight => "top-right"
+		BottomLeft => "bottom-left"
+		BottomRight => "bottom-right"
+	}
+
+## A text can't add a mark of its own, whatever is in it.
+expect {
+	plain : Ui.Mark
+	plain = Text({ text: "Two  words", at: { x: 1, y: 2.5 } })
+	hostile : Ui.Mark
+	hostile = Text({ text: "é\nsave\t\r", at: { x: 0, y: 0 }, color: Red, size: 9, weight: Bold, design: MonospacedDigits, anchor: BottomRight, max_width: AtMost(40) })
+	rooms : List(Ui.Mark)
+	rooms = [-3, 0.0 / 0, 0, 2e7].map(|width| Text({ text: "", at: { x: 0, y: 0 }, max_width: AtMost(width) }))
+	empty : Ui.Mark
+	empty = Text({ text: "", at: { x: 0, y: 0 } })
+	scene_text([plain, hostile, empty]) == "text 1 2.5 11 any regular proportional center label Two  words\ntext 0 0 9 40 bold monospaced-digits bottom-right red é save  \ntext 0 0 11 any regular proportional center label "
+		and scene_text(rooms).split_on("\n").map(|line| line.split_on(" ").get(4)) == [Ok("0"), Ok("0"), Ok("0"), Ok("1000000")]
+}
 
 shape_words : Ui.Shape -> Str
 shape_words = |shape|

@@ -1315,8 +1315,8 @@ surface's `:shader running`, `failed` or `fallback`. `expect-probe` draws at
 2 pixels a point, whatever the screen, so probe away from the edges of
 shapes. A surface with accessible regions includes `:regions N` in its dump.
 The dump shows each surface with its size, pacing and trail, and the
-last frame's scene: the space it maps from, with the `x`, `y`, `width` and `height` of `Fit`, and each figure's points in scene
-units, each transform, save and restore, as `(surface "Visualizer, Orb Garden" :width
+last frame's scene: the space it maps from, with the `x`, `y`, `width` and `height` of `Fit`, each figure's points in scene
+units, each text with its colour, size and place, and its anchor, weight, design and greatest width if it has other than the usual, each transform, save and restore, as `(surface "Visualizer, Orb Garden" :width
 428 :height 160 :pacing display :ticking #t (space :fit 0.0 0.0 640.0 160.0 :scale
 0.669 :offset 0.0 26.5) (stroke green 3.0 0.0,20.0 …))`.
 

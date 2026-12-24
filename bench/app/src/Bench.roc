@@ -273,6 +273,10 @@ Bench := [].{
 	tags : U64 -> List(Str)
 	tags = |size| (0.U64).until(size).fold([], |all, n| all.append("tag${n.to_str()}"))
 
+	## A text for each item, in the place of its square.
+	captions : Engine.Table(U64, U64) -> List(Ui.Mark)
+	captions = |table| table.to_list().map(|{ key, row }| Text({ text: Bench.label(key, row), at: { x: (key % 80).to_f64() * 6, y: (key // 80).to_f64() * 6 }, size: 5, anchor: TopLeft }))
+
 	## Two marks an item: its square, and a point on one line through all.
 	marks : Engine.Table(U64, U64) -> List(Ui.Mark)
 	marks = |table| {
@@ -298,6 +302,7 @@ expect {
 expect Bench.shortcut_chord(0) == Ui.control("b") and (1.U64).until(1024).fold(Bool.True, |alone, index| alone and Bench.shortcut_chord(index) != Ui.control("b"))
 expect Bench.tags(3) == ["tag0", "tag1", "tag2"]
 expect Bench.marks(Bench.items({ scenario: Surface, size: 4 })).len() == 5
+expect Bench.captions(Bench.items({ scenario: Surface, size: 4 })).len() == 4
 expect Bench.change_tenth(Bench.items({ scenario: Rows, size: 25 })).to_list().keep_if(|entry| entry.row == 1).map(|entry| entry.key) == [0, 10, 20]
 expect Bench.label(0, 0) == "Item 0" and Bench.label(7, 2) == "Item 7 is 2"
 expect {

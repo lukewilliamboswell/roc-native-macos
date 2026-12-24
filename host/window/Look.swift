@@ -64,23 +64,8 @@ extension Host {
         let weightWord = attrs["weight"] ?? "standard"
         let design = attrs["design"] ?? "proportional"
         if weightWord == "standard" && design == "proportional" && sizeWord == "standard" { return base }
-        let weight: NSFont.Weight
-        switch weightWord {
-        case "standard": weight = styleWord == "headline" ? .bold : .regular
-        case "light": weight = .light
-        case "regular": weight = .regular
-        case "medium": weight = .medium
-        case "semibold": weight = .semibold
-        case "bold": weight = .bold
-        case "heavy": weight = .heavy
-        default: fatal("weight \(weightWord) is not in the grammar")
-        }
-        switch design {
-        case "proportional": return .systemFont(ofSize: size, weight: weight)
-        case "monospaced-digits": return .monospacedDigitSystemFont(ofSize: size, weight: weight)
-        case "monospaced": return .monospacedSystemFont(ofSize: size, weight: weight)
-        default: fatal("design \(design) is not proportional, monospaced-digits or monospaced")
-        }
+        let weight = weightWord == "standard" && styleWord == "headline" ? "bold" : weightWord
+        return FontWords.font(size: size, weight: weight, design: design)
     }
 
     static func textAlignment(_ word: String) -> NSTextAlignment {

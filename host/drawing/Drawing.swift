@@ -67,6 +67,7 @@ enum SceneShape {
 enum SceneMark {
     case fill(SceneShape, NSColor, String)
     case stroke(SceneShape, NSColor, String, SceneNumber)
+    case text(SceneText)
     case save
     case restore
     case translate(SceneNumber, SceneNumber)
@@ -88,7 +89,9 @@ enum Scene {
         var points = 0
         var depth = 0
         for (i, line) in text.split(separator: "\n").enumerated() {
-            var w = Words(line: String(line), number: i + 1)
+            let isText = line.hasPrefix("text ")
+            let (words, text) = isText ? parts(ofText: String(line)) : (String(line), "")
+            var w = Words(line: words, number: i + 1)
             let verb = w.word("a mark")
             switch verb {
             case "fill":
@@ -101,6 +104,19 @@ enum Scene {
                 let width = w.sceneNumber()
                 if width.source == nil, width.offset < 0 { w.fail("a line width is not negative") }
                 marks.append(.stroke(w.shape(&points), ColorWords.color(word), word, width))
+            case "text":
+                let x = w.number("x"), y = w.number("y"), size = w.number("a size")
+                if size <= 0 { w.fail("a text's size is more than 0") }
+                let room = w.word("a width")
+                let least = room == "any" ? nil : Double(room)
+                if room != "any", least.map({ $0.isFinite && $0 >= 0 }) != true { w.fail("\(room) is not any or a width that is not negative") }
+                let weight = w.word("a weight"), design = w.word("a design")
+                let place = w.word("an anchor")
+                guard let (across, down) = anchor(place) else { w.fail("\(place) is not an anchor") }
+                let word = w.word("a colour")
+                let mark = SceneText(text: text, x: x, y: y, room: least, size: size, weight: weight, design: design, anchor: place, across: across, down: down, color: ColorWords.color(word), word: word)
+                points += mark.points
+                marks.append(.text(mark))
             case "save":
                 depth += 1
                 marks.append(.save)
@@ -274,6 +290,7 @@ enum Scene {
 /// sampled.
 enum DrawStep: Sendable {
     case figure(fill: Bool, color: NSColor, word: String, width: Double, path: [PathStep])
+    case text(SceneText)
     case save
     case restore
     case transform(Double, Double, Double, Double, Double, Double)
@@ -380,6 +397,9 @@ extension DrawingSurface {
                 let p = path(shape)
                 points += p.count
                 if !p.isEmpty { steps.append(.figure(fill: false, color: color, word: word, width: max(0, value(width)), path: p)) }
+            case let .text(text):
+                points += text.points
+                steps.append(.text(text))
             case .save: steps.append(.save)
             case .restore: steps.append(.restore)
             case let .translate(x, y): steps.append(.transform(1, 0, 0, 1, value(x), value(y)))
@@ -399,7 +419,15 @@ extension DrawingSurface {
     /// appearance, so any thread can draw with them.
     static func colours(of steps: [DrawStep]) -> [String: NSColor] {
         var colours: [String: NSColor] = [:]
-        for case let .figure(_, color, word, _, _) in steps where colours[word] == nil { colours[word] = NSColor(cgColor: color.cgColor) ?? color }
+        for step in steps {
+            let (color, word): (NSColor, String)
+            switch step {
+            case let .figure(_, itsColor, itsWord, _, _): (color, word) = (itsColor, itsWord)
+            case let .text(text): (color, word) = (text.color, text.word)
+            case .save, .restore, .transform, .opacity: continue
+            }
+            if colours[word] == nil { colours[word] = NSColor(cgColor: color.cgColor) ?? color }
+        }
         return colours
     }
 
@@ -436,6 +464,10 @@ extension DrawingSurface {
                     color.setStroke()
                     shape.stroke()
                 }
+            case let .text(text):
+                c.setAlpha(alpha)
+                (colours[text.word] ?? text.color).setFill()
+                text.draw(in: c)
             case .save:
                 saved.append(alpha)
                 c.saveGState()
@@ -512,6 +544,9 @@ package final class DrawingSurface: NSView {
     }
 
     private var marks: [SceneMark] = []
+    /// Metal draws no text, so a scene with one is drawn with Core Graphics.
+    private var holdsText = false
+    private var mayUseMetal: Bool { SurfaceRenderer.mayUseMetal && !holdsText }
     /// Scene units in points: nil for `points`, else the rectangle to show.
     private var space: CGRect?
     private var background: NSColor = .clear
@@ -610,6 +645,9 @@ package final class DrawingSurface: NSView {
         switch name {
         case "scene":
             marks = Scene.parse(word)
+            let held = holdsText
+            holdsText = marks.contains { if case .text = $0 { true } else { false } }
+            if held != holdsText { updateRenderer() }
         case "space":
             let parts = word.split(separator: " ").map(String.init)
             if word.isEmpty || word == "points" {
@@ -807,7 +845,7 @@ package final class DrawingSurface: NSView {
     /// the shader are ready it shows its background, because the scene
     /// without the shader can look like something else.
     private var awaitsShader: Bool {
-        frames == 0 && SurfaceRenderer.mayUseMetal && shaderWord == "pending"
+        frames == 0 && mayUseMetal && shaderWord == "pending"
     }
 
     /// The new frame, if one is due. A surface on the frame clock draws
@@ -1072,7 +1110,7 @@ package final class DrawingSurface: NSView {
             // Core Graphics: the marks and the trail alone. A surface that
             // will draw with Metal, but is hidden, not yet in a window or
             // ahead of the setup, says nothing new.
-            if !SurfaceRenderer.mayUseMetal { report("fallback") }
+            if !mayUseMetal { report("fallback") }
             return
         }
         guard !gpuStopped else { return }
@@ -1183,7 +1221,7 @@ package final class DrawingSurface: NSView {
     /// A surface paced on demand that Metal draws, now or when its setup is
     /// done, because it has shaders or a trail that Metal began.
     private var usesMetalOnDemand: Bool {
-        !displayPaced && SurfaceRenderer.mayUseMetal && (shaders.wanted || (trail != nil && metal != nil))
+        !displayPaced && mayUseMetal && (shaders.wanted || (trail != nil && metal != nil))
     }
 
     /// Draw with Metal while it is chosen and there, and the surface is on
@@ -1192,8 +1230,8 @@ package final class DrawingSurface: NSView {
     /// surface paced on demand keeps its picture while it is hidden.
     package func updateRenderer() {
         defer { FrameClock.shared.keep(self, onDemand: metal != nil && !displayPaced) }
-        if displayPaced || usesMetalOnDemand, window != nil, SurfaceRenderer.mayUseMetal { prepareMetal() }
-        let wants = SurfaceRenderer.mayUseMetal && (ticking || (usesMetalOnDemand && window != nil && (metal != nil || isShown)))
+        if displayPaced || usesMetalOnDemand, window != nil, mayUseMetal { prepareMetal() }
+        let wants = mayUseMetal && (ticking || (usesMetalOnDemand && window != nil && (metal != nil || isShown)))
         if wants, metal == nil {
             guard let renderer = MetalSetup.shared.renderer, let layer else {
                 updateShaders()
@@ -1452,7 +1490,7 @@ package final class DrawingSurface: NSView {
             case let .stroke(s, _, _, width): return shape(s) || number(width)
             case let .translate(x, y), let .scale(x, y): return number(x) || number(y)
             case let .rotate(n), let .opacity(n): return number(n)
-            case .save, .restore, .matrix: return false
+            case .text, .save, .restore, .matrix: return false
             }
         }
     }
@@ -1547,6 +1585,11 @@ package final class DrawingSurface: NSView {
                 }
                 let paint = fill ? "fill \(SpecSteps.atom(word))" : "stroke \(SpecSteps.atom(word)) \(SpecSteps.decimal(width))"
                 lines.append("(\(paint) \(ends.joined(separator: " ")))")
+            case let .text(text):
+                let room = text.room.map { " :max-width \(SpecSteps.decimal($0))" } ?? ""
+                let look = [("anchor", text.anchor, "center"), ("weight", text.weight, "regular"), ("design", text.design, "proportional")]
+                    .map { $0.1 == $0.2 ? "" : " :\($0.0) \($0.1)" }.joined()
+                lines.append("(text \(SpecSteps.quote(text.text)) \(SpecSteps.atom(text.word)) \(SpecSteps.decimal(text.size)) \(SpecSteps.decimal(text.x)),\(SpecSteps.decimal(text.y))\(look)\(room))")
             case .save: lines.append("(save)")
             case .restore: lines.append("(restore)")
             case let .transform(a, b, c, d, tx, ty):

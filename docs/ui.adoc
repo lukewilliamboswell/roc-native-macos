@@ -567,6 +567,12 @@ xref:accessibility.adoc#describe-a-picture[Describe a picture].
   Strokes have round joins and caps. The width is a number
   (xref:ui.adoc#surface-sources[Native sources]), `Value(2)` or one a source
   drives; a width below 0 draws nothing.
+* `Text({ text, at, color, size, weight, design, anchor, max_width })` draws one line of text
+  in the system font. The `anchor` is the part of the text that is at `at`: `Center`, a side such as
+  `Top`, or a corner such as `BottomLeft`. The `size` is 11 unless you give one. Like `max_width` it is in the scene's
+  units, so it grows with the picture. With `max_width: AtMost(80)`, a longer text ends in an ellipsis,
+  and one with no room even for that is not drawn. A source can't drive these numbers. Move the text with `Translate`.
+  VoiceOver doesn't read what is drawn, so say it in the description or a region.
 * `Translate(x, y), Rotate(radians), Scale(x, y)` and
   `Matrix({ a, b, c, d, tx, ty })` move everything drawn after them.
   `Opacity(amount)` multiplies its opacity.
@@ -635,7 +641,7 @@ include::../examples/mandelbrot/src/main.roc[tag=gesture-commands]
 
 *Bounds.* A coordinate, size or width must be a finite number within
 ±1,000,000 units. A frame may draw at most 65,536 points, counting every
-series. A scene outside these bounds, or a `Restore` without a `Save`,
+series and each byte of a text. The size of a text is more than 0. A scene outside these bounds, or a `Restore` without a `Save`,
 stops the app with an error naming the line of the scene.
 
 [#surface-sources]
@@ -719,8 +725,8 @@ and whenever `reset` takes a new value. Bump a counter in `reset` to clear it
 on a seek or a new track. The trail is kept in two bitmaps however long it
 lasts, and they are released when the surface is removed. A surface that is
 display-paced or has shaders draws with Metal when the Mac has a GPU, at the screen's full
-resolution. Any other draws with Core Graphics, which keeps a large surface's trail at below the screen's backing
-scale, so it looks a little softer. See
+resolution. Any other, and any with a `Text` in its scene, draws with Core Graphics, which keeps a large surface's trail at below the screen's backing
+scale, so it looks a little softer. A trail starts again when the scene gets its first `Text`. See
 xref:architecture-media.adoc#drawing-surfaces[Drawing surfaces].
 
 [#shaders]
@@ -859,10 +865,13 @@ the first step of the picture: the scene without its trail, or after one step of
 is hidden or covered draws nothing, and shows a change when the person sees it again.
 
 *Where shaders do not run.* Shaders run only with the Metal renderer. With
-Core Graphics (a Mac without a GPU, `ROC_SURFACE_RENDERER=cg`, a spec that does
+Core Graphics (a scene with a `Text`, a Mac without a GPU, `ROC_SURFACE_RENDERER=cg`, a spec that does
 not ask for Metal), the surface draws its marks and its trail as if it had
 no shaders, and `on_shader` hears `Fallback`. Give a shaded surface a scene
 and a trail that look reasonable alone: they are its simpler picture.
+
+A drawing that needs both shaders and words keeps the words in views over it, in the foreground of a
+xref:ui.adoc#drawing[`Ui.overlay`].
 
 In `examples/starter`, `src/Visual.roc` draws the selected preset and
 `src/Editor.roc` lets you change its parameters and shader text while the

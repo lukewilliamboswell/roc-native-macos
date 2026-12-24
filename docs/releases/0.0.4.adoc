@@ -643,7 +643,7 @@ its background until the shader has compiled. A compiled shader is kept while an
 surface draws with Metal. If Metal can't be set up, the surfaces stay with Core
 Graphics and `on_shader` hears `Fallback`.
 A surface runs its shaders with `OnDemand` pacing too, once for each change. `Fallback` now means
-only that Metal isn't there. Music shows a still picture with
+only that Metal isn't there or that the scene holds a `Text`. Music shows a still picture with
 its shaders when Reduce Motion is on.
 
 A capture says where the start of an app spends its time, until its first window
@@ -1132,6 +1132,9 @@ Change it to pan or zoom. A surface that draws `OnDemand` then moves its picture
 away from the main thread, so the cost of the turn doesn't follow the number of marks. Mandelbrot keeps the old
 picture in sight while the new view is drawn. A capture counts the marks drawn on the main thread as `mark-draw`.
 In a dump, `:fit` of a surface has these four numbers, so an `expect-dump` of one with `Fit` has to change too.
+
+A drawing can hold text: `Text({ text: "March", at: { x: 40, y: 90 } })`, with a size, a weight, a colour, an anchor and
+the most room it may take. A surface with a text draws with Core Graphics, so its shaders do not run.
 
 A drawing surface hears the pointer with `on_pointer`, scrolling with `on_scroll` and a pinch with `on_zoom`
 (xref:../ui.adoc#surface-input[Pointer, scroll and pinch]). A spec makes these gestures with `drag`, `wheel` and `pinch`. In Mandelbrot,

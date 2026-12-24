@@ -62,6 +62,7 @@ Give each bar a key that survives a change in its value. Order the
 regions the way you want someone to read them. The Surface fixture uses
 the daily counts for the total, and the bar rectangles for both the
 marks and their accessibility frames.
+`day_name` draws the name of a day in its bar. VoiceOver reads the label of the region instead.
 
 [source,roc]
 ----
