@@ -85,10 +85,9 @@ final class TcpConnection: ExclusiveResource, @unchecked Sendable {
             let isOver = state == nw_connection_state_failed, cause = error.map(Self.cause)
             shared.withLock { shared in
                 guard shared.opening == .open else {
-                    let distrust = trust?.distrust.map(TcpRefusal.untrusted)
-                    // A reset during a handshake doesn't change by waiting either.
-                    let isCut = trust != nil && cause == .posix(ECONNRESET)
-                    return shared.opening.stopped(distrust ?? cause.map(TcpRefusal.init), forGood: isOver || isCut)
+                    let refusal = trust?.distrust.map(TcpRefusal.untrusted) ?? cause.map(TcpRefusal.init)
+                    // An end during a handshake doesn't change by waiting either.
+                    return shared.opening.stopped(refusal, forGood: isOver || trust != nil && refusal == .left)
                 }
                 shared.isLost = shared.isLost || !isOver
                 shared.state.fail(cause.map(TcpEnd.init) ?? .reset)

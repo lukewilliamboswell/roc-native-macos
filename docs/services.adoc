@@ -1368,7 +1368,8 @@ private key.
 | `Tls(HandshakeFailed(code))` | Another failure, with macOS's number. Often the server
 speaks no TLS at this port.
 | `Unavailable(cause)` | Another failure, with macOS's number: `Posix(code)`,
-`Dns(code)` or `Tls(code)`. `NoFixture` is a spec without `(live-effects tcp)`.
+`Dns(code)` or `Tls(code)`. `Posix(54)` is a server that ended the connection before it was open, also
+during the TLS handshake. `NoFixture` is a spec without `(live-effects tcp)`.
 |===
 
 [cols="1,3",options="header"]

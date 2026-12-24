@@ -25,6 +25,9 @@ package enum TcpRefusal: Equatable, Sendable {
     case untrusted(TcpDistrust)
     case unavailable(TcpCause)
 
+    /// The other side went away before the connection was open.
+    package static let left = TcpRefusal.unavailable(.posix(ECONNRESET))
+
     package init(_ cause: TcpCause) {
         switch cause {
         case .posix(ECONNREFUSED): self = .refused
@@ -32,6 +35,9 @@ package enum TcpRefusal: Equatable, Sendable {
         case .posix(ETIMEDOUT): self = .timedOut
         // No such name, and a name with no address (DNSServiceErrorType).
         case .dns(-65538), .dns(-65554): self = .nameNotFound
+        // macOS names one end during a handshake by what it met first: the reset, a write after it, or
+        // that TLS was over (errSSLClosedGraceful, errSSLClosedAbort and errSSLClosedNoNotify).
+        case .posix(ECONNRESET), .posix(EPIPE), .tls(-9805), .tls(-9806), .tls(-9816): self = .left
         case .tls(let code): self = .untrusted(.handshakeFailed(code))
         default: self = .unavailable(cause)
         }

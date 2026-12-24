@@ -1351,6 +1351,7 @@ sequenceDiagram
 * *TLS is a part of the connection's stack.* `TcpTrust` adds it, and what follows works as
   over plain TCP. The connection opens after the handshake. macOS stays in `waiting` when
   a handshake fails, so a failure of TLS and a reset before the open end the connect at once.
+  macOS reports the reset as `ECONNRESET` or as one of several codes of TLS, and `TcpRefusal` gives them one name.
 * *The host checks the certificate itself.* macOS's own check gives one number for another
   name and for an unknown issuer, and it accepts a server that leaves out an intermediate
   certificate, which it can get only from elsewhere. So a verify block runs `SecTrust` for

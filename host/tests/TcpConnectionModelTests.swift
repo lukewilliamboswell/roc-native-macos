@@ -65,11 +65,15 @@ enum TcpConnectionModelTests {
                 (.posix(ECONNREFUSED), .refused), (.posix(ENETUNREACH), .unreachable), (.posix(EHOSTUNREACH), .unreachable),
                 (.posix(ENETDOWN), .unreachable), (.posix(ETIMEDOUT), .timedOut), (.dns(-65538), .nameNotFound), (.dns(-65554), .nameNotFound),
                 (.dns(-65563), .unavailable(.dns(-65563))), (.posix(EACCES), .unavailable(.posix(EACCES))),
-                (.tls(-9836), .untrusted(.handshakeFailed(-9836))),
+                (.tls(-9836), .untrusted(.handshakeFailed(-9836))), (.tls(-9824), .untrusted(.handshakeFailed(-9824))),
+                (.posix(ECONNRESET), .unavailable(.posix(ECONNRESET))), (.posix(EPIPE), .unavailable(.posix(ECONNRESET))),
+                (.tls(-9805), .unavailable(.posix(ECONNRESET))), (.tls(-9806), .unavailable(.posix(ECONNRESET))),
+                (.tls(-9816), .unavailable(.posix(ECONNRESET))),
             ]
             for (cause, refusal) in causes { try check(TcpRefusal(cause) == refusal, "\(cause) is \(TcpRefusal(cause)).") }
             let ends: [(TcpCause, TcpEnd)] = [
                 (.posix(ECONNRESET), .reset), (.posix(EPIPE), .reset), (.posix(ETIMEDOUT), .timedOut), (.posix(EIO), .unavailable(.posix(EIO))),
+                (.tls(-9816), .unavailable(.tls(-9816))),
             ]
             for (cause, end) in ends { try check(TcpEnd(cause) == end, "\(cause) is \(TcpEnd(cause)).") }
 
