@@ -35,9 +35,11 @@ extension ListBox {
     func lift(_ row: ListPlace) { send("lift", at: row) }
 
     func drop(from source: ListBox, into gap: ListPlace) {
+        let drag = source.drags
         host?.inOrder(of: self, after: source) { [weak self] in
-            // The row can have left before the turn of the lift.
-            guard source.hasLifted else { return source.ignoreClick() }
+            // The row can have left before the turn of the lift, and a window that closes
+            // doesn't wait for that turn.
+            guard source.liftedDrag == drag else { return source.ignoreClick() }
             self?.send("drop", at: gap)
         }
     }

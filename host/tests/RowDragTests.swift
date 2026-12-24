@@ -79,6 +79,8 @@ enum RowDragTests {
         Case("RowDragTests.aControlTakesItsOwnPress") { try aControlTakesItsOwnPress() },
         Case("RowDragTests.aDragLeavesTheTitleClosed") { try aDragLeavesTheTitleClosed() },
         Case("RowDragTests.aListInAnotherWindowTakesRows") { try aListInAnotherWindowTakesRows() },
+        Case("RowDragTests.aGapWhoseRowMayBeAboveTheHeldRows") { try aGapWhoseRowMayBeAboveTheHeldRows() },
+        Case("RowDragTests.aClosingWindowDropsNoEarlierDrag") { try aClosingWindowDropsNoEarlierDrag() },
         Case("RowDragTests.aDropWaitsForAllInTheOtherWindow") { try aDropWaitsForAllInTheOtherWindow() },
     ]
 
@@ -166,7 +168,7 @@ enum RowDragTests {
                 NSApp.postEvent(try mouse(.leftMouseDragged, at(box, row: 3), in: window), atStart: true)
                 hit?.mouseDown(with: try mouse(.leftMouseDown, from, in: window))
                 try MainLoop.wait { host.pending.posted == 0 }
-                try check(!box.hasLifted && !AlertTests.events.contains { $0.node == 10 }, "A press on \(control) dragged its row.")
+                try check(box.drags == 0 && !AlertTests.events.contains { $0.node == 10 }, "A press on \(control) dragged its row.")
             }
         }
     }
@@ -218,6 +220,38 @@ enum RowDragTests {
                 try MainLoop.wait { host.pending.posted == 0 }
                 try expect(leaves ? [(20, "only 0")] : [(10, "lift 1"), (20, "drop 2"), (20, "only 0")])
             }
+        }
+    }
+
+    /// The order changes, and the list lets go of the rows 50 and 51. Either can still
+    /// stand somewhere above the rows that it holds then.
+    private static func aGapWhoseRowMayBeAboveTheHeldRows() throws {
+        try withLists(start: 50, total: 1_000) { host, box, _ in
+            let place = ListPlace(51, in: box.rowModel, aboveRow: true)
+            var batch: [UInt8] = [0] + AlertTests.remove(100)
+            batch += AlertTests.remove(101)
+            batch += AlertTests.attr("window-start", "60", at: 10)
+            batch += AlertTests.attr("view-order", "2", at: 10)
+            host.apply(batch)
+            box.send("drop", at: place)
+            try expect([])
+        }
+    }
+
+    private static func aClosingWindowDropsNoEarlierDrag() throws {
+        try withLists(inWindows: true) { host, box, other in
+            box.lift(ListPlace(0, in: box.rowModel))
+            host.requests.begin(900, kind: 8, handler: nil, allowsUpdates: false)
+            host.loads[10] = [try require(host.requests[900], "The load did not begin.").request]
+            let step = try require(host.keepPlace(of: box) {}, "The window did not wait.")
+            box.lift(ListPlace(1, in: box.rowModel))
+            other.drop(from: box, into: ListPlace(2, in: other.rowModel, aboveRow: true))
+            host.endWaits(in: host.window(for: other.window))
+            try MainLoop.wait { host.pending.posted == 0 }
+            try expect([(10, "lift 0")])
+            host.release(step)
+            try MainLoop.wait { host.pending.posted == 0 }
+            try expect([(10, "lift 0"), (10, "lift 1")])
         }
     }
 

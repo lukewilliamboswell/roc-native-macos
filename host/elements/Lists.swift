@@ -225,8 +225,9 @@ struct ListPlace {
         if gap.isLast { return rows.total }
         // The list only let go of the row, which is where it was.
         if keepsPlace(in: rows) { return index }
-        for row in gap.rows { if let index = rows.index(of: row) { return index } }
-        // Rows that the list doesn't hold can have left it or not.
+        // Rows that the list doesn't hold can have left it or not. The row of the gap can be
+        // one of them if the next one is the first that the list holds.
+        for row in gap.rows { if let index = rows.index(of: row) { return index > rows.start || index == 0 ? index : nil } }
         return gap.endsList && rows.start + rows.rows.count >= rows.total ? rows.total : nil
     }
 
@@ -464,9 +465,10 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     private var pressSelects = false
     /// The row of a press that became a drag.
     var liftedRow: ListPlace?
-    /// The app was told of the drag that began last. It keeps the rows of one that was
-    /// given up, so it must not hear of a drop that isn't theirs.
-    private(set) var hasLifted = false
+    /// The number of the drag that began last, and of the last one that the app was told
+    /// of. The app keeps the rows of one that was given up, so it must not hear of a drop
+    /// that isn't theirs.
+    private(set) var drags = 0, liftedDrag = 0
     /// Whether AppKit said at the release which rows are highlighted.
     private var pressReported = false
     /// The row that starts with what the user types.
@@ -2057,8 +2059,9 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     /// A paged list's app is told which row it was, or that nobody can know that.
     /// `passed` is the order of rows that the place is in, if that is not the order now.
     func send(_ verb: String, at place: ListPlace? = nil, by steps: Int64? = nil) {
+        if verb == "lift" { drags += 1 }
+        let drag = drags
         host?.inOrder(of: self) { [self] in
-            if verb == "lift" { hasLifted = false }
             guard let host, let owner = selectionOwner else { return ignoreClick() }
             var order = owner.attrs["view-order"] ?? "0", at: Int?, number: String?
             if let place {
@@ -2079,7 +2082,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             isStep = steps != nil
             (arriving, shown) = (nil, .unanswered)
             let words = [String(gestures), order, verb] + [at.map(String.init), steps.map(String.init), number].compactMap { $0 }
-            if verb == "lift" { hasLifted = true }
+            if verb == "lift" { liftedDrag = drag }
             host.dispatch("gesture", at: owner, text: words.joined(separator: " "))
             if isUndecided || (isShow && arriving.map(isMissing) == true) { waitForDecision() }
         }
