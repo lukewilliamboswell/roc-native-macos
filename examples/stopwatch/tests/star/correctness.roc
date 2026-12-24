@@ -129,6 +129,7 @@ duration_text = Fuzz.target_with({
 	examples: [
 		Fuzz.example({ name: "unsigned-overflow", revision: "1", make: || { minutes: "18446744073709551616", seconds: "00" } }),
 		Fuzz.example({ name: "negative", revision: "1", make: || { minutes: "1", seconds: "-01" } }),
+		Fuzz.example({ name: "minus-zero", revision: "1", make: || { minutes: "-0", seconds: "" } }),
 	],
 })
 

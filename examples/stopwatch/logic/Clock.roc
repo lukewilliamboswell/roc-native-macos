@@ -40,7 +40,7 @@ Clock := [].{
 	}
 
 	## Accept decimal minutes and seconds for a duration from 0:01 to 999:59.
-	## Spaces around a number don't matter.
+	## Spaces around a number don't matter. One with a minus is out of range, "-0" too.
 	parse_duration : { minutes : Str, seconds : Str } -> Try(U64, Problem)
 	parse_duration = |{ minutes, seconds }| {
 		mins = whole(minutes, Minutes, 999)?
@@ -58,7 +58,7 @@ Clock := [].{
 			Err(NotWhole(field))
 		} else {
 			match U64.from_str(text) {
-				Ok(value) if value <= most => Ok(value)
+				Ok(value) if value <= most and digits == text => Ok(value)
 				_ => Err(OutOfRange(field))
 			}
 		}
@@ -108,6 +108,7 @@ expect {
 		and Clock.parse_duration({ minutes: "0", seconds: "01" }) == Ok(1000)
 		and Clock.parse_duration({ minutes: "0", seconds: "00" }) == Err(ZeroDuration)
 		and Clock.parse_duration({ minutes: "-1", seconds: "0" }) == Err(OutOfRange(Minutes))
+		and Clock.parse_duration({ minutes: "-0", seconds: "1" }) == Err(OutOfRange(Minutes))
 		and Clock.parse_duration({ minutes: "1", seconds: "" }) == Err(Empty(Seconds))
 		and Clock.parse_duration({ minutes: "0", seconds: "60" }) == Err(OutOfRange(Seconds))
 		and Clock.parse_duration({ minutes: "1000", seconds: "0" }) == Err(OutOfRange(Minutes))
