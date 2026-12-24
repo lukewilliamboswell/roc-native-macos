@@ -29,11 +29,12 @@ enum SpecExitTests {
         }
     }
 
-    /// The audio queue still has a call to end when the spec does.
+    /// The audio queue still has a call to end when the spec does. The call ends
+    /// only once the exit waits for it.
     private static func ending(_ name: String, _ step: String, status: Int32) -> Case {
         exits(name + "WaitsForACall", "roc-spec 1\n" + step, status: status, by: { host in
             GraphStart.run {
-                Thread.sleep(forTimeInterval: 0.2)
+                while InFlight.current.callWaits == 0 { Thread.sleep(forTimeInterval: 0.001) }
                 print("stopped")
             }
             try host.run(spec: require(host.specSteps, "Missing steps."))
