@@ -300,6 +300,7 @@ extension WindowHost: FocusWindow {
     }
 
     func syncFocus() {
+        guard !isHidden else { return }
         if loopDirty {
             if let content = window.contentView { _ = updateScrollStops(content) }
             loopDirty = false
@@ -318,7 +319,10 @@ extension WindowHost: FocusWindow {
     func endFocusSheet() {
         precondition(focusSheetCount > 0)
         focusSheetCount -= 1
-        if focusSheetCount == 0 { keyFocus.endSheet(in: self) }
+        if focusSheetCount == 0 {
+            keyFocus.endSheet(in: self)
+            hideLater()
+        }
     }
 }
 

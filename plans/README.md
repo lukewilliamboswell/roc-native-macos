@@ -20,7 +20,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-88 plans: 22 small, 44 medium, 22 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+87 plans: 22 small, 43 medium, 22 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
@@ -50,7 +50,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. The front of the lists | 0 | 0 | 0 | 0 |
 | 4. Apps and native UI | 1 | 0 | 1 | 0 |
-| 5. Files, desktop and security | 23 | 6 | 16 | 1 |
+| 5. Files, desktop and security | 22 | 6 | 15 | 1 |
 | 6. Workers, network and media | 31 | 7 | 15 | 9 |
 | 7. Visualization and Harbourline | 31 | 7 | 12 | 12 |
 | 8. Before a release | 2 | 2 | 0 | 0 |
@@ -95,7 +95,6 @@ The pasteboard and drag plans use the file types that the files plans add.
 | 142 | [Accept promised files on a drop zone](files/09-promised-files-on-drop.md) | files | S |  |
 | 145 | [Deliver files pasted with Edit > Paste to a files handler](files/10-paste-files.md) | files | S |  |
 | 150 | [Print a document from the app](desktop/12-print-a-document.md) | desktop | L |  |
-| 156 | [Hide a window without closing it, and show it again](desktop/09-window-visibility.md) | desktop | M | 2 |
 | 158 | [Read the pasteboard and watch it for changes](desktop/03-read-and-watch-the-pasteboard.md) | desktop | M |  |
 | 159 | [Give a notification buttons that the app answers](desktop/07-notification-clicks-and-actions.md) | desktop | S |  |
 | 161 | [Let an app register itself to launch at login](desktop/15-launch-at-login.md) | desktop | M |  |

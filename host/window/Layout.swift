@@ -95,6 +95,7 @@ extension Host {
     /// it: measuring the window rebuilds a constraint solver over every
     /// view, which at 10,000 views takes seconds.
     func syncWindows() {
+        let showing = followVisibility()
         let tick = observation
         let syncStart = trackingWork || bench != nil ? HostClock.now() : nil
         let started: Int64?
@@ -145,6 +146,7 @@ extension Host {
                 owners.append((depth, owner))
             }
             for start in pending {
+                if keepsLayout(of: start) { continue }
                 let mark = start.marked
                 start.marked = .none
                 // The nearest view owns the layout. Tooltips and wrapped
@@ -179,7 +181,7 @@ extension Host {
         }
         LayoutCounts.charging(primaryWindow) { layoutResized() }
         defer {
-            opened.removeAll { ($0.window as? HostWindow)?.windowHost?.isBehindTab != true }
+            keepOpened()
             reportOverflow()
         }
         if let started {
@@ -195,6 +197,7 @@ extension Host {
         } else {
             for window in windows { window.sync() }
         }
+        showWindows(showing)
         if !turnQueue.retired, !lifecycle.leaving {
             for window in windows { window.syncSheets(using: self) }
             for window in windows { window.syncAlerts(using: self) }

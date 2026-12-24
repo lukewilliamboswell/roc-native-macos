@@ -67,6 +67,7 @@ An edited window includes `:edited #t` on its `(window …)` line.
 A window with tabs includes their number, as in `:tabs 3`, and a tab behind
 another also `:behind #t`.
 A clean window omits the attribute.
+A window that the app hides includes `:hidden #t`.
 
 Packaged text fonts add a `:font` attribute with AppKit's resolved font name.
 For example, `(text "0:00.00" :font-size 60 :font "IBMPlexMono-Medm")`.
@@ -395,7 +396,8 @@ keys there. `(merge-windows)` chooses Merge All Windows for the main window,
 which makes tabs of the windows of its kind, and
 `(move-tab-to-window (window "Ada"))` moves one out again. Windows never open
 as tabs in a spec, whatever this Mac's setting is. Input to a tab behind fails
-until `activate-window` chooses it. `(quit)` requests the same termination as
+until `activate-window` chooses it. So does input to a hidden window until the app shows it. `(reopen)`
+clicks the app's icon in the Dock. With a window on the screen or in the Dock the app hears nothing of it. `(quit)` requests the same termination as
 Command-Q and can open the app's unsaved-work alert. Use `(expect-exit)` when closing the last
 window or quitting should end the run.
 
@@ -564,6 +566,7 @@ run. A spec ends after its last step, through the same teardown as quitting.
 | `(expect-absent LOC)` | LOC finds nothing
 | `(expect-tokens LOC "family" "work")` | the committed tokens match in order. Omit the strings to expect an empty list
 | `(expect-completions LOC "work" "workshop")` | the offered completions match in order, including an empty list when no strings follow the locator
+| `(expect-window LOC visible)` | the window is on the screen, in the Dock or a tab. Use `hidden` for one that the app hides. `(expect-window visible)` is for the only window
 | `(expect-date LOC (date 2028 2 29))` | the date picker displays this Gregorian date
 | `(expect-time LOC (time 9 15))` | the time picker displays this time. Omitted seconds mean zero
 | `(expect-split LOC :primary 220)` | the primary pane is 220 points wide for a side-by-side split or 220 points tall for a stacked split

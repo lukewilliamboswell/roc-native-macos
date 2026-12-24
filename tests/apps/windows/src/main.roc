@@ -10,8 +10,11 @@ grants = Grants.use([Grants.workers])
 
 main : Engine.Program(_)
 main = Engine.program_store(
-	{ storage_keys: ["window-start"] },
-	|_boot| store.sending([focus_sender]),
+	{ storage_keys: ["window-start", "window-hidden"] },
+	|boot| {
+		hides = Engine.boot_storage(boot, "window-hidden").is_ok()
+		store.with_initial(cells.visibility, if (hides) Hidden else Visible).sending([focus_sender])
+	},
 	|boot| match Engine.boot_storage(boot, "window-start") {
 		Ok("appearance") => appearance_window()
 		Ok("multi") => document_windows(Bool.False, Bool.False)
@@ -24,6 +27,8 @@ main = Engine.program_store(
 		Ok("remember") => remembered(Normal)
 		Ok("remember-full") => remembered(FullScreen)
 		Ok("standard-keys") => standard_keys()
+		Ok("hiding") => hiding_window()
+		Ok("hidden-pair") => hiding_pair()
 		Ok("panes") => pane_window()
 		Ok("fit") => state_window(Zoomed, Bool.True)
 		Ok(word) => state_window(Ui.decode_window_state(word) ?? crash "Unknown window-start setting", Bool.False)
@@ -53,6 +58,8 @@ store = Engine.store(
 		active_title: Engine.cell(""),
 		shortcut_title: Engine.cell(""),
 		opened: Engine.cell(1.U64),
+		visibility: Engine.cell(Visible),
+		asks_hidden: Engine.cell(Bool.False),
 	}.Engine.Cells,
 )
 
@@ -77,6 +84,8 @@ cells : {
 	active_title : Engine.Cell(_, Str),
 	shortcut_title : Engine.Cell(_, Str),
 	opened : Engine.Cell(_, U64),
+	visibility : Engine.Cell(_, [Visible, Hidden]),
+	asks_hidden : Engine.Cell(_, Bool),
 }
 cells = store.cells()
 
@@ -628,3 +637,95 @@ switch_mode = ||
 		|| document_windows(Bool.False, Bool.False),
 		|| Ui.button("Switch mode", { on_press: Engine.handle(|_| [cells.tall.set(Bool.True)]) }),
 	)
+
+## A window that closing hides, while its clock goes on. A status item, the Dock and
+## the question about quitting bring it back.
+hiding_window : () -> Elem(Engine.StoreRoot(_))
+hiding_window = ||
+	Ui.window(
+		{
+			title: Engine.const(Title("Main")),
+			visibility: cells.visibility.signal(),
+			focus_name: Named("main"),
+			on_state_change: Handle(Engine.handle(|next| [reported(Ui.encode_window_state(next))])),
+			close: Handle(
+				Engine.handle_by(
+					cells.asks_hidden.signal(),
+					|stays_hidden, reason| match reason {
+						Close => [cells.visibility.set(Hidden)]
+						Quit => if (stays_hidden) [cells.reviewing.set(Presented)] else [cells.visibility.set(Visible), cells.reviewing.set(Presented)]
+					},
+				),
+			),
+		},
+		Ui.vstack(
+			{ align: Fill },
+			[
+				Ui.text(cells.first_count.signal().map(|n| "Ticks: ${n.to_str()}"), {}),
+				Ui.text(cells.reports.signal(), {}),
+				Ui.text_field(cells.saved.signal(), { label: "Note", on_input: Engine.handle(|text| [cells.saved.set(text)]) }),
+				Engine.each(
+					cells.first_count.signal().map(|n| Engine.Rows.distinct(List.from_iter((1.U64).to(n)), U64.to_str)),
+					|row| Ui.text(row.item().map(|n| "Tick ${n.to_str()}"), {}),
+				),
+				Engine.guard_leave(cells.saved.signal().map(|text| text != "None")),
+				Engine.watch(Engine.const({}), |_| [Engine.interval(100)], Engine.react(|_, _| [cells.first_count.update(|n| n + 1)])),
+				Engine.watch(Engine.const({}), |_| [App.events()], Engine.react(|_, asked| if (asked == Ok(Reopened)) show_main() else [])),
+				hiding_item(),
+				Ui.sheet(
+					{ presentation: cells.adding.signal(), label: "Details", on_cancel: Engine.handle(|_| [cells.adding.set(Dismissed)]) },
+					Ui.vstack(
+						{},
+						[
+							Ui.button("Hide Window", { on_press: Engine.handle(|_| [cells.visibility.set(Hidden)]) }),
+							Ui.button("Done", { on_press: Engine.handle(|_| [cells.adding.set(Dismissed)]) }),
+						],
+					),
+				),
+				Ui.alert(
+					Engine.const("Quit without saving?"),
+					{
+						presentation: cells.reviewing.signal(),
+						buttons: [
+							Ui.AlertButton.{ title: "Stay", role: Cancel, on_press: Engine.handle(|_| [cells.reviewing.set(Dismissed)]) },
+							Ui.AlertButton.{ title: "Quit", on_press: Engine.handle(|_| [cells.reviewing.set(Dismissed), cells.focus_requests.post(App.quit_now())]) },
+						],
+					},
+				),
+			],
+		),
+	)
+
+## Both writes are of one turn, in either order.
+show_main = || [cells.focus_requests.post(Focus("main")), cells.visibility.set(Visible)]
+
+hiding_item : () -> Elem(Engine.StoreRoot(_))
+hiding_item = || Ui.status_item(
+	"Clock",
+	{ icon: Engine.const(Symbol("clock")) },
+	Menu([
+		Ui.menu_action({ title: "Show", on_run: Engine.handle(|_| show_main()) }),
+		Ui.menu_action({ title: "Hide", on_run: Engine.handle(|_| [cells.visibility.set(Hidden)]) }),
+		Ui.menu_action({ title: "Details", on_run: Engine.handle(|_| [cells.adding.set(Presented)]) }),
+		Ui.menu_action({ title: "Ask Where It Is", on_run: Engine.handle(|_| [cells.asks_hidden.set(Bool.True)]) }),
+	]),
+)
+
+## One of two windows hides. The app ends when both have closed, hidden or not.
+hiding_pair : () -> Elem(Engine.StoreRoot(_))
+hiding_pair = ||
+	Ui.windows([
+		Ui.window(
+			{ title: Engine.const(Title("Main")), visibility: cells.visibility.signal(), focus_name: Named("main"), close: Handle(Engine.handle(|_| [cells.visibility.set(Hidden)])) },
+			Ui.text("Main page", {}),
+		),
+		Engine.when(
+			cells.second_open.signal(),
+			|| Ui.window(
+				{ title: Engine.const(Title("Second")), close: Handle(Engine.handle(|_| [cells.second_open.set(Bool.False)])) },
+				Ui.button("Hide Main", { on_press: Engine.handle(|_| [cells.visibility.set(Hidden)]) }),
+			),
+			Ui.empty,
+		),
+		hiding_item(),
+	])

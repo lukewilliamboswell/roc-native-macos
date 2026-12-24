@@ -211,7 +211,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         launch?.enter(.draw)
         if let spec {
             host.run(spec: spec)
-        } else if host.documentWindows.contains(where: { !$0.startsMinimized }) {
+        } else if host.documentWindows.contains(where: { !$0.startsMinimized && $0.isPresented }) {
             NSApp.activate()
         }
     }
@@ -232,6 +232,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// the first start of the bundle.
     static func needsFilesGrant(_ infoDictionary: [String: Any]?, _ grants: GrantTable) -> Bool {
         (infoDictionary?["CFBundleDocumentTypes"] as? [Any])?.isEmpty == false && !grants.contains(.files)
+    }
+
+    /// The person clicked the app's icon in the Dock, or opened the app again.
+    func applicationShouldHandleReopen(_ application: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        guard let host, host.canTurn(), !host.reopen(openRequests) else { return true }
+        openRequests.sayIfUnheard()
+        return false
     }
 
     func windowDidBecomeMain(_ note: Notification) {
@@ -296,7 +303,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func windowDidFailToEnterFullScreen(_ window: NSWindow) { host?.window(for: window)?.fullScreenDidChange(false) }
 
-    func windowDidFailToExitFullScreen(_ window: NSWindow) { host?.window(for: window)?.fullScreenDidChange(true) }
+    func windowDidFailToExitFullScreen(_ window: NSWindow) { host?.window(for: window)?.fullScreenDidFailToExit() }
 
     func windowDidChangeScreen(_ note: Notification) {
         guard let window = note.object as? NSWindow else { return }
@@ -342,6 +349,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         host.windowDelegate = self
         host.terminateApplication = { NSApp.terminate(nil) }
         if spec == nil {
+            host.activateApp = { NSApp.activate() }
             host.callForPerson = {
                 NSApp.activate()
                 // As for a key that nothing hears, a responder beeps.
@@ -391,7 +399,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         fresh.start()
         if let window, !fresh.isMultiWindow {
             fresh.presentingWindows = old.presentingWindows
-            window.applyStartupState()
+            if window.isPresented { window.applyStartupState() }
+            // The old page had hidden it.
+            if !fresh.awaitingPresentation.isEmpty { fresh.presentDocuments() }
         } else {
             fresh.beginPresenting()
         }

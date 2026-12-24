@@ -443,7 +443,8 @@ Each `syncs` row describes one pass over a window after applying commands.
 accumulate since the previous pass, including turns that deferred layout.
 `is_mount` marks the first pass after mount.
 
-`changed` counts nodes created or written, `structure` counts nodes whose
+`changed` counts nodes created or written. In the pass that shows a hidden window it also
+counts those whose layout waited until then. `structure` counts nodes whose
 children changed and `removed` counts removals. `changed_paths` contains
 up to eight distinct paths of `Ui` element names, one per line. For
 example, `ui-vstack/ui-hstack/ui-button` identifies a button by its

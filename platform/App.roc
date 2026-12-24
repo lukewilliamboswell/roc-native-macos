@@ -19,7 +19,13 @@ App := [].{
 	## - `NotificationClicked({ tag })`: the person clicked a notification of
 	##   `Notifications`. It can be from an earlier run or version of the app, so what
 	##   the tag names can be gone.
-	Event : [UrlOpened(Str), FilesOpened(Engine.Received), NotificationClicked({ tag : Str })]
+	## - `Reopened`: the person clicked the app's icon in the Dock or opened the app
+	##   again while none of its windows was on the screen or in the Dock. Show one.
+	##
+	## A link, files and a notification reach an app that hides its windows too. macOS
+	## brings the app forward but shows no hidden window. To show one, write `Visible`
+	## and send `Focus` with its name in the same turn, and load what it shows after that.
+	Event : [UrlOpened(Str), FilesOpened(Engine.Received), NotificationClicked({ tag : Str }), Reopened]
 
 	## Subscribe to what macOS asks the app to open. Each request arrives once, in a
 	## turn of its own and in the order in which it was made. Only files on a volume
@@ -71,7 +77,7 @@ events_kind = 224
 events_answer : U16
 events_answer = 256
 
-## A byte for what was opened, then a link's text, the records of the files or a tag.
+## A byte for what was asked, then a link's text, the records of the files or a tag.
 read_event : List(U8), List(EngineHost.HostHandle) -> Try(App.Event, [Malformed])
 read_event = |bytes, handles|
 	match bytes.get(0) {
@@ -87,6 +93,7 @@ read_event = |bytes, handles|
 			(tag, end) = ServiceWire.get_str(bytes, 1) ? |_| Malformed
 			if (end == bytes.len()) Ok(NotificationClicked({ tag: tag })) else Err(Malformed)
 		}
+		Ok(4) if handles.is_empty() and bytes.len() == 1 => Ok(Reopened)
 		_ => Err(Malformed)
 	}
 
@@ -102,7 +109,13 @@ expect
 		_ => Bool.False
 	}
 
-expect [[], [0], [3], [4], [1, 9, 0, 0, 0, 65], ServiceWire.put_str([1], "a").append(0)].all(|bytes| read_event(bytes, []).is_err())
+expect
+	match read_event([4], []) {
+		Ok(Reopened) => Bool.True
+		_ => Bool.False
+	}
+
+expect [[], [0], [3], [5], [4, 0], [1, 9, 0, 0, 0, 65], ServiceWire.put_str([1], "a").append(0)].all(|bytes| read_event(bytes, []).is_err())
 
 expect
 	match read_event([2, 0, 0, 0, 0, 3, 0, 0, 0], []) {

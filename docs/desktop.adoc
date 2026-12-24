@@ -50,6 +50,36 @@ Use `Press(handler)` in place of `Menu(items)` if the item does one thing.
 
 See xref:ui.adoc#status-items[Status items].
 
+[specs="examples/stopwatch/tests/specs/close-while-running.scm, examples/stopwatch/tests/specs/close-while-counting.scm"]
+[#keep-running-with-the-window-closed]
+== Keep running with the window closed
+
+Some apps still have work to do when the person closes the window: a clock that runs, a
+download, a watch on a folder. First decide how the person gets the window back, because a hidden one has no
+button for it. Offer all of these:
+
+* a click on the Dock icon, which arrives as `Reopened` of `App.events`
+* a command in a status item, if the app has one
+* a command to quit there too, since the person may think that the app has ended
+
+Then hide the window in its close handler, and quit when there is nothing to go on with.
+Stopwatch does so while a clock runs:
+
+[source,roc]
+----
+include::../examples/stopwatch/src/main.roc[tag=hide-window]
+----
+
+Timers, requests and jobs go on in a hidden window, and it is laid out only when it shows.
+
+Hide a window only if the app does something that the person wants meanwhile. Otherwise let the close button
+close it. If text can be unsaved, guard it with `Engine.guard_leave`. The close handler then gets
+`Quit` as its reason when the app is to quit, also for a hidden window, and shows the window with its question.
+
+In a spec, `(expect-window hidden)` checks that the window has gone, and `(reopen)` clicks the Dock icon.
+
+See xref:ui.adoc#hidden-window[Hide a window].
+
 [specs="examples/checksum/tests/specs/copy-digest.scm, tests/apps/files/tests/specs/clipboard.scm"]
 [#copy-to-the-clipboard]
 == Copy to the clipboard

@@ -294,7 +294,7 @@ extension Host {
     /// The one place where a node reports that its own size can have changed.
     func sizeChanged(_ n: Node) {
         guard let item = n.item else { return }
-        resized.append(item)
+        measureAgain(item)
         // A row that AppKit asks for is placed before the next turn, and `settle`
         // measured its controls before they had their content.
         if realizing { item.forget() } else { window(of: n)?.relayout = true }
@@ -322,8 +322,8 @@ extension Host {
     /// A length, `squeeze` or visibility matters to the container even when
     /// the view's own answer stays the same.
     func placeChanged(_ item: LayoutItem) {
-        resized.append(item)
-        if let parent = item.parent { resized.append(parent) }
+        measureAgain(item)
+        if let parent = item.parent { measureAgain(parent) }
     }
 
     /// A scroll area, or a list whose rows AppKit draws. It asks its window

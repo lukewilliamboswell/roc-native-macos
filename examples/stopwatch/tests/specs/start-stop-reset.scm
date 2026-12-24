@@ -15,8 +15,8 @@
     (expect-metric-delta set_text 1)
     ; Measured with both clocks mounted, native initial focus, and the packaged face.
     ; TODO(slow-lambda-sets)
-    (expect-allocations-at-most :dev 45)
-    (expect-allocated-bytes-at-most :dev 9172)
+    (expect-allocations-at-most :dev 48)
+    (expect-allocated-bytes-at-most :dev 9932)
     (click (button "Lap"))
     (advance-time 750)
     (tick-interval 47)
@@ -27,7 +27,7 @@
     (expect-visible (text "Slowest"))
     (expect-visible (text "Lap 3"))
     (screenshot "readme")
-    (expect-dump (window :width 470 :height 375
+    (expect-dump (window :width 470 :height 375 :title "stopwatch"
                    (vstack :views 1
                      (vstack :views 2
                        (vstack :views 2
@@ -73,11 +73,11 @@
                                  (text "0:01.25" :color secondary-label :font "IBMPlexMono-Medm"))))
                            (shortcut)))
                        (vstack :views 0)))
-                   (status-item "Stopwatch" :icon "symbol:stopwatch" :title "0:02" :items ("Start" "Lap" "Reset"))))
+                   (status-item "Stopwatch" :icon "symbol:stopwatch" :title "0:02" :items ("Start" "Lap" "Reset" "Show Stopwatch" "Quit Stopwatch"))))
     (click (button "Reset"))
     (expect-visible (text "0:00.00"))
     (expect-absent (text "Lap 1"))
-    (expect-dump (window :width 470 :height 309
+    (expect-dump (window :width 470 :height 309 :title "stopwatch"
                    (vstack :views 1
                      (vstack :views 2
                        (vstack :views 2
@@ -101,4 +101,4 @@
                                (text "Press Lap while the watch runs." :color secondary-label)))
                            (shortcut)))
                        (vstack :views 0)))
-                   (status-item "Stopwatch" :icon "symbol:stopwatch" :items ("Start" "Lap" "Reset"))))))
+                   (status-item "Stopwatch" :icon "symbol:stopwatch" :items ("Start" "Lap" "Reset" "Show Stopwatch" "Quit Stopwatch"))))))

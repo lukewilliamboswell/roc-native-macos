@@ -63,6 +63,19 @@ final class WindowHost {
     var sheetID: UInt64?
     private(set) var popovers: [PopoverHost] = []
     var closedForPopovers = false
+    /// On the screen, in the Dock or behind a tab. `WindowOwnership` changes it.
+    var isPresented = true
+    var wantsHidden: Bool { declaration?.hidden == true }
+    /// What waits for the layout until the hidden window shows.
+    var kept = KeptLayout()
+    /// The gestures that waited here have ended, so that the window can hide.
+    var endedWaits = false
+    var leavingScreen = false
+    /// A sheet with no window on the screen to stand on.
+    var standsAlone = false
+    private enum FullScreenExit { case none, asked, failed }
+    /// A window hides once it has left full screen, or as it is if macOS did not do that.
+    private var fullScreenExit = FullScreenExit.none
     /// The person put something in this sheet.
     var wasEdited = false
     var alertFocusHeld = false
@@ -119,6 +132,7 @@ final class WindowHost {
     private var canZoom: Bool {
         declaration?.resizable != false && (declaration == nil || startupUsesExplicitSize || restoredFromSavedFrame || flexible)
     }
+    var opensMinimized: Bool { startsMinimized && !presentation.startupApplied }
     var hasWindowDeclaration: Bool { declaration != nil }
     var hasAttachedSheet: Bool {
         attachedSheet != nil || drivenSheet != nil || drivenAlert != nil || focusSheetCount != 0
@@ -690,6 +704,8 @@ final class WindowHost {
 
     func detach() {
         tabWait = nil
+        kept = KeptLayout()
+        endedWaits = false
         askedToClose = nil
         host?.recordIdleWork(of: self)
         detachFrameName()
@@ -1049,8 +1065,42 @@ final class WindowHost {
         presentation.fullScreenTransitionInFlight = true
     }
 
+    /// Whether the window has left full screen, or can hide without that. AppKit moves
+    /// it out of its Space, and the window hides in the layout after that.
+    func leaveFullScreen() -> Bool {
+        if simulatesPresentation {
+            if state == .fullScreen { setSpecWindowState(.normal) }
+            return true
+        }
+        guard !presentation.fullScreenTransitionInFlight else { return false }
+        guard presentation.fullScreen, fullScreenExit != .failed else {
+            fullScreenExit = .none
+            return true
+        }
+        if fullScreenExit == .none {
+            fullScreenExit = .asked
+            window.toggleFullScreen(nil)
+        }
+        return false
+    }
+
+    /// A window that was hidden in the Dock is no longer there.
+    func leftDock() {
+        guard presentation.minimized else { return }
+        presentation.minimized = false
+        relayout = true
+        reportWindowState(afterNativeResize: true)
+    }
+
+    func fullScreenDidFailToExit() {
+        fullScreenDidChange(true)
+        fullScreenExit = wantsHidden ? .failed : .none
+    }
+
     func fullScreenDidChange(_ entered: Bool) {
         guard !simulatesPresentation else { return }
+        fullScreenExit = .none
+        defer { hideLater() }
         let couldFit = presentation.canFit
         presentation.finishFullScreen(entered)
         fitPanes()
@@ -1124,11 +1174,11 @@ final class WindowHost {
         return (start, end, duration, drawing)
     }
 
-    var needsFullLayout: Bool { relayout && root != nil && content != nil && !isBehindTab }
+    var needsFullLayout: Bool { relayout && root != nil && content != nil && !isUnseen }
 
     func measureIfNeeded() {
         guard relayout else { return }
-        guard !isBehindTab else { return waitForTab() }
+        guard !isUnseen else { return waitForTab() }
         measure()
         sizePresentedSpecWindow()
     }
@@ -1213,9 +1263,20 @@ final class WindowHost {
 
     /// AppKit asks for these controls again outside a turn.
     func layoutAsked(_ item: LayoutItem) {
-        host?.resized.append(item)
+        host?.measureAgain(item)
         relayout = true
         host?.layoutLater()
+    }
+
+    /// Something that kept the window on the screen has ended.
+    func hideLater() {
+        guard wantsHidden, isPresented else { return }
+        host?.post { [weak self] in self?.host?.sync() }
+    }
+
+    /// The popovers go with the window, and come back with it while the page has them.
+    func closePopovers() {
+        for popover in popovers.reversed() { popover.leaveScreen() }
     }
 
     func popover(_ node: Node) -> PopoverHost? { popovers.first { $0.node === node } }
@@ -1259,7 +1320,7 @@ final class WindowHost {
         for popover in popovers.sorted(by: { depth($0.node) < depth($1.node) }) {
             let node = popover.node
             guard node.popoverPresented else { forgetPopover(node); continue }
-            guard !isBehindTab else { waitForTab(); continue }
+            guard !isUnseen else { waitForTab(); continue }
             let content = node.popoverContent
             popover.sync(anchor: node.popoverAnchor.flatMap { host.presentationView($0, visibleRow: true) },
                          content: content.flatMap(host.layoutChild),

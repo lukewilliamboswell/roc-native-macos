@@ -71,8 +71,8 @@ final class SheetPresentations {
 
     func entry(id: UInt64) -> Entry? { ordered.first { $0.id == id } }
 
-    func synchronize(submit: (Entry) -> Void) {
-        for entry in ordered where !entry.submitted && self.entry(id: entry.id) === entry {
+    func synchronize(where canOpen: (Entry) -> Bool = { _ in true }, submit: (Entry) -> Void) {
+        for entry in ordered where !entry.submitted && canOpen(entry) && self.entry(id: entry.id) === entry {
             entry.submitted = true
             entry.submissionOrder = SheetSubmissionOrder.next()
             submit(entry)
@@ -187,8 +187,9 @@ extension WindowHost {
                 entry.content.window.setAccessibilityLabel(label)
             }
         }
-        guard sheets.ordered.isEmpty || !isBehindTab else { return waitForTabToAsk() }
-        sheets.synchronize { entry in
+        let unseen = isUnseen
+        if unseen, !sheets.ordered.isEmpty { waitForTabToAsk() }
+        sheets.synchronize(where: { !unseen || $0.content.standsAlone }) { entry in
             beginFocusSheet()
             // A token editor can defer native close past page teardown.
             // Detach already released the old page's focus holds. Never
@@ -202,6 +203,17 @@ extension WindowHost {
                 return
             }
             let native = entry.content.window
+            guard !entry.content.standsAlone else {
+                entry.end = { [weak native] in
+                    native?.orderOut(nil)
+                    releaseFocus()
+                }
+                native.title = entry.label ?? ""
+                native.center()
+                native.makeKeyAndOrderFront(nil)
+                return
+            }
+            host.comeForward()
             entry.end = { [weak self, weak native] in
                 guard let self, let native else { return }
                 sheetPresenter.end(native, on: window)

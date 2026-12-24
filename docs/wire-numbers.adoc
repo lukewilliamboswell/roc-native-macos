@@ -88,7 +88,7 @@ Other listed kinds are reserved, and unlisted kinds are free.
 | 204 | Active request. Open a file of `assets/` (`Files.asset`). The body is `name:str`.
 | 205–207 | File bookmarks.
 | 208–211 | Active requests. What the person decided about notifications, asking them, a change and the list (`Notifications`). Only 210 has a body: the number of changes, and for each `0:u8 tag:str`, or `1:u8 tag:str title:str body:str sound:u8` and 0, or 1 and a moment. A moment is `year:i64 month:u8 day:u8 second_of_day:u32`.
-| 224 | Active request. `App.events`, a subscription without a grant or handles.
+| 224 | Active request. `App.events`, a subscription without a grant or handles. An answer begins with 1 for a link, 2 for files, 3 for a click on a notification and 4 for `Reopened`.
 | 228, 229, 230 | Active requests. Open a URL, open a file and show 1 to 256 files in Finder, respectively (`Workspace`). The body of 228 is `url:str`. The others have only handles.
 | 212–223, 225–227, 234–260, 262–299 | Desktop, windows, printing and menus. Includes 216–219 print, 234–237 login item, 241 `Canvas.copy_picture` and 262–265 additional clipboard operations.
 | 231, 232, 233 | Active commands. `App.cancel_quit`, `App.quit` and `App.quit_now`, respectively. They require no grant and carry no handles or body.

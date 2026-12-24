@@ -147,13 +147,16 @@ extension Host {
         guard !turnQueue.applying else { return }
         for edit in lostEdits where edit.sheet == nil {
             let known = edit.owner.flatMap { owner in documentWindows.first { $0 === owner } }
-            // The app ends when its last window has closed.
-            guard let owner = known ?? activeWindow.map({ $0.sheetOwner ?? $0 }) ?? documentWindows.first,
+            // The app ends when its last window has closed. Without a window on the
+            // screen the text waits for one, unless the app is to quit.
+            guard let owner = known.flatMap({ $0.isPresented ? $0 : nil }) ?? activeWindow.map({ $0.sheetOwner ?? $0 })
+                    ?? (lostEditsStandAlone ? known ?? documentWindows.first : nil),
                   let page = owner.declarationNode ?? (declaredWindowGeneration == 0 ? owner.root : nil) else { continue }
             edit.owner = owner
             let sheet = edit.build()
             page.append(sheet)
             sheet.walk(mountPresentationNode)
+            sheet.sheetWindow?.standsAlone = !owner.isPresented
             sheet.walk { node in
                 makeView(node)
                 node.attrs.forEach { applyAttr(node, $0.key, $0.value) }
@@ -207,7 +210,14 @@ extension Host {
     func lostEditKeepsApp() -> Bool {
         guard !lostEdits.isEmpty, !lifecycle.windowClosed,
               let owner = documentWindows.first(where: \.holdsLostEdit) ?? documentWindows.first else { return false }
-        showWhatKeepsApp(owner)
+        if activeWindow == nil {
+            lostEditsStandAlone = true
+            sync()
+            lostEditsStandAlone = false
+            callForPerson?()
+        } else {
+            showWhatKeepsApp(owner.isPresented ? owner : activeWindow ?? owner)
+        }
         return true
     }
 }

@@ -179,7 +179,7 @@ final class AlertPresentations {
 extension WindowHost {
     func syncAlerts(using host: Host) {
         for entry in alerts.ordered { Self.validateAlert(entry.node) }
-        if !alerts.ordered.isEmpty, isBehindTab {
+        if !alerts.ordered.isEmpty, isUnseen {
             waitForTabToAsk()
         } else {
             alerts.synchronize { entry, buttons in
@@ -284,6 +284,7 @@ extension WindowHost {
 
     private func showAlert(_ entry: AlertPresentations.Presentation, buttons: [Node], host: Host, with presenter: any SheetPresenting) {
         let alert = Self.nativeAlert(entry.node, buttons: buttons)
+        host.comeForward()
         entry.nativeAlert = alert
         entry.keyEquivalents = Self.alertKeys(buttons)
         entry.endSheet = { [weak self, alert] in

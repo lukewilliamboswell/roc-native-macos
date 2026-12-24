@@ -191,7 +191,7 @@ final class ScrollKind: ElementHandler, ElementKind {
         let align: String? = box.axis == .vertical ? "fill" : nil
         content.content = .stack(host.stackRule(n, vertical: box.stack.orientation == .vertical, align: align))
         host.sizeChanged(n)
-        host.resized.append(content)
+        host.measureAgain(content)
     }
 
     func make(_ n: Node) -> NSView? {

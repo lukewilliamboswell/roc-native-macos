@@ -354,6 +354,27 @@ UiWords :: [].{
 		Remember(name) => Ok(Name(name))
 	}
 
+	## Whether the page shows the window.
+	WindowVisibility : [Visible, Hidden]
+
+	## Encode whether the window is on the screen.
+	encode_window_visibility : WindowVisibility -> Str
+	encode_window_visibility = |visibility| match visibility {
+		Visible => "visible"
+		Hidden => "hidden"
+	}
+
+	## Why a window hears a request to close.
+	CloseReason : [Close, Quit]
+
+	## Parse the reason of a request to close.
+	decode_close_reason : Str -> Try(CloseReason, [UnknownCloseReason(Str)])
+	decode_close_reason = |word| match word {
+		"close" => Ok(Close)
+		"quit" => Ok(Quit)
+		_ => Err(UnknownCloseReason(word))
+	}
+
 	## The window's initial presentation and the state reported by AppKit.
 	WindowState : [Normal, Minimized, Zoomed, FullScreen]
 

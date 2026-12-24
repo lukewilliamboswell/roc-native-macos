@@ -26,20 +26,21 @@ extension WindowHost {
         // A window too small for its content scrolls it: the content's own
         // size follows the window's, in whichever dimension it scrolls.
         let whole = document.frame.size
-        // A tab behind gets its size when it shows.
-        let wider = !isBehindTab && whole.width > size.width + 0.5 ? " :content-width \(Int(whole.width))" : ""
-        let taller = !isBehindTab && whole.height > page.frame.height + 0.5 ? " :content-height \(Int(whole.height))" : ""
+        // A window that nobody sees gets its size when it shows.
+        let wider = !isUnseen && whole.width > size.width + 0.5 ? " :content-width \(Int(whole.width))" : ""
+        let taller = !isUnseen && whole.height > page.frame.height + 0.5 ? " :content-height \(Int(whole.height))" : ""
         let title = hasWindowDeclaration ? " :title \(Host.quote(window.title))" : ""
         let subtitle = hasWindowDeclaration && !window.subtitle.isEmpty ? " :subtitle \(Host.quote(window.subtitle))" : ""
         let edited = window.isDocumentEdited ? " :edited #t" : ""
         let tabs = tabCount > 1 ? " :tabs \(tabCount)\(isBehindTab ? " :behind #t" : "")" : ""
+        let hidden = isHidden ? " :hidden #t" : ""
         let position: String
         if case .at = declaration?.position, Settings.current.screen == .virtual {
             position = " :position (\(Int(window.frame.minX)) \(Int(SpecScreen.frame(for: window).maxY - window.frame.maxY)))"
         } else {
             position = ""
         }
-        var out = ["(window :width \(Int(size.width)) :height \(Int(size.height))\(state)\(appearanceAttrs)\(wider)\(taller)\(title)\(subtitle)\(edited)\(tabs)\(position)"]
+        var out = ["(window :width \(Int(size.width)) :height \(Int(size.height))\(state)\(appearanceAttrs)\(wider)\(taller)\(title)\(subtitle)\(edited)\(tabs)\(hidden)\(position)"]
         tree(root, 1, &out)
         if let toolbar = toolbar.node { tree(toolbar, 1, &out) }
         if let statusBar { tree(statusBar, 1, &out) }

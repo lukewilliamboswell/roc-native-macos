@@ -111,6 +111,8 @@ package struct QueuedEvent: Equatable {
     package var asksRows = false
     /// One thing that a person did, such as a press of an alert's button.
     package var isAction = false
+    /// Chosen in a status item, so what its turn opens goes in front of other apps.
+    package var fromStatusItem = false
 
     package init(_ step: InputStep, in window: ObjectIdentifier? = nil) {
         self.window = window

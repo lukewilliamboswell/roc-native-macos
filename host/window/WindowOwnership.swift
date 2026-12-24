@@ -13,10 +13,30 @@ final class WindowOwnership {
     private(set) var mode: Mode?
     private(set) var windows: [WindowHost] = []
     private(set) weak var lastActivated: WindowHost?
+    /// How many of them the page hides.
+    private(set) var hidden = 0
+    /// The window that commands and new questions go to. A hidden one gets none.
     var active: WindowHost? {
-        guard lastActivated == nil, let first = windows.first,
-              let shown = first.tabs?.selectedWindow, shown !== first.window else { return lastActivated ?? windows.first }
+        guard lastActivated == nil, let first = firstShown,
+              let shown = first.tabs?.selectedWindow, shown !== first.window else { return lastActivated ?? firstShown }
         return window(for: shown) ?? first
+    }
+
+    private var firstShown: WindowHost? { hidden == 0 ? windows.first : windows.first(where: \.isPresented) }
+
+    enum Step { case stay, hide, show }
+
+    /// What brings the window to where the page wants it. What covers it goes first.
+    func follow(_ owner: WindowHost) -> Step {
+        let shown = !owner.wantsHidden || (owner.isPresented && owner.hasAttachedSheet)
+        return shown == owner.isPresented ? .stay : shown ? .show : .hide
+    }
+
+    func present(_ owner: WindowHost, _ shown: Bool) {
+        guard owner.isPresented != shown, window(for: owner.identity) === owner else { return }
+        owner.isPresented = shown
+        hidden += shown ? -1 : 1
+        if !shown { resign(owner) }
     }
 
     @discardableResult
@@ -30,17 +50,19 @@ final class WindowOwnership {
         precondition(owner.sheetOwner == nil)
         precondition(!windows.contains { $0.windowID == owner.windowID || $0.window === owner.window })
         windows.append(owner)
+        if !owner.isPresented { hidden += 1 }
     }
 
     func remove(_ owner: WindowHost) {
         guard let index = windows.firstIndex(where: { $0 === owner }) else { return }
         resign(owner)
         windows.remove(at: index)
+        if !owner.isPresented { hidden -= 1 }
     }
 
     @discardableResult
     func activate(_ owner: WindowHost) -> Bool {
-        guard lastActivated !== owner, window(for: owner.identity) === owner else { return false }
+        guard lastActivated !== owner, owner.isPresented, window(for: owner.identity) === owner else { return false }
         lastActivated = owner
         return true
     }
@@ -58,6 +80,6 @@ final class WindowOwnership {
     }
 
     func dirtyWindows(containing windowIDs: Set<UInt64>) -> [WindowHost] {
-        windows.filter { windowIDs.contains($0.windowID) }
+        windows.filter { $0.isPresented && windowIDs.contains($0.windowID) }
     }
 }

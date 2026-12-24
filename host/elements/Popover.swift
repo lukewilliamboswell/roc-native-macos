@@ -179,6 +179,9 @@ final class PopoverHost {
         unhold()
     }
 
+    /// The page still has it, and its window is hidden.
+    func leaveScreen() { close() }
+
     private func close() {
         guard showing else { return }
         dismissalID = nil

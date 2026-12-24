@@ -162,7 +162,7 @@ extension Host {
         if front == nil {
             // AppKit can still name the window that closes.
             front = [NSApp.keyWindow, key.place.below, key.typed.below, activeWindow?.window].lazy.compactMap { $0 }.first {
-                $0 !== key.place.window && $0 !== key.typed.window && ($0.isVisible || self.window(for: $0) != nil) && takes($0)
+                $0 !== key.place.window && $0 !== key.typed.window && ($0.isVisible || self.window(for: $0)?.isHidden == false) && takes($0)
             }
         }
         while let window = front, let sheet = self.window(for: window)?.sheet(over: window), takes(sheet) { front = sheet }
@@ -171,7 +171,7 @@ extension Host {
 
     private func isLost(_ place: PendingKey.Place) -> Bool {
         guard let window = place.window else { return true }
-        return place.isOurs ? self.window(for: window) == nil : !window.isVisible && owner(of: window) == nil
+        return place.isOurs ? self.window(for: window)?.isHidden != false : !window.isVisible && owner(of: window) == nil
     }
 
     /// The person did something in this window: a key, a press, a command, a drop, or

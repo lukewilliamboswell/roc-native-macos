@@ -163,8 +163,18 @@ Ui := [].{
 		state : WindowState ?? Normal,
 	}
 
-	## How the app responds to the close button and Command-W.
-	WindowClose(ctx) : [UseDefaultClose, Handle(HandlerOf(ctx, {}))]
+	## Whether the page shows the window. A `Hidden` window stays open with all that is
+	## in it, and its timers, tasks and subscriptions go on. macOS and the host never
+	## show or hide it against this value.
+	WindowVisibility : UiWords.WindowVisibility
+
+	## Why a window hears a request to close: the person closes it, or quits the app.
+	CloseReason : UiWords.CloseReason
+
+	## How the app responds to the close button and Command-W, and to a quit that a
+	## leave guard holds. A hidden window that asks a question on `Quit` writes `Visible`
+	## in the same turn, or the app does not quit.
+	WindowClose(ctx) : [UseDefaultClose, Handle(HandlerOf(ctx, CloseReason))]
 
 	## Action when a window becomes the app’s main window.
 	WindowActivate(ctx) : [IgnoreActivate, Handle(HandlerOf(ctx, {}))]
@@ -182,6 +192,7 @@ Ui := [].{
 		min_size : Signal(ctx, WindowBounds) ?? Engine.const(Unbounded),
 		max_size : Signal(ctx, WindowBounds) ?? Engine.const(Unbounded),
 		resizing : WindowResizing ?? Resizable,
+		visibility : Signal(ctx, WindowVisibility) ?? Engine.const(Visible),
 		close : WindowClose(ctx) ?? UseDefaultClose,
 		on_state_change : WindowStateChange(ctx) ?? IgnoreState,
 		on_activate : WindowActivate(ctx) ?? IgnoreActivate,
@@ -244,7 +255,7 @@ Ui := [].{
 	## Configure one native window. Use it as the sole root or as a child
 	## of `windows`. A `Focus` command to its `focus_name` brings it forward.
 	window : WindowProps(ctx), Elem(ctx) -> Elem(ctx)
-	window = |WindowProps.({ title, subtitle, startup: WindowStartup.({ position, size, state }), frame, appearance, min_size, max_size, resizing, close, on_state_change, on_activate, focus_name, edited, status_bar }), content|
+	window = |WindowProps.({ title, subtitle, startup: WindowStartup.({ position, size, state }), frame, appearance, min_size, max_size, resizing, visibility, close, on_state_change, on_activate, focus_name, edited, status_bar }), content|
 		Engine.element(
 			"ui-window",
 			window_attrs(
@@ -260,6 +271,7 @@ Ui := [].{
 					Engine.attr("startup-size", UiWords.encode_window_startup_size(size)),
 					Engine.attr("startup-state", UiWords.encode_window_state(state)),
 					Engine.attr("resizing", UiWords.encode_window_resizing(resizing)),
+					Engine.attr_s("visibility", visibility.map(UiWords.encode_window_visibility)),
 					Engine.attr_s("edited", edited.map(|value| if (value) "true" else "false")),
 				],
 				{ frame, close, on_state_change, on_activate, focus_name },
@@ -4978,7 +4990,8 @@ window_attrs = |fixed, { frame, close, on_state_change, on_activate, focus_name 
 	match close {
 		UseDefaultClose => {}
 		Handle(handler) => {
-			$attrs = $attrs.append(Engine.on("close-request", handler.from_payload_by(Engine.const({}), |_, _| {})))
+			$attrs = $attrs.append(Engine.on("close-request", handler.from_payload_by(Engine.const({}), |_, word|
+				UiWords.decode_close_reason(word) ?? crash "Ui.window: unknown reason to close ${Str.inspect(word)}")))
 		}
 	}
 	match on_state_change {
@@ -5030,6 +5043,17 @@ expect {
 	custom = Str.from_utf8_lossy(handled)
 	!plain.contains("close-request") and plain.contains("false") and custom.contains("close-request") and custom.contains("true")
 }
+
+## A window is shown unless the app hides it.
+expect {
+	(_, shown, _) = (ProgramCore.driver(Engine.program(|| Ui.window({}, Ui.empty()))).init)([])
+	(_, hidden, _) = (ProgramCore.driver(Engine.program(|| Ui.window({ visibility: Engine.const(Hidden) }, Ui.empty()))).init)([])
+	Str.from_utf8_lossy(shown).contains("visible") and Str.from_utf8_lossy(hidden).contains("hidden")
+}
+
+## Every reason to close has its own word, and no other word is one.
+expect ["close", "quit"].map(UiWords.decode_close_reason) == [Ok(Close), Ok(Quit)]
+	and ["", "Close", "exit"].all(|word| UiWords.decode_close_reason(word) == Err(UnknownCloseReason(word)))
 
 ## Every toolbar style has its own word and round-trips.
 expect [Automatic, Unified, UnifiedCompact, Expanded].map(Ui.encode_toolbar_style) == ["automatic", "unified", "unified-compact", "expanded"]

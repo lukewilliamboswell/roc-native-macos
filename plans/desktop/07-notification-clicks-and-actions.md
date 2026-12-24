@@ -22,7 +22,7 @@ macOS takes buttons only as a `UNNotificationCategory`, which has a name and is 
 
 `NotificationListener` reads the action's identifier. The host puts a prefix before the app's `id`, so that none is taken for `UNNotificationDefaultActionIdentifier`. The click goes through `OpenRequests` as now.
 
-A button that starts the app also opens its window. Whether it should not is for "Hide a window without closing it, and show it again".
+A button that starts the app also opens its window. An app that does not want that starts with its window `Hidden` and shows it when it has nothing to answer.
 
 ## Tests
 

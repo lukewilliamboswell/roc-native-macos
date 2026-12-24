@@ -1040,6 +1040,21 @@ the frame of the group, and reports a zoom or full screen only to the tab that
 shows, so the host reads that state from the window. The tab bar takes its room
 from the page without a resize, so the page looks for the bar as it lays out.
 
+=== Hidden windows
+
+`WindowOwnership` compares what the page asks for with what is on the screen, and `Host.followVisibility`
+brings the windows in line before each layout (`host/window/WindowVisibility.swift`). A window that a sheet covers hides after
+the sheet, and one in full screen after AppKit has moved it out. An `NSWindow` in the Dock ignores `orderOut`, so
+`leaveScreen` closes that one with its delegate off. It is the one place that knows of the two ways, and in both the window
+keeps its frame, its responder and its text.
+
+Changes to a hidden window apply to its views at once. The nodes to lay out wait in `KeptLayout`,
+each once, so a clock that ticks for days keeps one entry. They are laid out in one pass before the window shows.
+Its sheets, alerts and popovers wait as those of a tab behind do. `isUnseen` is true for both.
+
+A choice in a status item marks its event (`QueuedEvent.fromStatusItem`), and only the turn of such an event, or of a
+question about quitting, calls `NSApp.activate()`. macOS brings the app forward for the rest: the Dock, a link and a notification.
+
 === Window presentation
 
 `WindowHost` applies `startup-state` once after showing the window.

@@ -6,6 +6,7 @@ app [grants, main] {
 import logic.Clock exposing [LastSample]
 import logic.Countdown
 import logic.Laps
+import pf.App
 import pf.Engine exposing [Elem, Signal]
 import pf.Grants
 import pf.Ui
@@ -21,7 +22,7 @@ grants = Grants.none
 ## Add a third clock mode to ActiveTab and the tab choices and page.
 ## Keep state and clock effects outside the tab pages if it must run in the background.
 main : Engine.Program(_)
-main = Engine.program_store({}, |_boot| store, |_boot| view())
+main = Engine.program_store({}, |_boot| store.sending([cells.commands.sent_by(Engine.on_post(|command| [Engine.command(command)], Engine.ignore({})))]), |_boot| view())
 
 WatchState : [Stopped, Running]
 
@@ -56,6 +57,8 @@ store = Engine.store(
 		tab: Engine.cell(initial_tab),
 		laps: Engine.cell([]),
 		timer: Engine.cell(initial_timer),
+		visibility: Engine.cell(Visible),
+		commands: Engine.outbox_cell({}),
 	}.Engine.Cells,
 )
 
@@ -70,6 +73,8 @@ cells : {
 	tab : Engine.Cell(_, ActiveTab),
 	laps : Engine.Cell(_, List(U64)),
 	timer : Engine.Cell(_, TimerReading),
+	visibility : Engine.Cell(_, Ui.WindowVisibility),
+	commands : Engine.OutboxCell(_, Engine.Command),
 }
 cells = store.cells()
 
@@ -81,24 +86,54 @@ view = || {
 			Timer => "Timer"
 		},
 	)
-	Ui.vstack(
-		{ align: Fill, width: AtLeast(430) },
-		[
-			Ui.tabs(
-				selected,
-				{
-					label: "Clock mode",
-					choices: Ui.choices(["Stopwatch", "Timer"]),
-					on_change: Engine.handle(|key| [cells.tab.set(if (key == "Timer") Timer else Stopwatch)]),
-					page: |key| if (key == "Timer") timer_page() else watch_page(),
-				},
-			),
-			clock_effects(),
-			watch_item(),
-			Engine.watch(Engine.const({}), |_| [Engine.command(Focus("start-stop"))], Engine.ignore({})),
-		],
+	clocks_window(
+		Ui.vstack(
+			{ align: Fill, width: AtLeast(430) },
+			[
+				Ui.tabs(
+					selected,
+					{
+						label: "Clock mode",
+						choices: Ui.choices(["Stopwatch", "Timer"]),
+						on_change: Engine.handle(|key| [cells.tab.set(if (key == "Timer") Timer else Stopwatch)]),
+						page: |key| if (key == "Timer") timer_page() else watch_page(),
+					},
+				),
+				clock_effects(),
+				clock_item(),
+				reopen_effect(),
+				Engine.watch(Engine.const({}), |_| [Engine.command(Focus("start-stop"))], Engine.ignore({})),
+			],
+		),
 	)
 }
+
+# tag::hide-window[]
+## Closing the window hides it while a clock runs, and quits when none does. A hidden
+## window keeps its views and effects, so the clocks go on.
+clocks_window : Elem(Engine.StoreRoot(_)) -> Elem(Engine.StoreRoot(_))
+clocks_window = |page| Ui.window(
+	{
+		visibility: cells.visibility.signal(),
+		focus_name: Named("clocks"),
+		close: Handle(Engine.handle_by(either_runs(), |runs, _| if (runs) [cells.visibility.set(Hidden)] else quit())),
+	},
+	page,
+)
+
+either_runs : () -> Signal(Engine.StoreRoot(_), Bool)
+either_runs = || cells.watch_state.signal().map2(cells.timer.signal(), |watch, timer| watch == Running or timer.clock.phase() == Running)
+
+## A click on the Dock icon while the window is hidden arrives as `Reopened`.
+reopen_effect : () -> Elem(Engine.StoreRoot(_))
+reopen_effect = || Engine.watch(Engine.const({}), |_| [App.events()], Engine.react(|_, event| if (event == Ok(Reopened)) show_window() else []))
+
+## `Focus` also brings back a window that is in the Dock or behind another.
+show_window = || [cells.visibility.set(Visible), cells.commands.post(Focus("clocks"))]
+
+quit = || [cells.commands.post(App.quit())]
+
+# end::hide-window[]
 
 # tag::clock-effects[]
 ## Take a starting timestamp, then sample the clock at the display cadence.
@@ -128,13 +163,15 @@ clock_effects = || {
 # end::clock-effects[]
 
 # tag::watch-item[]
-## The stopwatch in the menu bar, whichever tab the window shows. The countdown
-## has no item: add one with a `key` of its own. Leave out `title` for an icon alone.
+## The clocks in the menu bar, whichever tab the window shows and also while it is hidden.
+## The clock that runs shows, and "Time's up" before a stopwatch that is stopped. Leave out
+## `title` for an icon alone.
 ##
 ## The menu has the commands of the stopwatch's buttons, with the same handlers and
-## dimmed by the same signals. A full menu bar can hide the item, so nothing is only here.
-watch_item : () -> Elem(Engine.StoreRoot(_))
-watch_item = || {
+## dimmed by the same signals. A full menu bar can hide the item, so nothing is only here:
+## a click on the Dock icon shows the window too.
+clock_item : () -> Elem(Engine.StoreRoot(_))
+clock_item = || {
 	watch = cells.elapsed.signal()
 	running = cells.watch_state.signal().map(|state| state == Running)
 	Ui.status_item(
@@ -142,15 +179,28 @@ watch_item = || {
 		{
 			icon: Engine.const(Symbol("stopwatch")),
 			# The clock ticks 21 times a second, and the menu bar hears of it when this text changes.
-			title: watch.map(|reading| if (reading.elapsed_ms == 0) "" else Clock.short(reading.elapsed_ms)),
+			title: watch.map2(running, |reading, on| { elapsed_ms: reading.elapsed_ms, on }).map2(cells.timer.signal(), |stopwatch, reading| clock_title(stopwatch, reading.clock)),
 		},
 		Menu([
 			Ui.menu_action({ title: running.map(start_or_stop), on_run: Engine.handle_by(running, |on, _| toggle_watch(on)) }),
 			Ui.menu_action({ title: "Lap", on_run: Engine.handle_by(watch, |reading, _| record_lap(reading.elapsed_ms)), enabled: running }),
 			Ui.menu_separator(),
 			Ui.menu_action({ title: "Reset", on_run: Engine.handle(|_| reset_watch()) }),
+			Ui.menu_separator(),
+			Ui.menu_action({ title: "Show Stopwatch", on_run: Engine.handle(|_| show_window()) }),
+			Ui.menu_action({ title: "Quit Stopwatch", on_run: Engine.handle(|_| quit()) }),
 		]),
 	)
+}
+
+clock_title : { elapsed_ms : U64, on : Bool }, Countdown -> Str
+clock_title = |stopwatch, countdown| match countdown.phase() {
+	_ if stopwatch.on => Clock.short(stopwatch.elapsed_ms)
+	Running => Clock.short(countdown.remaining_ms())
+	Finished => "Time's up"
+	_ if stopwatch.elapsed_ms > 0 => Clock.short(stopwatch.elapsed_ms)
+	Paused => Clock.short(countdown.remaining_ms())
+	Idle => ""
 }
 
 start_or_stop = |running| if (running) "Stop" else "Start"

@@ -138,6 +138,9 @@ module window_ownership_rules {
     declaration: int, windowID: int, generation: int, edited: bool, sheet: bool, alert: bool,
     // The person entered something in the sheet.
     typed: bool,
+    // `hidden` is what the page asks for, and `shown` whether the window is on the
+    // screen, in the Dock or behind a tab. A window under a sheet hides after it.
+    hidden: bool, shown: bool,
   }
   type WindowEvent = { kind: str, windowID: int, generation: int }
   type Teardown = { windowID: int, kind: str }
@@ -178,13 +181,24 @@ module window_ownership_rules {
   pure def sameWindow(w: OwnedWindow, e: WindowEvent): bool =
     w.windowID == e.windowID and w.generation == e.generation
 
+  // A sheet waits while its window is hidden, so it covers nothing then.
+  pure def covered(w: OwnedWindow): bool = w.shown and (w.sheet or w.alert)
+
+  pure def follow(w: OwnedWindow): OwnedWindow = { ...w, shown: not(w.hidden) or covered(w) }
+
+  // The window that the person sees next, when the main one goes.
+  pure def firstShown(windows: List[OwnedWindow]): int = {
+    val shown = windows.select(w => w.shown)
+    if (shown.length() == 0) 0 else shown[0].windowID
+  }
+
   pure def liveEvent(o: Ownership, e: WindowEvent): bool =
     o.mounted.select(w => sameWindow(w, e) and
-      (e.kind != "close-request" or not(w.sheet or w.alert))).length() > 0
+      (e.kind != "close-request" or not(covered(w)))).length() > 0
 
   pure def mount(o: Ownership, declaration: int): Ownership = {
     val id = o.sequence + 1
-    val w = { declaration: declaration, windowID: id, generation: id, edited: false, sheet: false, alert: false, typed: false }
+    val w = { declaration: declaration, windowID: id, generation: id, edited: false, sheet: false, alert: false, typed: false, hidden: false, shown: true }
     { ...o, sequence: id, mounted: o.mounted.append(w),
       mainWindow: if (o.mainWindow == 0) id else o.mainWindow,
       settled: false, dirtyWindows: o.dirtyWindows.union(Set(id)) }
@@ -197,7 +211,7 @@ module window_ownership_rules {
     val endedSheet = if (w.sheet) endedAlert.append({ windowID: id, kind: "sheet" }) else endedAlert
     { ...o, mounted: remaining, settled: false, dirtyWindows: o.dirtyWindows.exclude(Set(id)),
       activated: if (o.activated == id) 0 else o.activated,
-      mainWindow: if (o.mainWindow != id) o.mainWindow else if (remaining.length() == 0) 0 else remaining[0].windowID,
+      mainWindow: if (o.mainWindow != id) o.mainWindow else firstShown(remaining),
       teardown: endedSheet.append({ windowID: id, kind: "window" }) }
   }
 
@@ -212,9 +226,15 @@ module window_ownership_rules {
   action updateOwnership(o: Ownership): bool =
     state' = { ...state, ownership: o }
 
-  action updateWindow(w: OwnedWindow): bool = updateOwnership({
-    ...nextOwnership, mounted: ownership.mounted.foldl(List(), (items, current) => items.append(if (current.windowID == w.windowID) w else current)),
-  })
+  // One batch and its sync: the window follows the page, and one that leaves the
+  // screen is no longer the main one.
+  action updateWindow(changed: OwnedWindow): bool = {
+    val w = follow(changed)
+    val now = ownership.mounted.foldl(List(), (items, current) => items.append(if (current.windowID == w.windowID) w else current))
+    val activated = if (not(w.shown) and ownership.activated == w.windowID) 0 else ownership.activated
+    updateOwnership({ ...nextOwnership, mounted: now, activated: activated,
+      mainWindow: if (activated == 0) firstShown(now) else activated })
+  }
 
   action startWindows(mode) = all {
     ownership.mode == "",
@@ -238,7 +258,7 @@ module window_ownership_rules {
   }
 
   action windowDidBecomeMain(declaration) = all {
-    canChangeWindows, liveDeclarations.contains(declaration),
+    canChangeWindows, liveDeclarations.contains(declaration), owned(ownership, declaration).shown,
     val w = owned(ownership, declaration)
     val queued = if (ownership.activated == w.windowID) ownership.queued
       else ownership.queued.append(event(w, "activate"))
@@ -250,13 +270,13 @@ module window_ownership_rules {
     val w = owned(ownership, declaration)
     val resigned = ownership.activated == w.windowID
     updateOwnership({ ...nextOwnership, activated: if (resigned) 0 else ownership.activated,
-      mainWindow: if (resigned) ownership.mounted[0].windowID else ownership.mainWindow }),
+      mainWindow: if (resigned) firstShown(ownership.mounted) else ownership.mainWindow }),
   }
 
   action close(declaration) = all {
-    canChangeWindows, liveDeclarations.contains(declaration),
+    canChangeWindows, liveDeclarations.contains(declaration), owned(ownership, declaration).shown,
     val w = owned(ownership, declaration)
-    updateOwnership(if (w.sheet or w.alert) nextOwnership
+    updateOwnership(if (covered(w)) nextOwnership
       else if (ownership.mode == "Bare") remove(nextOwnership, w)
       else { ...nextOwnership, queued: ownership.queued.append(event(w, "close-request")) }),
   }
@@ -284,6 +304,11 @@ module window_ownership_rules {
     updateWindow({ ...owned(ownership, declaration), edited: edited }),
   }
 
+  action setWindowHidden(declaration, hidden) = all {
+    canChangeWindows, liveDeclarations.contains(declaration),
+    updateWindow({ ...owned(ownership, declaration), hidden: hidden }),
+  }
+
   action sheet(declaration, show) = all {
     canChangeWindows, liveDeclarations.contains(declaration),
     val w = owned(ownership, declaration)
@@ -293,7 +318,7 @@ module window_ownership_rules {
   action typeInSheet(declaration) = all {
     canChangeWindows, liveDeclarations.contains(declaration),
     val w = owned(ownership, declaration)
-    all { w.sheet, not(w.alert), updateWindow({ ...w, typed: true }) },
+    all { w.sheet, w.shown, not(w.alert), updateWindow({ ...w, typed: true }) },
   }
 
   action alert(declaration, show) = all {
@@ -309,8 +334,10 @@ module window_ownership_rules {
 
   action syncWindows = all {
     canChangeWindows,
-    val measured = ownership.mounted.select(w => ownership.dirtyWindows.contains(w.windowID)).foldl(List(), (ids, w) => ids.append(w.windowID))
-    updateOwnership({ ...nextOwnership, dirtyBeforeSync: ownership.dirtyWindows, measured: measured, dirtyWindows: Set() }),
+    val measured = ownership.mounted.select(w => w.shown and ownership.dirtyWindows.contains(w.windowID)).foldl(List(), (ids, w) => ids.append(w.windowID))
+    val waiting = ownership.mounted.select(w => not(w.shown)).foldl(Set(), (ids, w) => ids.union(Set(w.windowID)))
+    updateOwnership({ ...nextOwnership, dirtyBeforeSync: ownership.dirtyWindows.exclude(waiting), measured: measured,
+      dirtyWindows: ownership.dirtyWindows.intersect(waiting) }),
   }
 
   action guardQuit(guarded) = all {
@@ -332,7 +359,7 @@ module window_ownership_rules {
       else if (eligible.length() == 0) { ...o, decision: "cancel" }
       else {
         val w = if (main.length() > 0) main[0] else eligible[0]
-        if (w.sheet or w.alert) { ...o, decision: "cancel", target: w.windowID }
+        if (covered(w)) { ...o, decision: "cancel", target: w.windowID }
         else { ...o, round: if (isFirst) o.mounted.foldl(Set(), (ids, m) => ids.union(Set(m.windowID))) else o.round,
           terminationPending: true, pendingAsk: event(w, "close-request"),
           decision: "later", target: w.windowID, holds: o.holds + 1 }
@@ -366,7 +393,8 @@ module window_ownership_rules {
     canChangeWindows,
     val o = nextOwnership
     val asked = o.mounted.select(w => w.windowID == o.asked)
-    val blocked = asked.select(w => w.sheet or w.alert).length() > 0
+    // A question in a window that stays hidden is seen by nobody, so it holds no quit.
+    val blocked = asked.select(covered).length() > 0
     val result = if (o.mounted.length() == 0) reply(o, true)
       else if (o.terminationPending and o.pendingAsk == noEvent and o.queued.length() == 0 and not(blocked))
         if (asked.length() == 0) decideWindowsAgain(o) else reply(o, false)
@@ -391,8 +419,12 @@ module window_ownership_rules {
     })
   val invLastWindowEndsApp = ownership.settled implies
     (ownership.exited == (ownership.mounted.length() == 0))
-  val invMainIsLive = if (ownership.mounted.length() == 0) ownership.mainWindow == 0
-    else ownership.mounted.select(w => w.windowID == ownership.mainWindow).length() == 1
+  val invMainIsLive = if (firstShown(ownership.mounted) == 0) ownership.mainWindow == 0
+    else ownership.mounted.select(w => w.windowID == ownership.mainWindow and w.shown).length() == 1
+  val invShownFollowsPage = ownership.mounted.indices().forall(i => {
+    val w = ownership.mounted[i]
+    and { not(w.hidden) implies w.shown, (w.hidden and w.shown) implies (w.sheet or w.alert) }
+  })
   // A delivery is checked against the table at that step, before further
   // changes to membership or modal state.
   val invEventsReachLiveWindowsOnly = ownership.delivered == noEvent or
@@ -628,6 +660,9 @@ module window_ownership_rules {
     nondet edited = Bool.oneOf()
     setWindowEdited(declaration, edited),
     nondet declaration = liveDeclarations.oneOf()
+    nondet hidden = Bool.oneOf()
+    setWindowHidden(declaration, hidden),
+    nondet declaration = liveDeclarations.oneOf()
     nondet show = Bool.oneOf()
     sheet(declaration, show),
     nondet declaration = liveDeclarations.oneOf()
@@ -727,7 +762,7 @@ module window_ownership_rules {
     invKeysStayInKeyWindow, invNoCancelAfterUnmount,
     invLegacyLastWindowEndsApp, invNoDispatchAfterExit, invNoCloseRequestUnderSheet, invQuitHeldOnlyWithGuardAndHandler,
     invLegacyQuitRoutesToEditedWindow, invEditedDotMatchesWindow, invLegacyTerminateReplyBalanced, invForcedQuitNeverHeld,
-    invModeNeverChanges, invWindowIDsMonotonic, invLastWindowEndsApp, invMainIsLive, invEventsReachLiveWindowsOnly,
+    invModeNeverChanges, invWindowIDsMonotonic, invLastWindowEndsApp, invMainIsLive, invShownFollowsPage, invEventsReachLiveWindowsOnly,
     invSheetsFollowOwner, invOnlyDirtyWindowsMeasured, invQuitRoutesToEditedWindow, invQuitGoesOnlyToTheRound, invTerminateReplyBalanced,
   }
 }
@@ -803,6 +838,32 @@ module window_ownership {
     .then(setWindowEdited(1, true)).then(guardQuit(true)).then(quit).then(dispatchQuit)
     .then(unmountWindow(1)).then(settleWindows)
     .expect(allInvariants and ownership.refused == 1 and not(ownership.exited))
+
+  run hiddenWindowIsNotMainTest = init.then(startWindows("MultiWindow"))
+    .then(windowDidBecomeMain(1)).then(setWindowHidden(1, true)).expect(ownership.mainWindow == 2 and ownership.activated == 0)
+    .then(setWindowHidden(2, true)).then(settleWindows).expect(allInvariants and ownership.mainWindow == 0 and not(ownership.exited))
+    .then(setWindowHidden(1, false)).expect(allInvariants and ownership.mainWindow == 1)
+
+  run hidingWaitsForSheetTest = init.then(startWindows("MultiWindow"))
+    .then(sheet(1, true)).then(setWindowHidden(1, true)).expect(owned(ownership, 1).shown)
+    .then(sheet(1, false)).expect(allInvariants and not(owned(ownership, 1).shown))
+    .then(sheet(1, true)).expect(allInvariants and not(owned(ownership, 1).shown))
+
+  run hiddenWindowIsMeasuredOnReturnTest = init.then(startWindows("MultiWindow")).then(syncWindows)
+    .then(setWindowHidden(1, true)).then(dirtyWindow(1)).then(syncWindows).expect(ownership.measured == List())
+    .then(setWindowHidden(1, false)).then(syncWindows).expect(allInvariants and ownership.measured == List(1))
+
+  run questionOfHiddenWindowEndsQuitTest = init.then(startWindows("MultiWindow"))
+    .then(setWindowHidden(1, true)).then(setWindowEdited(1, true)).then(guardQuit(true)).then(quit).then(dispatchQuit)
+    .expect(ownership.delivered.windowID == 1)
+    .then(alert(1, true)).then(settleWindows)
+    .expect(allInvariants and ownership.refused == 1 and not(ownership.terminationPending))
+
+  run questionShowsHiddenWindowTest = init.then(startWindows("MultiWindow"))
+    .then(setWindowHidden(1, true)).then(setWindowEdited(1, true)).then(guardQuit(true)).then(quit).then(dispatchQuit)
+    .then(setWindowHidden(1, false)).then(alert(1, true)).then(settleWindows)
+    .expect(allInvariants and ownership.terminationPending)
+    .then(replyToWindowTermination(true)).expect(allInvariants and ownership.exited and ownership.allowed == 1)
 
   run windowOpensDuringCloseTurnTest = init.then(startWindows("MultiWindow"))
     .then(syncWindows).then(unmountWindow(2)).then(close(1)).then(dispatchWindowEvent)

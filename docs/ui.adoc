@@ -1120,12 +1120,13 @@ described below.
 | `subtitle` | A text signal. An empty string (the default) clears the subtitle.
 | `startup` | A `WindowStartup` record with `position`, `size` and `state`. The host applies placement and size before showing the window, then applies the opening state once. Reload keeps a single window’s frame within the current limits. A `Ui.windows` group reopens its windows using their startup settings or remembered frames.
 | `frame` | A `WindowFrame`. The default, `Forget`, starts each launch with the app's placement. `Remember(name)` saves the window's position and size between launches.
+| `visibility` | A signal of `WindowVisibility`, `Visible` (the default) or `Hidden`. See <<hidden-window,Hide a window>>.
 | `on_state_change` | A `WindowStateChange(ctx)`. The default is `IgnoreState`. With `Handle(handler)`, a `HandlerOf(ctx, WindowState)` receives the opening state and each subsequent change.
 | `on_activate` | A `WindowActivate(ctx)`. The default is `IgnoreActivate`. With `Handle(handler)`, a `HandlerOf(ctx, {})` runs when the window becomes the app’s main window.
 | `focus_name` | A `FocusName(ctx)`. The default is `Unnamed`. With `Named(name)`, a `Focus` command addressed to the name brings the window forward.
 | `min_size`, `max_size` | Signals of `WindowBounds`. The default is `Unbounded`. Use `Constrained({ width: Points(480) })` for a width limit alone. Each axis of `WindowBoundAxes` defaults to `Unconstrained`.
 | `resizing` | A `WindowResizing` value. `Resizable` (the default) lets people drag the edges or use macOS Window menu actions. `FixedSize` removes the native ability to resize and zoom.
-| `close` | A `WindowClose(ctx)` value. `UseDefaultClose` (the default) closes the window and ends the app. `Handle(handler)` calls a `HandlerOf(ctx, {})` and leaves the window open.
+| `close` | A `WindowClose(ctx)` value. `UseDefaultClose` (the default) closes the window and ends the app. `Handle(handler)` calls a `HandlerOf(ctx, CloseReason)` and leaves the window open. The reason is `Close` for the close button and Command-W, and `Quit` for a quit that an active `Engine.guard_leave` holds. Without one the app quits, and no handler hears of it.
 | `edited` | A `Signal(ctx, Bool)` for the window's edited dot. The default is `Bool.False`.
 | `status_bar` | A `WindowStatusBar(ctx)` value. `NoStatusBar` (the default) leaves the bottom edge clear. `StatusBar(element)` pins one element, often a stack, to the bottom edge.
 |===
@@ -1140,7 +1141,8 @@ The person using the window controls its state after launch. Store the
 reported value to xref:windows.adoc#full-screen-layout[change the layout
 in full screen]. While minimized the window reports `Minimized`. On
 restoration, `FullScreen` takes precedence over `Zoomed`, which takes
-precedence over `Normal`. The host reports a change only once.
+precedence over `Normal`. The host reports a change only once. A window that
+starts hidden reports its state, and opens in it, when it first shows.
 `Ui.encode_window_state` and `Ui.decode_window_state` translate these
 values to and from `normal`, `minimized`, `zoomed` and `full-screen`.
 
@@ -1248,12 +1250,12 @@ or a sheet is invalid.
 The outermost mode is chosen when the app mounts. Start with at least
 one window, and give each window `close: Handle(handler)`. Accept a
 close request by removing that window from the tree. The app exits
-when the last window closes and the turn settles.
+when the last window closes, if none is hidden, and the turn settles.
 
 With `startup.position: SystemPosition`, the first window opens centred.
 Subsequent windows cascade from the main window. The optional
 `on_activate` handler observes which window became main. To bring an
-already open window forward, give it a unique `focus_name` and send
+already open window forward, if it is not <<hidden-window,hidden>>, give it a unique `focus_name` and send
 `Engine.command(Focus(name))`.
 
 [#window-tabs]
@@ -1280,6 +1282,41 @@ The close button and Command-W request closure of that window.
 
 See xref:windows.adoc#open-a-window-for-each-item[Open a window for each item]
 for a keyed window list.
+
+[#hidden-window]
+== Hide a window
+
+Write `Hidden` to the `visibility` of a window to take it off the screen. It isn't closed: its views,
+timers, subscriptions and jobs go on, and only the layout waits. Write `Visible` to show it again,
+with all that changed, at its old place and with what the person had typed.
+
+Your signal alone decides. The host never shows a window that the app hides, and it reports nothing
+back. Hide in macOS (Command-H) hides the whole app and doesn't change the signal. A window that
+starts out `Hidden` never appears until you show it. If a window has to load something first, show it at once
+and fill it, so that the person sees that the app has started.
+
+To show a window for the person, write `Visible` and send `Focus` with its `focus_name`, in one turn
+and in either order. That works for a hidden window, one in the Dock and one behind others.
+For a click or a choice in a <<status-items,status item>>, the app also comes in front of other apps.
+`Focus` alone doesn't show a hidden window, and `dev` prints a sentence that says so.
+
+* A window under a sheet, an alert or a file panel hides once that has its answer. If you open a sheet or an alert in a
+hidden window, it waits until the window shows.
+* A popover goes with its window and comes back with it.
+* A window in full screen leaves full screen first. One in the Dock leaves the Dock and comes back
+open. A tab leaves its group and comes back as a window of its own.
+* `Files.pick_files`, `Files.pick_folder` and `Files.save_file` answer `Unavailable` while no window is on the screen.
+
+The app goes on without a window on the screen, and also when its last visible window closes while
+another is hidden. So give the person a way back: a status item, a command in the menu bar, and
+`Reopened` of xref:services.adoc#app-events[`App.events`], which comes when they click the Dock icon. If
+there is neither a status item nor a subscription to `App.events`, `dev` says that nothing brings the window back.
+
+While an `Engine.guard_leave` is active, a quit asks a hidden window like any other, and its close handler gets `Quit`. Write
+`Visible` in the same turn as the question. If the question stays in a hidden window, the app doesn't quit, and `dev` names
+the window. Without an active guard the app quits and no handler hears of it, so guard what isn't saved.
+
+See xref:desktop.adoc#keep-running-with-the-window-closed[Keep running with the window closed].
 
 [#progress-indicators]
 == Progress indicators
@@ -1363,9 +1400,12 @@ that is in the menu bar too runs once for its key.
 
 An item belongs to the app and not to a window, as the menu bar does. While the window in
 front has a sheet or an alert, the entries of the menu are dimmed and a click does nothing.
-A sheet or a panel that a choice opens belongs to the window that was in front last. The
-app doesn't come forward because its item was used, and it can't bring itself forward yet:
-`Focus(name)` orders only the app's own windows. So a sheet or panel can stay behind another app.
+A sheet or a panel that a choice opens belongs to the window that was in front last.
+
+Using an item doesn't bring the app forward by itself, so *Start* or *Pause* leaves the person
+where they are. It comes in front of other apps when the choice or the click shows or focuses a window, or opens
+a sheet, an alert or a file panel. At other times, such as when a timer fires, `Focus(name)` orders only the app's
+own windows. The menu also works while every window is <<hidden-window,hidden>>.
 
 macOS leaves an item out when the menu bar is full. So offer everything in it in a window
 or in the app's menus too.

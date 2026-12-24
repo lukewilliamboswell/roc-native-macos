@@ -1,0 +1,25 @@
+; Closing the window hides it while a clock runs. The status item goes on, and it or the
+; Dock icon brings the window back.
+(test "close while running"
+  (setup (initial-time 1700000000000))
+  (steps
+    (click (button "Start"))
+    (advance-time 0)
+    (close-window)
+    (expect-window hidden)
+    (mark-metrics)
+    (advance-time 2000)
+    (tick-interval 47)
+    (expect-work (layout-pass = 0) (fitting-size = 0))
+    (expect-text (status-item "Stopwatch") "0:02")
+    (reopen)
+    (expect-window visible)
+    (expect-visible (text "0:02.00"))
+    (close-window)
+    (menu-button (status-item "Stopwatch") "Stop")
+    (expect-window hidden)
+    (menu-button (status-item "Stopwatch") "Show Stopwatch")
+    (expect-window visible)
+    (expect-accessible (button "Start") :enabled true)
+    (close-window)
+    (expect-exit)))

@@ -41,7 +41,7 @@ extension WindowHost {
     /// Something of this tab waits until it shows. Another tab can leave the
     /// front without this one becoming main, so its group tells it.
     func waitForTab() {
-        guard let tabs, tabWait?.group !== tabs else { return }
+        guard !isHidden, let tabs, tabWait?.group !== tabs else { return }
         tabWait = TabWait(for: tabs) { [weak self] in
             if self?.isBehindTab == false { self?.cameForward() }
         }
@@ -50,6 +50,7 @@ extension WindowHost {
     /// An alert or a sheet waits for the tab. The person who asked it to close,
     /// and did nothing since, gets the question at once.
     func waitForTabToAsk() {
+        guard !isHidden else { return }
         waitForTab()
         guard let asked = askedToClose else { return }
         askedToClose = nil
@@ -64,7 +65,7 @@ extension WindowHost {
         guard showsTabBar != hadTabBar else { return }
         hadTabBar.toggle()
         relayout = true
-        guard !isBehindTab else { return waitForTab() }
+        guard !isUnseen else { return waitForTab() }
         host?.post { [weak self] in
             if self?.relayout == true { self?.host?.sync() }
         }

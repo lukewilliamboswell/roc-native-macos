@@ -10,7 +10,7 @@ import HostCore
 package final class OpenRequests {
     static let current = OpenRequests()
 
-    enum Asked: Equatable { case link(String), files([String]), notification(String) }
+    enum Asked: Equatable { case link(String), files([String]), notification(String), reopened }
 
     /// The person clicked the notification with this tag.
     package static func clicked(_ tag: String) {
@@ -67,6 +67,14 @@ package final class OpenRequests {
         service?.changed()
     }
 
+    func addReopened() {
+        waiting.append(Request(.reopened))
+        service?.changed()
+    }
+
+    /// Whether something subscribes.
+    var isHeard: Bool { service != nil }
+
     func add(clicked tag: String) {
         waiting.append(Request(.notification(tag)))
         service?.changed()
@@ -89,6 +97,7 @@ package final class OpenRequests {
             case .link(let url): "a link of the scheme \(url.prefix { $0 != ":" })"
             case .files(let paths): paths.joined(separator: ", ")
             case .notification(let tag): "what the notification \(tag) is about"
+            case .reopened: "its windows again"
             }
             say("the app ends before it could open \(what)")
         }
@@ -157,11 +166,19 @@ final class OpenRequestService: ServiceHandler {
         }
     }
 
-    /// `open-url` and `open-files`, before the first turn or later. The app gets them
-    /// as it gets those of macOS.
+    /// `reopen`, and `open-url` and `open-files` before the first turn or later. The app
+    /// gets them as it gets those of macOS.
     func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed? {
+        guard ["reopen", "open-url", "open-files"].contains(line.verb) else { return nil }
+        guard let app = NSApp.delegate as? AppDelegate else { return .failed("the app has no delegate", nil) }
         let urls: [URL]
         switch line.verb {
+        case "reopen":
+            guard line.fields.isEmpty else { return .failed("reopen takes no arguments", nil) }
+            let onScreen = host.documentWindows.contains { !$0.isUnseen && $0.state != .minimized }
+            // AppKit does this for an app with a window in the Dock.
+            if app.applicationShouldHandleReopen(NSApp, hasVisibleWindows: onScreen) { host.showWindowForRequest() }
+            return .next
         case "open-url":
             guard line.fields.count == 1, let url = URL(string: line.fields[0]), url.scheme != nil else {
                 return .failed("\(Host.quote(line.fields.first ?? "")) is not a URL", nil)
@@ -172,7 +189,6 @@ final class OpenRequestService: ServiceHandler {
             urls = line.fields.map { URL(fileURLWithPath: host.scratched($0)) }
         default: return nil
         }
-        guard let app = NSApp.delegate as? AppDelegate else { return .failed("the app has no delegate", nil) }
         app.application(NSApp, open: urls)
         return .next
     }
@@ -211,6 +227,7 @@ final class OpenRequestService: ServiceHandler {
                 var body: [UInt8] = [3]
                 Wire.putStr(&body, tag)
                 return send(request, body, [])
+            case (.waits, .reopened): return send(request, [4], [])
             case (.waits, .files):
                 guard context.grants.contains(.files) else { return send(request, OpenedFiles(refusing: request.given.count)) }
                 open(request)

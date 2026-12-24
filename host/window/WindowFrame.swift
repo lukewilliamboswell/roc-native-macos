@@ -125,6 +125,7 @@ struct WindowDeclaration {
     let size: NSSize?
     let resizable: Bool
     let state: WindowState
+    let hidden: Bool
     let appearance: WindowAppearance
 
     @MainActor
@@ -168,6 +169,11 @@ struct WindowDeclaration {
         case "resizable": resizable = true
         case "fixed": resizable = false
         case let word: fatal("ui-window: invalid resizing \(Host.quote(word))")
+        }
+        switch attrs["visibility"] ?? "visible" {
+        case "visible": hidden = false
+        case "hidden": hidden = true
+        case let word: fatal("ui-window: invalid visibility \(Host.quote(word))")
         }
         let word = attrs["startup-state"] ?? "normal"
         guard let state = WindowState(rawValue: word) else {

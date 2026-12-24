@@ -18,7 +18,7 @@
     (expect-interval 47 0)
     (expect-disabled (button "Lap") true)
     (expect-visible (text "0:00.00"))
-    (expect-dump (window :width 470 :height 309
+    (expect-dump (window :width 470 :height 309 :title "stopwatch"
                    (vstack :views 1
                      (vstack :views 2
                        (vstack :views 2
@@ -42,7 +42,7 @@
                                (text "Press Lap while the watch runs." :color secondary-label)))
                            (shortcut)))
                        (vstack :views 0)))
-                   (status-item "Stopwatch" :icon "symbol:stopwatch" :items ("Start" "Lap" "Reset"))))
+                   (status-item "Stopwatch" :icon "symbol:stopwatch" :items ("Start" "Lap" "Reset" "Show Stopwatch" "Quit Stopwatch"))))
     (choose "Timer")
     (expect-text (segmented) "Timer")
     (expect-tab-order (segmented) (button "1 min") (button "5 min") (button "10 min") (button "25 min")
@@ -69,7 +69,7 @@
                               (button "Start"))))
     (expect-visible (text "1:00.00"))
     (expect-text (progress) "0/100")
-    (expect-dump (window :width 470 :height 351
+    (expect-dump (window :width 470 :height 351 :title "stopwatch"
                    (vstack :views 1
                      (vstack :views 2
                        (vstack :views 2
@@ -100,4 +100,4 @@
                              (button "Start"))
                            (shortcut)))
                        (vstack :views 0)))
-                   (status-item "Stopwatch" :icon "symbol:stopwatch" :items ("Start" "Lap" "Reset"))))))
+                   (status-item "Stopwatch" :icon "symbol:stopwatch" :items ("Start" "Lap" "Reset" "Show Stopwatch" "Quit Stopwatch"))))))

@@ -302,7 +302,7 @@ when you expose a module or rename an entry.
 | Replay only, with a seeded walk and native AppKit checks
 
 | `models/window_ownership.qnt` for `AlertPresentations` and `SheetPresentations` in `host/window/`
-| Each window shows one alert at a time and queues the others in order. Every alert has a live owner. Each presentation delivers at most one answer. Unmounting or retiring the alert drops a pending answer. At rest, the mounted tree agrees with the submitted alerts. Five runs cover normal transitions and races. Two more show that a stalled first presentation or reopening would violate that agreement. Five sheet runs cover cancellation, queue order, owner removal, stale delivery and key-window routing.
+| Each window shows one alert at a time and queues the others in order. Every alert has a live owner. Each presentation delivers at most one answer. Unmounting or retiring the alert drops a pending answer. At rest, the mounted tree agrees with the submitted alerts. Five runs cover normal transitions and races. Two more show that a stalled first presentation or reopening would violate that agreement. Five sheet runs cover cancellation, queue order, owner removal, stale delivery and key-window routing. A window is on the screen when the page shows it, or while a sheet or an alert in it waits for its answer. A hidden one is never the main window, isn't measured, and holds no quit. Five more runs cover it.
 | Replay only
 
 | `models/window_frame.qnt` for `WindowFrame` in `host/window/WindowFrame.swift`

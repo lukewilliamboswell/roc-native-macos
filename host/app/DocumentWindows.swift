@@ -143,7 +143,7 @@ extension Host {
 
     func placeDocument(_ owner: WindowHost) {
         // Several new documents can be sized before any is made main.
-        let preceding = documentWindows.prefix { $0 !== owner }
+        let preceding = documentWindows.prefix { $0 !== owner }.filter(\.isPresented)
         guard let anchor = preceding.last(where: { candidate in awaitingPresentation.contains { $0 === candidate } })
                 ?? ownership.lastActivated ?? preceding.last, anchor !== owner else {
             owner.window.center()
@@ -166,21 +166,27 @@ extension Host {
     func presentDocuments() {
         let opening = awaitingPresentation
         awaitingPresentation = []
-        for owner in opening where owner.host === self {
-            if !owner.hasWindowDeclaration { owner.window.center() }
-            if specSteps != nil || owner.startsMinimized {
-                owner.window.orderFrontRegardless()
-                if specSteps != nil && !owner.startsMinimized { becameMain(owner) }
-            } else {
-                bringForward(owner)
-                owner.refit()
-            }
-            if owner.host === self { owner.shown() }
-        }
+        for owner in opening where owner.host === self { open(owner) }
         if let target = requestedFront {
             requestedFront = nil
             activateWindow(target)
         }
+    }
+
+    /// Put the window on the screen, for the first time or after it was hidden.
+    func open(_ owner: WindowHost) {
+        if !owner.hasWindowDeclaration { owner.window.center() }
+        let minimized = owner.opensMinimized
+        if specSteps != nil || minimized {
+            owner.window.orderFrontRegardless()
+            if specSteps != nil && !minimized { becameMain(owner) }
+        } else {
+            bringForward(owner)
+            owner.refit()
+        }
+        guard owner.host === self else { return }
+        owner.shown()
+        comeForward(with: owner)
     }
 
     func sheetWindow(id: UInt64) -> WindowHost? {
@@ -211,16 +217,7 @@ extension Host {
         if documentWindows.isEmpty { closingWindow = owner }
         if let next = activeWindow {
             bench?.follow(next)
-            if wasMain, specSteps != nil {
-                // A driven app may never become the foreground application.
-                // Let a new presentation or explicit activation take priority.
-                post { [weak self] in
-                    guard let self, self.ownership.lastActivated == nil,
-                          let next = tabs?.selectedWindow.flatMap(self.window(for:)) ?? self.activeWindow,
-                          next.state != .minimized else { return }
-                    self.activateWindow(next)
-                }
-            }
+            if wasMain { activateNext(after: tabs) }
         }
         // Native teardown can end the token field's editing session. Its
         // callback may still be on the stack when it closes a document.
@@ -229,6 +226,19 @@ extension Host {
         }
         if let field = editingTokenField, deferTokenDetach(in: field, close) { return }
         close()
+    }
+
+    /// The main window has gone. A driven app may never become the foreground
+    /// application, so AppKit makes no other window main. Let a new presentation or
+    /// explicit activation take priority.
+    func activateNext(after tabs: NSWindowTabGroup?) {
+        guard specSteps != nil else { return }
+        post { [weak self] in
+            guard let self, self.ownership.lastActivated == nil,
+                  let next = tabs?.selectedWindow.flatMap(self.window(for:)) ?? self.activeWindow,
+                  next.isPresented, next.state != .minimized else { return }
+            self.activateWindow(next)
+        }
     }
 
     /// The app does this, and not the person.
@@ -245,12 +255,13 @@ extension Host {
     /// the one that went there last comes back, or the person would see nothing.
     /// macOS brings the app forward, unless whoever asked did not want that.
     func showWindowForRequest() {
-        guard documentWindows.allSatisfy({ $0.state == .minimized || $0.isBehindTab }) else { return }
-        documentWindows.filter { $0.state == .minimized }.max { $0.minimizedAt < $1.minimizedAt }?.leaveDock()
+        guard documentWindows.allSatisfy({ $0.state == .minimized || $0.isUnseen }) else { return }
+        documentWindows.filter { $0.isPresented && $0.state == .minimized }.max { $0.minimizedAt < $1.minimizedAt }?.leaveDock()
     }
 
     func activateWindow(_ owner: WindowHost) {
         guard canTurn(), ownership.window(for: owner.identity) === owner else { return }
+        guard owner.isPresented else { return sayHidden(owner, "it cannot come to the front") }
         if owner.state == .minimized { owner.leaveDock() }
         if specSteps != nil {
             owner.selectTab()
@@ -259,6 +270,7 @@ extension Host {
         } else {
             bringForward(owner)
         }
+        comeForward(with: owner)
     }
 
     func becameMain(_ owner: WindowHost) {

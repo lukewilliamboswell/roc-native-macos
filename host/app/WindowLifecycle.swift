@@ -138,7 +138,7 @@ extension Host {
         case .blocked: return false
         case .dispatch:
             owner.askedToClose = owner.isBehindTab ? lastInput : nil
-            sendWindowEvent("close-request", to: owner)
+            sendWindowEvent("close-request", "close", to: owner)
             return false
         }
     }
@@ -156,12 +156,12 @@ extension Host {
 
     /// The declaration generation also protects a single native window
     /// whose conditional declaration was replaced during this turn.
-    func sendWindowEvent(_ name: String, to owner: WindowHost) {
+    func sendWindowEvent(_ name: String, _ text: String = "", to owner: WindowHost) {
         guard let node = owner.declarationNode, let id = node.id,
               let listener = node.listeners[name] else { return }
         let event = WindowEvent(identity: owner.identity, name: name,
                                 declaration: isMultiWindow ? owner.generation : declaredWindowGeneration)
-        send(id, listener.handler, [], windowEvent: event, event: name == "activate" ? .passing : .action,
+        send(id, listener.handler, Array(text.utf8), windowEvent: event, event: name == "activate" ? .passing : .action,
              order: !lifecycleCanSettle && !turnQueue.applying ? .nextTurn : .immediate)
     }
 
@@ -267,7 +267,8 @@ extension Host {
                     return
                 }
                 self.askToClose(target, declaration: declaration) {
-                    self.activateWindow(target)
+                    // The page shows it with its question, or answers without one.
+                    if target.isPresented { self.activateWindow(target) }
                 }
             }
             return .terminateLater
@@ -295,7 +296,7 @@ extension Host {
             return
         }
         quitWait.pageIsAsked()
-        sendWindowEvent("close-request", to: target)
+        sendWindowEvent("close-request", "quit", to: target)
     }
 
     /// The page is about to hear what a person did in the window that a quit asked,
@@ -510,6 +511,9 @@ extension Host {
         // A sheet in a different document cannot answer this request.
         if lifecycle.shouldCancel(hasSheet: askedWindow?.hasAttachedSheet == true,
                                   saving: fileService?.hasSaveWork == true || waiting.hasSaves(since: quitWait.settled)) {
+            if let asked = askedWindow, asked.isHidden, !asked.alerts.ordered.isEmpty || !asked.sheets.ordered.isEmpty {
+                sayHidden(asked, "nobody sees its question about quitting, and the app does not quit")
+            }
             if !waitForSaves() { endAsking() }
         }
     }

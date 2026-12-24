@@ -16,7 +16,7 @@
     (expect-text (segmented) "Stopwatch")
     (expect-visible (text "0:00.00"))
     (expect-absent (text "Lap 1"))
-    (expect-dump (window :width 470 :height 309
+    (expect-dump (window :width 470 :height 351 :title "stopwatch"
                    (vstack :views 1
                      (vstack :views 2
                        (vstack :views 2
@@ -40,7 +40,7 @@
                                (text "Press Lap while the watch runs." :color secondary-label)))
                            (shortcut)))
                        (vstack :views 0)))
-                   (status-item "Stopwatch" :icon "symbol:stopwatch" :items ("Start" "Lap" "Reset"))))
+                   (status-item "Stopwatch" :icon "symbol:stopwatch" :items ("Start" "Lap" "Reset" "Show Stopwatch" "Quit Stopwatch"))))
     ; Before and after the focused view, the key goes over the new page's one shortcut.
     (press "l" :heard true)
     (expect-work (shortcut-visit = 2))

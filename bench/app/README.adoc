@@ -93,6 +93,7 @@ roc ../../cli/main.roc observe .macos/specs/list@1000/observatory.db \
 | `inserts` | rows put into a table one at a time
 | `local-menus` | rows of a list whose selected rows have a menu, and items of a menu button, one for 64 rows
 | `status-items` | entries in the menu of a status item
+| `hidden-window` | texts in a window that is hidden while they change
 | `menus` | items of a menu, of the standard File menu, and of a menu whose items have keys
 | `shortcuts` | shortcuts, spread over four windows
 | `keymaps` | shortcuts of one chord whose keymaps all change

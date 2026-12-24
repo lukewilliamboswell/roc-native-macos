@@ -1054,7 +1054,7 @@ enum WindowOwnershipModelTests {
                 // The close handler declines without opening a sheet. The reply must
                 // make it out through AppKit's modal termination run loop.
                 application.terminate(nil)
-                try check(AlertTests.events == [closeEvent] && !host.lifecycle.terminationPending && host.canTurn(),
+                try check(AlertTests.events == [QueuedEvent(node: 1, handler: 90, payload: Array("quit".utf8))] && !host.lifecycle.terminationPending && host.canTurn(),
                           "A real terminateLater did not run the close handler and resume.")
             }
         },
@@ -1188,7 +1188,7 @@ enum WindowOwnershipModelTests {
         }
     }
 
-    private static let closeEvent = QueuedEvent(node: 1, handler: 90, payload: [])
+    private static let closeEvent = QueuedEvent(node: 1, handler: 90, payload: Array("close".utf8))
 
     private static func declaredWindow() -> [UInt8] {
         AlertTests.elem("ui-window", 1, in: 0) + listener(1, handler: 90, type: "close-request")
@@ -1548,6 +1548,7 @@ enum WindowOwnershipModelTests {
             case "queueNewTab": try ownership.perform(.newTab(int("declaration"), correctGeneration: bool("correctGeneration")))
             case "dispatchWindowEvent", "dispatchActivate": try ownership.perform(.dispatch)
             case "setWindowEdited": try ownership.perform(.edited(int("declaration"), bool("edited")))
+            case "setWindowHidden": try ownership.perform(.hidden(int("declaration"), bool("hidden")))
             case "sheet": try ownership.perform(.sheet(int("declaration"), bool("show")))
             case "typeInSheet": try ownership.perform(.type(int("declaration")))
             case "alert": try ownership.perform(.alert(int("declaration"), bool("show")))
@@ -1571,7 +1572,7 @@ enum WindowOwnershipModelTests {
             case start(WindowOwnership.Mode), selectMode(WindowOwnership.Mode)
             case mount(Int), unmount(Int), activate(Int), resign(Int), close(Int)
             case newTab(Int, correctGeneration: Bool), dispatch
-            case edited(Int, Bool), sheet(Int, Bool), type(Int), alert(Int, Bool)
+            case edited(Int, Bool), hidden(Int, Bool), sheet(Int, Bool), type(Int), alert(Int, Bool)
             case dirty(Int), sync, guardQuit(Bool), quit, dispatchQuit, reply(Bool), settle, reload
         }
 
@@ -1660,10 +1661,21 @@ enum WindowOwnershipModelTests {
             for owner in table.windows { remove(owner) }
         }
 
+        /// What a sync does, in its order. A sheet and an alert wait for a hidden window.
+        private func follow(_ owner: WindowHost) {
+            switch table.follow(owner) {
+            case .stay: break
+            case .hide: table.present(owner, false)
+            case .show: table.present(owner, true)
+            }
+            guard owner.isPresented else { return }
+            owner.sheets.synchronize { _ in }
+            owner.alerts.synchronize { _, _ in }
+        }
+
         private func presentSheet(_ owner: WindowHost, _ show: Bool) {
             if show && owner.sheets.ordered.isEmpty {
                 let entry = owner.sheets.mount(Node(.element("ui-sheet")), content: WindowHost(nativeWindow()))
-                owner.sheets.synchronize { _ in }
                 entry.end = { [weak self, weak owner, id = entry.id] in
                     guard let self, let owner else { return }
                     if owner.sheets.completed(id) { stalePresentation = true }
@@ -1678,7 +1690,6 @@ enum WindowOwnershipModelTests {
             if show && owner.alerts.ordered.isEmpty {
                 let node = Node(.element("ui-alert"))
                 let entry = owner.alerts.mount(node)
-                owner.alerts.synchronize { _, _ in }
                 entry.endSheet = { [weak self, weak owner, id = entry.id] in
                     guard let self, let owner else { return }
                     if owner.alerts.choose(node, id: id, index: nil) { stalePresentation = true }
@@ -1788,18 +1799,26 @@ enum WindowOwnershipModelTests {
                 if !queued.isEmpty { dispatch(queued.removeFirst()) }
             case .edited(let declaration, let edited):
                 try owner(declaration).window.isDocumentEdited = edited
+            case .hidden(let declaration, let hidden):
+                let window = try owner(declaration), node = Node(.element("ui-window"))
+                node.attrs = ["visibility": hidden ? "hidden" : "visible"]
+                window.configure([node])
+                follow(window)
             case .sheet(let declaration, let show):
                 presentSheet(try owner(declaration), show)
+                follow(try owner(declaration))
             case .type(let declaration):
                 try require(owner(declaration).sheets.ordered.first, "No sheet to type in.").content.wasEdited = true
             case .alert(let declaration, let show):
                 presentAlert(try owner(declaration), show)
+                follow(try owner(declaration))
             case .dirty(let declaration):
                 dirtyWindows.insert(try owner(declaration).windowID)
             case .sync:
-                dirtyBeforeSync = dirtyWindows
+                let waiting = Set(table.windows.filter { !$0.isPresented }.map(\.windowID))
+                dirtyBeforeSync = dirtyWindows.subtracting(waiting)
                 measured = table.dirtyWindows(containing: dirtyWindows).map(\.windowID)
-                dirtyWindows.removeAll()
+                dirtyWindows.formIntersection(waiting)
             case .guardQuit(let guarded):
                 lifecycle.guardOn = guarded
             case .quit:
@@ -1835,9 +1854,10 @@ enum WindowOwnershipModelTests {
 
         func verify() throws {
             let active = table.active
-            try check((active == nil) == table.windows.isEmpty, "A live table had no active window.")
+            try check((active == nil) == !table.windows.contains(where: \.isPresented), "A table with a window on the screen had no active one.")
+            try check(table.hidden == table.windows.count { !$0.isPresented }, "The table lost count of its hidden windows.")
             if let active {
-                try check(table.window(for: active.identity) === active, "The active window was retired.")
+                try check(table.window(for: active.identity) === active && active.isPresented, "The active window was retired or hidden.")
             }
             try check(table.mode == initialMode, "The chosen mode changed after mount.")
             if settled {
@@ -1870,6 +1890,7 @@ enum WindowOwnershipModelTests {
                     "generation": .int(id), "edited": .bool(window.window.isDocumentEdited),
                     "sheet": .bool(!window.sheets.ordered.isEmpty), "alert": .bool(!window.alerts.ordered.isEmpty),
                     "typed": .bool(window.sheets.ordered.contains { $0.content.wasEdited }),
+                    "hidden": .bool(window.wantsHidden), "shown": .bool(window.isPresented),
                 ])
             }
             func numbers(_ ids: Set<UInt64>) -> ItfValue {
@@ -2112,7 +2133,7 @@ enum WindowOwnershipModelTests {
                         try perform(draw(2) == 0 ? .mount(declaration) : .settle)
                     } else {
                         let owner = live[draw(live.count)]
-                        switch draw(18) {
+                        switch draw(20) {
                         case 0: try perform(live.contains(declaration) ? .unmount(declaration) : .mount(declaration))
                         case 1: try perform(.activate(owner))
                         case 2: try perform(.resign(owner))
@@ -2121,6 +2142,7 @@ enum WindowOwnershipModelTests {
                         case 5: try perform(.edited(owner, draw(2) == 0))
                         case 6: try perform(.sheet(owner, draw(2) == 0))
                         case 16 where run.hasSheet(owner): try perform(.type(owner))
+                        case 17, 18: try perform(.hidden(owner, draw(2) == 0))
                         case 7: try perform(.alert(owner, draw(2) == 0))
                         case 8: try perform(.dirty(owner))
                         case 9: try perform(.sync)
@@ -2137,7 +2159,7 @@ enum WindowOwnershipModelTests {
                 }
             } }
         }
-        try owned.requireAll(["mount", "unmount", "activate", "resign", "close", "newTab", "edited", "sheet", "type", "alert", "dirty",
+        try owned.requireAll(["mount", "unmount", "activate", "resign", "close", "newTab", "edited", "hidden", "sheet", "type", "alert", "dirty",
                               "sync", "guardQuit", "quit", "dispatchQuit", "reload", "settle", "reply", "dispatch"])
     }
 

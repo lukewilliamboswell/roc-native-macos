@@ -60,6 +60,8 @@ package final class Host: NSObject {
     var documentWindows: [WindowHost] { ownership.windows }
     var isMultiWindow: Bool { ownership.mode == .multiWindow }
     var activeWindow: WindowHost? { ownership.active }
+    /// The window that work without one of its own counts for, also when all are hidden.
+    var countedWindow: WindowHost? { eventWindow ?? activeWindow ?? documentWindows.first }
     // The final turn can still flush its work counters after closing the last
     // window. Never use this fallback to resolve events or choose a presenter.
     var closingWindow: WindowHost?
@@ -104,7 +106,7 @@ package final class Host: NSObject {
     }, built: { [weak self] node in
         guard let self, self.trackingWrites else { return }
         // An item beside the windows is in none of them.
-        (self.window(of: node) ?? self.activeWindow)?.recordWrite(node)
+        (self.window(of: node) ?? self.countedWindow)?.recordWrite(node)
     }, dispatch: { [weak self] node, type in
         guard let self, self.canTurn(), let id = self.route(node), let listener = node.listeners[type] else { return false }
         let edit = type == "change" ? self.flipping(node) : nil, owner = self.window(of: node)
@@ -128,6 +130,13 @@ package final class Host: NSObject {
     }
     /// The window of the input whose turn it is.
     var eventWindow: WindowHost?
+    /// The input or answer whose turn it is.
+    private(set) var turnEvent: QueuedEvent?
+    /// Brings the app in front of others. Nil in a spec.
+    var activateApp: (() -> Void)?
+    var saidNothingShows = false
+    /// The app is to quit, and no window can show the text that lost its place.
+    var lostEditsStandAlone = false
     let root = Node(.element("ui-vstack"))
     var nodes: [UInt32: Node] = [:]
     private(set) var refs: [UInt32: Node] = [:]
@@ -466,6 +475,8 @@ package final class Host: NSObject {
     @objc private func popoverOwnerClosed(_ notification: Notification) {
         guard let window = notification.object as? NSWindow,
               let owner = windows.first(where: { $0.window === window }) else { return }
+        // One that hides in the Dock closes too, and comes back.
+        guard !owner.leavingScreen else { return }
         owner.closedForPopovers = true
         owner.retirePopovers()
     }
@@ -570,6 +581,7 @@ package final class Host: NSObject {
             // The app decides about its windows without waiting for a row.
             event.isAction = kind == .action
             event.asksRows = passesGestures || asksRows
+            event.fromStatusItem = kind == .action && windowEvent == nil && nodes[node].map(isInStatusItem) == true
             if windowEvent == nil, !passesGestures { event.window = (origin(of: event) ?? activeWindow).map(ObjectIdentifier.init) }
             event.input = observeInput(in: event.window, queued: order == .nextTurn)
         }
@@ -617,7 +629,7 @@ package final class Host: NSObject {
             if !inCallback { drain() }
             return
         }
-        let previous = observeTick(origin(of: events[0]) ?? activeWindow)
+        let previous = observeTick(origin(of: events[0]) ?? countedWindow)
         defer { endTick(previous) }
         let targets = events.map { nodes[$0.node] }
         for i in events.indices {
@@ -666,7 +678,7 @@ package final class Host: NSObject {
     }
 
     private func countShortcutVisits() {
-        if let owner = eventWindow ?? activeWindow {
+        if let owner = countedWindow {
             owner.work.shortcutVisit += documentKeys.takeVisits()
         } else {
             pendingTurnWork.shortcutVisit += documentKeys.takeVisits()
@@ -772,7 +784,7 @@ package final class Host: NSObject {
         #if HOST_TEST
         if type == "keydown" { keysIgnored += 1 }
         #endif
-        if let owner = owner ?? activeWindow {
+        if let owner = owner ?? countedWindow {
             owner.work.inputIgnored += 1
         } else {
             pendingTurnWork.inputIgnored += 1
@@ -863,7 +875,7 @@ package final class Host: NSObject {
                     continue
                 }
                 if !ticking, observation?.isInCurrentRunLoop != true, Observe.current != nil {
-                    previous = observeTick(origin(of: event) ?? activeWindow)
+                    previous = observeTick(origin(of: event) ?? countedWindow)
                     ticking = true
                 }
                 run(event, as: .event)
@@ -910,7 +922,7 @@ package final class Host: NSObject {
     private func collect(_ event: QueuedEvent, _ delivery: ServiceDelivery) {
         if answers == nil {
             let nested = turnDepth > 0 || syncDepth > 0 || observation?.isInCurrentRunLoop == true
-            let previous = nested ? nil : observeTick(activeWindow)
+            let previous = nested ? nil : observeTick(countedWindow)
             let turn = beginTurn(delivery.timer ? .timer : .event, event: event)
             answers = AnswerGroup(turn: turn, previous: previous, nested: nested, loads: isLoad(delivery.request))
             answerTurns.open(endsWithPass: !nested && MainActorFIFO.shared.atEndOfPass { [weak self] in
@@ -959,7 +971,7 @@ package final class Host: NSObject {
             finishDelivery(delivery, payload: answer.payload)
         }
         let visits = delivered.takeVisits() + turnQueue.takeVisits()
-        if let owner = eventWindow ?? activeWindow {
+        if let owner = countedWindow {
             owner.work.queueVisit += visits
         } else {
             pendingTurnWork.queueVisit += visits
@@ -1027,9 +1039,16 @@ package final class Host: NSObject {
         }
     }
 
+    /// A choice in the menu of a status item, or a press of it.
+    private func isInStatusItem(_ node: Node) -> Bool {
+        var cursor: Node? = node
+        while let current = cursor, current.name != "ui-status-item" { cursor = current.parent }
+        return cursor != nil
+    }
+
     /// Whether the menu bar and the app's status items wait for a sheet or an alert.
     func refusesCommands(at node: Node) -> Bool {
-        guard let owner = window(of: node) ?? activeWindow else { return true }
+        guard let owner = window(of: node) ?? activeWindow else { return documentWindows.isEmpty }
         return owner.sheetOwner != nil || owner.attachedSheet != nil
             || owner.drivenSheet != nil || owner.drivenAlert != nil || owner.alertFocusHeld
     }
@@ -1063,6 +1082,7 @@ package final class Host: NSObject {
         let tick: ObserveTick?
         let turn: ObserveTick.Turn?
         let previousWindow: WindowHost?
+        let previousEvent: QueuedEvent?
         let previousInput: Int64?
         /// The number of the last request before this turn, and the last ticket.
         let requests: (sent: UInt64, waiting: UInt64)
@@ -1088,18 +1108,20 @@ package final class Host: NSObject {
         let suspended = enterTurn()
         let previousWindow = eventWindow
         eventWindow = event.flatMap(origin(of:))
+        let previousEvent = turnEvent
+        turnEvent = event
         let tick = observation
         let previousInput = tick?.input
         tick?.input = event?.input
         let turn = tick?.beginTurn(ObserveTick.turnKind(event, handles: handles))
         probes.report(at: turn?.uptime) { $0.turnBegan(kind, at: $1) }
-        if let owner = eventWindow ?? activeWindow {
+        if let owner = countedWindow {
             owner.work.rocTurn += 1
         } else {
             pendingTurnWork.rocTurn += 1
         }
         return RunningTurn(kind: kind, layout: layout, event: event, handles: handles, tick: tick, turn: turn,
-                           previousWindow: previousWindow, previousInput: previousInput, requests: (requests.latest, waiting.latest), suspended: suspended)
+                           previousWindow: previousWindow, previousEvent: previousEvent, previousInput: previousInput, requests: (requests.latest, waiting.latest), suspended: suspended)
     }
 
     private func callEngine<Result>(in running: RunningTurn, _ call: () -> Result) -> Result {
@@ -1124,14 +1146,14 @@ package final class Host: NSObject {
             tick.session.runLoop?.engineEnded(input: input, turn: turn.id, at: observedEnd)
         }
         let readers = engine.takeReadersTested()
-        if let owner = eventWindow ?? activeWindow {
+        if let owner = countedWindow {
             owner.work.readersTested += readers
         } else {
             pendingTurnWork.readersTested += readers
         }
         pageHandles.flushRouteTraces()
         var totals: [UInt8: CommandTotals] = [:]
-        LayoutCounts.charging(eventWindow ?? activeWindow) {
+        LayoutCounts.charging(countedWindow) {
             totals = applyBatch(batch, layout: running.layout, mount: running.kind == .mount)
         }
         let ended = tick.map { _ in HostClock.now() }
@@ -1145,6 +1167,7 @@ package final class Host: NSObject {
         probes.report(at: ended) { $0.turnEnded(at: $1) }
         tick?.input = running.previousInput
         eventWindow = running.previousWindow
+        turnEvent = running.previousEvent
         followLoads(after: running.requests, askedBy: running.event.flatMap { $0.asksRows ? $0.node : nil },
                     answered: group?.members)
         leaveTurn(running.suspended)
@@ -1224,7 +1247,7 @@ package final class Host: NSObject {
             probes.report { $0.batchApplied(commands: 0, nodesChanged: 0, at: $1) }
             return [:]
         }
-        if let owner = eventWindow ?? activeWindow {
+        if let owner = countedWindow {
             owner.work.commandBytes += Int64(batch.count)
         } else {
             pendingTurnWork.commandBytes += Int64(batch.count)
@@ -1498,7 +1521,7 @@ package final class Host: NSObject {
         if !turnQueue.retired {
             menuKeysMoved = Observe.first("menus") { menuMirror.rebuildMarked() }
             // The page can open its first window after this, or none at all.
-            if let owner = eventWindow ?? activeWindow {
+            if let owner = countedWindow {
                 owner.work.menuItemInsert += menuMirror.takeInsertions()
             } else {
                 pendingTurnWork.menuItemInsert += menuMirror.takeInsertions()
@@ -1601,7 +1624,7 @@ package final class Host: NSObject {
     }
 
     func announcementWindow(_ id: UInt32) -> NSWindow {
-        if let node = announcementNodes[id], node.parent != nil, let owner = window(of: node) { return owner.window }
+        if let node = announcementNodes[id], node.parent != nil, let owner = window(of: node), !owner.isHidden { return owner.window }
         return NSApp.mainWindow ?? primaryWindow.window
     }
 
@@ -1695,7 +1718,7 @@ package final class Host: NSObject {
 
     func remove(_ n: Node) {
         let parent = n.parent
-        let window = window(of: n) ?? activeWindow ?? closingWindow
+        let window = window(of: n) ?? countedWindow ?? closingWindow
         if trackingWork { window?.syncChanges.addPath(to: n) }
         (parent?.view as? RowContainer)?.rowModel.removed(n)
         if let parent, let name = parent.name, Menus.elementNames.contains(name) { menuMirror.mark(parent) }
@@ -1821,7 +1844,7 @@ package final class Host: NSObject {
     /// Drop a removed subtree's ids and views from the host's indexes. Its
     /// nodes let go of their parents, which they hold strongly.
     func forget(_ n: Node, in owner: WindowHost? = nil) {
-        let rootWindow = owner ?? window(of: n) ?? activeWindow ?? closingWindow
+        let rootWindow = owner ?? window(of: n) ?? countedWindow ?? closingWindow
         if owner == nil, trackingWrites { rootWindow?.syncChanges.addPath(to: n) }
         // Before any view leaves its window, which would end the edit.
         for field in openEditors where field.leaves(with: n) { field.leave() }
@@ -1866,7 +1889,10 @@ package final class Host: NSObject {
                     }
                 }
             }
-            if let window { forgetView(d, in: window) }
+            if let window {
+                (window.sheetOwner ?? window).kept.forget(d)
+                forgetView(d, in: window)
+            }
             // Most nodes hear nothing, so they need no search.
             if !d.listeners.isEmpty, let key = documentKeys.released(d) {
                 shortcutProblems.removeValue(forKey: key.order)

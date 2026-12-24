@@ -4,7 +4,9 @@ Time an activity and compare its laps, or switch to Timer for a countdown.
 Choose a preset or enter minutes and seconds. The countdown keeps running
 while you use the stopwatch. Space activates the focused button, and Return
 operates the clock. L records a lap and Esc resets a stopped clock. The time
-is in the menu bar too, with a menu of the stopwatch's commands.
+is in the menu bar too, with a menu of the stopwatch's commands. If you close
+the window while a clock runs, the clock goes on. *Show Stopwatch* in that menu
+or a click on the Dock icon brings the window back.
 
 ![Stopwatch showing three laps with Fastest and Slowest labels](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/stopwatch.png)
 
@@ -22,6 +24,9 @@ explains how the intervals and countdown state work.
 
 [Show state in the menu bar](https://lukewilliamboswell.github.io/roc-native-macos/desktop.html#show-state-in-the-menu-bar)
 explains the stopwatch's item in the menu bar.
+
+[Keep running with the window closed](https://lukewilliamboswell.github.io/roc-native-macos/desktop.html#keep-running-with-the-window-closed)
+explains how the clocks go on without a window.
 
 [Use your own font](https://lukewilliamboswell.github.io/roc-native-macos/files.html#use-your-own-font)
 shows how to ship a font like the IBM Plex Mono Medium face used for the

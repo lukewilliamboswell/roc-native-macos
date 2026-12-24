@@ -114,6 +114,7 @@ bench_window = |config| Ui.window(
 		title: Engine.const(Title("Bench")),
 		appearance: cells.page.dark.signal().map(|dark| Ui.WindowAppearance.{ scheme: if (dark) Dark else Light }),
 		startup: { size: Size({ width: 900, height: 640 }) },
+		visibility: if (config.scenario == HiddenWindow) cells.page.shown.signal().map(|shown| if (shown) Visible else Hidden) else Engine.const(Visible),
 		close: Handle(Engine.handle_by(Engine.const({}), |_, _| [])),
 	},
 	match config.scenario {
@@ -261,6 +262,7 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	Menus => menus(size)
 	LocalMenus => local_menus(size)
 	StatusItems => status_items()
+	HiddenWindow => hidden_window()
 	Shortcuts => Ui.vstack(
 		{ spacing: 4 },
 		[
@@ -337,6 +339,24 @@ status_items = || Ui.vstack(
 			]),
 		),
 		choice_text(),
+	],
+)
+
+## A view for each row, in a window that a status item hides, shows and changes.
+hidden_window : () -> Elem(Engine.StoreRoot(_))
+hidden_window = || Ui.vstack(
+	{ spacing: 2 },
+	[
+		Ui.status_item(
+			"Bench item",
+			{ icon: Engine.const(Symbol("eye")) },
+			Menu([
+				Ui.menu_action({ title: "Hide or show", on_run: Engine.does([cells.page.shown.update(Bool.not)]) }),
+				Ui.menu_action({ title: "Change one", on_run: Engine.does([cells.items.rows.update(Bench.change_one)]) }),
+				Ui.menu_action({ title: "Change all", on_run: Engine.does([cells.items.rows.update(Bench.change_all)]) }),
+			]),
+		),
+		rows(|key, item| Ui.text(item_label(key, item), {})),
 	],
 )
 

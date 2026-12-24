@@ -143,6 +143,7 @@ package final class FileService: ServiceHandler {
         let request: ServiceRequest
         let panel: Panel
         let owner: ServiceWindow
+        let comesForward: Bool
         var shown: (panel: any FilePanel, over: WindowHost)?
 
         var save: Save? {
@@ -471,8 +472,8 @@ package final class FileService: ServiceHandler {
 
     /// Ask in the window whose turn this is, after the questions before it.
     private func ask(_ request: ServiceRequest, _ panel: Question.Panel) {
-        let owner = window.owner?.host?.eventWindow ?? window.owner
-        questions[request.id] = Question(request: request, panel: panel, owner: ServiceWindow(owner))
+        let owner = window.host?.eventWindow ?? window.owner
+        questions[request.id] = Question(request: request, panel: panel, owner: ServiceWindow(owner), comesForward: window.host?.comesForward == true)
         waitingQuestions.append(request.id)
         // The panel opens after the turn, which may be closing a sheet.
         context.post(for: context.requests[request.id]?.work) { [weak self] in self?.nextQuestion() }
@@ -499,6 +500,7 @@ package final class FileService: ServiceHandler {
                 continue
             }
             waitingQuestions.remove(at: next)
+            host.comeForward(asked: question.comesForward)
             let request = question.request, shown: any FilePanel
             switch question.panel {
             case .save(let save):
@@ -525,7 +527,7 @@ package final class FileService: ServiceHandler {
     }
 
     private func panelWindow(for question: Question) -> WindowHost? {
-        question.owner.owner?.host != nil ? question.owner.owner : window.owner
+        question.owner.owner.flatMap { $0.host == nil || $0.isHidden ? nil : $0 } ?? window.owner
     }
 
     /// Whether a file panel covers the window.

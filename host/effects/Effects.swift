@@ -220,7 +220,11 @@ final class ServiceWindow {
     private weak var page: Host?
     var host: Host? { page ?? fixedOwner?.host }
     var owner: WindowHost? {
-        get { page?.eventWindow ?? page?.activeWindow ?? fixedOwner }
+        get {
+            // A question of a hidden window opens over one that the person sees.
+            if let asked = page?.eventWindow, !asked.isHidden { return asked }
+            return page?.activeWindow ?? fixedOwner
+        }
         set { fixedOwner = newValue }
     }
 

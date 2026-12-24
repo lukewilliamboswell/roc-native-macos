@@ -1,0 +1,25 @@
+; A countdown keeps the app open too, and its status item says when the time is up.
+(test "close while counting"
+  (setup (initial-time 1700000000000))
+  (steps
+    ; A stopwatch that is stopped gives way to the countdown.
+    (click (button "Start"))
+    (advance-time 0)
+    (advance-time 12000)
+    (tick-interval 47)
+    (click (button "Stop"))
+    (expect-text (status-item "Stopwatch") "0:12")
+    (choose "Timer")
+    (click (button "1 min"))
+    (click (button "Start"))
+    (advance-time 0)
+    (close-window)
+    (expect-window hidden)
+    (advance-time 15000)
+    (tick-interval 47)
+    (expect-text (status-item "Stopwatch") "0:45")
+    (advance-time 45000)
+    (tick-interval 47)
+    (expect-text (status-item "Stopwatch") "Time's up")
+    (menu-button (status-item "Stopwatch") "Quit Stopwatch")
+    (expect-exit)))

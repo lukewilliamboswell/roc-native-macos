@@ -84,6 +84,9 @@ term	api	WindowClose	Ui/#Ui.WindowClose	Ui.WindowClose
 term	api	open links and files	App/#App.events	App.events
 term	api	url scheme	App/#App.events	App.events
 term	api	open with	App/#App.events	App.events
+term	api	dock icon click	App/#App.events	App.events
+term	api	hide a window	Ui/#Ui.WindowVisibility	Ui.WindowVisibility
+term	api	keep running without a window	Ui/#Ui.WindowVisibility	Ui.WindowVisibility
 term	api	cancel quit	App/#App.cancel_quit	App.cancel_quit
 term	api	quit	App/#App.quit	App.quit
 term	api	quit immediately	App/#App.quit_now	App.quit_now

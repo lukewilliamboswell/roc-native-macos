@@ -442,7 +442,7 @@ extension Host {
             guard host.canTurn() else { continue }
             // A turn that ran in that pass is laid out here too.
             var draws = false
-            for owner in host.windows {
+            for owner in host.windows where !owner.isHidden {
                 let window = owner.window
                 window.contentView?.layoutSubtreeIfNeeded()
                 // AppKit does this for the views that the layout made in its
@@ -589,6 +589,7 @@ extension Host {
                 }
                 owner = matched
             }
+            if owner.isHidden { return .failed(hiddenText(owner), nil) }
             if line.verb == "close-window" { requestClose(owner) }
             else { activateWindow(owner) }
             return .next
@@ -1128,6 +1129,23 @@ extension Host {
             for owner in documentWindows {
                 say("window \(owner.window.windowNumber) id \(owner.windowID)")
             }
+        case "window-shown":
+            let owner: WindowHost
+            if f.isEmpty {
+                guard documentWindows.count == 1, let only = documentWindows.first else {
+                    return .failed("expect-window needs a window locator unless exactly one window is open", nil)
+                }
+                owner = only
+            } else {
+                let (node, miss) = locateOne(Host.locator(f).0, as: "window")
+                guard let node else { return miss }
+                guard let matched = window(of: node) else { return .failed("the window is no longer open", nil) }
+                owner = matched
+            }
+            // What AppKit has, and not what the page asks for.
+            let isUp = owner.window.isVisible || owner.window.isMiniaturized || owner.isBehindTab
+            emit("@\(line.k) obs")
+            emit("|window \(isUp ? "visible" : "hidden")")
         case "wait":
             return .wait(Double(f.first ?? "") ?? 0)
         case "reload":
@@ -1299,6 +1317,7 @@ extension Host {
             guard let node else { return miss }
             switch unseen(node) {
             case .clipped: return .failed("\(Host.describe(parts)) is hidden, or outside the visible area", nil)
+            case .hiddenWindow: return .failed("\(Host.describe(parts)) is in a window that is hidden", nil)
             case .behindTab: return .failed("\(Host.describe(parts)) is in a window that is a tab behind another", nil)
             case .detached, nil: break
             }
@@ -1389,9 +1408,24 @@ extension Host {
         return (nil, .failed("found \(found.nodes.isEmpty ? "no" : "\(found.nodes.count) of") \(Host.describe(parts)), looking for a \(what); a step acts on exactly one", found))
     }
 
+    private func hiddenText(_ owner: WindowHost) -> String {
+        "\(Host.quote(owner.window.title)) is hidden: show it first, as with a status item, a menu command or (reopen)"
+    }
+
+    /// The menu bar and status items stay when the window is hidden.
+    private func isBesideWindows(_ target: Node) -> Bool {
+        var cursor: Node? = target
+        while let node = cursor {
+            if node.name == "ui-status-item" || node.name == "ui-menu-bar" { return true }
+            cursor = node.parent
+        }
+        return false
+    }
+
     private func blockedInteraction(at target: Node) -> Performed? {
         guard let window = window(of: target) else { return nil }
         let owner = window.sheetOwner ?? window
+        if window.isHidden, !isBesideWindows(target) { return .failed(hiddenText(owner), nil) }
         if owner.isBehindTab {
             return .failed("\(Host.quote(owner.window.title)) is a tab behind another: choose it with activate-window", nil)
         }
@@ -1687,12 +1721,16 @@ extension Host {
     private enum Unseen: String {
         case detached, clipped
         case behindTab = "behind-tab"
+        case hiddenWindow = "hidden-window"
     }
 
     /// Why a person could not see `n` if no other app's window covered it, or nil when
     /// they could. An element without a view of its own, such as a menu item, gives nil.
     private func unseen(_ n: Node) -> Unseen? {
-        if let owner = window(of: n), (owner.sheetOwner ?? owner).isBehindTab { return .behindTab }
+        if let owner = window(of: n) {
+            if owner.isHidden { return isBesideWindows(n) ? nil : .hiddenWindow }
+            if (owner.sheetOwner ?? owner).isBehindTab { return .behindTab }
+        }
         let view = presentationView(n, visibleRow: true)
         if let rows = (enclosingScroll(of: n, includingRows: true) as? RowContainer).flatMap(rowsView) {
             // A realized cell can be detached while offscreen.

@@ -480,7 +480,7 @@ Removing a document retires its presentations, clears hover and frame
 claims, detaches the delegate and closes the window. A token field may
 keep its native editor until the callback returns. The host checks for
 the last window only once the turn settles, so a replacement opened
-in the same turn keeps the app running. A window with the default close commits when AppKit closes it.
+in the same turn keeps the app running. A hidden window keeps it running too. A window with the default close commits when AppKit closes it.
 
 The engine's `GUARD` opcode records the app's leave guard. A declared
 window's `edited` attribute supplies its native document-edited state.

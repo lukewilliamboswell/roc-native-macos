@@ -50,7 +50,8 @@ final class Node {
     /// The children, in order. Changes are merged in when the children are
     /// next read, so a batch that removes, inserts or moves many children of
     /// one parent (a list's rows: a filter narrowing or widening a million
-    /// of them) costs one pass over the children, not one pass each. A
+    /// of them) costs one pass over the children, not one pass each. They are
+    /// also merged once they outnumber the children. A
     /// detached child stays in `storage` until then; an inserted one waits
     /// in `pending` with the child it goes before.
     var children: [Node] {
@@ -205,12 +206,21 @@ final class Node {
         Node.tags += 1
         child.tag = Node.tags
         pending.append((child, before.flatMap { $0.parent === self ? $0 : nil }, child.tag))
+        compactOutgrown()
     }
 
     func detach() {
-        parent?.stale += 1
-        parent = nil
+        let parent = parent
+        self.parent = nil
         stored = false
+        parent?.stale += 1
+        parent?.compactOutgrown()
+    }
+
+    /// Nobody reads the children of a hidden window, so changes that outnumber them are
+    /// merged here. Removed children then don't pile up, and each change still costs the same.
+    private func compactOutgrown() {
+        if stale + pending.count > storage.count + 64 { compact() }
     }
 
     func walk(_ visit: (Node) -> Void) {

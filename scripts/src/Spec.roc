@@ -343,6 +343,8 @@ Spec := [].{
 		MoveTabToWindow(Loc),
 		Quit,
 		ExpectExit,
+		ExpectWindow(Loc, [Visible, Hidden]),
+		Reopen,
 		ExpectDump(Tree),
 		ExpectMenuBar({ tree : [Record, Expected(List(MenuNode)), Contains(List(MenuNode))], pos : Pos }),
 		ExpectTree(Loc, Tree),
@@ -1288,7 +1290,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "context-menu", "menu-button", "menu-item", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "cancel-files", "folder", "drop", "open-url", "open-files", "answer-notifications", "notifications", "click-notification", "expect-notification", "expect-waiting-notification", "expect-no-notification", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "drag-row", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "merge-windows", "move-tab-to-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-aligned", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "clipboard-busy", "expect-clipboard", "expect-clipboard-types", "fail-open", "expect-opened", "expect-shown-in-finder", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "require-slices", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "context-menu", "menu-button", "menu-item", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "cancel-files", "folder", "drop", "open-url", "open-files", "answer-notifications", "notifications", "click-notification", "expect-notification", "expect-waiting-notification", "expect-no-notification", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "drag-row", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "reopen", "expect-window", "merge-windows", "move-tab-to-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-aligned", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "clipboard-busy", "expect-clipboard", "expect-clipboard-types", "fail-open", "expect-opened", "expect-shown-in-finder", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "require-slices", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -2330,6 +2332,13 @@ step_form = |form, number, source_bytes| {
 		("merge-windows", _) => return usage("(merge-windows)")
 		("move-tab-to-window", [l]) => MoveTabToWindow(window_loc(l)?)
 		("move-tab-to-window", _) => return usage("(move-tab-to-window (window \"Title\"))")
+		("reopen", []) => Reopen
+		("reopen", _) => return usage("(reopen)")
+		("expect-window", [Sym("visible", _)]) => ExpectWindow([], Visible)
+		("expect-window", [Sym("hidden", _)]) => ExpectWindow([], Hidden)
+		("expect-window", [l, Sym("visible", _)]) => ExpectWindow(window_loc(l)?, Visible)
+		("expect-window", [l, Sym("hidden", _)]) => ExpectWindow(window_loc(l)?, Hidden)
+		("expect-window", _) => return usage("(expect-window (window \"Title\") visible) or hidden, without the window when there is one")
 		("quit", []) => Quit
 		("quit", _) => return usage("(quit)")
 		("expect-exit", []) => ExpectExit
@@ -3583,6 +3592,9 @@ lowered = |op|
 		MergeWindows => ["merge-windows"]
 		MoveTabToWindow(l) => ["move-tab-to-window"].concat(loc_fields(l))
 		Quit => ["quit"]
+		Reopen => ["reopen"]
+		ExpectWindow([], _) => ["window-shown"]
+		ExpectWindow(l, _) => ["window-shown"].concat(loc_fields(l))
 		ExpectExit => ["expect-exit"]
 		ExpectDump(_) => ["dump"]
 		ExpectMenuBar(_) => ["menu-bar"]
@@ -3787,7 +3799,7 @@ clipboard_types = ["text", "html", "png", "files"]
 observes : Spec.Op -> Bool
 observes = |op|
 	match op {
-		Screenshot(_) | ExpectExit | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectTokenList(_, _, _) | ExpectTextRange(_, _, _) | ExpectChecked(_, _) | ExpectSelected(_, _) | ExpectExpanded(_, _) | ExpectSort(_) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectAligned(_) | ExpectWorkers(_) | ExpectHandles(_) | ExpectStoredFile(_, _) | ExpectNoStoredFile(_) | ExpectSavedText(_, _) | ExpectClipboard(_) | ExpectClipboardTypes(_) | ExpectNotification(_) | ExpectNoNotification(_) | ExpectOpened(_) | ExpectShownInFinder(_) => Bool.True
+		Screenshot(_) | ExpectExit | ExpectWindow(_, _) | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectTokenList(_, _, _) | ExpectTextRange(_, _, _) | ExpectChecked(_, _) | ExpectSelected(_, _) | ExpectExpanded(_, _) | ExpectSort(_) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectAligned(_) | ExpectWorkers(_) | ExpectHandles(_) | ExpectStoredFile(_, _) | ExpectNoStoredFile(_) | ExpectSavedText(_, _) | ExpectClipboard(_) | ExpectClipboardTypes(_) | ExpectNotification(_) | ExpectNoNotification(_) | ExpectOpened(_) | ExpectShownInFinder(_) => Bool.True
 		Picker(_, { set, .. }) => !set
 		ExpectMediaSubscriptions(_, _) | ExpectPendingEffects(_) | ExpectWaitingEffects(_) | ExpectInterval(_, _) | ExpectRequest(_, _) | ExpectEffectState(_, _) => Bool.True
 		ExpectWork(_) | ExpectGrowth(_) | ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_) | ExpectAllocatedBytesAtMost(_) | ExpectNoNewLiveAllocations => Bool.True
@@ -3853,6 +3865,13 @@ expectation = |op, seen, mark| {
 	match op {
 		Screenshot(_) => Spec.shot_dimensions(lines).map_err(|_| "the host did not report valid screenshot dimensions").map_ok(|_| {})
 		ExpectExit => if (lines == ["clean-exit"]) Ok({}) else Err("expected a clean app exit")
+		ExpectWindow(_, want) => {
+			word = match want {
+				Visible => "visible"
+				Hidden => "hidden"
+			}
+			if (lines == ["window ${word}"]) Ok({}) else Err("expected the window to be ${word}, saw ${Str.join_with(lines, ", ")}")
+		}
 		ExpectDump(tree) => dump_matches(tree.text, lines)
 		ExpectTree(l, tree) =>
 			if lines.any(|line| line.starts_with("count ")) {
@@ -3890,6 +3909,8 @@ expectation = |op, seen, mark| {
 				Err("expected ${Spec.show_loc(l)} to be visible, but it is on no window")
 			} else if lines.contains("behind-tab true") {
 				Err("expected ${Spec.show_loc(l)} to be visible, but its window is a tab behind another")
+			} else if lines.contains("hidden-window true") {
+				Err("expected ${Spec.show_loc(l)} to be visible, but its window is hidden")
 			} else {
 				Ok({})
 			}
@@ -6021,6 +6042,17 @@ expect {
 	Spec.lower(parsed) == "roc-spec 1\n0\ttime\t0\n1\tclick\t2\twindow\tGrace Hopper\tbutton\tDelete\n2\tactivate-window\t1\twindow\tGrace Hopper\n3\ttree\t1\twindow\tGrace Hopper\n4\tclose-window\t1\twindow\tGrace Hopper\n5\texpect-exit\n"
 		and Spec.judge(parsed, run, Judged).problems.is_empty()
 		and Spec.judge(parsed, ambiguous, Judged).problems.len() == 1
+}
+
+## A window is judged by what the host saw, and its words are fixed.
+expect {
+	source = |word| Spec.parse("(test \"hide\" (steps (reopen) (expect-window ${word}) (expect-window (window \"Main\") hidden)))")
+	run = Spec.read_run("@2 obs\n|window hidden\n@3 obs\n|window hidden\n@done\n")
+	judged = |word| source(word).map_ok(|spec| Spec.judge(spec, run, Judged).problems.map(|problem| problem.message))
+	source("hidden").map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\treopen\n2\twindow-shown\n3\twindow-shown\t1\twindow\tMain\n")
+		and judged("hidden") == Ok([])
+		and judged("visible") == Ok(["expected the window to be visible, saw window hidden"])
+		and source("gone").is_err()
 }
 
 ## Nobody can see what is in a tab behind.
