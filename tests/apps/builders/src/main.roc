@@ -46,6 +46,7 @@ main = Engine.program_store(
 		"announcements" => announcements()
 		"color-wells" => color_wells()
 		"number-controls" => number_controls()
+		"slider-marks" => slider_marks()
 		"live-choices" => live_choices()
 		"pickers" => pickers()
 		"toggles" => toggles()
@@ -325,6 +326,19 @@ number_controls = ||
 			),
 		],
 	)
+
+## One slider stops at its marks, and the other only shows them.
+slider_marks : () -> Elem(Engine.StoreRoot(_))
+slider_marks = || {
+	marked = |label, cell, ticks| Ui.hstack(
+		{},
+		[
+			Ui.slider(cell.signal(), { label: Engine.const(label), range: Engine.const({ min: 0, max: 400 }), ticks, on_input: Engine.handle(|n| [cell.set(n)]) }),
+			Ui.text(cell.signal().map(|n| "${label}: ${n.to_str()}"), {}),
+		],
+	)
+	Ui.vstack({ padding: All(12) }, [marked("Zoom", cells.zoom, StopAtTicks(5)), marked("Drag value", cells.refused_slider, Ticks(5))])
+}
 
 color_wells : () -> Elem(Engine.StoreRoot(_))
 color_wells = || {

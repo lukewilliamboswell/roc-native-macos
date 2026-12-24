@@ -1,4 +1,5 @@
 import AppKit
+import HostCore
 
 @MainActor
 final class InputSlider: NSSlider {
@@ -54,7 +55,8 @@ final class InputSlider: NSSlider {
 
     // The slider is the element that VoiceOver finds, and not its cell, whose
     // steps would be AppKit's.
-    override func accessibilityValue() -> Any? { NSNumber(value: doubleValue) }
+    // A mark can lie between two whole numbers, and VoiceOver hears the one that the app gets.
+    override func accessibilityValue() -> Any? { NSNumber(value: (target as? SliderKind)?.whole(self) ?? 0) }
     override func accessibilityValueDescription() -> String? { spoken.isEmpty ? nil : spoken }
     override func accessibilityMinValue() -> Any? { NSNumber(value: minValue) }
     override func accessibilityMaxValue() -> Any? { NSNumber(value: maxValue) }
@@ -118,16 +120,27 @@ final class SliderKind: ElementHandler, ElementKind {
             if slider.maxValue != max { slider.maxValue = max }
             if slider.isTracking { slider.doubleValue = Swift.min(Swift.max(dragged, min), max) }
             else { host.applyAttr(n, "value", n.attrs["value"]) }
+        case "ticks":
+            let ticks = Host.sliderTicks(n)
+            slider.numberOfTickMarks = Int(ticks.map { $0.last + 1 } ?? 0)
+            slider.allowsTickMarkValuesOnly = ticks?.stops == true
+            // A value between two marks shows at the nearest one.
+            host.applyAttr(n, "value", n.attrs["value"])
         case "spoken": slider.spoken = value ?? ""
         case "value-of":
             slider.valueOf = value ?? ""
             if slider.dragEnded { host.applyAttr(n, "value", n.attrs["value"]) }
         case "value":
             if slider.isTracking { break }
-            let v = Double(Host.sliderValue(host.shown(n, "value"), in: Host.range(n)))
-            if slider.doubleValue != v {
+            let bounds = Host.range(n)
+            let wanted = Host.sliderValue(host.shown(n, "value"), in: bounds)
+            let number = WholeControlValue(min: bounds.lowerBound, max: bounds.upperBound, value: wanted)
+            let v = Double(Host.sliderTicks(n).map { $0.stops ? number.atMark(of: $0.last) : wanted } ?? wanted)
+            let before = slider.doubleValue
+            // The marks can have moved under a value that stays.
+            if before != v || slider.allowsTickMarkValuesOnly {
                 slider.doubleValue = v
-                if slider.spoken.isEmpty, slider.window != nil { NSAccessibility.post(element: slider, notification: .valueChanged) }
+                if slider.doubleValue != before, slider.spoken.isEmpty, slider.window != nil { NSAccessibility.post(element: slider, notification: .valueChanged) }
             }
         case "size":
             host.applyControlSize(slider, value, font: false)
@@ -170,6 +183,11 @@ final class SliderKind: ElementHandler, ElementKind {
         return true
     }
 
+    /// The number that the app gets for the place of the thumb.
+    func whole(_ slider: NSSlider) -> Int64? {
+        host?.byView[ObjectIdentifier(slider)].flatMap { Host.sliderNativeValue(slider, $0) }
+    }
+
     /// The app decides about the value. The thumb stays where the person drags it
     /// until the drag ends.
     func show(_ slider: NSSlider) {
@@ -184,12 +202,24 @@ extension Host {
         return min(max(value, bounds.lowerBound), bounds.upperBound)
     }
 
+    /// The number of the last mark, counted from 0, and whether the thumb stops only at marks.
+    static func sliderTicks(_ n: Node) -> (last: UInt64, stops: Bool)? {
+        guard let word = n.attrs["ticks"], word != "none" else { return nil }
+        let parts = word.split(separator: " ")
+        guard parts.count == 2, parts[0] == "marks" || parts[0] == "stops", let count = UInt32(parts[1]), count > 1 else {
+            fatal("ui-slider: \(quote(word)) says no marks")
+        }
+        return (UInt64(count) - 1, parts[0] == "stops")
+    }
+
     /// The value after a step of a twentieth of the range, as AppKit has it, but of
-    /// one or more. Nil if the slider stays where it is.
+    /// one or more, or to the next mark if the thumb stops at them. Nil if the slider
+    /// stays where it is.
     static func sliderStep(_ n: Node, from word: String?, up: Bool) -> String? {
         let bounds = range(n)
         let number = WholeControlValue(min: bounds.lowerBound, max: bounds.upperBound, value: sliderValue(word, in: bounds))
-        let next = number.moved(up: up, step: Int64(number.span / 20 + (number.span % 20 >= 10 ? 1 : 0)))
+        let next = if let ticks = sliderTicks(n), ticks.stops { number.movedToMark(up: up, of: ticks.last) }
+            else { number.moved(up: up, step: Int64(number.span / 20 + (number.span % 20 >= 10 ? 1 : 0))) }
         return next == number.value ? nil : String(next)
     }
 
@@ -216,6 +246,8 @@ extension Host {
         if value >= upper { return bounds.upperBound }
         let rounded = value.rounded()
         let integer = Int64(exactly: rounded) ?? (rounded < 0 ? Int64.min : Int64.max)
-        return min(max(integer, bounds.lowerBound), bounds.upperBound)
+        let number = WholeControlValue(min: bounds.lowerBound, max: bounds.upperBound, value: integer)
+        if let ticks = sliderTicks(n), ticks.stops { return number.atMark(of: ticks.last) }
+        return number.value
     }
 }

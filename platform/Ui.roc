@@ -1987,7 +1987,13 @@ Ui := [].{
 		)
 	}
 
-	## The input handler receives the new whole value while the user drags. A drag
+	## The marks along a slider: none, some that only show where the thumb is, or
+	## some that it stops at. The number counts both ends, so `Ticks(11)` marks
+	## every ten from 0 to 100. Below two there are none.
+	SliderTicks : UiWords.SliderTicks
+
+	## The input handler receives the new whole value while the user drags. With
+	## `StopAtTicks` it is always the value of a mark, rounded to a whole number. A drag
 	## goes on when `range` changes, and stays within the new one. `value_of` says
 	## what the value belongs to, such as the id of a song. Every change of it,
 	## also one from an empty text, ends a drag that began before. `spoken` is
@@ -2000,6 +2006,7 @@ Ui := [].{
 		range : Signal(ctx, { min : I64, max : I64 }),
 		value_of : Signal(ctx, Str) ?? "",
 		spoken : Signal(ctx, Str) ?? "",
+		ticks : SliderTicks ?? NoTicks,
 		on_input : HandlerOf(ctx, I64),
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		size : ControlSize ?? Regular,
@@ -2023,6 +2030,7 @@ Ui := [].{
 					UiWords.parse_whole_number(word) ?? crash "Ui.slider: host sent invalid whole number ${Str.inspect(word)}")))
 				|> add_set_s("value-of", props.value_of, usual.value_of)
 				|> add_set_s("spoken", props.spoken, usual.spoken)
+				|> add_set("ticks", UiWords.slider_ticks_word(props.ticks), usual.ticks)
 				|> add_control(props.enabled, props.size),
 		)
 	}
@@ -3480,6 +3488,7 @@ usual = {
 	placeholder: "",
 	value_of: "",
 	spoken: "",
+	ticks: "none",
 	field_bezel: "square",
 	placement: "leading",
 	step: "1",

@@ -245,12 +245,18 @@ names, values and selected states to VoiceOver.
   it describe the app's value. It stays that text during a drag and when the value
   is outside the range, so the thumb can be elsewhere for a moment. Right and Up increase the
   value, and Left and Down decrease it, by a twentieth of the range and at least
-  by 1. VoiceOver takes the same steps. With no matching app shortcut,
+  by 1, or to the next mark with `StopAtTicks`. VoiceOver takes the same steps. With no matching app shortcut,
   Page Up and Page Down move to the top
   and bottom of the range.
 
 A `slider` whose `range.max` is smaller than `range.min` takes the
 minimum as both endpoints. Its input handler receives an `I64`.
+
+`ticks` draws marks along a slider. `Ticks(11)` on a range from 0 to 100 marks every ten,
+and the slider still takes every value. With `StopAtTicks(11)` a drag sends only the values of
+the marks, rounded to whole numbers. A value of the app between two marks shows at the nearest,
+and an arrow key goes on from there. Use few marks, and a number that divides the range evenly:
+four marks from 0 to 10 are at 0, 3, 7 and 10.
 
 A `stepper` draws two arrows. Put text or a text field beside it to show
 the number. A `level_indicator` shows a quantity as a capacity bar, a row
@@ -438,7 +444,7 @@ the table gives a different default. Sizes are in points.
 | `CheckState` | `[Unchecked, Checked, Mixed]`. `check_state` returns `Unchecked` for an empty or entirely false list, `Checked` for a nonempty list of true values, and `Mixed` when both values occur.
 | `AggregateCheckboxProps(ctx)` | Required `state : Signal(ctx, CheckState)` and `on_change : HandlerOf(ctx, Bool)`. Defaults to `enabled: true, size: Regular`.
 | `DisclosureProps(ctx)` | `title : Signal(ctx, Str), expanded : Signal(ctx, Bool)` and `on_toggle : HandlerOf(ctx, Bool)` (required), `enabled, spacing : U32 ?? 8, size, width, focus_name : FocusName(ctx) ?? Unnamed`
-| `SliderProps(ctx)` | `label : Signal(ctx, Str)` (required), `range : Signal(ctx, { min : I64, max : I64 })` and `on_input : HandlerOf(ctx, I64)` (required), `value_of, spoken : Signal(ctx, Str) ?? "", enabled, size, width : Length ?? AtLeast(220), squeeze, focus_name : FocusName(ctx) ?? Unnamed`
+| `SliderProps(ctx)` | `label : Signal(ctx, Str)` (required), `range : Signal(ctx, { min : I64, max : I64 })` and `on_input : HandlerOf(ctx, I64)` (required), `value_of, spoken : Signal(ctx, Str) ?? "", ticks : SliderTicks ?? NoTicks, enabled, size, width : Length ?? AtLeast(220), squeeze, focus_name : FocusName(ctx) ?? Unnamed`
 | `StepperProps(ctx)` | Required `label : Signal(ctx, Str), range : Signal(ctx, { min : I64, max : I64 }), on_change : HandlerOf(ctx, I64)`. Defaults to `step : Signal(ctx, I64) ?? Engine.const(1), ends: Stops, enabled: true, size: Regular`.
 | `LevelIndicatorProps(ctx)` | Required `label : Signal(ctx, Str), range : Signal(ctx, { min : I64, max : I64 })`. Defaults to `style: ContinuousCapacity, warning, critical : Signal(ctx, LevelThreshold) ?? Engine.const(NoThreshold), on_change: Ignored, enabled: true, size: Regular, width: Auto`.
 | `DatePickerProps(ctx)` | `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, GregorianDate)` (required), `min, max : Signal(ctx, DateLimit) ?? Engine.const(NoLimit), style : DatePickerStyle ?? FieldAndStepper, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), size : ControlSize ?? Regular`
@@ -837,6 +843,7 @@ The shared types, all inside `Ui` (`Ui.Length`, `Ui.Color`, …):
 | `Color` | AppKit's semantic colours: `Label, SecondaryLabel, TertiaryLabel, QuaternaryLabel, Accent, Link, PlaceholderText, Separator, WindowBackground, ControlBackground, UnderPageBackground, TextBackground, SelectedContentBackground, Red, Orange, Yellow, Green, Mint, Teal, Cyan, Blue, Indigo, Purple, Pink, Brown, Gray, Clear`; and `Adaptive({ light, dark })`, two `0xRRGGBB` values
 | `LabelPlacement` | `Hidden` (accessible name only), `Above` (title above the control, leading edges aligned, 4 points apart), `Leading` (title before the control on its first baseline, 8 points apart)
 | `ControlSize` | `Mini, Small, Regular, Large`
+| `SliderTicks` | `NoTicks` (default), `Ticks(n)` for marks that only show, `StopAtTicks(n)` for marks that the slider stops at. The marks are evenly spaced and `n` counts both ends. Below two there are none.
 | `StepperEnds` | `Stops` clamps at each end and `Wraps` crosses to the other end
 | `LevelStyle` | `ContinuousCapacity, DiscreteCapacity, Rating, Relevancy`
 | `LevelThreshold` | `NoThreshold` or `From(I64)`

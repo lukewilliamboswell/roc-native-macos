@@ -166,7 +166,8 @@ give. The page raises a smaller maximum to the minimum. A slider's `input` is a 
 number, which Roc delivers as an `I64`. While the person drags, the thumb stays where
 they have it: a new `value` waits, and a new `range` moves it to the nearest end
 at most. A new `value-of` ends the drag, and a dragged value that still waits
-for its turn no longer counts. `spoken` is the slider's value description, which an
+for its turn no longer counts. `ticks` is `marks N` or `stops N` for N marks, and with `stops` each
+`input` and each step is the whole number nearest to a mark. `spoken` is the slider's value description, which an
 accessibility snapshot shows as its value.
 
 For `ui-stepper` and `ui-level`, `value` is a signed decimal

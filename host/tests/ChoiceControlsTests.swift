@@ -319,6 +319,47 @@ enum ChoiceControlsTests {
                 try check(says(nil), "The text stayed.")
             }
         },
+        Case("ChoiceControlsTests.sliderStopsAtItsMarks") {
+            try withControl("slider", listens: "input") { host, node in
+                let slider = try require(node.view as? InputSlider, "Expected a native slider.")
+                host.setAttr(node, "range", "0 10")
+                host.setAttr(node, "ticks", "stops 4")
+                // The marks are at 0, 3, 7 and 10. The app can have a value between them, and
+                // gets it back without them.
+                host.setAttr(node, "value", "4")
+                try check(slider.accessibilityValue() as? NSNumber == 3, "The slider shows \(slider.doubleValue), and not the nearest mark.")
+                host.setAttr(node, "ticks", nil)
+                try check(slider.doubleValue == 4 && slider.numberOfTickMarks == 0, "Without marks the slider shows \(slider.doubleValue).")
+                host.setAttr(node, "ticks", "stops 4")
+                for (to, sent) in [(1.0, "0"), (2, "3"), (4, "3"), (6, "7"), (9, "10")] {
+                    try slide(slider, to: to)
+                    try check(events.last == event(sent), "At \(to) the slider sent \(events), and not \(sent).")
+                }
+                @MainActor func steps(_ up: Bool) -> [String?] { ["0", "1", "3", "5", "9", "10"].map { Host.sliderStep(node, from: $0, up: up) } }
+                try check(steps(true) == ["3", "3", "7", "10", "10", nil] && steps(false) == [nil, "0", "0", "3", "7", "7"],
+                          "The steps go to \(steps(true)) and \(steps(false)).")
+                // A mark at -2.5 gives VoiceOver the number that the app gets.
+                host.setAttr(node, "range", "-5 5")
+                host.setAttr(node, "ticks", "stops 5")
+                try slide(slider, to: -2.5)
+                host.setAttr(node, "value", "-2")
+                try check(events.last == event("-2") && slider.accessibilityValue() as? NSNumber == -2,
+                          "At -2.5 the slider sent \(events), and VoiceOver has \(String(describing: slider.accessibilityValue())).")
+                // More marks than whole numbers, and a range that no Double holds.
+                host.setAttr(node, "ticks", "stops 1000")
+                try check(Host.sliderStep(node, from: "4", up: true) == "5", "A step between dense marks left out a number.")
+                host.setAttr(node, "range", "\(Int64.min) \(Int64.max)")
+                host.setAttr(node, "ticks", "stops 3")
+                try check(Host.sliderStep(node, from: "\(Int64.min)", up: true) == "0" && Host.sliderStep(node, from: "0", up: true) == "\(Int64.max)",
+                          "The widest range has its marks elsewhere.")
+                // Marks that only show leave each value and step as they were.
+                host.setAttr(node, "range", "0 100")
+                host.setAttr(node, "ticks", "marks 3")
+                try slide(slider, to: 41)
+                try check(events.last == event("41") && Host.sliderStep(node, from: "41", up: true) == "46" && slider.numberOfTickMarks == 3,
+                          "A slider with marks that only show sent \(events).")
+            }
+        },
         Case("ChoiceControlsTests.sliderRoundsAndClampsWholeNumbers") {
             try withControl("slider", listens: "input") { host, node in
                 let slider = try require(node.view as? NSSlider, "Expected a native slider.")

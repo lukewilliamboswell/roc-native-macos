@@ -34,6 +34,39 @@ struct WholeControlValue {
         return clamped(Int64(exactly: rounded) ?? (rounded < 0 ? Int64.min : Int64.max))
     }
 
+    /// The value of the mark that is nearest. `last` is the number of the mark at the
+    /// upper end, counted from 0, and fits in 32 bits.
+    func atMark(of last: UInt64) -> Int64 {
+        let here = offset(of: value), above = firstMark(atLeast: here, of: last)
+        guard above > 0 else { return at(offset: markOffset(0, of: last)) }
+        let (low, high) = (markOffset(above - 1, of: last), markOffset(above, of: last))
+        return at(offset: here - low < high - here ? low : high)
+    }
+
+    /// The value of the mark after the one where the value shows, or that one at an end.
+    func movedToMark(up: Bool, of last: UInt64) -> Int64 {
+        let shown = atMark(of: last), here = offset(of: shown)
+        if here == (up ? span : 0) { return shown }
+        if up { return at(offset: markOffset(firstMark(atLeast: here + 1, of: last), of: last)) }
+        return at(offset: markOffset(firstMark(atLeast: here, of: last) - 1, of: last))
+    }
+
+    /// How far a mark is from the lower end, as a whole number. The two parts of the
+    /// product each fit in 64 bits.
+    private func markOffset(_ index: UInt64, of last: UInt64) -> UInt64 {
+        let rest = span % last * index
+        return span / last * index + rest / last + (rest % last >= last - rest % last ? 1 : 0)
+    }
+
+    private func firstMark(atLeast offset: UInt64, of last: UInt64) -> UInt64 {
+        var low: UInt64 = 0, high = last
+        while low < high {
+            let middle = (low + high) / 2
+            if markOffset(middle, of: last) < offset { low = middle + 1 } else { high = middle }
+        }
+        return low
+    }
+
     var span: UInt64 { offset(of: bounds.upperBound) }
 
     func offset(of number: Int64) -> UInt64 {

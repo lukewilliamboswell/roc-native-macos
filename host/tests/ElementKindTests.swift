@@ -173,7 +173,7 @@ enum ElementKindTests {
         case (_, "padding"), (_, "distribution"), (_, "squeeze"), (_, "baseline"), (_, "border"), (_, "divider"), (_, "filter"), (_, "sort"),
              (_, "weight"), (_, "design"), (_, "color"), (_, "overflow"), (_, "editing"), (_, "announcement"), (_, "scaling"), (_, "enabled"),
              (_, "size"), (_, "role"), (_, "icon"), (_, "placeholder"), (_, "step"), (_, "precision"), (_, "direction"), (_, "detail"),
-             (_, "spoken"), (_, "regions"), (_, "space"), (_, "pacing"), (_, "trail"), (_, "reset"): attribute
+             (_, "spoken"), (_, "ticks"), (_, "regions"), (_, "space"), (_, "pacing"), (_, "trail"), (_, "reset"): attribute
         case ("ui-slider", "value-of"), ("ui-split", "opening-primary"), ("ui-split", "min-primary"), ("ui-split", "min-secondary"): attribute.replacing("-", with: "_")
         default: nil
         }
@@ -721,7 +721,7 @@ enum ElementKindTests {
                 words.append("\(look(of: label.font)) \(String(describing: label.textColor)) \(label.alignment.rawValue) \(label.lineBreakMode.rawValue) \(label.maximumNumberOfLines)")
                 if let label = label as? EditableLabel { words.append("\(label.locked)") }
             case let button as NSButton: words.append("\(button.imagePosition.rawValue) \(button.bezelStyle.rawValue) \(button.hasDestructiveAction) \(button.image != nil)")
-            case let slider as InputSlider: words.append("\(slider.valueOf) \(slider.accessibilityValueDescription() ?? "") \(slider.minValue) \(slider.doubleValue) \(slider.maxValue)")
+            case let slider as InputSlider: words.append("\(slider.valueOf) \(slider.accessibilityValueDescription() ?? "") \(slider.minValue) \(slider.doubleValue) \(slider.maxValue) \(slider.numberOfTickMarks) \(slider.allowsTickMarkValuesOnly)")
             case let stepper as InputStepper: words.append("\(stepper.step) \(stepper.wraps)")
             case let level as NSLevelIndicator: words.append("\(level.levelIndicatorStyle.rawValue) \(level.warningValue) \(level.criticalValue)")
             case let picker as NSDatePicker:
@@ -1138,9 +1138,10 @@ enum ElementKindTests {
             !view.vertical && view.buttons.map(\.title) == ["First", "Second"]
                 && view.selectedButton === view.buttons.last && view.buttons.allSatisfy { !$0.isEnabled }
         },
-        Fixture("slider", InputSlider.self, layout: numberLayout + [("value", "12")],
+        Fixture("slider", InputSlider.self, layout: numberLayout + [("value", "14"), ("ticks", "stops 5")],
                 paint: controlLabel + [("value-of", "A song"), ("spoken", "Twelve")]) { _, _, view in
-            view.minValue == 2 && view.maxValue == 18 && view.doubleValue == 12 && !view.isEnabled
+            view.minValue == 2 && view.maxValue == 18 && view.doubleValue == 14 && !view.isEnabled
+                && view.numberOfTickMarks == 5 && view.allowsTickMarkValuesOnly
         },
         Fixture("stepper", InputStepper.self, layout: numberLayout + [("step", "3"), ("ends", "wraps")],
                 paint: controlLabel + [("value", "12")]) { _, _, view in

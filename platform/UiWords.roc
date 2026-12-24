@@ -73,6 +73,17 @@ UiWords :: [].{
 		Wraps => "wraps"
 	}
 
+	## The marks along a slider, evenly spaced from one end to the other.
+	SliderTicks : [NoTicks, Ticks(U32), StopAtTicks(U32)]
+
+	## Fewer than two marks can't be at both ends, so that is a slider without marks.
+	slider_ticks_word : SliderTicks -> Str
+	slider_ticks_word = |ticks| match ticks {
+		Ticks(count) if count > 1 => "marks ${count.to_str()}"
+		StopAtTicks(count) if count > 1 => "stops ${count.to_str()}"
+		_ => "none"
+	}
+
 	## The four native level indicator styles.
 	LevelStyle : [ContinuousCapacity, DiscreteCapacity, Rating, Relevancy]
 
@@ -911,6 +922,8 @@ expect ["2,3\n🙂,e\u(0301)\nline 2", "0,0\n", "1,1\na\n"].all(|payload| Ok(UiW
 
 ## Both end behaviours have distinct wire words.
 expect UiWords.stepper_ends_word(Stops) == "stops" and UiWords.stepper_ends_word(Wraps) == "wraps"
+
+expect [Ticks(11), StopAtTicks(2), Ticks(1), StopAtTicks(0), NoTicks].map(UiWords.slider_ticks_word) == ["marks 11", "stops 2", "none", "none", "none"]
 
 ## All four level styles keep distinct wire words.
 expect [ContinuousCapacity, DiscreteCapacity, Rating, Relevancy].map(UiWords.level_style_word) == ["continuous", "discrete", "rating", "relevancy"]

@@ -158,6 +158,7 @@ term	api	time of day picker	Ui/#Ui.time_picker	Ui.time_picker
 term	api	picker date bounds	Ui/#Ui.DateLimit	Ui.DateLimit
 term	api	picker calendar and field styles	Ui/#Ui.DatePickerStyle	Ui.DatePickerStyle
 term	api	range input	Ui/#Ui.slider	Ui.slider
+term	api	slider tick marks	Ui/#Ui.SliderTicks	Ui.SliderTicks
 term	api	whole-number stepper	Ui/#Ui.stepper	Ui.stepper
 term	api	stepper endpoint behaviour	Ui/#Ui.StepperEnds	Ui.StepperEnds
 term	api	stepper props	Ui/#Ui.StepperProps	Ui.StepperProps
