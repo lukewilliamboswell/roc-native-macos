@@ -74,6 +74,28 @@ enum QuitSavesModelTests {
                 }
             }
         },
+        // The page asks for a save again, and cancels the quit when another job ends or is
+        // cancelled. That save then fails while no quit is on, or in the next one.
+        Case("QuitSavesModelTests.aCancelledQuitLeavesTheSaveThatWasAskedAgainToThePage") {
+            for (quitsAgain, cancels) in [(false, false), (true, false), (false, true), (true, true)] {
+                try drive { run in
+                    try run.quit(after: [true, false, false])
+                    run.turn = .again(1)
+                    try run.end(1, .fails)
+                    try check(run.waits && run.alert == nil, "The quit did not wait for the same save, or the person was told of the first.")
+                    run.turn = .cancelQuit
+                    if cancels { try run.cancel(3) } else { try run.end(3, .dies) }
+                    try check(!run.ended && !run.waits && run.alert == nil && run.saving == [4], "The quit was not given back in silence.")
+                    if quitsAgain {
+                        try run.quit(after: [])
+                        try check(!run.ended && run.waits && run.alert == nil, "The next quit did not wait for the save.")
+                    }
+                    try run.end(4, .fails)
+                    try check(run.heard.last == 4 && !run.ended && run.tells == quitsAgain && run.waits == quitsAgain,
+                              "Quits again \(quitsAgain), cancels \(cancels): the person was told \(String(describing: run.alert?.notice)).")
+                }
+            }
+        },
         Case("QuitSavesModelTests.thePagesOwnAlertTellsNobody") {
             // It opens while nothing else is up, or behind the host's alert for another save.
             for behind in [false, true] {
@@ -495,6 +517,14 @@ enum QuitSavesModelTests {
             try settle()
         }
 
+        /// The page cancels a job in a turn for something else.
+        func cancel(_ id: Int) throws {
+            saving.remove(id)
+            others.remove(id)
+            host.apply([0] + ServiceTableTests.cancel(UInt64(id)) + rest(), layout: false)
+            try settle()
+        }
+
         func start(saves: Bool, finish: Bool = false, again job: Int? = nil, handles: [UInt64] = [], unsent: Bool = false) -> [UInt8] {
             asked += 1
             if saves { saving.insert(asked) } else { others.insert(asked) }
@@ -619,11 +649,8 @@ enum QuitSavesModelTests {
                 guardAfter = try on()
                 try end(id, dies ? .dies : .saves)
             case "cancel":
-                let id = try id()
-                saving.remove(id)
-                others.remove(id)
                 host.lifecycle.guardOn = try on()
-                host.apply([0] + ServiceTableTests.cancel(UInt64(id)) + rest(), layout: false)
+                try cancel(id())
             case "quit": if host.shouldTerminate(keyWindow: nil) == .terminateNow { ended = true }
             case "closeWindow":
                 let window = try require(host.documentWindows.first?.window, "The window is missing.")

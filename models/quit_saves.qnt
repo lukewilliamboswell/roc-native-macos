@@ -144,10 +144,11 @@ module quit_saves {
     // Nobody hears of it unless the page takes it over. Without a quit, the answer is
     // the page's to show.
     val counts = fails and id.in(awaited(state)) and quits(turned) and turn != CancelQuit
-    // A save that is asked again owes what the first one owed.
-    val rest = state.unheard.exclude(Set(id))
-    val unheard = if (turn == Again and (counts or id.in(state.unheard))) rest.union(Set(state.asked + 1))
-      else if (counts) state.unheard.union(Set(id))
+    // A save that is asked again owes what the first one owed. If the page gives the quit
+    // back in this turn, the saves that still run owe nothing more.
+    val rest = turned.unheard.exclude(Set(id))
+    val unheard = if (turn == Again and (counts or id.in(turned.unheard))) rest.union(Set(state.asked + 1))
+      else if (counts) turned.unheard.union(Set(id))
       else rest
     val noted = if (counts and turn != Again) turned.untold.union(Set(id)) else turned.untold
     state' = goOn({ ...turned, untold: noted, unheard: unheard }, handler),
@@ -262,6 +263,16 @@ module quit_saves {
   run askedAgainAndSavedTest = init.then(begin(true)).then(quit(Leaves))
     .then(end(1, true, Again, false, Leaves)).expect(waits(state) and not(tells(state)))
     .then(end(2, false, Nothing, false, Leaves)).expect(state.quit == Ended)
+  // The page cancels the quit at the end of another job, while the save that it asked for
+  // again runs. That one is then the page's to show, unless another quit waits for it.
+  run cancelledWhileAskedAgainTest = init.then(begin(true)).then(setGuard(true)).then(begin(false)).then(begin(false)).then(quit(Stays))
+    .then(end(1, true, Again, false, Leaves)).then(end(3, true, CancelQuit, false, Asks))
+    .expect(state.quit == Quiet and state.saving == Set(4) and state.unheard == Set())
+    .then(end(4, true, Nothing, false, Leaves)).expect(state.quit == Quiet and not(tells(state)))
+  run cancelledWhileAskedAgainAndQuitTest = init.then(begin(true)).then(begin(false)).then(quit(Leaves))
+    .then(end(1, true, Again, false, Leaves)).then(end(2, false, CancelQuit, false, Leaves))
+    .then(quit(Leaves)).expect(waits(state) and not(tells(state)))
+    .then(end(3, true, Nothing, false, Leaves)).expect(state.telling == Set(3))
   run askedAgainAndCancelledTest = init.then(begin(true)).then(quit(Leaves))
     .then(end(1, true, Again, false, Leaves))
     .then(cancel(2, Nothing, false, Leaves)).expect(tells(state))

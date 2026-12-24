@@ -97,7 +97,7 @@ async function parse(name) {
   const invariants = []
   if (!capture) {
     const all = table.get(roots.allInvariants.id).expr
-    const parts = all.kind === 'app' && all.opcode === 'and' ? all.args : [all]
+    const parts = all.kind === 'app' && ['and', 'actionAll'].includes(all.opcode) ? all.args : [all]
     const named = parts.map(node => (node.kind === 'name' ? toExpr(spec, node.name) : undefined))
     if (named.every(result => result?.isRight())) invariants.push(...named.map(result => result.value))
     else invariants.push(roots.allInvariants)

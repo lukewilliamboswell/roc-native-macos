@@ -260,7 +260,7 @@ search! = |chosen, search, names| {
 	Jobs.check(Jobs.run!(Jobs.machine!().swift, jobs)?)?
 	var $outcomes = []
 	for parsed in models {
-		problem = match judge!(parsed, search)? {
+		problem = match judge!(parsed, search, evaluator)? {
 			Ok({}) => ""
 			Err(message) => message
 		}
@@ -280,8 +280,9 @@ together = |items, size| if (items.is_empty()) [] else [items.take_first(size)].
 expect together(["a", "b", "c"], 2) == [["a", "b"], ["c"]] and together([], 2) == []
 
 ## Whether one model passed, once its traces are where the replay reads them.
-judge! : Evaluator.Parsed, Evaluator.Search => Try(Try({}, Str), Str)
-judge! = |parsed, { samples, traces: wanted, .. }| {
+judge! : Evaluator.Parsed, Evaluator.Search, Str => Try(Try({}, Str), Str)
+judge! = |parsed, search, evaluator| {
+	{ samples, traces: wanted, .. } = search
 	dir = "${work_root}/${parsed.name}"
 	for witness in parsed.witnesses {
 		output = read!("${dir}/witness-${witness.name}.out")?
@@ -290,7 +291,19 @@ judge! = |parsed, { samples, traces: wanted, .. }| {
 			Err(problem) => return Ok(Err(problem))
 		}
 	}
-	output = read!("${dir}/search.out")?
+	searched = read!("${dir}/search.out")?
+	output = match Evaluator.verdict(searched) {
+		# The evaluator says which invariant it was only when it keeps one trace, so ask again.
+		Violated([], _) => {
+			{ head, tail } = Evaluator.search_input(parsed, { ..search, traces: 1 })
+			write!("${dir}/named.head", head)?
+			write!("${dir}/named.tail", tail)?
+			run = { ..Jobs.step("sh", ["-c", evaluate, "sh", dir, evaluator, "simulate-from-stdin", "named"]), shown: "search of models/${parsed.name}.qnt for the invariant" }
+			Jobs.check(Jobs.run!(1, [{ name: parsed.name, steps: [run] }])?)?
+			read!("${dir}/named.out")?
+		}
+		_ => searched
+	}
 	traces = Evaluator.traces(output)
 	match Evaluator.judge_search(parsed, output) {
 		Ok({}) => {}
