@@ -55,7 +55,7 @@ Cmd := [].{
 	IoError : [Unavailable(Cause), WrongContext]
 
 	WriteError : [
-		## The program reads no more, or its input was closed here.
+		## Nobody reads its input any more, it was killed, or its input was closed here.
 		Closed,
 		Unavailable(Cause),
 		WrongContext,
@@ -167,7 +167,8 @@ Cmd := [].{
 
 		## Write to its input, and wait until the pipe has every byte. A pipe holds
 		## 64 KiB. A program that writes while it reads can fill its output
-		## meanwhile, and then both wait: write a part, read, and go on.
+		## meanwhile, and then both wait: write a part, read, and go on. `Closed` says
+		## that nobody reads its input: see the manual for a program that has ended.
 		write! : Process, List(U8) => Try({}, WriteError)
 		write! = |process, bytes| written(CmdHost.write!(process.handle.token(), bytes))
 
@@ -181,7 +182,8 @@ Cmd := [].{
 		wait! = |process| exit_of(CmdHost.wait!(process.handle.token()))
 
 		## Kill it now, with what it started. It can't put anything in order before.
-		## What it wrote can still be read, and `wait!` answers `Signalled(9)`.
+		## What it wrote can still be read, and `wait!` answers `Signalled(9)`, unless
+		## it had ended before. Its input closes, so `write!` answers `Closed`.
 		kill! : Process => Try({}, [WrongContext])
 		kill! = |process| done(CmdHost.kill!(process.handle.token()))
 

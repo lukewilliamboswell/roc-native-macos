@@ -989,6 +989,11 @@ of <<tcp,TCP>> does, with a loop in `host/zig/src/cmd.zig` and the same
   signals double, and after about a second it takes the end anyway: a process that waits
   in the system then ends when it leaves it. A quit waits for all this for up to a second. A program
   that moved itself to another group gets away, and so do all when the app itself is killed.
+* *Nobody reads the input of a killed program.* A process of the group can end a moment
+  after the program, and one in another group stays. Either can still have the reading end,
+  and a write to it would succeed. So `kill!` closes the host's end behind the signal, and
+  a write to a program that a signal ended does. One that came to its end can have left its
+  input to another on purpose, so that write goes through.
 * *The program inherits little.* `POSIX_SPAWN_CLOEXEC_DEFAULT` closes every descriptor but
   the standard three. Signals do what they do by default and none is blocked. The
   environment is made anew.

@@ -52,7 +52,9 @@ static inline int roc_file_copy_attributes(int from, int to) {
     return fcopyfile(from, to, NULL, COPYFILE_XATTR);
 }
 
-// A pipe between the app and a program. No other program gets an end of it. The
+// A pipe between the app and a program. No other program gets an end of it: macOS has
+// no call that makes a pipe with the flag, so every start closes what it isn't given,
+// also between these lines (POSIX_SPAWN_CLOEXEC_DEFAULT in ChildProcess.start). The
 // host's end never waits, and a write to a program that is gone sends no signal.
 static inline int roc_program_pipe(int ends[2], int host) {
     if (pipe(ends) != 0) return -1;

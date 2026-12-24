@@ -362,7 +362,7 @@ extension RocHosted {
 
     static func cmdHostCloseInput(_ token: UInt64) -> UInt8 { act(on: token, "Cmd.close_input!") { $0.closeInput() } }
 
-    static func cmdHostKill(_ token: UInt64) -> UInt8 { act(on: token, "Cmd.kill!") { $0.kill() } }
+    static func cmdHostKill(_ token: UInt64) -> UInt8 { act(on: token, "Cmd.kill!") { $0.killForJob() } }
 
     private static func act(on token: UInt64, _ effect: String, _ body: (ChildProcess) -> Void) -> UInt8 {
         guard WorkerContext.task() != nil else { return CmdAnswer.wrongContext[0] }

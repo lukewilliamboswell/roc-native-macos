@@ -75,6 +75,26 @@ enum CmdTests {
                 try check(errors.read(1) == [0] + Array("err\n".utf8) && errors.read() == [0] + Array("out\n".utf8), "The streams are mixed up.")
             }
         },
+        // The helper is in a group of its own, so it has the other end of the input for as
+        // long as the host has this one, whatever happens to the program.
+        Case("CmdTests.whoReadsTheInputAfterTheEnd") {
+            let helper = "set -m; cat <&0 & set +m; "
+            try run { _ in
+                let killed = try JobProgram(helper + "echo a; sleep 60")
+                try check(killed.write(Array("b\n".utf8)) == [0], "A write failed.")
+                try check(Set([killed.line(), killed.line()]) == [[0] + Array("a".utf8), [0] + Array("b".utf8)], "The helper did not read.")
+                try check(killed.kill() == 0 && killed.write([1]) == [48], "A write reached what a killed program started.")
+                try check(killed.end() == [0, 1, 9] && killed.write([1]) == [48], "A write reached what a killed program started, after its end.")
+                try check(killed.line() == [48], "The helper has the input still.")
+                // Somebody else killed it.
+                let ended = try JobProgram(helper + "kill -KILL $$")
+                try check(ended.end() == [0, 1, 9] && ended.write([1]) == [48] && ended.line() == [48], "A write reached what a killed program started, though `kill!` was not called.")
+                // It came to its end and left its input to the helper.
+                let left = try JobProgram(helper + "exit 0")
+                try check(left.end() == [0, 0, 0] && left.write(Array("c\n".utf8)) == [0] && left.line() == [0] + Array("c".utf8), "What a program left its input to can't read it.")
+                try check(left.kill() == 0 && left.write([1]) == [48] && left.line() == [48], "A kill after the end left the input open.")
+            }
+        },
         Case("CmdTests.mostProgramsOfAJob") {
             try run { _ in
                 var running = try (0..<16).map { _ in try JobProgram("sleep 60") }

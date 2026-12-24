@@ -140,7 +140,16 @@ final class ChildProcess: ExclusiveResource, @unchecked Sendable {
     /// The watch has it in its list now, and still holds the list.
     func isWatched(isEnding: Bool) { act { $0.start(isEnding: isEnding) } }
 
+    /// The watch and a quit end it like this. What the job reads and writes stays the job's.
     func kill() { act { $0.kill() } }
+
+    /// `kill!`. What it started can be there for a moment, or in another group, with the
+    /// other end of the input, and the job is told that nobody has it. The signal is
+    /// first, because a program can end by itself when its input does.
+    func killForJob() {
+        kill()
+        closeInput()
+    }
 
     /// Look whether it has ended, and leave it its number. False when macOS has said so
     /// and does not have the end yet. After the end, end what is left of its group.
@@ -258,7 +267,7 @@ final class ChildProcess: ExclusiveResource, @unchecked Sendable {
 
     enum Written {
         case all
-        /// The program reads no more, or its input was closed.
+        /// Nobody reads any more, the program was killed or its input was closed.
         case closed
         case failed(Int32)
         case wait
@@ -270,6 +279,8 @@ final class ChildProcess: ExclusiveResource, @unchecked Sendable {
 
     /// `sent` counts what the pipe took, across the calls of one write.
     func write(_ bytes: UnsafeRawBufferPointer, sent: inout Int) -> Written {
+        // One that ended by itself can have left its input to what it started.
+        if case .signalled = exit { closeInput() }
         guard input >= 0 else { return .closed }
         let limit = min(bytes.count, sent + Self.part)
         while sent < limit {

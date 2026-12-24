@@ -918,7 +918,7 @@ middle and go on later.
 | Its `exit`, once it has ended.
 | `process.kill!()`
 | Ends it and what it started at once with `SIGKILL`, so it can put nothing in order. What
-it wrote can still be read.
+it wrote can still be read. Its input closes, so `write!` answers `Closed`.
 |===
 
 A last line without a `\n` is a line like the others, because many programs leave it out.
@@ -936,6 +936,11 @@ waits doesn't end:
 
 A program that reads its input to the end, such as `cat` or `sort`, ends only after
 `close_input!`. Call it before `wait!`, or `wait!` never answers.
+
+After `kill!`, and after `wait!` has answered `Signalled`, `write!` always answers `Closed`.
+A program that came to its end can have left its input to one that it started. Then `write!`
+goes on to that one, and answers `Closed` when it reads no more. `Ok({})` says that the bytes
+are in the pipe, and not that anybody has read them.
 
 The program is killed when nothing holds its `Process` any more, so keep it until `wait!`
 answers. A `Process` stays in the job that started it: a job that answers with one is
@@ -979,7 +984,8 @@ arguments that are too long. `NoFixture` is a spec without `(live-effects cmd)`.
 |===
 | Error of a stream, `write!` or `wait!` | Meaning
 
-| `Closed` | Only from `write!`: the program reads no more, or its input was closed.
+| `Closed` | Only from `write!`: nobody reads the input any more, the program was killed, or
+`close_input!` was called.
 | `TooLarge({ limit })` | A line is longer than 1 MiB. What came of it is still there for
 `stdout`.
 | `BadUtf8` | A line is not UTF-8 text. `stdout_lines` goes on with the line behind it when
