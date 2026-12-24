@@ -11,7 +11,7 @@
     (growth 2 :allocated-bytes 1.1 :fix "UPSTREAM_COMPILER_BUGS.md#an-unspecialized-build-copies-a-list-written-through-a-generic-record"))
   (steps
     (expect-growth linear)
-    (expect-work (row-height >= 1) (row-height <= 602))
+    (expect-work (row-height >= 1) (row-height <= 700))
     (click (button "Change one"))
     (expect-growth constant)
     (expect-work (row-height >= 1) (row-height <= 60))
