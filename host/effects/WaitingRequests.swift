@@ -17,6 +17,9 @@ package final class WaitingRequests {
         let observation: EffectObservation?
         /// Holds a quit from the turn of the post on, when it saves something.
         let claim: InFlightClaim?
+        /// For a copy, its place among the others. Something else can be copied while
+        /// it waits.
+        let copy: Clipboard.Ask?
         /// Where the person was when the page posted it. A panel opens there.
         weak var window: WindowHost?
     }
@@ -47,7 +50,7 @@ package final class WaitingRequests {
     var count: Int { waiting.count }
     var tickets: [UInt64] { waiting.keys.sorted() }
     /// Whether one of them holds a quit whose claim has this number or a later one.
-    func hasSaves(since first: UInt64) -> Bool { saves != 0 && waiting.values.contains { $0.claim.map { $0.id >= first } == true } }
+    func hasSaves(since first: UInt64) -> Bool { saves != 0 && waiting.values.contains { $0.copy == nil && $0.claim.map { $0.id >= first } == true } }
 
     /// The request of a ticket, before it has an id. No id is as large.
     static func request(_ ticket: UInt64) -> ServiceRequest { ServiceRequest(id: ticket | 1 << 63) }

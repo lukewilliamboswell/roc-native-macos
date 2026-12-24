@@ -10,4 +10,4 @@
     (expect-visible (text "0 of 4 match"))
     (drop "tests/fixtures/Map.txt")
     (await-work)
-    (expect-work (command-bytes <= 414) (refresh <= 19) (view-create <= 10) (attr-apply <= 55))))
+    (expect-work (command-bytes <= 470) (refresh <= 19) (view-create <= 12) (attr-apply <= 55))))

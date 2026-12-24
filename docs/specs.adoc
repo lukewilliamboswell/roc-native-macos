@@ -490,6 +490,7 @@ Check the question with the alert locator and each answer by its title.
 | `(save-file-at "name")` | answers the save panel that `Files.save_file` opened: saves the file under that name in a temporary directory of this run. The app gets the file, or the reason that the disk refused it. Follow it with `(await-work)`
 | `(cancel-save-file)` | closes the save panel without saving, as its Cancel button does
 | `(fail-save-file disk-full)` | answers the save panel, and the disk then fails with `DiskFull`. Use `access-denied` for `AccessDenied` and `unavailable` for `Unavailable`
+| `(clipboard-busy)` | makes the clipboard refuse the next copy, which answers `Unavailable`. The clipboard of a spec is its own, starts empty and never touches the person's
 | `(hover LOC)` | moves the pointer to the middle of the nearest `Ui.hover` at or around what LOC finds
 | `(move X Y)` | moves the pointer to that point of the active window's content, in points from its top-left corner
 | `(leave)` | moves the pointer out of whichever window or sheet it last entered
@@ -550,6 +551,8 @@ run. A spec ends after its last step, through the same teardown as quitting.
 | `(expect-saved-text "name" "text")` | the file saved under that name holds this text, of at most 64 KiB
 | `(expect-stored-file "key" "path")` | the file stored under the key has the same bytes as the fixture
 | `(expect-no-stored-file "key")` | nothing is stored under the key
+| `(expect-clipboard "text")` | the clipboard holds this plain text
+| `(expect-clipboard-types text html)` | the clipboard has just these forms of `text`, `html`, `png` and `files`. Without a form, it has none of them. A TIFF that macOS adds to a PNG doesn't count
 | `(expect-dump (window …))` | exactly one document window is open and it matches this tree (xref:specs.adoc#dumps[Dumps])
 | `(expect-menu-bar (menu-bar …))` | the bar has these menus, items and shortcuts in order (xref:specs.adoc#menu-bar-dumps[Menu bars])
 | `(expect-tree LOC (kind …))` | the one node LOC finds is this tree, or the complete window dump when LOC names a window
@@ -605,7 +608,8 @@ before document shortcuts. AppKit's responder chain gets plain keys before
 a window shortcut, and text editors get Control keys before a window
 shortcut. A shortcut hears a Control key that the editor has no use for. Use `Space` or a literal space for the space bar.
 A key chooses the first available item in the menu bar that has it, as it
-does for a person. That can be a standard item. A `press` that chooses one
+does for a person. That can be a standard item. When the app answers it with
+`Ui.edit_command`, the app's code runs. Otherwise a `press` that chooses one
 fails and names it, because running it would use the person's clipboard,
 screen or other apps. Choose another key for your command. To test the
 standard item, use `quit`, `close-window` or `set-window-state`. Only Undo,

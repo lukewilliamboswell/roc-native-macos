@@ -3,7 +3,7 @@
 Keep a short checklist beside your work. Add a task with Return or
 Command-N, check it off, and clear completed tasks when you're ready.
 Drag a task to put it where you want it, or select it and choose Task > Move Up or Move Down.
-The Delete key removes the selected task. Command-Z takes back what you did, and Shift-Command-Z
+The Delete key removes the selected task. Command-C copies its title and Command-X cuts it. Command-Z takes back what you did, and Shift-Command-Z
 does it again, until you quit.
 Click a task's title to rename it. Press Return to save or Escape to cancel.
 The app trims surrounding whitespace and keeps the old title if you enter a blank one.

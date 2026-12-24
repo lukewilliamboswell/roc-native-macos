@@ -14,7 +14,7 @@ struct QuitNotice: Equatable {
     /// What to say while `items` are on their way, or nil when the panel on
     /// screen says it.
     static func waiting(for items: [InFlight.Item], responding: Bool, canStay: Bool) -> QuitNotice? {
-        var given = 0, saves = false, waits = false
+        var given = 0, saves = false, waits = false, copies = false
         var written: [String?] = []
         for item in items {
             switch item {
@@ -26,13 +26,16 @@ struct QuitNotice: Equatable {
                 waits = true
             case .stored, .storedByJob: written.append(nil)
             case .saving: saves = true
+            case .copied: copies = true
             }
         }
-        guard given > 0 || saves || !written.isEmpty else { return nil }
+        guard given > 0 || saves || copies || !written.isEmpty else { return nil }
         let title: String, done: String, lost: String
         if saves {
             let what = written.isEmpty ? "Your changes" : "\(files(written)) and other changes"
             (title, done, lost) = ("\(what) are still being saved.", "they are saved", "they are not saved")
+        } else if written.isEmpty, given == 0 {
+            (title, done, lost) = ("The app is still copying.", "it is on the clipboard", "it is not copied")
         } else if written.isEmpty {
             (title, done, lost) = ("The files that you added are still being opened.", "they are open", "they are not added")
         } else if written.count == 1 {
@@ -265,7 +268,7 @@ final class QuitWait {
         let isAwaited = id < wait.items.upperBound
         if isAwaited { self.wait?.left -= 1 }
         switch (end, item) {
-        case (.done, _), (.failed, .given), (.failed, .systemCall), (.failed, .saving), (.failed, .waits): break
+        case (.done, _), (.failed, .given), (.failed, .systemCall), (.failed, .saving), (.failed, .waits), (.failed, .copied): break
         case (.cancelled, _): if wait.canStay, wait.phase == .waiting { return conclude(false) }
         // A job heard of it. The end waits for the last of its files.
         case (.failed, .storedByJob) where !isAwaited: break

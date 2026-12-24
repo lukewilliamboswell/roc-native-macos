@@ -210,7 +210,7 @@ package final class Host: NSObject {
     /// The labels whose text is being edited.
     var openEditors: [EditableLabel] = []
     var lostEdits: [LostEdit] = []
-    lazy var clipboard = Settings.current.clipboard == .general ? NSPasteboard.general : NSPasteboard.withUniqueName()
+    var clipboard = Clipboard.current
     /// An AppKit callback that has not returned left something in the queue.
     /// The next job of the main queue runs after it, whatever that job is.
     private var inCallback: Bool { callback == MainActorFIFO.shared.started }
@@ -280,6 +280,9 @@ package final class Host: NSObject {
             say: { [weak self] line in self?.say(line) },
             fileService: { [weak self] in self?.fileService },
             takeQuitClaim: { [weak self] in self?.waiting.starting?.request.claim },
+            answerNow: { [weak self] request, tag, body in self?.answerNow(request, tag: tag, body) },
+            takeCopyAsk: { [weak self] in self?.waiting.starting?.request.copy },
+            clipboard: { [weak self] in self?.clipboard ?? .current },
             declarations: { [weak self] in self?.engine.bootDeclarations },
             specTime: { [weak self] in self?.specSteps?.clock.now }
         )

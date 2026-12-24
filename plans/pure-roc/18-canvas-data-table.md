@@ -152,7 +152,7 @@ The split view, columns, selection, and `Canvas.export` (`Ui.export_surface`) ne
 
 - On `@MainActor`, `host/effects/Pasteboard.swift` decodes `{ reference : Str }` and calls `host/drawing/SurfaceExport.swift` for a snapshot of the mounted surface (`appearance: Light`, `background: SurfaceBackground`), returning `NotFound`, `EmptyBounds`, or `TooLarge` immediately on invalid references or bounds.
 - Off the main thread on the export queue, it draws the snapshot and encodes both a `2x` PNG (`NSBitmapImageRep.representation(using: .png, properties: [:])`) and a vector PDF (`CGContext` PDF data).
-- Hops back to `@MainActor` via `Host.answer`; if the request was cancelled before delivery, the buffers are discarded without touching the pasteboard. Otherwise it writes both representations in one `clearContents()` call (`setData(_:forType: .png)` and `setData(_:forType: NSPasteboardTypePDF)`) to `NSPasteboard.general` (or the spec runner's private `NSPasteboard.withUniqueName()`), updates `Pasteboard.lastOwnCount`, and answers `Ok({})`.
+- Hops back to `@MainActor` via `Host.answer`; if the request was cancelled before delivery, the buffers are discarded without touching the pasteboard. Otherwise it writes both representations in one `clearContents()` call (`setData(_:forType: .png)` and `setData(_:forType: NSPasteboardTypePDF)`) to `NSPasteboard.general` (or the spec runner's private `NSPasteboard.withUniqueName()`), and answers `Ok({})`.
 
 `host/interfaces.json` adds `_NSPasteboardTypePDF` under `AppKit` with Apple's `NSPasteboard.PasteboardType.pdf` documentation page as `PROVENANCE.md` evidence; `NSPasteboard`, `NSPasteboardTypePNG`, `NSBitmapImageRep`, and Core Graphics PDF contexts are already cataloged.
 

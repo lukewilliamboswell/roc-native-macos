@@ -1,6 +1,7 @@
 app [grants, main] { pf: platform "../../../platform/main.roc" }
 
 import Bench exposing [Config]
+import pf.Clipboard
 import pf.Engine exposing [Elem, File, Signal, State]
 import pf.Files
 import pf.Grants
@@ -31,9 +32,9 @@ main = Engine.program_store(
 		}
 	},
 	|boot| view(Bench.from_boot(boot)),
-).with_workers([cache.registration([churn.registration()]), echo.registration(), endless.registration(), count_people.registration(), make_people.registration(), feed.registration(), reporter.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), read_whole.registration(), read_chunks.registration(), make_files.registration(), read_clocks.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration(), ask_book.registration(), choose_rows.registration(), named_people.registration([page_of_people.registration()]), talk.registration(), count_lines.registration()])
+).with_workers([cache.registration([churn.registration()]), echo.registration(), endless.registration(), count_people.registration(), make_people.registration(), feed.registration(), reporter.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), read_whole.registration(), read_chunks.registration(), make_files.registration(), build_picture.registration(), read_clocks.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration(), ask_book.registration(), choose_rows.registration(), named_people.registration([page_of_people.registration()]), talk.registration(), count_lines.registration()])
 
-grants = Grants.use([Grants.workers, Grants.files, Grants.sqlite, Grants.cmd({ programs: ["/usr/bin/seq"] }), Grants.tcp({ endpoints: (0.U16).until(16).map(|server| Exact("127.0.0.1", 47_017 + server)).collect() })])
+grants = Grants.use([Grants.workers, Grants.files, Grants.clipboard, Grants.sqlite, Grants.cmd({ programs: ["/usr/bin/seq"] }), Grants.tcp({ endpoints: (0.U16).until(16).map(|server| Exact("127.0.0.1", 47_017 + server)).collect() })])
 
 store = Engine.store(
 	Stress,
@@ -271,6 +272,7 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	Keymaps => keymaps(size)
 	Files => held_files(size)
 	StoreFile => stored_file(size)
+	Copies => copied_things(size)
 	StoreMany => stored_files(size)
 	ReadFile => read_file(size)
 	Wasteful => wasteful()
@@ -1764,6 +1766,50 @@ stored_file = |size| Engine.state(
 	),
 )
 
+Copies : { round : U64, built : [NoFile, ReadIt(File)], held : List(File), words : Str, picture : [NoFile, ReadIt(File)], files : List(File), said : Str }
+
+nothing_copied : Copies
+nothing_copied = { round: 0, built: NoFile, held: [], words: "", picture: NoFile, files: [], said: "" }
+
+## A text of `size` times 4 KiB, a picture of `size` times 64 KiB that a job builds, and
+## `size` files that a person gives.
+# TODO(two-tag-handlers)
+copied_things : U64 -> Elem(Engine.StoreRoot(_))
+copied_things = |size| Engine.state(
+	nothing_copied,
+	|st| Ui.vstack(
+		{ spacing: 4 },
+		[
+			Ui.button("Build", { on_press: st.update(|now| { ..now, round: now.round + 1 }) }),
+			Ui.file_button("Hold files…", { on_files: st.set_value(|now, given| { ..now, held: given.files, said: "Held" }), selection: MultipleFiles }),
+			Ui.button("Copy text", { on_press: st.update(|now| { ..now, words: Str.repeat("0123456789abcdef", size * 256) }) }),
+			Ui.button("Copy picture", { on_press: st.update(|now| { ..now, picture: now.built }) }),
+			Ui.button("Copy files", { on_press: st.update(|now| { ..now, files: now.held }) }),
+			Engine.watch_changes(
+				st.signal().map(|{ round, .. }| round),
+				|_| [build_picture.ask(size)],
+				st.on_result(
+					|now, _, answer| match answer {
+						Ok(file) => { ..now, built: ReadIt(file), said: "Built" }
+						Err(_) => { ..now, said: "Not built" }
+					},
+				),
+			),
+			Engine.watch_changes(st.signal().map(|{ words, .. }| words), |text| [Clipboard.copy_text(text)], st.on_result(|now, _, answer| { ..now, said: if (answer.is_ok()) "Text copied" else "Not copied" })),
+			Engine.watch_changes(
+				st.signal().map(|{ picture, .. }| picture),
+				|wanted| match wanted {
+					ReadIt(file) => [Clipboard.copy_png(file)]
+					NoFile => []
+				},
+				st.on_result(|now, _, answer| { ..now, said: if (answer.is_ok()) "Picture copied" else "Not copied" }),
+			),
+			Engine.watch_changes(st.signal().map(|{ files, .. }| files), |files| [Clipboard.copy_files(files)], st.on_result(|now, _, answer| { ..now, said: if (answer.is_ok()) "Files copied" else "Not copied" })),
+			Ui.text(st.signal().map(|{ said, .. }| said), {}),
+		],
+	),
+)
+
 rest_of : [NoFile, ReadIt(File)] -> [NoFile, ReadIt(File)]
 rest_of = |wanted| match wanted {
 	ReadIt(file) => match file.slice({ start: 1, len: file.size() - 1 }) {
@@ -1874,6 +1920,23 @@ read_chunks = Worker.task({
 			$lines = $lines + part.count_if(|byte| byte == '\n')
 		}
 		Ok({ bytes: $bytes, lines: $lines })
+	},
+})
+
+## A file of so many blocks of 64 KiB, the first of which begins as a PNG does.
+build_picture : Worker.Task(U64, File, [Unwritable])
+build_picture = Worker.task({
+	name: "bench/app/build-picture",
+	run!: |count| {
+		out = Files.build!({ name: "picture.png" })
+		out.append!([137, 80, 78, 71, 13, 10, 26, 10].concat(List.repeat(7.U8, 65528))).map_err(|_| Unwritable)?
+		block = List.repeat(7.U8, 65536)
+		var $left = count - 1
+		while $left > 0 {
+			out.append!(block).map_err(|_| Unwritable)?
+			$left = $left - 1
+		}
+		Ok(out.finish!())
 	},
 })
 

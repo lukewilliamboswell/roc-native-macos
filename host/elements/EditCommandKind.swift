@@ -31,12 +31,14 @@ final class EditCommandKind: ElementHandler, ElementKind {
 
 /// The commands of the Edit menu that an app can answer.
 enum EditCommand: String {
-    case undo, redo, delete
+    case undo, redo, cut, copy, delete
 
     init?(_ action: Selector?) {
         switch action {
         case #selector(EditAnswers.undo(_:)): self = .undo
         case #selector(EditAnswers.redo(_:)): self = .redo
+        case #selector(EditAnswers.cut(_:)): self = .cut
+        case #selector(EditAnswers.copy(_:)): self = .copy
         case #selector(EditAnswers.delete(_:)): self = .delete
         default: return nil
         }
@@ -46,6 +48,8 @@ enum EditCommand: String {
         switch self {
         case .undo: "Undo"
         case .redo: "Redo"
+        case .cut: "Cut"
+        case .copy: "Copy"
         case .delete: "Delete"
         }
     }
@@ -55,17 +59,20 @@ enum EditCommand: String {
     var staysInPane: Bool {
         switch self {
         case .undo, .redo: false
-        case .delete: true
+        case .cut, .copy, .delete: true
         }
     }
 
-    /// Whether a text keeps the command. It always keeps Delete, so that no row
-    /// leaves because the text had no selection.
+    /// Whether a text keeps the command. It always keeps Cut, Copy and Delete, so
+    /// that no row leaves or is copied because the text had no selection.
     @MainActor
     func belongs(to text: NSTextView) -> Bool {
-        if self == .delete || text.hasMarkedText() { return true }
-        guard text.isEditable, let history = text.undoManager else { return false }
-        return self == .undo ? history.canUndo : history.canRedo
+        if text.hasMarkedText() { return true }
+        switch self {
+        case .cut, .copy, .delete: return true
+        case .undo: return text.isEditable && text.undoManager?.canUndo == true
+        case .redo: return text.isEditable && text.undoManager?.canRedo == true
+        }
     }
 }
 
@@ -181,5 +188,8 @@ final class EditAnswers: NSObject, NSMenuItemValidation {
 
     @objc func undo(_ sender: Any?) { run(.undo) }
     @objc func redo(_ sender: Any?) { run(.redo) }
+    @objc func cut(_ sender: Any?) { run(.cut) }
+    // NSObject has a `copy()` of its own, which this doesn't replace.
+    @objc func copy(_ sender: Any?) { run(.copy) }
     @objc func delete(_ sender: Any?) { run(.delete) }
 }

@@ -203,10 +203,13 @@ arm64 host test runner, which doesn't link the private framework that shares
 these classes with AppKit, `nm -m` reports AppKit as the provider of all six
 references.
 
-A person can copy the text of a label that the app removed. The host writes it
-to an [NSPasteboard](https://developer.apple.com/documentation/appkit/nspasteboard),
-a class that the catalog lists under AppKit. On the linked host test runner,
-`nm -um` reports AppKit as its provider.
+The host writes what an app copies to an
+[NSPasteboard](https://developer.apple.com/documentation/appkit/nspasteboard), text and
+pictures as an [NSPasteboardItem](https://developer.apple.com/documentation/appkit/nspasteboarditem)
+with the types for [HTML](https://developer.apple.com/documentation/appkit/nspasteboard/pasteboardtype/html)
+and [PNG](https://developer.apple.com/documentation/appkit/nspasteboard/pasteboardtype/png).
+The catalog lists these under AppKit, which documents them. On the linked host test runner,
+`nm -um` reports AppKit as their provider.
 
 ## What is never read
 

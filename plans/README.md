@@ -20,7 +20,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-97 plans: 21 small, 50 medium, 26 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+96 plans: 21 small, 49 medium, 26 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
@@ -53,7 +53,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. The front of the lists | 0 | 0 | 0 | 0 |
 | 4. Apps and native UI | 2 | 0 | 1 | 1 |
-| 5. Files, desktop and security | 31 | 5 | 22 | 4 |
+| 5. Files, desktop and security | 30 | 5 | 21 | 4 |
 | 6. Workers, network and media | 31 | 7 | 15 | 9 |
 | 7. Visualization and Harbourline | 31 | 7 | 12 | 12 |
 | 8. Before a release | 2 | 2 | 0 | 0 |
@@ -94,7 +94,6 @@ The pasteboard and drag plans use the file types that the files plans add.
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 147 | [Copy text, HTML, images and files to the pasteboard](desktop/02-copy-to-the-pasteboard.md) | desktop | M | 2 |
 | 148 | [Deliver the URLs and files macOS asks an app to open](desktop/04-deliver-open-requests.md) | desktop | M | 2 |
 | 157 | [Open the files panel from a menu or shortcut with `Files.pick_files`](files/03-pick-files-ask.md) | files | M | 1 |
 | 165 | [Add folder handles: choose a folder, list it and open its children](files/05-folder-handles.md) | files | L | 2 |

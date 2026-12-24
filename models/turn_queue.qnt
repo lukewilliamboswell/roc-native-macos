@@ -16,11 +16,13 @@ module turn_queue {
   // what came later for that window stays behind it, and all else passes.
   // `giving` means that AppKit has a key which waited. The last `behind` events
   // of the queue came after that key, and stay there until it has done.
+  // `given` has the answers that the turn gave to its own requests. They come right
+  // after it, before all that waits and can run.
   // A step puts its events at `place`, and has put `placed` there.
   var state: {
     applying: bool, collecting: bool, performing: bool, queued: List[Event], retired: bool, reply: Reply,
     phase: Phase, arrivals: List[Event], acknowledgements: int, woken: bool,
-    waits: Set[Event], giving: bool, behind: List[Event], place: int, placed: int, overtook: bool
+    given: List[Event], waits: Set[Event], giving: bool, behind: List[Event], place: int, placed: int, overtook: bool
   }
 
   pure val ack = (4294967295, 0, List(254))
@@ -55,7 +57,7 @@ module turn_queue {
   action init = state' = {
     applying: false, collecting: false, performing: false, queued: List(), retired: false, reply: Done,
     phase: Idle, arrivals: List(), acknowledgements: 0, woken: false,
-    waits: Set(), giving: false, behind: List(), place: 0, placed: 0, overtook: false
+    given: List(), waits: Set(), giving: false, behind: List(), place: 0, placed: 0, overtook: false
   }
 
   // The events that came before the key which runs now, or that it sent.
@@ -157,9 +159,23 @@ module turn_queue {
     state' = { ...state, reply: Done, applying: true, phase: Applying },
   }
 
+  // The turn asked for something that is already done.
+  action answerNext(event) = all {
+    state.applying, not(state.retired), state.acknowledgements == 0,
+    state' = { ...state, reply: Done, given: state.given.append(event) },
+  }
+
+  def putGiven(place) = {
+    ...state,
+    queued: state.queued.slice(0, place).concat(state.given).concat(state.queued.slice(place, state.queued.length())),
+    arrivals: state.arrivals.slice(0, place).concat(state.given).concat(state.arrivals.slice(place, state.arrivals.length())),
+    placed: if (state.performing) state.placed + state.given.length() else state.placed,
+  }
+
   action endApply = all {
     state.applying,
-    state' = { ...state, reply: Done, applying: false,
+    state' = { ...(if (state.given == List()) state else putGiven(if (state.performing) state.place else runnable)),
+      reply: Done, applying: false, given: List(),
       phase: if (state.performing) Stepping else if (state.retired) Idle else Draining },
   }
 
@@ -213,7 +229,7 @@ module turn_queue {
 
   action retire = state' = {
     ...state, reply: Done, retired: true, queued: List(), arrivals: List(),
-    acknowledgements: 0, woken: false, waits: Set(), giving: false, behind: List(), place: 0, placed: 0,
+    acknowledgements: 0, woken: false, given: List(), waits: Set(), giving: false, behind: List(), place: 0, placed: 0,
     overtook: false, phase: if (state.applying or state.performing) state.phase else Idle
   }
 
@@ -222,6 +238,8 @@ module turn_queue {
     send(event),
     nondet event = ordinary.union(answers).union(Set(followUp)).oneOf()
     enqueue(event),
+    nondet event = answers.oneOf()
+    answerNext(event),
     nondet event = gestures.union(Set(key)).oneOf()
     enqueue(event),
     nondet event = ordinary.union(gestures).oneOf()
@@ -279,7 +297,9 @@ module turn_queue {
     not(state.applying), state.reply != Run, state.reply != Deferred,
     state.phase == Starting implies startsAnswer,
   }
+  val invGivenInTheTurn = not(state.applying) implies state.given == List()
   val allInvariants = and {
+    invGivenInTheTurn,
     invOneTurnAtATime, invNothingOvertakes, invQueuedInArrivalOrder, invAcknowledgeFirst,
     invNoTurnAfterRetire, invQueuedWillRun, invAnswersSettleFirst, invKeyComesAlone,
   }
@@ -345,6 +365,17 @@ module turn_queue {
     .then(drain).expect(state.reply == Empty and state.collecting)
     .then(settle).then(beginApply).then(endApply)
     .then(drain).expect(state.reply == Empty and invQueuedWillRun)
+
+  // Command-X and then Command-Z, while the app was busy: the answer of the
+  // copy removes the rows before Undo runs.
+  run answersOfTheTurnComeFirstTest = init
+    .then(enqueue(gestureB)).then(enqueue(third)).then(send(first)).then(beginApply)
+    .then(send(second)).then(answerNext(answerA)).then(answerNext(answerB)).then(endApply)
+    .expect(state.queued == List(gestureB, third, answerA, answerB, second) and invQueuedInArrivalOrder)
+    .then(drain).expect(state.reply == Drained(answerA)).then(collect)
+    .then(drain).expect(state.reply == Drained(answerB)).then(collect)
+    .then(settle).then(beginApply).then(endApply)
+    .then(drain).expect(state.reply == Drained(second))
 
   run answersShareATurnTest = init
     .then(enqueue(answerA)).then(enqueue(answerB))

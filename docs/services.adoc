@@ -47,6 +47,9 @@ too. Any other path answers `NotGranted` before the host looks at the disk.
 zone, with a message naming the grant, and a save answers `NotGranted` without a panel.
 Everything else with a file is free: reading, digests, URLs, and files that the app ships,
 builds or stores with `Files.store`. A worker job that does so needs `Grants.workers`.
+| `Grants.clipboard`
+| Permits <<clipboard,`Clipboard`>> to copy. Without this grant every copy answers `NotGranted`.
+Cut, Copy and Paste in a text field are free, because macOS does them.
 | `Grants.check(config)`
 | Pure validation returning `Ok({})` or `Err(problem)`. It runs no service.
 |===
@@ -266,6 +269,8 @@ goes away, a panel that is still open closes. Once the user has chosen a place,
 the save is finished in any case.
 See xref:files.adoc#work-with-files[Work with files the user gives the app].
 
+Clipboard:: See xref:services.adoc#clipboard[Clipboard] below.
+
 Workers:: See xref:services.adoc#workers[Workers] below.
 
 Audio:: See xref:services.adoc#audio[Audio] below.
@@ -275,6 +280,48 @@ xref:services.adoc#boot-facts[environment facts] again, including storage
 and the clock. `Engine.media_changes(query)` requires a query listed in
 the program's `media` declaration. Read the initial match from
 `Engine.boot_media`, then subscribe to changes.
+
+[#clipboard]
+== Clipboard
+
+`Clipboard` puts something on the clipboard for the person to paste in any app. Each copy
+replaces what was there. The app lists <<grants,`Grants.clipboard`>>.
+
+[cols="2,3,2",options="header"]
+|===
+| Function | Copies | Limit
+
+| `copy_text(text)` | plain text | 1 MiB of UTF-8
+| `copy_html({ html, text })` | one text in two forms: an app that shows formatted text pastes `html`, others paste `text` | 1 MiB of UTF-8 for each
+| `copy_png(file)` | the picture of a PNG file, or of a range of one. Any file that the app holds will do, also one that a job built or that the app stored. An app that asks for a TIFF gets one from macOS | 32 MiB
+| `copy_files(files)` | files, which Finder pastes as copies | 1 to 256
+|===
+
+Each answers `Ok({})` once the copy is on the clipboard, or one of these:
+
+[cols="1,1,3",options="header"]
+|===
+| Error | From | Meaning
+
+| `NotGranted` | all | The app's grants do not list `Grants.clipboard`.
+| `TooLarge` | text, HTML, PNG | It is over the limit.
+| `InvalidImage` | PNG | The file does not begin as a PNG does. Nothing checks the rest of it, so a damaged picture can still be copied.
+| `Unreadable` | PNG | The file, or one that it came from, changed since the app received it.
+| `NoFiles`, `TooManyFiles` | files | The list is empty, or has over 256.
+| `NotWholeFile` | files | One is a range that `slice` made.
+| `FileGone` | files | One was changed, deleted or replaced since the app received it.
+| `NotSaved` | files | A job built one, or `Files.stored` gave it, so the person has no such file. Save it with `Files.save_file`, and copy the file in its answer.
+| `Replaced` | all | Something else was copied, here or in another app, while this one waited for a request slot or its file was read. The clipboard keeps that.
+| `Unavailable` | all | macOS did not take the copy. The clipboard can be empty now.
+| `Refused` | all | The page has too many requests in flight. A copy that is posted (`Engine.on_post`) waits instead and never gets this.
+|===
+
+After any error but `Unavailable`, the clipboard has what it had. A text that need not wait for a request slot is on the
+clipboard, and has its answer, before the next key or click is handled. A copy that has begun is finished when the view that
+asked for it goes away, and quitting waits for it. What was copied stays when the app
+has quit.
+
+See xref:desktop.adoc#copy-to-the-clipboard[Copy to the clipboard].
 
 [#app-termination]
 == App termination

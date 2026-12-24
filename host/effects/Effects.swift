@@ -18,6 +18,8 @@ package protocol ServiceHandler: RequestOwner {
     /// What holds a quit while a request with this body waits for a slot, if it
     /// saves something.
     func quitClaim(_ kind: UInt16, handles: [UInt64], _ r: Reader) -> InFlightClaim?
+    /// The place among the copies of one with this kind, from the turn that asks for it.
+    func copyAsk(_ kind: UInt16) -> Clipboard.Ask?
     /// The app is about to end: start nothing that still waits.
     func stopStarting()
     /// Quit or reload: stop everything in flight.
@@ -88,6 +90,7 @@ extension ServiceHandler {
     package func allowsUpdates(_ kind: UInt16) -> Bool { false }
     package func isSubscription(_ kind: UInt16) -> Bool { allowsUpdates(kind) }
     package func quitClaim(_ kind: UInt16, handles: [UInt64], _ r: Reader) -> InFlightClaim? { nil }
+    package func copyAsk(_ kind: UInt16) -> Clipboard.Ask? { nil }
 
     package func cancel(_ id: UInt64) -> Bool { false }
     package func stopStarting() {}
@@ -137,6 +140,11 @@ package struct ServiceContext {
     /// What held a quit while the request that starts now waited for a slot. The
     /// caller goes on holding it.
     package var takeQuitClaim: () -> InFlightClaim? = { nil }
+    /// The only answer of a request, in the turn that made it.
+    var answerNow: (_ request: ServiceRequest, _ tag: UInt16, _ body: [UInt8]) -> Void = { _, _, _ in }
+    /// The place of a copy that waited for a slot.
+    var takeCopyAsk: () -> Clipboard.Ask? = { nil }
+    var clipboard: () -> Clipboard = { .current }
     var declarations: () -> Declarations? = { nil }
     var specTime: () -> Int64? = { nil }
 
@@ -232,6 +240,7 @@ struct ServiceRegistry {
         var registry = ServiceRegistry()
         registry.register(teardownOrder: 0) { context, _ in TimerService(context) }
         registry.register(teardownOrder: 2, FileService.init)
+        registry.register { context, _ in PasteboardService(context) }
         registry.register { context, _ in StorageService(context) }
         registry.register { context, _ in MediaService(context) }
         registry.register { _, window in AppLifecycleService(window) }
@@ -288,7 +297,7 @@ extension Host {
         waiting.add(ticket, .init(
             kind: kind, progressMS: progressMS, handles: handles, body: body, key: requests.nextKey(), since: HostClock.now(),
             observation: Observe.current.map { EffectObservation($0, ticket: ticket, kind: kind) },
-            claim: claim, window: eventWindow ?? activeWindow))
+            claim: claim, copy: denied ? nil : handler?.copyAsk(kind), window: eventWindow ?? activeWindow))
     }
 
     /// A slot is free for the request that waited longest.
@@ -475,6 +484,19 @@ extension Host {
         let event = QueuedEvent(node: EngineInstance.effectNode, handler: 0, payload: payload, service: delivery)
         turnQueue.enqueue(event)
         drainAnswers()
+    }
+
+    /// As `answer`, but the page hears it right after this turn, before all that waits.
+    /// An answer to what such an answer asked for lets input in first.
+    func answerNow(_ request: ServiceRequest, tag: UInt16, _ body: [UInt8]) {
+        guard !turnQueue.hearsGiven else {
+            return postAnswer { [weak self] in self?.answer(request, tag: tag, body, last: true) }
+        }
+        let delivery = ServiceDelivery(request: request, last: true, handles: [], timer: false)
+        guard canTurn(), canDeliver(delivery) else { return }
+        let payload = Wire.serviceAnswer(tag: tag, body, handleCount: 0, last: true)
+        requests.answered(request, payload: payload, last: true)
+        turnQueue.answerNext(QueuedEvent(node: EngineInstance.effectNode, handler: 0, payload: payload, service: delivery))
     }
 
     func canDeliver(_ delivery: ServiceDelivery) -> Bool {

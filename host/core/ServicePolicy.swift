@@ -23,6 +23,8 @@ package enum ServicePolicy {
         2: .free, 3: .free, 4: .free,
         8: .grant(.workers, denied: .stop),
         13: .free, 14: .free, 16: .free, 17: .free, 22: .free,
+        19: .grant(.clipboard, denied: .answer([253])), 64: .grant(.clipboard, denied: .answer([253])),
+        261: .grant(.clipboard, denied: .answer([253])),
         61: .free, 62: .free, 63: .free, 65: .grant(.files, denied: .answer([253])), 102: .free, 103: .free, 104: .free, 105: .free,
         184: .grant(.workers, denied: .stop), 185: .grant(.workers, denied: .stop),
         231: .free, 232: .free, 233: .free,
@@ -48,11 +50,14 @@ package enum ServicePolicy {
         case 8: "worker job"
         case 13: "file digests"
         case 14: "file URL"
+        case 19: "copy of text"
         case 61: "file store"
         case 62: "stored file"
         case 63: "file removal"
+        case 64: "copy of a picture"
         case 65: "file save"
         case 185: "kept worker input"
+        case 261: "copy of files"
         default: "request kind \(Int(kind))"
         }
     }

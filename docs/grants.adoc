@@ -48,6 +48,8 @@ grants entry 1, Grants.http, cannot be sealed: "https://example.com/" is not an 
 ----
 include::../examples/checksum/src/main.roc[tag=signature-grant]
 ----
+. If your app copies something itself, with `Clipboard`, add `Grants.clipboard`. Text fields
+  need no grant for Cut, Copy and Paste.
 . Restart the app after changing the list.
 
 See xref:services.adoc#grants[Grants] for the rules and

@@ -27,7 +27,7 @@ enum WaitingRequestsTests {
     }
 
     private static func waiting(_ kind: UInt16) -> WaitingRequests.Waiting {
-        .init(kind: kind, progressMS: 0, handles: [], body: [], key: 0, since: HostClock.now(), observation: nil, claim: nil)
+        .init(kind: kind, progressMS: 0, handles: [], body: [], key: 0, since: HostClock.now(), observation: nil, claim: nil, copy: nil)
     }
 
     static let cases: [Case] = [
@@ -103,7 +103,7 @@ enum WaitingRequestsTests {
             requests.begin(3, kind: 8, handler: nil, allowsUpdates: false)
             let posts = WaitingRequests(requests, say: { said.append($0) }, later: timer.later)
             var old = waiting(65)
-            old = .init(kind: old.kind, progressMS: 0, handles: [], body: [], key: 0, since: 0, observation: nil, claim: nil)
+            old = .init(kind: old.kind, progressMS: 0, handles: [], body: [], key: 0, since: 0, observation: nil, claim: nil, copy: nil)
             posts.add(1, old)
             posts.add(2, waiting(65))
             for _ in 0..<2 {

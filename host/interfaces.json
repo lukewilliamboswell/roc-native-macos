@@ -2835,6 +2835,10 @@
           "evidence": "`Foundation.Data._Representation.subscript.getter : (Swift.Range<Swift.Int>) -> Foundation.Data`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$s10Foundation4DataV19_bridgeToObjectiveCSo6NSDataCyF",
+          "evidence": "`Foundation.Data._bridgeToObjectiveC() -> __C.NSData`, a declaration of Swift's Foundation module (swiftlang/swift, stdlib/public/Darwin/Foundation/Data.swift at swift-5.1-RELEASE; swiftlang/swift-corelibs-foundation, Sources/Foundation/NSData.swift), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
           "name": "_$s10Foundation4DataV36_unconditionallyBridgeFromObjectiveCyACSo6NSDataCSgFZ",
           "evidence": "`static Foundation.Data._unconditionallyBridgeFromObjectiveC(__C.NSData?) -> Foundation.Data`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -3651,6 +3655,14 @@
           "evidence": "NSPasteboardTypeFileURL (https://developer.apple.com/documentation/appkit/nspasteboard/pasteboardtype/fileurl)"
         },
         {
+          "name": "_NSPasteboardTypeHTML",
+          "evidence": "the AppKit pasteboard type of the formatted form of a copied text (https://developer.apple.com/documentation/appkit/nspasteboard/pasteboardtype/html)"
+        },
+        {
+          "name": "_NSPasteboardTypePNG",
+          "evidence": "the AppKit pasteboard type of a copied PNG picture (https://developer.apple.com/documentation/appkit/nspasteboard/pasteboardtype/png)"
+        },
+        {
           "name": "_NSPasteboardTypeString",
           "evidence": "AppKit plain text pasteboard type used by the token field delegate (https://developer.apple.com/documentation/appkit/nspasteboard/pasteboardtype/string)"
         },
@@ -3740,7 +3752,11 @@
         },
         {
           "name": "_OBJC_CLASS_$_NSPasteboard",
-          "evidence": "the Objective-C class NSPasteboard, on which host/window/LostEdit.swift puts the text of a removed label (https://developer.apple.com/documentation/appkit/nspasteboard)"
+          "evidence": "the Objective-C class NSPasteboard, on which host/effects/Pasteboard.swift puts what the app copies (https://developer.apple.com/documentation/appkit/nspasteboard)"
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSPasteboardItem",
+          "evidence": "the Objective-C class NSPasteboardItem, one copied thing in one or more forms (https://developer.apple.com/documentation/appkit/nspasteboarditem)"
         },
         {
           "name": "_OBJC_CLASS_$_NSViewController",

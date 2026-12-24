@@ -11,7 +11,7 @@
     (screenshot "readme")
     (drop "tests/fixtures/Guide.txt")
     (await-work)
-    (expect-work (list-reload = 0) (row-materialize = 1) (constraint-pass <= 20) (size-request <= 130))
+    (expect-work (list-reload = 0) (row-materialize = 1) (constraint-pass <= 20) (size-request <= 145))
     (expect-visible (text "4 of 5 match"))
     (expect-visible (text "Guide.txt" 2))
     (expect-visible (text "Does not match"))))

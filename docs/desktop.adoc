@@ -28,6 +28,46 @@ include::../examples/releases/src/main.roc[tag=release-dock]
 
 See xref:ui.adoc#the-dock-tile[The Dock tile].
 
+[specs="examples/checksum/tests/specs/copy-digest.scm, tests/apps/files/tests/specs/clipboard.scm"]
+[#copy-to-the-clipboard]
+== Copy to the clipboard
+
+A Copy button saves people from selecting a value by hand. List `Grants.clipboard` in the
+app's xref:grants.adoc#select-grants[grants], and ask `Clipboard` from a handler. Checksum
+copies the digest of a file. The button posts the digest to an outbox, and the answer says
+what to tell the user:
+
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=copy-digest]
+----
+
+Say when a copy failed, because the user would otherwise paste something older. After a button,
+say also that it worked. Copy in the Edit menu needs no message. Put the messages into a
+`Ui.status_text` that stays on the page, so that
+xref:accessibility.adoc#tell-voiceover-what-changed[VoiceOver] reads them.
+
+Choose what people can paste:
+
+* `Clipboard.copy_text` for plain text.
+* `Clipboard.copy_html` for text with a format, such as a table. Give the same text without its
+format too, for apps that paste only that.
+* `Clipboard.copy_png` for a picture, from a PNG file that a worker job built or that the app holds.
+* `Clipboard.copy_files` for files that the user can paste in Finder. A file that a job
+built is not one the user has, so save it first with
+xref:files.adoc#work-with-files[`Files.save_file`] and copy the file in its answer.
+
+A text is on the clipboard at once, unless its post waits for others. A picture or files take a moment to read. When the
+user copies something else meanwhile, that stays and the answer is `Replaced`.
+
+For Copy and Cut in the Edit menu, see xref:commands.adoc#cut-and-copy[Answer Cut and Copy].
+
+A spec has a clipboard of its own, so it never touches yours. Check what the app copied with
+`(expect-clipboard "text")` and `(expect-clipboard-types text html)`, and let the next copy
+fail with `(clipboard-busy)`.
+
+See xref:services.adoc#clipboard[Clipboard] for the limits and each error.
+
 [stage=tool]
 [#open-files-and-links-from-finder]
 == Open files and links from Finder

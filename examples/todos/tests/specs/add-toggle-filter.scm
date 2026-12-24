@@ -61,6 +61,7 @@
                                     (button "Remove Book a haircut" :help "Remove Book a haircut")
                                     (button "Details for Book a haircut"))))
                               (static-text :value "3 of 5 left")
+                              (static-text :value "")
                               (button "Clear Completed"))))
     (choose "Done")
     ; The hidden title names the button. Its trash symbol has no separate name.
@@ -97,10 +98,13 @@
                                    (button "Remove Read a chapter"))
                                  (popover :presentation dismissed
                                    (button "Details for Read a chapter"))))))
-                         (hstack :views 4
+                         (hstack :views 7
                            (text "3 of 5 left" :color secondary-label :design monospaced-digits :text-style subheadline)
+                           (status-text "" :color red)
                            (spacer)
                            (button "Clear Completed")
+                           (edit-command)
+                           (edit-command)
                            (edit-command))
                          (edit-command)
                          (edit-command))))

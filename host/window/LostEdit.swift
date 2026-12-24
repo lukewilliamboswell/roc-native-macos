@@ -147,9 +147,8 @@ extension Host {
         if type == "input" { target.attrs["value"] = text }
         guard type == "click", let sheet = edit.sheet, let editor = edit.editor else { return true }
         if edit.copy === target {
-            clipboard.clearContents()
             // The sheet has the only copy.
-            guard clipboard.setString(editor.string, forType: .string) else { return true }
+            guard clipboard.put([editor.string as NSString], for: clipboard.ask()) == .written else { return true }
         }
         lostEdits.removeAll { $0 === edit }
         remove(sheet)

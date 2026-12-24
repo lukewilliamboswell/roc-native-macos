@@ -21,10 +21,11 @@
                               (static-text :value "0 of 0 match")
                               (static-text :value "")
                               (button "Clear")
-                              (button "Save Report…" :enabled #f))))
+                              (button "Save Report…" :enabled #f)
+                              (static-text :value ""))))
     (expect-dump (window :width 700 :height 567
                    (vstack :views 1
-                     (form :views 6
+                     (form :views 7
                        (hstack :views 5
                          (image checkmark.seal.fill)
                          (text "Checksum" :text-style title1 :weight semibold)
@@ -39,7 +40,7 @@
                          (text "Expected" :weight medium)
                          (text-field ""))
                        (box :border line:1:separator :fill text-background
-                         (scroll :views 1 :height 295 :axis vertical :content-width 604 :content-height 44 :visible (0 0 604 295)
+                         (scroll :views 1 :height 270 :axis vertical :content-width 604 :content-height 44 :visible (0 0 604 270)
                            (text "Choose a file to see its SHA-256 digest." :color secondary-label)))
                        (hstack :views 6
                          (text "0 of 0 match" :design monospaced-digits :weight semibold)
@@ -48,4 +49,5 @@
                          (spacer)
                          (button "Clear")
                          (button "Save Report…" :enabled #f))
+                       (status-text "" :text-style caption1)
                        (shortcut)))))))

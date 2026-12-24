@@ -892,9 +892,9 @@ xref:../ui.adoc#toolbar-search[Toolbars].
 `StopAtTicks(11)`.
 
 `Ui.edit_command` lets an app answer Undo, Redo and Delete of the Edit menu where no text
-keeps them. The Delete key deletes from a list, tiles or an outline. A Delete inside a pane of
-`Ui.panes` is only for the focus in that pane, and a popover has only the Delete inside it. See
-xref:../ui.adoc#edit-commands[Answer Undo, Redo and Delete].
+keeps them. The Delete key deletes from a list, tiles or an outline. A Cut, Copy or Delete inside a pane of
+`Ui.panes` is only for the focus in that pane, and a popover has only those inside it. See
+xref:../ui.adoc#edit-commands[Answer the commands of the Edit menu].
 
 To-Do has Undo, Redo and Delete in its Edit menu. See
 xref:../commands.adoc#answer-edit-commands[Answer Undo and Delete].
@@ -903,3 +903,9 @@ With `on_move`, the user can drag the rows of a `Ui.ordered_list`, all the selec
 once, and to another list of the same table. To-Do's tasks can be dragged. A spec drags with
 `(drag-row ROW (before ROW))`. See
 xref:../lists.adoc#keep-the-users-order[Keep the user's order].
+
+`Clipboard` copies text, HTML, a PNG picture or files, behind `Grants.clipboard`. A spec has
+a clipboard of its own, with `(expect-clipboard "text")`, `(expect-clipboard-types …)` and
+`(clipboard-busy)`. See xref:../desktop.adoc#copy-to-the-clipboard[Copy to the clipboard].
+`Ui.edit_command` also answers Cut and Copy. In To-Do they act on the selected task, and
+Checksum copies the digest of a file.

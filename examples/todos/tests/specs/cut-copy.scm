@@ -1,0 +1,38 @@
+; Copy and Cut act on the selected task. A cut that did not reach the clipboard
+; removes nothing.
+(test "cut-copy"
+  (setup (database "todos" "tests/fixtures/four.db"))
+  (steps
+    (await-work)
+    (press "cmd+c" :heard false)
+    (select (list-row "Keep first"))
+    (press "cmd+c" :heard true)
+    (await-work)
+    (expect-clipboard "Keep first")
+    (expect-visible (text "2 of 4 left"))
+    (clipboard-busy)
+    (press "cmd+x" :heard true)
+    (await-work)
+    (expect-visible (text "The task could not be copied. Try again."))
+    (expect-visible (checkbox "Keep first"))
+    (press "cmd+x" :heard true)
+    (await-work)
+    (expect-clipboard "Keep first")
+    (expect-absent (text "The task could not be copied. Try again."))
+    (expect-visible (text "1 of 3 left"))
+    (press "cmd+z" :heard true)
+    (expect-visible (within (list-row 1) (checkbox "Keep first")))
+    ; Undo right behind a cut takes back that cut.
+    (press "cmd+x" :heard true)
+    (press "cmd+z" :heard true)
+    (await-work)
+    (expect-visible (text "2 of 4 left"))
+    (expect-visible (within (list-row 1) (checkbox "Keep first")))
+    ; Two cuts, with no answer between them, take their own tasks.
+    (select (list-row "Clear this"))
+    (press "cmd+x" :heard true)
+    (select (list-row "Clear this too"))
+    (press "cmd+x" :heard true)
+    (await-work)
+    (expect-clipboard "Clear this too")
+    (expect-visible (text "2 of 2 left"))))

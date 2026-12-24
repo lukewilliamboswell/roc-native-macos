@@ -108,6 +108,7 @@ extension Host {
         // begun to stop the audio output.
         quitWait.waitForCalls()
         specSteps?.scratch.remove()
+        clipboard.discard()
         StoredFiles.current.removeTemporary()
         Observe.current?.stop()
         fflush(__stdoutp)
@@ -168,6 +169,7 @@ extension Host {
         // Which answers arrive together depends on the machine, so a spec says it.
         answerTurns.limit = 1
         fileService?.filePanels = ScriptedFilePanels()
+        if !(clipboard.board is ScriptedPasteboard) { clipboard.board = ScriptedPasteboard(clipboard.board) }
         setUp(steps, reloading: reloading)
         if let live = held?.live, live != .all, live != .timeOnly { serviceTable[8]?.holdClock() }
         if !reloading { giveJobs(steps, live: held?.live ?? .none) }

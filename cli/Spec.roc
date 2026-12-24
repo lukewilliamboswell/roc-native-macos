@@ -304,6 +304,9 @@ Spec := [].{
 		CancelSaveFile,
 		FailSaveFile([DiskFull, AccessDenied, DiskUnavailable]),
 		ExpectSavedText(Str, Str),
+		ClipboardBusy,
+		ExpectClipboard(Str),
+		ExpectClipboardTypes(List(Str)),
 		Move(I64, I64),
 		Leave,
 		Sweep(List(I64)),
@@ -1223,7 +1226,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "context-menu", "menu-button", "menu-item", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "drag-row", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "merge-windows", "move-tab-to-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "require-slices", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "context-menu", "menu-button", "menu-item", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "drag-row", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "merge-windows", "move-tab-to-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "clipboard-busy", "expect-clipboard", "expect-clipboard-types", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "require-slices", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -2165,6 +2168,19 @@ step_form = |form, number, source_bytes| {
 		("fail-save-file", _) => return usage("(fail-save-file disk-full), (fail-save-file access-denied) or (fail-save-file unavailable)")
 		("expect-saved-text", [Text(name, _), Text(text, _)]) => ExpectSavedText(name, text)
 		("expect-saved-text", _) => return usage("(expect-saved-text \"name\" \"text\")")
+		("clipboard-busy", []) => ClipboardBusy
+		("clipboard-busy", _) => return usage("(clipboard-busy)")
+		("expect-clipboard", [Text(text, _)]) => ExpectClipboard(text)
+		("expect-clipboard", _) => return usage("(expect-clipboard \"text\")")
+		("expect-clipboard-types", given) => {
+			types = given.map(
+				|one| match one {
+					Sym(name, _) => name
+					_ => ""
+				},
+			)
+			if (types.all(|name| clipboard_types.contains(name))) ExpectClipboardTypes(types) else return usage("(expect-clipboard-types text html png files), with only what the app copied")
+		}
 		("expect-stored-file", [Text(key, _), Text(path, _)]) => ExpectStoredFile(key, path)
 		("expect-stored-file", _) => return usage("(expect-stored-file \"key\" \"path\")")
 		("expect-no-stored-file", [Text(key, _)]) => ExpectNoStoredFile(key)
@@ -3351,6 +3367,8 @@ lowered = |op|
 			},
 		]
 		ExpectSavedText(name, _) => ["observe-saved", name]
+		ClipboardBusy => ["clipboard-busy"]
+		ExpectClipboard(_) | ExpectClipboardTypes(_) => ["observe-clipboard"]
 		Move(x, y) => ["move", x.to_str(), y.to_str()]
 		Leave => ["leave"]
 		Sweep(values) => ["sweep"].concat(values.map(|v| v.to_str()))
@@ -3544,11 +3562,14 @@ found = |lines|
 		},
 	)
 
+clipboard_types : List(Str)
+clipboard_types = ["text", "html", "png", "files"]
+
 ## Whether a step expects something, and so needs the host's observation.
 observes : Spec.Op -> Bool
 observes = |op|
 	match op {
-		Screenshot(_) | ExpectExit | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectTokenList(_, _, _) | ExpectTextRange(_, _, _) | ExpectChecked(_, _) | ExpectSelected(_, _) | ExpectExpanded(_, _) | ExpectSort(_) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectWorkers(_) | ExpectHandles(_) | ExpectStoredFile(_, _) | ExpectNoStoredFile(_) | ExpectSavedText(_, _) => Bool.True
+		Screenshot(_) | ExpectExit | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectTokenList(_, _, _) | ExpectTextRange(_, _, _) | ExpectChecked(_, _) | ExpectSelected(_, _) | ExpectExpanded(_, _) | ExpectSort(_) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectWorkers(_) | ExpectHandles(_) | ExpectStoredFile(_, _) | ExpectNoStoredFile(_) | ExpectSavedText(_, _) | ExpectClipboard(_) | ExpectClipboardTypes(_) => Bool.True
 		Picker(_, { set, .. }) => !set
 		ExpectMediaSubscriptions(_, _) | ExpectPendingEffects(_) | ExpectWaitingEffects(_) | ExpectInterval(_, _) | ExpectRequest(_, _) | ExpectEffectState(_, _) => Bool.True
 		ExpectWork(_) | ExpectGrowth(_) | ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_) | ExpectAllocatedBytesAtMost(_) | ExpectNoNewLiveAllocations => Bool.True
@@ -3756,6 +3777,21 @@ expectation = |op, seen, mark| {
 				if (saw == want) Ok({}) else Err("expected ${Str.inspect(name)} to hold ${Str.inspect(want)}, saw ${Str.inspect(saw)}")
 			}
 			_ => Err("the host could not read the file saved as ${Str.inspect(name)}")
+		}
+		ExpectClipboard(want) => match lines {
+			[_, line] => {
+				saw = unescape(line.drop_prefix("text "))
+				if (saw == want) Ok({}) else Err("expected the clipboard to hold ${Str.inspect(want)}, saw ${Str.inspect(saw)}")
+			}
+			_ => Err("expected the clipboard to hold ${Str.inspect(want)}, and it has no text")
+		}
+		ExpectClipboardTypes(want) => match lines {
+			[line, ..] => {
+				saw = line.drop_prefix("types ").split_on(" ").drop_if(Str.is_empty)
+				listed = |types| if (types.is_empty()) "nothing" else Str.join_with(types, ", ")
+				if (Set.from_list(saw) == Set.from_list(want)) Ok({}) else Err("expected ${listed(want)} on the clipboard, saw ${listed(saw)}")
+			}
+			[] => Err("the host could not read the clipboard")
 		}
 		ExpectMetricDelta(name, want) => metric_delta(name, lines, mark, |d| d == want, "exactly ${want.to_str()}")
 		ExpectMetricDeltaAtMost(name, most, _) => metric_delta(name, lines, mark, |d| d <= most, "at most ${most.to_str()}")
@@ -4504,6 +4540,18 @@ expect {
 				and !Spec.judge(spec, run("text one"), Judged).problems.is_empty()
 		Err(_) => Bool.False
 	}
+}
+
+## What the host reports of the clipboard, against what a spec expects.
+expect {
+	run = |step, line| Spec.parse("(test \"x\" (steps (clipboard-busy) (${step})))").map_ok(|spec| Spec.judge(spec, Spec.read_run("@2 obs\n${line}\n@done\n"), Judged).problems.is_empty())
+	(run("expect-clipboard \"a\tb\"", "|types text\n|text a\\tb") == Ok(Bool.True)
+		and run("expect-clipboard \"a\"", "|types text\n|text b") == Ok(Bool.False)
+		and run("expect-clipboard \"\"", "|types png") == Ok(Bool.False)
+		and run("expect-clipboard-types html text", "|types text html\n|text a") == Ok(Bool.True)
+		and run("expect-clipboard-types text", "|types text html\n|text a") == Ok(Bool.False)
+		and run("expect-clipboard-types", "|types ") == Ok(Bool.True)
+		and run("expect-clipboard-types tiff", "|types ").is_err())
 }
 
 expect {

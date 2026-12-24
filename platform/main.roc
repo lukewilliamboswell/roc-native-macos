@@ -8,7 +8,7 @@ platform ""
 		[Store : st] for grants : Grants.Config,
 		main : Engine.Program(Store)
 	}
-	exposes [App, Audio, Cmd, Engine, Files, Grants, Layout, RowSet, Sqlite, System, SystemFacts, Tcp, Ui, Wire, Worker]
+	exposes [App, Audio, Clipboard, Cmd, Engine, Files, Grants, Layout, RowSet, Sqlite, System, SystemFacts, Tcp, Ui, Wire, Worker]
 	packages { engine: "../../wt-signals-0f18e430/engine/main.roc", time: "https://github.com/lukewilliamboswell/roc-time/releases/download/0.6.1/roc-time-BXJSgpnY5WHHL3ww6LnqE4M8K3uYU8p9G5bvvn2pdQAb.tar.zst" }
 	provides {
 		"roc_engine_ask": ask_for_host!,
@@ -84,6 +84,7 @@ platform ""
 import engine.EngineHost
 import App
 import Audio
+import Clipboard
 import Effects
 import Engine
 import Files

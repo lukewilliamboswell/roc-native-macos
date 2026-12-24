@@ -17,6 +17,7 @@
                               (static-text :value "Nothing to do")
                               (static-text :value "Add a task above to start your list.")
                               (static-text :value "0 of 0 left")
+                              (static-text :value "")
                               (button "Clear Completed" :enabled #f))))
     (fill (text-field) "Review the longer task in the larger window")
     (submit (text-field))
@@ -43,10 +44,13 @@
                                    (button "Remove Review the longer task in the larger window"))
                                  (popover :presentation dismissed
                                    (button "Details for Review the longer task in the larger window"))))))
-                         (hstack :views 4
+                         (hstack :views 7
                            (text "1 of 1 left" :color secondary-label :design monospaced-digits :text-style subheadline)
+                           (status-text "" :color red)
                            (spacer)
                            (button "Clear Completed" :enabled #f)
+                           (edit-command)
+                           (edit-command)
                            (edit-command))
                          (edit-command)
                          (edit-command))))

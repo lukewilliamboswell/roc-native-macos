@@ -15,7 +15,7 @@ enum EditCommandTests {
         Case("EditCommandTests.paneKeepsItsDelete") { try paneKeepsItsDelete() },
     ]
 
-    private static let area: UInt32 = 1, undo: UInt32 = 20, delete: UInt32 = 21
+    private static let area: UInt32 = 1, undo: UInt32 = 20, delete: UInt32 = 21, cut: UInt32 = 22
 
     private static func answer(_ id: UInt32, _ command: String, title: String? = nil, in parent: UInt32 = 0) -> [UInt8] {
         AlertTests.elem("ui-edit-command", id, in: parent) + AlertTests.attr("command", command, at: id)
@@ -25,7 +25,7 @@ enum EditCommandTests {
     private static func withPage(_ body: (Host, NSWindow, NSMenu) throws -> Void) throws {
         var page = AlertTests.elem("ui-text-area", area, in: 0) + AlertTests.attr("value", "", at: area)
         page += InputOrderTests.listen("input", at: area, kind: 1)
-        page += answer(undo, "undo", title: "Undo Move") + answer(delete, "delete", title: "Delete Tree")
+        page += answer(undo, "undo", title: "Undo Move") + answer(delete, "delete", title: "Delete Tree") + answer(cut, "cut")
         try withMenu(over: page, body)
     }
 
@@ -70,7 +70,7 @@ enum EditCommandTests {
     private static func count(_ id: UInt32) -> Int { AlertTests.events.count { $0.node == id } }
 
     private static func itemsFollowTheFocus() throws {
-        let undoing = #selector(EditAnswers.undo(_:)), deleting = #selector(EditAnswers.delete(_:))
+        let undoing = #selector(EditAnswers.undo(_:)), deleting = #selector(EditAnswers.delete(_:)), cutting = #selector(EditAnswers.cut(_:))
         try withPage { host, window, edit in
             AlertTests.events = []
             window.makeFirstResponder(nil)
@@ -78,12 +78,14 @@ enum EditCommandTests {
             try expect(edit, deleting, "Delete Tree", true, "Without a focus")
             try choose(undoing, in: edit)
             try choose(deleting, in: edit)
-            try check(count(undo) == 1 && count(delete) == 1, "The app was not told of Undo and Delete.")
+            try choose(cutting, in: edit)
+            try check([undo, delete, cut].map(count) == [1, 1, 1], "The app was not told of Undo, Delete and Cut.")
 
             let text = try require(host.primaryWindow.focusView(host.node(area)) as? NSTextView, "Expected a text view.")
             window.makeFirstResponder(text)
             try expect(edit, undoing, "Undo Move", true, "In a text without a change")
             try expect(edit, deleting, "Delete", false, "In a text without a selection")
+            try expect(edit, cutting, "Cut", false, "In a text without a selection")
             text.insertText("Oak", replacementRange: NSRange(location: 0, length: 0))
             text.breakUndoCoalescing()
             try MainLoop.wait { host.pending.posted == 0 && text.undoManager?.groupingLevel == 0 }
@@ -135,7 +137,7 @@ enum EditCommandTests {
     /// A sidebar and a page with a list each. Delete is for the pane with the focus, from
     /// the menu as with the key, and Undo is for the whole window.
     private static func paneKeepsItsDelete() throws {
-        let undoing = #selector(EditAnswers.undo(_:)), deleting = #selector(EditAnswers.delete(_:))
+        let undoing = #selector(EditAnswers.undo(_:)), deleting = #selector(EditAnswers.delete(_:)), copying = #selector(EditAnswers.copy(_:))
         let side: UInt32 = 60, page: UInt32 = 70, sideDelete: UInt32 = 80, pageDelete: UInt32 = 81, windowDelete: UInt32 = 82
         // Where the answers are, and who gets Delete with the focus in the sidebar, in the page and nowhere.
         let cases: [(what: String, sidebar: Bool, page: Bool, window: Bool, heard: [UInt32?])] = [
@@ -158,7 +160,7 @@ enum EditCommandTests {
                 batch += AlertTests.elem("ui-row", list + 1, in: list) + AlertTests.elem("ui-text", list + 2, in: list + 1)
             }
             if test.sidebar { batch += answer(sideDelete, "delete", in: 53) }
-            if test.page { batch += answer(pageDelete, "delete", in: 55) + answer(83, "undo", title: "Undo Edit", in: 55) }
+            if test.page { batch += answer(pageDelete, "delete", in: 55) + answer(84, "copy", in: 55) + answer(83, "undo", title: "Undo Edit", in: 55) }
             if test.window {
                 batch += AlertTests.elem("ui-status-bar", 56, in: 50) + AlertTests.elem("ui-hstack", 57, in: 56)
                 batch += answer(windowDelete, "delete", in: 57)
@@ -175,7 +177,10 @@ enum EditCommandTests {
                     try check(owner.editAnswers.hearDelete(in: window) == (heard != nil), "\(place), the key was \(heard == nil ? "" : "not ")heard.")
                     let events = AlertTests.events.map(\.node)
                     try check(events == (heard.map { [$0, $0] } ?? []), "\(place), \(events) heard it.")
-                    if test.page { try expect(edit, undoing, "Undo Edit", true, place) }
+                    if test.page {
+                        try expect(edit, undoing, "Undo Edit", true, place)
+                        try expect(edit, copying, "Copy", focus != side, place)
+                    }
                 }
             }
         }

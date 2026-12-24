@@ -4,14 +4,14 @@ Check a download against the SHA-256 value published with it. Choose a file
 or drop it on the window, then paste the expected digest. For several files,
 drop the publisher’s `SHA256SUMS`, `.sha256` or `.sha256sum` list as well.
 Each result names the file and says whether it matches. A mismatch marks
-the first differing digit in both values.
+the first differing digit in both values. A button beside each digest copies it.
 
 Check Signature asks macOS who signed a disk image or an installer package, and whether
 this Mac would open it. A file gets a check mark only when macOS accepts it and names the
 signer. See whether that is the name you expect. Many honest downloads aren't signed.
 
 The app may read only the files that you drop or choose (`Grants.files`), and start only
-the program of macOS that checks signatures (`Grants.cmd`).
+the program of macOS that checks signatures (`Grants.cmd`). `Grants.clipboard` lets it copy a digest.
 [Declare what an app may do](https://lukewilliamboswell.github.io/roc-native-macos/grants.html#select-grants)
 explains the list.
 

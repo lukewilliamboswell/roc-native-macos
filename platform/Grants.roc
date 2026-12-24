@@ -72,6 +72,11 @@ Grants := [].{
 	files : Grant
 	files = GrantHost.files
 
+	## Put text, pictures and files on the clipboard with `Clipboard`. Without
+	## it, a copy answers `NotGranted`. The person can always copy from a text.
+	clipboard : Grant
+	clipboard = GrantHost.clipboard
+
 	## Why a configuration cannot be sealed. `entry` counts from 1.
 	Problem : GrantHost.Problem
 

@@ -293,3 +293,8 @@ term	api	Command	Ui/#Ui.Command	Ui.Command
 term	api	database	Sqlite/#Sqlite.open_app_db!	Sqlite.open_app_db!
 term	api	sql query	Sqlite/#Sqlite.Db.query!	Sqlite.Db.query!
 term	api	permission to open and save files	Grants/#Grants.files	Grants.files
+term	api	permission to copy	Grants/#Grants.clipboard	Grants.clipboard
+term	api	clipboard	Clipboard/#Clipboard.copy_text	Clipboard.copy_text
+term	api	copy html	Clipboard/#Clipboard.copy_html	Clipboard.copy_html
+term	api	copy a picture	Clipboard/#Clipboard.copy_png	Clipboard.copy_png
+term	api	copy files	Clipboard/#Clipboard.copy_files	Clipboard.copy_files

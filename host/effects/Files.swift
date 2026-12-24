@@ -34,6 +34,8 @@ package final class FileEntry: HostResource, Sendable {
     /// The temporary file behind an entry a job built. It is removed with
     /// the entry.
     private let backing: TempFile?
+    /// It is in the app's store, under a name that means nothing to a person.
+    let isStored: Bool
     private let descriptor: Int32
     private let stamp: Stamp
     private let readBytes: Read
@@ -93,9 +95,9 @@ package final class FileEntry: HostResource, Sendable {
     }
 
     /// Open the app's own copy, under the name the app knows it by.
-    static func open(stored path: String, name: String) -> Opening {
+    static func open(stored path: String, name: String, isKept: Bool) -> Opening {
         let ext = name.lastIndex(of: ".").map { String(name[name.index(after: $0)...]) } ?? ""
-        return open(resolved: path, name: name, mime: mimeType(ext), backing: nil)
+        return open(resolved: path, name: name, mime: mimeType(ext), backing: nil, isStored: isKept)
     }
 
     /// Open the finished temporary file a job built.
@@ -103,7 +105,7 @@ package final class FileEntry: HostResource, Sendable {
         open(resolved: temp.path, name: name, mime: mime, backing: temp).file
     }
 
-    private static func open(resolved path: String, name: String, mime: String, backing: TempFile?,
+    private static func open(resolved path: String, name: String, mime: String, backing: TempFile?, isStored: Bool = false,
                              read: @escaping Read = FileEntry.system) -> Opening {
         let descriptor = roc_file_open_read(path)
         guard descriptor >= 0 else {
@@ -115,10 +117,10 @@ package final class FileEntry: HostResource, Sendable {
             Darwin.close(descriptor)
             return .notAFile
         }
-        return .opened(FileEntry(descriptor, info, name: name, mime: mime, backing: backing, read: read))
+        return .opened(FileEntry(descriptor, info, name: name, mime: mime, backing: backing, isStored: isStored, read: read))
     }
 
-    init(_ descriptor: Int32, _ info: stat, name: String, mime: String, backing: TempFile?, read: @escaping Read) {
+    init(_ descriptor: Int32, _ info: stat, name: String, mime: String, backing: TempFile?, isStored: Bool, read: @escaping Read) {
         self.descriptor = descriptor
         readBytes = read
         stamp = Stamp(info)
@@ -126,6 +128,7 @@ package final class FileEntry: HostResource, Sendable {
         self.name = name
         self.mime = mime
         self.backing = backing
+        self.isStored = isStored
     }
 
     deinit {

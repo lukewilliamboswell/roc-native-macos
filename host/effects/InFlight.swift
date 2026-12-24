@@ -30,6 +30,9 @@ package final class InFlight: Sendable {
         /// A save whose request waits until another one ends, by the name that
         /// the person knows.
         case waits(String?)
+        /// Something that the app copies, until it is on the clipboard and the page
+        /// has had its turn for the answer. With Cut, that turn takes the rows out.
+        case copied
         /// A call to the system that must not be cut off, such as one that
         /// starts or stops the audio output. Nothing is lost with it.
         case systemCall

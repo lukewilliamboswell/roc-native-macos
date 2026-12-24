@@ -9,7 +9,7 @@
     (expect-work (file-open = 0) (file-read = 4) (file-read-bytes = 84) (main-wake = 4))
     (expect-dump (window :width _ :height _
                    (vstack :views 1
-                     (vstack :views 5
+                     (vstack :views 6
                        (hstack :views 5
                          (text "File inspector" :text-style title2 :weight semibold)
                          (spacer)
@@ -22,6 +22,12 @@
                            (text "Drop files here" :color secondary-label :text-style headline)
                            (text "Choose a file to see its digest, preview, and URL." :color tertiary-label :text-style caption1)))
                        (text "1 file" :color secondary-label :text-style caption1)
+                       (hstack :views 5
+                         (button "Copy HTML")
+                         (button "Copy picture")
+                         (button "Copy files")
+                         (button "Copy a built file")
+                         (text "Nothing copied" :color secondary-label :text-style caption1))
                        (box :border line:1:separator
                          (vstack :views 1
                            (hstack :views 6

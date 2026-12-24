@@ -104,8 +104,9 @@ enum LostEditTests {
             }
             for (key, code, flags, item) in [("d", UInt16(2), UInt8(8), UInt32(32)), ("c", 8, 12, 33)] {
                 try withDraft(extra: menu) { host, _, _ in
-                    host.clipboard = NSPasteboard.withUniqueName()
-                    defer { host.clipboard.releaseGlobally() }
+                    let board = NSPasteboard.withUniqueName()
+                    host.clipboard = Clipboard(board)
+                    defer { board.releaseGlobally() }
                     let native = try require(host.menuMirror.item(host.node(item))?.menu, "Missing native menu.")
                     @MainActor func press(in owner: WindowHost) throws -> Host.KeyDelivery {
                         let modifiers: NSEvent.ModifierFlags = flags == 12 ? [.command, .shift] : .command
@@ -120,7 +121,7 @@ enum LostEditTests {
                     host.apply([0] + AlertTests.remove(row))
                     try check(try press(in: try opened(host)) == .prevented, "The sheet did not take its key.")
                     try check(host.lostEdits.isEmpty && AlertTests.events.isEmpty, "The key went to the menu and not to the sheet.")
-                    try check(host.clipboard.string(forType: .string) == (item == 33 ? "Pack green tea" : nil), "The key did the wrong thing.")
+                    try check(board.string(forType: .string) == (item == 33 ? "Pack green tea" : nil), "The key did the wrong thing.")
                 }
             }
         },
@@ -171,12 +172,13 @@ enum LostEditTests {
         },
         Case("LostEditTests.copyTakesTheWholeText") {
             try withDraft { host, _, sheets in
-                host.clipboard = NSPasteboard.withUniqueName()
-                defer { host.clipboard.releaseGlobally() }
+                let board = NSPasteboard.withUniqueName()
+                host.clipboard = Clipboard(board)
+                defer { board.releaseGlobally() }
                 host.apply([0] + AlertTests.remove(row))
                 try focused(in: try opened(host)).insertText("more ", replacementRange: NSRange(location: 5, length: 0))
                 try press(.copy, in: host)
-                try check(host.clipboard.string(forType: .string) == "Pack more green tea", "The clipboard lacks the text.")
+                try check(board.string(forType: .string) == "Pack more green tea", "The clipboard lacks the text.")
                 try check(sheets.count == 0 && host.primaryWindow.sheets.ordered.isEmpty && host.lostEdits.isEmpty, "The sheet stayed.")
             }
         },

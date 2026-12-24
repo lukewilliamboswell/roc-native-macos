@@ -1,0 +1,296 @@
+import AppKit
+import EngineStub
+@testable import HostCore
+@testable import HostTestSupport
+import RocABI
+@testable import RocHost
+
+/// Copies, from the engine's commands to a pasteboard of the test's own.
+@MainActor
+enum PasteboardTests {
+    /// The smallest picture that a decoder takes: one grey point.
+    private static let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAAggCBd81ytgAAAABJRU5ErkJggg==")!
+
+    private final class Refusing: RocHost.Pasteboard {
+        let board: any RocHost.Pasteboard
+        init(board: any RocHost.Pasteboard) { self.board = board }
+        var changeCount: Int { board.changeCount }
+        func clearContents() -> Int { board.clearContents() }
+        func releaseGlobally() { board.releaseGlobally() }
+        func writeObjects(_ objects: [any NSPasteboardWriting]) -> Bool { false }
+    }
+
+    private struct Copies {
+        let host: Host
+        let board: NSPasteboard
+        let folder: URL
+        private(set) var boxes: [UnsafeMutableRawPointer] = []
+
+        init(_ host: Host, _ board: NSPasteboard, _ folder: URL) { (self.host, self.board, self.folder) = (host, board, folder) }
+
+        @MainActor mutating func hold(_ entry: FileEntry?) throws -> UInt64 {
+            let box = try require(host.pageHandles.mint(try require(entry, "Missing file."), as: .file), "Missing file handle.")
+            boxes.append(box)
+            return RocBoxU64.value(of: box)
+        }
+
+        @MainActor mutating func file(_ name: String, _ contents: Data) throws -> UInt64 {
+            let url = folder.appendingPathComponent(name)
+            try contents.write(to: url)
+            return try hold(FileEntry.open(url.path).file)
+        }
+    }
+
+    /// How often a page copies again, and what it said to that.
+    private static let last: UInt64 = 40
+    private static var replies: [RocList] = []
+
+    private static func text(_ id: UInt64, _ text: String, html: String? = nil) -> [UInt8] {
+        ServiceTableTests.effect(id, kind: 19, body: textBody(text, html: html))
+    }
+
+    private static func textBody(_ text: String, html: String? = nil) -> [UInt8] {
+        var body: [UInt8] = []
+        Wire.putStr(&body, text)
+        body.append(html == nil ? 0 : 1)
+        if let html { Wire.putStr(&body, html) }
+        return body
+    }
+
+    private static func pictureBody(_ length: Int) -> [UInt8] {
+        var body: [UInt8] = [1]
+        for number in [0, UInt64(length)] { Wire.putU64(&body, number) }
+        return body
+    }
+
+    private static func picture(_ id: UInt64, _ token: UInt64, _ length: Int = png.count) -> [UInt8] {
+        ServiceTableTests.effect(id, kind: 64, handles: [token], body: pictureBody(length))
+    }
+
+    private static func files(_ id: UInt64, _ tokens: [UInt64]) -> [UInt8] { ServiceTableTests.effect(id, kind: 261, handles: tokens) }
+
+    private static let done = Wire.serviceAnswer(tag: 265, [], handleCount: 0, last: true)
+    private static func failed(_ why: PasteboardService.Failure) -> [UInt8] {
+        Wire.serviceAnswer(tag: 266, [why.code], handleCount: 0, last: true)
+    }
+
+    private static func withCopies(configure: @escaping (inout EngineStubResults) -> Void = { _ in }, _ body: (inout Copies) throws -> Void) throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        try ServiceTableTests.recording(configure: configure) { host in
+            host.clipboard = Clipboard(board)
+            var copies = Copies(host, board, folder)
+            defer { for box in copies.boxes { host.pageHandles.releaseUnsent(box) } }
+            try body(&copies)
+        }
+    }
+
+    /// Apply the commands and wait for what they asked.
+    private static func run(_ host: Host, _ commands: [UInt8]) throws -> [ServiceTableTests.Frame] {
+        let before = ServiceTableTests.received.count
+        host.apply([0] + commands, layout: false)
+        try MainLoop.wait { host.pending.requests == 0 && host.pending.posted == 0 }
+        return Array(ServiceTableTests.received.dropFirst(before))
+    }
+
+    /// Keep every read back while `body` runs, then let them go and wait.
+    private static func whileReadsWait(_ host: Host, _ body: () throws -> Void) throws {
+        let reads = try require(host.fileService, "Missing file service.").reads, gate = DispatchSemaphore(value: 0)
+        for _ in 0..<4 { reads.add { _ in gate.wait() } }
+        defer { for _ in 0..<4 { gate.signal() } }
+        try body()
+    }
+
+    static let cases: [Case] = [
+        Case("PasteboardTests.eachCopyIsThere") {
+            try withCopies { copies in
+                let host = copies.host, board = copies.board
+                host.apply([0] + text(1, "Tee ✓"), layout: false)
+                try check(board.string(forType: .string) == "Tee ✓", "The text came after the turn that copied it.")
+                try check(try run(host, []) == [.init(id: 1, bytes: done)], "The copy of a text did not answer.")
+
+                try check(try run(host, text(2, "Tee ✓", html: "<b>Tee ✓</b>")) == [.init(id: 2, bytes: done)], "The copy of HTML did not answer.")
+                let view = NSTextView(frame: NSRect(x: 0, y: 0, width: 200, height: 40))
+                try check(view.readSelection(from: board, type: .html) && view.string == "Tee ✓", "The HTML pastes as \(view.string).")
+                try check(board.string(forType: .string) == "Tee ✓", "The HTML has no plain form.")
+
+                let file = try copies.file("point.png", png), other = try copies.file("a b.txt", Data("a".utf8))
+                try check(try run(host, picture(3, file)) == [.init(id: 3, bytes: done)], "The copy of a picture did not answer.")
+                try check(board.data(forType: .png) == png && board.string(forType: .string) == nil, "The clipboard has another picture.")
+                try check(board.data(forType: .tiff) != nil, "macOS gives no TIFF of a PNG.")
+
+                try check(try run(host, files(4, [file, other])) == [.init(id: 4, bytes: done)], "The copy of files did not answer.")
+                let found = (board.readObjects(forClasses: [NSURL.self]) as? [NSURL] ?? []).compactMap { $0.path }
+                try check(found.map { URL(fileURLWithPath: $0).lastPathComponent } == ["point.png", "a b.txt"], "The clipboard has the files \(found).")
+            }
+        },
+        Case("PasteboardTests.whatCannotBeCopiedChangesNothing") {
+            try withCopies { copies in
+                let host = copies.host, board = copies.board
+                _ = try run(host, text(1, "kept"))
+                let words = try copies.file("words.png", Data("not a picture".utf8))
+                let changed = try copies.file("changed.png", png)
+                try Data("other".utf8).write(to: copies.folder.appendingPathComponent("changed.png"))
+                let gone = try copies.file("gone.txt", Data("a".utf8))
+                try FileManager.default.removeItem(at: copies.folder.appendingPathComponent("gone.txt"))
+                let (temporary, stream) = try require(TempFile.create(), "No temporary file.")
+                fclose(OpaquePointer(stream).map { UnsafeMutablePointer<FILE>($0) })
+                let built = try copies.hold(FileEntry.open(temporary, name: "built.txt", mime: ""))
+                let kept = copies.folder.appendingPathComponent("%6bept")
+                try Data("a".utf8).write(to: kept)
+                let stored = try copies.hold(FileEntry.open(stored: kept.path, name: "kept", isKept: true).file)
+                for (id, copy, why) in [(UInt64(2), picture(2, words, 13), PasteboardService.Failure.notAPicture), (3, picture(3, changed), .unreadable),
+                                        (4, files(4, [words, gone]), .gone), (5, files(5, [words, built]), .notSaved), (6, files(6, [stored]), .notSaved)] {
+                    try check(try run(host, copy) == [.init(id: id, bytes: failed(why))], "Copy \(id) did not answer \(why).")
+                    try check(board.string(forType: .string) == "kept", "Copy \(id) failed and took what was there.")
+                }
+                let scripted = ScriptedPasteboard(board)
+                scripted.refusesNext = true
+                host.clipboard = Clipboard(scripted)
+                try check(try run(host, text(7, "no")) == [.init(id: 7, bytes: failed(.unavailable))], "A pasteboard that refused did not answer.")
+                try check(try run(host, text(8, "yes")) == [.init(id: 8, bytes: done)] && board.string(forType: .string) == "yes", "It refused twice.")
+            }
+        },
+        Case("PasteboardTests.cancellingDropsOnlyTheAnswer") {
+            try withCopies { copies in
+                let host = copies.host, file = try copies.file("point.png", png)
+                try check(try run(host, text(1, "copied") + ServiceTableTests.cancel(1)).isEmpty, "A cancelled text answered.")
+                try check(copies.board.string(forType: .string) == "copied", "A cancelled text is not on the clipboard.")
+                try check(try run(host, picture(2, file) + ServiceTableTests.cancel(2)).isEmpty, "A cancelled picture answered.")
+                try check(copies.board.data(forType: .png) == png, "A cancelled picture is not on the clipboard.")
+            }
+        },
+        // A copy that takes long never takes the place of a later one, and does when the later one fails.
+        Case("PasteboardTests.aLaterCopyStays") {
+            try withCopies { copies in
+                let host = copies.host, board = copies.board
+                let file = try copies.file("point.png", png), words = try copies.file("words.txt", Data("words".utf8))
+                try whileReadsWait(host) {
+                    host.apply([0] + picture(1, file) + text(2, "cut"), layout: false)
+                    try check(board.string(forType: .string) == "cut", "A text waited for a picture.")
+                }
+                try check(try run(host, []).contains(.init(id: 1, bytes: failed(.overtaken))), "The picture did not say that it was replaced.")
+                try check(board.string(forType: .string) == "cut", "An older picture took the place of a text.")
+
+                try whileReadsWait(host) {
+                    host.apply([0] + files(3, [words]), layout: false)
+                    board.clearContents()
+                    board.setString("from another app", forType: .string)
+                }
+                try check(try run(host, []) == [.init(id: 3, bytes: failed(.overtaken))] && board.string(forType: .string) == "from another app",
+                          "Files took the place of what another app copied.")
+
+                // Whichever is read first, the later one is there at the end.
+                let slow = try run(host, files(6, [words]) + picture(7, file))
+                try check(slow.contains(.init(id: 7, bytes: done)) && board.data(forType: .png) == png, "The later of two slow copies is not there.")
+
+                let scripted = ScriptedPasteboard(board)
+                host.clipboard = Clipboard(scripted)
+                try whileReadsWait(host) {
+                    scripted.refusesNext = true
+                    host.apply([0] + files(8, [words]) + text(9, "no"), layout: false)
+                }
+                try check(try run(host, []).contains(.init(id: 8, bytes: done)), "A later copy that the pasteboard refused left it empty.")
+
+                let both = try run(host, picture(10, file) + picture(11, words, 5))
+                try check(Set(both.map(\.id)) == [10, 11] && both.contains(.init(id: 10, bytes: done)) && board.data(forType: .png) == png,
+                          "A later copy that failed took the earlier one with it.")
+            }
+        },
+        Case("PasteboardTests.aCopyThatWaitedIsAsOldAsItsPost") {
+            try withCopies { copies in
+                let host = copies.host, board = copies.board, file = try copies.file("point.png", png)
+                host.apply([0] + WaitingRequestsTests.wait(1, kind: 64, handles: [file], body: pictureBody(png.count))
+                    + WaitingRequestsTests.wait(2, kind: 19, body: textBody("cut")), layout: false)
+                board.clearContents()
+                board.setString("from another app", forType: .string)
+                try check(try run(host, WaitingRequestsTests.send(1, as: 9)) == [.init(id: 9, bytes: failed(.overtaken))], "The picture is as new as its slot.")
+                // A Cut keeps its rows then.
+                try check(try run(host, WaitingRequestsTests.send(2, as: 10)) == [.init(id: 10, bytes: failed(.overtaken))]
+                    && board.string(forType: .string) == "from another app", "A text that waited took the place of what another app copied.")
+                try check(try run(host, WaitingRequestsTests.wait(3, kind: 19, body: textBody("one")) + WaitingRequestsTests.wait(4, kind: 19, body: textBody("two"))
+                    + WaitingRequestsTests.send(3, as: 11) + WaitingRequestsTests.send(4, as: 12)) == [.init(id: 11, bytes: done), .init(id: 12, bytes: done)]
+                    && board.string(forType: .string) == "two", "Two copies that waited did not both happen, in their order.")
+            }
+        },
+        Case("PasteboardTests.aQuitWaitsForACopyAndItsAnswer") {
+            try withCopies { copies in
+                let host = copies.host, file = try copies.file("point.png", png)
+                var replies: [(allowed: Bool, answers: Int, copied: Bool)] = []
+                let board = copies.board, before = ServiceTableTests.received.count
+                host.replyToTermination = { replies.append(($0, ServiceTableTests.received.count - before, board.data(forType: .png) == png)) }
+                try whileReadsWait(host) {
+                    host.apply([0] + picture(1, file), layout: false)
+                    try check(host.shouldTerminate(keyWindow: nil) == .terminateLater, "The app quit before its copy.")
+                    try check(host.quitWait.unfinished == "The app is still copying.", "The person hears \(host.quitWait.unfinished ?? "nothing").")
+                }
+                try MainLoop.wait { !replies.isEmpty }
+                try check(replies.map(\.allowed) == [true] && replies[0].answers == 1 && replies[0].copied, "The quit went on with \(replies).")
+            }
+        },
+        // Command-X and then Command-Z, while the page was busy.
+        Case("PasteboardTests.theAnswerOfATextComesBeforeLaterInput") {
+            try withCopies { copies in
+                let host = copies.host
+                ServiceTableTests.answersOnly = false
+                let first = InFlight.current.next
+                host.apply([0] + AlertTests.elem("ui-vstack", 11, in: 0))
+                let before = ServiceTableTests.received.count
+                host.timed(.event, event: QueuedEvent(node: 11, handler: 90, payload: [])) {
+                    host.turnQueue.enqueue(QueuedEvent(node: 11, handler: 91, payload: []))
+                    return [0] + text(1, "cut") + text(2, "cut again")
+                }
+                host.drain()
+                try MainLoop.wait { host.pending.requests == 0 && host.pending.posted == 0 }
+                let heard = ServiceTableTests.received.dropFirst(before).map(\.id)
+                try check(heard == [1, 2, 91], "The page heard \(heard).")
+
+                // The same for one that waited for a slot, in the turn that gives it one.
+                host.apply([0] + WaitingRequestsTests.wait(3, kind: 19, body: textBody("cut later")), layout: false)
+                let sent = ServiceTableTests.received.count
+                host.timed(.event, event: QueuedEvent(node: 11, handler: 90, payload: [])) {
+                    host.turnQueue.enqueue(QueuedEvent(node: 11, handler: 91, payload: []))
+                    return [0] + WaitingRequestsTests.send(3, as: 9)
+                }
+                host.drain()
+                let later = ServiceTableTests.received.dropFirst(sent).map(\.id)
+                try check(later == [9, 91], "The page heard \(later) after a wait.")
+                // An item ends a pass of the main thread later.
+                try MainLoop.wait { InFlight.current.active(in: first..<InFlight.current.next).isEmpty }
+            }
+        },
+        // The page tries again after each failure, and macOS goes on refusing.
+        Case("PasteboardTests.aCopyThatIsTriedAgainLetsInputIn") {
+            defer {
+                for reply in replies { reply.releaseBytes() }
+                replies.removeAll()
+            }
+            try withCopies(configure: {
+                $0.eventCommands = { node, request, _, out in
+                    MainActor.assumeIsolated {
+                        guard node == Wire.effectNode, request < last else { return }
+                        let reply = RocList.ownedBytes([0] + text(UInt64(request) + 1, "again"))
+                        replies.append(reply)
+                        out.pointee = reply
+                    }
+                }
+            }) { copies in
+                let host = copies.host
+                host.clipboard = Clipboard(Refusing(board: copies.board))
+                ServiceTableTests.answersOnly = false
+                host.apply([0] + AlertTests.elem("ui-vstack", 11, in: 0))
+                let before = ServiceTableTests.received.count
+                MainActorHop.post { host.send(11, 91, []) }
+                host.apply([0] + text(1, "first"), layout: false)
+                host.drain()
+                try MainLoop.wait { ServiceTableTests.received.count == before + Int(last) + 1 }
+                let heard = ServiceTableTests.received.dropFirst(before).map(\.id)
+                try check(heard.last == last, "The page heard its input after \(heard.count - 1) copies.")
+                try check(heard.filter { $0 != 91 } == Array(1...last), "The page heard \(heard).")
+            }
+        },
+    ]
+}

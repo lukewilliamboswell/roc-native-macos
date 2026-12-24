@@ -86,7 +86,8 @@ builders' thunks. Each `roc_grant_register_*` callback contributes one
 handler factory to this app's `ServiceRegistry`. A call away from main
 returns 254 (`WrongContext`) without touching the registry. A duplicate,
 undeclared or late registration on main stops the app. Every app has the file
-service, so `Grants.files` has no callback, and the seal expects none.
+service and the one for copies, so `Grants.files` and `Grants.clipboard` have no callback, and
+the seal expects none.
 
 Boot declarations are per mount. The optional empty declaration section
 15 reports a nonempty worker catalogue, so the host can require
@@ -426,6 +427,43 @@ envelope, and a request for digests one for each file. The body describes each b
 read limit or suggested file name. `host/effects/Files.swift` validates
 the handle and range before using the resource. The service kinds and
 answer tags are listed in xref:wire-numbers.adoc#allocating-wire-numbers[Wire numbers].
+
+[#clipboard-service]
+== Clipboard
+
+`Clipboard` in the host holds the pasteboard of the process and the order of the copies.
+`PasteboardService` (`host/effects/Pasteboard.swift`) serves `Clipboard` of the platform
+through it, and so does the sheet that keeps a lost edit.
+
+Which pasteboard:: An app that a person uses has the general one. A spec and the host tests
+have one with a name of its own, which the system removes when the process ends. The app and
+the service can't tell. `Pasteboard` is the edge: AppKit's class meets it as it is, and a spec
+puts `ScriptedPasteboard` around its own, which refuses one write after `(clipboard-busy)`.
+Writing:: A text is written while the host applies the commands of the turn that asked, so a
+*Paste* that waits behind it pastes it. A picture or files need the disk. A job reads the
+picture, or asks for the paths, off the main thread, and the main thread then writes. That
+takes about 4 ms for 32 MiB and 11 ms for 256 files, so no
+data is promised to the pasteboard, and nothing is lost with the process. The item has only the PNG,
+because macOS makes the TIFF when an app asks for one. HTML begins with a `meta` element for UTF-8,
+because AppKit reads it as Latin-1 without one.
+Order:: Each copy takes a number and the pasteboard's `changeCount` in the turn that posts it,
+also when it waits for a slot. It is written only when nothing has changed since but an older
+copy of this app. Otherwise the answer is `Replaced`. So `Ok` always means that this copy was
+written, and a *Cut* that was overtaken keeps its rows. A tool that writes to the clipboard in
+that moment, such as a clipboard manager, has the same effect.
+Answers:: What came of a text that need not wait for a request slot is known in the turn that asked. `TurnQueue.answerNext` puts
+that answer before all input and other answers that wait. So when a person presses Command-X and Command-Z while the page
+is busy, the *Cut* has removed its rows before *Undo* runs. The model `turn_queue` checks this order.
+A turn for such an answer can't give another. What it asks for answers after the input that waits, so a page
+that copies again after every failure still hears its keys and clicks.
+Cancelling:: `CANCEL` and a reload drop the answer and not the copy, as for a stored file. A later copy
+can still fail, and would otherwise take the earlier one with it.
+Quitting:: A copy is in `InFlight` from its post until the page has had its turn for the
+answer, in which a *Cut* takes the rows out. A quit waits for it, and once the end is certain
+only for what is being read.
+Refused files:: `copy_files` takes no temporary file, which goes with its last holder, and no
+stored one, whose name on the disk the person has never seen. Both are refused before anything
+is read or written.
 
 [#workers]
 == Workers

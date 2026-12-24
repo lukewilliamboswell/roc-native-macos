@@ -1,12 +1,13 @@
 app [grants, main] { pf: platform "../../../../platform/main.roc" }
 
+import pf.Clipboard
 import pf.Engine exposing [Elem, File, Signal]
 import pf.Files
 import pf.Grants
 import pf.Ui
 import pf.Worker
 
-grants = Grants.use([Grants.workers, Grants.files])
+grants = Grants.use([Grants.workers, Grants.files, Grants.clipboard])
 
 ## Pick files with the open panel or drop them from Finder. The list
 ## stores `File` handles, and a job reads what Inspect shows of them.
@@ -14,7 +15,7 @@ grants = Grants.use([Grants.workers, Grants.files])
 ## Keep Open holds each file for a second longer than the one after it.
 ## Save Copy… opens a save panel. Clear empties the list and selection.
 main : Engine.Program(_)
-main = Engine.program_store({}, |_boot| store.sending([keep_open]), |_boot| view()).with_workers([look.registration(), begun.registration([in_parts.registration()])])
+main = Engine.program_store({}, |_boot| store.sending([keep_open, copying]), |_boot| view()).with_workers([look.registration(), build.registration(), begun.registration([in_parts.registration()])])
 
 ## The file whose details the app is showing.
 Selected : [Nothing, Picked(File)]
@@ -36,6 +37,9 @@ store = Engine.store(
 		save: Engine.cell(NotYet),
 		opened: Engine.outbox_cell({}),
 		saved: Engine.cell(""),
+		built: Engine.cell(0.U64),
+		copies: Engine.outbox_cell({}),
+		copied: Engine.cell("Nothing copied"),
 	}.Engine.Cells,
 )
 
@@ -52,6 +56,9 @@ cells : {
 	save : Engine.Cell(_, [NotYet, Save(File, U64)]),
 	opened : Engine.OutboxCell(_, {}),
 	saved : Engine.Cell(_, Str),
+	built : Engine.Cell(_, U64),
+	copies : Engine.OutboxCell(_, Copy),
+	copied : Engine.Cell(_, Str),
 }
 cells = store.cells()
 
@@ -79,6 +86,61 @@ keep_open = cells.opened.sent_by(
 		Engine.ignore({}),
 	),
 )
+
+## What a button copies.
+Copy : [Both, Picture(File), These(List(File))]
+
+copying : Engine.StoreSender(_)
+copying = cells.copies.sent_by(
+	Engine.on_post(
+		|copy| match copy {
+			Both => [Clipboard.copy_html({ html: "<b>Tee ✓</b>", text: "Tee ✓" }).map_err(Str.inspect)]
+			Picture(file) => [Clipboard.copy_png(file).map_err(Str.inspect)]
+			These(files) => [Clipboard.copy_files(files).map_err(Str.inspect)]
+		},
+		Engine.react(
+			|_, answer| [
+				cells.copied.set(
+					match answer {
+						Ok({}) => "Copied"
+						Err(why) => "Not copied: ${why}"
+					},
+				),
+			],
+		),
+	),
+)
+
+## Each button copies the files of the list, or one that a job built.
+copy_buttons : () -> Elem(Engine.StoreRoot(_))
+copy_buttons = || {
+	files = cells.files.signal()
+	Ui.hstack(
+		{},
+		[
+			Ui.button("Copy HTML", { on_press: Engine.does([cells.copies.post(Both)]), size: Small }),
+			Ui.button("Copy picture", { on_press: Engine.handle_by(files, |held, _| held.first().map_ok(|file| [cells.copies.post(Picture(file))]) ?? []), size: Small }),
+			Ui.button("Copy files", { on_press: Engine.handle_by(files, |held, _| [cells.copies.post(These(held))]), size: Small }),
+			Ui.button("Copy a built file", { on_press: Engine.does([cells.built.update(|round| round + 1)]), size: Small }),
+			Ui.text(cells.copied.signal(), theme.caption),
+			Engine.watch_changes(
+				cells.built.signal(),
+				|_| [build.ask({})],
+				Engine.react(|_, answer| [cells.copies.post(These(answer.map_ok(|file| [file]) ?? []))]),
+			),
+		],
+	)
+}
+
+build : Worker.Task({}, File, [Unwritable])
+build = Worker.task({
+	name: "roc-native-macos.fixture/files/build",
+	run!: |_| {
+		out = Files.build!({ name: "built.txt" })
+		out.append!("built".to_utf8()).map_err(|_| Unwritable)?
+		Ok(out.finish!())
+	},
+})
 
 view : () -> Elem(Engine.StoreRoot(_))
 view = || {
@@ -109,6 +171,7 @@ view = || {
 				),
 			),
 			Ui.text({ files, refused: cells.refused.signal() }.Signal.map(summary), theme.caption),
+			copy_buttons(),
 			Engine.when(
 				files.map(|held| held.is_empty()),
 				|| Ui.empty(),

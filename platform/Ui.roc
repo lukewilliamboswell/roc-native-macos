@@ -2496,7 +2496,7 @@ Ui := [].{
 		Engine.element("ui-shortcut", [Engine.on_document_key({ keymap: Engine.const(Engine.Keymap.prevent(chords)) }, props.on_key)], [])
 
 	## A command of the standard Edit menu that an app can answer.
-	EditCommand : [Undo, Redo, Delete]
+	EditCommand : [Undo, Redo, Cut, Copy, Delete]
 
 	## The title of an Edit menu item: the standard one, or one that says what
 	## the command does now, such as `"Undo Remove Task"`.
@@ -2512,10 +2512,13 @@ Ui := [].{
 
 	## Answer a command of the Edit menu in this window. It draws nothing, and
 	## the newest one mounted for a command counts. A focused text field or area
-	## keeps Delete, and Undo and Redo while it has something to undo or redo.
+	## keeps Copy, Cut and Delete, and Undo and Redo while it has something to
+	## undo or redo. For Copy, run `Clipboard.copy_text`. For Cut, take the rows
+	## away only when that has answered `Ok`, so a copy that fails loses nothing.
 	## The Delete key runs `Delete` when a list, tiles or an outline has the
 	## focus, or nothing has. A `shortcut` that hears that key runs instead.
-	## A `Delete` inside a pane of `panes` is only for the focus in that pane.
+	## `Cut`, `Copy` and `Delete` inside a pane of `panes`, or a popover, are only
+	## for the focus there.
 	## `Ui.edit_command(Undo, { on_run: undo, enabled: can_undo, title: Titled(undo_title) })`.
 	edit_command : EditCommand, EditCommandProps(ctx) -> Elem(ctx)
 		where [ctx.outside_rows : () -> Engine.OutsideRows(ctx)]
@@ -4814,6 +4817,8 @@ edit_command_word : Ui.EditCommand -> Str
 edit_command_word = |command| match command {
 	Undo => "undo"
 	Redo => "redo"
+	Copy => "copy"
+	Cut => "cut"
 	Delete => "delete"
 }
 

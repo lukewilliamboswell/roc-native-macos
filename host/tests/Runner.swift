@@ -25,7 +25,7 @@ enum Runner {
         #endif
         // Whole lines, because several processes write to one place.
         setvbuf(__stdoutp, nil, _IOLBF, 0)
-        Settings.start(observing: !isChild(arguments) || !uncounted.contains(arguments.last!), allowsAlerts: false)
+        Settings.start(observing: !isChild(arguments) || !uncounted.contains(arguments.last!), attended: false)
         let cases = GeneratedCases.all.sorted { $0.name < $1.name }
         var names = Set<String>()
         for test in cases + selfChecks + childCases where !names.insert(test.name).inserted {
@@ -51,12 +51,16 @@ enum Runner {
         // All pools of a process share its threads, so the first one mustn't choose how many.
         if arguments.first == Share.option {
             WorkerRuntime.start(limit: 8)
-            exit(run(Share(arguments), of: cases) ? 0 : 1)
+            let passed = run(Share(arguments), of: cases)
+            Clipboard.current.discard()
+            exit(passed ? 0 : 1)
         }
         let selected = select(cases, arguments)
         if isChild(arguments) {
             WorkerRuntime.start(limit: selected[0].process?.threads ?? 8)
-            exit(run(selected[0], limit: CaseLimit(), judged: arguments[0] == ChildRun.ownOption) == nil ? 1 : 0)
+            let passed = run(selected[0], limit: CaseLimit(), judged: arguments[0] == ChildRun.ownOption) != nil
+            Clipboard.current.discard()
+            exit(passed ? 0 : 1)
         }
         exit(supervise(selected, arguments) ? 0 : 1)
     }

@@ -236,7 +236,8 @@ final class SpecMenuCommands: MenuCommands {
 
     func perform(_ item: NSMenuItem) -> Bool {
         guard let action = item.action, let target = Menus.target(of: item, in: window) else { return false }
-        guard Self.runs.contains(NSStringFromSelector(action)) else {
+        // What the app answers is its own code, as a button's is.
+        guard target is EditAnswers || Self.runs.contains(NSStringFromSelector(action)) else {
             refused = item
             return true
         }

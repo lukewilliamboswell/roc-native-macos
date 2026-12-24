@@ -80,7 +80,7 @@ Engine.watch(
 
 The shape adapts Windows' `Clipboard` API to macOS:
 
-- `Summary` becomes `Change`, `sequence : U32` becomes `count : U64` (`NSPasteboard.changeCount`), and `owner_app` becomes `written_by : [ThisApp, AnotherApp]`. macOS does not reveal the external owner app, so the host compares `changeCount` against `lastOwnCount` from its own writes.
+- `Summary` becomes `Change`, `sequence : U32` becomes `count : U64` (`NSPasteboard.changeCount`), and `owner_app` becomes `written_by : [ThisApp, AnotherApp]`. macOS does not reveal the external owner app, so the host compares `changeCount` against `Clipboard.last`, the change of its own newest copy.
 - `read_text` answers short text or a file, where Windows answers a `Str` of any size up to its cap. A person can copy a whole log, and long text on the page would be checked, copied and parsed on the main thread. It is the rule of "Read a file's contents in jobs only".
 - `read_image` returns an `Engine.File` holding PNG bytes instead of a `Ui.Raster`, matching how this platform passes large byte payloads out of the page.
 - `read_files` complements `copy_files` for file URLs on the pasteboard.
@@ -118,11 +118,11 @@ Because macOS has no pasteboard change notification, `watch_changes` polls `NSPa
 
 - If `org.nspasteboard.ConcealedType` or `org.nspasteboard.TransientType` is present, it updates `seen` and emits nothing.
 - Otherwise it maps known UTIs to `PlainText`, `Html`, `Image`, `Files`, and deduplicates `Other(uti)` (truncating UTI strings to 128 UTF-8 bytes and capping `formats` at 32 items per change so an adversarial pasteboard cannot bloat a turn).
-- `written_by` is `ThisApp` when `count == lastOwnCount`, else `AnotherApp`.
+- `written_by` is `ThisApp` when `count == Clipboard.last?.count`, else `AnotherApp`.
 
 A new subscription records the current `changeCount` as its baseline (`seen`) so it never delivers stale pre-subscription changes. The timer stops immediately when the last subscription is cancelled, on `teardownEffects`, and on `reload()`.
 
-`host/interfaces.json` needs no new class beyond `NSPasteboard` (added in "Copy text, HTML, images and files to the pasteboard"); the build's `nm -u` audit verifies any `NSPasteboardReadingOptionKey` or `accessBehavior` selector symbols against AppKit docs. No `Info.plist` key is added.
+`host/interfaces.json` needs no new class for the pasteboard; the build's `nm -u` audit verifies any `NSPasteboardReadingOptionKey` or `accessBehavior` selector symbols against AppKit docs. No `Info.plist` key is added.
 
 ## Modelling
 

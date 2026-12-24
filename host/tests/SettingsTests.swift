@@ -154,6 +154,7 @@ enum SettingsTests {
             try check(settings.storage == .ephemeral && !settings.alerts,
                       "Specs could read saved data or block on a dialog.")
             try check(settings.clipboard == .own, "Specs could replace what the person had copied.")
+            try check(Settings.current.clipboard == .own, "A host test could replace what the person had copied.")
             try check(settings.pointer == .scripted && settings.frames == .manual, "Specs did not use scripted input and manual frames.")
         },
         Case("SettingsTests.storageSuite") {
@@ -163,7 +164,7 @@ enum SettingsTests {
                 try check(settings.storage == .suite("host-tests"), "The explicit storage suite lost precedence.")
                 try check(settings.storageFallback == (spec ? .ephemeral : .standard), "Suite fallback did not match the launch mode.")
             }
-            let headless = Settings(environment: [:], allowsAlerts: false)
+            let headless = Settings(environment: [:], attended: false)
             try check(!headless.alerts && headless.screen == .live, "Headless tests did not disable alerts independently of spec mode.")
         },
         Case("SettingsTests.workers") {

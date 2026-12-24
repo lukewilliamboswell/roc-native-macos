@@ -9,6 +9,7 @@ app [grants, main] {
 
 import logic.Todos
 import pf.App
+import pf.Clipboard
 import pf.Engine exposing [Elem, HandlerOf, OrderedTable, Signal, State]
 import pf.Grants
 import pf.Sqlite
@@ -18,8 +19,9 @@ import time.ClockTime
 import time.GregorianDate
 import Shelf
 
-## The tasks are in a database, and worker jobs read and write it.
-grants = Grants.use([Grants.workers, Grants.sqlite])
+## The tasks are in a database, and worker jobs read and write it. Edit > Copy and
+## Cut put a task on the clipboard.
+grants = Grants.use([Grants.workers, Grants.sqlite, Grants.clipboard])
 
 main : Engine.Program(_)
 main = Engine.program_store({}, start, |_boot| view())
@@ -45,6 +47,8 @@ store = Engine.store(
 		history: Engine.cell(Todos.History.none),
 		leaving: Engine.cell(Dismissed),
 		commands: Engine.outbox_cell({}),
+		copies: Engine.outbox_cell({}),
+		not_copied: Engine.cell(""),
 		calendar_clock: Engine.cell(calendar_reading({})),
 	}.Engine.Cells,
 )
@@ -69,6 +73,8 @@ cells : {
 	history : Engine.Cell(_, Todos.History),
 	leaving : Engine.Cell(_, Ui.AlertPresentation),
 	commands : Engine.OutboxCell(_, Engine.Command),
+	copies : Engine.OutboxCell(_, Copy),
+	not_copied : Engine.Cell(_, Str),
 	calendar_clock : Engine.Cell(_, CalendarClock),
 }
 cells = store.cells()
@@ -76,7 +82,17 @@ cells = store.cells()
 # end::store-table[]
 
 start : Engine.Boot -> Engine.Store(_, _)
-start = |boot| store.sending([cells.commands.sent_by(Engine.on_post(|command| [Engine.command(command)], Engine.ignore({})))]).with_initial(cells.calendar_clock, calendar_reading(boot))
+start = |boot| store.sending([
+	cells.commands.sent_by(Engine.on_post(|command| [Engine.command(command)], Engine.ignore({}))),
+	# tag::copy-task[]
+	cells.copies.sent_by(
+		Engine.on_post(
+			|{ title, .. }| [Clipboard.copy_text(title)],
+			Engine.react_by(cells.todos.rows.signal(), copied),
+		),
+	),
+	# end::copy-task[]
+]).with_initial(cells.calendar_clock, calendar_reading(boot))
 
 # tag::load-todos[]
 ## Ask for the tasks when the app starts, and again if the user tries again.
@@ -327,6 +343,8 @@ footer = |only| {
 		{},
 		[
 			Ui.text({ counts, loading: cells.loading.signal() }.Signal.map(|at| if (at.loading == Here) "${at.counts.open.to_str()} of ${at.counts.total.to_str()} left" else ""), theme.count),
+			# VoiceOver reads this when it changes, so it stays on the page.
+			Ui.status_text(cells.not_copied.signal(), { text: { color: Red, overflow: Wrap } }),
 			Ui.spacer(),
 			Ui.button(
 				"Clear Completed",
@@ -336,6 +354,8 @@ footer = |only| {
 				},
 			),
 			menus(only),
+			copy_command(Cut, only),
+			copy_command(Copy, only),
 			delete_command(only),
 		],
 	)
@@ -424,6 +444,45 @@ delete_command = |only| Ui.edit_command(
 	},
 )
 
+# tag::cut-task[]
+## A task that Cut or Copy of the Edit menu puts on the clipboard. Each has its own, so
+## that two quick cuts remove two tasks.
+Copy : { title : Str, cut : [Keeps, Removes(U64)] }
+
+copy_command : [Cut, Copy], Signal(ctx, [One(U64), NotOne]) -> Elem(ctx)
+	where [ctx.store : () -> Engine.Reach(ctx, _), ctx.outside_rows : () -> Engine.OutsideRows(ctx)]
+copy_command = |way, only| Ui.edit_command(
+	match way {
+		Cut => Cut
+		Copy => Copy
+	},
+	{
+		enabled: only.map(|found| found != NotOne),
+		on_run: Engine.handle_by(
+			{ only, todos: cells.todos.rows.signal() }.Signal.map(|at| at),
+			|at, _| match at.only {
+				One(id) => match at.todos.get(id) {
+					Ok({ title, .. }) => [cells.copies.post({ title, cut: if (way == Cut) Removes(id) else Keeps })]
+					Err(_) => []
+				}
+				NotOne => []
+			},
+		),
+	},
+)
+
+## A cut removes its task only when the clipboard has it.
+copied : OrderedTable(U64, Todos.Todo), Copy, Try({}, Clipboard.CopyError) -> List(Engine.Write(_))
+copied = |todos, { cut, .. }, answer| match (answer, cut) {
+	(Ok({}), Removes(id)) if todos.contains(id) => did(todos, "Cut Task", [Remove(id)])
+	(Ok({}), _) => [cells.not_copied.set("")]
+	(Err(Replaced), _) => [cells.not_copied.set("Something else was copied before the task. Try again.")]
+	(Err(TooLarge), _) => [cells.not_copied.set("The task is too long for the clipboard.")]
+	(Err(_), _) => [cells.not_copied.set("The task could not be copied. Try again.")]
+}
+
+# end::cut-task[]
+
 ## Undo and Redo of the Edit menu, with what they do in the title.
 history_command : [Undo, Redo] -> Elem(Engine.StoreRoot(_))
 history_command = |way| {
@@ -457,7 +516,7 @@ did = |todos, what, changes| did_all(todos, what, changes, Changes(changes))
 did_all : OrderedTable(U64, Todos.Todo), Str, List(Todos.Change), Todos.Save -> List(Engine.Write(_))
 did_all = |todos, what, changes, saved| if (changes.is_empty()) [] else {
 	step = { what, back: taking_back(todos, changes), again: changes }
-	made(todos, changes, saved).append(cells.history.update(|history| history.add(step)))
+	made(todos, changes, saved).concat([cells.history.update(|history| history.add(step)), cells.not_copied.update(|_| "")])
 }
 
 ## Change the table, correct the number of open tasks and save the changes.

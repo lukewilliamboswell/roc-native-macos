@@ -13,6 +13,7 @@ enum TurnQueueModelTests {
         Case("TurnQueueModelTests.stepKeepsItsPlaceTest") { try stepKeepsItsPlaceTest() },
         Case("TurnQueueModelTests.gestureDuringTheTurnOfAStepTest") { try gestureDuringTheTurnOfAStepTest() },
         Case("TurnQueueModelTests.clickDuringAnswersTest") { try clickDuringAnswersTest() },
+        Case("TurnQueueModelTests.answersOfTheTurnComeFirstTest") { try answersOfTheTurnComeFirstTest() },
         Case("TurnQueueModelTests.answersShareATurnTest") { try answersShareATurnTest() },
         Case("TurnQueueModelTests.answersPassAGestureTest") { try answersPassAGestureTest() },
         Case("TurnQueueModelTests.keyActsAsIfPressedNowTest") { try keyActsAsIfPressedNowTest() },
@@ -39,7 +40,7 @@ enum TurnQueueModelTests {
         let trace = try ItfTrace(data: Data(contentsOf: file))
         let queue = TurnQueue(), steps = Steps()
         var observed: ItfValue?
-        let fields = Set(["applying", "collecting", "performing", "queued", "retired", "reply"])
+        let fields = Set(["applying", "collecting", "performing", "queued", "given", "retired", "reply"])
         for index in trace.states.indices {
             var expected = String(describing: trace.states[index])
             do {
@@ -62,6 +63,7 @@ enum TurnQueueModelTests {
                     "performing": .bool(queue.performing),
                     "collecting": .bool(queue.collecting),
                     "queued": .list(queue.queued.map(steps.encode)),
+                    "given": .list(queue.given.map(steps.encode)),
                     "retired": .bool(queue.retired),
                     "reply": reply,
                 ])
@@ -131,13 +133,14 @@ enum TurnQueueModelTests {
     }
 
     private static func perform(_ state: ItfTrace.State, on queue: TurnQueue, _ steps: Steps) throws -> ItfValue {
-        guard state.picks.count == (["send", "enqueue", "place", "release", "forget"].contains(state.action) ? 1 : 0) else {
+        guard state.picks.count == (["send", "enqueue", "answerNext", "place", "release", "forget"].contains(state.action) ? 1 : 0) else {
             throw ItfProblem("Unexpected MBT picks for \(state.action)")
         }
         switch state.action {
         case "init": break
         case "send": return reply(queue.send(steps.event(try decodeEvent(state.picks["event"]))))
         case "enqueue": queue.enqueue(steps.event(try decodeEvent(state.picks["event"])))
+        case "answerNext": queue.answerNext(try decodeEvent(state.picks["event"]))
         case "place": queue.place(steps.event(try decodeEvent(state.picks["event"])))
         case "release": queue.release(try steps.gesture(try decodeEvent(state.picks["gesture"])))
         case "beginKey": queue.beginKey()
@@ -253,6 +256,31 @@ enum TurnQueueModelTests {
         queue.settle()
         turn(queue)
         try check(queue.drain() == nil && queue.send(first) == .run, "The last answer held back the next event.")
+    }
+
+    private static func answersOfTheTurnComeFirstTest() throws {
+        let queue = TurnQueue(), windows = [NSObject(), NSObject()].map { ObjectIdentifier($0) }
+        let gesture = QueuedEvent(InputStep(waits: true) {}, in: windows[1])
+        var held = third, click = first, later = second
+        (held.window, click.window, later.window) = (windows[1], windows[0], windows[0])
+        queue.enqueue(gesture)
+        queue.enqueue(held)
+        try check(queue.send(click) == .run, "A gesture held back another window.")
+        queue.beginApply()
+        try check(queue.send(later) == .queued, "An event ran inside a turn.")
+        queue.answerNext(answerA)
+        queue.answerNext(answerB)
+        try check(queue.removeServiceEvents(for: ServiceRequest(id: 8)) == [answerB], "A cancelled answer stayed.")
+        queue.answerNext(answerB)
+        queue.endApply()
+        try check(queue.queued == [gesture, held, answerA, answerB, later], "The answers of a turn have another place.")
+        for answer in [answerA, answerB] {
+            try check(queue.drain() == answer, "Later input overtook the answer of a turn before it.")
+            queue.collect()
+        }
+        queue.settle()
+        turn(queue)
+        try check(queue.drain() == later, "The answers lost the input behind them.")
     }
 
     private static func answersShareATurnTest() throws {

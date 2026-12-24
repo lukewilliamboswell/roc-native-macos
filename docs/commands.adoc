@@ -121,16 +121,47 @@ An Undo is saved like any other change, and the page shows it at once. While a s
 failed waits for "Try Again", the Undo waits behind it, so the database gets the changes in
 the same order as the page. `save` is in xref:lists.adoc#save-each-change[Save each change].
 
-Beside a sidebar, mount `Delete` in the pane whose rows it deletes. Then a user who has clicked in
+Beside a sidebar, mount `Delete`, `Cut` and `Copy` in the pane whose rows they act on. Then a user who has clicked in
 the sidebar and presses Delete doesn't delete what is selected in the other pane.
 
 Keep `enabled` false while there is nothing to do, so that the menu item is dimmed.
-A text field with the focus keeps its own Undo. xref:ui.adoc#edit-commands[Answer Undo,
-Redo and Delete] lists who gets a command.
+A text field with the focus keeps its own Undo. xref:ui.adoc#edit-commands[Answer the commands of the Edit menu] lists who gets a command.
 
 In a spec, focus the list and use `(press "Backspace")`, `(press "cmd+z")` and
 `(press "cmd+shift+z")`. Add `:heard false` where the command must be dimmed.
 `expect-menu-bar` shows the titles of the moment, such as "Undo Remove Task".
+
+[specs="examples/todos/tests/specs/cut-copy.scm"]
+[#cut-and-copy]
+== Answer Cut and Copy
+
+People expect Command-C and Command-X to work on what they selected in a list. A focused text
+keeps both, so mount `Ui.edit_command` for the rest and list `Grants.clipboard`. In To-Do they
+act on the selected task:
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=cut-task]
+----
+
+Remove what was cut only when the answer is `Ok`. If the clipboard did not take it, the
+task stays and the page says so. Keep what to remove in the post, beside the text, because
+the user can cut another task before the answer comes:
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=copy-task]
+----
+
+For a list that selects several rows, copy a line for each, in the order that `Engine.handle_shown` gives them.
+A text can have 1 MiB.
+
+A cut goes through `did` like any other change, so *Undo* brings the task back. It leaves the
+clipboard as it is.
+
+In a spec, select the task and use `(press "cmd+x")`. `(clipboard-busy)` before it checks that
+a cut that failed keeps the task. See xref:desktop.adoc#copy-to-the-clipboard[Copy to the
+clipboard] for other things to copy.
 
 [specs="examples/starter/tests/specs/queue-context-menu.scm, examples/contacts/tests/specs/delete-context-menu.scm, examples/contacts/tests/specs/delete-question.scm"]
 [#attach-a-context-menu]

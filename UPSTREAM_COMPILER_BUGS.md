@@ -2131,6 +2131,86 @@ bench or listing of ours has the shape. Remove the section
 "Give a helper the row, not a function" of `docs/lists.adoc` with the first
 release that runs the program above.
 
+## A dev build stops when two handlers write a tag union
+
+- Name: `two-tag-handlers`
+- Seen with: 0.1.0
+- Marked in: `bench/app/src/main.roc`
+- Upstream: none found. We searched roc-lang/roc with nine descriptions of it on
+  24 December 2026.
+
+An app built with `--opt=dev` stops on signal 11 when its page mounts, and
+`roc check` says nothing. The state has a field that is a tag union. One handler
+puts a text of the state into a tag of it, and another puts there what it got
+by a `match` on a second field. No handler has run when the app stops.
+
+Save this as `build/two-handlers/src/main.roc`.
+
+```roc
+app [grants, main] { pf: platform "../../../platform/main.roc" }
+
+import pf.Engine
+import pf.Grants
+import pf.Ui
+
+grants : Grants.Config
+grants = Grants.none
+
+main : Engine.Program(_)
+main = Engine.program(page)
+
+page : () -> Engine.Elem(_)
+page = || Engine.state(
+	{ words: "abc", number: None, wanted: Nothing, said: "" },
+	|st| Ui.vstack(
+		{},
+		[
+			Ui.button("Go", { on_press: st.update(|now| { ..now, said: "went", wanted: Words(now.words) }) }),
+			Ui.button(
+				"Number",
+				{
+					on_press: st.update(
+						|now| match now.number {
+							Some(n) => { ..now, wanted: Number(n) }
+							None => now
+						},
+					),
+				},
+			),
+			Ui.text(st.signal().map(|{ said, .. }| said), {}),
+		],
+	),
+)
+```
+
+Save this as `build/two-handlers/tests/specs/mount.scm`.
+
+```scheme
+(test "mount"
+  (steps
+    (click (button "Go"))
+    (expect-visible (text "went"))))
+```
+
+Build the platform with `blueprint run build -- --platform --native`. Then run
+`roc ../../cli/main.roc test --profile dev` in `build/two-handlers`. The spec
+fails with "the app stopped on signal 11". With `--profile size` it passes.
+
+The order of the two buttons changes nothing, and neither does a `match` inside
+the update of the record. The program runs when:
+
+- the second button stands alone;
+- the first one writes `Number(2)` and not a text of the state;
+- `number` is a `U64`, and the second handler has no `match`;
+- the first state is a value of its own at the top level, and not a record here or
+  the answer of a function.
+
+We have no program without the engine.
+
+The workaround is a field for each thing in place of one tag union, as in the
+scenario `copies` of the bench. When a release runs the program above, delete
+this section and its `TODO`.
+
 ## Freeing a list of lists in an unspecialized build allocates
 
 - Name: `free-work-stack`

@@ -12,6 +12,7 @@ import logic.Digest
 import logic.Signature
 import logic.Sums
 import logic.Verdict
+import pf.Clipboard
 import pf.Cmd
 import pf.Engine exposing [Elem, File, Signal, State, Table]
 import pf.Files
@@ -24,8 +25,10 @@ import pf.Worker
 ## the Save panel. Selecting files and hashing them need no worker. A third runs
 ## the program of macOS that checks a signature, and the app can start no other.
 ## The app reads only the files that a person drops or chooses. Without
-## `Grants.files` it would stop as soon as it shows its file button.
+## `Grants.files` it would stop as soon as it shows its file button. A button
+## beside each digest copies it.
 grants = Grants.use([
+	Grants.clipboard,
 	Grants.files,
 	Grants.workers,
 	Grants.cmd({ programs: ["/usr/sbin/spctl"] }),
@@ -57,6 +60,9 @@ Lookup : { file : File, names : List(Str) }
 ## What the worker looks for now. A new list or none stops its job.
 Looking : [Nothing, Names(Lookup)]
 
+## A digest to copy, and the name of its file.
+Copy : { name : Str, digest : Str }
+
 ## What macOS said about a file.
 Signed : { name : Str, answer : Signature.Answer }
 
@@ -84,6 +90,7 @@ store = Engine.store(
 		signatures: Engine.cell(no_signatures),
 		cleared: Engine.cell(0.U64),
 		saving: Engine.outbox_cell({}),
+		copying: Engine.outbox_cell({}),
 		focus: Engine.outbox_cell({}),
 		message: Engine.cell(""),
 	}.Engine.Cells,
@@ -108,6 +115,7 @@ cells : {
 	signatures : Engine.Cell(_, Signatures),
 	cleared : Engine.Cell(_, U64),
 	saving : Engine.OutboxCell(_, File),
+	copying : Engine.OutboxCell(_, Copy),
 	focus : Engine.OutboxCell(_, Engine.Command),
 	message : Engine.Cell(_, Str),
 }
@@ -182,7 +190,7 @@ view = || {
 				|| Ui.box(
 					{ width: Fill, height: Fill, fill: TextBackground, border: Line({ width: 1, color: Separator }) },
 					# The scroll view gives way to a message below it, so the window keeps its size.
-					Ui.scroll({ opening_height: 295, padding: All(14) }, Ui.text("Choose a file to see its SHA-256 digest.", { color: SecondaryLabel })),
+					Ui.scroll({ opening_height: 270, padding: All(14) }, Ui.text("Choose a file to see its SHA-256 digest.", { color: SecondaryLabel })),
 				),
 				|| results(source),
 			),
@@ -205,7 +213,8 @@ view = || {
 				],
 			),
 			signed_files(cells.signatures.signal().map(|held| held.found)),
-			notice(cells.message.signal()),
+			# VoiceOver reads this too when it changes.
+			Ui.status_text(cells.message.signal(), { text: { width: Fill, style: Caption1, overflow: Wrap } }),
 			Ui.shortcut(
 				[Ui.command_key("o"), Ui.command_key("l")],
 				{
@@ -281,6 +290,19 @@ senders = || [
 		),
 	),
 	# end::save-report[]
+	# tag::copy-digest[]
+	cells.copying.sent_by(
+		Engine.on_post(
+			|{ digest, .. }| [Clipboard.copy_text(digest)],
+			Engine.react(
+				|{ name, .. }, answer| match answer {
+					Ok({}) => [cells.message.set("Copied the SHA-256 of ${name}.")]
+					Err(_) => [cells.message.set("The SHA-256 of ${name} could not be copied. Try again.")]
+				},
+			),
+		),
+	),
+	# end::copy-digest[]
 ]
 
 ## Say whether the report was saved, and what to do if it was not. The user
@@ -318,7 +340,7 @@ signed_files = |found| Engine.when(
 results : Signal(ctx, Verdict.Expected) -> Elem(ctx)
 	where [ctx.store : () -> Engine.Reach(ctx, _)]
 results = |source| Ui.table_list(
-	{ label: "Results", opening_height: 295, width: Fill, height: Fill },
+	{ label: "Results", opening_height: 270, width: Fill, height: Fill },
 	SelectOne({ table: cells.entries }),
 	{ query: Engine.const({}), plan: by_arrival, initial_rows: 16 },
 	|_, entry| Ui.table_row({}, [result_card(entry.signal().map2(source.lift().lift_row(), |row, expected| { row, state: Verdict.evaluate(row, expected) }))]),
@@ -348,6 +370,7 @@ compare_with = |{ all, source }, input| {
 ## Name and size identify the file. A symbol accompanies each verdict.
 ## The two lines of a mismatch mark the exact differing hex digits.
 result_card : Signal(ctx, Shown) -> Elem(ctx)
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
 result_card = |item| Ui.vstack(
 	{ align: Fill, spacing: 5, width: Fill },
 	[
@@ -361,10 +384,35 @@ result_card = |item| Ui.vstack(
 				Ui.text(item.map(|i| Verdict.label(i.row.outcome, i.state)), { weight: Medium }),
 			],
 		),
-		Ui.text(item.map(digest_lines), { design: Monospaced, style: Caption1, width: Fill, overflow: Wrap }),
+		Ui.hstack(
+			{ align: Center, spacing: 8 },
+			[
+				Ui.text(item.map(digest_lines), { design: Monospaced, style: Caption1, width: Fill, overflow: Wrap }),
+				Ui.tooltip(
+					"Copy this digest",
+					Ui.button(
+						item.map(|i| "Copy SHA-256 of ${i.row.name}"),
+						{
+							enabled: item.map(|i| to_copy(i.row).is_ok()),
+							on_press: Engine.handle_by(item, |i, _| to_copy(i.row).map_ok(|copy| [cells.copying.post(copy)]) ?? []),
+							icon: Symbol("doc.on.doc"),
+							title_display: Hidden,
+							bezel: Borderless,
+							size: Small,
+						},
+					),
+				),
+			],
+		),
 		Ui.divider(),
 	],
 )
+
+to_copy : Verdict.Row -> Try(Copy, [NoDigest])
+to_copy = |{ name, outcome, .. }| match outcome {
+	Hashed(digest) => Ok({ name, digest: digest.to_str() })
+	_ => Err(NoDigest)
+}
 
 symbol : Shown -> Str
 symbol = |item| match item.state {

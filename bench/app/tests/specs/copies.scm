@@ -1,0 +1,37 @@
+; A text of 256 KiB, 512 KiB and 1 MiB, a picture of 4 MiB, 8 MiB and 16 MiB, and
+; 64, 128 and 256 files. A copy costs the page its answer. The host reads the
+; picture and asks for the paths off the main thread, once.
+(test "copies"
+  (setup
+    (local-storage "bench-scenario" "copies")
+    (sizes "bench-size" 64 128 256))
+  (steps
+    (click (button "Build"))
+    (await-work)
+    (expect-visible (text "Built"))
+    (files (file-button "Hold files…") "tests/fixtures/note.txt" :times size)
+    (expect-visible (text "Held"))
+    (mark-metrics)
+    (click (button "Copy text"))
+    (await-work)
+    (expect-growth linear)
+    (expect-work (view-create = 0) (attr-apply <= 2) (file-read-bytes = 0))
+    (expect-visible (text "Text copied"))
+    (expect-clipboard-types text)
+    (expect-metric-delta turns 2)
+    (mark-metrics)
+    (click (button "Copy picture"))
+    (await-work)
+    (expect-growth linear)
+    (expect-work (view-create = 0) (attr-apply <= 2) (file-read-bytes <= 16777216))
+    (expect-visible (text "Picture copied"))
+    (expect-clipboard-types png)
+    (expect-metric-delta turns 2)
+    (mark-metrics)
+    (click (button "Copy files"))
+    (await-work)
+    (expect-growth linear)
+    (expect-work (view-create = 0) (attr-apply <= 2) (file-read-bytes = 0))
+    (expect-visible (text "Files copied"))
+    (expect-clipboard-types files)
+    (expect-metric-delta turns 2)))

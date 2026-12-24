@@ -20,7 +20,8 @@ package struct Settings: Sendable {
             return support + "/" + app.replacingOccurrences(of: "/", with: "-")
         }
     }
-    /// A spec leaves what the person has copied alone.
+    /// A run that no person uses, such as a spec or a host test, leaves what the
+    /// person has copied alone.
     package enum Clipboard: Sendable { case general, own }
     package enum Scale: Equatable, Sendable { case window, fixed(Int) }
     package enum Pointer: Sendable { case live, scripted }
@@ -68,11 +69,12 @@ package struct Settings: Sendable {
         return ([:], [], warning)
     }
 
+    /// `attended` is false in a run that no person uses, such as the host tests.
     @MainActor package static func start(environment: [String: String] = ProcessInfo.processInfo.environment,
-                                 spec: Bool = false, observing: Bool = false, allowsAlerts: Bool = true) {
+                                 spec: Bool = false, observing: Bool = false, attended: Bool = true) {
         precondition(installed == nil)
         installed = Installed(Settings(environment: environment,
-                                       spec: spec, observing: observing, allowsAlerts: allowsAlerts))
+                                       spec: spec, observing: observing, attended: attended))
     }
 
     package let trace: Bool
@@ -105,7 +107,7 @@ package struct Settings: Sendable {
     private let spec: Bool
     package var timeZone: TimeZone { spec ? NSTimeZone.default : TimeZone.current }
 
-    init(environment: [String: String], spec: Bool = false, observing: Bool = false, allowsAlerts: Bool = true,
+    init(environment: [String: String], spec: Bool = false, observing: Bool = false, attended: Bool = true,
          activeProcessorCount: Int = ProcessInfo.processInfo.activeProcessorCount) {
         self.spec = spec
         trace = environment["ROC_TRACE"] != nil
@@ -131,8 +133,8 @@ package struct Settings: Sendable {
         audioDevice = environment["ROC_AUDIO_DEVICE"]
 
         screen = spec ? .virtual : .live
-        alerts = allowsAlerts && !spec
-        clipboard = spec ? .own : .general
+        alerts = attended && !spec
+        clipboard = attended && !spec ? .general : .own
         scale = spec ? .fixed(2) : .window
         pointer = spec ? .scripted : .live
         frames = spec ? .manual : .display
