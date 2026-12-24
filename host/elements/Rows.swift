@@ -376,6 +376,9 @@ final class RowModel {
 
     func cleared() { bulk = true }
 
+    /// The page removed the list, so nothing asks for its rows again.
+    func letGo() { (rows, total, patches, sectionRows) = ([], 0, [], [:]) }
+
     func finish(_ owner: Node) {
         self.owner = owner
         guard let presenter else { return }

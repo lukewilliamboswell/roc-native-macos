@@ -39,6 +39,8 @@ final class OutlineKind: ElementHandler, ElementKind {
         return true
     }
 
+    func detach(_ n: Node) { (n.view as? OutlineBox)?.letGo() }
+
     func refresh(_ n: Node) {
         guard let box = n.view as? OutlineBox else { return }
         box.configure(n)

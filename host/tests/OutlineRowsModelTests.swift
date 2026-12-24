@@ -461,6 +461,25 @@ enum OutlineRowsModelTests {
                           "The rows start at \(clip.bounds.minY) under a header of \(header), and the insets are \(clip.contentInsets).")
             }
         },
+        // AppKit can keep the view for a while after it left the window.
+        Case("OutlineRowsModelTests.removedOutlineLetsGoOfItsRows") {
+            try AlertTests.withHost { host in
+                weak var folder: Node?
+                weak var file: Node?
+                // AppKit's notifications about the rows hold them until their pool drains.
+                let box = try autoreleasepool {
+                    let run = try Run(host, columns: true)
+                    run.insert(1, depth: 0, disclosure: "expanded", selected: true, secondCell: true)
+                    run.insert(2, depth: 1, secondCell: true)
+                    run.finish()
+                    (folder, file) = (run.row(1), run.row(2))
+                    host.apply([0] + AlertTests.remove(10))
+                    return try require(run.box, "Missing outline.")
+                }
+                try MainLoop.wait { folder == nil && file == nil }
+                try check(box.rowCount == 0 && AlertTests.events.isEmpty, "The removed outline has \(box.rowCount) rows and told the app of \(AlertTests.events.count) events.")
+            }
+        },
         Case("OutlineRowsModelTests.reloadRestoresFocusToSurvivingCell") {
             try withRun { run in
                 for key in 1...8 { run.insert(key, depth: 0, editable: true) }

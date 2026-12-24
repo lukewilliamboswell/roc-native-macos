@@ -128,6 +128,16 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
         refreshFocusLoop()
     }
 
+    /// The page removed the outline. AppKit can keep the view a little longer, and
+    /// the view keeps the items that it was given.
+    func letGo() {
+        ownerWindow?.focusWillChange(in: self)
+        quiet = true
+        rowModel.letGo()
+        (entries, indexes, children, cells) = ([], [:], [:], [:])
+        table.reloadData()
+    }
+
     private func rememberFocusedRow() {
         guard let view = ownerWindow?.focusResponder, view !== table, view.isDescendant(of: table) else { return }
         let index = table.row(for: view)
