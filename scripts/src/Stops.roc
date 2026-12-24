@@ -127,7 +127,7 @@ Run : { name : Str, command : Cmd.Command, out : Str, err : [Exactly(Str), Aroun
 
 runs! : Str, Case, Str => Try(List(Run), Str)
 runs! = |root, { fixture, name, steps, expected, .. }, output| {
-	command = Cmd.new(OsStr.from_str("${root}/${output}"))
+	command = Cmd.new(OsStr.from_str("${root}/${output}")).envs([Spec.no_printers].map(|(key, setting)| (OsStr.from_str(key), OsStr.from_str(setting))))
 	stop = |out, err| [{ name: "${output} (${fixture}, ${name})", command: command.args(["--spec", "."]).stdin(Bytes("roc-spec 1\n${steps}".to_utf8())), out, err }]
 	match expected {
 		Fonts => font_runs!(root, command)

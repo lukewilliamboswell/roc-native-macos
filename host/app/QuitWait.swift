@@ -1,8 +1,14 @@
 import AppKit
 import HostCore
 
-/// What a person is told about files when the app quits.
+/// What a person is told about files and prints when the app quits.
 struct QuitNotice: Equatable {
+    struct Failure {
+        let name: String?, reason: UInt8
+        /// It was not printed, and otherwise not saved.
+        var isPrint = false
+    }
+
     var title: String
     var detail: String
     var buttons: [Choice]
@@ -14,7 +20,7 @@ struct QuitNotice: Equatable {
     /// What to say while `items` are on their way, or nil when the panel on
     /// screen says it.
     static func waiting(for items: [InFlight.Item], responding: Bool, canStay: Bool) -> QuitNotice? {
-        var given = 0, saves = false, waits = false, copies = false, opens = false
+        var given = 0, saves = false, waits = false, copies = false, opens = false, prints = false
         var written: [String?] = []
         for item in items {
             switch item {
@@ -28,13 +34,16 @@ struct QuitNotice: Equatable {
             case .saving: saves = true
             case .copied: copies = true
             case .opening: opens = true
+            case .printing: prints = true
             }
         }
-        guard given > 0 || saves || copies || opens || !written.isEmpty else { return nil }
+        guard given > 0 || saves || copies || opens || prints || !written.isEmpty else { return nil }
         let title: String, done: String, lost: String
         if saves {
             let what = written.isEmpty ? "Your changes" : "\(files(written)) and other changes"
             (title, done, lost) = ("\(what) are still being saved.", "they are saved", "they are not saved")
+        } else if written.isEmpty, given == 0, !copies, prints {
+            (title, done, lost) = ("The app is still printing.", "macOS has every page", "some pages may not print")
         } else if written.isEmpty, given == 0, !copies {
             (title, done, lost) = ("The app is still opening something in another app.", "it is open", "it may not open")
         } else if written.isEmpty, given == 0 {
@@ -46,28 +55,38 @@ struct QuitNotice: Equatable {
         } else {
             (title, done, lost) = ("\(files(written)) are still being saved.", "they are saved", "the files are not saved")
         }
-        let late = waits || (saves || opens) && written.isEmpty ? "This has taken more than half a minute." : "The disk has not responded for half a minute."
+        let late = waits || (saves || opens || prints) && written.isEmpty ? "This has taken more than half a minute." : "The disk has not responded for half a minute."
         let state = responding ? "\(app) quits when \(done)." : late
         return .init(title: title, detail: "\(state) If you quit now, \(lost).", buttons: canStay ? [.quitAnyway, .cancel] : [.quitAnyway])
     }
 
-    static func failed(_ failures: [(name: String?, reason: UInt8)], canStay: Bool) -> QuitNotice {
-        let reason = switch failures.last?.reason {
+    static func failed(_ failures: [Failure], canStay: Bool) -> QuitNotice {
+        let unsaved = failures.filter { !$0.isPrint }, unprinted = failures.filter(\.isPrint)
+        let reason = switch unsaved.last?.reason {
+        case nil: "macOS could not print \(unprinted.count == 1 ? "it" : "them")."
         case 1: "The file that it comes from has changed or can’t be read."
         case 5: "The disk is full."
         case 7: "Too many files are open."
         case 9: "You don’t have permission to save there."
         default: "The disk did not accept it."
         }
-        let lost = failures.count == 1 ? "the file is not saved" : "the files are not saved"
+        let lost = switch (unsaved.count, unprinted.count) {
+        case (1, 0): "the file is not saved"
+        case (_, 0): "the files are not saved"
+        case (0, 1): "it is not printed"
+        case (0, _): "they are not printed"
+        default: "nothing more is saved or printed"
+        }
+        let said = [unsaved.isEmpty ? nil : "\(files(unsaved.map(\.name))) could not be saved",
+                    unprinted.isEmpty ? nil : "\(files(unprinted.map(\.name), "document")) could not be printed"]
         // The first button is the one that Return presses.
-        return .init(title: "\(files(failures.map(\.name))) could not be saved.",
+        return .init(title: "\(said.compactMap { $0 }.joined(separator: ", and ")).",
                      detail: canStay ? "\(reason) If you quit now, \(lost)." : reason, buttons: canStay ? [.stay, .quitAnyway] : [.ok])
     }
 
-    private static func files(_ names: [String?]) -> String {
-        guard names.count == 1 else { return "\(names.count) files" }
-        return names[0].map { "“\($0)”" } ?? "A file"
+    private static func files(_ names: [String?], _ kind: String = "file") -> String {
+        guard names.count == 1 else { return "\(names.count) \(kind)s" }
+        return names[0].map { "“\($0)”" } ?? "A \(kind)"
     }
 }
 
@@ -81,7 +100,8 @@ protocol QuitAlert: AnyObject {
 
 /// Holds a quit while files are on their way to the page or the disk, or a job
 /// saves. If that takes noticeably long, the person is told and can quit anyway
-/// or stay. They are asked the same about a file that could not be saved, so
+/// or stay. They are asked the same about a file that could not be saved or a document
+/// that could not be printed, so
 /// nothing is lost without a word, and an app whose every save fails can still
 /// quit. A cancelled save panel keeps the app open, also one that opened
 /// meanwhile. A driven run waits in the same way and shows nothing. There a file that could not be saved keeps the app open.
@@ -109,7 +129,7 @@ final class QuitWait {
         var looks = 0, still = 0
         var progress: [UInt64] = []
         /// What the person has not been told yet.
-        var failures: [(name: String?, reason: UInt8)] = []
+        var failures: [QuitNotice.Failure] = []
         var phase = Phase.waiting
     }
 
@@ -277,8 +297,9 @@ final class QuitWait {
         case (.failed, .storedByJob) where !isAwaited: break
         // A file that began later is told of too. Once it has ended, no
         // other wait can hear of it.
-        case (.failed(let reason), .saved(let name)), (.failed(let reason), .asked(let name)): self.wait?.failures.append((name, reason))
-        case (.failed(let reason), .stored), (.failed(let reason), .storedByJob): self.wait?.failures.append((nil, reason))
+        case (.failed(let reason), .saved(let name)), (.failed(let reason), .asked(let name)): self.wait?.failures.append(.init(name: name, reason: reason))
+        case (.failed(let reason), .printing(let title)): self.wait?.failures.append(.init(name: title, reason: reason, isPrint: true))
+        case (.failed(let reason), .stored), (.failed(let reason), .storedByJob): self.wait?.failures.append(.init(name: nil, reason: reason))
         }
         settle()
     }

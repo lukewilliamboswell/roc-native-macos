@@ -168,6 +168,7 @@ record! = |name, spec, native| {
 		.cwd(Path.utf8(app_dir))
 		.args(["--spec", "."])
 		.env("ROC_APPEARANCE", "light")
+		.envs([Spec.no_printers].map(|(key, setting)| (OsStr.from_str(key), OsStr.from_str(setting))))
 		.stdin(Bytes(steps.to_utf8()))
 		.timeout(Duration.seconds(180))
 		.run!() ? |error| "could not record ${name}: ${Str.inspect(error)}"

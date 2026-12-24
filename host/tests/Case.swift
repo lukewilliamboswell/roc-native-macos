@@ -27,6 +27,8 @@ enum SanitizerSkip: String {
 /// together, and the case's body runs in the child.
 struct OwnProcess {
     var environment: [String: String] = [:]
+    /// A variable that the child doesn't inherit.
+    var without: String?
     /// Names a variable that gives the child a new directory, which is removed
     /// after the child ends.
     var directory: String?
@@ -69,8 +71,16 @@ struct Case {
     /// Judge the child that ran the body.
     func judge(_ child: Result<ChildRun, any Error>) throws {
         let ended = try child.get()
+        if ended.reason == .exit, ended.status == NotOnThisMac.status { throw NotOnThisMac(why: ended.errorText.trimmingCharacters(in: .whitespacesAndNewlines)) }
         if let judge = process?.judge { try judge(ended) } else { try ended.checkPassed(file: file, line: line) }
     }
+}
+
+/// A case that must not run on this Mac throws it, and counts as not run.
+struct NotOnThisMac: Error {
+    /// How a child tells the runner.
+    static let status: Int32 = 77
+    let why: String
 }
 
 struct CheckFailure: Error {
@@ -104,6 +114,7 @@ struct ChildRun: Sendable {
     struct Order: Sendable {
         let arguments: [String]
         let environment: [String: String]
+        let without: String?
         let directory: String?
     }
 
@@ -116,7 +127,7 @@ struct ChildRun: Sendable {
     @MainActor
     static func order(_ test: Case) -> Order {
         Order(arguments: [ownOption, test.name], environment: test.process?.environment ?? [:],
-              directory: test.process?.directory)
+              without: test.process?.without, directory: test.process?.directory)
     }
 
     private static func run(_ order: Order, timeout: TimeInterval) throws -> ChildRun {
@@ -129,7 +140,7 @@ struct ChildRun: Sendable {
             made = directory
             environment[name] = directory.path
         }
-        return try run(order.arguments, timeout: timeout, environment: environment)
+        return try run(order.arguments, timeout: timeout, environment: environment, without: order.without)
     }
 
     /// Run several children at once, as many as there are processors, and
@@ -143,12 +154,14 @@ struct ChildRun: Sendable {
         return results.withLock { $0.map { $0! } }
     }
 
-    static func run(_ arguments: [String], timeout: TimeInterval = 10, environment: [String: String] = [:],
+    static func run(_ arguments: [String], timeout: TimeInterval = 10, environment: [String: String] = [:], without: String? = nil,
                     executable: URL = URL(fileURLWithPath: CommandLine.arguments[0])) throws -> ChildRun {
         let child = Process()
         child.executableURL = executable
         child.arguments = arguments
-        if !environment.isEmpty { child.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 } }
+        if !environment.isEmpty || without != nil {
+            child.environment = ProcessInfo.processInfo.environment.filter { $0.key != without }.merging(environment) { $1 }
+        }
         child.standardOutput = FileHandle.nullDevice
         let pipe = Pipe()
         child.standardError = pipe

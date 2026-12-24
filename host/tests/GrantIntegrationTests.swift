@@ -36,7 +36,7 @@ extension ServiceRegistry {
 @MainActor
 enum GrantIntegrationTests {
     static var all: GrantTable {
-        try! GrantTable.decode(HttpOriginTests.response([.http, .workers, .audio, .files, .clipboard, .notifications, .openURLs, .openFiles], origins: [
+        try! GrantTable.decode(HttpOriginTests.response([.http, .workers, .audio, .files, .clipboard, .notifications, .openURLs, .openFiles, .print], origins: [
             (true, "example.invalid", 443), (true, "example.test", 443)
         ], schemes: ["https"]))
     }
@@ -47,7 +47,7 @@ enum GrantIntegrationTests {
             plain.seal(HttpOriginTests.response([])) {}
             let first = ServiceTableTests.makeHost(plain.services)
             defer { first.retire() }
-            let free = ServicePolicy.authorities.compactMap { kind, policy in policy == .free || [19, 59, 60, 64, 65, 228, 229, 230, 261].contains(kind) ? kind : nil }
+            let free = ServicePolicy.authorities.compactMap { kind, policy in policy == .free || [19, 59, 60, 64, 65, 216, 228, 229, 230, 261].contains(kind) ? kind : nil }
             try check(first.serviceTable.keys.sorted() == free.sorted(), "The free app built an optional handler.")
             let app = Grants()
             let bytes = HttpOriginTests.response([.http])

@@ -1,0 +1,323 @@
+import AppKit
+import HostCore
+import HostObserve
+import Synchronization
+
+/// How a print ended.
+enum PrintEnd: Sendable { case printed, canceled, failed }
+
+/// Asks the person how to print, and prints. A spec's steps answer instead.
+@MainActor
+protocol PrintPanels {
+    /// `closed` runs once, when the panel has gone. `ended` runs after it, once
+    /// macOS has every page or the person has cancelled.
+    func show(_ job: PrintJob, over window: NSWindow, closed: @escaping @MainActor () -> Void, ended: @escaping @MainActor (PrintEnd) -> Void) -> any WindowPanel
+}
+
+struct PrintJob: Sendable {
+    let document: PrintDocument
+    let title: String
+    let isLandscape: Bool
+}
+
+/// The pages as AppKit asks for them, in the preview and on a thread of its own.
+/// The document never changes, and the layout for the paper that the person chose
+/// is behind a lock, so every thread draws the same.
+class PrintView: NSView {
+    private nonisolated let document: PrintDocument
+    private nonisolated let layout: Mutex<PrintLayout?> = Mutex(nil)
+    /// The paper of a print that has no operation.
+    private nonisolated let fixed: PrintLayout.Paper?
+    /// AppKit reads its settings on the thread that prints, too. It outlives the view's use.
+    nonisolated(unsafe) weak var operation: NSPrintOperation?
+
+    init(_ document: PrintDocument, on paper: PrintLayout.Paper? = nil) {
+        (self.document, fixed) = (document, paper)
+        // Larger than every document, because the number of pages follows the paper.
+        super.init(frame: NSRect(x: 0, y: 0, width: 1e5, height: 1e8))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatal("a print view is not in a file") }
+
+    /// The paper as the panel has it now.
+    private nonisolated var paper: PrintLayout.Paper {
+        if let fixed { return fixed }
+        // The property belongs to the main thread for Swift, and to any thread for AppKit.
+        guard let info = operation?.value(forKey: "printInfo") as? NSPrintInfo else { fatal("a page was drawn without its print") }
+        return PrintLayout.Paper(width: max(1, info.paperSize.width - info.leftMargin - info.rightMargin),
+                                 height: max(1, info.paperSize.height - info.topMargin - info.bottomMargin),
+                                 scale: max(0.01, info.scalingFactor))
+    }
+
+    nonisolated func laidOut() -> PrintLayout {
+        let paper = paper
+        return layout.withLock { layout in
+            if let layout, layout.paper == paper { return layout }
+            let made = PrintLayout(document, on: paper)
+            layout = made
+            return made
+        }
+    }
+
+    nonisolated override var isFlipped: Bool { true }
+
+    nonisolated override func knowsPageRange(_ range: NSRangePointer) -> Bool {
+        range.pointee = NSRange(location: 1, length: laidOut().pages)
+        return true
+    }
+
+    nonisolated override func rectForPage(_ page: Int) -> NSRect {
+        let paper = laidOut().paper
+        return NSRect(x: 0, y: Double(page - 1) * paper.height, width: paper.width, height: paper.height)
+    }
+
+    nonisolated override func draw(_ rect: NSRect) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let layout = laidOut(), page = Int(rect.midY / layout.paper.height)
+        guard page >= 0, page < layout.pages else { return }
+        context.saveGState()
+        context.translateBy(x: 0, y: Double(page) * layout.paper.height)
+        layout.draw(page: page, in: context)
+        context.restoreGState()
+    }
+}
+
+/// A sheet that AppKit itself puts on a window. Other sheets come and go there too, so
+/// this knows the sheet and not only that one has ended.
+@MainActor
+final class OwnSheet {
+    private let window: NSWindow
+    private var begin: (() -> Void)?
+    private var ended: (() -> Void)?
+    private var sheet: NSWindow?
+    private var observers: [any NSObjectProtocol] = []
+
+    /// `begin` has AppKit open the sheet. It runs once the window has no other one.
+    /// `ended` runs once, when the sheet or the window has gone.
+    init(on window: NSWindow, begin: @escaping () -> Void, ended: @escaping () -> Void) {
+        (self.window, self.begin, self.ended) = (window, begin, ended)
+        observe(NSWindow.didEndSheetNotification) { $0.aSheetEnded() }
+        observe(NSWindow.willCloseNotification) { $0.end() }
+        beginWhenFree()
+    }
+
+    var hasBegun: Bool { begin == nil }
+
+    private func observe(_ name: Notification.Name, _ body: @escaping @MainActor (OwnSheet) -> Void) {
+        observers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { if let self { body(self) } }
+        })
+    }
+
+    private func beginWhenFree() {
+        guard let begin, window.attachedSheet == nil else { return }
+        self.begin = nil
+        begin()
+        sheet = window.attachedSheet
+    }
+
+    private func aSheetEnded() {
+        // Another sheet that waited comes first.
+        guard hasBegun else { return MainActorHop.post { [weak self] in self?.beginWhenFree() } }
+        if let sheet, !window.sheets.contains(sheet) { end() }
+    }
+
+    /// The sheet has gone, or it will never open.
+    func end() {
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
+        observers = []
+        begin = nil
+        let ended = ended
+        self.ended = nil
+        ended?()
+    }
+}
+
+/// One operation of AppKit, which lives until it has ended.
+@MainActor
+final class PrintRun: NSObject, WindowPanel {
+    /// The header and the footer stand in them.
+    nonisolated static let margins = NSEdgeInsets(top: 72, left: 54, bottom: 72, right: 54)
+
+    /// AppKit does not keep its delegate.
+    private static var running: [PrintRun] = []
+
+    private let operation: NSPrintOperation
+    let view: PrintView
+    private var closed: (@MainActor () -> Void)?
+    private let ended: @MainActor (PrintEnd) -> Void
+    private var sheet: OwnSheet?
+
+    /// macOS has no call for it. One that still waits for another sheet need not open.
+    var closes: Bool { sheet?.hasBegun == false }
+    func cancel(_ sender: Any?) {
+        guard closes else { return }
+        sheet?.end()
+        finish(.canceled)
+    }
+
+    init(_ job: PrintJob, closed: @escaping @MainActor () -> Void, ended: @escaping @MainActor (PrintEnd) -> Void) {
+        // A copy, so that nothing here changes the settings of a later print.
+        guard let info = NSPrintInfo.shared.copy() as? NSPrintInfo else { fatal("internal: the print settings can't be copied") }
+        info.orientation = job.isLandscape ? .landscape : .portrait
+        let margins = Self.margins
+        (info.leftMargin, info.rightMargin, info.topMargin, info.bottomMargin) = (margins.left, margins.right, margins.top, margins.bottom)
+        info.dictionary().setObject(NSNumber(value: true), forKey: NSPrintInfo.AttributeKey.headerAndFooter.rawValue as NSString)
+        view = PrintView(job.document)
+        operation = NSPrintOperation(view: view, printInfo: info)
+        (self.closed, self.ended) = (closed, ended)
+        super.init()
+        view.operation = operation
+        operation.jobTitle = job.title
+        operation.canSpawnSeparateThread = true
+        // The window is free once the panel has gone, and a second sheet would cover it.
+        operation.showsProgressPanel = false
+        operation.printPanel.options.formUnion([.showsPaperSize, .showsOrientation, .showsScaling, .showsPreview])
+    }
+
+    func start(over window: NSWindow) {
+        Self.running.append(self)
+        // Nothing but the end of its sheet says that the person pressed Print.
+        sheet = OwnSheet(on: window, begin: { [self] in
+            operation.runModal(for: window, delegate: self, didRun: #selector(printOperationDidRun(_:success:contextInfo:)), contextInfo: nil)
+        }, ended: { [weak self] in self?.panelClosed() })
+    }
+
+    private func panelClosed() {
+        let closed = closed
+        self.closed = nil
+        closed?()
+    }
+
+    /// AppKit calls it on the thread that printed.
+    @objc private nonisolated func printOperationDidRun(_ operation: NSPrintOperation, success: Bool, contextInfo: UnsafeMutableRawPointer?) {
+        MainActorHop.post { self.didRun(success) }
+    }
+
+    private func didRun(_ success: Bool) {
+        sheet?.end()
+        // A failure must never pass for a cancel, which nobody hears of.
+        finish(success ? .printed : operation.printInfo.jobDisposition == .cancel ? .canceled : .failed)
+    }
+
+    private func finish(_ end: PrintEnd) {
+        Self.running.removeAll { $0 === self }
+        ended(end)
+    }
+}
+
+struct NativePrintPanels: PrintPanels {
+    func show(_ job: PrintJob, over window: NSWindow, closed: @escaping @MainActor () -> Void, ended: @escaping @MainActor (PrintEnd) -> Void) -> any WindowPanel {
+        let run = PrintRun(job, closed: closed, ended: ended)
+        run.start(over: window)
+        return run
+    }
+}
+
+/// `Print.show` in Roc: kind 216.
+@MainActor
+final class PrintService: ServiceHandler {
+    let kinds: [ServiceKind] = [.byPerson(216)]
+    /// What `Print.of` in Roc allows.
+    nonisolated static let maxDocument = 256 << 10
+
+    private let context: ServiceContext
+    /// Only an app that a person uses shows a panel or reaches a printer.
+    var printPanels: any PrintPanels = Settings.current.opensOtherApps ? NativePrintPanels() : ScriptedPrintPanels()
+    var inFlight = InFlight.current
+    /// The documents are read and measured one after another.
+    private let preparing = FileJobs(on: DispatchQueue(label: "roc-native-macos.print", qos: .userInitiated, attributes: .concurrent), places: 1)
+    /// A request from its start until macOS has the pages.
+    @MainActor
+    private final class Asked {
+        /// Its number among what holds a quit.
+        let claim: UInt64
+        /// Nil until the document is measured.
+        var job: PrintJob?
+        weak var owner: WindowHost?
+        var printing: Pending.Request?
+
+        init(_ claim: UInt64) { self.claim = claim }
+    }
+
+    /// The requests whose panel has not opened.
+    private var waiting: [UInt64: Asked] = [:]
+
+    init(_ context: ServiceContext) { self.context = context }
+
+    func quitClaim(_ kind: UInt16, handles: [UInt64], _ r: Reader) -> InFlightClaim? { InFlightClaim(.printing(nil), in: inFlight) }
+
+    func start(id: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
+        guard handles.isEmpty, progressMS == 0 else { fatal("a print expects no handles and no progress") }
+        guard let request = context.requests[id]?.request, let panels = context.fileService()?.panels else { return }
+        let isLandscape = r.u8() != 0, title = Self.title(r.str()), bytes = r.raw(r.remaining)
+        guard bytes.count <= Self.maxDocument else { fatal("contract: a print was sent a document of \(bytes.count) bytes") }
+        let asked = Asked((context.takeQuitClaim() ?? InFlightClaim(.printing(nil), in: inFlight)).pass(on: .asked(title)))
+        waiting[id] = asked
+        panels.ask(request, isReady: false, { [self] window, closed in
+            guard let job = asked.job else { fatal("internal: a print panel opened without its document") }
+            waiting[id] = nil
+            return printPanels.show(job, over: window, closed: { closed(()) }, ended: { self.ended(request, asked, $0) })
+        }, unavailable: { [weak self] in
+            guard let self, waiting.removeValue(forKey: id) != nil else { return }
+            inFlight.end(asked.claim)
+            context.answer(request, tag: 249, [1], last: true)
+        }, answered: { [context, inFlight] (_: Void?, owner) in
+            // From here on a quit waits for macOS and not for the person.
+            asked.owner = owner
+            asked.printing = context.requests.claimWork()
+            inFlight.become(.printing(title), nil, asked.claim)
+        })
+        let work = context.requests[id]?.work, claim = context.requests.claimWork()
+        preparing.add(FileJob(counting: work)) { _ in
+            let job = PrintJob(document: PrintDocument(bytes), title: title, isLandscape: isLandscape)
+            MainActorFIFO.shared.post { [weak self] in
+                work?.count(.mainWake)
+                defer {
+                    work?.recordLate()
+                    claim.finish()
+                }
+                guard let self, waiting[id] != nil else { return }
+                asked.job = job
+                panels.ready(id)
+            }
+        }
+    }
+
+    /// The name of the job and of a PDF: one line, and never empty.
+    private static func title(_ given: String) -> String {
+        let line = String(decoding: given.utf8.map { $0 < 32 || $0 == 127 ? 32 : $0 }, as: UTF8.self)
+        return line.utf8.allSatisfy { $0 == 32 } ? ProcessInfo.processInfo.processName : String(line.prefix(200))
+    }
+
+    private func ended(_ request: ServiceRequest, _ asked: Asked, _ end: PrintEnd) {
+        let known: InFlight.End = switch end {
+        case .printed: .done
+        case .canceled: .cancelled
+        case .failed: .failed(2)
+        }
+        inFlight.end(asked.claim, known)
+        PanelQueue.afterInput(in: asked.owner) { [weak self] in
+            defer { asked.printing?.finish() }
+            guard let self, context.requests.contains(request) else { return }
+            switch end {
+            case .printed: context.answer(request, tag: 248, [1], last: true)
+            case .canceled: context.answer(request, tag: 248, [2], last: true)
+            case .failed: context.answer(request, tag: 249, [2], last: true)
+            }
+        }
+    }
+
+    /// The page stopped waiting. A panel that is open stays, and still prints.
+    func cancel(_ id: UInt64) -> Bool {
+        if let asked = waiting.removeValue(forKey: id) { inFlight.end(asked.claim) }
+        context.fileService()?.panels.cancel(id)
+        return true
+    }
+
+    func teardown() {
+        for asked in waiting.values { inFlight.end(asked.claim) }
+        waiting.removeAll()
+    }
+}

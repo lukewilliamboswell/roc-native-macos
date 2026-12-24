@@ -35,6 +35,11 @@ Spec := [].{
 	WorkBound : [AtMost, Exact, AtLeast]
 	WorkRule : { counter : WorkCounter, bound : WorkBound, limit : U64 }
 
+	## The environment that keeps a tested program from every printer: the print
+	## system looks for its server at a path that does not exist.
+	no_printers : (Str, Str)
+	no_printers = ("CUPS_SERVER", "/nonexistent/no-printers")
+
 	work_counter_names : List(Str)
 	work_counter_names = known_counters.map(|{ name, .. }| name)
 
@@ -320,6 +325,11 @@ Spec := [].{
 		ChooseFolder({ path : Str, times : [Count(U64), EachSize] }),
 		FailSaveFile([DiskFull, AccessDenied, DiskUnavailable]),
 		ExpectSavedText(Str, Str),
+		PrintToPdf([Letter, A4]),
+		CancelPrint,
+		FailPrint,
+		ExpectPrinted(Str, [AnyPages, Pages(I64)]),
+		ExpectPage(I64, List(Str)),
 		ClipboardBusy,
 		CopyFiles(Paths),
 		ExpectClipboard(Str),
@@ -1293,7 +1303,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "context-menu", "menu-button", "menu-item", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "cancel-files", "folder", "drop", "open-url", "open-files", "answer-notifications", "notifications", "click-notification", "expect-notification", "expect-waiting-notification", "expect-no-notification", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "drag-row", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "reopen", "expect-window", "merge-windows", "move-tab-to-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-aligned", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "clipboard-busy", "copy-files", "expect-clipboard", "expect-clipboard-types", "fail-open", "expect-opened", "expect-shown-in-finder", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "require-slices", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "context-menu", "menu-button", "menu-item", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "cancel-files", "folder", "drop", "open-url", "open-files", "answer-notifications", "notifications", "click-notification", "expect-notification", "expect-waiting-notification", "expect-no-notification", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "drag-row", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "reopen", "expect-window", "merge-windows", "move-tab-to-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-aligned", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "print-to-pdf", "cancel-print", "fail-print", "expect-printed", "expect-page", "clipboard-busy", "copy-files", "expect-clipboard", "expect-clipboard-types", "fail-open", "expect-opened", "expect-shown-in-finder", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "require-slices", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -2279,6 +2289,19 @@ step_form = |form, number, source_bytes| {
 		("fail-save-file", _) => return usage("(fail-save-file disk-full), (fail-save-file access-denied) or (fail-save-file unavailable)")
 		("expect-saved-text", [Text(name, _), Text(text, _)]) => ExpectSavedText(name, text)
 		("expect-saved-text", _) => return usage("(expect-saved-text \"name\" \"text\")")
+		("print-to-pdf", []) => PrintToPdf(Letter)
+		("print-to-pdf", [Sym(":paper", _), Sym("letter", _)]) => PrintToPdf(Letter)
+		("print-to-pdf", [Sym(":paper", _), Sym("a4", _)]) => PrintToPdf(A4)
+		("print-to-pdf", _) => return usage("(print-to-pdf) or (print-to-pdf :paper a4)")
+		("cancel-print", []) => CancelPrint
+		("cancel-print", _) => return usage("(cancel-print)")
+		("fail-print", []) => FailPrint
+		("fail-print", _) => return usage("(fail-print)")
+		("expect-printed", [Text(title, _)]) => ExpectPrinted(title, AnyPages)
+		("expect-printed", [Text(title, _), Sym(":pages", _), Int(pages, _)]) if pages >= 1 => ExpectPrinted(title, Pages(pages))
+		("expect-printed", _) => return usage("(expect-printed \"title\") or (expect-printed \"title\" :pages 2)")
+		("expect-page", [Int(page, _), .. as given]) if page >= 1 and !given.is_empty() => ExpectPage(page, texts(given, "(expect-page 2 \"text\" …), with whole lines or cells of the page")?)
+		("expect-page", _) => return usage("(expect-page 2 \"text\" …)")
 		("clipboard-busy", []) => ClipboardBusy
 		("clipboard-busy", _) => return usage("(clipboard-busy)")
 		("copy-files", [Text(_, _), ..]) => CopyFiles(file_paths(args, "(copy-files \"path\" …)")?)
@@ -3571,6 +3594,12 @@ lowered = |op|
 			},
 		]
 		ExpectSavedText(name, _) => ["observe-saved", name]
+		PrintToPdf(Letter) => ["print-to-pdf", "letter"]
+		PrintToPdf(A4) => ["print-to-pdf", "a4"]
+		CancelPrint => ["cancel-print"]
+		FailPrint => ["fail-print"]
+		ExpectPrinted(_, _) => ["observe-printed"]
+		ExpectPage(page, _) => ["observe-printed", page.to_str()]
 		ClipboardBusy => ["clipboard-busy"]
 		CopyFiles(paths) => ["copy-files"].concat(every_path(paths))
 		ExpectClipboard(_) | ExpectClipboardTypes(_) => ["observe-clipboard"]
@@ -3810,7 +3839,7 @@ clipboard_types = ["text", "html", "png", "files"]
 observes : Spec.Op -> Bool
 observes = |op|
 	match op {
-		Screenshot(_) | ExpectExit | ExpectWindow(_, _) | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectTokenList(_, _, _) | ExpectTextRange(_, _, _) | ExpectChecked(_, _) | ExpectSelected(_, _) | ExpectExpanded(_, _) | ExpectSort(_) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectAligned(_) | ExpectWorkers(_) | ExpectHandles(_) | ExpectStoredFile(_, _) | ExpectNoStoredFile(_) | ExpectSavedText(_, _) | ExpectClipboard(_) | ExpectClipboardTypes(_) | ExpectNotification(_) | ExpectNoNotification(_) | ExpectOpened(_) | ExpectShownInFinder(_) => Bool.True
+		Screenshot(_) | ExpectExit | ExpectWindow(_, _) | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectTokenList(_, _, _) | ExpectTextRange(_, _, _) | ExpectChecked(_, _) | ExpectSelected(_, _) | ExpectExpanded(_, _) | ExpectSort(_) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectAligned(_) | ExpectWorkers(_) | ExpectHandles(_) | ExpectStoredFile(_, _) | ExpectNoStoredFile(_) | ExpectSavedText(_, _) | ExpectPrinted(_, _) | ExpectPage(_, _) | ExpectClipboard(_) | ExpectClipboardTypes(_) | ExpectNotification(_) | ExpectNoNotification(_) | ExpectOpened(_) | ExpectShownInFinder(_) => Bool.True
 		Picker(_, { set, .. }) => !set
 		ExpectMediaSubscriptions(_, _) | ExpectPendingEffects(_) | ExpectWaitingEffects(_) | ExpectInterval(_, _) | ExpectRequest(_, _) | ExpectEffectState(_, _) => Bool.True
 		ExpectWork(_) | ExpectGrowth(_) | ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_) | ExpectAllocatedBytesAtMost(_) | ExpectNoNewLiveAllocations => Bool.True
@@ -4043,6 +4072,26 @@ expectation = |op, seen, mark| {
 				if (saw == want) Ok({}) else Err("expected ${Str.inspect(name)} to hold ${Str.inspect(want)}, saw ${Str.inspect(saw)}")
 			}
 			_ => Err("the host could not read the file saved as ${Str.inspect(name)}")
+		}
+		ExpectPrinted(want, pages) => match lines {
+			[title, count] => {
+				saw = unescape(title.drop_prefix("title "))
+				if saw != want {
+					Err("expected ${Str.inspect(want)} to be printed, saw ${Str.inspect(saw)}")
+				} else match pages {
+					Pages(number) if count != "pages ${number.to_str()}" => Err("expected ${Str.inspect(want)} to have ${number.to_str()} pages, saw ${count}")
+					_ => Ok({})
+				}
+			}
+			_ => Err("expected ${Str.inspect(want)} to be printed, and nothing was")
+		}
+		ExpectPage(page, want) => {
+			saw = lines.keep_if(|line| line.starts_with("item ")).map(|line| unescape(line.drop_prefix("item ")))
+			match (lines, want.drop_if(|text| saw.contains(text))) {
+				([count], _) if count.starts_with("pages ") => Err("expected a page ${page.to_str()}, and the document has ${count}")
+				(_, []) => Ok({})
+				(_, missing) => Err("expected ${Str.join_with(missing.map(Str.inspect), ", ")} on page ${page.to_str()}, saw ${if (saw.is_empty()) "nothing" else Str.join_with(saw.map(Str.inspect), ", ")}")
+			}
 		}
 		ExpectClipboard(want) => match lines {
 			[_, board, line] => {
@@ -4857,6 +4906,20 @@ expect {
 expect clipboard_state("board b 3 4") == "something else changed the pasteboard b after the app's last copy, and its change count went from 3 to 4"
 expect clipboard_state("board b 3 3") == "nothing else changed the pasteboard b after the app's last copy, and its change count is still 3"
 expect clipboard_state("board b - 0") == "the app has copied nothing to the pasteboard b, whose change count is 0"
+
+## What the host says was printed, against what a spec expects.
+expect {
+	run = |step, lines| Spec.parse("(test \"x\" (steps (print-to-pdf) (${step})))").map_ok(|spec| Spec.judge(spec, Spec.read_run("@2 obs\n${lines}@done\n"), Judged).problems.is_empty())
+	(run("expect-printed \"A\"", "|title A\n|pages 3\n") == Ok(Bool.True)
+		and run("expect-printed \"A\" :pages 3", "|title A\n|pages 3\n") == Ok(Bool.True)
+		and run("expect-printed \"A\" :pages 2", "|title A\n|pages 3\n") == Ok(Bool.False)
+		and run("expect-printed \"B\"", "|title A\n|pages 3\n") == Ok(Bool.False)
+		and run("expect-printed \"A\"", "") == Ok(Bool.False)
+		and run("expect-page 2 \"b\" \"a\"", "|item a\n|item b\n") == Ok(Bool.True)
+		and run("expect-page 2 \"c\"", "|item a\n|item b\n") == Ok(Bool.False)
+		and run("expect-page 9 \"a\"", "|pages 3\n") == Ok(Bool.False)
+		and run("expect-page 2", "").is_err())
+}
 
 ## What the host says was opened, against what a spec expects.
 expect {

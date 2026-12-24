@@ -224,6 +224,7 @@ extension Host {
         let close = { [steps = specSteps] in
             owner.close(retiringWorkIn: steps)
         }
+        if fileService?.panels.holds(owner, close) == true { return }
         if let field = editingTokenField, deferTokenDetach(in: field, close) { return }
         close()
     }

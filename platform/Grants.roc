@@ -100,6 +100,11 @@ Grants := [].{
 	open_files : Grant
 	open_files = GrantHost.open_files
 
+	## Show the print panel of macOS with `Print`. Without it, `Print.show` answers
+	## `NotGranted`.
+	print : Grant
+	print = GrantHost.print
+
 	## Why a configuration cannot be sealed. `entry` counts from 1.
 	Problem : GrantHost.Problem
 

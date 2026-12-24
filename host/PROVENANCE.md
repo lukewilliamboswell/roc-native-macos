@@ -216,6 +216,15 @@ The host opens links and files in other apps with an
 The catalog lists its class under AppKit, which documents it. The compiled host refers to it as
 `_OBJC_CLASS_$_NSWorkspaceOpenConfiguration`.
 
+The host prints with an
+[NSPrintOperation](https://developer.apple.com/documentation/appkit/nsprintoperation) and its
+[NSPrintInfo](https://developer.apple.com/documentation/appkit/nsprintinfo). It measures and draws the
+text with [Core Text](https://developer.apple.com/documentation/coretext), and
+[CFStringTokenizer](https://developer.apple.com/documentation/corefoundation/cfstringtokenizer) finds
+where a line can break. A spec draws the same pages into a PDF of
+[Core Graphics](https://developer.apple.com/documentation/coregraphics/cgcontext). Each symbol cites its
+page in the catalog, and `nm -um` on the linked host test runner reports the library that provides it.
+
 ## What is never read
 
 The producer reads no Apple SDK headers, `.tbd` files, framework binaries,

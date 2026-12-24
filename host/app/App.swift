@@ -393,6 +393,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             return nil
         }
+        // Only the person can close a print panel, and a new page would not know of it.
+        let waits = old.fileService?.panels.holdsPage { [weak self, weak old] in
+            if let self, let old, old.canTurn(), self.host === old { self.reload() }
+        }
+        guard waits != true else { return nil }
         old.finishInput()
         guard old.canTurn() else { return nil }
         grants.verifyReload()

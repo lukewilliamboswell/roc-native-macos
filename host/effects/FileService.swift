@@ -12,12 +12,8 @@ enum FileOutcome: Sendable {
     case failed(UInt8)
 }
 
-/// A panel on screen, or a spec's stand-in for one.
-@MainActor
-protocol FilePanel: AnyObject {
-    /// Close it as the user's Cancel does.
-    func cancel(_ sender: Any?)
-}
+/// A panel for files.
+protocol FilePanel: WindowPanel {}
 
 extension NSSavePanel: FilePanel {}
 
@@ -132,26 +128,6 @@ package final class FileService: ServiceHandler {
         let asked: UInt64
     }
 
-    /// A request that asks the user in a panel. `shown` is nil while it waits.
-    private struct Question {
-        enum Panel {
-            case save(Save)
-            case pick(FileChoice)
-            case folder
-        }
-
-        let request: ServiceRequest
-        let panel: Panel
-        let owner: ServiceWindow
-        let comesForward: Bool
-        var shown: (panel: any FilePanel, over: WindowHost)?
-
-        var save: Save? {
-            if case .save(let save) = panel { return save }
-            return nil
-        }
-    }
-
     private let context: ServiceContext
     private let window: ServiceWindow
     /// How to cancel the work of each request, or nil when only its answer is
@@ -161,25 +137,25 @@ package final class FileService: ServiceHandler {
     var held: [FileDigests]?
     /// Selections being opened, each with the window it goes to.
     private var selections: [(job: FileJob, owner: ObjectIdentifier?, given: InFlightClaim, end: () -> Void)] = []
-    /// Every save that has not been answered, every other question that the user
-    /// has not answered, and the order in which those without a panel were asked.
-    private var questions: [UInt64: Question] = [:]
-    private var waitingQuestions: [UInt64] = []
+    /// Every save that has not been answered, and nil for every other question that
+    /// the user has not answered.
+    private var questions: [UInt64: Save?] = [:]
     private var activeStores = 0
     /// Work a held Quit waits for: the page may be storing its file before
     /// it lets the app go.
-    var hasSaveWork: Bool { activeStores != 0 || questions.values.contains { $0.save != nil } }
+    var hasSaveWork: Bool { activeStores != 0 || questions.values.contains { $0 != nil } }
     /// Files opened for selections since the last `takeWork`.
     private var opens: Int64 = 0
     /// Files asked of a pasteboard since then.
     private var asked: Int64 = 0
-    /// The panels on screen, at most one for each window.
-    private var panels: [(panel: any FilePanel, owner: ObjectIdentifier)] = []
+    /// The panels of the page, which printing shares.
+    let panels: PanelQueue
     private var closed = false
 
     init(_ context: ServiceContext, _ window: ServiceWindow) {
         self.context = context
         self.window = window
+        panels = PanelQueue(context, window)
         digests = FileJobs(on: queue, places: 4)
         opening = FileJobs(on: queue, places: 1)
     }
@@ -445,120 +421,46 @@ package final class FileService: ServiceHandler {
 
     func pickFiles(_ choice: FileChoice, in window: ServiceWindow, opener: NSView, deliver: @escaping @MainActor ([GivenFile]) -> Void) {
         // A window's own panel covers its buttons.
-        guard !closed, let owner = window.owner, !hasPanel(owner) else { return }
-        _ = present(over: owner, opener: opener, { filePanels.open(choice, over: $0, chosen: $1) }) { files in
+        guard !closed, let owner = window.owner, !panels.hasPanel(owner) else { return }
+        _ = panels.present(over: owner, opener: opener, { filePanels.open(choice, over: $0, chosen: $1) }) { files in
             if let files { deliver(files) }
         }
     }
 
     // MARK: Panels
 
-    /// Show a panel over a window that has none. `answered` runs once, with nil
-    /// when the user cancels or the window closes, and never for a request that
-    /// was cancelled first.
-    private func present<Answer>(
-        over owner: WindowHost, opener: NSView? = nil,
-        _ open: (NSWindow, @escaping @MainActor (Answer?) -> Void) -> any FilePanel,
-        answered: @escaping @MainActor (Answer?) -> Void
-    ) -> any FilePanel {
-        owner.beginFocusSheet(opener: opener)
-        weak var opened: (any FilePanel)?
-        let panel = open(owner.window) { [weak self, weak owner] answer in
-            guard let self, let opened, self.takePanel(opened) else { return }
-            owner?.endFocusSheet()
-            answered(answer)
-            // A sheet may be ending as part of this turn. AppKit can
-            // drop a new panel queued before that sheet has ended.
-            self.context.post { [weak self] in self?.nextQuestion() }
-        }
-        opened = panel
-        panels.append((panel, ObjectIdentifier(owner)))
-        return panel
-    }
-
-    /// Ask in the window whose turn this is, after the questions before it.
-    private func ask(_ request: ServiceRequest, _ panel: Question.Panel) {
-        let owner = window.host?.eventWindow ?? window.owner
-        questions[request.id] = Question(request: request, panel: panel, owner: ServiceWindow(owner), comesForward: window.host?.comesForward == true)
-        waitingQuestions.append(request.id)
-        // The panel opens after the turn, which may be closing a sheet.
-        context.post(for: context.requests[request.id]?.work) { [weak self] in self?.nextQuestion() }
-    }
-
-    /// Show the panel of each question whose window has none.
-    private func nextQuestion() {
-        guard !closed else { return }
-        var next = 0
-        while next < waitingQuestions.count {
-            let id = waitingQuestions[next]
-            guard let question = questions[id] else { waitingQuestions.remove(at: next); continue }
-            guard let owner = panelWindow(for: question), let host = owner.host, !host.turnQueue.retired else {
-                waitingQuestions.remove(at: next)
-                switch question.panel {
-                case .save(let save): finish(save, .failed(Self.unavailable))
-                case .pick, .folder: finishPick(question.request, .failed(Self.unavailable))
-                }
-                continue
-            }
-            // A question waits for the panel its window is showing.
-            if hasPanel(owner) {
-                next += 1
-                continue
-            }
-            waitingQuestions.remove(at: next)
-            host.comeForward(asked: question.comesForward)
-            let request = question.request, shown: any FilePanel
-            switch question.panel {
-            case .save(let save):
-                shown = present(over: owner, { filePanels.save(save.name, over: $0, chosen: $1) }) { [weak self] place in
-                    guard let self else { return }
-                    questions[id]?.shown = nil
-                    if let place { write(save, to: place) } else { finish(save, .cancelled) }
-                }
-            case .pick(let choice):
-                shown = present(over: owner, { filePanels.open(choice, over: $0, chosen: $1) }) { [weak self, weak owner] files in
-                    guard let self else { return }
-                    if let files { return open(files, for: request, in: owner) }
-                    afterInput(in: owner) { [weak self] in self?.finishPick(request, .bytes([42])) }
-                }
-            case .folder:
-                shown = present(over: owner, { filePanels.openFolder(over: $0, chosen: $1) }) { [weak self, weak owner] folder in
-                    guard let self else { return }
-                    if let folder { return open(folder, for: request, in: owner) }
-                    afterInput(in: owner) { [weak self] in self?.finishPick(request, .bytes([42])) }
-                }
-            }
-            questions[id]?.shown = (shown, owner)
+    private func ask(_ save: Save) {
+        questions[save.request.id] = .some(save)
+        panels.ask(save.request, { [filePanels] in filePanels.save(save.name, over: $0, chosen: $1) },
+                   unavailable: { [weak self] in self?.finish(save, .failed(Self.unavailable)) }) { [weak self] place, _ in
+            guard let self else { return }
+            if let place { write(save, to: place) } else { finish(save, .cancelled) }
         }
     }
 
-    private func panelWindow(for question: Question) -> WindowHost? {
-        question.owner.owner.flatMap { $0.host == nil || $0.isHidden ? nil : $0 } ?? window.owner
+    /// Ask for something that the user picks. `chosen` opens it.
+    private func ask<Choice>(_ request: ServiceRequest,
+                             _ open: @escaping @MainActor (NSWindow, @escaping @MainActor (Choice?) -> Void) -> any FilePanel,
+                             chosen: @escaping @MainActor (FileService, Choice, WindowHost?) -> Void) {
+        questions[request.id] = .some(nil)
+        panels.ask(request, open, unavailable: { [weak self] in self?.finishPick(request, .failed(Self.unavailable)) }) { [weak self] choice, owner in
+            guard let self else { return }
+            if let choice { return chosen(self, choice, owner) }
+            PanelQueue.afterInput(in: owner) { [weak self] in self?.finishPick(request, .bytes([42])) }
+        }
     }
 
-    /// Whether a file panel covers the window.
-    func hasPanel(_ owner: WindowHost) -> Bool { panels.contains { $0.owner == ObjectIdentifier(owner) } }
+    /// Whether a panel covers the window.
+    func hasPanel(_ owner: WindowHost) -> Bool { panels.hasPanel(owner) }
 
-    /// Whether the panel was still on screen for this service.
-    private func takePanel(_ panel: any FilePanel) -> Bool {
-        guard let index = panels.firstIndex(where: { $0.panel === panel }) else { return false }
-        panels.remove(at: index)
-        return true
-    }
-
-    /// The page stopped waiting. A panel that nobody waits for closes.
+    /// The page stopped waiting.
     private func cancelQuestion(_ id: UInt64) -> Bool {
         guard let question = questions.removeValue(forKey: id) else { return false }
-        waitingQuestions.removeAll { $0 == id }
-        if let save = question.save {
+        if let save = question {
             inFlight.end(save.asked)
             context.pageHandles.releaseUnsent(save.handle)
         }
-        if let shown = question.shown, takePanel(shown.panel) {
-            shown.panel.cancel(nil)
-            shown.over.endFocusSheet()
-            context.post { [weak self] in self?.nextQuestion() }
-        }
+        panels.cancel(id)
         return true
     }
 
@@ -567,7 +469,12 @@ package final class FileService: ServiceHandler {
     private func startPick(id: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
         guard handles.isEmpty, progressMS == 0 else { fatal("a choice of files or a folder expects no handle and no progress") }
         guard let request = context.requests[id]?.request else { return }
-        ask(request, kind == 60 ? .folder : .pick(FileChoice(several: r.u8() != 0, filters: r.str())))
+        if kind == 60 {
+            ask(request, { [filePanels] in filePanels.openFolder(over: $0, chosen: $1) }) { $0.open($1, for: request, in: $2) }
+        } else {
+            let choice = FileChoice(several: r.u8() != 0, filters: r.str())
+            ask(request, { [filePanels] in filePanels.open(choice, over: $0, chosen: $1) }) { $0.open($1, for: request, in: $2) }
+        }
     }
 
     /// The user chose files, so the app gets them even if the window closes
@@ -602,7 +509,7 @@ package final class FileService: ServiceHandler {
         let job = start(host) { [weak self, weak owner] opened, given in
             guard let self else { return given.end() }
             context.woke(request)
-            afterInput(in: owner) { [weak self] in
+            PanelQueue.afterInput(in: owner) { [weak self] in
                 if let self { answer(self, opened) }
                 given.end()
             }
@@ -644,13 +551,6 @@ package final class FileService: ServiceHandler {
         complete(request, outcome)
     }
 
-    /// An answer of the user comes after what they did before it in the window,
-    /// also when that waits for a row.
-    private func afterInput(in owner: WindowHost?, _ body: @escaping @MainActor @Sendable () -> Void) {
-        guard let owner, let host = owner.host, host.turnQueue.holds(ObjectIdentifier(owner)) else { return body() }
-        host.turnQueue.place(QueuedEvent(InputStep(body), in: ObjectIdentifier(owner)))
-    }
-
     // MARK: Saves
 
     private func startSave(id: UInt64, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
@@ -665,8 +565,8 @@ package final class FileService: ServiceHandler {
         guard let handle = context.pageHandles.mint(SavedFilePlace(), as: .file) else {
             return replyLater(request, .failed(StoredFiles.Failure.tooManyHandles.status))
         }
-        ask(request, .save(Save(request: request, entry: entry, start: start, length: length, name: name, handle: handle,
-                                asked: context.takeQuitClaim()?.pass(on: .asked(name)) ?? inFlight.begin(.asked(name)))))
+        ask(Save(request: request, entry: entry, start: start, length: length, name: name, handle: handle,
+                                asked: context.takeQuitClaim()?.pass(on: .asked(name)) ?? inFlight.begin(.asked(name))))
     }
 
     private enum SaveOutcome: Sendable {
@@ -710,7 +610,7 @@ package final class FileService: ServiceHandler {
                 guard let self else { return }
                 // Let the page settle after a dropped answer.
                 self.context.post {}
-                guard let save = self.questions[request.id]?.save else { return }
+                guard let question = self.questions[request.id], let save = question else { return }
                 if let measured { observation?.accept(measured) }
                 self.finish(save, outcome)
             }
@@ -739,10 +639,7 @@ package final class FileService: ServiceHandler {
     /// opening of files it was given.
     func cancelWork(in owner: WindowHost) {
         cancelSelections(of: ObjectIdentifier(owner))
-        // A completion can ask the next question immediately. Reparent the
-        // waiting ones before AppKit completes the current panel.
-        for id in waitingQuestions where questions[id]?.owner.owner === owner { questions[id]?.owner.owner = nil }
-        for shown in panels where shown.owner == ObjectIdentifier(owner) { shown.panel.cancel(nil) }
+        panels.close(in: owner)
     }
 
     package func teardown() {
@@ -750,15 +647,12 @@ package final class FileService: ServiceHandler {
         for read in activeReads.values { read?() }
         activeReads.removeAll()
         cancelSelections()
-        for save in questions.values.compactMap(\.save) {
+        for save in questions.values.compactMap({ $0 }) {
             context.pageHandles.releaseUnsent(save.handle)
             inFlight.end(save.asked)
         }
         questions.removeAll()
-        waitingQuestions.removeAll()
-        let shown = panels
-        panels = []
-        for (panel, _) in shown { panel.cancel(nil) }
+        panels.teardown()
     }
 }
 

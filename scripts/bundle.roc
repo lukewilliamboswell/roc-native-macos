@@ -253,6 +253,7 @@ first_steps! = |root, dir, base_url, bundle| {
 isolated_roc : Str -> Cmd.Command
 isolated_roc = |dir|
 	Cmd.new("roc").env("ROC_CACHE_DIR", OsStr.from_str("${dir}/cache")).env("ROC_INSTALL_DIR", OsStr.from_str("${dir}/install"))
+		.envs([Spec.no_printers].map(|(key, setting)| (OsStr.from_str(key), OsStr.from_str(setting))))
 
 ## Counter's local declaration resolves to this deliberately broken
 ## platform. A successful build proves Roc loaded the served replacement.

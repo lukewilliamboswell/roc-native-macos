@@ -323,3 +323,7 @@ term	api	open a file in another app	Workspace/#Workspace.open_file	Workspace.ope
 term	api	reveal in finder	Workspace/#Workspace.show_in_finder	Workspace.show_in_finder
 term	api	permission to open links	Grants/#Grants.open_urls	Grants.open_urls
 term	api	permission to open files in other apps	Grants/#Grants.open_files	Grants.open_files
+term	api	print	Print/#Print.show	Print.show
+term	api	print a table	Print/#Print.rows	Print.rows
+term	api	print a document	Print/#Print.of	Print.of
+term	api	permission to print	Grants/#Grants.print	Grants.print

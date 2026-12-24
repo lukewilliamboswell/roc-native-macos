@@ -784,6 +784,7 @@ platform allocations.
 | Open a URL in another app | `Grants.open_urls` and the URL's scheme
 | Open a file in another app | `Grants.open_files`
 | Show files in Finder | `Grants.files`
+| Print | `Grants.print`, and the person's answer in the print panel
 | Local and session storage, timers, media changes, environment snapshot,
 window title, stored files and assets | Free
 |===

@@ -182,6 +182,21 @@ enum QuitWaitTests {
             quit.alerts.last?.press(.stay)
             try check(quit.ends == [false], "Staying quit the app.")
         },
+        Case("QuitWaitTests.aFailedPrintAsksBeforeTheAppQuits") {
+            let quit = Quit()
+            let write = quit.files.begin(.saved("a.csv")), print = quit.files.begin(.printing("Card"))
+            _ = quit.begin()
+            quit.files.end(print, .failed(2))
+            try quit.settle()
+            try check(quit.shown?.title == "“Card” could not be printed." && quit.shown?.buttons == [.stay, .quitAnyway],
+                      "The app quit without the print, or did not say so: \(String(describing: quit.shown)).")
+            quit.files.end(write, .failed(5))
+            quit.alerts.last?.press(.stay)
+            try check(quit.ends == [false], "Staying quit the app.")
+            let both = QuitNotice.failed([.init(name: "a.csv", reason: 5), .init(name: "Card", reason: 2, isPrint: true)], canStay: true)
+            try check(both.title == "“a.csv” could not be saved, and “Card” could not be printed." && both.detail.hasPrefix("The disk is full."),
+                      "A file and a print were not told apart: \(both).")
+        },
         Case("QuitWaitTests.anAppWhoseEveryStoreFailsCanQuit") {
             try AlertTests.withHost { host in
                 let quit = Quit()
@@ -237,7 +252,7 @@ enum QuitWaitTests {
         },
         // The alert is built and never shown.
         Case("QuitWaitTests.returnAndEscapeKeepTheAppOpen") {
-            let native = NativeQuitAlert(.failed([(name: "a.csv", reason: 5)], canStay: true)) { _ in }
+            let native = NativeQuitAlert(.failed([.init(name: "a.csv", reason: 5)], canStay: true)) { _ in }
             defer { native.end() }
             let pressed = Pressed()
             for button in native.alert.buttons {

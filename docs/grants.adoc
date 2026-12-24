@@ -56,6 +56,8 @@ include::../examples/checksum/src/main.roc[tag=signature-grant]
   `Grants.open_urls({ schemes: ["https"] })`. Add `Grants.open_files` only if it opens files in
   other apps, because
   xref:security.adoc#what-opening-a-file-can-do[opening a file can run it].
+. If your app prints, add `Grants.print`. The person still chooses in the print panel. See
+  xref:desktop.adoc#print-a-document[Print a document].
 . Restart the app after changing the list.
 
 See xref:services.adoc#grants[Grants] for the rules and

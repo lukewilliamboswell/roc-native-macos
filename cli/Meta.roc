@@ -108,12 +108,13 @@ Meta := [].{
 	}
 
 	## A grant that the App Sandbox allows only with an entitlement.
-	SandboxGrant := [Http, Tcp, Files].{
+	SandboxGrant := [Http, Tcp, Files, Print].{
 		from_str : Str -> Try(SandboxGrant, [SandboxNeedsNothing, SandboxRefuses, SandboxUnknown])
 		from_str = |name| match name {
 			"http" => Ok(Http)
 			"tcp" => Ok(Tcp)
 			"files" => Ok(Files)
+			"print" => Ok(Print)
 			"workers" | "sqlite" | "audio" | "clipboard" | "notifications" | "open_urls" | "open_files" => Err(SandboxNeedsNothing)
 			"cmd" => Err(SandboxRefuses)
 			_ => Err(SandboxUnknown)
@@ -124,6 +125,7 @@ Meta := [].{
 			Http => "http"
 			Tcp => "tcp"
 			Files => "files"
+			Print => "print"
 		}
 
 		is_eq : _
@@ -650,7 +652,7 @@ sandbox_grants = |bytes, at| {
 		$seen = $seen.append(value)
 	}
 	all : List(Meta.SandboxGrant)
-	all = [Http, Tcp, Files]
+	all = [Http, Tcp, Files, Print]
 	Ok({ value: all.keep_if(|grant| $seen.contains(grant)), next })
 }
 
@@ -1229,8 +1231,8 @@ expect {
 ## The sandbox lists each grant that needs an entitlement once, in any order.
 expect {
 	sandbox = |list| Meta.from_json("{\"sandbox\":${list}}").map_ok(|fields| fields.sandbox)
-	[sandbox("[]"), sandbox("[\"files\",\"http\"]"), sandbox("[\"tcp\"]"), Meta.from_json("{}").map_ok(|fields| fields.sandbox)]
-		== [Ok(Sandboxed([])), Ok(Sandboxed([Http, Files])), Ok(Sandboxed([Tcp])), Ok(NoSandbox)]
+	[sandbox("[]"), sandbox("[\"files\",\"http\"]"), sandbox("[\"tcp\",\"print\"]"), Meta.from_json("{}").map_ok(|fields| fields.sandbox)]
+		== [Ok(Sandboxed([])), Ok(Sandboxed([Http, Files])), Ok(Sandboxed([Tcp, Print])), Ok(NoSandbox)]
 }
 
 ## Any other name is an error at its line, with the reason.

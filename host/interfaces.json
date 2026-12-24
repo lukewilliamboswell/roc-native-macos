@@ -3571,8 +3571,20 @@
           "evidence": "NSAccessibilityDisclosureTriangleRole, the accessibility role of a disclosure triangle (https://developer.apple.com/documentation/appkit/nsaccessibility-swift.struct/role/disclosuretriangle)"
         },
         {
+          "name": "_NSWritingDirectionAttributeName",
+          "evidence": "AppKit string constant, the attribute NSAttributedString.Key.writingDirection (https://developer.apple.com/documentation/foundation/nsattributedstring/key/writingdirection). The linked host test runner resolves it to AppKit (nm -m)"
+        },
+        {
           "name": "_OBJC_CLASS_$_NSAccessibilityElement",
           "evidence": "AppKit's NSAccessibilityElement class represents an accessible drawing region (https://developer.apple.com/documentation/appkit/nsaccessibilityelement-swift.class)."
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSPrintInfo",
+          "evidence": "AppKit Objective-C class NSPrintInfo, the settings of a print (https://developer.apple.com/documentation/appkit/nsprintinfo)"
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSPrintOperation",
+          "evidence": "AppKit Objective-C class NSPrintOperation, which host/effects/Print.swift makes to print a document (https://developer.apple.com/documentation/appkit/nsprintoperation)"
         },
         {
           "name": "_OBJC_METACLASS_$_NSAccessibilityElement",
@@ -3641,6 +3653,10 @@
         {
           "name": "_NSAppearanceNameDarkAqua",
           "evidence": "NSAppearanceNameDarkAqua (https://developer.apple.com/documentation/appkit/nsappearance/name/darkaqua)"
+        },
+        {
+          "name": "_NSFontAttributeName",
+          "evidence": "AppKit string constant, the attribute NSAttributedString.Key.font (https://developer.apple.com/documentation/foundation/nsattributedstring/key/font). The linked host test runner resolves it to AppKit (nm -m)"
         },
         {
           "name": "_NSFontTextStyleBody",
@@ -3729,6 +3745,14 @@
         {
           "name": "_NSApplicationLaunchUserNotificationKey",
           "evidence": "AppKit's NSApplication.launchUserNotificationUserInfoKey (https://developer.apple.com/documentation/appkit/nsapplication/launchusernotificationuserinfokey): macOS started the app for a notification (host/app/App.swift)"
+        },
+        {
+          "name": "_NSPrintCancelJob",
+          "evidence": "AppKit string constant, NSPrintInfo.JobDisposition.cancel, which tells a cancelled print from a failed one (https://developer.apple.com/documentation/appkit/nsprintinfo/jobdisposition-swift.struct/cancel)"
+        },
+        {
+          "name": "_NSPrintHeaderAndFooter",
+          "evidence": "AppKit string constant, NSPrintInfo.AttributeKey.headerAndFooter (https://developer.apple.com/documentation/appkit/nsprintinfo/attributekey/headerandfooter)"
         },
         {
           "name": "_NSScrollViewDidEndLiveScrollNotification",
@@ -4439,6 +4463,10 @@
           "evidence": "Foundation's NSUndoManagerDidCloseUndoGroupNotification, posted after an undo manager closes an undo group (https://developer.apple.com/documentation/foundation/nsnotification/name-swift.struct/nsundomanagerdidcloseundogroup), observed by host/elements/TextCorrection.swift to drop a control's Undo steps"
         },
         {
+          "name": "_OBJC_CLASS_$_NSAttributedString",
+          "evidence": "Foundation Objective-C class NSAttributedString, the text that Core Text lays out (https://developer.apple.com/documentation/foundation/nsattributedstring)"
+        },
+        {
           "name": "_OBJC_CLASS_$_NSBundle",
           "evidence": "the Objective-C class NSBundle (https://developer.apple.com/documentation/foundation/nsbundle)"
         },
@@ -4563,12 +4591,28 @@
           "evidence": "CFRunLoopRemoveObserver, the Core Foundation run loop API (https://developer.apple.com/documentation/corefoundation/cfrunloopremoveobserver(_:_:_:))"
         },
         {
+          "name": "_CFStringTokenizerAdvanceToNextToken",
+          "evidence": "Core Foundation public declaration, CFStringTokenizerAdvanceToNextToken (https://developer.apple.com/documentation/corefoundation/cfstringtokenizeradvancetonexttoken(_:))"
+        },
+        {
+          "name": "_CFStringTokenizerCreate",
+          "evidence": "Core Foundation public declaration, CFStringTokenizerCreate, which finds where a printed line can break (https://developer.apple.com/documentation/corefoundation/cfstringtokenizercreate(_:_:_:_:_:))"
+        },
+        {
+          "name": "_CFStringTokenizerGetCurrentTokenRange",
+          "evidence": "Core Foundation public declaration, CFStringTokenizerGetCurrentTokenRange (https://developer.apple.com/documentation/corefoundation/cfstringtokenizergetcurrenttokenrange(_:))"
+        },
+        {
           "name": "_OBJC_CLASS_$_NSArray",
           "evidence": "NSArray (https://developer.apple.com/documentation/foundation/nsarray), the Objective-C array class for the Core Text descriptor array bridge. The linked host tests and an optimized Swift probe resolve it to CoreFoundation (nm -m)."
         },
         {
           "name": "_OBJC_CLASS_$_NSCalendar",
           "evidence": "the Objective-C class NSCalendar (https://developer.apple.com/documentation/foundation/nscalendar), in which a date picker takes a step such as a month. A small Swift probe that uses it resolves it to CoreFoundation (nm -m)."
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSMutableData",
+          "evidence": "Foundation Objective-C class NSMutableData, into which a spec prints a PDF (https://developer.apple.com/documentation/foundation/nsmutabledata). The linked host test runner resolves it to CoreFoundation (nm -m)"
         },
         {
           "name": "_kCFRunLoopCommonModes",
@@ -4593,6 +4637,50 @@
         {
           "name": "_CTFontManagerRegisterFontsForURL",
           "evidence": "Core Text public declaration, CTFontManagerRegisterFontsForURL (https://developer.apple.com/documentation/coretext/ctfontmanagerregisterfontsforurl(_:_:_:))."
+        },
+        {
+          "name": "_CTLineCreateWithAttributedString",
+          "evidence": "Core Text public declaration, CTLineCreateWithAttributedString (https://developer.apple.com/documentation/coretext/ctlinecreatewithattributedstring(_:))."
+        },
+        {
+          "name": "_CTLineDraw",
+          "evidence": "Core Text public declaration, CTLineDraw (https://developer.apple.com/documentation/coretext/ctlinedraw(_:_:))."
+        },
+        {
+          "name": "_CTLineGetGlyphRuns",
+          "evidence": "Core Text public declaration, CTLineGetGlyphRuns (https://developer.apple.com/documentation/coretext/ctlinegetglyphruns(_:))."
+        },
+        {
+          "name": "_CTLineGetOffsetForStringIndex",
+          "evidence": "Core Text public declaration, CTLineGetOffsetForStringIndex (https://developer.apple.com/documentation/coretext/ctlinegetoffsetforstringindex(_:_:_:))."
+        },
+        {
+          "name": "_CTLineGetTrailingWhitespaceWidth",
+          "evidence": "Core Text public declaration, CTLineGetTrailingWhitespaceWidth (https://developer.apple.com/documentation/coretext/ctlinegettrailingwhitespacewidth(_:))."
+        },
+        {
+          "name": "_CTLineGetTypographicBounds",
+          "evidence": "Core Text public declaration, CTLineGetTypographicBounds (https://developer.apple.com/documentation/coretext/ctlinegettypographicbounds(_:_:_:_:))."
+        },
+        {
+          "name": "_CTRunGetAdvances",
+          "evidence": "Core Text public declaration, CTRunGetAdvances (https://developer.apple.com/documentation/coretext/ctrungetadvances(_:_:_:))."
+        },
+        {
+          "name": "_CTRunGetGlyphCount",
+          "evidence": "Core Text public declaration, CTRunGetGlyphCount (https://developer.apple.com/documentation/coretext/ctrungetglyphcount(_:))."
+        },
+        {
+          "name": "_CTRunGetStringIndices",
+          "evidence": "Core Text public declaration, CTRunGetStringIndices (https://developer.apple.com/documentation/coretext/ctrungetstringindices(_:_:_:))."
+        },
+        {
+          "name": "_CTTypesetterCreateLine",
+          "evidence": "Core Text public declaration, CTTypesetterCreateLine (https://developer.apple.com/documentation/coretext/cttypesettercreateline(_:_:))."
+        },
+        {
+          "name": "_CTTypesetterCreateWithAttributedString",
+          "evidence": "Core Text public declaration, CTTypesetterCreateWithAttributedString (https://developer.apple.com/documentation/coretext/cttypesettercreatewithattributedstring(_:))."
         },
         {
           "name": "_kCTFontFamilyNameAttribute",
@@ -4627,12 +4715,20 @@
           "evidence": "CGBitmapContextGetData, which Swift reads as CGContext.data (https://developer.apple.com/documentation/coregraphics/cgcontext/data)"
         },
         {
+          "name": "_CGColorCreateGenericGray",
+          "evidence": "CGColorCreateGenericGray, which Swift calls as CGColor.init(gray:alpha:) (https://developer.apple.com/documentation/coregraphics/cgcolor/init(gray:alpha:))"
+        },
+        {
           "name": "_CGColorSpaceCreateWithName",
           "evidence": "CGColorSpaceCreateWithName, which Swift calls as CGColorSpace.init(name:) (https://developer.apple.com/documentation/coregraphics/cgcolorspace/init(name:))"
         },
         {
           "name": "_CGContextClearRect",
           "evidence": "CGContextClearRect, which Swift calls as CGContext.clear(_:) (https://developer.apple.com/documentation/coregraphics/cgcontext/clear(_:))"
+        },
+        {
+          "name": "_CGContextClipToRect",
+          "evidence": "CGContextClipToRect, which Swift calls as CGContext.clip(to:) (https://developer.apple.com/documentation/coregraphics/cgcontext/clip(to:)-7cbwq)"
         },
         {
           "name": "_CGContextConcatCTM",
@@ -4671,8 +4767,32 @@
           "evidence": "CGContextSetInterpolationQuality, which Swift sets as CGContext.interpolationQuality (https://developer.apple.com/documentation/coregraphics/cgcontext/interpolationquality)"
         },
         {
+          "name": "_CGContextSetTextMatrix",
+          "evidence": "CGContextSetTextMatrix, which Swift calls as the setter of CGContext.textMatrix (https://developer.apple.com/documentation/coregraphics/cgcontext/textmatrix)"
+        },
+        {
           "name": "_CGContextTranslateCTM",
           "evidence": "CGContextTranslateCTM, which Swift calls as CGContext.translateBy(x:y:) (https://developer.apple.com/documentation/coregraphics/cgcontext/translateby(x:y:))"
+        },
+        {
+          "name": "_CGDataConsumerCreateWithCFData",
+          "evidence": "CGDataConsumerCreateWithCFData, which Swift calls as CGDataConsumer.init(data:) (https://developer.apple.com/documentation/coregraphics/cgdataconsumer/init(data:))"
+        },
+        {
+          "name": "_CGPDFContextBeginPage",
+          "evidence": "CGPDFContextBeginPage, which Swift calls as CGContext.beginPDFPage(_:) (https://developer.apple.com/documentation/coregraphics/cgcontext/beginpdfpage(_:))"
+        },
+        {
+          "name": "_CGPDFContextClose",
+          "evidence": "CGPDFContextClose, which Swift calls as CGContext.closePDF() (https://developer.apple.com/documentation/coregraphics/cgcontext/closepdf())"
+        },
+        {
+          "name": "_CGPDFContextCreate",
+          "evidence": "CGPDFContextCreate, which Swift calls as CGContext.init(consumer:mediaBox:_:) (https://developer.apple.com/documentation/coregraphics/cgcontext/init(consumer:mediabox:_:))"
+        },
+        {
+          "name": "_CGPDFContextEndPage",
+          "evidence": "CGPDFContextEndPage, which Swift calls as CGContext.endPDFPage() (https://developer.apple.com/documentation/coregraphics/cgcontext/endpdfpage())"
         },
         {
           "name": "_CGRectContainsPoint",

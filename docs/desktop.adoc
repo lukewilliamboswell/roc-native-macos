@@ -303,3 +303,31 @@ windows of the app are in the Dock, the one that was minimized last comes back f
 macOS learns what an app opens from its bundle. Build it with `roc run macos build` and open
 it once, and then try a link or Open With. In a spec, `(open-url …)` and `(open-files …)` make
 the request (xref:specs.adoc#steps[Steps]), and nothing is registered on your Mac.
+
+[specs="tests/apps/print/tests/specs/card.scm, tests/apps/print/tests/specs/pages.scm"]
+[#print-a-document]
+== Print a document
+
+List `Grants.print`, and describe what goes on paper with `Print.of`:
+
+[source,roc]
+----
+include::../tests/apps/print/src/main.roc[tag=print-card]
+----
+
+Then ask `Print.show`, which opens the print panel of macOS. There the person chooses the printer,
+the pages and the paper, or saves a PDF. Ask from a sender of the store, so that the answer has
+somewhere to go when the view changes under the panel:
+
+[source,roc]
+----
+include::../tests/apps/print/src/main.roc[tag=print-sender]
+----
+
+Post to that sender from a menu item with `key: Key(Ui.command_key("p"))`, because a person expects
+Command-P. `Canceled` needs no message. `NotPrinted` does.
+
+A spec has no printer. `(print-to-pdf)`, `(cancel-print)` and `(fail-print)` answer the panel, and
+`(expect-page 1 "Ada Lovelace")` checks what a page says.
+
+See xref:services.adoc#print[Print] for each block and its limits.

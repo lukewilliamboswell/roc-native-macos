@@ -94,6 +94,7 @@ host's code lead us to expect, and *not checked* marks what neither settles.
 | A picked file that was renamed since | *not checked*. The app can read on, and playing it or opening it as a database may fail
 | A downloaded file that the app saves again | *not checked*: macOS may refuse the mark of a download, and then the save fails
 | `Grants.http`, `Grants.tcp` | need `http` and `tcp`, which macOS allows with one entitlement: every connection that the app makes, to any host. The hosts in the grant still limit the Roc code
+| `Grants.print` | needs `print`. macOS then lets the app reach the printers. *Not checked*, and neither is whether saving a PDF from the panel needs `files` too
 | Workers, audio, the clipboard | need no entitlement
 | Notifications | *not checked*. Apple names no entitlement for them
 | Links and files that the app opens in other apps, or shows in Finder | *not checked*. Apple names no entitlement for them

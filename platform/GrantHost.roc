@@ -5,7 +5,7 @@ import ServiceWire
 ## Private startup authority. The public module exposes the types without
 ## exposing their constructors, the canonical table or the hosted calls.
 GrantHost := [].{
-	Grant :: { data : [Http(List(Str)), Workers, Audio, Sqlite, Tcp(List(Endpoint)), Cmd(List(Str)), Files, Clipboard, Notifications, OpenUrls(List(Str)), OpenFiles], register! : () => {} }
+	Grant :: { data : [Http(List(Str)), Workers, Audio, Sqlite, Tcp(List(Endpoint)), Cmd(List(Str)), Files, Clipboard, Notifications, OpenUrls(List(Str)), OpenFiles, Print], register! : () => {} }
 	Config :: { grants : List(Grant) }
 
 	Problem := [
@@ -104,6 +104,13 @@ GrantHost := [].{
 		register!: || {},
 	}
 
+	## And the service that prints.
+	print : Grant
+	print = {
+		data: Print,
+		register!: || {},
+	}
+
 	## Called by the host after validating the table, once at startup.
 	register! : Config => {}
 	register! = |configured| {
@@ -132,6 +139,7 @@ GrantHost := [].{
 				Notifications => (9, "Grants.notifications")
 				OpenUrls(_) => (10, "Grants.open_urls")
 				OpenFiles => (11, "Grants.open_files")
+				Print => (12, "Grants.print")
 			}
 			if $sections.contains(feature) {
 				return Err(ListedTwice({ entry, grant: name }))
@@ -145,7 +153,7 @@ GrantHost := [].{
 			}
 			$sections = $sections.insert(feature, body)
 		}
-		bytes = [1.U8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].fold(
+		bytes = [1.U8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].fold(
 			ServiceWire.put_u32([], $sections.len().to_u32_wrap()),
 			|out, feature| match $sections.get(feature) {
 				Ok(body) => ServiceWire.put_u32(out.append(feature), body.len().to_u32_wrap()).concat(body)

@@ -35,6 +35,8 @@ package final class InFlight: Sendable {
         case copied
         /// A link or a file that the app opens in another app, until macOS has answered.
         case opening
+        /// A document that a person prints, by its title, until macOS has every page.
+        case printing(String?)
         /// A call to the system that must not be cut off, such as one that
         /// starts or stops the audio output. Nothing is lost with it.
         case systemCall
@@ -87,7 +89,7 @@ package final class InFlight: Sendable {
     }
 
     /// The item is known better now, and keeps its number.
-    fileprivate func become(_ item: Item, _ job: FileJob?, _ id: UInt64) {
+    func become(_ item: Item, _ job: FileJob?, _ id: UInt64) {
         state.withLock { if $0.active[id] != nil { $0.active[id]?.item = item; $0.active[id]?.job = job } }
     }
 

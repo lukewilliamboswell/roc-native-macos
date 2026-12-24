@@ -231,7 +231,7 @@ document types it opens.
 | `minimum_macos`, `--minimum-macos 26.0` | `LSMinimumSystemVersion` | the oldest macOS the app opens on; by default 15.0, the oldest the platform runs on, and never earlier
 | `local_network`, `--local-network TEXT` | `NSLocalNetworkUsageDescription` | what the app uses the local network for. macOS shows it as it asks the person for permission
 | `url_schemes` | `CFBundleURLTypes` | up to 16 distinct schemes, all under the resolved bundle identifier with role `Viewer`
-| `sandbox` | `RocSandbox` | the names of the app's grants that need an entitlement: `http`, `tcp` and `files`. `package` then signs the app into the xref:ship.adoc#app-sandbox[App Sandbox]. `[]` asks for the sandbox with none of them
+| `sandbox` | `RocSandbox` | the names of the app's grants that need an entitlement: `http`, `tcp`, `files` and `print`. `package` then signs the app into the xref:ship.adoc#app-sandbox[App Sandbox]. `[]` asks for the sandbox with none of them
 | `insecure_http_hosts` | `NSAppTransportSecurity` | up to 64 distinct hosts that the app reaches over plain `http://`, each a DNS name or an IPv4 address as in an xref:services.adoc#http-origins[HTTP origin], without a scheme or port. Subdomains are not included. xref:grants.adoc#plain-http[Reach a server over plain HTTP] says which hosts need this
 | `document_types` | `CFBundleDocumentTypes` | up to 16 file type declarations, each with a name and 1 to 16 types, extensions or both
 |===

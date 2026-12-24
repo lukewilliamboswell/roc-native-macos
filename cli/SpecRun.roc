@@ -225,7 +225,7 @@ SpecRun := [].{
 		command = Cmd.new(OsStr.from_str(program))
 			.args(SpecRun.arguments(args).map(OsStr.from_str))
 			.cwd(Path.utf8(dir))
-			.envs(env.map(|(k, v)| (OsStr.from_str(k), OsStr.from_str(v))))
+			.envs(env.append(Spec.no_printers).map(|(k, v)| (OsStr.from_str(k), OsStr.from_str(v))))
 			.stdin(Bytes(input.to_utf8()))
 			.timeout(Duration.seconds(120))
 		match command.stdout(Capture).stderr(Capture).spawn!() {

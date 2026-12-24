@@ -53,6 +53,9 @@ Cut, Copy and Paste in a text field are free, because macOS does them.
 | `Grants.notifications`
 | Permits <<notifications,`Notifications`>>. The person decides too, in the dialog that macOS shows once. Without
 this grant every request answers `NotGranted`.
+| `Grants.print`
+| Permits <<print,`Print.show`>>. The person still decides in the print panel. Without this grant every
+print answers `NotGranted`, and no panel opens.
 | `Grants.open_urls({ schemes: list })`
 | Permits <<workspace,`Workspace.open_url`>> for URLs with these schemes, such as `["https"]`. Write each without
 its colon, in any case. The list holds at most 64, each once. `"file"` can't be listed. Any other scheme answers `NotGranted`.
@@ -526,6 +529,50 @@ noticeably long, the app says so and the person can quit anyway.
 
 See xref:desktop.adoc#open-a-link-or-a-file-in-another-app[Open a link or a file in another app].
 
+[#print]
+== Print
+
+`Print` prints a document through the print panel of macOS. It needs `Grants.print`. The app describes the document for
+paper and does not print its window, because a window has only the rows that are in sight, and colours and widths made for a screen.
+
+[cols="1,3",options="header"]
+|===
+| Block | On paper
+
+| `Heading(text)` | One larger line, or more when it is long
+| `Text(text)` | A paragraph. Its lines break at the width of the page, and a line break in it is kept
+| `Print.rows(columns, rows)` | A table. A column has a `heading`, reads its `cell` from a row, and takes its `share` of the width. Its texts stand at the start of the column, or at its end with `align: Trailing`. The headings stand at the top of each page, and also when there are no rows. A row stays on one page unless it is taller than one, and then it goes on at the top of the next. A word that is wider than its column breaks
+| `PageBreak` | Begins a new page
+|===
+
+`Print.of(blocks)` makes a document of up to about 256 KiB of text, about 100 pages. It prints black on white, whatever the
+appearance of the window. macOS adds the title, the date and the page numbers. An empty document is one empty page.
+
+`Print.show(document, { title, orientation })` answers when macOS has all the pages or the person has cancelled:
+
+[cols="1,3",options="header"]
+|===
+| Answer | Meaning
+
+| `Ok(Printed)` | macOS has the pages, for a printer or a PDF. It does not mean that paper has come out.
+| `Ok(Canceled)` | The person closed the panel without printing.
+| `NotGranted` | The app's grants do not list `Grants.print`.
+| `TooLarge` | The document has more text than that.
+| `NotPrinted` | macOS could not print it.
+| `Unavailable` | The app has no window for the panel.
+| `Refused` | The page has too many requests in flight. One that is posted (`Engine.on_post`) waits instead and never gets this.
+|===
+
+The panel opens on the window whose input asked, after the panels for files and prints that were asked for before it.
+Only the person can close it. When what asked is gone by then, Print still prints, and nobody gets the
+answer. A window that the app removes waits for its panel, also when the panel is on a sheet of it, and so does a reload. Quitting waits until macOS has the pages, and tells the person when it could not print them.
+
+A saved PDF has no accessibility tags, so a screen reader finds no headings or tables in it. Offer the same content in a window or in
+another format. Choose a folder that exists when you save a PDF from the panel: if the folder goes away before
+the pages are ready, macOS may send them to the default printer and still say that it saved them.
+
+See xref:desktop.adoc#print-a-document[Print a document].
+
 [#app-events]
 == Files, links and clicks from outside
 
@@ -588,13 +635,13 @@ follows the same rules. `App.quit_now` ends the app in each case.
 A question in a window that stays xref:ui.adoc#hidden-window[hidden] doesn't hold Quit: it is refused.
 
 Quit waits for the files that the app stores or saves, for those that the user
-has just dropped or picked, and for worker jobs with `on_quit: Finish`, with or
+has just dropped or picked, for what is printed, and for worker jobs with `on_quit: Finish`, with or
 without a leave guard. No other job holds it. The app keeps running
 until they are written, have arrived or have ended, so it still gets its answers. After two
 seconds an alert says what the app is waiting for, and offers to quit anyway or
 to stay. If a file could not be written, an alert says why, and asks whether to
-stay or to quit anyway. Cancelling a save panel meanwhile keeps the app open. If the last window has closed, the alert only says so before
-the app ends. In a spec there is no alert, and a file that could not be written
+stay or to quit anyway. It says so too when a document could not be printed. Cancelling a save panel meanwhile keeps the app open. If the last window has closed, the alert only says so before
+the app ends. In a spec there is no alert, and a file that could not be written or a document that could not be printed
 keeps the app open. See xref:ui.adoc#the-window[The window] for close
 handlers and the edited dot.
 

@@ -93,6 +93,8 @@ enum Runner {
                 do {
                     try test.judge(end)
                     print("PASS \(test.name)")
+                } catch let error as NotOnThisMac {
+                    print("SKIP \(test.name): not run on this Mac, because \(error.why)")
                 } catch {
                     report(error, test)
                     passed = false
@@ -178,6 +180,9 @@ enum Runner {
         do {
             // No run loop empties a pool here.
             try autoreleasepool { try test.body() }
+        } catch let error as NotOnThisMac where test.process != nil {
+            fputs("\(error.why)\n", __stderrp)
+            exit(NotOnThisMac.status)
         } catch {
             if press.problem == nil {
                 report(error, test)

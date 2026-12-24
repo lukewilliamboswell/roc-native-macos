@@ -293,7 +293,7 @@ when you expose a module or rename an entry.
 | A menu that didn't open has no native items, and moving from one open menu to the next leaves both with their own. Each choice reaches the app or is recorded as ignored, also when its item or element leaves during the turn in which it was made.
 | Replay only, with four witnesses and native AppKit checks
 
-| `models/file_panels.qnt` for the panels of `FileService` in `host/effects/FileService.swift`
+| `models/file_panels.qnt` for the panels of `PanelQueue` in `host/effects/PanelQueue.swift`
 | Each window shows one panel, and a request waits only for a panel that is there. Every request ends once, with an answer or by its cancellation, while it waits, while its panel is open and while its files open. A window that closes cancels its own panel and passes on what waits.
 | Replay only, with six witnesses
 

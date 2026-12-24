@@ -173,6 +173,7 @@ extension Host {
         // Which answers arrive together depends on the machine, so a spec says it.
         answerTurns.limit = 1
         fileService?.filePanels = ScriptedFilePanels()
+        printService?.printPanels = ScriptedPrintPanels()
         if !(clipboard.board is ScriptedPasteboard) { clipboard.board = ScriptedPasteboard(clipboard.board) }
         setUp(steps, reloading: reloading)
         if let live = held?.live, live != .all, live != .timeOnly { serviceTable[8]?.holdClock() }
@@ -1149,7 +1150,12 @@ extension Host {
         case "wait":
             return .wait(Double(f.first ?? "") ?? 0)
         case "reload":
-            guard let fresh = (NSApp.delegate as? AppDelegate)?.reload(), let steps = specSteps else { return .failed("reload found no engine to reload", nil) }
+            guard let app = NSApp.delegate as? AppDelegate, let steps = specSteps else { return .failed("reload found no engine to reload", nil) }
+            guard let fresh = app.reload() else {
+                // The next steps answer the panel, and those after it find the new page.
+                guard printService?.isAsking == true else { return .failed("reload found no engine to reload", nil) }
+                break
+            }
             fresh.run(spec: steps)
             return .handedOver
         case "dump":
@@ -1439,6 +1445,9 @@ extension Host {
             return .failed("the window is under a sheet: \(Host.quote(entry.node.attrs["label"] ?? ""))", nil)
         }
         if fileService?.hasPanel(window) == true {
+            if printService?.isOpen(over: window.window) == true {
+                return .failed("a print panel is open; answer it with print-to-pdf, cancel-print or fail-print", nil)
+            }
             let asksForFiles = scriptedPanels?.opens.contains { $0.window === window.window } == true
             return .failed(asksForFiles ? "a panel for files or a folder is open; answer it with files, folder or cancel-files"
                 : "a save panel is open; answer it with save-file-at, cancel-save-file or fail-save-file", nil)

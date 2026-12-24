@@ -485,7 +485,7 @@ Command := [].{
 				reason = match why {
 					SandboxNeedsNothing => "needs no entitlement in the App Sandbox, so leave it out"
 					SandboxRefuses => "doesn't work in the App Sandbox, where a program that the app starts has the app's own limits; remove \"cmd\" and `Grants.cmd`, or remove `sandbox`"
-					SandboxUnknown => "is none of \"http\", \"tcp\" and \"files\""
+					SandboxUnknown => "is none of \"http\", \"tcp\", \"files\" and \"print\""
 				}
 				{ code: 1, text: "${Meta.file}'s sandbox lists ${Str.inspect(value)} on line ${U64.to_str(line)}, which ${reason}." }
 			}

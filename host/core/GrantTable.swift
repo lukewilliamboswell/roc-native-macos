@@ -12,9 +12,10 @@ package enum Feature: Hashable, Sendable {
     case notifications
     case openURLs
     case openFiles
+    case print
 
     /// The wire IDs start at 1 and follow this order.
-    static let allCases: [Feature] = [.http, .workers, .audio, .sqlite, .tcp, .cmd, .files, .clipboard, .notifications, .openURLs, .openFiles]
+    static let allCases: [Feature] = [.http, .workers, .audio, .sqlite, .tcp, .cmd, .files, .clipboard, .notifications, .openURLs, .openFiles, .print]
 
     init?(wireID: UInt8) {
         guard wireID >= 1, wireID <= Self.allCases.count else { return nil }
@@ -34,17 +35,18 @@ package enum Feature: Hashable, Sendable {
         case .notifications: return "Grants.notifications"
         case .openURLs: return "Grants.open_urls"
         case .openFiles: return "Grants.open_files"
+        case .print: return "Grants.print"
         }
     }
 
     /// Whether every app has the feature's service, so that nothing registers it.
-    var isInCore: Bool { [.files, .clipboard, .openURLs, .openFiles].contains(self) }
+    var isInCore: Bool { [.files, .clipboard, .openURLs, .openFiles, .print].contains(self) }
 }
 
 /// The App Sandbox that `macos.json` asks for, compared with the grants before the app
 /// starts, because macOS refuses what the entitlements lack without a reason.
 struct Sandbox: Equatable, Sendable {
-    private static let entitled: [(name: String, feature: Feature)] = [("http", .http), ("tcp", .tcp), ("files", .files)]
+    private static let entitled: [(name: String, feature: Feature)] = [("http", .http), ("tcp", .tcp), ("files", .files), ("print", .print)]
 
     private let listed: [Feature]
     /// Whether the bundle was signed into the sandbox, as a package is.

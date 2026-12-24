@@ -86,8 +86,8 @@ builders' thunks. Each `roc_grant_register_*` callback contributes one
 handler factory to this app's `ServiceRegistry`. A call away from main
 returns 254 (`WrongContext`) without touching the registry. A duplicate,
 undeclared or late registration on main stops the app. Every app has the file
-service, the one for copies and the one that opens things in other apps, so `Grants.files`, `Grants.clipboard`,
-`Grants.open_urls` and `Grants.open_files` have no callback, and the seal expects none.
+service, the one for copies, the one that opens things in other apps and the one that prints, so `Grants.files`, `Grants.clipboard`,
+`Grants.open_urls`, `Grants.open_files` and `Grants.print` have no callback, and the seal expects none.
 
 Boot declarations are per mount. The optional empty declaration section
 15 reports a nonempty worker catalogue, so the host can require
@@ -450,7 +450,7 @@ more. `FileEntry.currentPath` asks the open file where it is with `F_GETPATH`
 on the file queue, and the audio player opens a loaded file in the same
 places as a read; the browser's limit of 16
 ranges per handle does not apply.
-Panels:: `FileService` keeps one queue of the requests that ask the user, picks (59), folders (60) and saves (65),
+Panels:: `PanelQueue` is one queue of the requests that ask the user: picks (59), folders (60), saves (65) and <<printing,prints>> (216),
 in the order in which they were made. After the turn, each opens as a sheet of the window that asked, or waits
 for the panel there. The one that ends lets the next in from a later turn, because
 AppKit can drop a sheet that is queued while another ends. When a window closes, its panel answers
@@ -471,18 +471,18 @@ the chosen folder never shows part of a file, and a failure leaves the old one, 
 the flush of the folder failed. A
 whole file is cloned where the volume can.
 Quitting:: `InFlight` counts the files on their way in this process: those
-that the user dropped or picked, open save panels, files being stored or saved,
+that the user dropped or picked, open save panels, files being stored or saved, prints
 and jobs whose task says `on_quit: Finish`.
 `QuitWait` holds a quit until those that had begun have ended. Meanwhile the page
 takes turns, because its answers can still matter. After two seconds
 `NativeQuitAlert` tells the user, and after thirty without a step it adds
-that the disk does not respond. It never ends the app by itself. When a write failed, it
-asks whether to stay or to quit without the file, so an app whose disk is full can
+that the disk does not respond. It never ends the app by itself. When a write or a print failed, it
+asks whether to stay or to quit without it, so an app whose disk is full can
 still quit. When the last window has closed, there is nothing to go back to, so it
 only says what failed. A save panel shows
 without an alert over it, and cancelling it takes the quit back too, also when it
 opened after the quit began. A driven run
-waits in the same way without an alert, and a failed write takes its quit back.
+waits in the same way without an alert, and a failed write or print takes its quit back.
 A job that saves is counted from its request until the turn of its last answer is
 over, so a job that died lets the page decide too. A cancelled one that finishes
 counts until it has ended. When that turn began another such job, the same wait
@@ -584,6 +584,40 @@ Until when:: The job holds the file until macOS has answered, because the file c
 `InFlight` has the request until then too, so a quit waits for it. After `activateFileViewerSelecting` there is no answer to wait for.
 Which URL:: The platform refuses characters that a URL must encode. The host then compares the grant with the scheme
 of the `URL` that it gives to macOS, and not with the text.
+
+[#printing]
+== Printing
+
+`PrintService` (`host/effects/Print.swift`) serves `Print` of the platform.
+
+[WARNING]
+====
+A print that should only save a file can reach a printer. When the folder of the file does not exist, AppKit changes the
+job from _save_ to _print_ without a word, sends it to the person's default printer, and reports success. So nothing in the host
+prints to a file by itself, no spec makes an `NSPrintOperation`, and `NSPrintOperation` stands in one place outside of the
+tests. Keep it so.
+
+The harness also starts every tested program with `CUPS_SERVER` at a path that does not exist
+(`Spec.no_printers`), so that no printer is in its reach. It must be set before the program starts, because AppKit doesn't look
+at it again after it has listed the printers. `PrintTests.noPrinterIsInReach` checks it. The one test with a real
+operation runs only on a Mac whose print system answers and has no printer.
+====
+
+What prints:: `PrintPanels` is the edge. An app that a person uses has `NativePrintPanels`, which runs an `NSPrintOperation` with its
+panel. A spec and the host tests have `ScriptedPrintPanels`. It asks the same `PrintView` for its pages and draws them
+into a PDF with Core Graphics, off the main thread. The service can't tell.
+Measuring:: `PrintDocument` reads the bytes and measures each text once with Core Text, between the places where a line can
+break. Of a long word it keeps where each character ends, so a line that breaks inside it shapes nothing again. It never changes. This happens on a queue, one document at a time.
+Layout:: `PrintLayout` is a pure function from the document and the paper: its size, its margins and the scale. It adds up widths, so
+a change of paper in the panel measures nothing. It keeps where each page starts, and makes the lines of a page when that page is drawn.
+Threads:: AppKit prints on a thread of its own (`canSpawnSeparateThread`), while the app goes on taking turns. It may draw the preview on the main one. `PrintView` overrides only `nonisolated` methods. They read the document, and the last layout behind a lock.
+Order:: The panel waits in the `PanelQueue` of the page, which the panels for files share. So two panels never meet on a window, and no Command-P is lost.
+The end:: Nothing says that the person pressed Print. The end of the panel's own sheet is that moment. `OwnSheet` opens the panel once the window has no other sheet, remembers which sheet it is, and ignores the end of every other one. Then the window is free, and a quit waits for macOS
+and no longer for the person. When AppKit reports the end of the job, only the disposition `cancel` counts as a cancel. Everything else that did not succeed is a failure, which the app hears of, and a person who quits meanwhile too.
+Closing:: macOS has no public call that closes a print panel. `CANCEL` drops the answer and leaves the panel. A window that the app removes
+waits until its panel is gone (`PanelQueue.holds`), also when the panel is on a sheet of it, and so does a reload (`PanelQueue.holdsPage`). So no page meets a panel that it doesn't know.
+A folder that goes away:: A person can save a PDF from the panel into a folder that is gone when the pages are ready. AppKit
+then does what the warning says, and it answers `Printed`. The host leaves this alone, because the panel and the file are macOS's own.
 
 [#clipboard-service]
 == Clipboard

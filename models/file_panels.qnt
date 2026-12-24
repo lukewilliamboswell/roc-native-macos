@@ -1,4 +1,4 @@
-// The panels that ask a person for files, in host/effects/FileService.swift. A
+// The panels that ask a person for files, in host/effects/PanelQueue.swift. A
 // request (Files.pick_files) waits for the panel its window is showing. A panel
 // can end in the turn that closes its window or cancels its request. Saves wait
 // in the same queue.

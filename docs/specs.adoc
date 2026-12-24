@@ -519,6 +519,9 @@ Check the question with the alert locator and each answer by its title.
 | `(save-file-at "name")` | answers the save panel that `Files.save_file` opened: saves the file under that name in a temporary directory of this run. The app gets the file, or the reason that the disk refused it. Follow it with `(await-work)`
 | `(cancel-save-file)` | closes the save panel without saving, as its Cancel button does
 | `(fail-save-file disk-full)` | answers the save panel, and the disk then fails with `DiskFull`. Use `access-denied` for `AccessDenied` and `unavailable` for `Unavailable`
+| `(print-to-pdf)` | answers the print panel that `Print.show` opened: draws the pages as Print does, into a PDF in memory. The paper is `letter`, or `(print-to-pdf :paper a4)`. Nothing goes to a printer, and the pages have no header or footer. Follow it with `(await-work)`
+| `(cancel-print)` | closes the print panel, as its Cancel button does
+| `(fail-print)` | closes the print panel, and macOS then can't print, which answers `NotPrinted`
 | `(answer-notifications allowed)` | answers the dialog in which macOS asks whether the app may post notifications. Use `denied` for a No, and `later` for closing it without a choice. The step fails when the app has not asked
 | `(notifications allowed)` | the person leaves the app and changes the permission in System Settings. Use `denied` for turning it off. Coming back to the app is `(activate-window LOC)`
 | `(click-notification "tag")` | clicks a notification that is shown, which takes it away. The step fails when none with this tag is. `(click-notification "tag" "button")` presses the button with this `id` and leaves the notification there. It fails when the notification has no such button
@@ -534,7 +537,7 @@ Check the question with the alert locator and each answer by its title.
 | `(window)` | prints `window <number> id <id>` on standard error for each live document window. Use the native number with `screencapture -l<number>`. The host assigns each new window an increasing ID, including new windows created on reload.
 | `(set-media "QUERY" true)` | sets a declared match to `true` or `false` and delivers changes to live subscribers. Other queries and the drawn appearance stay as they were
 | `(wait MS)` | lets `MS` milliseconds of real time pass, leaving the virtual clock unchanged
-| `(reload)` | reloads as Command-R does (xref:develop.adoc#hot-reloading[Hot reloading]). Later steps drive the fresh engine and view tree. Apps using `Ui.windows` mount fresh windows.
+| `(reload)` | reloads as Command-R does (xref:develop.adoc#hot-reloading[Hot reloading]). Later steps drive the fresh engine and view tree. While a print panel is open, the reload comes after the step that answers it. Apps using `Ui.windows` mount fresh windows.
 |===
 
 A screenshot name has 1 to 64 ASCII letters, digits, hyphens or underscores.
@@ -592,6 +595,8 @@ run. A spec ends after its last step, through the same teardown as quitting.
 | `(expect-no-notification "tag")` | none with this tag is shown or waits
 | `(expect-clipboard "text")` | the clipboard holds this plain text. A failure also says whether something other than the app changed the clipboard after the app's last copy
 | `(expect-clipboard-types text html)` | the clipboard has just these forms of `text`, `html`, `png` and `files`. Without a form, it has none of them. A TIFF that macOS adds to a PNG doesn't count
+| `(expect-printed "title")` | the last document that was printed has this title. `:pages 2` also compares how many pages it has. Use it only for a document that is short or breaks its pages itself, because the fonts of macOS can change
+| `(expect-page 2 "text" …)` | that page of the last printed document has each of these texts as a whole line of a cell or paragraph
 | `(expect-opened "https://…" "a.txt" …)` | the app opened just these URLs and files in other apps since the last `expect-opened`, in any order. Each counts as often as it was opened. A file is written as its name. Without a string, the app opened nothing
 | `(expect-shown-in-finder "a.txt" …)` | the app showed just the files with these names in Finder since the last `expect-shown-in-finder`, in any order. Without a string, it showed none
 | `(expect-dump (window …))` | exactly one document window is open and it matches this tree (xref:specs.adoc#dumps[Dumps])

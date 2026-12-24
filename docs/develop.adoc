@@ -47,7 +47,8 @@ What reloads:: Roc swaps the code in at the next call into the app, but this
 platform's window keeps the views and the state it mounted with the old
 code, so the old code still answers its buttons. Press Command-R (*Reload*
 in the app menu) to see the change: it drops the window's engine and mounts
-a fresh one, which runs the newest code. If Command-R comes before Roc has
+a fresh one, which runs the newest code. That waits while a print panel is open, because
+only you can close it. If Command-R comes before Roc has
 finished the rebuild, which the terminal reports as `hot reload generation
 N accepted by host`, press it again.
 What survives a reload:: Local and session storage survive. A single window

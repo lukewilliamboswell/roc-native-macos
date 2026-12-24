@@ -156,6 +156,7 @@ extension Host {
             entry.content.alerts.retire()
         }
         owner.sheets.unmount(entries, deferTeardown: { entry, teardown in
+            if fileService?.panels.holds(entry.content, teardown) == true { return true }
             // Ending the sheet releases its field editor, including an editor
             // in a popover owned by the sheet. AppKit is still using that editor.
             guard let field, entry.content === fieldOwner else { return false }

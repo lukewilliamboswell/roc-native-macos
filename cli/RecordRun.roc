@@ -76,6 +76,7 @@ record! = |options, parsed, program, root, directory, relative, capture| {
 		.args(SpecRun.arguments([]).map(OsStr.from_str))
 		.cwd(Path.utf8(root))
 		.env("ROC_HOST_OBSERVE", "")
+		.envs([Spec.no_printers].map(|(key, setting)| (OsStr.from_str(key), OsStr.from_str(setting))))
 		.stdin(Bytes(wire.to_utf8()))
 		.timeout(Duration.seconds(150))
 	output = match command.run!() {

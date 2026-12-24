@@ -31,6 +31,7 @@ package enum ServicePolicy {
         184: .grant(.workers, denied: .stop), 185: .grant(.workers, denied: .stop),
         208: .grant(.notifications, denied: .answer([253])), 209: .grant(.notifications, denied: .answer([253])),
         210: .grant(.notifications, denied: .answer([253])), 211: .grant(.notifications, denied: .answer([253])),
+        216: .grant(.print, denied: .answer([253])),
         204: .free, 224: .free, 231: .free, 232: .free, 233: .free,
         340: .grant(.audio, denied: .stop), 341: .grant(.audio, denied: .stop),
         342: .grant(.audio, denied: .stop), 343: .grant(.audio, denied: .stop),
@@ -43,6 +44,7 @@ package enum ServicePolicy {
         "database": .sqlite, "database-pages": .sqlite,
         "notifications": .notifications, "answer-notifications": .notifications, "posted-notification": .notifications,
         "click-notification": .notifications, "observe-notifications": .notifications,
+        "print-to-pdf": .print, "cancel-print": .print, "fail-print": .print, "observe-printed": .print,
         "audio-clock": .audio, "render": .audio, "require-av-timing": .audio, "mark-av-timing": .audio,
         "av-timing": .audio, "stall-analysis": .audio, "audio-status": .audio, "tone": .audio,
         "snapshot": .audio, "history": .audio, "eq": .audio, "sources": .audio,
@@ -71,6 +73,7 @@ package enum ServicePolicy {
         case 209: "question about notifications"
         case 210: "change of notifications"
         case 211: "list of notifications"
+        case 216: "print"
         case 228: "URL to open"
         case 229: "file to open"
         case 230: "files to show in Finder"

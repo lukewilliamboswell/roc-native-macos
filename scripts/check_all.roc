@@ -1001,7 +1001,7 @@ bench! = |tier, built, link_inputs, update, colour| {
 		$problems = $problems.concat(check_sentry!(place, "bench/app", "sentry/wasteful", Bool.True)?)
 		$problems = $problems.concat(allocation_rates!(place)?)
 		made = built_app!(place, "bench/app")?
-		timings = made.env.fold(Cmd.new("python3").args(["tests/tool/host_timings.py", "--bench", made.program].map(OsStr.from_str)), |command, (name, value)| command.env(OsStr.from_str(name), OsStr.from_str(value)))
+		timings = made.env.append(Spec.no_printers).fold(Cmd.new("python3").args(["tests/tool/host_timings.py", "--bench", made.program].map(OsStr.from_str)), |command, (name, value)| command.env(OsStr.from_str(name), OsStr.from_str(value)))
 		$problems = $problems.concat(run_with!(timings, "python3 tests/tool/host_timings.py --bench")?)
 	}
 	Ok({ problems: $problems, ran: $specs.map(|{ dir, spec }| SpecCase.metadata(root, dir, spec)), kept: done.kept })
@@ -2082,7 +2082,7 @@ built_app! = |place, dir| {
 
 ## A command that runs a built app.
 command! : BuiltApp => Cmd.Command
-command! = |made| made.env.fold(Cmd.new(OsStr.from_str(made.program)), |command, (name, value)| command.env(OsStr.from_str(name), OsStr.from_str(value)))
+command! = |made| made.env.append(Spec.no_printers).fold(Cmd.new(OsStr.from_str(made.program)), |command, (name, value)| command.env(OsStr.from_str(name), OsStr.from_str(value)))
 
 ## Run a spec through `roc src/main.roc`.
 run_mode! : Str, Str, Repo.Tier => Try(List(Str), _)

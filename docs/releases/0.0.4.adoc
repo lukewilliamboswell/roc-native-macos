@@ -1041,3 +1041,9 @@ takes them as it takes dropped ones. In a spec, `(copy-files …)` puts files on
 xref:../files.adoc#paste-files[Take files that the user pastes].
 
 A drop on a `Ui.drop_zone` now ends an edit that is still open before the app gets the files.
+
+An app can print a document of headings, paragraphs and tables, with the new module `Print` and
+`Grants.print`. The person chooses the printer and the paper in the print panel, or saves a PDF. In a spec
+`(print-to-pdf)`, `(cancel-print)` and `(fail-print)` answer the panel, and `(expect-printed …)` and
+`(expect-page …)` check the pages. No spec reaches a printer. See
+xref:../desktop.adoc#print-a-document[Print a document].
