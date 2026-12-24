@@ -575,6 +575,8 @@ decided = |state, gesture, same, look| match gesture {
 		}
 		Ok({ state, place: NoPlace, opens })
 	}
+	# The menu of a `paged_list` asks for its rows by their numbers.
+	Menu(_) => Ok(still(state))
 	Step({ by: 0, .. }) => Ok(still(state))
 	Step({ by, extend: True }) => grown(state, by, same, look)
 	Step({ by, extend: False }) => match stepped(started(state, same, look)?, by, state.rows, look)? {

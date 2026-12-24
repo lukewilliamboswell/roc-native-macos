@@ -322,7 +322,7 @@ expect ["", "city", "work: city?", " company ", "two\nlines", "e\u(0301)"].all(v
 valid_gestures : U64, U64, U64 -> Bool
 valid_gestures = |number, order, place| {
 	by = place.to_i64_wrap()
-	[Only(place), Toggle(place), ToggleAlone(place), ToggleFocus, Extend(place), Drag({ from: place, to: number }), Drag({ from: number, to: place }), Everything, Nothing, Step({ by, extend: Bool.False }), Step({ by: 0 - by, extend: Bool.True }), Activate(Focus), Activate(At(place))].all(
+	[Only(place), Toggle(place), ToggleAlone(place), ToggleFocus, Extend(place), Drag({ from: place, to: number }), Drag({ from: number, to: place }), Everything, Nothing, Step({ by, extend: Bool.False }), Step({ by: 0 - by, extend: Bool.True }), Activate(Focus), Activate(At(place)), Menu(place)].all(
 		|gesture| ListWords.parse_gesture(ListWords.gesture_word({ number, order, gesture })) == Ok({ number, order, gesture }),
 	)
 }
