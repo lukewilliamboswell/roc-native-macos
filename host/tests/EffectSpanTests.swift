@@ -185,7 +185,7 @@ enum EffectSpanTests {
                     try check(saved == "Save before quitting.", "The saved file holds \(saved).")
                     var terminated = false
                     host.terminateApplication = { terminated = true }
-                    host.apply([0] + ServiceTableTests.command(WindowLifecycle.Command.quitNow.rawValue, body: []))
+                    host.apply([0] + ServiceTableTests.command(WindowLifecycle.Command.continueQuit.rawValue, body: []))
                     try MainLoop.wait { terminated }
                     try check(replies == [false] && !host.canTurn(), "Quit now repeated a refused native reply.")
                 } else {

@@ -179,7 +179,11 @@ enum Runner {
         let cost = CaseCost()
         do {
             // No run loop empties a pool here.
+            let first = InFlight.current.next
             try autoreleasepool { try test.body() }
+            // The main thread hears later how these ended. A quit in the next case would wait for them.
+            let left = { InFlight.current.active(in: first..<InFlight.current.next).map(\.item) }
+            do { try MainLoop.wait { left().isEmpty } } catch { throw CheckFailure(message: "The case left \(left()) in flight.", file: test.file, line: test.line) }
         } catch let error as NotOnThisMac where test.process != nil {
             fputs("\(error.why)\n", __stderrp)
             exit(NotOnThisMac.status)

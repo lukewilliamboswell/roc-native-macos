@@ -182,8 +182,10 @@ module quit_saves {
   action pressQuitAnyway(handler) = all {
     waits(state), state.told or tells(state), handler != Saves or state.asked < most,
     // The quit still waits for the others. A save that is given up owes nothing more.
-    state' = goOn(if (tells(state)) heard(state)
-      else { ...state, givenUp: state.saving, unheard: state.unheard.exclude(state.saving) }, handler),
+    val given = if (tells(state)) heard(state)
+      else { ...state, givenUp: state.saving, unheard: state.unheard.exclude(state.saving) }
+    // The page's answer was to save, and the person gave that up. So nothing is asked again.
+    state' = goOn({ ...given, quit: if (state.quit == Waiting(Asked)) Waiting(Decided) else state.quit }, handler),
   }
 
   action step = {
@@ -257,6 +259,9 @@ module quit_saves {
   run anotherJobHoldsNothingTest = init.then(begin(false)).then(quit(Leaves)).expect(state.quit == Ended)
   run theHandlerSavesOnAFullDiskTest = init.then(setGuard(true)).then(quit(Saves)).expect(state.quit == Waiting(Asked))
     .then(end(1, false, Nothing, true, Saves)).expect(state.quit == Quiet)
+  run givingUpTheAnswerQuitsTest = init.then(setGuard(true)).then(quit(Saves))
+    .then(end(1, true, Nothing, true, Stays)).expect(tells(state))
+    .then(pressQuitAnyway(Stays)).expect(state.quit == Ended)
   run theLastWindowClosesTest = init.then(begin(true)).then(closeWindow).expect(state.quit == Waiting(Decided))
     .then(tell).then(end(1, false, Next, true, Stays)).then(pressQuitAnyway(Stays))
     .expect(state.quit == Ended and state.givenUp == Set(2))

@@ -115,7 +115,7 @@ protocol QuitAlert: AnyObject {
 /// or stay. They are asked the same about a file that could not be saved, a document
 /// that could not be printed, or a job that did not save. So nothing is lost without a word, and an app whose every save fails can
 /// still quit. A cancelled save panel keeps the app open, also one that opened
-/// meanwhile. A driven run waits in the same way and shows nothing. There a file that could not be saved keeps the app open.
+/// meanwhile. A spec waits in the same way and answers by the name of a button.
 ///
 /// Once the end is certain, it also waits for the calls to the system that are
 /// running, for two seconds at most and without a word.
@@ -175,6 +175,10 @@ final class QuitWait {
     /// The person gave up the jobs that saved before this one began. They are
     /// told of changes, and not of each job.
     private var savesGivenUp: UInt64 = 0
+    /// The person quits although something failed or goes on.
+    private(set) var quitsAnyway = false
+    /// They were told that what the page saves as its answer to the quit is lost.
+    var gaveUpAnswer: () -> Void = {}
     /// The first item that can be a save of the page's answer to the quit, and
     /// whether one has ended.
     private var asked: UInt64?
@@ -271,6 +275,7 @@ final class QuitWait {
         untold.removeAll()
         settled = 0
         savesGivenUp = 0
+        quitsAnyway = false
         asked = nil
         hasSaved = false
     }
@@ -285,6 +290,7 @@ final class QuitWait {
     /// save that it begins from here on can end before anything looks for it.
     func pageIsAsked() {
         asked = files.next
+        quitsAnyway = false
         hasSaved = false
     }
 
@@ -415,7 +421,16 @@ final class QuitWait {
             return next()
         }
         guard let choice, let wait else { return }
-        if case .reporting(let told) = wait.phase { untold.removeFirst(told) }
+        // The answer is about what the alert named: what failed, or what still runs.
+        var saves = asked.map { isSaving(from: max(settled, $0)) } ?? false
+        if case .reporting(let told) = wait.phase {
+            saves = untold.prefix(told).contains { $0.what == .changes }
+            untold.removeFirst(told)
+        }
+        if choice == .quitAnyway {
+            quitsAnyway = true
+            if saves { gaveUpAnswer() }
+        }
         if choice == .cancel || choice == .stay, wait.canStay { return conclude(false) }
         switch (wait.phase, choice) {
         case (.waiting, .quitAnyway):
@@ -516,5 +531,72 @@ final class NativeQuitAlert: QuitAlert {
         guard let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0,
                                              windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) else { return }
         NSApp.postEvent(event, atStart: true)
+    }
+}
+
+/// The same question in a spec, which presses a button of it by name. It is an alert of a
+/// window there, made of the nodes that the page's own alerts have, without engine ids.
+/// Without a window on the screen nobody can press one, so the first button counts.
+@MainActor
+final class DrivenQuitAlert: QuitAlert {
+    private weak var host: Host?
+    private var notice: QuitNotice
+    private var answered: (@MainActor (QuitNotice.Choice?) -> Void)?
+    private var node: Node?
+
+    init(_ notice: QuitNotice, in host: Host, _ answered: @escaping @MainActor (QuitNotice.Choice?) -> Void) {
+        (self.host, self.notice, self.answered) = (host, notice, answered)
+        host.drivenQuitAlert = self
+        host.post { [self] in open() }
+    }
+
+    private func open() {
+        guard answered != nil, let host else { return }
+        guard !host.lifecycle.windowClosed, let owner = host.activeWindow, let page = owner.declarationNode ?? owner.root else {
+            return close(notice.buttons.first)
+        }
+        let buttons = notice.buttons.map { choice in
+            let role = switch choice {
+            case .quitAnyway: "destructive"
+            case .stay, .cancel: "cancel"
+            case .ok: "normal"
+            }
+            return LostEdit.element("ui-alert-button", ["role": role], [LostEdit.text(choice.rawValue)])
+        }
+        let node = LostEdit.element("ui-alert", ["style": "warning", "detail": notice.detail], [LostEdit.text(notice.title)] + buttons)
+        self.node = node
+        page.append(node)
+        node.walk(host.mountPresentationNode)
+        host.sync()
+    }
+
+    func answers(_ button: Node) -> Bool {
+        guard let node, button.parent === node, let choice = QuitNotice.Choice(rawValue: button.textContent) else { return false }
+        // The app's alert answers from the run loop too, and never within a turn.
+        host?.post { [self] in close(choice) }
+        return true
+    }
+
+    func update(_ notice: QuitNotice) { self.notice = notice }
+
+    func end() { close(nil) }
+
+    /// The window that shows it has gone, so another one asks.
+    func left(_ gone: Node) {
+        guard gone === node else { return }
+        node = nil
+        host?.post { [self] in open() }
+    }
+
+    private func close(_ choice: QuitNotice.Choice?) {
+        guard let answered else { return }
+        self.answered = nil
+        if let node {
+            self.node = nil
+            host?.remove(node)
+            // Until the layout, the window counts as one whose question is up.
+            host?.sync()
+        }
+        answered(choice)
     }
 }

@@ -777,7 +777,7 @@ Store := [Music].{
 				[
 					Engine.storage_set(Local, { key: Store.presets_key, value: Library.to_storage(kept) }),
 					Engine.storage_set(Local, { key: Store.prefs_key, value: Prefs.encode({ ..choices, preset: preset.id }) }),
-					App.quit_now(),
+					App.continue_quit(),
 				].map(|command| Store.cells.window.exit_commands.post(command))
 			Err(problems) => Store.cancel_close().concat([
 				Store.cells.presets.editor.set({ ..editor, problems }),
@@ -962,7 +962,7 @@ expect {
 	after.posted(Store.cells.window.exit_commands) == [
 		Engine.storage_set(Local, { key: Store.presets_key, value: Library.to_storage([preset]) }),
 		Engine.storage_set(Local, { key: Store.prefs_key, value: Prefs.encode({ ..Prefs.defaults, preset: preset.id }) }),
-		App.quit_now(),
+		App.continue_quit(),
 	]
 }
 

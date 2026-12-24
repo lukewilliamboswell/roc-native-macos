@@ -398,7 +398,8 @@ which makes tabs of the windows of its kind, and
 as tabs in a spec, whatever this Mac's setting is. Input to a tab behind fails
 until `activate-window` chooses it. So does input to a hidden window until the app shows it. `(reopen)`
 clicks the app's icon in the Dock. With a window on the screen or in the Dock the app hears nothing of it. `(quit)` requests the same termination as
-Command-Q and can open the app's unsaved-work alert. Use `(expect-exit)` when closing the last
+Command-Q and can open the app's unsaved-work alert. If something could not be saved, the host asks in an alert of the active
+window, as in `(click (within (alert "Your changes could not be saved.") (button "Quit Anyway")))`. Use `(expect-exit)` when closing the last
 window or quitting should end the run.
 
 The driver finishes posted callbacks and lays out the windows before the

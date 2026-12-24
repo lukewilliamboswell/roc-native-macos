@@ -95,6 +95,9 @@ extension Host {
 
     /// Check after the batch so LISTEN and all template holes are installed.
     func updateWindowDeclaration() {
+        if let node = lostEditWindow, let siblings = node.parent?.children, siblings.contains(where: { $0 !== node && $0.name == "ui-window" }) {
+            closeLostEditWindow()
+        }
         if isMultiWindow {
             let children = root.children.filter { !isAnchor($0) }
             guard children.count == 1, let group = children.first, group.name == "ui-windows" else {
@@ -138,7 +141,9 @@ extension Host {
             edited = lifecycle.guardOn
         }
         if owner.holdsLostEdit { edited = true }
-        if owner.window.isDocumentEdited != edited { owner.window.isDocumentEdited = edited }
+        guard owner.window.isDocumentEdited != edited else { return }
+        owner.window.isDocumentEdited = edited
+        if edited { lifecycle.marked(owner.windowID) }
     }
 
     func placeDocument(_ owner: WindowHost) {

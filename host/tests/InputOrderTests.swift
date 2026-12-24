@@ -222,7 +222,7 @@ enum InputOrderTests {
         },
         Case("InputOrderTests.pageQuitNowKeepsTheDraft") {
             try withDraft { host, _ in
-                host.lifecycleCommands.append(.quitNow)
+                host.lifecycleCommands.append(.continueQuit)
                 host.settleWindowLifecycle()
                 try check(!host.canTurn(), "The app did not quit.")
                 try expect([commit], "Quitting at once dropped the text that was being edited.")
@@ -257,7 +257,7 @@ enum InputOrderTests {
                 try check(host.shouldTerminate(keyWindow: host.primaryWindow.window) == .terminateLater, "The guard did not hold quit.")
                 AlertTests.answer = { event in
                     if event.node == 60 {
-                        host.lifecycleCommands.append(.quitNow)
+                        host.lifecycleCommands.append(.continueQuit)
                         host.turnQueue.enqueue(QueuedEvent(node: button, handler: button, payload: []))
                     }
                     return []
@@ -280,7 +280,7 @@ enum InputOrderTests {
                     answered = answer
                     return StillAlert()
                 }
-                host.quitWait.isQuitting = { [unowned host] in host.isQuitting }
+                host.follow(host.quitWait)
                 var replies: [Bool] = []
                 host.replyToTermination = { replies.append($0) }
                 host.apply([0, 25, 1])
@@ -318,7 +318,7 @@ enum InputOrderTests {
                     if closing {
                         host.windowDidCommitClose(owner.window)
                     } else {
-                        host.lifecycleCommands.append(.quitNow)
+                        host.lifecycleCommands.append(.continueQuit)
                         host.settleWindowLifecycle()
                     }
                     try MainLoop.wait { !host.canTurn() }

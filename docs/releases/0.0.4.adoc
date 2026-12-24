@@ -722,7 +722,11 @@ New controls `Ui.stepper` and `Ui.level_indicator` adjust and display whole valu
 A window can handle close requests and display its own edited state.
 `Engine.guard_leave` holds Quit during logout, restart and asynchronous
 saves until the app completes or cancels termination. Use `App.quit`,
-`App.quit_now` and `App.cancel_quit` to manage termination from Roc.
+`App.continue_quit` and `App.cancel_quit` to manage termination from Roc.
+
+Breaking: `App.quit_now` is now `App.continue_quit`, and it doesn't pass every window any more. An edited window with
+a close handler holds Quit, also without a leave guard, and each one is asked. Replace the name, and send the command in the turn
+of the user's choice, where it answers for the window of that press. An app that ended at once sets `edited` to false first.
 
 `Ui.tiles` and `Ui.table_tiles` draw a windowed grid of same-sized tiles.
 

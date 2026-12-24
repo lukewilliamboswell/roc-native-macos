@@ -335,7 +335,8 @@ enum WindowOwnershipModelTests {
         },
         Case("WindowOwnershipModelTests.quitAsksEachChangedWindow") {
             // The first window closes at its request. The quit goes on to another one
-            // with changes, ends when nothing is unsaved any more, and else is given back.
+            // with changes, also one that opened meanwhile, ends when nothing is unsaved any
+            // more, and else is given back.
             enum Rest { case changed, waitingInput, clean, saved, replaced }
             for rest in [Rest.changed, .waitingInput, .clean, .saved, .replaced] {
                 try AlertTests.withHost { host in
@@ -347,7 +348,7 @@ enum WindowOwnershipModelTests {
                     AlertTests.answer = { event in
                         guard event.handler == 110 || event.handler == 120 else { return [] }
                         asked.append(Int(event.handler))
-                        guard event.handler == 120 else { return [] }
+                        guard event.handler == 120, asked.filter({ $0 == 120 }).count == 1 else { return [] }
                         host.lifecycle.guardOn = rest != .saved
                         return [0] + AlertTests.remove(20) + (rest == .replaced ? document(20, title: "Again", edited: true) : [])
                     }
@@ -365,7 +366,7 @@ enum WindowOwnershipModelTests {
                     try MainLoop.wait { !replies.isEmpty }
                     try MainLoop.wait { host.pending.posted == 0 && host.turnQueue.isEmpty }
                     let goesOn = rest == .changed || rest == .waitingInput
-                    try check(asked == (goesOn ? [120, 110] : [120]), "\(rest): the quit asked \(asked).")
+                    try check(asked == (goesOn ? [120, 110] : rest == .replaced ? [120, 120] : [120]), "\(rest): the quit asked \(asked).")
                     try check(replies == [rest == .saved], "\(rest): the replies were \(replies).")
                     try check(gestures == (rest == .waitingInput ? 2 : 0), "\(rest): \(gestures) gestures ran.")
                 }
@@ -479,7 +480,7 @@ enum WindowOwnershipModelTests {
                           "Quit targeted the clean main window.")
                 try run.perform(.dispatchQuit)
                 try check(run.delivered?.identity == edited.identity, "A held quit failed to reach the edited window.")
-                try run.perform(.reply(true))
+                try run.perform(.continueQuit(2))
                 try check(run.holds == 1 && run.allowed == 1 && run.lifecycle.exiting, "A held quit missed its native reply.")
             }
         },
@@ -1010,16 +1011,16 @@ enum WindowOwnershipModelTests {
                 try check(replies == [false], "Dismissal without a save or decision did not cancel held quit.")
             }
         },
-        Case("WindowOwnershipModelTests.quitNowAfterHeldQuitTest") {
+        Case("WindowOwnershipModelTests.continueAfterHeldQuitTest") {
             try ServiceTableTests.recording(.files) { host in
                 var replies: [Bool] = []
                 host.replyToTermination = { replies.append($0) }
                 host.apply([0, 25, 1] + declaredWindow())
                 try check(host.shouldTerminate(keyWindow: nil) == .terminateLater, "The guard did not hold quit.")
-                host.apply([0] + appCommand(.quitNow) + appCommand(.cancel))
+                host.apply([0] + appCommand(.continueQuit) + appCommand(.cancel))
                 try MainLoop.wait { !replies.isEmpty }
                 try check(replies == [true] && host.shouldTerminate(keyWindow: nil) == .terminateNow,
-                          "Force quit did not resolve an outstanding reply or bypass the guard.")
+                          "The app's answer did not end the quit: \(replies), \(host.lifecycle), waiting \(host.quitWait.isWaiting).")
             }
         },
         Case("WindowOwnershipModelTests.closeArrivesDuringBatchTest") {
@@ -1123,7 +1124,7 @@ enum WindowOwnershipModelTests {
                 try MainLoop.wait { host.primaryWindow.window.attachedSheet != nil }
                 try check(quits.ask() == nil, "AppKit asked the app under an alert.")
                 host.terminateApplication = { NSApplication.shared.terminate(nil) }
-                host.lifecycleCommands.append(.quitNow)
+                host.lifecycleCommands.append(.continueQuit)
                 host.settleWindowLifecycle()
                 try MainLoop.wait { quits.last != nil }
             }
@@ -1557,7 +1558,11 @@ enum WindowOwnershipModelTests {
             case "guardQuit": try ownership.perform(.guardQuit(bool("guarded")))
             case "quit": try ownership.perform(.quit)
             case "dispatchQuit": try ownership.perform(.dispatchQuit)
-            case "replyToWindowTermination": try ownership.perform(.reply(bool("allow")))
+            case "cancelQuit": try ownership.perform(.cancelQuit)
+            case "continueQuit": try ownership.perform(.continueQuit(int("declaration")))
+            case "continueLater": try ownership.perform(.continueLater)
+            case "quitAnyway": try ownership.perform(.quitAnyway)
+            case "editWindow": try ownership.perform(.edit(int("declaration")))
             case "settleWindows": try ownership.perform(.settle)
             case "reload": try ownership.perform(.reload)
             default: throw ItfProblem("Unknown alert action \(step.action)")
@@ -1573,7 +1578,7 @@ enum WindowOwnershipModelTests {
             case mount(Int), unmount(Int), activate(Int), resign(Int), close(Int)
             case newTab(Int, correctGeneration: Bool), dispatch
             case edited(Int, Bool), hidden(Int, Bool), sheet(Int, Bool), type(Int), alert(Int, Bool)
-            case dirty(Int), sync, guardQuit(Bool), quit, dispatchQuit, reply(Bool), settle, reload
+            case dirty(Int), sync, guardQuit(Bool), quit, dispatchQuit, cancelQuit, continueQuit(Int), continueLater, quitAnyway, edit(Int), settle, reload
         }
 
         struct Event: Equatable {
@@ -1798,7 +1803,9 @@ enum WindowOwnershipModelTests {
             case .dispatch:
                 if !queued.isEmpty { dispatch(queued.removeFirst()) }
             case .edited(let declaration, let edited):
-                try owner(declaration).window.isDocumentEdited = edited
+                let window = try owner(declaration)
+                if edited, !window.window.isDocumentEdited { lifecycle.marked(candidate(window).id) }
+                window.window.isDocumentEdited = edited
             case .hidden(let declaration, let hidden):
                 let window = try owner(declaration), node = Node(.element("ui-window"))
                 node.attrs = ["visibility": hidden ? "hidden" : "visible"]
@@ -1831,8 +1838,35 @@ enum WindowOwnershipModelTests {
                     asked = delivered?.identity.windowID
                     if delivered == nil { reply(false) }
                 }
-            case .reply(let allow):
-                reply(allow)
+            case .cancelQuit:
+                reply(false)
+            case .continueQuit(let declaration):
+                let id = candidate(try owner(declaration)).id
+                lifecycle.changed(id)
+                lifecycle.answer(for: id)
+                try perform(.continueLater)
+            case .quitAnyway:
+                lifecycle.quitAnyway()
+            case .continueLater:
+                lifecycle.pass()
+                let key = table.active.map { candidate($0).id }
+                if lifecycle.terminationPending, lifecycle.wouldRepeat(windows: table.windows.map(candidate)) {
+                    decision = "cancel"
+                    reply(false)
+                } else if !lifecycle.hasToAsk(key: key, windows: table.windows.map(candidate)) {
+                    decision = "now"
+                    reply(true)
+                } else if lifecycle.terminationPending {
+                    pendingAsk = nil
+                    try decideAgain()
+                } else {
+                    try decide()
+                    if decision == "later" { holds += 1 }
+                }
+            case .edit(let declaration):
+                let window = try owner(declaration)
+                window.window.isDocumentEdited = true
+                lifecycle.changed(candidate(window).id)
             case .settle:
                 if table.windows.isEmpty { reply(true) }
                 else {
@@ -1913,7 +1947,7 @@ enum WindowOwnershipModelTests {
                 "teardown": .list(teardown), "dirtyWindows": numbers(dirtyWindows), "dirtyBeforeSync": numbers(dirtyBeforeSync),
                 "measured": .list(measured.map { .int(ordinal($0)) }), "guardOn": .bool(lifecycle.guardOn),
                 "terminationPending": .bool(lifecycle.terminationPending), "pendingAsk": eventValue(pendingAsk),
-                "asked": .int(ordinal(asked)), "round": .set(Set(lifecycle.round.map { .int(Int($0)) })), "decision": .text(decision), "target": .int(ordinal(target)), "holds": .int(holds),
+                "asked": .int(ordinal(asked)), "last": .int(Int(lifecycle.asked ?? 0)), "answered": .set(Set(lifecycle.answered.map { .int(Int($0)) })), "passes": .bool(lifecycle.passesGuard), "acted": .bool(lifecycle.hasActed), "lost": .set([]), "decision": .text(decision), "target": .int(ordinal(target)), "holds": .int(holds),
                 "allowed": .int(allowed), "refused": .int(refused),
             ])
         }
@@ -2001,7 +2035,7 @@ enum WindowOwnershipModelTests {
                 }
             case "guard": lifecycle.guardOn = owner != 0
             case "handler": handlers.remove(owner)
-            case "edited": edited.insert(owner)
+            case "edited": if edited.insert(owner).inserted { lifecycle.marked(UInt64(owner)) }
             case "key": key = owner
             case "unmount": mounted.remove(owner); covered.remove(owner)
             case "cover":
@@ -2020,7 +2054,32 @@ enum WindowOwnershipModelTests {
             case "saved": saving = false
             case "cancel": reply(false)
             case "reload": reply(false); lifecycle.guardOn = false
-            case "quitNow", "fatal", "specEnd": reply(true); decision = "now"
+            case "continueQuit":
+                if mounted.contains(owner) {
+                    lifecycle.changed(UInt64(owner))
+                    lifecycle.answer(for: UInt64(owner))
+                }
+                lifecycle.pass()
+                if lifecycle.terminationPending, lifecycle.wouldRepeat(windows: mounted.sorted().map(candidate)) {
+                    decision = "cancel"
+                    reply(false)
+                } else if !lifecycle.hasToAsk(key: UInt64(key), windows: mounted.sorted().map(candidate)) {
+                    decision = "now"
+                    reply(true)
+                } else if lifecycle.terminationPending {
+                    pending = 0
+                    decideAgain()
+                } else {
+                    decide()
+                    if decision == "later" { holds += 1 }
+                }
+            case "quitAnyway": lifecycle.quitAnyway()
+            case "type":
+                if mounted.contains(owner) {
+                    edited.insert(owner)
+                    lifecycle.changed(UInt64(owner))
+                }
+            case "fatal", "specEnd": reply(true); decision = "now"
             case "begin": applying = true
             case "end": applying = false
             case "drain":
@@ -2050,7 +2109,7 @@ enum WindowOwnershipModelTests {
                 "key": .int(key), "pending": .int(pending), "holding": .bool(lifecycle.terminationPending),
                 "saving": .bool(saving), "applying": .bool(applying), "queued": .list(queued.map(ItfValue.int)),
                 "dispatched": .int(dispatched), "decision": .text(decision), "target": .int(target), "asked": .int(asked),
-                "round": .set(Set(lifecycle.round.map { .int(Int($0)) })),
+                "last": .int(Int(lifecycle.asked ?? 0)), "answered": .set(Set(lifecycle.answered.map { .int(Int($0)) })), "passes": .bool(lifecycle.passesGuard), "acted": .bool(lifecycle.hasActed), "lost": .set([]),
                 "exited": .bool(lifecycle.exiting), "holds": .int(holds), "allowed": .int(allowed),
                 "refused": .int(refused), "autoRefused": .bool(autoRefused),
             ])
@@ -2096,7 +2155,7 @@ enum WindowOwnershipModelTests {
     private static func quitWalk() throws {
         var random = Draws()
         func draw(_ bound: Int) -> Int { random.draw(bound) }
-        let quitActions = ["quit", "quitNow", "close", "guard", "handler", "edited", "key", "unmount", "cover",
+        let quitActions = ["quit", "continueQuit", "quitAnyway", "type", "close", "guard", "handler", "edited", "key", "unmount", "cover",
                            "uncover", "ask", "save", "saved", "cancel", "reload", "begin", "end", "drain", "settle"]
         var quits = Coverage()
         for _ in 0..<24 {
@@ -2121,7 +2180,7 @@ enum WindowOwnershipModelTests {
         var random = Draws()
         func draw(_ bound: Int) -> Int { random.draw(bound) }
         var owned = Coverage()
-        for _ in 0..<4 {
+        for _ in 0..<8 {
             try autoreleasepool { try withWindows { run in
                 @MainActor func perform(_ action: OwnershipWalk.Action) throws {
                     try run.perform(action)
@@ -2132,9 +2191,15 @@ enum WindowOwnershipModelTests {
                     let declaration = draw(3) + 1
                     if live.isEmpty {
                         try perform(draw(2) == 0 ? .mount(declaration) : .settle)
+                    } else if run.lifecycle.terminationPending, draw(2) == 0 {
+                        try perform([.cancelQuit, .continueQuit(live[draw(live.count)]), .continueLater, .quitAnyway][draw(4)])
                     } else {
                         let owner = live[draw(live.count)]
-                        switch draw(20) {
+                        if run.hasSheet(owner), draw(6) == 0 {
+                            try perform(.type(owner))
+                            continue
+                        }
+                        switch draw(19) {
                         case 0: try perform(live.contains(declaration) ? .unmount(declaration) : .mount(declaration))
                         case 1: try perform(.activate(owner))
                         case 2: try perform(.resign(owner))
@@ -2142,17 +2207,16 @@ enum WindowOwnershipModelTests {
                         case 4: try perform(.newTab(owner, correctGeneration: draw(2) == 0))
                         case 5: try perform(.edited(owner, draw(2) == 0))
                         case 6: try perform(.sheet(owner, draw(2) == 0))
-                        case 16 where run.hasSheet(owner): try perform(.type(owner))
-                        case 17, 18: try perform(.hidden(owner, draw(2) == 0))
+                        case 16, 17: try perform(.hidden(owner, draw(2) == 0))
                         case 7: try perform(.alert(owner, draw(2) == 0))
                         case 8: try perform(.dirty(owner))
                         case 9: try perform(.sync)
-                        case 10: try perform(.guardQuit(true))
-                        case 11: try perform(run.lifecycle.guardOn ? .quit : .guardQuit(true))
+                        case 10: try perform(.guardQuit(draw(2) == 0))
+                        case 11: try perform(.quit)
                         case 12: try perform(.dispatchQuit)
                         case 13: try perform(.reload)
                         case 14: try perform(.settle)
-                        case 15 where run.lifecycle.terminationPending: try perform(.reply(draw(2) == 0))
+                        case 18: try perform(.edit(owner))
                         default: try perform(.dispatch)
                         }
                     }
@@ -2161,7 +2225,7 @@ enum WindowOwnershipModelTests {
             } }
         }
         try owned.requireAll(["mount", "unmount", "activate", "resign", "close", "newTab", "edited", "hidden", "sheet", "type", "alert", "dirty",
-                              "sync", "guardQuit", "quit", "dispatchQuit", "reload", "settle", "reply", "dispatch"])
+                              "sync", "guardQuit", "quit", "dispatchQuit", "reload", "settle", "cancelQuit", "continueQuit", "continueLater", "quitAnyway", "edit", "dispatch"])
     }
 
     private static func sheetWalk() throws {

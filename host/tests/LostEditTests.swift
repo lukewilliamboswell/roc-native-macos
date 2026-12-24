@@ -134,12 +134,23 @@ enum LostEditTests {
                 try check(host.primaryWindow.sheets.ordered.isEmpty, "The sheet stayed.")
             }
         },
-        Case("LostEditTests.pageThatClosesItsWindowEnds") {
-            try withDraft { host, _, _ in
-                host.terminateApplication = {}
-                host.apply([0] + AlertTests.remove(row))
-                host.apply([0] + AlertTests.remove(page))
-                try check(host.lifecycle.exiting, "The app did not end with its only window.")
+        Case("LostEditTests.pageThatClosesItsWindowKeepsTheText") {
+            // The label leaves before its window does, or with it.
+            for before in [true, false] {
+                try withDraft { host, _, _ in
+                    host.terminateApplication = {}
+                    if before { host.apply([0] + AlertTests.remove(row)) }
+                    host.apply([0] + AlertTests.remove(page))
+                    try settle(host)
+                    try check(!host.lifecycle.exiting && host.lostEdits.count == 1, "Before \(before): the app ended with the text.")
+                    let owner = try require(host.documentWindows.first, "No window holds the text.")
+                    let sheet = try require(owner.sheets.ordered.first?.content, "Nobody sees the text.")
+                    try check(sheet.standsAlone, "The text waits in a window that nobody sees.")
+                    try check(host.shouldTerminate(keyWindow: nil) == .terminateCancel, "A quit went past the text.")
+                    try press(.discard, in: host)
+                    try settle(host)
+                    try check(host.lifecycle.exiting, "Before \(before): the app did not end after the answer.")
+                }
             }
         },
         Case("LostEditTests.itsKeysGoBeforeTheMenus") {
@@ -208,7 +219,7 @@ enum LostEditTests {
                 try check(window.isDocumentEdited && !host.shouldClose(window), "The window closed over the text.")
                 try check(host.shouldTerminate(keyWindow: window) == .terminateCancel, "The app quit over the text.")
                 // The page has decided to quit, and the person has not.
-                host.lifecycleCommands.append(.quitNow)
+                host.lifecycleCommands.append(.continueQuit)
                 host.settleWindowLifecycle()
                 try check(!host.lifecycle.exiting && !host.lifecycle.leaving, "The page quit over the text.")
                 try press(.discard, in: host)

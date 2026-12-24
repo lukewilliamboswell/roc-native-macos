@@ -1206,7 +1206,7 @@ described below.
 | `focus_name` | A `FocusName(ctx)`. The default is `Unnamed`. With `Named(name)`, a `Focus` command addressed to the name brings the window forward.
 | `min_size`, `max_size` | Signals of `WindowBounds`. The default is `Unbounded`. Use `Constrained({ width: Points(480) })` for a width limit alone. Each axis of `WindowBoundAxes` defaults to `Unconstrained`.
 | `resizing` | A `WindowResizing` value. `Resizable` (the default) lets people drag the edges or use macOS Window menu actions. `FixedSize` removes the native ability to resize and zoom.
-| `close` | A `WindowClose(ctx)` value. `UseDefaultClose` (the default) closes the window and ends the app. `Handle(handler)` calls a `HandlerOf(ctx, CloseReason)` and leaves the window open. The reason is `Close` for the close button and Command-W, and `Quit` for a quit that an active `Engine.guard_leave` holds. Without one the app quits, and no handler hears of it.
+| `close` | A `WindowClose(ctx)` value. `UseDefaultClose` (the default) closes the window and ends the app. `Handle(handler)` calls a `HandlerOf(ctx, CloseReason)` and leaves the window open. The reason is `Close` for the close button and Command-W, and `Quit` for a quit, which asks while the window is `edited` or an `Engine.guard_leave` is active. Otherwise the app quits, and no handler hears of it.
 | `edited` | A `Signal(ctx, Bool)` for the window's edited dot. The default is `Bool.False`.
 | `status_bar` | A `WindowStatusBar(ctx)` value. `NoStatusBar` (the default) leaves the bottom edge clear. `StatusBar(element)` pins one element, often a stack, to the bottom edge.
 | `commands` | A list of `WindowCommand(ctx)`, what the window answers while it is in front. `PasteFiles(props)`, `PasteText(props)`, `Edit(command, props)` and `Shortcut(chords, props)` take the props of <<edit-commands,`Ui.paste_files`, `Ui.paste_text`, `Ui.edit_command`>> and `Ui.shortcut`, and work as if those stood at the end of the page. The default is an empty list.
@@ -1277,13 +1277,10 @@ the app accepts by removing `Ui.window` from the tree. Removing the last
 declared window ends the app once its turn settles. A sheet or alert
 blocks a close request to its owner.
 
-`Engine.guard_leave(unsaved)` holds Quit while the signal is true and
-uses the window's close handler to ask what to do. The host targets an
-edited window with a handler, preferring the key window when eligible.
-If no window is edited, the key window or first window with a handler
-can ask. When that window closes and the signal is still true, Quit asks the next edited one
-that was open when it began, or is cancelled if there is none. A window's own `edited` signal controls its dot independently
-of the app-wide leave guard. A plain root uses the guard for the dot.
+A window whose `edited` signal is true holds Quit, and its close handler asks what to do. Quit asks one such window
+after the other, the key window first. `Engine.guard_leave(unsaved)` holds Quit too while its signal is true. If no window is edited,
+the key window or the first one with a handler asks for it. When that window closes and the signal is still true, Quit is cancelled.
+xref:services.adoc#app-termination[App termination] says how the app answers. A plain root uses the guard for its dot.
 With no eligible close handler, Quit finishes immediately.
 
 The guard holds native termination during logout or restart as well as
@@ -1394,9 +1391,9 @@ another is hidden. So give the person a way back: a status item, a command in th
 there is neither a status item nor a subscription to `App.events`, `dev` says that nothing brings the window back.
 An app xref:desktop.adoc#without-a-dock-icon[without a Dock icon] needs the subscription even with a status item, and `dev` says so.
 
-While an `Engine.guard_leave` is active, a quit asks a hidden window like any other, and its close handler gets `Quit`. Write
+While a window is edited or an `Engine.guard_leave` is active, a quit asks a hidden window like any other, and its close handler gets `Quit`. Write
 `Visible` in the same turn as the question. If the question stays in a hidden window, the app doesn't quit, and `dev` names
-the window. Without an active guard the app quits and no handler hears of it, so guard what isn't saved.
+the window. Without either, the app quits and no handler hears of it, so say what isn't saved.
 
 See xref:desktop.adoc#keep-running-with-the-window-closed[Keep running with the window closed].
 

@@ -65,6 +65,8 @@ final class WorkService: ServiceHandler {
     /// timeout_ms:u32 memory_mib:u32 on_quit:u8 cancel:u8 prepared:u8 rest`. The rest is nothing
     /// for 0, a job without a preparation, and `prep:str input_len:u32 input_files:u32` for 1.
     /// For 2 it is `prep:str`, and the request's first handle is the input that the host keeps.
+    /// For 3 it is `why:u8`: the platform could not send the request, and a quit would have
+    /// waited for its job.
     /// A file's record is its range, `start:u64 len:u64`, and any other kind has
     /// none. The handles go into the job's message here. A request that cannot
     /// have them all is refused, and moves nothing.
@@ -96,8 +98,10 @@ final class WorkService: ServiceHandler {
             prep = (name, bytes, .value(bytes, ranges: Array(ranges.prefix(3 * initFiles))))
         case 2:
             prep = (r.str(), keptInput(kept!).bytes, .kept(kept!))
+        case 3:
+            return refuseUnsent(request, saves: quit == 2, why: r.u8())
         default:
-            fatal("contract: work request flag \(flag) is not 0, 1 or 2")
+            fatal("contract: work request flag \(flag) is not 0 to 3")
         }
         let forState = Array(handles[..<initFiles]), forTask = Array(handles[initFiles...])
         if let (fault, why) = refusal(of: forTask, forState) { return refuse(request, task, saves: quit == 2, fault, why) }
@@ -218,11 +222,20 @@ final class WorkService: ServiceHandler {
         return nil
     }
 
+    /// No job saves this, so a quit counts it as failed.
+    private func failToSave(_ request: ServiceRequest) {
+        let claim = context.takeQuitClaim() ?? InFlightClaim(.saving, in: inFlight)
+        context.requests.whenOver(request) { [weak self] in claim.end(self?.failure ?? .failed(0)) }
+    }
+
+    private func refuseUnsent(_ request: ServiceRequest, saves: Bool, why: UInt8) {
+        guard saves else { fatal("contract: only a job that a quit waits for says that it was not sent") }
+        failToSave(request)
+        context.answer(request, tag: 195, [why], last: true)
+    }
+
     private func refuse(_ request: ServiceRequest, _ task: String, saves: Bool, _ fault: WorkFault, _ why: String) {
-        if saves {
-            let claim = context.takeQuitClaim() ?? InFlightClaim(.saving, in: inFlight)
-            context.requests.whenOver(request) { [weak self] in claim.end(self?.failure ?? .failed(0)) }
-        }
+        if saves { failToSave(request) }
         context.say("roc worker fault [\(fault.name)] in task \"\(task)\": \(why)")
         context.answer(request, tag: 11, [fault.rawValue], last: true)
     }

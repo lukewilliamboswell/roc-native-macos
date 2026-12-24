@@ -250,8 +250,8 @@ In Music, choose *New* and name the preset *Aurora*. Close the window
 or press Command-Q. Both requests ask whether to save the edits.
 
 Compare the draft with the saved preset in a signal. Pass it to the
-window's `edited` prop to show the edited dot and to
-`Engine.guard_leave` inside the window to hold Quit while there are edits.
+window's `edited` prop to show the edited dot and to hold Quit while there are edits. Pass changes that no window
+shows to `Engine.guard_leave`, which holds Quit too.
 Music keeps tracking the draft when the Editor panel is hidden.
 
 [source,roc]
@@ -270,7 +270,7 @@ include::../examples/starter/src/Editor.roc[tag=preset-close-alert]
 ----
 
 * *Save* validates the draft, writes the preset and chosen preset ID to
-  local storage, then sends `Engine.command(App.quit_now())`. If the
+  local storage, then sends `Engine.command(App.continue_quit())`. If the
   draft fails validation, Music keeps the editor open and sends
   `Engine.command(App.cancel_quit())`.
 * *Don't Save* removes the window. Closing the last window also
@@ -280,7 +280,7 @@ include::../examples/starter/src/Editor.roc[tag=preset-close-alert]
   when the user requested a window close.
 
 While a `Files.save_file` from the Save handler has no answer yet, the quit
-stays pending. Send `App.quit_now()` when it answers `Saved`. If the save fails or the user cancels it, send
+stays pending. Send `App.continue_quit()` when it answers `Saved`. If the save fails or the user cancels it, send
 `App.cancel_quit()` and keep the draft. macOS can then wait for the save
 to finish during Quit or logout.
 

@@ -441,7 +441,7 @@ unsaved_alert = || Ui.alert(
 		style: Warning,
 		buttons: [
 			{ title: "Don’t Quit", role: Cancel, on_press: Engine.handle(|_| leave(App.cancel_quit())) },
-			{ title: "Quit Anyway", role: Destructive, on_press: Engine.handle(|_| leave(App.quit_now())) },
+			{ title: "Quit Anyway", role: Destructive, on_press: Engine.handle(|_| leave(App.continue_quit())) },
 		],
 	},
 )

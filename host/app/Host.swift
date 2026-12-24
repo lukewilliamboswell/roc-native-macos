@@ -37,17 +37,32 @@ package final class Host: NSObject {
     var declaredWindowGeneration: UInt64 = 0
     var quitScheduled = false
     var quitAfterTurn = false
+    /// The quit was let go on, and it is decided when the turns have ended.
+    var quitGoesOn = false
+    weak var drivenQuitAlert: DrivenQuitAlert?
     var committingDrafts = false
     var terminateApplication: (() -> Void)?
     var replyToTermination: ((Bool) -> Void)?
     /// Brings the app to the front with a beep. Nil in a spec.
     var callForPerson: (() -> Void)?
     lazy var quitWait: QuitWait = {
+        // A spec answers for the person, and its clock stands still, so nothing takes long.
+        if specSteps != nil {
+            let wait = QuitWait(later: { _ in }) { [unowned self] in DrivenQuitAlert($0, in: self, $1) }
+            follow(wait)
+            return wait
+        }
         let ask: QuitWait.Ask = { NativeQuitAlert($0, $1) }
-        let wait = QuitWait(ask: Settings.current.alerts && specSteps == nil ? ask : nil)
-        wait.isQuitting = { [weak self] in self?.isQuitting == true }
+        let wait = QuitWait(ask: Settings.current.alerts ? ask : nil)
+        follow(wait)
         return wait
     }()
+
+    func follow(_ wait: QuitWait) {
+        wait.isQuitting = { [weak self] in self?.isQuitting == true }
+        wait.gaveUpAnswer = { [weak self] in self?.lifecycle.quitAnyway() }
+    }
+
     var isQuitting: Bool { lifecycle.terminationPending || lifecycle.leaving }
     /// The page gives the quit back in this turn. Without a window it can't, also when this turn took the last one away.
     var givesQuitBack: Bool {
@@ -157,6 +172,7 @@ package final class Host: NSObject {
     var saidNothingShows = false
     /// The app is to quit, and no window can show the text that lost its place.
     var lostEditsStandAlone = false
+    var lostEditWindow: Node?
     let root = Node(.element("ui-vstack"))
     var nodes: [UInt32: Node] = [:]
     private(set) var refs: [UInt32: Node] = [:]
@@ -751,7 +767,7 @@ package final class Host: NSObject {
     }
 
     /// The window that an event is from. What its turn asks for opens there.
-    private func origin(of event: QueuedEvent) -> WindowHost? {
+    func origin(of event: QueuedEvent) -> WindowHost? {
         if let id = event.sheetID { return sheetWindow(id: id) }
         if event.isAppCommand, let front = windows.first(where: { ObjectIdentifier($0) == event.window }) ?? activeWindow { return front }
         return nodes[event.node].flatMap(window(of:))
@@ -775,6 +791,8 @@ package final class Host: NSObject {
         }
         if let input = event.textInput { recordEdit(input, handler: event.handler) }
         if event.isAction, event.windowEvent == nil { answersQuit(in: origin(of: event)) }
+        // Text that is still being typed is input too, though it is no action.
+        if event.isAction && event.windowEvent == nil || event.textInput != nil { takesAnswerBack(event) }
         var event = event
         if let edit = event.edit {
             guard let value = edit.change(edit.control.value(of: edit.attr)) else {
@@ -1011,12 +1029,14 @@ package final class Host: NSObject {
         case deferred(ObserveRunLoop.DeferredInput?)
     }
 
-    /// What the person puts in a sheet keeps the app open. Another tab and an
-    /// open section only show something else.
+    /// What the person puts in a sheet keeps the app open, but another tab and an
+    /// open section only show something else. Not all of it has a turn as an action, so it
+    /// takes back an answer to a quit here too.
     func noteEdit(_ type: String, at node: Node, in owner: WindowHost?) {
-        guard let owner, owner.sheetID != nil, ["input", "change", "commit", "typing", "drop", "paste"].contains(type),
+        guard let owner, ["input", "change", "commit", "typing", "drop", "paste"].contains(type),
               node.name != "ui-disclosure", node.attrs["tabs"] == nil else { return }
-        owner.wasEdited = true
+        if owner.sheetID != nil { owner.wasEdited = true }
+        lifecycle.changed((owner.sheetOwner ?? owner).windowID)
     }
 
     /// Dispatch an AppKit event of `type` at `target`: the nearest element at
@@ -1026,6 +1046,7 @@ package final class Host: NSObject {
                   input: InputSource = .native, textInput: TextInput? = nil, edit: ControlEdit? = nil,
                   event kind: EventKind = .action, order: EventOrder = .immediate) {
         if !lostEdits.isEmpty, answersLostEdit(type, at: target, text: text) { return }
+        if target.id == nil, drivenQuitAlert?.answers(target) == true { return }
         guard let owner = window(of: target) else {
             var heard = false
             var cursor: Node? = target

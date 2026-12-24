@@ -91,7 +91,7 @@ term	api	hide a window	Ui/#Ui.WindowVisibility	Ui.WindowVisibility
 term	api	keep running without a window	Ui/#Ui.WindowVisibility	Ui.WindowVisibility
 term	api	cancel quit	App/#App.cancel_quit	App.cancel_quit
 term	api	quit	App/#App.quit	App.quit
-term	api	quit immediately	App/#App.quit_now	App.quit_now
+term	api	continue quit	App/#App.continue_quit	App.continue_quit
 term	api	WindowAppearance	Ui/#Ui.WindowAppearance	Ui.WindowAppearance
 term	api	WindowScheme	Ui/#Ui.WindowScheme	Ui.WindowScheme
 term	api	WindowTitleBar	Ui/#Ui.WindowTitleBar	Ui.WindowTitleBar

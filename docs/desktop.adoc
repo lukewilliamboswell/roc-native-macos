@@ -67,7 +67,7 @@ Then hide the window in its close handler, and quit there when there is nothing 
 Timers, requests and jobs go on in a hidden window, and it is laid out only when it shows.
 
 Hide a window only if the app does something that the person wants meanwhile. Otherwise let the close button
-close it. If text can be unsaved, guard it with `Engine.guard_leave`. The close handler then gets
+close it. If text can be unsaved, set the window's `edited`. The close handler then gets
 `Quit` as its reason when the app is to quit, also for a hidden window, and shows the window with its question.
 
 In a spec, `(expect-window hidden)` checks that the window has gone, and `(reopen)` clicks the Dock icon.

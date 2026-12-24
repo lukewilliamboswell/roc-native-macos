@@ -748,22 +748,43 @@ Use `Engine.command` to send an `App` command in an effect plan.
 |===
 | Command | Behavior
 
-| `App.quit : () -> Engine.Command` | Requests Quit as Command-Q does. An active leave guard can send a close request to the window's handler and hold termination.
-| `App.quit_now : () -> Engine.Command` | Finishes a held quit or quits immediately, even with an active leave guard.
-| `App.cancel_quit : () -> Engine.Command` | Cancels held termination, for example when the user chooses Cancel or a save fails, and an `App.quit_now` that still waits for a save or a file. With neither, it has no effect.
+| `App.quit : () -> Engine.Command` | Requests Quit as Command-Q does. An edited window with a close handler holds it, and so does an active leave guard.
+| `App.continue_quit : () -> Engine.Command` | Lets Quit go on, or begins one. It passes the leave guard until this quit ends, and asks the next edited window. In the turn of what the user does in a window, it is their answer for this window.
+| `App.cancel_quit : () -> Engine.Command` | Cancels held termination, for example when the user chooses Cancel or a save fails, and an `App.continue_quit` that still waits for a save or a file. With neither, it has no effect.
 |===
 
 The commands run after the current engine batch. A close handler can
-present an alert or begin a save while Quit waits. If the handler leaves
-its window open and all sheets and saves settle, the host cancels the
-held termination. If it closes its window and others are open, Quit goes on. It ends the app if the guard is off,
-and otherwise asks the next edited window. Without one, the host cancels it.
+present an alert or begin a save while Quit waits. If it leaves its window open, all sheets and saves settle, and
+nothing has answered, the host cancels the held termination.
+
+The app never ends while an edited window with a close handler has no answer, whether the leave guard is on or not. Each
+such window is asked, also one that opened or became edited meanwhile. An answer covers what was in the window at that moment:
+what the user does there afterwards takes it back, and so does `edited` when it turns true again.
+
+Send `App.continue_quit` in the turn in which the user chooses *Don't Save*, and it answers for the window of that press, also
+when no quit is going on yet. Sent later, such as when a file has been written, it answers for nothing: `edited`
+decides whether the window is asked again. If it is still edited and the user has done nothing since the question, the app stays open.
+All answers end with their quit, so send the command for each one.
+
+[cols="1,2",options="header"]
+|===
+| The window that was asked | What Quit does
+
+| Closed, with others open | Asks the next edited window. Without one it ends the app if the guard is off, and otherwise the host cancels it.
+| Open and not edited any more, after a save that Quit waited for | The same if the guard is off. Otherwise the app stays open.
+| Open and still edited after such a save | The app stays open.
+| Its save failed, and the user chose *Quit Anyway* | That answers for the window, and Quit goes on. After an alert about anything else, the window is asked again.
+|===
+
+To quit without a question, set `edited` to false first. An edited window without a close handler
+can't ask, so nothing holds Quit for it.
 
 Quit is refused, and the app and that window come to the front with a beep, while a
 sheet holds something that the person entered, or while a sheet is over the window that Quit
 would ask. This also holds without a leave guard. AppKit itself refuses Quit under
 a file panel and under an alert that is critical or has a button besides *OK*, and then the app hears nothing. A spec's `(quit)`
-follows the same rules. `App.quit_now` ends the app in each case.
+follows these rules too. `App.continue_quit` is held in the same way by what was entered in a sheet. If the page removes a label or its row while the user types in it, a sheet shows
+the text, and the app stays until the user has copied or discarded it, also when the page closes its last window.
 A question in a window that stays xref:ui.adoc#hidden-window[hidden] doesn't hold Quit: it is refused.
 
 Quit waits for the files that the app stores or saves, for those that the user
@@ -774,7 +795,7 @@ seconds an alert says what the app is waiting for, and offers to quit anyway or
 to stay. If a file could not be written, an alert says why, and asks whether to
 stay or to quit anyway. It says so too when a document could not be printed, or when a
 job with `on_quit: Finish` failed. Such a job fails when it answers `Err`, crashes, or
-reaches its time or memory limit. A job that the page cancelled has not failed.
+reaches its time or memory limit, or when its request could not be sent. A job that the page cancelled has not failed.
 The page gets the answer first. While a window is open, the alert leaves out the job if the page does
 one of these in the turn of that answer:
 
@@ -788,16 +809,15 @@ A job that failed when no quit was going on is for the app to show, because only
 save made up for it.
 
 Cancelling a save panel meanwhile keeps the app open. If the last window has closed, the alert only says so before
-the app ends. In a spec there is no alert, and a file that could not be written, a document that could not be printed or a job that failed
-keeps the app open while a window is open. See xref:ui.adoc#the-window[The window] for close
+the app ends. A spec presses a button of the alert about a failure by its name, as in `(click (within (alert "Your changes could not be saved.") (button "Quit Anyway")))`. Once no window is on the
+screen it answers with the first button. The alert that comes after two seconds isn't shown in a spec. See xref:ui.adoc#the-window[The window] for close
 handlers and the edited dot.
 
 So a leave guard is only for changes that no job is saving, such as a form that
 is not saved yet, an edit that a full disk refused, or an upload without an answer. Quit waits for no HTTP request. Quit looks at the guard
 when the last job has ended. If the close handler starts a job with
 `on_quit: Finish` and shows no alert, or a button of the alert starts one, Quit
-waits for it. Then the app quits if the guard is off. If it is on, the app stays open, unless the asked window
-closed and another edited window can be asked.
+waits for it, and then goes on as in the table above.
 Send `App.cancel_quit` when the user chooses Cancel or presses Escape, because the same turn can start an autosave.
 
 [#audio]
@@ -992,8 +1012,8 @@ Engine.watch_latest(cells.text.signal(), |text| [count.ask(text)], Engine.react(
 +
 `Finish` protects only a job that waits or runs. After a save that failed, nothing holds
 the quit. So keep the changes, and derive what would be lost as one signal. Give it to
-`Engine.guard_leave`, to the window's `edited` prop and to its close handler. If no window has
-a close handler, the guard protects nothing: Quit ends the app at once. Write a spec in
+the window's `edited` prop and to its close handler, which hold Quit. Give what no window shows to
+`Engine.guard_leave`. If no window has a close handler, neither protects anything: Quit ends the app at once. Write a spec in
 which a save fails and the person then quits. To-Do does all of this in
 xref:lists.adoc#save-each-change[its list of tasks].
 * `Worker.preparation` and its `task`s share an expensive first step: a

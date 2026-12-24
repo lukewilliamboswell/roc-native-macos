@@ -433,9 +433,14 @@ framed = |props, { kind, before, delivery }| {
 		FromKept({ kept: handle, .. }) => [handle]
 		_ => []
 	}
-	local_refusal = local_refusal_of(props.refusal, props.handles)
-	is_sent = local_refusal == None
-	payload = before.concat(if (is_sent) request_payload(props) else ServiceWire.put_str([], props.task))
+	refusal = local_refusal_of(props.refusal, props.handles)
+	is_sent = refusal == None
+	# A quit waits for this job, so the host hears that there is none.
+	(payload, local_refusal) = match refusal {
+		Refused(why) if props.on_quit == Finish => (before.concat(unsent_payload(props, why)), None)
+		Refused(_) => (before.concat(ServiceWire.put_str([], props.task)), refusal)
+		None => (before.concat(request_payload(props)), None)
+	}
 	policy : EngineHost.ServicePolicy
 	policy = { dispose: if (props.on_dispose == Keep or props.on_quit == Finish) Keep else Cancel, supersede: Cancel, keep_current: Allow, delivery: if (delivery == Subscription) Subscription else OneShotWithProgress, exclusive: 0 }
 	EngineHost.service_request({ kind, payload, handles: if (is_sent) kept.concat(props.handles.map(|h| h.handle)) else [], policy, local_refusal })
@@ -521,6 +526,7 @@ outcome_of = |service| match service {
 	Answered({ tag: 7, payload: [], handles: [] }) => Timeout
 	Answered({ tag: 12, payload: [], handles: [] }) => Refused
 	Answered({ tag: 11, payload: [kind], handles: [] }) => no_answer(kind)
+	Answered({ tag: 195, payload, handles: [] }) => NotSent(local_refusal_named(payload))
 	Answered({ tag: 10, payload, handles }) => {
 		complete = FileInternal.decode_worker_answer(payload, handles) ?? crash "contract: malformed worker answer"
 		Reply(complete)
@@ -531,6 +537,13 @@ outcome_of = |service| match service {
 ## A plain task cannot be called as a preparation.
 not_prepared : List(U8), List(WorkerRuntime.Handle) => WorkerRuntime.Prepared
 not_prepared = |_, _| crash "internal: a task that is not a preparation was prepared"
+
+## A request that can't be sent, with the reason in place of what it had.
+unsent_payload : WorkerRuntime.RequestProps, List(U8) -> List(U8)
+unsent_payload = |props, why| {
+	bare = request_payload({ ..props, input: [], handles: [], prepared: Unprepared })
+	bare.drop_last(1).append(3).concat(why)
+}
 
 request_payload : WorkerRuntime.RequestProps -> List(U8)
 request_payload = |props| {
@@ -552,6 +565,13 @@ request_payload = |props| {
 		}
 		FromKept({ name, .. }) => put_str(next.append(2), name)
 	}
+}
+
+## The host hears of a job that a quit waits for, also when it can't be sent.
+expect {
+	base = { task: "a", input: [], handles: [], timeout_ms: 0, memory_mib: 0, on_quit: Finish, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal: TooDeep }
+	unsent_payload(base, [1]) == [1, 0, 0, 0, 97, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1, 3, 1]
+		and outcome_of(Answered({ tag: 195, payload: [1], handles: [] })) == NotSent(TooDeep)
 }
 
 ## The number of handles that travel beside `bytes`, and each one's record.

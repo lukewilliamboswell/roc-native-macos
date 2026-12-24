@@ -204,7 +204,7 @@ enum QuitWaitTests {
                 // The page stores once more and then quits, as an app that keeps its work does.
                 for choice in [QuitNotice.Choice.stay, .quitAnyway] {
                     let store = quit.files.begin(.stored)
-                    host.lifecycleCommands.append(.quitNow)
+                    host.lifecycleCommands.append(.continueQuit)
                     host.settleWindowLifecycle()
                     quit.files.end(store, .failed(5))
                     try MainLoop.wait { quit.shown != nil }
@@ -394,7 +394,7 @@ enum QuitWaitTests {
                 try check(replies == [false, false] && host.canTurn(), "The app could not cancel a quit that waits.")
                 // The app decides to quit while a file is still written.
                 _ = host.shouldTerminate(keyWindow: nil)
-                host.lifecycleCommands.append(.quitNow)
+                host.lifecycleCommands.append(.continueQuit)
                 host.settleWindowLifecycle()
                 try check(replies.count == 2 && host.canTurn(), "The app quit before its file was written.")
                 try check(!host.lifecycle.leaving, "An app that waits could not ask the person anything.")

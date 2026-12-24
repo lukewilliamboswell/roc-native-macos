@@ -16,14 +16,20 @@ struct WindowLifecycle {
     /// `blocked` names the window whose sheet keeps the app open.
     enum Quit: Equatable { case now, cancel, blocked(UInt64), ask(UInt64) }
     enum Close: Equatable { case native, blocked, dispatch }
-    enum Command: UInt16, CaseIterable { case cancel = 231, quit = 232, quitNow = 233 }
+    enum Command: UInt16, CaseIterable { case cancel = 231, quit = 232, continueQuit = 233 }
     private enum Hold { case waiting(UInt64), asking, writing }
 
     var guardOn = false
     private var hold: Hold?
-    /// The windows that were open when the held quit first asked one, or none
-    /// before that. It goes on to these alone, so it ends, whatever opens meanwhile.
-    private(set) var round: [UInt64] = []
+    /// The window that this quit asked last.
+    private(set) var asked: UInt64?
+    /// The windows that the person has answered for in this quit. What they put in one
+    /// after that takes its answer back.
+    private(set) var answered: Set<UInt64> = []
+    /// The page let this quit go on, so the leave guard doesn't hold it any more.
+    private(set) var passesGuard = false
+    /// The person did something since the quit last asked, so it can ask again.
+    private(set) var hasActed = false
     private(set) var exiting = false
     /// The app ends after the input that waits. Nobody could answer an alert,
     /// a sheet or a popover that a turn opens now.
@@ -41,29 +47,87 @@ struct WindowLifecycle {
         return candidate?.hasHandler == true ? .dispatch : .native
     }
 
-    /// The first time a quit looks at every window, and it ends the app if none can
-    /// answer. After an answer only a window with changes can take it further. What
-    /// the person entered in a sheet keeps the app open, also without a guard,
-    /// because no window can ask about it while the sheet is up.
+    /// A quit asks each window with changes until it has an answer, also one that opened
+    /// or changed meanwhile, with a leave guard or without. The guard alone asks one window
+    /// once. What the person entered in a sheet keeps the app open, because no window can
+    /// ask about it while the sheet is up.
     mutating func quit(key: UInt64?, windows: [Candidate]) -> Quit {
         if exiting { return .now }
         if terminationPending { return .cancel }
         if let held = Self.editedSheet(key: key, windows: windows) {
-            round = []
+            forgetAnswers()
             return .blocked(held)
         }
-        if !guardOn { return .now }
-        let isFirst = round.isEmpty, edited = windows.filter { window in window.edited && (isFirst || round.contains { $0 == window.id }) }
-        let eligible = (isFirst && edited.isEmpty ? windows : edited).filter(\.hasHandler)
-        let target = eligible.first(where: { $0.id == key }) ?? eligible.first
-        if target == nil, isFirst { return .now }
-        guard let target, !target.hasSheet else {
-            round = []
-            return target.map { .blocked($0.id) } ?? .cancel
+        guard let target = next(key: key, windows: windows) else {
+            guard guardOn, asked != nil, !passesGuard else { return .now }
+            forgetAnswers()
+            return .cancel
         }
-        if isFirst { round = windows.map(\.id) }
+        guard !target.hasSheet else {
+            forgetAnswers()
+            return .blocked(target.id)
+        }
+        asked = target.id
+        hasActed = false
         hold = .waiting(target.id)
         return .ask(target.id)
+    }
+
+    private func next(key: UInt64?, windows: [Candidate]) -> Candidate? {
+        let edited = windows.filter { $0.edited && !answered.contains($0.id) }
+        let asksForGuard = guardOn && !passesGuard && asked == nil && edited.isEmpty
+        let eligible = (asksForGuard ? windows : edited).filter(\.hasHandler)
+        return eligible.first { $0.id == key } ?? eligible.first
+    }
+
+    /// Whether a quit that the page lets go on still has something to ask.
+    func hasToAsk(key: UInt64?, windows: [Candidate]) -> Bool {
+        Self.editedSheet(key: key, windows: windows) != nil || next(key: key, windows: windows) != nil
+    }
+
+    /// The person has answered for this window, as it is now.
+    mutating func answer(for window: UInt64) {
+        answered.insert(window)
+        passesGuard = true
+    }
+
+    /// *Quit Anyway* gives up what the asked window saves. A window that is still to be asked has no
+    /// answer yet.
+    mutating func quitAnyway() {
+        if case .waiting = hold { return }
+        if let asked { answer(for: asked) }
+    }
+
+    /// The person did something in the window. An answer covers only what was there before.
+    mutating func changed(_ window: UInt64) {
+        answered.remove(window)
+        hasActed = true
+    }
+
+    /// The page marks the window as edited, which it was not.
+    mutating func marked(_ window: UInt64) { answered.remove(window) }
+
+    /// The page lets the quit go on, whether or not the person has answered.
+    mutating func pass() { passesGuard = true }
+
+    /// *Quit Anyway* was about something else, so the guard asks again too.
+    mutating func askAgain() {
+        asked = nil
+        hasActed = true
+    }
+
+    /// Nobody did anything since this window was asked, so to ask it again could go on for
+    /// ever, such as with a page that saves by itself on a full disk.
+    func wouldRepeat(windows: [Candidate]) -> Bool {
+        !hasActed && windows.contains { $0.id == asked && $0.edited && $0.hasHandler && !answered.contains($0.id) }
+    }
+
+    /// The quit has ended, and so have its answers.
+    mutating func forgetAnswers() {
+        asked = nil
+        answered = []
+        passesGuard = false
+        hasActed = false
     }
 
     /// The window whose sheet has something that the person entered.
@@ -110,7 +174,7 @@ struct WindowLifecycle {
     mutating func finish(allow: Bool) -> Bool {
         let reply = terminationPending
         hold = nil
-        round = []
+        forgetAnswers()
         if allow { exiting = true }
         return reply
     }
@@ -318,14 +382,40 @@ extension Host {
                 guard let self else { return }
                 self.quitScheduled = false
                 self.specTerminates(keyWindow: self.activeWindow?.window)
+                self.forgetUnlessQuitting()
             }
         } else {
             MainActorHop.post { [weak self] in
                 guard let self else { return }
                 self.quitScheduled = false
                 if self.canTurn(), !self.lifecycle.terminationPending { self.terminateApplication?() }
+                self.forgetUnlessQuitting()
             }
         }
+    }
+
+    /// The page sent `App.continue_quit`. It speaks for the person only in the turn of what they
+    /// did, or of the request to close, and only about that window. Sent later, such as
+    /// when a file has been written, it lets the quit go on and answers for nothing.
+    func continueQuit() {
+        lifecycleCommands.append(.continueQuit)
+        // The turn can have taken away the alert with the button already, and the window is still known.
+        guard let event = turnEvent, event.isAction, event.windowEvent.map({ $0.name == "close-request" }) ?? true,
+              let owner = eventWindow else { return }
+        lifecycle.answer(for: (owner.sheetOwner ?? owner).windowID)
+    }
+
+    /// The person did this. It takes back what they answered before for the window, and for a
+    /// command of the menu bar also for the window that declares it.
+    func takesAnswerBack(_ event: QueuedEvent) {
+        for owner in [origin(of: event), event.isAppCommand ? nodes[event.node].flatMap(window(of:)) : nil] {
+            if let owner { lifecycle.changed((owner.sheetOwner ?? owner).windowID) }
+        }
+    }
+
+    /// macOS can refuse the quit before the app hears of it.
+    private func forgetUnlessQuitting() {
+        if !quitAfterTurn, !lifecycle.terminationPending, !lifecycle.exiting, !quitWait.isWaiting { lifecycle.forgetAnswers() }
     }
 
     /// `canStay` is false when the last window has closed.
@@ -345,7 +435,7 @@ extension Host {
             if quit, !reopened {
                 // Decide again, after what was done meanwhile. The answer to a
                 // save panel begins a save.
-                self.lifecycleCommands.append(.quitNow)
+                self.quitGoesOn = true
                 self.settleWindowLifecycle()
             } else {
                 self.commitTermination(allow: false)
@@ -384,7 +474,12 @@ extension Host {
     /// The page saved, so the quit goes on unless something is still unsaved.
     private func goOnAfterSaves(_ quit: Bool) {
         guard quit else { return finishTermination(allow: false) }
-        if lifecycle.guardOn { endAsking() } else { decideAgain() }
+        if quitWait.quitsAnyway {
+            if !lifecycle.passesGuard { lifecycle.askAgain() }
+            return decideAgain()
+        }
+        let isEdited = askedWindow?.declarationNode?.attrs["edited"] == "true"
+        if lifecycle.guardOn || isEdited { endAsking() } else { decideAgain() }
     }
 
     /// The person can have typed in a sheet of another window meanwhile.
@@ -465,16 +560,42 @@ extension Host {
             guard let self, self.canTurn() else { return }
             self.lifecycle.leave(windowClosed: true)
             self.finishInput()
-            self.lifecycleCommands.append(.quitNow)
+            self.quitGoesOn = true
             self.settleWindowLifecycle()
         }
         if specSteps == nil { MainActorHop.post(close) } else { post(close) }
+    }
+
+    /// The page lets the quit go on, or a wait or the last window is over.
+    private func goOn() {
+        // The person can have typed until the app decided.
+        lifecycle.leave()
+        finishInput()
+        if lostEditKeepsApp() {
+            lifecycle.stay()
+            finishTermination(allow: false)
+            return sync()
+        }
+        if !lifecycle.windowClosed {
+            let (key, candidates) = quitCandidates(nil)
+            if lifecycle.terminationPending, lifecycle.wouldRepeat(windows: candidates) {
+                lifecycle.stay()
+                return finishTermination(allow: false)
+            }
+            if lifecycle.hasToAsk(key: key, windows: candidates) {
+                lifecycle.stay()
+                return lifecycle.terminationPending ? decideAgain() : requestNativeQuit()
+            }
+        }
+        finishTermination(allow: true, canStay: !lifecycle.windowClosed)
     }
 
     func settleWindowLifecycle() {
         // What can run does so before the page can decide to exit. To quit ends
         // the gestures that wait for a row.
         guard !turnQueue.retired, !lifecycle.exiting, lifecycleCanSettle, !turnQueue.performing, !turnQueue.hasReady else { return }
+        // The next layout opens a window for a text that has lost its own.
+        if hasNoWindow, launched, !lostEdits.isEmpty, !lifecycle.windowClosed { return }
         if isMultiWindow, launched, documentWindows.isEmpty {
             finishTermination(allow: true, canStay: false)
             return
@@ -492,22 +613,20 @@ extension Host {
         for command in commands {
             switch command {
             case .cancel:
-                // `quit_now` can wait for a save or a file without a hold.
-                if lifecycle.terminationPending || quitWait.isWaiting { finishTermination(allow: false) }
+                quitGoesOn = false
+                // `continue_quit` can wait for a save or a file without a hold.
+                // Once that wait has ended nothing holds the quit, and its answers still end with it.
+                if lifecycle.terminationPending || quitWait.isWaiting { finishTermination(allow: false) } else { lifecycle.forgetAnswers() }
             case .quit: requestNativeQuit()
-            case .quitNow:
-                // The person can have typed until the app decided.
-                lifecycle.leave()
-                finishInput()
-                if lostEditKeepsApp() {
-                    lifecycle.stay()
-                    finishTermination(allow: false)
-                    sync()
-                    return
-                }
-                finishTermination(allow: true, canStay: !lifecycle.windowClosed)
-                return
+            case .continueQuit:
+                lifecycle.pass()
+                quitGoesOn = true
             }
+            if quitGoesOn { break }
+        }
+        if quitGoesOn {
+            quitGoesOn = false
+            return goOn()
         }
         // The alert's dismissal can post its answer before that answer starts a save.
         // Files that are still being opened can take for ever, and say nothing of
@@ -535,7 +654,7 @@ final class AppLifecycleService: ServiceHandler {
         guard let command = WindowLifecycle.Command(rawValue: kind), handles.isEmpty, r.done else {
             fatal("an app lifecycle command takes no handles or body")
         }
-        window.host?.lifecycleCommands.append(command)
+        if command == .continueQuit { window.host?.continueQuit() } else { window.host?.lifecycleCommands.append(command) }
         observation?.step(.complete)
     }
 }

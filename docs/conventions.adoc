@@ -302,7 +302,7 @@ when you expose a module or rename an entry.
 | Replay only, with a seeded walk and native AppKit checks
 
 | `models/window_ownership.qnt` for `AlertPresentations` and `SheetPresentations` in `host/window/`
-| Each window shows one alert at a time and queues the others in order. Every alert has a live owner. Each presentation delivers at most one answer. Unmounting or retiring the alert drops a pending answer. At rest, the mounted tree agrees with the submitted alerts. Five runs cover normal transitions and races. Two more show that a stalled first presentation or reopening would violate that agreement. Five sheet runs cover cancellation, queue order, owner removal, stale delivery and key-window routing. A window is on the screen when the page shows it, or while a sheet or an alert in it waits for its answer. A hidden one is never the main window, isn't measured, and holds no quit. Five more runs cover it.
+| Each window shows one alert at a time and queues the others in order. Every alert has a live owner. Each presentation delivers at most one answer. Unmounting or retiring the alert drops a pending answer. At rest, the mounted tree agrees with the submitted alerts. Five runs cover normal transitions and races. Two more show that a stalled first presentation or reopening would violate that agreement. Five sheet runs cover cancellation, queue order, owner removal, stale delivery and key-window routing. A window is on the screen when the page shows it, or while a sheet or an alert in it waits for its answer. A hidden one is never the main window, isn't measured, and holds no quit. Five more runs cover it. The app never ends, except after a fatal error or at the end of a spec, while an edited window with a close handler has no answer. An answer is for one window and one quit, covers only what was there before it, and a command that comes later is none. Nine runs cover that.
 | Replay only
 
 | `models/window_frame.qnt` for `WindowFrame` in `host/window/WindowFrame.swift`
@@ -362,8 +362,8 @@ when you expose a module or rename an entry.
 | Replay only
 
 | `quit_saves` for `QuitWait` in `host/app/QuitWait.swift` and the jobs of `WorkService`
-| The app never ends while a job that saves is open, unless the user gave it up. A quit waits for such a job and for nothing else, so it ends or is given back when that is over. A job that dies counts as ended, and a quit never ends the app, and is never given back, with a failure that nobody was told.
-| Replayed against a host whose jobs run on real workers, with 14 witnesses
+| The app never ends while a job that saves is open, unless the user gave it up. A quit waits for such a job and for nothing else, so it ends or is given back when that is over. A job that dies counts as ended, and a quit never ends the app, and is never given back, with a failure that nobody was told. After *Quit Anyway* on a save that answered the quit, the page is not asked again unless something changes.
+| Replayed against a host whose jobs run on real workers, with 15 witnesses
 
 | `file_drag_out` for `DropPlace` in `host/effects/DragOut.swift` and `finish_drop` of `FileService`
 | Each receiver of a drag hears once whether there is a file, or still waits for the page or for a write. Nobody waits for a page that has gone, and a write goes on without it. A quit waits for as long as anybody waits. A file that is there stays.

@@ -54,9 +54,9 @@ view = |region| Ui.windows(
 ## The directory stays open while cards are being edited. It opens again when an
 ## edit fails, to say so. An edit that waits for a job to end is no reason to ask.
 ##
-## A quit asks the windows that are `edited`. This one is the last of them: what
-## a card saves on the way can still fail, and the alert here is the one that can
-## end the app. A close with open questions and changed cards takes the same way.
+## A quit asks the windows that are `edited`. This one is not while a card has
+## changes, so the cards come first: what they save on the way can still fail, and
+## the alert here says so. A close with open questions and changed cards takes the same way.
 directory_window : Format.Region -> Elem(Engine.StoreRoot(_))
 directory_window = |region|
 	Ui.window(
@@ -252,9 +252,9 @@ open_questions = || State.cells.desk.signal().map2(
 	},
 )
 
-## Shown when the person closes the directory or quits with open questions. Every
-## card was asked by then. If somebody typed in one since, the app stays, and that
-## card asks.
+## Shown when the person closes the directory or quits with open questions. Quit
+## Anyway answers for the directory as it is then. If somebody typed in a card
+## since, the card asks, and if its save fails, this alert asks once more.
 unsaved_alert : () -> Elem(Engine.StoreRoot(_))
 unsaved_alert = || Ui.alert(
 	open_questions().map(|questions| Str.join_with(questions.map(|{ text, .. }| text), " ")),
@@ -264,17 +264,10 @@ unsaved_alert = || Ui.alert(
 		style: Warning,
 		buttons: [
 			{ title: "Don’t Quit", role: Cancel, on_press: Engine.handle(|_| State.leave(App.cancel_quit())) },
-			{ title: "Quit Anyway", role: Destructive, on_press: Engine.handle_by(State.cells.drafts.signal(), |drafts, _| quit_anyway(State.changed_cards(drafts))) },
+			{ title: "Quit Anyway", role: Destructive, on_press: Engine.handle(|_| State.leave(App.continue_quit())) },
 		],
 	},
 )
-
-quit_anyway : List(Str) -> List(Engine.Write(_))
-quit_anyway = |typed| if typed.is_empty() {
-	State.leave(App.quit_now())
-} else {
-	State.leave(App.cancel_quit()).append(Editor.ask_first(typed))
-}
 
 # tag::contact-worker-sites[]
 ## Keep the effect sites mounted even when the directory closes ahead of an

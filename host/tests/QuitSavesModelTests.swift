@@ -150,6 +150,15 @@ enum QuitSavesModelTests {
                 try check(!run.ended, "The person was not told of a save that no worker took.")
             }
         },
+        Case("QuitSavesModelTests.aSaveThatWasNotSentHasFailed") {
+            try drive { run in
+                run.host.lifecycle.guardOn = true
+                run.handler = "Unsent"
+                try run.quit(after: [])
+                try MainLoop.wait { run.tells }
+                try check(!run.ended && run.heard == [1], "The app ended \(run.ended), and the page heard \(run.heard).")
+            }
+        },
         Case("QuitSavesModelTests.aSaveHoldsAQuitWhileItWaitsForAPlace") {
             try drive(limit: 1) { run in
                 // It has the only place of their task before the quit lets the save go first.
@@ -269,6 +278,109 @@ enum QuitSavesModelTests {
                 try check(run.ended, "The quit did not end after the save.")
             }
         },
+        Case("QuitSavesModelTests.anAnswerCoversOnlyWhatWasThere") {
+            // The person lets the changes go, and something comes before the app has ended.
+            enum After: CaseIterable { case nothing, inputBehindThePress, inputDuringASave, markedDuringASave, cancelDuringASave }
+            for after in After.allCases {
+                try drive { run in
+                    try run.askAboutChanges()
+                    run.hears = { id in
+                        guard id == 91 else { return [] }
+                        switch after {
+                        // The turn takes the page's alert away, and with it the button.
+                        case .nothing: return AlertTests.remove(70) + Run.command(.continueQuit)
+                        case .inputBehindThePress:
+                            var event = QueuedEvent(node: 1, handler: 92, payload: [])
+                            event.isAction = true
+                            run.host.turnQueue.enqueue(event)
+                            return Run.command(.continueQuit)
+                        case .inputDuringASave, .cancelDuringASave: return run.start(saves: true) + Run.command(.continueQuit)
+                        case .markedDuringASave: return AlertTests.attr("edited", "false", at: 1) + run.start(saves: true) + Run.command(.continueQuit)
+                        }
+                    }
+                    run.host.apply([0] + AlertTests.elem("ui-text", 70, in: 1))
+                    run.host.send(70, 91, [])
+                    try run.settle()
+                    switch after {
+                    case .nothing, .inputBehindThePress: break
+                    case .inputDuringASave: run.host.send(1, 92, [])
+                    case .markedDuringASave: run.host.apply([0] + AlertTests.attr("edited", "true", at: 1))
+                    case .cancelDuringASave: run.host.apply([0] + Run.command(.cancel))
+                    }
+                    if run.asked > 0 { try run.end(1) }
+                    switch after {
+                    case .nothing: try check(run.ended && run.questions == 1, "The answer did not count.")
+                    case .cancelDuringASave: try check(!run.ended && !run.waits && run.questions == 1, "The app did not stay after a cancel.")
+                    default: try check(!run.ended && run.questions == 2, "\(after): the app asked \(run.questions) times, and ended: \(run.ended).")
+                    }
+                }
+            }
+        },
+        Case("QuitSavesModelTests.aCancelEndsTheAnswers") {
+            // Without a quit, the person lets the changes go, and the page then cancels. Its turn
+            // is ready when the wait for a file ends, so nothing holds the quit any more.
+            try drive { run in
+                run.host.apply([0] + AlertTests.attr("edited", "true", at: 1))
+                var file: UInt64?
+                run.hears = { id in
+                    guard id == 91 || id == 92 else { return [] }
+                    if id == 91 { file = run.files.begin(.saved("a.csv")) }
+                    return Run.command(id == 91 ? .continueQuit : .cancel)
+                }
+                run.host.send(1, 91, [])
+                try run.settle()
+                try check(run.host.quitWait.isWaiting && !run.host.lifecycle.terminationPending, "The answer did not wait for the file.")
+                // An answer that the page gets, so nobody did anything in the window.
+                run.host.turnQueue.enqueue(QueuedEvent(node: 1, handler: 92, payload: []))
+                run.files.end(try require(file, "No file was written."), .done)
+                try run.settle()
+                try check(!run.ended && !run.host.quitWait.isWaiting, "The app did not stay after the cancel.")
+                try run.quit(after: [])
+                try check(!run.ended && run.questions == 1, "The next quit asked \(run.questions) times, and ended: \(run.ended).")
+            }
+        },
+        Case("QuitSavesModelTests.aLaterCommandAnswersNothing") {
+            // The page saves by itself when it is asked, and goes on when the save has ended.
+            for (saves, types) in [(true, false), (false, true), (false, false)] {
+                try drive { run in
+                    run.host.apply([0] + AlertTests.attr("edited", "true", at: 1))
+                    run.hears = { $0 == 90 && run.asked == 0 ? run.start(saves: true) : [] }
+                    try run.quit(after: [])
+                    if types { run.host.send(1, 92, []) }
+                    if saves { run.host.apply([0] + AlertTests.attr("edited", "false", at: 1)) }
+                    run.turn = .quitNow
+                    try run.end(1)
+                    try check(run.ended == saves, "Saved \(saves): the app ended: \(run.ended).")
+                    // Nobody did anything since the question, so to ask it again could go on for ever.
+                    try check(run.questions == (types ? 2 : 1) && (saves || types || !run.waits), "Typed \(types): the app asked \(run.questions) times.")
+                }
+            }
+        },
+        Case("QuitSavesModelTests.quitAnywayAnswersForWhatItNames") {
+            // While a save runs, another one fails, or a file that the alert names instead.
+            for (types, unrelated) in [(false, false), (true, false), (false, true)] {
+                try drive { run in
+                    try run.askAboutChanges()
+                    var file: UInt64?
+                    run.hears = {
+                        guard $0 == 91 else { return [] }
+                        if !unrelated { return run.start(saves: true) + run.start(saves: true) }
+                        file = run.files.begin(.saved("a.csv"))
+                        return run.start(saves: true)
+                    }
+                    run.host.send(1, 91, [])
+                    try run.settle()
+                    if let file { run.files.end(file, .failed(5)) } else { try run.end(1, .fails) }
+                    try MainLoop.wait { run.alert?.isShown == true }
+                    run.alert?.close(.quitAnyway)
+                    try run.settle()
+                    if types { run.host.send(1, 92, []) }
+                    if !run.ended { try run.end(unrelated ? 1 : 2) }
+                    try check(run.ended == !(types || unrelated) && run.questions == (types || unrelated ? 2 : 1),
+                              "Typed \(types), unrelated \(unrelated): the app asked \(run.questions) times, and ended: \(run.ended).")
+                }
+            }
+        },
         Case("QuitSavesModelTests.aCancelledSaveThatFinishesHoldsAQuit") {
             try drive { run in
                 run.host.apply([0] + run.start(saves: true, finish: true), layout: false)
@@ -325,6 +437,10 @@ enum QuitSavesModelTests {
         var turn = Turn.nothing, guardAfter: Bool?, handler = ""
         /// What else the close handler does, before its batch.
         var whenAsked: () -> Void = {}
+        /// What the page does at an event of a person, by its handler. The number counts the
+        /// requests to close.
+        var hears: ((UInt32) -> [UInt8])?
+        var questions = 0
         var heard: [UInt32] = []
 
         init(_ host: Host) throws {
@@ -338,7 +454,7 @@ enum QuitSavesModelTests {
                 self.alert = alert
                 return alert
             }
-            host.quitWait.isQuitting = { [unowned host] in host.isQuitting }
+            host.follow(host.quitWait)
             host.replyToTermination = { [unowned self] in if $0 { ended = true } }
             host.terminateApplication = { [unowned self] in ended = true }
             host.apply([0, 25, 0] + AlertTests.elem("ui-window", 1, in: 0) + WindowOwnershipModelTests.listener(1, handler: 90, type: "close-request"))
@@ -354,6 +470,17 @@ enum QuitSavesModelTests {
         private var same: [Int: Int] = [:]
         var waits: Bool { !ended && (host.lifecycle.terminationPending || host.quitWait.isWaiting) }
 
+        /// A quit asks about a window with changes, and the page's question is up.
+        func askAboutChanges() throws {
+            let owner = try require(host.documentWindows.first, "The window is missing.")
+            host.apply([0] + AlertTests.attr("edited", "true", at: 1))
+            whenAsked = { owner.focusSheetCount = 1 }
+            hears = { _ in [] }
+            try quit(after: [])
+            try check(questions == 1 && host.lifecycle.asking, "The window was not asked.")
+            whenAsked = { owner.focusSheetCount = 0 }
+        }
+
         func quit(after jobs: [Bool]) throws {
             for saves in jobs { host.apply([0] + start(saves: saves), layout: false) }
             if host.shouldTerminate(keyWindow: nil) == .terminateNow { ended = true }
@@ -367,16 +494,16 @@ enum QuitSavesModelTests {
             try settle()
         }
 
-        func start(saves: Bool, finish: Bool = false, again job: Int? = nil, handles: [UInt64] = []) -> [UInt8] {
+        func start(saves: Bool, finish: Bool = false, again job: Int? = nil, handles: [UInt64] = [], unsent: Bool = false) -> [UInt8] {
             asked += 1
             if saves { saving.insert(asked) } else { others.insert(asked) }
             var body: [UInt8] = []
             Wire.putStr(&body, "save")
-            Wire.putU32(&body, 1)
             same[asked] = job.map { same[$0] ?? $0 }
-            body.append(UInt8(same[asked] ?? asked))
+            Wire.putU32(&body, unsent ? 0 : 1)
+            if !unsent { body.append(UInt8(same[asked] ?? asked)) }
             for count in [handles.count, 0, 0] { Wire.putU32(&body, UInt32(count)) }  // handles, timeout, memory limit
-            body += [saves ? 2 : 1, finish ? 2 : 1, 0]  // quit, cancel, no preparation
+            body += [saves ? 2 : 1, finish ? 2 : 1] + (unsent ? [3, 1] : [0])  // quit, cancel, why it was not sent
             return ServiceTableTests.effect(UInt64(asked), kind: 8, handles: handles, body: body)
         }
 
@@ -384,10 +511,16 @@ enum QuitSavesModelTests {
         func answer(node: UInt32, _ id: UInt32) -> [UInt8] {
             guard node == Wire.effectNode else {
                 whenAsked()
+                if id == 90 { questions += 1 }
+                if let hears {
+                    let batch = hears(id)
+                    return batch.isEmpty ? [] : [0] + batch
+                }
                 switch handler {
-                case "Leaves": return [0] + Self.command(.quitNow)
+                case "Leaves": return [0] + Self.command(.continueQuit)
                 case "Saves": return [0] + start(saves: true)
                 case "Asks": return [0] + showAlert()
+                case "Unsent": return [0] + start(saves: true, unsent: true)
                 case "Refused": return [0] + start(saves: true, handles: refused)
                 default: return []
                 }
@@ -400,7 +533,7 @@ enum QuitSavesModelTests {
             return rest.isEmpty ? [] : [0] + rest
         }
 
-        private static func command(_ command: WindowLifecycle.Command) -> [UInt8] { ServiceTableTests.command(command.rawValue, body: []) }
+        static func command(_ command: WindowLifecycle.Command) -> [UInt8] { ServiceTableTests.command(command.rawValue, body: []) }
 
         func showAlert() -> [UInt8] {
             asks = true
@@ -425,7 +558,7 @@ enum QuitSavesModelTests {
             case .shows:
                 shows = true
                 return AlertTests.alert("It is not saved.", id: 60, in: 1)
-            case .quitNow: return Self.command(.quitNow)
+            case .quitNow: return Self.command(.continueQuit)
             case .cancelQuit: return Self.command(.cancel)
             case .closesAndCancels: return AlertTests.remove(1) + Self.command(.cancel)
             }

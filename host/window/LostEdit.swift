@@ -47,13 +47,13 @@ final class LostEdit {
         element("ui-button", ["role": role], [text(title.rawValue)])
     }
 
-    private static func text(_ value: String) -> Node {
+    static func text(_ value: String) -> Node {
         let node = Node(.text)
         node.text = value
         return node
     }
 
-    private static func element(_ name: String, _ attrs: [String: String] = [:], _ children: [Node] = []) -> Node {
+    static func element(_ name: String, _ attrs: [String: String] = [:], _ children: [Node] = []) -> Node {
         let node = Node(.element(name))
         node.attrs = attrs
         for child in children { node.append(child) }
@@ -143,20 +143,43 @@ extension Host {
         lostEdits.append(LostEdit(.init(editor), title: old.title, in: nil))
     }
 
+    /// The page closed its last window, which would end the app before the person has the
+    /// text. So a window that nobody sees holds the sheet, which then stands alone.
+    private func openLostEditWindow() {
+        guard lostEditWindow == nil, launched, hasNoWindow, !lifecycle.windowClosed,
+              let parent = isMultiWindow ? root.children.first(where: { $0.name == "ui-windows" }) : root else { return }
+        let node = LostEdit.element("ui-window", ["title": Menus.appName, "visibility": "hidden"])
+        node.listeners["close-request"] = (0, 0, 0)
+        lostEditWindow = node
+        parent.append(node)
+        if isMultiWindow { openDocument(node) }
+        updateWindowDeclaration()
+        // The app can be behind another one, where nobody sees the sheet.
+        callForPerson?()
+    }
+
+    /// The person has the text, or the page has a window again.
+    func closeLostEditWindow() {
+        guard let node = lostEditWindow else { return }
+        lostEditWindow = nil
+        remove(node)
+    }
+
     func openLostEdits() {
         guard !turnQueue.applying else { return }
+        openLostEditWindow()
         for edit in lostEdits where edit.sheet == nil {
             let known = edit.owner.flatMap { owner in documentWindows.first { $0 === owner } }
             // The app ends when its last window has closed. Without a window on the
             // screen the text waits for one, unless the app is to quit.
             guard let owner = known.flatMap({ $0.isPresented ? $0 : nil }) ?? activeWindow.map({ $0.sheetOwner ?? $0 })
-                    ?? (lostEditsStandAlone ? known ?? documentWindows.first : nil),
+                    ?? (lostEditsStandAlone || lostEditWindow != nil ? known ?? documentWindows.first : nil),
                   let page = owner.declarationNode ?? (declaredWindowGeneration == 0 ? owner.root : nil) else { continue }
             edit.owner = owner
             let sheet = edit.build()
             page.append(sheet)
             sheet.walk(mountPresentationNode)
-            sheet.sheetWindow?.standsAlone = !owner.isPresented
+            sheet.sheetWindow?.standsAlone = !owner.isPresented || lostEditWindow != nil
             sheet.walk { node in
                 makeView(node)
                 node.attrs.forEach { applyAttr(node, $0.key, $0.value) }
@@ -196,6 +219,7 @@ extension Host {
         lostEdits.removeAll { $0 === edit }
         remove(sheet)
         if let owner = edit.owner { updateEdited(owner, owner.declarationNode) }
+        if lostEdits.isEmpty { closeLostEditWindow() }
         if !turnQueue.applying { sync() }
         return true
     }

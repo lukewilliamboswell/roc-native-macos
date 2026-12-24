@@ -512,9 +512,9 @@ in the same turn keeps the app running. A hidden window keeps it running too. A 
 
 The engine's `GUARD` opcode records the app's leave guard. A declared
 window's `edited` attribute supplies its native document-edited state.
-For a guarded Quit, `applicationShouldTerminate` prefers the key or main
+Either of them holds Quit. `applicationShouldTerminate` prefers the key or main
 document when it is edited, then the first edited document with a
-close listener. A sheet on a different document does not hold this
+close listener that has no answer yet. With the guard alone it asks one window. A sheet on a different document does not hold this
 request open, unless the person changed something in it. AppKit does not ask the
 delegate at all while a sheet has `preventsApplicationTerminationWhenModal`, so the host
 clears that for its own sheets and `WindowLifecycle.quit` decides. File
@@ -530,14 +530,14 @@ the held quit, after the sheet answer and its resulting batch have run.
 flowchart TD
     Quit[Quit requested] --> Typed{Something entered in a sheet?}
     Typed -->|Yes| Decline
-    Typed -->|No| Guard{Guard and close handler?}
+    Typed -->|No| Guard{Edited window without an answer, or the guard, and a close handler?}
     Guard -->|No| Exit[Terminate]
     Guard -->|Yes| Sheet{Already held or target has a sheet?}
     Sheet -->|Yes| Decline[Decline this request and show the window]
     Sheet -->|No| Await[Return terminateLater and post the close request]
     Await --> Decide{Close handler or later turn}
-    Decide -->|Quit now or last window unmounts| Allow[Reply true]
-    Decide -->|Asked window closes, others are open| Guard
+    Decide -->|Last window unmounts| Allow[Reply true]
+    Decide -->|Continue quit, or asked window closes and others are open| Typed
     Decide -->|Cancel quit or sheets and saves settle| Cancel[Reply false]
     Decide -->|Sheet or save active| Decide
     Allow --> Exit

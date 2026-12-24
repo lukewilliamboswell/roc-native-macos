@@ -24,6 +24,7 @@ main = Engine.program_store(
 		Ok("tabs") => tab_windows()
 		Ok("commands") => command_windows()
 		Ok("saves") => saving_windows()
+		Ok("draft") => draft_window()
 		Ok("switch-mode") => switch_mode()
 		Ok("remember") => remembered(Normal)
 		Ok("remember-full") => remembered(FullScreen)
@@ -563,6 +564,48 @@ saving_window = |first| {
 	)
 }
 
+## A note that a quit asks about. Save sends `App.continue_quit` when a job has the note, and Don't
+## Save sends it at once. The note is saved as long as nobody changed its length.
+draft_window : () -> Elem(Engine.StoreRoot(_))
+draft_window = || {
+	edited = cells.status.signal().map2(cells.second_count.signal(), |note, kept| note.count_utf8_bytes() != kept)
+	leave = |command| [cells.reviewing.set(Dismissed), cells.focus_requests.post(command)]
+	Ui.window(
+		{
+			title: Engine.const(Title("Draft")),
+			edited,
+			close: Handle(Engine.handle(|_| [cells.reviewing.set(Presented)])),
+		},
+		Ui.vstack(
+			{},
+			[
+				Ui.text_field(cells.status.signal(), { label: "Note", on_input: Engine.handle(|text| [cells.status.set(text)]) }),
+				Engine.watch_changes(
+					cells.first_count.signal(),
+					|n| [save.ask(n)],
+					Engine.react(
+						|_, result| match result {
+							Ok(n) => [cells.second_count.set(n), cells.focus_requests.post(App.continue_quit())]
+							Err(_) => [cells.focus_requests.post(App.cancel_quit())]
+						},
+					),
+				),
+				Ui.alert(
+					Engine.const("Save the note?"),
+					{
+						presentation: cells.reviewing.signal(),
+						buttons: [
+							Ui.AlertButton.{ title: "Save", on_press: Engine.handle_by(cells.status.signal(), |note, _| [cells.reviewing.set(Dismissed), cells.first_count.set(note.count_utf8_bytes())]) },
+							Ui.AlertButton.{ title: "Don’t Save", role: Destructive, on_press: Engine.handle(|_| leave(App.continue_quit())) },
+							Ui.AlertButton.{ title: "Cancel", role: Cancel, on_press: Engine.handle(|_| leave(App.cancel_quit())) },
+						],
+					},
+				),
+			],
+		),
+	)
+}
+
 ## Nine windows with four shortcuts each, opened one after another.
 shortcut_windows : () -> Elem(Engine.StoreRoot(_))
 shortcut_windows = ||
@@ -717,7 +760,7 @@ hiding_window = ||
 						presentation: cells.reviewing.signal(),
 						buttons: [
 							Ui.AlertButton.{ title: "Stay", role: Cancel, on_press: Engine.handle(|_| [cells.reviewing.set(Dismissed)]) },
-							Ui.AlertButton.{ title: "Quit", on_press: Engine.handle(|_| [cells.reviewing.set(Dismissed), cells.focus_requests.post(App.quit_now())]) },
+							Ui.AlertButton.{ title: "Quit", on_press: Engine.handle(|_| [cells.reviewing.set(Dismissed), cells.focus_requests.post(App.continue_quit())]) },
 						],
 					},
 				),

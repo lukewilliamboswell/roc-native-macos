@@ -18,22 +18,30 @@ module window_ownership_rules {
     mounted: Set[int], edited: Set[int], dots: Set[int], handlers: Set[int], covered: Set[int],
     guardOn: bool, key: int, pending: int, holding: bool, saving: bool, applying: bool,
     queued: List[int], dispatched: int, decision: str, target: int, exited: bool,
-    // The window that the held quit has asked, and those that were open when it
-    // first asked one.
-    asked: int, round: Set[int],
+    // The window that the held quit has asked, the last one that it was to ask, and
+    // those that the person has answered for. `passes` when the page let the quit go on,
+    // and `acted` when the person did something since the last question.
+    asked: int, last: int, answered: Set[int], passes: bool, acted: bool,
+    // The windows with changes that ended without an answer.
+    lost: Set[int],
     holds: int, allowed: int, refused: int, autoRefused: bool,
   }
 
   val initialQuit = {
     mounted: windows, edited: Set(), dots: Set(), handlers: windows, covered: Set(),
     guardOn: false, key: 1, pending: 0, holding: false, saving: false, applying: false,
-    queued: List(), dispatched: 0, decision: "", target: 0, exited: false, asked: 0, round: Set(),
+    queued: List(), dispatched: 0, decision: "", target: 0, exited: false, asked: 0, last: 0, answered: Set(), passes: false, acted: false, lost: Set(),
     holds: 0, allowed: 0, refused: 0, autoRefused: false,
   }
 
+  // A window without a close handler can't ask, so its changes hold nothing.
+  pure def unanswered(q: QuitState): Set[int] =
+    q.edited.intersect(q.mounted).intersect(q.handlers).exclude(q.answered)
+
   pure def replyToTerminate(q: QuitState, allow: bool): QuitState = {
     val reply = if (q.holding) 1 else 0
-    { ...q, pending: 0, holding: false, asked: 0, round: Set(),
+    { ...q, pending: 0, holding: false, asked: 0, last: 0, answered: Set(), passes: false, acted: false,
+      lost: if (allow) unanswered(q) else q.lost,
       allowed: q.allowed + (if (allow) reply else 0), refused: q.refused + (if (allow) 0 else reply),
       mounted: if (allow) Set() else q.mounted, covered: if (allow) Set() else q.covered,
       queued: if (allow) List() else q.queued, exited: q.exited or allow }
@@ -49,16 +57,18 @@ module window_ownership_rules {
     else { ...q, dispatched: owner }
 
   pure def applicationShouldTerminate(q: QuitState): QuitState = {
-    val isFirst = q.round.size() == 0
-    val edited = if (isFirst) q.edited.intersect(q.mounted) else q.edited.intersect(q.mounted).intersect(q.round)
-    val eligible = (if (isFirst and edited.size() == 0) q.mounted else edited).intersect(q.handlers)
+    val asksForGuard = q.guardOn and not(q.passes) and q.last == 0 and
+      q.edited.intersect(q.mounted).exclude(q.answered).size() == 0
+    val eligible = if (asksForGuard) q.mounted.intersect(q.handlers) else unanswered(q)
     val first = eligible.fold(0, (best, id) => if (best == 0 or id < best) id else best)
     val target = if (eligible.contains(q.key)) q.key else first
+    val forgets = { ...q, last: 0, answered: Set(), passes: false, acted: false, decision: "cancel" }
     if (q.exited) { ...q, decision: "now" }
     else if (q.holding) { ...q, decision: "cancel" }
-    else if (not(q.guardOn) or (isFirst and target == 0)) { ...replyToTerminate(q, true), decision: "now" }
-    else if (target == 0 or q.covered.contains(target)) { ...q, decision: "cancel" }
-    else { ...q, round: if (isFirst) q.mounted else q.round, pending: target, holding: true, holds: q.holds + 1, decision: "later", target: target }
+    else if (target == 0)
+      if (q.guardOn and q.last != 0 and not(q.passes)) forgets else { ...replyToTerminate(q, true), decision: "now" }
+    else if (q.covered.contains(target)) forgets
+    else { ...q, last: target, acted: false, pending: target, holding: true, holds: q.holds + 1, decision: "later", target: target }
   }
 
   pure def dispatchCloseRequest(q: QuitState): QuitState = {
@@ -68,12 +78,24 @@ module window_ownership_rules {
     else replyToTerminate(q, false)
   }
 
-  // The window that was asked has closed, so it agreed. The same reply is still
+  // The window that was asked has closed or has its answer. The same reply is still
   // outstanding, and it goes to the next window or to AppKit.
   pure def decideAgain(q: QuitState): QuitState = {
     val decided = applicationShouldTerminate({ ...q, holding: false, asked: 0 })
     if (decided.decision == "later") { ...decided, holds: q.holds }
     else { ...replyToTerminate(q, decided.decision == "now"), decision: decided.decision, autoRefused: decided.decision == "cancel" }
+  }
+
+  // The page lets the quit go on. In the turn of what the person did in a window, that
+  // answers for this window. A later one, with 0, answers for nothing. If the person did
+  // nothing since the question, to ask again could go on for ever.
+  pure def goOn(q: QuitState, owner: int): QuitState = {
+    val a = { ...q, answered: q.answered.union(q.mounted.intersect(Set(owner))), passes: true,
+      acted: q.acted or q.mounted.contains(owner) }
+    if (unanswered(a).size() == 0) { ...replyToTerminate(a, true), decision: "now" }
+    else if (a.holding and not(a.acted) and unanswered(a).contains(a.last)) { ...replyToTerminate(a, false), decision: "cancel" }
+    else if (a.holding) decideAgain({ ...a, pending: 0 })
+    else applicationShouldTerminate(a)
   }
 
   pure def turnSettles(q: QuitState): QuitState =
@@ -90,7 +112,9 @@ module window_ownership_rules {
     else if (op == "close") windowShouldClose(q, owner)
     else if (op == "guard") { ...q, guardOn: owner != 0 }
     else if (op == "handler") { ...q, handlers: q.handlers.exclude(Set(owner)) }
-    else if (op == "edited") { ...q, edited: q.edited.union(Set(owner)), dots: q.dots.union(Set(owner)) }
+    else if (op == "edited") { ...q, answered: if (q.edited.contains(owner)) q.answered else q.answered.exclude(Set(owner)), edited: q.edited.union(Set(owner)), dots: q.dots.union(Set(owner)) }
+    else if (op == "type" and q.mounted.contains(owner))
+      { ...q, acted: true, answered: q.answered.exclude(Set(owner)), edited: q.edited.union(Set(owner)), dots: q.dots.union(Set(owner)) }
     else if (op == "key") { ...q, key: owner }
     else if (op == "unmount") { ...q, mounted: q.mounted.exclude(Set(owner)), covered: q.covered.exclude(Set(owner)) }
     else if (op == "cover" and q.mounted.contains(owner)) { ...q, covered: q.covered.union(Set(owner)) }
@@ -100,7 +124,9 @@ module window_ownership_rules {
     else if (op == "saved") { ...q, saving: false }
     else if (op == "cancel") replyToTerminate(q, false)
     else if (op == "reload") { ...replyToTerminate(q, false), guardOn: false }
-    else if (op.in(Set("quitNow", "fatal", "specEnd"))) { ...replyToTerminate(q, true), decision: "now" }
+    else if (op == "continueQuit") goOn(q, owner)
+    else if (op == "quitAnyway" and q.holding and q.pending == 0 and q.mounted.contains(q.last)) { ...q, answered: q.answered.union(Set(q.last)), passes: true }
+    else if (op.in(Set("fatal", "specEnd"))) { ...replyToTerminate(q, true), lost: Set(), decision: "now" }
     else if (op == "begin") { ...q, applying: true }
     else if (op == "end") { ...q, applying: false }
     else if (op == "drain" and not(q.applying) and q.queued.length() > 0) {
@@ -120,14 +146,16 @@ module window_ownership_rules {
   val invNoDispatchAfterExit = state.quit.exited implies state.quit.dispatched == 0
   val invNoCloseRequestUnderSheet = state.quit.dispatched == 0 or not(state.quit.covered.contains(state.quit.dispatched))
   val invQuitHeldOnlyWithGuardAndHandler = state.quit.decision == "later" implies
-    (state.quit.guardOn and state.quit.handlers.contains(state.quit.target) and state.quit.holding)
+    ((state.quit.guardOn or state.quit.edited.contains(state.quit.target)) and state.quit.handlers.contains(state.quit.target) and state.quit.holding)
   val invLegacyQuitRoutesToEditedWindow =
     (state.quit.decision == "later" and state.quit.edited.intersect(state.quit.mounted).size() > 0)
       implies state.quit.edited.contains(state.quit.target)
   val invEditedDotMatchesWindow = state.quit.edited == state.quit.dots
   val invLegacyTerminateReplyBalanced = state.quit.holds == state.quit.allowed + state.quit.refused +
       (if (state.quit.holding) 1 else 0) and (state.quit.autoRefused implies not(state.quit.saving))
-  val invForcedQuitNeverHeld = Set("quitNow", "fatal", "specEnd").forall(op => {
+  // Only a fatal error and the end of a spec go past a window with changes.
+  val invNoEditGoesUnanswered = state.quit.lost == Set()
+  val invForcedQuitNeverHeld = Set("fatal", "specEnd").forall(op => {
     val forced = change(state.quit, op, 0)
     forced.exited and not(forced.holding)
   })
@@ -150,9 +178,12 @@ module window_ownership_rules {
     queued: List[WindowEvent], attempted: WindowEvent, delivered: WindowEvent,
     teardown: List[Teardown], dirtyWindows: Set[int], dirtyBeforeSync: Set[int], measured: List[int],
     guardOn: bool, terminationPending: bool, pendingAsk: WindowEvent,
-    // The window that the held quit has asked, and those that were open when it
-    // first asked one.
-    asked: int, round: Set[int],
+    // The window that the held quit has asked, the last one that it was to ask, and
+    // those that the person has answered for. `passes` when the page let the quit go on,
+    // and `acted` when the person did something since the last question.
+    asked: int, last: int, answered: Set[int], passes: bool, acted: bool,
+    // The windows with changes that ended without an answer.
+    lost: Set[int],
     decision: str, target: int, holds: int, allowed: int, refused: int,
   }
 
@@ -165,7 +196,7 @@ module window_ownership_rules {
     queued: List(), attempted: noEvent, delivered: noEvent,
     teardown: List(), dirtyWindows: Set(), dirtyBeforeSync: Set(), measured: List(),
     guardOn: false, terminationPending: false, pendingAsk: noEvent,
-    asked: 0, round: Set(), decision: "", target: 0, holds: 0, allowed: 0, refused: 0,
+    asked: 0, last: 0, answered: Set(), passes: false, acted: false, lost: Set(), decision: "", target: 0, holds: 0, allowed: 0, refused: 0,
   }
   val ownership = state.ownership
   val nextOwnership = { ...ownership, attempted: noEvent, delivered: noEvent, decision: "", target: 0 }
@@ -216,10 +247,15 @@ module window_ownership_rules {
       teardown: endedSheet.append({ windowID: id, kind: "window" }) }
   }
 
+  // The content of a bare root has no close handler.
+  pure def unansweredWindows(o: Ownership): List[OwnedWindow] =
+    o.mounted.select(w => o.mode != "Bare" and w.edited and not(o.answered.contains(w.windowID)) or w.typed)
+
   pure def reply(o: Ownership, allow: bool): Ownership = {
     val count = if (o.terminationPending) 1 else 0
     val remaining = if (allow) o.mounted.foldl(o, remove) else o
-    { ...remaining, terminationPending: false, pendingAsk: noEvent, asked: 0, round: Set(),
+    { ...remaining, terminationPending: false, pendingAsk: noEvent, asked: 0, last: 0, answered: Set(), passes: false, acted: false,
+      lost: if (allow) unansweredWindows(o).foldl(Set(), (ids, w) => ids.union(Set(w.windowID))) else o.lost,
       allowed: o.allowed + (if (allow) count else 0), refused: o.refused + (if (allow) 0 else count),
       queued: if (allow) List() else o.queued, exited: allow, settled: allow or o.settled }
   }
@@ -303,7 +339,10 @@ module window_ownership_rules {
 
   action setWindowEdited(declaration, edited) = all {
     canChangeWindows, liveDeclarations.contains(declaration),
-    updateWindow({ ...owned(ownership, declaration), edited: edited }),
+    val w = owned(ownership, declaration)
+    updateOwnership({ ...nextOwnership,
+      answered: if (edited and not(w.edited)) ownership.answered.exclude(Set(w.windowID)) else ownership.answered,
+      mounted: ownership.mounted.foldl(List(), (ws, o) => ws.append(if (o.windowID == w.windowID) { ...o, edited: edited } else o)) }),
   }
 
   action setWindowHidden(declaration, hidden) = all {
@@ -347,30 +386,30 @@ module window_ownership_rules {
   }
 
   pure def decideQuit(o: Ownership): Ownership = {
-    val isFirst = o.round.size() == 0
-    val edited = o.mounted.select(w => w.edited and (isFirst or o.round.contains(w.windowID)))
-    val eligible = if (isFirst and edited.length() == 0) o.mounted else edited
+    val edited = o.mounted.select(w => w.edited and not(o.answered.contains(w.windowID)))
+    val asksForGuard = o.guardOn and not(o.passes) and o.last == 0 and edited.length() == 0
+    val eligible = if (o.mode == "Bare") List() else if (asksForGuard) o.mounted else edited
     val main = eligible.select(w => w.windowID == o.mainWindow)
     val typed = o.mounted.select(w => w.typed)
     val mainTyped = typed.select(w => w.windowID == o.mainWindow)
+    val forgets = { ...o, last: 0, answered: Set(), passes: false, acted: false, decision: "cancel" }
       if (o.terminationPending) { ...o, decision: "cancel" }
       // The window with what the person entered comes to the front, guarded or not.
       else if (typed.length() > 0)
-        { ...o, decision: "cancel", target: if (mainTyped.length() > 0) mainTyped[0].windowID else typed[0].windowID }
-      else if (not(o.guardOn) or (isFirst and eligible.length() == 0) or o.mode == "Bare") { ...reply(o, true), decision: "now" }
-      else if (eligible.length() == 0) { ...o, decision: "cancel" }
+        { ...forgets, target: if (mainTyped.length() > 0) mainTyped[0].windowID else typed[0].windowID }
+      else if (eligible.length() == 0)
+        if (o.guardOn and o.last != 0 and not(o.passes)) forgets else { ...reply(o, true), decision: "now" }
       else {
         val w = if (main.length() > 0) main[0] else eligible[0]
-        if (covered(w)) { ...o, decision: "cancel", target: w.windowID }
-        else { ...o, round: if (isFirst) o.mounted.foldl(Set(), (ids, m) => ids.union(Set(m.windowID))) else o.round,
-          terminationPending: true, pendingAsk: event(w, "close-request"),
+        if (covered(w)) { ...forgets, target: w.windowID }
+        else { ...o, last: w.windowID, acted: false, terminationPending: true, pendingAsk: event(w, "close-request"),
           decision: "later", target: w.windowID, holds: o.holds + 1 }
       }
   }
 
   action quit = all { canChangeWindows, updateOwnership(decideQuit(nextOwnership)) }
 
-  // The window that was asked has closed, so it agreed. The same reply is still
+  // The window that was asked has closed or has its answer. The same reply is still
   // outstanding, and it goes to the next window or to AppKit.
   pure def decideWindowsAgain(o: Ownership): Ownership = {
     val decided = decideQuit({ ...o, terminationPending: false, asked: 0 })
@@ -386,9 +425,44 @@ module window_ownership_rules {
       asked: if (liveEvent(ownership, e)) e.windowID else 0 }),
   }
 
-  action replyToWindowTermination(allow) = all {
+  action cancelQuit = all {
     canChangeWindows, ownership.terminationPending,
-    updateOwnership(reply(nextOwnership, allow)),
+    updateOwnership(reply(nextOwnership, false)),
+  }
+
+  pure def goOnWith(o: Ownership, ids: Set[int]): Ownership = {
+    val a = { ...o, answered: o.answered.union(ids), passes: true, acted: o.acted or ids != Set() }
+    val repeats = a.mounted.select(w => w.windowID == a.last and w.edited and not(a.answered.contains(w.windowID))).length() > 0
+    if (unansweredWindows(a).length() == 0) { ...reply(a, true), decision: "now" }
+    else if (a.terminationPending and not(a.acted) and repeats) { ...reply(a, false), decision: "cancel" }
+    else if (a.terminationPending) decideWindowsAgain({ ...a, pendingAsk: noEvent })
+    else decideQuit(a)
+  }
+
+  // The page lets the quit go on in the turn of what the person did in this window.
+  action continueQuit(declaration) = all {
+    canChangeWindows, liveDeclarations.contains(declaration),
+    updateOwnership(goOnWith(nextOwnership, Set(owned(ownership, declaration).windowID))),
+  }
+
+  // It does so later, such as when a file has been written.
+  action continueLater = all {
+    canChangeWindows, ownership.mounted.length() > 0, updateOwnership(goOnWith(nextOwnership, Set())),
+  }
+
+  // The person quits although what the asked window saves is lost.
+  action quitAnyway = all {
+    canChangeWindows, ownership.terminationPending, ownership.pendingAsk == noEvent,
+    ownership.mounted.select(w => w.windowID == ownership.last).length() > 0,
+    updateOwnership({ ...nextOwnership, answered: ownership.answered.union(Set(ownership.last)), passes: true }),
+  }
+
+  // The person changes something in the window, and the page marks it as edited.
+  action editWindow(declaration) = all {
+    canChangeWindows, liveDeclarations.contains(declaration),
+    val id = owned(ownership, declaration).windowID
+    updateOwnership({ ...nextOwnership, acted: true, answered: ownership.answered.exclude(Set(id)),
+      mounted: ownership.mounted.foldl(List(), (ws, w) => ws.append(if (w.windowID == id) { ...w, edited: true } else w)) }),
   }
 
   action settleWindows = all {
@@ -439,8 +513,9 @@ module window_ownership_rules {
   val invQuitRoutesToEditedWindow =
     (ownership.decision == "later" and ownership.mounted.select(w => w.edited).length() > 0)
       implies ownership.mounted.select(w => w.windowID == ownership.target and w.edited).length() == 1
-  // A quit asks only windows that were open when it began, so it ends.
-  val invQuitGoesOnlyToTheRound = ownership.pendingAsk == noEvent or ownership.round.contains(ownership.pendingAsk.windowID)
+  // An answer lasts, so a quit ends after one for each window that has changes.
+  val invAnsweredWindowIsNotAsked = ownership.pendingAsk == noEvent or not(ownership.answered.contains(ownership.pendingAsk.windowID))
+  val invNoWindowEndsUnanswered = ownership.lost == Set()
   val invTerminateReplyBalanced = ownership.holds == ownership.allowed + ownership.refused +
     (if (ownership.terminationPending) 1 else 0)
 
@@ -679,11 +754,13 @@ module window_ownership_rules {
     guardQuit(guarded),
     // Explore guarded quits after windows have had a chance to change.
     all { ownership.guardOn, quit },
-    dispatchQuit,
-    nondet allow = Bool.oneOf()
-    replyToWindowTermination(allow),
+    dispatchQuit, cancelQuit, continueLater, quitAnyway,
+    nondet declaration = liveDeclarations.oneOf()
+    continueQuit(declaration),
+    nondet declaration = liveDeclarations.oneOf()
+    editWindow(declaration),
     settleWindows, reload,
-    nondet op = Set("quit", "quitNow", "close", "guard", "handler", "edited", "key", "unmount", "cover", "uncover",
+    nondet op = Set("quit", "continueQuit", "quitAnyway", "type", "close", "guard", "handler", "edited", "key", "unmount", "cover", "uncover",
       "ask", "save", "saved", "cancel", "reload", "fatal", "specEnd", "begin", "end", "drain", "settle").oneOf()
     nondet owner = 0.to(WINDOW_COUNT).oneOf()
     all { not(state.quit.exited), changeQuit(op, owner) },
@@ -763,9 +840,9 @@ module window_ownership_rules {
     invNoOrphanedSheet, invSheetEndsBeforeOwnerCloses, invOneAttachedSheetPerWindow,
     invKeysStayInKeyWindow, invNoCancelAfterUnmount,
     invLegacyLastWindowEndsApp, invNoDispatchAfterExit, invNoCloseRequestUnderSheet, invQuitHeldOnlyWithGuardAndHandler,
-    invLegacyQuitRoutesToEditedWindow, invEditedDotMatchesWindow, invLegacyTerminateReplyBalanced, invForcedQuitNeverHeld,
+    invLegacyQuitRoutesToEditedWindow, invEditedDotMatchesWindow, invLegacyTerminateReplyBalanced, invForcedQuitNeverHeld, invNoEditGoesUnanswered,
     invModeNeverChanges, invWindowIDsMonotonic, invLastWindowEndsApp, invMainIsLive, invShownFollowsPage, invEventsReachLiveWindowsOnly,
-    invSheetsFollowOwner, invOnlyDirtyWindowsMeasured, invQuitRoutesToEditedWindow, invQuitGoesOnlyToTheRound, invTerminateReplyBalanced,
+    invSheetsFollowOwner, invOnlyDirtyWindowsMeasured, invQuitRoutesToEditedWindow, invAnsweredWindowIsNotAsked, invNoWindowEndsUnanswered, invTerminateReplyBalanced,
   }
 }
 
@@ -801,7 +878,7 @@ module window_ownership {
     .then(setWindowEdited(2, true)).then(guardQuit(true)).then(quit)
     .expect(ownership.target == 2 and ownership.decision == "later" and ownership.terminationPending)
     .then(dispatchQuit).expect(ownership.delivered.windowID == 2)
-    .then(replyToWindowTermination(true))
+    .then(continueQuit(2))
     .expect(allInvariants and ownership.exited and ownership.holds == 1 and ownership.allowed == 1)
 
   run unrelatedSheetDoesNotHoldQuitTest = init.then(startWindows("MultiWindow"))
@@ -831,10 +908,49 @@ module window_ownership {
     .then(unmountWindow(2)).then(guardQuit(false)).then(settleWindows)
     .expect(allInvariants and ownership.exited and ownership.holds == 1 and ownership.allowed == 1)
 
-  run quitAsksNoWindowThatOpenedMeanwhileTest = init.then(startWindows("MultiWindow"))
-    .then(setWindowEdited(1, true)).then(guardQuit(true)).then(quit).then(dispatchQuit)
+  run quitAsksAWindowThatOpenedMeanwhileTest = init.then(startWindows("MultiWindow"))
+    .then(setWindowEdited(1, true)).then(quit).then(dispatchQuit)
     .then(unmountWindow(1)).then(mountWindow(1)).then(setWindowEdited(1, true)).then(settleWindows)
-    .expect(allInvariants and ownership.refused == 1 and not(ownership.terminationPending))
+    .expect(allInvariants and ownership.decision == "later" and ownership.target == 3)
+    .then(dispatchQuit).then(continueQuit(1)).expect(allInvariants and ownership.exited and ownership.allowed == 1)
+
+  run anAnswerIsForOneWindowTest = init.then(startWindows("MultiWindow"))
+    .then(setWindowEdited(1, true)).then(setWindowEdited(2, true)).then(quit).then(dispatchQuit)
+    .then(continueQuit(1)).expect(ownership.decision == "later" and ownership.target == 2 and ownership.answered == Set(1))
+    .then(dispatchQuit).then(cancelQuit).expect(ownership.answered == Set())
+    .then(quit).expect(allInvariants and ownership.target == 1)
+
+  run whatComesLaterTakesTheAnswerBackTest = init.then(startWindows("MultiWindow"))
+    .then(setWindowEdited(1, true)).then(setWindowEdited(2, true)).then(quit).then(dispatchQuit)
+    .then(continueQuit(1)).then(editWindow(1)).then(dispatchQuit).then(continueQuit(2))
+    .expect(allInvariants and ownership.decision == "later" and ownership.target == 1 and not(ownership.exited))
+
+  run aPressInAnotherWindowAsksAgainTest = init.then(startWindows("MultiWindow"))
+    .then(setWindowEdited(1, true)).then(quit).then(dispatchQuit).then(continueQuit(2))
+    .expect(allInvariants and ownership.decision == "later" and ownership.target == 1 and ownership.holds == 1)
+
+  run markedAgainIsAskedAgainTest = init.then(startWindows("MultiWindow"))
+    .then(setWindowEdited(1, true)).then(setWindowEdited(2, true)).then(quit).then(dispatchQuit)
+    .then(continueQuit(1)).then(setWindowEdited(1, false)).then(setWindowEdited(1, true)).then(dispatchQuit)
+    .then(continueQuit(2)).expect(allInvariants and ownership.target == 1 and not(ownership.exited))
+
+  run typedDuringTheSaveIsAskedAgainTest = init.then(startWindows("MultiWindow"))
+    .then(setWindowEdited(1, true)).then(quit).then(dispatchQuit).then(editWindow(1)).then(continueLater)
+    .expect(allInvariants and ownership.decision == "later" and ownership.target == 1 and ownership.holds == 1)
+
+  run aLaterCommandAnswersNothingTest = init.then(startWindows("MultiWindow"))
+    .then(setWindowEdited(1, true)).then(quit).then(dispatchQuit).then(continueLater)
+    .expect(allInvariants and ownership.decision == "cancel" and ownership.refused == 1 and not(ownership.exited))
+
+  run typedAfterQuitAnywayIsAskedAgainTest = init.then(startWindows("MultiWindow"))
+    .then(setWindowEdited(1, true)).then(quit).then(dispatchQuit).then(quitAnyway).then(editWindow(1)).then(continueLater)
+    .expect(allInvariants and ownership.target == 1 and not(ownership.exited))
+    .then(dispatchQuit).then(quitAnyway).then(continueLater).expect(allInvariants and ownership.exited)
+
+  run withoutAQuitItAnswersForItsWindowTest = init.then(startWindows("MultiWindow"))
+    .then(setWindowEdited(1, true)).then(setWindowEdited(2, true)).then(continueQuit(1))
+    .expect(ownership.decision == "later" and ownership.target == 2)
+    .then(dispatchQuit).then(continueQuit(2)).expect(allInvariants and ownership.exited)
 
   run quitStaysWithoutAnotherChangedWindowTest = init.then(startWindows("MultiWindow"))
     .then(setWindowEdited(1, true)).then(guardQuit(true)).then(quit).then(dispatchQuit)
@@ -870,7 +986,7 @@ module window_ownership {
     .then(setWindowHidden(1, true)).then(setWindowEdited(1, true)).then(guardQuit(true)).then(quit).then(dispatchQuit)
     .then(setWindowHidden(1, false)).then(alert(1, true)).then(settleWindows)
     .expect(allInvariants and ownership.terminationPending)
-    .then(replyToWindowTermination(true)).expect(allInvariants and ownership.exited and ownership.allowed == 1)
+    .then(continueQuit(1)).expect(allInvariants and ownership.exited and ownership.allowed == 1)
 
   run windowOpensDuringCloseTurnTest = init.then(startWindows("MultiWindow"))
     .then(syncWindows).then(unmountWindow(2)).then(close(1)).then(dispatchWindowEvent)
@@ -960,7 +1076,7 @@ module window_ownership {
     .then(changeQuit("ask", 0)).then(changeQuit("cover", 1)).then(changeQuit("settle", 0))
     .then(changeQuit("uncover", 1)).then(changeQuit("save", 0)).then(changeQuit("settle", 0))
     .expect(state.quit.holding and state.quit.refused == 0)
-    .then(changeQuit("saved", 0)).then(changeQuit("quitNow", 0))
+    .then(changeQuit("saved", 0)).then(changeQuit("continueQuit", 0))
     .expect(allInvariants and state.quit.allowed == 1 and state.quit.refused == 0 and state.quit.exited)
 
   run guardedQuitRoutesToEditedWindowTest = init.then(changeQuit("guard", 1)).then(changeQuit("edited", 2))
@@ -974,8 +1090,8 @@ module window_ownership {
     .then(changeQuit("close", 1)).then(changeQuit("settle", 0))
     .expect(allInvariants and state.quit.holds == 1 and state.quit.holding and state.quit.dispatched == 0)
 
-  run quitNowAfterHeldQuitTest = init.then(changeQuit("guard", 1)).then(changeQuit("quit", 0))
-    .then(changeQuit("quitNow", 0)).then(changeQuit("ask", 0))
+  run continueAfterHeldQuitTest = init.then(changeQuit("guard", 1)).then(changeQuit("quit", 0))
+    .then(changeQuit("continueQuit", 0)).then(changeQuit("ask", 0))
     .expect(allInvariants and state.quit.exited and state.quit.allowed == 1)
 
   run closeArrivesDuringBatchTest = init.then(changeQuit("begin", 0)).then(changeQuit("close", 1))

@@ -96,7 +96,7 @@ Other listed kinds are reserved, and unlisted kinds are free.
 | 224 | Active request. `App.events`, a subscription without a grant or handles. An answer begins with 1 for a link, 2 for files, 3 for a click on a notification and 4 for `Reopened`.
 | 228, 229, 230 | Active requests. Open a URL, open a file and show 1 to 256 files in Finder, respectively (`Workspace`). The body of 228 is `url:str`. The others have only handles.
 | 212–223, 225–227, 234–260, 262–299 | Desktop, windows, printing and menus. Includes 234–237 login item, 241 `Canvas.copy_picture` and 262–265 additional clipboard operations.
-| 231, 232, 233 | Active commands. `App.cancel_quit`, `App.quit` and `App.quit_now`, respectively. They require no grant and carry no handles or body.
+| 231, 232, 233 | Active commands. `App.cancel_quit`, `App.quit` and `App.continue_quit`, respectively. They require no grant and carry no handles or body.
 | 261 | Active request. Copy files (`Clipboard.copy_files`). It has no body.
 | 300–302 | Telemetry.
 | 320, 321 | Serial port and HID device watches, respectively.
@@ -150,6 +150,7 @@ listed tags are reserved, and unlisted tags are free.
 | 84 | Allocated. Clock unavailable. `HostEffects` decodes this tag.
 | 192 | Active. Updates of a streaming worker job.
 | 193, 194 | Active. An input kept for a preparation, with its handle, and a refusal. Its byte is 0 when the page keeps as many inputs as it may and 1 when its handle table is full.
+| 195 | Active. A worker job that a quit waits for could not be sent. Its byte says why.
 | 240–243 | Active. Notifications. 240 has the decision, 0 when the person was not asked, 1 for allowed and 2 for denied. 241 has the number of tags for which macOS did not do what was asked, and `tag:str why:u8` for each, 1 when its time has passed, 2 with too many, 3 when macOS did not take it, 4 without a tag or title and 5 when macOS did not remove it. 242 has the moment of the list, the number of notifications and `tag:str title:str body:str` for each, with 0 when it is shown or 1 and its moment. 243 is a failure: 1 without a bundle, 2 when the person was not asked and 3 when they said no.
 | 244 | Notifications.
 | 248 | Active. How a person answered the print panel, 1 for printed and 2 for canceled.

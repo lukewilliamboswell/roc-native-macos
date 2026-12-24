@@ -15,6 +15,8 @@ final class AlertKind: ElementHandler, ElementKind {
     }
 
     func unmount(_ n: Node, in window: WindowHost) {
-        if n.name == "ui-alert" { window.alerts.unmount(n) }
+        guard n.name == "ui-alert" else { return }
+        window.alerts.unmount(n)
+        host?.drivenQuitAlert?.left(n)
     }
 }

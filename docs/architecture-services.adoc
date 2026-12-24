@@ -542,7 +542,18 @@ alert names changes and not jobs. Once the end is certain, the page has no
 further turn, so a job counts until it has ended, and one without a worker never
 starts. A save that the close handler begins is waited for in the same way,
 and the handler is not asked twice in one quit: on a full disk it could go on
-for ever. The model `quit_saves` checks this order.
+for ever. The model `quit_saves` checks this order. In a spec, `DrivenQuitAlert` puts the same question into the
+page as an alert, and all behind it is the code that ships.
+
+`WindowLifecycle.answered` has the windows that the person has answered for in this quit. An answer is noted when the person gives it:
+`App.continue_quit` arrives in the batch of their press, and `Host.continueQuit` then adds the window of that event. The request to close counts as
+such an event too. Outside such a turn the command adds nothing. *Quit Anyway* adds the window that was asked, at the press, if the alert named
+changes. Each later action takes its window out again before its own turn (`Host.takesAnswerBack`), and so does an `edited` that turns
+true. The host decides the quit again after each answer, and it ends the app when no edited window with a close handler is left without one.
+It gives the quit back when the command comes later, the asked window is still edited and the person did nothing since,
+because an app that saves by itself on a full disk could be asked for ever. The model `window_ownership` holds that.
+Only a fatal error and the end of a spec go past. When the page closes its last window while a sheet
+holds typed text, `LostEdit` opens a hidden window for the sheet, so that the app goes on.
 Once the end is certain, `QuitWait` also waits for calls to the system that must
 not be cut off, such as those that start and stop the audio output. It tells the
 user nothing of them, because nothing is lost with them, and after two seconds

@@ -59,13 +59,16 @@ App := [].{
 		},
 	)
 
-	## Request termination as Command-Q does. A leave guard can hold it.
+	## Request termination as Command-Q does. An edited window with a close handler
+	## holds it, and so does a leave guard.
 	quit : () -> Engine.Command
 	quit = || ServiceWire.app_command(232)
 
-	## Finish a held quit or quit immediately, regardless of a leave guard.
-	quit_now : () -> Engine.Command
-	quit_now = || ServiceWire.app_command(233)
+	## Let a quit go on, or begin one. In the turn of what the person does in a window,
+	## it is their answer for this window. Sent later, it answers for nothing. Every window
+	## that is still edited and has no answer is asked first.
+	continue_quit : () -> Engine.Command
+	continue_quit = || ServiceWire.app_command(233)
 
 	## Cancel a held quit. This has no effect when there is no pending quit.
 	cancel_quit : () -> Engine.Command
@@ -140,7 +143,7 @@ expect
 
 ## Each lifecycle command carries its own kind, an empty handle list and an empty body.
 expect {
-	[(App.cancel_quit(), 231.U8), (App.quit(), 232), (App.quit_now(), 233)]
+	[(App.cancel_quit(), 231.U8), (App.quit(), 232), (App.continue_quit(), 233)]
 		.all(
 			|(command, kind)| {
 				view = || Engine.watch(Engine.const({}), |_| [Engine.command(command)], Engine.ignore({}))

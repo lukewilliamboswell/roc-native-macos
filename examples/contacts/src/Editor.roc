@@ -114,10 +114,6 @@ Editor := [].{
 		State.cells.drafts.update(|table| table.remove(Cards.name(Contact(id)))),
 		State.cells.desk.update(|desk| desk.type_tag("")),
 	]
-
-	## Ask about these cards before anything closes them.
-	ask_first : List(Str) -> Engine.Write(_)
-	ask_first = |names| State.cells.drafts.update(|drafts| names.fold(drafts, |asked, name| asked.update(name, |e| { ..e, asks: BeforeClose })))
 }
 
 # tag::contact-card-window[]

@@ -177,8 +177,8 @@ Ui := [].{
 	## Why a window hears a request to close: the person closes it, or quits the app.
 	CloseReason : UiWords.CloseReason
 
-	## How the app responds to the close button and Command-W, and to a quit that a
-	## leave guard holds. A hidden window that asks a question on `Quit` writes `Visible`
+	## How the app responds to the close button and Command-W, and to a quit that this
+	## window's `edited` or a leave guard holds. A hidden window that asks a question on `Quit` writes `Visible`
 	## in the same turn, or the app does not quit.
 	WindowClose(ctx) : [UseDefaultClose, Handle(HandlerOf(ctx, CloseReason))]
 
