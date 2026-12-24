@@ -3,5 +3,6 @@
   "id": "com.example.roc-releases",
   "version": "0.1.0",
   "category": "public.app-category.developer-tools",
+  "sandbox": ["http"],
   "copyright": "© 2026 roc-native-macos contributors"
 }

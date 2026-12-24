@@ -168,7 +168,7 @@ final class DatabaseWait {
 }
 
 enum SqliteAnswer {
-    static let busy: UInt8 = 222, closed: UInt8 = 48, noPlaceYet: UInt8 = 224, invalidFile: UInt8 = 217, tooMany: UInt8 = 218, notGranted: UInt8 = 253, wrongContext: UInt8 = 254
+    static let busy: UInt8 = 222, closed: UInt8 = 48, noPlaceYet: UInt8 = 224, journalOutOfReach: UInt8 = 225, invalidFile: UInt8 = 217, tooMany: UInt8 = 218, notGranted: UInt8 = 253, wrongContext: UInt8 = 254
 }
 
 extension UnsafeMutablePointer where Pointee == WorkerContext {
@@ -237,6 +237,17 @@ extension FileEntry {
     static func hasEmptyLog(at path: String) -> Bool {
         var log = stat()
         return stat(path + "-wal", &log) == 0 ? log.st_size == 0 : __error().pointee == ENOENT
+    }
+
+    /// Whether the host may look for the files that SQLite keeps beside a database.
+    /// SQLite takes a journal that it can't see for one that is not there, and would
+    /// then read what an interrupted write left, without an error. A name that is too
+    /// long for the disk can't be there.
+    static func canSeeLogs(at path: String) -> Bool {
+        ["-journal", "-wal"].allSatisfy { end in
+            var info = stat()
+            return stat(path + end, &info) == 0 || [ENOENT, ENAMETOOLONG].contains(__error().pointee)
+        }
     }
 
     private static func isMissing(_ path: String) -> Bool {
@@ -332,8 +343,9 @@ struct JobDatabases {
                       !file.isTemporary, let path = file.currentPath() else {
                     return [SqliteAnswer.invalidFile]
                 }
+                guard FileEntry.canSeeLogs(at: path) else { return [SqliteAnswer.journalOutOfReach] }
                 let isStill = file.isStillDatabase(at: path, counting: work)
-                database = try connect(path, readOnly: true, still: isStill ? file : nil)
+                database = try connect(path, readOnly: true, picked: file, still: isStill ? file : nil)
                 guard file.isFile(at: path) else {
                     database.close()
                     return [SqliteAnswer.invalidFile]
@@ -356,8 +368,8 @@ struct JobDatabases {
         return answer
     }
 
-    private func connect(_ path: String, readOnly: Bool, still: FileEntry? = nil, room: AppDatabases.Room? = nil) throws(SqliteDatabase.Failure) -> SqliteDatabase {
-        try SqliteDatabase(path: path, readOnly: readOnly, still: still, room: room) { _ in
+    private func connect(_ path: String, readOnly: Bool, picked: FileEntry? = nil, still: FileEntry? = nil, room: AppDatabases.Room? = nil) throws(SqliteDatabase.Failure) -> SqliteDatabase {
+        try SqliteDatabase(path: path, readOnly: readOnly, picked: picked, still: still, room: room) { _ in
             WorkerContext.current?.pointee.stop.pointee.load(ordering: .relaxed) ?? 0 == 0 ? 0 : 1
         }
     }

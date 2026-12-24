@@ -104,8 +104,9 @@ final class PasteboardService: ServiceHandler {
     }
 
     /// What a job found to copy.
+    /// The files stay the app's to use until their paths are on the pasteboard.
     private enum Found {
-        case picture(Data), paths([String]), nothing(Failure)
+        case picture(Data), paths([String], of: [FileEntry]), nothing(Failure)
     }
 
     private let context: ServiceContext
@@ -171,7 +172,7 @@ final class PasteboardService: ServiceHandler {
             guard let path = entry.currentPath() else { return .nothing(.gone) }
             paths.append(path)
         }
-        return .paths(paths)
+        return .paths(paths, of: entries)
     }
 
     /// Get what is copied off the main thread, and then write it. Nothing stops that: a
@@ -206,7 +207,7 @@ final class PasteboardService: ServiceHandler {
         let objects: [any NSPasteboardWriting]
         switch found {
         case .nothing(let failure): return failure
-        case .paths(let paths): objects = paths.map { NSURL(fileURLWithPath: $0, isDirectory: false) }
+        case .paths(let paths, _): objects = paths.map { NSURL(fileURLWithPath: $0, isDirectory: false) }
         case .picture(let bytes):
             let item = NSPasteboardItem()
             item.setData(bytes, forType: .png)

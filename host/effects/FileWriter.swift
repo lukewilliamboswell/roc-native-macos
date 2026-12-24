@@ -88,19 +88,28 @@ enum FileWriter {
     /// of a file. The saved file is opened under its first name, so a save
     /// that the app could not hold leaves the old file. When only the last
     /// flush fails, the new file is in place and the save fails.
-    static func save(_ entry: FileEntry, _ start: UInt64, _ len: UInt64, to chosen: String, _ job: FileJob,
+    ///
+    /// The App Sandbox lets the app use the chosen path and not its folder, so the
+    /// file is then renamed to the path. The folder cannot be flushed, so after a
+    /// power failure its name can still have the old file, whole.
+    static func save(_ entry: FileEntry, _ start: UInt64, _ len: UInt64, to place: GivenFile, _ job: FileJob,
                      on disk: any Disk = SystemDisk()) throws(Failure) -> FileEntry {
+        guard let chosen = place.path else { throw .system(ENOENT) }
         // Saving over a link replaces the file that it names.
         var path = chosen
         if let resolved = realpath(chosen, nil) {
             path = String(cString: resolved)
             free(resolved)
+        } else if isRefused(__error().pointee), isLink(chosen) {
+            // The app may not reach that file, and the link must stay.
+            throw .system(EACCES)
         }
         guard let slash = path.lastIndex(of: "/") else { throw .system(ENOENT) }
         let name = String(path[path.index(after: slash)...])
         let folder = roc_folder_open(slash == path.startIndex ? "/" : String(path[..<slash]))
-        guard folder >= 0 else { throw .system(__error().pointee) }
-        defer { close(folder) }
+        let reason = __error().pointee
+        guard folder >= 0 || isRefused(reason) else { throw .system(reason) }
+        defer { if folder >= 0 { close(folder) } }
 
         var info = stat()
         let mode: mode_t = stat(path, &info) == 0 ? info.st_mode & 0o777 : 0o644
@@ -118,16 +127,29 @@ enum FileWriter {
 
         try write(name, in: held, mode: mode, entry, start, len, job, on: disk)
         let saved: FileEntry
-        switch FileEntry.open(stored: parts + "/" + name, name: name, isKept: false) {
+        switch FileEntry.open(stored: parts + "/" + name, name: name, isKept: false, given: place) {
         case .opened(let entry):
             saved = entry
             job.work?.count(.fileOpen)
         case .noDescriptor: throw .system(EMFILE)
         case .notAFile: throw .system(EIO)
         }
-        try disk.rename(name, in: held, to: name, in: folder)
-        try disk.flush(folder, ".")
+        if folder >= 0 {
+            try disk.rename(name, in: held, to: name, in: folder)
+            try disk.flush(folder, ".")
+        } else {
+            try disk.rename(name, in: held, to: path, in: AT_FDCWD)
+            try saved.flush(on: disk)
+        }
         return saved
+    }
+
+    private static func isRefused(_ error: Int32) -> Bool { error == EPERM || error == EACCES }
+
+    private static func isLink(_ path: String) -> Bool {
+        var info = stat()
+        // S_IFMT and S_IFLNK (POSIX <sys/stat.h>).
+        return fstatat(AT_FDCWD, path, &info, AT_SYMLINK_NOFOLLOW) == 0 && info.st_mode & 0o170000 == 0o120000
     }
 
     /// Write the range as the new file `name` and flush it to the disk. A

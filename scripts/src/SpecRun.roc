@@ -2,6 +2,7 @@ import cli.Cmd
 import cli.Duration
 import cli.OsStr
 import cli.Path
+import Meta
 import Spec
 import SpecFile
 
@@ -188,10 +189,23 @@ SpecRun := [].{
 		setup_out = if (capture) out else ""
 		# An explicit observatory sink is passed through the launch environment.
 		observe = env.any(|(key, setting)| key == "ROC_HOST_OBSERVE" and spec_capture(setting))
-		input = if observe {
+		lowered = if observe {
 			Spec.lower_observed(parsed, { out: setup_out, failure_shot, metrics, file: spec, digest: SpecFile.digest(parsed) })
 		} else {
 			Spec.lower_with(parsed, { out: setup_out, failure_shot, metrics, recording: NoRecording })
+		}
+		metadata = Path.utf8("${dir}/${Meta.file}")
+		fields = if Path.exists!(metadata) ?? Bool.False {
+			match Meta.from_json(Path.read_utf8!(metadata)?) {
+				Ok(found) => found
+				Err(_) => return Ok(Refused(refused("${spec}: ${Meta.file} is not valid; `test --check` says why")))
+			}
+		} else {
+			Meta.none
+		}
+		input = match fields.sandbox {
+			NoSandbox => lowered
+			Sandboxed(grants) => Spec.in_sandbox(lowered, grants.map(Meta.SandboxGrant.to_str))
 		}
 		if observe and input.count_utf8_bytes() > Spec.input_limit {
 			return Ok(Refused(refused("${spec}: the observed spec steps exceed the 1 MiB input limit")))

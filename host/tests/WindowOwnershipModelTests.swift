@@ -901,7 +901,7 @@ enum WindowOwnershipModelTests {
                 host.replyToTermination = { replies.append($0) }
                 host.root.listeners["drop"] = (handler: 7, kind: 2, policies: 0)
                 let gate = DispatchSemaphore(value: 0)
-                host.deliverFiles({ gate.wait(); return ["host/tests/corpus/todos-declarations.bin"] }, type: "drop", at: host.root)
+                host.deliverFiles({ gate.wait(); return [GivenFile(withoutAccessTo: "host/tests/corpus/todos-declarations.bin")] }, type: "drop", at: host.root)
                 try check(host.shouldTerminate(keyWindow: nil) == .terminateLater && host.canTurn(), "Quit did not wait for a drop.")
                 gate.signal()
                 try MainLoop.wait { !replies.isEmpty }
@@ -1091,7 +1091,7 @@ enum WindowOwnershipModelTests {
             }
             try withSheet { host in
                 host.node(12).listeners["drop"] = (handler: 90, kind: 2, policies: 0)
-                host.deliverFiles(["host/tests/corpus/todos-declarations.bin"], type: "drop", at: host.node(12))
+                host.deliverFiles(withoutAccessTo: ["host/tests/corpus/todos-declarations.bin"], type: "drop", at: host.node(12))
                 try MainLoop.wait { host.pending.posted == 0 }
                 try check(host.shouldTerminate(keyWindow: nil) == .terminateCancel && host.canTurn(), "The app quit over a dropped file.")
             }

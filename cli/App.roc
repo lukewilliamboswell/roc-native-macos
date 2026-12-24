@@ -289,7 +289,7 @@ App := [].{
 	## Build and publish `<name>.app`, universal or for one Mac.
 	build! : Command.Built, VariantFiles.Selection => Try({}, _)
 	build! = |chosen, selection| {
-		built = App.make_bundle!(chosen, selection, AllowDevVariables)?
+		built = App.make_bundle!(chosen, selection, Local)?
 		result = App.publish!(built, selection, Move)
 		App.clean_stage!(selection)
 		result
@@ -297,33 +297,33 @@ App := [].{
 
 	## Configured builds keep their bundle private until the caller finishes
 	## launching or packaging it, even if another command publishes its own.
-	make_bundle! : Command.Built, VariantFiles.Selection, InfoPlist.DevelopmentVariables => Try(Bundle, _)
-	make_bundle! = |chosen, selection, dev_vars| {
+	make_bundle! : Command.Built, VariantFiles.Selection, InfoPlist.Purpose => Try(Bundle, _)
+	make_bundle! = |chosen, selection, purpose| {
 		Meta.check(chosen.fields, Flag)?
 		inputs = App.validate_app_inputs!()?
 		App.prepare_stage!(selection)?
-		result = App.bundle!(chosen, inputs, selection, dev_vars)
+		result = App.bundle!(chosen, inputs, selection, purpose)
 		if result.is_err() {
 			App.clean_stage!(selection)
 		}
 		result
 	}
 
-	bundle! : Command.Built, { fields : Meta.Fields, icon : Icon.Checked }, VariantFiles.Selection, InfoPlist.DevelopmentVariables => Try(Bundle, _)
-	bundle! = |{ fields: flags, how, profile, override, .. }, { fields, icon }, selection, dev_vars| {
+	bundle! : Command.Built, { fields : Meta.Fields, icon : Icon.Checked }, VariantFiles.Selection, InfoPlist.Purpose => Try(Bundle, _)
+	bundle! = |{ fields: flags, how, profile, override, .. }, { fields, icon }, selection, purpose| {
 		entry = App.entry!()?
 		replacements = App.replacement_args!(entry, override)?
 		{ name, program } = App.compile!(entry, { how, profile }, replacements, selection)?
 		meta = Meta.resolve(Meta.over(flags, fields), name)
 		bundle = "${Meta.bundle_name(meta.name)}.app"
 		path = if (selection == NoSelection) bundle else "${App.stage(selection)}/${bundle}"
-		App.write_bundle!({ bundle, path, name, meta }, program, icon, dev_vars)?
+		App.write_bundle!({ bundle, path, name, meta }, program, icon, purpose)?
 		Stdout.line!("Built ${bundle}: ${meta.name} ${meta.release} (${meta.id}), for ${App.built_for(how)} with macOS ${meta.minimum_macos} or later.")?
 		Ok({ bundle, path, name, meta })
 	}
 
-	write_bundle! : Bundle, Str, Icon.Checked, InfoPlist.DevelopmentVariables => Try({}, _)
-	write_bundle! = |{ path, name, meta, .. }, program, icon, dev_vars| {
+	write_bundle! : Bundle, Str, Icon.Checked, InfoPlist.Purpose => Try({}, _)
+	write_bundle! = |{ path, name, meta, .. }, program, icon, purpose| {
 		if Path.exists!(Path.utf8(path))? {
 			Path.delete_all!(Path.utf8(path))?
 		}
@@ -338,7 +338,7 @@ App := [].{
 			}
 			NoIcon => Bool.False
 		}
-		Path.write_utf8!(Path.utf8("${path}/Contents/Info.plist"), App.info_plist({ meta, executable: name, icon: has_icon, dev_vars }))
+		Path.write_utf8!(Path.utf8("${path}/Contents/Info.plist"), App.info_plist({ meta, executable: name, icon: has_icon, purpose }))
 	}
 
 	## Publish a complete public bundle. A running app retains its private
@@ -376,7 +376,7 @@ App := [].{
 	## Publish the bundle and run this build's program until the app quits.
 	run! : Command.Built, VariantFiles.Selection, Observing.Observing => Try({}, _)
 	run! = |chosen, selection, observing| {
-		built = App.make_bundle!(chosen, selection, AllowDevVariables)?
+		built = App.make_bundle!(chosen, selection, Local)?
 		outcome = App.run_bundle!(chosen.how, built, selection, observing)
 		App.clean_stage!(selection)
 		outcome
@@ -550,7 +550,7 @@ App := [].{
 		DevBundle.discard!(Path.utf8(generation))?
 		Path.create_dir!(Path.utf8(generation))?
 		path = "${directory}/${bundle}"
-		App.write_bundle!({ bundle, path: "${generation}/${bundle}", name, meta }, program, icon, AllowDevVariables)?
+		App.write_bundle!({ bundle, path: "${generation}/${bundle}", name, meta }, program, icon, Local)?
 		VariantFiles.verify!(selection)?
 		published = DevBundle.publish!(directory, stage_dir, bundle)?
 		Ok({ bundle, path, program: "${published}/Contents/MacOS/${name}" })
@@ -746,7 +746,7 @@ expect {
 			match Meta.validate_file(source) {
 				Ok(fields) => {
 					meta = Meta.resolve({ ..fields, name: "Tom & Jerry" }, "counter")
-					App.info_plist({ meta, executable: "counter", icon: Bool.False, dev_vars: IgnoreDevVariables }) == counter_plist
+					App.info_plist({ meta, executable: "counter", icon: Bool.False, purpose: Distributed }) == counter_plist
 				}
 				Err(_) => Bool.False
 			},
@@ -809,7 +809,7 @@ expect {
 			match Meta.validate_file("{${members}}") {
 				Ok(fields) => {
 					meta = Meta.resolve({ ..fields, name: "Tom & Jerry" }, "counter")
-					App.info_plist({ meta, executable: "counter", icon: Bool.False, dev_vars: IgnoreDevVariables }) ==
+					App.info_plist({ meta, executable: "counter", icon: Bool.False, purpose: Distributed }) ==
 						counter_plist.replace_each("</dict>\n</plist>", "${expected}</dict>\n</plist>")
 				}
 				Err(_) => Bool.False
@@ -822,7 +822,7 @@ expect {
 ## copyright and a category are written when given.
 expect {
 	meta = { ..Meta.resolve(Meta.none, "about"), version: "1.2.0", build: "7", copyright: "© 2026 <Jane>", category: "public.app-category.utilities" }
-	text = App.info_plist({ meta, executable: "about", icon: Bool.True, dev_vars: AllowDevVariables })
+	text = App.info_plist({ meta, executable: "about", icon: Bool.True, purpose: Local })
 	text.contains("\t<key>NSHumanReadableCopyright</key><string>© 2026 &lt;Jane&gt;</string>\n\t<key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>\n\t<key>CFBundleIconFile</key><string>AppIcon</string>\n</dict>")
 		and text.contains("<key>CFBundleShortVersionString</key><string>1.2.0</string>")
 		and text.contains("<key>CFBundleVersion</key><string>7</string>")

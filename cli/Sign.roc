@@ -12,8 +12,9 @@
 ## A Developer ID signature comes from the keychain (`MACOS_SIGN_IDENTITY`,
 ## with `codesign`), or from a `.p12` file (`MACOS_SIGN_P12` and
 ## `MACOS_SIGN_P12_PASSWORD`, with `rcodesign`). It turns on the hardened
-## runtime, which notarization needs; the app needs no entitlements under
-## it, since Roc compiles ahead of time and the app is not sandboxed.
+## runtime, which notarization needs. The app needs no entitlements under
+## it, since Roc compiles ahead of time. Only an app with a `sandbox` in
+## `macos.json` has some (`Entitlements`), whoever signs it.
 Sign := [].{
 
 	## A program to run and its arguments, and how to show it, which never
@@ -74,18 +75,27 @@ Sign := [].{
 			"set MACOS_SIGN_P12 and MACOS_SIGN_P12_PASSWORD to your Developer ID Application certificate's .p12 file and password, and put rcodesign on PATH"
 		}
 
+	## The property list of a sandboxed app's entitlements.
+	Entitlements : [NoEntitlements, EntitlementsFile(Str)]
+
 	## The steps that sign `bundle`. A `.p12`'s password is read from
 	## `password_file`, never given on the command line.
-	sign : Signer, Str, Str -> List(Step)
-	sign = |signer, bundle, password_file| {
+	sign : Signer, Str, Str, Entitlements -> List(Step)
+	sign = |signer, bundle, password_file, entitlements| {
+		given = |flag| match entitlements {
+			NoEntitlements => []
+			EntitlementsFile(path) => [flag, path]
+		}
+		apple = |args| step("codesign", args.concat(given("--entitlements")).append(bundle))
+		other = |args| step("rcodesign", args.concat(given("--entitlements-xml-file")).append(bundle))
 		# codesign refuses files with extended attributes (Finder info, a
 		# quarantine flag), which a copied asset may carry.
 		clean = step("xattr", ["-cr", bundle])
 		match signer {
-			AdHoc(Codesign) => [clean, step("codesign", ["--force", "--sign", "-", bundle])]
-			AdHoc(Rcodesign) => [step("rcodesign", ["sign", bundle])]
-			Keychain(identity) => [clean, step("codesign", ["--force", "--sign", identity, "--options", "runtime", "--timestamp", bundle])]
-			P12(file) => [step("rcodesign", ["sign", "--p12-file", file, "--p12-password-file", password_file, "--for-notarization", "--code-signature-flags", "runtime", bundle])]
+			AdHoc(Codesign) => [clean, apple(["--force", "--sign", "-"])]
+			AdHoc(Rcodesign) => [other(["sign"])]
+			Keychain(identity) => [clean, apple(["--force", "--sign", identity, "--options", "runtime", "--timestamp"])]
+			P12(file) => [other(["sign", "--p12-file", file, "--p12-password-file", password_file, "--for-notarization", "--code-signature-flags", "runtime"])]
 		}
 	}
 
@@ -181,7 +191,7 @@ expect {
 ## The command lines that sign: a Developer ID turns on the hardened
 ## runtime and a timestamp, and a password is only ever a file's path.
 expect {
-	actual = [AdHoc(Codesign), AdHoc(Rcodesign), Keychain("Developer ID Application: Jane (TEAM)"), P12("id.p12")].map(|signer| Sign.sign(signer, "counter.app", ".macos/secrets/p12-password").map(|s| s.shown))
+	actual = [AdHoc(Codesign), AdHoc(Rcodesign), Keychain("Developer ID Application: Jane (TEAM)"), P12("id.p12")].map(|signer| Sign.sign(signer, "counter.app", ".macos/secrets/p12-password", NoEntitlements).map(|s| s.shown))
 	actual
 		== [
 			["xattr -cr counter.app", "codesign --force --sign - counter.app"],
@@ -191,8 +201,17 @@ expect {
 		]
 }
 
+## Every signer gives a sandboxed app its entitlements, just before the bundle.
+expect {
+	signers = [AdHoc(Codesign), AdHoc(Rcodesign), Keychain("Dev"), P12("id.p12")]
+	ends = signers.map(|signer| Sign.sign(signer, "a.app", "pw", EntitlementsFile("a.entitlements")).last().map_ok(|s| s.args.take_last(3)))
+	apple = Ok(["--entitlements", "a.entitlements", "a.app"])
+	other = Ok(["--entitlements-xml-file", "a.entitlements", "a.app"])
+	ends == [apple, other, apple, other]
+}
+
 ## The identity is one argument, however many spaces it has.
-expect Sign.sign(Keychain("Developer ID Application: Jane (TEAM)"), "a.app", "").drop_first(1).first().map_ok(|s| s.args) == Ok(["--force", "--sign", "Developer ID Application: Jane (TEAM)", "--options", "runtime", "--timestamp", "a.app"])
+expect Sign.sign(Keychain("Developer ID Application: Jane (TEAM)"), "a.app", "", NoEntitlements).drop_first(1).first().map_ok(|s| s.args) == Ok(["--force", "--sign", "Developer ID Application: Jane (TEAM)", "--options", "runtime", "--timestamp", "a.app"])
 
 expect Sign.verify("counter.app").shown == "codesign --verify --strict --verbose=2 counter.app"
 

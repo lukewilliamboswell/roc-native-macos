@@ -1,0 +1,6 @@
+{
+  "name": "Sandbox Check",
+  "id": "com.example.roc-sandbox-check",
+  "version": "1.0.0",
+  "sandbox": ["files", "tcp"]
+}

@@ -242,7 +242,7 @@ valid_meta_result = |text|
 		Ok(_) => Bool.True
 		Err(MetaMalformed({ line, expected })) | Err(MetaWrongShape({ line, expected, .. })) | Err(MetaInvalid({ line, expected, .. })) => line > 0 and !expected.is_empty()
 		Err(MetaNotText({ line, .. })) | Err(MetaDuplicate({ line, .. })) | Err(MetaUnknownField({ line, .. })) => line > 0
-		Err(MetaSchemeMalformed({ line, .. })) | Err(MetaSchemeReserved({ line, .. })) | Err(MetaUtiMalformed({ line, .. })) => line > 0
+		Err(MetaSchemeMalformed({ line, .. })) | Err(MetaSchemeReserved({ line, .. })) | Err(MetaUtiMalformed({ line, .. })) | Err(MetaSandboxGrant({ line, .. })) => line > 0
 	}
 
 ## Text escapes are decoded before assigning a field or checking for duplication.
@@ -257,9 +257,9 @@ info_plist = Fuzz.target_with({
 		(display_name, escaped_name) = plist_text(name)
 		(copyright_line, escaped_copyright) = plist_text(copyright)
 		meta = { ..Meta.resolve(Meta.none, "counter"), name: display_name, copyright: copyright_line }
-		options = { meta, executable: "counter", icon: Bool.False, dev_vars: AllowDevVariables }
+		options = { meta, executable: "counter", icon: Bool.False, purpose: Local }
 		development = InfoPlist.write(options)
-		distribution = InfoPlist.write({ ..options, dev_vars: IgnoreDevVariables })
+		distribution = InfoPlist.write({ ..options, purpose: Distributed })
 		marker = "\t<key>RocDevelopmentVariables</key><true/>\n"
 		if distribution == original_plist(escaped_name, escaped_copyright)
 			and development.split_on(marker).len() == 2
@@ -348,7 +348,7 @@ plist_matches = |{ count, name }| {
 	source = "{\"url_schemes\":[${urls}],\"document_types\":[${Str.join_with(types, ",")}]}"
 	fields = Meta.from_json(source) ?? return Bool.False
 	meta = Meta.resolve(fields, "counter")
-	plist = InfoPlist.write({ meta, executable: "counter", icon: Bool.False, dev_vars: IgnoreDevVariables })
+	plist = InfoPlist.write({ meta, executable: "counter", icon: Bool.False, purpose: Distributed })
 	once = |needle| plist.split_on(needle).len() == 2
 	url_entries = Str.join_with(schemes.map(|s| "\t\t\t\t<string>${s}</string>\n"), "")
 	urls_ok = if schemes.is_empty() {

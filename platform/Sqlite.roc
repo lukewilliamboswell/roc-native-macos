@@ -111,7 +111,19 @@ Sqlite := [].{
 		RolledBack,
 	]
 
-	OpenError : [NotGranted, WrongContext, InvalidFile, TooManyDatabases({ limit : U64 }), StillBusy({ waited_ms : U64 }), FileChanged, Sql(SqlError)]
+	OpenError : [
+		NotGranted,
+		WrongContext,
+		InvalidFile,
+
+		## macOS does not let the app look for a journal beside the picked file, so
+		## the file can hold half of an interrupted write.
+		JournalOutOfReach,
+		TooManyDatabases({ limit : U64 }),
+		StillBusy({ waited_ms : U64 }),
+		FileChanged,
+		Sql(SqlError),
+	]
 
 	QueryError : [
 		Closed,
@@ -578,6 +590,7 @@ opened = |bytes| match bytes {
 	[218, .. as rest] => Err(TooManyDatabases({ limit: number(rest, 0) }))
 	[219, .. as rest] => Err(Sql(sql_error(rest)))
 	[223] => Err(FileChanged)
+	[225] => Err(JournalOutOfReach)
 	[253] => Err(NotGranted)
 	[254] => Err(WrongContext)
 	_ => crash "contract: unknown SQLite open answer"
@@ -714,7 +727,7 @@ expect opened([0] |> ServiceWire.put_u64(7)) == Ok(7)
 
 expect opened([218] |> ServiceWire.put_u64(16)) == Err(TooManyDatabases({ limit: 16 }))
 
-expect [217, 223, 253, 254].map(|status| opened([status])) == [Err(InvalidFile), Err(FileChanged), Err(NotGranted), Err(WrongContext)]
+expect [217, 223, 225, 253, 254].map(|status| opened([status])) == [Err(InvalidFile), Err(FileChanged), Err(JournalOutOfReach), Err(NotGranted), Err(WrongContext)]
 
 expect answer([218] |> ServiceWire.put_u64(16)) == Err(TooManyStreams({ limit: 16 }))
 

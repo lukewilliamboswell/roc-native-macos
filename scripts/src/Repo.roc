@@ -770,6 +770,7 @@ Repo := [].{
 			MetaSchemeMalformed({ value, line }) => "malformed URL scheme ${Str.inspect(value)} on line ${line.to_str()}"
 			MetaSchemeReserved({ value, line }) => "reserved URL scheme ${Str.inspect(value)} on line ${line.to_str()}"
 			MetaUtiMalformed({ value, line }) => "malformed uniform type identifier ${Str.inspect(value)} on line ${line.to_str()}"
+			MetaSandboxGrant({ value, line, .. }) => "sandbox entry ${Str.inspect(value)} on line ${line.to_str()}, which is not \"http\", \"tcp\" or \"files\""
 		}
 		Meta.check(fields, File) ? |BadField({ field, value, .. })| "invalid ${field} ${Str.inspect(value)}"
 		missing = [

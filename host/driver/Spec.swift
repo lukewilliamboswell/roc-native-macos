@@ -239,6 +239,9 @@ extension Host {
                 if !reloading {
                     Observe.current?.specRule("jobs", place: "", measure: line.fields[0], most: line.fields[1], fix: "")
                 }
+            case "sandbox":
+                do { try Sandbox(names: line.fields).check(grants, support: Settings.applicationSupport) }
+                catch { fatal(String(describing: error)) }
             case "failure-shot":
                 guard line.fields.isEmpty else { fatal("spec input: failure-shot takes no arguments") }
                 steps.captureFailure = true
@@ -1533,7 +1536,7 @@ extension Host {
                 }
                 if let refusal = FileChoice(of: node).refusal(of: paths) { return .failed("\(Host.describe(parts)) \(refusal)", nil) }
             }
-            deliverFiles(paths.map(scratched), type: picking ? "change" : "drop", at: node)
+            deliverFiles(withoutAccessTo: paths.map(scratched), type: picking ? "change" : "drop", at: node)
         } else {
             // `files` picks on the one file button, or on the one drop zone
             // if there are no buttons. `drop` uses the one drop zone.
@@ -1552,7 +1555,7 @@ extension Host {
                 return .failed("the \(usesButton ? "file button" : "drop zone") is not drawn, so scroll it into view first", nil)
             }
             if usesButton, let refusal = FileChoice(of: node).refusal(of: f) { return .failed("the file button \(refusal)", nil) }
-            deliverFiles(f.map(scratched), type: usesButton ? "change" : "drop", at: node)
+            deliverFiles(withoutAccessTo: f.map(scratched), type: usesButton ? "change" : "drop", at: node)
         }
         return .next
     }

@@ -62,7 +62,7 @@ document_file = |count| {
 document_options : U64 -> InfoPlist.Options
 document_options = |count| {
 	fields = Meta.from_json(document_file(count)) ?? crash "Invalid generated document type"
-	{ meta: Meta.resolve(fields, "reports"), executable: "reports", icon: Bool.False, dev_vars: IgnoreDevVariables }
+	{ meta: Meta.resolve(fields, "reports"), executable: "reports", icon: Bool.False, purpose: Distributed }
 }
 
 expect {

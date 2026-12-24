@@ -140,7 +140,7 @@ package struct ServiceContext {
     package var say: (String) -> Void = { _ in }
     package var fileService: () -> FileService? = { nil }
     /// `Host.openFiles`, for files that go to no window.
-    var openFiles: ([String], @escaping @Sendable () -> Void, @escaping @MainActor @Sendable (OpenedFiles) -> Void) -> FileJob? = { _, _, _ in nil }
+    var openFiles: ([GivenFile], @escaping @Sendable () -> Void, @escaping @MainActor @Sendable (OpenedFiles) -> Void) -> FileJob? = { _, _, _ in nil }
     /// Bring the app forward, with a window that the person can see.
     var showWindow: () -> Void = {}
     /// What held a quit while the request that starts now waited for a slot. The

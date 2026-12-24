@@ -17,7 +17,11 @@ package final class Grants {
         return list.bytes
     }
 
-    func seal() { seal(read(), register: Roc.registerGrantsForHost) }
+    func seal() {
+        seal(read(), register: Roc.registerGrantsForHost)
+        do { try Sandbox(infoDictionary: Bundle.main.infoDictionary)?.check(table, support: Settings.applicationSupport) }
+        catch { fatal(String(describing: error)) }
+    }
 
     func seal(_ bytes: [UInt8], register: () -> Void) {
         do {

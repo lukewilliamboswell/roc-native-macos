@@ -266,6 +266,43 @@ enum SqliteDatabaseTests {
                 }
             }
         },
+        // Looking for a name that is a link to itself fails, as in the App Sandbox.
+        Case("SqliteDatabaseTests.aJournalOutOfReachRefusesThePickedFile") {
+            let wasGranted = SqliteService.isGranted.exchange(true, ordering: .relaxed)
+            defer { SqliteService.isGranted.store(wasGranted, ordering: .relaxed) }
+            try temporary { path in
+                try with(path) { db in _ = db.run(execute("CREATE TABLE t (a)")) }
+                let ends = Mutex(0), table = HandleTable()
+                func open() throws -> [UInt8] {
+                    let given = GivenFile(NSURL(fileURLWithPath: path)) { _ in ends.withLock { $0 += 1 } }
+                    let file = try require(FileEntry.open(given).file, "The database did not open as a file.")
+                    let box = try require(table.mint(file, as: .file), "No place.")
+                    var request = [UInt8](repeating: 0, count: 16) + [2]
+                    for number in [RocBoxU64.value(of: box), 0, file.size] { Wire.putU64(&request, number) }
+                    let answer = request.withUnsafeBytes { JobDatabases(table: table, askPage: { _ in }).open($0) }
+                    table.releaseUnsent(box)
+                    return answer
+                }
+                @MainActor func ended() -> Int {
+                    Closes.wait()
+                    let done = DispatchSemaphore(value: 0)
+                    HandleClosing.files.add { _ in done.signal() }
+                    done.wait()
+                    return ends.withLock { $0 }
+                }
+                for end in ["-journal", "-wal"] {
+                    unlink(path + end)
+                    symlink(path + end, path + end)
+                    try check(try open() == [SqliteAnswer.journalOutOfReach], "A database opened without a look at its \(end) file.")
+                    unlink(path + end)
+                }
+                let answer = try open()
+                try check(answer.first == 0, "A database alone answered \(answer).")
+                try check(ended() == 2, "The database lost the use of its path, or a refused one kept it.")
+                table.close(answer.dropFirst().reversed().reduce(0) { $0 << 8 | UInt64($1) })
+                try check(ended() == 3, "The closed database kept its path.")
+            }
+        },
         Case("SqliteDatabaseTests.aLogWithCommitsNeedsAFolderToWriteIn") {
             try temporary { path in
                 try with(path) { db in _ = db.run(execute("CREATE TABLE t (a)")) }

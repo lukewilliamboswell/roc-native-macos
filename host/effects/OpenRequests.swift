@@ -20,6 +20,8 @@ final class OpenRequests {
     @MainActor
     final class Request {
         let asked: Asked
+        /// The files that it names, until the app has them.
+        fileprivate let given: [GivenFile]
         fileprivate(set) var stage = Stage.waits
         /// Its disk has stopped answering, so that others can pass.
         fileprivate(set) var stalled = false
@@ -27,7 +29,7 @@ final class OpenRequests {
         fileprivate var attempt = 0
         fileprivate var saidLost = false
 
-        fileprivate init(_ asked: Asked) { self.asked = asked }
+        fileprivate init(_ asked: Asked, _ given: [GivenFile] = []) { (self.asked, self.given) = (asked, given) }
     }
 
     fileprivate(set) var waiting: [Request] = []
@@ -40,15 +42,15 @@ final class OpenRequests {
 
     /// Files that come together are one request, and each link is one.
     func add(_ urls: [URL]) {
-        var files: [String] = []
+        var files: [GivenFile] = []
         func endFiles() {
-            if !files.isEmpty { waiting.append(Request(.files(files))) }
+            if !files.isEmpty { waiting.append(Request(.files(files.map { $0.path ?? "" }), files)) }
             files = []
         }
         for url in urls {
             let url = url as NSURL
             if url.isFileURL {
-                files.append(url.path ?? "")
+                files.append(GivenFile(url))
             } else {
                 endFiles()
                 waiting.append(Request(.link(url.absoluteString ?? "")))
@@ -192,9 +194,9 @@ final class OpenRequestService: ServiceHandler {
                 var body: [UInt8] = [1]
                 Wire.putStr(&body, url)
                 return send(request, body, [])
-            case (.waits, .files(let paths)):
-                guard context.grants.contains(.files) else { return send(request, OpenedFiles(refusing: paths.count)) }
-                open(request, paths)
+            case (.waits, .files):
+                guard context.grants.contains(.files) else { return send(request, OpenedFiles(refusing: request.given.count)) }
+                open(request)
                 return
             case (.opening, _):
                 if !request.stalled { return }
@@ -203,7 +205,7 @@ final class OpenRequestService: ServiceHandler {
         }
     }
 
-    private func open(_ request: OpenRequests.Request, _ paths: [String]) {
+    private func open(_ request: OpenRequests.Request) {
         context.closeAnswers()
         guard !subscribers.isEmpty else { return }
         request.attempt += 1
@@ -216,7 +218,7 @@ final class OpenRequestService: ServiceHandler {
                 self.changed()
             }
         }
-        let job = context.openFiles(paths, onStall) { [weak self, weak request] files in
+        let job = context.openFiles(request.given, onStall) { [weak self, weak request] files in
             guard let self, let request, case .opening = request.stage else { return }
             request.stage = .opened(files)
             request.stalled = false

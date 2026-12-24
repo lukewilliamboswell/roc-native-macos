@@ -36,6 +36,9 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
     /// The file that a person picked, when SQLite reads it without locks. Its open
     /// descriptor says whether the file is still the one that was opened.
     private let still: FileEntry?
+    /// The file that a person picked. SQLite can open its path again later, and the app
+    /// may use that only while something holds the file.
+    private let picked: FileEntry?
     /// The databases that keep no write-ahead log, which the console says once.
     private static let withoutLog = Mutex(Set<String>())
     private let readOnly: Bool
@@ -83,7 +86,7 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
     /// can change. The database can grow into `room`. SQLite reads a `still` file
     /// without locks and makes no file beside it, so each answer from it is given
     /// only while the file is the one that was opened.
-    init(path: String, readOnly: Bool, still: FileEntry? = nil, maxRows: Int = 100_000, room: AppDatabases.Room? = nil,
+    init(path: String, readOnly: Bool, picked: FileEntry? = nil, still: FileEntry? = nil, maxRows: Int = 100_000, room: AppDatabases.Room? = nil,
          counts: @escaping () -> RequestWork? = { WorkerContext.current?.pointee.thread.files.work },
          stop: @escaping @convention(c) (UnsafeMutableRawPointer?) -> Int32) throws(Failure) {
         guard sqlite3_threadsafe() != 0 else { fatal("this Mac's SQLite was built without thread safety, so no job can use it") }
@@ -99,6 +102,7 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
         self.maxRows = maxRows
         self.counts = counts
         self.still = still
+        self.picked = picked
         self.room = room
         _ = sqlite3_limit(db, SQLITE_LIMIT_LENGTH, Int32(Self.maxBytes))
         _ = sqlite3_limit(db, SQLITE_LIMIT_SQL_LENGTH, 1 << 20)

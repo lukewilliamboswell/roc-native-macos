@@ -110,8 +110,39 @@ roc run macos package --version 1.0.0 --notarize
 On Linux or Windows, the same with `MACOS_SIGN_P12` and
 `MACOS_SIGN_P12_PASSWORD` in place of `MACOS_SIGN_IDENTITY`, and `rcodesign`
 on your PATH. The app needs no entitlements under the hardened runtime: Roc
-compiles it ahead of time, so it makes no executable memory, and it is not
-sandboxed, so it needs none to reach the network or the files a person picks.
+compiles it ahead of time, so it makes no executable memory. Only an app in the
+App Sandbox has some.
+
+[stage=bundle]
+[#app-sandbox]
+== Put it in the App Sandbox
+
+In the App Sandbox, macOS itself holds the app to what its signature allows, also when
+the app or the platform has a defect. xref:security.adoc#the-app-sandbox[The App Sandbox]
+says what changes for the app. List the grants that need an entitlement in `macos.json`:
+
+[source,json]
+----
+{ "sandbox": ["http", "files"] }
+----
+
+The names are `http`, `tcp` and `files`, and each is there exactly if the app has the
+grant. Other grants need no entitlement and are left out. `Grants.cmd` does not work in the
+sandbox. If the list and the grants differ, `roc run macos test` and the start of the app
+stop with a sentence that says what to change.
+
+`roc run macos package` signs the app into the sandbox, with a Developer ID or ad hoc. It
+needs `codesign` or `rcodesign`, because the signature is what turns the sandbox on. See
+what the signature allows with:
+
+[source,sh]
+----
+codesign -d --entitlements - "Notes.app"
+----
+
+`run`, `build`, `dev` and `test` stay outside the sandbox. macOS ties an app's container to its
+signature, and an ad hoc signature is new with each build. No app of this platform has
+run in the sandbox yet. So start the packaged app and try all of it before you publish it.
 
 [stage=bundle]
 [#automate]

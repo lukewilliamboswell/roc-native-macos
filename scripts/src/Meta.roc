@@ -12,7 +12,8 @@
 ##   "copyright": "© 2026 Jane Doe",
 ##   "category": "public.app-category.utilities",
 ##   "minimum_macos": "26.0",
-##   "url_schemes": ["counter-app"]
+##   "url_schemes": ["counter-app"],
+##   "sandbox": ["files"]
 ## }
 ## ```
 ##
@@ -102,6 +103,32 @@ Meta := [].{
 		is_eq : _
 	}
 
+	## A grant that the App Sandbox allows only with an entitlement.
+	SandboxGrant := [Http, Tcp, Files].{
+		from_str : Str -> Try(SandboxGrant, [SandboxNeedsNothing, SandboxRefuses, SandboxUnknown])
+		from_str = |name| match name {
+			"http" => Ok(Http)
+			"tcp" => Ok(Tcp)
+			"files" => Ok(Files)
+			"workers" | "sqlite" | "audio" | "clipboard" => Err(SandboxNeedsNothing)
+			"cmd" => Err(SandboxRefuses)
+			_ => Err(SandboxUnknown)
+		}
+
+		to_str : SandboxGrant -> Str
+		to_str = |grant| match grant {
+			Http => "http"
+			Tcp => "tcp"
+			Files => "files"
+		}
+
+		is_eq : _
+	}
+
+	## Whether the app is signed into the App Sandbox, and the grants that need an
+	## entitlement there.
+	Sandbox : [NoSandbox, Sandboxed(List(SandboxGrant))]
+
 	## Each field as it was given; empty means not given.
 	Fields : {
 		name : Str,
@@ -113,6 +140,7 @@ Meta := [].{
 		minimum_macos : Str,
 		url_schemes : List(Scheme),
 		document_types : List(DocumentType),
+		sandbox : Sandbox,
 	}
 
 	## The text field names, in the order the file and help list them. Each is
@@ -122,7 +150,7 @@ Meta := [].{
 
 	## No field given.
 	none : Fields
-	none = { name: "", id: "", version: "", build: "", copyright: "", category: "", minimum_macos: "", url_schemes: [], document_types: [] }
+	none = { name: "", id: "", version: "", build: "", copyright: "", category: "", minimum_macos: "", url_schemes: [], document_types: [], sandbox: NoSandbox }
 
 	## The app's metadata, every field decided. `release` is the version as
 	## given, with any pre-release suffix (`1.0.0-beta.1`), which names the
@@ -139,6 +167,7 @@ Meta := [].{
 		minimum_macos : Str,
 		url_schemes : List(Scheme),
 		document_types : List(DocumentType),
+		sandbox : Sandbox,
 	}
 
 	## The version an app has when nothing names one.
@@ -297,6 +326,7 @@ Meta := [].{
 			minimum_macos: pick(flags.minimum_macos, written.minimum_macos),
 			url_schemes: written.url_schemes,
 			document_types: written.document_types,
+			sandbox: written.sandbox,
 		}
 	}
 
@@ -323,6 +353,7 @@ Meta := [].{
 			minimum_macos: given_or(fields.minimum_macos, Meta.oldest_macos),
 			url_schemes: fields.url_schemes,
 			document_types: fields.document_types,
+			sandbox: fields.sandbox,
 		}
 	}
 
@@ -435,6 +466,7 @@ ParseError : [
 	MetaSchemeMalformed({ line : U64, value : Str }),
 	MetaSchemeReserved({ line : U64, value : Str }),
 	MetaUtiMalformed({ line : U64, value : Str }),
+	MetaSandboxGrant({ line : U64, value : Str, why : [SandboxNeedsNothing, SandboxRefuses, SandboxUnknown] }),
 ]
 
 Parsed(a) : { value : a, next : U64 }
@@ -464,6 +496,11 @@ parse_object = |bytes| {
 				"document_types" => {
 					{ value, next } = array(bytes, value_at, "document_types", document)?
 					$fields = { ..$fields, document_types: value.map(|entry| entry.value) }
+					next
+				}
+				"sandbox" => {
+					{ value, next } = sandbox_grants(bytes, value_at)?
+					$fields = { ..$fields, sandbox: Sandboxed(value) }
 					next
 				}
 				_ => {
@@ -564,6 +601,29 @@ schemes = |bytes, at| {
 		}
 		Err(Distinct) => Ok({ value: values, next })
 	}
+}
+
+## The grants in the order of the entitlements, however they are written.
+sandbox_grants : List(U8), U64 -> Try(Parsed(List(Meta.SandboxGrant)), ParseError)
+sandbox_grants = |bytes, at| {
+	{ value: entries, next } = array(bytes, at, "sandbox", sandbox_grant)?
+	var $seen = []
+	for { at: here, value } in entries {
+		if $seen.contains(value) {
+			return Err(MetaDuplicate({ field: "sandbox grant ${Meta.SandboxGrant.to_str(value)}", line: line_at(bytes, here) }))
+		}
+		$seen = $seen.append(value)
+	}
+	all : List(Meta.SandboxGrant)
+	all = [Http, Tcp, Files]
+	Ok({ value: all.keep_if(|grant| $seen.contains(grant)), next })
+}
+
+sandbox_grant : List(U8), U64 -> Try(Parsed(Meta.SandboxGrant), ParseError)
+sandbox_grant = |bytes, at| {
+	{ value, next } = text_value(bytes, at, "sandbox")?
+	grant = Meta.SandboxGrant.from_str(value) ? |why| MetaSandboxGrant({ line: line_at(bytes, at), value, why })
+	Ok({ value: grant, next })
 }
 
 scheme : List(U8), U64 -> Try(Parsed(Meta.Scheme), ParseError)
@@ -906,10 +966,10 @@ expect {
 expect {
 	file = { ..Meta.none, name: "Counter", version: "1.2.0", copyright: "© me" }
 	flags = { ..Meta.none, version: "1.3.0", id: "org.me.counter" }
-	Meta.resolve(Meta.over(flags, file), "counter") == { name: "Counter", id: "org.me.counter", version: "1.3.0", release: "1.3.0", build: "1.3.0", copyright: "© me", category: "", minimum_macos: "15.0", url_schemes: [], document_types: [] }
+	Meta.resolve(Meta.over(flags, file), "counter") == { name: "Counter", id: "org.me.counter", version: "1.3.0", release: "1.3.0", build: "1.3.0", copyright: "© me", category: "", minimum_macos: "15.0", url_schemes: [], document_types: [], sandbox: NoSandbox }
 }
 
-expect Meta.resolve(Meta.none, "counter") == { name: "counter", id: "com.example.counter", version: "0.1", release: "0.1", build: "0.1", copyright: "", category: "", minimum_macos: "15.0", url_schemes: [], document_types: [] }
+expect Meta.resolve(Meta.none, "counter") == { name: "counter", id: "com.example.counter", version: "0.1", release: "0.1", build: "0.1", copyright: "", category: "", minimum_macos: "15.0", url_schemes: [], document_types: [], sandbox: NoSandbox }
 
 expect [Meta.flag_field("--minimum-macos"), Meta.flag_field("--id"), Meta.flag_field("--sign"), Meta.flag_field("name")] == [Ok("minimum_macos"), Ok("id"), Err(NotAField), Err(NotAField)]
 
@@ -1108,3 +1168,24 @@ expect {
 		Err(_) => Bool.False
 	}
 }
+
+## The sandbox lists each grant that needs an entitlement once, in any order.
+expect {
+	sandbox = |list| Meta.from_json("{\"sandbox\":${list}}").map_ok(|fields| fields.sandbox)
+	[sandbox("[]"), sandbox("[\"files\",\"http\"]"), sandbox("[\"tcp\"]"), Meta.from_json("{}").map_ok(|fields| fields.sandbox)]
+		== [Ok(Sandboxed([])), Ok(Sandboxed([Http, Files])), Ok(Sandboxed([Tcp])), Ok(NoSandbox)]
+}
+
+## Any other name is an error at its line, with the reason.
+expect {
+	problem = |name| Meta.from_json("{\"sandbox\":[\n\"${name}\"]}")
+	[problem("workers"), problem("cmd"), problem("Files")]
+		== [
+			Err(MetaSandboxGrant({ line: 2, value: "workers", why: SandboxNeedsNothing })),
+			Err(MetaSandboxGrant({ line: 2, value: "cmd", why: SandboxRefuses })),
+			Err(MetaSandboxGrant({ line: 2, value: "Files", why: SandboxUnknown })),
+		]
+}
+
+expect Meta.from_json("{\"sandbox\":[\"http\",\n\"http\"]}") == Err(MetaDuplicate({ field: "sandbox grant http", line: 2 }))
+expect Meta.from_json("{\"sandbox\":true}") == Err(MetaWrongShape({ field: "sandbox", line: 1, expected: "an array" }))

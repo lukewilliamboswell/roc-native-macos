@@ -45,3 +45,43 @@ certificate. Every connection is checked, also a second one to the same server.
 TLS keeps others from reading or changing what is sent. It does not show that an answer is
 whole. Somebody on the way can end the connection early, and macOS reports that like the
 server's own end. So never act on an answer whose end the protocol doesn't mark.
+
+[#the-app-sandbox]
+== The App Sandbox
+
+Grants limit what the app's Roc code can ask the host for. The process itself can do
+whatever the person can. The App Sandbox, which an app
+xref:ship.adoc#app-sandbox[asks for in `macos.json`], limits the process: macOS refuses what
+the signature doesn't allow, whichever code asks.
+
+macOS gives a sandboxed app a folder of its own, its container, in `~/Library/Containers`.
+What an app keeps in `~/Library` goes there. So an app that was released without the
+sandbox may find none of what it had stored. Nobody has checked yet whether macOS moves it.
+
+No app of this platform has run in the sandbox yet. The table says what Apple's documentation and the
+host's code lead us to expect, and *not checked* marks what neither settles.
+
+[cols="1,2",options="header"]
+|===
+| Part | In the App Sandbox
+
+| Stored files, Local storage and the app's own databases | work, and are in the container
+| Files that a person picks or saves | need `files`. The app can use each one while it holds the `File`, and no other file beside it
+| Files that a person drops on the window | *not checked*: Apple names panels and the Dock icon
+| A database that a person picks | *not checked*. If macOS doesn't let the host look for a journal beside it, the open answers `JournalOutOfReach`
+| A picked file that was renamed since | *not checked*. The app can read on, and playing it or opening it as a database may fail
+| A downloaded file that the app saves again | *not checked*: macOS may refuse the mark of a download, and then the save fails
+| `Grants.http`, `Grants.tcp` | need `http` and `tcp`, which macOS allows with one entitlement: every connection that the app makes, to any host. The hosts in the grant still limit the Roc code
+| Workers, audio, the clipboard | need no entitlement
+| `Grants.cmd` | does not work, and the host stops the app at its start
+| A recording with `to=PATH` | can be written only inside the container
+|===
+
+The host tells macOS when the app has let go of a picked file, as macOS asks, because it gives a
+process access to only so many files. When a saved file's folder is out of reach, the
+save still leaves the old file or the new one, whole. After a power failure it can be the
+old one, although the app heard that the file was saved.
+
+At its start, a packaged app checks that it is in its container. It stops if a new
+signature has lost the sandbox. The host can't see that a signature lost one entitlement:
+macOS then refuses what needed it.

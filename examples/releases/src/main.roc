@@ -25,6 +25,7 @@ github = "https://api.github.com"
 uses_github : Str -> Bool
 uses_github = |base| base == github
 
+## `sandbox` in `macos.json` lists `http` too, and `roc run macos test` compares the two.
 grants = Grants.use([Grants.http({ origins: [api_origin] }), Grants.workers])
 
 ## The app needs only the configured API origin and a decoder worker.

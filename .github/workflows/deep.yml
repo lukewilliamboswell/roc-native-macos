@@ -93,7 +93,12 @@ jobs:
       # leaves stale until the next publication. Without it the build generates
       # the stubs from host/interfaces.json. release.yml keeps the lock.
       - run: rm -f link-inputs.lock.json
+      # The runner is thrown away, so the app made for the App Sandbox may start.
       - run: blueprint run check
+        env:
+          ROC_SANDBOX_START: 'true'
+      # macOS makes the container as the app starts in the sandbox, so it is the proof.
+      - run: test -d "$HOME/Library/Containers/com.example.roc-sandbox-check"
 
   models:
     name: Search the host models

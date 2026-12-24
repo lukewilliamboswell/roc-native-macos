@@ -66,7 +66,7 @@ enum FileServiceTests {
             fputs("edited", stream)
             fclose(stream)
             var failure: FileWriter.Failure?
-            do throws(FileWriter.Failure) { _ = try FileWriter.save(entry, 0, entry.size, to: destination.path, FileJob()) } catch { failure = error }
+            do throws(FileWriter.Failure) { _ = try FileWriter.save(entry, 0, entry.size, to: GivenFile(withoutAccessTo: destination.path), FileJob()) } catch { failure = error }
             guard case .unreadable = failure else { throw CheckFailure(message: "A changed file was saved.", file: #filePath, line: #line) }
             try check(try Data(contentsOf: destination) == Data("kept".utf8), "A failed save emptied the destination.")
         },
@@ -95,7 +95,7 @@ enum FileServiceTests {
             // a new file, so the app still reads the one that it was given.
             for (destination, length, text) in [(source, 5, "first"), (symbolic, 3, "fir"), (hard, 5, "first")] {
                 let name = destination.lastPathComponent
-                let saved = try FileWriter.save(entry, 0, UInt64(length), to: destination.path, FileJob())
+                let saved = try FileWriter.save(entry, 0, UInt64(length), to: GivenFile(withoutAccessTo: destination.path), FileJob())
                 try check(try Data(contentsOf: destination) == Data(text.utf8) && saved.size == UInt64(length), "The save onto \(name) is wrong.")
                 try check(entry.contents == Array("first".utf8), "The save onto \(name) changed the open file.")
             }
@@ -103,6 +103,68 @@ enum FileServiceTests {
             let mode = try FileManager.default.attributesOfItem(atPath: source.path)[.posixPermissions] as? Int
             try check(link == source.path && mode == 0o640, "A save replaced a link, or changed the file's permissions.")
             try check(try FileManager.default.contentsOfDirectory(atPath: folder.path).count == 3, "A save left another file behind.")
+        },
+        // As in the App Sandbox, which lets an app use the chosen path and not its folder.
+        Case("FileServiceTests.aSaveNeedsOnlyThePathThatWasChosen") {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            func allow(_ mode: Int) throws { try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: folder.path) }
+            defer { try? allow(0o700); try? FileManager.default.removeItem(at: folder) }
+            let old = folder.appendingPathComponent("old"), link = folder.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
+            try Data("old".utf8).write(to: old)
+            let entry = try require(FileEntry.open("host/tests/corpus/README.md").file, "Missing test file.")
+            try allow(0o300)
+            for name in ["old", "new"] {
+                let saved = try FileWriter.save(entry, 0, 5, to: GivenFile(withoutAccessTo: folder.path + "/" + name), FileJob())
+                try check(saved.isFile(at: folder.path + "/" + name) && saved.size == 5, "The save as \(name) is wrong.")
+            }
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: old)
+            defer { try? FileManager.default.removeItem(at: link) }
+            try allow(0)
+            var failure: FileWriter.Failure?
+            do throws(FileWriter.Failure) { _ = try FileWriter.save(entry, 0, 5, to: GivenFile(withoutAccessTo: link.path), FileJob()) } catch { failure = error }
+            try allow(0o700)
+            try check(failure?.saveStatus == 9, "A save over a link to a file out of reach answered \(String(describing: failure)).")
+            try check(try FileManager.default.destinationOfSymbolicLink(atPath: link.path) == old.path, "The save replaced the link.")
+            try check(try FileManager.default.contentsOfDirectory(atPath: folder.path).count == 2, "A save left another file behind.")
+        },
+        // macOS begins the access for each URL that it gives, also of the same file twice.
+        Case("FileServiceTests.eachGivenURLIsEndedOnce") {
+            let ends = Mutex(0)
+            @Sendable func given(_ path: String) -> GivenFile {
+                GivenFile(NSURL(fileURLWithPath: path)) { _ in ends.withLock { $0 += 1 } }
+            }
+            // The main thread hands the call to the queue that closes files.
+            @MainActor func ended() -> Int {
+                drain(HandleClosing.files)
+                return ends.withLock { $0 }
+            }
+            let path = "host/tests/corpus/todos-declarations.bin"
+            var held = FileEntry.open(given(path)).file
+            try check(held?.size ?? 0 > 0 && ended() == 0, "A held file lost the use of its path.")
+            held = nil
+            try check(ended() == 1, "The file that was let go still had its path.")
+            if let file = FileEntry.open(path).file {
+                do throws(FileWriter.Failure) { _ = try FileWriter.save(file, 0, 5, to: given("host/tests/none/copy.txt"), FileJob()) } catch {}
+            }
+            try check(ended() == 2, "A save that failed kept its place.")
+            // The test's engine lets go of each file that it gets.
+            try ServiceTableTests.recording(.files) { host in
+                host.root.listeners["drop"] = (handler: 7, kind: 2, policies: 0)
+                let files = try require(host.fileService, "Missing file service.")
+                host.deliverFiles({ [path, path, "host/tests/corpus", "host/tests/none"].map(given) }, type: "drop", at: host.root)
+                try MainLoop.wait { host.pending.posted == 0 }
+                let reached = DispatchSemaphore(value: 0), gate = DispatchSemaphore(value: 0)
+                host.deliverFiles({ reached.signal(); gate.wait(); return [given(path)] }, type: "drop", at: host.root)
+                reached.wait()
+                files.cancelWork(in: host.primaryWindow)
+                gate.signal()
+                files.filePanels = GivingPanels(path: path, given: given)
+                host.apply([0] + FilePanelsModelTests.pick(1, several: true))
+                try MainLoop.wait { host.pending.posted == 0 && ServiceTableTests.received.contains { $0.id == 1 } }
+            }
+            try MainLoop.wait { ended() >= 9 }
+            try check(ended() == 9, "A URL was ended more than once.")
         },
         Case("FileServiceTests.lastHolderClosesTheDescriptor") {
             // An earlier case's files can still be closing.
@@ -129,8 +191,8 @@ enum FileServiceTests {
                 let gate = DispatchSemaphore(value: 0)
                 files.opening.add { _ in gate.wait() }
                 let path = "host/tests/corpus/todos-declarations.bin"
-                host.deliverFiles([path, path, "host/tests/corpus"], type: "drop", at: host.root)
-                host.deliverFiles([path], type: "drop", at: host.root)
+                host.deliverFiles(withoutAccessTo: [path, path, "host/tests/corpus"], type: "drop", at: host.root)
+                host.deliverFiles(withoutAccessTo: [path], type: "drop", at: host.root)
                 try check(host.pageHandles.liveCount == 0 && host.pending.posted == 2, "The main thread waited for a file to open.")
                 gate.signal()
                 try MainLoop.wait { host.pending.posted == 0 }
@@ -144,8 +206,8 @@ enum FileServiceTests {
                 ServiceTableTests.answersOnly = false
                 host.root.listeners["drop"] = (handler: 7, kind: 2, policies: 0)
                 let folder = "host/tests/corpus", file = "host/tests/corpus/todos-declarations.bin"
-                host.deliverFiles([folder], type: "drop", at: host.root)
-                host.deliverFiles({ [file, folder, "host/tests/none", nil] }, type: "drop", at: host.root)
+                host.deliverFiles(withoutAccessTo: [folder], type: "drop", at: host.root)
+                host.deliverFiles({ [file, folder, "host/tests/none"].map { GivenFile(withoutAccessTo: $0) } + [nil] }, type: "drop", at: host.root)
                 try MainLoop.wait { host.pending.posted == 0 }
                 let counts = ServiceTableTests.received.map { Array($0.bytes.prefix(8)) }
                 try check(counts == [[0, 0, 0, 0, 1, 0, 0, 0], [1, 0, 0, 0, 3, 0, 0, 0]],
@@ -161,7 +223,7 @@ enum FileServiceTests {
                 button.listeners["change"] = (handler: 86, kind: 2, policies: 0)
                 let gate = DispatchSemaphore(value: 0)
                 files.opening.add { _ in gate.wait() }
-                host.deliverFiles(["host/tests/corpus/todos-declarations.bin"], type: "change", at: button)
+                host.deliverFiles(withoutAccessTo: ["host/tests/corpus/todos-declarations.bin"], type: "change", at: button)
                 // As a tile does when it scrolls away.
                 host.releaseTileViews(button)
                 try check(button.view == nil, "The button kept its view.")
@@ -189,7 +251,7 @@ enum FileServiceTests {
                 host.loads[10] = Set(host.requests.open(since: 0))
                 var ran = false
                 let gesture = try require(host.keepPlace(of: view) { ran = true }, "The gesture has no place.")
-                host.deliverFiles([path], type: "drop", at: host.root)
+                host.deliverFiles(withoutAccessTo: [path], type: "drop", at: host.root)
                 try MainLoop.wait { host.pending.posted == 0 }
                 try check(!ran && delivered() == 0, "The dropped file overtook a gesture that waits.")
                 try check(onTheirWay() == 1, "Quitting would not wait for the dropped file.")
@@ -210,7 +272,7 @@ enum FileServiceTests {
                 host.deliverFiles({
                     reached.signal()
                     gate.wait()
-                    return [path, path]
+                    return [GivenFile(withoutAccessTo: path), GivenFile(withoutAccessTo: path)]
                 }, type: "drop", at: host.root)
                 reached.wait()
                 files.cancelWork(in: host.primaryWindow)
@@ -241,6 +303,21 @@ enum FileServiceTests {
         let stream = try require(fopen(path, "wb"), "Could not open the file to change it.")
         fputs(text, stream)
         fclose(stream)
+    }
+
+    /// The person chooses one file twice in each panel, whose URLs `given` counts.
+    private struct GivingPanels: FilePanels {
+        let path: String, given: @Sendable (String) -> GivenFile
+
+        func open(_ choice: FileChoice, over window: NSWindow, chosen: @escaping @MainActor ([GivenFile]?) -> Void) -> FilePanel {
+            let panel = ScriptedFilePanels.Panel(.open(choice), over: window) { chosen($0?.map(given)) }
+            MainActorHop.post { panel.choose([path, path]) }
+            return panel
+        }
+
+        func save(_ name: String, over window: NSWindow, chosen: @escaping @MainActor (GivenFile?) -> Void) -> FilePanel {
+            ScriptedFilePanels().save(name, over: window, chosen: chosen)
+        }
     }
 
     /// Wait for the jobs given so far to `jobs`, which has one place.
@@ -494,7 +571,7 @@ enum FileServiceTests {
                 retired.listeners["change"] = (handler: 86, kind: 2, policies: 0)
                 let path = "host/tests/corpus/todos-declarations.bin"
                 host.turnQueue.beginApply()
-                host.deliverFiles([path], type: "change", at: retired)
+                host.deliverFiles(withoutAccessTo: [path], type: "change", at: retired)
                 host.turnQueue.endApply()
                 host.apply([0] + AlertTests.remove(10))
                 // Retain the old node and reuse its engine ID before the
@@ -676,7 +753,7 @@ enum FileServiceTests {
                 return pread(descriptor, bytes, count, offset)
             }).file, "Could not open the source.")
             var failure: FileWriter.Failure?
-            do throws(FileWriter.Failure) { _ = try FileWriter.save(entry, 0, entry.size - 1, to: chosen.path, job) } catch { failure = error }
+            do throws(FileWriter.Failure) { _ = try FileWriter.save(entry, 0, entry.size - 1, to: GivenFile(withoutAccessTo: chosen.path), job) } catch { failure = error }
             guard case .cancelled = failure else { throw CheckFailure(message: "The save was not stopped.", file: #filePath, line: #line) }
             try check(whole.withLock { $0 }, "The folder showed a file that was still being written.")
             try check(isOld(), "A stopped save changed the old file, or left a part beside it.")

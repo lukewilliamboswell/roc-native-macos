@@ -684,6 +684,11 @@ Spec := [].{
 	lower_with : Parsed, LowerOptions -> Str
 	lower_with = |parsed, options| Spec.lower_options(parsed, options, NoCapture)
 
+	## The input of an app that asks for the App Sandbox: the host compares the
+	## grants that `macos.json` lists with the app's own, as it does in a bundle.
+	in_sandbox : Str, List(Str) -> Str
+	in_sandbox = |input, grants| input.replace_first("\n", "\n${Str.join_with(["0\tsandbox"].concat(grants), "\t")}\n")
+
 	## The host accepts this many UTF-8 bytes on spec standard input.
 	input_limit : U64
 	input_limit = 1_048_576
@@ -6037,3 +6042,6 @@ expect Spec.scheme("Notes:1:2") == Ok("notes") and Spec.scheme(":1") == Err(NoSc
 expect ["(open-url)", "(open-url \"notes\")", "(open-url 1)", "(open-files)", "(open-files :times 2)"].all(
 	|form| Spec.parse("(test \"opened\" (steps ${form}))").is_err() and Spec.parse("(test \"opened\" (setup ${form}) (steps (reload)))").is_err(),
 )
+
+expect Spec.in_sandbox("roc-spec 1\n0\ttime\t0\n", ["http", "files"]) == "roc-spec 1\n0\tsandbox\thttp\tfiles\n0\ttime\t0\n"
+expect Spec.in_sandbox("roc-spec 1\n0\ttime\t0\n", []) == "roc-spec 1\n0\tsandbox\n0\ttime\t0\n"

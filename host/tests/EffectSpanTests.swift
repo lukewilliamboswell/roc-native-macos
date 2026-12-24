@@ -25,12 +25,12 @@ enum EffectSpanTests {
     private struct ChosenPlaces: FilePanels {
         let folder: String
 
-        func open(_ choice: FileChoice, over window: NSWindow, chosen: @escaping @MainActor ([NSURL]?) -> Void) -> FilePanel {
+        func open(_ choice: FileChoice, over window: NSWindow, chosen: @escaping @MainActor ([GivenFile]?) -> Void) -> FilePanel {
             ScriptedFilePanels().open(choice, over: window, chosen: chosen)
         }
 
-        func save(_ name: String, over window: NSWindow, chosen: @escaping @MainActor (String?) -> Void) -> FilePanel {
-            let panel = ScriptedFilePanels.Panel(.save(name), over: window) { chosen($0?.first) }
+        func save(_ name: String, over window: NSWindow, chosen: @escaping @MainActor (GivenFile?) -> Void) -> FilePanel {
+            let panel = ScriptedFilePanels.Panel(.save(name), over: window) { chosen($0?.first.map { GivenFile(withoutAccessTo: $0) }) }
             MainActorHop.post { panel.choose([folder + "/" + name]) }
             return panel
         }

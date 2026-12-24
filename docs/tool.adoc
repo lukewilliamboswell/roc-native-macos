@@ -211,7 +211,8 @@ document types it opens.
       "role": "viewer",
       "rank": "alternate"
     }
-  ]
+  ],
+  "sandbox": ["files"]
 }
 ----
 
@@ -227,13 +228,14 @@ document types it opens.
 | `category`, `--category CATEGORY` | `LSApplicationCategoryType` | an App Store category, `public.app-category.` and its name, such as `utilities` or `developer-tools`
 | `minimum_macos`, `--minimum-macos 26.0` | `LSMinimumSystemVersion` | the oldest macOS the app opens on; by default 15.0, the oldest the platform runs on, and never earlier
 | `url_schemes` | `CFBundleURLTypes` | up to 16 distinct schemes, all under the resolved bundle identifier with role `Viewer`
+| `sandbox` | `RocSandbox` | the names of the app's grants that need an entitlement: `http`, `tcp` and `files`. `package` then signs the app into the xref:ship.adoc#app-sandbox[App Sandbox]. `[]` asks for the sandbox with none of them
 | `document_types` | `CFBundleDocumentTypes` | up to 16 file type declarations, each with a name and 1 to 16 types, extensions or both
 |===
 
 The flags on `build`, `run` and `package` override the text fields, so a
-release can set `--version` and leave the rest in `macos.json`. The two
-lists have no flags. Leaving out a list or writing `[]` omits its plist
-key. Unknown or repeated keys, values of the wrong shape and invalid
+release can set `--version` and leave the rest in `macos.json`. The
+lists have no flags. Leaving out `url_schemes` or `document_types`, or writing `[]`, omits its plist
+key. An app without `sandbox` runs outside the App Sandbox. Unknown or repeated keys, values of the wrong shape and invalid
 fields such as version `v1.2` stop the build. The app name and copyright
 also have to be XML text without ASCII control characters or DEL.
 

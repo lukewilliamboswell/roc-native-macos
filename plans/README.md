@@ -20,7 +20,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-94 plans: 21 small, 47 medium, 26 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+94 plans: 22 small, 47 medium, 25 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
@@ -43,7 +43,6 @@ says how to add one. A plan that adds a service or a view adds these:
 | `pick-test` | `idle_work`: outlines tested for the pointer | "Report which mark of a surface the pointer is over" |
 | `a11y-element` | `sync_work`: accessibility elements created | "Reach a surface's pickable marks from the keyboard and VoiceOver" |
 | `export-pixels`, `label-measure` | `request_work` | the export and label width plans |
-| `access-start`, `access-stop` | `request_work` when a request does it, `idle_work` otherwise | "Let an app opt in to the App Sandbox" |
 | `bookmark-write`, `bookmark-write-bytes` | `request_work` | "Reopen a chosen file after a relaunch with a bookmark" |
 | `shader-compile`, `texture-upload`, `texture-upload-bytes` | `idle_work` | "Let a surface's shaders read textures of the app's own" |
 
@@ -53,7 +52,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. The front of the lists | 0 | 0 | 0 | 0 |
 | 4. Apps and native UI | 2 | 0 | 1 | 1 |
-| 5. Files, desktop and security | 28 | 5 | 19 | 4 |
+| 5. Files, desktop and security | 28 | 6 | 19 | 3 |
 | 6. Workers, network and media | 31 | 7 | 15 | 9 |
 | 7. Visualization and Harbourline | 31 | 7 | 12 | 12 |
 | 8. Before a release | 2 | 2 | 0 | 0 |
@@ -95,7 +94,7 @@ The pasteboard and drag plans use the file types that the files plans add.
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
 | 165 | [Add folder handles: choose a folder, list it and open its children](files/05-folder-handles.md) | files | L | 2 |
-| 155 | [Let an app opt in to the App Sandbox](security/06-app-sandbox.md) | security | L | 2 |
+| 155 | [Let an app opt in to the App Sandbox](security/06-app-sandbox.md) | security | S | 2 |
 | 153 | [Show a status item with a menu in the menu bar](desktop/08-status-item.md) | desktop | M | 2 |
 | 149 | [Post notifications with the user's permission](desktop/06-post-notifications.md) | desktop | L | 1 |
 | 142 | [Accept promised files on a drop zone](files/09-promised-files-on-drop.md) | files | S |  |

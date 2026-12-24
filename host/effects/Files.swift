@@ -20,6 +20,35 @@ import Synchronization
 
 // MARK: - Files and handles
 
+/// A file or a place that a person gave the app, as the URL that macOS gave the
+/// host for it. In the App Sandbox, that URL also lets the app use the path, and the
+/// app must end this when it has finished: macOS gives access to no more files
+/// once too many are left. So whatever uses the path keeps this object.
+final class GivenFile: Sendable {
+    private let url: NSURL
+    private let end: @Sendable (NSURL) -> Void
+
+    init(_ url: NSURL, end: @escaping @Sendable (NSURL) -> Void = { $0.stopAccessingSecurityScopedResource() }) {
+        (self.url, self.end) = (url, end)
+    }
+
+    /// A path that came without access from the system, as a spec's files do. Never use it
+    /// for the URL of a panel, a drag or an open request: that access would never end.
+    convenience init(withoutAccessTo path: String) { self.init(NSURL(fileURLWithPath: path), end: { _ in }) }
+
+    /// Nil for a file that has gone. Can look on the disk, so it runs off the main thread.
+    var path: String? { url.isFileURL ? url.path : nil }
+
+    /// Ending the access is a call to the system, and thousands can go in one turn.
+    deinit {
+        if Thread.isMainThread {
+            HandleClosing.files.add { [url, end] _ in end(url) }
+        } else {
+            end(url)
+        }
+    }
+}
+
 /// A file the app holds, by an open descriptor. Reads follow the file when
 /// it is renamed, moved or put in the Trash, and still see the file that was
 /// opened after another replaces it. A file changed in place since then
@@ -34,6 +63,8 @@ package final class FileEntry: HostResource, Sendable {
     /// The temporary file behind an entry a job built. It is removed with
     /// the entry.
     private let backing: TempFile?
+    /// How the app may use the file's path, when a person gave it.
+    private let given: GivenFile?
     /// It is in the app's store, under a name that means nothing to a person.
     let isStored: Bool
     private let descriptor: Int32
@@ -85,19 +116,23 @@ package final class FileEntry: HostResource, Sendable {
 
     /// Open the regular file at `given`. Blocks, so it runs off the main
     /// thread. `read` can wait as long as a volume that is gone.
-    static func open(_ given: String, read: @escaping Read = FileEntry.system) -> Opening {
-        guard let resolved = realpath(given, nil) else { return .notAFile }
+    static func open(_ file: GivenFile, read: @escaping Read = FileEntry.system) -> Opening {
+        file.path.map { open($0, given: file, read: read) } ?? .notAFile
+    }
+
+    static func open(_ path: String, given: GivenFile? = nil, read: @escaping Read = FileEntry.system) -> Opening {
+        guard let resolved = realpath(path, nil) else { return .notAFile }
         let path = String(cString: resolved)
         free(resolved)
         let name = path.split(separator: "/").last.map(String.init) ?? path
         let ext = name.lastIndex(of: ".").map { String(name[name.index(after: $0)...]) } ?? ""
-        return open(resolved: path, name: name, mime: mimeType(ext), backing: nil, read: read)
+        return open(resolved: path, name: name, mime: mimeType(ext), backing: nil, given: given, read: read)
     }
 
     /// Open the app's own copy, under the name the app knows it by.
-    static func open(stored path: String, name: String, isKept: Bool) -> Opening {
+    static func open(stored path: String, name: String, isKept: Bool, given: GivenFile? = nil) -> Opening {
         let ext = name.lastIndex(of: ".").map { String(name[name.index(after: $0)...]) } ?? ""
-        return open(resolved: path, name: name, mime: mimeType(ext), backing: nil, isStored: isKept)
+        return open(resolved: path, name: name, mime: mimeType(ext), backing: nil, given: given, isStored: isKept)
     }
 
     /// Open the finished temporary file a job built.
@@ -105,7 +140,7 @@ package final class FileEntry: HostResource, Sendable {
         open(resolved: temp.path, name: name, mime: mime, backing: temp).file
     }
 
-    private static func open(resolved path: String, name: String, mime: String, backing: TempFile?, isStored: Bool = false,
+    private static func open(resolved path: String, name: String, mime: String, backing: TempFile?, given: GivenFile? = nil, isStored: Bool = false,
                              read: @escaping Read = FileEntry.system) -> Opening {
         let descriptor = roc_file_open_read(path)
         guard descriptor >= 0 else {
@@ -117,10 +152,10 @@ package final class FileEntry: HostResource, Sendable {
             Darwin.close(descriptor)
             return .notAFile
         }
-        return .opened(FileEntry(descriptor, info, name: name, mime: mime, backing: backing, isStored: isStored, read: read))
+        return .opened(FileEntry(descriptor, info, name: name, mime: mime, backing: backing, given: given, isStored: isStored, read: read))
     }
 
-    init(_ descriptor: Int32, _ info: stat, name: String, mime: String, backing: TempFile?, isStored: Bool, read: @escaping Read) {
+    init(_ descriptor: Int32, _ info: stat, name: String, mime: String, backing: TempFile?, given: GivenFile?, isStored: Bool, read: @escaping Read) {
         self.descriptor = descriptor
         readBytes = read
         stamp = Stamp(info)
@@ -128,6 +163,7 @@ package final class FileEntry: HostResource, Sendable {
         self.name = name
         self.mime = mime
         self.backing = backing
+        self.given = given
         self.isStored = isStored
     }
 
@@ -193,6 +229,10 @@ package final class FileEntry: HostResource, Sendable {
         return nil
     }
 
+    /// Make the file last through a power failure, with what it is named as far as the
+    /// drive's queue holds that.
+    func flush(on disk: any Disk) throws(FileWriter.Failure) { try disk.flush(descriptor, name) }
+
     /// Give a copy of the whole file its extended attributes, as a clone
     /// has. Answers whether they are there.
     func copyAttributes(to copy: Int32) -> Bool { roc_file_copy_attributes(descriptor, copy) == 0 }
@@ -230,16 +270,16 @@ struct OpenedFiles: Sendable {
     private(set) var count = 0
     private(set) var opens = 0
 
-    /// A nil path is of something that has gone. Holds at most `room`
+    /// Nil is something that has gone. Holds at most `room`
     /// descriptors at once. None when `job` is cancelled.
-    init(_ paths: [String?], room: Int, _ job: FileJob) {
-        for path in paths {
+    init(_ given: [GivenFile?], room: Int, _ job: FileJob) {
+        for file in given {
             if !job.next() {
                 (entries, count) = ([], 0)
                 return
             }
             count += 1
-            guard let path, case .opened(let entry) = FileEntry.open(path) else { continue }
+            guard let file, case .opened(let entry) = FileEntry.open(file) else { continue }
             opens += 1
             if entries.count < room { entries.append(entry) }
         }
@@ -278,15 +318,15 @@ extension Host {
     /// Meanwhile other input has its turns. Closing the window stops the
     /// opening and closes what is open.
     ///
-    /// `paths` runs on that queue too: a dragged file can be named by its
+    /// The path of each is found on that queue too: a dragged file can be named by its
     /// identity, and the system then looks its path up on the disk.
-    func deliverFiles(_ paths: @escaping @Sendable () -> [String?], type: String, at target: Node) {
+    func deliverFiles(_ given: @escaping @Sendable () -> [GivenFile?], type: String, at target: Node) {
         // An open group of answers keeps the handles that its handlers let go, and
         // its commands can take the target away.
         closeAnswers()
         personActs(in: window(of: target))
         guard canTurn(), let owner = window(of: target), filesTargetIsMounted(target, in: owner) else { return }
-        openFiles(paths, for: owner) { [weak self, weak target, weak owner] opened, given in
+        openFiles(given, for: owner) { [weak self, weak target, weak owner] opened, given in
             self?.post { [weak self, weak target, weak owner] in
                 guard let self, let target, let owner else { return given.end() }
                 self.deliver(opened, given, type: type, at: target, in: owner)
@@ -294,19 +334,19 @@ extension Host {
         }
     }
 
-    /// Open `paths` off the main thread, after the files that were given before.
+    /// Open the files off the main thread, after the files that were given before.
     /// `opened` runs on the main thread, unless the window or the page has gone or
     /// the job was cancelled. Close an open group of answers first, because it
     /// keeps handles that its handlers let go.
     @discardableResult
-    func openFiles(_ paths: @escaping @Sendable () -> [String?], for owner: WindowHost?, onStall: (@Sendable () -> Void)? = nil,
+    func openFiles(_ list: @escaping @Sendable () -> [GivenFile?], for owner: WindowHost?, onStall: (@Sendable () -> Void)? = nil,
                    _ opened: @escaping @MainActor @Sendable (OpenedFiles, InFlightClaim) -> Void) -> FileJob? {
         guard let files = fileService else { return nil }
         let room = pageHandles.free(of: .file)
         pending.begin(.posted)
         let (job, given) = files.beginSelection(for: owner, onStall: onStall) { [pending] in pending.end(.posted) }
         files.opening.add(job) { [weak files] job in
-            let result = OpenedFiles(job.next() ? paths() : [], room: room, job)
+            let result = OpenedFiles(job.next() ? list() : [], room: room, job)
             MainActorHop.post {
                 files?.opened(result.opens)
                 // The next job is counted before this one ends.
@@ -318,8 +358,8 @@ extension Host {
         return job
     }
 
-    func deliverFiles(_ paths: [String], type: String, at target: Node) {
-        deliverFiles({ paths }, type: type, at: target)
+    func deliverFiles(withoutAccessTo paths: [String], type: String, at target: Node) {
+        deliverFiles({ paths.map { GivenFile(withoutAccessTo: $0) } }, type: type, at: target)
     }
 
     /// Mint a handle for each opened file that fits, and send the file
@@ -426,8 +466,9 @@ final class DropZoneView: Surface {
     override func performDragOperation(_ info: NSDraggingInfo) -> Bool {
         targeted = false
         let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self]) as? [NSURL] ?? []
+        let given = urls.map { GivenFile($0) }
         guard let host, urls.contains(where: \.isFileURL), let n = host.byView[ObjectIdentifier(self)] else { return false }
-        host.deliverFiles({ urls.map { $0.isFileURL ? $0.path : nil } }, type: "drop", at: n)
+        host.deliverFiles({ given }, type: "drop", at: n)
         return true
     }
 }

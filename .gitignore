@@ -31,6 +31,8 @@ tests/apps/*/*
 !tests/apps/grants/forged/
 !tests/apps/*/stops/
 !tests/apps/*/*.roc
+!tests/apps/*/*.md
+!tests/apps/*/macos.json
 # The bench harnesses' binaries (bench/<name>/<name>), beside their sources
 bench/*/*
 !bench/*/*.roc

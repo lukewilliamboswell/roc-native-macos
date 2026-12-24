@@ -481,6 +481,15 @@ Command := [].{
 			MetaSchemeMalformed({ line, value }) => { code: 1, text: "${Meta.file}'s URL scheme ${Str.inspect(value)}, on line ${U64.to_str(line)}, needs a lower-case ASCII letter followed by 1 to 31 lower-case ASCII letters, digits, plus signs, dots, or hyphens." }
 			MetaSchemeReserved({ line, value }) => { code: 1, text: "${Meta.file}'s URL scheme ${Str.inspect(value)}, on line ${U64.to_str(line)}, is reserved for web or system use." }
 			MetaUtiMalformed({ line, value }) => { code: 1, text: "${Meta.file}'s uniform type identifier ${Str.inspect(value)}, on line ${U64.to_str(line)}, needs two or more non-empty dot-separated parts of ASCII letters, digits, or hyphens, with at most 255 bytes in total, or to be audio, image or video." }
+			MetaSandboxGrant({ line, value, why }) => {
+				reason = match why {
+					SandboxNeedsNothing => "needs no entitlement in the App Sandbox, so leave it out"
+					SandboxRefuses => "doesn't work in the App Sandbox, where a program that the app starts has the app's own limits; remove \"cmd\" and `Grants.cmd`, or remove `sandbox`"
+					SandboxUnknown => "is none of \"http\", \"tcp\" and \"files\""
+				}
+				{ code: 1, text: "${Meta.file}'s sandbox lists ${Str.inspect(value)} on line ${U64.to_str(line)}, which ${reason}." }
+			}
+			SandboxUnsigned => { code: 1, text: "${Meta.file} sets `sandbox`, and only a signature turns the App Sandbox on, but neither codesign nor rcodesign is on PATH: install rcodesign, or package on a Mac." }
 			BadSignTool(tool) => { code: 1, text: "MACOS_SIGN_TOOL is \"${tool}\", and the signing tools are codesign and rcodesign: set it to one of them, or unset it to use the one here." }
 			SignToolMissing(tool) => { code: 1, text: "MACOS_SIGN_TOOL names ${tool}, which is not ${if (tool == "codesign") "here: codesign is on Macs only" else "on PATH"}: install it, or unset MACOS_SIGN_TOOL." }
 			NoDeveloperId(why) => { code: 1, text: "Signing with a Developer ID needs your certificate: ${why}. `${Command.tool_name} package --help` describes it." }

@@ -35,6 +35,54 @@ package enum Feature: Hashable, Sendable {
     var isInCore: Bool { self == .files || self == .clipboard }
 }
 
+/// The App Sandbox that `macos.json` asks for, compared with the grants before the app
+/// starts, because macOS refuses what the entitlements lack without a reason.
+package struct Sandbox: Equatable, Sendable {
+    private static let entitled: [(name: String, feature: Feature)] = [("http", .http), ("tcp", .tcp), ("files", .files)]
+
+    private let listed: [Feature]
+    /// Whether the bundle was signed into the sandbox, as a package is.
+    private let signed: Bool
+
+    /// The list in a bundle's `Info.plist`, or nil when the app asks for no sandbox.
+    package init?(infoDictionary: [String: Any]?) throws {
+        guard let value = infoDictionary?["RocSandbox"] else { return nil }
+        guard let names = value as? [String] else { throw GrantProblem("RocSandbox in Info.plist is not a list of names") }
+        try self.init(names: names, signed: infoDictionary?["RocSandboxSigned"] != nil)
+    }
+
+    package init(names: [String], signed: Bool = false) throws {
+        listed = try names.map { name in
+            guard let feature = Self.entitled.first(where: { $0.name == name })?.feature else {
+                throw GrantProblem("the sandbox lists \"\(name)\", which no entitlement allows")
+            }
+            return feature
+        }
+        self.signed = signed
+    }
+
+    /// `support` is the Application Support folder, which macOS puts in the app's container.
+    package func check(_ grants: GrantTable, support: String) throws {
+        if grants.contains(.cmd) {
+            throw GrantProblem("Grants.cmd does not work in the App Sandbox, where a program that the app starts has the app's own limits: remove the grant, or remove \"sandbox\" from macos.json")
+        }
+        for (name, feature) in Self.entitled {
+            switch (grants.contains(feature), listed.contains(feature)) {
+            case (true, false):
+                throw GrantProblem("the app has \(feature.grantName), and \"sandbox\" in macos.json does not list \"\(name)\", so macOS would refuse it: add \"\(name)\" there, or remove the grant")
+            case (false, true):
+                throw GrantProblem("\"sandbox\" in macos.json lists \"\(name)\", and the app does not have \(feature.grantName): remove \"\(name)\" there, or add the grant")
+            default: break
+            }
+        }
+        let folders = support.split(separator: "/")
+        let contained = zip(folders, folders.dropFirst()).contains { $0 == "Library" && $1 == "Containers" }
+        if signed && !contained {
+            throw GrantProblem("the app was packaged for the App Sandbox and runs outside it, because its signature no longer asks for the sandbox: package it again")
+        }
+    }
+}
+
 struct GrantProblem: Error, CustomStringConvertible {
     let description: String
     init(_ description: String) { self.description = description }

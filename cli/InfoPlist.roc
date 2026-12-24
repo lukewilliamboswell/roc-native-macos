@@ -3,25 +3,36 @@ import Meta
 
 ## Write the metadata and launch policy of a macOS app bundle.
 InfoPlist := [].{
-	DevelopmentVariables : [AllowDevVariables, IgnoreDevVariables]
 
-	Options : { meta : Meta.Resolved, executable : Str, icon : Bool, dev_vars : DevelopmentVariables }
+	## What the bundle is for. One for this Mac has the host's development
+	## options and runs outside the App Sandbox. A package is signed into the
+	## sandbox that `macos.json` asks for, and with a Developer ID it has no
+	## development options.
+	Purpose : [Local, PackagedAdHoc, Distributed]
+
+	Options : { meta : Meta.Resolved, executable : Str, icon : Bool, purpose : Purpose }
 
 	## The app's `Info.plist`, for the program `executable`. With an icon,
 	## `CFBundleIconFile` names it; a copyright and a category are written
 	## only when given. `LSMinimumSystemVersion` is by default the `minos`
 	## Roc's linker writes.
 	write : Options -> Str
-	write = |{ meta, executable, icon, dev_vars }| {
+	write = |{ meta, executable, icon, purpose }| {
 		optional = [
 			("NSHumanReadableCopyright", meta.copyright),
 			("LSApplicationCategoryType", meta.category),
 			("CFBundleIconFile", if (icon) Icon.bundled.drop_suffix(".icns") else ""),
 		]
 		extra = optional.keep_if(|(_, value)| !value.is_empty()).map(|(key, value)| "\t<key>${key}</key><string>${InfoPlist.escape(value)}</string>\n")
-		development = match dev_vars {
-			AllowDevVariables => "\t<key>RocDevelopmentVariables</key><true/>\n"
-			IgnoreDevVariables => ""
+		development = match purpose {
+			Local | PackagedAdHoc => "\t<key>RocDevelopmentVariables</key><true/>\n"
+			Distributed => ""
+		}
+		signed = if (purpose == Local) "" else "\t<key>RocSandboxSigned</key><true/>\n"
+		sandbox = match meta.sandbox {
+			NoSandbox => ""
+			Sandboxed([]) => "\t<key>RocSandbox</key><array/>\n${signed}"
+			Sandboxed(grants) => "\t<key>RocSandbox</key><array>${Str.join_with(grants.map(|grant| "<string>${Meta.SandboxGrant.to_str(grant)}</string>"), "")}</array>\n${signed}"
 		}
 		schemes = url_types(meta.id, meta.url_schemes)
 		documents = document_types(meta.document_types)
@@ -40,7 +51,7 @@ InfoPlist := [].{
 		\\	<key>NSPrincipalClass</key><string>NSApplication</string>
 		\\	<key>NSHighResolutionCapable</key><true/>
 		\\	<key>LSMinimumSystemVersion</key><string>${meta.minimum_macos}</string>
-		\\${development}${Str.join_with(extra, "")}${schemes}${documents}</dict>
+		\\${development}${sandbox}${Str.join_with(extra, "")}${schemes}${documents}</dict>
 		\\</plist>
 		\\
 	}
@@ -106,4 +117,15 @@ document_type = |doc, key, kinds| {
 	\\			<key>LSHandlerRank</key><string>${rank}</string>
 	\\		</dict>
 	\\
+}
+
+## A bundle for this Mac names its sandbox, and only a package is marked as signed into it.
+expect {
+	meta = { ..Meta.resolve(Meta.none, "counter"), sandbox: Sandboxed([Http, Files]) }
+	keys = |sandbox, purpose| {
+		text = InfoPlist.write({ meta: { ..meta, sandbox }, executable: "counter", icon: Bool.False, purpose })
+		(text.contains("<key>RocSandbox</key><array><string>http</string><string>files</string></array>"), text.contains("<key>RocSandbox</key><array/>"), text.contains("RocSandboxSigned"))
+	}
+	[keys(meta.sandbox, Local), keys(meta.sandbox, PackagedAdHoc), keys(Sandboxed([]), Distributed), keys(NoSandbox, Distributed)]
+		== [(Bool.True, Bool.False, Bool.False), (Bool.True, Bool.False, Bool.True), (Bool.False, Bool.True, Bool.True), (Bool.False, Bool.False, Bool.False)]
 }

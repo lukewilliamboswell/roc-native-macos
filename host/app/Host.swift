@@ -286,10 +286,10 @@ package final class Host: NSObject {
             applying: { [weak self] in self?.turnQueue.applying == true },
             say: { [weak self] line in self?.say(line) },
             fileService: { [weak self] in self?.fileService },
-            openFiles: { [weak self] paths, onStall, opened in
+            openFiles: { [weak self] given, onStall, opened in
                 // The requests themselves hold a quit, until the last one is read.
-                self?.openFiles({ paths }, for: nil, onStall: onStall) { files, given in
-                    given.end()
+                self?.openFiles({ given }, for: nil, onStall: onStall) { files, claim in
+                    claim.end()
                     opened(files)
                 }
             },

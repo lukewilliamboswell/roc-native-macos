@@ -21,6 +21,7 @@ import src/Repo
 import src/Spec
 import src/SpecFile
 import src/SpecRun
+import src/TcpServer
 
 ## The `bundle` task: the platform bundle an app author's header names.
 ##
@@ -62,6 +63,8 @@ import src/SpecRun
 ## with a relative local replacement, where the bare program must find
 ## its images in `assets/` of the app's directory. It also checks the
 ## native slice and bundle contents from `dev --bundle` and runs its spec.
+## It packages `tests/apps/sandbox` for the App Sandbox and reads the
+## entitlements of its signature.
 ##
 ## The package compiler is the `roc` on PATH.
 main! : List(OsStr) => Try({}, _)
@@ -157,7 +160,13 @@ consumer_test! = |root, out, bundle| {
 			match first_steps!(root, dir, "http://localhost:${port.to_str()}", bundle) {
 				Ok({}) =>
 					match package_app!(dir) {
-						Ok({}) => assets_app!(root, dir, "http://localhost:${port.to_str()}/${bundle}")
+						Ok({}) => {
+							url = "http://localhost:${port.to_str()}/${bundle}"
+							match assets_app!(root, dir, url) {
+								Ok({}) => sandbox_app!(root, dir, url)
+								Err(problem) => Err(problem)
+							}
+						}
 						Err(problem) => Err(problem)
 					}
 				Err(problem) => Err(problem)
@@ -557,14 +566,10 @@ locked_app! = |{ dir, app_dir, extracted_app, plist, spec }| {
 	Ok({})
 }
 
-## The repository's fixture with assets, as an author would have it beside
-## the tool: `src/main.roc` naming the served bundle, `assets/` and
-## `tests/specs/`.
-## `roc run macos build` and `test` it, check the bundle it made, and run its
-## spec on the program inside the bundle, then under `roc run macos dev`.
-assets_app! : Str, Str, Str => Try({}, Str)
-assets_app! = |root, dir, url| {
-	name = Bundle.assets_fixture
+## A fixture app with assets, beside the tool: its sources name the served
+## bundle. It has the one spec that is asked for.
+copy_fixture! : { root : Str, dir : Str, url : Str, name : Str, spec : Str } => Try(Str, Str)
+copy_fixture! = |{ root, dir, url, name, spec }| {
 	app_dir = "${dir}/${name}"
 	source = Path.read_utf8!(Path.utf8("${root}/${Repo.fixture_apps}/${name}/src/main.roc")) ? |error| "could not read ${Repo.fixture_apps}/${name}/src/main.roc: ${Str.inspect(error)}"
 	served = Release.archive_main(source, "../../../../platform/main.roc", url) ? |_| "${Repo.fixture_apps}/${name}/src/main.roc does not name ../../../../platform/main.roc"
@@ -573,8 +578,59 @@ assets_app! = |root, dir, url| {
 	}
 	Path.write_utf8!(Path.utf8("${app_dir}/src/main.roc"), served) ? |error| "could not write ${app_dir}/src/main.roc: ${Str.inspect(error)}"
 	Path.copy_dir!(Path.utf8("${root}/${Repo.fixture_apps}/${name}/assets"), Path.utf8("${app_dir}/assets")) ? |error| "could not copy ${Repo.fixture_apps}/${name}/assets: ${Str.inspect(error)}"
-	spec = "tests/specs/${Bundle.assets_case}.scm"
 	Path.copy!(Path.utf8("${root}/${Repo.fixture_apps}/${name}/${spec}"), Path.utf8("${app_dir}/${spec}")) ? |error| "could not copy ${spec}: ${Str.inspect(error)}"
+	Ok(app_dir)
+}
+
+## Package an app that asks for the App Sandbox, and read what its signature
+## allows. The app does not start, because macOS then makes a container for it in
+## the person's Library. On a Mac that is thrown away, `ROC_SANDBOX_START` runs its
+## spec on the packaged program. Its fixtures are in the bundle, which the sandbox
+## lets it read.
+sandbox_app! : Str, Str, Str => Try({}, Str)
+sandbox_app! = |root, dir, url| {
+	name = "sandbox"
+	spec = "tests/specs/places.scm"
+	app_dir = copy_fixture!({ root, dir, url, name, spec })?
+	Path.copy!(Path.utf8("${root}/${Repo.fixture_apps}/${name}/macos.json"), Path.utf8("${app_dir}/macos.json")) ? |error| "could not copy the sandbox app's macos.json: ${Str.inspect(error)}"
+	machine = Cmd.new("uname").args(["-m"]).capture!() ? |_| "could not identify the Mac that packages the sandbox app"
+	target = if (machine.trim() == "arm64") "arm64mac" else "x64mac"
+	shown = "roc run macos package --profile dev --target ${target} (in ${name}/)"
+	step!(isolated_roc(dir).args(["run", "macos", "package", "--profile", "dev", "--target", OsStr.from_str(target)]).cwd(Path.utf8(app_dir)), shown) ? |_| "${shown} failed against the bundle"
+	bundle = "${app_dir}/Sandbox Check.app"
+	step!(Cmd.new("codesign").args(["--verify", "--strict", "--verbose=2", OsStr.from_str(bundle)]), "codesign --verify --strict Sandbox Check.app") ? |_| "the sandbox app's seal does not verify"
+	allowed = Cmd.new("codesign").args(["-d", "--entitlements", "-", "--xml", OsStr.from_str(bundle)]).capture!() ? |_| "could not read the sandbox app's entitlements"
+	keys = ["com.apple.security.app-sandbox", "com.apple.security.files.user-selected.read-write", "com.apple.security.network.client"]
+	if allowed.split_on("<key>").len() != keys.len() + 1 or !keys.all(|key| allowed.contains("<key>${key}</key><true/>")) {
+		return Err("the sandbox app is signed with other entitlements than ${Str.join_with(keys, ", ")}: ${allowed}")
+	}
+	match Env.var_str!("ROC_SANDBOX_START") ?? "" {
+		"" => {
+			note!("bundle: the sandbox app was signed and not started")
+			return Ok({})
+		}
+		"true" => {}
+		other => return Err("ROC_SANDBOX_START is ${Str.inspect(other)}, and only \"true\" starts the sandbox app")
+	}
+	note!("RUN Sandbox Check.app in the App Sandbox with ${spec}")
+	run = { program: "${bundle}/Contents/MacOS/${name}", dir: "${bundle}/Contents/Resources", spec, update: Bool.False, bounds: Judged, metrics: Bool.False, failure_shot: NoFailureShot, args: [], env: [] }
+	result = TcpServer.during!([{ dir: app_dir, spec }], || SpecRun.run_at!(run, Path.utf8("${app_dir}/${spec}")))
+	match result {
+		Ok({ outcome: NotRun(why), .. }) => Err("the app in the App Sandbox did not run ${spec}: ${why}")
+		_ => judged!(run, result, "the app in the App Sandbox")
+	}
+}
+
+## The repository's fixture with assets, as an author would have it beside
+## the tool: `src/main.roc` naming the served bundle, `assets/` and
+## `tests/specs/`.
+## `roc run macos build` and `test` it, check the bundle it made, and run its
+## spec on the program inside the bundle, then under `roc run macos dev`.
+assets_app! : Str, Str, Str => Try({}, Str)
+assets_app! = |root, dir, url| {
+	name = Bundle.assets_fixture
+	spec = "tests/specs/${Bundle.assets_case}.scm"
+	app_dir = copy_fixture!({ root, dir, url, name, spec })?
 	for command in ["build", "test"] {
 		shown = "roc run macos ${command} (in ${name}/)"
 		step!(isolated_roc(dir).args(["run", "macos", OsStr.from_str(command)]).cwd(Path.utf8(app_dir)), shown) ? |_| "${shown} failed against the bundle"
@@ -701,8 +757,11 @@ stamped! = |program, slices| {
 
 ## A spec run that must pass, or the reason it did not.
 passes! : SpecRun.Run, Str => Try({}, Str)
-passes! = |run, what|
-	match SpecRun.run!(run) {
+passes! = |run, what| judged!(run, SpecRun.run!(run), what)
+
+judged! : SpecRun.Run, Try(SpecRun.Result, _), Str => Try({}, Str)
+judged! = |run, result, what|
+	match result {
 		Ok({ outcome: Passed, .. }) | Ok({ outcome: Updated, .. }) | Ok({ outcome: Measured(_), .. }) => Ok({})
 		Ok({ outcome: NotRun(why), .. }) => Stdout.line!("NOT RUN ${run.spec}: ${why}").map_err(|_| "could not print a result")
 		Ok({ outcome: Failed(problems), .. }) => Err("${what} did not pass ${run.spec}:\n  ${Str.join_with(problems, "\n  ")}")

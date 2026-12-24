@@ -16,9 +16,11 @@ package struct Settings: Sendable {
             case .suite(let name): app = name
             case .ephemeral: return nil
             }
-            let support = NSSearchPathForDirectoriesInDomains(.applicationSupportDirectory, .userDomainMask, true)[0]
-            return support + "/" + app.replacingOccurrences(of: "/", with: "-")
+            return Settings.applicationSupport + "/" + app.replacingOccurrences(of: "/", with: "-")
         }
+    }
+    package static var applicationSupport: String {
+        NSSearchPathForDirectoriesInDomains(.applicationSupportDirectory, .userDomainMask, true)[0]
     }
     /// A run that no person uses, such as a spec or a host test, leaves what the
     /// person has copied alone.

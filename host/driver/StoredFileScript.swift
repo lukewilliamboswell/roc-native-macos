@@ -55,17 +55,17 @@ final class ScriptedFilePanels: FilePanels {
         return saves.first
     }
 
-    func open(_ choice: FileChoice, over window: NSWindow, chosen: @escaping @MainActor ([NSURL]?) -> Void) -> FilePanel {
+    func open(_ choice: FileChoice, over window: NSWindow, chosen: @escaping @MainActor ([GivenFile]?) -> Void) -> FilePanel {
         let panel = Panel(.open(choice), over: window) { [weak self] paths in
             self?.opens.removeAll { !$0.isOpen }
-            chosen(paths?.map { NSURL(fileURLWithPath: $0) })
+            chosen(paths?.map { GivenFile(withoutAccessTo: $0) })
         }
         opens.append(panel)
         return panel
     }
 
-    func save(_ name: String, over window: NSWindow, chosen: @escaping @MainActor (String?) -> Void) -> FilePanel {
-        let panel = Panel(.save(name), over: window) { chosen($0?.first) }
+    func save(_ name: String, over window: NSWindow, chosen: @escaping @MainActor (GivenFile?) -> Void) -> FilePanel {
+        let panel = Panel(.save(name), over: window) { chosen($0?.first.map { GivenFile(withoutAccessTo: $0) }) }
         saves.append(panel)
         return panel
     }

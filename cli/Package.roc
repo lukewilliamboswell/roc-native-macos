@@ -7,6 +7,7 @@ import cli.System
 import App
 import BuildProfile
 import Command
+import Entitlements
 import InfoPlist
 import Meta
 import Sign
@@ -61,11 +62,15 @@ Package := [].{
 	## Build, sign and zip the app, and give the zip's path and metadata.
 	run! : Options, Environment, VariantFiles.Selection => Try({ zip : Str, meta : Meta.Resolved }, _)
 	run! = |options, environment, selection| {
-		dev_vars = Package.development_variables(options.sign, options.notarize)
+		chosen = Package.purpose(options.sign, options.notarize)
 		# Everything that needs no build is decided first, so that a missing
 		# credential is reported before a long build.
 		here = here!(environment)
-		choice = Sign.choose(here, dev_vars == IgnoreDevVariables)?
+		choice = Sign.choose(here, chosen == Distributed)?
+		{ fields, .. } = App.validate_app_inputs!()?
+		if choice == Unsealed and fields.sandbox != NoSandbox {
+			return Err(SandboxUnsigned)
+		}
 		notary = if (options.notarize) Ok(notary_key!(environment)?) else Err(NotAsked)
 		match (choice, notary) {
 			(Seal(Keychain(_)), Ok(_)) if !Cmd.check_available!("xcrun") => return Err(NotaryToolMissing)
@@ -88,16 +93,17 @@ Package := [].{
 			"" => Archive.default_time
 			text => U64.from_str(text) ? |_| BadSourceDateEpoch(text)
 		}
-		built = App.make_bundle!({ fields: options.fields, how: options.how, profile: options.profile, config: options.config, override: options.override }, selection, dev_vars)?
-		completed = package_bundle!(built, selection, options, { here, choice, notary, password, seconds, rcodesign: environment.rcodesign })
+		built = App.make_bundle!({ fields: options.fields, how: options.how, profile: options.profile, config: options.config, override: options.override }, selection, chosen)?
+		entitlements = write_entitlements!(built.meta.sandbox, App.stage(selection))?
+		completed = package_bundle!(built, selection, options, { entitlements, here, choice, notary, password, seconds, rcodesign: environment.rcodesign })
 		Package.forget_secrets!()
 		App.clean_stage!(selection)
 		completed
 	}
 
 	## Set the launch policy before sealing the bundle.
-	development_variables : Bool, Bool -> InfoPlist.DevelopmentVariables
-	development_variables = |sign, notarize| if (sign or notarize) IgnoreDevVariables else AllowDevVariables
+	purpose : Bool, Bool -> InfoPlist.Purpose
+	purpose = |sign, notarize| if (sign or notarize) Distributed else PackagedAdHoc
 
 	## The zip's name: the app's name and version, and for a build for one
 	## Mac (`--target`) its target, so the two never share a name.
@@ -167,7 +173,19 @@ tenths = |bytes, unit, name| {
 	"${(scaled // 10).to_str()}.${(scaled % 10).to_str()} ${name}"
 }
 
-Signing : { here : Sign.Here, choice : [Seal(Sign.Signer), Unsealed], notary : Try({ issuer : Str, key_id : Str, key : Str }, [NotAsked]), password : Try(Str, [NoP12]), seconds : U64, rcodesign : Str }
+Signing : { entitlements : Sign.Entitlements, here : Sign.Here, choice : [Seal(Sign.Signer), Unsealed], notary : Try({ issuer : Str, key_id : Str, key : Str }, [NotAsked]), password : Try(Str, [NoP12]), seconds : U64, rcodesign : Str }
+
+## Write what the signature allows the app in the sandbox, for the signing tool to read.
+write_entitlements! : Meta.Sandbox, Str => Try(Sign.Entitlements, _)
+write_entitlements! = |sandbox, dir|
+	match sandbox {
+		NoSandbox => Ok(NoEntitlements)
+		Sandboxed(grants) => {
+			path = "${dir}/app.entitlements"
+			Path.write_utf8!(Path.utf8(path), Entitlements.write(grants))?
+			Ok(EntitlementsFile(path))
+		}
+	}
 
 package_bundle! : App.Bundle, VariantFiles.Selection, Package.Options, Signing => Try({ zip : Str, meta : Meta.Resolved }, _)
 package_bundle! = |built, selection, options, signing| {
@@ -203,7 +221,7 @@ package_bundle! = |built, selection, options, signing| {
 ## Seal or sign the bundle, zip it, and notarize it if asked; then say who
 ## signed it.
 seal_and_zip! : { signing : Signing, bundle : Str, zip : Str } => Try(Str, _)
-seal_and_zip! = |{ signing: { here, choice, notary, password, seconds, rcodesign }, bundle, zip }| {
+seal_and_zip! = |{ signing: { entitlements, here, choice, notary, password, seconds, rcodesign }, bundle, zip }| {
 	verify = here.mac and here.codesign
 	signer = match choice {
 		Unsealed => {
@@ -217,7 +235,7 @@ seal_and_zip! = |{ signing: { here, choice, notary, password, seconds, rcodesign
 		Ok(text) => Package.secret!("p12-password", text.to_utf8())?
 		Err(NoP12) => ""
 	}
-	steps!(Sign.sign(signer, bundle, password_file), rcodesign)?
+	steps!(Sign.sign(signer, bundle, password_file, entitlements), rcodesign)?
 	if verify {
 		steps!([Sign.verify(bundle)], rcodesign)?
 	}
@@ -360,8 +378,8 @@ expect [Package.zip_name("My App", "1.0.0-rc.1", Universal), Package.zip_name("M
 
 ## Only packages sealed ad hoc retain the host's development options.
 expect {
-	Package.development_variables(Bool.False, Bool.False) == AllowDevVariables
-		and Package.development_variables(Bool.True, Bool.False) == IgnoreDevVariables
-		and Package.development_variables(Bool.False, Bool.True) == IgnoreDevVariables
-		and Package.development_variables(Bool.True, Bool.True) == IgnoreDevVariables
+	Package.purpose(Bool.False, Bool.False) == PackagedAdHoc
+		and Package.purpose(Bool.True, Bool.False) == Distributed
+		and Package.purpose(Bool.False, Bool.True) == Distributed
+		and Package.purpose(Bool.True, Bool.True) == Distributed
 }

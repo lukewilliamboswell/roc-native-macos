@@ -6,7 +6,7 @@ extension FileEntry {
     convenience init(testSize size: UInt64, name: String, mime: String = "") {
         var info = stat()
         info.st_size = off_t(size)
-        self.init(-1, info, name: name, mime: mime, backing: nil, isStored: false) { _, _, _, _ in -1 }
+        self.init(-1, info, name: name, mime: mime, backing: nil, given: nil, isStored: false) { _, _, _, _ in -1 }
     }
 }
 
@@ -19,13 +19,13 @@ final class NotedFilePanels: FilePanels {
 
     init(_ panels: any FilePanels) { self.panels = panels }
 
-    func open(_ choice: FileChoice, over window: NSWindow, chosen: @escaping @MainActor ([NSURL]?) -> Void) -> FilePanel {
+    func open(_ choice: FileChoice, over window: NSWindow, chosen: @escaping @MainActor ([GivenFile]?) -> Void) -> FilePanel {
         let panel = panels.open(choice, over: window, chosen: chosen)
         opens.append((panel, window))
         return panel
     }
 
-    func save(_ name: String, over window: NSWindow, chosen: @escaping @MainActor (String?) -> Void) -> FilePanel {
+    func save(_ name: String, over window: NSWindow, chosen: @escaping @MainActor (GivenFile?) -> Void) -> FilePanel {
         let panel = panels.save(name, over: window, chosen: chosen)
         saves.append((panel, window))
         return panel

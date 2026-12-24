@@ -66,6 +66,23 @@ enum GrantIntegrationTests {
                           "The host lost or widened the grant table.")
             }
         },
+        Case("GrantIntegrationTests.sandboxAgreesWithTheGrants") {
+            let container = "/Users/a/Library/Containers/com.example.a/Data/Library/Application Support"
+            func problem(_ info: [String: Any], _ features: Set<Feature>, support: String = "/Users/a/Library/Application Support") -> String? {
+                let table = try! GrantTable.decode(HttpOriginTests.response(features))
+                do { try Sandbox(infoDictionary: info)?.check(table, support: support) } catch { return String(describing: error) }
+                return nil
+            }
+            try check(problem([:], [.files, .cmd]) == nil, "An app without a sandbox was checked.")
+            try check(problem(["RocSandbox": ["files"]], [.workers, .files, .clipboard]) == nil, "A sandbox that agrees was refused.")
+            try check(problem(["RocSandbox": [String]()], [.files])?.contains("add \"files\" there") == true, "A grant that the list lacks passed.")
+            try check(problem(["RocSandbox": ["files"]], [])?.contains("remove \"files\" there") == true, "A name without its grant passed.")
+            try check(problem(["RocSandbox": [String]()], [.cmd])?.contains("Grants.cmd") == true, "Grants.cmd passed.")
+            try check(problem(["RocSandbox": "files"], [.files]) != nil && problem(["RocSandbox": ["workers"]], []) != nil, "A malformed list passed.")
+            let signed: [String: Any] = ["RocSandbox": ["files"], "RocSandboxSigned": true]
+            try check(problem(signed, [.files])?.contains("outside it") == true, "A lost sandbox passed.")
+            try check(problem(signed, [.files], support: container) == nil, "An app in its container was refused.")
+        },
         Case("GrantIntegrationTests.filesNeedNoRegistration") {
             let app = Grants()
             app.seal(HttpOriginTests.response([.files])) {}

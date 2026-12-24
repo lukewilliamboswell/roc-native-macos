@@ -133,7 +133,7 @@ enum HandleMoveTests {
                         MovePage.received = []
                         // A drop finds the table full of files that nothing holds.
                         if brought.count == pageHandleCapacity / workerHandleCapacity {
-                            page.host.deliverFiles(["host/tests/corpus/todos-declarations.bin"], type: "drop", at: page.host.root)
+                            page.host.deliverFiles(withoutAccessTo: ["host/tests/corpus/todos-declarations.bin"], type: "drop", at: page.host.root)
                         }
                     }
                 }

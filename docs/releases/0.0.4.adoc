@@ -752,6 +752,13 @@ A worker job may hold 256 files and builders at once, up from 64, and can
 fill its answer's 64 files whatever its input holds. A 65th file answers
 `TooManyFiles`. Before, the job was lost.
 
+`"sandbox"` in `macos.json` lists the grants that need an entitlement, and `roc run macos
+package` then signs the app into the App Sandbox. If the list and the grants differ, the app stops
+at its start and says why. Nobody has run a sandboxed app yet, so try yours before you publish
+it. Releases is packaged this way. A picked database whose journal the app may not look for answers the
+new `JournalOutOfReach`. See
+xref:../ship.adoc#app-sandbox[Put it in the App Sandbox].
+
 `Files.store`, `Files.stored` and `Files.remove` keep files between launches,
 on the page and in worker jobs. A store is on the disk when it answers, and a
 crash leaves the old file or the new one, whole. Specs gain the setup form `stored-file`, the

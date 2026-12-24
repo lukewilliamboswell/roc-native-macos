@@ -318,7 +318,11 @@ name and a media type from a short extension table, `""` when unknown) under
 a token, and mints a `Box(U64)` holding the token in the page's handle table.
 The event carries the file record `minted:u32 refused:u32 (size:u64 name:str
 type:str)*` and a `List(Box(U64))` of the handles into `roc_engine_handles`.
-A non-sandboxed app needs no security-scoped bookmark.
+Access:: macOS begins an app's access to each URL that a panel gives it, and a sandboxed
+app has to end it. A `GivenFile` holds the very URL from the moment that it arrives, and ends
+the access when nothing holds it any more. The `FileEntry` keeps it, because audio, SQLite
+and the clipboard use the path after the file was opened. The same file picked twice has
+two, and each ends its own. A saved file keeps the one of its save panel.
 Release:: Roc owns the boxes. When the last `File` holding one goes, Roc
 frees it with `roc_dealloc(payload - 8)`. `roc_dealloc` offers every address
 to the table first (one range check), as host.zig's `blobs.route` does, and

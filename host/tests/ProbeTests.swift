@@ -222,7 +222,7 @@ enum ProbeTests {
             host.start()
             host.root.listeners["change"] = (handler: 7, kind: 2, policies: 0)
             recorder.reports.removeAll()
-            host.deliverFiles(["host/tests/corpus/todos-declarations.bin"], type: "change", at: host.root)
+            host.deliverFiles(withoutAccessTo: ["host/tests/corpus/todos-declarations.bin"], type: "change", at: host.root)
             try MainLoop.wait { host.pending.posted == 0 }
             var calls = [EngineStubCall](repeating: ROC_TEST_ASK, count: 8)
             let count = roc_test_engine_calls(&calls, calls.count)

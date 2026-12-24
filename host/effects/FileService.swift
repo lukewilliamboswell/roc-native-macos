@@ -29,12 +29,12 @@ let filePanelKinds: Set<UInt16> = [59, 65]
 /// instead. `chosen` runs once, later, with nil when the user cancels.
 @MainActor
 protocol FilePanels {
-    func open(_ choice: FileChoice, over window: NSWindow, chosen: @escaping @MainActor ([NSURL]?) -> Void) -> FilePanel
-    func save(_ name: String, over window: NSWindow, chosen: @escaping @MainActor (String?) -> Void) -> FilePanel
+    func open(_ choice: FileChoice, over window: NSWindow, chosen: @escaping @MainActor ([GivenFile]?) -> Void) -> FilePanel
+    func save(_ name: String, over window: NSWindow, chosen: @escaping @MainActor (GivenFile?) -> Void) -> FilePanel
 }
 
 struct NativeFilePanels: FilePanels {
-    func open(_ choice: FileChoice, over window: NSWindow, chosen: @escaping @MainActor ([NSURL]?) -> Void) -> FilePanel {
+    func open(_ choice: FileChoice, over window: NSWindow, chosen: @escaping @MainActor ([GivenFile]?) -> Void) -> FilePanel {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
@@ -42,16 +42,16 @@ struct NativeFilePanels: FilePanels {
         FileChoice.limit(panel, to: choice.types)
         panel.beginSheetModal(for: window) { [weak panel] response in
             guard response == .OK, let panel else { return chosen(nil) }
-            chosen(panel.urls.map { $0 as NSURL })
+            chosen(panel.urls.map { GivenFile($0 as NSURL) })
         }
         return panel
     }
 
-    func save(_ name: String, over window: NSWindow, chosen: @escaping @MainActor (String?) -> Void) -> FilePanel {
+    func save(_ name: String, over window: NSWindow, chosen: @escaping @MainActor (GivenFile?) -> Void) -> FilePanel {
         let panel = Self.savePanel(for: name)
         panel.beginSheetModal(for: window) { [weak panel] response in
             guard response == .OK, let panel else { return chosen(nil) }
-            chosen((panel.url as NSURL?)?.path)
+            chosen((panel.url as NSURL?).map { GivenFile($0) })
         }
         return panel
     }
@@ -410,7 +410,7 @@ package final class FileService: ServiceHandler {
         }
     }
 
-    func pickFiles(_ choice: FileChoice, in window: ServiceWindow, opener: NSView, deliver: @escaping @MainActor ([NSURL]) -> Void) {
+    func pickFiles(_ choice: FileChoice, in window: ServiceWindow, opener: NSView, deliver: @escaping @MainActor ([GivenFile]) -> Void) {
         // A window's own panel covers its buttons.
         guard !closed, let owner = window.owner, !hasPanel(owner) else { return }
         _ = present(over: owner, opener: opener, { filePanels.open(choice, over: $0, chosen: $1) }) { files in
@@ -476,10 +476,10 @@ package final class FileService: ServiceHandler {
             let request = question.request, shown: any FilePanel
             switch question.panel {
             case .save(let save):
-                shown = present(over: owner, { filePanels.save(save.name, over: $0, chosen: $1) }) { [weak self] path in
+                shown = present(over: owner, { filePanels.save(save.name, over: $0, chosen: $1) }) { [weak self] place in
                     guard let self else { return }
                     questions[id]?.shown = nil
-                    if let path { write(save, to: path) } else { finish(save, .cancelled) }
+                    if let place { write(save, to: place) } else { finish(save, .cancelled) }
                 }
             case .pick(let choice):
                 shown = present(over: owner, { filePanels.open(choice, over: $0, chosen: $1) }) { [weak self, weak owner] files in
@@ -532,7 +532,7 @@ package final class FileService: ServiceHandler {
 
     /// The user chose files, so the app gets them even if the window closes
     /// meanwhile. They open as those of a file button do.
-    private func open(_ files: [NSURL], for request: ServiceRequest, in owner: WindowHost?) {
+    private func open(_ files: [GivenFile], for request: ServiceRequest, in owner: WindowHost?) {
         guard let host = window.host else { return finishPick(request, .failed(Self.unavailable)) }
         context.requests.holdPending(request)
         // An open group of answers keeps the handles that its handlers let go. An
@@ -541,7 +541,7 @@ package final class FileService: ServiceHandler {
         host.personActs(in: owner)
         guard context.requests.contains(request) else { return }
         context.observe(request.id)?.step(.startWork)
-        let job = host.openFiles({ files.map(\.path) }, for: nil) { [weak self, weak owner] opened, given in
+        let job = host.openFiles({ files }, for: nil) { [weak self, weak owner] opened, given in
             guard let self else { return given.end() }
             context.woke(request)
             afterInput(in: owner) { [weak self] in
@@ -607,7 +607,7 @@ package final class FileService: ServiceHandler {
 
     /// The user chose a place, so the file is written even if the page stops
     /// waiting for it, and Quit waits until it is there.
-    private func write(_ save: Save, to path: String) {
+    private func write(_ save: Save, to place: GivenFile) {
         let request = save.request, entry = save.entry, start = save.start, length = save.length, disk = saveDisk
         let observation = context.observe(request.id), work = context.requests[request.id]?.work
         observation?.step(.startWork)
@@ -618,7 +618,7 @@ package final class FileService: ServiceHandler {
         saving.add(job) { [weak self] job in
             let timing = observation?.begin()
             let outcome: SaveOutcome
-            do throws(FileWriter.Failure) { outcome = .saved(try FileWriter.save(entry, start, length, to: path, job, on: disk)) }
+            do throws(FileWriter.Failure) { outcome = .saved(try FileWriter.save(entry, start, length, to: place, job, on: disk)) }
             catch { outcome = .failed(error.saveStatus) }
             let measured = timing?.finish(outcome.failure == nil ? .ok : .failed)
             MainActorFIFO.shared.post {
