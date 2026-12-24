@@ -27,7 +27,8 @@ xref:../files.adoc#limit-a-panel[Limit a panel to the files an app reads].
 that a person picked, which it only reads. `query!` answers what a window shows,
 `rows` streams a result of any length, and `transaction!` and `execute_each!` write
 many rows at once. A `Sqlite.Db` can travel in a job's request and answer, so an app
-keeps one connection for many jobs. `pieces` gives the rows of a stream many at a time, to send them on.
+keeps one connection for many jobs. `open_temporary_db!` opens a database that several jobs share and
+that goes with the run of the app. `pieces` gives the rows of a stream many at a time, to send them on.
 It needs `Grants.sqlite`. A spec can bound the statements, steps and rows of a job with
 `(expect-work …)`, give the app a database with `(database …)` and fill the disk with
 `(database-pages …)`. See

@@ -3,7 +3,9 @@ import EngineStub
 import Foundation
 @testable import HostCore
 @testable import HostTestSupport
+@testable import HostWorkers
 import RocABI
+@testable import RocHost
 
 @MainActor
 enum RunnerTests {
@@ -25,6 +27,15 @@ enum RunnerTests {
             var call = ROC_TEST_ASK
             try check(roc_test_engine_calls(&call, 1) == 0, "The preceding case's calls leaked into this case.")
             try check(Roc.versionForHost() == 0, "The preceding case's return configuration still applies.")
+        },
+        // The Mac that runs the tests is somebody's.
+        Case("RunnerTests.whatTheCasesStoreIsTemporary") {
+            let storage = Settings.current.storage, key = "RunnerTests.\(UUID())"
+            let places = [try RunFolder.current.path(), StoredFiles.directory(for: storage).path, AppDatabases.directory(for: storage)]
+            try check(places.allSatisfy { $0.hasPrefix(FileManager.default.temporaryDirectory.path) }, "The cases store files in \(places).")
+            LocalStorage.current.set(key, "a")
+            defer { LocalStorage.current.remove(key) }
+            try check(LocalStorage.current.get(key) == "a" && UserDefaults.standard.string(forKey: key) == nil, "The cases store settings as an app does.")
         },
         Case("RunnerTests.clockRunsAgainInTheNextCase") {
             zl_hold(1)

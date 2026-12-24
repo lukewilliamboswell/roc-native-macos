@@ -79,7 +79,8 @@ package struct Settings: Sendable {
         return ([:], [], warning)
     }
 
-    /// `attended` is false in a run that no person uses, such as the host tests.
+    /// `attended` is false in a run that no person uses, such as the host tests. It keeps
+    /// nothing, whatever the environment says.
     @MainActor package static func start(environment: [String: String] = ProcessInfo.processInfo.environment,
                                  spec: Bool = false, observing: Bool = false, attended: Bool = true) {
         precondition(installed == nil)
@@ -139,8 +140,8 @@ package struct Settings: Sendable {
         countAllocations = spec || observing
         assetsDir = environment["ROC_ASSETS"]
         appearance = environment["ROC_APPEARANCE"].flatMap(Appearance.init(rawValue:)) ?? .system
-        storageFallback = spec ? .ephemeral : .standard
-        storage = environment["ROC_STORAGE_SUITE"].map(Storage.suite) ?? storageFallback
+        storageFallback = attended && !spec ? .standard : .ephemeral
+        storage = attended ? environment["ROC_STORAGE_SUITE"].map(Storage.suite) ?? storageFallback : .ephemeral
         maxFileBytes = environment["ROC_MAX_FILE_BYTES"].flatMap { UInt64($0) } ?? 256 << 20
         maxOutputBytes = environment["ROC_MAX_OUTPUT_BYTES"].flatMap { UInt64($0) } ?? 256 << 20
         if let given = environment["ROC_WORKERS"].flatMap({ Int($0) }), given >= 1 {

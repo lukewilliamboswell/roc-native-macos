@@ -1357,6 +1357,9 @@ and the compiler checks it. `Sqlite.DbName.from_str` checks one at run time.
 | Opens a whole file that a person picked or dropped, to read it. A range of a
 file, and a file that a job or a response made, answer `InvalidFile`. See
 <<sqlite-picked,A database from elsewhere>>.
+| `Sqlite.open_temporary_db!({ name })`
+| Opens a database that this run of the app has under this name, and creates it when it is not
+there. See <<sqlite-temporary,A database for one run>>.
 | `Sqlite.open_memory!()`
 | Makes a private database that goes when it is closed.
 | `db.query!({ sql, params, max_rows })`
@@ -1444,7 +1447,8 @@ its tables. It can read `foreign_keys`, `synchronous`, `fullfsync`,
 
 A job can answer with its `Db`, the page keeps it in a cell, and the next request
 takes it to another job. So an app opens its database once, and a temporary table
-of one job is there for the next. xref:connections.adoc#keep-a-database-open[Keep a
+of one job is there for the next. Only that `Db` has such a table. For rows that several jobs
+use at once, open <<sqlite-temporary,a database for one run>>. xref:connections.adoc#keep-a-database-open[Keep a
 database open between jobs] has the steps.
 
 * A `Db` moves, as <<workers,every handle of its kind>> does. One job at a time has it. A
@@ -1495,6 +1499,25 @@ database closes and at the end of the job. The rest of a stream is then `Closed`
   other jobs make its file grow. Read a stream to its end without long waits in between.
 * `execute_each!` takes its rows 256 at a time. When a row fails, none is kept.
   Inside `transaction!` the rows before it stay until `body!` answers `Err`.
+
+[specs="tests/apps/sqlite/tests/specs/temporary.scm"]
+[#sqlite-temporary]
+=== A database for one run
+
+Rows that a window shows but nobody saves, such as the results of a long check, can be too many for
+the page. `Sqlite.open_temporary_db!` gives them a database that goes with the app:
+
+* Several jobs can have it open at the same time, as with `open_app_db!`. One can write while
+  others read. A database of `open_memory!` belongs to the one job that has it.
+* It stays while no job has it open, and goes when the app ends. After a crash, the next
+  start removes what is left.
+* Another running copy of the app has its own.
+* Its names are apart from those of `open_app_db!`. The same name opens another database.
+* A hot reload starts the page again in the same run, so the rows are still there. Let the
+  first job after the start empty the tables. `dev --bundle` starts the app again after a
+  change, and then they are gone.
+* It is on the disk, so a write can fail with `Sql` and code 13 when the disk is full. A commit
+  doesn't wait for the disk, because after a crash nobody reads the rows.
 
 [#sqlite-picked]
 === A database from elsewhere

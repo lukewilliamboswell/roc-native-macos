@@ -80,6 +80,17 @@ enum AppDatabases {
         return directory(for: Settings.current.storage) + "/" + name + ".db"
     }
 
+    /// The path of a database that goes with this run of the app. It is in a folder that
+    /// this makes.
+    static func temporaryPath(_ name: String) throws(SqliteDatabase.Failure) -> String {
+        guard isName(name) else { fatal("a SQLite request names a database that no DbName allows") }
+        do throws(RunFolder.Failure) {
+            let folder = try RunFolder.current.path() + "/databases"
+            guard mkdir(folder, 0o700) == 0 || __error().pointee == EEXIST else { throw RunFolder.Failure() }
+            return folder + "/" + name + ".db"
+        } catch { throw SqliteDatabase.noFolder(error.code) }
+    }
+
     static func isName(_ name: String) -> Bool {
         (1...64).contains(name.utf8.count) && name.utf8.allSatisfy { byte in
             switch byte {
@@ -355,6 +366,9 @@ struct JobDatabases {
                     database.close()
                     return SqliteDatabase.answer(.fileChanged)
                 }
+            case 3:
+                let path = try AppDatabases.temporaryPath(String(decoding: input.text(), as: UTF8.self))
+                database = try connect(path, readOnly: false, lasts: false)
             case let other: fatal("unknown SQLite open \(other)")
             }
         } catch { return SqliteDatabase.answer(error) }
@@ -368,8 +382,8 @@ struct JobDatabases {
         return answer
     }
 
-    private func connect(_ path: String, readOnly: Bool, picked: FileEntry? = nil, still: FileEntry? = nil, room: AppDatabases.Room? = nil) throws(SqliteDatabase.Failure) -> SqliteDatabase {
-        try SqliteDatabase(path: path, readOnly: readOnly, picked: picked, still: still, room: room) { _ in
+    private func connect(_ path: String, readOnly: Bool, picked: FileEntry? = nil, still: FileEntry? = nil, room: AppDatabases.Room? = nil, lasts: Bool = true) throws(SqliteDatabase.Failure) -> SqliteDatabase {
+        try SqliteDatabase(path: path, readOnly: readOnly, lasts: lasts, picked: picked, still: still, room: room) { _ in
             WorkerContext.current?.pointee.stop.pointee.load(ordering: .relaxed) ?? 0 == 0 ? 0 : 1
         }
     }

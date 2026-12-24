@@ -184,6 +184,14 @@ Sqlite := [].{
 	open_app_db! : { name : DbName } => Try(Db, OpenError)
 	open_app_db! = |{ name }| open!(ServiceWire.put_str([1], name.to_str()))
 
+	## A database of this name for this run of the app, created if it is not there.
+	## Several jobs can have it open at the same time, and it stays while none has.
+	## It goes when the app ends or crashes, and another running copy of the app has
+	## its own. `open_app_db!` with the same name opens another one. A hot reload starts the
+	## page again in the same run, with the rows still there, so empty the tables first.
+	open_temporary_db! : { name : DbName } => Try(Db, OpenError)
+	open_temporary_db! = |{ name }| open!(ServiceWire.put_str([3], name.to_str()))
+
 	## A whole file that a person picked or dropped, read-only. A range, and a
 	## file that a job or a response made, answer `InvalidFile`. SQLite makes no
 	## file beside a copy that came without its `-wal` file.

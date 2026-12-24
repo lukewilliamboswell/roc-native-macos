@@ -115,7 +115,7 @@ HostModules := [].{
 	}
 
 	core_suites : List(Str)
-	core_suites = ["CmdProcessModelTests", "ControlEditTests", "DeclarationsTests", "GrantsModelTests", "HandleTableModelTests", "HeldEffectsModelTests", "HttpOriginTests", "HttpRequestTests", "KeyFocusModelTests", "KeymapTests", "LayoutRulesTests", "MediaQueriesModelTests", "PendingModelTests", "ReaderTests", "SettingsTests", "ShortcutIndexTests", "SpecStepsTests", "TcpConnectionModelTests", "TcpPolicyModelTests", "TurnQueueModelTests", "WireTests", "WorkTests", "WorkerPoolModelTests"]
+	core_suites = ["CmdProcessModelTests", "ControlEditTests", "DeclarationsTests", "GrantsModelTests", "HandleTableModelTests", "HeldEffectsModelTests", "HttpOriginTests", "HttpRequestTests", "KeyFocusModelTests", "KeymapTests", "LayoutRulesTests", "MediaQueriesModelTests", "PendingModelTests", "ReaderTests", "RunFolderTests", "SettingsTests", "ShortcutIndexTests", "SpecStepsTests", "TcpConnectionModelTests", "TcpPolicyModelTests", "TurnQueueModelTests", "WireTests", "WorkTests", "WorkerPoolModelTests"]
 
 	observe_suites : List(Str)
 	observe_suites = ["EffectRecordsModelTests", "FrameRecordsModelTests", "FrameRecordsTests", "MainThreadWatchTests", "ObserveDetailLaneModelTests", "ObserveSummaryTests", "ObserveThreadsModelTests", "ObserveWriterModelTests", "SqliteLibraryTests"]

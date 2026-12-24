@@ -52,17 +52,24 @@ enum Runner {
         if arguments.first == Share.option {
             WorkerRuntime.start(limit: 8)
             let passed = run(Share(arguments), of: cases)
-            Clipboard.current.discard()
-            exit(passed ? 0 : 1)
+            end(passed)
         }
         let selected = select(cases, arguments)
         if isChild(arguments) {
             WorkerRuntime.start(limit: selected[0].process?.threads ?? 8)
             let passed = run(selected[0], limit: CaseLimit(), judged: arguments[0] == ChildRun.ownOption) != nil
-            Clipboard.current.discard()
-            exit(passed ? 0 : 1)
+            end(passed)
         }
         exit(supervise(selected, arguments) ? 0 : 1)
+    }
+
+    /// Remove what the cases have stored. A run that no person uses has it in its
+    /// temporary folder.
+    private static func end(_ passed: Bool) -> Never {
+        Clipboard.current.discard()
+        StoredFiles.current.removeTemporary()
+        TemporaryPath.removeFolders()
+        exit(passed ? 0 : 1)
     }
 
     /// Run the cases with a process of their own beside a few processes that

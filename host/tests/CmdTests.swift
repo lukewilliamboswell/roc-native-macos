@@ -165,6 +165,25 @@ enum CmdTests {
                 try check(output("/bin/pwd") == ended(0, "/\n") && output("/bin/pwd", folder: "/usr") == ended(0, "/usr\n"), "A program started in another folder.")
             }
         },
+        // A process that left the program's group goes on after the app has gone. It must
+        // not hold the app's folder.
+        Case("CmdTests.aProgramThatStaysLetsGoOfTheRun") {
+            let parent = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
+            defer { try? FileManager.default.removeItem(atPath: parent) }
+            try run { _ in
+                var app: RunFolder? = RunFolder(in: parent)
+                let folder = try require(app, "There is no run.").path()
+                let answer = output("/bin/sh", ["-c", "set -m; /bin/sleep 60 </dev/null >/dev/null 2>&1 & echo $!"])
+                let process = try require(Int32(String(decoding: answer.dropFirst(11), as: UTF8.self).trimmingCharacters(in: .newlines)), "The program did not start.")
+                defer { kill(process, SIGKILL) }
+                RunFolder.removeLeft(in: parent)
+                try check(FileManager.default.fileExists(atPath: folder), "A start removed the folder of a run that goes on.")
+                app = nil
+                RunFolder.removeLeft(in: parent)
+                try check(kill(process, 0) == 0, "The program ended with the app.")
+                try check(!FileManager.default.fileExists(atPath: folder), "A program holds the folder of an app that has gone.")
+            }
+        },
         Case("CmdTests.aProgramEndsWhileOthersHaveTheThreads", process: .own(threads: 1), sanitizerSkip: .coroutineStackSwitch, endsWithoutAThread),
         Case("CmdTests.aStopEndsWhatItStarted") { try ends { $0.apply([0] + ServiceTableTests.cancel(1), layout: false) } },
         Case("CmdTests.aQuitEndsWhatItStarted") {

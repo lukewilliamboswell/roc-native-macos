@@ -775,7 +775,7 @@ enum ListColumnsModelTests {
                 try check(LocalStorage.current.get(key)?.contains("c2") == true, "The list did not save its columns.")
                 // AppKit saves under names of its own, which a spec would share with the app.
                 let names = UserDefaults.standard.dictionaryRepresentation().keys.filter { $0.hasSuffix(run.name) }
-                try check(names == [key], "A list saved its columns under \(names).")
+                try check(names.isEmpty, "A list saved its columns under \(names).")
             }
         },
         Case("ListColumnsModelTests.damagedLayoutIsIgnored") {
@@ -801,11 +801,6 @@ enum ListColumnsModelTests {
         Case("ListColumnsModelTests.byteDistinctKeys") {
             try AlertTests.withHost { host in
                 let name = "roc-list-columns-test-\(UUID())"
-                defer {
-                    for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasSuffix(name) {
-                        UserDefaults.standard.removeObject(forKey: key)
-                    }
-                }
                 let keys = ["\u{e9}", "e\u{301}", "~c3a9"]
                 let box = try mount(host, id: 10, schema: 0, name: name, names: keys)
                 try check(keys.map { box.columnIndex(for: $0) } == [0, 1, 2],
@@ -853,11 +848,6 @@ enum ListColumnsModelTests {
             try AlertTests.withHost { host in
                 let name = "\u{0301}roc-test-\(UUID())"
                 let box = try mount(host, id: 10, schema: 0, name: name)
-                defer {
-                    for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasSuffix(name) {
-                        UserDefaults.standard.removeObject(forKey: key)
-                    }
-                }
                 box.table.moveColumn(2, toColumn: 0)
                 host.apply([0] + AlertTests.remove(10))
                 try check(try mount(host, id: 20, schema: 0, name: name).displayedColumnKeys == ["c2", "c0", "c1"],
@@ -1467,12 +1457,6 @@ enum ListColumnsModelTests {
             try checkEdits(commits)
         }
 
-        func clean() {
-            for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasSuffix(name) {
-                UserDefaults.standard.removeObject(forKey: key)
-            }
-        }
-
         func cell(at column: Int) throws -> NSView {
             let table = box.table
             return try require(box.tableView(table, viewFor: table.tableColumns[column], row: 0),
@@ -1604,7 +1588,6 @@ enum ListColumnsModelTests {
                               stacked: stacked, editableRows: editableRows)
             defer {
                 if editing { host.primaryWindow.window.orderOut(nil) }
-                run.clean()
             }
             try verify(run)
         }

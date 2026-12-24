@@ -207,6 +207,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         openRequests.sayIfUnheard()
         launch?.enter(.present)
         host.beginPresenting()
+        RunFolder.removeLeft()
         launch?.enter(.draw)
         if let spec {
             host.run(spec: spec)
@@ -455,6 +456,7 @@ extension Host {
         Observe.current?.endAllocationWorkload()
         Observe.current?.endNodes()
         stop()
+        RunFolder.current.remove()
         TemporaryPath.removeFolders()
     }
 

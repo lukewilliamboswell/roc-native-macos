@@ -20,6 +20,11 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
         case fileChanged
     }
 
+    /// There is no folder to put a database in, because of a system error.
+    static func noFolder(_ code: Int32) -> Failure {
+        .sql(code: code == ENOSPC || code == EDQUOT ? SQLITE_FULL : SQLITE_CANTOPEN, message: "no folder for temporary databases (system error \(code))")
+    }
+
     enum Refusal {
         case notOneStatement, notAQuery, returnsRows, forbidden, undone
         case parameters(expected: Int, given: Int)
@@ -85,8 +90,9 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
     /// than 0. It has no context, because the job that uses the connection
     /// can change. The database can grow into `room`. SQLite reads a `still` file
     /// without locks and makes no file beside it, so each answer from it is given
-    /// only while the file is the one that was opened.
-    init(path: String, readOnly: Bool, picked: FileEntry? = nil, still: FileEntry? = nil, maxRows: Int = 100_000, room: AppDatabases.Room? = nil,
+    /// only while the file is the one that was opened. A database that does not last goes
+    /// with this run of the app, so none of its commits waits for the disk.
+    init(path: String, readOnly: Bool, lasts: Bool = true, picked: FileEntry? = nil, still: FileEntry? = nil, maxRows: Int = 100_000, room: AppDatabases.Room? = nil,
          counts: @escaping () -> RequestWork? = { WorkerContext.current?.pointee.thread.files.work },
          stop: @escaping @convention(c) (UnsafeMutableRawPointer?) -> Int32) throws(Failure) {
         guard sqlite3_threadsafe() != 0 else { fatal("this Mac's SQLite was built without thread safety, so no job can use it") }
@@ -119,7 +125,7 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
             } else if path != ":memory:" {
                 // The system's build syncs no commit in this mode unless asked,
                 // and its syncs stop at the drive's own cache unless asked.
-                try execute("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA fullfsync=ON")
+                try execute(lasts ? "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA fullfsync=ON" : "PRAGMA journal_mode=WAL; PRAGMA synchronous=OFF")
                 let mode = try journalMode()
                 hasWriters = true
                 hasReaders = mode != "wal"

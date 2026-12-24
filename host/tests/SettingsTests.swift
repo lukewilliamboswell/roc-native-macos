@@ -178,7 +178,8 @@ enum SettingsTests {
                 try check(settings.storage == .suite("host-tests"), "The explicit storage suite lost precedence.")
                 try check(settings.storageFallback == (spec ? .ephemeral : .standard), "Suite fallback did not match the launch mode.")
             }
-            let headless = Settings(environment: [:], attended: false)
+            let headless = Settings(environment: environment, attended: false)
+            try check(headless.storage == .ephemeral && headless.storageFallback == .ephemeral, "A run that no person uses would keep what it stores.")
             try check(!headless.alerts && headless.screen == .live, "Headless tests did not disable alerts independently of spec mode.")
         },
         Case("SettingsTests.workers") {

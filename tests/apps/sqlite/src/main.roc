@@ -26,6 +26,7 @@ main =
 			look.registration(),
 			held.registration(),
 			copied.registration(),
+			passing.registration(),
 			read_while_written.registration(),
 			transactions.registration(),
 			computed.registration(),
@@ -290,6 +291,20 @@ copied = Worker.task({
 	},
 })
 
+## Count the visits of this run in a database that two connections have open.
+passing : Worker.Task({}, List(Str), Problem)
+passing = Worker.task({
+	name: "roc-native-macos.fixture/sqlite/passing",
+	run!: |_| {
+		one = Sqlite.open_temporary_db!({ name: "visits" }) ? |problem| Open(problem)
+		other = Sqlite.open_temporary_db!({ name: "visits" }) ? |problem| Open(problem)
+		_ = one.execute!({ sql: "CREATE TABLE IF NOT EXISTS visits (id INTEGER PRIMARY KEY)" }) ? |problem| Query(problem)
+		_ = one.execute!({ sql: "INSERT INTO visits DEFAULT VALUES" }) ? |problem| Query(problem)
+		found = other.query!({ sql: "SELECT count(*) FROM visits" }) ? |problem| Query(problem)
+		Ok(["This run: ${Str.inspect(found.rows)}"])
+	},
+})
+
 ## Streams that meet a write, another stream, a close and their own limit.
 read_while_written : Worker.Task({}, List(Str), Problem)
 read_while_written = Worker.task({
@@ -491,7 +506,7 @@ endless_kept = Worker.task({
 
 # ------------------------------------------------------------------ the page
 
-Scene : [Nothing, Visiting, Reading(Engine.File), Cells, Refusals, Limits, Endless, Preparing, Copying, Streaming, Transacting, Filling(U64), Writing, Computing]
+Scene : [Nothing, Visiting, Reading(Engine.File), Cells, Refusals, Limits, Endless, Preparing, Copying, Passing, Streaming, Transacting, Filling(U64), Writing, Computing]
 
 ## A job that writes beside one that keeps the database busy. The first look
 ## finds the busy one, the second answers while the other waits, and then the
@@ -557,6 +572,7 @@ view = ||
 				},
 			),
 			Ui.button("Copy", { on_press: ask_for(Copying) }),
+			Ui.button("Visit for this run", { on_press: ask_for(Passing) }),
 			Ui.button("Streams", { on_press: ask_for(Streaming) }),
 			Ui.button("Transactions", { on_press: ask_for(Transacting) }),
 			Ui.button("Fill 1 MiB", { on_press: ask_for(Filling(1)) }),
@@ -638,6 +654,7 @@ plan = |scene| match scene {
 	Limits => [limits.ask({})]
 	Endless => [endless.ask({})]
 	Copying => [copied.ask({})]
+	Passing => [passing.ask({})]
 	Streaming => [read_while_written.ask({})]
 	Transacting => [transactions.ask({})]
 	Filling(mib) => [filled.ask(mib)]

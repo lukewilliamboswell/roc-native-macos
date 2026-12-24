@@ -1289,6 +1289,22 @@ of <<tcp,TCP>> does, with a loop in `host/zig/src/cmd.zig` and the same
   the standard three. Signals do what they do by default and none is blocked. The
   environment is made anew.
 
+[#run-folder]
+=== The folder of a run
+
+A temporary database is in `runs/.run-<random number>/databases`, in the app's folder in Application Support.
+`RunFolder` makes that folder for a run when something first needs it. `TMPDIR` won't do: `man confstr`
+says that macOS may remove files there that were not accessed in 3 days, and an app can be open for
+longer. The run holds a lock on the folder. The system lets go of it when the process ends in any way,
+and programs that the app starts don't get it. After the first window is there, a start removes the
+folders whose lock is free, on a thread of its own. It can meet another start between making a folder
+and locking it, so a run that has the lock looks whether its folder is still there, and otherwise makes
+another. A folder on a volume without locks stays.
+
+A person can put files in Application Support too. So a start removes only what has the exact form of a
+name that `RunFolder` gives, and works from the open `runs` folder without following a link. If `runs`
+itself is a link, nothing is removed there and no run can make its folder.
+
 [#sqlite]
 === SQLite
 

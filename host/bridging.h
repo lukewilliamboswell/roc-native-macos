@@ -103,16 +103,29 @@ static inline int roc_folder_open(const char *path) {
 // descriptor closes or the process ends. Waits while another process has it
 // alone. Resolving symbolic links in the parents is allowed, as a user can
 // keep Application Support on another volume.
+static inline int roc_directory_open_with(int folder, const char *path, int flags) {
+    flags |= O_RDONLY | O_DIRECTORY | O_CLOEXEC;
+    int opened = openat(folder, path, flags | O_SHLOCK);
+    if (opened < 0 && (errno == ENOTSUP || errno == EOPNOTSUPP)) opened = openat(folder, path, flags);
+    return opened;
+}
+
 static inline int roc_directory_open(const char *path) {
-    int flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC;
-    int folder = openat(AT_FDCWD, path, flags | O_SHLOCK);
-    if (folder < 0 && (errno == ENOTSUP || errno == EOPNOTSUPP)) folder = openat(AT_FDCWD, path, flags);
-    return folder;
+    return roc_directory_open_with(AT_FDCWD, path, 0);
+}
+
+// The same for a folder in an open one. A link in its place is refused.
+static inline int roc_directory_open_in(int folder, const char *name) {
+    return roc_directory_open_with(folder, name, O_NOFOLLOW_ANY);
 }
 
 // Open a folder that nobody else has open with a lock, or fail at once.
 static inline int roc_directory_open_alone(const char *path) {
     return openat(AT_FDCWD, path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_EXLOCK | O_NONBLOCK);
+}
+
+static inline int roc_directory_open_alone_in(int folder, const char *name) {
+    return openat(folder, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC | O_EXLOCK | O_NONBLOCK);
 }
 
 // Whether a volume answered that it has no such request. Any other error is

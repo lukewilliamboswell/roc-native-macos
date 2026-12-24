@@ -49,7 +49,6 @@ enum SplitPanesModelTests {
         },
         Case("SplitPanesModelTests.resizeBelowMinimumsTest") {
             let run = Run()
-            defer { run.clean() }
             run.restoreSaved(350)
             run.finish()
             try check(run.split.primaryPoints == 350, "AppKit's saved position should take precedence.")
@@ -64,7 +63,6 @@ enum SplitPanesModelTests {
         },
         Case("SplitPanesModelTests.narrowWindowKeepsTheSavedDivider") {
             let run = Run()
-            defer { run.clean() }
             run.restoreSaved(350)
             run.finish(extent: 400)
             try check(run.split.primaryPoints == 220, "A window too narrow for the saved divider should show as much as fits.")
@@ -73,7 +71,6 @@ enum SplitPanesModelTests {
         },
         Case("SplitPanesModelTests.narrowWindowKeepsTheOpeningPosition") {
             let run = Run()
-            defer { run.clean() }
             for (extent, points) in [(200, 140), (330, 150), (600, 260), (330, 150)] {
                 run.mounted ? run.resize(extent) : run.finish(extent: extent)
                 try check(run.split.primaryPoints == points, "The divider is at \(run.split.primaryPoints) of \(extent) points, not at \(points).")
@@ -88,7 +85,6 @@ enum SplitPanesModelTests {
         },
         Case("SplitPanesModelTests.narrowWindowKeepsThePersonsPosition") {
             let run = Run()
-            defer { run.clean() }
             run.restoreSaved(350)
             for (extent, points) in [(300, 140), (600, 350), (300, 140), (600, 350)] {
                 run.mounted ? run.resize(extent) : run.finish(extent: extent)
@@ -103,7 +99,6 @@ enum SplitPanesModelTests {
         Case("SplitPanesModelTests.damagedPositionIsIgnored") {
             for text in ["", "wide", "350 points", "nan", "inf", "-350"] {
                 let run = Run()
-                defer { run.clean() }
                 run.restoreSaved(350)
                 run.replaceSaved(text)
                 run.finish()
@@ -113,7 +108,6 @@ enum SplitPanesModelTests {
         Case("SplitPanesModelTests.restoresSavedDividerInResizedWindow") {
             for collapse: SplitCollapse in [.expanded, .first, .second] {
                 let run = Run()
-                defer { run.clean() }
                 run.restoreSaved(350, collapsed: collapse)
                 run.finish(extent: 800)
                 let panes = run.split.arrangedSubviews
@@ -235,13 +229,6 @@ enum SplitPanesModelTests {
             }
         }
 
-        func clean() {
-            guard let name else { return }
-            for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasSuffix(name) {
-                UserDefaults.standard.removeObject(forKey: key)
-            }
-        }
-
         func resize(_ extent: Int) {
             split.setFrameSize(NSSize(width: CGFloat(extent) + split.dividerThickness, height: 250))
             split.needsLayout = true
@@ -320,7 +307,6 @@ enum SplitPanesModelTests {
     static func replay(_ file: URL, report: (ReplayEvent) throws -> Void) throws -> Int {
         let trace = try ItfTrace(data: Data(contentsOf: file))
         let run = Run()
-        defer { run.clean() }
         for index in trace.states.indices {
             let step = try trace.state(at: index)
             guard case .record(let envelope) = step.values, case .record(let fields) = envelope["state"] else {

@@ -5,25 +5,14 @@ kind: feature
 size: M
 depends_on: []
 needs_roc_signals_release: no
-touches: [platform/Sqlite.roc, host/workers/SqliteDatabase.swift, host/workers/HostedSqlite.swift, host/tests/, tests/apps/sqlite, examples/checksum, docs/services.adoc, docs/connections.adoc, docs/files.adoc, docs/examples.adoc]
+touches: [examples/checksum, cli/Spec.roc, scripts/src/Spec.roc, host/driver/Spec.swift, scripts/src/Repo.roc, docs/connections.adoc, docs/files.adoc, docs/examples.adoc, docs/specs.adoc]
 ---
 
 A person who downloaded a release wants to check all of it against the publisher's list, and to know which files are missing. Checksum takes only files that are chosen one by one. The host can already list a folder and digest a file in a job (`Files.pick_folder`, `File.sha256!`).
 
-The page must not own the rows. A table on the page is copied whole for each batch of results (`generic-record-write` in `UPSTREAM_COMPILER_BUGS.md`), and comparing 100,000 names on the main thread is a freeze. So a worker keeps them in a database, and the page has the totals and the rows in sight.
+The page must not own the rows. A table on the page is copied whole for each batch of results (`generic-record-write` in `UPSTREAM_COMPILER_BUGS.md`), and comparing 100,000 names on the main thread is a freeze. So a worker keeps them in a database for the run (`Sqlite.open_temporary_db!`), and the page has the totals and the rows in sight.
 
-## First: a temporary database
-
-`Sqlite.open_temporary_db!({ name })` opens a database that the jobs of one run of the app share by its name.
-
-- Several jobs have it open at once, as with `open_app_db!`. Its names are apart from those.
-- Another running copy of the app never sees it.
-- It stays while no job has it open, and goes when the app ends. What a crash leaves behind is removed at a later start, or by macOS.
-- It is in `runs/<random name>` in the app's folder in Application Support. Each run holds a lock on its own folder, and a start removes those whose lock is free, off the main thread. macOS can empty the temporary folder of an app that is open for days.
-- The disk can be full, and a commit need not wait for it.
-- `Grants.sqlite` covers it.
-
-## Then: Checksum
+## Checksum
 
 - A streaming job walks the folder, writes rows and digests the files. The page hears only new totals.
 - A list or a pasted digest is written by a job. A pasted digest is a list of one. A verdict is a join.
@@ -47,4 +36,3 @@ The page must not own the rows. A table on the page is copied whole for each bat
 
 - Specs for a folder with missing files, links, unreadable entries and several lists. The repository can't hold links, so the step that fills a scratch folder has to make them.
 - A job whose write is held while the person presses Clear.
-- Two running copies of the app, and a start after a crash, for the temporary database.

@@ -151,8 +151,10 @@ final class WindowHost {
     private(set) var page = PageView()
     var document: RegionView { page.document }
 
-    init(_ window: NSWindow, probes: Probes = .empty, frameStorage: LocalStorage? = nil) {
-        self.frameStorage = frameStorage ?? (Settings.current.storage == .standard ? nil : LocalStorage.current)
+    /// Without `frameStorage`, AppKit saves the frames.
+    init(_ window: NSWindow, probes: Probes = .empty,
+         frameStorage: LocalStorage? = Settings.current.storage == .standard ? nil : .current) {
+        self.frameStorage = frameStorage
         windowID = Self.nextID
         generation = Self.nextID
         Self.nextID += 1
