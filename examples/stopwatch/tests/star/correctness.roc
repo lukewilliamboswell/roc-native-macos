@@ -105,7 +105,7 @@ lap_splits = Fuzz.target_with({
 })
 
 ## Feed arbitrary text to each field independently. Any accepted input must
-## consist of decimal digits and give the duration claimed by the result.
+## consist of decimal digits, with or without spaces around them, and give the duration claimed by the result.
 duration_text = Fuzz.target_with({
 	name: "duration-text",
 	generator: { minutes: Fuzz.str, seconds: Fuzz.str }.Fuzz,
@@ -114,9 +114,9 @@ duration_text = Fuzz.target_with({
 			Err(_) => Bool.True
 			Ok(ms) => {
 				digits = |text| !text.is_empty() and text.to_utf8().all(|byte| byte >= '0' and byte <= '9')
-				mins = U64.from_str(minutes) ?? U64.highest
-				secs = U64.from_str(seconds) ?? U64.highest
-				digits(minutes) and digits(seconds) and mins <= 999 and secs <= 59 and ms > 0 and ms == mins * 60_000 + secs * 1000
+				mins = U64.from_str(minutes.trim()) ?? U64.highest
+				secs = U64.from_str(seconds.trim()) ?? U64.highest
+				digits(minutes.trim()) and digits(seconds.trim()) and mins <= 999 and secs <= 59 and ms > 0 and ms == mins * 60_000 + secs * 1000
 			}
 		}
 		if valid(fields) and valid({ minutes: "1", seconds: fields.seconds }) and valid({ minutes: fields.minutes, seconds: "1" }) {

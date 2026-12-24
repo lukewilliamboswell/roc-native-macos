@@ -390,6 +390,12 @@ timer_page = || {
 	phase = timer.map(Countdown.phase)
 	duration = reading_signal.map(|reading| reading.duration)
 	parsed = duration.map(Clock.parse_duration)
+	refusal = parsed.map(
+		|value| match value {
+			Ok(_) => ""
+			Err(problem) => Clock.explain(problem)
+		},
+	)
 	editable = phase.map(|state| state == Idle or state == Finished)
 	controls = phase.map2(parsed, |state, value| (state, value))
 	Ui.vstack(
@@ -439,7 +445,7 @@ timer_page = || {
 										},
 									),
 									Ui.stepper(
-										duration.map(|draft| I64.from_str(draft.minutes) ?? 0),
+										duration.map(|draft| I64.from_str(draft.minutes.trim()) ?? 0),
 										{
 											label: "Adjust minutes",
 											range: Engine.const({ min: 0, max: 999 }),
@@ -475,7 +481,14 @@ timer_page = || {
 			),
 			Engine.when(
 				parsed.map(Try.is_err),
-				|| Ui.text("Enter minutes (0–999) and seconds (0–59).", { color: Red }),
+				|| Ui.vstack(
+					{ align: Fill },
+					[
+						Ui.text(refusal, { color: Red }),
+						# VoiceOver says each new sentence once, and not again while the person types on.
+						Engine.remount_on(refusal, || Ui.announce(refusal.map(|text| { seq: 1, text }))),
+					],
+				),
 				|| Ui.empty(),
 			),
 			Ui.hstack(

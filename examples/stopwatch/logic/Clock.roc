@@ -22,36 +22,45 @@ Clock := [].{
 		if (hours == 0) "${minutes.to_str()}:${tail}" else "${hours.to_str()}:${pad(minutes)}:${tail}"
 	}
 
-	## Why the duration was refused.
-	Problem : [Empty, NonNumeric(Str), Negative, SecondsOutOfRange, ZeroDuration, Overflow]
+	## Why the duration was refused, and by which field.
+	Problem : [Empty(Field), NotWhole(Field), OutOfRange(Field), ZeroDuration]
 
-	## Accept decimal minutes and seconds for a duration from 0:01 to 999:59.
-	parse_duration : { minutes : Str, seconds : Str } -> Try(U64, Problem)
-	parse_duration = |{ minutes, seconds }| {
-		mins = unsigned(minutes)?
-		secs = unsigned(seconds)?
-		if mins > 999 {
-			Err(Overflow)
-		} else if secs >= 60 {
-			Err(SecondsOutOfRange)
-		} else if mins == 0 and secs == 0 {
-			Err(ZeroDuration)
-		} else {
-			Ok(mins * 60000 + secs * 1000)
-		}
+	Field : [Minutes, Seconds]
+
+	## What the person can do about it.
+	explain : Problem -> Str
+	explain = |problem| match problem {
+		Empty(Minutes) => "Enter the minutes."
+		Empty(Seconds) => "Enter the seconds."
+		NotWhole(Minutes) => "Write the minutes as a whole number."
+		NotWhole(Seconds) => "Write the seconds as a whole number."
+		OutOfRange(Minutes) => "Enter 0 to 999 minutes."
+		OutOfRange(Seconds) => "Enter 0 to 59 seconds."
+		ZeroDuration => "Set at least 1 second."
 	}
 
-	unsigned : Str -> Try(U64, Problem)
-	unsigned = |text| {
-		digits = |s| s.to_utf8().all(|byte| byte >= '0' and byte <= '9')
+	## Accept decimal minutes and seconds for a duration from 0:01 to 999:59.
+	## Spaces around a number don't matter.
+	parse_duration : { minutes : Str, seconds : Str } -> Try(U64, Problem)
+	parse_duration = |{ minutes, seconds }| {
+		mins = whole(minutes, Minutes, 999)?
+		secs = whole(seconds, Seconds, 59)?
+		if (mins == 0 and secs == 0) Err(ZeroDuration) else Ok(mins * 60000 + secs * 1000)
+	}
+
+	whole : Str, Field, U64 -> Try(U64, Problem)
+	whole = |typed, field, most| {
+		text = typed.trim()
+		digits = text.drop_prefix("-")
 		if text.is_empty() {
-			Err(Empty)
-		} else if text.starts_with("-") and !text.drop_prefix("-").is_empty() and digits(text.drop_prefix("-")) {
-			Err(Negative)
-		} else if !digits(text) {
-			Err(NonNumeric(text))
+			Err(Empty(field))
+		} else if digits.is_empty() or !digits.to_utf8().all(|byte| byte >= '0' and byte <= '9') {
+			Err(NotWhole(field))
 		} else {
-			U64.from_str(text).map_err(|_| Overflow)
+			match U64.from_str(text) {
+				Ok(value) if value <= most => Ok(value)
+				_ => Err(OutOfRange(field))
+			}
 		}
 	}
 
@@ -98,11 +107,13 @@ expect {
 	Clock.parse_duration({ minutes: "999", seconds: "59" }) == Ok(59_999_000)
 		and Clock.parse_duration({ minutes: "0", seconds: "01" }) == Ok(1000)
 		and Clock.parse_duration({ minutes: "0", seconds: "00" }) == Err(ZeroDuration)
-		and Clock.parse_duration({ minutes: "-1", seconds: "0" }) == Err(Negative)
-		and Clock.parse_duration({ minutes: "1", seconds: "" }) == Err(Empty)
-		and Clock.parse_duration({ minutes: "0", seconds: "60" }) == Err(SecondsOutOfRange)
-		and Clock.parse_duration({ minutes: "1000", seconds: "0" }) == Err(Overflow)
-		and Clock.parse_duration({ minutes: "18446744073709551616", seconds: "0" }) == Err(Overflow)
-		and Clock.parse_duration({ minutes: "1", seconds: "90 seconds" }) == Err(NonNumeric("90 seconds"))
-		and Clock.parse_duration({ minutes: " 1", seconds: "0" }) == Err(NonNumeric(" 1"))
+		and Clock.parse_duration({ minutes: "-1", seconds: "0" }) == Err(OutOfRange(Minutes))
+		and Clock.parse_duration({ minutes: "1", seconds: "" }) == Err(Empty(Seconds))
+		and Clock.parse_duration({ minutes: "0", seconds: "60" }) == Err(OutOfRange(Seconds))
+		and Clock.parse_duration({ minutes: "1000", seconds: "0" }) == Err(OutOfRange(Minutes))
+		and Clock.parse_duration({ minutes: "18446744073709551616", seconds: "0" }) == Err(OutOfRange(Minutes))
+		and Clock.parse_duration({ minutes: "1", seconds: "90 seconds" }) == Err(NotWhole(Seconds))
+		and Clock.parse_duration({ minutes: " 1", seconds: "0 " }) == Ok(60_000)
+		and Clock.parse_duration({ minutes: "1 0", seconds: "0" }) == Err(NotWhole(Minutes))
+		and Clock.parse_duration({ minutes: "  ", seconds: "0" }) == Err(Empty(Minutes))
 }
