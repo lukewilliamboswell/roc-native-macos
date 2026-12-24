@@ -70,6 +70,7 @@ enum Runner {
         var passed = true
         var times: [(name: String, elapsed: UInt64)] = []
         let started = HostClock.now()
+        if CaseCost.retired() == nil { print("NOTE This Mac does not count instructions, so a case may use \(Int(CaseCost.processorLimit)) s of processor time.") }
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
             let filter = arguments.count == 2 ? arguments[1] : ""
@@ -172,13 +173,13 @@ enum Runner {
                 return nil
             }
         }
-        let elapsed = cost.elapsed, processor = HostClock.seconds(cost.processorTime), waited = HostClock.seconds(limit.waited)
+        let elapsed = cost.elapsed
         if let problem = press.problem {
             fputs("FAIL \(test.file):\(test.line): \(test.name) \(problem)\n", __stderrp)
             return nil
         }
         #if !HOST_TEST_SANITIZED
-        if judged, let problem = CaseCost.problem(processor: processor, waited: waited) {
+        if judged, let problem = cost.problem(waited: HostClock.seconds(limit.waited)) {
             fputs("FAIL \(test.file):\(test.line): \(test.name) \(problem)\n", __stderrp)
             return nil
         }

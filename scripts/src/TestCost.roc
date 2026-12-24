@@ -1,7 +1,7 @@
-## The most that one test may use in every run but `check -- --bench`. Both
-## are much the same on a busy Mac: processor time, and the time in which a
-## test waits and has nothing to run. The Swift runner has its own limits for a
-## host case (`host/tests/CaseCost.swift`).
+## The most that one test may use in every run but `check -- --bench`: processor
+## time, and the time in which a test waits and has nothing to run. On a busy Mac the
+## same work can take more than twice the processor time. The Swift runner judges a
+## host case by its instructions, which stay the same (`host/tests/CaseCost.swift`).
 TestCost := [].{
 	Limits : { cpu_ms : U64, waited_ms : U64 }
 

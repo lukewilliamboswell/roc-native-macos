@@ -810,9 +810,12 @@ in it is quick, and to really run each one, every time.
   gate includes. When one of them finds a fault, a small test of that fault goes
   into the smoke run.
 * **Stay within the limits.** In every run but `--bench`, a host case fails when
-  it uses more than 1 second of processor time, and a spec when it uses more
-  than 2, both counted for the whole process. Processor time is much the same on
-  a busy Mac. A test that waits is found too: a host case may spend 4 seconds
+  its process retires more than 10 billion instructions, which is about what a case that
+  computes does in a second. That number stays the same on a busy Mac. macOS does not give
+  it for children that have ended, so each second of their processor time counts as 10
+  billion. On a Mac that doesn't count instructions the runner says so and lets a case use
+  3 seconds of processor time. A spec fails when its process uses more than 2 seconds of
+  processor time. A test that waits is found too: a host case may spend 4 seconds
   and a spec 3 with nothing to run. A thread that is ready and has no core is
   not waiting. One `roc test` may use 15 seconds of processor time, because the
   first one after a platform change compiles the platform. A test that never ends

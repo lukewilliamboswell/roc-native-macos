@@ -48,10 +48,15 @@ enum RunnerTests {
             try check(limit.waited == 0, "Work counted as waiting for \(limit.waited) ns.")
         },
         Case("RunnerTests.slowCasesFail") {
-            try check(CaseCost.problem(processor: 1, waited: 4) == nil, "A case at its limits failed.")
-            let busy = CaseCost.problem(processor: 1.25, waited: 0)
-            try check(busy?.hasPrefix("used 1.2 s of processor time, and the limit is 1 s.") == true, "\(busy ?? "Passed.")")
-            let waiting = CaseCost.problem(processor: 0.01, waited: 5.5)
+            try check(CaseCost.problem(instructions: 10_000_000_000, processor: 9, waited: 4) == nil, "A case at its limits failed.")
+            let busy = CaseCost.problem(instructions: 11_200_000_000, processor: 1, waited: 9)
+            try check(busy?.hasPrefix("retired 11.2 billion instructions, and the limit is 10 billion.") == true, "\(busy ?? "Passed.")")
+            // A child that computed for 1.5 s is over the limit by itself.
+            try check(CaseCost.problem(instructions: CaseCost.total(own: 0, children: 1_500_000_000), processor: 1.5, waited: 0) != nil, "The work of a child does not count.")
+            // Where nobody counts instructions, processor time has a limit of its own.
+            let uncounted = CaseCost.problem(instructions: nil, processor: 3.2, waited: 0)
+            try check(uncounted?.hasPrefix("used 3.2 s of processor time, and the limit is 3 s.") == true, "\(uncounted ?? "Passed.")")
+            let waiting = CaseCost.problem(instructions: nil, processor: 3, waited: 5.5)
             try check(waiting?.hasPrefix("waited 5.5 s with nothing to run, and the limit is 4 s.") == true, "\(waiting ?? "Passed.")")
         },
     ]
