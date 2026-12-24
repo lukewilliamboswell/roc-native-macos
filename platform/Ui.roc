@@ -96,6 +96,7 @@ import time.GregorianDate
 ## | `shortcut` | `ui-shortcut` | none: a document key handler |
 ## | `edit_command` | `ui-edit-command` | none: answers an item of the Edit menu |
 ## | `paste_files` | `ui-paste-files` | none: takes the files of Edit > Paste |
+## | `paste_text` | `ui-paste-text` | none: takes the text of Edit > Paste |
 ## | `file_button` | `ui-file-button` | `NSButton` opening an `NSOpenPanel` |
 ## | `drop_zone` | `ui-drop-zone` | a dashed drop target around one child |
 ## | `drag_source` | `ui-drag-source` | a view that starts a drag of a file |
@@ -2590,8 +2591,8 @@ Ui := [].{
 	## handles together, as `on_drop` of a `drop_zone` does, so both can have one
 	## handler. They come here also while a text field or area has the focus, and
 	## everything else that is pasted goes to the text. A picture comes as a file named
-	## `Pasted picture.png` or `Pasted picture.jpg`, unless a text has the focus and there is
-	## a text beside the picture. A TIFF becomes a PNG. `refused` counts a picture over
+	## `Pasted picture.png` or `Pasted picture.jpg`, unless there is a text beside the
+	## picture and an editable text has the focus or the app has a `paste_text` there. A TIFF becomes a PNG. `refused` counts a picture over
 	## 32 MiB, and those after the first 256 MiB of one paste. The file is the app's own copy and goes with its last handle, so save it
 	## with `Files.save_file` or store it to keep it. The newest one mounted in
 	## the window counts, and one inside a pane of `panes`, a side of a `split` or a
@@ -2605,6 +2606,29 @@ Ui := [].{
 		[Engine.on_files(Paste, props.on_files)]
 			|> add_set("folders", folders_word(props.folders), "refuse")
 			|> add_set("pictures", pictures_word(props.pictures), "skip"),
+		[],
+	)
+
+	## What an app does with a text that the user pastes. `TooLarge`: it is over 1 MiB
+	## (1,048,576 bytes of UTF-8). `Unavailable`: the app that it was copied in did not
+	## deliver it.
+	PasteTextProps(ctx) := { on_text : HandlerOf(ctx, Try(Str, [TooLarge, Unavailable])) }
+
+	## Take the plain text that the user pastes with Edit > Paste or Command-V while no
+	## editable text has the focus. It draws nothing. The cells of a spreadsheet are lines
+	## with tabs between them. A long text can have many lines, so refuse what is over a limit, or give
+	## it to a worker job that also stores the result. The newest one mounted in the window counts, and one inside a
+	## pane of `panes`, a side of a `split` or a popover is only for the focus there.
+	## It needs no grant, because the user gives the text.
+	## `Ui.paste_text({ on_text: Engine.handle(pasted) })`.
+	paste_text : PasteTextProps(ctx) -> Elem(ctx)
+		where [ctx.outside_rows : () -> Engine.OutsideRows(ctx)]
+	paste_text = |props| Engine.element(
+		"ui-paste-text",
+		[
+			Engine.on("paste", props.on_text.from_payload_by(Engine.const({}), |_, words| Ok(words))),
+			Engine.on("paste-failed", props.on_text.from_payload_by(Engine.const({}), |_, why| Err(if (why == "too-large") TooLarge else Unavailable))),
+		],
 		[],
 	)
 

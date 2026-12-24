@@ -16,6 +16,8 @@ protocol Pasteboard: AnyObject {
     var pasteboardItems: [NSPasteboardItem]? { get }
     /// An object of the first class that fits, for each item that fits one.
     func readObjects(forClasses classes: [AnyClass], options: [NSPasteboard.ReadingOptionKey: Any]?) -> [Any]?
+    /// The texts of all its items, a line for each.
+    func string(forType type: NSPasteboard.PasteboardType) -> String?
     /// The system keeps a pasteboard that a process made until this.
     func releaseGlobally()
 }
@@ -276,6 +278,22 @@ package final class Clipboard {
         guard Settings.current.clipboard == .own, let board = given else { return }
         given = nil
         board.releaseGlobally()
+    }
+}
+
+extension Host {
+    /// Give the app the text that a person pastes, or say why there is none. It is read now, because
+    /// another copy can replace it. The app that copied it can make it only when it is asked, and Apple documents
+    /// no way to ask without waiting.
+    func deliverText(from board: any Pasteboard, at node: Node, in owner: WindowHost) {
+        guard let id = node.id, let taken = node.listeners["paste"], let failed = node.listeners["paste-failed"] else {
+            return ignore("paste", .elementLeft, in: owner)
+        }
+        fileService?.askedPasteboard(for: 1)
+        guard let text = board.string(forType: .string) else { return send(id, failed.handler, Array("unavailable".utf8), sheetID: owner.sheetID) }
+        guard text.utf8.count <= PasteboardService.maxText else { return send(id, failed.handler, Array("too-large".utf8), sheetID: owner.sheetID) }
+        noteEdit("paste", at: node, in: owner)
+        send(id, taken.handler, Array(text.utf8), sheetID: owner.sheetID)
     }
 }
 

@@ -9,7 +9,7 @@
     (expect-work (file-open = 0) (file-read = 5) (file-read-bytes = 105) (main-wake = 4))
     (expect-dump (window :width _ :height _
                    (vstack :views 1
-                     (vstack :views 10
+                     (vstack :views 11
                        (hstack :views 6
                          (text "File inspector" :text-style title2 :weight semibold)
                          (spacer)
@@ -18,6 +18,7 @@
                          (button "Second Zone")
                          (button "Clear"))
                        (paste-files)
+                       (paste-text)
                        (shortcut)
                        (drop-zone
                          (vstack :views 3

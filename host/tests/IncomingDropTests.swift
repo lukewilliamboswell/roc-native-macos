@@ -54,6 +54,7 @@ enum IncomingDropTests {
         }
         func readObjects(forClasses classes: [AnyClass], options: [NSPasteboard.ReadingOptionKey: Any]?) -> [Any]? { objects.compactMap { $0 } }
         func releaseGlobally() {}
+        func string(forType type: NSPasteboard.PasteboardType) -> String? { nil }
     }
 
     private static let zone: UInt32 = 71, other: UInt32 = 72, box: UInt32 = 73

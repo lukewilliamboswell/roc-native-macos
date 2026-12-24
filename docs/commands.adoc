@@ -164,6 +164,33 @@ In a spec, select the task and use `(press "cmd+x")`. `(clipboard-busy)` before 
 a cut that failed keeps the task. See xref:desktop.adoc#copy-to-the-clipboard[Copy to the
 clipboard] for other things to copy.
 
+[specs="examples/todos/tests/specs/paste.scm"]
+[#paste-text]
+== Take the text that the user pastes
+
+A text field takes a paste by itself. Mount `Ui.paste_text` for a paste in the rest of the window. In To-Do each line
+of the text becomes a task:
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=paste-task]
+----
+
+What was cut comes back with its title only, because the notes and the date aren't in the text. A title of several lines
+comes back as several tasks. *Undo* after a cut brings the whole task back.
+
+The handler gets at most 1 MiB, and a short line can be two bytes. So decide how much the page takes at once, and say
+so when it is more. To-Do adds all the tasks in one turn, and splitting the text in a worker job would not make that shorter. An app
+for long texts gives them to a worker job that also stores the result, as in xref:background.adoc[work in the background].
+
+[source,roc]
+----
+include::../examples/todos/logic/Todos.roc[tag=pasted-titles]
+----
+
+The recording of a run has the length of what was pasted and not the text. In a spec, `(copy-other-text "text")` copies a text
+as another app does. For files and pictures see xref:files.adoc#paste-files[Take files that the user pastes].
+
 [specs="examples/starter/tests/specs/queue-context-menu.scm, examples/contacts/tests/specs/delete-context-menu.scm, examples/contacts/tests/specs/delete-question.scm"]
 [#attach-a-context-menu]
 == Attach a context menu

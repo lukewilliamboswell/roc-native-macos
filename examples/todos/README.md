@@ -1,12 +1,12 @@
 # To-Do
 
-Keep a short checklist beside your work. Add a task with Return or
-Command-N, check it off, and clear completed tasks when you're ready.
-Drag a task to put it where you want it, or select it and choose Task > Move Up or Move Down.
-The Delete key removes the selected task. Command-C copies its title and Command-X cuts it. Command-Z takes back what you did, and Shift-Command-Z
-does it again, until you quit.
-Click a task's title to rename it. Press Return to save or Escape to cancel. A blank title changes nothing.
-Your list is saved between launches, in a SQLite database. The Dock icon shows how many tasks are open.
+Keep a short checklist beside your work. Add a task with Return or Command-N, check it off, and clear
+completed tasks when you're ready. Drag a task to move it, or select it and choose Task > Move Up or Move
+Down. The Delete key removes the selected task. Command-C copies its title and Command-X cuts it. Command-V
+adds a task for each line of the copied text, so it brings back only the title of a task that you cut.
+Command-Z takes back what you did and brings back the whole task, and Shift-Command-Z does it again, until you
+quit. Click a task's title to rename it: Return saves and Escape cancels. A blank title changes nothing. Your
+list is saved between launches, in a SQLite database. The Dock icon shows how many tasks are open.
 
 Open a task's details to give it a date and a reminder. macOS asks once whether To-Do may
 notify you, and then shows the reminder at its time, also when To-Do isn't running.

@@ -196,6 +196,7 @@ term	api	file picker	Ui/#Ui.file_button	Ui.file_button
 term	api	file filter	Files/#Files.FileFilter	Files.FileFilter
 term	api	paste files	Ui/#Ui.paste_files	Ui.paste_files
 term	api	paste pictures	Ui/#Ui.paste_files	Ui.paste_files
+term	api	paste text	Ui/#Ui.paste_text	Ui.paste_text
 term	api	PasteFilesProps	Ui/#Ui.PasteFilesProps	Ui.PasteFilesProps
 term	api	drag and drop	Ui/#Ui.drop_zone	Ui.drop_zone
 term	api	drag a file out of the app	Ui/#Ui.drag_source	Ui.drag_source

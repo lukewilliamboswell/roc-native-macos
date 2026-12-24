@@ -1847,10 +1847,10 @@ stored_file = |size| Engine.state(
 	),
 )
 
-Copies : { round : U64, built : [NoFile, ReadIt(File)], held : List(File), words : Str, picture : [NoFile, ReadIt(File)], files : List(File), said : Str }
+Copies : { round : U64, built : [NoFile, ReadIt(File)], held : List(File), words : Str, pasted : Str, picture : [NoFile, ReadIt(File)], files : List(File), said : Str }
 
 nothing_copied : Copies
-nothing_copied = { round: 0, built: NoFile, held: [], words: "", picture: NoFile, files: [], said: "" }
+nothing_copied = { round: 0, built: NoFile, held: [], words: "", pasted: "", picture: NoFile, files: [], said: "" }
 
 ## A text of `size` times 4 KiB, a picture of `size` times 64 KiB that a job builds, and
 ## `size` files that a person gives.
@@ -1863,6 +1863,7 @@ copied_things = |size| Engine.state(
 		[
 			Ui.button("Build", { on_press: st.update(|now| { ..now, round: now.round + 1 }) }),
 			Ui.file_button("Hold files…", { on_files: st.set_value(|now, given| { ..now, held: given.files, said: "Held" }), selection: MultipleFiles }),
+			Ui.paste_text({ on_text: st.set_value(|now, pasted| { ..now, pasted: pasted ?? "", said: if (pasted.is_ok()) "Text pasted" else "Not pasted" }) }),
 			Ui.button("Copy text", { on_press: st.update(|now| { ..now, words: Str.repeat("0123456789abcdef", size * 256) }) }),
 			Ui.button("Copy picture", { on_press: st.update(|now| { ..now, picture: now.built }) }),
 			Ui.button("Copy files", { on_press: st.update(|now| { ..now, files: now.held }) }),

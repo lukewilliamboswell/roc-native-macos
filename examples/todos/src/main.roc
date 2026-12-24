@@ -544,6 +544,7 @@ footer = |only| {
 			menus(only),
 			copy_command(Cut, only),
 			copy_command(Copy, only),
+			paste_command(only),
 			delete_command(only),
 		],
 	)
@@ -670,6 +671,51 @@ copied = |todos, { cut, .. }, answer| match (answer, cut) {
 }
 
 # end::cut-task[]
+
+# tag::paste-task[]
+## Paste adds a task for each line of the text. So a task that was cut comes back, with
+## its title only: the notes and the date aren't in the text. Without a selected task the new ones go to the
+## end. Before the tasks have been read, Paste is dimmed.
+paste_command : Signal(ctx, [One(U64), NotOne]) -> Elem(ctx)
+	where [ctx.store : () -> Engine.Reach(ctx, _), ctx.outside_rows : () -> Engine.OutsideRows(ctx)]
+paste_command = |only| Engine.when(
+	cells.loading.signal().map(|loading| loading == Here),
+	|| Ui.paste_text({
+		on_text: Engine.handle_by(
+			{ only, id: cells.next_number.signal(), todos: cells.todos.rows.signal() }.Signal.map(|at| at),
+			|at, answer| match answer.map_ok(Todos.pasted_titles) {
+				Ok(Ok([])) => [cells.message.set("The clipboard has only blank lines.")]
+				Ok(Ok(titles)) => pasted(at, titles)
+				Ok(Err(TooMany)) | Err(TooLarge) => [cells.message.set("That is too much to paste at once. Paste at most 1,000 lines and 64 KB.")]
+				Err(Unavailable) => [cells.message.set("The copied text could not be read. Copy it again.")]
+			},
+		),
+	}),
+	|| Ui.empty(),
+)
+
+## All go before the task after the selected one, so they stand in the order of their
+## lines, and are one step to undo. The last one is selected, so another paste goes behind it.
+pasted : { only : [One(U64), NotOne], id : U64, todos : OrderedTable(U64, Todos.Todo) }, List(Str) -> List(Engine.Write(_))
+pasted = |{ only, id, todos }, titles| {
+	place = match only {
+		One(chosen) => match todos.neighbours(chosen) {
+			Ok({ after: Ok(next), .. }) => Before(next)
+			_ => Last
+		}
+		NotOne => Last
+	}
+	count = titles.len()
+	did(todos, if (count == 1) "Paste Task" else "Paste Tasks", titles.map_with_index(|title, at| Put(id + at, Todos.new_task(title), place))).concat([
+		cells.next_number.update(|number| number + count),
+		# The new tasks are open.
+		cells.filter.update(|filter| if (filter == Done) All else filter),
+		cells.todos.selection.select([id + count - 1]),
+		cells.todos.selection.show(id + count - 1),
+	])
+}
+
+# end::paste-task[]
 
 ## Undo and Redo of the Edit menu, with what they do in the title.
 history_command : [Undo, Redo] -> Elem(Engine.StoreRoot(_))

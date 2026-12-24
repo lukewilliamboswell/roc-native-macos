@@ -106,6 +106,7 @@ and native wrappers.
 | `ui-shortcut` | A hidden `Engine.on_document_key` handler
 | `ui-edit-command` | A hidden element that answers an Edit command, with `command`, `enabled` and `title`
 | `ui-paste-files` | A hidden element that takes the files of a paste, and with `pictures` its pictures
+| `ui-paste-text` | A hidden element that takes the text of a paste. `paste` carries the text and `paste-failed` why there is none
 | `ui-toolbar`, `ui-toolbar-item`, `ui-toolbar-menu`, `ui-toolbar-space`, `ui-toolbar-flexible-space`, `ui-toolbar-toggle-sidebar`, `ui-toolbar-sidebar-separator`, `ui-toolbar-toggle-inspector`, `ui-toolbar-inspector-separator` | Viewless declarations for the window's <<toolbar-delegate,toolbar>>.
 | `ui-toolbar-search` | `NSSearchField` that an `NSSearchToolbarItem` holds. The page has no layout for it
 | `ui-context-menu` | Viewless wrapper around content and its context menu.
@@ -1642,8 +1643,9 @@ The items of the Edit menu have no target. To show one, AppKit asks `NSApplicati
 To run it, it calls `sendAction` without a target and then does a search of its own. `HostApplication` overrides
 both, and `Menus.target` does the search for a key or for a command that waited.
 All three ask `EditAnswers.find` first. It answers for a window of the app or a popover
-on one that has a `ui-edit-command`, or a `ui-paste-files` for *Paste*, unless the focused text keeps the command.
+on one that has a `ui-edit-command`, or a `ui-paste-files` or `ui-paste-text` for *Paste*, unless the focused text keeps the command.
 *Paste* belongs to a `ui-paste-files` that the focus can reach when the clipboard has the type of a file, or of a picture that it takes and no plain text for the text with the focus.
+With a plain text and no text with the focus it belongs to a `ui-paste-text`.
 `EditAnswers.taken` alone has this order.
 The menu bar, the key and the context menu of a text all ask there. An address
 is read only when it runs. If none of the first 16 is usable, the text gets the paste, and with no text there the capture notes it as

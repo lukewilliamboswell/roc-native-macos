@@ -98,13 +98,14 @@
                                    (button "Remove Read a chapter"))
                                  (popover :presentation dismissed
                                    (button "Details for Read a chapter"))))))
-                         (hstack :views 7
+                         (hstack :views 8
                            (text "3 of 5 left" :color secondary-label :design monospaced-digits :text-style subheadline)
                            (status-text "" :color red)
                            (spacer)
                            (button "Clear Completed")
                            (edit-command)
                            (edit-command)
+                           (paste-text)
                            (edit-command))
                          (edit-command)
                          (edit-command))))

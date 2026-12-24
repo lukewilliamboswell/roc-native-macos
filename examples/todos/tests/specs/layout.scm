@@ -44,13 +44,14 @@
                                    (button "Remove Review the longer task in the larger window"))
                                  (popover :presentation dismissed
                                    (button "Details for Review the longer task in the larger window"))))))
-                         (hstack :views 7
+                         (hstack :views 8
                            (text "1 of 1 left" :color secondary-label :design monospaced-digits :text-style subheadline)
                            (status-text "" :color red)
                            (spacer)
                            (button "Clear Completed" :enabled #f)
                            (edit-command)
                            (edit-command)
+                           (paste-text)
                            (edit-command))
                          (edit-command)
                          (edit-command))))

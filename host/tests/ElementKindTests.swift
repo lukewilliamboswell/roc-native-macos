@@ -361,7 +361,7 @@ enum ElementKindTests {
         case popover = "ui-popover", shortcut = "ui-shortcut", menuBar = "ui-menu-bar", menu = "ui-menu", menuItem = "ui-menu-item"
         case menuSeparator = "ui-menu-separator", toolbar = "ui-toolbar", toolbarItem = "ui-toolbar-item", toolbarMenu = "ui-toolbar-menu"
         case toolbarSearch = "ui-toolbar-search", toolbarSpace = "ui-toolbar-space", toolbarFlexibleSpace = "ui-toolbar-flexible-space"
-        case editCommand = "ui-edit-command", pasteFiles = "ui-paste-files", contextMenu = "ui-context-menu", menuButton = "ui-menu-button"
+        case editCommand = "ui-edit-command", pasteFiles = "ui-paste-files", pasteText = "ui-paste-text", contextMenu = "ui-context-menu", menuButton = "ui-menu-button"
         case toolbarToggleSidebar = "ui-toolbar-toggle-sidebar", toolbarSidebarSeparator = "ui-toolbar-sidebar-separator"
         case toolbarToggleInspector = "ui-toolbar-toggle-inspector", toolbarInspectorSeparator = "ui-toolbar-inspector-separator"
         case panes = "ui-panes", pane = "ui-pane"
@@ -398,7 +398,7 @@ enum ElementKindTests {
         case .progress, .disclosure: .attribute("size", "mini", "regular")
         case .divider, .spacer, .surface, .textArea, .level: .length
         case .formRow, .listQuestion, .windows, .window, .alert, .alertButton, .announce, .dockTile, .statusItem, .hover, .tooltip, .popoverAnchor, .popover,
-             .shortcut, .editCommand, .pasteFiles, .menuBar, .menu, .menuItem, .menuSeparator, .toolbar, .toolbarItem, .toolbarMenu, .toolbarSearch, .toolbarSpace, .toolbarFlexibleSpace,
+             .shortcut, .editCommand, .pasteFiles, .pasteText, .menuBar, .menu, .menuItem, .menuSeparator, .toolbar, .toolbarItem, .toolbarMenu, .toolbarSearch, .toolbarSpace, .toolbarFlexibleSpace,
              .toolbarToggleSidebar, .toolbarSidebarSeparator, .toolbarToggleInspector, .toolbarInspectorSeparator, .panes, .pane, .contextMenu: .none
         }
     }
@@ -1305,6 +1305,9 @@ enum ElementKindTests {
         Fixture("paste-files", NSView.self) { host, node, view in
             view.isHidden && host.editCommands.last === node
         },
+        Fixture("paste-text", NSView.self) { host, node, view in
+            view.isHidden && host.editCommands.last === node
+        },
     ]
 
     private static let commandWords: Words = [("title", "Run"), ("enabled", "false"), ("icon", "symbol:star")]
@@ -1498,7 +1501,7 @@ enum ElementKindTests {
             }
         case "ui-shortcut":
             return { try check(!host.documentKeys.contains(node), "Removal retained the document shortcut.") }
-        case "ui-edit-command", "ui-paste-files":
+        case "ui-edit-command", "ui-paste-files", "ui-paste-text":
             return { try check(host.editCommands.isEmpty, "Removal retained the answer to an Edit command.") }
         case "ui-context-menu":
             let child = try require(host.shownView(node), "Missing context menu target.")

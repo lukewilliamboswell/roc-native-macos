@@ -190,6 +190,7 @@ BuilderCost := [].{
 		case("drag_source", (15, 1994, 114), || Ui.drag_source({ name: Engine.const("Out.txt"), on_drop: Engine.handle(|_| []) }, Ui.empty())),
 		case("paste_files", (9, 1257, 60), || Ui.paste_files({ on_files: Engine.handle(|_| []) })),
 		case("paste_files pictures", (9, 1547, 95), || Ui.paste_files({ on_files: Engine.handle(|_| []), pictures: Take })),
+		case("paste_text", (15, 2043, 89), || Ui.paste_text({ on_text: Engine.handle(|_| []) })),
 		case("hover", (13, 1858, 71), || Ui.hover({ on_hover: Engine.handle(|_| []) }, Ui.empty())),
 		case("tooltip", (7, 1149, 77), || Ui.tooltip("Help", Ui.empty())),
 		case("popover", (34, 5714, 220), || Ui.popover({ presentation: Engine.const(Dismissed), on_dismiss: Engine.handle(|_| []), label: "Popover", content: || Ui.text("Shown", {}) }, Ui.empty())),

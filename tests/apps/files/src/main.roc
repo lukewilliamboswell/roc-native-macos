@@ -304,6 +304,7 @@ view = || {
 				],
 			),
 			Ui.paste_files({ on_files: Engine.handle(received), pictures: Take }),
+			Ui.paste_text({ on_text: Engine.handle(|pasted| [cells.copied.set(pasted.map_ok(|text| "Pasted ${text}") ?? "Nothing pasted")]) }),
 			Ui.shortcut([Ui.command_key("l")], { on_key: Engine.does([cells.focusing.post({})]) }),
 			Ui.drop_zone(
 				{ on_drop: Engine.handle(received), padding: All(24) },

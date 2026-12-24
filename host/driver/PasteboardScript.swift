@@ -19,6 +19,7 @@ final class ScriptedPasteboard: Pasteboard {
     func readObjects(forClasses classes: [AnyClass], options: [NSPasteboard.ReadingOptionKey: Any]?) -> [Any]? {
         board.readObjects(forClasses: classes, options: options)
     }
+    func string(forType type: NSPasteboard.PasteboardType) -> String? { board.string(forType: type) }
 
     func writeObjects(_ objects: [any NSPasteboardWriting]) -> Bool {
         if refusesNext {
@@ -37,9 +38,9 @@ extension PasteboardService {
     }
 
     func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed? {
-        guard ["clipboard-busy", "copy-files", "copy-pictures", "observe-clipboard"].contains(line.verb) else { return nil }
-        let copies = line.verb == "copy-files" || line.verb == "copy-pictures"
-        guard line.fields.isEmpty != copies else { return .failed(copies ? "\(line.verb) takes the files to copy" : "\(line.verb) takes no arguments", nil) }
+        guard ["clipboard-busy", "copy-files", "copy-pictures", "copy-other-text", "observe-clipboard"].contains(line.verb) else { return nil }
+        let copies = line.verb.hasPrefix("copy-")
+        guard line.fields.isEmpty != copies else { return .failed(copies ? "\(line.verb) takes what to copy" : "\(line.verb) takes no arguments", nil) }
         guard let scripted = host.clipboard.board as? ScriptedPasteboard, let board = scripted.board as? NSPasteboard else {
             return .failed("the spec has no clipboard", nil)
         }
@@ -54,6 +55,11 @@ extension PasteboardService {
             let directory = FileManager.default.currentDirectoryPath
             let files: [any NSPasteboardWriting] = line.fields.map(host.scratched).map { NSURL(fileURLWithPath: $0.hasPrefix("/") ? $0 : directory + "/" + $0) }
             return board.writeObjects(files) ? .next : .failed("the clipboard did not take the files", nil)
+        }
+        if line.verb == "copy-other-text" {
+            guard line.fields.count == 2, let times = Int(line.fields[0]) else { return .failed("copy-other-text takes a count and a text", nil) }
+            board.clearContents()
+            return board.writeObjects([String(repeating: line.fields[1], count: times) as NSString]) ? .next : .failed("the clipboard did not take the text", nil)
         }
         if line.verb == "copy-pictures" { return copyPictures(line.fields.dropFirst().map(host.scratched), beside: line.fields[0], to: board) }
         host.emit("@\(line.k) obs")

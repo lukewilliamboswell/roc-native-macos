@@ -1,6 +1,7 @@
 import AppKit
 import EngineStub
 @testable import HostCore
+@testable import HostObserve
 @testable import HostTestSupport
 import RocABI
 @testable import RocHost
@@ -17,6 +18,7 @@ enum EditCommandTests {
         Case("EditCommandTests.aSplitInASplitGoesOutwards") { try aSplitInASplitGoesOutwards() },
         Case("EditCommandTests.aPopoverHasSidesOfItsOwn") { try aPopoverHasSidesOfItsOwn() },
         Case("EditCommandTests.pastedFilesFollowTheFocus") { try pastedFilesFollowTheFocus() },
+        Case("EditCommandTests.aPastedTextGoesToTheAppOrTheFocus") { try aPastedTextGoesToTheAppOrTheFocus() },
         Case("EditCommandTests.aTextKeepsPasteOutOfReachOfTheApp") { try aTextKeepsPasteOutOfReachOfTheApp() },
         Case("EditCommandTests.colourPanelLeavesUndoToThePage") { try colourPanelLeavesUndoToThePage() },
     ]
@@ -132,8 +134,10 @@ enum EditCommandTests {
             try check(board.writeObjects(["words" as NSString]), "The text was not copied.")
             host.primaryWindow.editAnswers.paste(nil)
             try check(other.pastes == 2, "A paste was lost because the clipboard changed.")
+            let brokenAgain = NSPasteboardItem()
+            brokenAgain.setString("", forType: .fileURL)
             board.clearContents()
-            try check(board.writeObjects([broken]), "The broken address was not copied again.")
+            try check(board.writeObjects([brokenAgain]), "The broken address was not copied again.")
             window.makeFirstResponder(nil)
             other.removeFromSuperview()
             let ignored = host.primaryWindow.work.inputIgnored
@@ -180,6 +184,89 @@ enum EditCommandTests {
 
             host.apply([0] + AlertTests.remove(30) + AlertTests.remove(31))
             try expect(edit, pasting, "Paste", false, "Without a handler")
+        }
+    }
+
+    /// An app that promises a text and never makes it.
+    private final class Silent: NSObject, NSPasteboardItemDataProvider {
+        nonisolated func pasteboard(_ board: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {}
+    }
+
+    /// The capture has the length of a paste and never its words.
+    private static func aPastedTextGoesToTheAppOrTheFocus() throws {
+        let path = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString + ".db").path
+        let session = try Observe(options: .init(detail: .full, lossless: true, destination: path), onFailure: { print($0) }, onLimit: {})
+        defer {
+            session.writer.stop()
+            for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path + suffix) }
+        }
+        try session.withTestRecording { try pasteTexts() }
+        try check(session.writer.stop() == .complete, "The recording failed.")
+        let recorded = try Data(contentsOf: URL(fileURLWithPath: path))
+        try check(recorded.range(of: Data("hunter".utf8)) == nil, "The capture has what was pasted.")
+        let db = try SqliteLibrary(path: path, flags: SqliteLibrary.reader), paste = try db.prepare("SELECT COUNT(*) FROM turns WHERE payload_bytes = 10")
+        try check(try paste.step() && paste.text(0) == "1", "The capture has no length of the paste.")
+    }
+
+    private static func pasteTexts() throws {
+        let page = AlertTests.elem("ui-text-area", area, in: 0) + InputOrderTests.listen("input", at: area, kind: 1)
+            + AlertTests.elem("ui-paste-text", 30, in: 0) + InputOrderTests.listen("paste", at: 30) + InputOrderTests.listen("paste-failed", at: 30)
+        try withMenu(over: page, services: .files) { host, window, edit in
+            let board = Clipboard.ownBoard(), pasting = #selector(EditAnswers.paste(_:)), silent = Silent()
+            defer { board.releaseGlobally() }
+            host.clipboard = Clipboard(board)
+            @MainActor func copy(_ item: any NSPasteboardWriting) throws {
+                board.clearContents()
+                try check(board.writeObjects([item]), "The text was not copied.")
+            }
+            @MainActor func pasted() -> [String] {
+                defer { AlertTests.events = [] }
+                return AlertTests.events.filter { $0.node == 30 }.map { String(decoding: $0.payload, as: UTF8.self) }
+            }
+            board.clearContents()
+            window.makeFirstResponder(nil)
+            try expect(edit, pasting, "Paste", false, "With an empty clipboard")
+            AlertTests.events = []
+
+            try copy("hunter ✓" as NSString)
+            try expect(edit, pasting, "Paste", true, "With a text")
+            // Another copy right after the paste, before the app has its turn, changes nothing.
+            host.turnQueue.beginApply()
+            try choose(pasting, in: edit)
+            try copy("later" as NSString)
+            host.turnQueue.endApply()
+            host.post {}
+            try MainLoop.wait { host.pending.posted == 0 && !AlertTests.events.isEmpty }
+            try check(pasted() == ["hunter ✓"], "The app did not get what was on the clipboard.")
+
+            // A copy of files is replaced by a text after the menu asked who takes the paste.
+            host.apply([0] + pasteFiles(31))
+            let pasteItem = try item(pasting, in: edit)
+            try copy(NSURL(fileURLWithPath: "/etc/hosts"))
+            try check(EditAnswers.find(for: pasteItem, in: window, main: window) != nil, "The app doesn't answer a paste of files.")
+            try copy("newer" as NSString)
+            host.primaryWindow.editAnswers.paste(nil)
+            try check(pasted() == ["newer"], "A paste was lost because the clipboard changed.")
+            host.apply([0] + AlertTests.remove(31))
+
+            for (count, answer) in [(PasteboardService.maxText + 1, "too-large"), (PasteboardService.maxText, nil)] {
+                try copy(String(repeating: "a", count: count) as NSString)
+                try choose(pasting, in: edit)
+                let got = pasted()
+                try check(got.count == 1 && (answer == nil ? got[0].utf8.count == count : got[0] == answer), "A text of \(count) bytes gave \(got.map { $0.prefix(20) }).")
+            }
+            let promised = NSPasteboardItem()
+            promised.setDataProvider(silent, forTypes: [.string])
+            try copy(promised)
+            try choose(pasting, in: edit)
+            let got = pasted()
+            try check(got == ["unavailable"], "A text that never comes gave \(got).")
+
+            let view = try require(host.primaryWindow.focusView(host.node(area)) as? NSTextView, "Expected a text view."), item = try item(pasting, in: edit)
+            window.makeFirstResponder(view)
+            try copy("words" as NSString)
+            try check(EditAnswers.find(for: item, in: window, main: window) == nil, "The app took a text from the text with the focus.")
+            withExtendedLifetime(silent) {}
         }
     }
 

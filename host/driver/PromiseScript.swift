@@ -46,6 +46,7 @@ final class ScriptedSender: NSObject, NSFilePromiseProviderDelegate {
         var types: [NSPasteboard.PasteboardType]? { own.board.types }
         var pasteboardItems: [NSPasteboardItem]? { own.board.pasteboardItems }
         func releaseGlobally() {}
+        func string(forType type: NSPasteboard.PasteboardType) -> String? { own.board.string(forType: type) }
         func readObjects(forClasses classes: [AnyClass], options: [NSPasteboard.ReadingOptionKey: Any]?) -> [Any]? {
             guard let found = own.board.readObjects(forClasses: classes, options: options) else { return nil }
             var given: [Any] = []

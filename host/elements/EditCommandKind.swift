@@ -1,11 +1,11 @@
 import AppKit
 import HostCore
 
-/// An app's answer to a command of the Edit menu, or to Paste when files or pictures are
-/// on the clipboard. It has no look.
+/// An app's answer to a command of the Edit menu, or to Paste when files, pictures or a
+/// text are on the clipboard. It has no look.
 @MainActor
 final class EditCommandKind: ElementHandler, ElementKind {
-    static let names = ["ui-edit-command", "ui-paste-files"]
+    static let names = ["ui-edit-command", "ui-paste-files", "ui-paste-text"]
 
     func mount(_ n: Node) {
         if n.name == "ui-paste-files", host?.grants.contains(.files) == false {
@@ -178,15 +178,16 @@ final class EditAnswers: NSObject, NSMenuItemValidation {
     }
 
     private static func answers(_ node: Node, _ command: EditCommand) -> Bool {
-        command == .paste ? node.name == "ui-paste-files" : node.attrs["command"] == command.rawValue
+        command == .paste ? node.name != "ui-edit-command" : node.attrs["command"] == command.rawValue
     }
 
     /// Of several answers in one place, the one that was mounted last counts. The pane
     /// with the focus comes first, then what is outside all panes. Without a focus the answer
     /// of a pane counts only if no other pane has one, because nobody said which is meant.
-    private func node(for command: EditCommand, in window: NSWindow?) -> Node? {
+    /// `name` asks only for elements of that name.
+    private func node(for command: EditCommand, in window: NSWindow?, named name: String? = nil) -> Node? {
         guard let owner, let host = owner.host else { return nil }
-        var mounted = host.editCommands.filter { Self.answers($0, command) && host.window(of: $0) === owner }
+        var mounted = host.editCommands.filter { Self.answers($0, command) && (name == nil || $0.name == name) && host.window(of: $0) === owner }
         guard command.staysInPane, let window else { return mounted.last }
         // The page behind a popover is not what the person looks at, nor the other way round.
         let popover = owner.popovers.first { $0.nativeWindow === window }?.node
@@ -213,23 +214,36 @@ final class EditAnswers: NSObject, NSMenuItemValidation {
     }
 
     private func available(_ command: EditCommand, in window: NSWindow?) -> Node? {
-        guard let owner, !isHeldBack(command, in: window), let node = node(for: command, in: window),
-              node.attrs["enabled"] != "false" else { return nil }
-        // Asked last, because an app that takes no files need not know what was copied.
-        guard command == .paste else { return node }
-        return owner.host.flatMap { taken(by: node, from: $0.clipboard, in: window) } == nil ? nil : node
+        guard !isHeldBack(command, in: window) else { return nil }
+        if command == .paste { return taken(in: window)?.node }
+        guard let node = node(for: command, in: window), node.attrs["enabled"] != "false" else { return nil }
+        return node
     }
 
-    private enum Taken { case files, pictures }
+    private enum Taken {
+        case files(Node), text(Node)
+
+        var node: Node {
+            switch self {
+            case .files(let node), .text(let node): node
+            }
+        }
+    }
 
     /// What the app gets of a paste, or nil when it gets nothing. This is the one place with the order:
-    /// files, then plain text for the text with the focus, then pictures. A plain text would only get the names of
-    /// the files. Spreadsheets put a picture beside the text, and a text can't take one.
-    private func taken(by node: Node, from clipboard: Clipboard, in window: NSWindow?, files: Bool = true) -> Taken? {
-        if clipboard.hasFiles, files { return .files }
-        guard node.attrs["pictures"] == "take" else { return nil }
-        let keepsText = (window?.firstResponder as? NSTextView).map(EditCommand.paste.belongs(to:)) == true
-        return !(keepsText && clipboard.board.hasText) && clipboard.board.hasPictures ? .pictures : nil
+    /// files, then a plain text for the text with the focus or else for the app, then pictures. A text would only get
+    /// the names of the files. Spreadsheets put a picture beside the text, and a text can't take one.
+    /// The clipboard is asked last, because an app that takes nothing need not know what was copied.
+    private func taken(in window: NSWindow?, hasFiles: Bool = true) -> Taken? {
+        let files = node(for: .paste, in: window, named: "ui-paste-files"), text = node(for: .paste, in: window, named: "ui-paste-text")
+        guard files != nil || text != nil, let clipboard = owner?.host?.clipboard else { return nil }
+        if let files, clipboard.hasFiles, hasFiles { return .files(files) }
+        if clipboard.board.hasText {
+            if (window?.firstResponder as? NSTextView).map(EditCommand.paste.belongs(to:)) == true { return nil }
+            if let text { return .text(text) }
+        }
+        guard let files, files.attrs["pictures"] == "take", clipboard.board.hasPictures else { return nil }
+        return .files(files)
     }
 
     private func run(_ command: EditCommand, in window: NSWindow? = nil) {
@@ -245,12 +259,14 @@ final class EditAnswers: NSObject, NSMenuItemValidation {
     private func paste(in window: NSWindow?, of owner: WindowHost, _ host: Host) {
         guard !isHeldBack(.paste, in: window) else { return host.ignore("menu command", .unavailable, in: owner) }
         let board = host.clipboard.board
-        if let node = node(for: .paste, in: window), taken(by: node, from: host.clipboard, in: window, files: board.hasFileAddress) != nil {
-            return host.deliverFiles(from: board, type: "paste", at: node, host.clipboard.pastedAccess().give)
+        switch taken(in: window, hasFiles: board.hasFileAddress) {
+        case .files(let node): host.deliverFiles(from: board, type: "paste", at: node, host.clipboard.pastedAccess().give)
+        case .text(let node): host.deliverText(from: board, at: node, in: owner)
+        case nil:
+            // The app gets nothing, so the text gets what it takes of this.
+            if let text = window?.firstResponder as? NSTextView, EditCommand.paste.belongs(to: text) { return text.paste(nil) }
+            host.ignore("menu command", .unavailable, in: owner)
         }
-        // The app gets nothing, so the text gets what it takes of this.
-        if let text = window?.firstResponder as? NSTextView, EditCommand.paste.belongs(to: text) { return text.paste(nil) }
-        host.ignore("menu command", .unavailable, in: owner)
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {

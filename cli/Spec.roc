@@ -337,6 +337,7 @@ Spec := [].{
 		ClipboardBusy,
 		CopyFiles(Paths),
 		CopyPictures(Paths, Str),
+		CopyOtherText(Paths),
 		ExpectClipboard(Str),
 		ExpectClipboardTypes(List(Str)),
 		FailOpen,
@@ -1312,7 +1313,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "context-menu", "menu-button", "menu-item", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "cancel-files", "folder", "drop", "deliver-promise", "fail-promise", "stop-drop", "open-url", "open-files", "answer-notifications", "notifications", "click-notification", "expect-notification", "expect-waiting-notification", "expect-no-notification", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "drag-row", "drag-out", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "reopen", "expect-window", "merge-windows", "move-tab-to-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-aligned", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "expect-no-saved-file", "print-to-pdf", "cancel-print", "fail-print", "expect-printed", "expect-page", "clipboard-busy", "copy-files", "copy-pictures", "expect-clipboard", "expect-clipboard-types", "fail-open", "expect-opened", "expect-shown-in-finder", "close-quick-look", "expect-quick-look", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "require-slices", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "context-menu", "menu-button", "menu-item", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "cancel-files", "folder", "drop", "deliver-promise", "fail-promise", "stop-drop", "open-url", "open-files", "answer-notifications", "notifications", "click-notification", "expect-notification", "expect-waiting-notification", "expect-no-notification", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "drag-row", "drag-out", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "reopen", "expect-window", "merge-windows", "move-tab-to-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-aligned", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "expect-no-saved-file", "print-to-pdf", "cancel-print", "fail-print", "expect-printed", "expect-page", "clipboard-busy", "copy-files", "copy-pictures", "copy-other-text", "expect-clipboard", "expect-clipboard-types", "fail-open", "expect-opened", "expect-shown-in-finder", "close-quick-look", "expect-quick-look", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "require-slices", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -2332,6 +2333,8 @@ step_form = |form, number, source_bytes| {
 		("copy-pictures", [.. as given, Sym(":text", _), Text(text, _)]) if text != "" and !given.is_empty() => CopyPictures(file_paths(given, pictures_usage)?, text)
 		("copy-pictures", [Text(_, _), ..]) => CopyPictures(file_paths(args, pictures_usage)?, "")
 		("copy-pictures", _) => return usage(pictures_usage)
+		("copy-other-text", [Text(_, _)]) | ("copy-other-text", [Text(_, _), Sym(":times", _), _]) => CopyOtherText(file_paths(args, other_text_usage)?)
+		("copy-other-text", _) => return usage(other_text_usage)
 		("expect-clipboard", [Text(text, _)]) => ExpectClipboard(text)
 		("expect-clipboard", _) => return usage("(expect-clipboard \"text\")")
 		("expect-clipboard-types", given) => {
@@ -2776,6 +2779,9 @@ how_often = |args, shape| match args {
 	_ => Ok({ given: args, times: Count(1) })
 }
 
+other_text_usage : Str
+other_text_usage = "(copy-other-text \"text\") or (copy-other-text \"text\" :times N)"
+
 pictures_usage : Str
 pictures_usage = "(copy-pictures \"path\" …) or (copy-pictures \"path\" … :text \"text\")"
 
@@ -2816,7 +2822,7 @@ most_times_of = |op| match op {
 
 gives_each_size : Spec.Step -> Bool
 gives_each_size = |step| match step.op {
-	Files(_, { times: EachSize, .. }) | Drop(_, { times: EachSize, .. }) | OpenFiles({ times: EachSize, .. }) | CopyFiles({ times: EachSize, .. }) | CopyPictures({ times: EachSize, .. }, _) | DeliverPromise({ times: EachSize, .. }) | FailPromise({ times: EachSize, .. }) | ChooseFolder({ times: EachSize, .. }) => Bool.True
+	Files(_, { times: EachSize, .. }) | Drop(_, { times: EachSize, .. }) | OpenFiles({ times: EachSize, .. }) | CopyFiles({ times: EachSize, .. }) | CopyPictures({ times: EachSize, .. }, _) | CopyOtherText({ times: EachSize, .. }) | DeliverPromise({ times: EachSize, .. }) | FailPromise({ times: EachSize, .. }) | ChooseFolder({ times: EachSize, .. }) => Bool.True
 	_ => Bool.False
 }
 
@@ -2829,6 +2835,7 @@ op_at_size = |op, size| match op {
 	FailPromise({ once, times: EachSize }) => FailPromise({ once, times: Count(size.to_u64_wrap()) })
 	CopyFiles({ once, times: EachSize }) => CopyFiles({ once, times: Count(size.to_u64_wrap()) })
 	CopyPictures({ once, times: EachSize }, text) => CopyPictures({ once, times: Count(size.to_u64_wrap()) }, text)
+	CopyOtherText({ once, times: EachSize }) => CopyOtherText({ once, times: Count(size.to_u64_wrap()) })
 	ChooseFolder({ path, times: EachSize }) => ChooseFolder({ path, times: Count(size.to_u64_wrap()) })
 	_ => op
 }
@@ -3688,6 +3695,9 @@ lowered = |op|
 		ClipboardBusy => ["clipboard-busy"]
 		CopyFiles(paths) => ["copy-files"].concat(every_path(paths))
 		CopyPictures(paths, text) => ["copy-pictures", text].concat(every_path(paths))
+		# The host repeats the text, so a long one is not in the script.
+		CopyOtherText({ once, times: Count(times) }) => ["copy-other-text", times.to_str()].concat(once)
+		CopyOtherText({ once, .. }) => ["copy-other-text", "1"].concat(once)
 		ExpectClipboard(_) | ExpectClipboardTypes(_) => ["observe-clipboard"]
 		FailOpen => ["fail-open"]
 		ExpectOpened(_) => ["observe-opened"]
@@ -4962,6 +4972,13 @@ expect {
 				and !Spec.judge(spec, run("text a"), Judged).problems.is_empty()
 		Err(_) => Bool.False
 	}
+}
+
+## A text is sent once, with how often it stands there.
+expect {
+	wire = |steps| Spec.parse("(test \"x\" (steps ${steps}))").map_ok(Spec.lower)
+	wire("(copy-other-text \"a\\nb\") (copy-other-text \"a\" :times 9)") == Ok("roc-spec 1\n0\ttime\t0\n1\tcopy-other-text\t1\ta\\nb\n2\tcopy-other-text\t9\ta\n") and
+		["(copy-other-text)", "(copy-other-text \"a\" \"b\")", "(copy-other-text \"a\" :times 0)"].all(|step| wire(step).is_err())
 }
 
 ## Pictures can have a text beside them.

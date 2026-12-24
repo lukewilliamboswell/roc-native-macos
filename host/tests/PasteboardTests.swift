@@ -22,6 +22,7 @@ enum PasteboardTests {
         var types: [NSPasteboard.PasteboardType]? { board.types }
         var pasteboardItems: [NSPasteboardItem]? { board.pasteboardItems }
         func readObjects(forClasses classes: [AnyClass], options: [NSPasteboard.ReadingOptionKey: Any]?) -> [Any]? { board.readObjects(forClasses: classes, options: options) }
+        func string(forType type: NSPasteboard.PasteboardType) -> String? { board.string(forType: type) }
     }
 
     private struct Copies {

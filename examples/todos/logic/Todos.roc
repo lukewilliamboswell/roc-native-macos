@@ -45,6 +45,18 @@ Todos := [].{
 	new_task : Str -> Todo
 	new_task = |title| { title, state: Open, notes: "", due: NoDueDate, reminder: NoReminder }
 
+	# tag::pasted-titles[]
+	## A title for each line of a pasted text that isn't blank. Each is a task that the page
+	## adds in one turn, so there is a limit. Blank lines are no tasks and still take time to split.
+	pasted_titles : Str -> Try(List(Str), [TooMany])
+	pasted_titles = |text| if text.count_utf8_bytes() > most_pasted_bytes {
+		Err(TooMany)
+	} else {
+		titles = text.split_on("\n").map(|line| line.trim()).keep_if(|line| !line.is_empty())
+		if (titles.len() > most_pasted) Err(TooMany) else Ok(titles)
+	}
+	# end::pasted-titles[]
+
 	## Trim a committed title. A blank edit leaves the task as it was.
 	retitle : Todo, Str -> Todo
 	retitle = |task, typed| {
@@ -387,6 +399,12 @@ Todos := [].{
 	# end::todo-unsaved[]
 }
 
+most_pasted : U64
+most_pasted = 1_000
+
+most_pasted_bytes : U64
+most_pasted_bytes = 65_536
+
 most_steps : U64
 most_steps = 1_000
 
@@ -556,6 +574,13 @@ expect {
 	names = [{ ..task, state: Done }, { ..task, title: "Jam" }, { ..task, notes: "Green" }, { ..task, due: Due(Todos.next_morning(0, 0)), reminder: Reminder(Todos.morning) }].map(|now| Todos.edit_name(task, now))
 	names == ["Mark as Done", "Rename Task", "Change Notes", "Change Reminder"]
 }
+
+## A text of another system has a carriage return at the end of its lines.
+expect Todos.pasted_titles("Tea\r\n\n  Jam \n\t\n") == Ok(["Tea", "Jam"])
+	and Todos.pasted_titles(" \n") == Ok([])
+	and Todos.pasted_titles(Str.repeat("a\n", 1_000)).map_ok(|titles| titles.len()) == Ok(1_000)
+	and Todos.pasted_titles(Str.repeat("a\n", 1_001)) == Err(TooMany)
+	and Todos.pasted_titles(Str.repeat("a", 65_537)) == Err(TooMany)
 
 ## The two counts say what the page shows about the whole list.
 expect Todos.all_done({ open: 0, total: 0 }) == Unchecked

@@ -1052,6 +1052,9 @@ xref:../files.adoc#paste-files[Take files that the user pastes].
 With `pictures: Take`, `Ui.paste_files` also takes pictures, such as a screenshot or a picture copied in a browser. Each comes as a PNG or JPEG
 file. In a spec, `(copy-pictures …)` puts pictures on the clipboard. See xref:../ui.adoc#edit-commands[Answer the commands of the Edit menu].
 
+`Ui.paste_text` takes the plain text that the user pastes while no editable text has the focus. To-Do adds a task for each line of it.
+In a spec, `(copy-other-text "text")` puts the text on the clipboard. See xref:../commands.adoc#paste-text[Take the text that the user pastes].
+
 `Ui.drop_zone` takes files that another app promises, such as an attachment from Mail, a photo from Photos or
 a picture from a browser. They come in the same `on_drop`, once the other app has written them. Until then the zone shows a
 spinner and a Stop button. In a spec, `(drop (promise "path"))`, `(deliver-promise …)`, `(fail-promise …)`

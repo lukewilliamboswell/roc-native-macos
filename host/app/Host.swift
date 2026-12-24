@@ -208,7 +208,7 @@ package final class Host: NSObject {
     let bench: Bench?
     private let captureProbe: CaptureProbe?
     let documentKeys = DocumentKeys()
-    /// The mounted `ui-edit-command` and `ui-paste-files` nodes, the newest last.
+    /// The mounted `ui-edit-command`, `ui-paste-files` and `ui-paste-text` nodes, the newest last.
     var editCommands: [Node] = []
     /// Items to measure again (LayoutBridge.swift).
     var resized: [LayoutItem] = []
