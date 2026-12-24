@@ -13,6 +13,8 @@ enum SplitInteractionTests {
         Case("SplitInteractionTests.hiddenRowReferenceLeavesViewportAlone") { try hiddenRowReferenceLeavesViewportAlone() },
         Case("SplitInteractionTests.replacingSiblingPreservesFieldEditor") { try replacingSiblingPreservesFieldEditor() },
         Case("SplitInteractionTests.keyboardKeepsNativeNavigation") { try keyboardKeepsNativeNavigation() },
+        Case("SplitInteractionTests.keysAndViewMenuBesideASidebar") { try keysAndViewMenu(besideASidebar: true) },
+        Case("SplitInteractionTests.keysAndViewMenuWithoutPanes") { try keysAndViewMenu(besideASidebar: false) },
         Case("SplitInteractionTests.dragCollapseRecoversFocus") { try dragCollapseRecoversFocus() },
         Case("SplitInteractionTests.directFocusDuringDrag") { try newerFocusSurvivesDrag(.direct) },
         Case("SplitInteractionTests.referenceFocusDuringDrag") { try newerFocusSurvivesDrag(.reference) },
@@ -229,6 +231,52 @@ enum SplitInteractionTests {
                 window.selectNextKeyView(nil)
                 try check(window.firstResponder is NSTextView && window.firstResponder !== split,
                           "Tab navigation must leave the divider and reach an editable pane.")
+            }
+        }
+    }
+
+    /// AppKit asks each view from the focus outwards who takes Show Sidebar, also a
+    /// split in the page.
+    private static func keysAndViewMenu(besideASidebar: Bool) throws {
+        let app = try require(KeyWindowApplication.shared as? KeyWindowApplication, "Expected the application of the tests.")
+        let delegate = AppDelegate(spec: nil, reloadMode: nil)
+        let menus = (app.mainMenu, app.servicesMenu, app.windowsMenu)
+        app.delegate = delegate
+        defer {
+            app.delegate = nil
+            (app.mainMenu, app.servicesMenu, app.windowsMenu) = menus
+        }
+        Menus.buildStandardBar(delegate: delegate)
+        try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
+            var batch: [UInt8] = [0]
+            if besideASidebar {
+                batch += element("ui-panes", id: 10)
+                batch += element("ui-pane", id: 11, parent: 10) + attr("role", "sidebar", at: 11)
+                batch += element("ui-text-field", id: 12, parent: 11)
+                batch += element("ui-pane", id: 13, parent: 10)
+            }
+            batch += element("ui-split", id: 1, parent: besideASidebar ? 13 : 0)
+            for (name, value) in [("axis", "stacked"), ("width", "fixed:420"), ("height", "fixed:360"), ("opening-primary", "150")] {
+                batch += attr(name, value)
+            }
+            batch += element("ui-text-field", id: 2, parent: 1) + element("ui-text-field", id: 3, parent: 1)
+            host.apply(batch)
+            let owner = host.primaryWindow
+            owner.window.contentView?.layoutSubtreeIfNeeded()
+            delegate.host = host
+            app.testKeyWindow = owner.window
+            defer { (delegate.host, app.testKeyWindow) = (nil, nil) }
+            let item = try require(Menus.standard?.sidebar, "The View menu has no item for the sidebar.")
+            let menu = try require(item.menu, "The item is in no menu.")
+            let split = try require(host.node(1).view as? SplitBox, "The page has no split.")
+            for (id, isDivider) in [(UInt32(2), false), (1, true)] {
+                try check(owner.setFocus(host.node(id).view), "The view \(id) takes no focus.")
+                let points = split.primaryPoints
+                _ = try key(125, "\u{F701}", in: host)
+                try check(!isDivider || split.primaryPoints == points + 10, "The arrow did not move the divider.")
+                menu.update()
+                try check(Menus.isAvailable(item, in: owner.window) == besideASidebar, "The item is wrong for this window.")
+                _ = try key(1, "s", in: host, modifiers: [.command, .control])
             }
         }
     }

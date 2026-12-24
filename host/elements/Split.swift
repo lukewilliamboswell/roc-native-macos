@@ -8,7 +8,7 @@ enum SplitCollapse: String {
 /// Two stable wrappers let AppKit move the divider without changing the
 /// node tree or remounting either pane.
 @MainActor
-final class SplitBox: NSSplitView, NSSplitViewDelegate {
+final class SplitBox: NSSplitView {
     private var primary: NSView = FlippedView()
     private var secondary: NSView = FlippedView()
     private var primaryView: NSView?
@@ -16,6 +16,7 @@ final class SplitBox: NSSplitView, NSSplitViewDelegate {
     private(set) var minimums = [140.0, 180.0]
     /// Runs when a pane has a new size, so that its page is placed again.
     var onResize: (() -> Void)?
+    private let answers = SplitAnswers()
     private var quiet = false
     private var tracking = false
     private var dragFocus: KeyFocus.Recovery?
@@ -38,7 +39,8 @@ final class SplitBox: NSSplitView, NSSplitViewDelegate {
         addArrangedSubview(primary)
         addArrangedSubview(secondary)
         configurePanes()
-        delegate = self
+        answers.split = self
+        delegate = answers
         focusRingType = .exterior
         for pane in [primary, secondary] { pane.clipsToBounds = true }
         setAccessibilityLabel("Split view")
@@ -146,7 +148,7 @@ final class SplitBox: NSSplitView, NSSplitViewDelegate {
         }
     }
 
-    private var limits: ClosedRange<CGFloat> {
+    fileprivate var limits: ClosedRange<CGFloat> {
         if available < minPrimary + minSecondary { return 0...available }
         return minPrimary...(available - minSecondary)
     }
@@ -214,19 +216,10 @@ final class SplitBox: NSSplitView, NSSplitViewDelegate {
         updateDividerAccessibility()
     }
 
-    func splitView(_ splitView: NSSplitView, canCollapseSubview subview: NSView) -> Bool {
-        !quiet && tracking && handlesCollapse?() == true
-    }
+    /// Whether a drag past the minimum of a pane may close it.
+    fileprivate var closesPanes: Bool { !quiet && tracking && handlesCollapse?() == true }
 
-    func splitView(_ splitView: NSSplitView, constrainMinCoordinate proposed: CGFloat, ofSubviewAt index: Int) -> CGFloat {
-        limits.lowerBound
-    }
-
-    func splitView(_ splitView: NSSplitView, constrainMaxCoordinate proposed: CGFloat, ofSubviewAt index: Int) -> CGFloat {
-        limits.upperBound
-    }
-
-    func splitViewDidResizeSubviews(_ notification: Notification) {
+    fileprivate func resized() {
         if window?.firstResponder === self { noteFocusRingMaskChanged() }
         onResize?()
         if !quiet, tracking, actual == .expanded { lastExpanded = primarySize }
@@ -367,4 +360,25 @@ final class SplitBox: NSSplitView, NSSplitViewDelegate {
         // In either case the divider keeps the last state Roc requested.
         silently { show(wants) }
     }
+}
+
+/// Answers AppKit for a split. A split asks its delegate whether it takes the
+/// commands of a sidebar, so one that is its own delegate never stops asking.
+@MainActor
+private final class SplitAnswers: NSObject, NSSplitViewDelegate {
+    weak var split: SplitBox?
+
+    func splitView(_ splitView: NSSplitView, canCollapseSubview subview: NSView) -> Bool {
+        split?.closesPanes == true
+    }
+
+    func splitView(_ splitView: NSSplitView, constrainMinCoordinate proposed: CGFloat, ofSubviewAt index: Int) -> CGFloat {
+        split?.limits.lowerBound ?? proposed
+    }
+
+    func splitView(_ splitView: NSSplitView, constrainMaxCoordinate proposed: CGFloat, ofSubviewAt index: Int) -> CGFloat {
+        split?.limits.upperBound ?? proposed
+    }
+
+    func splitViewDidResizeSubviews(_ notification: Notification) { split?.resized() }
 }
