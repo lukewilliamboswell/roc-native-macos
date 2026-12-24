@@ -81,6 +81,9 @@ enum NativeFieldsTests {
                 let after = try specObservation(host, "find", target)
                 try check(after.contains("|count 1") && !after.contains("|clipped true"),
                           "The native driver must report the same search field as visible after scrolling.")
+                try check(!after.contains("|detached true"), "The search field is on the window.")
+                try require(host.node(search).view, "Expected a native search field.").removeFromSuperview()
+                try check(specObservation(host, "find", target).contains("|detached true"), "The driver must report a field that is on no window.")
             }
         },
         Case("NativeFieldsTests.textScrollIsAKeyboardStop") {

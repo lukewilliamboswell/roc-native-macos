@@ -681,11 +681,7 @@ extension Host {
                 // A driven popover's content has no window to lend it a
                 // field editor. A whole-value fill still runs the same
                 // controlled edit and reconciliation as a focused field.
-                if line.verb == "fill", let view = n.view, view.window == nil,
-                   owner.popovers.contains(where: { popover in
-                       guard let holder = popover.holder else { return false }
-                       return view.isDescendant(of: holder)
-                   }) {
+                if line.verb == "fill", let view = n.view, view.window == nil, isInHeldPopover(view, of: owner) {
                     editing.changed(host: self, replacement: rest.first ?? "")
                     return .next
                 }
@@ -830,7 +826,7 @@ extension Host {
             if let last = parts.last, last.kind == "list-row#" || last.kind == "tile#" {
                 let scope = locate(Host.allButLast(parts))
                 guard parts.count == 1 || scope.nodes.count == 1 else { return .failed("found \(scope.nodes.count) of \(Host.describe(Host.allButLast(parts))); a step acts on exactly one", scope) }
-                let target = parts.count == 1 ? root : scope.nodes[0]
+                let target = parts.count == 1 ? specScope : scope.nodes[0]
                 if let blocked = blockedInteraction(at: target) { return blocked }
                 let tiles = last.kind == "tile#"
                 let boxes = lists(in: target).filter { tiles ? $0 is TilesBox : $0 is ListBox }
@@ -841,46 +837,57 @@ extension Host {
                     let place = tiles ? "the grid has \(box.rowCount) tiles, so no tile" : "the list has \(box.rowCount) rows, so no row"
                     return .failed("\(place) \(last.text)", nil)
                 }
-                if let row = box.rowModel.node(at: k - 1), let blocked = blockedInteraction(at: row) { return blocked }
-                if line.verb == "select" {
-                    if (box as? ListBox)?.isSectionHeader(at: k - 1) == true {
-                        return .failed("section headers cannot be selected", nil)
-                    }
-                    box.select(row: k - 1, gesture: gesture)
-                } else { box.activate(row: k - 1) }
+                let row = box.rowModel.node(at: k - 1)
+                if let row, let blocked = blockedInteraction(at: row) { return blocked }
+                if line.verb == "select", (box as? ListBox)?.isSectionHeader(at: k - 1) == true {
+                    return .failed("section headers cannot be selected", nil)
+                }
+                if let failed = focusRows(box) { return failed }
+                finishEdit()
+                // The turn of an edit that ends can move this row or take it out.
+                var place = k - 1
+                if let row {
+                    guard let now = box.rowModel.index(of: row) else { return missRow(of: box) }
+                    place = now
+                }
+                if line.verb == "select" { box.select(row: place, gesture: gesture) } else { box.activate(row: place) }
             } else {
                 let (n, miss) = one(parts.last?.kind == "tile" ? "tile" : "list row", observationOnly: false)
                 guard let n else { return miss }
                 guard let box = rowContainer(containing: n) else { return .failed("\(Host.describe(parts)) is not a list row", nil) }
-                if line.verb == "select" {
-                    if (box as? ListBox)?.isSectionHeader(n) == true {
-                        return .failed("section headers cannot be selected", nil)
-                    }
-                    box.select(n, gesture: gesture)
-                } else { box.activate(n) }
+                if line.verb == "select", (box as? ListBox)?.isSectionHeader(n) == true {
+                    return .failed("section headers cannot be selected", nil)
+                }
+                if let failed = focusRows(box) { return failed }
+                finishEdit()
+                guard rowContainer(containing: n) === box else { return missRow(of: box) }
+                if line.verb == "select" { box.select(n, gesture: gesture) } else { box.activate(n) }
             }
         case "deselect", "select-all":
             let scope = specScope
             if let blocked = blockedInteraction(at: scope) { return blocked }
-            let containers = lists(in: scope)
-            var boxes = containers.filter { $0 is ListBox }
-            if boxes.isEmpty, line.verb == "deselect" {
-                boxes = containers
+            guard let box = focusedRows(in: scope) else {
+                return .failed("(\(line.verb)) goes to the list that has the focus, and none has it; press into the list first with (focus (list 1))", nil)
             }
-            guard boxes.count == 1, let box = boxes.first else {
-                return .failed("found \(boxes.count) lists; (\(line.verb)) needs exactly one", nil)
+            if line.verb == "deselect" { box.deselectAll(); return .next }
+            guard let list = box as? ListBox, list.handlesSelectAll else {
+                return .failed("Edit > Select All is dimmed, because the focus is not in a list with multiple selection", nil)
             }
-            if line.verb == "select-all" { box.requestSelectAll() }
-            else { box.deselectAll() }
+            list.requestSelectAll()
         case "move-column", "press-column", "list-sort":
             let scope = specScope
             let observesSort = line.verb == "list-sort"
             if !observesSort, let blocked = blockedInteraction(at: scope) { return blocked }
             let boxes = lists(in: scope).compactMap { $0 as? ListBox }
-            guard boxes.count == 1, let box = boxes.first, observesSort || box.hasColumns else {
-                let need = observesSort ? "(expect-sort) needs exactly one list"
-                    : "(\(line.verb)) needs exactly one list with named columns"
-                return .failed(need, nil)
+            let withColumns = boxes.enumerated().filter { $0.element.hasColumns }
+            guard withColumns.count == 1, let box = withColumns.first?.element else {
+                let step = observesSort ? "(expect-sort)" : "(\(line.verb))"
+                guard !withColumns.isEmpty else { return .failed("\(step) needs a list with columns, and the window has none", nil) }
+                let names = withColumns.map { index, box in
+                    let label = box.table.accessibilityLabel() ?? ""
+                    return "(list \(label.isEmpty ? "\(index + 1)" : SpecSteps.quote(label)))"
+                }
+                return .failed("\(step) needs one list with columns, and the window has \(names.joined(separator: " and "))", nil)
             }
             if observesSort {
                 emit("@\(line.k) obs")
@@ -1200,25 +1207,7 @@ extension Host {
                 let n = found.nodes[0]
                 let text = parts.last?.kind == "window" ? window(of: n)?.window.title ?? "" : shown(n)
                 emit("|text \(SpecSteps.escape(text))")
-                if let box = enclosingScroll(of: n, includingColumns: true) {
-                    let view = presentationView(n, visibleRow: true)
-                    if let list = box as? ListBox {
-                        // A realized cell can be detached while offscreen.
-                        if view?.isDescendant(of: list.table) != true || view.map(hasVisibleBounds) != true {
-                            emit("|clipped true")
-                        }
-                    } else if let outline = box as? OutlineBox {
-                        if view?.isDescendant(of: outline.table) != true || view.map(hasVisibleBounds) != true {
-                            emit("|clipped true")
-                        }
-                    } else if let tiles = box as? TilesBox {
-                        if view?.isDescendant(of: tiles.collection) != true || view.map(hasVisibleBounds) != true {
-                            emit("|clipped true")
-                        }
-                    } else if let view, !hasVisibleBounds(view) {
-                        emit("|clipped true")
-                    }
-                }
+                if let reason = unseen(n) { emit("|\(reason.rawValue) true") }
                 if let toggle = n.view as? NSSwitch { emit("|checked \(Host.checkWord(toggle.state))") }
                 if Host.toggles.contains(n.name ?? ""), let b = n.view as? NSButton { emit("|checked \(Host.checkWord(b.state))") }
                 if let list = rowContainer(containing: n) { emit("|selected \(list.isSelected(n))") }
@@ -1557,6 +1546,32 @@ extension Host {
         return .next
     }
 
+    /// Why a person can't see an element, by the word that `expect-visible` reads.
+    private enum Unseen: String {
+        case detached, clipped
+    }
+
+    /// Why a person could not see `n` if no other app's window covered it, or nil when
+    /// they could. An element without a view of its own, such as a menu item, gives nil.
+    private func unseen(_ n: Node) -> Unseen? {
+        let view = presentationView(n, visibleRow: true)
+        if let rows = (enclosingScroll(of: n, includingRows: true) as? RowContainer).flatMap(rowsView) {
+            // A realized cell can be detached while offscreen.
+            guard let view, view.isDescendant(of: rows), hasVisibleBounds(view) else { return .clipped }
+            return nil
+        }
+        guard let view else { return nil }
+        if view.window == nil, window(of: n).map({ isInHeldPopover(view, of: $0) }) != true { return .detached }
+        return hasVisibleBounds(view) ? nil : .clipped
+    }
+
+    /// A presented popover holds its content. A spec run opens no window for it.
+    private func isInHeldPopover(_ view: NSView, of owner: WindowHost) -> Bool {
+        owner.popovers.contains { popover in
+            popover.holder.map(view.isDescendant) == true
+        }
+    }
+
     private func hasVisibleBounds(_ view: NSView) -> Bool {
         guard !view.isHiddenOrHasHiddenAncestor else { return false }
         // AppKit may report the clip rectangle in the view's coordinates,
@@ -1564,13 +1579,13 @@ extension Host {
         return !view.visibleRect.intersection(view.bounds).isEmpty
     }
 
-    private func enclosingScroll(of target: Node, includingColumns: Bool = false) -> Box? {
+    private func enclosingScroll(of target: Node, includingRows: Bool = false) -> Box? {
         var node = target.parent
         while let ancestor = node, ancestor.name != "ui-sheet" {
             if let box = ancestor.view as? ScrollBox { return box }
-            if includingColumns, let list = ancestor.view as? ListBox, list.hasColumns { return list }
-            if includingColumns, let outline = ancestor.view as? OutlineBox { return outline }
-            if includingColumns, let tiles = ancestor.view as? TilesBox { return tiles }
+            if includingRows, let list = ancestor.view as? ListBox { return list }
+            if includingRows, let outline = ancestor.view as? OutlineBox { return outline }
+            if includingRows, let tiles = ancestor.view as? TilesBox { return tiles }
             node = ancestor.parent
         }
         return nil
@@ -1926,6 +1941,30 @@ extension Host {
             row = parent
         }
         return nil
+    }
+
+    /// The list, outline or tile grid at or under `scope` that gets the keys.
+    private func focusedRows(in scope: Node) -> RowContainer? {
+        guard let focus = window(of: scope)?.focusResponder else { return nil }
+        return lists(in: scope).first { rowsView($0) === focus }
+    }
+
+    /// The view of a list, outline or tile grid that has its rows and takes its keys.
+    private func rowsView(_ box: RowContainer) -> NSView? {
+        (box as? ListBox)?.table ?? (box as? OutlineBox)?.table ?? (box as? TilesBox)?.collection
+    }
+
+    /// A press on a row gives its list the focus first. Gives the failure when the
+    /// list can't have it. A held popover has no window, and so no focus.
+    func focusRows(_ box: RowContainer) -> Performed? {
+        guard let rows = rowsView(box), let window = rows.window, window.focusResponder !== rows else { return nil }
+        return window.makeFirstResponder(rows) ? nil : .failed("the list could not take the focus", nil)
+    }
+
+    /// The edit that the press ended took the row out, so the press reaches nothing.
+    private func missRow(of box: RowContainer) -> Performed {
+        (box as? ListBox)?.ignoreClick()
+        return .next
     }
 
     /// The lists at or under `scope`.

@@ -32,6 +32,7 @@
     (fill (search-field) "Manon Laurent")
     (await-work)
     (expect-selected (list-row "Manon Laurent") true)
+    (focus (list 1))
     (select-all)
     (await-work)
     (expect-visible (button "Edit"))

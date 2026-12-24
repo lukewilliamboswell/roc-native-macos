@@ -184,6 +184,37 @@ enum ListColumnsModelTests {
                 try check(run.host.primaryWindow.work.inputIgnored == before + 1, "The click left no trace.")
             }
         },
+        // A spec's select finds the row before the focus ends the edit, as a click does.
+        Case("ListColumnsModelTests.selectStepPressesTheRowThatItSaw") {
+            for leaves in [false, true] {
+                try withRun(editing: true) { run in
+                    let edited = run.editRowID(0), chosen = run.editRowID(1)
+                    run.host.apply([0] + listen("select", at: edited) + listen("select", at: chosen))
+                    let place = try require(run.box.rowModel.index(of: run.host.node(chosen)), "No row.")
+                    try run.beginEdit(0, 0)
+                    try run.wait()
+                    try run.draft("zebra")
+                    AlertTests.events.removeAll()
+                    var reply = AlertTests.remove(chosen)
+                    if !leaves {
+                        reply = [4]
+                        Wire.putU32(&reply, edited)
+                        Wire.putU32(&reply, 0)
+                    }
+                    let before = run.host.primaryWindow.work.inputIgnored
+                    try withEditorReply(handler: run.fieldID(0, 0), commands: reply) {
+                        guard case .next = run.host.perform(.init(k: 1, verb: "select", fields: ["1", "list-row#", "\(place + 1)"])) else {
+                            throw ItfProblem("The step could not select a row during an edit.")
+                        }
+                        try run.wait()
+                    }
+                    if !leaves { try check(run.box.rowModel.index(of: run.host.node(chosen)) == place - 1, "The edit did not move the row.") }
+                    let seen = AlertTests.events.map(\.node)
+                    try check(seen == (leaves ? [run.fieldID(0, 0)] : [run.fieldID(0, 0), chosen]), "The step pressed another row. The app saw \(seen).")
+                    try check(run.host.primaryWindow.work.inputIgnored == before + (leaves ? 1 : 0), "A press on a row that left must leave a trace.")
+                }
+            }
+        },
         Case("ListColumnsModelTests.deletedRowDropsDeferredScrollCommit") {
             try withRun(editing: true, windowed: true) { run in
                 let field = try run.beginEdit(0, 0)

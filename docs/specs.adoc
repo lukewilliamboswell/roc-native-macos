@@ -405,6 +405,7 @@ With `within`, the locator scopes actions to the popover's content.
 ----
 
 The spec keeps presented content in an off-window AppKit holder.
+`expect-visible` counts what the holder shows as visible.
 An empty popover body matches no popover locator.
 `expect-visible`, `expect-absent` and `expect-accessible` can check the
 popover by its locator without affecting the user's key window.
@@ -452,21 +453,21 @@ Check the question with the alert locator and each answer by its title.
 | `(choose LOC "title")` | chooses an item in a dropdown, segmented control or radio group, a suggestion in a combo box or a completion in a token field. For example, `(choose (combo-box "City") "Paris")`
 | `(choose "title")` | chooses by title when exactly one dropdown or segmented control offers it. A radio group, combo box or token field always needs its locator.
 | `(expand LOC)`, `(collapse LOC)` | request that the app open or close an outline row. A leaf or a row already in the requested state sends nothing. The app can decline
-| `(select LOC)` | requests one tile or replacement with one row. Use `(list-row "text")` or `(list-row K)`, counting from one. Section headers count as rows and can be located by text. Selecting one fails with `section headers cannot be selected`
+| `(select LOC)` | requests one tile or replacement with one row, and gives the list the focus as a click does. Use `(list-row "text")` or `(list-row K)`, counting from one. Section headers count as rows and can be located by text. Selecting one fails with `section headers cannot be selected`
 | `(select (within (outline "Files") (outline-row "Project")))` | select a tree entry. `activate` also accepts an outline row
 | `(select LOC :command)` | toggles a row in a list with multiple selection
 | `(select LOC :shift)` | requests the range from the anchor to this row. The list sends it as one event at any size
 | `(at-once STEP STEP …)` | gives two or more steps without waiting for the app between them, as a person who is faster than it does. The steps can be `click`, `press`, `select`, `select-all`, `deselect`, `activate`, `type` and `fill`. The spec waits as usual before the first and after the last
-| `(select-all)` | sends Edit > Select All to the active window's one list, including an empty list
+| `(select-all)` | sends Edit > Select All to the list with the focus in the active window or sheet, including an empty list. The step fails if no list has the focus, or if the list has no multiple selection. Select a row first, or press into the list with `(focus (list 1))`
 | `(activate LOC)` | activates a held list row or tile, as a double-click does
-| `(deselect)` | requests that the active window or sheet's sole list clear its selection. If there are no lists, the window or sheet must have exactly one outline or tile grid
+| `(deselect)` | requests that the list, outline or tile grid with the focus in the active window or sheet clear its selection. The step fails if none has the focus
 | `(slide LOC VALUE)` | moves the slider or editable level indicator LOC finds to that whole value, as a drag ending there would
 | `(increment LOC), (decrement LOC)` | steps the stepper LOC finds and respects its range and end behaviour. An editable level moves by one, and a slider as an arrow key moves it. A disabled or read-only control fails the step
 | `(set-date LOC (date 2028 2 29))` | edits the enabled date picker, clamping a valid date to the current range before sending the change
 | `(set-time LOC (time 9 15))` | edits the enabled time picker at its configured precision. A fourth item supplies seconds, as in `(time 9 15 20)`
 | `(pick LOC "ff9500")` | sends a colour change to the enabled colour well LOC finds without opening the colour panel. Use exactly six ASCII hex digits in either case.
-| `(press-column "KEY")` | presses that column's header on the one list in the active window or sheet. A sortable header requests ascending order first and the opposite direction on a repeated press. An unsortable header leaves the order unchanged.
-| `(move-column "KEY" INDEX)` | moves the named column to a zero-based displayed index, as a header drag does. The active window or sheet must have one reorderable list.
+| `(press-column "KEY")` | presses that column's header on the one list with columns in the active window or sheet. The step fails if two lists have columns, and names them. A sortable header requests ascending order first and the opposite direction on a repeated press. An unsortable header leaves the order unchanged.
+| `(move-column "KEY" INDEX)` | moves the named column to a zero-based displayed index, as a header drag does. The active window or sheet must have one list with columns, and it must be reorderable.
 | `(drag-divider LOC POINTS)` | drags the divider to an absolute position in whole points from the primary edge. A drag beyond an edge can request collapse when the split handles it. Otherwise the pane sizes clamp to the available space.
 | `(scroll LOC ROW), (scroll ROW)` | scrolls the list, outline or tile grid LOC finds to that position, numbered from 0. The short form picks the first list, or the first outline or tile grid if there are no lists.
 | `(scroll-to LOC)` | brings LOC into view by scrolling its nearest enclosing `Ui.scroll` while preserving keyboard focus. The step fails if scrolling that area alone cannot expose LOC
@@ -519,7 +520,7 @@ run. A spec ends after its last step, through the same teardown as quitting.
 
 | `(expect-text LOC "text")` | the one thing LOC finds shows exactly that text: a button, checkbox, disclosure or group box title, a field's value (except a secure field), the chosen label in a dropdown, segmented control or radio group, a slider's, stepper's or level indicator's integer value, a colour well's six lowercase hex digits, a bar's or spinner's `idle`, `busy` or exact count pair such as `3/8`, or a text
 | `(expect-exit)` | the app exited cleanly by the final step. Use it only as the final step. A crash, an earlier exit or a window that stays open fails the spec.
-| `(expect-visible LOC)` | LOC finds exactly one thing. A view inside `Ui.scroll` or a named-column list must be at least partly visible
+| `(expect-visible LOC)` | LOC finds exactly one thing, and a person could see it if no other app's window covered it. Its view must be on a window, not hidden, and at least partly inside the visible area
 | `(expect-absent LOC)` | LOC finds nothing
 | `(expect-tokens LOC "family" "work")` | the committed tokens match in order. Omit the strings to expect an empty list
 | `(expect-completions LOC "work" "workshop")` | the offered completions match in order, including an empty list when no strings follow the locator
@@ -529,7 +530,7 @@ run. A spec ends after its last step, through the same teardown as quitting.
 | `(expect-split LOC :collapsed first)` | the first pane is hidden. Use `second` for the second pane or `expanded` for both panes visible.
 | `(expect-checked LOC STATE)` | `true` or `false` for a checkbox, switch or disclosure. An aggregate checkbox can also show `mixed`
 | `(expect-disabled LOC true)` | the control is disabled (`false`: enabled)
-| `(expect-sort "KEY" ascending)` | checks the one list's native arrow by column key and direction. Use `descending` for the reverse order and `(expect-sort "")` for no arrow.
+| `(expect-sort "KEY" ascending)` | checks the native arrow of the one list with columns by column key and direction. Use `descending` for the reverse order and `(expect-sort "")` for no arrow.
 | `(expect-expanded LOC true)` | the outline row is open in AppKit. Use `false` for a closed branch or a leaf
 | `(expect-selected LOC true)` | AppKit has selected the row or tile (`false` checks that it is unselected)
 | `(expect-text-range LOC START END)` | the focused editor's selection begins and ends at these Unicode scalar offsets

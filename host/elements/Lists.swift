@@ -1783,7 +1783,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 
     func ignoreWaitingGesture() { host?.ignore("select", .notLoaded, in: ownerWindow) }
 
-    fileprivate func ignoreClick() { host?.ignore("select", .elementLeft, in: ownerWindow) }
+    func ignoreClick() { host?.ignore("select", .elementLeft, in: ownerWindow) }
 
     private func position(of row: Node?, from index: Int) -> Int? {
         guard let row else { return index }
@@ -2038,7 +2038,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 
     func requestSelectAll() { table.selectAll(nil) }
 
-    fileprivate var handlesSelectAll: Bool {
+    var handlesSelectAll: Bool {
         allowsMultipleSelection && sendsGestures
     }
 

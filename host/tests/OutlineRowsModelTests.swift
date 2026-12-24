@@ -154,15 +154,18 @@ enum OutlineRowsModelTests {
                 try check(grid.rowCount == 1 && grid.rowModel.node(at: 0) === host.node(10).children.first,
                           "The cloned grid lost its static tile.")
                 try check(host.firstList() === grid, "A lone tile grid must support short scroll steps.")
+                try check(host.primaryWindow.setFocus(grid.collection), "The tile grid did not take the focus.")
                 guard case .next = host.perform(.init(k: 1, verb: "deselect", fields: [])) else {
-                    throw ItfProblem("A lone tile grid did not receive deselect.")
+                    throw ItfProblem("The tile grid with the focus did not receive deselect.")
                 }
                 var ordinary = [UInt8(0)] + AlertTests.elem("ui-list", 20, in: 0)
                 ordinary += Run.listen("deselect", at: 20, handler: 42)
                 host.apply(ordinary)
                 try check(host.firstList() === host.node(20).view, "An earlier tile grid hid a list from scroll.")
+                let list = try require(host.node(20).view as? ListBox, "Missing native list.")
+                try check(host.primaryWindow.setFocus(list.table), "The list did not take the focus.")
                 guard case .next = host.perform(.init(k: 2, verb: "deselect", fields: [])) else {
-                    throw ItfProblem("A tile grid hid a list from deselect.")
+                    throw ItfProblem("A tile grid hid the list with the focus from deselect.")
                 }
                 try check(AlertTests.events.map(\.handler) == [42], "Deselect used the wrong collection.")
             }
@@ -238,6 +241,11 @@ enum OutlineRowsModelTests {
                 host.apply(batch)
                 let list = try require(host.node(20).view as? ListBox, "Missing native list.")
 
+                try check(host.primaryWindow.setFocus(run.box.table), "The outline did not take the focus.")
+                guard case .failed("Edit > Select All is dimmed, because the focus is not in a list with multiple selection", _) = host.perform(.init(k: 1, verb: "select-all", fields: [])) else {
+                    throw ItfProblem("Select All reached a list that did not have the focus.")
+                }
+                try check(host.primaryWindow.setFocus(list.table), "The list did not take the focus.")
                 for (verb, fields) in [("select-all", []), ("move-column", ["name", "1"]), ("press-column", ["name"])] {
                     guard case .next = host.perform(.init(k: 1, verb: verb, fields: fields)) else {
                         throw ItfProblem("The outline prevented the list's \(verb) step.")
@@ -255,26 +263,54 @@ enum OutlineRowsModelTests {
                 }
                 try check(AlertTests.events.map(\.handler) == [60, 61, 60], "Deselect did not reach the ordinary list alone.")
 
-                host.apply([0] + AlertTests.elem("ui-list", 21, in: 0))
-                guard case .failed("found 2 lists; (deselect) needs exactly one", _) =
-                    host.perform(.init(k: 3, verb: "deselect", fields: [])) else {
-                    throw ItfProblem("Deselect did not report ambiguity between two ordinary lists.")
+                // A list with the same columns, and a sidebar's without any.
+                host.apply([0] + AlertTests.elem("ui-list", 21, in: 0) + AlertTests.elem("ui-list", 22, in: 0)
+                    + AlertTests.attr("columns", schema, at: 22) + AlertTests.attr("label", "People", at: 22))
+                for (verb, fields) in [("press-column", ["name"]), ("move-column", ["name", "1"]), ("list-sort", [])] {
+                    let step = verb == "list-sort" ? "expect-sort" : verb
+                    let need = "(\(step)) needs one list with columns, and the window has (list 1) and (list \"People\")"
+                    guard case .failed(need, _) = host.perform(.init(k: 3, verb: verb, fields: fields)) else {
+                        throw ItfProblem("\(verb) did not name the two lists with columns.")
+                    }
+                }
+                host.apply([0] + AlertTests.remove(22))
+                guard case .next = host.perform(.init(k: 4, verb: "press-column", fields: ["name"])) else {
+                    throw ItfProblem("A list without columns hid the list with columns.")
                 }
                 host.apply([0] + AlertTests.remove(20) + AlertTests.remove(21))
-                guard case .failed = host.perform(.init(k: 4, verb: "select-all", fields: [])) else {
-                    throw ItfProblem("Select All accepted an outline without a list.")
+                _ = host.primaryWindow.setFocus(nil)
+                guard case .failed = host.perform(.init(k: 5, verb: "deselect", fields: [])) else {
+                    throw ItfProblem("Deselect reached an outline without the focus.")
                 }
-                guard case .next = host.perform(.init(k: 5, verb: "deselect", fields: [])) else {
+                try check(host.primaryWindow.setFocus(run.box.table), "The outline did not take the focus.")
+                guard case .next = host.perform(.init(k: 6, verb: "deselect", fields: [])) else {
                     throw ItfProblem("The spec could not deselect an outline row.")
                 }
                 try check(AlertTests.events.last?.handler == 10 && run.box.isSelected(run.row(1)),
                           "Deselect did not request a change while preserving app-owned selection.")
-
-                host.apply([0] + AlertTests.elem("ui-outline", 22, in: 0))
-                guard case .failed = host.perform(.init(k: 6, verb: "deselect", fields: [])) else {
-                    throw ItfProblem("Deselect did not report ambiguity between two outlines.")
+                try check(AlertTests.events.map(\.handler) == [60, 61, 60, 61, 10], "A failed step dispatched an event.")
+            }
+        },
+        // The list is found in the active window or its sheet, and gets the focus there.
+        Case("OutlineRowsModelTests.selectFocusesTheListOfASheetOrAWindow") {
+            let list = AlertTests.attr("selection", "many", at: 40) + AlertTests.elem("ui-row", 41, in: 40)
+                + AlertTests.elem("ui-text", 42, in: 41) + AlertTests.text("First", 43, in: 42)
+                + Run.listen("gesture", at: 40, handler: 70)
+            let places: [(String, [UInt8])] = [
+                ("sheet", [0] + AlertTests.elem("ui-sheet", 30, in: 0) + AlertTests.elem("ui-list", 40, in: 30) + list),
+                ("window", [0, 25, 1] + AlertTests.elem("ui-windows", 30, in: 0) + AlertTests.elem("ui-window", 31, in: 30)
+                    + Run.listen("close-request", at: 31, handler: 90) + AlertTests.elem("ui-list", 40, in: 31) + list),
+            ]
+            for (name, batch) in places {
+                try AlertTests.withHost(nativeKeys: true) { host in
+                    host.apply(batch)
+                    for (k, verb, fields) in [(1, "select", ["1", "list-row#", "1"]), (2, "select-all", [])] {
+                        let done = host.perform(.init(k: k, verb: verb, fields: fields))
+                        guard case .next = done else { throw ItfProblem("\(verb) did not reach the list in the \(name): \(done).") }
+                    }
+                    let table = try require(host.node(40).view as? ListBox, "Missing list.").table
+                    try check(table.window?.firstResponder === table, "The list in the \(name) did not get the focus.")
                 }
-                try check(AlertTests.events.map(\.handler) == [60, 61, 60, 10], "An ambiguous step dispatched an event.")
             }
         },
         Case("OutlineRowsModelTests.shortScrollPrefersFirstOrdinaryList") {

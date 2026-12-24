@@ -3593,7 +3593,13 @@ expectation = |op, seen, mark| {
 		}
 		ExpectVisible(l) => {
 			_ = one(l, found(lines))?
-			if (lines.contains("clipped true")) Err("expected ${Spec.show_loc(l)} to be visible, saw it outside the visible area") else Ok({})
+			if lines.contains("clipped true") {
+				Err("expected ${Spec.show_loc(l)} to be visible, saw it outside the visible area")
+			} else if lines.contains("detached true") {
+				Err("expected ${Spec.show_loc(l)} to be visible, but it is on no window")
+			} else {
+				Ok({})
+			}
 		}
 		ExpectAbsent(l) => {
 			f = found(lines)

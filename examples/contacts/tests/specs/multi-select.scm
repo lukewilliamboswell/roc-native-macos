@@ -19,6 +19,7 @@
     (fill (search-field) "Lisbon")
     (await-work)
     (expect-visible (text "2 contacts selected"))
+    (focus (list 1))
     (select-all)
     (await-work)
     (expect-visible (text "3 contacts selected"))

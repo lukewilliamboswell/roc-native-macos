@@ -8,7 +8,7 @@
     (select (list-row "Count a press"))
     (expect-visible (text "1"))
     (expect-absent (image "Command key"))
-    (expect-accessibility (window "builders" :enabled #f :focused #t
+    (expect-accessibility (window "builders" :enabled #f
                             (scroll-area :enabled #f
                               (static-text :value "Gallery")
                               (static-text :value "Controls, typography, colors, and shortcuts")
@@ -27,7 +27,7 @@
                               (static-text :value "1")
                               (static-text :value "Command-N counts a press, Command-K resets it.")
                               (scroll-area :enabled #f
-                                (table "Keyboard shortcuts" :rows 2
+                                (table "Keyboard shortcuts" :focused #t :rows 2
                                   (unknown :enabled #f
                                     (static-text :value "Count a press"))
                                   (unknown :enabled #f

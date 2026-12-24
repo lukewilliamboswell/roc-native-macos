@@ -1379,6 +1379,14 @@ enum WindowFrameModelTests {
             content.layoutSubtreeIfNeeded()
             try check(content.frame.width == 360 && bar.frame.width == 360 && separator.alignmentRect(forFrame: separator.frame).width == 360,
                       "The bar and separator must remain within the window even if a child needs more width.")
+            for parts in [["1", "status-bar", ""], ["1", "text", "Synced"]] {
+                try check(!NativeFieldsTests.specObservation(host, "find", parts).contains("|detached true"), "The bar is on the window.")
+            }
+            bar.removeFromSuperview()
+            for parts in [["1", "status-bar", ""], ["1", "text", "Synced"]] {
+                try check(NativeFieldsTests.specObservation(host, "find", parts).contains("|detached true"),
+                          "The driver must report a bar that is on no window, and what is in it.")
+            }
         },
         Case("WindowFrameModelTests.eachWindowPlacesItsStatusBar") {
             let host = HostSplitTests.makeHost()
@@ -1397,6 +1405,7 @@ enum WindowFrameModelTests {
                 let bar = try require(owner.statusBar?.view, "Missing status bar view.")
                 try check(bar.superview === content && bar.frame.minY == 0 && owner.page.frame.minY == bar.frame.maxY,
                           "The bar must be in its window, below the page. Saw \(bar.frame) and the page at \(owner.page.frame).")
+                try check(owner.keyViewLoop().contains { $0.isDescendant(of: bar) }, "Tab must reach the bar's button.")
             }
         },
         Case("WindowFrameModelTests.replacesAndRemovesNativeStatusBar") {

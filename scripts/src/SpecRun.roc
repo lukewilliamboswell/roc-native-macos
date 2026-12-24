@@ -421,13 +421,13 @@ expect {
 	}
 }
 
-## A clipped view is present in the tree but fails a visibility expectation.
+## A view that is clipped or on no window is in the tree but fails a visibility expectation.
 expect {
-	source = "(test \"scroll to\" (steps (expect-visible (button \"End\")) (scroll-to (button \"End\")) (expect-visible (button \"End\"))))"
-	printed = "@1 obs\n|count 1\n|clipped true\n@3 obs\n|count 1\n@done\n"
+	source = "(test \"scroll to\" (steps (expect-visible (button \"End\")) (scroll-to (button \"End\")) (expect-visible (button \"End\")) (expect-visible (button \"Lost\"))))"
+	printed = "@1 obs\n|count 1\n|clipped true\n@3 obs\n|count 1\n@4 obs\n|count 1\n|detached true\n@done\n"
 	match Spec.parse(source) {
 		Ok(parsed) => Spec.judge(parsed, Spec.read_run(printed), Judged).problems.map(|problem| problem.message)
-			== ["expected (button \"End\") to be visible, saw it outside the visible area"]
+			== ["expected (button \"End\") to be visible, saw it outside the visible area", "expected (button \"Lost\") to be visible, but it is on no window"]
 		Err(_) => Bool.False
 	}
 }

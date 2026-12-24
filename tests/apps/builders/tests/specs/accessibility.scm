@@ -106,7 +106,7 @@
     (select (list-row "Count a press"))
     (expect-visible (text "2"))
     (expect-accessible (image "Repeated shortcut") :role image :label "Repeated shortcut")
-    (expect-accessibility (window "builders" :enabled #f :focused #t
+    (expect-accessibility (window "builders" :enabled #f
                             (scroll-area :enabled #f
                               (static-text :value "Gallery")
                               (static-text :value "Controls, typography, colors, and shortcuts")
@@ -126,7 +126,7 @@
                               (image "Repeated shortcut")
                               (static-text :value "Command-N counts a press, Command-K resets it.")
                               (scroll-area :enabled #f
-                                (table "Keyboard shortcuts" :rows 2
+                                (table "Keyboard shortcuts" :focused #t :rows 2
                                   (unknown :enabled #f
                                     (static-text :value "Count a press"))
                                   (unknown :enabled #f
@@ -157,7 +157,7 @@
     (expect-accessible (button "Help") :role button :label "Help")
     (expect-accessible (disclosure "Details") :role disclosure-triangle :label "Details" :value "0")
     (expect-accessible (disclosure "Locked details") :role disclosure-triangle :label "Locked details" :value "0" :enabled false)
-    (expect-accessibility (window "builders" :enabled #f :focused #t
+    (expect-accessibility (window "builders" :enabled #f
                             (scroll-area :enabled #f
                               (static-text :value "Gallery")
                               (static-text :value "Controls, typography, colors, and shortcuts")
@@ -166,7 +166,7 @@
                                 (radio-button "Text" :value 0)
                                 (radio-button "Styles" :value 0)
                                 (radio-button "Shortcuts" :value 0)
-                                (radio-button "Locators" :value 1)
+                                (radio-button "Locators" :value 1 :focused #t)
                                 (radio-button "Panes" :value 0)
                                 (radio-button "Focus" :value 0)
                                 (radio-button "Media" :value 0)

@@ -244,6 +244,11 @@ view = ||
 	Ui.vstack(
 		{ padding: All(16), align: Fill },
 		[
+			# The answers come first, so that they show in a window that isn't tall
+			# enough for every button.
+			sorting(),
+			Ui.text(cells.naps.signal().map(|n| "Naps: ${n.to_str()}"), {}),
+			Ui.text(cells.told.signal(), {}),
 			Ui.button("Four naps", { on_press: ask_for(Naps) }),
 			Ui.button("Count beside four naps", { on_press: ask_for(CountBesideNaps) }),
 			Ui.button("One nap", { on_press: ask_for(OneNap) }),
@@ -274,9 +279,6 @@ view = ||
 			Ui.button("Endless preparation with a timeout", { on_press: ask_for(EndingSoon) }),
 			Ui.button("Prepare the same", { on_press: ask_for(Ending(Prepares)) }),
 			Ui.button("Cancel", { on_press: ask_for(Nothing) }),
-			sorting(),
-			Ui.text(cells.naps.signal().map(|n| "Naps: ${n.to_str()}"), {}),
-			Ui.text(cells.told.signal(), {}),
 			Engine.watch_latest(cells.scene.signal(), plan, Engine.react(answered)),
 		],
 	)
