@@ -12,6 +12,8 @@ import RocABI
 private let wrongContext: UInt8 = 254
 /// What it answers when the handle went away in a message.
 private let closed: UInt8 = 48
+/// What it answers when a file changed or could not be read.
+private let unreadable: UInt8 = 1
 
 /// A call of a hosted function that waits more than once, from its start to its answer.
 /// The worker keeps it, and a job that is stopped leaves it there. Only the job's
@@ -134,7 +136,7 @@ public func workerReadNext() -> OpaquePointer? {
 @_cdecl("zl_host_read_ended")
 public func workerReadEnded() -> UInt8 {
     guard let context = WorkerContext.current else { return wrongContext }
-    if context.pointee.thread.files.isCopied() { return 0 }
+    if context.pointee.thread.files.isCopied() { return context.pointee.thread.files.isUnreadable ? unreadable : 0 }
     context.fault(.executor, "executor: the host could not copy a file into a builder")
 }
 

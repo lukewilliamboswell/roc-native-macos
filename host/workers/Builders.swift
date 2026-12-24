@@ -166,6 +166,9 @@ final class JobFiles {
         return .empty
     }
 
+    /// Whether the file changed or could not be read, before `takeRead`.
+    var isUnreadable: Bool { reading.map { !$0.isWhole } ?? false }
+
     /// The end of a copy into a builder. False when it failed.
     func isCopied() -> Bool {
         guard let read = reading, case .builder = read.target else { return true }
@@ -415,9 +418,9 @@ private final class JobRead {
     private let work: RequestWork?
     private let buffer: Buffer
     private var done: UInt64 = 0
-    /// Each piece says whether the file is still the version that was opened. So a
-    /// digest of nothing asks for one empty piece.
-    private var mustLook: Bool
+    /// Each piece says whether the file is still the version that was opened, so an empty
+    /// range asks for one empty piece.
+    private var hasLooked = false
     private var asked: (job: FileJob, count: UInt64)?
     /// For the piece that was asked for last.
     private(set) var wait: PieceWait?
@@ -428,11 +431,10 @@ private final class JobRead {
         self.length = length
         self.target = target
         self.work = work
-        mustLook = if case .digest = target { true } else { false }
         buffer = Buffer(Int(min(length, Self.piece)))
     }
 
-    var isWhole: Bool { done == length && !mustLook }
+    var isWhole: Bool { done == length && hasLooked }
 
     /// Use the piece that has come, and ask for the next one.
     func next() -> OpaquePointer? {
@@ -440,7 +442,7 @@ private final class JobRead {
             asked = nil
             guard buffer.isFilled.exchange(false, ordering: .acquiring), target.put(UnsafeRawBufferPointer(rebasing: buffer.bytes[..<Int(count)]), at: Int(done)) else { return nil }
             done += count
-            mustLook = false
+            hasLooked = true
         }
         guard !isWhole else { return nil }
         let wait = PieceWait()

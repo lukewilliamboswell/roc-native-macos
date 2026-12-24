@@ -184,7 +184,7 @@ zl_event *zl_host_stored_event(void);
 // come and asks for the next one. It returns the event of that piece, or NULL
 // when there is none to wait for.
 zl_event *zl_host_read_next(void);
-// The range has ended. Returns zero, or 254 outside a job. It does not return
+// The range has ended. Returns zero, 1 for an unreadable file, or 254 outside a job. It does not return
 // when a builder could not take the range: it unwinds the job's call.
 uint8_t zl_host_read_ended(void);
 

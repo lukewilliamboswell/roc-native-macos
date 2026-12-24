@@ -373,7 +373,8 @@ volume that still answers has not stalled. A job that reads keeps its place in t
 pool, because the whole list is in memory: otherwise every queued job of its task would
 start, and each would hold one. `PieceWait` gives the place away once `FileJobs` says that
 the read has stalled, or that it can't begin because twelve others have.
-`append_file!` copies a range into a builder in the same way. `contents!` compares the length with
+`append_file!` copies a range into a builder in the same way. An empty range still asks for one empty
+piece, because the file can have been filled since it was opened. `contents!` compares the length with
 `max_bytes` before it asks. `chunks` is a `Stream` whose state is the position of the
 next chunk. It holds nothing in the host, so a job can leave it at any item.
 Versions:: The entry records the file's device, inode, size and modification

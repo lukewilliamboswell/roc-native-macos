@@ -11,9 +11,7 @@ extension JobFiles {
         guard holds(token, start, len) else { return nil }
         read(token, start, into: .unfilledBytes(Int(len)))
         try waitForRead(before: next)
-        let list = takeRead()
-        defer { list.releaseBytes() }
-        return list.length == len ? list.bytes : nil
+        return ended()
     }
 
     /// What `File.sha256!` gives a job.
@@ -21,9 +19,14 @@ extension JobFiles {
         guard holds(token, start, len) else { return nil }
         digest(token, start, len, into: .unfilledBytes(JobDigest.count))
         try waitForRead()
-        let list = takeRead()
+        return ended()
+    }
+
+    /// The bytes, or nil when the status says that the file is unreadable.
+    private func ended() -> [UInt8]? {
+        let isUnreadable = isUnreadable, list = takeRead()
         defer { list.releaseBytes() }
-        return list.length == 0 ? nil : list.bytes
+        return isUnreadable ? nil : list.bytes
     }
 
     /// What `FileBuilder.append_file!` does.
@@ -214,7 +217,7 @@ enum JobFilesTests {
             try check(try job.files.digest(token, 0, length) == nil, "A file that changed has a digest.")
             try check(!wasAtRest && job.waits.countElsewhere == 0, "A job that reads did not wait for the disk, or still waits after its bytes.")
         },
-        Case("JobFilesTests.anEmptyFileThatWasFilledHasNoDigest") {
+        Case("JobFilesTests.anEmptyFileThatWasFilledIsUnreadable") {
             let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
             defer { unlink(path) }
             try Data().write(to: URL(fileURLWithPath: path))
@@ -224,10 +227,13 @@ enum JobFilesTests {
             let token = RocBoxU64.value(of: try require(job.table.mint(entry, as: .file), "The table is full."))
             guard case .bytes(let onPage)? = FileService.sha256(entry, 0, 0, FileJob()) else { return try check(false, "The page has no digest of an empty file.") }
             try check(try job.files.digest(token, 0, 0) == onPage, "The digest of an empty file differs from the page's.")
+            let builder = try job.mint()
+            try check(job.files.open(builder, "a", "") == 0 && job.files.copy(token, 0, 0, to: builder) && job.files.read(token, 0, 0) == [], "An empty file was not read or copied.")
             let handle = try require(FileHandle(forWritingAtPath: path), "The file did not open to write.")
             try handle.write(contentsOf: Data([1]))
             try handle.close()
             try check(try job.files.digest(token, 0, 0) == nil, "A file that was filled since has the digest of nothing.")
+            try check(try job.files.read(token, 0, 0) == nil && !job.files.copy(token, 0, 0, to: builder), "A file that was filled since reads or copies as empty.")
         },
         Case("JobFilesTests.callEnds") {
             let job = Job()

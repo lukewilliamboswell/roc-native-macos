@@ -115,6 +115,11 @@ FileInternal := [].{
 						Err(Unreadable) => Ok((Err(Unreadable), Ended))
 					}
 				}
+				# An empty file can have been filled since.
+				ReadFrom(0) => match read_within!(file, 0, 0) {
+					Ok(_) => Err(NoMore)
+					Err(Unreadable) => Ok((Err(Unreadable), Ended))
+				}
 				_ => Err(NoMore)
 			},
 		)
@@ -128,9 +133,9 @@ FileInternal := [].{
 			InJob(boxed) => {
 				effects = Box.unbox(boxed)
 				_ = (effects.digest!)(file.blob.token(), file.start, file.len)
-				_ = (effects.wait_read!)()
+				status = (effects.wait_read!)()
 				digest = (effects.read_bytes!)()
-				if (digest.len() == 32) Ok(digest) else Err(Unreadable)
+				if (status == 0) Ok(digest) else Err(Unreadable)
 			}
 			OnHost => crash "contract: File.sha256! on \"${file.name}\" outside a worker job"
 		}
@@ -873,9 +878,9 @@ read_within! = |file, start, len| match file.reach {
 	InJob(boxed) => {
 		effects = Box.unbox(boxed)
 		_ = (effects.read!)(file.blob.token(), file.start + start, len)
-		_ = (effects.wait_read!)()
+		status = (effects.wait_read!)()
 		bytes = (effects.read_bytes!)()
-		if (bytes.len() == len) Ok(bytes) else Err(Unreadable)
+		if (status == 0) Ok(bytes) else Err(Unreadable)
 	}
 	OnHost => crash "contract: File.read! on \"${file.name}\" outside a worker job"
 }
