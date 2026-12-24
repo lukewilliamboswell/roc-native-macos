@@ -8,10 +8,10 @@ name: Nightly compatibility
 # that support roc install, it also installs the tool and uses it to create,
 # build, test and package an app. One issue tracks failures until the next pass.
 #
-# roc-automation's shared nightly-compatibility.yml cannot run these cases:
-# they are ROC_SCRIPT runs of a GUI app compared with recorded output, not the
-# argv/stdin cases of its spec.json. The selection, the one-compiler rule and
-# the reporting follow its contract, and the issue is kept by
+# roc-automation's shared nightly-compatibility.yml can replay the archive's
+# spec.json, but it does not build with the flags that apps ship with or take
+# these steps with the tool. The selection, the one-compiler rule and the
+# reporting follow its contract, and the issue is kept by
 # actions/nightly-report.
 #
 # It never changes a compiler pin, the archive or the repository. A manual run

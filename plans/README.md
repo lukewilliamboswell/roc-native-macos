@@ -20,7 +20,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-54 plans: 15 small, 22 medium, 17 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+53 plans: 14 small, 22 medium, 17 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
@@ -53,8 +53,8 @@ says how to add one. A plan that adds a service or a view adds these:
 | 5. Files, desktop and security | 5 | 3 | 2 | 0 |
 | 6. Windows from a list | 0 | 0 | 0 | 0 |
 | 7. A first chart | 1 | 0 | 0 | 1 |
-| 8. Before a release | 2 | 2 | 0 | 0 |
-| 9. If the user wants them | 45 | 10 | 19 | 16 |
+| 8. Before a release | 0 | 0 | 0 | 0 |
+| 9. If the user wants them | 46 | 11 | 19 | 16 |
 
 ### 1. Ground: toolchain, gate, tests, manual
 
@@ -114,8 +114,6 @@ Bars and lines, in steps that land one by one.
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 52 | [Adopt roc-automation's shared nightly workflow and show its badges](foundation/09-shared-nightly.md) | foundation | S | 1 |
-| 59 | [Take an author's first steps in the nightly suite with the release's tool](foundation/10-first-steps-in-suite.md) | foundation | S |  |
 
 ### 9. If the user wants them
 
@@ -190,3 +188,9 @@ Nothing here starts without the user's yes. Nothing before this milestone waits 
 | 172 | [Write, rename and delete files inside a chosen folder](files/06-folder-writes.md) | files | M |  |
 | 173 | [Bookmark a folder so an app can reopen it in a later launch](files/07-folder-bookmarks.md) | files | S |  |
 | 240 | [Update a prepared state without preparing it again](workers/17-update-a-prepared-state.md) | workers | L |  |
+
+**The shared dashboard.** A person who reads the README would see from a badge, and on roc-automation's dashboard beside its other Roc projects, whether the latest release works on the latest Roc nightly. No app needs it, and no release. The nightly run would lose most of an author's first steps with the tool. It needs a push, a published release and a change in roc-automation, and the badge stays red while the engine fails on the nightly (roc-signals#333).
+
+| # | Plan | Area | Size | Unblocks |
+|---|---|---|---|---|
+| 52 | [Join roc-automation's shared nightly workflow and its dashboard](foundation/09-shared-nightly.md) | foundation | S |  |

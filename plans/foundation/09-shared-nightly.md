@@ -1,16 +1,36 @@
 ---
-title: Adopt roc-automation's shared nightly workflow and show its badges
+title: Join roc-automation's shared nightly workflow and its dashboard
 area: foundation
 kind: tooling
 size: S
-depends_on: ["Publish the examples archive as a suite the shared nightly runner accepts"]
+depends_on: []
 needs_roc_signals_release: no
-touches: [.github/workflows/nightly.yml, scripts/workflow.roc, scripts/src/Workflow.roc, README.md, docs/get-started.adoc, docs/releasing.adoc, docs/conventions.adoc]
+touches: [.github/workflows/nightly.yml, scripts/workflow.roc, scripts/src/Workflow.roc, scripts/release.roc, scripts/src/Release.roc, tests/star/release/correctness.roc, README.md, docs/get-started.adoc, docs/releasing.adoc, docs/conventions.adoc]
 ---
 
-The daily nightly-compatibility run becomes the one every Roc project uses: a single job that calls roc-automation's `nightly-compatibility.yml`, which builds the latest release's examples with the latest Roc nightly on `macos-15` and `macos-15-intel` and replays the archived suite. The README then shows two roc-automation badges, one for that verdict and one for whether the workflows' roc-automation pins match its `main`. Today `nightly.yml` has three jobs of its own because the shared runner could not run this repository's cases (`.github/workflows/nightly.yml:11-15`), it tests on `macos-15` only (line 70), and the README has no badge.
+A person who reads the README sees from a badge whether the latest release works on the latest Roc nightly, and the project stands on roc-automation's dashboard beside the other Roc projects there. The daily run becomes a call of roc-automation's `nightly-compatibility.yml`, on Apple silicon and Intel, and this repository keeps less workflow code of its own.
 
-A release is proved on Roc 0.1.0 by the release workflow. This run exists to find compiler bugs early and report them to roc-lang/roc, and it blocks nothing.
+No release needs this. Today's `nightly.yml` already tests the latest release on the latest nightly each day, on `macos-15`, and records a failure in issue `#14`, which the README and Get started link. It blocks no merge and no release. A release is proved on Roc 0.1.0 by `release.yml`.
+
+## What it loses
+
+Today's run also takes an author's first steps on the nightly (`beginner!` in `scripts/release.roc`): it installs the tool, creates an app, then builds, tests and packages it. It builds the examples with the flags that apps ship with. The shared workflow does neither. It builds each example with `--opt=dev` and compares the output of each case with a recording, byte for byte.
+
+- `init` can move into the suite, because its output is the same on every machine. That keeps two things on the nightly: the tool compiles, and it writes an app.
+- `build`, `test`, `star` and `ci package` can't. They print the compiler's times on standard output. They stay in the release gate, on Roc 0.1.0 only.
+- Nothing then builds with `--opt=speed` on a nightly.
+
+A second workflow of our own for these steps would keep the code that this plan removes, so there is none. If the loss matters more than the badge, keep today's `nightly.yml` and drop this plan.
+
+## What it needs
+
+None of this can be proved in a checkout. It needs the user's yes for each of these:
+
+- A push to `main`, and a run started by hand there.
+- A published release whose examples archive carries `spec.json`. Release 0.0.3 has none, and without it the run ends as a failed setup.
+- A pull request in roc-automation, which adds this repository to its dashboard.
+
+The badge is red for as long as a dependency of the release does not build on the current nightly. The engine's own report is open: [roc-signals#333](https://github.com/lukewilliamboswell/roc-signals/issues/333). Add the badges to the README after the first pass, not before.
 
 ## Host work
 
@@ -18,7 +38,7 @@ The Swift host does not change.
 
 ### The caller
 
-`nightly.yml` becomes the canonical caller, the only shape roc-automation's dashboard verifies: one literal job-level `uses` at a full SHA, optional `with` and `permissions`, and no local jobs, conditionals or matrices.
+`nightly.yml` becomes the one shape that the dashboard verifies: a single job with a literal `uses` at a full SHA, and no local job, condition or matrix.
 
 ```yaml
 name: Nightly compatibility
@@ -47,97 +67,71 @@ jobs:
       case-timeout-ms: '300000'
 ```
 
-The SHA is `tools-0.14.0`, the pin from `foundation/01-scripts-on-roc-0-1-0.md`. The other inputs keep their defaults:
+The SHA is the one that the other workflows pin when this lands. The other inputs keep their defaults, and the shared workflow keeps `#14` up to date.
 
-- `package-name` defaults to the repository's name, matching the examples archive prefix.
-- `setup-command` and `install-blueprint` stay off. The published bundle carries the prebuilt host and linker inputs, so a runner needs only the compiler (`release.yml:229-232`).
-- `test-environment` stays empty because `SpecRun` sets `TZ=UTC` and `ROC_SPEC`, and each case runs from its app directory.
-- `report-issue` stays on, updating issue `#14` ("The latest release fails on the latest Roc nightly").
+`scripts/workflow.roc` loses `select` and `download`, and `scripts/src/Workflow.roc` loses what only they use. `--nightly-report` leaves `scripts/release.roc`.
 
-The cron schedule stays `17 13 * * *` (`nightly.yml:22`).
+### The tool in the suite
 
-### What the three jobs did, and where each part goes
+The archive gets one more application, `examples/starter/macos.roc`, with one case: `init my-app`. `scripts/release.roc archive` writes it, so the repository's `examples/starter/` does not change. It is the last application in `spec.json`.
 
-| Today's nightly | After |
-|---|---|
-| Selects the latest nightly and latest final release (`blueprint run workflow -- select`) | Handled by the shared workflow. `scripts/workflow.roc`'s `select` and `download` commands (`:35-36`) and `Workflow.selection` / unused helpers in `scripts/src/Workflow.roc` are removed. |
-| Builds every archived example with the nightly | Handled by the shared runner (`roc check` and `roc build --opt=dev`, 300 s limit per command). Fixtures under `tests/apps/` stay out of the suite. |
-| Runs every spec judged by the tool | Runs every portable spec in `spec.json` with byte-for-byte comparison. |
-| `init`, `build`, and `test` with the release's tool | Moves out of `nightly.yml` temporarily (remaining in the release gate on Roc 0.1.0) until `foundation/10-first-steps-in-suite.md` adds those steps to `spec.json`. |
-| Reports to `#14` with `actions/nightly-report` | Handled by the shared workflow's report job on `#14`. |
+Find out first whether the archive's rules admit it. Each application must name, in its header, a bundle that the suite declares, and an installed tool names none today. If they don't admit it, leave the tool out, and add it to "What it loses".
 
-Until `foundation/10-first-steps-in-suite.md` lands, the nightly exercises `--opt=dev` only (not `--opt=speed --specialize=no`) and does not compile the tool itself.
+### The badges
 
-### The runners and the window session
-
-Every case opens a real window, so the runner starts each case inside a window session on `macos-15` and `macos-15-intel` (matching `.github/workflows/ci.yml:129`, `:157` and `release.yml:99`, `:212`) in its own process group so timeouts clean up the entire process tree. Confirm this on the first manual dispatch of `nightly.yml`.
-
-### Registering for the badges
-
-One PR in `roc-automation` adds `"roc-native-macos"` to `DownstreamStatus.repositories` (`roc-automation/scripts/src/DownstreamStatus.roc:288`) and its README table. `README.md` embeds the two generated shields.io endpoints under its title:
+The pull request in roc-automation adds `roc-native-macos` to `DownstreamStatus.repositories` and to its README table. The README then shows two badges under its title:
 
 ```markdown
 [![Latest release on the latest Roc nightly](https://img.shields.io/endpoint?url=https%3A%2F%2Flukewilliamboswell.github.io%2Froc-automation%2Fdownstream-status%2Froc-native-macos-compatibility.json)](https://lukewilliamboswell.github.io/roc-automation/downstream-status/)
 [![roc-automation revision](https://img.shields.io/endpoint?url=https%3A%2F%2Flukewilliamboswell.github.io%2Froc-automation%2Fdownstream-status%2Froc-native-macos.json)](https://lukewilliamboswell.github.io/roc-automation/downstream-status/)
 ```
 
-- Compatibility badge: status of the latest scheduled canonical run (marked stale after 48 hours).
-- Revision badge: `"matches main"` when every `roc-automation` SHA in workflows/actions matches `roc-automation`'s `main`, or `"review upgrade"` otherwise.
-
-`README.md`, "Getting started" updates to: `"Install Roc 0.1.0. The latest release is also tested against the latest Roc nightly every day; the badge above shows the result, and #14 records any failure."`
-
-### The badge and #14
-
-Until a release carries `spec.json` and the engine's dependencies build on current nightlies ([roc-signals#333](https://github.com/lukewilliamboswell/roc-signals/issues/333)), an unverified or red badge with `#14` open is expected and blocks no merge or release.
+The first gives the verdict of the latest run. The second says whether the workflows pin roc-automation's current `main`.
 
 ## Modelling
 
-Quint: none. No host state machine changes.
+Quint: none. No state is shared or re-entered.
 
-roc-star: none. This issue deletes `select` / `download` from `scripts/workflow.roc` (`scripts/src/Workflow.roc`) and adds no pure Roc logic.
+roc-star: `tests/star/release/correctness.roc` holds that the tool's application is the last in the suite.
 
 ## Tests
 
-- Run one manual `workflow_dispatch` on `main` with empty inputs; verify all nine apps build on `macos-15` and `macos-15-intel`, all suite cases run in a window session, and `#14` updates.
-- Verify both badge JSON endpoints return HTTP `200` after `roc-automation`'s deployment.
-- Verify `roc-policy check` in the gate passes (`uses` pinned to a full SHA).
-- Verify `scripts/src/Workflow.roc` `expect`s and `scripts/workflow.roc` usage text pass after removing `select` and `download`.
+- The `expect`s of `scripts/src/Workflow.roc` and `scripts/src/Release.roc` pass, and `pins` accepts the caller.
+- The release's dry run replays the archive, with the tool's case, on `macos-15` and `macos-15-intel`.
+- One run by hand on `main`: every example builds on both runners, its cases have a window session, and the report job ends as it should.
+- Both badge addresses answer after roc-automation publishes its dashboard.
 
 ## Documentation
 
-- `README.md`: the two badges and updated "Getting started" sentence.
-- `docs/get-started.adoc`: matching nightly compatibility sentence linking to `#14` (without the badge).
-- `docs/releasing.adoc`, "Nightly compatibility" (explanation): rewrite for the shared caller, what it covers vs the release gate, and badge states; add two how-tos, "Report a nightly failure" (read logs, file standalone reproducer on `roc-lang/roc`, link `#14`) and "Reproduce a nightly failure" (local `release-package test-archive` with `RP_COMPILER` set to `roc-nightly`).
-- `docs/conventions.adoc`, "Blueprint tasks" (reference): explain `"review upgrade"` on the revision badge and update the pins row.
-- Release notes: none (CI workflow and docs only).
+- `README.md`: the two badges, and the sentence about the nightly.
+- `docs/get-started.adoc`: the same sentence, without a badge.
+- `docs/releasing.adoc`, "Check nightly compatibility": the shared workflow, what it covers and what only the release gate covers, and what each badge can say.
+- `docs/conventions.adoc`, "Blueprint tasks": what to do when the second badge asks for a review.
+- Release notes: none.
 
 ## Examples
 
-No app code changes; all nine apps in the archive are built nightly.
+None change.
 
 ## Performance
 
-- **What can grow:** Nothing in an app: this changes a CI workflow, scripts and documents. It runs no app code, so there is no spec, bench or capture to record.
-- **Record:** Nothing. The pull request says so, as the method asks.
-- **Expected cost:** Nothing is added to a smoke run. Removing `select` and `download` leaves the scripts stage with less to check. The nightly run's own time on the runners must stay inside its per-case limit.
-- **Look for:** A second job or script kept beside the shared workflow that does the same work, and a suite case that builds the same app twice.
-- **Queries:** None. Read the workflow run's step times after the manual dispatch.
+- **What can grow:** Nothing in an app. This changes a workflow, scripts and documents, so there is no bench and no capture.
+- **Expected cost:** Nothing is added to a smoke run. Each case stays inside its limit of 300 s on both runners.
+- **Look for:** A job or script kept beside the shared workflow that does the same work.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 
 ## Acceptance Criteria
 
-- [ ] `.github/workflows/nightly.yml` uses the canonical single-job `roc-automation` `nightly-compatibility.yml` caller at the pinned SHA with `["macos-15", "macos-15-intel"]` and `case-timeout-ms: '300000'`.
-- [ ] `scripts/workflow.roc` and `scripts/src/Workflow.roc` remove `select` and `download` cleanly with passing `expect`s and `scripts` gate check.
-- [ ] `README.md`, `docs/get-started.adoc`, `docs/releasing.adoc`, and `docs/conventions.adoc` are updated, `roc-policy check` passes, and manual workflow dispatch + badge endpoints succeed.
+- [ ] The user has said yes to the push, the release and the pull request in roc-automation, and to what the nightly run loses.
+- [ ] `nightly.yml` is the single-job caller, and `select`, `download` and `--nightly-report` are gone.
+- [ ] A run on `main` replays the published archive on both runners, and the dashboard verifies it.
+- [ ] The README shows both badges, and the manual says what the run covers.
 - [ ] `blueprint run check` passes.
-- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 
-- `roc-automation/docs/nightly-compatibility.adoc` at `tools-0.14.0`: "Configure the caller", "Read the downstream dashboard"
-- `roc-automation/.github/workflows/nightly-compatibility.yml`
-- `roc-automation/scripts/src/DownstreamStatus.roc:288`; `roc-automation/scripts/downstream_status.roc:40`, `:56-64`
-- `roc-automation/actions/nightly-report/action.yml`
-- `roc-gui`'s `.github/workflows/nightly.yml` (windowed caller on `macos-15` with `case-timeout-ms: '300000'`)
+- `docs/nightly-compatibility.adoc` in roc-automation: "Publish the suite contract", "Read the downstream dashboard"
+- `scripts/src/DownstreamStatus.roc` in roc-automation
+- `beginner!` in `scripts/release.roc`
 - `#14`

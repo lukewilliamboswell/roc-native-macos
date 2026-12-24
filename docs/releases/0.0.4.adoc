@@ -332,8 +332,9 @@ Mandelbrot, a fractal explorer, replaces the `workers` example. The Lab
 test screen moves to `tests/apps/workers`. Reactive worker resource tests
 live in `tests/apps/worker-resources`.
 
-The examples archive carries `spec.json`, the suite the daily nightly-compatibility
-run replays.
+The examples archive carries `spec.json`, which lists every portable spec of the
+examples as a case. roc-automation's shared nightly workflow can replay it with a
+newer compiler.
 
 `Ui.context_menu` adds commands to a view, a whole list row or an outline row.
 The `menu` of a `table_list`, an `ordered_list` or a `paged_list` is for its selected rows. The context
