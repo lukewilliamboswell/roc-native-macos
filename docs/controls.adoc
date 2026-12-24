@@ -120,7 +120,7 @@ as Releases does. Its texts then keep that region until the user opens the app a
 Give the button a title so VoiceOver can name it and specs can find it.
 Set `title_display: Hidden` to show the symbol on its own. Wrap the button
 with `Ui.tooltip` to describe what happens when it is pressed. Counter's
-plus button uses `+` as its title and “Increase count” as its tooltip.
+plus button is named “Increase” and has “Increase count” as its tooltip.
 
 [specs="examples/counter/tests/specs/increment.scm"]
 [source,roc]

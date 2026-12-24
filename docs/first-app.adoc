@@ -21,7 +21,7 @@ cd my-counter
 roc run macos run
 ----
 
-Click `+` twice, then click Reset to return to zero. Open `src/main.roc`
+Click the plus button twice, then click Reset to return to zero. Open `src/main.roc`
 to see the whole app. The xref:get-started.adoc#try-an-example[examples
 archive] also includes Counter.
 
@@ -50,8 +50,8 @@ The number follows `count.signal()`. A button's `on_press` calls
 is disabled at zero, and `decrement` stops the tally there for keyboard
 actions too.
 +
-Change `n + 1` to `n + 2` in `increment`, then run the app and click `+`
-to count by twos. Restore the original increment and run
+Change `n + 1` to `n + 2` in `increment`, then run the app and click the plus
+button to count by twos. Restore the original increment and run
 `roc run macos test` to exercise the original behaviour.
 +
 An app with shared state declares a store of cells and builds its view

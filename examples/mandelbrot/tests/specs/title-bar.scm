@@ -11,15 +11,15 @@
                          (overlay :vertical fill
                            (overlay :vertical fill
                              (overlay :vertical fill
-                               (surface "Mandelbrot set, layer 1 of 5" :width 901 :height 629 :top-offset 0 :pacing on-demand
+                               (surface "" :width 901 :height 629 :top-offset 0 :pacing on-demand
                                  (space :fit 80.0 50.0 160.0 100.0 :scale 5.631 :offset -450.5 -248.6))
-                               (surface "Mandelbrot set, layer 2 of 5" :width 901 :height 629 :top-offset 0 :pacing on-demand
+                               (surface "" :width 901 :height 629 :top-offset 0 :pacing on-demand
                                  (space :fit 80.0 50.0 160.0 100.0 :scale 5.631 :offset -450.5 -248.6)))
-                             (surface "Mandelbrot set, layer 3 of 5" :width 901 :height 629 :top-offset 0 :pacing on-demand
+                             (surface "" :width 901 :height 629 :top-offset 0 :pacing on-demand
                                (space :fit 80.0 50.0 160.0 100.0 :scale 5.631 :offset -450.5 -248.6)))
-                           (surface "Mandelbrot set, layer 4 of 5" :width 901 :height 629 :top-offset 0 :pacing on-demand
+                           (surface "" :width 901 :height 629 :top-offset 0 :pacing on-demand
                              (space :fit 80.0 50.0 160.0 100.0 :scale 5.631 :offset -450.5 -248.6)))
-                         (surface "Mandelbrot set, layer 5 of 5" :width 901 :height 629 :top-offset 0 :pacing on-demand
+                         (surface "Mandelbrot set" :width 901 :height 629 :top-offset 0 :pacing on-demand
                            (space :fit 80.0 50.0 160.0 100.0 :scale 5.631 :offset -450.5 -248.6)))
                        (hstack :views 7
                          (button "Zoom In")

@@ -352,8 +352,8 @@ or use position where `K` is supported.
 | `(tiles [K]), (tiles "Samples")` | the only or K-th tile grid, or the grid with that accessible label
 | `(tile "Elm"), (tile 3)` | a held tile containing that text, or the K-th tile from one. Use `(within (tiles "Samples") (tile 3))` to choose a grid
 | `(list [K]), (list "Contacts")` | the only or K-th list, or the list with that label
-| `(surface "Visualizer, Orb Garden")` | the drawing surface with that current label. Use `(surface "")` for a decorative surface in a drawing probe
-| `(button "Remove" 2)` | the k-th, from 1 in tree order, of several buttons, checkboxes or texts with that title or text
+| `(surface "Visualizer, Orb Garden")` | the drawing surface with that current label. Use `(surface "")` for a decorative surface in a drawing probe, and `(surface "" 2)` for the second of several
+| `(button "Remove" 2)` | the k-th, from 1 in tree order, of several buttons, checkboxes, texts or surfaces with that title, text or label
 | `(within OUTER INNER)` | INNER, looked for inside the one thing OUTER finds
 |===
 
@@ -911,7 +911,7 @@ counts again, so mark after it.
 (test "a click writes one text"
   (steps
     (mark-metrics)
-    (click (button "+"))
+    (click (button "Increase"))
     (expect-metric-delta set_text 1)
     (expect-metric-delta create_element 0)
     (expect-metric-delta-at-most derived_calls_into_roc 2)))
@@ -946,7 +946,7 @@ for exactly, or `>=` for at least, with an unsigned 64-bit count.
 
 [source,scheme]
 ----
-(click (button "+"))
+(click (button "Increase"))
 (expect-work (view-create = 0) (attr-apply <= 2) (window-resize = 0))
 ----
 
@@ -964,7 +964,7 @@ counter that moved.
 
 [source,text]
 ----
-expected view-create = 0 for (click (button "+")), saw 12 (moved: view-create 12, attr-apply 40, layout-pass 1)
+expected view-create = 0 for (click (button "Increase")), saw 12 (moved: view-create 12, attr-apply 40, layout-pass 1)
 ----
 
 [#request-work]
@@ -1120,7 +1120,7 @@ which also records worker jobs. Spec metrics are measured from a
 (test "work"
   (steps
     (mark-metrics)
-    (click (button "+"))
+    (click (button "Increase"))
     (expect-allocations-at-most 12)
     (expect-allocated-bytes-at-most 900)
     (expect-no-new-live-allocations)))

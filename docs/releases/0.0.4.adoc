@@ -681,6 +681,8 @@ unsaved edits asks first, as a quit does.
 
 In a spec, Tab in a text area types a tab, and `(press "ctrl+Tab")` leaves it.
 
+In a spec, `(surface "" 2)` is the second surface without a name.
+
 Names in `Audio` and in a surface's shaders say what they mean. `Audio.Bypass(Bool)` is `Process([Equalized, Bypassed])`,
 and `bypass` in the `eq` of a status is `processing`. A shader's `warp` and `composite` are `Stage(source)` or `NoStage` in
 place of `Some(source)` and `None`, and a stage or `params` that you don't have can be left out.

@@ -3157,13 +3157,13 @@ locator_target = |kind, args, pos| {
 	field = kind == "text-field" or kind == "text-area"
 	labelled = field or ["dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "list", "outline", "tiles", "image", "secure-field", "search-field", "combo-box", "token-field", "popover", "color-well", "date-picker", "time-picker"].contains(kind)
 	named_control = labelled or ["file-button", "link", "disclosure", "group-box"].contains(kind)
-	text_nth = ["button", "checkbox", "text", "editable-text"].contains(kind)
+	text_nth = ["button", "checkbox", "text", "editable-text", "surface"].contains(kind)
 	shape = || locator_shape(kind, control, named_control, labelled, text_nth)
 	match args {
 		[] if control or field or kind == "sheet" or kind == "status-bar" or kind == "toolbar-search" => Ok(Only)
 		[Text(text, p)] if named_control =>
 			if (text.is_empty()) Err({ pos: p, message: "${kind} takes non-empty text; omit the text and write (${kind}), or use ${shape()}" }) else Ok(Named(text))
-		[Text(text, _)] if text_nth or kind == "toolbar-item" or kind == "menu-button" or kind == "status-item" or kind == "list-row" or kind == "outline-row" or kind == "tile" or kind == "surface" or kind == "alert" or kind == "sheet" or kind == "window" =>
+		[Text(text, _)] if text_nth or kind == "toolbar-item" or kind == "menu-button" or kind == "status-item" or kind == "list-row" or kind == "outline-row" or kind == "tile" or kind == "alert" or kind == "sheet" or kind == "window" =>
 			Ok(Named(text))
 		[Text(_, p)] if control => Err({ pos: p, message: "${kind} is written ${shape()}" })
 		[arg] if control or kind == "list-row" or kind == "outline-row" or kind == "tile" or kind == "hover-target" or kind == "split" =>
@@ -3204,7 +3204,7 @@ locator_shape = |kind, control, named_control, labelled, text_nth|
 			"status-bar" | "toolbar-search" => "(${kind})"
 			"toolbar-item" | "menu-button" => "(${kind} \"title\")"
 			"status-item" => "(status-item \"name\")"
-			_ => "(surface \"label\")"
+			_ => crash "No shape for the locator ${kind}."
 		}
 	}
 
@@ -5570,6 +5570,7 @@ expect {
 expect Spec.parse("(test \"x\" (steps (expect-eq :loudness 3)))").is_err() and Spec.parse("(test \"x\" (steps (click (button \"Remove\" 0))))").is_err()
 
 expect Spec.show_loc([{ kind: "button", target: NamedNth("Remove", 2) }]) == "(button \"Remove\" 2)"
+expect Spec.parse("(test \"p\" (steps (expect-probe (surface \"\" 2) 1 2 :a 0)))").map_ok(Spec.lower).map_ok(|text| text.contains("surface\t\tnth#\t2")) == Ok(Bool.True)
 
 ## Links can be found by title or position. A bare locator matches every link.
 expect Spec.parse("(test \"links\" (steps (expect-absent (link)) (click (link \"Licence\")) (expect-disabled (link 2) true)))").map_ok(Spec.lower)

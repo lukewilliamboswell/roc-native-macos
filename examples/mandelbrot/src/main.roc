@@ -589,7 +589,8 @@ layer_view = |index| {
 		|scene| Ui.surface(
 			scene.map(|bands| bands.map(|drawing| drawing.marks).join()),
 			{
-				description: Described({ label: Engine.const("Mandelbrot set, layer ${(index + 1).to_str()} of ${layer_count.to_str()}") }),
+				# The layers are one picture, so only the top one has a name.
+				description: if (index == layer_count - 1) Described({ label: Engine.const("Mandelbrot set") }) else Decorative,
 				# A new rectangle moves the picture. It sends no marks.
 				space: seen.map(|part| Fit(part)),
 				# The top layer covers the others, so it is the one that the pointer meets.

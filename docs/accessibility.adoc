@@ -12,7 +12,7 @@ keyboard, and check the result with VoiceOver.
 
 Give buttons and checkboxes titles that make sense on their own, such as
 “Save Copy” or “Show completed tasks”. For an icon-only button, give the
-button a title and set `title_display: Hidden` to keep the name while hiding
+button a title that says what it does, as “Increase” does in Counter, and set `title_display: Hidden` to keep the name while hiding
 the visible title. The same holds for a menu button that shows only its icon.
 See `TitleDisplay` in xref:ui.adoc#ui-looks[Looks].
 

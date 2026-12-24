@@ -93,13 +93,13 @@ locator_forms = Fuzz.target_with({
 		for kind in Spec.locator_names {
 			(valid, invalid) = match kind {
 				"within" => (["(within (dropdown 1) (slider))"], [])
-				"button" | "checkbox" | "text" | "editable-text" => (["(${kind} ${text})", "(${kind} ${text} ${k})"], ["0", "${text} 0"])
+				"button" | "checkbox" | "text" | "editable-text" | "surface" => (["(${kind} ${text})", "(${kind} ${text} ${k})"], ["0", "${text} 0"])
 				"text-field" | "text-area" => (["(${kind})", "(${kind} ${name})"], ["0", "\"\""])
 				"list-row" | "outline-row" | "tile" => (["(${kind} ${text})", "(${kind} ${k})"], ["0", "-1", "1.5"])
 				"hover-target" | "split" => (["(${kind} ${k})"], ["", "0", "-1", "1.5", name])
 				"sheet" => (["(sheet)", "(sheet ${text})"], ["0", k, "${text} 1"])
 				"status-bar" | "toolbar-search" => (["(${kind})"], ["0", k, text])
-				"surface" | "alert" | "toolbar-item" | "menu-button" | "status-item" | "window" => (["(${kind} ${text})"], ["", "0", "${text} 1"])
+				"alert" | "toolbar-item" | "menu-button" | "status-item" | "window" => (["(${kind} ${text})"], ["", "0", "${text} 1"])
 				"disclosure" | "group-box" | "link" | "image" | "file-button" | "secure-field" | "search-field" | "combo-box" | "token-field" | "popover" | "color-well" | "dropdown" | "segmented" | "switch" | "radio-group" | "slider" | "stepper" | "level" | "date-picker" | "time-picker" | "progress" | "spinner" | "list" | "outline" | "tiles" => (["(${kind})", "(${kind} ${k})", "(${kind} ${name})"], ["0", "-1", "1.5", "\"\""])
 				_ => (["(${kind})", "(${kind} ${k})"], ["0", "-1", "1.5", name])
 			}

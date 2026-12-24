@@ -62,19 +62,19 @@ view = |count| {
 			Ui.text("Counter", { style: Headline, color: SecondaryLabel }),
 			Ui.box(
 				{ fill: ControlBackground, border: Line({ color: Separator, width: 1 }), radius: 16, padding: All(16), width: Fill },
-				Ui.text("${count.signal()}", { size: Fixed(72), weight: Medium, design: MonospacedDigits, align: Center, width: Fill }),
+				Ui.status_text("${count.signal()}", { text: { size: Fixed(72), weight: Medium, design: MonospacedDigits, align: Center, width: Fill } }),
 			),
 			Ui.hstack(
 				{ spacing: 12 },
 				[
 					Ui.tooltip(
 						"Decrease count",
-						Ui.button("−", { enabled: count.signal().map(|n| n > 0), on_press: count.update(decrement), icon: Symbol("minus"), title_display: Hidden, size: Large }),
+						Ui.button("Decrease", { enabled: count.signal().map(|n| n > 0), on_press: count.update(decrement), icon: Symbol("minus"), title_display: Hidden, size: Large }),
 					),
 					Ui.button("Reset", { enabled: Engine.const(Bool.True), on_press: count.update(reset), size: Large, width: AtLeast(88) }),
 					Ui.tooltip(
 						"Increase count",
-						Ui.button("+", { enabled: Engine.const(Bool.True), on_press: count.update(increment), icon: Symbol("plus"), title_display: Hidden, size: Large }),
+						Ui.button("Increase", { enabled: Engine.const(Bool.True), on_press: count.update(increment), icon: Symbol("plus"), title_display: Hidden, size: Large }),
 					),
 				],
 			),

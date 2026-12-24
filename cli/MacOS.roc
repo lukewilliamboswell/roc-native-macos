@@ -300,7 +300,7 @@ MacOS :: [].{
 				\\The default spec directory is tests/specs/. Use --specs DIR to choose another.
 				\\Give names without .scm to select specs in the order you name them.
 				\\Each tests/specs/<name>.scm holds one spec, (test "name" (steps ...)): steps such as
-				\\(click (button "+")), which drive the app's real controls without taking
+				\\(click (button "Increase")), which drive the app's real controls without taking
 				\\focus, and expectations such as (expect-text (text "1") "1") or a whole
 				\\(expect-dump (window ...)), the window's view tree, compared node by node.
 				\\A failure names the spec's file, line and column. --screenshot-on-failure
