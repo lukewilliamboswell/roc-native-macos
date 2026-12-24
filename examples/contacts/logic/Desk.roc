@@ -4,22 +4,22 @@
 ## and src/Shelf.roc for the job.
 import Book
 
-## `db` is the open database, `chosen` the selection of the list and `rows` some
-## selected people. The app passes a `RowSet` and its `Rows`. This module never
-## looks into them, so its tests use a number and lists of ids.
-Desk(db, chosen, rows) := {
+## `db` is the open database and `chosen` a set of people, such as the selection of
+## the list. The app has a `RowSet` for it. This module only asks whether somebody
+## is in it, so its tests use a number and lists of ids.
+Desk(db, chosen) := {
 	place : [Closed, Here(db), Away],
-	job : Job(db, chosen, rows),
+	job : Job(db, chosen),
 	jobs : U64,
 	wanted : Asked,
 	answered : Asked,
 	shown : Shown,
 	chosen : chosen,
-	gestures : List(Gesture(rows)),
-	writes : List(Write(rows)),
+	gestures : List(Gesture(chosen)),
+	writes : List(Write(chosen)),
+	questions : List(Deletion(chosen)),
 	next : U64,
 	is_numbered : Bool,
-	presses : U64,
 	importing : Bool,
 	is_stale : Bool,
 
@@ -35,7 +35,7 @@ Desk(db, chosen, rows) := {
 	Export : [VCardFile, CsvFile]
 
 	## The number makes two requests for the same thing two jobs.
-	Job(open, chosen, rows) : [NoJob, Job({ number : U64, request : Request(open, chosen, rows) })]
+	Job(open, chosen) : [NoJob, Job({ number : U64, request : Request(open, chosen) })]
 
 	Window : { start : U64, count : U64 }
 
@@ -46,7 +46,7 @@ Desk(db, chosen, rows) := {
 	## A request holds the selection, all the gestures that wait, and the edits
 	## that `batch` gives. `renew` asks for `shown` again although the question
 	## is the same. `selects_first` asks to select the first person.
-	Request(open, chosen, rows) : { book : [Closed, Open(open)], asked : Asked, shown : Shown, renew : Bool, selects_first : Bool, chosen : chosen, gestures : List(Gesture(rows)), writes : List(Write(rows)) }
+	Request(open, chosen) : { book : [Closed, Open(open)], asked : Asked, shown : Shown, renew : Bool, selects_first : Bool, chosen : chosen, gestures : List(Gesture(chosen)), writes : List(Write(chosen)) }
 
 	## What the last answer said. The next request sends it along without its
 	## `lines`, so that a job counts again only what can have changed.
@@ -63,42 +63,45 @@ Desk(db, chosen, rows) := {
 		lines : List(Book.Line),
 
 		## The selected people whom the question shows, after so many picks.
-		card : [Nobody, One(Book.Row), Several(U64)],
+		card : Card,
 		picks : U64,
 		suggested : List(Str),
 	}
 
-	## What a person did that asks the book, in order. The job says how many it
-	## made, and those are not sent again unless the database is lost. One that
-	## failed half-way can be made again from its start. `Leave` is a press of Delete.
-	Gesture(rows) : [Open(U64), Leave(Leave(rows))]
+	## The person beside the list, or how many are selected.
+	Card : [Nobody, One(Book.Row), Several(U64)]
 
-	## The selected people at a press of Delete. The job writes down those of them
-	## whom the search showed, and answers who they are. From then on the press means
-	## these ids, however the book or the search changes. The page has taken `seen`
-	## out of the selection, and `cards` are open.
-	Leave(rows) : { press : U64, whom : [ShownBy(Str, rows), Found(rows)], seen : List(U64), cards : List(U64) }
+	## What a person did that asks the book, in order. The job says how many it
+	## made, and those are not sent again. `Ask` is a press of Delete: the job finds
+	## the people whom the page showed among `chosen`, and the page then asks about them.
+	## The book doesn't have the edits that wait, so the page adds in `seen` whom it knows.
+	Gesture(chosen) : [Open(U64), Ask({ question : Book.Question, chosen : chosen, seen : List(U64) })]
+
+	## The people whom a question is about. They are written down when it opens, so an
+	## import or another edit adds nobody. The name is of the only one.
+	Deletion(chosen) : { people : chosen, count : U64, name : Str }
 
 	## An edit. A job can end after it wrote and before it answered, so its edits
-	## are sent again, and leave what they left the first time. `DropLeft` deletes
-	## the people of a `Leave`.
-	Write(rows) : [Put(Book.Row), Drop(U64), DropLeft(Leave(rows))]
+	## are sent again, and leave what they left the first time.
+	Write(chosen) : [Put(Book.Row), Drop(chosen)]
 
 	Trouble : [Fine, NotKept(Str), NotRead(Str), Damaged]
 
 	Problem : [Damaged, Why(Str)]
 
 	## What the gestures of a request came to: how many were made, the cards to
-	## show, the open cards whose person is deleted, and whom each press of Delete
-	## means. `more` are those of them that the page did not know. `changed` says that a click on a row
+	## show and whom each press of Delete means. `changed` says that a click on a row
 	## that had not loaded came to nothing, because the rows are others now.
-	Made(rows) : { count : U64, opened : List(Book.Row), closed : List(U64), left : List({ press : U64, found : rows, more : rows }), changed : Bool }
+	Made(chosen) : { count : U64, opened : List(Book.Row), asked : List(Deletion(chosen)), changed : Bool }
 
 	## `ran` says whether all the gestures of the request were made, `kept` whether
 	## its edits are in the book and `shown` whether the rows were read. Each can
 	## fail without the others. New people get ids from `free` on. `chosen` is the
-	## selection of the request, with the gestures of the list decided.
-	Answer(open, chosen, rows) : { db : open, free : U64, chosen : chosen, made : Made(rows), ran : Try({}, Problem), kept : Try({}, Problem), shown : Try(Shown, Problem) }
+	## selection of the request, with the gestures of the list decided. The desk leaves
+	## the companies of the sidebar to the page.
+	Answer(open, chosen) : { db : open, free : U64, chosen : chosen, made : Made(chosen), ran : Try({}, Problem), kept : Try({}, Problem), shown : Try(Shown, Problem), companies : Companies }
+
+	Companies : [Unchanged, These(List(Book.Company))]
 
 	## The app's own choice of who is selected.
 	Alone : [Nobody, Person(U64)]
@@ -112,7 +115,7 @@ Desk(db, chosen, rows) := {
 	nothing = { is_ready: Bool.False, question: Book.everyone, version: 0, rows: 0, people: 0, total: 0, start: 0, lines: [], card: Nobody, picks: 0, suggested: [] }
 
 	## A desk that opens the book with its first job.
-	opening : chosen -> Desk(db, chosen, rows)
+	opening : chosen -> Desk(db, chosen)
 	opening = |nobody| {
 		asked = { question: Book.everyone, window: Desk.first_window, typing: "", picks: 0 }
 		Desk.{
@@ -125,9 +128,9 @@ Desk(db, chosen, rows) := {
 			chosen: nobody,
 			gestures: [],
 			writes: [],
+			questions: [],
 			next: 0,
 			is_numbered: Bool.False,
-			presses: 0,
 			importing: Bool.False,
 			is_stale: Bool.True,
 			is_untouched: Bool.True,
@@ -137,101 +140,110 @@ Desk(db, chosen, rows) := {
 		}.go()
 	}
 
-	job : Desk(db, chosen, rows) -> Job(db, chosen, rows)
+	job : Desk(db, chosen) -> Job(db, chosen)
 	job = |desk| desk.job
 
-	## Who is selected, also the people whom a search hides.
-	chosen : Desk(db, chosen, rows) -> chosen
+	## Who is selected, also the people whom a search or a group hides.
+	chosen : Desk(db, chosen) -> chosen
 	chosen = |desk| desk.chosen
 
 	## What the last answer said, with the edits that wait laid over it. A person
 	## who waits to be deleted keeps the row, because places mean rows.
-	shown : Desk(db, chosen, rows) -> Shown
-	shown = |desk| {
-		leaves = desk.gestures.any(is_leave)
-		if desk.writes.is_empty() and !leaves {
-			desk.shown
-		} else {
-			{
-				..desk.shown,
-				lines: desk.shown.lines.map(|line| desk.writes.fold(line, over_line)),
-				card: match desk.shown.card {
-					_ if leaves => Nobody
-					One(row) => desk.latest(row).map_ok(|now| One(now)) ?? Nobody
-					other => other
-				},
-			}
+	shown : Desk(db, chosen) -> Shown
+		where [chosen.contains : chosen, U64 -> Bool]
+	shown = |desk| if desk.writes.is_empty() {
+		desk.shown
+	} else {
+		{
+			..desk.shown,
+			lines: desk.shown.lines.map(|line| desk.writes.fold(line, over_line)),
+			card: match desk.shown.card {
+				One(row) => desk.latest(row).map_ok(|now| One(now)) ?? Nobody
+				# The edit changed the selection, and no job has counted it again.
+				Several(_) if desk.shown.picks != desk.wanted.picks => Nobody
+				other => other
+			},
 		}
 	}
 
 	## The cards that an answer opens. The job read them before it wrote, so the
 	## edits that waited until this answer are laid over them too.
-	opened : Desk(db, chosen, rows), Answer(db, chosen, rows) -> List(Book.Row)
+	opened : Desk(db, chosen), Answer(db, chosen) -> List(Book.Row)
+		where [chosen.contains : chosen, U64 -> Bool]
 	opened = |desk, { made, .. }| made.opened.keep_oks(|row| desk.latest(row))
 
 	## The page as the person sees it, to keep when the rows could not be read. If
 	## the card is of an earlier selection there is none, and no Delete, until the
 	## rows are read.
-	as_seen : Desk(db, chosen, rows) -> Shown
+	as_seen : Desk(db, chosen) -> Shown
+		where [chosen.contains : chosen, U64 -> Bool]
 	as_seen = |desk| {
 		seen = desk.shown()
-		{ ..seen, card: if (desk.wanted.picks == seen.picks and desk.gestures.is_empty()) seen.card else Nobody }
+		{ ..seen, card: if (desk.wanted.picks == seen.picks) seen.card else Nobody }
 	}
 
 	## A row of the book as the edits that wait make it.
-	latest : Desk(db, chosen, rows), Book.Row -> Try(Book.Row, [Gone])
+	latest : Desk(db, chosen), Book.Row -> Try(Book.Row, [Gone])
+		where [chosen.contains : chosen, U64 -> Bool]
 	latest = |desk, row| desk.writes.fold(
 		Ok(row),
 		|now, write| match write {
 			Put(edit) if edit.id == row.id => Ok(edit)
-			Drop(id) if id == row.id => Err(Gone)
-			DropLeft({ seen, .. }) if seen.contains(row.id) => Err(Gone)
+			Drop(people) if people.contains(row.id) => Err(Gone)
 			_ => now
 		},
 	)
 
-	wanted : Desk(db, chosen, rows) -> Asked
+	wanted : Desk(db, chosen) -> Asked
 	wanted = |desk| desk.wanted
 
-	trouble : Desk(db, chosen, rows) -> Trouble
+	trouble : Desk(db, chosen) -> Trouble
 	trouble = |desk| desk.trouble
 
 	## The edits that are not in the book yet.
-	waiting : Desk(db, chosen, rows) -> U64
+	waiting : Desk(db, chosen) -> U64
 	waiting = |desk| desk.writes.len()
 
-	edits : Desk(db, chosen, rows) -> List(Write(rows))
+	edits : Desk(db, chosen) -> List(Write(chosen))
 	edits = |desk| desk.writes
 
 	## The gestures that no job has answered yet.
-	gestures : Desk(db, chosen, rows) -> List(Gesture(rows))
+	gestures : Desk(db, chosen) -> List(Gesture(chosen))
 	gestures = |desk| desk.gestures
 
-	is_importing : Desk(db, chosen, rows) -> Bool
+	is_importing : Desk(db, chosen) -> Bool
 	is_importing = |desk| desk.importing
 
 	## A new search starts at its first rows. The list goes there when they arrive.
-	search : Desk(db, chosen, rows), Str -> Desk(db, chosen, rows)
+	search : Desk(db, chosen), Str -> Desk(db, chosen)
 	search = |desk, text| {
 		asked = desk.wanted
 		question = asked.question
 		{ ..desk, wanted: { ..asked, question: { ..question, search: text }, window: Desk.first_window } }.go()
 	}
 
-	sort : Desk(db, chosen, rows), Book.Order, Bool -> Desk(db, chosen, rows)
+	## Another group starts at its first rows too, and the search stays.
+	show_group : Desk(db, chosen), Book.Group -> Desk(db, chosen)
+	show_group = |desk, group| {
+		asked = desk.wanted
+		question = asked.question
+		{ ..desk, wanted: { ..asked, question: { ..question, group }, window: Desk.first_window } }.go()
+	}
+
+	sort : Desk(db, chosen), Book.Order, Bool -> Desk(db, chosen)
 	sort = |desk, order, grouped| {
 		asked = desk.wanted
 		question = asked.question
 		{ ..desk, wanted: { ..asked, question: { ..question, order, grouped } } }.go()
 	}
 
-	scroll : Desk(db, chosen, rows), Window -> Desk(db, chosen, rows)
+	scroll : Desk(db, chosen), Window -> Desk(db, chosen)
 	scroll = |desk, window| {
 		asked = desk.wanted
 		{ ..desk, wanted: { ..asked, window } }.go()
 	}
 
-	type_tag : Desk(db, chosen, rows), Str -> Desk(db, chosen, rows)
+	type_tag : Desk(db, chosen), Str -> Desk(db, chosen)
 	type_tag = |desk, typing| {
 		asked = desk.wanted
 		{ ..desk, wanted: { ..asked, typing } }.go()
@@ -239,11 +251,12 @@ Desk(db, chosen, rows) := {
 
 	## Take a new selection. The next job reads the card of whoever is selected then,
 	## and those of the people to open.
-	choose : Desk(db, chosen, rows), chosen, List(U64) -> Desk(db, chosen, rows)
+	choose : Desk(db, chosen), chosen, List(U64) -> Desk(db, chosen)
 	choose = |desk, now, opens| { ..desk.picked(now), gestures: desk.gestures.concat(opens.map(|id| Open(id))) }.go()
 
 	## Whether a person on the page waits to be deleted.
-	is_going : Desk(db, chosen, rows), U64 -> Bool
+	is_going : Desk(db, chosen), U64 -> Bool
+		where [chosen.contains : chosen, U64 -> Bool]
 	is_going = |desk, person| desk.shown().lines.any(
 		|line| match line {
 			Person({ id, going, .. }) => going and id == person
@@ -251,24 +264,24 @@ Desk(db, chosen, rows) := {
 		},
 	)
 
-	picked : Desk(db, chosen, rows), chosen -> Desk(db, chosen, rows)
+	picked : Desk(db, chosen), chosen -> Desk(db, chosen)
 	picked = |desk, now| {
 		asked = desk.wanted
 		{ ..desk, is_untouched: Bool.False, chosen: now, wanted: { ..asked, picks: asked.picks + 1 } }
 	}
 
 	## Open the card of a person. The job reads it, because a row has only part of it.
-	open : Desk(db, chosen, rows), U64 -> Desk(db, chosen, rows)
+	open : Desk(db, chosen), U64 -> Desk(db, chosen)
 	open = |desk, id| { ..desk, is_untouched: Bool.False, gestures: desk.gestures.append(Open(id)) }.go()
 
 	## Whether the ids of the book are known, which the first answer says.
-	is_numbered : Desk(db, chosen, rows) -> Bool
+	is_numbered : Desk(db, chosen) -> Bool
 	is_numbered = |desk| desk.is_numbered
 
 	## Keep a person, and select them. The id of a new one is made here, before
 	## the job runs, so an edit that is sent twice makes one person. Until the
 	## first answer the ids count from 0, and `answer` moves them to its own.
-	put : Desk(db, chosen, rows), [New, Known(U64)], (U64 -> Book.Row), (chosen, Alone -> chosen) -> Desk(db, chosen, rows)
+	put : Desk(db, chosen), [New, Known(U64)], (U64 -> Book.Row), (chosen, Alone -> chosen) -> Desk(db, chosen)
 	put = |desk, key, row, alone| {
 		(id, next) = match key {
 			New => (desk.next, desk.next + 1)
@@ -277,69 +290,84 @@ Desk(db, chosen, rows) := {
 		{ ..desk.picked(alone(desk.chosen, Person(id))), next, writes: desk.writes.append(Put(row(id))) }.go()
 	}
 
-	## Delete one person, who is not selected any more. `without` takes them out.
-	drop : Desk(db, chosen, rows), U64, (chosen, List(U64) -> chosen) -> Desk(db, chosen, rows)
-	drop = |desk, id, without| { ..desk.picked(without(desk.chosen, [id])), writes: desk.writes.append(Drop(id)) }.go()
+	## Delete these people, who are not selected any more. `without` takes them out.
+	drop : Desk(db, chosen), chosen, (chosen, chosen -> chosen) -> Desk(db, chosen)
+	drop = |desk, people, without| { ..desk.picked(without(desk.chosen, people)), writes: desk.writes.append(Drop(people)) }.go()
 
-	## Delete the selected people whom the page's search shows. The job finds them,
-	## because the page does not have all rows. Those whom it knows are not selected
-	## any more, so that a later click on one of them stands. `holds` says whether a
-	## person is one of `these`.
-	drop_chosen : Desk(db, chosen, rows), { these : rows, holds : U64 -> Bool, cards : List(U64) }, (chosen, List(U64) -> chosen) -> Desk(db, chosen, rows)
-	drop_chosen = |desk, { these, holds, cards }, without| {
-		press = desk.presses + 1
-		lines = desk.shown.lines.keep_oks(
+	## Ask before the people of `among` go whom the page's question shows. The job
+	## finds them, because the page does not have all rows. A key that repeats asks once.
+	ask_to_drop : Desk(db, chosen), chosen -> Desk(db, chosen)
+		where [chosen.contains : chosen, U64 -> Bool, chosen.is_eq : chosen, chosen -> Bool]
+	ask_to_drop = |desk, among| {
+		question = desk.shown.question
+		page = desk.shown()
+		lines = page.lines.keep_oks(
 			|line| match line {
-				Person({ id, .. }) => Ok(id)
-				Letter(_) => Err(Heading)
+				Person({ id, going, .. }) if !going => Ok(id)
+				_ => Err(NotHere)
 			},
 		)
-		text = desk.shown.question.search
-		# The job can't find people by an edit that is not in the book yet.
 		edited = desk.writes.keep_oks(
 			|write| match write {
-				Put({ id, contact }) if Book.finds(text, contact) => Ok(id)
-				_ => Err(NotFound)
+				Put({ id, contact }) if Book.finds(question, contact) => Ok(id)
+				_ => Err(NotHere)
 			},
 		)
 		# The card can be of somebody whom the page has no row for.
-		people = match desk.shown.card {
+		people = match page.card {
 			One({ id, .. }) => lines.append(id)
 			_ => lines
 		}
-		seen = people.concat(edited).keep_if(holds)
-		leave = { press, whom: ShownBy(text, these), seen, cards }
-		{ ..desk.picked(without(desk.chosen, seen)), presses: press, gestures: desk.gestures.append(Leave(leave)), writes: desk.writes.append(DropLeft(leave)) }.go()
+		ask = Ask({ question, chosen: among, seen: people.concat(edited).keep_if(|id| among.contains(id)) })
+		if (desk.gestures.contains(ask)) desk else { ..desk, is_untouched: Bool.False, gestures: desk.gestures.append(ask) }.go()
 	}
+
+	## The question to show, one at a time.
+	asking : Desk(db, chosen) -> [NoQuestion, Delete(Deletion(chosen))]
+	asking = |desk| match desk.questions {
+		[first, ..] => Delete(first)
+		[] => NoQuestion
+	}
+
+	## Delete the people of the question, or leave them.
+	confirm : Desk(db, chosen), (chosen, chosen -> chosen) -> Desk(db, chosen)
+	confirm = |desk, without| match desk.questions {
+		[{ people, .. }, .. as rest] => { ..desk, questions: rest }.drop(people, without)
+		[] => desk
+	}
+
+	cancel : Desk(db, chosen) -> Desk(db, chosen)
+	cancel = |desk| { ..desk, questions: desk.questions.drop_first(1) }
 
 	## An import writes on a connection of its own, and SQLite has one writer. So
 	## edits wait until it ends. It gets ids that no new contact has: a file has
 	## fewer cards than bytes. The desk must be numbered.
-	import_from : Desk(db, chosen, rows), U64 -> (Desk(db, chosen, rows), U64)
+	import_from : Desk(db, chosen), U64 -> (Desk(db, chosen), U64)
 	import_from = |desk, bytes| ({ ..desk, importing: Bool.True, next: desk.next + bytes }, desk.next)
 
 	## Import the same file with the same ids once more, when nobody knows whether
 	## the first job wrote it.
-	import_again : Desk(db, chosen, rows) -> Desk(db, chosen, rows)
+	import_again : Desk(db, chosen) -> Desk(db, chosen)
 	import_again = |desk| { ..desk, importing: Bool.True }
 
-	import_over : Desk(db, chosen, rows) -> Desk(db, chosen, rows)
+	import_over : Desk(db, chosen) -> Desk(db, chosen)
 	import_over = |desk| { ..desk, importing: Bool.False, is_stale: Bool.True }.go()
 
 	## Ask again after a failure.
-	again : Desk(db, chosen, rows) -> Desk(db, chosen, rows)
+	again : Desk(db, chosen) -> Desk(db, chosen)
 	again = |desk| { ..desk, is_stale: Bool.True }.go()
 
 	## Begin with another book, and leave the damaged one where it is. The edits
-	## that wait go into the new one, and nobody else is there to be selected.
-	start_over : Desk(db, chosen, rows), (chosen, Alone -> chosen) -> Desk(db, chosen, rows)
+	## that wait go into the new one, and nobody else is there to be selected or
+	## asked about.
+	start_over : Desk(db, chosen), (chosen, Alone -> chosen) -> Desk(db, chosen)
 	start_over = |desk, alone| {
 		who = desk.last_put()
-		{ ..desk.picked(alone(desk.chosen, who)), place: Closed, trouble: Fine, is_stale: Bool.True, is_untouched: who == Nobody, shown: desk.no_rows() }.go()
+		{ ..desk.picked(alone(desk.chosen, who)), place: Closed, trouble: Fine, is_stale: Bool.True, is_untouched: who == Nobody, gestures: [], questions: [], shown: desk.no_rows() }.go()
 	}
 
 	## The person of the last edit, if that kept one.
-	last_put : Desk(db, chosen, rows) -> Alone
+	last_put : Desk(db, chosen) -> Alone
 	last_put = |desk| match desk.writes.last() {
 		Ok(Put({ id, .. })) => Person(id)
 		_ => Nobody
@@ -347,15 +375,15 @@ Desk(db, chosen, rows) := {
 
 	## No rows, and a version that no later rows have. A gesture can still mean rows
 	## of the versions before.
-	no_rows : Desk(db, chosen, rows) -> Shown
+	no_rows : Desk(db, chosen) -> Shown
 	no_rows = |desk| { ..Desk.nothing, version: desk.shown.version }
 
 	## Take an answer, and send what came up meanwhile. A failure waits for the
 	## person: the same request would only fail again. `settle` gives the selection
-	## that is here what the job made of it, takes out those who are left, and then
-	## selects one person alone.
-	answer : Desk(db, chosen, rows), Answer(db, chosen, rows), (chosen, { answer : chosen, left : List(rows), alone : [Same, Alone(U64)] } -> chosen) -> Desk(db, chosen, rows)
-	answer = |desk, { db, free, chosen: decided, made, ran, kept, shown: read }, settle| match desk.job {
+	## that is here what the job made of it, and then selects one person alone.
+	answer : Desk(db, chosen), Answer(db, chosen), (chosen, { answer : chosen, alone : [Same, Alone(U64)] } -> chosen) -> Desk(db, chosen)
+		where [chosen.contains : chosen, U64 -> Bool]
+	answer = |desk, { db, free, chosen: decided, made, ran, kept, shown: read, .. }, settle| match desk.job {
 		NoJob => desk
 		Job({ request, .. }) => {
 			numbered = {
@@ -363,6 +391,7 @@ Desk(db, chosen, rows) := {
 				place: Here(db),
 				job: NoJob,
 				gestures: desk.gestures.drop_first(made.count),
+				questions: desk.questions.concat(made.asked.keep_if(|{ count, .. }| count > 0).map(|asked| { ..asked, name: desk.name_now(asked) })),
 				writes: if (kept.is_ok()) desk.writes.drop_first(request.writes.len()) else desk.writes,
 			}.number(free)
 			alone = match (numbered.last_put(), read) {
@@ -372,7 +401,7 @@ Desk(db, chosen, rows) := {
 				(_, Ok(now)) if request.selects_first and desk.is_untouched => first_of(now.lines)
 				_ => Same
 			}
-			back = { ..numbered, chosen: settle(desk.chosen, { answer: decided, left: made.left.map(|{ more, .. }| more), alone }), writes: numbered.writes.map(|write| known_by(write, made.left)) }
+			back = { ..numbered, chosen: settle(desk.chosen, { answer: decided, alone }) }
 			match (ran, kept, read) {
 				(Err(Damaged), _, _) | (_, Err(Damaged), _) | (_, _, Err(Damaged)) => back.lost(Damaged)
 				(_, _, Ok(now)) => {
@@ -380,7 +409,8 @@ Desk(db, chosen, rows) := {
 						..back,
 						# Until this answer a new person had the id of somebody else.
 						shown: if (desk.is_numbered or request.selects_first) now else { ..now, card: Nobody },
-						answered: request.asked,
+						answered: { ..request.asked, question: now.question },
+						wanted: desk.wanted_after(request.asked.question.group, now.question.group),
 						trouble: match kept {
 							Err(Why(why)) => NotKept(why)
 							_ => Fine
@@ -393,9 +423,29 @@ Desk(db, chosen, rows) := {
 		}
 	}
 
+	## The name in a question, as the edits that wait make it.
+	name_now : Desk(db, chosen), Deletion(chosen) -> Str
+		where [chosen.contains : chosen, U64 -> Bool]
+	name_now = |desk, { people, name, .. }| desk.writes.fold(
+		name,
+		|now, write| match write {
+			Put({ id, contact }) if people.contains(id) => contact.name
+			_ => now
+		},
+	)
+
+	## The job leaves a company of which nobody is left. The page follows, unless the
+	## person has chosen another group by now.
+	wanted_after : Desk(db, chosen), Book.Group, Book.Group -> Asked
+	wanted_after = |desk, asked, read| {
+		now = desk.wanted
+		question = now.question
+		if (question.group == asked) { ..now, question: { ..question, group: read } } else now
+	}
+
 	## Take the first id for a new person. What waits until then can only be about
 	## people that the person made meanwhile, because no others were shown.
-	number : Desk(db, chosen, rows), U64 -> Desk(db, chosen, rows)
+	number : Desk(db, chosen), U64 -> Desk(db, chosen)
 	number = |desk, free| if desk.is_numbered {
 		desk
 	} else {
@@ -406,14 +456,13 @@ Desk(db, chosen, rows) := {
 			writes: desk.writes.map(
 				|write| match write {
 					Put({ id, contact }) => Put({ id: id + free, contact })
-					Drop(id) => Drop(id + free)
-					DropLeft(left) => DropLeft(left)
+					Drop(_) => write
 				},
 			),
 			gestures: desk.gestures.map(
 				|made| match made {
 					Open(id) => Open(id + free)
-					Leave(_) => made
+					Ask(_) => made
 				},
 			),
 		}
@@ -421,75 +470,51 @@ Desk(db, chosen, rows) := {
 
 	## The job ended without giving the database back, so the next one opens it
 	## again. The edits are here, and the selection. The job can have deleted people,
-	## so the page shows no rows until they are read again. Whom a press of Delete
-	## means was written down on that connection, so the job finds them once more.
-	lost : Desk(db, chosen, rows), Problem -> Desk(db, chosen, rows)
+	## so the page shows no rows until they are read again.
+	lost : Desk(db, chosen), Problem -> Desk(db, chosen)
 	lost = |desk, why| {
-		opens = desk.gestures.keep_if(
-			|made| match made {
-				Open(_) => Bool.True
-				Leave(_) => Bool.False
-			},
-		)
-		{
-			..desk,
-			place: Closed,
-			job: NoJob,
-			gestures: desk.writes.fold(
-				opens,
-				|made, write| match write {
-					DropLeft(leave) => made.append(Leave(leave))
-					_ => made
-				},
-			),
-			shown: desk.no_rows(),
-			is_untouched: desk.is_untouched and !desk.shown.is_ready,
-			is_stale: Bool.True,
-			trouble: match why {
-				Damaged => Damaged
-				Why(text) => NotRead(text)
-			},
-		}
+		..desk,
+		place: Closed,
+		job: NoJob,
+		shown: desk.no_rows(),
+		is_untouched: desk.is_untouched and !desk.shown.is_ready,
+		is_stale: Bool.True,
+		trouble: match why {
+			Damaged => Damaged
+			Why(text) => NotRead(text)
+		},
 	}
 
 	## Whether a job has something to do. Edits that failed do not count.
-	is_due : Desk(db, chosen, rows), Bool -> Bool
+	is_due : Desk(db, chosen), Bool -> Bool
 	is_due = |desk, writes_count| desk.is_stale
 		or desk.wanted != desk.answered
 		or (desk.is_numbered and !desk.gestures.is_empty())
 		or (writes_count and !desk.batch().is_empty())
 
-	## The edits that the next job can write. A delete of the selected people
-	## goes by itself, because the job writes down whom it means before the edits.
-	batch : Desk(db, chosen, rows) -> List(Write(rows))
-	batch = |desk| if desk.importing or !desk.is_numbered {
-		[]
-	} else {
-		match desk.writes {
-			[DropLeft(left), ..] => [DropLeft(left)]
-			_ => desk.writes.take_first(desk.writes.find_first_index(is_drop_left) ?? desk.writes.len())
-		}
-	}
+	## The edits that the next job can write.
+	batch : Desk(db, chosen) -> List(Write(chosen))
+	batch = |desk| if (desk.importing or !desk.is_numbered) [] else desk.writes
 
 	## An export reads the file on a connection of its own, so it waits until
 	## every edit made before it is there.
-	export : Desk(db, chosen, rows), Export -> Desk(db, chosen, rows)
+	export : Desk(db, chosen), Export -> Desk(db, chosen)
 	export = |desk, kind| { ..desk, exports: desk.exports.append(kind) }.export_next()
 
-	export_over : Desk(db, chosen, rows) -> Desk(db, chosen, rows)
+	export_over : Desk(db, chosen) -> Desk(db, chosen)
 	export_over = |desk| { ..desk, exporting: NoExport }.export_next()
 
-	exporting : Desk(db, chosen, rows) -> [NoExport, Export({ number : U64, kind : Export })]
+	exporting : Desk(db, chosen) -> [NoExport, Export({ number : U64, kind : Export })]
 	exporting = |desk| desk.exporting
 
-	export_next : Desk(db, chosen, rows) -> Desk(db, chosen, rows)
+	export_next : Desk(db, chosen) -> Desk(db, chosen)
 	export_next = |desk| match desk.exports {
 		[kind, .. as rest] if desk.exporting == NoExport and desk.writes.is_empty() and desk.shown.is_ready => { ..desk, exports: rest, jobs: desk.jobs + 1, exporting: Export({ number: desk.jobs + 1, kind }) }
 		_ => desk
 	}
 
 	## Send everything that waits, unless a job has the database.
-	go : Desk(db, chosen, rows) -> Desk(db, chosen, rows)
+	go : Desk(db, chosen) -> Desk(db, chosen)
 	go = |desk| {
 		book = match desk.place {
 			Away => return desk
@@ -523,32 +548,11 @@ first_of = |lines| lines.fold_until(
 	},
 )
 
-known_by : Desk.Write(rows), List({ press : U64, found : rows, more : rows }) -> Desk.Write(rows)
-known_by = |write, left| match write {
-	DropLeft(leave) => match left.find_first(|{ press, .. }| press == leave.press) {
-		Ok({ found, .. }) => DropLeft({ ..leave, whom: Found(found) })
-		Err(NotFound) => write
-	}
-	_ => write
-}
-
-is_drop_left : Desk.Write(rows) -> Bool
-is_drop_left = |write| match write {
-	DropLeft(_) => Bool.True
-	_ => Bool.False
-}
-
-is_leave : Desk.Gesture(rows) -> Bool
-is_leave = |made| match made {
-	Leave(_) => Bool.True
-	_ => Bool.False
-}
-
 ## A row of the directory after one more edit.
-over_line : Book.Line, Desk.Write(rows) -> Book.Line
+over_line : Book.Line, Desk.Write(chosen) -> Book.Line
+	where [chosen.contains : chosen, U64 -> Bool]
 over_line = |line, write| match (line, write) {
 	(Person(person), Put({ id, contact })) if id == person.id => Person({ ..person, name: contact.name, company: contact.company, city: contact.city, email: contact.email, going: Bool.False })
-	(Person(person), Drop(id)) if id == person.id => Person({ ..person, going: Bool.True })
-	(Person(person), DropLeft({ seen, .. })) if seen.contains(person.id) => Person({ ..person, going: Bool.True })
+	(Person(person), Drop(people)) if people.contains(person.id) => Person({ ..person, going: Bool.True })
 	_ => line
 }

@@ -4,7 +4,7 @@
 import Contact
 
 ## The people are rows of one table, each under an id that is never changed.
-## `shown` and `leaving` are temporary: they are on the one connection that
+## `shown` and `picked` are temporary: they are on the one connection that
 ## the page keeps, so they last as long as it does.
 ##
 ## For another kind of record, change `Row`, `to_cells`, `from_cells`, the first
@@ -27,12 +27,22 @@ Book := [].{
 	default_order : Order
 	default_order = { column: Name, direction: Ascending }
 
+	## What a person chooses in the sidebar. A company goes by its name in small
+	## letters, as `company_key` gives it, because "ACME" and "Acme" are one group.
+	Group : [Everyone, Company(Str)]
+
+	company_key : Str -> Str
+	company_key = |company| company.with_ascii_lowercased()
+
+	## A company of the sidebar, as the book spells it, and how many people it has.
+	Company : { name : Str, people : U64 }
+
 	## Everything that decides which rows the directory shows, and where.
 	## `grouped` puts a heading over the people of each letter.
-	Question : { search : Str, order : Order, grouped : Bool }
+	Question : { group : Group, search : Str, order : Order, grouped : Bool }
 
 	everyone : Question
-	everyone = { search: "", order: Book.default_order, grouped: Bool.False }
+	everyone = { group: Everyone, search: "", order: Book.default_order, grouped: Bool.False }
 
 	## A row of the directory: a person, or the heading over the people whose
 	## family name starts with a letter.
@@ -56,15 +66,13 @@ Book := [].{
 	## `shown` has the order of the rows for a question, so any page of them is
 	## found by place. Each change gives it a new version, and the one before
 	## stays, because a person can select rows on it until the page has the new.
-	## `picked` has the selected people for one question at a time, as runs of ids,
-	## and `leaving` those that a press of Delete means, until they are deleted.
+	## `picked` has the selected people for one question at a time, as runs of ids.
 	## `versions` has those that `shown` holds, because one can have no rows.
 	temporary : List(Str)
 	temporary = [
 		"CREATE TEMP TABLE shown (version INTEGER NOT NULL, place INTEGER NOT NULL, person INTEGER, letter TEXT, PRIMARY KEY (version, place)) WITHOUT ROWID",
 		"CREATE TEMP TABLE versions (version INTEGER PRIMARY KEY)",
 		"CREATE TEMP TABLE picked (first INTEGER PRIMARY KEY, last INTEGER NOT NULL)",
-		"CREATE TEMP TABLE leaving (press INTEGER NOT NULL, person INTEGER NOT NULL, PRIMARY KEY (press, person)) WITHOUT ROWID",
 	]
 
 	## Write a person. Written twice, this leaves what one write leaves, so the
@@ -127,13 +135,14 @@ Book := [].{
 
 	## The first row is at place 0. A heading takes a place of its own.
 	fill : Question, U64 -> List(Statement)
-	fill = |{ search, order, grouped }, number| {
+	fill = |question, number| {
+		{ order, grouped, .. } = question
 		by = order_by(order)
 		way = direction_word(order.direction)
 		(headings, letter) = if (grouped) (" + dense_rank() OVER (ORDER BY substr(family, 1, 1) ${way})", "substr(family, 1, 1)") else ("", "NULL")
 		people = {
-			sql: "INSERT INTO shown (version, place, person, letter) SELECT ?2, row_number() OVER (ORDER BY ${by}) - 1${headings}, id, ${letter} FROM people WHERE ${matches}",
-			params: [Text(needle(search)), Int(number.to_i64_wrap())],
+			sql: "INSERT INTO shown (version, place, person, letter) SELECT ?3, row_number() OVER (ORDER BY ${by}) - 1${headings}, id, ${letter} FROM people WHERE ${matches(question.group)}",
+			params: sought(question).append(Int(number.to_i64_wrap())),
 		}
 		letters = {
 			sql: "INSERT INTO shown (version, place, letter) SELECT version, min(place) - 1, letter FROM shown WHERE version = ?1 GROUP BY letter",
@@ -145,13 +154,13 @@ Book := [].{
 	## The rows of one version that are near those in sight.
 	page : U64, { start : U64, count : U64 } -> Statement
 	page = |number, { start, count }| {
-		sql: "SELECT letter, id, name, company, city, email, EXISTS (SELECT 1 FROM leaving WHERE leaving.person = shown.person) FROM shown LEFT JOIN people ON id = shown.person WHERE version = ?1 AND place >= ?2 AND place < ?3 ORDER BY place",
+		sql: "SELECT letter, id, name, company, city, email FROM shown LEFT JOIN people ON id = shown.person WHERE version = ?1 AND place >= ?2 AND place < ?3 ORDER BY place",
 		params: [Int(number.to_i64_wrap()), Int(start.to_i64_wrap()), Int((start + count).to_i64_wrap())],
 	}
 
 	line_from_cells : List(Cell) -> Try(Line, [NotALine])
 	line_from_cells = |cells| match cells {
-		[_, Int(id), Text(name), Text(company), Text(city), Text(email), Int(going)] => Ok(Person({ id: id.to_u64_wrap(), name, company, city, email, going: going != 0 }))
+		[_, Int(id), Text(name), Text(company), Text(city), Text(email)] => Ok(Person({ id: id.to_u64_wrap(), name, company, city, email, going: Bool.False }))
 		[Text(letter), Null, ..] => Ok(Letter(heading(letter)))
 		_ => Err(NotALine)
 	}
@@ -179,46 +188,76 @@ Book := [].{
 
 	## How many of the picked people the question shows, and one of them.
 	count_picked : Question -> Statement
-	count_picked = |{ search, .. }| {
-		sql: "SELECT count(*), min(id) FROM picked JOIN people ON id BETWEEN first AND last WHERE ${matches} AND id NOT IN (SELECT person FROM leaving)",
-		params: [Text(needle(search))],
+	count_picked = |question| {
+		sql: "SELECT count(*), min(id) FROM picked JOIN people ON id BETWEEN first AND last WHERE ${matches(question.group)}",
+		params: sought(question),
 	}
 
-	## Whether a search shows a person. `matches` is the same in SQL.
-	finds : Str, Contact -> Bool
-	finds = |search, { name, company, city, .. }| [name, company, city].any(|text| text.with_ascii_lowercased().contains(needle(search)))
-
-	## Write down the picked people whom the search shows, for a later deletion.
-	leave : U64, Str -> Statement
-	leave = |press, search| {
-		sql: "INSERT OR IGNORE INTO leaving SELECT ?2, id FROM picked JOIN people ON id BETWEEN first AND last WHERE ${matches}",
-		params: [Text(needle(search)), Int(press.to_i64_wrap())],
+	## Whether a question shows a person. `matches` is the same in SQL.
+	finds : Question, Contact -> Bool
+	finds = |{ group, search, .. }, { name, company, city, .. }| {
+		in_group = group == Everyone or group == Company(Book.company_key(company))
+		in_group and [name, company, city].any(|text| text.with_ascii_lowercased().contains(needle(search)))
 	}
 
-	## The same for one person by id. An edit that waits can have given them a name
-	## that the search does not find, or they are not in the book yet.
-	leave_one : Str
-	leave_one = "INSERT OR IGNORE INTO leaving VALUES (?1, ?2)"
+	## The largest companies in the order of the alphabet, at most `most_companies`,
+	## and always the chosen one. So the page holds no more however large the book is.
+	companies : Group -> Statement
+	companies = |group| {
+		sql: "SELECT name, people FROM (SELECT min(company) AS name, count(*) AS people FROM people WHERE trim(company) <> '' GROUP BY company COLLATE NOCASE HAVING count(*) >= ?1 OR company = ?2 COLLATE NOCASE ORDER BY company = ?2 COLLATE NOCASE DESC, people DESC, name COLLATE NOCASE LIMIT ?3) ORDER BY name COLLATE NOCASE",
+		params: [Int(Book.least_people.to_i64_wrap()), Text(chosen_company(group)), Int(Book.most_companies.to_i64_wrap())],
+	}
 
-	left : U64 -> Statement
-	left = |press| { sql: "SELECT person FROM leaving WHERE press = ?1", params: [Int(press.to_i64_wrap())] }
+	most_companies : U64
+	most_companies = 100
 
-	## Delete the people of a press.
-	drop_left : U64 -> List(Statement)
-	drop_left = |press| [
-		{ sql: "DELETE FROM people WHERE id IN (SELECT person FROM leaving WHERE press = ?1)", params: [Int(press.to_i64_wrap())] },
-		{ sql: "DELETE FROM leaving WHERE press = ?1", params: [Int(press.to_i64_wrap())] },
-	]
+	least_people : U64
+	least_people = 3
+
+	company_from_cells : List(Cell) -> Try(Company, [NotACompany])
+	company_from_cells = |cells| match cells {
+		[Text(name), Int(people)] => Ok({ name, people: people.to_u64_wrap() })
+		_ => Err(NotACompany)
+	}
+
+	## Finds a row while a company has anybody.
+	anybody_in : Str -> Statement
+	anybody_in = |key| { sql: "SELECT 1 FROM people WHERE company = ?1 COLLATE NOCASE LIMIT 1", params: [Text(key)] }
+
+	## The picked people whom the question shows.
+	shown_of_picked : Question -> Statement
+	shown_of_picked = |question| {
+		sql: "SELECT id FROM picked JOIN people ON id BETWEEN first AND last WHERE ${matches(question.group)}",
+		params: sought(question),
+	}
+
+	## Delete the people of one run of ids.
+	drop : Str
+	drop = "DELETE FROM people WHERE id BETWEEN ?1 AND ?2"
 }
 
-## Whether a person matches the text in ?1, which is folded already. `lower`
+## Whether a person matches the text in ?1, which is folded already, and is in the
+## company in ?2. `sought` gives both. `lower`
 ## folds ASCII letters and no others, as `Str.with_ascii_lowercased` does. A text in
 ## `instr` has no special characters, as one in a `LIKE` pattern has.
 ##
 ## This looks at every person. For notes or other long texts, make an FTS5 table
 ## and try it on the oldest macOS that your app supports.
-matches : Str
-matches = "(?1 = '' OR instr(lower(name), ?1) > 0 OR instr(lower(company), ?1) > 0 OR instr(lower(city), ?1) > 0)"
+matches : Book.Group -> Str
+matches = |group| {
+	# So SQLite reads no more than the people of a chosen company.
+	in_group = if (group == Everyone) "?2 = ''" else "company = ?2 COLLATE NOCASE"
+	"${in_group} AND (?1 = '' OR instr(lower(name), ?1) > 0 OR instr(lower(company), ?1) > 0 OR instr(lower(city), ?1) > 0)"
+}
+
+sought : Book.Question -> List(Book.Cell)
+sought = |{ group, search, .. }| [Text(needle(search)), Text(chosen_company(group))]
+
+chosen_company : Book.Group -> Str
+chosen_company = |group| match group {
+	Everyone => ""
+	Company(key) => key
+}
 
 needle : Str -> Str
 needle = |search| search.trim().with_ascii_lowercased()
@@ -261,7 +300,7 @@ expect {
 	Book.from_cells(cells.take_first(9)) == Ok({ id: 7, contact }) and cells.drop_first(9) == [Text("harten"), Text("rene van der")]
 }
 
-expect Book.line_from_cells([Text("l"), Null, Null, Null, Null, Null, Int(0)]) == Ok(Letter("L"))
+expect Book.line_from_cells([Text("l"), Null, Null, Null, Null, Null]) == Ok(Letter("L"))
 
 ## No bytes give 0 or an id that a sample has. Bytes that differ in any place
 ## give ids that differ, and the largest is still an INTEGER with room for people.

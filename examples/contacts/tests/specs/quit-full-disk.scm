@@ -1,11 +1,11 @@
-; A quit asks about an edit that failed, and so does the close of the directory.
-; Cards with changes are asked about first.
+; A quit asks about an edit that failed, and so does the close of the directory, which
+; the failure opened again. Cards with changes are asked about first.
 (test "quit-full-disk"
   (setup (worker-pool 1) (database "book" "tests/fixtures/two.db") (database-pages "book" 8))
   (steps
     (await-work)
-    (click (button "New Contact"))
-    (fill (text-field "Name") "Ren Example")
+    (activate (list-row "Zoe Young"))
+    (await-work)
     (fill (text-area) "The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book.")
     (close-window (window "Contacts"))
     (click (button "Save"))

@@ -2,7 +2,7 @@
 (test "edit contact tags"
   (steps
     (await-work)
-    (click (button "New Contact"))
+    (click (toolbar-item "New Contact"))
     (fill (text-field "Name") "Vera Vale")
     (expect-accessible (token-field "Tags") :role text-field :label "Tags" :enabled true)
     (expect-tokens (token-field "Tags"))

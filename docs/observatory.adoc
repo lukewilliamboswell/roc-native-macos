@@ -26,9 +26,9 @@ roc run macos dev --observe
 ----
 
 On first launch Contacts has 200 sample cards. Drag
-`tests/fixtures/directory.vcf` onto *Drop a vCard here* to add 10,000.
+`tests/fixtures/directory.vcf` onto the list to add 10,000.
 Wait for the import to finish, then type `Directory Contact 10000` in
-*Search contacts*, select that person and quit with Command-Q. The book
+the search field, select that person and quit with Command-Q. The book
 persists between runs, so import the fixture only once. The
 recorder prints the capture path at startup and again after a clean
 shutdown. Use that path in the commands below.
@@ -84,7 +84,7 @@ of each number.
 
 Start a new Contacts capture as in
 xref:observatory.adoc#record-a-session[Record a session]. Type `Lisbon` in
-*Search contacts*, then quit to keep the search easy to find.
+the search field, then quit to keep the search easy to find.
 Read the native counters using the reported capture path.
 
 [source,shell]
@@ -188,7 +188,7 @@ worse, xref:observatory.adoc#compare-two-captures[compare the two captures].
 == Read the sentry's findings
 
 Run `roc run macos dev` from `examples/contacts` and type `Lisbon` in
-*Search contacts*. The xref:lists.adoc#filter-a-list[search-field walkthrough]
+the search field. The xref:lists.adoc#filter-a-list[search-field walkthrough]
 shows how Contacts sends what you type to the job that has the rows.
 
 A healthy update stays quiet. If one change costs too much, the sentry
@@ -290,7 +290,7 @@ cd examples/contacts
 roc run macos dev --observe=standard,to=contacts-input.db
 ----
 
-Type `Lisbon` in *Search contacts*, select *Alma Ruiz*, then
+Type `Lisbon` in the search field, select *Alma Ruiz*, then
 quit with Command-Q. Use a fresh capture name for another run.
 
 [source,shell]

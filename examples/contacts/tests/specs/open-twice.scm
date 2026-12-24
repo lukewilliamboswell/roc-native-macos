@@ -11,7 +11,7 @@
     (await-work)
     (fill (within (window "Zoe Young") (text-field "Company")) "Youngs")
     (hold-answers)
-    (fill (search-field "Search contacts") "e")
+    (fill (toolbar-search) "e")
     (activate (list-row "Ada Bell"))
     (activate (list-row "Zoe Young"))
     (activate (list-row "Ada Bell"))

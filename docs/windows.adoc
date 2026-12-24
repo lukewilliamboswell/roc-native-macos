@@ -39,14 +39,14 @@ Set `max_size` to limit how large the content can get, or set
 == Open a window for each item
 
 Contacts keeps its directory and its editors in one `Ui.windows`
-root. The committed contacts live in a shared table, and the store
+root. The committed contacts live in a database, and the store
 holds the open card keys and a draft for each editor. Double-click a
 row or press Return on it to open an editor. You can leave several
 cards open while you browse the directory.
 
 [source,roc]
 ----
-include::../examples/contacts/src/main.roc[tag=contact-windows]
+include::../examples/contacts/src/Editor.roc[tag=contact-windows]
 ----
 
 `Engine.each` uses a stable contact key to keep each editor mounted
@@ -282,7 +282,7 @@ omits the wrap.
 
 [source,roc]
 ----
-include::../examples/contacts/src/main.roc[tag=contact-tags]
+include::../examples/contacts/src/Directory.roc[tag=contact-tags]
 ----
 
 [specs="tests/apps/builders/tests/specs/flow.scm"]

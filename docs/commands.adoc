@@ -132,7 +132,7 @@ In a spec, focus the list and use `(press "Backspace")`, `(press "cmd+z")` and
 `(press "cmd+shift+z")`. Add `:heard false` where the command must be dimmed.
 `expect-menu-bar` shows the titles of the moment, such as "Undo Remove Task".
 
-[specs="examples/starter/tests/specs/queue-context-menu.scm, examples/contacts/tests/specs/delete-context-menu.scm"]
+[specs="examples/starter/tests/specs/queue-context-menu.scm, examples/contacts/tests/specs/delete-context-menu.scm, examples/contacts/tests/specs/delete-question.scm"]
 [#attach-a-context-menu]
 == Attach a context menu
 
@@ -150,17 +150,27 @@ include::../examples/starter/src/Panels.roc[tag=queue-context-menu]
 
 Wrap a `Ui.row` to cover all of its cells. A `Ui.paged_list` and a `Ui.table_list` take a
 xref:ui.adoc#menus-for-selected-rows[`menu` for their selected rows] instead. Contacts uses the same function for Delete in the
-menu and for its Delete button:
+menu and for Delete in the toolbar and in the Edit menu:
 
 [source,roc]
 ----
-include::../examples/contacts/src/main.roc[tag=contact-menu]
+include::../examples/contacts/src/Directory.roc[tag=contact-menu]
 ----
 
 In a spec,
 `(context-menu (list-row "Zoe Young") "Rename")` chooses
 the action by title. A scoped locator can distinguish rows in different
 lists.
+
+Contacts can't take a deletion back, so it asks first, with one alert for all of these.
+The alert names the only person, or says how many go. A worker job writes down who they are
+when the question opens, so an import that ends meanwhile adds nobody. Return chooses the
+first button, which is *Cancel* here:
+
+[source,roc]
+----
+include::../examples/contacts/src/Directory.roc[tag=contact-question]
+----
 
 [specs="examples/starter/tests/specs/add-layer-menu.scm"]
 [#add-a-pull-down-menu]

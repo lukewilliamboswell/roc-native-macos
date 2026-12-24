@@ -9,7 +9,7 @@
   (steps
     (click (button "Fill"))
     (await-work)
-    (scroll (list 1) 600)
+    (scroll (list "Book") 600)
     (await-work)
     (expect-growth constant)
     (expect-visible (text "Person 0000601"))

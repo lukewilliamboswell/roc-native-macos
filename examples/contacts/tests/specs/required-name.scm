@@ -2,22 +2,20 @@
 (test "required-name"
   (steps
     (await-work)
-    (click (button "New Contact"))
-    (expect-tree (window "New Contact") (window :width _ :height _ :title "New Contact"
-      (vstack :views 1
+    (click (toolbar-item "New Contact"))
+    (expect-tree (sheet "New Contact") (sheet "New Contact" :width _ :height _
         (vstack :views 1
           (form :views 3 _
             (form-grid :columns (trailing fill) :rows 7 :height _
               (form-row _ (text-field ""))
               _ _ _ _ (form-row (labeled "Tags" :placement leading (token-field "Tags" :tokens ())))
               (form-row (vstack :views 2 _ (text-area ""))))
-            _)))))
+            _))))
     (fill (text-field "Name") "   ")
     (click (button "Save"))
     (await-work)
     (expect-visible (text "Enter a name."))
-    (expect-tree (window "New Contact") (window :width _ :height _ :title "New Contact" :edited #t
-      (vstack :views 1
+    (expect-tree (sheet "New Contact") (sheet "New Contact" :width _ :height _
         (vstack :views 1
           (form :views 3 _
             (form-grid :columns (trailing fill) :rows 8 :height _
@@ -25,7 +23,7 @@
               (form-row (text "Enter a name." :color red :text-style caption1))
               _ _ _ _ (form-row (labeled "Tags" :placement leading (token-field "Tags" :tokens ())))
               (form-row (vstack :views 2 _ (text-area ""))))
-            _)))))
+            _))))
     (expect-visible (text "200 of 200"))
     (fill (text-field "Name") "Mina Example")
     (click (button "Save"))

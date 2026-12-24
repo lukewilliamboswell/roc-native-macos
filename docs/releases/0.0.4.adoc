@@ -274,7 +274,7 @@ Declare menus with `Ui.menu_bar` and share a `Ui.Command` between them.
 Breaking: `Ui.command` is renamed `Ui.command_key`.
 
 Use `focus_name` on a control to target it with `Focus`, `Blur` or
-`SelectText`. Command-F selects the search text in Contacts. To-Do returns
+`SelectText`. To-Do returns
 focus to the draft after a task is added.
 
 `Ui.alert` asks a question in a native alert attached to the window.
@@ -408,7 +408,8 @@ owners at the same time.
 
 Dates and times use roc-time's types. The platform names roc-time 0.6.1.
 Contacts is an address book with a 200-person sample book, editing and
-worker-backed vCard import and export. The 10,000 generated rows move to
+worker-backed vCard import and export. Its window has a sidebar with the largest companies, a toolbar with
+the search, a divider between the list and the card, a sheet for a new contact and a status bar. The 10,000 generated rows move to
 an import fixture. CSV export includes contacts hidden by the search.
 
 `build`, `package` and `ci package` now use `--opt=speed --specialize=no`.

@@ -1407,16 +1407,25 @@ ask_kept = Worker.task({
 ## the order of its rows in a temporary table, and a scroll asks for a page of it.
 database_book : U64 -> Elem(_)
 database_book = |size| Engine.state(
-	{ ask: Rest, db: Nowhere, shown: { version: 0, total: 0, start: 0, rows: [] }, said: "" },
+	{ ask: Rest, db: Nowhere, shown: { version: 0, total: 0, start: 0, rows: [], company: "", companies: [] }, said: "" },
 	|st| Ui.vstack(
 		{ spacing: 4 },
 		[
 			Ui.button("Fill", { on_press: st.update(|book| ask_for(book, Fill(size))), size: Small }),
 			Ui.button("Edit", { on_press: st.update(|book| ask_for(book, Edit(size // 2))), size: Small }),
+			Ui.button("Choose company", { on_press: st.update(|book| ask_for(book, Choose("Company 0000002"))), size: Small }),
+			Ui.button("Change company", { on_press: st.update(|book| ask_for(book, Move(size // 2))), size: Small }),
+			Ui.list(
+				{ label: "Companies", width: Fixed(420), height: Fixed(100) },
+				Engine.each(
+					st.signal().map(|{ shown: { companies, .. }, .. }| Engine.Rows.distinct(companies, |{ name, .. }| name)),
+					|line| Ui.row({ selected: Engine.const(Unselected), on_select: Engine.does([]) }, [Ui.text(line.item().map(|{ name, people }| "${name}: ${people.to_str()}"), {})]),
+				),
+			),
 			Ui.paged_list(
 				{ label: "Book", width: Fixed(420), height: Fixed(300) },
 				{
-					page: st.signal().map(|{ shown: { version, total, start, rows: held }, .. }| { question: {}, version, total, start, rows: held }),
+					page: st.signal().map(|{ shown: { version, total, start, rows: held, .. }, .. }| { question: {}, version, total, start, rows: held }),
 					key: |{ id, .. }| id.to_str(),
 					on_window: st.set_value(|book, window| ask_for(book, See(window))),
 				},
@@ -1445,9 +1454,10 @@ BookState : { ask : [Rest, Ask(BookAsk)], db : [Nowhere, Here(Sqlite.Db)], shown
 ask_for : BookState, BookStep -> BookState
 ask_for = |book, step| { ..book, db: Nowhere, ask: Ask({ db: book.db, step, shown: { ..book.shown, rows: [] } }) }
 
-BookStep : [Fill(U64), Edit(U64), See(Engine.Window)]
+BookStep : [Fill(U64), Edit(U64), Choose(Str), Move(U64), See(Engine.Window)]
 
-BookPage : { version : U64, total : U64, start : U64, rows : List({ id : U64, name : Str }) }
+## `company` is the chosen one, or empty for all of them.
+BookPage : { version : U64, total : U64, start : U64, rows : List({ id : U64, name : Str }), company : Str, companies : List({ name : Str, people : U64 }) }
 
 BookAsk : { db : [Nowhere, Here(Sqlite.Db)], step : BookStep, shown : BookPage }
 
@@ -1468,15 +1478,21 @@ answer_book! : Sqlite.Db, BookStep, BookPage => Try(BookPage, Sqlite.QueryError)
 answer_book! = |db, step, shown| {
 	now = match step {
 		Fill(count) => {
-			_ = db.execute!({ sql: "CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT NOT NULL)" })?
+			_ = db.execute!({ sql: "CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT NOT NULL, company TEXT NOT NULL)" })?
+			_ = db.execute!({ sql: "CREATE INDEX people_company ON people (company)" })?
 			_ = db.execute!({ sql: "CREATE INDEX people_name ON people (name)" })?
 			_ = db.execute!({ sql: "CREATE TEMP TABLE shown (place INTEGER PRIMARY KEY, person INTEGER NOT NULL)" })?
-			_ = db.execute!({ sql: "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?1) INSERT INTO people SELECT i, printf('Person %07d', i) FROM n", params: [Int(count.to_i64_wrap())] })?
-			put_in_order!(db, shown)?
+			_ = db.execute!({ sql: "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?1) INSERT INTO people SELECT i, printf('Person %07d', i), printf('Company %07d', (i + 2) / 3) FROM n", params: [Int(count.to_i64_wrap())] })?
+			count_companies!(db, put_in_order!(db, shown)?)?
 		}
 		Edit(id) => {
 			_ = db.execute!({ sql: "UPDATE people SET name = 'A new name' WHERE id = ?1", params: [Int(id.to_i64_wrap())] })?
 			put_in_order!(db, shown)?
+		}
+		Choose(company) => count_companies!(db, put_in_order!(db, { ..shown, company, start: 0 })?)?
+		Move(id) => {
+			_ = db.execute!({ sql: "UPDATE people SET company = 'Company 0000002' WHERE id = ?1", params: [Int(id.to_i64_wrap())] })?
+			count_companies!(db, put_in_order!(db, shown)?)?
 		}
 		See({ start, .. }) => { ..shown, start }
 	}
@@ -1498,8 +1514,22 @@ answer_book! = |db, step, shown| {
 put_in_order! : Sqlite.Db, BookPage => Try(BookPage, Sqlite.QueryError)
 put_in_order! = |db, shown| {
 	_ = db.execute!({ sql: "DELETE FROM shown" })?
-	made = db.execute!({ sql: "INSERT INTO shown SELECT row_number() OVER (ORDER BY name, id) - 1, id FROM people" })?
+	made = db.execute!({ sql: "INSERT INTO shown SELECT row_number() OVER (ORDER BY name, id) - 1, id FROM people WHERE ?1 = '' OR company = ?1", params: [Text(shown.company)] })?
 	Ok({ ..shown, version: shown.version + 1, total: made.rows_affected })
+}
+
+## The hundred companies with the most people, as a sidebar shows them.
+count_companies! : Sqlite.Db, BookPage => Try(BookPage, Sqlite.QueryError)
+count_companies! = |db, shown| {
+	found = db.query!({ sql: "SELECT company, count(*) AS people FROM people GROUP BY company ORDER BY people DESC, company LIMIT 100" })?
+	companies = found.rows.to_list().fold(
+		[],
+		|all, cells_of| match cells_of {
+			[Text(name), Int(people)] => all.append({ name, people: people.to_u64_wrap() })
+			_ => all
+		},
+	)
+	Ok({ ..shown, companies })
 }
 
 DatabaseProblem : [Open(Sqlite.OpenError), Query(Sqlite.QueryError)]

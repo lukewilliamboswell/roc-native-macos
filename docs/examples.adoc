@@ -16,7 +16,7 @@ A dash in the Keys column means the app lists no dedicated shortcuts.
 | App | Purpose | Keys | Manual
 
 | `examples/checksum` | Compare downloads with a published SHA-256 digest or list, and check signatures. | Command-O focuses the picker. Command-L selects Expected. Return saves a report. | xref:files.adoc#work-with-files[Work with files the user gives the app], xref:background.adoc#run-other-programs[Run other programs], xref:accessibility.adoc#check-with-voiceover[Check with VoiceOver]
-| `examples/contacts` | Browse a table of contacts kept in a database, rearrange the columns, and import or export the address book. | Command-F selects the search text. Command-N starts a new card. Return saves a form. | xref:lists.adoc#long-list-beside-detail[Show a long list beside a detail], xref:connections.adoc#keep-a-database-open[Keep a database open between jobs], xref:files.adoc#export-csv[Export a table as CSV], xref:observatory.adoc#record-a-session[Record a session], xref:observatory.adoc#see-native-work[See native work], xref:observatory.adoc#read-budget-findings[Read budget findings]
+| `examples/contacts` | Browse contacts kept in a database by company, search them, rearrange the columns, and import or export the address book. | Command-F goes to the search field. Command-N starts a new contact. Return saves a form. | xref:lists.adoc#long-list-beside-detail[Show a long list beside a detail], xref:connections.adoc#keep-a-database-open[Keep a database open between jobs], xref:files.adoc#export-csv[Export a table as CSV], xref:observatory.adoc#record-a-session[Record a session], xref:observatory.adoc#see-native-work[See native work], xref:observatory.adoc#read-budget-findings[Read budget findings]
 | `examples/counter` | Keep a tally of people, laps or stitches. | Up or `=` adds one. Down or `-` subtracts one. Cmd-0 resets. | xref:first-app.adoc#write-an-app[Write an app with local state, grants and shortcuts], xref:controls.adoc#say-what-an-icon-button-does[Say what an icon button does]
 | `examples/mandelbrot` | Explore a fractal that sharpens while you look. | Arrows pan. `+` and `-` zoom. Command-0 returns home. | xref:background.adoc#show-a-result-while-it-is-worked-out[Show a result while it is worked out]
 | `examples/releases` | Browse GitHub releases and follow the download on the Dock icon. | Return loads the repository. | xref:connections.adoc#fetch-web-api[Fetch from a web API], xref:desktop.adoc#show-a-count-or-progress-on-the-dock-icon[Show a count or progress on the Dock icon]
@@ -40,7 +40,7 @@ The Uses column comes from the platform features referenced in each app’s sour
 | App | Uses
 
 | `examples/checksum` | Cmd.new, Files.build!, Files.save_file, Ui.box, Ui.button, Ui.command_key, Ui.divider, Ui.drop_zone, Ui.empty, Ui.file_button, Ui.form, Ui.hstack, Ui.image, Ui.progress_spinner, Ui.scroll, Ui.shortcut, Ui.spacer, Ui.status_text, Ui.submit_button, Ui.table_list, Ui.table_row, Ui.text, Ui.text_field, Ui.vstack, Worker.task
-| `examples/contacts` | Files.build!, Files.save_file, Ui.alert, Ui.box, Ui.button, Ui.combo_box, Ui.command_key, Ui.divider, Ui.drop_zone, Ui.empty, Ui.file_button, Ui.form, Ui.form_grid, Ui.form_row, Ui.hstack, Ui.image, Ui.menu_action, Ui.paged_list, Ui.progress_bar, Ui.search_field, Ui.shortcut, Ui.spacer, Ui.submit_button, Ui.table_row, Ui.text, Ui.text_area, Ui.text_field, Ui.token_field, Ui.vstack, Ui.window, Ui.windows, Ui.wrap, Worker.report_progress!, Worker.task
+| `examples/contacts` | Files.build!, Files.save_file, Ui.alert, Ui.box, Ui.button, Ui.combo_box, Ui.command_key, Ui.divider, Ui.drop_zone, Ui.edit_command, Ui.empty, Ui.file_button, Ui.form, Ui.form_grid, Ui.form_row, Ui.hstack, Ui.image, Ui.list, Ui.menu_action, Ui.menu_bar, Ui.menu_separator, Ui.paged_list, Ui.panes, Ui.progress_bar, Ui.row, Ui.sheet, Ui.spacer, Ui.split, Ui.submit_button, Ui.table_row, Ui.text, Ui.text_area, Ui.text_field, Ui.token_field, Ui.toolbar, Ui.toolbar_button, Ui.toolbar_flexible_space, Ui.toolbar_search, Ui.toolbar_sidebar_separator, Ui.toolbar_toggle_sidebar, Ui.vstack, Ui.window, Ui.windows, Ui.wrap, Worker.report_progress!, Worker.task
 | `examples/counter` | Ui.box, Ui.button, Ui.command_key, Ui.hstack, Ui.plain_key, Ui.shortcut, Ui.text, Ui.tooltip, Ui.vstack
 | `examples/mandelbrot` | Ui.announce, Ui.button, Ui.choices, Ui.command_key, Ui.dropdown, Ui.empty, Ui.hstack, Ui.overlay, Ui.plain_key, Ui.progress_bar, Ui.segmented, Ui.shortcut, Ui.spacer, Ui.status_text, Ui.surface, Ui.text, Ui.vstack, Ui.window, Worker.stream
 | `examples/releases` | Files.build!, Files.store, Files.stored!, Ui.box, Ui.box_s, Ui.button, Ui.combo_box, Ui.dock_tile, Ui.empty, Ui.form, Ui.hstack, Ui.image, Ui.progress_spinner, Ui.scroll, Ui.secure_field, Ui.spacer, Ui.status_text, Ui.submit_button, Ui.text, Ui.vstack, Worker.task
@@ -101,29 +101,19 @@ These source paths belong to the platform’s checkout tests.
 | `Ui.image_s` | `tests/apps/builders` | The shortcut counter varies its symbol color as its count changes.
 | `Ui.label_attr_word` | `tests/apps/builders` | The account fixture checks that a blank label clears the native name and a nonblank label keeps its spaces.
 | `Ui.link` | `tests/apps/builders` | The locators fixture activates a link and checks a disabled link.
-| `Ui.list` | `tests/apps/builders` | The control fixture displays a list of fixed rows from an in-memory collection.
 | `Ui.outline` | `tests/apps/builders` | The project tree checks keyboard navigation and expansion with one or two columns.
 | `Ui.outline_row` | `tests/apps/builders` | The project tree checks that a node can reject a disclosure request and keep its children hidden.
-| `Ui.panes` | `tests/apps/windows` | The windows fixture checks a sidebar and an inspector in a wide, a narrow and a reopened window.
 | `Ui.radio_group` | `tests/apps/builders` | The toggle fixture checks vertical and horizontal radio choices, disabled groups and selection by key.
 | `Ui.regions_text` | `tests/apps/surface` | The chart checks how its key, spoken value and bar rectangle travel together when the week changes.
-| `Ui.row` | `tests/apps/builders` | The list fixture gives a short list rows of its own, and refuses a second selected row.
-| `Ui.sheet` | `tests/apps/windows` | The windows fixture checks form submission, cancellation and input routing with multiple sheets queued on one owner.
-| `Ui.split` | `tests/apps/builders` | The panes fixture checks dragging, controlled collapse and narrow splits.
+| `Ui.search_field` | `tests/apps/builders` | The builders fixture has a search in the page, where Contacts has its search in the toolbar.
 | `Ui.table_tiles` | `tests/apps/builders` | The large tile grid checks that scrolling materialises only the visible window of rows.
 | `Ui.tile` | `tests/apps/builders` | The tree gallery checks that a tile can decline selection and keep the previous highlight.
 | `Ui.tiles` | `tests/apps/builders` | The gallery checks wrapping, keyboard navigation and selection in a grid of fixed-size tiles.
 | `Ui.toggle_switch` | `tests/apps/builders` | The toggle fixture checks switch state, accessibility and keyboard activation.
-| `Ui.toolbar` | `tests/apps/menus` | The menus fixture changes the toolbar style and display mode and removes the toolbar at runtime.
-| `Ui.toolbar_button` | `tests/apps/menus` | The menus fixture checks that the same command works from a menu and a toolbar button.
-| `Ui.toolbar_flexible_space` | `tests/apps/menus` | The menus fixture moves a command across a flexible space.
 | `Ui.toolbar_inspector_separator` | `tests/apps/windows` | The windows fixture has the inspector's separator in its toolbar.
 | `Ui.toolbar_menu` | `tests/apps/menus` | The menus fixture checks enabled and disabled sorting commands in a toolbar menu.
-| `Ui.toolbar_search` | `tests/apps/menus` | The menus fixture finds with Command-F, and moves a button past the field that has the focus.
-| `Ui.toolbar_sidebar_separator` | `tests/apps/windows` | The windows fixture has the sidebar's separator in its toolbar.
 | `Ui.toolbar_space` | `tests/apps/menus` | The menus fixture checks that two adjacent fixed spaces keep distinct positions.
 | `Ui.toolbar_toggle_inspector` | `tests/apps/windows` | The windows fixture has AppKit's button for the inspector in its toolbar.
-| `Ui.toolbar_toggle_sidebar` | `tests/apps/windows` | The windows fixture has AppKit's button for the sidebar in its toolbar.
 | `Ui.with_alt` | `tests/apps/builders` | The keyboard fixture sends an Option shortcut with a button focused.
 | `Ui.with_shift` | `tests/apps/builders` | The keyboard fixture checks that a popup button can claim a shifted letter.
 | `Worker.explain_not_kept` | `tests/apps/workers` | The file job shows why its text was not kept. No example asks a worker again about one large input yet.

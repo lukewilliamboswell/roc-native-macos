@@ -3,9 +3,9 @@
   (setup (live-effects))
   (steps
     (wait 800)
-    (fill (search-field "Search contacts") "Lisbon")
+    (fill (toolbar-search) "Lisbon")
     (wait 600)
-    (fill (search-field "Search contacts") "Alma Ruiz")
+    (fill (toolbar-search) "Alma Ruiz")
     (wait 400)
     (select (list-row "Alma Ruiz"))
     (wait 1100)
@@ -15,5 +15,5 @@
     (wait 650)
     (click (button "Cancel"))
     (wait 900)
-    (clear (search-field "Search contacts"))
+    (clear (toolbar-search))
     (wait 1100)))

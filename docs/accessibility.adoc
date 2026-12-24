@@ -121,8 +121,8 @@ spec drives those same controls.
 
 Move focus after an action the user took, to the control they are likely to
 use next. After adding a task in To-Do, the caret returns to the draft field
-so the next task can be typed immediately. In Contacts, Command-F goes to
-the search field and selects the current query. A timer or background
+so the next task can be typed immediately. With `Ui.toolbar_search`, Command-F goes to
+the search field without any code of yours. A timer or background
 response should leave the user's focus where it is.
 
 Use `focus_name` to name the target and `Focus` or `SelectText` to move focus

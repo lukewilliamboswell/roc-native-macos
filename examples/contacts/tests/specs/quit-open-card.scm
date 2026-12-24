@@ -8,6 +8,6 @@
     (await-work)
     (fill (within (window "Ada Bell") (combo-box "City")) "Oslo")
     (fill (within (window "Ada Bell") (combo-box "City")) "")
-    (click (button "New Contact"))
+    (click (toolbar-item "New Contact"))
     (quit)
     (expect-exit)))

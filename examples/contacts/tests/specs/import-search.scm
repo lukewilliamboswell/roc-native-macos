@@ -5,8 +5,8 @@
   (steps
     (await-work)
     (drop "tests/fixtures/directory.vcf")
-    (fill (search-field "Search contacts") "Alma Ruiz")
-    (click (button "New Contact"))
+    (fill (toolbar-search) "Alma Ruiz")
+    (click (toolbar-item "New Contact"))
     (fill (text-field "Name") "Alma Ruiz Bell")
     (click (button "Save"))
     (expect-visible (text "1 change waits for the import to end."))

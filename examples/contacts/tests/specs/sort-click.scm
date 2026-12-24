@@ -5,7 +5,7 @@
     (await-work)
     (hold-answers)
     (press-column "company")
-    (select (list-row 150))
+    (select (within (list "Contacts") (list-row 150)))
     (await-work)
     (expect-visible (text "étienne.pascal@example.com"))
     (expect-work (input-ignored = 0))))

@@ -3,7 +3,7 @@
   (setup (worker-pool 1) (database "book" "tests/fixtures/unreadable.db"))
   (steps
     (await-work)
-    (click (button "Export vCard…"))
+    (menu "File" "Export vCard…")
     (await-work)
     (save-file-at "contacts.vcf")
     (await-work)

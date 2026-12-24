@@ -28,9 +28,16 @@ Shelf := [].{
 	## The selection, as the list keeps it. A row's number is the person's id.
 	Chosen : RowSet(Book.Question)
 
-	Request : Desk.Request(Sqlite.Db, Chosen, RowSet.Rows)
+	## A set of people that waits for no click, such as those of a question.
+	these : List(U64) -> Chosen
+	these = |ids| RowSet.none().only(RowSet.Rows.of(ids))
 
-	Answer : Desk.Answer(Sqlite.Db, Chosen, RowSet.Rows)
+	rows_of : Chosen -> RowSet.Rows
+	rows_of = |chosen| chosen.rows() ?? RowSet.Rows.of([])
+
+	Request : Desk.Request(Sqlite.Db, Chosen)
+
+	Answer : Desk.Answer(Sqlite.Db, Chosen)
 
 	# tag::shelf-ask[]
 	## Do what waits at the desk, and answer with the page of rows. The database
@@ -59,11 +66,13 @@ Shelf := [].{
 				Ok({}) => write_all!(db, request.writes).map_err(explain)
 				Err(problem) => Err(problem)
 			}
-			shown = match ran {
+			looked = match ran {
 				Ok({}) => look!(db, { ..request, chosen }).map_err(explain)
 				Err(problem) => Err(problem)
 			}
-			Ok({ db, free: free_ids!(), chosen, made, ran, kept, shown })
+			shown = looked.map_ok(|found| found.shown)
+			companies = looked.map_ok(|found| found.companies) ?? Unchanged
+			Ok({ db, free: free_ids!(), chosen, made, ran, kept, shown, companies })
 		},
 	})
 
@@ -287,20 +296,18 @@ fill_apart! = |db, question| {
 	Ok(version)
 }
 
-nothing_made : Bool -> Desk.Made(RowSet.Rows)
-nothing_made = |changed| { count: 0, opened: [], closed: [], left: [], changed }
+nothing_made : Bool -> Desk.Made(Shelf.Chosen)
+nothing_made = |changed| { count: 0, opened: [], asked: [], changed }
 
-## Make the gestures in order, and say how many were made. They change only the
-## tables of this connection. So they take no transaction, which would wait for
-## an import, and an edit never waits for them. One that fails half-way leaves
-## the rest to the next job, which makes it again from its start.
-make_gestures! : Sqlite.Db, List(Desk.Gesture(RowSet.Rows)), Bool => (Desk.Made(RowSet.Rows), Try({}, Desk.Problem))
+## Make the gestures in order, and say how many were made. They only read, so an edit
+## that waits for an import doesn't hold them up. One that fails is for the next job.
+make_gestures! : Sqlite.Db, List(Desk.Gesture(Shelf.Chosen)), Bool => (Desk.Made(Shelf.Chosen), Try({}, Desk.Problem))
 make_gestures! = |db, gestures, changed| {
 	var $made = nothing_made(changed)
 	for gesture in gestures {
 		match make_gesture!(db, gesture) {
-			Ok({ opened, closed, left }) => {
-				$made = { ..$made, count: $made.count + 1, opened: $made.opened.concat(opened), closed: $made.closed.concat(closed), left: $made.left.concat(left) }
+			Ok({ opened, asked }) => {
+				$made = { ..$made, count: $made.count + 1, opened: $made.opened.concat(opened), asked: $made.asked.concat(asked) }
 			}
 			Err(problem) => return ($made, Err(explain(problem)))
 		}
@@ -308,30 +315,15 @@ make_gestures! = |db, gestures, changed| {
 	($made, Ok({}))
 }
 
-make_gesture! : Sqlite.Db, Desk.Gesture(RowSet.Rows) => Try({ opened : List(Book.Row), closed : List(U64), left : List({ press : U64, found : RowSet.Rows, more : RowSet.Rows }) }, Sqlite.QueryError)
+make_gesture! : Sqlite.Db, Desk.Gesture(Shelf.Chosen) => Try({ opened : List(Book.Row), asked : List(Desk.Deletion(Shelf.Chosen)) }, Sqlite.QueryError)
 make_gesture! = |db, gesture| match gesture {
-	Open(id) => {
-		found = number!(db, { sql: "SELECT ${Book.columns} FROM people WHERE id = ?1", params: [Int(id.to_i64_wrap())] })?
-		Ok({ opened: [found].keep_oks(Book.from_cells), closed: [], left: [] })
-	}
-	Leave({ press, whom, seen, cards }) => {
-		match whom {
-			ShownBy(search, rows) => {
-				pick!(db, rows)?
-				run!(db, Book.leave(press, search))?
-				leave_by_id!(db, press, seen.iter())?
-			}
-			# An earlier job found them, and then its database was lost.
-			Found(rows) => {
-				for { first, count } in rows.runs() {
-					leave_by_id!(db, press, first.until(first + count).iter())?
-				}
-			}
-		}
-		{ sql, params } = Book.left(press)
-		var $left = []
+	Open(id) => Ok({ opened: person!(db, id)?, asked: [] })
+	Ask({ question, chosen, seen }) => {
+		pick!(db, Shelf.rows_of(chosen))?
+		{ sql, params } = Book.shown_of_picked(question)
+		var $ids = seen
 		for! piece in db.pieces({ sql, params }) {
-			$left = $left.concat(
+			$ids = $ids.concat(
 				piece?.to_list().keep_oks(
 					|cells| match cells {
 						[Int(id)] => Ok(id.to_u64_wrap())
@@ -340,19 +332,20 @@ make_gesture! = |db, gesture| match gesture {
 				),
 			)
 		}
-		var $closed = []
-		for id in cards {
-			found = number!(db, { sql: "SELECT 1 FROM leaving WHERE press = ?1 AND person = ?2", params: [Int(press.to_i64_wrap()), Int(id.to_i64_wrap())] })?
-			if !found.is_empty() {
-				$closed = $closed.append(id)
-			}
-		}
-		Ok({ opened: [], closed: $closed, left: [{ press, found: RowSet.Rows.of($left), more: RowSet.Rows.of($left.drop_if(|id| seen.contains(id))) }] })
+		people = Shelf.these($ids)
+		count = people.count()
+		only = if (count == 1) person!(db, $ids.first() ?? 0)? else []
+		name = only.first().map_ok(|{ contact, .. }| contact.name) ?? ""
+		Ok({ opened: [], asked: [{ people, count, name }] })
 	}
 }
 
-leave_by_id! : Sqlite.Db, U64, Iter(U64) => Try({}, Sqlite.QueryError)
-leave_by_id! = |db, press, ids| db.execute_each!({ sql: Book.leave_one, rows: ids.map(|id| [Int(press.to_i64_wrap()), Int(id.to_i64_wrap())]) }).map_ok(|_| {})
+## The person with this id, if the book has them.
+person! : Sqlite.Db, U64 => Try(List(Book.Row), Sqlite.QueryError)
+person! = |db, id| {
+	found = number!(db, { sql: "SELECT ${Book.columns} FROM people WHERE id = ?1", params: [Int(id.to_i64_wrap())] })?
+	Ok([found].keep_oks(Book.from_cells))
+}
 
 ## Give the database the selected people in place of those before. However many
 ## there are, people whose ids follow each other are one row.
@@ -363,15 +356,20 @@ pick! = |db, rows| {
 }
 
 ## One transaction, so the disk is asked once for all the edits that waited.
-write_all! : Sqlite.Db, List(Desk.Write(RowSet.Rows)) => Try({}, Sqlite.QueryError)
+write_all! : Sqlite.Db, List(Desk.Write(Shelf.Chosen)) => Try({}, Sqlite.QueryError)
 write_all! = |db, writes| {
 	if writes.is_empty() {
 		return Ok({})
 	}
 	db.transaction!(
 		|open| {
-			for statement in writes.map(written).join() {
-				run!(open, statement)?
+			for write in writes {
+				match write {
+					Put(row) => run!(open, { sql: Book.put, params: Book.to_cells(row) })?
+					Drop(people) => {
+						_ = open.execute_each!({ sql: Book.drop, rows: Shelf.rows_of(people).runs().map(Book.run_to_cells).iter() })?
+					}
+				}
 			}
 			Ok({})
 		},
@@ -383,19 +381,16 @@ write_all! = |db, writes| {
 	)
 }
 
-written : Desk.Write(RowSet.Rows) -> List(Book.Statement)
-written = |write| match write {
-	Put(row) => [{ sql: Book.put, params: Book.to_cells(row) }]
-	Drop(id) => [{ sql: "DELETE FROM people WHERE id = ?1", params: [Int(id.to_i64_wrap())] }]
-	DropLeft({ press, .. }) => Book.drop_left(press)
-}
-
 number! : Sqlite.Db, Book.Statement => Try(List(Sqlite.Cell), Sqlite.QueryError)
 number! = |db, { sql, params }| db.query!({ sql, params, max_rows: 1 }).map_ok(|found| found.rows.to_list().first() ?? [])
 
-look! : Sqlite.Db, Shelf.Request => Try(Desk.Shown, Sqlite.QueryError)
-look! = |db, { asked: { question, window, typing, picks }, shown: before, renew, selects_first, chosen, gestures, writes, .. }| {
-	is_other = renew or question != before.question or !writes.is_empty()
+look! : Sqlite.Db, Shelf.Request => Try({ shown : Desk.Shown, companies : Desk.Companies }, Sqlite.QueryError)
+look! = |db, { asked: { question: asked, window, typing, picks }, shown: before, renew, selects_first, chosen, gestures, writes, .. }| {
+	is_changed = renew or !writes.is_empty()
+	question = { ..asked, group: still!(db, asked.group)? }
+	# Another choice counts again too, because a small company stays only while it is chosen.
+	companies = if (is_changed or question.group != before.question.group) These(companies!(db, question.group)?) else Unchanged
+	is_other = is_changed or question != before.question
 	base = if (is_other) fill!(db, question, before)? else before
 	# The first person is selected when the app opens the book, and never when it
 	# opens it again: the page would show somebody that no one selected. The page
@@ -414,7 +409,24 @@ look! = |db, { asked: { question, window, typing, picks }, shown: before, renew,
 	found = db.query!({ sql: page.sql, params: page.params, max_rows: window.count.to_u32_wrap() })?
 	lines = found.rows.to_list().keep_oks(Book.line_from_cells)
 	suggested = if (typing.is_empty()) [] else suggest!(db, typing)?
-	Ok({ ..base, is_ready: Bool.True, start, lines, card, picks, suggested })
+	Ok({ shown: { ..base, is_ready: Bool.True, start, lines, card, picks, suggested }, companies })
+}
+
+## A chosen company of which nobody is left gives way to everyone.
+still! : Sqlite.Db, Book.Group => Try(Book.Group, Sqlite.QueryError)
+still! = |db, group| match group {
+	Company(key) if number!(db, Book.anybody_in(key))?.is_empty() => Ok(Everyone)
+	_ => Ok(group)
+}
+
+companies! : Sqlite.Db, Book.Group => Try(List(Book.Company), Sqlite.QueryError)
+companies! = |db, group| {
+	{ sql, params } = Book.companies(group)
+	var $found = []
+	for! piece in db.pieces({ sql, params }) {
+		$found = $found.concat(piece?.to_list().keep_oks(Book.company_from_cells))
+	}
+	Ok($found)
 }
 
 ## Give the question a new version of `shown`, and forget all but the last one.
@@ -438,7 +450,7 @@ fill! = |db, question, before| {
 
 ## The card of the only selected person whom the question shows, or how many of
 ## them there are.
-card! : Sqlite.Db, Book.Question, Shelf.Chosen => Try([Nobody, One(Book.Row), Several(U64)], Sqlite.QueryError)
+card! : Sqlite.Db, Book.Question, Shelf.Chosen => Try(Desk.Card, Sqlite.QueryError)
 card! = |db, question, chosen| match chosen.rows() {
 	Ok(rows) if chosen.count() > 0 => {
 		pick!(db, rows)?

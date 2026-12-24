@@ -228,15 +228,16 @@ World := {
 
 	## A job sees the book as it was when it began.
 	seen : { job : U64, people : List(Named) },
-	tables : [Closed, Tables(Tables)],
+	tables : [Closed, Tables(List(Version))],
 
 	## The book that all the edits would make if each ran once, in order.
 	want : List(Named),
 
-	## The people who are selected, and those whom the person deleted.
+	## The people who are selected, those whom the person deleted, and those whom
+	## each question that waits must be about, as the page showed them at the press.
 	meant : List(U64),
 	allowed : List(U64),
-	presses : List({ press : U64, people : List(U64) }),
+	asked : List(List(U64)),
 
 	## New people who wait for the first id.
 	early : List(Named),
@@ -249,11 +250,12 @@ World := {
 	is_eq = |a, b| Str.inspect(a) == Str.inspect(b)
 }
 
-Plain : Desk(U64, List(U64), List(U64))
+Plain : Desk(U64, List(U64))
 
 Named : { id : U64, name : Str, company : Str }
 
-Tables : { versions : List({ version : U64, people : List(U64) }), leaving : List({ press : U64, person : U64 }) }
+## The rows of one version, in a table of the connection.
+Version : { version : U64, people : List(U64) }
 
 ## How far a job comes. `Halts` fails in the middle of its gestures. `Stalls`
 ## makes them all, and then neither writes nor reads.
@@ -266,10 +268,13 @@ DeskEvent : [
 	SaveCard,
 	Delete(U64),
 	DeleteChosen,
+	Confirm,
+	Cancel,
 	Click(U64),
 	Toggle(U64),
 	SelectAll,
 	Search(Str),
+	Group(Book.Group),
 	ImportStarts,
 	ImportEnds,
 	ImportDies(Bool),
@@ -284,7 +289,7 @@ DeskEvent : [
 ]
 
 seeds : List(Named)
-seeds = [{ id: 1, name: "ann", company: "" }, { id: 2, name: "bob", company: "" }, { id: 3, name: "cas", company: "" }]
+seeds = [{ id: 1, name: "ann", company: "x" }, { id: 2, name: "bob", company: "x" }, { id: 3, name: "cas", company: "" }]
 
 desk_machine : Model.Machine(World, DeskEvent)
 desk_machine = {
@@ -297,7 +302,7 @@ desk_machine = {
 		want: seeds,
 		meant: [],
 		allowed: [],
-		presses: [],
+		asked: [],
 		early: [],
 		cards: [],
 		incoming: NoImport,
@@ -307,7 +312,7 @@ desk_machine = {
 	enabled: desk_events,
 	step: desk_step,
 	rules: [
-		Model.always("the book and the edits that wait make the book of every edit", |world| !world.desk.is_numbered() or same(played(world.people, world.desk.edits(), world.presses), world.want)),
+		Model.always("the book and the edits that wait make the book of every edit", |world| !world.desk.is_numbered() or same(played(world.people, world.desk.edits()), world.want)),
 		Model.step_always(
 			"nobody leaves the book whom the person did not delete",
 			|{ before, event, after }| event == StartOver or before.people.all(|{ id, .. }| after.people.any(|other| other.id == id) or after.allowed.contains(id)),
@@ -319,6 +324,14 @@ desk_machine = {
 				sorted : List(U64) -> List(U64)
 				sorted = |ids| ids.drop_if(|id| is_going(lines, id)).sort_by(|id| id)
 				sorted(desk.chosen()) == sorted(meant)
+			},
+		),
+		Model.always(
+			"a question is about the people whom the page showed as selected",
+			|{ desk, asked, .. }| {
+				sorted : List(U64) -> List(U64)
+				sorted = |ids| ids.sort_by(|id| id)
+				desk.questions.map(|{ people, count, name }| (sorted(people), count, name.is_empty())) == asked.take_first(desk.questions.len()).map(|people| (sorted(people), people.len(), people.len() > 1))
 			},
 		),
 		Model.always(
@@ -347,6 +360,20 @@ desk_machine = {
 			},
 		),
 		Model.step_always(
+			"the page leaves a company only when nobody of it is left",
+			|{ before, event, after }| match (before.desk.wanted().question.group, after.desk.wanted().question.group) {
+				(Company(key), Everyone) => event == Group(Everyone) or !after.people.any(|{ company, .. }| company == key)
+				_ => Bool.True
+			},
+		),
+		Model.step_sometimes(
+			"the last person of a company takes the page to everyone",
+			|{ before, event, after }| match event {
+				Job(_) => before.desk.wanted().question.group != Everyone and after.desk.wanted().question.group == Everyone
+				_ => Bool.False
+			},
+		),
+		Model.step_always(
 			"a job keeps the database until it ends",
 			|{ before, event, after }| {
 				ends = match event {
@@ -364,9 +391,9 @@ desk_machine = {
 		Model.step_always("the person is asked only about edits that failed", |{ before, after, .. }| !(before.life == Quits and after.life == Runs) or after.desk.trouble() != Fine),
 		Model.step_sometimes("an edit that a dead job wrote is sent again", |{ before, event, after }| event == Dies(Bool.True) and before.desk.waiting() > 0 and after.desk.waiting() > 0),
 		Model.step_sometimes(
-			"a person selects somebody after Delete, before the job",
+			"a person selects somebody after Delete, before the question",
 			|{ before, event, .. }| match event {
-				Click(_) => before.desk.gestures().any(is_leave)
+				Click(_) => before.desk.gestures().any(is_ask)
 				_ => Bool.False
 			},
 		),
@@ -374,9 +401,9 @@ desk_machine = {
 	],
 }
 
-is_leave : Desk.Gesture(List(U64)) -> Bool
-is_leave = |made| match made {
-	Leave(_) => Bool.True
+is_ask : Desk.Gesture(List(U64)) -> Bool
+is_ask = |made| match made {
+	Ask(_) => Bool.True
 	Open(_) => Bool.False
 }
 
@@ -428,7 +455,9 @@ desk_events = |world| {
 			saves = if (world.cards.is_empty()) [] else [SaveCard]
 			exports : List(DeskEvent)
 			exports = if (desk.exporting() == NoExport) [] else [Exported]
-			job.concat(imported).concat(rows).concat(page).concat(card).concat(saves).concat(exports).concat([New, Search("a"), Search(""), Quit])
+			answers : List(DeskEvent)
+			answers = if (desk.asking() == NoQuestion) [] else [Confirm, Cancel]
+			job.concat(imported).concat(answers).concat(rows).concat(page).concat(card).concat(saves).concat(exports).concat([New, Search("a"), Search(""), Group(Company("x")), Group(Everyone), Quit])
 		}
 	}
 }
@@ -449,19 +478,29 @@ desk_step = |world, event| {
 		}
 		OpenRow(id) => { ..world, desk: desk.open(id) }
 		SaveCard => save_card(world)
-		Delete(id) => without({ ..world, desk: desk.drop(id, take_out) }, [id])
+		Delete(id) => without({ ..world, desk: desk.drop([id], take_out) }, [id])
 		DeleteChosen => {
 			edited = desk.edits().fold(
 				[],
 				|ids, edit| match edit {
-					Put({ id, contact }) if contact.name.contains(desk.shown().question.search) => ids.append(id)
+					Put(row) if shows(desk.shown().question, named(row)) => ids.append(row.id)
 					_ => ids
 				},
 			)
 			people = world.meant.keep_if(|id| visible(world).contains(id) or edited.contains(id))
-			pressed = { ..world, desk: desk.drop_chosen({ these: desk.chosen(), holds: |id| desk.chosen().contains(id), cards: world.cards.map(|{ id, .. }| id) }, take_out), presses: world.presses.append({ press: world.presses.len() + 1, people }) }
-			without(pressed, people)
+			asking = desk.ask_to_drop(desk.chosen())
+			if asking.gestures().len() + asking.questions.len() > desk.gestures().len() + desk.questions.len() {
+				{ ..world, desk: asking, asked: world.asked.append(people) }
+			} else {
+				if (world.asked.contains(people)) world else crash "A press of Delete came to nothing."
+			}
 		}
+		Confirm => {
+			people = world.asked.first() ?? []
+			kept = { ..world, desk: desk.confirm(take_out), asked: world.asked.drop_first(1), cards: world.cards.drop_if(|{ id, .. }| people.contains(id)) }
+			without(kept, people)
+		}
+		Cancel => { ..world, desk: desk.cancel(), asked: world.asked.drop_first(1) }
 		Click(id) => { ..world, desk: desk.choose([id], []), meant: [id] }
 		Toggle(id) => {
 			meant = if (world.meant.contains(id)) world.meant.drop_if(|other| other == id) else world.meant.append(id)
@@ -472,6 +511,7 @@ desk_step = |world, event| {
 			{ ..world, desk: desk.choose(meant, []), meant }
 		}
 		Search(text) => { ..world, desk: desk.search(text) }
+		Group(group) => { ..world, desk: desk.show_group(group) }
 		ImportStarts => {
 			(waiting, first) = desk.import_from(2)
 			{ ..world, desk: waiting, incoming: Running(first) }
@@ -487,7 +527,7 @@ desk_step = |world, event| {
 		Again => { ..world, desk: desk.again() }
 		StartOver => {
 			started = desk.start_over(alone)
-			{ ..world, desk: started, people: [], added: [], want: played([], started.edits(), world.presses), meant: started.chosen() }
+			{ ..world, desk: started, people: [], added: [], asked: [], want: played([], started.edits()), meant: started.chosen() }
 		}
 		Export => { ..world, desk: desk.export(CsvFile) }
 		Exported => { ..world, desk: desk.export_over() }
@@ -542,7 +582,7 @@ import_ends = |world, wrote, answers| match world.incoming {
 		is_new = wrote and !world.added.contains(first)
 		row = { id: first, name: "imported a", company: "" }
 		# A deletion that waits takes them out of a new book as well.
-		is_deleted = played([row], world.desk.edits(), world.presses).all(|{ id, .. }| id != first)
+		is_deleted = played([row], world.desk.edits()).all(|{ id, .. }| id != first)
 		kept = if (is_new) { ..world, people: add_to(world.people, row), want: if (is_deleted) world.want else add_to(world.want, row), added: world.added.append(first) } else world
 		{ ..kept, desk: world.desk.import_over(), incoming: if (answers) NoImport else Unsure(first) }
 	}
@@ -556,32 +596,29 @@ ran = |world, how| match world.desk.job() {
 	Job({ request, .. }) => {
 		tables = match (world.tables, request.book) {
 			(Tables(open), Open(_)) => open
-			(_, Closed) => { versions: [], leaving: [] }
+			(_, Closed) => []
 			_ => crash "The page sent a database that is closed."
 		}
 		most = if (how == Halts) request.gestures.len() // 2 else request.gestures.len()
-		after = request.gestures.take_first(most).fold({ tables, opened: [], closed: [], left: [] }, |before, gesture| make(before, gesture, world.seen.people))
-		halted = match request.gestures.drop_first(most) {
-			[gesture, ..] => make({ ..after, tables: after.tables }, gesture, world.seen.people).tables
-			_ => after.tables
-		}
+		after = request.gestures.take_first(most).fold({ opened: [], asked: [] }, |before, gesture| make(before, gesture, world.seen.people))
 		ends : Try({}, Desk.Problem)
 		ends = if (how == Halts) Err(Why("The disk could not be read.")) else Ok({})
 		keeps = how != Halts and how != Stalls and how != Breaks and (how != FillsUp or request.writes.is_empty())
 		kept : Try({}, Desk.Problem)
 		kept = if (keeps) Ok({}) else Err(if (how == Breaks) Damaged else Why("The disk is full."))
-		wrote = if (keeps) write(halted, world.people, request.writes) else { tables: halted, people: world.people }
-		base = if (request.writes.is_empty()) world.seen.people else wrote.people
-		looked = look(wrote.tables, base, request)
+		people = if (keeps) played(world.people, request.writes) else world.people
+		base = if (request.writes.is_empty()) world.seen.people else people
+		looked = look(tables, base, request)
 		reads = how == Answers or how == FillsUp
 		answer = {
 			db: 7,
 			chosen: request.chosen,
 			free: 100 * world.seen.job,
-			made: { count: most, opened: after.opened, closed: after.closed, left: after.left, changed: Bool.False },
+			made: { count: most, opened: after.opened, asked: after.asked, changed: Bool.False },
 			ran: ends,
 			kept,
 			shown: if (reads) Ok(looked.shown) else Err(if (how == Breaks) Damaged else Why("Nothing was read.")),
+			companies: Unchanged,
 		}
 		desk = world.desk.answer(answer, settled)
 		first = 100 * world.seen.job
@@ -596,12 +633,13 @@ ran = |world, how| match world.desk.job() {
 		with_cards = opened(numbered, world.desk.opened(answer))
 		{
 			..with_cards,
-			cards: with_cards.cards.drop_if(|{ id, .. }| after.closed.contains(id)),
 			desk,
-			people: wrote.people,
-			tables: if (how == Breaks) Closed else Tables(if (reads) looked.tables else wrote.tables),
+			people,
+			# A question about nobody is none.
+			asked: world.asked.take_first(world.desk.questions.len() + after.asked.len()).drop_if(List.is_empty).concat(world.asked.drop_first(world.desk.questions.len() + after.asked.len())),
+			tables: if (how == Breaks) Closed else Tables(if (reads) looked.tables else tables),
 			meant,
-			want: if (how == Breaks) played(world.people, desk.edits(), world.presses) else with_cards.want,
+			want: if (how == Breaks) played(world.people, desk.edits()) else with_cards.want,
 		}
 	}
 }
@@ -615,75 +653,67 @@ alone = |_, who| match who {
 	Nobody => []
 }
 
-settled : List(U64), { answer : List(U64), left : List(List(U64)), alone : [Same, Alone(U64)] } -> List(U64)
-settled = |here, { left, alone: who, .. }| match who {
+settled : List(U64), { answer : List(U64), alone : [Same, Alone(U64)] } -> List(U64)
+settled = |here, { alone: who, .. }| match who {
 	Alone(id) => [id]
-	Same => here.drop_if(|id| left.any(|gone| gone.contains(id)))
+	Same => here
 }
 
-Making : { tables : Tables, opened : List(Book.Row), closed : List(U64), left : List({ press : U64, found : List(U64), more : List(U64) }) }
+Making : { opened : List(Book.Row), asked : List(Desk.Deletion(List(U64))) }
 
 make : Making, Desk.Gesture(List(U64)), List(Named) -> Making
 make = |before, gesture, people| match gesture {
 	Open(id) => { ..before, opened: before.opened.concat(people.keep_if(|person| person.id == id).map(card_of)) }
-	Leave({ press, whom, seen, cards }) => {
-		tables = before.tables
-		gone = match whom {
-			ShownBy(search, rows) => {
-				shown = people.keep_if(|{ id, name, .. }| rows.contains(id) and name.contains(search)).map(|{ id, .. }| id)
-				shown.concat(seen.drop_if(|id| shown.contains(id)))
-			}
-			Found(rows) => rows
+	Ask({ question, chosen, seen }) => {
+		shown = people.keep_if(|person| chosen.contains(person.id) and shows(question, person)).map(|{ id, .. }| id)
+		people_asked = shown.concat(seen.drop_if(|id| shown.contains(id)))
+		name = match people_asked {
+			[only] => people.find_first(|{ id, .. }| id == only).map_ok(|person| person.name) ?? ""
+			_ => ""
 		}
-		{
-			..before,
-			tables: { ..tables, leaving: tables.leaving.concat(gone.map(|person| { press, person })) },
-			closed: before.closed.concat(cards.keep_if(|id| gone.contains(id))),
-			left: before.left.append({ press, found: gone, more: gone.drop_if(|id| seen.contains(id)) }),
-		}
+		{ ..before, asked: before.asked.append({ people: people_asked, count: people_asked.len(), name }) }
 	}
 }
 
-rows_of : Tables, U64 -> Try(List(U64), [NotFound])
-rows_of = |{ versions, .. }, wanted| versions.find_first(|{ version, .. }| version == wanted).map_ok(|{ people, .. }| people).map_err(|_| NotFound)
+rows_of : List(Version), U64 -> Try(List(U64), [NotFound])
+rows_of = |versions, wanted| versions.find_first(|{ version, .. }| version == wanted).map_ok(|{ people, .. }| people).map_err(|_| NotFound)
 
-write : Tables, List(Named), List(Desk.Write(List(U64))) -> { tables : Tables, people : List(Named) }
-write = |tables, people, writes| writes.fold(
-	{ tables, people },
-	|now, edit| match edit {
-		Put(row) => { ..now, people: put_in(now.people, row) }
-		Drop(id) => { ..now, people: now.people.drop_if(|person| person.id == id) }
-		DropLeft({ press, .. }) => {
-			gone = now.tables.leaving.keep_if(|left| left.press == press).map(|{ person, .. }| person)
-			{ tables: { ..now.tables, leaving: now.tables.leaving.drop_if(|left| left.press == press) }, people: now.people.drop_if(|{ id, .. }| gone.contains(id)) }
-		}
-	},
-)
-
-look : Tables, List(Named), Desk.Request(U64, List(U64), List(U64)) -> { tables : Tables, shown : Desk.Shown }
+look : List(Version), List(Named), Desk.Request(U64, List(U64)) -> { tables : List(Version), shown : Desk.Shown }
 look = |tables, people, request| {
 	before = request.shown
-	question = request.asked.question
-	is_other = request.renew or question != before.question or !request.writes.is_empty()
+	is_changed = request.renew or !request.writes.is_empty()
+	asked = request.asked.question
+	question = match asked.group {
+		Company(key) if !people.any(|{ company, .. }| company == key) => { ..asked, group: Everyone }
+		_ => asked
+	}
+	is_other = is_changed or question != before.question
 	version = if (is_other) before.version + 1 else before.version
 	rows = if (is_other) found(people, question) else rows_of(tables, version) ?? crash "The rows of the page are gone."
-	versions = if (is_other) tables.versions.keep_if(|kept| kept.version == before.version).append({ version, people: rows }) else tables.versions
-	chosen = if (request.selects_first) rows.take_first(1) else request.chosen.drop_if(|id| tables.leaving.any(|{ person, .. }| person == id))
+	versions = if (is_other) tables.keep_if(|kept| kept.version == before.version).append({ version, people: rows }) else tables
+	chosen = if (request.selects_first) rows.take_first(1) else request.chosen
 	there = rows.map(|id| people.find_first(|person| person.id == id)).keep_oks(|person| person)
-	lines = there.map(|{ id, name, company }| Person({ id, name, company, city: "", email: "", going: tables.leaving.any(|{ person, .. }| person == id) }))
+	lines = there.map(|{ id, name, company }| Person({ id, name, company, city: "", email: "", going: Bool.False }))
 	card = match there.keep_if(|{ id, .. }| chosen.contains(id)) {
 		[] => Nobody
 		[one] => One(card_of(one))
 		several => Several(several.len())
 	}
 	{
-		tables: { ..tables, versions },
+		tables: versions,
 		shown: { ..before, is_ready: Bool.True, question, version, rows: rows.len(), people: rows.len(), total: people.len(), start: 0, lines, picks: request.asked.picks, card },
 	}
 }
 
 found : List(Named), Book.Question -> List(U64)
-found = |people, { search, .. }| people.keep_if(|{ name, .. }| name.contains(search)).sort_by(|{ id, .. }| id).map(|{ id, .. }| id)
+found = |people, question| people.keep_if(|person| shows(question, person)).sort_by(|{ id, .. }| id).map(|{ id, .. }| id)
+
+## The names of the model are in small letters.
+shows : Book.Question, Named -> Bool
+shows = |{ group, search, .. }, { name, company, .. }| name.contains(search) and (group == Everyone or group == Company(company))
+
+named : Book.Row -> Named
+named = |{ id, contact }| { id, name: contact.name, company: contact.company }
 
 ## A job that ends without the database, before or after it wrote.
 died : World, Bool -> World
@@ -691,22 +721,18 @@ died = |world, wrote| match world.desk.job() {
 	NoJob => world
 	Job({ request, .. }) => {
 		desk = world.desk.lost(Why("The address book closed."))
-		people = if (wrote) played(world.people, request.writes, world.presses) else world.people
+		people = if (wrote) played(world.people, request.writes) else world.people
 		{ ..world, desk, people, tables: Closed }
 	}
 }
 
-## What the edits make of a book, with the people of each press.
-played : List(Named), List(Desk.Write(List(U64))), List({ press : U64, people : List(U64) }) -> List(Named)
-played = |people, writes, presses| writes.fold(
+## What the edits make of a book.
+played : List(Named), List(Desk.Write(List(U64))) -> List(Named)
+played = |people, writes| writes.fold(
 	people,
 	|all, edit| match edit {
 		Put(row) => put_in(all, row)
-		Drop(id) => all.drop_if(|person| person.id == id)
-		DropLeft({ press, .. }) => {
-			gone = presses.keep_if(|pressed| pressed.press == press).map(|pressed| pressed.people).join()
-			all.drop_if(|{ id, .. }| gone.contains(id))
-		}
+		Drop(gone) => all.drop_if(|{ id, .. }| gone.contains(id))
 	},
 )
 
@@ -737,25 +763,28 @@ desk_walk = Model.walk_target({
 	examples: [
 		Model.walk_example(desk_machine, { name: "a new contact before the first answer", revision: "2", trace: [New, New, Job(Answers), Job(Answers)] }),
 		Model.walk_example(desk_machine, { name: "an import ends while a job reads", revision: "2", trace: [Job(Answers), ImportStarts, Search("a"), ImportEnds, Job(Answers), Job(Answers)] }),
-		Model.walk_example(desk_machine, { name: "a deletion whose rows are not read takes nobody selected later", revision: "1", trace: [Job(Answers), Click(2), Job(Answers), DeleteChosen, Click(3), Job(ReadsNothing), Again, Job(Answers)] }),
-		Model.walk_example(desk_machine, { name: "a deletion that was not written takes nobody selected later", revision: "1", trace: [Job(Answers), Click(2), Job(Answers), Search("a"), DeleteChosen, Click(3), Job(Answers), Job(Stalls), Again, Job(Answers)] }),
-		Model.walk_example(desk_machine, { name: "the selection outlives a loss", revision: "1", trace: [Job(Answers), Click(2), Job(Answers), Search("a"), Dies(Bool.False), Again, Job(Answers), Click(3), Job(Answers), DeleteChosen, Job(Answers)] }),
+		Model.walk_example(desk_machine, { name: "a deletion whose rows are not read takes nobody selected later", revision: "2", trace: [Job(Answers), Click(2), Job(Answers), DeleteChosen, Click(3), Job(ReadsNothing), Confirm, Job(Answers)] }),
+		Model.walk_example(desk_machine, { name: "a deletion that was not written takes nobody selected later", revision: "2", trace: [Job(Answers), Click(2), Job(Answers), Search("a"), DeleteChosen, Click(3), Job(Answers), Job(Answers), Confirm, Job(Stalls), Again, Job(Answers)] }),
+		Model.walk_example(desk_machine, { name: "the selection outlives a loss", revision: "2", trace: [Job(Answers), Click(2), Job(Answers), Search("a"), Dies(Bool.False), Again, Job(Answers), Click(3), Job(Answers), DeleteChosen, Job(Answers), Confirm, Job(Answers)] }),
 		Model.walk_example(desk_machine, { name: "two edits of one person while the disk is full", revision: "1", trace: [Job(Answers), OpenCard, SaveCard, Job(FillsUp), OpenCard, SaveCard, Job(FillsUp), Again, Job(Answers)] }),
 		Model.walk_example(desk_machine, { name: "a card is opened from its row behind an edit", revision: "1", trace: [Job(Answers), OpenCard, Search("a"), SaveCard, OpenRow(1), Job(Answers), Job(Answers), SaveCard, Job(Answers)] }),
-		Model.walk_example(desk_machine, { name: "a job dies after a deletion", revision: "1", trace: [Job(Answers), DeleteChosen, Job(Answers), New, Dies(Bool.True), Again, Job(Answers)] }),
+		Model.walk_example(desk_machine, { name: "a job dies after a deletion", revision: "2", trace: [Job(Answers), DeleteChosen, Job(Answers), Confirm, New, Dies(Bool.True), Again, Job(Answers)] }),
 		Model.walk_example(desk_machine, { name: "a new contact is the only one selected when the first rows are read late", revision: "1", trace: [Job(ReadsNothing), New, Job(ReadsNothing), Again, Job(Answers)] }),
 		Model.walk_example(desk_machine, { name: "a deleted person does not come back when the connection is lost", revision: "1", trace: [Job(Answers), Delete(1), Job(ReadsNothing), Again, Dies(Bool.False), Again, Job(Stalls)] }),
 		Model.walk_example(desk_machine, { name: "a save after a deletion selects the person who is back", revision: "1", trace: [Job(Answers), OpenCard, Search("a"), Delete(1), SaveCard, Job(Answers), Job(Answers)] }),
 		Model.walk_example(desk_machine, { name: "a selection in the rows before is not shown as none", revision: "1", trace: [Job(Answers), Search("a"), SelectAll, Job(Answers), Job(ReadsNothing)] }),
-		Model.walk_example(desk_machine, { name: "a deletion fails half-way", revision: "1", trace: [Job(Answers), SelectAll, DeleteChosen, Job(Answers), Job(Halts), Again, Job(Answers)] }),
+		Model.walk_example(desk_machine, { name: "two questions, and a job that fails between them", revision: "1", trace: [Job(Answers), Click(2), Job(Answers), Click(3), DeleteChosen, Click(1), DeleteChosen, Job(Answers), Job(Halts), Again, Job(Answers), Cancel, Confirm, Job(Answers)] }),
 		Model.walk_example(desk_machine, { name: "a quit with edits behind a search", revision: "1", trace: [Job(Answers), Search("a"), New, Delete(1), Quit, Job(Answers), Job(Answers)] }),
 		Model.walk_example(desk_machine, { name: "a quit with a full disk", revision: "1", trace: [Job(Answers), New, Quit, Job(FillsUp), Again, Quit, Job(Answers)] }),
-		Model.walk_example(desk_machine, { name: "a quit whose deletion is lost", revision: "1", trace: [Job(Answers), Click(2), Job(Answers), Search("a"), DeleteChosen, Job(Answers), Quit, Dies(Bool.False), Search(""), Job(Answers), Again, Job(Answers), Quit] }),
-		Model.walk_example(desk_machine, { name: "a lost deletion is made again for the same people behind a search and an import", revision: "1", trace: [Job(Answers), Click(2), Job(Answers), ImportStarts, DeleteChosen, Search("a"), Job(Answers), Job(Answers), Click(1), ImportEnds, Dies(Bool.False), Again, Job(Answers)] }),
-		Model.walk_example(desk_machine, { name: "everybody selected in the rows before a search", revision: "1", trace: [Job(Answers), Search("a"), SelectAll, Job(Answers), DeleteChosen, Job(Answers)] }),
-		Model.walk_example(desk_machine, { name: "everybody selected in the rows before a search, after more jobs", revision: "1", trace: [Job(Answers), Search("a"), Job(Answers), Again, Job(Answers), Again, Job(Answers), Again, Job(Answers), Again, Job(Answers), Again, SelectAll, Job(Answers), DeleteChosen] }),
+		Model.walk_example(desk_machine, { name: "a quit whose deletion is lost", revision: "2", trace: [Job(Answers), Click(2), Job(Answers), Search("a"), DeleteChosen, Job(Answers), Job(Answers), Confirm, Quit, Dies(Bool.False), Search(""), Job(Answers), Again, Job(Answers), Quit] }),
+		Model.walk_example(desk_machine, { name: "a book grows and is lost under a question", revision: "1", trace: [Job(Answers), ImportStarts, SelectAll, Job(Answers), DeleteChosen, Search("a"), Job(Answers), Job(Answers), ImportEnds, Dies(Bool.False), Again, Job(Answers), Confirm, Dies(Bool.False), Again, Job(Answers)] }),
+		Model.walk_example(desk_machine, { name: "an edit of a person during an import, and then a question", revision: "1", trace: [Job(Answers), OpenCard, ImportStarts, SaveCard, Search("a"), Job(Answers), DeleteChosen, Job(Answers), Job(Answers), Cancel, DeleteChosen, Job(Answers), Confirm, ImportEnds, Job(Answers), Job(Answers)] }),
+		Model.walk_example(desk_machine, { name: "everybody selected in the rows before a search", revision: "2", trace: [Job(Answers), Search("a"), SelectAll, Job(Answers), DeleteChosen, Job(Answers), Job(Answers), Confirm, Job(Answers)] }),
+		Model.walk_example(desk_machine, { name: "everybody selected in the rows before a search, after more jobs", revision: "2", trace: [Job(Answers), Search("a"), Job(Answers), Again, Job(Answers), Again, Job(Answers), Again, Job(Answers), Again, Job(Answers), Again, SelectAll, Job(Answers), DeleteChosen, Job(Answers), Job(Answers), Confirm] }),
 		Model.walk_example(desk_machine, { name: "an import that was kept and not answered", revision: "1", trace: [Job(Answers), ImportStarts, ImportDies(Bool.True), Job(Answers), Delete(100), Job(Answers), ImportAgain, ImportEnds, Job(Answers)] }),
 		Model.walk_example(desk_machine, { name: "an import again into a new book keeps an edit", revision: "1", trace: [Job(Answers), ImportStarts, ImportDies(Bool.True), Job(Answers), OpenRow(100), Job(Answers), Search("a"), Job(Breaks), StartOver, SaveCard, ImportAgain, ImportEnds, Job(Answers), Job(Answers)] }),
+		Model.walk_example(desk_machine, { name: "a company loses its last people", revision: "1", trace: [Job(Answers), Group(Company("x")), Job(Answers), Delete(1), Job(Answers), Delete(2), Job(Answers)] }),
+		Model.walk_example(desk_machine, { name: "everybody deleted in a company, and another group chosen first", revision: "2", trace: [Job(Answers), SelectAll, Group(Company("x")), Job(Answers), Job(Answers), DeleteChosen, Job(Answers), Confirm, Group(Everyone), Job(Answers)] }),
 		Model.walk_example(desk_machine, { name: "a damaged page and a new book", revision: "1", trace: [Job(Answers), OpenCard, SaveCard, Job(Breaks), StartOver, Job(Answers)] }),
 	],
 })

@@ -1,14 +1,14 @@
 # Contacts
 
-Keep an address book, starting with 200 fictional contacts. Search by name,
-company or city. Click a heading to sort, and again to reverse the order. Name
-groups the people by family initial. Double-click a row or press Return to edit
-its card in a window of its own. Drop a vCard to import it, or export the whole
-book as vCard or CSV. A card's categories appear as tags.
+Keep an address book, starting with 200 fictional contacts. Choose a company in the
+sidebar, and search by name, company or city. Click a heading to sort, and again
+to reverse the order. Name groups the people by family initial. Double-click a row
+or press Return to edit its card in a window of its own. Choose *Import…* or drop a
+vCard on the list to import it, or export the whole book as vCard or CSV from the File menu.
 
-Command-N makes a contact and Command-F selects the search text. Shift-click
+Command-N makes a contact and Command-F goes to the search field. Shift-click
 selects a range, Command-click adds or removes a person, and Command-A selects
-every search result. Merge All Windows in the Window menu makes the open cards
+everybody in the list. Delete asks before anybody goes. Merge All Windows in the Window menu makes the open cards
 tabs of one window.
 
 ![Contacts showing Alma Ruiz in the preview](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/contacts.png)

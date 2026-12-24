@@ -167,7 +167,7 @@ In Contacts' New Contact form, put each label and its field in the same
 
 [source,roc]
 ----
-include::../examples/contacts/src/main.roc[tag=contact-form]
+include::../examples/contacts/src/Editor.roc[tag=contact-form]
 ----
 
 The single cell in the Note row spans both columns. Wrap the grid in
@@ -184,7 +184,7 @@ first ten distinct nonempty tags in the order the user requested.
 
 [source,roc]
 ----
-include::../examples/contacts/src/main.roc[tag=contact-tag-editor]
+include::../examples/contacts/src/Editor.roc[tag=contact-tag-editor]
 ----
 
 Keep the text under the caret in a separate draft field. As the user

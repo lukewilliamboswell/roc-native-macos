@@ -18,34 +18,58 @@ and asks a job for the rows that match.
 include::../examples/contacts/src/main.roc[tag=contact-search]
 ----
 
+`Ui.toolbar_search` puts the field in the toolbar and adds *Edit > Find…* with
+Command-F. `Ui.search_field` takes the same value and handler in the page.
+
 When the table is on the page, combine the query with the order signal for
 `Ui.table_list` instead. Keep every row when the query is empty. AppKit's clear
 button sends `""` through `on_input`, so clearing needs no extra handler.
 
 On the first run, type `Lisbon`. The list narrows to 12 of 200 people.
 Clear the field to bring back all 200. The xref:specs.adoc#steps[spec steps]
-use the field's label to drive the same interaction.
+drive the same interaction. A window has one toolbar search, so they need no label.
 
 [source,scheme]
 ----
-(fill (search-field "Search contacts") "Lisbon")
+(fill (toolbar-search) "Lisbon")
 (await-work)
 (expect-visible (text "12 of 200"))
-(clear (search-field "Search contacts"))
+(clear (toolbar-search))
 (await-work)
 (expect-visible (text "200 of 200"))
 ----
+
+[specs="examples/contacts/tests/specs/groups.scm"]
+[#choose-a-group-in-a-sidebar]
+== Choose a group in a sidebar
+
+Put the groups in a `Ui.list` in the sidebar of `Ui.panes`, and make the chosen group
+part of the same question as the search. A search inside a group is then one query.
+Contacts lists its largest companies, at most 100 of those with three people or more:
+
+[source,roc]
+----
+include::../examples/contacts/src/Directory.roc[tag=contact-sidebar]
+----
+
+The limit keeps the page quick, because a book can have thousands of companies. The search
+finds the people of any company. The job counts the companies when it opens or changes the
+book or when the user chooses another group, and not for a search or a click on a person. The chosen company stays in the sidebar while it has anybody, so that a deletion does not take the
+page away from under the person. When nobody is left, the page shows all contacts.
+
+A group hides selected people, as a search does. They stay selected, and Delete leaves them
+in the book, because the person can't see them. An export writes the whole book.
 
 [specs="examples/contacts/tests/specs/columns.scm"]
 [#show-rows-in-a-table]
 == Show rows in a table
 
-Set `columns` on the Contacts `Ui.table_list`. Give each column a stable
+Set `columns` on the Contacts `Ui.paged_list`. Give each column a stable
 key, a visible heading, and an initial width.
 
 [source,roc]
 ----
-include::../examples/contacts/src/main.roc[tag=contact-columns]
+include::../examples/contacts/src/Directory.roc[tag=contact-columns]
 ----
 
 Return the name, company, city, and email elements as the row's four
@@ -263,19 +287,26 @@ link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/
 
 === Give each contact a stable key
 
-Put the directory and the detail card in a `Ui.hstack`. Key the rows of the
-directory by a number that belongs to the contact.
+Put the directory and the detail card on the two sides of a `Ui.split`, so that the person
+can move the divider. The toolbar and the menu bar are declared beside it:
+
+[source,roc]
+----
+include::../examples/contacts/src/main.roc[tag=contact-content]
+----
+
+Key the rows of the directory by a number that belongs to the contact.
 A name can change and two people can share it. A row's position also
 changes when the user filters the list or corrects a spelling.
 
 [source,roc]
 ----
-include::../examples/contacts/src/main.roc[tag=contact-directory]
+include::../examples/contacts/src/Directory.roc[tag=contact-directory]
 ----
 
 `Desk` in `logic/Desk.roc` says what the list shows and what to ask the book
 for next. The page holds the rows near those in sight, whatever the size of the
-book. A search, a new order and a scroll each ask for another page of rows. The
+book. A group, a search, a new order and a scroll each ask for another page of rows. The
 list draws what the last answer brought. Its selection is a `RowSet`, so a click on a loaded
 row shows at once. The detail pane
 shows the card of the one selected contact, or how many are selected.
@@ -288,7 +319,7 @@ table then holds at most one selected row.
 
 A handler can change the selection as well. A table of `Engine.selectable_table`
 has `selection.select` for that, and a `RowSet` has `only`. Contacts selects a new card with
-it when the user saves. A search
+it when the user saves. A search or a group
 can hide a selected card. It stays selected and shows its highlight when it
 matches again.
 
@@ -304,22 +335,29 @@ include::../examples/contacts/src/Shelf.roc[tag=contact-choice]
 === Save a draft once
 
 Choose *Edit*, change the city and click *Cancel*. The old city remains
-on the card. Each field writes to a draft until the user clicks *Save*
+on the card. The card has a window of its own, so that several can be open. Each field writes to a draft until the user clicks *Save*
 or presses Return in a single-line field. Both actions run the same
 `Ui.form` handler. An empty name leaves the draft open with the message
-“Enter a name.” A valid edit updates the existing key. Command-N starts
-a new card, which gets a fresh key when saved. The desk keeps each edit until a job
+“Enter a name.” A valid edit updates the existing key. Command-N opens
+a sheet for a new contact, which gets a fresh key when saved. The desk keeps each edit until a job
 says that the book has it. When the disk is full the window says so, and *Try Again*
 sends it once more.
 
 [source,roc]
 ----
-include::../examples/contacts/src/main.roc[tag=contact-editor]
+include::../examples/contacts/src/Editor.roc[tag=contact-sheet]
+----
+
+The sheet and the card's window show the same form:
+
+[source,roc]
+----
+include::../examples/contacts/src/Editor.roc[tag=contact-editor]
 ----
 
 === Import and export away from the window
 
-Choose *Import…* or drop `tests/fixtures/directory.vcf` on the drop zone.
+Choose *Import…* in the status bar, or drop `tests/fixtures/directory.vcf` on the list.
 The worker reads the file in pieces and writes the people of each piece to the
 database, all in one transaction. An unreadable file, invalid input or a file
 larger than 256 MiB leaves the book as it was. A
@@ -337,8 +375,8 @@ contacts, importing all 10,000 cards gives 10,200. Search for
 `Directory Contact 10000` to see one of them.
 
 Keep the worker calls and the storage watcher mounted while the user
-switches between reading and editing. *Export vCard…* and *Export CSV…*
-read the whole book, with the rows that the search hides, on a connection of
+switches between reading and editing. *Export vCard…* and *Export CSV…* in the File menu
+read the whole book, with the rows that the group and the search hide, on a connection of
 their own. The worker builds the file before the save panel opens. See
 xref:files.adoc#export-csv[Export a table as CSV] for the CSV format.
 

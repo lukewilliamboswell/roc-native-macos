@@ -247,8 +247,8 @@ listed in the error. See xref:ui.adoc#packaged-fonts[Packaged fonts].
 For a checksum report, start with a header row such as `["File", "Status"]`.
 Build one row per verified file, keeping the filename and its verdict in
 separate fields. For a contacts export the same steps work with a row of
-name, email and city. In Contacts, choose Export CSV… to write the full
-address book, including contacts hidden by the current search.
+name, email and city. In Contacts, choose *File > Export CSV…* to write the full
+address book, including contacts hidden by the current group and search.
 
 Copy the roc-parser URL from the
 link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/examples/contacts/src/main.roc[Contacts header].

@@ -3,7 +3,7 @@
   (setup (worker-pool 1))
   (steps
     (await-work)
-    (fill (search-field "Search contacts") "Alma Ruiz")
+    (fill (toolbar-search) "Alma Ruiz")
     (await-work)
     (select (list-row "Alma Ruiz"))
     (await-work)

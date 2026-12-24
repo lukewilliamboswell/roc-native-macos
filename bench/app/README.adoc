@@ -76,6 +76,7 @@ roc ../../cli/main.roc observe .macos/specs/list@1000/observatory.db \
 | `database-write` | rows that one statement writes
 | `database-kept` | jobs that ask one after another about a database that the page keeps
 | `database-book` | rows that stay in a database, under a list that shows a page of them
+| `database-groups` | people and their companies in a database, beside a list of the largest companies
 | `databases` | databases that one job has open, up to its limit
 | `cmd-lines` | lines that a job reads from a program
 | `tcp-read, tcp-write` | bytes that one job reads from a server, or writes to it
@@ -140,7 +141,7 @@ that will remove it.
   16 and 64 both steps fall in one interval and read as growth, although each
   doubling from 32 to 512 windows adds the same 944 bytes for each added window.
 
-* `database-table` and `database-book` stop at 64,000 rows, because the request holds the size, and a
+* `database-table`, `database-book` and `database-groups` stop at 64,000 rows, because the request holds the size, and a
   number above 65,535 takes more bytes. A page of 100 rows then costs the same at
   every size.
 

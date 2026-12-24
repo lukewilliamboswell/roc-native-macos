@@ -3,7 +3,7 @@
   (steps
     (await-work)
     (window-size 1405 630)
-    (fill (search-field) "Alma Ruiz")
+    (fill (toolbar-search) "Alma Ruiz")
     (await-work)
     (select (list-row "Alma Ruiz"))
     (await-work)
@@ -11,22 +11,15 @@
     (expect-visible (text "Climbing"))
     (expect-visible (text "Work"))
     (expect-accessible (text "Family") :role static-text :value "Family")
-    (expect-dump (window :width _ :height _ :title "Contacts"
-      (vstack :views 1
-        (vstack :views 4 _
-          (hstack :views 2 _
-            (box :border line:1:separator :fill text-background
-              (vstack :views 10 _ (wrap :lines 1 _ _ _ _ _ _) _ _ _ _ _ _ _ _)))
-          _ _))))
-    (window-size 1115 630)
-    (expect-dump (window :width _ :height _ :title "Contacts"
-      (vstack :views 1
-        (vstack :views 4 _
-          (hstack :views 2 _
-            (box :border line:1:separator :fill text-background
-              (vstack :views 10 _ (wrap :lines 2 _ _ _ _ _ _) _ _ _ _ _ _ _ _)))
-          _ _))))
-    (window-size 1405 630)
+    (expect-tree (split 1)
+      (split :axis side-by-side :primary 560 :collapsed expanded _
+        (box :border line:1:separator :fill text-background
+          (vstack :views 10 _ (wrap :lines 1 _ _ _ _ _ _) _ _ _ _ _ _ _ _))))
+    (window-size 1080 630)
+    (expect-tree (split 1)
+      (split :axis side-by-side :primary 560 :collapsed expanded _
+        (box :border line:1:separator :fill text-background
+          (vstack :views 10 _ (wrap :lines 2 _ _ _ _ _ _) _ _ _ _ _ _ _ _))))
     (expect-visible (text "Photography"))
     (click (button "Edit"))
     (fill (text-field "Company") "Juniper Books")
@@ -34,7 +27,7 @@
     (await-work)
     (expect-visible (text "Juniper Books" 2))
     (expect-visible (text "Climbing"))
-    (fill (search-field) "Manon Laurent")
+    (fill (toolbar-search) "Manon Laurent")
     (await-work)
     (select (list-row "Manon Laurent"))
     (await-work)
