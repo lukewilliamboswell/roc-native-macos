@@ -966,6 +966,10 @@ writes. macOS then stops an app whose native code enters the page from a wrong t
 `roc build` and plain `dev` still name macOS 11. See
 xref:../architecture-build.adoc#sdk-version[The SDK version of a program].
 
+Each app that the tool builds also has a UUID of its own, by which macOS tells apps apart for the
+local network permission. See
+xref:../architecture-build.adoc#program-uuid[The UUID of a program].
+
 AppKit Gallery is a new example, `examples/design-system`. It shows the controls of the system in
 eight categories, says when to use each, and keeps a palette of the person's own colours. Each category is
 one module to copy from.

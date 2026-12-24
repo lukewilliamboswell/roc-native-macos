@@ -245,6 +245,20 @@ wrong thread in a program that the tool has stamped.
 A program that Roc links or runs by itself keeps 11.0: a direct `roc build`,
 `roc src/main.roc`, and `roc run macos dev` without `--bundle`.
 
+[#program-uuid]
+=== The UUID of a program
+
+macOS tells programs apart by a UUID in their header, among other things. Its local
+network permission needs one that no other program has. Roc 0.1.0 writes none
+(`roc-no-uuid` in `UPSTREAM_COMPILER_BUGS.md`), so the tool adds it in the same step
+as the SDK version, before it joins or signs anything.
+
+The UUID is made from the program's bytes and, for a bundle, from the app's
+identifier, version and build number. So the same build has the same UUID, and two apps that start
+from one template have different ones. In a universal program, each CPU's part has its
+own. The new load command goes into the unused bytes between the header and the
+code. If there are too few, the build stops.
+
 [#universal-program]
 === The universal program
 

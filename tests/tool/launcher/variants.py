@@ -76,7 +76,7 @@ int main(int count, char **args) { return printf("Running selected program: %s",
     else:
         selected = Path("config/selected/build.txt").read_bytes()
         Path(output).write_bytes(struct.pack(
-            "<14I", 0xFEEDFACF, (1 << 24) + target, subtype, 2, 1, 24, 0, 0,
+            "<14I24x", 0xFEEDFACF, (1 << 24) + target, subtype, 2, 1, 24, 0, 0,
             0x32, 24, 1, 11 << 16, 11 << 16, 0,
         ) + selected)
 """

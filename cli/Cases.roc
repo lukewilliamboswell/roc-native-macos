@@ -82,7 +82,7 @@ Cases := [].{
 			Other(system) => return Err(NotAMac({ command: "test", system, bundle: "" }))
 		}
 		# The specs run this Mac's own program: one build, not two.
-		{ program, .. } = App.compile_test!(entry, { how: Native(target), profile }, replacements, selection, stage)?
+		{ program, .. } = App.compile_test!(entry, { how: Native(target), profile, owner: "" }, replacements, selection, stage)?
 		root = Path.canonicalize!(Path.utf8("."))?.display()
 		executable = Path.absolute!(Path.utf8(program))?.display()
 		assets = Path.utf8("${stage}/assets")

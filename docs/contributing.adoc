@@ -222,7 +222,7 @@ with `roc install macos URL` and run with `roc run macos`.
 | `cli/Command.roc` | pure command parsing, help and one-sentence failure explanations
 | `cli/Init.roc` | `init` creates Music from `examples/starter` or Counter from `examples/counter` with `--simple`
 | `cli/App.roc` | the app's root module (`src/main.roc`), and `build` and `run`: `roc build --target=arm64mac` and `--target=x64mac`, joined into the universal program under `.macos/` (or with `--target` one of them alone), then `<name>.app` with its `Info.plist`
-| `cli/Stamp.roc` | the SDK version in a program's header, for the tool, the scripts and the host's tests
+| `cli/Stamp.roc` | the SDK version and the UUID in a program's header, for the tool, the scripts and the host's tests
 | `cli/Universal.roc` | the universal (fat) Mach-O file, written byte for byte as `lipo -create` writes it, with no Apple tool
 | `cli/Variant.roc`, `cli/VariantFiles.roc` | plan a build variant, stage its files under `config/` and verify its selection during compilation
 | `cli/Cases.roc` | `test`: `roc test` on the root module, then each `tests/specs/<name>.scm` but the demos run against the staged program, built for this Mac's own target alone
@@ -234,7 +234,7 @@ with `roc install macos URL` and run with `roc run macos`.
 
 `build` writes files and runs `roc`, nothing else, so it works on any system:
 Roc's linker signs a program ad hoc (`codesign -dv` shows
-`adhoc,linker-signed`), the tool writes the SDK version into each program
+`adhoc,linker-signed`), the tool writes the SDK version and a UUID into each program
 (xref:architecture-build.adoc#sdk-version[The SDK version of a program]), and the `.app` is a directory and a plist. It always
 names its targets, `--target=arm64mac` and `--target=x64mac`, and joins the
 two programs itself (`Universal`) rather than with `lipo`, which only a Mac

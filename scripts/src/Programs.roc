@@ -20,7 +20,7 @@ Programs := [].{
 		Jobs.problems!(width, programs.map(|{ entry, output, flags }| { name: output, steps: [Jobs.step(roc, ["build", entry, "--output=${output}"].concat(flags))] }))
 	}
 
-	## The same for apps, which then get the SDK version that the tool writes.
+	## The same for apps, which then get the SDK version and the UUID that the tool writes.
 	apps! : Str, U64, List(Program) => Try(List(Str), Str)
 	apps! = |roc, width, programs| {
 		problems = Programs.build!(roc, width, programs)?
@@ -33,5 +33,5 @@ Programs := [].{
 	}
 
 	stamp! : Str => Try({}, Str)
-	stamp! = |program| Stamp.program!(program).map_err(|problem| "Could not write the SDK version into ${program}: ${Str.inspect(problem)}")
+	stamp! = |program| Stamp.program!(program, "").map_err(|problem| "Could not write the SDK version and the UUID into ${program}: ${Str.inspect(problem)}")
 }

@@ -87,8 +87,20 @@ App := [].{
 		_ => Posix
 	}
 
-	## What Mac to build for and how Roc compiles it.
-	Build : { how : Command.BuildMode, profile : BuildProfile.Profile }
+	## What Mac to build for, how Roc compiles it, and the app it is for (`App.identity!`).
+	Build : { how : Command.BuildMode, profile : BuildProfile.Profile, owner : Str }
+
+	## What tells an app from another that has the same code, such as two that
+	## start from one template: its identifier, version and build.
+	identity! : Meta.Fields, Meta.Fields => Try(Str, _)
+	identity! = |flags, fields| {
+		meta = Meta.resolve(Meta.over(flags, fields), App.directory_name!()?)
+		Ok("${meta.id} ${meta.release} ${meta.build}")
+	}
+
+	## The app's name when `macos.json` gives none.
+	directory_name! : () => Try(Str, _)
+	directory_name! = || Ok(App.app_name(App.last_part(Env.cwd!()?.display())))
 
 	## The Macs a build is for, in a sentence.
 	built_for : Command.BuildMode -> Str
@@ -132,12 +144,11 @@ App := [].{
 	}
 
 	compile_program! : Str, Build, List(Str), VariantFiles.Selection, Str, [StagedProgram, NamedProgram] => Try({ name : Str, program : Str }, _)
-	compile_program! = |entry, { how, profile }, replacements, selection, stage_dir, naming| {
+	compile_program! = |entry, { how, profile, owner }, replacements, selection, stage_dir, naming| {
 		if !Cmd.check_available!("roc") {
 			return Err(RocMissing)
 		}
-		cwd = Env.cwd!()?.display()
-		name = App.app_name(App.last_part(cwd))
+		name = App.directory_name!()?
 		program_dir = if (naming == NamedProgram) "${stage_dir}/exec" else stage_dir
 		file = if (naming == NamedProgram) name else "program"
 		program = "${program_dir}/${file}"
@@ -146,12 +157,12 @@ App := [].{
 			Path.delete!(Path.utf8(program))?
 		}
 		match how {
-			Native(target) => App.build_for!(entry, target, program, profile, replacements, selection)?
+			Native(target) => App.build_for!(entry, target, program, { profile, owner }, replacements, selection)?
 			Universal => {
 				var $slices = []
 				for target in Command.mac_targets {
 					thin = "${stage_dir}/${name}-${target}"
-					App.build_for!(entry, target, thin, profile, replacements, selection)?
+					App.build_for!(entry, target, thin, { profile, owner }, replacements, selection)?
 					$slices = $slices.append(thin)
 				}
 				var $bytes = []
@@ -170,8 +181,8 @@ App := [].{
 	}
 
 	## Compile the app's root module for one target with the selected profile.
-	build_for! : Str, Str, Str, BuildProfile.Profile, List(Str), VariantFiles.Selection => Try({}, _)
-	build_for! = |entry, target, program, profile, replacements, selection| {
+	build_for! : Str, Str, Str, { profile : BuildProfile.Profile, owner : Str }, List(Str), VariantFiles.Selection => Try({}, _)
+	build_for! = |entry, target, program, { profile, owner }, replacements, selection| {
 		flags = BuildProfile.flags(profile)
 		Stdout.line!("Building ${entry} for ${target} (${BuildProfile.name(profile)}: ${Str.join_with(flags, " ")})...")?
 		args = ["build", entry, "--target=${target}", "--output=${program}"].concat(flags).concat(replacements)
@@ -182,7 +193,7 @@ App := [].{
 		if output.status != Exited(0) {
 			return Err(BuildFailed)
 		}
-		Stamp.program!(program)
+		Stamp.program!(program, owner)
 	}
 
 	## Configured builds need private output too, since a second compiler
@@ -313,7 +324,7 @@ App := [].{
 	bundle! = |{ fields: flags, how, profile, override, .. }, { fields, icon }, selection, purpose| {
 		entry = App.entry!()?
 		replacements = App.replacement_args!(entry, override)?
-		{ name, program } = App.compile!(entry, { how, profile }, replacements, selection)?
+		{ name, program } = App.compile!(entry, { how, profile, owner: App.identity!(flags, fields)? }, replacements, selection)?
 		meta = Meta.resolve(Meta.over(flags, fields), name)
 		bundle = "${Meta.bundle_name(meta.name)}.app"
 		path = if (selection == NoSelection) bundle else "${App.stage(selection)}/${bundle}"
@@ -543,7 +554,7 @@ App := [].{
 		entry = App.entry!()?
 		replacements = App.replacement_args!(entry, chosen.override)?
 		selection = VariantFiles.select!(DevCmd, chosen.config)?
-		{ name, program } = App.compile_program!(entry, { how: Native(target), profile: Dev }, replacements, selection, stage_dir, StagedProgram)?
+		{ name, program } = App.compile_program!(entry, { how: Native(target), profile: Dev, owner: App.identity!(chosen.fields, fields)? }, replacements, selection, stage_dir, StagedProgram)?
 		meta = Meta.resolve(Meta.over(chosen.fields, fields), name)
 		bundle = "${Meta.bundle_name(meta.name)}.app"
 		generation = "${stage_dir}/generation"

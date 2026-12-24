@@ -57,7 +57,7 @@ build_and_record! : Record.Options, Spec.Parsed, Str, Str, Str, Str => Try({}, _
 build_and_record! = |options, parsed, target, root, relative, stage| {
 	entry = App.entry!()?
 	selection = VariantFiles.select!(TestCmd, DefaultVariant)?
-	{ program, .. } = App.compile_in!(entry, { how: Native(target), profile: Dev }, [], selection, stage)?
+	{ program, .. } = App.compile_in!(entry, { how: Native(target), profile: Dev, owner: "" }, [], selection, stage)?
 	capture = "${stage}/recording"
 	Path.create_dir!(Path.utf8(capture))?
 	SpecOutput.with_lock!(root, relative, |directory| record!(options, parsed, program, root, directory, relative, capture))

@@ -2316,8 +2316,32 @@ an SDK before macOS 15 may enter code of the main actor from another thread.
 
 The tool writes 15.0 into each program after `roc build`. The programs that Roc starts itself
 keep 11.0. Remove `cli/Stamp.roc` when Roc lets a platform or a build name the SDK version, apart
-from the lowest macOS. A program that names 26.0 or later also needs an `LC_UUID`, which Roc
-leaves out, or macOS does not start it.
+from the lowest macOS. A program that names 26.0 or later also needs a UUID, which Roc
+leaves out (`roc-no-uuid`), or macOS does not start it.
+
+## Roc links every app without a UUID
+
+- Name: `roc-no-uuid`
+- Seen with: 0.1.0
+- Marked in: `cli/Stamp.roc`
+- Upstream: not reported.
+
+A macOS program that Roc links has no `LC_UUID` load command. Apple's linker writes one into
+each program. Build any app and read it:
+
+```sh
+roc build --opt=dev --specialize=no --output=counter examples/counter/src/main.roc
+otool -l counter | grep -A 2 LC_UUID
+```
+
+It prints nothing. For a program from `swiftc` it prints the command with the UUID. Apple's technical note
+[TN3179](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy)
+says that local network privacy uses the UUID of the main executable, and that it may behave
+weirdly when a program has none or shares it with another.
+
+The tool adds the command after `roc build`, in the unused bytes after the header's other
+commands. The programs that Roc starts itself have none. Remove `Stamp.identify` when Roc
+writes a UUID that differs between two apps with the same code.
 
 # Other upstream defects
 
