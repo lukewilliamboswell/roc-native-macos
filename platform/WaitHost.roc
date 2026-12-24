@@ -21,7 +21,8 @@ WaitHost := [].{
 	stored! : () => U8
 
 	## Wait until the range that this job asked for last has been read
-	## (`Hosted.read!` and `Hosted.append_file!`). Answers 0. A preparation may
-	## wait here.
+	## (`Hosted.read!`, `Hosted.digest!` and `Hosted.append_file!`). Answers 0, or
+	## 1 when the file changed or could not be read. An append that fails ends the
+	## job. A preparation may wait here.
 	read! : () => U8
 }

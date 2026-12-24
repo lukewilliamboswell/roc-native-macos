@@ -36,11 +36,16 @@ FileInternal := [].{
 			}
 
 		## Cover the file with consecutive read spans of at most `chunk`
-		## bytes. A zero chunk answers `Err(ZeroChunk)`.
+		## bytes. An empty file has one empty span, so a loop that reads each span
+		## hears when the file was filled since it was opened. A zero chunk answers
+		## `Err(ZeroChunk)`.
 		spans : File, U64 -> Try(List({ start : U64, len : U64 }), [ZeroChunk])
 		spans = |file, chunk| {
 			if chunk == 0 {
 				return Err(ZeroChunk)
+			}
+			if file.len == 0 {
+				return Ok([{ start: 0, len: 0 }])
 			}
 			var $spans = []
 			var $at = 0.U64
@@ -132,10 +137,7 @@ FileInternal := [].{
 		sha256! = |file| match file.reach {
 			InJob(boxed) => {
 				effects = Box.unbox(boxed)
-				_ = (effects.digest!)(file.blob.token(), file.start, file.len)
-				status = (effects.wait_read!)()
-				digest = (effects.read_bytes!)()
-				if (status == 0) Ok(digest) else Err(Unreadable)
+				if ((effects.digest!)(file.blob.token(), file.start, file.len) == 0) read_bytes!(effects) else Err(Unreadable)
 			}
 			OnHost => crash "contract: File.sha256! on \"${file.name}\" outside a worker job"
 		}
@@ -877,12 +879,17 @@ read_within! : FileInternal.File, U64, U64 => Try(List(U8), [Unreadable])
 read_within! = |file, start, len| match file.reach {
 	InJob(boxed) => {
 		effects = Box.unbox(boxed)
-		_ = (effects.read!)(file.blob.token(), file.start + start, len)
-		status = (effects.wait_read!)()
-		bytes = (effects.read_bytes!)()
-		if (status == 0) Ok(bytes) else Err(Unreadable)
+		if ((effects.read!)(file.blob.token(), file.start + start, len) == 0) read_bytes!(effects) else Err(Unreadable)
 	}
 	OnHost => crash "contract: File.read! on \"${file.name}\" outside a worker job"
+}
+
+## What the job asked for last, once it has come.
+read_bytes! : FileInternal.JobEffects => Try(List(U8), [Unreadable])
+read_bytes! = |effects| {
+	status = (effects.wait_read!)()
+	bytes = (effects.read_bytes!)()
+	if (status == 0) Ok(bytes) else Err(Unreadable)
 }
 
 builder_refused : FileInternal.Builder, Str, U8 -> a
@@ -911,7 +918,7 @@ expect {
 		\\ten by four: Ok([{ len: 4, start: 0 }, { len: 4, start: 4 }, { len: 2, start: 8 }])
 		\\ten by ten: Ok([{ len: 10, start: 0 }])
 		\\ten by twenty: Ok([{ len: 10, start: 0 }])
-		\\empty: Ok([])
+		\\empty: Ok([{ len: 0, start: 0 }])
 		\\range: Ok(Ok([{ len: 2, start: 0 }, { len: 2, start: 2 }, { len: 1, start: 4 }]))
 		\\zero: Err(ZeroChunk)
 		\\outside: Err(OutsideFile)
