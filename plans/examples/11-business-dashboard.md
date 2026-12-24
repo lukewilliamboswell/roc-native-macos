@@ -24,7 +24,7 @@ This issue owns the shell, the pure `logic/` package, the deterministic fixture 
 | Linked `Canvas.with_table` / `Viz.table` / `Charts.chart_card` selection and `Edit > Copy` (`Canvas.copy_picture`, adding `Grants.clipboard` and `Grants.files`) | Independent tables | "Pair a canvas with a data table, and copy or export it" |
 | `"Propose an investment"` form (`Forms.number_field`, date picker, category `combo_box`, `Forms.Check`) | Basic placeholder / validation hook in `logic/Ledger.roc` | "Add a number field to Forms", "Offer matches as a person types with Forms.suggestions" |
 | Label-measured `Service` layout in a worker job (`Text.measure_labels!`) | Heuristic width / fallback table | "Measure label widths in a worker job" |
-| Frozen `Reports.freeze` / CSV export, SVG/PNG/PDF export (adding `Grants.files`), multi-page Print | In-memory snapshot in `logic/` | "Port Radix, Evidence, Reports, MarkIds and Geometry", "Export a drawing surface as a PNG or PDF file", "Print a view or export it as PDF", "Print a document of several pages" |
+| Frozen `Reports.freeze` / CSV export, SVG/PNG/PDF export (adding `Grants.files`), and a printed report (adding `Grants.print`) with its charts, for which this adds a block for drawings to `Print` | In-memory snapshot in `logic/` | "Port Radix, Evidence, Reports, MarkIds and Geometry", "Export a drawing surface as a PNG or PDF file", "Print a document from the app" |
 
 ## Data schema, `grants`, and `logic/` package
 
