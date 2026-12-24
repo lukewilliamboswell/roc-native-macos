@@ -87,6 +87,43 @@ enum ListGestureTests {
         Case("ListGestureTests.dragUp") {
             try drag(from: 3, to: 1, sends: ["only 3", "extend 1"])
         },
+        Case("ListGestureTests.pressOnHighlightedRows") {
+            // AppKit answers a press on a highlight late, or not at all when a drag
+            // ends on the rows that it began with.
+            for (modifiers, last, sends) in [([], nil, ["only 2"]), (.control, nil, ["only 2"]), ([], 3, ["only 2", "extend 3"]),
+                                             ([], 1, ["only 2", "extend 1"])] as [(NSEvent.ModifierFlags, Int?, [String])] {
+                for selected in [1...3, 2...2] {
+                    try withList(rows: few) { host, box in
+                        host.apply(selected.reduce([0]) { $0 + AlertTests.attr("selected", "true", at: firstRow + UInt32($1)) })
+                        try click(box, row: 2, modifiers, dragTo: last)
+                        try expect(sends)
+                        try check(Array(box.selectedRows) == Array(selected), "The list changed the highlights by itself.")
+                    }
+                }
+            }
+        },
+        Case("ListGestureTests.selectAllFollowsTheFocus") {
+            for (selection, rows, sends) in [("many", few, ["everything"]), ("many", 0, ["everything"]), ("one", few, [])] {
+                try withList(selection: selection, keys: true, rows: rows) { host, box in
+                    let window = host.primaryWindow.window
+                    try check(window.makeFirstResponder(box.table), "Could not focus the list.")
+                    let action = #selector(NSText.selectAll(_:))
+                    let item = NSMenuItem(title: "Select All", action: action, keyEquivalent: "a")
+                    try check(box.table.validateUserInterfaceItem(item) == !sends.isEmpty, "Select All of \(selection) has the wrong state.")
+                    try check(window.firstResponder?.tryToPerform(action, with: item) == true, "Select All did not reach the list.")
+                    try expect(sends)
+                }
+            }
+        },
+        Case("ListGestureTests.typingSelectsOneRow") {
+            try withList(keys: true, rows: 1) { host, box in
+                // The row is highlighted already, so AppKit reports no change.
+                host.apply([0] + AlertTests.attr("selected", "true", at: firstRow))
+                try check(host.primaryWindow.window.makeFirstResponder(box.table), "Could not focus the list.")
+                guard case .delivered = host.press("r") else { throw ItfProblem("Could not type.") }
+                try expect(["only 0"])
+            }
+        },
         Case("ListGestureTests.dragSelectsWhereItEnds") {
             try drag(selection: "one", from: 1, to: 3, sends: ["only 3"])
         },
@@ -207,7 +244,8 @@ enum ListGestureTests {
         Case("ListGestureTests.assistiveAppChangesRows") {
             try withList { host, box in
                 host.apply([0] + AlertTests.attr("selected", "true", at: firstRow) + AlertTests.attr("selected", "true", at: firstRow + 1))
-                for (rows, sent) in [([0, 1, 3], ["toggle 3"]), ([1], ["toggle 0"]), ([2, 3], ["only 2", "extend 3"]), ([], ["nothing"])] {
+                for (rows, sent) in [([0, 1, 3], ["toggle 3"]), ([1], ["toggle 0"]), ([2, 3], ["only 2", "extend 3"]),
+                                     ([3, 5], ["only 3", "toggle 5"]), ([], ["nothing"])] {
                     AlertTests.events.removeAll()
                     box.table.selectRowIndexes(IndexSet(rows), byExtendingSelection: false)
                     try expect(sent)

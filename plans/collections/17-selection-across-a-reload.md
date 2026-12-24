@@ -37,7 +37,7 @@ The code that keeps the row at the top stays for these.
 
 ## Tests
 
-- `newFilterStartsAtTheTop` in `host/tests/ListSelectionModelTests.swift` also requires that `NSTableView.selectionDidChangeNotification` is not posted when a new filter changes the number of rows and the list goes to the top.
+- `newFilterStartsAtTheTop` in `host/tests/ListSelectionTests.swift` also requires that `NSTableView.selectionDidChangeNotification` is not posted when a new filter changes the number of rows and the list goes to the top.
 - The same assertion for a row added and a row removed outside the window, and with the user typing in a search field.
 - A drag over the rows during which the length changes keeps the rows it has highlighted.
 - A list with sections still shows its headers after each of these.

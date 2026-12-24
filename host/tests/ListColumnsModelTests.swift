@@ -57,7 +57,8 @@ enum ListColumnsModelTests {
         },
         Case("ListColumnsModelTests.modifiedClickFollowsFinishedEdit") {
             try withRun(editing: true) { run in
-                run.host.apply([0] + AlertTests.attr("selection", "many", at: run.id) + listen("select-range", at: run.id))
+                run.host.apply([0] + AlertTests.attr("selection", "many", at: run.id)
+                               + AlertTests.attr("view-order", "1", at: run.id) + listen("gesture", at: run.id))
                 for modifiers: NSEvent.ModifierFlags in [.command, .shift] {
                     try run.beginEdit(0, 0)
                     try run.wait()
@@ -1145,9 +1146,7 @@ enum ListColumnsModelTests {
                 var setup: [UInt8] = [0]
                 setup += AlertTests.attr("selection", "many", at: run.id)
                 setup += AlertTests.attr("view-order", "1", at: run.id)
-                setup += listen("select-range", at: run.id)
-                setup += listen("select", at: edited)
-                setup += listen("select", at: clicked)
+                setup += listen("gesture", at: run.id)
                 run.host.apply(setup)
                 let last = try require(run.box.rowModel.rows.last?.id, "The list has no rows.")
                 try run.beginEdit(0, 0)
@@ -1173,13 +1172,9 @@ enum ListColumnsModelTests {
                 try check(place == hit - 1 && last != edited, "The commit did not move the clicked row.")
                 let events = AlertTests.events
                 try check(events.map(\.handler).first == run.fieldID(0, 0) && events.count == 2, "The app saw \(events.map(\.handler)).")
-                if events[1].handler == run.id {
-                    let lines = String(decoding: events[1].payload, as: UTF8.self).split(separator: "\n")
-                    try check(lines.first == "order 2" && lines.last?.hasSuffix(" \(place) 1") == true,
-                              "The click named rows of the old order: \(lines).")
-                } else {
-                    try check(events[1].node == clicked, "The click reached another row.")
-                }
+                let words = String(decoding: events[1].payload, as: UTF8.self).split(separator: " ")
+                try check(events[1].handler == run.id && words[1] == "2" && words.last == "\(place)",
+                          "The click named a row of the old order: \(words).")
             }
         }
     }

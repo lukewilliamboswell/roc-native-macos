@@ -25,12 +25,6 @@ enum RowBatchChange {
     case none
 }
 
-/// What the app's selection does with a row: it becomes this row alone, or
-/// takes it in or out.
-enum SelectionChange: String {
-    case replaced, added, removed
-}
-
 enum RowSelectionGesture: String {
     case plain, command, shift
 }
@@ -41,9 +35,7 @@ protocol RowPresenter: AnyObject {
     func preparedRowRange() -> Range<Int>
     func isDisplayedRowStale(at index: Int, expected: Node?) -> Bool
     var allowsMultipleSelection: Bool { get }
-    var ranges: Bool { get }
     func applyRowChange(_ change: RowBatchChange, selecting indexes: IndexSet)
-    func isSelectable(_ row: Node) -> Bool
     func isSectionHeader(_ row: Node) -> Bool
     func selectionWord(for row: Node) -> String?
     /// The number by which the app knows the row.
@@ -60,7 +52,6 @@ protocol RowPresenter: AnyObject {
 extension RowPresenter {
     func isSectionHeader(_ row: Node) -> Bool { false }
     func number(of row: Node) -> String? { nil }
-    var ranges: Bool { false }
 }
 
 @MainActor
@@ -141,37 +132,24 @@ final class RowModel {
     private var sectionRows: [ObjectIdentifier: (node: Node, index: Int)] = [:]
     private var reportQueued = false
     private(set) var selectedIndexes = IndexSet()
-    private(set) var anchorRow: Int?
-    private weak var anchorNode: Node?
-    // The anchor keeps its place when its row leaves the window, until the
-    // positions mean other rows.
+    // Whether the positions mean other rows once this batch's rows are in place.
     private var orderChanged = false
-    /// Where several rows can be selected, what the list knows by position.
-    var selection = ListSelection()
-    /// A gesture that waits for rows. Later input stays behind it, so there is
-    /// never a second one.
+    /// A click on a row that has not loaded. The rows around the viewport bring it.
+    /// Later input stays behind it, so there is never a second one.
     @MainActor
     private final class Waiting {
         enum State { case waits, arrived, ended }
-        let rows: ClosedRange<Int>
-        /// A click on one row, which the rows around the viewport bring.
-        let click: (@MainActor @Sendable (Node) -> Void)?
-        /// Anything else asks for just these rows, and looks again when they
-        /// are here. A key does so too when the rows have changed places.
-        let again: (@MainActor @Sendable () -> Void)?
-        let isKey: Bool
+        let place: Int
+        let click: @MainActor @Sendable (Node) -> Void
         var state = State.waits
-        /// The queue owns it until it has run, and it owns this gesture.
+        /// The queue owns it until it has run, and it owns this click.
         weak var step: InputStep?
         weak var row: Node?
         weak var target: Node?
 
-        init(_ rows: ClosedRange<Int>, isKey: Bool = false, click: (@MainActor @Sendable (Node) -> Void)? = nil,
-             again: (@MainActor @Sendable () -> Void)? = nil) {
-            self.rows = rows
-            self.isKey = isKey
+        init(_ place: Int, click: @escaping @MainActor @Sendable (Node) -> Void) {
+            self.place = place
             self.click = click
-            self.again = again
         }
     }
     private var waiting: Waiting?
@@ -180,8 +158,7 @@ final class RowModel {
 
     func number(of row: Node) -> String? { presenter?.number(of: row) }
 
-    var pendingRow: Int? { waiting.flatMap { $0.click == nil ? nil : $0.rows.lowerBound } }
-    var pendingRangeBounds: ClosedRange<Int>? { waiting.flatMap { $0.again == nil ? nil : $0.rows } }
+    var pendingRow: Int? { waiting?.place }
 
     init(presenter: any RowPresenter, rebuildOnStructure: Bool = false,
          post: @escaping (@escaping @MainActor @Sendable () -> Void) -> Void,
@@ -227,24 +204,17 @@ final class RowModel {
 
     private func report() {
         guard let owner, let presenter, isActive(owner) else { return }
-        if let range = pendingRangeBounds {
-            let want = RowWindow(start: range.lowerBound, count: range.count)
-            guard !holds(range), asked != want else { return }
-            asked = want
-            presenter.reportWindow(want, for: owner)
-        } else {
-            let sent = asked
-            let wanted = request(in: presenter.visibleRowRange())
-            guard let row = pendingRow, wanted?.contains(row) != true else { return presenter.reportWindow(wanted, for: owner) }
-            // A newer request takes the place of the one that loads the row of a
-            // click. So scrolling on asks for nothing else until that row comes.
-            asked = sent
-            if let sent, sent.contains(row) { return presenter.reportWindow(nil, for: owner) }
-            let first = max(row - Self.overscan, 0)
-            let around = RowWindow(start: first, count: min(2 * Self.overscan + 1, total - first))
-            asked = around
-            presenter.reportWindow(around, for: owner)
-        }
+        let sent = asked
+        let wanted = request(in: presenter.visibleRowRange())
+        guard let row = pendingRow, wanted?.contains(row) != true else { return presenter.reportWindow(wanted, for: owner) }
+        // A newer request takes the place of the one that loads the row of a
+        // click. So scrolling on asks for nothing else until that row comes.
+        asked = sent
+        if let sent, sent.contains(row) { return presenter.reportWindow(nil, for: owner) }
+        let first = max(row - Self.overscan, 0)
+        let around = RowWindow(start: first, count: min(2 * Self.overscan + 1, total - first))
+        asked = around
+        presenter.reportWindow(around, for: owner)
     }
 
     private func request(in viewport: Range<Int>) -> RowWindow? {
@@ -392,35 +362,18 @@ final class RowModel {
                 change = .patch(patches, replacing: replaced)
             }
         }
-        let keepsPlaces = !reordered && previousTotal == total && (windowed || (patches.isEmpty && !bulk))
         patches.removeAll(keepingCapacity: true)
         bulk = false
         selectedIndexes = selected
-        let count = owner.attrs["selected-count"].flatMap { Int($0) } ?? 0
-        let forgets = !keepsPlaces || !presenter.ranges
-        if forgets { selection.forget(total: total, count: count) }
-        if selection.count(count) || forgets { checkAnchor() }
-        // The rows of a short list are all here when a gesture asks.
-        if windowed { observeSelection() }
         presenter.applyRowChange(change, selecting: selected)
-        var replacedAnchor = false
-        if let anchorRow {
-            if let row = node(at: anchorRow) {
-                if anchorNode == nil, keepsPlaces { anchorNode = row }
-                replacedAnchor = row !== anchorNode || !presenter.isSelectable(row)
-            } else {
-                anchorNode = nil
-            }
-            if replacedAnchor || (anchorNode == nil && !keepsPlaces) { setAnchor(nil) }
-        }
         let moved = stale || reordered || total < previousTotal
         if moved { placesRevision += 1 }
         if let waiting {
-            if moved || (replacedAnchor && waiting.again != nil) {
-                end(waiting, waiting.isKey ? .arrived : .ended)
-            } else if holds(waiting.rows) {
-                waiting.row = node(at: waiting.rows.lowerBound)
-                waiting.target = waiting.row.flatMap(presenter.selectionTarget(for:))
+            if moved {
+                end(waiting, .ended)
+            } else if let row = node(at: waiting.place) {
+                waiting.row = row
+                waiting.target = presenter.selectionTarget(for: row)
                 end(waiting, .arrived)
             }
         }
@@ -440,7 +393,7 @@ final class RowModel {
         if let waiting { end(waiting, .ended) }
     }
 
-    /// The gesture runs in its place, after this batch and before later input.
+    /// The click runs in its place, after this batch and before later input.
     private func end(_ waiting: Waiting, _ state: Waiting.State) {
         self.waiting = nil
         waiting.state = state
@@ -465,67 +418,15 @@ final class RowModel {
             asked = nil
         }
         guard waiting.state == .arrived, let owner, isActive(owner) else { presenter?.ignoreWaitingGesture(); return }
-        if let again = waiting.again {
-            again()
-            // The rows on screen can be other ones than the gesture asked for.
-            return queueReport()
-        }
         // Follow the row through another batch only while the row and its
         // presented handler survive. A heading has nothing to select.
         guard let row = waiting.row, let target = waiting.target, row.parent === owner, index(of: row) != nil,
               presenter?.selectionTarget(for: row) === target else { presenter?.ignoreWaitingGesture(); return }
-        waiting.click?(target)
-    }
-
-    /// The anchor's row can be outside the window, and so can the rest of a
-    /// range.
-    func setAnchor(_ index: Int?) {
-        let node = index.flatMap(node(at:))
-        let valid = node.map { presenter?.isSelectable($0) == true } ?? windowed
-        anchorNode = valid ? node : nil
-        anchorRow = valid ? index : nil
-    }
-
-    /// Bring what the list knows up to date before a gesture reads it.
-    func observeSelection() {
-        guard let presenter, presenter.ranges else { return }
-        var blocked = IndexSet()
-        for (offset, row) in rows.enumerated() where !presenter.isSelectable(row) { blocked.insert(start + offset) }
-        let changed = selection.observe(start..<(start + rows.count), selected: selectedIndexes.subtracting(blocked), blocked: blocked)
-        if changed { checkAnchor() }
-    }
-
-    /// The list has forgotten what it knew. A range can then only start at a
-    /// row that it holds and that is selected.
-    private func checkAnchor() {
-        if let anchorRow, !selectedIndexes.contains(anchorRow) { setAnchor(nil) }
-    }
-
-    /// The turn of a gesture has ended. Look at the rows now, because one that
-    /// the app refused to select can leave the window next.
-    func gestureEnded() {
-        selection.settle()
-        if windowed { observeSelection() }
-    }
-
-    func beginGesture() {
-        observeSelection()
-        if let anchorRow, let row = node(at: anchorRow), row !== anchorNode || presenter?.isSelectable(row) != true {
-            setAnchor(nil)
-        }
-    }
-
-    func holds(_ range: ClosedRange<Int>) -> Bool {
-        node(at: range.lowerBound) != nil && node(at: range.upperBound) != nil
-    }
-
-    func requestRange(_ range: ClosedRange<Int>, isKey: Bool = false,
-                      deliver: @escaping @MainActor @Sendable () -> Void) {
-        wait(Waiting(range, isKey: isKey, again: deliver))
+        waiting.click(target)
     }
 
     func selectPlaceholder(_ row: Int, deliver: @escaping @MainActor @Sendable (Node) -> Void) {
         guard windowed, row >= 0, row < total, node(at: row) == nil else { return }
-        wait(Waiting(row...row, click: deliver))
+        wait(Waiting(row, click: deliver))
     }
 }

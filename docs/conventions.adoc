@@ -377,10 +377,6 @@ when you expose a module or rename an entry.
 | The pre-order index matches the visible rows. Only the app can change expansion, and selection refers to a live row.
 | Replayed against AppKit, with witnesses for arrow keys, refused requests, subtree removal and batch order
 
-| `list_selection` for `RowModel` and `ListBox` in `host/elements/`
-| After a batch the native highlight follows the held rows' selection. Programmatic changes emit no event, selections dispatch only to held rows, and a click on a placeholder holds back every other gesture until its row arrives or the table shrinks. Only a single-selection list rejects a second highlight. Multi-selection changes target held rows, the anchor stays in the window, a pending range contains the click and at most 10,000 rows, and Select All waits for the app's answer.
-| Replayed against AppKit with a seeded walk, four selection witnesses and a fatal diagnostic test
-
 | `split_panes` for `SplitBox` in `host/elements/Split.swift`
 | The engine's collapse state wins after a drag. An ignored drag clamps at the minimums, and programmatic collapse or restore emits no event. The divider stays within the available extent, and the initial position yields to an autosaved position.
 | Replayed against AppKit

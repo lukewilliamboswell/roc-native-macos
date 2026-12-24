@@ -39,7 +39,6 @@ enum ReplayModels {
         FrameRecordsModelTests.model: .replay(FrameRecordsModelTests.replay),
         RunLoopPassesModelTests.model: .replay(RunLoopPassesModelTests.replay),
         RowWindowModelTests.model: .replay(RowWindowModelTests.replay),
-        ListSelectionModelTests.model: .replay(ListSelectionModelTests.replay),
         ListColumnsModelTests.model: .replay(ListColumnsModelTests.replay),
         OutlineRowsModelTests.model: .replay(OutlineRowsModelTests.replay),
         WindowOwnershipModelTests.model: .replay(WindowOwnershipModelTests.replay),

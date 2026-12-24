@@ -158,7 +158,6 @@ enum OutlineRowsModelTests {
                     throw ItfProblem("A lone tile grid did not receive deselect.")
                 }
                 var ordinary = [UInt8(0)] + AlertTests.elem("ui-list", 20, in: 0)
-                ordinary += AlertTests.attr("selection", "many", at: 20)
                 ordinary += Run.listen("deselect", at: 20, handler: 42)
                 host.apply(ordinary)
                 try check(host.firstList() === host.node(20).view, "An earlier tile grid hid a list from scroll.")
@@ -233,9 +232,9 @@ enum OutlineRowsModelTests {
                 batch += AlertTests.attr("columns", schema, at: 20)
                 batch += AlertTests.attr("column-order", "reorderable", at: 20)
                 batch += AlertTests.attr("selection", "many", at: 20)
-                batch += Run.listen("select-all", at: 20, handler: 60)
+                batch += AlertTests.attr("view-order", "1", at: 20)
+                batch += Run.listen("gesture", at: 20, handler: 60)
                 batch += Run.listen("sort", at: 20, handler: 61)
-                batch += Run.listen("deselect", at: 20, handler: 62)
                 host.apply(batch)
                 let list = try require(host.node(20).view as? ListBox, "Missing native list.")
 
@@ -249,12 +248,12 @@ enum OutlineRowsModelTests {
                           "The list's column actions did not retain their ordinary list scope.")
                 try check(AlertTests.events.map(\.handler) == [60, 61] &&
                           String(decoding: AlertTests.events[1].payload, as: UTF8.self) == "ascending name",
-                          "The list's select-all or sort handler did not receive the request.")
+                          "The list's gesture or sort handler did not receive the request.")
 
                 guard case .next = host.perform(.init(k: 2, verb: "deselect", fields: [])) else {
                     throw ItfProblem("The outline prevented the ordinary list's deselect step.")
                 }
-                try check(AlertTests.events.map(\.handler) == [60, 61, 62], "Deselect did not reach the ordinary list alone.")
+                try check(AlertTests.events.map(\.handler) == [60, 61, 60], "Deselect did not reach the ordinary list alone.")
 
                 host.apply([0] + AlertTests.elem("ui-list", 21, in: 0))
                 guard case .failed("found 2 lists; (deselect) needs exactly one", _) =
@@ -275,7 +274,7 @@ enum OutlineRowsModelTests {
                 guard case .failed = host.perform(.init(k: 6, verb: "deselect", fields: [])) else {
                     throw ItfProblem("Deselect did not report ambiguity between two outlines.")
                 }
-                try check(AlertTests.events.map(\.handler) == [60, 61, 62, 10], "An ambiguous step dispatched an event.")
+                try check(AlertTests.events.map(\.handler) == [60, 61, 60, 10], "An ambiguous step dispatched an event.")
             }
         },
         Case("OutlineRowsModelTests.shortScrollPrefersFirstOrdinaryList") {

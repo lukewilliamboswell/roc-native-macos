@@ -19,7 +19,7 @@ final class ListKind: ElementHandler, ElementKind {
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
-        case "label", "selection", "sort", "view-order", "selected-count", "gesture-answer": return true
+        case "label", "selection", "sort", "view-order", "gesture-answer": return true
         default: return false
         }
     }
@@ -51,10 +51,6 @@ final class ListKind: ElementHandler, ElementKind {
             // The engine's name for the order of all the rows. The list sends
             // it back with positions.
             box.rowModel.positionsChanged()
-            host.markState(n)
-        case "selected-count":
-            let text = value ?? ""
-            guard UInt32(text) != nil else { fatal("list selected-count \(text) is not a number of rows") }
             host.markState(n)
         case "gesture-answer":
             if let value { box.answer(value) }

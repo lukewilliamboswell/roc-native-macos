@@ -1,6 +1,6 @@
-; New records make the list forget which rows are selected, but the app keeps
-; the ones it has. The list then reads its way to both ends of the block
-; that a range starts in, however long that is.
+; New records can put other rows at the places on screen, but the app keeps the
+; ones that are selected. The next range starts in a long block of them, and the
+; worker finds both of its ends.
 (test "paged-long"
   (setup
     (worker-pool 1)

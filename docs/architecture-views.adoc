@@ -48,14 +48,9 @@ wire names:
 * Stacks, scrolling and list views use `ui-vstack, ui-hstack, ui-scroll, ui-list, ui-row`.
   The list's `selection` is `none`, `one` or `many`. A row's `selected` attribute
   takes `true` or `false`. A row of a paged list also has its `row-number`, which is
-  empty for a heading. The list of a selectable table receives `gesture`.
-  Other lists receive `deselect`, `select-all` and `select-range`.
-  A `select-range` payload is a change and the number of rows shown, then a line
-  for each run of rows (start and count). After `replaced 200000` a line is
-  `1 2999`. After `changed 200000` it is `added 1 2999` or `removed 4000 12`.
-  With a `view-order` attribute the payload starts with a line such as `order 7`.
-  Rows receive `activate` and a `select` carrying `replaced`, `added` or
-  `removed`.
+  empty for a heading. A list whose rows the engine or a `RowSet` selects receives
+  `gesture`. A `Ui.list` receives `deselect`, and its rows receive `select` and
+  `activate`, all with empty payloads.
   A `ui-outline` carries `label`, `opening-height`, `style` and `columns`.
   Its `ui-outline-row` children carry decimal `depth`, `disclosure`
   (`leaf`, `collapsed` or `expanded`) and `selected` (`true` or `false`).
@@ -1151,54 +1146,22 @@ waits for the same again: for an answer until one has come, or for the row until
 pass the same cases, in `tests/star/collections/gesture-cases.tsv`, and the campaign compares them on
 random sessions.
 
-In a `Ui.paged_ranges`, which Contacts still uses, each gesture asks for one change of the whole selection, and
-the app applies it to the rows it has selected outside the window too. AppKit
-applies its rules to its own highlights, which lack those rows, so the list
-applies the same rules itself. `ListSelection` keeps what the list knows by
-position: held rows say whether they are selected, and the user's gestures say
-it for the others, until the filter, the order, the number of rows, or a page's
-question or version changes.
+AppKit waits after a press on a highlighted row, in case a second click comes, and
+reports no drag that ends with the rows it began with. So the list takes the
+highlights away before AppKit follows the mouse, and draws nothing in between.
 
-The app can also change its selection without a gesture. The list notices when
-a row it holds says something else than expected, or when `selected-count`, the
-number of rows the app has selected, isn't one that the last gesture leads to.
-It then forgets the rows outside the window, and keeps the anchor only if that
-row is in the window and selected. The app answers a gesture in the same turn, or
-later if it asks a worker. When that turn ends the list looks at the rows it
-holds, because a row that the app refused to select can leave the window next.
-A number that fits is the answer, and any after it is a change of the app's own.
-When in doubt the list forgets, because that costs the user one Shift-click, and
-a false belief would select the wrong rows.
-
-The list answers every click with Shift or Command and every arrow key. For
-other presses it takes AppKit's highlights away before AppKit follows the
-mouse. Otherwise AppKit waits for a second click on a highlighted row, and
-reports no drag that ends with the rows it began with. `deselect` means that the user cleared
-everything. An accessibility client sets all the highlighted rows at once. While
-one of those it read stays, the list asks for just the rows it added and took
-out. Otherwise the new rows replace the selection, or `deselect` clears it. An
-app without a handler for `deselect` is asked to take out the last row. The
-model's `invAppFollowsGesture` compares the app's selection after each gesture
-with the one AppKit would show if the table held every row.
+The app keeps the selection of a `Ui.list`, at most one row. AppKit works out which
+row a click or an arrow key means, and the list sends `select` to that row, or
+`deselect` when the user cleared the selection.
 
 When the user types, AppKit asks the list for the matching row. Its own search
 asks for a view of every row, for up to a second. The list reads
 the text of the rows it holds instead, without building deferred ones.
 
-One held row receives its change, and several rows go to the list as one
-`select-range`. Select All sends a request to the list and leaves the choice of
-keys to the app. The payload leaves out rows the list has seen as headings,
-and added rows that it shows as selected.
-
-A range costs one turn at any size and has no limit. The list asks for missing
-rows only when one of them decides what the gesture does: the next row for an
-arrow key, or the row where a block of selected rows ends. In a windowed list
-the anchor keeps its place when its row leaves the window.
-
 Turns run while the user drags over the rows. AppKit extends the drag from
 the table's own selection, so until the release the list neither shows the
-app's selection nor reloads the table. The app then replaces its selection
-with the rows that were highlighted, by their place in the order on screen.
+app's selection nor reloads the table. It then sends the two ends of the rows that
+were highlighted, by their place in the order on screen.
 
 [mermaid]
 ----

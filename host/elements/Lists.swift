@@ -248,37 +248,23 @@ final class ListTable: NSTableView, RowTable {
             let command = event.modifierFlags.contains(.command)
             // AppKit reports a click only if it changes what is highlighted,
             // and an earlier gesture still waits to change that.
-            if index >= 0, !list.allowsMultipleSelection, list.waits {
+            if index >= 0, list.waits {
                 window?.makeFirstResponder(self)
                 list.select(row: index, gesture: command ? .command : .plain)
                 if event.clickCount == 2 { list.activate(row: index) }
                 return
             }
-            if index < 0 || (!list.allowsMultipleSelection && index == selectedRow && command) {
+            if index < 0 || (index == selectedRow && command) {
                 list.deselectAll()
-                return
-            }
-            if list.allowsMultipleSelection, event.modifierFlags.contains(.shift) || command {
-                window?.makeFirstResponder(self)
-                // With both keys AppKit toggles the row.
-                list.selectGesture(at: index, gesture: command ? .command : .shift)
                 return
             }
             // Selection is synchronous. It can move or delete the row
             // before the second click activates it.
             let clicked = event.clickCount == 2 ? list.rowModel.node(at: index) : nil
-            let selectedDoubleClick = clicked != nil && selectedRowIndexes.contains(index)
-                && event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty
-            if selectedDoubleClick {
+            let opens = clicked != nil && event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty
+            if opens || moved {
                 window?.makeFirstResponder(self)
-                // The second click of a pair selects the row again first.
-                if list.allowsMultipleSelection { list.selectForOpening(at: index) }
-                if let clicked { list.activate(clicked) }
-                return
-            }
-            if moved {
-                window?.makeFirstResponder(self)
-                list.select(row: index, gesture: .plain)
+                if moved || !selectedRowIndexes.contains(index) { list.select(row: index, gesture: .plain) }
                 if let clicked { list.activate(clicked) }
                 return
             }
@@ -954,9 +940,6 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     var selectedRow: Int { table.selectedRow }
     var selectedRows: IndexSet { table.selectedRowIndexes }
     var allowsMultipleSelection: Bool { table.allowsMultipleSelection }
-    /// Whether the list itself works out what a gesture on several rows does.
-    var ranges: Bool { allowsMultipleSelection && !sendsGestures }
-
     func configureSelection(_ mode: String) {
         let many: Bool
         switch mode {
@@ -969,7 +952,6 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         quiet = true
         defer { quiet = false }
         rowModel.endWait()
-        rowModel.setAnchor(nil)
         table.allowsMultipleSelection = many
     }
 
@@ -1194,13 +1176,13 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     ///
     /// AppKit waits after a click on a row it has highlighted, in case a second
     /// click comes, and reports no drag that ends with the rows it began with.
-    /// Where several rows can be selected, take its highlights away first, so
+    /// Where presses are gestures, take its highlights away first, so
     /// that it answers every press at once. Nothing is drawn in between.
     func whileTracking(from pressed: Int, _ track: () -> Void) {
         pressSelects = acceptsSelection && canSelect(pressed)
         if pressSelects {
-            beginGesture()
-            if allowsMultipleSelection || sendsGestures {
+            host?.finishEdit()
+            if sendsGestures {
                 quiet = true
                 table.deselectAll(nil)
                 quiet = false
@@ -1227,10 +1209,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         type()
         // AppKit reports no change when it had highlighted the row already,
         // but the rows selected outside the window still have to go.
-        if let row = typedRow, acceptsSelection {
-            if sendsGestures { send("only", at: ListPlace(row, in: rowModel)) }
-            else if allowsMultipleSelection { press(at: row) }
-        }
+        if let row = typedRow, acceptsSelection, sendsGestures { send("only", at: ListPlace(row, in: rowModel)) }
         typedRow = nil
     }
 
@@ -1559,18 +1538,11 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 
     private var selectionOwner: Node? { host?.byView[ObjectIdentifier(self)] }
 
-    /// AppKit's highlights changed. A press or a key means these rows and no
-    /// others. An accessibility client can add rows to those it reads or take
-    /// some out. While one of those stays, so do the rows outside the window.
-    /// Otherwise it names a new selection, and no row that nothing announced
-    /// may stay in it.
+    /// AppKit's highlights changed, by a press, a key or an accessibility client.
     func tableViewSelectionDidChange(_ note: Notification) {
         guard acceptsSelection else { return }
-        var next = selectedRows
+        let next = selectedRows
         let pressing = tracksMouse, press = pressedRow, typed = typedRow != nil
-        // A turn during a drag can give the row another place.
-        let pressedNode = pressedRow.map(\.place).flatMap { rowModel.node(at: $0.index) === $0.node ? $0 : nil }
-        let replaces = tracksMouse || typedRow != nil || !allowsMultipleSelection
         typedRow = nil
         // The drag is over. A handler's own answer can show again.
         tracksMouse = false
@@ -1579,124 +1551,27 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         quiet = true
         showSelection(shown)
         quiet = false
-        if pressing, !sendsGestures, !next.isEmpty {
-            var kept = IndexSet()
-            for index in next where canSelect(index) { kept.insert(index) }
-            next = kept
-            // The person pressed only a row that means nothing now.
-            if next.isEmpty { return }
-        }
         if sendsGestures {
             if pressing || typed { sendDrag(over: next, from: press) } else { sendChange(from: shown, to: next) }
             return
         }
-        let removed = shown.subtracting(next)
-        let renews = removed.count == shown.count
-        let places = positions(of: next, next.subtracting(shown), removed)
-        inOrder { [self] in
-            let (next, added, removed) = places()
-            change(to: next, added: added, removed: removed, renews: renews, replaces: replaces, pressing: pressing, from: pressedNode)
-        }
-    }
-
-    private func change(to next: IndexSet, added: IndexSet, removed: IndexSet, renews: Bool, replaces: Bool, pressing: Bool,
-                        from pressedNode: ListPlace?) {
-        beginGesture()
-        if !replaces {
-            if next.isEmpty, handlesDeselect {
-                clearSelection()
-            } else if renews {
-                send(.replaced(next), anchor: rowModel.selection.firstOfLastBlock(next))
-            } else {
-                let change = SelectionAsk.changed(added: added, removed: removed)
-                var after = rowModel.selection
-                after.apply(change)
-                send(change, anchor: rowModel.selection.firstOfLastBlock(added) ?? after.heldAnchor)
-            }
-        } else if next.isEmpty {
+        guard let row = next.first else {
             // The rows can go while the mouse is down. The user asked for
             // nothing then.
-            if !pressing { clearSelection() }
-        } else {
-            let rows = next.subtracting(rowModel.selection.blocked)
-            guard !rows.isEmpty else { return }
-            let pressed = pressedNode.flatMap { position(of: $0.node, from: $0.index) }
-            let anchor = pressed.flatMap { rows.contains($0) ? $0 : nil } ?? rows.first
-            send(.replaced(rows), anchor: anchor)
-        }
-    }
-
-    /// AppKit extends and moves its own highlights, which lack the rows
-    /// outside the window, so the list answers every arrow itself.
-    fileprivate func selectionKeyDown(_ event: NSEvent) -> Bool {
-        if sendsGestures { return acceptsSelection && sendKey(event) }
-        guard allowsMultipleSelection, acceptsSelection else { return false }
-        let modifiers = event.modifierFlags.intersection([.shift, .option, .command, .control])
-        switch event.keyCode {
-        case 125, 126:
-            let down = event.keyCode == 125
-            inOrder { [self] in
-                beginGesture()
-                moveSelection(down ? 1 : -1, extends: modifiers.contains(.shift), toEnd: modifiers.contains(.option))
-            }
-            return true
-        case 49 where modifiers == .shift:
-            guard !event.isARepeat else { return true }
-            inOrder { [self] in
-                beginGesture()
-                guard let move = rowModel.selection.toggleLead(from: rowModel.anchorRow) else { return }
-                table.scrollRowToVisible(move.shows)
-                send(move.ask, anchor: move.anchor,
-                     takingOut: rowModel.selection.selected.contains(move.shows) ? move.shows : nil)
-            }
-            return true
-        default:
-            return false
-        }
-    }
-
-    /// A gesture that reads the ends of a block starts again when the app changes
-    /// the rows or the selection. All input of the window waits behind it, so it
-    /// gives up on a list that changes faster than it reads.
-    private func startsAgain(since start: Int) -> Bool { rowModel.selection.forgotten - start < 3 }
-
-    private func moveSelection(_ direction: Int, extends: Bool, toEnd: Bool, since: Int? = nil) {
-        let start = since ?? rowModel.selection.forgotten
-        let anchor = rowModel.anchorRow
-        let step = !extends ? rowModel.selection.move(from: anchor, direction, toEnd: toEnd)
-            : toEnd ? rowModel.selection.extendToEnd(from: anchor, direction)
-            : rowModel.selection.extend(from: anchor, direction)
-        let missing: Int, reads: Bool
-        switch step {
-        case .none: return
-        case .anchored(let row):
-            rowModel.setAnchor(row)
+            if !pressing { deselectAll() }
             return
-        case .move(let move):
-            table.scrollRowToVisible(move.shows)
-            guard case .replaced(let rows) = move.ask, rows.count == 1, rowModel.node(at: move.shows) == nil else {
-                return send(move.ask, anchor: move.anchor)
-            }
-            (missing, reads) = (move.shows, false)
-        case .reads(let row): (missing, reads) = (row, true)
-        case .needs(let row):
-            table.scrollRowToVisible(row)
-            (missing, reads) = (row, false)
         }
-        guard startsAgain(since: start) else { return ignoreWaitingGesture() }
-        arrival(of: missing, readsOn: reads && since != nil, isKey: true) { [weak self] in
-            guard let self, self.acceptsSelection else { return }
-            self.beginGesture()
-            self.moveSelection(direction, extends: extends, toEnd: toEnd, since: start)
+        guard canSelect(row) else { return }
+        let place = ListPlace(row, in: rowModel)
+        inOrder { [self] in
+            guard let row = place.index(in: rowModel) else { return ignoreClick() }
+            select(at: row)
         }
     }
 
-    /// Start a gesture on the rows as they are once an open edit has had its
-    /// turn. A row found before this needs `position(of:)`.
-    private func beginGesture() {
-        host?.finishEdit()
-        rowModel.beginGesture()
-    }
+    /// The engine or a `RowSet` decides what a key does to several rows. AppKit
+    /// moves the one highlight of any other list.
+    fileprivate func selectionKeyDown(_ event: NSEvent) -> Bool { sendsGestures && acceptsSelection && sendKey(event) }
 
     /// Where the row at `index` is once an open edit has had its turn, or nil
     /// if that turn took it away. A row that has not loaded keeps its place.
@@ -1729,94 +1604,30 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         return rowModel.index(of: row)
     }
 
-    /// Where these rows are once the input before this gesture has had its turn.
-    private func positions(of first: IndexSet, _ second: IndexSet, _ third: IndexSet) -> () -> (IndexSet, IndexSet, IndexSet) {
-        guard let host, host.typing else { return { (first, second, third) } }
-        let sets = [first, second, third].map { rows in rows.map { ListPlace($0, in: rowModel) } }
-        return { [rowModel] in
-            let places = sets.map { rows in IndexSet(rows.compactMap { $0.index(in: rowModel) }.filter { $0 < rowModel.total }) }
-            return (places[0], places[1], places[2])
+    /// Ask the app to select a row, once it has loaded.
+    private func select(at index: Int) {
+        guard acceptsSelection else { return }
+        guard !allowsMultipleSelection else { fatal("ui-list: a list that selects many rows needs a gesture handler") }
+        guard let index = position(of: index) else { return ignoreClick() }
+        guard let host, let row = rowModel.node(at: index) else {
+            return rowModel.selectPlaceholder(index) { [weak self] target in self?.selectArrived(target) }
         }
+        // A row that nobody has scrolled to needs no views for this.
+        guard let target = selectableTarget(for: row), let handler = target.listeners["select"]?.handler,
+              let id = host.route(row.lazy == nil ? target : row) else { return }
+        host.send(id, handler, [], sheetID: host.controlWindow(of: row).sheetID)
     }
 
-    private func extendSelection(to index: Int, since: Int? = nil) {
-        let start = since ?? rowModel.selection.forgotten
-        guard let anchor = rowModel.selection.anchorForRange(rowModel.anchorRow) else { return press(at: index) }
-        switch rowModel.selection.extend(from: anchor, to: index) {
-        case .move(let move): send(move.ask, anchor: move.anchor)
-        case .reads(let row):
-            guard startsAgain(since: start) else { return ignoreWaitingGesture() }
-            let clicked = rowModel.node(at: index), places = rowModel.placesRevision
-            arrival(of: row, readsOn: since != nil) { [weak self] in
-                guard let self, self.acceptsSelection else { return }
-                self.beginGesture()
-                // The clicked row can leave the window when the end of a block is far from it.
-                let held = self.position(of: clicked, from: index)
-                guard let index = held ?? (places == self.rowModel.placesRevision ? index : nil) else { return self.ignoreClick() }
-                guard self.tableView(self.table, shouldSelectRow: index) else { return }
-                self.extendSelection(to: index, since: start)
-            }
-        case .none, .needs, .anchored: press(at: index)
-        }
-    }
-
-    /// Go on with a gesture once the list holds a row. A screenful around it
-    /// is enough, and keeps the rows in sight if it is next to them. A gesture that
-    /// reads on asks only for rows that the list doesn't know.
-    private func arrival(of row: Int, readsOn: Bool = false, isKey: Bool = false, _ perform: @escaping @MainActor @Sendable () -> Void) {
-        let near = visibleRowRange().count + RowModel.overscan
-        let rows = readsOn ? rowModel.selection.unknownRows(from: row, count: 2 * near) : max(row - near, 0)...min(row + near, rowCount - 1)
-        rowModel.requestRange(rows, isKey: isKey, deliver: perform)
-    }
-
-    private func press(at index: Int) {
-        beginGesture()
-        guard !rowModel.selection.blocked.contains(index) else { return }
-        send(.replaced(IndexSet(integer: index)), anchor: index)
-    }
-
-    fileprivate func selectGesture(at index: Int, gesture: RowSelectionGesture) {
-        guard acceptsSelection, tableView(table, shouldSelectRow: index) else { return }
-        let place = ListPlace(index, in: rowModel)
-        if sendsGestures { return send(verb(for: gesture), at: place) }
-        inOrder { [self] in
-            guard let index = place.index(in: rowModel) else { return ignoreClick() }
-            select(at: index, gesture: gesture)
-        }
-    }
-
-    /// The second click of a pair selects a row that is not the only one
-    /// selected again. Several rows open together.
-    fileprivate func selectForOpening(at index: Int) {
-        let place = ListPlace(index, in: rowModel)
-        inOrder { [self] in
-            guard let index = place.index(in: rowModel) else { return ignoreClick() }
-            if !selectedRows.contains(index) || selectedRows.count == 1 { select(at: index, gesture: .plain) }
-        }
-    }
-
-    private func select(at index: Int, gesture: RowSelectionGesture) {
-        guard acceptsSelection, tableView(table, shouldSelectRow: index) else { return }
-        beginGesture()
-        switch gesture {
-        case .shift: extendSelection(to: index)
-        case .command:
-            guard rowModel.node(at: index) != nil else {
-                rowModel.setAnchor(nil)
-                selectPlaceholder(at: index, toggling: true)
-                return
-            }
-            let move = rowModel.selection.toggle(index)
-            send(move.ask, anchor: move.anchor)
-        case .plain:
-            press(at: index)
-        }
+    private func selectArrived(_ target: Node) {
+        guard acceptsSelection, target.listeners["select"] != nil else { return }
+        host?.finishEdit()
+        if rowIndex(of: target) != nil { host?.dispatch("select", at: target) }
     }
 
     // MARK: Gestures
     //
-    // The engine keeps the selection of a `table_list`. The list sends what the
-    // user did, one event for each click and key press, and shows the rows that
+    // The engine keeps the selection of a `table_list`, and the app's `RowSet` that
+    // of a `paged_list`. The list sends what the user did, one event for each click and key press, and shows the rows that
     // the engine then says are selected.
 
     fileprivate var sendsGestures: Bool { selectionOwner?.listeners["gesture"] != nil }
@@ -2034,117 +1845,14 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         decide()
     }
 
-    private var handlesDeselect: Bool { selectionOwner?.listeners["deselect"] != nil }
-
-    private func clearSelection() {
-        guard handlesDeselect, let owner = selectionOwner else { return }
-        rowModel.setAnchor(nil)
-        if allowsMultipleSelection { rowModel.selection.apply(.replaced(IndexSet())) }
-        host?.dispatch("deselect", at: owner)
-        rowModel.gestureEnded()
-    }
-
-    /// Ask the app for one change of its selection. A single held row answers
-    /// for itself, and several rows go to the list as one event. The app keeps
-    /// rows the list doesn't hold, so only the change can say what happens to
-    /// them.
-    ///
-    /// The positions describe the rows of the last batch. `beginGesture` has
-    /// ended an open edit and run what waited, so no turn runs between reading
-    /// them and the turn that receives them. The engine checks that against the
-    /// order the batch named, if it named one.
-    private func send(_ ask: SelectionAsk, anchor: Int?, takingOut lead: Int? = nil) {
-        guard let host, let owner = selectionOwner else { return }
-        if case .replaced(let rows) = ask, rows.count == 1, let row = rows.first, rowModel.node(at: row) == nil {
-            // Ask once the row arrives and turns out not to be a heading.
-            rowModel.setAnchor(nil)
-            selectPlaceholder(at: row, toggling: false)
-            return
-        }
-        rowModel.setAnchor(allowsMultipleSelection ? anchor : nil)
-        if allowsMultipleSelection { rowModel.selection.apply(ask, takingOut: lead) }
-        defer { rowModel.gestureEnded() }
-        var lines = owner.attrs["view-order"].map { ["order \($0)"] } ?? []
-        let single: (row: Int, change: SelectionChange)?
-        switch ask {
-        case .replaced(let rows):
-            single = rows.count == 1 ? rows.first.map { ($0, .replaced) } : nil
-            lines.append("replaced \(rowModel.total)")
-            appendRuns(of: rows, "", to: &lines)
-        case .changed(let added, let removed):
-            let count = added.count + removed.count
-            guard count > 0 else { return }
-            single = count > 1 ? nil : added.first.map { ($0, .added) } ?? removed.first.map { ($0, .removed) }
-            lines.append("changed \(rowModel.total)")
-            appendRuns(of: added, "added ", to: &lines)
-            appendRuns(of: removed, "removed ", to: &lines)
-        }
-        if let single, let event = selectionEvent(at: single.row, single.change) {
-            host.send(event.node, event.handler, event.payload, sheetID: event.sheetID)
-            return
-        }
-        guard owner.listeners["select-range"] != nil else {
-            fatal("ui-list: a list that selects many rows needs a select-range handler")
-        }
-        host.dispatch("select-range", at: owner, text: lines.joined(separator: "\n"))
-    }
-
-    /// Step from run to run, however many rows they hold.
-    private func appendRuns(of rows: IndexSet, _ verb: String, to lines: inout [String]) {
-        let set = rows as NSIndexSet
-        let gaps = IndexSet(integersIn: 0..<rowModel.total).subtracting(rows) as NSIndexSet
-        var first = set.firstIndex
-        while first != NSNotFound {
-            let gap = gaps.indexGreaterThanIndex(first)
-            let end = gap == NSNotFound ? rowModel.total : gap
-            lines.append("\(verb)\(first) \(end - first)")
-            first = set.indexGreaterThanOrEqual(to: end)
-        }
-    }
-
-    private func selectionEvent(at index: Int, _ change: SelectionChange) -> QueuedEvent? {
-        guard let host, let row = rowModel.node(at: index), let target = selectableTarget(for: row),
-              let handler = target.listeners["select"]?.handler,
-              let id = host.route(row.lazy == nil ? target : row) else { return nil }
-        return QueuedEvent(node: id, handler: handler, payload: Array(change.rawValue.utf8),
-                           sheetID: host.controlWindow(of: row).sheetID)
-    }
-
-    private func selectPlaceholder(at index: Int, toggling: Bool) {
-        rowModel.selectPlaceholder(index) { [weak host, weak self] target in
-            guard let self, self.acceptsSelection, target.listeners["select"] != nil else { return }
-            self.beginGesture()
-            guard let arrived = self.rowIndex(of: target) else { return }
-            // The row may have moved while loading. Toggle the selection
-            // the app sent with it, just as for a click on a held row.
-            let change: SelectionChange = !toggling ? .replaced
-                : self.rowModel.selection.selected.contains(arrived) ? .removed : .added
-            if self.allowsMultipleSelection {
-                let move = toggling ? self.rowModel.selection.toggle(arrived)
-                    : ListSelection.Move(ask: .replaced(IndexSet(integer: arrived)), anchor: arrived, shows: arrived)
-                self.rowModel.setAnchor(move.anchor)
-                self.rowModel.selection.apply(move.ask)
-            }
-            host?.dispatch("select", at: target, text: change.rawValue)
-            rowModel.gestureEnded()
-        }
-    }
-
     func requestSelectAll() { table.selectAll(nil) }
 
     fileprivate var handlesSelectAll: Bool {
-        allowsMultipleSelection && (sendsGestures || selectionOwner?.listeners["select-all"] != nil)
+        allowsMultipleSelection && sendsGestures
     }
 
     fileprivate func selectAllFromResponder() {
-        guard acceptsSelection, handlesSelectAll, let owner = selectionOwner else { return }
-        if sendsGestures { return send("everything") }
-        inOrder { [self] in
-            beginGesture()
-            rowModel.selection.applySelectAll()
-            host?.dispatch("select-all", at: owner)
-            rowModel.gestureEnded()
-        }
+        if acceptsSelection, handlesSelectAll { send("everything") }
     }
 
     @objc private func doubleClick() { activate(row: table.clickedRow) }
@@ -2184,9 +1892,9 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         guard acceptsSelection else { return }
         if sendsGestures { return send("nothing") }
         inOrder { [self] in
-            beginGesture()
+            host?.finishEdit()
             // The selected row can be outside the window, so always tell the app.
-            clearSelection()
+            if let owner = selectionOwner, owner.listeners["deselect"] != nil { host?.dispatch("deselect", at: owner) }
         }
     }
 
@@ -2228,11 +1936,9 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             }
         }
         if sendsGestures, gesture == .command || (allowsMultipleSelection && gesture == .shift) {
-            selectGesture(at: at, gesture: gesture)
-        } else if !allowsMultipleSelection, gesture == .command, at == selectedRow {
+            send(verb(for: gesture), at: ListPlace(at, in: rowModel))
+        } else if !sendsGestures, gesture == .command, at == selectedRow {
             deselectAll()
-        } else if allowsMultipleSelection && gesture != .plain {
-            selectGesture(at: at, gesture: gesture)
         } else {
             whileTracking(from: at) {
                 table.selectRowIndexes(IndexSet(integer: at), byExtendingSelection: false)
