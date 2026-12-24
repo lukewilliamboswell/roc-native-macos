@@ -5,7 +5,7 @@ kind: feature
 size: M
 depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Put the file picker, drop zone and Save behind Grants.files", "Add accepted file types and a selection mode to `Ui.file_button`", "Hold files by descriptor and raise the handle cap to 4096", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate", "Count the work of each request in the capture"]
 needs_roc_signals_release: no
-touches: [platform/Files.roc, platform/FileInternal.roc, host/effects/Files.swift, host/effects/FileService.swift, host/effects/Effects.swift, host/core/Requests.swift, host/window/WindowHost.swift, host/driver/Simulated.swift, host/driver/Spec.swift, cli/Spec.roc, scripts/src/Spec.roc, models/file_panels.qnt, host/tests/FilePanelsModelTests.swift, tests/star/files/, examples/checksum, tests/apps/files, docs/services.adoc, docs/files.adoc, docs/specs.adoc, docs/architecture-services.adoc, docs/conventions.adoc, docs/search-config.tsv]
+touches: [platform/Files.roc, platform/FileInternal.roc, host/effects/Files.swift, host/effects/FileService.swift, host/effects/Effects.swift, host/core/Requests.swift, host/window/WindowHost.swift, host/driver/Simulated.swift, host/driver/Spec.swift, cli/Spec.roc, scripts/src/Spec.roc, models/file_panels.qnt, host/tests/FilePanelsModelTests.swift, tests/star/files/, examples/checksum, examples/contacts, tests/apps/files, docs/services.adoc, docs/files.adoc, docs/specs.adoc, docs/architecture-services.adoc, docs/conventions.adoc, docs/search-config.tsv]
 ---
 
 An app can open the files panel from any effect plan, such as `File > Open` or Command-O, and distinguish chosen files from user cancellation. Today a panel opens only from `Ui.file_button`, and cancelling sends nothing so the app cannot tell "still choosing" from "canceled".
@@ -97,6 +97,8 @@ A spec never opens `NSOpenPanel`. Pending `pick_files` requests are held effects
 ## Examples
 
 Checksum (`examples/checksum`) binds Command-O with `Ui.shortcut` to trigger `Files.pick_files` and routes chosen handles into the same verification pipeline used by `Ui.drop_zone` and `Ui.paste_files`. Comments explain why cancelling makes no store change and why `Err` sets a status notice.
+
+Contacts (`examples/contacts`) moves its Import… button from the status bar to the File menu, beside the exports, because a menu command can then open the panel. Its import specs choose the file with `(files …)` as before.
 
 ## Decisions
 
