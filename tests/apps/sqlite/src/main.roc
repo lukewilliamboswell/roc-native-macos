@@ -7,7 +7,7 @@ import pf.System
 import pf.Ui
 import pf.Worker
 
-grants = Grants.use([Grants.workers, Grants.sqlite])
+grants = Grants.use([Grants.workers, Grants.sqlite, Grants.files])
 
 ## Databases in worker jobs: the app's own, one in memory and a file that a
 ## person opened.

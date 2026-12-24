@@ -89,7 +89,8 @@ Files := [].{
 	## since the app received it. `AccessDenied`: the app may not write
 	## there. `TooManyHandles`: the page holds as many files as it can, so
 	## it could not hold the saved one. `Unavailable`: the disk refused, or
-	## there is no window for the panel.
+	## there is no window for the panel. `NotGranted`: the app's grants do not
+	## list `Grants.files`.
 	SaveError : FileInternal.SaveError
 
 	## Ask the user where to save a copy of a file, in a save panel, and say

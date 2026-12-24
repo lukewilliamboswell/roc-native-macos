@@ -32,7 +32,7 @@ A promised file is a temporary copy the app owns, so when bookmarks and `Files.r
 `DropZoneView` (`host/elements/DropZoneKind.swift`) registers on `@MainActor` for `[.fileURL] + NSFilePromiseReceiver.readableDraggedTypes`. When a drop lands on `performDragOperation(_:)`:
 
 1. Read `NSURL` file URLs and `NSFilePromiseReceiver` objects from the dragging pasteboard in pasteboard order on `@MainActor`.
-2. If `Grants.files` is absent (enforced once `security/02-grants-files.md` lands; mounting `DropZoneKind` is also gated there), refuse the drop per `security/02`.
+2. `Grants.files` needs no check here, because the host makes no drop zone without it.
 3. File URLs go to the opening path of `deliverFiles`, which runs off the main thread and gives the entries back in one ordered answer. A drop with no `NSFilePromiseReceiver` ends there, as any drop does.
 4. For drops with promises, create one private temporary directory (`0700`) under `NSTemporaryDirectory()` (`roc-drop-<UUID>`) and allocate an in-flight drop tracker in `FileService` (`@MainActor`) holding:
    - the drop's unique ID and target node ID,

@@ -13,7 +13,9 @@ Every app exports `grants` beside `main`. Use `Grants.none` for an app
 without optional services. The linker drops ungranted services and keeps
 the core spec driver. `Engine.http` reaches only the origins listed in
 `Grants.http` and follows redirects only within one origin. Worker tasks
-need `Grants.workers` and audio needs `Grants.audio`.
+need `Grants.workers` and audio needs `Grants.audio`. An app that uses `Ui.file_button`,
+`Ui.drop_zone` or `Files.save_file` lists `Grants.files`. A save without it answers the new
+`SaveError`, `NotGranted`.
 
 `Sqlite` opens databases in a worker job: the app's own, one in memory, or a file
 that a person picked, which it only reads. `query!` answers what a window shows,

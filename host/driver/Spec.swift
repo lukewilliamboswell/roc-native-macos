@@ -1508,6 +1508,7 @@ extension Host {
             guard node.name == (picking ? "ui-file-button" : "ui-drop-zone") else {
                 return .failed("\(Host.describe(parts)) is not a \(kind)", nil)
             }
+            guard node.view != nil else { return .failed("\(Host.describe(parts)) is not drawn, so scroll it into view first", nil) }
             if picking {
                 guard let button = node.view as? NSButton, button.isEnabled else {
                     return .failed("\(Host.describe(parts)) is not an enabled file button", nil)
@@ -1528,6 +1529,9 @@ extension Host {
                 return .failed("found \(controls.count) \(usesButton ? "file buttons" : "drop zones"); \(picking ? "files" : "drop") needs exactly one", nil)
             }
             if let blocked = blockedInteraction(at: node) { return blocked }
+            guard node.view != nil else {
+                return .failed("the \(usesButton ? "file button" : "drop zone") is not drawn, so scroll it into view first", nil)
+            }
             deliverFiles(f.map(scratched), type: usesButton ? "change" : "drop", at: node)
         }
         return .next

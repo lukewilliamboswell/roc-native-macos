@@ -33,7 +33,7 @@ main = Engine.program_store(
 	|boot| view(Bench.from_boot(boot)),
 ).with_workers([cache.registration([churn.registration()]), echo.registration(), endless.registration(), count_people.registration(), make_people.registration(), feed.registration(), reporter.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), read_whole.registration(), read_chunks.registration(), make_files.registration(), read_clocks.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration(), ask_book.registration(), choose_rows.registration(), named_people.registration([page_of_people.registration()]), talk.registration(), count_lines.registration()])
 
-grants = Grants.use([Grants.workers, Grants.sqlite, Grants.cmd({ programs: ["/usr/bin/seq"] }), Grants.tcp({ endpoints: (0.U16).until(16).map(|server| Exact("127.0.0.1", 47_017 + server)).collect() })])
+grants = Grants.use([Grants.workers, Grants.files, Grants.sqlite, Grants.cmd({ programs: ["/usr/bin/seq"] }), Grants.tcp({ endpoints: (0.U16).until(16).map(|server| Exact("127.0.0.1", 47_017 + server)).collect() })])
 
 store = Engine.store(
 	Stress,

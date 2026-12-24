@@ -8,7 +8,7 @@ import time.ClockTime
 import time.GregorianDate
 import "../config/selected/build.txt" as caption : Str
 
-grants = Grants.none
+grants = Grants.use([Grants.files])
 
 gallery_page : Engine.Boot -> Str
 gallery_page = |boot| Engine.boot_storage(boot, "gallery-page") ?? (Engine.boot_env(boot, "MACOS_GALLERY_PAGE") ?? "")

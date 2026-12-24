@@ -7,9 +7,10 @@ package enum Feature: Hashable, Sendable {
     case sqlite
     case tcp
     case cmd
+    case files
 
     /// The wire IDs start at 1 and follow this order.
-    static let allCases: [Feature] = [.http, .workers, .audio, .sqlite, .tcp, .cmd]
+    static let allCases: [Feature] = [.http, .workers, .audio, .sqlite, .tcp, .cmd, .files]
 
     init?(wireID: UInt8) {
         guard wireID >= 1, wireID <= Self.allCases.count else { return nil }
@@ -24,8 +25,12 @@ package enum Feature: Hashable, Sendable {
         case .sqlite: return "Grants.sqlite"
         case .tcp: return "Grants.tcp"
         case .cmd: return "Grants.cmd"
+        case .files: return "Grants.files"
         }
     }
+
+    /// Whether every app has the feature's service, so that nothing registers it.
+    var isInCore: Bool { self == .files }
 }
 
 struct GrantProblem: Error, CustomStringConvertible {

@@ -32,7 +32,7 @@ link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/
 
 Grants:: The counter exports `grants = Grants.none` beside `main`. Its
 controls need no optional service. See xref:grants.adoc#select-grants[Select
-grants] before adding HTTP, workers or audio.
+grants] before adding HTTP, files, workers or audio.
 
 // TODO(open-top-level)
 // TODO(single-field-builder)
@@ -120,7 +120,7 @@ include::../tests/apps/http/src/main.roc[tag=http-watch]
 ----
 
 Files and storage:: Files reach the app as handles, never bytes:
-`Ui.file_button` and `Ui.drop_zone` deliver `File`s, which `Engine.sha256` and
+with `Grants.files`, `Ui.file_button` and `Ui.drop_zone` deliver `File`s, which `Engine.sha256` and
 `Files.save_file` act on and a worker job reads. Local storage is
 `UserDefaults`: declare the keys in
 `Engine.program_store({ storage_keys: ["theme"] }, ...)`, read them at boot

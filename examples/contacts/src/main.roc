@@ -24,9 +24,9 @@ import pf.Worker
 import Shelf
 
 ## The book is a database of the app's own, which jobs in the worker pool use.
-grants = Grants.use([Grants.workers, Grants.sqlite])
+## A person gives the vCards to import, and says where to save an export.
+grants = Grants.use([Grants.workers, Grants.sqlite, Grants.files])
 
-## Everything here needs the book. File selection and Save are user actions.
 expect Grants.check(grants) == Ok({})
 
 ## The committed cards stay in the database. The page holds the rows near those

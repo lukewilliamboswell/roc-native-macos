@@ -778,8 +778,9 @@ platform allocations.
 | TCP connection, inside a job | `Grants.tcp`, the endpoint and `Grants.workers`
 | Program, inside a job | `Grants.cmd`, its path and `Grants.workers`
 | File read, digest and URL | Free with a held file
+| File button, drop zone and save | `Grants.files`
 | Local and session storage, timers, media changes, environment snapshot,
-window title, stored files and saves | Free
+window title and stored files | Free
 |===
 
 An answer goes to the engine with the 64-bit id of its request, through an entry of

@@ -42,7 +42,7 @@ Paste joins the commands that `EditAnswers` (`host/elements/EditCommandKind.swif
 - Otherwise Edit > Paste is enabled when the window has a `ui-paste-files` node and `NSPasteboard.general.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])` is true. Under a sheet or an alert it is dimmed.
 - When it runs, read `[NSURL]` and hand them to `Host.deliverFiles(_:type: "paste", at: target)` for the node that was mounted last in that window. `deliverFiles` returns at once, `realpath`, `open` and `fstat` run on a host queue, and the main actor gets all the entries in one ordered answer. If no regular file is among them, dispatch nothing.
 - "Read the pasteboard and watch it for changes" adds `Paste` to `Ui.edit_command` for other content. A `ui-paste-files` node comes first when the pasteboard has files. That depends on the type alone, so it never waits for a file.
-- Once `security/02-grants-files.md` lands, `PasteFilesKind.make` and `deliverFiles` gate pasted files on `Grants.files`. `security/06-app-sandbox.md` confirms whether AppKit's pasteboard server grants sandbox read access for Finder-copied file URLs; if macOS denies descriptor open under the sandbox, `fileEntry(_:)` skips the inaccessible URL and documents the open-panel alternative in `docs/security.adoc`.
+- `PasteFilesKind.make` stops without `Grants.files`, as `FileElementsKind.make` does. `security/06-app-sandbox.md` confirms whether AppKit's pasteboard server grants sandbox read access for Finder-copied file URLs; if macOS denies descriptor open under the sandbox, `fileEntry(_:)` skips the inaccessible URL and documents the open-panel alternative in `docs/security.adoc`.
 
 `host/interfaces.json` and `host/PROVENANCE.md` add `NSPasteboard` and `NSPasteboardURLReadingFileURLsOnlyKey` in `AppKit` with Apple documentation provenance (shared with `desktop/02`/`03`).
 
@@ -93,7 +93,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 ## Acceptance Criteria
 
 - [ ] `Ui.paste_files` and `Ui.PasteFilesProps` in `platform/Ui.roc` emit `ui-paste-files` with a `Paste` files listener.
-- [ ] `host/elements/PasteFilesKind.swift` and `EditAnswers` answer Paste as above, for the node that was mounted last, opening files by the path of `deliverFiles`, and enforcing `Grants.files` once `security/02` lands.
+- [ ] `host/elements/PasteFilesKind.swift` and `EditAnswers` answer Paste as above, for the node that was mounted last, opening files by the path of `deliverFiles`, and stopping at mount without `Grants.files`.
 - [ ] `host/interfaces.json` and `host/PROVENANCE.md` record `NSPasteboard` and `NSPasteboardURLReadingFileURLsOnlyKey` if not already added by desktop pasteboard plans.
 - [ ] `host/tests/PasteFilesKindTests.swift`, `(paste-files …)` specs in `tests/apps/files` (including text-focus refusal, missing-handler refusal, and sheet override) and `examples/checksum` pass; `blueprint run check` and `blueprint run docs` pass.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.

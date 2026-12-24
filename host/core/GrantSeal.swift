@@ -58,7 +58,7 @@ package struct GrantSeal {
         guard phase == .sealing, let table else {
             throw GrantProblem("grant registration can only finish during grant sealing")
         }
-        for feature in Feature.allCases where table.contains(feature) && !registered.contains(feature) {
+        for feature in Feature.allCases where table.contains(feature) && !feature.isInCore && !registered.contains(feature) {
             throw GrantProblem("\(feature.grantName) did not register during grant sealing")
         }
         phase = .sealed

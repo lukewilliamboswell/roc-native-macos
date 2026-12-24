@@ -289,3 +289,4 @@ term	api	MenuButtonProps	Ui/#Ui.MenuButtonProps	Ui.MenuButtonProps
 term	api	Command	Ui/#Ui.Command	Ui.Command
 term	api	database	Sqlite/#Sqlite.open_app_db!	Sqlite.open_app_db!
 term	api	sql query	Sqlite/#Sqlite.Db.query!	Sqlite.Db.query!
+term	api	permission to open and save files	Grants/#Grants.files	Grants.files

@@ -65,6 +65,13 @@ Grants := [].{
 	cmd : { programs : List(Str) } -> Grant
 	cmd = |{ programs }| GrantHost.cmd(programs)
 
+	## Take files that the person gives: `Ui.file_button`, `Ui.drop_zone` and
+	## `Files.save_file`. The app gets handles to what the person chose. This
+	## grant opens no path. Without it, an app that shows a file button or a
+	## drop zone stops, and a save answers `NotGranted`.
+	files : Grant
+	files = GrantHost.files
+
 	## Why a configuration cannot be sealed. `entry` counts from 1.
 	Problem : GrantHost.Problem
 

@@ -5,7 +5,7 @@ import ServiceWire
 ## Private startup authority. The public module exposes the types without
 ## exposing their constructors, the canonical table or the hosted calls.
 GrantHost := [].{
-	Grant :: { data : [Http(List(Str)), Workers, Audio, Sqlite, Tcp(List(Endpoint)), Cmd(List(Str))], register! : () => {} }
+	Grant :: { data : [Http(List(Str)), Workers, Audio, Sqlite, Tcp(List(Endpoint)), Cmd(List(Str)), Files], register! : () => {} }
 	Config :: { grants : List(Grant) }
 
 	Problem := [
@@ -67,6 +67,13 @@ GrantHost := [].{
 		register!: || registered(Hosted.register_cmd!()),
 	}
 
+	## Every app has the file service, so nothing registers for this grant.
+	files : Grant
+	files = {
+		data: Files,
+		register!: || {},
+	}
+
 	## Called by the host after validating the table, once at startup.
 	register! : Config => {}
 	register! = |configured| {
@@ -90,6 +97,7 @@ GrantHost := [].{
 				Sqlite => (4, "Grants.sqlite")
 				Tcp(_) => (5, "Grants.tcp")
 				Cmd(_) => (6, "Grants.cmd")
+				Files => (7, "Grants.files")
 			}
 			if $sections.contains(feature) {
 				return Err(ListedTwice({ entry, grant: name }))
@@ -102,7 +110,7 @@ GrantHost := [].{
 			}
 			$sections = $sections.insert(feature, body)
 		}
-		bytes = [1.U8, 2, 3, 4, 5, 6].fold(
+		bytes = [1.U8, 2, 3, 4, 5, 6, 7].fold(
 			ServiceWire.put_u32([], $sections.len().to_u32_wrap()),
 			|out, feature| match $sections.get(feature) {
 				Ok(body) => ServiceWire.put_u32(out.append(feature), body.len().to_u32_wrap()).concat(body)

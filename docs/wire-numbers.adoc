@@ -135,7 +135,7 @@ listed tags are reserved, and unlisted tags are free.
 | 192 | Active. Updates of a streaming worker job.
 | 193, 194 | Active. An input kept for a preparation, with its handle, and a refusal. Its byte is 0 when the page keeps as many inputs as it may and 1 when its handle table is full.
 | 240–244, 248–250 | Notifications and printing, respectively.
-| 253 | Active. `NotGranted`. HTTP uses this tag with a denial sentence. Audio also recognizes it.
+| 253 | Active. `NotGranted`. HTTP uses this tag with a denial sentence, and a file save alone. Audio also recognizes it.
 | 254 | `WrongContext` service answer. Grant registration already uses its own status byte with this same value.
 | 256–261, 265–266, 268–272, 274–276 | Desktop services, including launch events, recent documents, opening in other apps, clipboard and login items.
 | 341–343 | Active. Audio events, status and analysis, respectively.

@@ -88,7 +88,7 @@ table_properties : TableCase -> Bool
 table_properties = |{ features, origins, mask }| {
 	raw = origins.map(|value| "https://node${value.to_str()}.example")
 	written = if (mask % 5 == 0) raw.append("https://example.com/") else raw
-	kinds = features.map(|value| (value % 6) + 1)
+	kinds = features.map(|value| (value % 7) + 1)
 	config = Grants.use(kinds.map(|feature| grant(feature, written)))
 	reordered = Grants.use(reversed(kinds).map(|feature| grant(feature, reversed(written))))
 	sealed = GrantHost.seal(config)
@@ -121,7 +121,8 @@ grant = |feature, origins| match feature {
 	3 => Grants.audio
 	4 => Grants.sqlite
 	5 => Grants.tcp({ endpoints: [] })
-	_ => Grants.cmd({ programs: [] })
+	6 => Grants.cmd({ programs: [] })
+	_ => Grants.files
 }
 
 reversed : List(a) -> List(a)
@@ -154,7 +155,7 @@ decode_table = |bytes| {
 			1 => {
 				$origins = decode_origins(bytes.sublist({ start: $offset, len: size }))?
 			}
-			2 | 3 | 4 if size == 0 => {}
+			2 | 3 | 4 | 7 if size == 0 => {}
 			# tests/star/tcp has the endpoints, and platform/GrantHost.roc the programs.
 			5 | 6 if size == 4 => {}
 			_ => return Err(InvalidTable)
@@ -191,5 +192,7 @@ expect origin_properties({ scheme: 1, host: 0, port: 0, tail: 0, label: 7, other
 expect table_properties({ features: [2, 1, 0], origins: [9, 4, 7], mask: 1 })
 expect table_properties({ features: [0], origins: List.repeat(9, 65), mask: 1 })
 expect table_properties({ features: [2, 5], origins: [], mask: 1 })
+expect table_properties({ features: [6, 1], origins: [], mask: 1 })
+expect table_properties({ features: [6, 6], origins: [], mask: 1 })
 expect table_properties({ features: [0], origins: [9, 9], mask: 1 })
 expect table_properties({ features: [0], origins: [], mask: 0 })

@@ -73,7 +73,8 @@ enum HostSplitTests {
                          deferredWindow: Bool = true, nativeKeys: Bool = false) -> Host {
         let window = window ?? makeWindow(deferred: deferredWindow, nativeKeys: nativeKeys)
         window.isReleasedWhenClosed = false
-        return Host(window: window, services: services)
+        // A page may have a file button or a drop zone.
+        return Host(window: window, services: services, grants: services.grants == .empty ? ServiceRegistry.files.grants : services.grants)
     }
 
     static func makeWindow(deferred: Bool = true, nativeKeys: Bool = false) -> NSWindow {

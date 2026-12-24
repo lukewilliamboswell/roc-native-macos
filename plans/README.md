@@ -20,7 +20,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-101 plans: 23 small, 51 medium, 27 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+100 plans: 22 small, 51 medium, 27 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
@@ -53,7 +53,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. The front of the lists | 0 | 0 | 0 | 0 |
 | 4. Apps and native UI | 4 | 0 | 2 | 2 |
-| 5. Files, desktop and security | 33 | 7 | 22 | 4 |
+| 5. Files, desktop and security | 32 | 6 | 22 | 4 |
 | 6. Workers, network and media | 31 | 7 | 15 | 9 |
 | 7. Visualization and Harbourline | 31 | 7 | 12 | 12 |
 | 8. Before a release | 2 | 2 | 0 | 0 |
@@ -92,11 +92,10 @@ The native controls come first, and Contacts gets its window as soon as they all
 
 ### 5. Files, desktop and security
 
-`Grants.files` comes first: most plans here need it, and it changes every app that uses files, so it lands before they do. The pasteboard and drag plans use the file types that the files plans add.
+The pasteboard and drag plans use the file types that the files plans add.
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 146 | [Put the file picker, drop zone and Save behind Grants.files](security/02-grants-files.md) | security | S | 10 |
 | 140 | [Add accepted file types and a selection mode to `Ui.file_button`](files/02-file-button-types-and-selection.md) | files | S | 3 |
 | 147 | [Copy text, HTML, images and files to the pasteboard](desktop/02-copy-to-the-pasteboard.md) | desktop | M | 2 |
 | 148 | [Deliver the URLs and files macOS asks an app to open](desktop/04-deliver-open-requests.md) | desktop | M | 2 |

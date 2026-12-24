@@ -5,7 +5,7 @@ import pf.Engine exposing [Elem, File, Signal]
 import pf.Grants
 import pf.Ui
 
-grants = Grants.use([Grants.audio])
+grants = Grants.use([Grants.audio, Grants.files])
 
 ## Play a chosen or dropped audio file, or use Play Sample to try the
 ## bundled track. The host's `Audio` session handles transport, equalization

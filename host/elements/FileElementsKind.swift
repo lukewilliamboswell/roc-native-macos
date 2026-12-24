@@ -7,6 +7,9 @@ final class FileElementsKind: ElementHandler, ElementKind {
 
     func make(_ n: Node) -> NSView? {
         guard let host else { return nil }
+        guard host.grants.contains(.files) else {
+            fatal("\(n.name == "ui-file-button" ? "Ui.file_button" : "Ui.drop_zone") needs Grants.files in the app's grants")
+        }
         if n.name == "ui-file-button" {
             let button = NSButton(title: "", target: self, action: #selector(pickFiles(_:)))
             button.bezelStyle = .push

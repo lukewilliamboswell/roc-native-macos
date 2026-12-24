@@ -60,8 +60,8 @@ The app delegate owns `Grants` for the life of the process. Before
 constructing a `Host` or evaluating `main` it calls `roc_engine_grants`.
 The pure Roc validator produces byte 1 and a UTF-8 diagnostic on failure.
 Byte 0 introduces a `u32` count and ascending sections of `feature:u8
-length:u32 body`. Features 1 to 6 denote HTTP, workers, audio, SQLite,
-TCP and `Cmd`. HTTP and TCP carry a body, a `u32` count followed by tuples of a byte, a
+length:u32 body`. Features 1 to 7 denote HTTP, workers, audio, SQLite,
+TCP, `Cmd` and files. HTTP and TCP carry a body, a `u32` count followed by tuples of a byte, a
 length-prefixed host and a `u16` port. The byte is a scheme flag for HTTP. For TCP it
 is 0 for `Exact`, 1 for `AnyHostOn` with an empty host, and 2 for `AnyEndpoint` with
 port 0 too. For `Cmd` the body is a count and the paths, each with its length. The decoder rejects unknown
@@ -85,7 +85,8 @@ A single main-actor registration interval (`sealingActive`) surrounds
 builders' thunks. Each `roc_grant_register_*` callback contributes one
 handler factory to this app's `ServiceRegistry`. A call away from main
 returns 254 (`WrongContext`) without touching the registry. A duplicate,
-undeclared or late registration on main stops the app.
+undeclared or late registration on main stops the app. Every app has the file
+service, so `Grants.files` has no callback, and the seal expects none.
 
 Boot declarations are per mount. The optional empty declaration section
 15 reports a nonempty worker catalogue, so the host can require
@@ -101,7 +102,7 @@ flowchart TD
     Batch["Service request or command"] --> Policy{"ServicePolicy"}
     Policy -->|Unknown kind| Stop["Stop with a diagnostic"]
     Policy -->|Missing grant, no error result| Stop
-    Policy -->|Missing grant, HTTP| Deny["Record denial and post a final frame"]
+    Policy -->|Missing grant, error result| Deny["Post a final frame, and record it for HTTP"]
     Policy -->|Free or granted| Registry["Look up registered handler"]
     Registry -->|HTTP| Origin{"Origin admitted?"}
     Origin -->|No| Deny
@@ -116,12 +117,12 @@ flowchart TD
 
 `ServicePolicy` names every known kind and its authority. Policy is
 independent of factories so the host can refuse a request even if no
-implementation was linked. A refusal takes its normal ledger number.
-HTTP denials use terminal tag 253. The next main-actor task checks that the
+implementation was linked. An HTTP refusal takes its normal ledger number.
+Denials use terminal tag 253. The next main-actor task checks that the
 request is still open, so cancellation in the same batch wins.
 
 A standard capture records a short `service_requests` trace for each
-denial. Its snapshot stores a single slot, the request id and
+HTTP denial. Its snapshot stores a single slot, the request id and
 the preceding ledger length (−1 outside a spec). The model checks the
 number assigned by `deny`, then either `cancelEffect` or the posted
 delivery and its turn. Captures contain no URL or HTTP headers.
@@ -263,6 +264,14 @@ whose payload is `Received` (`{ files : List(File), refused : U64 }`).
 `refused` counts the folders, the unreadable paths and the files past the
 bound, so whatever the user gives makes one event. Each window can show a
 panel of its own.
+
+Grant:: `Grants.files` is checked where files come in and go out. The host looks it up
+once when it makes a file button or a drop zone, and stops the app if it is
+missing. A panel and a drop deliver only to one of these, and so does a spec's step,
+which fails when the host has not drawn the control. The grants never change, so `deliverFiles` has no check of its own. `ServicePolicy` looks it up for
+each save. A read, a digest, a URL and a stored file need a handle that the app already
+holds, so they are free. A worker job gets its files from the page or builds them, and
+asks for no panel, so it needs no check either.
 
 Opening:: `deliverFiles` opens the files on their own serial queue, so a
 large selection or a slow volume never holds the main thread. They open one

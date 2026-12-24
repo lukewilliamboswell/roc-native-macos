@@ -6,7 +6,7 @@ import pf.Audio
 import pf.Ui
 import Presets
 
-grants = Grants.use([Grants.audio])
+grants = Grants.use([Grants.audio, Grants.files])
 
 ## Draw at the display's pace using native sources that update without an
 ## engine turn. Scope shows a waveform, Echo adds a fading trail, and Bands

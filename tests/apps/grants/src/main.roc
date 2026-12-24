@@ -1,14 +1,68 @@
 app [grants, main] { pf: platform "../../../../platform/main.roc" }
 
-import pf.Engine
+import pf.Engine exposing [Elem, File]
+import pf.Files
 import pf.Grants
 import pf.Ui
+import pf.Worker
 
-grants = Grants.none
+## A job builds a file here, but the app may not ask where to save it.
+grants = Grants.use([Grants.workers])
 
 main : Engine.Program(_)
-main = Engine.program_store({}, |_| store, |_| Ui.text("Grant probe", {}))
+main = Engine.program_store({}, |_| store, |_| view()).with_workers([build.registration()])
 
 expect Grants.check(grants) == Ok({})
 
-store = Engine.store(Probe, { a: Engine.cell(0.U64), b: Engine.cell(0.U64) }.Engine.Cells)
+store = Engine.store(Probe, { wanted: Engine.cell(0.U64), answer: Engine.cell("Nothing asked"), built: Engine.cell(NoFile) }.Engine.Cells)
+
+# TODO(open-top-level)
+cells : {
+	wanted : Engine.Cell(_, U64),
+	answer : Engine.Cell(_, Str),
+	built : Engine.Cell(_, [NoFile, Built(File)]),
+}
+cells = store.cells()
+
+build : Worker.Task(U64, File, [Full])
+build = Worker.task({ name: "roc-native-macos.tests/grants/build", run!: build! })
+
+build! : U64 => Try(File, [Full])
+build! = |n| {
+	out = Files.build!({ name: "report.txt", mime: Mime("text/plain") })
+	out.append!(n.to_str().to_utf8()) ? |_| Full
+	Ok(out.finish!())
+}
+
+view : () -> Elem(Engine.StoreRoot(_))
+view = || Ui.vstack(
+	{},
+	[
+		Ui.text("Grant probe", {}),
+		Ui.button("Save", { on_press: Engine.does([cells.wanted.set(1)]) }),
+		Ui.text(cells.answer.signal(), {}),
+		Engine.watch_changes(
+			cells.wanted.signal(),
+			|n| [build.ask(n)],
+			Engine.react(
+				|_, answer| match answer {
+					Ok(file) => [cells.built.set(Built(file))]
+					Err(error) => [cells.answer.set("Not built: ${Str.inspect(error)}")]
+				},
+			),
+		),
+		Engine.watch_changes(
+			cells.built.signal(),
+			|built| match built {
+				Built(file) => [Files.save_file(file, { suggested_name: file.name() })]
+				NoFile => []
+			},
+			Engine.react(
+				|_, answer| match answer {
+					Ok(_) => [cells.answer.set("Saved or canceled")]
+					Err(why) => [cells.answer.set("Not saved: ${Str.inspect(why)}")]
+				},
+			),
+		),
+	],
+)

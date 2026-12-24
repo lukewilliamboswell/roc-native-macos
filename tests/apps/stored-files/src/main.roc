@@ -6,7 +6,7 @@ import pf.Grants
 import pf.Ui
 import pf.Worker
 
-grants = Grants.use([Grants.workers])
+grants = Grants.use([Grants.workers, Grants.files])
 
 ## Store a chosen file under a key, open it and remove it, from the page or
 ## from a worker job. The last line of the window is the latest answer.

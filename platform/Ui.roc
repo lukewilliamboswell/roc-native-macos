@@ -2756,7 +2756,8 @@ Ui := [].{
 
 	## A button titled `title` that opens an open panel; `on_files`
 	## receives the chosen file handles together. The picker allows multiple
-	## selections. Read them in a worker job.
+	## selections. Read them in a worker job. Requires `Grants.files`: without
+	## it the app stops when it shows the button.
 	file_button : Signal(ctx, Str), FileButtonProps(ctx) -> Elem(ctx)
 	file_button = |title, props|
 		Engine.element(
@@ -2776,7 +2777,8 @@ Ui := [].{
 
 	## A drop target around `content` that takes files dropped from the
 	## Finder. `on_drop` receives the file handles together. The outline uses
-	## the accent colour while the user drags files over it.
+	## the accent colour while the user drags files over it. Requires
+	## `Grants.files`: without it the app stops when it shows the zone.
 	drop_zone : DropZoneProps(ctx), Elem(ctx) -> Elem(ctx)
 	drop_zone = |props, content|
 		Engine.element(

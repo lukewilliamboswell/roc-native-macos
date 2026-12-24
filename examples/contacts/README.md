@@ -13,7 +13,8 @@ tabs of one window.
 
 ![Contacts showing Alma Ruiz in the preview](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/contacts.png)
 
-The book is a SQLite database (`Grants.sqlite`), and worker jobs do all of its
+The app reads only the vCards that you give it and writes where you say
+(`Grants.files`). The book is a SQLite database (`Grants.sqlite`), and worker jobs do all of its
 reading and writing. The page holds only the rows near those in sight. When the
 disk is full the window says so and keeps your edits until you try again. A quit
 waits for edits that are being saved, and asks about those that failed and about

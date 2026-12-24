@@ -10,6 +10,11 @@ Check Signature asks macOS who signed a disk image or an installer package, and 
 this Mac would open it. A file gets a check mark only when macOS accepts it and names the
 signer. See whether that is the name you expect. Many honest downloads aren't signed.
 
+The app may read only the files that you drop or choose (`Grants.files`), and start only
+the program of macOS that checks signatures (`Grants.cmd`).
+[Declare what an app may do](https://lukewilliamboswell.github.io/roc-native-macos/grants.html#select-grants)
+explains the list.
+
 ![Checksum comparing four files with a publisher’s list](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/checksum.png)
 
 Command-O focuses Choose Files. Press Space to open the picker. Command-L

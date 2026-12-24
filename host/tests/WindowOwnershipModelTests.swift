@@ -712,7 +712,7 @@ enum WindowOwnershipModelTests {
             batch += AlertTests.elem("ui-button", 2, in: 0)
             batch += AlertTests.text("Added during leave", 3, in: 2)
             batch += AlertTests.remove(10)
-            try ServiceTableTests.recording(.core, firstEventBatch: batch) { host in
+            try ServiceTableTests.recording(.files, firstEventBatch: batch) { host in
                 host.apply([0] + AlertTests.elem("ui-sheet", 10, in: 0))
                 let entry = try require(host.primaryWindow.drivenSheet, "Missing sheet.")
                 let leave = QueuedEvent(node: 10, handler: 20, payload: [], sheetID: entry.id)
@@ -849,7 +849,7 @@ enum WindowOwnershipModelTests {
             }
         },
         Case("WindowOwnershipModelTests.guardedQuitCancelRepliesFalseTest") {
-            try ServiceTableTests.recording(.core) { host in
+            try ServiceTableTests.recording(.files) { host in
                 var replies: [Bool] = []
                 host.replyToTermination = { replies.append($0) }
                 host.apply([0, 25, 1] + declaredWindow())
@@ -863,7 +863,7 @@ enum WindowOwnershipModelTests {
             }
         },
         Case("WindowOwnershipModelTests.savePanelCancellationReleasesHeldQuit", process: .own) {
-            try ServiceTableTests.recording(.core) { host in
+            try ServiceTableTests.recording(.files) { host in
                 let files = try require(host.fileService, "Missing save service.")
                 let window = host.primaryWindow.window
                 let entry = try require(FileEntry.open("host/tests/corpus/todos-declarations.bin").file, "Missing save fixture.")
@@ -892,7 +892,7 @@ enum WindowOwnershipModelTests {
             }
         },
         Case("WindowOwnershipModelTests.quitWaitsForADrop") {
-            try ServiceTableTests.recording(.core) { host in
+            try ServiceTableTests.recording(.files) { host in
                 ServiceTableTests.answersOnly = false
                 let service = try require(host.fileService, "Missing file service."), files = InFlight()
                 service.inFlight = files
@@ -911,7 +911,7 @@ enum WindowOwnershipModelTests {
             }
         },
         Case("WindowOwnershipModelTests.aStuckDropCanBeGivenUp") {
-            try ServiceTableTests.recording(.core) { host in
+            try ServiceTableTests.recording(.files) { host in
                 let service = try require(host.fileService, "Missing file service."), files = InFlight()
                 let timer = FileJobTests.Timer()
                 service.inFlight = files
@@ -933,7 +933,7 @@ enum WindowOwnershipModelTests {
             }
         },
         Case("WindowOwnershipModelTests.aWaitingSaveCanBeGivenUp") {
-            try ServiceTableTests.recording(.core) { host in
+            try ServiceTableTests.recording(.files) { host in
                 let service = try require(host.fileService, "Missing file service."), files = InFlight()
                 let timer = FileJobTests.Timer()
                 service.inFlight = files
@@ -953,7 +953,7 @@ enum WindowOwnershipModelTests {
         },
         Case("WindowOwnershipModelTests.aWaitingSaveKeepsItsWindow") {
             for closes in [false, true] {
-                try ServiceTableTests.recording(.core) { host in
+                try ServiceTableTests.recording(.files) { host in
                     host.apply(twoDocuments())
                     let files = try require(host.fileService, "Missing file service.")
                     let entry = try require(FileEntry.open("host/tests/corpus/todos-declarations.bin").file, "Missing save fixture.")
@@ -996,7 +996,7 @@ enum WindowOwnershipModelTests {
         },
         Case("WindowOwnershipModelTests.secondQuitUnderAlertTest") {
             let alert = AlertTests.alert("Save?", id: 20, in: 1)
-            try ServiceTableTests.recording(.core, firstEventBatch: [0] + alert) { host in
+            try ServiceTableTests.recording(.files, firstEventBatch: [0] + alert) { host in
                 var replies: [Bool] = []
                 host.replyToTermination = { replies.append($0) }
                 host.apply([0, 25, 1] + declaredWindow())
@@ -1011,7 +1011,7 @@ enum WindowOwnershipModelTests {
             }
         },
         Case("WindowOwnershipModelTests.quitNowAfterHeldQuitTest") {
-            try ServiceTableTests.recording(.core) { host in
+            try ServiceTableTests.recording(.files) { host in
                 var replies: [Bool] = []
                 host.replyToTermination = { replies.append($0) }
                 host.apply([0, 25, 1] + declaredWindow())
@@ -1153,7 +1153,7 @@ enum WindowOwnershipModelTests {
 
     /// A sheet with a drop zone, a menu with a checked item, a tab bar and a section.
     private static func withSheet(_ run: (Host) throws -> Void) throws {
-        try ServiceTableTests.recording(.core) { host in
+        try ServiceTableTests.recording(.files) { host in
             ServiceTableTests.answersOnly = false
             var batch: [UInt8] = [0]
             batch += AlertTests.elem("ui-sheet", 10, in: 0)

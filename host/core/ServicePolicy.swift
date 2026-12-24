@@ -23,7 +23,7 @@ package enum ServicePolicy {
         2: .free, 3: .free, 4: .free,
         8: .grant(.workers, denied: .stop),
         13: .free, 14: .free, 16: .free, 17: .free, 22: .free,
-        61: .free, 62: .free, 63: .free, 65: .free, 102: .free, 103: .free, 104: .free, 105: .free,
+        61: .free, 62: .free, 63: .free, 65: .grant(.files, denied: .answer([253])), 102: .free, 103: .free, 104: .free, 105: .free,
         184: .grant(.workers, denied: .stop), 185: .grant(.workers, denied: .stop),
         231: .free, 232: .free, 233: .free,
         340: .grant(.audio, denied: .stop), 341: .grant(.audio, denied: .stop),

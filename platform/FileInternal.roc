@@ -312,7 +312,7 @@ FileInternal := [].{
 
 	SaveFileProps := { suggested_name : Str }
 	SaveResult : [Saved(File), Canceled]
-	SaveError : [InvalidName, Unreadable, AccessDenied, DiskFull, TooManyHandles, Unavailable, Refused]
+	SaveError : [InvalidName, Unreadable, AccessDenied, DiskFull, TooManyHandles, Unavailable, NotGranted, Refused]
 
 	## For the platform's `Files.save_file`.
 	save_file : File, SaveFileProps -> Engine.Ask(SaveResult, SaveError)
@@ -669,6 +669,7 @@ save_outcome = |outcome| match outcome {
 		9 => Err(AccessDenied)
 		_ => bad_answer("unknown reason for a save")
 	}
+	Answered({ tag: 253, payload: [], handles: [] }) => Err(NotGranted)
 	_ => bad_answer("wrong outcome for a save")
 }
 

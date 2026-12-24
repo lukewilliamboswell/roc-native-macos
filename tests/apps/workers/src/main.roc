@@ -7,7 +7,7 @@ import pf.System
 import pf.Ui
 import pf.Worker
 
-grants = Grants.use([Grants.workers])
+grants = Grants.use([Grants.workers, Grants.files])
 
 ## Send Roc jobs to a worker pool so the window stays responsive.
 ## Mandelbrot submits one job per band. Its heartbeat ticks while the

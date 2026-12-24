@@ -40,7 +40,15 @@ grants entry 1, Grants.http, cannot be sealed: "https://example.com/" is not an 
   `AnyEndpoint`.
   For another program of the Mac, add `Grants.cmd` with its whole path, such as
   `/usr/sbin/spctl`, and never a shell.
-  Restart the app after changing the list.
+. If your app takes files from the user or saves one, with `Ui.file_button`,
+  `Ui.drop_zone` or `Files.save_file`, add `Grants.files`. Checksum lists it with the one
+  program that it starts:
++
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=signature-grant]
+----
+. Restart the app after changing the list.
 
 See xref:services.adoc#grants[Grants] for the rules and
 xref:architecture-services.adoc#grant-sealing[How the host seals grants]

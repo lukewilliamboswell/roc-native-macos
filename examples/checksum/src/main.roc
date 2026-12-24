@@ -23,7 +23,10 @@ import pf.Worker
 ## One worker reads the publisher's list, and one builds the file handed to
 ## the Save panel. Selecting files and hashing them need no worker. A third runs
 ## the program of macOS that checks a signature, and the app can start no other.
+## The app reads only the files that a person drops or chooses. Without
+## `Grants.files` it would stop as soon as it shows its file button.
 grants = Grants.use([
+	Grants.files,
 	Grants.workers,
 	Grants.cmd({ programs: ["/usr/sbin/spctl"] }),
 ])

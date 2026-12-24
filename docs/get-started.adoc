@@ -145,8 +145,8 @@ include::../examples/starter/src/main.roc[tag=app-header]
 ----
 
 The header exports `main` and `grants`. Music declares `Grants.audio` for
-playback and `Grants.workers` for its background tasks. An app that uses
-neither service nor HTTP can start with `Grants.none`. See
+playback, `Grants.workers` for its background tasks and `Grants.files` for the files that
+the user gives it. An app that uses none of these and no HTTP can start with `Grants.none`. See
 xref:services.adoc#grants[Grants] for the available services.
 
 `logic/main.roc` is a package header, `package [Lyrics, Preset, Queue, ...] {}`,

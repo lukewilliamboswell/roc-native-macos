@@ -272,15 +272,23 @@ extension Host {
     /// The engine has no slot for a posted request yet. Keep it whole.
     func waitForSlot(ticket: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
         guard !requests.closed else { return }
-        if case .stop = ServicePolicy.check(kind: kind, grants: grants) { stopForGrant(kind) }
-        guard let handler = serviceTable[kind] else { fatal("effect kind \(Int(kind)) is not supported by this host") }
-        guard !handler.isSubscription(kind) else { fatal("a subscription of kind \(Int(kind)) cannot wait for a slot") }
+        let handler = serviceTable[kind], denied: Bool
+        switch ServicePolicy.check(kind: kind, grants: grants) {
+        case .stop: stopForGrant(kind)
+        case .deny: denied = true
+        case .run where handler != nil: denied = false
+        case .run, .unknown: fatal("effect kind \(Int(kind)) is not supported by this host")
+        }
+        guard handler?.isSubscription(kind) != true else { fatal("a subscription of kind \(Int(kind)) cannot wait for a slot") }
         validateServiceHandles(handles)
         let body = r.raw(r.remaining)
+        // Only the engine can give a denied request the id that its answer needs, so it
+        // waits as well. It has nothing to finish, so it holds no quit.
+        let claim = denied ? nil : handler?.quitClaim(kind, handles: handles, Reader(body))
         waiting.add(ticket, .init(
             kind: kind, progressMS: progressMS, handles: handles, body: body, key: requests.nextKey(), since: HostClock.now(),
             observation: Observe.current.map { EffectObservation($0, ticket: ticket, kind: kind) },
-            claim: handler.quitClaim(kind, handles: handles, Reader(body)), window: eventWindow ?? activeWindow))
+            claim: claim, window: eventWindow ?? activeWindow))
     }
 
     /// A slot is free for the request that waited longest.
@@ -324,12 +332,13 @@ extension Host {
         let tick = observation, starting = tick?.startEffect()
         defer { if let starting { tick?.startedEffect(since: starting) } }
         if case .deny(let payload) = decision {
-            guard kind == 1, handles.isEmpty else { fatal("invalid denied HTTP request") }
-            let request = HttpRequest(&r, progressMS: progressMS)
-            guard r.done else { fatal("effect kind 1 has trailing bytes") }
             requests.begin(id, kind: kind, handler: nil, allowsUpdates: false, key: waiting.starting?.request.key, ticket: waiting.starting?.ticket) { request in
                 observe(id, kind, request)
             }
+            guard kind == 1 else { return answerDenied(id, payload) }
+            guard handles.isEmpty else { fatal("invalid denied HTTP request") }
+            let request = HttpRequest(&r, progressMS: progressMS)
+            guard r.done else { fatal("effect kind 1 has trailing bytes") }
             denyHTTP(id: id, request: request, payload: payload)
             return
         }
@@ -378,15 +387,23 @@ extension Host {
         } else {
             denial = nil
         }
-        let work = requests[id]?.work
-        postAnswer { [weak self] in
-            work?.count(.mainWake)
-            guard let self, self.requests.contains(ticket) else { return }
+        answerDenied(id, payload) {
             if let instance = denial {
                 Observe.transition("service_requests", instance, "denialDelivered",
                                    [Int64(id), Int64(tag)])
             }
-            self.answer(ticket, tag: UInt16(tag), Array(payload.dropFirst()), last: true)
+        }
+    }
+
+    /// Answer a request that no service starts, in a later task of the main thread.
+    private func answerDenied(_ id: UInt64, _ payload: [UInt8], delivering: @escaping @MainActor @Sendable () -> Void = {}) {
+        guard let entry = requests[id], let tag = payload.first else { fatal("a denied request has no answer") }
+        let request = entry.request, work = entry.work
+        postAnswer { [weak self] in
+            work?.count(.mainWake)
+            guard let self, self.requests.contains(request) else { return }
+            delivering()
+            self.answer(request, tag: UInt16(tag), Array(payload.dropFirst()), last: true)
         }
     }
 

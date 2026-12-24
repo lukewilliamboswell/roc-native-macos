@@ -6,7 +6,7 @@ import pf.Grants
 import pf.Ui
 import pf.Worker
 
-grants = Grants.use([Grants.workers])
+grants = Grants.use([Grants.workers, Grants.files])
 
 ## Pick files with the open panel or drop them from Finder. The list
 ## stores `File` handles, and a job reads what Inspect shows of them.

@@ -14,8 +14,9 @@ import Player
 import Store
 import Words
 
-## Music needs playback, and workers to read lyrics and to read and export presets.
-grants = Grants.use([Grants.audio, Grants.workers])
+## Music needs playback, workers to read lyrics and to read and export presets,
+## and the songs, lyrics and presets that the listener gives it.
+grants = Grants.use([Grants.audio, Grants.workers, Grants.files])
 
 expect Grants.check(grants) == Ok({})
 

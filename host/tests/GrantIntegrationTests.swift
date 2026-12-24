@@ -15,6 +15,13 @@ import Synchronization
 func rocTestCopyBytes(_ input: RocList) -> RocList { .ownedBytes(input.bytes) }
 
 extension ServiceRegistry {
+    /// The services of every app, for one that lists `Grants.files`.
+    static var files: ServiceRegistry {
+        var registry = Self.core
+        registry.grants = try! GrantTable.decode(HttpOriginTests.response([.files]))
+        return registry
+    }
+
     /// Only tests link every service independently of a Roc registration.
     static var builtIn: ServiceRegistry {
         var registry = Self.core
@@ -29,7 +36,7 @@ extension ServiceRegistry {
 @MainActor
 enum GrantIntegrationTests {
     static var all: GrantTable {
-        try! GrantTable.decode(HttpOriginTests.response([.http, .workers, .audio], origins: [
+        try! GrantTable.decode(HttpOriginTests.response([.http, .workers, .audio, .files], origins: [
             (true, "example.invalid", 443), (true, "example.test", 443)
         ]))
     }
@@ -40,7 +47,7 @@ enum GrantIntegrationTests {
             plain.seal(HttpOriginTests.response([])) {}
             let first = ServiceTableTests.makeHost(plain.services)
             defer { first.retire() }
-            let free = ServicePolicy.authorities.compactMap { kind, policy in policy == .free ? kind : nil }
+            let free = ServicePolicy.authorities.compactMap { kind, policy in policy == .free || kind == 65 ? kind : nil }
             try check(first.serviceTable.keys.sorted() == free.sorted(), "The free app built an optional handler.")
             let app = Grants()
             let bytes = HttpOriginTests.response([.http])
@@ -58,6 +65,11 @@ enum GrantIntegrationTests {
                 try check(host.grants == app.table && host.serviceTable.keys.sorted() == (free + [1]).sorted(),
                           "The host lost or widened the grant table.")
             }
+        },
+        Case("GrantIntegrationTests.filesNeedNoRegistration") {
+            let app = Grants()
+            app.seal(HttpOriginTests.response([.files])) {}
+            try check(app.table.contains(.files), "The grant for files was not sealed.")
         },
         Case("GrantIntegrationTests.workerRegistration") {
             let result = Mutex<[UInt8]>([])
@@ -130,6 +142,47 @@ enum GrantIntegrationTests {
                 }
             }
         },
+        Case("GrantIntegrationTests.deniedSave") {
+            try ServiceTableTests.recording(.core, grants: .empty) { host in
+                let file = host.pageHandles.mint(FileEntry(testSize: 1, name: "a.csv", mime: "text/csv"), as: .file)!
+                defer { host.pageHandles.releaseUnsent(file) }
+                var body: [UInt8] = []
+                Wire.putU64(&body, 0)
+                Wire.putU64(&body, 0)
+                Wire.putStr(&body, "a.csv")
+                let first = InFlight.current.next, handles = [RocBoxU64.value(of: file)]
+                host.apply([0] + ServiceTableTests.effect(12, kind: 65, handles: handles, body: body)
+                    + WaitingRequestsTests.wait(1, kind: 65, handles: handles, body: body)
+                    + WaitingRequestsTests.wait(2, kind: 1, body: HttpGrantTests.requestBody("https://example.test/")), layout: false)
+                try check(ServiceTableTests.received.isEmpty, "The save was answered in the turn that asked.")
+                try check(InFlight.current.active(in: first..<InFlight.current.next).isEmpty, "A denied save holds a quit.")
+                host.apply([0] + WaitingRequestsTests.send(1, as: 13) + WaitingRequestsTests.send(2, as: 14), layout: false)
+                try MainLoop.wait { ServiceTableTests.received.count == 3 }
+                let frame = Wire.serviceAnswer(tag: 253, [], handleCount: 0, last: true)
+                let http = Wire.serviceAnswer(tag: 253, Array("HTTP needs Grants.http in the app's grants".utf8), handleCount: 0, last: true)
+                try check(ServiceTableTests.received == [.init(id: 12, bytes: frame), .init(id: 13, bytes: frame), .init(id: 14, bytes: http)],
+                          "Missing NotGranted.")
+                try check(host.fileService?.hasPanel(host.primaryWindow) == false, "A denied save opened a panel.")
+            }
+        },
+        Case("GrantIntegrationTests.specNeedsADrawnControl") {
+            try ServiceTableTests.recording { host in
+                host.apply([0] + AlertTests.elem("ui-drop-zone", 1, in: 0))
+                host.releaseTileViews(host.node(1))
+                for (verb, fields) in [("files", ["a"]), ("drop", ["a"]), ("drop-at", ["1", "drop-zone#", "1", "a"])] {
+                    guard case .failed(let reason, _) = host.perform(.init(k: 1, verb: verb, fields: fields)) else {
+                        throw CheckFailure(message: "\(verb) reached a control that is not drawn.", file: #filePath, line: #line)
+                    }
+                    try check(reason.hasSuffix("is not drawn, so scroll it into view first"), "\(verb): \(reason)")
+                }
+            }
+        },
+        Case("GrantIntegrationTests.fileButton", fatalMessage: "Ui.file_button needs Grants.files in the app's grants") {
+            try showUngranted("ui-file-button")
+        },
+        Case("GrantIntegrationTests.dropZone", fatalMessage: "Ui.drop_zone needs Grants.files in the app's grants") {
+            try showUngranted("ui-drop-zone")
+        },
         Case("GrantIntegrationTests.audioCommand", fatalMessage: "Audio.send needs Grants.audio in the app's grants") {
             ServiceTableTests.makeHost(.core).apply([0] + ServiceTableTests.command(340, body: []), layout: false)
         },
@@ -137,4 +190,8 @@ enum GrantIntegrationTests {
             ServiceTableTests.makeHost(.core).apply([0] + ServiceTableTests.effect(12, kind: 8), layout: false)
         },
     ]
+
+    private static func showUngranted(_ kind: String) throws {
+        try ServiceTableTests.recording(grants: .empty) { $0.apply([0] + AlertTests.elem(kind, 1, in: 0)) }
+    }
 }

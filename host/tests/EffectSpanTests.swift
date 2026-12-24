@@ -62,7 +62,7 @@ enum EffectSpanTests {
         let commands = WindowLifecycle.Command.allCases.flatMap {
             ServiceTableTests.command($0.rawValue, body: [])
         }
-        try ServiceTableTests.recording(.core, firstEventBatch: [0] + commands) { host in
+        try ServiceTableTests.recording(.files, firstEventBatch: [0] + commands) { host in
             var terminated = false
             host.terminateApplication = { [weak host] in
                 host?.stopForExit()
@@ -103,7 +103,7 @@ enum EffectSpanTests {
         let work = RequestCounts()
         @MainActor func cutOff() throws {
             let before = work.read()
-            try ServiceTableTests.recording(.core) { host in
+            try ServiceTableTests.recording(.files) { host in
                 host.requests.specWork = work
                 let files = try require(host.fileService, "Missing file service."), disk = GatedDisk(fails: false)
                 files.filePanels = ChosenPlaces(folder: path)
@@ -147,7 +147,7 @@ enum EffectSpanTests {
         let contents = Data("Save before quitting.".utf8)
         try contents.write(to: input)
         for name in ["exported", "failed"] {
-            try ServiceTableTests.recording(.core) { host in
+            try ServiceTableTests.recording(.files) { host in
                 let fileService = try require(host.fileService, "Missing file service.")
                 let file = try require(FileEntry.open(input.path).file, "Missing save fixture.")
                 let box = try require(host.pageHandles.mint(file, as: .file), "Missing save handle.")
@@ -203,7 +203,7 @@ enum EffectSpanTests {
 
         var services = ServiceRegistry.core
         services.register(teardownOrder: 1, HttpService.init)
-        try ServiceTableTests.recording(services, grants: HttpGrantTests.table()) { host in
+        try ServiceTableTests.recording(services, grants: GrantIntegrationTests.all) { host in
             let http = try require(host.serviceTable[1] as? HttpService, "Missing HTTP handler.")
             http.transport.configuration = SilentServer.configuration
             var finished = 0

@@ -71,6 +71,7 @@ cases = {
 	table = [
 		("grants", "workers", "stops/workers.roc", "1\tfind\t1\ttext\tGrant probe\n", Fatal("the app declares worker tasks, which need Grants.workers in its grants")),
 		("grants", "audio", "stops/audio.roc", "1\tclick\t1\tbutton\tStop\n", Fatal("Audio.send needs Grants.audio in the app's grants")),
+		("grants", "files", "stops/files.roc", "1\tfind\t1\ttext\tGrant probe\n", Fatal("Ui.file_button needs Grants.files in the app's grants")),
 		("builders", "unsupported", "stops/unsupported.roc", "1\tfind\t1\ttext\tUnsupported\n", Fatal("unsupported media query \"(min-width: 600px)\", supported queries are (prefers-color-scheme: dark), (prefers-color-scheme: light), (prefers-contrast: more), (prefers-contrast: no-preference), (prefers-reduced-motion: reduce), (prefers-reduced-motion: no-preference), (prefers-reduced-transparency: reduce), (prefers-reduced-transparency: no-preference), (inverted-colors: inverted), (inverted-colors: none)")),
 		("menus", "empty-toolbar-key", "stops/empty-toolbar-key.roc", "1\tfind\t1\ttext\tToolbar\n", Fatal("ui-toolbar-item requires a non-empty key")),
 		("menus", "duplicate-toolbar-key", "stops/duplicate-toolbar-key.roc", "1\tfind\t1\ttext\tToolbar\n", Fatal("ui-toolbar: duplicate key \"new\"")),

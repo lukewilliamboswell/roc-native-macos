@@ -123,7 +123,7 @@ enum FileServiceTests {
                       "A folder opened as a file or kept its descriptor.")
         },
         Case("FileServiceTests.selectionOpensOffTheMainThreadAndKeepsItsOrder") {
-            try ServiceTableTests.recording(.core) { host in
+            try ServiceTableTests.recording(.files) { host in
                 let files = try require(host.fileService, "Missing file service.")
                 host.root.listeners["drop"] = (handler: 7, kind: 2, policies: 0)
                 let gate = DispatchSemaphore(value: 0)
@@ -140,7 +140,7 @@ enum FileServiceTests {
             }
         },
         Case("FileServiceTests.whatCannotBeOpenedCountsAsRefused") {
-            try ServiceTableTests.recording(.core) { host in
+            try ServiceTableTests.recording(.files) { host in
                 ServiceTableTests.answersOnly = false
                 host.root.listeners["drop"] = (handler: 7, kind: 2, policies: 0)
                 let folder = "host/tests/corpus", file = "host/tests/corpus/todos-declarations.bin"
@@ -153,7 +153,7 @@ enum FileServiceTests {
             }
         },
         Case("FileServiceTests.filesReachANodeWhoseViewIsOutOfSight") {
-            try ServiceTableTests.recording(.core) { host in
+            try ServiceTableTests.recording(.files) { host in
                 ServiceTableTests.answersOnly = false
                 let files = try require(host.fileService, "Missing file service.")
                 host.apply([0] + AlertTests.elem("ui-file-button", 11, in: 0))
@@ -171,7 +171,7 @@ enum FileServiceTests {
             }
         },
         Case("FileServiceTests.dropFollowsAWaitingGesture") {
-            try ServiceTableTests.recording(.core) { host in
+            try ServiceTableTests.recording(.files) { host in
                 ServiceTableTests.answersOnly = false
                 host.root.listeners["drop"] = (handler: 7, kind: 2, policies: 0)
                 host.apply([0] + AlertTests.elem("ui-button", 10, in: 0))
@@ -200,7 +200,7 @@ enum FileServiceTests {
             }
         },
         Case("FileServiceTests.closingTheWindowStopsOpeningItsFiles") {
-            try ServiceTableTests.recording(.core) { host in
+            try ServiceTableTests.recording(.files) { host in
                 let files = try require(host.fileService, "Missing file service.")
                 host.root.listeners["drop"] = (handler: 7, kind: 2, policies: 0)
                 drain(HandleClosing.files)
@@ -276,7 +276,7 @@ enum FileServiceTests {
             defer { try? FileManager.default.removeItem(at: url) }
             let content: [UInt8] = [1, 2, 3, 4]
             try Data(content).write(to: url)
-            try ServiceTableTests.recording(.core) { host in
+            try ServiceTableTests.recording(.files) { host in
                 let files = try require(host.fileService, "Missing file service.")
                 let entry = try require(FileEntry.open(url.path).file, "Missing file entry.")
                 let box = try require(host.pageHandles.mint(entry, as: .file), "Missing file handle.")
@@ -409,7 +409,7 @@ enum FileServiceTests {
             defer { try? FileManager.default.removeItem(at: url) }
             try Data([1]).write(to: url)
             answered = 0
-            try ServiceTableTests.recording(.core, configure: { stub in
+            try ServiceTableTests.recording(.files, configure: { stub in
                 stub.eventCall = { _, _, payload in
                     // Longer turns only mean fewer answers in a pass.
                     usleep(1000)
@@ -454,7 +454,7 @@ enum FileServiceTests {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: url) }
         try Data([1, 2, 3, 4]).write(to: url)
-        try ServiceTableTests.recording(.core) { host in
+        try ServiceTableTests.recording(.files) { host in
             let entry = try require(FileEntry.open(url.path).file, "Missing file entry.")
             let box = try require(host.pageHandles.mint(entry, as: .file), "Missing file handle.")
             defer { host.pageHandles.releaseUnsent(box) }
@@ -485,7 +485,7 @@ enum FileServiceTests {
 
     private static let panelCases: [Case] = [
         Case("FileServiceTests.retiredSheetDropsDeferredFilesBeforeSendingHandles") {
-            try ServiceTableTests.recording(.core) { host in
+            try ServiceTableTests.recording(.files) { host in
                 var batch: [UInt8] = [0]
                 batch += AlertTests.elem("ui-sheet", 10, in: 0)
                 batch += AlertTests.elem("ui-file-button", 11, in: 10)
@@ -509,7 +509,7 @@ enum FileServiceTests {
             }
         },
         Case("FileServiceTests.aSavePanelOpensOverTheSheetThatAsked") {
-            try ServiceTableTests.recording(.core) { host in
+            try ServiceTableTests.recording(.files) { host in
                 let files = try require(host.fileService, "Missing file service."), panels = NotedFilePanels(ScriptedFilePanels())
                 files.filePanels = panels
                 host.apply([0] + AlertTests.elem("ui-sheet", 10, in: 0) + AlertTests.elem("ui-file-button", 11, in: 10))
@@ -542,7 +542,7 @@ enum FileServiceTests {
 
     private static let windowCases: [Case] = [
         Case("FileServiceTests.eachWindowHasItsOwnFilePanel", process: .own) {
-            try ServiceTableTests.recording(.core) { host in
+            try ServiceTableTests.recording(.files) { host in
                 let files = try require(host.fileService, "Missing file service.")
                 var batch: [UInt8] = [0, 25, 1] + AlertTests.elem("ui-windows", 1, in: 0)
                 for window: UInt32 in [10, 20] {
@@ -596,7 +596,7 @@ enum FileServiceTests {
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: folder) }
-            try ServiceTableTests.recording(.core) { host in
+            try ServiceTableTests.recording(.files) { host in
                 let files = try require(host.fileService, "Missing file service.")
                 let timer = FileJobTests.Timer(), panels = ScriptedFilePanels()
                 let reached = DispatchSemaphore(value: 0), gate = DispatchSemaphore(value: 0)
@@ -664,7 +664,7 @@ enum FileServiceTests {
             try check(isOld(), "A stopped save changed the old file, or left a part beside it.")
         },
         Case("FileServiceTests.aSaveWithoutRoomAsksNothing") {
-            try ServiceTableTests.recording(.core) { host in
+            try ServiceTableTests.recording(.files) { host in
                 let files = try require(host.fileService, "Missing file service.")
                 let panels = ScriptedFilePanels()
                 files.filePanels = panels
@@ -689,7 +689,7 @@ enum FileServiceTests {
     private static func withNativeFileSheet(
         _ body: (Host, NotedFilePanels, WindowHost, NSOpenPanel, [UInt8]) throws -> Void
     ) throws {
-        try ServiceTableTests.recording(.core) { host in
+        try ServiceTableTests.recording(.files) { host in
             let owner = host.primaryWindow
             let files = try require(host.fileService, "Missing file service.")
             owner.sheetPresenter = NativeSheets()

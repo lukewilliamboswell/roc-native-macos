@@ -8,7 +8,7 @@ import pf.Ui
 import pf.Worker
 
 # tag::grant[]
-grants = Grants.use([Grants.workers, Grants.cmd({ programs: ["/bin/cat", "/bin/echo", "/bin/sh", "/bin/sleep"] })])
+grants = Grants.use([Grants.workers, Grants.files, Grants.cmd({ programs: ["/bin/cat", "/bin/echo", "/bin/sh", "/bin/sleep"] })])
 
 # end::grant[]
 
