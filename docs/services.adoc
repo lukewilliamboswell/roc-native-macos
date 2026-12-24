@@ -817,7 +817,8 @@ seconds an alert says what the app is waiting for, and offers to quit anyway or
 to stay. If a file could not be written, an alert says why, and asks whether to
 stay or to quit anyway. It says so too when a document could not be printed, or when a
 job with `on_quit: Finish` failed. Such a job fails when it answers `Err`, crashes, or
-reaches its time or memory limit, or when its request could not be sent. A job that the page cancelled has not failed.
+reaches its time or memory limit, or when its request could not be sent. When a file could not be written for
+such a job, only its answer counts, so a job that then saves in another way has not failed. A job that the page cancelled has not failed.
 The page gets the answer first. While a window is open, the alert leaves out the job if the page does
 one of these in the turn of that answer:
 

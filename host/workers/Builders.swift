@@ -68,6 +68,8 @@ final class JobFiles {
     private var opened: [UInt64] = []
     private var outputLeft: UInt64 = 0
     private(set) var work: RequestWork?
+    /// A quit waits for the running job.
+    private var saves = false
     /// How long the job waits for a database that is busy.
     let busy = DatabaseWait()
     private let waits: WaitBoard
@@ -78,8 +80,9 @@ final class JobFiles {
     }
 
     /// A job starts, and its builders may write this many bytes.
-    func begin(maxOutput: UInt64, counting work: RequestWork? = nil, observing token: ObservedEffect? = nil) {
+    func begin(maxOutput: UInt64, saves: Bool = false, counting work: RequestWork? = nil, observing token: ObservedEffect? = nil) {
         outputLeft = maxOutput
+        self.saves = saves
         self.work = work
         busy.begin(token)
     }
@@ -260,7 +263,7 @@ final class JobFiles {
     func ask(_ request: StoredFiles.Request, _ key: String) {
         let answer = StoredAnswer()
         asked = answer
-        StoredFiles.current.submit(request, key, byJob: true, counting: work) { given, _ in answer.give(given) }
+        StoredFiles.current.submit(request, key, by: .job(saves: saves), counting: work) { given, _ in answer.give(given) }
     }
 
     /// Ask for a file of the app's `assets/`. Its answer is that for a stored file.

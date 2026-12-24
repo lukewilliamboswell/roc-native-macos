@@ -134,7 +134,7 @@ enum StoredFilesTests {
                         while going.load(ordering: .relaxed) {
                             place.wait()
                             asked.add(1, ordering: .relaxed)
-                            files.submit(.store(source, 0, source.size), key, byJob: true) { answer, _ in
+                            files.submit(.store(source, 0, source.size), key, by: .job(saves: false)) { answer, _ in
                                 if answer.status == 3 { refused.add(1, ordering: .relaxed) }
                                 place.signal()
                             }

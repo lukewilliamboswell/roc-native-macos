@@ -548,7 +548,8 @@ between two waits and while the page asks. A quit has two ends, and the user is 
 `QuitWait.begin` comes before each end of the app but a fatal error and the end of a spec, and `QuitWait.giveBack` before
 the app stays. After that the list is empty. A failure is not put on it when the page
 gave the quit back in the turn of the answer (`Host.givesQuitBack`), or asked for the same job again, which then owes
-the failure (`WorkJob.isUnsaved`). A cancelled one that finishes
+the failure (`WorkJob.isUnsaved`). A file that such a job stores is waited for too, but its failure is not put on the list,
+because the job hears of it and can still save in another way. What the job answers says whether something is lost. A cancelled one that finishes
 counts until it has ended. When that turn began another such job, the same wait
 goes on, and so does its alert. "Quit Anyway" gives up all of them, because the
 alert names changes and not jobs. Once the end is certain, the page has no

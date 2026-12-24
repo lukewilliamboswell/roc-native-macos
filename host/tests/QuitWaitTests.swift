@@ -322,11 +322,45 @@ enum QuitWaitTests {
             try quit.settle()
             try check(quit.ends == [false] && !quit.begin(), "The quit that was taken back went on.")
         },
+        Case("QuitWaitTests.aStuckDiskIsNamedForAJobToo") {
+            for (items, disk) in [([InFlight.Item.saving], false), ([.saving, .storedByJob(saves: true)], true)] {
+                let notice = QuitNotice.waiting(for: items, responding: false, canStay: true)
+                try check(notice?.title == "Your changes are still being saved." && notice?.detail.hasPrefix("The disk has not responded") == disk,
+                          "With \(items) the person reads \(String(describing: notice)).")
+            }
+        },
+        // The job stores before the quit or during it, and then fails, or saves in another way.
+        Case("QuitWaitTests.aFailedStoreIsToldByItsJob") {
+            for storesFirst in [true, false] {
+                for saves in [true, false] {
+                    let quit = Quit(), why = "stored before the quit: \(storesFirst), saved: \(saves)"
+                    let job = quit.files.begin(.saving)
+                    var store = storesFirst ? quit.files.begin(.storedByJob(saves: true)) : nil
+                    try check(quit.begin(), "The quit did not wait for the job.")
+                    if store == nil { store = quit.files.begin(.storedByJob(saves: true)) }
+                    try quit.pass(2)
+                    try check(quit.shown?.title == "Your changes are still being saved.", "\(why): the person reads \(String(describing: quit.shown)).")
+                    quit.files.end(store!, .failed(5))
+                    try quit.settle()
+                    try check(quit.ends.isEmpty && quit.shown?.title == "Your changes are still being saved.",
+                              "\(why): the store spoke for its job: \(String(describing: quit.shown)).")
+                    quit.files.end(job, saves ? .done : .failed(0))
+                    try quit.settle()
+                    let told = quit.alerts.map(\.notice.title).filter { $0.contains("could not") }
+                    try check(told == (saves ? [] : ["Your changes could not be saved."]) && quit.ends == (saves ? [true] : []),
+                              "\(why): the person was told \(told), and the quit ended with \(quit.ends).")
+                    guard !saves else { continue }
+                    quit.alerts.last?.press(.stay)
+                    try quit.settle()
+                    try check(quit.ends == [false] && quit.shown == nil, "\(why): the person was told twice.")
+                }
+            }
+        },
         Case("QuitWaitTests.aJobThatStoresOnAndOnHoldsQuitOnce") {
             let quit = Quit()
-            let first = quit.files.begin(.storedByJob)
+            let first = quit.files.begin(.storedByJob(saves: false))
             try check(quit.begin(), "A quit did not wait for a job's file.")
-            let second = quit.files.begin(.storedByJob)
+            let second = quit.files.begin(.storedByJob(saves: false))
             quit.files.end(first)
             try quit.settle()
             try check(quit.ends == [true] && !quit.begin(), "A job kept the app open for ever.")

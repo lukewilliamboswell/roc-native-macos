@@ -20,6 +20,10 @@ module quit_saves {
     asked: int,
     // The jobs that save, and the others.
     saving: Set[int], others: Set[int],
+    // Those of them whose file is on its way to the disk. Here such a job waits for it.
+    // One that is cancelled or runs out of time leaves its file behind, which is not
+    // modelled: a quit waits for the file and tells nothing of it.
+    stores: Set[int],
     // Those that the person gave up for this quit.
     givenUp: Set[int],
     // Jobs that were asked for because the same save failed, until they save.
@@ -91,7 +95,7 @@ module quit_saves {
     { ...s, quit: Waiting(Decided), told: s.told and waits(s) }
 
   action init = state' = {
-    asked: 0, saving: Set(), others: Set(), givenUp: Set(), again: Set(), quit: Quiet, told: false,
+    asked: 0, saving: Set(), others: Set(), stores: Set(), givenUp: Set(), again: Set(), quit: Quiet, told: false,
     untold: Set(), telling: Set(), onlyOK: false, unheard: Set(), answered: false, guard: false, window: true, hidden: false
   }
 
@@ -107,9 +111,22 @@ module quit_saves {
     state.quit != Ended, state.window, state.hidden != on, not(isAsking(state)), state' = { ...state, hidden: on },
   }
 
+  // A job that saves asks for its file to be stored, before a quit or during one.
+  action storeBegins(id) = all {
+    state.quit != Ended, id.in(awaited(state)), not(id.in(state.stores)),
+    state' = { ...state, stores: state.stores.union(Set(id)) },
+  }
+
+  // The disk didn't take it. Nobody is told, because the job can still save in another
+  // way. If it doesn't, its end says so.
+  action storeFails(id) = all {
+    state.quit != Ended, id.in(state.stores),
+    state' = { ...state, stores: state.stores.exclude(Set(id)) },
+  }
+
   // The page has a turn in which this job is over.
   action over(id, fails, turn, on, handler) = all {
-    state.quit != Ended, id.in(state.saving.union(state.others)),
+    state.quit != Ended, id.in(state.saving.union(state.others)), not(id.in(state.stores)),
     not(turn.in(Set(Next, Again))) or state.asked < most,
     not(handler == Saves) or state.asked + 1 < most,
     turn != CancelQuit or state.window,
@@ -197,7 +214,7 @@ module quit_saves {
     // An early end leaves nothing to look at.
     val late = state.asked >= 3
     any {
-      begin(on), setGuard(on), hide(on), tell, pressCancel, pressQuitAnyway(handler), answer(turn, on),
+      begin(on), storeBegins(id), storeFails(id), setGuard(on), hide(on), tell, pressCancel, pressQuitAnyway(handler), answer(turn, on),
       all { late or turn != QuitNow, end(id, dies, turn, on, handler) },
       all { late or turn != QuitNow and quits(state), cancel(id, turn, on, handler) },
       all { late and state.saving != Set(), quit(handler) },
@@ -226,6 +243,12 @@ module quit_saves {
   run aSaveThatFailsIsToldTest = init.then(begin(true)).then(quit(Leaves))
     .then(end(1, true, Nothing, true, Stays)).expect(tells(state))
     .then(pressQuitAnyway(Stays)).expect(state.quit == Quiet)
+  run aStoreThatFailsIsToldByItsJobTest = init.then(begin(true)).then(storeBegins(1)).then(quit(Leaves))
+    .then(storeFails(1)).expect(waits(state) and not(tells(state)))
+    .then(end(1, true, Nothing, false, Leaves)).expect(state.telling == Set(1))
+    .then(pressQuitAnyway(Leaves)).expect(state.quit == Ended)
+  run aJobSavesInAnotherWayTest = init.then(begin(true)).then(quit(Leaves)).then(storeBegins(1)).then(storeFails(1))
+    .then(end(1, false, Nothing, false, Leaves)).expect(state.quit == Ended)
   run thePagesAlertTellsNobodyTest = init.then(begin(true)).then(begin(true)).then(quit(Leaves))
     .then(end(1, true, Nothing, false, Leaves)).then(end(2, true, Shows, false, Leaves))
     .then(pressQuitAnyway(Leaves)).expect(state.telling == Set(2))

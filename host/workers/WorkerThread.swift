@@ -74,6 +74,8 @@ struct JobOrder: Sendable {
     let maxOutput: UInt64
     /// The most bytes that the job's instance may have live.
     var memoryLimit = unlimitedBytes
+    /// A quit waits for the job (`on_quit: Finish`).
+    var saves = false
     var stream: StreamQueue? = nil
     var timing: WorkerJobTiming? = nil
     /// Where the job counts what it does, or nil when nobody asks.
@@ -501,7 +503,7 @@ final class WorkerThread: @unchecked Sendable {
         // Each C guard catches its own longjmp and returns to this scope.
         let interval = Signposts.begin(.job(id: order.timing?.token.key ?? Int64(order.id)))
         defer { interval?.end() }
-        files.begin(maxOutput: order.maxOutput, counting: order.work, observing: order.timing?.token)
+        files.begin(maxOutput: order.maxOutput, saves: order.saves, counting: order.work, observing: order.timing?.token)
         defer {
             files.finish()
             order.work?.setPreparing(false)

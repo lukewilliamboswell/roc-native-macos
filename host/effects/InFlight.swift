@@ -25,8 +25,9 @@ package final class InFlight: Sendable {
         /// A file that the page stores between launches. Its key means
         /// nothing to a person.
         case stored
-        /// The same for a job, which can go on doing so.
-        case storedByJob
+        /// The same for a job, which can go on doing so. If the job saves, it hears
+        /// how this ended, and what it answers says whether something is lost.
+        case storedByJob(saves: Bool)
         /// A job whose task says that a quit lets it finish (`on_quit`), from
         /// its request until the page has had its turn for the answer.
         case saving

@@ -432,6 +432,8 @@ enum QuitSavesModelTests {
         let files = InFlight(), timer = FileJobTests.Timer()
         var alert: Alert?
         var asked = 0, saving: Set<Int> = [], others: Set<Int> = []
+        /// The file that a job stores, by the job.
+        private var stores: [Int: UInt64] = [:]
         var ended = false
         var turn = Turn.nothing, guardAfter: Bool?, handler = ""
         /// What else the close handler does, before its batch.
@@ -602,6 +604,8 @@ enum QuitSavesModelTests {
             switch step.action {
             case "init": break
             case "begin": host.apply([0] + start(saves: try on()), layout: false)
+            case "storeBegins": stores[try id()] = files.begin(.storedByJob(saves: true))
+            case "storeFails": files.end(try require(stores.removeValue(forKey: try id()), "No store in \(step.action)."), .failed(5))
             case "hide":
                 let hidden = try on()
                 host.timed { [0] + AlertTests.attr("visibility", hidden ? "hidden" : "visible", at: 1) }
@@ -651,6 +655,7 @@ enum QuitSavesModelTests {
         var state: ItfValue {
             .record([
                 "asked": .int(asked), "saving": .set(Set(saving.map(ItfValue.int))), "others": .set(Set(others.map(ItfValue.int))),
+                "stores": .set(Set(stores.keys.map(ItfValue.int))),
                 "quit": .variant(ended ? "Ended" : waits ? "Waiting" : "Quiet", .tuple([])),
                 "told": .bool(!ended && alert?.isShown == true && !tells), "tells": .bool(tells), "guard": .bool(host.lifecycle.guardOn),
             ])

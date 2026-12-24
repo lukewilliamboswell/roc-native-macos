@@ -152,9 +152,11 @@ package final class StoredFiles: Sendable {
     /// Hold a quit for an operation whose request waits for a slot.
     func claimWaiting() -> InFlightClaim { InFlightClaim(.waits(nil), in: inFlight) }
 
+    package enum Asker: Sendable { case page, job(saves: Bool) }
+
     /// Ask for an operation. It goes on even if whoever asked has gone. `then`
     /// runs once, on a queue of the host or right here.
-    package func submit(_ request: Request, _ key: String, byJob: Bool = false, claimed: InFlightClaim? = nil,
+    package func submit(_ request: Request, _ key: String, by asker: Asker = .page, claimed: InFlightClaim? = nil,
                         observing observation: EffectObservation? = nil, counting work: RequestWork? = nil,
                         then: @escaping @Sendable (Answer, EffectJob.Result?) -> Void) {
         let name: String
@@ -166,7 +168,10 @@ package final class StoredFiles: Sendable {
             guard !state.closed else { return nil }
             if case .renew = request, state.orders[name] != nil { return nil }
             state.last += 1
-            let item = byJob ? InFlight.Item.storedByJob : .stored
+            let item: InFlight.Item = switch asker {
+            case .page: .stored
+            case .job(let saves): .storedByJob(saves: saves)
+            }
             state.operations[state.last] = Operation(name: name, key: key, request: request, job: job, observation: observation, then: then,
                                                      flight: claimed?.pass(on: item, job) ?? inFlight.begin(item, job))
             let kind: StoreOrder.Kind = switch request {

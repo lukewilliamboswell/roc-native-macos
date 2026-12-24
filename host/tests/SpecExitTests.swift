@@ -66,7 +66,7 @@ enum SpecExitTests {
         exits("theLastStoreEndsBeforeTheProcess", "roc-spec 1\n1\texpect-exit\n", by: { host in
             let files = InFlight()
             host.quitWait = QuitWait(for: files, ask: nil)
-            let store = files.begin(.storedByJob)
+            let store = files.begin(.storedByJob(saves: false))
             host.cleanSpecExit()
             host.emit("stored")
             files.end(store)

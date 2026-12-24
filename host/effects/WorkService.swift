@@ -110,12 +110,12 @@ final class WorkService: ServiceHandler {
         }
         let job = WorkJob(request: request, task: task, payload: taskPrefix + input[initLen...], handles: taskHandles,
                           prepared: prep.map { (PrepKey(name: $0.name, input: $0.source), PreparationInput(name: $0.name, bytes: $0.bytes, handles: stateHandles)) },
-                          memoryLimit: memory == 0 ? unlimitedBytes : memory << 20, stream: stream, progressMs: progressMS, token: effect?.token, work: counts)
+                          memoryLimit: memory == 0 ? unlimitedBytes : memory << 20, saves: quit == 2, stream: stream, progressMs: progressMS, token: effect?.token, work: counts)
         context.requests.holdPending(request)
         effect?.step(.startWork, at: job.timing?.queued)
         context.trace("work \(id) \(task): queued (\(job.handles.count) handles\(job.prepared.map { ", preparation \($0.key.name)" } ?? ""))")
         if let stream { follow(job, stream) }
-        if quit == 2 { holdQuit(for: job) }
+        if job.saves { holdQuit(for: job) }
         submit(job, finish: cancel == 2, timeoutMs: timeout)
     }
 

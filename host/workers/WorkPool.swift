@@ -15,6 +15,8 @@ final class WorkJob {
     let handles: SentHandles
     let prepared: (key: PrepKey, input: PreparationInput)?
     let memoryLimit: Int
+    /// A quit waits for it (`on_quit: Finish`).
+    let saves: Bool
     /// What the job of a stream sent and the page has yet to read.
     let stream: StreamQueue?
     /// How often the page wants to know how far the job has come, or 0.
@@ -50,13 +52,14 @@ final class WorkJob {
     func end(after milliseconds: UInt32) -> UInt64 { performed + UInt64(milliseconds) * 1_000_000 }
 
     init(request: ServiceRequest, task: String, payload: [UInt8], handles: SentHandles, prepared: (key: PrepKey, input: PreparationInput)?,
-         memoryLimit: Int, stream: StreamQueue?, progressMs: UInt32 = 0, token: ObservedEffect?, work: RequestWork?) {
+         memoryLimit: Int, saves: Bool, stream: StreamQueue?, progressMs: UInt32 = 0, token: ObservedEffect?, work: RequestWork?) {
         self.request = request
         self.task = task
         self.payload = payload
         self.handles = handles
         self.prepared = prepared
         self.memoryLimit = memoryLimit
+        self.saves = saves
         self.stream = stream
         self.progressMs = progressMs
         self.work = work
@@ -230,7 +233,7 @@ extension WorkService {
         Observe.current?.writer.gauges.workers(1)
         let order = JobOrder(id: job.request.id, task: job.task, mode: mode, payload: job.payload, handles: job.handles,
                              prepare: job.prepared?.input ?? .none,
-                             maxOutput: Settings.current.maxOutputBytes, memoryLimit: job.memoryLimit, stream: job.stream, timing: job.timing,
+                             maxOutput: Settings.current.maxOutputBytes, memoryLimit: job.memoryLimit, saves: job.saves, stream: job.stream, timing: job.timing,
                              work: job.work, system: job.system, isFollowed: job.progressMs > 0, turn: turn)
         context.trace("work \(job.id) \(job.task): \(mode.name) on worker \(worker.seq)")
         if let timing = job.timing {

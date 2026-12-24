@@ -23,7 +23,7 @@ struct QuitNotice: Equatable {
     /// What to say while `items` are on their way, or nil when the panel on
     /// screen says it.
     static func waiting(for items: [InFlight.Item], responding: Bool, canStay: Bool) -> QuitNotice? {
-        var given = 0, saves = false, waits = false, copies = false, opens = false, prints = false
+        var given = 0, saves = false, waits = false, copies = false, opens = false, prints = false, writes = false
         var written: [String?] = []
         for item in items {
             switch item {
@@ -36,8 +36,9 @@ struct QuitNotice: Equatable {
             case .waits(let name):
                 written.append(name)
                 waits = true
-            case .stored, .storedByJob: written.append(nil)
+            case .stored, .storedByJob(saves: false): written.append(nil)
             case .saving: saves = true
+            case .storedByJob(saves: true): (saves, writes) = (true, true)
             case .copied: copies = true
             case .opening: opens = true
             case .printing: prints = true
@@ -61,7 +62,7 @@ struct QuitNotice: Equatable {
         } else {
             (title, done, lost) = ("\(files(written)) are still being saved.", "they are saved", "the files are not saved")
         }
-        let late = waits || (saves || opens || prints) && written.isEmpty ? "This has taken more than half a minute." : "The disk has not responded for half a minute."
+        let late = waits || (saves || opens || prints) && written.isEmpty && !writes ? "This has taken more than half a minute." : "The disk has not responded for half a minute."
         let state = responding ? "\(app) quits when \(done)." : late
         return .init(title: title, detail: "\(state) If you quit now, \(lost).", buttons: canStay ? [.quitAnyway, .cancel] : [.quitAnyway])
     }
@@ -342,6 +343,8 @@ final class QuitWait {
         case (.cancelled, _): if wait.canStay, wait.phase == .waiting { return conclude(false) }
         // It is in `untold`, also without a wait.
         case (.failed, .saving): break
+        // Its job can still save in another way, and tells of the changes if it doesn't.
+        case (.failed, .storedByJob(saves: true)): break
         // A job heard of it. The end waits for the last of its files.
         case (.failed, .storedByJob) where !isAwaited: break
         // A file that began later is told of too. Once it has ended, no

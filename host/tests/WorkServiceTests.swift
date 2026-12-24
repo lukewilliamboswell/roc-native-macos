@@ -79,6 +79,26 @@ enum WorkServiceTests {
             let file = page.batchFile(RocBoxU64.value(of: box))
             try check(file?.name == "built" && file?.size == 3, "The file built after a fault is wrong.")
         },
+        Case("WorkServiceTests.aStoreKnowsWhetherItsJobSaves") {
+            registerWorkers()
+            try ServiceTableTests.recording(configure: { $0.workCall = storingStub }) { host in
+                let service = try require(host.serviceTable[8] as? WorkService, "Missing work service.")
+                for (id, saves) in [(UInt64(1), true), (2, false)] {
+                    hasStored.store(false, ordering: .relaxed)
+                    var body: [UInt8] = []
+                    Wire.putStr(&body, "store")
+                    for _ in 0..<4 { Wire.putU32(&body, 0) }  // input, files, timeout, memory limit
+                    body += [saves ? 2 : 1, 1, 0]  // quit, cancel, no preparation
+                    host.apply([0] + ServiceTableTests.effect(id, kind: 8, body: body), layout: false)
+                    service.pumpWork()
+                    try check(holdThread { hasStored.load(ordering: .acquiring) }, "The job stored nothing: \(service.updatedJobSummary())")
+                    // The main thread has yet to hear how the store ended, so it is still here.
+                    let stores = InFlight.current.active(in: 0..<InFlight.current.next).compactMap { if case .storedByJob(let saves) = $0.item { saves } else { nil } }
+                    try check(stores == [saves], "A job that saves (\(saves)) made the stores \(stores).")
+                    try MainLoop.wait { host.request(id) == nil && InFlight.current.active(in: 0..<InFlight.current.next).isEmpty }
+                }
+            }
+        },
         Case("WorkServiceTests.aQuittingAppStartsNoJob") {
             registerWorkers()
             try ServiceTableTests.recording(configure: { $0.workCall = threadsStub }) { host in
@@ -235,6 +255,18 @@ func runUntilStopped() -> Never {
         usleep(100)
     }
     fatal("A stopped job was not unwound.")
+}
+
+private let hasStored = Atomic<Bool>(false)
+
+/// Build a file, and ask to store it as `Files.store!` does.
+private func storingStub(_ bytes: RocList, _ handles: RocList) -> RocList {
+    bytes.releaseBytes()
+    let file = RocBoxU64.value(of: RocHosted.hostedMint())
+    guard RocHosted.hostedOpen(file, .ownedBytes(Array("kept".utf8)), .empty) == 0, RocHosted.hostedAppend(file, .ownedBytes([1, 2, 3])) == 0,
+          RocHosted.hostedFinish(file) == 0, RocHosted.hostedStore(file, 0, 3, .ownedBytes(Array("quit-store".utf8))) == 0 else { return .empty }
+    hasStored.store(true, ordering: .releasing)
+    return .ownedBytes([0, 0, 0, 0])
 }
 
 /// Fault, or answer with a file made as `Files.build!` makes one.
