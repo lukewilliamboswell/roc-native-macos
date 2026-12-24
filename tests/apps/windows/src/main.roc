@@ -139,9 +139,25 @@ library = || Ui.panes(
 				],
 			),
 		),
+		inspector: Pane({}, Ui.vstack({ padding: All(12) }, [Ui.checkbox("Starred", { checked: cells.compact.signal(), on_change: Engine.handle(|on| [cells.compact.set(on)]) })])),
 		remember: Remember("library"),
 	},
-	Ui.vstack({ width: AtLeast(420), padding: All(20) }, [Ui.button("Read", { on_press: Engine.handle(|_| [cells.status.set("Page read")]) })]),
+	Ui.vstack(
+		{ width: AtLeast(420), padding: All(20) },
+		[
+			Ui.toolbar(
+				{},
+				[
+					Ui.toolbar_toggle_sidebar(),
+					Ui.toolbar_sidebar_separator(),
+					Ui.toolbar_flexible_space(),
+					Ui.toolbar_inspector_separator(),
+					Ui.toolbar_toggle_inspector(),
+				],
+			),
+			Ui.button("Read", { on_press: Engine.handle(|_| [cells.status.set("Page read")]) }),
+		],
+	),
 )
 
 # end::window-panes[]

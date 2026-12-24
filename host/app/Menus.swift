@@ -13,14 +13,11 @@ enum Menus {
         var standing: [NSMenuItem] = []
         var development: DevelopmentMenuItem?
         var find: NSMenuItem?
-        /// In the View menu while a window has a sidebar. AppKit gives it its
-        /// title, and hides or shows the sidebar of the window that has the focus.
         var sidebar: NSMenuItem?
-    }
+        var inspector: NSMenuItem?
 
-    static func setSidebarItem(shown: Bool) {
-        guard let view = standard?.slots["view"], let item = standard?.sidebar, let anchor = view.anchor, (item.menu != nil) != shown else { return }
-        if shown { view.menu.insertItem(item, at: view.menu.index(of: anchor)) } else { view.menu.removeItem(item) }
+        /// There while a window has what they act on.
+        func isOptional(_ item: NSMenuItem) -> Bool { item === find || item === sidebar || item === inspector }
     }
 
     struct Slot {
@@ -71,6 +68,13 @@ enum Menus {
         }
         add(to: view, title: "Show Toolbar", action: #selector(NSWindow.toggleToolbarShown(_:)), key: "t",
             modifiers: NSEvent.ModifierFlags.command.rawValue | NSEvent.ModifierFlags.option.rawValue)
+        // AppKit gives these their titles, for the window that has the focus.
+        let sidebar = view.addItem(withTitle: "Show Sidebar", action: #selector(NSSplitViewController.toggleSidebar(_:)), keyEquivalent: "")
+        let inspector = view.addItem(withTitle: "Show Inspector", action: #selector(NSSplitViewController.toggleInspector(_:)), keyEquivalent: "")
+        for item in [sidebar, inspector] {
+            item.isHidden = true
+            item.keyEquivalentModifierMask = [.control, .command]
+        }
         add(to: view, title: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), key: "f", modifiers: NSEvent.ModifierFlags.command.rawValue | NSEvent.ModifierFlags.control.rawValue)
 
         let window = addMenu(to: bar, title: "Window")
@@ -97,14 +101,13 @@ enum Menus {
             for item in menu.items {
                 if isStanding(item) { standing.append(item) }
                 // Its key comes and goes.
-                if item !== find { labels[ObjectIdentifier(item)] = MenuBarDump.Label(item) }
+                if ![find, sidebar, inspector].contains(item) { labels[ObjectIdentifier(item)] = MenuBarDump.Label(item) }
                 if let submenu = item.submenu { recordLabels(in: submenu) }
             }
         }
         recordLabels(in: bar)
-        standard = StandardBar(bar: bar, slots: slots, items: labels, standing: standing, development: development, find: find,
-                               sidebar: NSMenuItem(title: "Show Sidebar", action: #selector(NSSplitViewController.toggleSidebar(_:)), keyEquivalent: "s"))
-        standard?.sidebar?.keyEquivalentModifierMask = [.command, .control]
+        standard = StandardBar(bar: bar, slots: slots, items: labels, standing: standing, development: development,
+                               find: find, sidebar: sidebar, inspector: inspector)
         NSApp.mainMenu = bar
         NSApp.servicesMenu = services
         NSApp.windowsMenu = window
@@ -114,10 +117,18 @@ enum Menus {
     /// Edit > Find… is there while a window of the app has a search field in its
     /// toolbar, and is dimmed in the others. Without one it has no key, so the app
     /// can have Command-F. Whether that changed anything.
-    static func showFind(_ shows: Bool) -> Bool {
-        guard let find = standard?.find, find.isHidden == shows else { return false }
-        find.isHidden = !shows
-        find.keyEquivalent = shows ? "f" : ""
+    static func showFind(_ shows: Bool) -> Bool { show(standard?.find, key: "f", shows) }
+
+    /// The same for the items of the side panes.
+    static func showPanes(sidebar: Bool, inspector: Bool) -> Bool {
+        let changed = show(standard?.sidebar, key: "s", sidebar)
+        return show(standard?.inspector, key: "i", inspector) || changed
+    }
+
+    private static func show(_ item: NSMenuItem?, key: String, _ shows: Bool) -> Bool {
+        guard let item, item.isHidden == shows else { return false }
+        item.isHidden = !shows
+        item.keyEquivalent = shows ? key : ""
         return true
     }
 
@@ -1020,7 +1031,7 @@ extension Menus {
         func dump() -> [String] {
             guard let standard else { return [] }
             return MenuBarDump.lines(standard.bar, originals: standard.items) { item in
-                if item === standard.find { return !item.isHidden }
+                if standard.isOptional(item) { return !item.isHidden }
                 let id = ObjectIdentifier(item)
                 return standard.items[id] != nil || owned.contains(id)
             }

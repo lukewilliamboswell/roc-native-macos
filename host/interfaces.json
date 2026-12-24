@@ -3679,6 +3679,22 @@
           "evidence": "NSViewNoIntrinsicMetric (https://developer.apple.com/documentation/appkit/nsview/nointrinsicmetric)"
         },
         {
+          "name": "_NSToolbarInspectorTrackingSeparatorItemIdentifier",
+          "evidence": "ToolbarDelegate puts AppKit's own item with the identifier NSToolbarItem.Identifier.inspectorTrackingSeparator into a window's toolbar (https://developer.apple.com/documentation/appkit/nstoolbaritem/identifier/inspectortrackingseparator)"
+        },
+        {
+          "name": "_NSToolbarSidebarTrackingSeparatorItemIdentifier",
+          "evidence": "ToolbarDelegate puts AppKit's own item with the identifier NSToolbarItem.Identifier.sidebarTrackingSeparator into a window's toolbar (https://developer.apple.com/documentation/appkit/nstoolbaritem/identifier/sidebartrackingseparator)"
+        },
+        {
+          "name": "_NSToolbarToggleInspectorItemIdentifier",
+          "evidence": "ToolbarDelegate puts AppKit's own item with the identifier NSToolbarItem.Identifier.toggleInspector into a window's toolbar (https://developer.apple.com/documentation/appkit/nstoolbaritem/identifier/toggleinspector)"
+        },
+        {
+          "name": "_NSToolbarToggleSidebarItemIdentifier",
+          "evidence": "ToolbarDelegate puts AppKit's own item with the identifier NSToolbarItem.Identifier.toggleSidebar into a window's toolbar (https://developer.apple.com/documentation/appkit/nstoolbaritem/identifier/togglesidebar)"
+        },
+        {
           "name": "_NSToolbarSpaceItemIdentifier",
           "evidence": "The fixed gap in a toolbar uses AppKit's standard space identifier. See https://developer.apple.com/documentation/appkit/nstoolbaritem/identifier/space."
         },
@@ -3924,11 +3940,11 @@
         },
         {
           "name": "_OBJC_CLASS_$_NSSplitViewController",
-          "evidence": "WindowPanes in host/window/WindowPanes.swift subclasses AppKit NSSplitViewController to put a sidebar beside a window's content (https://developer.apple.com/documentation/appkit/nssplitviewcontroller)"
+          "evidence": "WindowPanes in host/window/WindowPanes.swift subclasses AppKit NSSplitViewController to put a sidebar and an inspector beside a window's content (https://developer.apple.com/documentation/appkit/nssplitviewcontroller)"
         },
         {
           "name": "_OBJC_CLASS_$_NSSplitViewItem",
-          "evidence": "WindowPanes makes an NSSplitViewItem for a sidebar and for the content (https://developer.apple.com/documentation/appkit/nssplitviewitem)"
+          "evidence": "WindowPanes makes an NSSplitViewItem for each side and for the content (https://developer.apple.com/documentation/appkit/nssplitviewitem)"
         },
         {
           "name": "_OBJC_CLASS_$_NSAnimationContext",

@@ -147,6 +147,7 @@ enum ElementKindTests {
         case ("ui-grid", "columns"): "grid_columns"
         case ("ui-form-grid", "columns"): "form_columns"
         case ("ui-split", "axis"): "split_axis"
+        case ("ui-pane", "opening"): "pane_opening"
         case ("ui-split", "collapsed"): "collapse"
         case ("ui-scroll", "axis"): "scroll_axis"
         case ("ui-scroll", "opening-width"): "scroll_width"
@@ -194,10 +195,15 @@ enum ElementKindTests {
         case "ui-list-question": return insert(host, "ui-list")
         case "ui-popover-anchor": return insert(host, "ui-popover")
         case "ui-status-bar": return insert(host, "ui-window")
+        case "ui-pane":
+            let panes = insert(host, "ui-panes")
+            _ = text(host, "Page", in: insert(host, "ui-pane", in: panes))
+            return panes
         case "ui-menu": return insert(host, "ui-menu-bar")
         case "ui-menu-item", "ui-menu-separator":
             return insert(host, "ui-menu", in: insert(host, "ui-menu-bar"))
-        case "ui-toolbar-item", "ui-toolbar-menu", "ui-toolbar-search", "ui-toolbar-space", "ui-toolbar-flexible-space":
+        case "ui-toolbar-item", "ui-toolbar-menu", "ui-toolbar-search", "ui-toolbar-space", "ui-toolbar-flexible-space",
+             "ui-toolbar-toggle-sidebar", "ui-toolbar-sidebar-separator", "ui-toolbar-toggle-inspector", "ui-toolbar-inspector-separator":
             return insert(host, "ui-toolbar")
         default: return nil
         }
@@ -356,6 +362,9 @@ enum ElementKindTests {
         case menuSeparator = "ui-menu-separator", toolbar = "ui-toolbar", toolbarItem = "ui-toolbar-item", toolbarMenu = "ui-toolbar-menu"
         case toolbarSearch = "ui-toolbar-search", toolbarSpace = "ui-toolbar-space", toolbarFlexibleSpace = "ui-toolbar-flexible-space"
         case contextMenu = "ui-context-menu", menuButton = "ui-menu-button"
+        case toolbarToggleSidebar = "ui-toolbar-toggle-sidebar", toolbarSidebarSeparator = "ui-toolbar-sidebar-separator"
+        case toolbarToggleInspector = "ui-toolbar-toggle-inspector", toolbarInspectorSeparator = "ui-toolbar-inspector-separator"
+        case panes = "ui-panes", pane = "ui-pane"
     }
 
     private enum SizeChange {
@@ -389,7 +398,8 @@ enum ElementKindTests {
         case .progress, .disclosure: .attribute("size", "mini", "regular")
         case .divider, .spacer, .surface, .textArea, .level: .length
         case .formRow, .listQuestion, .windows, .window, .alert, .alertButton, .announce, .dockTile, .hover, .tooltip, .popoverAnchor, .popover,
-             .shortcut, .menuBar, .menu, .menuItem, .menuSeparator, .toolbar, .toolbarItem, .toolbarMenu, .toolbarSearch, .toolbarSpace, .toolbarFlexibleSpace, .contextMenu: .none
+             .shortcut, .menuBar, .menu, .menuItem, .menuSeparator, .toolbar, .toolbarItem, .toolbarMenu, .toolbarSearch, .toolbarSpace, .toolbarFlexibleSpace,
+             .toolbarToggleSidebar, .toolbarSidebarSeparator, .toolbarToggleInspector, .toolbarInspectorSeparator, .panes, .pane, .contextMenu: .none
         }
     }
 
@@ -477,6 +487,7 @@ enum ElementKindTests {
         case "ui-list": ["window-start", "view-rows"]
         case "ui-tiles": ["window-start", "view-rows", "tile-size"]
         case "ui-toolbar-item", "ui-toolbar-menu": ["key"]
+        case "ui-pane": ["role"]
         default: []
         }
     }
@@ -497,6 +508,7 @@ enum ElementKindTests {
         case ("ui-surface", "regions"): "a\tFirst\t=10\t10 20 30 15"
         case ("ui-surface", "shader-params"): "zoom 1.5"
         case ("ui-surface", "shader-warp"), ("ui-surface", "shader-composite"): "float4 warp(Frame f, Params p) { return sample(f, f.uv); }"
+        case ("ui-pane", "role"): "inspector"
         case (_, "role"): "destructive"
         case (_, "title-display"): "hidden"
         default: nil
@@ -743,6 +755,10 @@ enum ElementKindTests {
                 if alert.alertButtons.isEmpty { _ = insert(host, "ui-alert-button", in: alert) }
                 let native = WindowHost.nativeAlert(alert, buttons: alert.alertButtons)
                 words.append("\(native.alertStyle.rawValue) \(native.informativeText) \(native.buttons.map(\.hasDestructiveAction)) \(WindowHost.alertKeys(alert.alertButtons))")
+            case "ui-pane":
+                host.updateWindowDeclaration()
+                let panes = try require(host.primaryWindow.panes, "Missing panes.")
+                words.append("\(panes.has("sidebar")) \(panes.has("inspector")) \(panes.isCollapsed(node))")
             case "ui-row": words.append("section \(ListBox.isSectionWord(node.attrs["kind"]))")
             case "ui-popover": words.append("\(node.popoverEdge(for: NSView()).rawValue)")
             case "ui-menu-item":
@@ -790,6 +806,8 @@ enum ElementKindTests {
                 _ = insert(host, "ui-checkbox", in: node)
             case "ui-split", "ui-overlay": for view in ["One", "Two"] { _ = text(host, view, in: node) }
             case "ui-status-bar": _ = text(host, "Ready", in: node)
+            case "ui-panes": _ = text(host, "Page", in: insert(host, "ui-pane", in: node))
+            case "ui-pane": _ = text(host, "Side", in: node)
             default: break
             }
             for (name, value) in words { host.setAttr(node, name, value) }
@@ -1169,6 +1187,18 @@ enum ElementKindTests {
                 && owner.declaration?.title == "Kind suite" && owner.declaration?.subtitle == "Window declaration"
                 && owner.declaration?.size == NSSize(width: 320, height: 200) && owner.window.isDocumentEdited
         },
+        Fixture("panes", model: [("remember", "Kind suite")]) { host, node in
+            _ = text(host, "Page", in: insert(host, "ui-pane", in: node))
+            host.updateWindowDeclaration()
+            return host.primaryWindow.panes?.node === node
+        },
+        Fixture("pane", model: [("role", "sidebar"), ("opening", "collapsed"), ("min-width", "180"), ("max-width", "320")]) { host, node in
+            _ = text(host, "Side", in: node)
+            host.updateWindowDeclaration()
+            let panes = host.primaryWindow.panes
+            return panes?.has("sidebar") == true && panes?.isCollapsed(node) == true
+                && panes?.splitViewItems.map(\.maximumThickness).contains(320) == true
+        },
         Fixture("status-bar", StatusBarView.self) { host, node, view in
             let child = text(host, "Ready", in: node)
             host.refresh(node)
@@ -1348,6 +1378,10 @@ enum ElementKindTests {
         },
         toolbarSpace("toolbar-space", .space),
         toolbarSpace("toolbar-flexible-space", .flexibleSpace),
+        toolbarSpace("toolbar-toggle-sidebar", .toggleSidebar),
+        toolbarSpace("toolbar-sidebar-separator", .sidebarTrackingSeparator),
+        toolbarSpace("toolbar-toggle-inspector", .toggleInspector),
+        toolbarSpace("toolbar-inspector-separator", .inspectorTrackingSeparator),
     ]
 
     private static let actionNames = [
@@ -1445,7 +1479,8 @@ enum ElementKindTests {
                 window.toolbar.reconcile()
                 try check(window.toolbar.node == nil && window.window.toolbar == nil, "Removal retained the toolbar.")
             }
-        case "ui-toolbar-item", "ui-toolbar-menu", "ui-toolbar-search", "ui-toolbar-space", "ui-toolbar-flexible-space":
+        case "ui-toolbar-item", "ui-toolbar-menu", "ui-toolbar-search", "ui-toolbar-space", "ui-toolbar-flexible-space",
+             "ui-toolbar-toggle-sidebar", "ui-toolbar-sidebar-separator", "ui-toolbar-toggle-inspector", "ui-toolbar-inspector-separator":
             return {
                 host.primaryWindow.toolbar.reconcile()
                 try check(host.primaryWindow.window.toolbar?.items.isEmpty == true, "Removal retained a native toolbar item.")

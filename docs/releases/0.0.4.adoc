@@ -494,10 +494,10 @@ test the app.
 
 `Ui.split` puts two panes on either side of a divider the user drags.
 
-`Ui.panes` gives a window a sidebar over its full height, with a *Show Sidebar*
-command in the View menu. AppKit hides it in a narrow window, and `remember` brings
-back the width and state that the person chose. See
-xref:../windows.adoc#add-a-sidebar[Add a sidebar].
+`Ui.panes` gives a window a sidebar and an inspector, with *Show Sidebar* and *Show Inspector*
+in the View menu and buttons for the toolbar. AppKit hides them in a narrow window, and
+`remember` brings back the widths and states that the person chose. See
+xref:../windows.adoc#add-a-sidebar[Add a sidebar and an inspector].
 
 Breaking change for specs. The tree of a list or outline with named columns
 also gives `:widths`, the width of each column in points.

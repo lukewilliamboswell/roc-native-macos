@@ -182,22 +182,24 @@ for the sizing rules.
 
 [specs="tests/apps/windows/tests/specs/panes.scm, tests/apps/windows/tests/specs/panes-narrow.scm"]
 [#add-a-sidebar]
-== Add a sidebar
+== Add a sidebar and an inspector
 
-Put the page in `Ui.panes` and give it a `sidebar`. This window has a search
-field and a button beside the page that a person reads.
+Put the page in `Ui.panes` and give it a `sidebar`, an `inspector` or both. This window has a
+search field and a button before the page that a person reads, and a checkbox after it.
 
 [source,roc]
 ----
 include::../tests/apps/windows/src/main.roc[tag=window-panes]
 ----
 
-The View menu now has *Show Sidebar*, and the person can drag the sidebar's edge.
-`remember` brings back the width and the state they left when the window opens again.
-Leave `width` out to use AppKit's own widths.
+The toolbar has AppKit's buttons for the panes, and the View menu has *Show Sidebar* and
+*Show Inspector*. The person can also drag the sidebar's edge. `remember` brings back
+the widths and the panes as they left them when the window opens again.
+Leave `width` out to use AppKit's own.
 
-Make the window narrow and AppKit hides the sidebar. What was typed there is still in
-the field when it comes back. See xref:ui.adoc#window-panes[A sidebar] for the rules.
+Make the window narrow and AppKit hides the panes. What was typed there is still in
+the field when it comes back. See xref:ui.adoc#window-panes[A sidebar and an inspector]
+for the rules.
 
 [specs="examples/starter/tests/specs/clear-queue.scm"]
 [#ask-before-a-destructive-action]

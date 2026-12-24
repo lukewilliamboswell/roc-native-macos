@@ -17,7 +17,7 @@ final class LocalStorage {
     static let windowFramePrefix = hostPrefix + "window_frame__:"
     static let splitPrefix = hostPrefix + "split__:"
     /// By the role of a window's side pane.
-    static let panePrefixes = ["sidebar": hostPrefix + "sidebar__:"]
+    static let panePrefixes = ["sidebar": hostPrefix + "sidebar__:", "inspector": hostPrefix + "inspector__:"]
     static let listColumnsPrefix = hostPrefix + "list_columns__:"
 
     private let storage: Settings.Storage

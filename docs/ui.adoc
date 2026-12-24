@@ -80,7 +80,7 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.box[`box`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.box_s[`box_s`] | `BoxProps, Elem(ctx) -> Elem(ctx)` | a surface: a rounded fill and border around one child
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.group_box[`group_box`] | `GroupBoxProps(ctx), Elem(ctx) -> Elem(ctx)` | native `NSBox` with one child
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.split[`split`] | `SplitProps(ctx), SplitPanes(ctx) -> Elem(ctx)` | `NSSplitView` with a draggable divider
-| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.panes[`panes`] | `PanesProps(ctx), Elem(ctx) -> Elem(ctx)` | a sidebar beside the window's content, in an `NSSplitViewController`
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.panes[`panes`] | `PanesProps(ctx), Elem(ctx) -> Elem(ctx)` | a sidebar and an inspector beside the window's content, in an `NSSplitViewController`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.scroll[`scroll`] | `ScrollProps, Elem(ctx) -> Elem(ctx)` | `NSScrollView` around a stack
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.list[`list`] | `ListProps(ctx), Elem(ctx) -> Elem(ctx)` | view-based `NSTableView`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.table_list[`table_list`] | `ListProps(ctx), TableRows(Engine.In(ctx, Engine.Window), st, k, v), ListView(Engine.In(ctx, Engine.Window), q, k, v, s), (key, row -> TableRow(...)) -> Elem(ctx)` | a `list` of a table's rows that draws only those near the visible ones
@@ -135,6 +135,8 @@ Follow a builder's name to its exact Roc type in the API reference.
 | `toolbar_search` | `Signal(ctx, Str), ToolbarSearchProps(ctx) -> Elem(ctx)` | `NSSearchToolbarItem`
 | `toolbar_space` | `() -> Elem(ctx)` | fixed toolbar gap
 | `toolbar_flexible_space` | `() -> Elem(ctx)` | flexible toolbar gap
+| `toolbar_toggle_sidebar`, `toolbar_toggle_inspector` | `() -> Elem(ctx)` | AppKit's button that shows and hides the pane
+| `toolbar_sidebar_separator`, `toolbar_inspector_separator` | `() -> Elem(ctx)` | separator that follows the pane's edge
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.shortcut[`shortcut`] | `List(Engine.Chord), ShortcutProps(ctx) -> Elem(ctx)` | none: a document key handler
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.command_key[`command_key`] | `Str -> Engine.Chord` | the chord of Command and a key
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.plain_key[`plain_key`] | `Str -> Engine.Chord` | a key with no modifiers, such as `"Escape"`
@@ -1355,38 +1357,40 @@ closes, focus returns to the opener or the next available control. See
 xref:windows.adoc#collect-input-in-a-sheet[Collect input in a sheet].
 
 [#window-panes]
-== A sidebar
+== A sidebar and an inspector
 
-`Ui.panes` puts a sidebar beside the content of a window, over the window's full
-height. It is the app's whole view or the one child of `Ui.window`. Use `Ui.split`
+`Ui.panes` puts a sidebar before the content of a window and an inspector after it.
+It is the app's whole view or the one child of `Ui.window`. Use `Ui.split`
 for a divider inside the page.
 
-* `sidebar` is `Pane(props, element)`, or `NoPane`. The pane and the content each
-  hold one element, so wrap several controls in a stack. Put a conditional that
-  can show nothing inside a `Ui.box`.
+* `sidebar` and `inspector` are each `Pane(props, element)`, or `NoPane`. Each pane and
+  the content hold one element, so wrap several controls in a stack. Put a conditional
+  that can show nothing inside a `Ui.box`.
 * `opening` is `Shown` or `Collapsed`, for the first time the window opens.
-* `width` is `Standard`, which leaves the widths to AppKit, or
+* `width` is `Standard`, which leaves the width to AppKit, or
   `Between({ min, max })` in points. The largest width must not be below the least.
-* `Remember(name)` keeps the width that the person chose and whether they hid the
-  sidebar, and they win over `opening` and AppKit's opening width. The name must be
+  A standard inspector has one width and can't be dragged wider.
+* `Remember(name)` keeps the widths that the person chose and which panes they hid,
+  and they win over `opening` and AppKit's opening width. The name must be
   nonempty, and each window needs its own. A width that is out of range is brought into it.
 
-The person shows and hides the sidebar with *Show Sidebar* in the View menu
-(Control-Command-S) or by dragging its edge. The menu has this item while a window
-of the app has a sidebar. An app can't show or hide the sidebar itself, and isn't
-told when it changes.
+The person shows and hides a pane by dragging its edge, with *Show Sidebar*
+(Control-Command-S) and *Show Inspector* (Control-Command-I) in the View menu, or with
+a <<toolbar-panes,button in the toolbar>>. The menu has each item while a window
+of the app has such a pane. An app can't show or hide a pane itself, and isn't
+told when one changes.
 
 The content has the width that its views need. When the person makes the window
-too narrow for both, AppKit hides the sidebar, and shows it again once there is
-room. That is not remembered as the person's choice. When the person shows the
-sidebar in a narrow window, AppKit widens the window. A hidden sidebar keeps its
+too narrow for all, AppKit hides panes, and shows them again once there is
+room. That is not remembered as the person's choice. When the person shows a pane
+in a narrow window, AppKit widens the window. A hidden pane keeps its
 views, with their text, selection and scroll position. Its controls leave the
 Tab order and the accessibility tree, and the focus moves from them to the next
 control in the window.
 
-A window with a sidebar opens with 900 by 600 points unless `bounds` or a
+A window with panes opens with 900 by 600 points unless its `startup` or a
 remembered frame gives a size, and does not follow its content's height.
-See xref:windows.adoc#add-a-sidebar[Add a sidebar].
+See xref:windows.adoc#add-a-sidebar[Add a sidebar and an inspector].
 
 [#split-panes]
 == Split panes
@@ -2101,7 +2105,8 @@ those in menu bar windows and popovers.
 | View | Reload (only under `roc run macos dev`) | Command-R
 | View | Rebuild and Reload (only under `roc run macos dev --bundle`) | Command-R
 | View | Show Toolbar | Option-Command-T
-| View | Show Sidebar (only while a window has <<window-panes,a sidebar>>) | Control-Command-S
+| View | Show Sidebar (only when a window has <<window-panes,a sidebar>>) | Control-Command-S
+| View | Show Inspector (only when a window has <<window-panes,an inspector>>) | Control-Command-I
 | View | Enter Full Screen | Control-Command-F
 | Window | Minimize | Command-M
 | Window | Zoom |
@@ -2126,6 +2131,8 @@ in display order.
 | `Ui.toolbar_search(query, props)` | Edits text as `Ui.search_field` does. Put it at the trailing edge.
 | `Ui.toolbar_space()` | Leaves a fixed gap.
 | `Ui.toolbar_flexible_space()` | Shares spare width with the other flexible gaps. Put one before the group that belongs on the trailing edge.
+| `Ui.toolbar_toggle_sidebar()`, `Ui.toolbar_toggle_inspector()` | Shows and hides that pane.
+| `Ui.toolbar_sidebar_separator()`, `Ui.toolbar_inspector_separator()` | Follows the edge of that pane.
 |===
 
 Each button and menu needs a nonempty `key` unique within the toolbar.
@@ -2155,6 +2162,14 @@ Customization is off. When space runs out, AppKit moves items into its
 overflow menu, keeping their labels and actions.
 
 See xref:commands.adoc#share-a-command[Share a command with the toolbar].
+
+[#toolbar-panes]
+=== Toolbar items for the panes
+
+In a window with <<window-panes,`Ui.panes`>>, the toolbar can have AppKit's own
+buttons for the sidebar and the inspector, and a separator for each. Items before the sidebar's
+separator stay over the sidebar, and items after the inspector's stay over the
+inspector. A toolbar has each of these four at most once. Without the pane, its button is dimmed.
 
 [#toolbar-search]
 === A search field in the toolbar

@@ -101,6 +101,8 @@ extension WindowHost {
             return (n.attrs["role"] ?? "content", n.children.filter { $0.layoutName != nil }.map(DumpItem.node))
         case "ui-toolbar-space": return ("space", [])
         case "ui-toolbar-flexible-space": return ("flexible-space", [])
+        case "ui-toolbar-toggle-sidebar", "ui-toolbar-sidebar-separator", "ui-toolbar-toggle-inspector", "ui-toolbar-inspector-separator":
+            return (String((n.name ?? "").dropFirst("ui-toolbar-".count)), [])
         case "ui-toolbar-item":
             return ("item \(Host.quote(n.attrs["title"] ?? ""))", [])
         case ToolbarDelegate.searchName:

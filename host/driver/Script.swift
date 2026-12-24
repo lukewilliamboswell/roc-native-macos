@@ -226,7 +226,7 @@ extension Node {
 @MainActor
 final class SpecMenuCommands: MenuCommands {
     /// These change only the window.
-    private static let runs: Set<String> = ["undo:", "redo:", "selectAll:", "delete:", "findInToolbar:", "toggleSidebar:"]
+    private static let runs: Set<String> = ["undo:", "redo:", "selectAll:", "delete:", "findInToolbar:", "toggleSidebar:", "toggleInspector:"]
     private let window: NSWindow
     private(set) var refused: NSMenuItem?
 

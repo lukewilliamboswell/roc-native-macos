@@ -105,6 +105,7 @@ term	api	collapse a pane	Ui/#Ui.SplitCollapse	Ui.SplitCollapse
 term	api	primary and secondary panes	Ui/#Ui.SplitPanes	Ui.SplitPanes
 term	api	split pane sizes	Ui/#Ui.SplitProps	Ui.SplitProps
 term	api	sidebar	Ui/#Ui.panes	Ui.panes
+term	api	inspector	Ui/#Ui.panes	Ui.panes
 term	api	sidebar and window panes	Ui/#Ui.PanesProps	Ui.PanesProps
 term	api	one side pane	Ui/#Ui.SidePane	Ui.SidePane
 term	api	sidebar opening and width	Ui/#Ui.SidePaneProps	Ui.SidePaneProps
@@ -263,6 +264,10 @@ term	api	toolbar_search	Ui/#Ui.toolbar_search	Ui.toolbar_search
 term	api	ToolbarSearchProps	Ui/#Ui.ToolbarSearchProps	Ui.ToolbarSearchProps
 term	api	toolbar_space	Ui/#Ui.toolbar_space	Ui.toolbar_space
 term	api	toolbar_flexible_space	Ui/#Ui.toolbar_flexible_space	Ui.toolbar_flexible_space
+term	api	toolbar_toggle_sidebar	Ui/#Ui.toolbar_toggle_sidebar	Ui.toolbar_toggle_sidebar
+term	api	toolbar_sidebar_separator	Ui/#Ui.toolbar_sidebar_separator	Ui.toolbar_sidebar_separator
+term	api	toolbar_toggle_inspector	Ui/#Ui.toolbar_toggle_inspector	Ui.toolbar_toggle_inspector
+term	api	toolbar_inspector_separator	Ui/#Ui.toolbar_inspector_separator	Ui.toolbar_inspector_separator
 term	api	ToolbarStyle	Ui/#Ui.ToolbarStyle	Ui.ToolbarStyle
 term	api	ToolbarDisplay	Ui/#Ui.ToolbarDisplay	Ui.ToolbarDisplay
 term	api	ToolbarProps	Ui/#Ui.ToolbarProps	Ui.ToolbarProps

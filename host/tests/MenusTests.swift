@@ -805,7 +805,11 @@ enum MenusTests {
         }
         let view = try require(items[3].submenu, "missing View menu")
         let reloadTitles = mode.map { [$0.title] } ?? []
-        try check(view.items.map(\.title) == reloadTitles + ["Show Toolbar", "Enter Full Screen"], "wrong View menu items")
+        try check(view.items.map(\.title) == reloadTitles + ["Show Toolbar", "Show Sidebar", "Show Inspector", "Enter Full Screen"], "wrong View menu items")
+        for title in ["Show Sidebar", "Show Inspector"] {
+            let item = try require(view.item(withTitle: title), "missing \(title)")
+            try check(item.isHidden && item.keyEquivalent.isEmpty, "\(title) is there without a pane.")
+        }
         let toolbar = try require(view.item(withTitle: "Show Toolbar"), "missing Show Toolbar")
         try check(toolbar.action == #selector(NSWindow.toggleToolbarShown(_:))
                   && toolbar.keyEquivalent == "t" && toolbar.keyEquivalentModifierMask == [.command, .option],

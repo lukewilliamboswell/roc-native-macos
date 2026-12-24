@@ -5,8 +5,16 @@ import HostCore
 @MainActor
 final class ToolbarDelegate: NSObject, NSToolbarDelegate, NSMenuItemValidation {
     static let elementNames: Set<String> = [
-        "ui-toolbar", "ui-toolbar-item", "ui-toolbar-menu", "ui-toolbar-space", "ui-toolbar-flexible-space", searchName
+        "ui-toolbar", "ui-toolbar-item", "ui-toolbar-menu", "ui-toolbar-space", "ui-toolbar-flexible-space", searchName,
+        "ui-toolbar-toggle-sidebar", "ui-toolbar-sidebar-separator", "ui-toolbar-toggle-inspector", "ui-toolbar-inspector-separator"
     ]
+    /// AppKit makes these items itself, and finds the panes of the window.
+    static let paneItems: [String: NSToolbarItem.Identifier] = [
+        "ui-toolbar-toggle-sidebar": .toggleSidebar, "ui-toolbar-sidebar-separator": .sidebarTrackingSeparator,
+        "ui-toolbar-toggle-inspector": .toggleInspector, "ui-toolbar-inspector-separator": .inspectorTrackingSeparator,
+    ]
+    /// The side that a button shows and hides.
+    static let paneButtons = ["ui-toolbar-toggle-sidebar": "sidebar", "ui-toolbar-toggle-inspector": "inspector"]
     static let searchName = "ui-toolbar-search"
     /// A toolbar has one search field at most. The keys of the others begin differently.
     static let searchIdentifier = NSToolbarItem.Identifier("Roc.toolbar.search")
@@ -23,7 +31,7 @@ final class ToolbarDelegate: NSObject, NSToolbarDelegate, NSMenuItemValidation {
         case "ui-toolbar-item", "ui-toolbar-menu", "ui-toolbar-space", "ui-toolbar-flexible-space", searchName:
             valid = context == "ui-toolbar"
         default:
-            valid = !elementNames.contains(context) || (context == "ui-toolbar-menu" && name == "ui-menu")
+            valid = paneItems[name] != nil ? context == "ui-toolbar" : !elementNames.contains(context) || (context == "ui-toolbar-menu" && name == "ui-menu")
         }
         if !valid { fatal("\(name) cannot be mounted inside \(context)") }
     }
@@ -55,13 +63,14 @@ final class ToolbarDelegate: NSObject, NSToolbarDelegate, NSMenuItemValidation {
     private var rendered: [Node] = []
     private var entries: [NSToolbarItem.Identifier: Entry] = [:]
     private var identifiers: [NSToolbarItem.Identifier] = []
+    private weak var renderedPanes: WindowPanes?
 
     var itemCount: Int { identifiers.count }
 
     init(owner: WindowHost) { self.owner = owner }
 
     static func isCommand(_ node: Node) -> Bool {
-        node.name == "ui-toolbar-item" || node.name == "ui-toolbar-menu"
+        node.name == "ui-toolbar-item" || node.name == "ui-toolbar-menu" || node.name.map { paneButtons[$0] != nil } == true
     }
 
     func mount(_ node: Node) {
@@ -79,6 +88,9 @@ final class ToolbarDelegate: NSObject, NSToolbarDelegate, NSMenuItemValidation {
         mark(node)
     }
 
+    /// The window has other panes, or none.
+    func panesChanged() { dirty = true }
+
     func reconcile() {
         guard dirty, let owner, let host = owner.host else { return }
         dirty = false
@@ -93,10 +105,13 @@ final class ToolbarDelegate: NSObject, NSToolbarDelegate, NSMenuItemValidation {
         let children = next.children.filter { $0.name != nil }
         let searches = children.filter { $0.name == Self.searchName }
         guard searches.count <= 1 else { fatal("ui-toolbar cannot have more than one ui-toolbar-search") }
+        var paneNames: Set<String> = []
         var projected: [NSToolbarItem.Identifier: Entry] = [:]
         let nextIdentifiers = children.map { child in
             let id = Self.identifier(child)
-            if Self.isCommand(child) {
+            if let name = child.name, Self.paneItems[name] != nil {
+                guard paneNames.insert(name).inserted else { fatal("ui-toolbar cannot have more than one \(name)") }
+            } else if Self.isCommand(child) {
                 guard projected[id] == nil else {
                     fatal("ui-toolbar: duplicate key \(Host.quote(Self.key(child)))")
                 }
@@ -131,12 +146,17 @@ final class ToolbarDelegate: NSObject, NSToolbarDelegate, NSMenuItemValidation {
         // item stays too while others move around it, because AppKit ends the
         // edit in a field that leaves the toolbar.
         func splice(_ old: Range<Int>, _ new: Range<Int>) -> Splice {
-            func same(_ a: Int, _ b: Int) -> Bool { rendered[a] === children[b] && identifiers[a] == nextIdentifiers[b] }
+            func same(_ a: Int, _ b: Int) -> Bool {
+                rendered[a] === children[b] && identifiers[a] == nextIdentifiers[b] && !(panesChanged && Self.followsPanes(identifiers[a]))
+            }
             var (old, new) = (old, new)
             while let a = old.first, let b = new.first, same(a, b) { (old, new) = (old.dropFirst(), new.dropFirst()) }
             while let a = old.last, let b = new.last, same(a, b) { (old, new) = (old.dropLast(), new.dropLast()) }
             return Splice(old: old, new: new)
         }
+        // AppKit ties a separator to the panes that are there when it comes.
+        let panesChanged = renderedPanes !== owner.panes
+        renderedPanes = owner.panes
         let splices: [Splice]
         if let search = searches.first, let from = rendered.firstIndex(where: { $0 === search }),
            let to = children.firstIndex(where: { $0 === search }) {
@@ -191,7 +211,7 @@ final class ToolbarDelegate: NSObject, NSToolbarDelegate, NSMenuItemValidation {
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        Array(entries.keys) + [.space, .flexibleSpace]
+        Array(entries.keys) + [.space, .flexibleSpace] + Array(Self.paneItems.values)
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { identifiers }
@@ -210,6 +230,10 @@ final class ToolbarDelegate: NSObject, NSToolbarDelegate, NSMenuItemValidation {
     }
 
     func item(_ node: Node) -> NSToolbarItem? {
+        if let id = node.name.flatMap({ Self.paneItems[$0] }) {
+            guard rendered.contains(where: { $0 === node }) else { return nil }
+            return owner?.window.toolbar?.items.first { $0.itemIdentifier == id }
+        }
         let id = node.name == Self.searchName ? Self.searchIdentifier : node.attrs["key"].map(Self.identifier(forKey:))
         guard let id, let entry = entries[id], entry.node === node else { return nil }
         return entry.item
@@ -223,7 +247,9 @@ final class ToolbarDelegate: NSObject, NSToolbarDelegate, NSMenuItemValidation {
         guard let owner, let toolbar = self.node, node.parent === toolbar,
               declarations.contains(where: { $0 === toolbar }),
               !owner.hasAttachedSheet, !owner.alertFocusHeld, !owner.closedForPopovers,
-              node.attrs["enabled"] != "false", item(node)?.isEnabled == true else { return false }
+              node.attrs["enabled"] != "false", let item = item(node) else { return false }
+        if let role = node.name.flatMap({ Self.paneButtons[$0] }) { return owner.panes?.has(role) == true }
+        guard item.isEnabled else { return false }
         return true
     }
 
@@ -306,6 +332,10 @@ final class ToolbarDelegate: NSObject, NSToolbarDelegate, NSMenuItemValidation {
     }
 
     func press(_ node: Node) -> Bool {
+        if node.name.map({ Self.paneButtons[$0] != nil }) == true {
+            guard isAvailable(node), let item = item(node), let action = item.action else { return false }
+            return NSApp.sendAction(action, to: item.target ?? owner?.panes, from: item)
+        }
         guard node.name == "ui-toolbar-item", isAvailable(node), let host = owner?.host,
               host.canTurn(), let id = host.route(node), let listener = node.listeners["select"] else { return false }
         host.send(id, listener.handler, [], sheetID: owner?.sheetID)
@@ -408,12 +438,16 @@ final class ToolbarDelegate: NSObject, NSToolbarDelegate, NSMenuItemValidation {
         return NSToolbarItem.Identifier(String(decoding: bytes, as: UTF8.self))
     }
 
+    private static func followsPanes(_ id: NSToolbarItem.Identifier) -> Bool {
+        id == .sidebarTrackingSeparator || id == .inspectorTrackingSeparator
+    }
+
     private static func identifier(_ node: Node) -> NSToolbarItem.Identifier {
         switch node.name {
         case "ui-toolbar-space": .space
         case "ui-toolbar-flexible-space": .flexibleSpace
         case searchName: searchIdentifier
-        default: identifier(forKey: key(node))
+        default: node.name.flatMap { paneItems[$0] } ?? identifier(forKey: key(node))
         }
     }
 

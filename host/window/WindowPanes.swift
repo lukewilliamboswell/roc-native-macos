@@ -1,7 +1,7 @@
 import AppKit
 import HostCore
 
-/// A window's content with a sidebar beside it. AppKit owns the widths, what
+/// A window's content with a sidebar and an inspector beside it. AppKit owns the widths, what
 /// it hides in a narrow window and how a pane moves. The host adds what the
 /// person chose, which outlives the window under the name in `remember`.
 @MainActor
@@ -105,7 +105,9 @@ final class WindowPanes: NSSplitViewController {
         page.document.onChange = { [weak self] in self?.owner?.relayout = true }
         let controller = NSViewController()
         controller.view = area
-        let item = NSSplitViewItem(sidebarWithViewController: controller)
+        let item = role == "sidebar" ? NSSplitViewItem(sidebarWithViewController: controller) : NSSplitViewItem(inspectorWithViewController: controller)
+        // A narrow window hides both sides.
+        item.canCollapseFromWindowResize = true
         if let least = n.attrs["min-width"], let most = n.attrs["max-width"] {
             item.minimumThickness = max(1, Host.points(least, "min-width"))
             item.maximumThickness = max(item.minimumThickness, Host.points(most, "max-width"))
@@ -198,6 +200,13 @@ final class WindowPanes: NSSplitViewController {
         guard let index = sides.firstIndex(where: { $0.role == "sidebar" }) else { return }
         toggle(index) { super.toggleSidebar(sender) }
     }
+
+    override func toggleInspector(_ sender: Any?) {
+        guard let index = sides.firstIndex(where: { $0.role == "inspector" }) else { return }
+        toggle(index) { super.toggleInspector(sender) }
+    }
+
+    func has(_ role: String) -> Bool { sides.contains { $0.role == role } }
 
     private func toggle(_ index: Int, _ change: () -> Void) {
         overlapped = overlapped || moves > 0

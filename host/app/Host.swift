@@ -1460,6 +1460,8 @@ package final class Host: NSObject {
             recordBatch()
             Observe.first("toolbar") { for window in windows { window.toolbar.reconcile() } }
             if Menus.showFind(windows.contains { $0.toolbar.hasSearch }) { menuKeysMoved = true }
+            if Menus.showPanes(sidebar: windows.contains { $0.panes?.has("sidebar") == true },
+                               inspector: windows.contains { $0.panes?.has("inspector") == true }) { menuKeysMoved = true }
             reconcileText()
         }
         let accessibilityChanges = reconcileSurfaceAccessibility()

@@ -266,7 +266,6 @@ final class WindowHost {
             panes.center.onLayout = { [weak self] in self?.placePage() }
             window.contentViewController = controller
             self.panes = panes
-            Menus.setSidebarItem(shown: true)
         } else {
             page.document.hold(root?.view, root?.item)
         }
@@ -275,6 +274,7 @@ final class WindowHost {
         if presentation.canFit, startupApplied, appearanceSize == nil { appearanceSize = size }
         updateNativeTitleBar()
         updatePageTop()
+        toolbar.panesChanged()
         relayout = true
         loopDirty = true
     }
@@ -287,7 +287,6 @@ final class WindowHost {
         panes.removeFromParent()
         window.contentViewController = nil
         window.contentView = content
-        Menus.setSidebarItem(shown: host?.windows.contains { $0.panes != nil } == true)
     }
 
     /// The page and the status bar are in the content pane, if there is one.

@@ -20,7 +20,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-111 plans: 26 small, 55 medium, 30 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+110 plans: 26 small, 55 medium, 29 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
@@ -52,7 +52,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. The front of the lists | 0 | 0 | 0 | 0 |
-| 4. Apps and native UI | 14 | 3 | 6 | 5 |
+| 4. Apps and native UI | 13 | 3 | 6 | 4 |
 | 5. Files, desktop and security | 33 | 7 | 22 | 4 |
 | 6. Workers, network and media | 31 | 7 | 15 | 9 |
 | 7. Visualization and Harbourline | 31 | 7 | 12 | 12 |
@@ -85,7 +85,6 @@ The native controls come first, and Contacts gets its window as soon as they all
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 134 | [Add a sidebar and an inspector to the window](collections/12-sidebar-inspector.md) | collections | L | 2 |
 | 138 | [Give Contacts its window: a sidebar, a toolbar, a sheet and a status bar](examples/12-contacts-window.md) | examples | M |  |
 | 132 | [Add context menus and pull-down menu buttons](menus/04-context-menus-and-menu-buttons.md) | menus | M | 1 |
 | 104 | [Draw a hand-ordered table in a windowed list](collections/08-ordered-list.md) | collections | S | 2 |

@@ -103,7 +103,7 @@ and native wrappers.
 | `ui-progress`, `ui-spinner` | `NSProgressIndicator` with the bar or spinning style
 | `ui-list-question` | Viewless first child of a `paged_list`, replaced when its page answers another question or has another version. The host then drops its Shift-click anchor and any waiting click, because positions mean other rows
 | `ui-shortcut` | A hidden `Engine.on_document_key` handler
-| `ui-toolbar`, `ui-toolbar-item`, `ui-toolbar-menu`, `ui-toolbar-space`, `ui-toolbar-flexible-space` | Viewless declarations for the window's <<toolbar-delegate,toolbar>>.
+| `ui-toolbar`, `ui-toolbar-item`, `ui-toolbar-menu`, `ui-toolbar-space`, `ui-toolbar-flexible-space`, `ui-toolbar-toggle-sidebar`, `ui-toolbar-sidebar-separator`, `ui-toolbar-toggle-inspector`, `ui-toolbar-inspector-separator` | Viewless declarations for the window's <<toolbar-delegate,toolbar>>.
 | `ui-toolbar-search` | `NSSearchField` that an `NSSearchToolbarItem` holds. The page has no layout for it
 | `ui-context-menu` | Viewless wrapper around content and its context menu.
 | `ui-menu-button` | An `NSPopUpButton` with a fixed title and a pull-down menu.
@@ -227,7 +227,7 @@ move of the divider saved in local storage. The engine's collapse attribute
 takes effect after it is restored.
 
 `ui-panes` is a child of the root or of `ui-window`. Its `remember` names what
-the person chose for the panes. A `ui-pane` with a `role` of `sidebar` takes
+the person chose for the panes. A `ui-pane` with a `role` of `sidebar` or `inspector` takes
 `opening` (`shown`, the default, or `collapsed`) and, unless AppKit's widths hold,
 `min-width` and `max-width` in whole points. The pane without a role is the content.
 
@@ -975,13 +975,13 @@ engine turns. A drag that changes the native collapse state can send a
 decides whether that state persists.
 
 A window with `ui-panes` has a `WindowPanes` between its content view and its page.
-The page and the status bar move into the content pane, and the sidebar has a page
+The page and the status bar move into the content pane, and each side has a page
 of its own, with its own scroll area. AppKit owns the widths, what a narrow window
 hides, the animation and the menu item's title. The host tells it the least width
-of the content, and saves what the person chose: after `toggleSidebar(_:)`, after a
+of the content, and saves what the person chose: after `toggleSidebar(_:)` or `toggleInspector(_:)`, after a
 drag of the divider and after VoiceOver moves it, but never when AppKit hides a pane.
-A saved width is raised to the least width, because AppKit hides a pane that is given
-less. The focus leaves a pane at the moment it starts to go, so that keys typed
+A side opens with a saved width because the host makes that width its only one
+until it is shown, within the limits and the room beside the content. The focus leaves a pane at the moment it starts to go, so that keys typed
 while it moves reach a control that stays.
 
 === Window presentation

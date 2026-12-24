@@ -88,6 +88,8 @@ import time.GregorianDate
 ## | `toolbar_menu` | `ui-toolbar-menu` | toolbar pull-down |
 ## | `toolbar_search` | `ui-toolbar-search` | `NSSearchToolbarItem` |
 ## | `toolbar_space`, `toolbar_flexible_space` | `ui-toolbar-space`, `ui-toolbar-flexible-space` | fixed and flexible gaps |
+## | `toolbar_toggle_sidebar`, `toolbar_toggle_inspector` | `ui-toolbar-toggle-sidebar`, `ui-toolbar-toggle-inspector` | AppKit's buttons for the panes |
+## | `toolbar_sidebar_separator`, `toolbar_inspector_separator` | `ui-toolbar-sidebar-separator`, `ui-toolbar-inspector-separator` | separators that follow the panes |
 ## | `shortcut` | `ui-shortcut` | none: a document key handler |
 ## | `file_button` | `ui-file-button` | `NSButton` opening an `NSOpenPanel` |
 ## | `drop_zone` | `ui-drop-zone` | a dashed drop target around one child |
@@ -648,7 +650,7 @@ Ui := [].{
 	## Each pane holds one element. Use a stack for several controls.
 	SplitPanes(ctx) : { primary : Elem(ctx), secondary : Elem(ctx) }
 
-	## Whether a sidebar is shown when its window opens for the first time.
+	## Whether a side pane is shown when its window opens for the first time.
 	PaneState : [Shown, Collapsed]
 
 	## The widths that a person can drag a pane to. `Standard` leaves them to
@@ -668,12 +670,13 @@ Ui := [].{
 	## back when the window opens again. Give each window its own name.
 	PanesProps(ctx) := {
 		sidebar : SidePane(ctx) ?? NoPane,
+		inspector : SidePane(ctx) ?? NoPane,
 		remember : [Forget, Remember(Str)] ?? Forget,
 	}
 
-	## Put a sidebar beside the window's content, over its full height. Use it
-	## as the app's whole view or as the one child of `window`. The person shows
-	## and hides the sidebar, and AppKit hides it while the window is too narrow.
+	## Put a sidebar before the window's content and an inspector after it. Use
+	## it as the app's whole view or as the one child of `window`. The person
+	## shows and hides them, and AppKit does while the window is too narrow.
 	panes : PanesProps(ctx), Elem(ctx) -> Elem(ctx)
 	panes = |props, content| {
 		attrs = match props.remember {
@@ -681,7 +684,7 @@ Ui := [].{
 			Remember("") => crash "Ui.panes: remember name must not be empty"
 			Remember(name) => [Engine.attr("remember", name)]
 		}
-		Engine.element("ui-panes", attrs, side_pane("sidebar", props.sidebar).append(Engine.element("ui-pane", [], [content])))
+		Engine.element("ui-panes", attrs, side_pane("sidebar", props.sidebar).append(Engine.element("ui-pane", [], [content])).concat(side_pane("inspector", props.inspector)))
 	}
 
 	## Distances are points along the split axis. AppKit owns the divider
@@ -2624,6 +2627,22 @@ Ui := [].{
 	## A gap that shares the remaining toolbar width with other flexible gaps.
 	toolbar_flexible_space : () -> Elem(ctx)
 	toolbar_flexible_space = || Engine.element("ui-toolbar-flexible-space", [], [])
+
+	## AppKit's button that shows and hides the sidebar of `panes`.
+	toolbar_toggle_sidebar : () -> Elem(ctx)
+	toolbar_toggle_sidebar = || Engine.element("ui-toolbar-toggle-sidebar", [], [])
+
+	## Keep the toolbar items before this one over the sidebar.
+	toolbar_sidebar_separator : () -> Elem(ctx)
+	toolbar_sidebar_separator = || Engine.element("ui-toolbar-sidebar-separator", [], [])
+
+	## AppKit's button that shows and hides the inspector of `panes`.
+	toolbar_toggle_inspector : () -> Elem(ctx)
+	toolbar_toggle_inspector = || Engine.element("ui-toolbar-toggle-inspector", [], [])
+
+	## Keep the toolbar items after this one over the inspector.
+	toolbar_inspector_separator : () -> Elem(ctx)
+	toolbar_inspector_separator = || Engine.element("ui-toolbar-inspector-separator", [], [])
 
 	## A button that opens an open panel (several files may be chosen).
 	FileButtonProps(ctx) := {

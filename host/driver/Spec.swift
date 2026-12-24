@@ -602,7 +602,7 @@ extension Host {
             let (n, miss) = one("button")
             guard let n else { return miss }
             if let blocked = blockedInteraction(at: n) { return blocked }
-            if n.name == "ui-toolbar-item" {
+            if ToolbarDelegate.isCommand(n), n.name != "ui-toolbar-menu" {
                 guard window(of: n)?.toolbar.press(n) == true else { return .failed("the toolbar item is unavailable", nil) }
                 return .next
             }
@@ -1906,7 +1906,8 @@ extension Host {
     func shown(_ n: Node) -> String {
         if n.name == "ui-alert" { return n.alertMessage }
         if n.name == "ui-popover" { return n.popoverLabel }
-        if n.name == "ui-menu-button" || ToolbarDelegate.isCommand(n) { return n.attrs["title"] ?? "" }
+        if n.name == "ui-menu-button" { return n.attrs["title"] ?? "" }
+        if ToolbarDelegate.isCommand(n) { return n.attrs["title"] ?? window(of: n)?.toolbar.item(n)?.label ?? "" }
         switch n.view {
         case let popup as NSPopUpButton: return popup.titleOfSelectedItem ?? ""
         case let group as RadioGroup: return group.selectedButton?.title ?? ""
