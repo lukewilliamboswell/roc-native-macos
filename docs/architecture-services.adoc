@@ -1054,7 +1054,7 @@ and its prepared state are kept, until its timeout or ten minutes after it
 was performed, when its worker is stopped. `on_dispose` is the engine's and
 does not reach the host.
 Timeouts:: One main-thread `Timer`, set for the earliest deadline of any job
-(`timeout_ms`, capped at 600 s). A job that passes its deadline is dropped or
+(`timeout_ms`, 0 = none). A job that passes its deadline is dropped or
 has its worker stopped, and `Timeout` (tag 7) is delivered. A job that was
 finishing has its worker stopped and delivers nothing.
 Teardown:: `Host.stop` stops every worker and drops every job; nothing is

@@ -79,7 +79,7 @@ final class WorkService: ServiceHandler {
         let kept = all.first.flatMap { HandleKind.of($0) == .kept ? $0 : nil }
         let handles = kept == nil ? all : Array(all.dropFirst()), count = handles.count
         let ranges = fileRanges(of: handles, &r)
-        let timeout = min(r.u32(), WorkPool.maxTimeoutMs), memory = Int(r.u32()), quit = r.u8(), cancel = r.u8(), flag = r.u8()
+        let timeout = r.u32(), memory = Int(r.u32()), quit = r.u8(), cancel = r.u8(), flag = r.u8()
         guard memory <= 1 << 20 else { fatal("contract: a memory limit of \(memory) MiB is above 1048576") }
         guard quit == 1 || quit == 2 else { fatal("contract: work request quit policy \(quit) is not 1 or 2") }
         guard cancel == 1 || cancel == 2 else { fatal("contract: work request cancel policy \(cancel) is not 1 or 2") }

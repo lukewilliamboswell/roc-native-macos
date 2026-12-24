@@ -82,9 +82,9 @@ Worker := [].{
 	##   `run!: |text| Ok(count_words(text))`.
 	## - `timeout`: `Ms(ms)` stops a job that has not answered `ms`
 	##   milliseconds after it was requested and answers `Timeout`; the time a
-	##   request waits for a free worker counts, and the platform caps it at
-	##   ten minutes. `Unlimited`, the default, lets a job run until it
-	##   answers or its site stops it. `Ms(0)` is a contract error; use
+	##   request waits for a free worker counts. `ms` can be as long as
+	##   `Engine.Milliseconds` allows. `Unlimited`, the default, lets a job run
+	##   until it answers or its site stops it. `Ms(0)` is a contract error; use
 	##   `Unlimited` explicitly for no timeout.
 	## - `on_dispose`: what disposing the site that asked for a job does to
 	##   it: `Stop` it (the default), or `Keep` it running and deliver its

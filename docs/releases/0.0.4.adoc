@@ -1181,8 +1181,9 @@ page. The host sends a copy, so a change to the file while it is sent does no ha
 `FileUnreadable`. `HttpFailure` is the same type for both, so a `match` on every failure of `Engine.http` must name it too. In a spec, `expect-request`
 takes `:file` and `:size`. See xref:../connections.adoc#upload-file[Upload a file].
 
-The `timeout` of an HTTP request can be longer than 10 minutes. Before, a longer one was cut to 10 minutes and the app
-didn't hear of it. See xref:../services.adoc#http-requests[HTTP requests].
+The `timeout` of an HTTP request or of a worker task can be longer than 10 minutes. Before, a longer one was cut to
+10 minutes and the app didn't hear of it. See xref:../services.adoc#http-requests[HTTP requests] and
+xref:../services.adoc#workers[Workers].
 
 An app shows the picture in a file that the user chose, dropped or pasted, or that a job made, with the new
 `Ui.file_image`. A file that is no picture gets a grey symbol, and the app hears why. See

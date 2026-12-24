@@ -1011,7 +1011,8 @@ Engine.watch_latest(cells.text.signal(), |text| [count.ask(text)], Engine.react(
 * `Worker.resource`, `Worker.resource_when` and `Worker.gather` follow a
   task's answers for an input, or for one job per shard; `watch_latest` and
   `ask` work as for any effect. A new input stops the job for the old one.
-* `timeout: Ms(n)` stops a job that has not answered in `n` ms (`Timeout`).
+* `timeout: Ms(n)` stops a job that has not answered in `n` ms (`Timeout`), and can be as long as `Engine.Milliseconds`
+  allows. With `Unlimited`, the default, a job runs until it answers or is stopped.
   `on_cancel: Stop`, the default, stops a cancelled job's worker;
   `on_cancel: Finish` lets the job complete and drops its answer, keeping
   the worker and any prepared state. `on_dispose: Keep` keeps a job running

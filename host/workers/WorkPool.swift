@@ -86,8 +86,8 @@ struct HeldAnswers {
 /// schedule decides and `WorkService` carries it out. Main thread only.
 @MainActor
 final class WorkPool {
-    /// The longest a request may run (design.md: ten minutes).
-    static let maxTimeoutMs: UInt32 = 600_000
+    /// How long after its request a cancelled job without a timeout may take to finish.
+    static let finishLimitMs: UInt32 = 600_000
 
     /// At most one job computes per core but the main thread's (the UI keeps
     /// a core), at least one and at most eight (roc-signals' default
@@ -163,7 +163,7 @@ extension WorkService {
         job.deadline = timeoutMs > 0 ? job.end(after: timeoutMs) : nil
         work.schedule.submit(id, task: job.task, key: job.prepared?.key, finish: finish,
                              deadline: job.deadline,
-                             lastEnd: job.end(after: WorkPool.maxTimeoutMs))
+                             lastEnd: job.end(after: WorkPool.finishLimitMs))
         if job.goesFirst { perform(work.schedule.goFirst(id)) }
         setTimer()
         // After the batch: a CANCEL later in it still wins over a free worker.

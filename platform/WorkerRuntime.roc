@@ -554,7 +554,7 @@ request_payload = |props| {
 		Stop => 1
 		Finish => 2
 	}
-	next = put_u32(put_u32(encoded, timeout_ms.min(600000)), memory_mib).append(policy(on_quit)).append(policy(on_cancel))
+	next = put_u32(put_u32(encoded, timeout_ms), memory_mib).append(policy(on_quit)).append(policy(on_cancel))
 	match prepared {
 		Unprepared => next.append(0)
 		Prepared({ name, input_len, input_handles }) => {
@@ -572,6 +572,13 @@ expect {
 	base = { task: "a", input: [], handles: [], timeout_ms: 0, memory_mib: 0, on_quit: Finish, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal: TooDeep }
 	unsent_payload(base, [1]) == [1, 0, 0, 0, 97, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1, 3, 1]
 		and outcome_of(Answered({ tag: 195, payload: [1], handles: [] })) == NotSent(TooDeep)
+}
+
+## A timeout of 30 minutes, and the longest that the type has, reach the host as they are.
+expect {
+	base = { task: "a", input: [], handles: [], timeout_ms: 1_800_000, memory_mib: 0, on_quit: Stop, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal: None }
+	sent = |props| request_payload(props).drop_first(13).take_first(4)
+	sent(base) == [0x40, 0x77, 0x1b, 0] and sent({ ..base, timeout_ms: 4_294_967_295 }) == [255, 255, 255, 255]
 }
 
 ## The number of handles that travel beside `bytes`, and each one's record.

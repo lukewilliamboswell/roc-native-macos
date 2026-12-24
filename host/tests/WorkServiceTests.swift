@@ -9,6 +9,16 @@ import Synchronization
 
 @MainActor
 enum WorkServiceTests {
+    private static func request(timeoutMS: UInt32 = 0) -> [UInt8] {
+        var body: [UInt8] = []
+        Wire.putStr(&body, "test")
+        Wire.putU32(&body, 0)  // input byte count
+        Wire.putU32(&body, 0)  // file count
+        Wire.putU32(&body, timeoutMS)
+        Wire.putU32(&body, 0)  // memory limit
+        return body + [1, 1, 0]  // quit, cancel, no preparation
+    }
+
     static let cases: [Case] = [
         Case("WorkServiceTests.queuedJobsCancelWithoutAnswerOrPendingClaim") {
             let pending = Pending()
@@ -20,14 +30,7 @@ enum WorkServiceTests {
             let service = WorkService(context)
             @MainActor func enqueue(_ id: UInt64) {
                 requests.begin(id, kind: 8, handler: service, allowsUpdates: false)
-                var body: [UInt8] = []
-                Wire.putStr(&body, "test")
-                Wire.putU32(&body, 0)  // input byte count
-                Wire.putU32(&body, 0)  // file count
-                Wire.putU32(&body, 0)  // timeout
-                Wire.putU32(&body, 0)  // memory limit
-                body += [1, 1, 0]     // quit, cancel, no preparation
-                var reader = Reader(body)
+                var reader = Reader(request())
                 service.start(id: id, kind: 8, progressMS: 0, handles: [], &reader)
             }
 
@@ -44,6 +47,21 @@ enum WorkServiceTests {
             callbacks.forEach { $0() }
             try check(answers == 0 && service.jobsInFlight == 0 && pending.requests == 0,
                       "Teardown left a worker job in flight.")
+        },
+        Case("WorkServiceTests.theTimeoutIsTheApps") {
+            let requests = Requests(pending: Pending())
+            var callbacks: [@MainActor @Sendable () -> Void] = []
+            let service = WorkService(ServiceContext(requests: requests, pageHandles: HandleTable(), postAnswer: { callbacks.append($0) }, deliver: { _, _, _, _, _, _ in }))
+            for (id, ms) in [(1, 0), (2, 1_800_000), (3, .max)] as [(UInt64, UInt32)] {
+                requests.begin(id, kind: 8, handler: service, allowsUpdates: false)
+                var reader = Reader(request(timeoutMS: ms))
+                service.start(id: id, kind: 8, progressMS: 0, handles: [], &reader)
+                let job = try require(service.work.jobs[id], "The job is not queued.")
+                try check(job.deadline == (ms == 0 ? nil : job.end(after: 0) + UInt64(ms) * 1_000_000), "\(ms) ms became \(String(describing: job.deadline)).")
+            }
+            requests.teardown()
+            service.teardown()
+            callbacks.forEach { $0() }
         },
         Case("WorkServiceTests.threadsRaceCancelsAndTimeouts", driveThreads),
         Case("WorkServiceTests.jobAfterFaultBuildsFile") {
