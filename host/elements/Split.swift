@@ -21,7 +21,10 @@ final class SplitBox: NSSplitView {
     private var tracking = false
     private var dragFocus: KeyFocus.Recovery?
     private var lastExtent: CGFloat?
-    private var lastExpanded: CGFloat?
+    /// Where the person left the divider. The app's opening position counts until then.
+    private var lastExpanded: CGFloat? { didSet { chosenIn = extent } }
+    /// The split's extent when the person moved the divider, nil for a saved position.
+    private var chosenIn: CGFloat?
     private var remember: String?
 
     var openingPrimary: CGFloat = 260
@@ -157,6 +160,14 @@ final class SplitBox: NSSplitView {
         min(limits.upperBound, max(limits.lowerBound, position))
     }
 
+    /// Where the person puts the divider, it stays. In other room their position, or
+    /// else the app's, leaves the first pane its minimum when both don't fit.
+    private var expandedPlace: CGFloat {
+        if let lastExpanded, chosenIn == extent { return clamp(lastExpanded) }
+        let least = min(minPrimary, available)
+        return min(max(least, available - minSecondary), max(least, lastExpanded ?? openingPrimary))
+    }
+
     private func silently(_ body: () -> Void) {
         let previous = quiet
         quiet = true
@@ -167,23 +178,29 @@ final class SplitBox: NSSplitView {
     override func layout() {
         super.layout()
         guard !quiet, extent > 0, extent >= dividerThickness else { return }
-        // The person's last position comes before the app's opening one, and
-        // stays theirs when this window is too narrow to show it.
+        // The person's last position comes before the app's opening one. Both
+        // stay as they are while the window is too narrow to show them.
         if lastExtent == nil {
             lastExtent = extent
             silently {
+                lastExpanded = savedPrimary
+                chosenIn = nil
                 show(.expanded)
-                let openingMinimum = min(minPrimary, available)
-                let openingMaximum = max(openingMinimum, available - minSecondary)
-                let saved = savedPrimary
-                setPosition(min(openingMaximum, max(openingMinimum, saved ?? openingPrimary)), ofDividerAt: 0)
-                lastExpanded = saved ?? size(of: primary)
                 show(wants)
             }
         } else if lastExtent != extent {
             lastExtent = extent
             silently { show(wants) }
         }
+    }
+
+    /// AppKit shares the room out in proportion whenever it sets the frame, even at
+    /// the same size. The divider stays in its place, and the second pane takes the change.
+    override func resizeSubviews(withOldSize oldSize: NSSize) {
+        super.resizeSubviews(withOldSize: oldSize)
+        guard lastExtent != nil, !quiet, !tracking, extent > 0, extent >= dividerThickness else { return }
+        lastExtent = extent
+        silently { show(wants) }
     }
 
     private var savedPrimary: CGFloat? {
@@ -209,8 +226,8 @@ final class SplitBox: NSSplitView {
             secondary.isHidden = state == .second
             adjustSubviews()
         }
-        if state == .expanded, let lastExpanded {
-            let position = clamp(lastExpanded)
+        if state == .expanded {
+            let position = expandedPlace
             if size(of: primary) != position { setPosition(position, ofDividerAt: 0) }
         }
         updateDividerAccessibility()

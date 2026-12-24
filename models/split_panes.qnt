@@ -1,7 +1,7 @@
 module split_panes_rules {
   type SplitState = {
     wants: str, actual: str, position: int, extent: int,
-    minPrimary: int, minSecondary: int, expandedPosition: int,
+    minPrimary: int, minSecondary: int, expandedPosition: int, chosenIn: int,
     dragging: bool, saved: int, handled: bool,
     openings: int, mounted: bool, emitted: str, source: str,
   }
@@ -15,12 +15,19 @@ module split_panes_rules {
     val high = if (fits) s.extent - s.minSecondary else s.extent
     min(high, max(low, x))
   }
+  // Where the person puts the divider, it stays. In another extent their position,
+  // or else the app's, leaves the first pane its minimum when both don't fit.
+  pure def expandedPlace(s) = {
+    val least = min(s.minPrimary, s.extent)
+    if (s.chosenIn == s.extent) clamp(s, s.expandedPosition)
+    else min(max(least, s.extent - s.minSecondary), max(least, s.expandedPosition))
+  }
   pure def visible(s, wanted) =
-    if (wanted == "first") 0 else if (wanted == "second") s.extent else clamp(s, s.expandedPosition)
+    if (wanted == "first") 0 else if (wanted == "second") s.extent else expandedPlace(s)
 
   action init = state' = {
     wants: "expanded", actual: "expanded", position: 0, extent: 600,
-    minPrimary: 140, minSecondary: 180, expandedPosition: 0,
+    minPrimary: 140, minSecondary: 180, expandedPosition: 0, chosenIn: -1,
     dragging: false, saved: -1, handled: false,
     openings: 0, mounted: false, emitted: "", source: "init",
   }
@@ -30,7 +37,7 @@ module split_panes_rules {
     update({ ...state, dragging: true, handled: handled }, "beginDrag"),
   }
   action dragTo(points) = all {
-    state.dragging, state.extent >= state.minPrimary + state.minSecondary,
+    state.dragging, not(state.handled) or state.extent >= state.minPrimary + state.minSecondary,
     // AppKit snaps to a minimum until the drag is far enough through it
     // to collapse. The sampled drag positions stay clear of that boundary.
     val end = state.extent - state.minSecondary
@@ -39,7 +46,8 @@ module split_panes_rules {
            else "expanded"
     val position = if (requested == "expanded") clamp(state, points) else visible(state, requested)
     update({ ...state, actual: requested, position: position,
-      expandedPosition: if (requested == "expanded") position else state.expandedPosition }, "dragTo"),
+      expandedPosition: if (requested == "expanded") position else state.expandedPosition,
+      chosenIn: if (requested == "expanded") state.extent else state.chosenIn }, "dragTo"),
   }
   action endDrag(accept) = all {
     state.dragging,
@@ -106,4 +114,12 @@ module split_panes_rules {
   run resizeBelowMinimumsTest = init.then(restoreSaved(350)).then(finish).then(resize(87))
     .expect(state.position == 87 and allInvariants).then(resize(600)).then(finish)
     .expect(state.position == 350 and allInvariants)
+  run firstPaneKeepsItsMinimumTest = init.then(finish).then(resize(260))
+    .expect(state.position == 140 and allInvariants).then(resize(600))
+    .expect(state.position == 260 and allInvariants)
+  run dragInNarrowSplitStaysTest = init.then(finish).then(resize(260)).then(beginDrag(false)).then(dragTo(30))
+    .then(endDrag(false)).expect(state.position == 30 and allInvariants)
+    .then(engineSetCollapsed("first")).then(engineSetCollapsed("expanded")).expect(state.position == 30 and allInvariants)
+    .then(resize(320)).expect(state.position == 140 and allInvariants)
+    .then(resize(260)).expect(state.position == 30 and allInvariants)
 }

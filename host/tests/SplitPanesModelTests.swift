@@ -71,6 +71,35 @@ enum SplitPanesModelTests {
             run.resize(600)
             try check(run.split.primaryPoints == 350, "Widening the window should bring the saved divider back.")
         },
+        Case("SplitPanesModelTests.narrowWindowKeepsTheOpeningPosition") {
+            let run = Run()
+            defer { run.clean() }
+            for (extent, points) in [(200, 140), (330, 150), (600, 260), (330, 150)] {
+                run.mounted ? run.resize(extent) : run.finish(extent: extent)
+                try check(run.split.primaryPoints == points, "The divider is at \(run.split.primaryPoints) of \(extent) points, not at \(points).")
+            }
+            run.split.dragDivider(to: 145)
+            run.resize(600)
+            try check(run.split.primaryPoints == 145, "The person's position should replace the app's.")
+            // AppKit asks for this again after the layout, too.
+            run.split.setFrameSize(NSSize(width: 800, height: run.split.frame.height))
+            run.split.resizeSubviews(withOldSize: run.split.frame.size)
+            try check(run.split.primaryPoints == 145, "The second pane should take a new width at once, and the first has \(run.split.primaryPoints).")
+        },
+        Case("SplitPanesModelTests.narrowWindowKeepsThePersonsPosition") {
+            let run = Run()
+            defer { run.clean() }
+            run.restoreSaved(350)
+            for (extent, points) in [(300, 140), (600, 350), (300, 140), (600, 350)] {
+                run.mounted ? run.resize(extent) : run.finish(extent: extent)
+                try check(run.split.primaryPoints == points, "The divider is at \(run.split.primaryPoints) of \(extent) points, not at \(points).")
+            }
+            run.resize(300)
+            run.split.dragDivider(to: 60)
+            try check(run.split.primaryPoints == 60, "A drag in a narrow window should stay, not go to \(run.split.primaryPoints).")
+            run.resize(310)
+            try check(run.split.primaryPoints == 140, "In other room the first pane should have its minimum, not \(run.split.primaryPoints).")
+        },
         Case("SplitPanesModelTests.damagedPositionIsIgnored") {
             for text in ["", "wide", "350 points", "nan", "inf", "-350"] {
                 let run = Run()
@@ -190,7 +219,7 @@ enum SplitPanesModelTests {
     private final class Run {
         let split = SplitBox()
         private var name: String?
-        private var mounted = false
+        private(set) var mounted = false
         private var handled = false
         private var accept = false
         private(set) var emitted: SplitCollapse?

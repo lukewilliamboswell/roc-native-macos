@@ -1440,7 +1440,8 @@ Ui.box({ width: Fill, height: Fill }, Engine.when(visible, || Ui.text("Details",
 * `SplitAxis` places the primary pane on the left (`SideBySide`) or
   above the secondary pane (`Stacked`). Distances are points along that axis.
 * `SplitDivider` selects the native `Thin, Thick` or `PaneSplitter` style.
-* `opening_primary` sets the first size of the primary pane. The secondary
+* `opening_primary` sets the first size of the primary pane. A window that is too
+  narrow for it shows it once there is room. The secondary
   pane takes changes in window size first. Both minimums yield if the window
   has too little space for the two panes and the divider.
 * `Remember(name)` opens the divider where the person last left it, in
