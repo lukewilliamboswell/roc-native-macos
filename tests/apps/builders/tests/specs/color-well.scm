@@ -3,6 +3,16 @@
   (steps
     (expect-text (color-well 1) "34c759")
     (expect-text (color-well "Minimal ink") "34c759")
+    (expect-dump (window :width 360 :height 168
+                   (vstack :views 1
+                     (vstack :views 5
+                       (wrap :lines 1
+                         (color-well "Standard ink" :value 34c759 :frame (0 0 38 24))
+                         (color-well "Minimal ink" :value 34c759 :frame (46 0 38 20)))
+                       (color-well "Disabled ink" :value 34c759 :enabled #f)
+                       (checkbox "Show expanded well" :checked #f)
+                       (text "RGB: 4281648985")
+                       (shortcut)))))
     (expect-accessible (color-well "Standard ink") :role color-well :label "Standard ink" :enabled true)
     (expect-accessible (color-well "Disabled ink") :role color-well :label "Disabled ink" :enabled false)
     (expect-disabled (color-well "Disabled ink") true)

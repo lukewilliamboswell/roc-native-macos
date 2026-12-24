@@ -347,8 +347,13 @@ color_wells = || {
 	Ui.vstack(
 		{ padding: All(12) },
 		[
-			Ui.color_well(rgb, { label: "Standard ink", on_change }),
-			Ui.color_well(rgb, { label: "Minimal ink", style: Minimal, size: Small, on_change }),
+			Ui.wrap(
+				{ spacing_x: 8 },
+				[
+					Ui.color_well(rgb, { label: "Standard ink", on_change }),
+					Ui.color_well(rgb, { label: "Minimal ink", style: Minimal, size: Small, on_change }),
+				],
+			),
 			Ui.color_well(rgb, { label: "Disabled ink", enabled: Engine.const(Bool.False), on_change }),
 			Ui.checkbox("Show expanded well", { checked: cells.expanded_well.signal(), on_change: Engine.handle(|shown| [cells.expanded_well.set(shown)]) }),
 			Engine.when(cells.expanded_well.signal(), || Ui.color_well(rgb, { label: "Expanded ink", style: Expanded, on_change }), || Ui.empty()),
