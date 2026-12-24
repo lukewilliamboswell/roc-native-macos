@@ -93,6 +93,7 @@ final class EditAnswers: NSObject, NSMenuItemValidation {
         // With a sheet in front, it is the sheet that has the colour well.
         let behindPanel = key is NSColorPanel && !command.staysInPane
         let owner = host?.window(for: key) ?? (behindPanel ? host?.window(for: main?.attachedSheet ?? main) : nil)
+        if let owner, owner.editAnswers.waits(command, in: key) { return owner.editAnswers }
         guard let owner,
               (key.firstResponder as? NSTextView).map(command.belongs(to:)) != true,
               owner.editAnswers.node(for: command, in: key) != nil else {
@@ -181,8 +182,14 @@ final class EditAnswers: NSObject, NSMenuItemValidation {
         return mounted.allSatisfy { Self.pane(around: $0) === pane } ? last : nil
     }
 
+    /// Whether the command is for the texts, and their next step is in a disabled one.
+    private func waits(_ command: EditCommand, in window: NSWindow?) -> Bool {
+        guard let window, let history = window.firstResponder?.undoManager, TextStep.waits(command, in: history) else { return false }
+        return (window.firstResponder as? NSTextView).map(command.belongs(to:)) == true || node(for: command, in: window) == nil
+    }
+
     private func available(_ command: EditCommand, in window: NSWindow?) -> Node? {
-        guard let owner, !owner.hasAttachedSheet, !owner.alertFocusHeld, let node = node(for: command, in: window),
+        guard let owner, !waits(command, in: window), !owner.hasAttachedSheet, !owner.alertFocusHeld, let node = node(for: command, in: window),
               node.attrs["enabled"] != "false" else { return nil }
         return node
     }
@@ -197,7 +204,7 @@ final class EditAnswers: NSObject, NSMenuItemValidation {
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard let command = EditCommand(item.action) else { return false }
-        let title = node(for: command, in: keyWindow)?.attrs["title"] ?? command.title
+        let title = waits(command, in: keyWindow) ? command.title : node(for: command, in: keyWindow)?.attrs["title"] ?? command.title
         if item.title != title { item.title = title }
         return available(command, in: keyWindow) != nil
     }

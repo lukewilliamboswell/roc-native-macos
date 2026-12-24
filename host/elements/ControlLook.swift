@@ -107,6 +107,15 @@ extension Host {
             controlWindow(of: n).focusWillChange(in: control)
         }
         control.isEnabled = enabled
+        if !enabled { leavePopover(control, n) }
+    }
+
+    /// The focus of a document's window goes on to its next control. A popover has a
+    /// window and a focus of its own, and gives the keyboard up.
+    private func leavePopover(_ view: NSView, _ n: Node) {
+        guard let own = view.window, own !== controlWindow(of: n).window,
+              (own.firstResponder as? NSView)?.isDescendant(of: view) == true else { return }
+        own.makeFirstResponder(nil)
     }
 
     /// A text view has no switch of its own. Disabled, it looks and acts like a text
@@ -123,6 +132,7 @@ extension Host {
         text.isSelectable = enabled
         text.textColor = enabled ? .textColor : .disabledControlTextColor
         text.setAccessibilityEnabled(enabled)
+        if !enabled { leavePopover(text, n) }
     }
 
     func applyControlLabel(_ control: NSControl, _ value: String?) {

@@ -435,7 +435,10 @@ extension Host {
             guard let editor = container?.textView, let node = editedNode(of: editor) else { return }
             // A new alignment or direction of the text is a step too.
             let history = editor.undoManager
-            if let history { textEditing(node)?.history = history }
+            if let history {
+                textEditing(node)?.history = history
+                addStep(of: editor, at: node, to: history, isText: edited.editedMask.contains(.editedCharacters))
+            }
             guard edited.editedMask.contains(.editedCharacters) else { return }
             if let control = textEditing(node) {
                 // No report follows an Undo, even while an input method is leaving.
@@ -449,6 +452,12 @@ extension Host {
                 expectEdit(of: node)
             }
         }
+    }
+
+    /// The app's own text and look are no step of the person's. A correction adds its own.
+    private func addStep(of editor: NSTextView, at node: Node, to history: UndoManager, isText: Bool) {
+        let isApps = isText ? textEditing(node)?.applyingHostWrite != false : turnQueue.applying
+        if !isApps { TextStep.add(editor, to: history) }
     }
 
     /// AppKit reports most edits at once, and that report takes the node out

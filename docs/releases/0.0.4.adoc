@@ -905,6 +905,9 @@ one from before the edit. A name typed in `Ui.editable_text` then is committed, 
 is added.
 
 `Ui.text_area` takes `enabled`, as the other fields do.
+A field or area that is disabled in a popover gives up the keyboard, and text that an input method composes
+there still arrives. While the next step of Undo or Redo is in a disabled area, the command is dimmed and
+the step is kept until the area is enabled again.
 
 An outline that leaves the page frees its rows at once. AppKit kept them for a moment, and
 `test --observe` failed a spec that ended in it.

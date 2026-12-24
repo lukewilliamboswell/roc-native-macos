@@ -206,6 +206,115 @@ enum TextEditingTests {
         }
     }
 
+    /// A popover has a window, a focus and a history of its own.
+    private static func withPopover(_ controls: [(kind: String, id: UInt32)], _ body: (Host, NSWindow) throws -> Void) throws {
+        try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
+            // A popover opens only from a window that is on the screen.
+            host.primaryWindow.window.setFrame(NSRect(x: -2400, y: -1600, width: 360, height: 600), display: false)
+            host.primaryWindow.window.orderFront(nil)
+            var popover = AlertTests.elem("ui-popover", 20, in: 0) + AlertTests.attr("presentation", "presented", at: 20)
+            popover += AlertTests.elem("ui-popover-anchor", 22, in: 20) + AlertTests.elem("ui-button", 23, in: 22)
+            host.apply([0] + popover + AlertTests.elem("ui-vstack", 21, in: 20))
+            host.apply(fields(controls, in: 21))
+            let shown = try require(host.primaryWindow.popover(host.node(20))?.nativeWindow, "The popover did not attach.")
+            shown.layoutIfNeeded()
+            try body(host, shown)
+        }
+    }
+
+    private static func take(_ id: UInt32, in host: Host) throws -> NSTextView {
+        let node = host.node(id), view = try require(host.window(of: node)?.focusView(node), "No view.")
+        try check(view.window?.makeFirstResponder(view) == true, "The text did not take the focus.")
+        return try require(host.textEditing(node)?.editor, "No editor.")
+    }
+
+    private static func aDisabledTextInAPopoverIsHeard() throws {
+        for kind in ["ui-text-field", "ui-combo-box", "ui-text-area"] {
+            for composed in [true, false] {
+                try withPopover([(kind, 10), ("ui-text-area", 11)]) { host, popover in
+                    let editor = try take(10, in: host)
+                    if composed { editor.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0), replacementRange: editor.selectedRange()) }
+                    else { type("に", in: editor) }
+                    try check(editor.hasMarkedText() == composed, "\(kind): the text system did not compose.")
+                    host.apply([0] + AlertTests.attr("enabled", "false", at: 10))
+                    try MainLoop.wait { host.pending.posted == 0 }
+                    let heard = AlertTests.events.map { String(decoding: $0.payload, as: UTF8.self) }
+                    let shown = (host.node(10).view as? NSTextField)?.stringValue ?? editor.string
+                    try check(heard == ["に"] && shown == "に", "\(kind): the app heard \(heard), and the control shows \(shown).")
+                    let focus = popover.firstResponder as? NSView
+                    try check(focus?.isDescendant(of: try require(host.node(10).view, "No view.")) != true, "\(kind): the disabled control keeps the focus.")
+                }
+            }
+        }
+    }
+
+    /// The person was in an area that the app disables, such as while it saves, and
+    /// goes on in another. Undo waits for the first area and loses nothing.
+    private static func aStepWaitsForItsDisabledArea() throws {
+        let one: UInt32 = 10, other: UInt32 = 11, areas = [("ui-text-area", one), ("ui-text-area", other)]
+        @MainActor func run(_ host: Host, _ window: NSWindow, _ place: String) throws {
+            let undoItem = NSMenuItem(title: "Undo", action: #selector(EditAnswers.undo(_:)), keyEquivalent: "z")
+            let redoItem = NSMenuItem(title: "Redo", action: #selector(EditAnswers.redo(_:)), keyEquivalent: "Z")
+            let undo = try require(try take(one, in: host).undoManager, "No history.")
+            @MainActor func enable(_ on: Bool) { host.apply([0] + AlertTests.attr("enabled", on ? "true" : "false", at: one)) }
+            @MainActor func settle() throws { try MainLoop.wait { host.pending.posted == 0 && undo.groupingLevel == 0 } }
+            @MainActor func expect(_ first: String, _ second: String, undo canUndo: Bool, redo canRedo: Bool, _ when: String) throws {
+                try settle()
+                let texts = [one, other].map { host.textEditing(host.node($0))?.editor?.string }
+                let can = [undoItem, redoItem].map { Menus.isAvailable($0, in: window, main: host.primaryWindow.window) }
+                try check(texts == [first, second] && can == [canUndo, canRedo], "\(place), \(when): the areas show \(texts), and Undo and Redo are \(can).")
+            }
+            type("one", in: try take(one, in: host))
+            try expect("one", "", undo: true, redo: false, "after typing")
+            enable(false)
+            type("two", in: try take(other, in: host))
+            try expect("one", "two", undo: true, redo: false, "with a step in the other area")
+            undo.undo()
+            try expect("one", "", undo: false, redo: true, "with the next step in the disabled area")
+            enable(true)
+            try expect("one", "", undo: true, redo: true, "enabled again")
+            undo.undo()
+            try expect("", "", undo: false, redo: true, "after both steps")
+            enable(false)
+            try expect("", "", undo: false, redo: false, "with the next Redo in the disabled area")
+            enable(true)
+            undo.redo()
+            undo.redo()
+            try expect("one", "two", undo: true, redo: false, "after Redo")
+            // One event can edit both, as a drag from one to the other does.
+            let event = try require(NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                                       context: nil, subtype: 0, data1: 0, data2: 0), "No event.")
+            NSApp.postEvent(event, atStart: true)
+            _ = NSApp.nextEvent(matching: .applicationDefined, until: .distantPast, inMode: .default, dequeue: true)
+            type("1", in: try take(one, in: host))
+            type("2", in: try take(other, in: host))
+            try expect("one1", "two2", undo: true, redo: false, "after one event in both")
+            enable(false)
+            try expect("one1", "two2", undo: false, redo: false, "with a step in both areas")
+        }
+        try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
+            host.apply(fields(areas))
+            try run(host, host.primaryWindow.window, "In a window")
+        }
+        try withPopover(areas) { try run($0, $1, "In a popover") }
+    }
+
+    /// A field has a history of its own, which AppKit drops when the field loses the focus.
+    private static func undoLeavesADisabledFieldAlone() throws {
+        try AlertTests.withHost(deferredWindow: false) { host in
+            host.apply(fields([("ui-text-field", 10), ("ui-text-area", 11), ("ui-text-field", 12)]))
+            type("one", in: try take(10, in: host))
+            try MainLoop.wait { host.pending.posted == 0 }
+            host.apply([0] + AlertTests.attr("enabled", "false", at: 10))
+            for id in [UInt32(11), 12] {
+                try take(id, in: host).undoManager?.undo()
+                try MainLoop.wait { host.pending.posted == 0 }
+                let shown = (host.node(10).view as? NSTextField)?.stringValue
+                try check(shown == "one", "Undo in \(id) left \(shown ?? "nothing") in the disabled field.")
+            }
+        }
+    }
+
     private static func scrollAway(_ host: Host, list: UInt32, text: UInt32, focus: UInt32) throws {
         let shown = try require(host.node(text).view, "Missing text."), box = try require(host.node(list).view as? ListBox, "Missing list.")
         try check(host.primaryWindow.focus(host.node(focus)), "The other area did not take the focus.")
@@ -525,6 +634,9 @@ enum TextEditingTests {
         Case("TextEditingTests.theStepsOfANewDirectionGoAlong") {
             try aTextTakesItsStepsAlong("ui-text-area", turns: true, by: ["section", "sheet"])
         },
+        Case("TextEditingTests.aDisabledTextInAPopoverIsHeard") { try aDisabledTextInAPopoverIsHeard() },
+        Case("TextEditingTests.aStepWaitsForItsDisabledArea") { try aStepWaitsForItsDisabledArea() },
+        Case("TextEditingTests.undoLeavesADisabledFieldAlone") { try undoLeavesADisabledFieldAlone() },
         Case("TextEditingTests.aTextOutOfTheWindowDropsItsSteps") { try aTextOutOfTheWindowDropsItsSteps() },
         Case("TextEditingTests.rewritePreservesStyleAndClearsUndo") {
             let f = try TextFieldFixture(kind: "ui-text-area", value: "abc", selection: nil)

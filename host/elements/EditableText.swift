@@ -331,12 +331,19 @@ extension Host {
 
     /// A batch is about to take the control from an input method.
     func commitComposedText(in editor: NSTextView?) {
-        guard let editor, editor.hasMarkedText(),
-              let owner = window(for: editor.window), owner.composing === editor else { return }
+        guard let editor, editor.hasMarkedText(), editor.window?.firstResponder === editor else { return }
         let committing = committingDrafts
         committingDrafts = true
         defer { committingDrafts = committing }
-        owner.commitComposedText(using: self)
+        commit(editor)
+    }
+
+    fileprivate func commit(_ editor: NSTextView) {
+        editor.unmarkText()
+        // The input method still holds the text and would insert it again.
+        editor.inputContext?.discardMarkedText()
+        guard let node = editedNode(of: editor) else { return }
+        textEditing(node)?.changed(host: self)
     }
 
     /// End an open edit and run its turn before a gesture reads where the rows
@@ -350,25 +357,18 @@ extension Host {
 
     /// Whether the app has not heard all that the person typed.
     var typing: Bool {
-        !openEditors.isEmpty || !unheardText.isEmpty || !turnQueue.queued.isEmpty || windows.contains { $0.composing != nil }
+        !openEditors.isEmpty || !unheardText.isEmpty || !turnQueue.queued.isEmpty || windows.contains { !$0.composing.isEmpty }
     }
 }
 
 extension WindowHost {
-    /// The editor in which an input method composes text.
-    var composing: NSTextView? {
-        guard let editor = window.firstResponder as? NSTextView, editor.hasMarkedText() else { return nil }
-        return editor
+    /// The editors in which an input method composes text. A popover has a focus of its own.
+    var composing: [NSTextView] {
+        ([window] + popovers.compactMap(\.nativeWindow)).compactMap { $0.firstResponder as? NSTextView }.filter { $0.hasMarkedText() }
     }
 
     func commitComposedText(using host: Host) {
-        guard let editor = composing else { return }
-        editor.unmarkText()
-        // The input method still holds the text and would insert it again.
-        editor.inputContext?.discardMarkedText()
-        guard let control = editor.isFieldEditor ? editor.delegate as? NSView : editor,
-              let node = host.byView[ObjectIdentifier(control)] else { return }
-        host.textEditing(node)?.changed(host: host)
+        for editor in composing { host.commit(editor) }
     }
 
     /// Commit the token that a token field has not made yet.

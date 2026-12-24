@@ -50,6 +50,7 @@ struct TextCorrection {
         let change = TextChange(from: editor.string, to: value), text = (value as NSString).substring(with: change.written)
         guard editor.shouldChangeText(in: change.replaced, replacementString: text) else { return false }
         storage.replaceCharacters(in: change.replaced, with: text)
+        if let undo = editor.undoManager, undo.isUndoRegistrationEnabled { TextStep.add(editor, to: undo) }
         storage.setAttributes(editor.typingAttributes, range: change.written)
         editor.didChangeText()
         return Self.same(editor.string, value)
@@ -75,6 +76,34 @@ private final class ChangedStorages {
         defer { NotificationCenter.default.removeObserver(observer) }
         run()
         return storages.changed
+    }
+}
+
+/// Which texts a step of the shared history changes. A step in a text that the app
+/// has disabled waits until it is enabled again.
+@MainActor
+final class TextStep {
+    private struct Text { weak var editor: NSTextView? }
+    private static let key = UndoManager.UserInfoKey("roc.texts")
+    private var texts: [Text] = []
+
+    /// The editor has just put something into the open step. With none open, AppKit
+    /// added to the editor's last step, which has its note. Undo and Redo keep that.
+    static func add(_ editor: NSTextView, to history: UndoManager) {
+        guard history.groupingLevel > 0, !history.isUndoing, !history.isRedoing else { return }
+        // One event can edit several texts, and that is one step.
+        let known = history.undoActionUserInfoValue(forKey: key) as? TextStep, step = known ?? TextStep()
+        if !step.texts.contains(where: { $0.editor === editor }) { step.texts.append(Text(editor: editor)) }
+        if known == nil { history.setActionUserInfoValue(step, forKey: key) }
+    }
+
+    static func waits(_ command: EditCommand, in history: UndoManager) -> Bool {
+        let step = switch command {
+        case .undo where history.canUndo: history.undoActionUserInfoValue(forKey: key) as? TextStep
+        case .redo where history.canRedo: history.redoActionUserInfoValue(forKey: key) as? TextStep
+        default: nil as TextStep?
+        }
+        return step?.texts.contains { $0.editor?.isFieldEditor == false && $0.editor?.isEditable == false } == true
     }
 }
 
