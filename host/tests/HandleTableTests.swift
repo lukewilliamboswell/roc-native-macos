@@ -115,18 +115,14 @@ enum HandleTableTests {
         return token
     }
 
+    /// The job of `workerAnswerKeepsRetiredFileUntilDrain` has computed past its slice.
+    nonisolated private static let isPast = Atomic(false)
+
     /// Run the stub's job once.
     private static func answer() throws -> JobOutcome {
-        let outcome = Mutex<JobOutcome?>(nil), replied = DispatchSemaphore(value: 0)
-        let worker = WorkerThread(seq: 0) { _, reply in
-            if case .answered(_, let answered) = reply { outcome.withLock { $0 = answered } }
-            replied.signal()
-        }
-        worker.send(.run(JobOrder(id: 1, task: "test", mode: .work, payload: [], handles: .none,
-                                  prepare: .none, maxOutput: 0)))
-        try check(replied.wait(timeout: .now() + 5) == .success, "The job did not answer.")
-        worker.stop()
-        return try require(outcome.withLock { $0 }, "The worker answered something else.")
+        let worker = TestWorker()
+        defer { worker.stop() }
+        return try worker.run("test")
     }
 
     static let cases: [Case] = [
@@ -457,9 +453,12 @@ enum HandleTableTests {
         Case("HandleTableTests.workerAnswerKeepsRetiredFileUntilDrain") {
             installWorkerHooks()
             defer { workerRuntimeHooks = nil }
+            isPast.store(false, ordering: .relaxed)
             var stub = EngineStubResults()
             stub.workCall = { job, handles in
                 job.releaseBytes()
+                // What a worker says of a job that is past its slice comes before its answer.
+                for _ in 0..<5_000 where zl_gives_way() != 0 && !isPast.load(ordering: .acquiring) { usleep(1_000) }
                 guard handles.length == 1, let elements = handles.elements else { return .empty }
                 let box = elements.load(as: UnsafeMutableRawPointer.self)
                 var answer: [UInt8] = []
@@ -485,7 +484,6 @@ enum HandleTableTests {
             }
             roc_test_engine_set_results(stub)
 
-            let replied = DispatchSemaphore(value: 0)
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             try Data([1, 2, 3]).write(to: url)
             defer { try? FileManager.default.removeItem(at: url) }
@@ -493,26 +491,20 @@ enum HandleTableTests {
             let page = HandleTable()
             let pageBox = try require(page.mint(expectedFile, as: .file), "Could not mint the page's file.")
             let order = try require(page.send([RocBoxU64.value(of: pageBox)]), "The page could not send its file.")
-            let result = Mutex((answer: SentHandles?.none, copied: false, drained: false))
-            let worker = WorkerThread(seq: 0) { worker, reply in
-                if case .answered(_, .done(let bytes, let handles, _)) = reply {
-                    let firstToken: UInt64 = (1 << 24) | (1 << 16) | 1
-                    result.withLock {
-                        $0.answer = handles
-                        $0.copied = bytes == [3, 1, 2]
-                        $0.drained = worker.table.liveCount == 0 && worker.table.batchFile(firstToken) == nil
-                    }
-                }
-                replied.signal()
+            let isDrained = Atomic(false)
+            let worker = TestWorker(onBoard: { isPast.store(true, ordering: .releasing) }) { worker in
+                let firstToken: UInt64 = (1 << 24) | (1 << 16) | 1
+                isDrained.store(worker.table.liveCount == 0 && worker.table.batchFile(firstToken) == nil, ordering: .relaxed)
             }
-            worker.send(.run(JobOrder(id: 1, task: "file", mode: .work, payload: [], handles: order,
-                                      prepare: .none, maxOutput: 0)))
-            guard replied.wait(timeout: .now() + 5) == .success else { fatal("the worker test did not reply") }
-            worker.stop()
-            let answered = try require(result.withLock { $0.answer }.flatMap(page.receive), "The page did not get the answer.")
+            defer { worker.stop() }
+            guard case .done(let bytes, let handles, _) = try worker.run("file", handles: order) else {
+                throw CheckFailure(message: "The job failed.", file: #filePath, line: #line)
+            }
+            try check(isPast.load(ordering: .relaxed) || zl_gives_way() == 0, "The job was never past its slice.")
+            let answered = try require(page.receive(handles), "The page did not get the answer.")
             try check(answered.count == 1 && page.batchFile(RocBoxU64.value(of: answered[0])) === expectedFile, "The worker answer lost its retired file before copying the entry.")
-            try check(result.withLock { $0.copied }, "A worker could not read and copy a file retired during its call.")
-            try check(result.withLock { $0.drained }, "The worker answer still held the token after draining.")
+            try check(bytes == [3, 1, 2], "A worker could not read and copy a file retired during its call.")
+            try check(isDrained.load(ordering: .relaxed), "The worker answer still held the token after draining.")
         },
         Case("HandleTableTests.aCallKeepsTheHandleThatRocDroppedForIt") {
             installWorkerHooks()

@@ -71,16 +71,12 @@ enum ZigRuntimeTests {
                 return .ownedBytes([0, 0, 0, 0, 0])
             }
             roc_test_engine_set_results(stub)
-            let replied = DispatchSemaphore(value: 0)
-            let result = Mutex<[UInt8]>([])
-            let worker = WorkerThread(seq: 0) { _, reply in
-                if case .answered(_, .done(let output, _, _)) = reply { result.withLock { $0 = output } }
-                replied.signal()
-            }
+            let worker = TestWorker()
             defer { worker.stop() }
-            worker.send(.run(JobOrder(id: 1, task: "heap", mode: .work, payload: [1], handles: .none, prepare: .none, maxOutput: 0)))
-            try check(replied.wait(timeout: .now() + 10) == .success, "The job did not answer.")
-            try check(result.withLock { $0 } == [0], "The job's allocations did not use its own heap: \(result.withLock { $0 }).")
+            guard case .done(let output, _, _) = try worker.run("heap", payload: [1]) else {
+                throw CheckFailure(message: "The job failed.", file: #filePath, line: #line)
+            }
+            try check(output == [0], "The job's allocations did not use its own heap: \(output).")
         },
         Case("ZigRuntimeTests.noCallInsideACall",
              fatalMessage: "a hosted function called back into the worker instance that called it") {

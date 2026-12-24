@@ -84,22 +84,9 @@ enum AllocationTallyTests {
             }
             roc_test_engine_set_results(stub)
 
-            let replied = DispatchSemaphore(value: 0)
-            let reply = Mutex<WorkerReply?>(nil)
-            let worker = WorkerThread(seq: 0, observation: recording) { _, answer in
-                reply.withLock { $0 = answer }
-                replied.signal()
-            }
+            let worker = TestWorker(observation: recording)
             defer { worker.stop() }
-            @MainActor func run(_ id: UInt8) throws -> JobOutcome {
-                worker.send(.run(JobOrder(id: UInt64(id), task: "peak", mode: .work, payload: [id], handles: .none,
-                                          prepare: .none, maxOutput: 0)))
-                guard replied.wait(timeout: .now() + 5) == .success else { fatal("the worker peak test did not reply") }
-                guard case .answered(let received, let outcome) = reply.withLock({ $0 }), received == UInt64(id) else {
-                    throw CheckFailure(message: "The worker answered the wrong job.", file: #filePath, line: #line)
-                }
-                return outcome
-            }
+            @MainActor func run(_ id: UInt8) throws -> JobOutcome { try worker.run("peak", id: UInt64(id), payload: [id]) }
 
             guard case .done = try run(1) else {
                 throw CheckFailure(message: "The scratch allocation job failed.", file: #filePath, line: #line)
