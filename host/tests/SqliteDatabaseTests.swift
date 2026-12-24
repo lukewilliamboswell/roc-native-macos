@@ -167,7 +167,8 @@ enum SqliteDatabaseTests {
             }
         },
         // The runtime interrupts the thread of a job to end its slice, also in the middle of
-        // a call to the system. Each call then goes on where it was.
+        // a call to the system. Each call then goes on where it was. The writer goes on until
+        // some have come while it wrote, however seldom the thread that sends them runs.
         Case("SqliteDatabaseTests.signalsLeaveWhatIsWritten") {
             installWorkerHooks()
             defer { workerRuntimeHooks = nil }
@@ -175,9 +176,7 @@ enum SqliteDatabaseTests {
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
             defer { try? FileManager.default.removeItem(at: folder) }
-            let rows = 100
-            let cells = (0..<rows).map { row in (0..<20_000).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ row &* 7 &+ $0 >> 8) } }
-            func cell(_ row: Int) -> [UInt8] { cells[row] }
+            let cells = (0..<10).map { row in (0..<20_000).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ row &* 7 &+ $0 >> 8) } }
 
             let ends = Atomic(false), sent = Atomic(0), gone = DispatchSemaphore(value: 0)
             let thread = UInt(bitPattern: pthread_self())
@@ -195,27 +194,31 @@ enum SqliteDatabaseTests {
             defer { stop() }
 
             let path = folder.appendingPathComponent("signals.db").path
-            try with(path) { db in
-                try expect(db.run(execute("CREATE TABLE t(b)")), changed(0, last: 0))
-                try expect(db.run([2, 0]), [0, 1])
-                for row in 0..<rows { try expect(db.run(execute("INSERT INTO t VALUES(?)", [.blob(cell(row))])), changed(1, last: Int64(row + 1))) }
-                try expect(db.run([3]), [0])
-            }
             // The builder of a job, with small pieces and large ones.
             let (temp, stream) = try require(TempFile.create(), "No temporary file was made.")
             let builder = Builder(temp: temp, stream: stream, name: "copy", mime: "")
-            for row in 0..<rows {
-                for piece in [cell(row)[..<100], cell(row)[100...]] { try check(piece.withUnsafeBytes(builder.write), "A write failed.") }
+            var written: [[UInt8]] = []
+            try with(path) { db in
+                try expect(db.run(execute("CREATE TABLE t(b)")), changed(0, last: 0))
+                let before = sent.load(ordering: .relaxed)
+                repeat {
+                    try expect(db.run([2, 0]), [0, 1])
+                    for cell in cells {
+                        written.append(cell)
+                        try expect(db.run(execute("INSERT INTO t VALUES(?)", [.blob(cell)])), changed(1, last: Int64(written.count)))
+                    }
+                    try expect(db.run([3]), [0])
+                    for cell in cells {
+                        for piece in [cell[..<100], cell[100...]] { try check(piece.withUnsafeBytes(builder.write), "A write failed.") }
+                    }
+                } while sent.load(ordering: .relaxed) < before + 10
             }
             try check(builder.finish(), "The file was not finished.")
             stop()
 
-            try check(sent.load(ordering: .relaxed) > 100, "Only \(sent.load(ordering: .relaxed)) signals came.")
-            var wanted = Data()
-            for row in 0..<rows { wanted.append(contentsOf: cell(row)) }
-            try check(try Data(contentsOf: URL(fileURLWithPath: temp.path)) == wanted, "The file has other bytes.")
+            try check(try Data(contentsOf: URL(fileURLWithPath: temp.path)) == Data(written.joined()), "The file has other bytes.")
             try with(path) { db in
-                for row in 0..<rows { try expect(db.run(query("SELECT b FROM t WHERE rowid=?", [.int(Int64(row + 1))])), result(["b"], [[.blob(cell(row))]])) }
+                for (row, cell) in written.enumerated() { try expect(db.run(query("SELECT b FROM t WHERE rowid=?", [.int(Int64(row + 1))])), result(["b"], [[.blob(cell)]])) }
             }
         },
         Case("SqliteDatabaseTests.aSecondWriterIsToldAtOnce") {

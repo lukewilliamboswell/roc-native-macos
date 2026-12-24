@@ -1,5 +1,6 @@
 import EngineStub
 @testable import HostCore
+@testable import HostCoreTests
 @testable import HostTestSupport
 @testable import HostWorkers
 import RocABI
@@ -68,7 +69,9 @@ enum KeptInputTests {
                     try check(page.service.work.counts.answered == 2 && page.service.work.counts.prepared == 1, page.service.updatedJobSummary())
                     page.drop(kept)
                 }
+                // A worker lets go of the state, and the page's files close on a queue.
                 try page.settle()
+                Closes.waitForFiles()
                 try check(file == nil, "The file outlived the input.")
             }
         },
