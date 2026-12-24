@@ -11,7 +11,7 @@ enum RowDragTests {
             // The press is on row 1. A row that comes above it moves it to 2.
             for (comes, sends) in [(false, "lift 1"), (true, "lift 2")] {
                 try withDrag { host, box, _ in
-                    try ListGestureTests.hold(host, box.table, row: 1, drags: { at(box, row: 3) }, ticks: 2) {
+                    try ListGestureTests.hold(host, box.table, row: 1, drags: { at(box, row: 3) }, atOnce: true) {
                         if comes { host.apply([0] + ListGestureTests.row(150, before: 100, in: 10)) }
                     }
                     try MainLoop.wait { !AlertTests.events.isEmpty && host.pending.posted == 0 }
@@ -124,7 +124,7 @@ enum RowDragTests {
 
     private static func aDropIsForItsOwnDrag() throws {
         try withDrag { host, box, other in
-            try ListGestureTests.hold(host, box.table, row: 0, drags: { at(box, row: 2) }, ticks: 2, escapes: true) {}
+            try ListGestureTests.hold(host, box.table, row: 0, drags: { at(box, row: 2) }, atOnce: true, escapes: true) {}
             try MainLoop.wait { !AlertTests.events.isEmpty && host.pending.posted == 0 }
             try expect([(10, "lift 0")])
             AlertTests.events.removeAll()
@@ -185,7 +185,7 @@ enum RowDragTests {
                 let title = try require(host.node(300).view as? EditableLabel, "Missing title.")
                 let start = HostClock.now()
                 let end: @MainActor () -> NSPoint = { at(box, row: 3) }
-                try ListGestureTests.hold(host, box.table, row: 1, drags: drags ? end : nil, ticks: 2) {}
+                try ListGestureTests.hold(host, box.table, row: 1, drags: drags ? end : nil, atOnce: true) {}
                 let interval = NSEvent.doubleClickInterval + 0.1
                 try MainLoop.wait {
                     let waited: Double = HostClock.seconds(HostClock.elapsed(from: start, to: HostClock.now()))

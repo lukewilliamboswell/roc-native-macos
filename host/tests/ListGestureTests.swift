@@ -429,15 +429,15 @@ enum ListGestureTests {
             // A row goes, and then the mouse rests below the list, which scrolls.
             try withList { host, box in
                 let table = box.table
-                var reached: [Int] = []
-                try hold(host, table, row: 2, drags: { NSPoint(x: 20, y: box.convert(NSPoint(x: 0, y: box.bounds.maxY + 30), to: nil).y) }, ticks: 60, watch: {
-                    reached.append(box.visibleRowRange().upperBound - 1)
+                let lastInSight = { box.visibleRowRange().upperBound - 1 }
+                var first: Int?
+                try hold(host, table, row: 2, drags: { NSPoint(x: 20, y: box.convert(NSPoint(x: 0, y: box.bounds.maxY + 30), to: nil).y) }, rests: {
+                    first = first ?? lastInSight()
+                    return first.map { lastInSight() > $0 } == true
                 }) {
                     host.apply(commandBatch(AlertTests.attr("view-order", "2", at: list), AlertTests.attr("view-rows", String(total - 1), at: list), AlertTests.remove(firstRow)))
                 }
-                let first = try require(reached.first, "Nothing was seen."), last = try require(reached.last, "Nothing was seen.")
-                try check(last > first, "The list did not scroll: it showed row \(first) and then \(last).")
-                try expect(["only 1", "extend \(last)"])
+                try expect(["only 1", "extend \(lastInSight())"])
             }
         },
         Case("ListGestureTests.dragInANewOrder") {
@@ -815,6 +815,53 @@ enum ListGestureTests {
         var count = 0
     }
 
+    /// A person's hand on the mouse, while AppKit follows it. A step begins when the run
+    /// loop is about to sleep in the mode in which AppKit does so. The events of the
+    /// steps before it are handled by then, however long that takes. `PressLimit` ends a
+    /// script that waits for good.
+    @MainActor
+    private final class Hand {
+        private let window: NSWindow?, clicks: Int
+        private var steps: [(ready: () -> Bool, act: () -> Void)] = []
+        private var next = 0, place = NSPoint.zero
+        var isOver: Bool { next == steps.count }
+
+        init(in window: NSWindow?, clicks: Int = 1) { (self.window, self.clicks) = (window, clicks) }
+
+        func then(when ready: @escaping () -> Bool = { true }, _ act: @escaping () -> Void) { steps.append((ready, act)) }
+
+        /// A release keeps the place of the last drag, because the row can be gone.
+        func send(_ type: NSEvent.EventType, at point: NSPoint? = nil) {
+            if let event = event(type, at: point) { NSApp.postEvent(event, atStart: false) }
+        }
+
+        private func event(_ type: NSEvent.EventType, at point: NSPoint?) -> NSEvent? {
+            place = point ?? place
+            return NSEvent.mouseEvent(with: type, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                      windowNumber: window?.windowNumber ?? 0, context: nil, eventNumber: 1, clickCount: clicks,
+                                      pressure: type == .leftMouseUp ? 0 : 1)
+        }
+
+        /// Press in the table, and do the steps until the mouse is up.
+        func press(_ table: NSTableView, at point: NSPoint) throws {
+            let press = try require(event(.leftMouseDown, at: point), "Could not make the press.")
+            try check(table.window?.makeFirstResponder(table) == true, "Could not focus the list.")
+            while NSApp.nextEvent(matching: [.leftMouseUp, .leftMouseDragged], until: .distantPast, inMode: .eventTracking, dequeue: true) != nil {}
+            let sleeps = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 0) { _, _ in
+                MainActor.assumeIsolated {
+                    guard self.next < self.steps.count, self.steps[self.next].ready() else { return }
+                    self.next += 1
+                    self.steps[self.next - 1].act()
+                    // The next step can begin without an event.
+                    CFRunLoopWakeUp(CFRunLoopGetMain())
+                }
+            }
+            CFRunLoopAddObserver(CFRunLoopGetMain(), sleeps, CFRunLoopMode(RunLoop.Mode.eventTracking.rawValue as CFString))
+            defer { CFRunLoopObserverInvalidate(sleeps) }
+            table.mouseDown(with: press)
+        }
+    }
+
     /// Whether AppKit follows the mouse, and did when the turn ran.
     @MainActor
     private final class Follows {
@@ -836,46 +883,27 @@ enum ListGestureTests {
     private static func drag(ordered: Bool, selection: String, columns: Bool, from first: Int, to last: Int, reached: Int, moveWaits: Bool, sends wanted: [String],
                              _ change: @escaping @MainActor (Host) -> Void) throws {
         try withList(ordered: ordered, selection: selection, columns: columns, rows: few) { host, box in
-            // The rows are measured as they are drawn, so ask for the place late. The
-            // release keeps the place of the last drag, because the row can be gone.
-            var place = NSPoint.zero
-            let mouse: @MainActor (NSEvent.EventType, Int) -> NSEvent? = { type, row in
-                if type != .leftMouseUp { place = clickPoint(box, row: row) }
-                return NSEvent.mouseEvent(with: type, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                   windowNumber: box.window?.windowNumber ?? 0, context: nil, eventNumber: 1, clickCount: 1,
-                                   pressure: type == .leftMouseUp ? 0 : 1)
-            }
             let top = box.contentView.bounds.minY
-            var step = 0
-            let follows = Follows()
+            let follows = Follows(), hand = Hand(in: box.window)
             let turn: @MainActor @Sendable () -> Void = {
                 follows.changed = follows.tracking
                 change(host)
             }
-            let script = Timer(timeInterval: 0.005, repeats: true) { _ in
-                MainActor.assumeIsolated {
-                    step += 1
-                    switch step {
-                    case 1 where reached != first, 4 where first != last:
-                        if let event = mouse(.leftMouseDragged, step == 1 ? reached : last) { NSApp.postEvent(event, atStart: false) }
-                        if step == 1, moveWaits { turn() }
-                    case 2 where !moveWaits: MainActorHop.post(turn)
-                    case 7: if let event = mouse(.leftMouseUp, last) { NSApp.postEvent(event, atStart: false) }
-                    default: break
-                    }
+            // The rows are measured as they are drawn, so ask for each place late.
+            if reached != first {
+                hand.then {
+                    hand.send(.leftMouseDragged, at: clickPoint(box, row: reached))
+                    if moveWaits { turn() }
                 }
             }
-            let press = try require(mouse(.leftMouseDown, first), "Could not make the press.")
-            try check(host.primaryWindow.window.makeFirstResponder(box.table), "Could not focus the list.")
-            while NSApp.nextEvent(matching: [.leftMouseUp, .leftMouseDragged], until: .distantPast,
-                                  inMode: .eventTracking, dequeue: true) != nil {}
-            RunLoop.main.add(script, forMode: .eventTracking)
-            defer { script.invalidate() }
+            if !moveWaits { hand.then { MainActorHop.post(turn) } }
+            if first != last { hand.then(when: { follows.changed }) { hand.send(.leftMouseDragged, at: clickPoint(box, row: last)) } }
+            hand.then(when: { follows.changed }) { hand.send(.leftMouseUp) }
             follows.tracking = true
-            box.table.mouseDown(with: press)
+            try hand.press(box.table, at: clickPoint(box, row: first))
             follows.tracking = false
             try check(box.contentView.bounds.minY == top, "The list scrolled during the drag.")
-            try check(follows.changed, "The turn did not arrive while AppKit followed the mouse: step \(step).")
+            try check(follows.changed, "The turn did not arrive while AppKit followed the mouse.")
             // The end of a drag stands behind its start, which nobody answers here.
             host.post {}
             try MainLoop.wait { host.pending.posted == 0 }
@@ -889,36 +917,18 @@ enum ListGestureTests {
     private static func dragOn(from pressed: Int = 1, over path: [Int], shows wanted: (Int) -> [Int], atTheTurn: [Int]? = nil, sends: [String], _ change: @escaping @MainActor (Host) -> Void) throws {
         for moveWaits in [true, false] {
             try withList(rows: few) { host, box in
-                var place = clickPoint(box, row: pressed), shown: [[Int]] = [], step = 0
-                let mouse: @MainActor (NSEvent.EventType) -> NSEvent? = { type in
-                    NSEvent.mouseEvent(with: type, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                       windowNumber: box.window?.windowNumber ?? 0, context: nil, eventNumber: 1, clickCount: 1,
-                                       pressure: type == .leftMouseUp ? 0 : 1)
-                }
-                let tick: @MainActor () -> Void = {
-                    let stop = step / 3, part = step % 3
-                    step += 1
-                    guard stop < path.count else {
-                        if part == 0, let event = mouse(.leftMouseUp) { NSApp.postEvent(event, atStart: false) }
-                        return
-                    }
-                    switch part {
-                    case 0:
-                        place = clickPoint(box, row: path[stop])
-                        if let event = mouse(.leftMouseDragged) { NSApp.postEvent(event, atStart: false) }
+                let hand = Hand(in: box.window)
+                var shown: [[Int]] = []
+                for (stop, row) in path.enumerated() {
+                    hand.then {
+                        hand.send(.leftMouseDragged, at: clickPoint(box, row: row))
                         if stop == 0, moveWaits { change(host) }
-                    case 1: if stop == 0, !moveWaits { change(host) }
-                    default: shown.append((0..<box.table.numberOfRows).filter { box.table.rowView(atRow: $0, makeIfNecessary: false)?.isSelected == true })
                     }
+                    if stop == 0, !moveWaits { hand.then { change(host) } }
+                    hand.then { shown.append((0..<box.table.numberOfRows).filter { box.table.rowView(atRow: $0, makeIfNecessary: false)?.isSelected == true }) }
                 }
-                let script = Timer(timeInterval: 0.005, repeats: true) { _ in MainActor.assumeIsolated { tick() } }
-                let press = try require(mouse(.leftMouseDown), "Could not make the press.")
-                try check(host.primaryWindow.window.makeFirstResponder(box.table), "Could not focus the list.")
-                while NSApp.nextEvent(matching: [.leftMouseUp, .leftMouseDragged], until: .distantPast,
-                                      inMode: .eventTracking, dequeue: true) != nil {}
-                RunLoop.main.add(script, forMode: .eventTracking)
-                defer { script.invalidate() }
-                box.table.mouseDown(with: press)
+                hand.then { hand.send(.leftMouseUp) }
+                try hand.press(box.table, at: clickPoint(box, row: pressed))
                 let when = moveWaits ? "The first move waited for the turn." : "The turn came after the first move."
                 var expected = path.map(wanted)
                 if !moveWaits, let atTheTurn { expected[0] = atTheTurn }
@@ -929,38 +939,30 @@ enum ListGestureTests {
     }
 
     /// Press a row, and let go only after `change` has come. The mouse can go to
-    /// another place meanwhile, and stay there for `ticks` of the clock. Escape can come first.
-    static func hold(_ host: Host, _ table: NSTableView, row: Int, clicks: Int = 1, drags to: (@MainActor () -> NSPoint)? = nil, ticks: Int = 4, escapes: Bool = false,
-                     watch: @escaping @MainActor () -> Void = {}, _ change: @escaping @MainActor () -> Void) throws {
+    /// another place meanwhile. It stays there until `rests` says so, or is let go
+    /// `atOnce`, before AppKit has seen the move. Escape can come first.
+    static func hold(_ host: Host, _ table: NSTableView, row: Int, clicks: Int = 1, drags to: (@MainActor () -> NSPoint)? = nil, atOnce: Bool = false, escapes: Bool = false,
+                     rests: @escaping @MainActor () -> Bool = { true }, _ change: @escaping @MainActor () -> Void) throws {
         host.primaryWindow.window.styleMask = [.borderless]
         host.primaryWindow.window.contentView?.layoutSubtreeIfNeeded()
-        var place = table.convert(NSPoint(x: table.rect(ofRow: row).minX + 60, y: table.rect(ofRow: row).midY), to: nil), step = 0
-        let mouse: @MainActor (NSEvent.EventType) -> NSEvent? = { type in
-            NSEvent.mouseEvent(with: type, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                               windowNumber: table.window?.windowNumber ?? 0, context: nil, eventNumber: 1, clickCount: clicks, pressure: type == .leftMouseUp ? 0 : 1)
-        }
-        let tick: @MainActor () -> Void = {
-            step += 1
-            if step == 1 { change() }
-            if step == 2, let to {
-                place = to()
-                if let event = mouse(.leftMouseDragged) { NSApp.postEvent(event, atStart: false) }
-            }
-            if step > 2 { watch() }
-            if step == ticks, escapes, let escape = NSEvent.keyEvent(
+        let hand = Hand(in: table.window, clicks: clicks)
+        let letGo: () -> Void = {
+            if escapes, let escape = NSEvent.keyEvent(
                 with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: table.window?.windowNumber ?? 0,
                 context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) { NSApp.postEvent(escape, atStart: false) }
-            if step == ticks, let event = mouse(.leftMouseUp) { NSApp.postEvent(event, atStart: false) }
+            hand.send(.leftMouseUp)
         }
-        let script = Timer(timeInterval: 0.005, repeats: true) { _ in MainActor.assumeIsolated { tick() } }
-        let press = try require(mouse(.leftMouseDown), "Could not make the press.")
-        try check(host.primaryWindow.window.makeFirstResponder(table), "Could not focus the list.")
+        hand.then { change() }
+        if let to {
+            hand.then {
+                hand.send(.leftMouseDragged, at: to())
+                if atOnce { letGo() }
+            }
+        }
+        if to == nil || !atOnce { hand.then(when: rests) { letGo() } }
         AlertTests.events.removeAll()
-        while NSApp.nextEvent(matching: [.leftMouseUp, .leftMouseDragged], until: .distantPast, inMode: .eventTracking, dequeue: true) != nil {}
-        RunLoop.main.add(script, forMode: .eventTracking)
-        defer { script.invalidate() }
-        table.mouseDown(with: press)
-        try check(step >= ticks, "The list did not follow the mouse.")
+        try hand.press(table, at: table.convert(NSPoint(x: table.rect(ofRow: row).minX + 60, y: table.rect(ofRow: row).midY), to: nil))
+        try check(hand.isOver, "The list did not follow the mouse.")
         host.post {}
         try MainLoop.wait { host.pending.posted == 0 }
     }
