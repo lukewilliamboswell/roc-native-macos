@@ -21,6 +21,14 @@
     (expect-text (toolbar-search) "")
     (expect-visible (text "Query: []"))
     (fill (toolbar-search) "Ada")
+    ; Return comes after the text before it, and the field keeps the keyboard.
+    (at-once
+      (press "B")
+      (press "Enter"))
+    (expect-visible (text "Opened [Adab]"))
+    (expect-focused (toolbar-search))
+    (expect-text (toolbar-search) "Adab")
+    (fill (toolbar-search) "Ada")
     (select-text (toolbar-search) 0 3)
     (compose (toolbar-search) "あ")
     (expect-visible (text "Query: [Ada]"))

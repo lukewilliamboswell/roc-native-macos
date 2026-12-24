@@ -443,7 +443,15 @@ search_page = || {
 						Engine.when(
 							cells.shown.signal(),
 							Ui.empty,
-							|| Ui.toolbar_search(cells.query.signal(), { label: "Notes", on_input: Engine.handle(|text| [cells.query.set(text)]), placeholder: "Find a note" }),
+							|| Ui.toolbar_search(
+								cells.query.signal(),
+								{
+									label: "Notes",
+									on_input: Engine.handle(|text| [cells.query.set(text)]),
+									on_submit: Handled(Engine.handle_by(cells.query.signal(), |query, _| [cells.last.set("Opened [${query}]")])),
+									placeholder: "Find a note",
+								},
+							),
 						),
 						Engine.when(cells.trailing.signal(), pin, Ui.empty),
 					],

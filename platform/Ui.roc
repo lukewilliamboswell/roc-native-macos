@@ -2723,10 +2723,12 @@ Ui := [].{
 	)
 
 	## What names a toolbar's search field for VoiceOver, its edits, and the grey
-	## text in it while it is empty.
+	## text in it while it is empty. `on_submit` runs when Return is pressed in
+	## the field, for example to open the first match.
 	ToolbarSearchProps(ctx) := {
 		label : Signal(ctx, Str),
 		on_input : Handler(ctx),
+		on_submit : [Ignored, Handled(Handler(ctx))] ?? Ignored,
 		placeholder : Signal(ctx, Str) ?? "Search",
 	}
 
@@ -2738,6 +2740,12 @@ Ui := [].{
 	toolbar_search = |value, props| Engine.element(
 		"ui-toolbar-search",
 		[Engine.attr_s("label", props.label), edited_text(value, props.on_input)]
+			.concat(
+				match props.on_submit {
+					Ignored => []
+					Handled(handler) => [Engine.on("submit", handler)]
+				},
+			)
 			|> add_set_s("placeholder", props.placeholder, usual.placeholder),
 		[],
 	)

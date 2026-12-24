@@ -96,12 +96,13 @@ extension Host {
         }
     }
 
+    /// The search field of a toolbar can hear Return itself, and otherwise the form around the field does.
     func submit(from n: Node) {
         var cursor: Node? = n
-        while let c = cursor, c.name != "ui-form" {
+        while let c = cursor, c.name != "ui-form", c.listeners["submit"] == nil {
             if c.name == "ui-sheet" { return }
             cursor = c.parent
         }
-        if let form = cursor { dispatch("submit", at: form) }
+        if let heard = cursor { dispatch("submit", at: heard) }
     }
 }

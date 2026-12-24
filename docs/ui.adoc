@@ -456,7 +456,7 @@ the table gives a different default. Sizes are in points.
 | `ToolbarProps` | `style : ToolbarStyle ?? Automatic`, `display : ToolbarDisplay ?? Standard`
 | `ToolbarButtonProps` | `key : Str` (required)
 | `ToolbarMenuProps(ctx)` | `key : Str` and `items : List(Elem(ctx))` (required), `icon : Icon ?? NoIcon`, `enabled : Signal(ctx, Bool)` (defaults to true)
-| `ToolbarSearchProps(ctx)` | `label : Signal(ctx, Str)` and `on_input : Handler(ctx)` (required), `placeholder : Signal(ctx, Str) ?? "Search"`
+| `ToolbarSearchProps(ctx)` | `label : Signal(ctx, Str)` and `on_input : Handler(ctx)` (required), `on_submit : [Ignored, Handled(Handler(ctx))] ?? Ignored`, `placeholder : Signal(ctx, Str) ?? "Search"`
 | `MenuBarProps(ctx)` | `application`, `file`, `edit`, `view`, `window`, `help` each default to an empty `List(Elem(ctx))`
 | `Command(ctx)` | `title : Signal(ctx, Str), on_run : Handler(ctx)`, `key : KeyEquivalent ?? NoKey, icon : Icon ?? NoIcon, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True)`
 | `MenuToggleProps(ctx)` | `checked : Signal(ctx, Bool), on_toggle : HandlerOf(ctx, Bool)`, `key : KeyEquivalent ?? NoKey, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True)`
@@ -1023,6 +1023,7 @@ the props' defaults, so it fails to type-check where the props are expected.
 | `list, table_list` (`on_sort`) | `sort` | a header requests `Ascending(key)` or `Descending(key)`, even when the list has no rows
 | `list` (`on_deselect`) | `deselect` | the user clears the native selection, with empty text
 | `form` (`on_submit`) | `submit` | Return in one of its text fields, or a click on its `submit_button`
+| `toolbar_search` (`on_submit: Handled(h)`) | `submit` | Return in the field, with empty text
 | `edit_command` (`on_run`) | `select` | the user chooses the item of the Edit menu or presses its key, with empty text
 | `shortcut` (`on_key`) | `keydown` | the `Engine.Key`; compare its `heard` with a chord to tell several apart
 | `file_button` (`on_files`) | `change` | the chosen files, as `Engine.Received`
@@ -2402,6 +2403,11 @@ Ui.toolbar_search(cells.query.signal(), {
 `placeholder` is the grey text in an empty field, "Search" unless you give
 another, and `""` shows none. VoiceOver gets a search field with the name `label` and
 its text, and the button that clears it, as for `Ui.search_field`.
+
+`on_submit: Handled(handler)` hears Return in the field, for example to open the first
+match. It gets no text: read the cell that `on_input` writes, which has the last letter by then.
+The text and the keyboard focus stay in the field. A `Ui.search_field` in a `Ui.form` gets the same from the
+form's `on_submit`.
 
 The field brings Edit > Find… with Command-F, which shows the toolbar if it is hidden,
 puts the keyboard into the field and selects its text. The keys that follow go there.

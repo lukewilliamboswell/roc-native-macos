@@ -454,7 +454,7 @@ Check the question with the alert locator and each answer by its title.
 | `(compose LOC "text")` | starts or updates marked text. Use `""` to cancel it and restore the selection, applying any deferred app update.
 | `(commit LOC "text")` | replaces the marked text with the committed text
 | `(clear (search-field "Search contacts"))` | activates the search field's clear action. Clearing a nonempty query sends one empty edit. Clearing an empty field sends none
-| `(submit LOC)` | submits the form from a text field or token field
+| `(submit LOC)` | submits the form from a text field or token field, or presses Return in the search field of a toolbar
 | `(toggle LOC)` | toggles the checkbox, switch or disclosure triangle. A disabled control fails the step
 | `(choose LOC "title")` | chooses an item in a dropdown, segmented control or radio group, a suggestion in a combo box or a completion in a token field. For example, `(choose (combo-box "City") "Paris")`
 | `(choose "title")` | chooses by title when exactly one dropdown or segmented control offers it. A radio group, combo box or token field always needs its locator.
