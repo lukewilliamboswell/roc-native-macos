@@ -1,178 +1,157 @@
-## Combine host results with a pasted value or an indexed list. The UI
-## and CSV share the same decision, including unreadable and unlisted files.
-import Digest
-import Sums
+## Say what a result means, for the window and for the report.
 import parser.CSV
 
-## Compare known digests and encode the displayed results as CSV.
-Verdict := [].{
+## What came of one file.
+Verdict := [Reading, Stopped, Waiting, Matches, Different, Absent, Unclear, Missing, Unseen, Failed(Str)].{
+	is_eq : _
+	encoder_for : _
+	parser_for : _
 
-	## Only the digest enters the report. A pending read has no result yet.
-	FileOutcome : [Pending, Hashed(Digest), ExceedsLimit, ReadError(Str)]
+	## A file that was checked, or one that the list names and the folder lacks. A digest
+	## is text here, because rows cross from a job to the page.
+	Row : { id : U64, is_in_folder : Bool, name : Str, size : U64, verdict : Verdict, digest : Str, expected : Str }
 
-	## Resolve a single pasted digest or look up each basename in a sum list.
-	Expected : [NoDigest, Pasted(Digest), Listed(Index)]
+	## The counts are disjoint. `reading` has no digest yet, and `waiting` has one and
+	## nothing to compare it with. The list names `missing` and `unseen`, which have no
+	## file. `version` goes up with each change in a round.
+	Totals : { version : U64, left_out : U64, missing : U64, unseen : U64, matches : U64, different : U64, absent : U64, unclear : U64, reading : U64, waiting : U64, failed : U64 }
 
-	## What a sum list says about each name that was looked for in it. A name
-	## that is not here is still being looked for.
-	Index : Dict(Str, Listing)
+	nothing : Totals
+	nothing = { version: 0, left_out: 0, missing: 0, unseen: 0, matches: 0, different: 0, absent: 0, unclear: 0, reading: 0, waiting: 0, failed: 0 }
 
-	Listing : [Published(Digest), Ambiguous, NotListed]
+	files : Totals -> U64
+	files = |totals| totals.matches + totals.different + totals.absent + totals.unclear + totals.reading + totals.waiting + totals.failed
 
-	## Add the names that were looked for, and what was found for them.
-	learn : Index, List(Str), Sums.Found -> Index
-	learn = |index, names, { digests, ambiguous }| {
-		put = |all, at, listing| match names.get(at) {
-			Ok(name) => all.insert(name, listing)
-			Err(_) => all
-		}
-		missing = names.fold(index, |all, name| all.insert(name, NotListed))
-		published = digests.fold(missing, |all, (at, digest)| put(all, at, Published(digest)))
-		ambiguous.fold(published, |all, at| put(all, at, Ambiguous))
+	## How many rows a person has to look at.
+	problems : Totals -> U64
+	problems = |totals| totals.different + totals.absent + totals.unclear + totals.failed + totals.missing + totals.unseen
+
+	## The line under the results names each count that isn't 0. `is_checking` tells a file
+	## whose turn is still to come from one that nobody will check.
+	summary : Totals, Bool -> Str
+	summary = |totals, is_checking| {
+		one_or_more = |count, one, more| (count, if (count == 1) one else more)
+		found = [
+			one_or_more(totals.matches, "matches", "match"),
+			one_or_more(totals.different, "does not match", "do not match"),
+			(totals.absent, "not in the list"),
+			(totals.unclear, "listed with different digests"),
+			(totals.missing, "missing"),
+			(totals.failed + totals.unseen, "could not be checked"),
+			one_or_more(totals.waiting, "waits for a digest", "wait for a digest"),
+			(totals.reading, if (is_checking) "to check" else "not checked"),
+		].keep_if(|(count, _)| count > 0)
+		if (found.is_empty()) "No files" else Str.join_with(found.map(|(count, text)| "${count.to_str()} ${text}"), ", ")
 	}
 
-	## A mismatch carries both digests and their first differing position.
-	MatchState : [WaitingForExpected, Matches, Mismatch({ actual : Digest, expected : Digest, diff_at : U64 }), NotInList, Unclear, Unreadable(Str)]
+	## A row that waits for its digest says so only while a job is there to compute it.
+	seen : Row, Bool -> Row
+	seen = |row, is_checking| if (row.verdict == Reading and !is_checking) { ..row, verdict: Stopped } else row
 
-	## A snapshot that does not retain a native file handle.
-	Row : { name : Str, size : U64, outcome : FileOutcome }
-
-	## Keep a read failure visible even if the expected value later changes.
-	evaluate : Row, Expected -> MatchState
-	evaluate = |row, source| match row.outcome {
-		ExceedsLimit => Unreadable("File too large")
-		ReadError(message) => Unreadable(message)
-		Pending => WaitingForExpected
-		Hashed(actual) => match source {
-			NoDigest => WaitingForExpected
-			Pasted(expected) => compare(actual, expected)
-			Listed(index) => match index.get(row.name) {
-				Ok(Published(expected)) => compare(actual, expected)
-				Ok(NotListed) => NotInList
-				Ok(Ambiguous) => Unclear
-				Err(_) => WaitingForExpected
-			}
-		}
+	from_word : Str, Str -> Verdict
+	from_word = |word, problem| match word {
+		"reading" => Reading
+		"waiting" => Waiting
+		"matches" => Matches
+		"different" => Different
+		"absent" => Absent
+		"unclear" => Unclear
+		"missing" => Missing
+		"unseen" => Unseen
+		"failed" => Failed(problem)
+		_ => crash "Unknown verdict: ${word}"
 	}
 
-	## Name every result in words. Pending means the host is still reading.
-	label : FileOutcome, MatchState -> Str
-	label = |outcome, state| match state {
-		WaitingForExpected => if (outcome == Pending) "Checking…" else "Waiting for a digest"
+	label : Verdict -> Str
+	label = |verdict| match verdict {
+		Reading => "Checking…"
+		Stopped => "Not checked"
+		Waiting => "Waiting for a digest"
 		Matches => "Matches"
-		Mismatch(_) => "Does not match"
-		NotInList => "Not in the list"
+		Different => "Does not match"
+		Absent => "Not in the list"
 		Unclear => "Listed with different digests"
-		Unreadable(message) => message
+		Missing => "Missing"
+		Unseen => "Could not be checked"
+		Failed(problem) => problem
 	}
 
-	## Counts are disjoint. The host is still reading a file under `reading`,
-	## and one under `waiting` has a digest and nothing to compare it with.
-	Counts : { matches : U64, different : U64, absent : U64, unclear : U64, reading : U64, waiting : U64, failed : U64 }
-
-	no_files : Counts
-	no_files = { matches: 0, different: 0, absent: 0, unclear: 0, reading: 0, waiting: 0, failed: 0 }
-
-	## Add one file, so that a caller can go through its own collection.
-	count : Counts, Row, Expected -> Counts
-	count = |counts, row, source| match Verdict.evaluate(row, source) {
-		Matches => { ..counts, matches: counts.matches + 1 }
-		Mismatch(_) => { ..counts, different: counts.different + 1 }
-		NotInList => { ..counts, absent: counts.absent + 1 }
-		Unclear => { ..counts, unclear: counts.unclear + 1 }
-		WaitingForExpected => if (row.outcome == Pending) { ..counts, reading: counts.reading + 1 } else { ..counts, waiting: counts.waiting + 1 }
-		Unreadable(_) => { ..counts, failed: counts.failed + 1 }
+	symbol : Verdict -> Str
+	symbol = |verdict| match verdict {
+		Reading => "…"
+		Stopped => "!"
+		Waiting => "—"
+		Matches => "✓"
+		Different => "≠"
+		Absent | Unclear => "?"
+		Missing | Unseen | Failed(_) => "!"
 	}
 
-	## One file that the host was reading has its outcome.
-	settled : Counts, Row, Expected -> Counts
-	settled = |counts, row, source| Verdict.count({ ..counts, reading: counts.reading - 1 }, row, source)
+	## The digest. A mismatch has two lines that mark the first digit that differs.
+	digest_lines : Row -> Str
+	digest_lines = |{ verdict, digest, expected, .. }| match verdict {
+		Different => {
+			at = first_diff(digest, expected)
+			"Received  ${marked(digest, at)}\nExpected  ${marked(expected, at)}"
+		}
+		Reading => "Computing SHA-256…"
+		Stopped => "The check ended before its turn."
+		Failed(_) => "It was not compared."
+		Missing | Unseen => "Expected  ${expected}"
+		_ => digest
+	}
 
-	## How many files were counted, even when names repeat.
-	files : Counts -> U64
-	files = |counts| counts.matches + counts.different + counts.absent + counts.unclear + counts.reading + counts.waiting + counts.failed
+	report_header : List(Str)
+	report_header = ["File", "Bytes", "Verdict", "SHA-256", "Expected"]
 
-	## Quote spreadsheet formulas before the CSV package handles separators,
-	## newlines and quotes. Apply this rule to every column.
+	report_line : Row -> List(Str)
+	report_line = |{ name, size, verdict, digest, expected, .. }| [name, if (verdict == Missing or verdict == Unseen) "" else size.to_str(), Verdict.label(verdict), digest, if (verdict == Unclear) "" else expected]
+
+	## Quote spreadsheet formulas before the CSV package handles separators, newlines and
+	## quotes. Apply this rule to every column.
 	safe_cell : Str -> Str
 	safe_cell = |text|
 		if (["=", "+", "-", "@", "\t", "\r"].any(|prefix| text.starts_with(prefix))) "'${text}" else text
 
-	## Write one entry per file, with actual and expected values side by side.
-	format_report : List(Row), Expected -> Try(List(U8), [CannotEncode])
-	format_report = |rows, source| {
-		header = ["File", "Bytes", "Verdict", "SHA-256", "Expected"]
-		lines = rows.map(
-			|row| {
-				state = Verdict.evaluate(row, source)
-				actual = match row.outcome {
-					Hashed(digest) => digest.to_str()
-					_ => ""
-				}
-				expected = match source {
-					NoDigest => ""
-					Pasted(digest) => digest.to_str()
-					Listed(index) => match index.get(row.name) {
-						Ok(Published(digest)) => digest.to_str()
-						_ => ""
-					}
-				}
-				[row.name, row.size.to_str(), Verdict.label(row.outcome, state), actual, expected]
-			},
-		)
-		records = [header].concat(lines).map(|line| line.map(|cell| Verdict.safe_cell(cell).to_utf8()))
-		CSV.encode(CSV.{ records }, {}).map_err(|_| CannotEncode)
-	}
+	to_csv : List(List(Str)) -> Try(List(U8), [CannotEncode])
+	to_csv = |lines| CSV.encode(CSV.{ records: lines.map(|line| line.map(|cell| Verdict.safe_cell(cell).to_utf8())) }, {}).map_err(|_| CannotEncode)
 }
 
-## Compute the differing digit once for the UI to highlight.
-compare : Digest, Digest -> Verdict.MatchState
-compare = |actual, expected| match actual.first_diff(expected) {
-	Identical => Matches
-	DiffersAt(diff_at) => Mismatch({ actual, expected, diff_at })
+## Both are 64 hex digits, so a position in the bytes is a digit.
+first_diff : Str, Str -> U64
+first_diff = |a, b| List.map2(a.to_utf8(), b.to_utf8(), |x, y| x != y).find_first_index(|differs| differs) ?? 0
+
+marked : Str, U64 -> Str
+marked = |digest, index| {
+	bytes = digest.to_utf8()
+	part = |start, len| Str.from_utf8(bytes.sublist({ start, len })) ?? ""
+	"${part(0, index)}[${part(index, 1)}]${part(index + 1, bytes.len())}"
 }
 
-## Never treat a missing name as a mismatch or a missing digest as a match.
 expect {
-	digest = Digest.from_str(Str.repeat("a", 64))?
-	other = Digest.from_str("b${Str.repeat("a", 63)}")?
-	row = { name: "notes", size: 9, outcome: Hashed(digest) }
-	source = Listed(Verdict.learn(Dict.empty(), ["other", "notes", "app"], { digests: [(1, digest)], ambiguous: [2] }))
-	cases = [
-		(row, source, Matches),
-		(row, Pasted(other), Mismatch({ actual: digest, expected: other, diff_at: 0 })),
-		(row, NoDigest, WaitingForExpected),
-		({ ..row, outcome: Pending }, source, WaitingForExpected),
-		({ ..row, outcome: ReadError("Could not be read") }, source, Unreadable("Could not be read")),
-		({ ..row, name: "other" }, source, NotInList),
-		({ ..row, name: "app" }, source, Unclear),
-		({ ..row, name: "new" }, source, WaitingForExpected),
-	]
-	counts = cases.fold(Verdict.no_files, |all, (entry, expected, _)| Verdict.count(all, entry, expected))
-	cases.all(|(entry, expected, state)| Verdict.evaluate(entry, expected) == state) and
-		counts == { matches: 1, different: 1, absent: 1, unclear: 1, reading: 1, waiting: 2, failed: 1 } and Verdict.files(counts) == 8
-}
-
-## Files that finish one at a time give the count that counting them all does.
-expect {
-	digest = Digest.from_str(Str.repeat("a", 64))?
-	other = Digest.from_str("b${Str.repeat("a", 63)}")?
-	row = { name: "notes", size: 9, outcome: Hashed(digest) }
-	rows = [row, { ..row, name: "absent" }, { ..row, outcome: Hashed(other) }, { ..row, outcome: ExceedsLimit }]
-	[NoDigest, Pasted(digest), Listed(Verdict.learn(Dict.empty(), ["notes", "absent"], { digests: [(0, digest)], ambiguous: [] }))].all(
-		|source| rows.fold({ ..Verdict.no_files, reading: rows.len() }, |counts, one| Verdict.settled(counts, one, source)) ==
-			rows.fold(Verdict.no_files, |counts, one| Verdict.count(counts, one, source)),
-	)
+	a = Str.repeat("a", 64)
+	marked(a, 0).starts_with("[a]a") and marked(a, 63).ends_with("a[a]") and first_diff(a, "${Str.repeat("a", 63)}b") == 63 and first_diff(a, "b${Str.repeat("a", 63)}") == 0
 }
 
 ## Each potentially active prefix is quoted before CSV encoding.
 expect ["=", "+", "-", "@", "\t", "\r"].all(|prefix| Verdict.safe_cell("${prefix}entry") == "'${prefix}entry") and Verdict.safe_cell("a=b") == "a=b"
 
-## Compare exact exported bytes for a name with commas, quotes and a line
-## break. The untrusted message column receives the same treatment.
+## Compare exact exported bytes for a name with commas, quotes and a line break. The
+## untrusted message column receives the same treatment.
 expect {
 	hex = Str.repeat("a", 64)
-	digest = Digest.from_str(hex)?
-	rows = [{ name: "=a,\"b\"\n2", size: 8, outcome: Hashed(digest) }, { name: "two", size: 2, outcome: ReadError("+failed") }]
-	Verdict.format_report(rows, Pasted(digest)) == Ok("File,Bytes,Verdict,SHA-256,Expected\r\n\"'=a,\"\"b\"\"\n2\",8,Matches,${hex},${hex}\r\ntwo,2,'+failed,,${hex}\r\n".to_utf8())
+	row = { id: 1, is_in_folder: Bool.False, name: "=a,\"b\"\n2", size: 8, verdict: Matches, digest: hex, expected: hex }
+	rows = [row, { ..row, name: "two", size: 2, verdict: Failed("+failed"), digest: "" }, { ..row, name: "three", size: 0, verdict: Missing, digest: "" }]
+	Verdict.to_csv([Verdict.report_header].concat(rows.map(Verdict.report_line))) == Ok("File,Bytes,Verdict,SHA-256,Expected\r\n\"'=a,\"\"b\"\"\n2\",8,Matches,${hex},${hex}\r\ntwo,2,'+failed,,${hex}\r\nthree,,Missing,,${hex}\r\n".to_utf8())
+}
+
+## A good release reads as good, and a check that was cut short doesn't.
+expect {
+	text = |totals| Verdict.summary(totals, Bool.False)
+	nothing = Verdict.nothing
+	text(nothing) == "No files" and
+		text({ ..nothing, matches: 3 }) == "3 match" and
+			text({ ..nothing, matches: 1, different: 2, missing: 1, failed: 1, unseen: 1 }) == "1 matches, 2 do not match, 1 missing, 2 could not be checked" and
+				text({ ..nothing, different: 1, reading: 4 }) == "1 does not match, 4 not checked" and
+					Verdict.summary({ ..nothing, reading: 4 }, Bool.True) == "4 to check"
 }

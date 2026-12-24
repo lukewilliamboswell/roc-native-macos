@@ -6,4 +6,4 @@
     (drop "tests/fixtures/Extra.txt")
     (await-work)
     (expect-visible (text "Not in the list"))
-    (expect-visible (text "0 of 1 match"))))
+    (expect-visible (text "1 not in the list"))))

@@ -962,6 +962,10 @@ xref:../files.adoc#open-files-from-a-command[Open files from a menu command].
 inside with `folder.open_file!` and `folder.open_folder!`, and no path or link leads out of it. In a spec, `(folder "path")` chooses one. See
 xref:../files.adoc#read-a-folder[Read a folder].
 
+Checksum checks a whole folder against the list in it, and shows what is missing, or only the problems. Its jobs keep the
+results, so a folder can have any number of files. In a spec, `(folder "path" :odd)` adds a link and a folder that can't be read. See
+xref:../files.adoc#check-a-folder[Check every file in a folder].
+
 An app that the tool builds now names the macOS 15 SDK, and no longer the macOS 11 one that Roc
 writes. macOS then stops an app whose native code enters the page from a wrong thread. A direct
 `roc build` and plain `dev` still name macOS 11. See

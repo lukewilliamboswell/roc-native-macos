@@ -6,12 +6,11 @@ app [target] {
 import logic.Digest
 import logic.Sums
 import logic.Tree
-import logic.Verdict
 import star.Star
 import star.Fuzz
 
 ## Check the pure operations used when files arrive and a digest is pasted.
-target = Star.suite([pasted_text, valid_hex, parse_sums, round_trip, compare, visible_tree])
+target = Star.suite([pasted_text, valid_hex, parse_sums, round_trip, visible_tree])
 
 ## Any accepted text has a stable 64-digit lowercase representation.
 pasted_text = Fuzz.target_with({
@@ -60,10 +59,10 @@ parse_sums = Fuzz.target_with({
 	name: "sum-file",
 	generator: Fuzz.bytes,
 	test: |bytes| {
-		whole = look_up(["file"], [bytes])
+		whole = read_all([bytes])
 		# A long input in small pieces takes too long.
 		sizes = if (bytes.len() > 512) [500, 1_200] else [1, 2, 7]
-		if (sizes.all(|size| look_up(["file"], pieces(bytes, size)) == whole)) Fuzz.keep else crash "The answer depends on the size of the chunks."
+		if (sizes.all(|size| read_all(pieces(bytes, size)) == whole)) Fuzz.keep else crash "The answer depends on the size of the chunks."
 	},
 	show: Str.inspect,
 	examples: [
@@ -75,13 +74,16 @@ parse_sums = Fuzz.target_with({
 	],
 })
 
-look_up : List(Str), List(List(U8)) -> Try(Sums.Found, Sums.Error)
-look_up = |names, chunks| {
-	var $search = Sums.Search.of(names)
+read_all : List(List(U8)) -> Try(List(Sums.Listed), Sums.Error)
+read_all = |chunks| {
+	var $reader = Sums.Reader.start
+	var $all = []
 	for chunk in chunks {
-		$search = $search.read(chunk)?
+		(found, reader) = $reader.read(chunk)?
+		$all = $all.concat(found)
+		$reader = reader
 	}
-	$search.finish()
+	Ok($all.concat($reader.finish()?))
 }
 
 pieces : List(U8), U64 -> List(List(U8))
@@ -108,35 +110,10 @@ round_trip = Fuzz.target_with({
 			|_, i| (i, Digest.from_bytes(List.repeat(i.to_u8_wrap(), 32)) ?? crash "Invalid sample."),
 		)
 		entries = List.map2(names, found, |name, (i, digest)| Sums.SumEntry.{ name, mode: if (i % 2 == 0) Text else Binary, digest })
-		if (look_up(names, [Sums.render(entries).to_utf8()]) == Ok({ digests: found, ambiguous: [] })) Fuzz.keep else crash "Names or digests changed."
+		if (read_all([Sums.render(entries).to_utf8()]) == Ok(entries.map(|{ name, digest, .. }| { path: name, base: name, digest }))) Fuzz.keep else crash "Names or digests changed."
 	},
 	show: Str.inspect,
 	examples: [Fuzz.example({ name: "names", revision: "2", make: || ["*one", "two (2)", "雪.txt"] })],
-})
-
-## Each sample contains a guaranteed match and one mismatch at an exact
-## generated digit. Waiting, failed and missing files count independently.
-compare = Fuzz.target_with({
-	name: "verdicts",
-	generator: Fuzz.u64_in(0, 65_535),
-	test: |raw| {
-		# Mutation may supply any decoded U64. Always select a digit in 0..63.
-		index = raw % 64
-		text = Str.repeat("0", index).concat("f").concat(Str.repeat("0", 63 - index))
-		zero = Digest.from_str(Str.repeat("0", 64)) ?? crash "Invalid zero."
-		different = Digest.from_str(text) ?? crash "Invalid sample."
-		source = Listed(Verdict.learn(Dict.empty(), ["file", "missing"], { digests: [(0, zero)], ambiguous: [] }))
-		row = { name: "file", size: 10, outcome: Hashed(zero) }
-		rows = [row, { ..row, outcome: Hashed(different) }, { ..row, name: "missing" }, { ..row, outcome: Pending }, { ..row, outcome: ReadError("Read error") }]
-		states = rows.map(|entry| Verdict.evaluate(entry, source))
-		counts = rows.fold(Verdict.no_files, |all, entry| Verdict.count(all, entry, source))
-		if Verdict.files(counts) != rows.len() {
-			crash "The summary lost a file."
-		}
-		if (states == [Matches, Mismatch({ actual: different, expected: zero, diff_at: index }), NotInList, WaitingForExpected, Unreadable("Read error")]) Fuzz.keep else crash "Wrong verdict or first differing digit."
-	},
-	show: Str.inspect,
-	examples: [Fuzz.example({ name: "last", revision: "1", make: || 63 }), Fuzz.example({ name: "wide-index", revision: "1", make: || 65_217 })],
 })
 
 ## Generate parent links first. The reference lists the full preorder, then

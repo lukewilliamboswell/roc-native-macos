@@ -4,10 +4,10 @@
   (setup (open-files "tests/fixtures/SHA256SUMS" "tests/fixtures/Archive.txt"))
   (steps
     (await-work)
-    (expect-visible (text "1 of 1 match"))
+    (expect-visible (text "1 matches"))
     (drop "tests/fixtures/Map.txt")
     (await-work)
     (open-files "tests/fixtures/Extra.txt" "tests/fixtures")
     (await-work)
-    (expect-visible (text "2 of 3 match"))
-    (expect-visible (text "Could not open one item. Add files, not folders, and at most 4,096 files at once."))))
+    (expect-visible (text "2 match, 1 not in the list"))
+    (expect-visible (text "Could not open one item. Add at most 4,096 files at once, and folders with Choose Folder."))))

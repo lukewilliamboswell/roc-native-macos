@@ -1568,7 +1568,8 @@ Rows that a window shows but nobody saves, such as the results of a long check, 
 the page. `Sqlite.open_temporary_db!` gives them a database that goes with the app:
 
 * Several jobs can have it open at the same time, as with `open_app_db!`. One can write while
-  others read. A database of `open_memory!` belongs to the one job that has it.
+  others read. A database of `open_memory!` belongs to the one job that has it. The app can have
+  16 databases open, so let a few jobs share the work, as in xref:files.adoc#check-a-folder[Check every file in a folder].
 * It stays while no job has it open, and goes when the app ends. After a crash, the next
   start removes what is left.
 * Another running copy of the app has its own.

@@ -41,7 +41,7 @@ Engine.watch_latest(
 )
 ```
 
-Keeping the ask open while the panel is visible maps directly to macOS interaction: pressing Space opens or closes the panel, and moving selection while open swaps items in place.
+The ask stays open while the panel is visible. So an app with a selected row can open and close the panel with Space, and swap the file in place when the selection moves. An app without one opens the panel from a button, and another button swaps the file.
 
 ## Host work
 
@@ -55,7 +55,7 @@ Before sending, Roc refuses an empty list (`[]`) as `NotPreviewable` without cal
 On `@MainActor` inside `QuickLook` (`host/effects/QuickLook.swift`):
 
 1. Find the active/key `WindowHost` (`host.windows.first(where: { $0.window.isKeyWindow }) ?? host.windows.first`). If no window is key/open, answer `Unavailable` one task later via `Requests`.
-2. Resolve each `Engine.File` handle: retain the whole-file entries that a person gave the app, which the entry itself says, and omit byte slices and temporary files. If none remain, answer `NotPreviewable`.
+2. Resolve each `Engine.File` handle: retain the whole-file entries that a person gave the app, which the entry itself says (a file opened from a folder that a person chose is one of them), and omit byte slices and temporary files. If none remain, answer `NotPreviewable`.
 3. Lazily load `/System/Library/Frameworks/Quartz.framework` via `Bundle(path: ...)` on first use (never statically `import Quartz`) and resolve `QLPreviewPanel` via `NSClassFromString` (`sharedPreviewPanel`), so no Quartz symbol joins `host/interfaces.json` and apps without Quick Look pay no launch cost. If the bundle or class fails to load, answer `Unavailable`.
 4. `HostWindow` (`host/window/WindowHost.swift`) implements `@objc func acceptsPreviewPanelControl(_ panel: AnyObject!) -> Bool`, `@objc func beginPreviewPanelControl(_ panel: AnyObject!)`, and `@objc func endPreviewPanelControl(_ panel: AnyObject!)` directly so Quick Look works even when `firstResponder === window`. A `@MainActor` `NSObject` data source and delegate exposes `@objc(numberOfPreviewItemsInPreviewPanel:) func numberOfPreviewItems(in panel: AnyObject) -> Int`, `@objc(previewPanel:previewItemAtIndex:) func previewPanel(_ panel: AnyObject, previewItemAt index: Int) -> AnyObject` (returning an item for that place, which holds the `NSURL` once it is known), and `@objc func windowWillClose(_ notification: Notification)`, wired onto the shared panel via KVC (`setValue(_:forKey:)` for `"dataSource"` and `"delegate"`) without static `import Quartz`.
    The path of a file is found before the panel needs it, and never on the main thread. Before the panel opens or moves to another place, `Files.queue` finds the paths of the item in front and the one on each side with `Files.path(of:)` (`F_GETPATH` on the entry's descriptor; this change adds the function unless "Answer an HTTP request with a file, and give its failures types" has), and one hop gives them to the main actor. Then the panel shows the place (`currentPreviewItemIndex`). A person who moves in the panel meets a neighbour that is ready, and the move asks for the next ones. An item that isn't ready yet has no URL, which the panel shows as empty, and `refreshCurrentPreviewItem` fills it when its path arrives. A file whose path is gone stays empty.
@@ -83,14 +83,14 @@ roc-star. The `files` family gains:
 
 Spec runs never load Quartz or open `QLPreviewPanel`. An open preview is a held effect in `Simulated.swift`, shown in window dumps as `(quick-look "hello.txt" "photo.jpg")`, and closed via `(close-quick-look)` answering `Closed`.
 
-- Checksum (`examples/checksum`) adds specs for Space toggling preview and arrow keys advancing selection while open.
-- `tests/apps/files` tests `NotPreviewable` (empty list and slice-only list), `CANCEL` on site disposal, and window close.
+- Checksum (`examples/checksum`) adds specs for the Preview button of a row, for the button of another row while the panel is open, and for a file that is no longer in the folder.
+- `tests/apps/files` tests Space toggling the preview, arrow keys moving the selection while it is open, `NotPreviewable` (empty list and slice-only list), `CANCEL` on site disposal, and window close.
 - Manual PR check verifies previewing a PDF, image, and text file in the live panel, and verifies Space, Escape, and Red-X dismissal all emit `Closed` cleanly on macOS 15.
 
 ## Documentation
 
 - `docs/services.adoc` ("Files", reference): document `Files.quick_look`, `QuickLookError`, open-request semantics, and non-previewable cases.
-- `docs/files.adoc` ("Preview a file with Space", how-to): show Checksum's Space toggle, `watch_latest` site, and `Closed` reaction.
+- `docs/files.adoc` ("Preview a file", how-to): show Checksum's Preview button, `watch_latest` site, and `Closed` reaction, and say how an app with a selected row binds Space to the same cell.
 - `docs/specs.adoc` (reference): document `(quick-look …)` dump output and `(close-quick-look)`.
 - `docs/architecture-services.adoc` ("Files", explanation): explain responder-chain panel control, lazy `NSBundle` loading of `Quartz.framework`, and `models/quick_look.qnt`.
 - `docs/conventions.adoc` ("The models", reference): register `models/quick_look.qnt`.
@@ -100,7 +100,7 @@ Spec runs never load Quartz or open `QLPreviewPanel`. An open preview is a held 
 
 ## Examples
 
-Checksum (`examples/checksum`) opens Quick Look on Space and tracks selection changes with arrow keys via `watch_latest`. Comments explain why keeping the ask open binds panel lifetime to state and why moving selection replaces items without closing the panel.
+Checksum (`examples/checksum`) has no selected row, and its page doesn't hold the files of its rows. So the file is chosen by a Preview button in the row, beside "Show in Finder" and only in rows of a folder. The job behind that button (`Checks.find`) opens the file in its folder and answers with it, and the page then sets the cell that `watch_latest` follows. Comments explain why keeping the ask open binds panel lifetime to state, and why another row's file replaces the first without closing the panel.
 
 ## Decisions
 
@@ -110,7 +110,7 @@ Checksum (`examples/checksum`) opens Quick Look on Space and tracks selection ch
 ## Performance
 
 - **What can grow:** files in the preview list (to 4,096) and how often the selection moves while the panel is open. Moving the selection with one file shown must not depend on how many files the app holds.
-- **Record:** Checksum's Space and arrow key specs. Add a scenario in `bench/app` that previews 16, 256 and 4,096 files and then moves the selection ten times. The `quick look request` workload in `tests/star/files/perf.roc` checks linear building.
+- **Record:** Checksum's Preview specs, and the Space and arrow key spec of `tests/apps/files`. Add a scenario in `bench/app` that previews 16, 256 and 4,096 files and then moves the selection ten times. The `quick look request` workload in `tests/star/files/perf.roc` checks linear building.
 - **Expected cost:** one request for each change of the list, superseding the last, and one answer only on close. No turns, commands or wakeups while the panel rests. An app that never previews loads no framework and makes no allocation for it.
 - **Look for:** a path asked for on the main thread, or for more than the places beside the one in front, the whole list sent again to move one place, and `reloadData` when the entries are unchanged.
 - **Queries:** `turns`, `effects`, `allocations`, `slow_ticks` and `resources`. Specs never open the real panel, so record one session by hand for the footprint.

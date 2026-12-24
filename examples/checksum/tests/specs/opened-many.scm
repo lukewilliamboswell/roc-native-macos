@@ -1,10 +1,9 @@
-; One request to open files takes one turn, however many files it has. The list asks for the
-; rows that it shows in another.
+; One request to open files takes one turn, however many files it has. files-sizes.scm
+; judges how the work grows with them.
 (test "opened-many"
-  (setup (worker-pool 1) (hold-answers) (sizes "files" 8 32 128))
+  (setup (worker-pool 1) (hold-answers))
   (steps
-    (open-files "tests/fixtures/Guide.txt" :times size)
-    (expect-growth linear)
+    (open-files "tests/fixtures/Guide.txt" :times 2048)
     (expect-work (roc-turn <= 2))
     (await-work)
-    (expect-growth linear)))
+    (expect-visible (text "2048 wait for a digest"))))

@@ -65,7 +65,7 @@ A report doesn't write the table of files.
 
 - **What can grow:** the size of a file, the files digested at once, and how long a digest
   takes.
-- **Record:** Checksum's `files-32` and `files-1000`, and a scenario in `bench/app` that
+- **Record:** Checksum's `files-32` and `files-sizes`, and a scenario in `bench/app` that
   digests a file of three sizes with the clock held.
 - **Expected cost:** the reports follow the time and never the chunks read. With four
   digests at once and `every_ms: 100`, that is at most 40 small turns a second, each with

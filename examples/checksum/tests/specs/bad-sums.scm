@@ -18,4 +18,5 @@
     (expect-visible (text "Listed with different digests"))
     (expect-visible (text "db63d1790f91ee7b4a53c5ddbe554d5338f089c478f8a0a4432c0d2e03d9e55c"))
     (fill (text-field "Expected SHA-256") "db63d1790f91ee7b4a53c5ddbe554d5338f089c478f8a0a4432c0d2e03d9e55c")
+    (await-work)
     (expect-visible (text "Matches"))))

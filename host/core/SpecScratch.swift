@@ -7,6 +7,8 @@ import RocABI
 package final class SpecScratch {
     private var directory: String?
     private var folders = 0
+    /// Empty folders that nobody can read, not even to look for what to remove.
+    private var closed: [String] = []
     private var copies: [String: (place: String, name: String)] = [:]
 
     /// The copy that stands for `path`, or `path` itself.
@@ -53,6 +55,19 @@ package final class SpecScratch {
         return folder
     }
 
+    /// A copy of a folder with what a repository can't keep: `link`, which leads back to
+    /// the folder, and `closed`, a folder that can't be read.
+    package func oddFolder(like path: String) -> String? {
+        guard let directory = made() else { return nil }
+        let folder = directory + "/folder-\(folders)"
+        folders += 1
+        guard (try? FileManager.default.copyItem(atPath: path, toPath: folder)) != nil,
+              (try? FileManager.default.createSymbolicLink(atPath: folder + "/link", withDestinationPath: ".")) != nil,
+              mkdir(folder + "/closed", 0) == 0 else { return nil }
+        closed.append(folder + "/closed")
+        return folder
+    }
+
     private func made() -> String? {
         if let directory { return directory }
         let path = TemporaryPath.of("spec")
@@ -80,6 +95,8 @@ package final class SpecScratch {
 
     /// The run is over.
     package func remove() {
+        for path in closed { unlinkat(AT_FDCWD, path, AT_REMOVEDIR) }
+        closed = []
         if let directory { try? FileManager.default.removeItem(atPath: directory) }
         directory = nil
         copies = [:]

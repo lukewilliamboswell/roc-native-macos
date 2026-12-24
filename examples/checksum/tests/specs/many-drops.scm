@@ -1,6 +1,6 @@
-; More drops than an app may have requests in flight. The posts of the last four
-; wait for a slot, and each file gets its own digest. The first drop has one file
-; more than an answer can hold.
+; Many drops while the first is checked. A job takes 64 files and four jobs run at once, so
+; the others wait, and none is lost. The jobs count the files, so the page has none before
+; a job answers.
 (test "many-drops"
   (setup
     (hold-answers))
@@ -41,12 +41,11 @@
     (drop "tests/fixtures/Map.txt")
     (drop "tests/fixtures/Guide.txt")
     (drop "tests/fixtures/Map.txt")
-    (expect-visible (text "0 of 292 match"))
-    (expect-pending-effects 32)
-    (expect-waiting-effects 4)
+    (expect-visible (text "No files"))
+    (expect-pending-effects 4)
     (await-work)
-    (expect-visible (text "0 of 292 match"))
+    (expect-visible (text "292 wait for a digest"))
     (expect-handles :file 0)
     (drop "tests/fixtures/SHA256SUMS")
     (await-work)
-    (expect-visible (text "292 of 292 match"))))
+    (expect-visible (text "292 match"))))

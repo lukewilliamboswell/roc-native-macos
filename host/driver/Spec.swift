@@ -1641,7 +1641,8 @@ extension Host {
             return .failed("\(SpecSteps.quote(path)) is no folder, so nobody can choose it", nil)
         }
         guard f.count == 2 else { openPanel.choose([path]); return .next }
-        guard let times = Int(f[1]), let filled = specSteps?.scratch.folder(like: path, times: times) else {
+        let filled = f[1] == "odd" ? specSteps?.scratch.oddFolder(like: path) : Int(f[1]).flatMap { specSteps?.scratch.folder(like: path, times: $0) }
+        guard let filled else {
             return .failed("could not fill a folder from \(SpecSteps.quote(path))", nil)
         }
         openPanel.choose([filled])

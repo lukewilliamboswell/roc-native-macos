@@ -20,7 +20,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-83 plans: 20 small, 41 medium, 22 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+82 plans: 21 small, 39 medium, 22 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
@@ -50,7 +50,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. The front of the lists | 0 | 0 | 0 | 0 |
 | 4. Apps and native UI | 1 | 0 | 1 | 0 |
-| 5. Files, desktop and security | 18 | 4 | 13 | 1 |
+| 5. Files, desktop and security | 17 | 5 | 11 | 1 |
 | 6. Workers, network and media | 31 | 7 | 15 | 9 |
 | 7. Visualization and Harbourline | 31 | 7 | 12 | 12 |
 | 8. Before a release | 2 | 2 | 0 | 0 |
@@ -90,7 +90,6 @@ The pasteboard and drag plans use the file types that the files plans add.
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 165 | [Check a whole folder in Checksum](files/05-check-a-folder.md) | files | M | 2 |
 | 155 | [Let an app opt in to the App Sandbox](security/06-app-sandbox.md) | security | S | 2 |
 | 142 | [Accept promised files on a drop zone](files/09-promised-files-on-drop.md) | files | S |  |
 | 150 | [Print a document from the app](desktop/12-print-a-document.md) | desktop | L |  |
@@ -101,7 +100,7 @@ The pasteboard and drag plans use the file types that the files plans add.
 | 166 | [Reopen a chosen file after a relaunch with a bookmark](security/07-file-bookmarks.md) | security | M | 2 |
 | 167 | [Record opened files in the system's recent documents](desktop/14-recent-documents.md) | desktop | M |  |
 | 169 | [Show a popover from a status item](desktop/11-status-item-popover.md) | desktop | M |  |
-| 297 | [Take a drop of 4,096 files in less time](files/19-take-a-large-drop-in-time.md) | files | M |  |
+| 297 | [Show the first rows of a list in time](files/19-show-the-first-rows-in-time.md) | files | S |  |
 | 170 | [Save changes back to a file the user opened](files/08-save-back-to-opened-file.md) | files | M |  |
 | 171 | [Find out what a Mac App Store submission needs from the tool and the host](security/08-mac-app-store.md) | security | M |  |
 | 304 | [Accept folders on a drop zone](files/20-folders-in-a-drop.md) | files | S |  |

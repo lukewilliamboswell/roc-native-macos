@@ -953,7 +953,6 @@ turn with `--opt=dev` over a table of small rows, with one table in the store:
 
 `Table.update` outside a store allocates nothing in any of them. So until the
 fix, an app that changes many rows in a turn does it in one `Cell.update`.
-So Checksum changes its table once for each list of digests, and pays for one copy with it.
 The engine's outbox met it too: each `OutboxCell.post` of a handler copied the posts
 before it, so roc-signals now keeps them in trees (`PostStack`).
 

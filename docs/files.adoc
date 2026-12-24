@@ -25,28 +25,28 @@ when it shows the file button or the drop zone.
 
 Connect both ways of giving the app files to the same handler. Each event
 carries the accepted files and a count of what was refused, such as a folder.
-Show that count, because an event can bring nothing else. Checksum uses
-`next` to give each download its own row, even when two names coincide.
-A drop can bring thousands of files, so show them in a `Ui.table_list`, which
-draws only the rows near those in sight. See xref:lists.adoc#show-rows-in-a-table[Show rows in a table].
+Show that count, because an event can bring nothing else. A drop can bring thousands of files, and a
+folder many more. So the jobs of Checksum keep the results in a database, and the page asks only for the rows
+near those in sight. Two files with the same name have a row each.
 
 [source,roc]
 ----
 include::../examples/checksum/src/main.roc[tag=receive-files]
 ----
 
-Each `File` is a handle. Ask the host for the digests of a whole drop in one
-request. The host streams the files without copying them into page memory. The
-results come in lists, in the order in which the files finish, until each file
-has answered once. A result holds the file's place in the list, and 32 digest
-bytes or an error. Change the rows once for each list, not once for each result.
-The default ceiling is 256 MiB per file. A file above the ceiling answers
-`TooLarge` and is not read.
+Each `File` is a handle. A job digests it with `file.sha256!()`, whatever its size. The host streams the
+file, so the job never holds its bytes. Checksum writes the digests of a few files together, and then tells the
+page what changed:
 
 [source,roc]
 ----
-include::../examples/checksum/src/main.roc[tag=file-hash]
+include::../examples/checksum/src/Checks.roc[tag=file-hash]
 ----
+
+For a few files whose digests the page itself needs, use `Engine.sha256(files)`. One request takes all of
+them, and no job is needed. Each file can have up to 256 MiB, and a larger one answers `TooLarge`. The answers
+come in lists, in the order in which the files finish. Change the page once for each list, not once for each
+answer.
 
 The page can hold 4,096 files. Release handles once you have the answers,
 because each one keeps a file open.
@@ -60,12 +60,26 @@ replaced. If its contents change in place, a read answers `Unreadable`.
 Checksum then says so in the row, and choosing the file again checks it as
 it is now.
 
-Checksum asks for the digests of each drop with a post, so a person can drop files
-again before the first digests arrive. A post is never refused because too many
-requests are in flight. When the program's `max_inflight` of them are, 32 unless
-you set it, the post waits and is sent as soon as another request ends, in the
-order in which they were made. So an app needs no queue of its own for what
-a person asks for.
+People can drop files again before the first ones are done, and none may be lost. A job can take 64
+files, so a large drop is many jobs. Checksum keeps the parts in its store, and four of them have a job at once.
+So a small file seldom waits for a large one that came before it, and other jobs find a worker and a
+xref:services.adoc#sqlite[place for their database]:
+
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=four-at-once]
+----
+
+The page asks for a job in each place. Clear empties the places, and `Engine.watch_latest` then stops the jobs:
+
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=check-place]
+----
+
+An app that makes one request for each thing that a person asks for needs no queue of its own. Send it with a post. When as
+many requests are in flight as the program's `max_inflight` allows, 32 unless you set it, the post waits. It is sent as soon
+as another request ends, in the order in which they were made. A stream doesn't wait: one too many is answered `Refused`, because a stream may never end.
 
 [#reads-at-once]
 === How many files are read at once
@@ -98,17 +112,15 @@ For a short file, `file.contents_utf8!({ max_bytes: 65_536 })` gives all of its
 text or `TooLarge`.
 
 A list of checksums can have any length, so Checksum reads it with
-`file.chunks()`. The page keeps the list's `File` and sends it with the names of the
-files in the window. The job goes through the list 64 KiB at a time and keeps
-only the digests for those names. A chunk can end inside a line, so `Search`
-holds the unfinished line until the next chunk. When more files arrive, the
-page asks about their names alone, or starts a job that is still reading again
-with all of the names. When another list takes its place, the job stops, because
+`file.chunks()`. The job goes through the list 64 KiB at a time and writes the names and digests into the
+database, where every file finds its own, also one that comes later. A chunk can end inside a line, so
+`Sums.Reader` holds the unfinished line until the next chunk. Nothing is compared with them until the whole list
+is there, so a list with a mistake leaves nothing half done. When another list comes, the job stops, because
 `Engine.watch_latest` cancels what it asked for the old one.
 
 [source,roc]
 ----
-include::../examples/checksum/src/main.roc[tag=file-sums]
+include::../examples/checksum/src/Checks.roc[tag=file-sums]
 ----
 
 Handle each failure before you replace what the window shows. Checksum says
@@ -206,10 +218,83 @@ include::../tests/apps/folders/src/main.roc[tag=open-in-folder]
 ----
 
 An answer to the page can carry 64 files. For more, let the job do the work and answer with what
-the window shows. For example, `file.sha256!()` gives a file's digest in the job.
+the window shows, as in xref:files.adoc#check-a-folder[Check every file in a folder].
 
 If a file is only in iCloud, opening or reading it can wait for the download. The job waits, and the window
 doesn't. In a spec, `(folder "path")` chooses in the open panel, and `(cancel-files)` closes it.
+
+[specs="examples/checksum/tests/specs/folder.scm, examples/checksum/tests/specs/folder-odd.scm, examples/checksum/tests/specs/folder-in-finder.scm, examples/checksum/tests/specs/folder-sizes.scm"]
+[#check-a-folder]
+=== Check every file in a folder
+
+Someone who downloaded a release wants to check all of it, and to know what is missing. Choose its folder in Checksum.
+The list at the top of the folder is found by itself, and names the files by their paths.
+
+A folder can hold 100,000 files, so the page doesn't get them. A job walks the folder and gives back a
+piece of files at a time:
+
+[source,roc]
+----
+include::../examples/checksum/src/Checks.roc[tag=read-folder]
+----
+
+The rows are in a xref:services.adoc#sqlite-temporary[database for this run of the app]. A job writes a piece,
+digests its files a few at a time and says with `Worker.report_progress!` that something changed. The page hears of that at most
+ten times a second, however fast the files are:
+
+[source,roc]
+----
+include::../examples/checksum/src/Checks.roc[tag=check-files]
+----
+
+The page has only the rows that the list shows, with `Ui.paged_list`. It asks for them again when a job has
+changed something, and when the list wants others. One request is out at a time, and its answer starts the next. One statement reads the totals and the rows, so they fit together,
+and no job waits for it:
+
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=look-for-rows]
+----
+
+The job answers with the totals of the same moment:
+
+[source,roc]
+----
+include::../examples/checksum/src/Checks.roc[tag=read-rows]
+----
+
+Each row keeps its verdict. When there is another list, a job judges all rows again, in many short
+transactions, so that no other job waits long. A row, its verdict and the totals change together:
+
+[source,roc]
+----
+include::../examples/checksum/logic/Results.roc[tag=judge-rows]
+----
+
+An index finds the rows with a problem, so *Only problems* is quick in a folder of any size.
+
+Clear stops the jobs, but one of them can be about to write. So each round has a number, and every transaction
+first looks whether its round is still the current one:
+
+[source,roc]
+----
+include::../examples/checksum/src/Checks.roc[tag=check-round]
+----
+
+A file is missing when the list names it and the folder lacks it. Work that out only when the folder is read to its end,
+because until then every file can still come. What the list names in a folder that can't be opened isn't missing: nobody knows.
+
+If a job ends early, the files that it left say "Not checked", and no report can be saved.
+
+The page has no `File` for a row. To show one in Finder, a job opens it again by its path, and
+`Workspace.show_in_finder` takes it from there:
+
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=show-in-finder]
+----
+
+To test a folder with a link and with one that can't be read, add `:odd` to the step, as in `(folder "path" :odd)`.
 
 [specs="examples/starter/tests/specs/plain.scm"]
 [#limit-a-panel]
@@ -233,8 +318,8 @@ See xref:services.adoc#effects[Effects] for the rules of a file filter.
 [#save-a-report]
 === Save a report
 
-To save, take a snapshot of the rows. Checksum encodes the snapshot as
-CSV and asks a worker to build a file from the bytes. Register the worker
+Checksum builds the report in a job, which reads the rows from its database a piece at a time and appends each
+piece as CSV to a file. So a report can have any length. Register the worker
 and list `Grants.workers` for it. The save itself needs `Grants.files`, or it answers
 `NotGranted`. When the file arrives, post it to the outbox
 that asks where to save it with `Files.save_file`.

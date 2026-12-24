@@ -7,5 +7,5 @@
     (press "cmd+v")
     (await-work)
     (expect-text (text-field "Expected SHA-256") "")
-    (expect-visible (text "3 of 3 match"))
+    (expect-visible (text "3 match"))
     (expect-visible (text "Comparing file names with SHA256SUMS."))))

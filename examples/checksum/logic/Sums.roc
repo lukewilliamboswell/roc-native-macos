@@ -1,10 +1,9 @@
-## Read a publisher's GNU or BSD SHA-256 list, preserving the exact names.
-## Only the comparison index strips directory components. No path in a list
-## is opened or interpreted as a local file.
+## Read a publisher's GNU or BSD SHA-256 list, preserving the exact names. No path in a
+## list is opened, and one that leaves the list's folder names no file.
 import Digest
 
-## Find the digests of some files in a sum list, a chunk at a time. The list
-## can be far longer than what is looked for, so only that is kept.
+## Read a sum list a chunk at a time. It can have any length, because each chunk gives
+## its entries and nothing else is kept.
 Sums := [].{
 
 	## A GNU space means text and an asterisk means binary. BSD has no mode.
@@ -12,57 +11,52 @@ Sums := [].{
 		is_eq : _
 	}
 
+	## A file that the list names. `path` is as the list has it, from the list's folder,
+	## and `base` its last part, which is all that a dropped file has.
+	Listed : { path : Str, base : Str, digest : Digest }
+
 	## Report physical line numbers even when the list contains blank lines.
 	Error : [InvalidUtf8, EmptyList, MalformedLine({ line : U64, reason : Str })]
 
-	## The digests that were found, each with the position of its name, and the
-	## positions of the names to which the list gives different digests.
-	Found : { digests : List((U64, Digest)), ambiguous : List(U64) }
+	## Whether a file is a list, by its name. A list is never counted as a download.
+	is_list : Str -> Bool
+	is_list = |name| {
+		lower = name.with_ascii_lowercased()
+		lower == "sha256sums" or lower.ends_with(".sha256") or lower.ends_with(".sha256sum")
+	}
 
-	## A list that is being read. `wanted` gives each name its position, and
-	## `rest` is the start of a line whose end has not come yet.
-	Search :: { wanted : Dict(Str, U64), found : Dict(U64, Digest), ambiguous : Set(U64), lines : U64, entries : U64, rest : List(U8) }.{
+	## A list that is being read. `rest` is the start of a line whose end has not come yet.
+	Reader :: { lines : U64, entries : U64, rest : List(U8) }.{
 
-		## Look for files by the names that a drop supplies.
-		of : List(Str) -> Search
-		of = |names| {
-			wanted: names.fold_with_index(Dict.with_capacity(names.len()), |all, name, at| all.insert(name, at)),
-			found: Dict.empty(),
-			ambiguous: Set.empty(),
-			lines: 0,
-			entries: 0,
-			rest: [],
-		}
+		start : Reader
+		start = { lines: 0, entries: 0, rest: [] }
 
-		## Take the next bytes of the list. They can end anywhere, also inside
-		## a character.
-		read : Search, List(U8) -> Try(Search, Error)
-		read = |search, chunk| {
-			bytes = search.rest.concat(chunk)
-			var $search = { ..search, rest: [] }
+		## Take the next bytes of the list. They can end anywhere, also inside a character.
+		read : Reader, List(U8) -> Try((List(Listed), Reader), Error)
+		read = |reader, chunk| {
+			bytes = reader.rest.concat(chunk)
+			var $lines = reader.lines
+			var $found = []
 			var $start = 0.U64
-			var $at = search.rest.len()
+			var $at = reader.rest.len()
 			for byte in chunk {
 				if byte == '\n' {
-					$search = take_line($search, bytes.sublist({ start: $start, len: $at - $start }))?
+					$lines = $lines + 1
+					$found = take_line($found, bytes.sublist({ start: $start, len: $at - $start }), $lines)?
 					$start = $at + 1
 				}
 				$at = $at + 1
 			}
 			rest = bytes.drop_first($start)
-			fits(rest, $search.lines + 1)?
-			Ok({ ..$search, rest })
+			fits(rest, $lines + 1)?
+			Ok(($found, { lines: $lines, entries: reader.entries + $found.len(), rest }))
 		}
 
-		## The list has ended. Say what it has for the names.
-		finish : Search -> Try(Found, Error)
-		finish = |search| {
-			last = if (search.rest.is_empty()) search else take_line({ ..search, rest: [] }, search.rest)?
-			if last.entries == 0 {
-				return Err(EmptyList)
-			}
-			digests = last.found.to_list().drop_if(|(at, _)| last.ambiguous.contains(at))
-			Ok({ digests, ambiguous: last.ambiguous.to_list() })
+		## The list has ended. The last line can have no line break.
+		finish : Reader -> Try(List(Listed), Error)
+		finish = |{ lines, entries, rest }| {
+			last = if (rest.is_empty()) [] else take_line([], rest, lines + 1)?
+			if (entries + last.len() == 0) Err(EmptyList) else Ok(last)
 		}
 	}
 
@@ -79,31 +73,19 @@ longest_line = 16_384
 fits : List(U8), U64 -> Try({}, Sums.Error)
 fits = |line, number| if (line.len() > longest_line) Err(MalformedLine({ line: number, reason: "the line is too long" })) else Ok({})
 
-## Check a line, and keep its digest if a file with that name is wanted. A
-## drop supplies a basename, even if the publisher listed a path. Two
-## different digests for it leave that file without one, and the others keep
-## theirs.
-take_line : Sums.Search, List(U8) -> Try(Sums.Search, Sums.Error)
-take_line = |search, bytes| {
-	number = search.lines + 1
+## Check a line and add what it names. Blank lines name nothing.
+take_line : List(Sums.Listed), List(U8), U64 -> Try(List(Sums.Listed), Sums.Error)
+take_line = |found, bytes, number| {
 	fits(bytes, number)?
 	text = Str.from_utf8(bytes) ? |_| InvalidUtf8
 	line = text.drop_suffix("\r")
 	if line.trim().is_empty() {
-		return Ok({ ..search, lines: number })
+		return Ok(found)
 	}
 	{ name, hex } = parse_line(line) ? |reason| MalformedLine({ line: number, reason })
-	read = { ..search, lines: number, entries: search.entries + 1 }
-	match search.wanted.get(basename(name)) {
-		Err(_) => Ok(read)
-		Ok(at) => {
-			digest = Digest.from_str(hex) ? |_| MalformedLine({ line: number, reason: "expected 64 hex digits" })
-			match search.found.get(at) {
-				Err(_) => Ok({ ..read, found: read.found.insert(at, digest) })
-				Ok(held) => Ok(if (held == digest) read else { ..read, ambiguous: read.ambiguous.insert(at) })
-			}
-		}
-	}
+	digest = Digest.from_str(hex) ? |_| MalformedLine({ line: number, reason: "expected 64 hex digits" })
+	path = name.drop_prefix("./")
+	Ok(found.append({ path, base: basename(path), digest }))
 }
 
 ## A slash separates publisher directories. A literal backslash can be
@@ -196,17 +178,31 @@ render_entry = |entry| {
 	"${prefix}${entry.digest.to_str()} ${mode}${escaped}\n"
 }
 
-## Read a whole list at once.
-look_up : List(Str), List(U8) -> Try(Sums.Found, Sums.Error)
-look_up = |names, bytes| Sums.Search.of(names).read(bytes)?.finish()
+## Read a whole list in pieces of a size.
+read_all : List(U8), U64 -> Try(List(Sums.Listed), Sums.Error)
+read_all = |bytes, size| {
+	var $reader = Sums.Reader.start
+	var $rest = bytes
+	var $found = []
+	while !$rest.is_empty() {
+		(found, reader) = $reader.read($rest.take_first(size))?
+		$found = $found.concat(found)
+		$reader = reader
+		$rest = $rest.drop_first(size)
+	}
+	Ok($found.concat($reader.finish()?))
+}
+
+listed : Str, Digest -> Sums.Listed
+listed = |path, digest| { path, base: basename(path), digest }
 
 ## GNU markers are distinct from a leading star or space in a name.
 ## BSD uses the final separator, even when the name contains one too.
 expect {
 	hex = Str.repeat("A", 64)
 	digest = Digest.from_str(hex)?
-	list = "${hex}  *a b\r\n${hex} * b\nSHA256 (Folder/fi) = le) = ${hex}".to_utf8()
-	look_up([" b", "absent", "fi) = le", "*a b"], list) == Ok({ digests: [(3, digest), (0, digest), (2, digest)], ambiguous: [] })
+	list = "${hex}  *a b\r\n${hex} * b\nSHA256 (./Folder/fi) = le) = ${hex}".to_utf8()
+	[1, 70, 1000].all(|size| read_all(list, size) == Ok([listed("*a b", digest), listed(" b", digest), { path: "Folder/fi) = le", base: "fi) = le", digest }]))
 }
 
 ## Reading and writing preserve the distinction between literal slash
@@ -214,51 +210,31 @@ expect {
 expect {
 	digest = Digest.from_str(Str.repeat("7", 64))?
 	name = "*Café (2)\\n\nfile\r"
-	look_up([name], Sums.render([Sums.SumEntry.{ name, digest, mode: Binary }]).to_utf8()) == Ok({ digests: [(0, digest)], ambiguous: [] })
+	read_all(Sums.render([Sums.SumEntry.{ name, digest, mode: Binary }]).to_utf8(), 1000) == Ok([listed(name, digest)])
 }
 
 ## An invalid line rejects even a valid prefix. Keep source line numbers.
-expect look_up([], [0xff]) == Err(InvalidUtf8)
-expect look_up([], "\n  \r\n".to_utf8()) == Err(EmptyList)
-expect look_up([], []) == Err(EmptyList)
+expect read_all([0xff], 9) == Err(InvalidUtf8)
+expect read_all("\n  \r\n".to_utf8(), 9) == Err(EmptyList)
+expect read_all([], 9) == Err(EmptyList)
 expect {
 	hex = Str.repeat("a", 64)
-	match look_up([], "${hex}  report\n\nwrong".to_utf8()) {
+	match read_all("${hex}  report\n\nwrong".to_utf8(), 50) {
 		Err(MalformedLine({ line: 3, .. })) => Bool.True
 		_ => Bool.False
 	}
 }
 
-## A file without line breaks is not gathered in memory, and a line that is
-## complete in one chunk may be no longer.
-expect [[], ['\n']].all(|end| look_up([], List.repeat('a', longest_line + 1).concat(end)) == Err(MalformedLine({ line: 1, reason: "the line is too long" })))
-
-## Where a chunk ends makes no difference to that, before the limit or at it.
-expect [1, longest_line // 2, longest_line, longest_line + 1].all(
-	|first| {
-		line = List.repeat('a', longest_line + 1)
-		read = Sums.Search.of([]).read(line.take_first(first)).map_ok(|search| search.read(line.drop_first(first)))
-		answer = match read {
-			Ok(Ok(search)) => search.finish()
-			Ok(Err(problem)) => Err(problem)
-			Err(problem) => Err(problem)
-		}
-		answer == Err(MalformedLine({ line: 1, reason: "the line is too long" }))
-	},
+## A file without line breaks is not gathered in memory. Where a chunk ends makes no
+## difference, before the limit or at it.
+expect [1000, longest_line // 2, longest_line, longest_line + 1, longest_line + 2].all(
+	|size| [[], ['\n']].all(|end| read_all(List.repeat('a', longest_line + 1).concat(end), size) == Err(MalformedLine({ line: 1, reason: "the line is too long" }))),
 )
 
 ## Reject bad delimiters, missing names, binary text and truncated digest bytes.
 expect {
 	hex = Str.repeat("a", 64)
-	["${hex} bad", "${hex}  ", "${hex} *folder/", "SHA256 () = ${hex}", "${hex} *a\u(0000)b", "\\${hex} *bad\\x", "${Str.repeat("0", 63)}é  bad"].all(|line| look_up([], line.to_utf8()).is_err())
+	["${hex} bad", "${hex}  ", "${hex} *folder/", "SHA256 () = ${hex}", "${hex} *a\u(0000)b", "\\${hex} *bad\\x", "${Str.repeat("0", 63)}é  bad"].all(|line| read_all(line.to_utf8(), 1000).is_err())
 }
 
-## Matching by basename must not let one path override a different digest.
-## It says so for a file that is wanted, and still answers for the others.
-expect {
-	left = Str.repeat("0", 64)
-	right = Str.repeat("1", 64)
-	list = "${left}  one/app\n${right}  two/app\n${left}  tool\n${left}  app\n".to_utf8()
-	digest = Digest.from_str(left)?
-	look_up(["app", "tool"], list) == Ok({ digests: [(1, digest)], ambiguous: [0] }) and look_up(["other"], list) == Ok({ digests: [], ambiguous: [] })
-}
+expect ["SHA256SUMS", "App.sha256", "App.SHA256SUM"].all(Sums.is_list) and !Sums.is_list("App.sha256.zip")

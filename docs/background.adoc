@@ -284,7 +284,7 @@ include::../examples/checksum/src/main.roc[tag=signature-grant]
 +
 [source,roc]
 ----
-include::../examples/checksum/src/main.roc[tag=check-signature]
+include::../examples/checksum/src/Signatures.roc[tag=check-signature]
 ----
 . Read `exit` as the program's manual page says, and what the program wrote with it.
   `spctl` ends with 3 for a file that macOS doesn't accept, which is an answer for the

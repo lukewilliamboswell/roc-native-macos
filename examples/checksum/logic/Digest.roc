@@ -50,20 +50,6 @@ Digest :: List(U8).{
 		}
 		Str.from_utf8($digits) ?? crash "Hex digits are ASCII."
 	}
-
-	## Report the position of the first differing hex digit, starting at zero.
-	first_diff : Digest, Digest -> [Identical, DiffersAt(U64)]
-	first_diff = |Digest.(actual), Digest.(expected)| {
-		var $index = 0.U64
-		for byte in actual {
-			other = expected.get($index) ?? crash "Every digest has 32 bytes."
-			if byte != other {
-				return DiffersAt(2 * $index + (if (byte // 16 == other // 16) 1 else 0))
-			}
-			$index = $index + 1
-		}
-		Identical
-	}
 }
 
 hex_digit : U8 -> U8
@@ -86,7 +72,7 @@ first_char = |bytes| {
 expect {
 	pasted = Digest.from_str(Str.repeat(" aB\tCd\r\n", 16))?
 	raw = Digest.from_bytes(List.repeat([0xab, 0xcd], 16).join())?
-	pasted == raw and pasted.to_str() == Str.repeat("abcd", 16) and pasted.first_diff(raw) == Identical
+	pasted == raw and pasted.to_str() == Str.repeat("abcd", 16)
 }
 
 ## A short or overlong string reports its digit count. A Unicode error
@@ -96,19 +82,6 @@ expect Digest.from_str(Str.repeat("0", 65)) == Err(WrongLength({ expected: 64, a
 expect Digest.from_str("0 A✓f") == Err(InvalidHex({ index: 3, char: "✓" }))
 expect Digest.from_str("a🧭") == Err(InvalidHex({ index: 1, char: "🧭" }))
 expect Digest.from_bytes([]) == Err(WrongSize)
-
-## A difference in either end of the digest has the correct index.
-expect {
-	zero = Digest.from_str(Str.repeat("0", 64))?
-	rest = Str.repeat("0", 63)
-	zero.first_diff(Digest.from_str("a${rest}")?) == DiffersAt(0) and zero.first_diff(Digest.from_str("${rest}a")?) == DiffersAt(63)
-}
-
-## The second digit of a byte can be the first that differs.
-expect {
-	left = Digest.from_str("a0${Str.repeat("0", 62)}")?
-	left.first_diff(Digest.from_str("af${Str.repeat("0", 62)}")?) == DiffersAt(1)
-}
 
 ## Every byte keeps its value in hex and back.
 expect {

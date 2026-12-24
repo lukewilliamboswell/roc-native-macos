@@ -7,7 +7,8 @@
     (drop
       "tests/fixtures/Guide.txt" "tests/fixtures/Guide.txt" "tests/fixtures/Guide.txt" "tests/fixtures/Guide.txt")
     (await-work)
-    (expect-visible (text "0 of 4 match"))
+    (expect-visible (text "4 wait for a digest"))
+    (hold-answers)
     (drop "tests/fixtures/Map.txt")
     (await-work)
-    (expect-work (command-bytes <= 470) (refresh <= 19) (view-create <= 12) (attr-apply <= 55))))
+    (expect-work (command-bytes <= 820) (refresh <= 19) (view-create <= 12) (attr-apply <= 55))))

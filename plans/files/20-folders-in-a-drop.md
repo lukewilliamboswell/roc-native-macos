@@ -3,7 +3,7 @@ title: Accept folders on a drop zone
 area: files
 kind: feature
 size: S
-depends_on: ["Check a whole folder in Checksum"]
+depends_on: []
 needs_roc_signals_release: no
 touches: [platform/Files.roc, platform/FolderInternal.roc, platform/FileInternal.roc, platform/Ui.roc, host/effects/Files.swift, host/effects/Folders.swift, host/elements/, host/driver/Spec.swift, tests/apps/folders, examples/checksum, docs/ui.adoc, docs/services.adoc, docs/files.adoc, docs/specs.adoc]
 ---

@@ -322,7 +322,7 @@ Spec := [].{
 		SaveFileAt(Str),
 		CancelSaveFile,
 		CancelFiles,
-		ChooseFolder({ path : Str, times : [Count(U64), EachSize] }),
+		ChooseFolder({ path : Str, times : [Count(U64), EachSize, Odd] }),
 		FailSaveFile([DiskFull, AccessDenied, DiskUnavailable]),
 		ExpectSavedText(Str, Str),
 		PrintToPdf([Letter, A4]),
@@ -2280,7 +2280,8 @@ step_form = |form, number, source_bytes| {
 		("folder", [Text(path, _)]) => ChooseFolder({ path, times: Count(1) })
 		("folder", [Text(path, _), Sym(":times", _), Int(n, _)]) if n >= 1 and n <= most_folder_times => ChooseFolder({ path, times: Count(n.to_u64_wrap()) })
 		("folder", [Text(path, _), Sym(":times", _), Sym("size", _)]) => ChooseFolder({ path, times: EachSize })
-		("folder", _) => return usage("(folder \"path\") or (folder \"path\" :times N)")
+		("folder", [Text(path, _), Sym(":odd", _)]) => ChooseFolder({ path, times: Odd })
+		("folder", _) => return usage("(folder \"path\"), (folder \"path\" :times N) or (folder \"path\" :odd)")
 		("cancel-save-file", []) => CancelSaveFile
 		("cancel-save-file", _) => return usage("(cancel-save-file)")
 		("fail-save-file", [Sym("disk-full", _)]) => FailSaveFile(DiskFull)
@@ -3583,6 +3584,7 @@ lowered = |op|
 		CancelFiles => ["cancel-files"]
 		ChooseFolder({ path, times }) => match times {
 			Count(n) if n > 1 => ["folder", path, n.to_str()]
+			Odd => ["folder", path, "odd"]
 			_ => ["folder", path]
 		}
 		FailSaveFile(result) => [
@@ -6375,6 +6377,7 @@ expect {
 	steps("(files \"a\" \"b\" :times size)") == steps("(files \"a\" \"b\" :times 4)")
 		and steps("(drop \"a\" :times size)") == steps("(drop \"a\" :times 4)")
 		and steps("(folder \"a\" :times size)") == steps("(folder \"a\" :times 4)")
+		and steps("(folder \"a\" :odd)").map_ok(|sent| sent.contains("\tfolder\ta\todd\n")) == Ok(Bool.True)
 		and sized("(sizes \"n\" 100 1000 20000)", "(drop \"a\" :times size)").is_err()
 		and sized("(sizes \"n\" 100 1000 20000)", "(folder \"a\" :times size)").is_ok()
 		and Spec.parse("(test \"x\" (steps (drop \"a\" :times size)))").is_err()

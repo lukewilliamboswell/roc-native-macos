@@ -3,7 +3,7 @@ title: Accept promised files on a drop zone
 area: files
 kind: feature
 size: S
-depends_on: ["Check a whole folder in Checksum"]
+depends_on: []
 needs_roc_signals_release: no
 touches: [host/effects/Files.swift, host/effects/FileService.swift, host/effects/TempFile.swift, host/driver/Spec.swift, host/interfaces.json, host/PROVENANCE.md, cli/Spec.roc, scripts/src/Spec.roc, host/tests/, bench/app, tests/apps/files, examples/checksum, docs/services.adoc, docs/files.adoc, docs/specs.adoc, docs/architecture-services.adoc]
 ---
