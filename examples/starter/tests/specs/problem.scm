@@ -116,7 +116,7 @@
                                (button "Delete…" :enabled #f))
                              (text "version is 2; this app reads version 1" :color red :text-style callout)
                              (hstack :views 4
-                               (dropdown "Add Layer" :items ("Add Layer" "Waveform" "Circular waveform" "Spectrum bars" "Ring" "Lissajous"))
+                               (menu-button "Add Layer" :items ("Waveform" "Circular waveform" "Spectrum bars" "Ring" "Lissajous"))
                                (spacer)
                                (file-button "Import…")
                                (button "Export…"))

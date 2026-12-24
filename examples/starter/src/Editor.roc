@@ -118,7 +118,7 @@ Editor := [].{
 				Ui.hstack(
 					{ spacing: 8 },
 					[
-						Ui.dropdown(Engine.const("add"), { label: "Add layer", choices: [{ key: "add", label: "Add Layer" }].concat(Editor.layer_kinds), on_change: Engine.handle_by(editor, Editor.layer_added) }),
+						Editor.add_layer_menu(editor),
 						Ui.spacer(),
 						Ui.file_button("Import…", { on_files: Engine.handle(|received| Store.import_chosen(received.files)), icon: Symbol("square.and.arrow.down"), size: Small }),
 						Ui.button("Export…", { on_press: Engine.handle_by({ exporting: Store.cells.presets.exporting.signal(), editor }.Signal.map(|x| x), |x, _| Store.export_asked(x.exporting, x.editor)), icon: Symbol("square.and.arrow.up"), size: Small }),
@@ -142,13 +142,31 @@ Editor := [].{
 	layer_kinds : List(Ui.Choice)
 	layer_kinds = Preset.kinds.map(|kind| { key: Preset.kind_key(kind), label: Preset.kind_name(kind) })
 
+	# tag::add-layer-menu[]
+	## Each choice adds a fresh layer, so the button keeps its title.
+	add_layer_menu : Signal(ctx, Store.Editor) -> Elem(ctx)
+		where [ctx.store : () -> Engine.Reach(ctx, _)]
+	add_layer_menu = |editor|
+		Ui.menu_button(
+			"Add Layer",
+			{
+				items: Preset.kinds.map(
+					|kind| Ui.menu_action({
+						title: Engine.const(Preset.kind_name(kind)),
+						on_run: Engine.handle_by(editor, |draft, _| Editor.layer_added(draft, kind)),
+					}),
+				),
+			},
+		)
+	# end::add-layer-menu[]
+
 	## Add a layer of the chosen kind on top.
-	layer_added : Store.Editor, Str -> List(Engine.Write(_))
-	layer_added = |e, key|
-		match Preset.kinds.find_first(|k| Preset.kind_key(k) == key) {
-			Ok(kind) if e.draft.layers.len() < Preset.most_layers => Store.edited(e, |d| { ..d, layers: d.layers.append(Preset.layer(kind)) })
-			Ok(_) => [Store.cells.window.notice.set("A preset has at most ${Preset.most_layers.to_str()} layers.")]
-			Err(_) => []
+	layer_added : Store.Editor, Preset.Kind -> List(Engine.Write(_))
+	layer_added = |e, kind|
+		if e.draft.layers.len() < Preset.most_layers {
+			Store.edited(e, |d| { ..d, layers: d.layers.append(Preset.layer(kind)) })
+		} else {
+			[Store.cells.window.notice.set("A preset has at most ${Preset.most_layers.to_str()} layers.")]
 		}
 
 	## The draft with layer `index` changed.

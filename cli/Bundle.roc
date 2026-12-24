@@ -40,6 +40,7 @@ import "../examples/starter/tests/fixtures/clicks.wav" as starter_tests_fixtures
 import "../examples/starter/tests/fixtures/ember-tunnel.json" as starter_tests_fixtures_ember_tunnel_json : Str
 import "../examples/starter/tests/fixtures/tones-44100.wav" as starter_tests_fixtures_tones_44100_wav : List(U8)
 import "../examples/starter/tests/fixtures/verses.txt" as starter_tests_fixtures_verses_txt : Str
+import "../examples/starter/tests/specs/add-layer-menu.scm" as starter_tests_specs_add_layer_menu_scm : Str
 import "../examples/starter/tests/specs/broken.scm" as starter_tests_specs_broken_scm : Str
 import "../examples/starter/tests/specs/clear-queue.scm" as starter_tests_specs_clear_queue_scm : Str
 import "../examples/starter/tests/specs/close-clean.scm" as starter_tests_specs_close_clean_scm : Str
@@ -60,6 +61,7 @@ import "../examples/starter/tests/specs/menus.scm" as starter_tests_specs_menus_
 import "../examples/starter/tests/specs/plain.scm" as starter_tests_specs_plain_scm : Str
 import "../examples/starter/tests/specs/presets.scm" as starter_tests_specs_presets_scm : Str
 import "../examples/starter/tests/specs/problem.scm" as starter_tests_specs_problem_scm : Str
+import "../examples/starter/tests/specs/queue-context-menu.scm" as starter_tests_specs_queue_context_menu_scm : Str
 import "../examples/starter/tests/specs/quit-invalid-name.scm" as starter_tests_specs_quit_invalid_name_scm : Str
 import "../examples/starter/tests/specs/quit-invalid.scm" as starter_tests_specs_quit_invalid_scm : Str
 import "../examples/starter/tests/specs/quit-save.scm" as starter_tests_specs_quit_save_scm : Str
@@ -145,6 +147,7 @@ Bundle := [].{
 		{ path: "tests/fixtures/ember-tunnel.json", contents: Text(starter_tests_fixtures_ember_tunnel_json) },
 		{ path: "tests/fixtures/tones-44100.wav", contents: Bytes(starter_tests_fixtures_tones_44100_wav) },
 		{ path: "tests/fixtures/verses.txt", contents: Text(starter_tests_fixtures_verses_txt) },
+		{ path: "tests/specs/add-layer-menu.scm", contents: Text(Scaffold.source(starter_tests_specs_add_layer_menu_scm, ";")) },
 		{ path: "tests/specs/broken.scm", contents: Text(Scaffold.source(starter_tests_specs_broken_scm, ";")) },
 		{ path: "tests/specs/clear-queue.scm", contents: Text(Scaffold.source(starter_tests_specs_clear_queue_scm, ";")) },
 		{ path: "tests/specs/close-clean.scm", contents: Text(Scaffold.source(starter_tests_specs_close_clean_scm, ";")) },
@@ -165,6 +168,7 @@ Bundle := [].{
 		{ path: "tests/specs/plain.scm", contents: Text(Scaffold.source(starter_tests_specs_plain_scm, ";")) },
 		{ path: "tests/specs/presets.scm", contents: Text(Scaffold.source(starter_tests_specs_presets_scm, ";")) },
 		{ path: "tests/specs/problem.scm", contents: Text(Scaffold.source(starter_tests_specs_problem_scm, ";")) },
+		{ path: "tests/specs/queue-context-menu.scm", contents: Text(Scaffold.source(starter_tests_specs_queue_context_menu_scm, ";")) },
 		{ path: "tests/specs/quit-invalid-name.scm", contents: Text(Scaffold.source(starter_tests_specs_quit_invalid_name_scm, ";")) },
 		{ path: "tests/specs/quit-invalid.scm", contents: Text(Scaffold.source(starter_tests_specs_quit_invalid_scm, ";")) },
 		{ path: "tests/specs/quit-save.scm", contents: Text(Scaffold.source(starter_tests_specs_quit_save_scm, ";")) },

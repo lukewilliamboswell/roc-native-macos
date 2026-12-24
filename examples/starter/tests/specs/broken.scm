@@ -277,7 +277,7 @@
                                          (text "120" :design monospaced-digits :text-style caption1)))
                                      (dropdown "Add Mapping" :items ("Add Mapping" "Level → Size" "Level → Thickness" "Level → Opacity" "Level → Brightness" "Level → Rotation" "Bass → Size" "Bass → Thickness" "Bass → Opacity" "Bass → Brightness" "Bass → Rotation" "Mids → Size" "Mids → Thickness" "Mids → Opacity" "Mids → Brightness" "Mids → Rotation" "Treble → Size" "Treble → Thickness" "Treble → Opacity" "Treble → Brightness" "Treble → Rotation"))))))
                              (hstack :views 4
-                               (dropdown "Add Layer" :items ("Add Layer" "Waveform" "Circular waveform" "Spectrum bars" "Ring" "Lissajous"))
+                               (menu-button "Add Layer" :items ("Waveform" "Circular waveform" "Spectrum bars" "Ring" "Lissajous"))
                                (spacer)
                                (file-button "Import…")
                                (button "Export…"))

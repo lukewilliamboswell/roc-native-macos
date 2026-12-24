@@ -73,3 +73,43 @@ In a spec, enable the command, then use
 `(click (toolbar-item "New Note"))`. Pin the note and choose
 `(menu "File" "New Pinned Note")` to check the same command by its new
 title. See xref:ui.adoc#toolbars[Toolbars] for pull-down menus and gaps.
+
+[specs="examples/starter/tests/specs/queue-context-menu.scm"]
+[#attach-a-context-menu]
+== Attach a context menu
+
+Wrap the element that should respond to secondary click or Control-click
+in `Ui.context_menu`. Music wraps each queue entry and gives its menu and
+icon buttons the same handlers. The buttons include the track name in
+their accessible titles and tooltips. Offer each contextual action in
+a button or the app's menu bar too, because nothing shows that an element
+has a context menu.
+
+[source,roc]
+----
+include::../examples/starter/src/Panels.roc[tag=queue-context-menu]
+----
+
+Wrap a `Ui.row` to cover all of its cells. In a spec,
+`(context-menu (list-row "Zoe Young") "Rename")` chooses
+the action by title. A scoped locator can distinguish rows in different
+lists.
+
+[specs="examples/starter/tests/specs/add-layer-menu.scm"]
+[#add-a-pull-down-menu]
+== Add a pull-down menu button
+
+Set `items` on `Ui.menu_button`. Music uses one action per layer kind.
+Choosing Ring appends a layer and leaves Add Layer as the button's title,
+so the user can add another Ring right away.
+
+[source,roc]
+----
+include::../examples/starter/src/Editor.roc[tag=add-layer-menu]
+----
+
+Use `(menu-button (menu-button "Add Layer") "Ring")` to exercise the
+command in a spec. For a submenu, pass each title in order before the
+action title. See xref:ui.adoc#menus[Menus] for the shared menu items and
+xref:specs.adoc#element-menu-dumps[Context menus and menu buttons] for
+their dump forms.

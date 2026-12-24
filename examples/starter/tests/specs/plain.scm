@@ -121,24 +121,26 @@
                                (spacer)
                                (button "Clear Queue"))
                              (scroll :views 2 :height 160 :axis vertical :content-width _ :content-height _ :visible _
-                               (hstack :views 6
-                                 (text "1." :color secondary-label :design monospaced-digits)
-                                 (text "Polymorphic Defunctionalization Through Lambda Set Specialization")
-                                 (spacer)
-                                 (text "timed lyrics" :color secondary-label :text-style caption1)
-                                 (tooltip "Play Polymorphic Defunctionalization Through Lambda Set Specialization"
-                                   (button "Play Polymorphic Defunctionalization Through Lambda Set Specialization"))
-                                 (tooltip "Remove Polymorphic Defunctionalization Through Lambda Set Specialization"
-                                   (button "Remove Polymorphic Defunctionalization Through Lambda Set Specialization")))
-                               (hstack :views 6
-                                 (text "▶" :color secondary-label :design monospaced-digits)
-                                 (text "clicks")
-                                 (spacer)
-                                 (text "lyrics as text" :color secondary-label :text-style caption1)
-                                 (tooltip "Play clicks"
-                                   (button "Play clicks"))
-                                 (tooltip "Remove clicks"
-                                   (button "Remove clicks")))))))
+                               (context-menu :items ("Play" "Remove from Queue")
+                                 (hstack :views 6
+                                   (text "1." :color secondary-label :design monospaced-digits)
+                                   (text "Polymorphic Defunctionalization Through Lambda Set Specialization")
+                                   (spacer)
+                                   (text "timed lyrics" :color secondary-label :text-style caption1)
+                                   (tooltip "Play Polymorphic Defunctionalization Through Lambda Set Specialization"
+                                     (button "Play Polymorphic Defunctionalization Through Lambda Set Specialization"))
+                                   (tooltip "Remove Polymorphic Defunctionalization Through Lambda Set Specialization"
+                                     (button "Remove Polymorphic Defunctionalization Through Lambda Set Specialization"))))
+                               (context-menu :items ("Play" "Remove from Queue")
+                                 (hstack :views 6
+                                   (text "▶" :color secondary-label :design monospaced-digits)
+                                   (text "clicks")
+                                   (spacer)
+                                   (text "lyrics as text" :color secondary-label :text-style caption1)
+                                   (tooltip "Play clicks"
+                                     (button "Play clicks"))
+                                   (tooltip "Remove clicks"
+                                     (button "Remove clicks"))))))))
                        (status-text "Read the words of verses.txt." :color secondary-label :text-style callout)
                        (shortcut)
                        (shortcut)))))))

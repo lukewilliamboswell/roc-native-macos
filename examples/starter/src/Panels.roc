@@ -100,32 +100,37 @@ Panels := [].{
 			Unreadable(_) => "lyrics unreadable"
 		}
 
+	# tag::queue-context-menu[]
 	entry_row : Signal(r, Row) -> Elem(r)
 		where [r.store : () -> Engine.Reach(r, _)]
-	entry_row = |item|
-		Ui.hstack(
-			{ padding: Axes({ horizontal: 6, vertical: 2 }) },
+	entry_row = |item| {
+		at = { row: item, now: Store.queue_and_player() }.Signal.map(|x| x)
+		play = |x, _| Store.selected(x.now, x.row.id)
+		remove = |x, _| Store.removed(x.now, x.row.id)
+		Ui.context_menu(
 			[
-				Ui.text(item.map(|r| if (r.current) "▶" else "${r.n.to_str()}."), { design: MonospacedDigits, color: SecondaryLabel, width: Fixed(24), align: Trailing }),
-				Ui.text(item.map(|r| r.title), { squeeze: Yield, overflow: TruncateTail }),
-				Ui.spacer(),
-				Ui.text(item.map(|r| r.lyrics), { style: Caption1, color: SecondaryLabel }),
-				{
-					play_title = item.map(|r| "Play ${r.title}")
-					Ui.tooltip(
-						play_title,
-						Ui.button(play_title, { on_press: Engine.handle_by({ r: item, now: Store.queue_and_player() }.Signal.map(|x| x), |x, _| Store.selected(x.now, x.r.id)), icon: Symbol("play.fill"), title_display: Hidden, bezel: Borderless }),
-					)
-				},
-				{
-					remove_title = item.map(|r| "Remove ${r.title}")
-					Ui.tooltip(
-						remove_title,
-						Ui.button(remove_title, { on_press: Engine.handle_by({ r: item, now: Store.queue_and_player() }.Signal.map(|x| x), |x, _| Store.removed(x.now, x.r.id)), icon: Symbol("minus.circle"), title_display: Hidden, bezel: Borderless }),
-					)
-				},
+				Ui.menu_action({ title: "Play", icon: Symbol("play.fill"), on_run: Engine.handle_by(at, play) }),
+				Ui.menu_action({ title: "Remove from Queue", icon: Symbol("minus.circle"), on_run: Engine.handle_by(at, remove) }),
 			],
+			Ui.hstack(
+				{ padding: Axes({ horizontal: 6, vertical: 2 }) },
+				[
+					Ui.text(item.map(|r| if (r.current) "▶" else "${r.n.to_str()}."), { design: MonospacedDigits, color: SecondaryLabel, width: Fixed(24), align: Trailing }),
+					Ui.text(item.map(|r| r.title), { squeeze: Yield, overflow: TruncateTail }),
+					Ui.spacer(),
+					Ui.text(item.map(|r| r.lyrics), { style: Caption1, color: SecondaryLabel }),
+					Panels.queue_button(item.map(|r| "Play ${r.title}"), Symbol("play.fill"), Engine.handle_by(at, play)),
+					Panels.queue_button(item.map(|r| "Remove ${r.title}"), Symbol("minus.circle"), Engine.handle_by(at, remove)),
+				],
+			),
 		)
+	}
+
+	## Keep the track name in the button's accessible title and tooltip.
+	queue_button : Signal(ctx, Str), Ui.Icon, Engine.HandlerOf(ctx, Engine.Click) -> Elem(ctx)
+	queue_button = |title, icon, on_press|
+		Ui.tooltip(title, Ui.button(title, { on_press, icon, title_display: Hidden, bezel: Borderless }))
+	# end::queue-context-menu[]
 
 	## Picture sync: how much later than the sound the picture moves, for
 	## the output playing, kept for that output (`Store.offset_set`), and

@@ -4,6 +4,8 @@ Music plays local songs, draws a visualizer and follows timed lyrics.
 Drop songs onto the visualizer. Space plays or pauses and Left or Right
 skips five seconds when the focused control has no use for the key.
 Command-L toggles lyrics and Command-T starts the picture sync test.
+Control-click a queue entry for Play and Remove from Queue. In the preset
+editor, use Add Layer to choose a new layer kind.
 
 ![Music running](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/starter.png)
 
