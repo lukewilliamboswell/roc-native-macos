@@ -17,6 +17,7 @@ import pf.App
 import pf.Engine exposing [Elem, File, Signal, Table]
 import pf.Files
 import pf.Grants
+import pf.RowSet
 import pf.Sqlite
 import pf.Ui
 import pf.Worker
@@ -77,12 +78,18 @@ is_unsure = |outcome| match outcome {
 	_ => Bool.False
 }
 
+## The desk with the database and the selection of this app.
+People : Desk(Sqlite.Db, Shelf.Chosen, RowSet.Rows)
+
+no_one : Shelf.Chosen
+no_one = RowSet.none()
+
 ## Keep what the person sees and types in one app store. `desk` has the rows of
 ## the book, the questions and the edits that wait, and the open database.
 store = Engine.store(
 	Contacts,
 	{
-		desk: Engine.cell(Desk.opening()),
+		desk: Engine.cell(Desk.opening(no_one)),
 		book: Engine.cell(1.U64),
 		order: Engine.cell(Unsorted),
 		directory_open: Engine.cell(Bool.True),
@@ -106,7 +113,7 @@ store = Engine.store(
 ## type open, and Roc then builds the whole store again at each reference
 ## to `cells` instead of once at compile time.
 cells : {
-	desk : Engine.Cell(_, Desk(Sqlite.Db)),
+	desk : Engine.Cell(_, People),
 	book : Engine.Cell(_, U64),
 	order : Engine.Cell(_, Ui.ColumnSort),
 	directory_open : Engine.Cell(_, Bool),
@@ -130,7 +137,7 @@ start : Engine.Boot -> Engine.Store(_, _)
 start = |boot| store.with_initial(cells.book, U64.from_str(Engine.boot_storage(boot, "book") ?? "") ?? 1).sending(senders())
 
 ## Change what the desk asks for or keeps.
-at_desk : (Desk(Sqlite.Db) -> Desk(Sqlite.Db)) -> List(Engine.Write(_))
+at_desk : (People -> People) -> List(Engine.Write(_))
 at_desk = |change| [cells.desk.update(change)]
 
 ## What the last answer said about the book.
@@ -178,7 +185,7 @@ at_card : Signal(ctx, Cards.Key), Signal(ctx, Editor) -> Signal(ctx, (Cards.Key,
 at_card = |key, draft| key.map2(draft, |card_key, value| (card_key, value))
 
 ## A card with what the desk says when its button is pressed.
-at_desk_and_card : Signal(ctx, Cards.Key), Signal(ctx, Editor) -> Signal(ctx, { key : Cards.Key, value : Editor, desk : Desk(Sqlite.Db) })
+at_desk_and_card : Signal(ctx, Cards.Key), Signal(ctx, Editor) -> Signal(ctx, { key : Cards.Key, value : Editor, desk : People })
 	where [ctx.store : () -> Engine.Reach(ctx, _)]
 at_desk_and_card = |key, draft| at_card(key, draft).map2(cells.desk.signal(), |(card_key, value), desk| { key: card_key, value, desk })
 
@@ -250,18 +257,17 @@ has_changes : () -> Signal(ctx, Bool)
 has_changes = || cells.drafts.signal().map(|drafts| !changed_cards(drafts).is_empty())
 
 ## Whether edits wait that no job is going to save by itself.
-has_failed : Desk(Sqlite.Db) -> Bool
+has_failed : People -> Bool
 has_failed = |desk| desk.waiting() > 0 and desk.trouble() != Fine
 
-## What the person must read before the app may end: edits that failed, a
-## deletion of which nobody knows whether it happened, and an import like that.
+## What the person must read before the app may end: edits that failed, and an
+## import of which nobody knows whether it happened.
 open_questions : () -> Signal(ctx, List({ text : Str, detail : Str }))
 	where [ctx.store : () -> Engine.Reach(ctx, _)]
 open_questions = || cells.desk.signal().map2(
 	cells.unsure.signal(),
 	|desk, unsure| {
-		edits = if (has_failed(desk)) "If you quit now, the changes are lost." else if (desk.is_unsure()) "If you quit now, look at the contacts when you open the book again." else ""
-		(if (edits.is_empty()) [] else [{ text: note_of(desk).text, detail: edits }]).concat(
+		(if (has_failed(desk)) [{ text: note_of(desk).text, detail: "If you quit now, the changes are lost." }] else []).concat(
 			if (!is_unsure(unsure)) [] else [{ text: "The last import may be in the book or not.", detail: "Import Again adds nobody twice. After you quit, importing the file adds everybody once more." }],
 		)
 	},
@@ -369,6 +375,38 @@ search_bar = |find| Ui.hstack(
 	],
 )
 
+chosen_by : People, RowSet.Gesture(Book.Question) -> People
+chosen_by = |desk, gesture| {
+	now = desk.chosen().asked(gesture)
+	desk.choose(now, opened_in(desk, now))
+}
+
+## Who was opened with a double-click or Return. Somebody who waits to be deleted
+## has no card any more.
+opened_in : People, Shelf.Chosen -> List(U64)
+opened_in = |desk, set| set.opened().map(|{ row, .. }| row).drop_if(|id| desk.is_going(id))
+
+## The app's own choice of who is selected.
+alone : Shelf.Chosen, Desk.Alone -> Shelf.Chosen
+alone = |set, who| match who {
+	Person(id) => set.only(RowSet.Rows.of([id]))
+	Nobody => set.only(RowSet.Rows.of([]))
+}
+
+without : Shelf.Chosen, List(U64) -> Shelf.Chosen
+without = |set, gone| set.without(RowSet.Rows.of(gone))
+
+## What the job made of the selection, back on the page. What the person did
+## meanwhile stays.
+settled : Shelf.Chosen, { answer : Shelf.Chosen, left : List(RowSet.Rows), alone : [Same, Alone(U64)] } -> Shelf.Chosen
+settled = |here, { answer, left, alone: who }| {
+	set = left.fold(here.answered(answer), |before, rows| before.without(rows))
+	match who {
+		Alone(id) => alone(set, Person(id))
+		Same => set
+	}
+}
+
 ## Say what waits and what failed. An edit stays at the desk until the book has
 ## it, so nothing is lost when the disk is full.
 desk_notes : () -> Elem(Engine.StoreRoot(_))
@@ -381,24 +419,22 @@ desk_notes = || {
 			[
 				Ui.text(note.map(|{ text, .. }| text), { style: Caption1, overflow: Wrap, width: Fill }),
 				Engine.when(note.map(|{ offer, .. }| offer == Again), || Ui.button("Try Again", { on_press: Engine.handle(|_| at_desk(|desk| desk.again())), size: Small }), Ui.empty),
-				Engine.when(note.map(|{ offer, .. }| offer == NewBook), || Ui.button("Start a New Address Book", { on_press: Engine.handle(|_| [cells.book.update(|number| number + 1)].concat(at_desk(|desk| desk.start_over()))), size: Small }), Ui.empty),
+				Engine.when(note.map(|{ offer, .. }| offer == NewBook), || Ui.button("Start a New Address Book", { on_press: Engine.handle(|_| [cells.book.update(|number| number + 1)].concat(at_desk(|desk| desk.start_over(alone)))), size: Small }), Ui.empty),
 			],
 		),
 		Ui.empty,
 	)
 }
 
-note_of : Desk(Sqlite.Db) -> { text : Str, offer : [Nothing, Again, NewBook] }
+note_of : People -> { text : Str, offer : [Nothing, Again, NewBook] }
 note_of = |desk| {
-	unsure = if (desk.is_unsure()) " Look whether the selected contacts were deleted." else ""
 	edits = if (desk.waiting() == 1) "1 change waits" else "${desk.waiting().to_str()} changes wait"
 	match desk.trouble() {
 		Damaged if desk.waiting() > 0 => { text: "The address book is damaged. ${edits} to be saved, and would go into a new one. The damaged file stays where it is.", offer: NewBook }
 		Damaged => { text: "The address book is damaged. A new one leaves the damaged file where it is.", offer: NewBook }
-		NotKept(why) => { text: "${why}${unsure} ${edits} to be saved.", offer: Again }
-		NotRead(why) if desk.waiting() > 0 => { text: "${why}${unsure} ${edits} to be saved.", offer: Again }
-		NotRead(why) => { text: "${why}${unsure}", offer: Again }
-		Fine if desk.is_unsure() => { text: unsure.trim(), offer: Again }
+		NotKept(why) => { text: "${why} ${edits} to be saved.", offer: Again }
+		NotRead(why) if desk.waiting() > 0 => { text: "${why} ${edits} to be saved.", offer: Again }
+		NotRead(why) => { text: "${why}", offer: Again }
 		Fine if desk.is_importing() and desk.waiting() > 0 => { text: "${edits} for the import to end.", offer: Nothing }
 		Fine => { text: "", offer: Nothing }
 	}
@@ -410,7 +446,6 @@ note_of = |desk| {
 directory : () -> Elem(Engine.StoreRoot(_))
 directory = || {
 	page = shown()
-	marked = cells.desk.signal().map(|desk| { ids: desk.marked(), chosen: desk.shown().chosen })
 	Ui.vstack(
 		{ spacing: 6, align: Fill, width: Fixed(570), height: Fill },
 		[
@@ -420,27 +455,23 @@ directory = || {
 				|| Ui.text(page.map(|{ question: { search, .. }, .. }| if (search.trim().is_empty()) "No contacts yet" else "No contacts match “${search}”"), { style: Subheadline, color: SecondaryLabel, overflow: Wrap, width: Fill }),
 				Ui.empty,
 			),
-			# Derived apart, so that a typed letter looks at no row, and a selection
-			# only at the marks.
+			# Derived apart, so that a typed letter looks at no row.
 			Engine.derive(
-				page.map(|{ question, version, rows, start: first, lines, .. }| { question, version, total: rows, start: first, lines }),
-				|sight| Engine.derive(marked.lift(), |marks| people_list(sight.lift(), marks)),
+				page.map(|{ question, version, rows, start: first, lines, .. }| { question, version, total: rows, start: first, rows: lines }),
+				people_list,
 			),
 		],
 	)
 }
 
-## The rows that the list holds, of all in this version of the answer.
-Sight : { question : Book.Question, version : U64, total : U64, start : U64, lines : List(Book.Line) }
-
-people_list : Signal(ctx, Sight), Signal(ctx, { ids : List(U64), chosen : U64 }) -> Elem(ctx)
+people_list : Signal(ctx, Ui.ListPage(Book.Question, Book.Line)) -> Elem(ctx)
 	where [ctx.store : () -> Engine.Reach(ctx, _)]
-people_list = |sight, marks| Ui.paged_ranges(
+people_list = |page| Ui.paged_list(
 	{
 		label: "Contacts",
 		# From the answer, so the list goes to its top when the rows of a
 		# new search arrive. An edit or a new order keeps the place.
-		filter: sight.map(|{ question, .. }| question.search),
+		filter: page.map(|{ question, .. }| question.search),
 		section_headers: Floating,
 		width: Fill,
 		opening_height: 405,
@@ -457,20 +488,23 @@ people_list = |sight, marks| Ui.paged_ranges(
 		sort: cells.order.signal(),
 		on_sort: Handled(Engine.handle(|requested| [cells.order.set(requested)].concat(at_desk(|desk| desk.sort(directory_order(requested), is_grouped(requested)))))),
 		# end::contact-columns[]
-		on_deselect: Handled(Engine.handle(|_| at_desk(|desk| desk.gesture(NoOne)))),
 	},
 	{
-		page: sight.map(|{ question, version, total, start: first, lines }| { question, version, total, start: first, rows: Engine.Rows.distinct(lines, line_key) }),
+		page,
+		key: line_key,
 		on_window: Engine.handle(|asked| at_desk(|desk| desk.scroll(asked))),
-		# Places mean people only in the version of the rows that the
-		# person saw, so a gesture takes that along.
-		selection: Many({
-			count: marks.map(|{ chosen, .. }| chosen),
-			on_select_range: Engine.handle(|{ version, change, .. }| at_desk(|desk| desk.gesture(Places({ version, change })))),
-			on_select_all: Handled(Engine.handle_by(sight, |{ version, total, .. }, _| at_desk(|desk| desk.gesture(Places({ version, change: Replaced([{ start: 0, count: total }]) }))))),
+		# The set takes each click and key press. Those about rows that the page
+		# does not have wait in it for the next job.
+		selection: SelectMany({
+			chosen: cells.desk.signal().map(|desk| desk.chosen()),
+			line: |line| match line {
+				Person({ id, .. }) => Row(id)
+				Letter(_) => Heading
+			},
+			on_gesture: Engine.handle(|gesture| at_desk(|desk| chosen_by(desk, gesture))),
 		}),
 	},
-	|line| row(line, marks.map(|{ ids, .. }| ids).lift_row()),
+	row,
 )
 
 ## A person keeps their row while the search and the order change.
@@ -505,25 +539,19 @@ sort_column = |key| match key {
 
 ## A letter has one child spanning all the columns. A person has one
 ## child per column, in declaration order even after the user moves one.
-row : Engine.RowRef(ctx, Book.Line), Signal(Engine.Row(ctx, Book.Line), List(U64)) -> Elem(Engine.Row(ctx, Book.Line))
+row : Engine.RowRef(ctx, Book.Line) -> Ui.TableRow(Engine.Row(ctx, Book.Line))
 	where [ctx.store : () -> Engine.Reach(ctx, _)]
-row = |line, marked| {
+row = |line| {
 	person = line.item().map(
 		|entry| match entry {
-			Person(found) => { is_person: Bool.True, going: found.going, id: found.id, name: found.name, company: found.company, city: found.city, email: found.email }
-			Letter(letter) => { is_person: Bool.False, going: Bool.False, id: 0, name: letter, company: "", city: "", email: "" }
+			Person(found) => { is_person: Bool.True, going: found.going, name: found.name, company: found.company, city: found.city, email: found.email }
+			Letter(letter) => { is_person: Bool.False, going: Bool.False, name: letter, company: "", city: "", email: "" }
 		},
 	)
 	is_person = person.map(|{ is_person: is, .. }| is)
 	cell = |read| Engine.when(is_person, || Ui.text(person.map(read), { style: Caption1, color: SecondaryLabel, squeeze: Yield }), Ui.empty)
-	Ui.row(
-		{
-			kind: is_person.map(|is| if (is) Item else SectionHeader),
-			selected: person.map2(marked, |{ is_person: is, id, .. }, ids| if (is and ids.contains(id)) Selected else Unselected),
-			on_select: Engine.handle_by(person, |{ id, .. }, change| at_desk(|desk| desk.gesture(One({ id, change })))),
-			# The book has the whole card, so the job that opens it reads it there.
-			on_activate: Handled(Engine.handle_by(person, |{ id, going, .. }, _| if (going) [] else at_desk(|desk| desk.gesture(Open(id))))),
-		},
+	Ui.table_row(
+		{ kind: is_person.map(|is| if (is) Item else SectionHeader) },
 		[
 			# Somebody who waits to be deleted keeps the row until the book has it.
 			Ui.text(person.map(|{ name, going, .. }| if (going) "${name} (deleting)" else name), { style: Headline }),
@@ -625,11 +653,23 @@ selection_summary = |chosen| Ui.vstack(
 	],
 )
 
-## Delete the selected people that the search lets the person see. The page
-## does not hold their ids: the job finds them, before any later selection.
+## Delete the selected people that the search lets the person see. While a click
+## waits for its row, nobody knows whom the person means, so delete no one.
 delete_button : () -> Elem(ctx)
 	where [ctx.store : () -> Engine.Reach(ctx, _)]
-delete_button = || Ui.button("Delete", { on_press: Engine.handle_by(cells.cards.signal(), |cards, _| at_desk(|desk| desk.drop_chosen(open_people(cards)))) })
+delete_button = || Ui.button(
+	"Delete",
+	{
+		on_press: Engine.handle_by(
+			cells.cards.signal().map2(cells.desk.signal(), |cards, desk| (cards, desk)),
+			|(cards, desk), _| match desk.chosen().rows() {
+				Ok(rows) => at_desk(|now| now.drop_chosen({ these: rows, holds: |id| desk.chosen().contains(id), cards: open_people(cards) }, without))
+				Err(Waiting) => [cells.notice.set("The last click is not decided yet, so nobody was deleted. Try again in a moment.")]
+				Err(RowsChanged) => [cells.notice.set("The contacts changed under the last click, so nobody was deleted. Select the contact again.")]
+			},
+		),
+	},
+)
 
 ## The people whose cards are open.
 open_people : Cards -> List(U64)
@@ -855,7 +895,7 @@ close_editor = |key| [
 
 ## Validate first. The desk keeps the contact until the book has it, and gives
 ## a new one its id.
-save_contact : Desk(Sqlite.Db), Cards.Key, Editor -> List(Engine.Write(_))
+save_contact : People, Cards.Key, Editor -> List(Engine.Write(_))
 save_contact = |before, key, { prior, draft, tags, .. }| match Contact.validate(draft) {
 	Err(MissingName) => [update_editor(key, |value| { ..value, name_error: Bool.True })]
 	Ok(valid) => {
@@ -867,20 +907,20 @@ save_contact = |before, key, { prior, draft, tags, .. }| match Contact.validate(
 			Blank => New
 			Contact(id) => Known(id)
 		}
-		close_editor(key).concat(edit(before, |desk| desk.put(known, |id| { id, contact })))
+		close_editor(key).concat(edit(before, |desk| desk.put(known, |id| { id, contact }, alone)))
 	}
 }
 
 ## Delete a contact from its own card, and close that.
-delete_contact : Desk(Sqlite.Db), Cards.Key -> List(Engine.Write(_))
+delete_contact : People, Cards.Key -> List(Engine.Write(_))
 delete_contact = |before, key| match key {
-	Contact(id) => close_deleted(id).concat(edit(before, |desk| desk.drop(id)))
+	Contact(id) => close_deleted(id).concat(edit(before, |desk| desk.drop(id, without)))
 	Blank => []
 }
 
 ## Make an edit. When no job can save it the directory opens in the same turn and
 ## says so, because the card that closes can be the last window.
-edit : Desk(Sqlite.Db), (Desk(Sqlite.Db) -> Desk(Sqlite.Db)) -> List(Engine.Write(_))
+edit : People, (People -> People) -> List(Engine.Write(_))
 edit = |before, change| at_desk(change).concat(if (has_failed(change(before))) [cells.directory_open.set(Bool.True)] else [])
 
 close_deleted : U64 -> List(Engine.Write(_))
@@ -951,33 +991,34 @@ senders = || [
 ##
 ## The card of a person who was deleted from the directory closes, unless
 ## somebody typed in it. Saving that one brings the person back.
-answered : Cards, Desk(Sqlite.Db), Table(Str, Editor), Try(Desk.Answer(Sqlite.Db), Worker.Error(Shelf.Failure)) -> List(Engine.Write(_))
+answered : Cards, People, Table(Str, Editor), Try(Shelf.Answer, Worker.Error(Shelf.Failure)) -> List(Engine.Write(_))
 answered = |cards, desk, drafts, result| {
 	is_kept = |id| drafts.get(Cards.name(Contact(id))).map_ok(is_changed) ?? Bool.False
 	(after, more) = match result {
 		Ok(answer) => (
-			desk.answer(answer),
+			# A double-click that the page could not decide opens its card now.
+			opened_in(desk, answer.chosen).fold(desk.answer(answer, settled), |now, id| now.open(id)),
 			show_found(cards, desk.opened(answer))
 				.concat(answer.made.closed.drop_if(is_kept).map(close_deleted))
-				.append(if (answer.made.missed) [cells.notice.set("The list has changed, so the last selection or deletion was not made. Select the contacts again.")] else []),
+				.append(if (answer.made.changed) [cells.notice.set("The contacts changed, so the last click selected nobody. Select the contact again.")] else []),
 		)
 		Err(Failed(Damaged)) => (desk.lost(Damaged), [])
 		Err(Failed(NotOpened(why))) => (desk.lost(Why(why)), [])
-		Err(_) => (desk.lost(Why("The address book closed. Select the contacts again.")), [])
+		Err(_) => (desk.lost(Why("The address book closed.")), [])
 	}
 	[cells.desk.set(after)]
 		.concat(more.join())
 		.concat(if (after.trouble() == Fine) [] else [cells.directory_open.set(Bool.True)])
 }
 
-at_import : () -> Signal(ctx, { desk : Desk(Sqlite.Db), unsure : Outcome })
+at_import : () -> Signal(ctx, { desk : People, unsure : Outcome })
 	where [ctx.store : () -> Engine.Reach(ctx, _)]
 at_import = || cells.desk.signal().map2(cells.unsure.signal(), |desk, unsure| { desk, unsure })
 
 ## Send one picked or dropped file at a time to the import job. A stopped or
 ## failed import leaves the book as it was. While nobody knows how the last one
 ## ended there is no other: with the same file it would add everybody twice.
-receive : { desk : Desk(Sqlite.Db), unsure : Outcome }, Engine.Received -> List(Engine.Write(_))
+receive : { desk : People, unsure : Outcome }, Engine.Received -> List(Engine.Write(_))
 receive = |{ desk, unsure }, { files, refused }|
 	if !desk.is_numbered() {
 		[cells.notice.set("The address book is still opening. Import the file again in a moment.")]

@@ -4,7 +4,7 @@
 import Contact
 
 ## The people are rows of one table, each under an id that is never changed.
-## `shown` and `chosen` are temporary: they are on the one connection that
+## `shown` and `leaving` are temporary: they are on the one connection that
 ## the page keeps, so they last as long as it does.
 ##
 ## For another kind of record, change `Row`, `to_cells`, `from_cells`, the first
@@ -36,7 +36,7 @@ Book := [].{
 
 	## A row of the directory: a person, or the heading over the people whose
 	## family name starts with a letter.
-	Line : [Letter(Str), Person({ id : U64, name : Str, company : Str, city : Str, email : Str, chosen : Bool, going : Bool })]
+	Line : [Letter(Str), Person({ id : U64, name : Str, company : Str, city : Str, email : Str, going : Bool })]
 
 	## Raise this with each change to the tables, and have `Shelf.roc` bring an
 	## older book to it. `PRAGMA user_version` holds it.
@@ -56,14 +56,14 @@ Book := [].{
 	## `shown` has the order of the rows for a question, so any page of them is
 	## found by place. Each change gives it a new version, and the one before
 	## stays, because a person can select rows on it until the page has the new.
-	## `chosen` has the selected people, whether the search shows them or not, and
-	## `leaving` those that a press of Delete meant, until they are deleted.
+	## `picked` has the selected people for one question at a time, as runs of ids,
+	## and `leaving` those that a press of Delete means, until they are deleted.
 	## `versions` has those that `shown` holds, because one can have no rows.
 	temporary : List(Str)
 	temporary = [
 		"CREATE TEMP TABLE shown (version INTEGER NOT NULL, place INTEGER NOT NULL, person INTEGER, letter TEXT, PRIMARY KEY (version, place)) WITHOUT ROWID",
 		"CREATE TEMP TABLE versions (version INTEGER PRIMARY KEY)",
-		"CREATE TEMP TABLE chosen (person INTEGER PRIMARY KEY)",
+		"CREATE TEMP TABLE picked (first INTEGER PRIMARY KEY, last INTEGER NOT NULL)",
 		"CREATE TEMP TABLE leaving (press INTEGER NOT NULL, person INTEGER NOT NULL, PRIMARY KEY (press, person)) WITHOUT ROWID",
 	]
 
@@ -145,48 +145,63 @@ Book := [].{
 	## The rows of one version that are near those in sight.
 	page : U64, { start : U64, count : U64 } -> Statement
 	page = |number, { start, count }| {
-		sql: "SELECT letter, id, name, company, city, email, EXISTS (SELECT 1 FROM chosen WHERE chosen.person = shown.person), EXISTS (SELECT 1 FROM leaving WHERE leaving.person = shown.person) FROM shown LEFT JOIN people ON id = shown.person WHERE version = ?1 AND place >= ?2 AND place < ?3 ORDER BY place",
+		sql: "SELECT letter, id, name, company, city, email, EXISTS (SELECT 1 FROM leaving WHERE leaving.person = shown.person) FROM shown LEFT JOIN people ON id = shown.person WHERE version = ?1 AND place >= ?2 AND place < ?3 ORDER BY place",
 		params: [Int(number.to_i64_wrap()), Int(start.to_i64_wrap()), Int((start + count).to_i64_wrap())],
 	}
 
 	line_from_cells : List(Cell) -> Try(Line, [NotALine])
 	line_from_cells = |cells| match cells {
-		[_, Int(id), Text(name), Text(company), Text(city), Text(email), Int(chosen), Int(going)] => Ok(Person({ id: id.to_u64_wrap(), name, company, city, email, chosen: chosen != 0, going: going != 0 }))
+		[_, Int(id), Text(name), Text(company), Text(city), Text(email), Int(going)] => Ok(Person({ id: id.to_u64_wrap(), name, company, city, email, going: going != 0 }))
 		[Text(letter), Null, ..] => Ok(Letter(heading(letter)))
 		_ => Err(NotALine)
 	}
 
-	## How many people are selected, how many of those the question shows, and
-	## one of them.
-	count_chosen : Question -> Statement
-	count_chosen = |{ search, .. }| {
-		sql: "SELECT count(*), count(CASE WHEN ${matches} THEN 1 END), min(CASE WHEN ${matches} THEN id END) FROM chosen JOIN people ON id = person",
+	## The ids at some places of a version, to say which rows a gesture means. A
+	## heading has none. The table is in this order, so no contact is read.
+	people_at : U64, { start : U64, count : U64 } -> Statement
+	people_at = |number, { start, count }| {
+		sql: "SELECT person FROM shown WHERE version = ?1 AND place >= ?2 AND place < ?3 ORDER BY place",
+		params: [Int(number.to_i64_wrap()), Int(start.to_i64_wrap()), Int((start + count).to_i64_wrap())],
+	}
+
+	first_person : U64 -> Statement
+	first_person = |number| { sql: "SELECT person FROM shown WHERE version = ?1 AND person IS NOT NULL ORDER BY place LIMIT 1", params: [Int(number.to_i64_wrap())] }
+
+	last_place : U64 -> Statement
+	last_place = |number| { sql: "SELECT max(place) FROM shown WHERE version = ?1", params: [Int(number.to_i64_wrap())] }
+
+	## Give the database selected people, as runs of ids that follow each other.
+	pick : Str
+	pick = "INSERT INTO picked VALUES (?1, ?2)"
+
+	run_to_cells : { first : U64, count : U64 } -> List(Cell)
+	run_to_cells = |{ first, count }| [Int(first.to_i64_wrap()), Int((first + count - 1).to_i64_wrap())]
+
+	## How many of the picked people the question shows, and one of them.
+	count_picked : Question -> Statement
+	count_picked = |{ search, .. }| {
+		sql: "SELECT count(*), min(id) FROM picked JOIN people ON id BETWEEN first AND last WHERE ${matches} AND id NOT IN (SELECT person FROM leaving)",
 		params: [Text(needle(search))],
 	}
 
-	## Select the people at some places of a version.
-	choose_places : U64, { start : U64, count : U64 } -> Statement
-	choose_places = |number, { start, count }| {
-		sql: "INSERT OR IGNORE INTO chosen SELECT person FROM shown WHERE version = ?1 AND place >= ?2 AND place < ?3 AND person IS NOT NULL",
-		params: [Int(number.to_i64_wrap()), Int(start.to_i64_wrap()), Int((start + count).to_i64_wrap())],
+	## Whether a search shows a person. `matches` is the same in SQL.
+	finds : Str, Contact -> Bool
+	finds = |search, { name, company, city, .. }| [name, company, city].any(|text| text.with_ascii_lowercased().contains(needle(search)))
+
+	## Write down the picked people whom the search shows, for a later deletion.
+	leave : U64, Str -> Statement
+	leave = |press, search| {
+		sql: "INSERT OR IGNORE INTO leaving SELECT ?2, id FROM picked JOIN people ON id BETWEEN first AND last WHERE ${matches}",
+		params: [Text(needle(search)), Int(press.to_i64_wrap())],
 	}
 
-	drop_places : U64, { start : U64, count : U64 } -> Statement
-	drop_places = |number, { start, count }| {
-		sql: "DELETE FROM chosen WHERE person IN (SELECT person FROM shown WHERE version = ?1 AND place >= ?2 AND place < ?3)",
-		params: [Int(number.to_i64_wrap()), Int(start.to_i64_wrap()), Int((start + count).to_i64_wrap())],
-	}
+	## The same for one person by id. An edit that waits can have given them a name
+	## that the search does not find, or they are not in the book yet.
+	leave_one : Str
+	leave_one = "INSERT OR IGNORE INTO leaving VALUES (?1, ?2)"
 
-	## Write down the people who are selected in one version, for a later
-	## deletion. From then on they are not selected any more.
-	leave : U64, U64 -> List(Statement)
-	leave = |number, press| [
-		{
-			sql: "INSERT OR IGNORE INTO leaving SELECT ?1, person FROM chosen WHERE person IN (SELECT person FROM shown WHERE version = ?2)",
-			params: [Int(press.to_i64_wrap()), Int(number.to_i64_wrap())],
-		},
-		{ sql: "DELETE FROM chosen WHERE person IN (SELECT person FROM leaving WHERE press = ?1)", params: [Int(press.to_i64_wrap())] },
-	]
+	left : U64 -> Statement
+	left = |press| { sql: "SELECT person FROM leaving WHERE press = ?1", params: [Int(press.to_i64_wrap())] }
 
 	## Delete the people of a press.
 	drop_left : U64 -> List(Statement)
@@ -246,7 +261,7 @@ expect {
 	Book.from_cells(cells.take_first(9)) == Ok({ id: 7, contact }) and cells.drop_first(9) == [Text("harten"), Text("rene van der")]
 }
 
-expect Book.line_from_cells([Text("l"), Null, Null, Null, Null, Null, Int(0), Int(0)]) == Ok(Letter("L"))
+expect Book.line_from_cells([Text("l"), Null, Null, Null, Null, Null, Int(0)]) == Ok(Letter("L"))
 
 ## No bytes give 0 or an id that a sample has. Bytes that differ in any place
 ## give ids that differ, and the largest is still an INTEGER with room for people.

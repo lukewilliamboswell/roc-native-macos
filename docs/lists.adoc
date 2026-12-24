@@ -169,8 +169,9 @@ search finds, because a command acts only on what the user sees. When a job sele
 itself with `only` after it has finished, a *Delete* that waits behind a click means those rows,
 so select them in answer to what the user does.
 
-A double-click or Return puts the row in `opened()`. Watch that with `Engine.watch_changes`, and open
-the row in the plan. See xref:ui.adoc#paged-list-selection[Rows of a paged list].
+A double-click or Return puts the row in `opened()`. Contacts opens the card of each in the
+handler of the gesture, and again when the job has decided one. An app can also watch it with
+`Engine.watch_changes`. See xref:ui.adoc#paged-list-selection[Rows of a paged list].
 
 [specs="examples/contacts/tests/specs/sections.scm"]
 [#group-rows]
@@ -275,8 +276,8 @@ include::../examples/contacts/src/main.roc[tag=contact-directory]
 `Desk` in `logic/Desk.roc` says what the list shows and what to ask the book
 for next. The page holds the rows near those in sight, whatever the size of the
 book. A search, a new order and a scroll each ask for another page of rows. The
-list draws what the last answer brought, and marks the selected rows with the
-gestures that no job has answered yet, so a click shows at once. The detail pane
+list draws what the last answer brought. Its selection is a `RowSet`, so a click on a loaded
+row shows at once. The detail pane
 shows the card of the one selected contact, or how many are selected.
 
 [#own-the-selection]
@@ -286,10 +287,19 @@ In a list of one row at a time, use `SelectOne` in place of `SelectMany`. The
 table then holds at most one selected row.
 
 A handler can change the selection as well. A table of `Engine.selectable_table`
-has `selection.select` for that. In Contacts the selection is in the database, so
-saving a new card sends the job a gesture that selects it, with the edit. A search
+has `selection.select` for that, and a `RowSet` has `only`. Contacts selects a new card with
+it when the user saves. A search
 can hide a selected card. It stays selected and shows its highlight when it
 matches again.
+
+The rows of Contacts are in a database, so its job decides a click on a row that has not
+loaded from there. It keeps the order of the rows in a temporary table, and reads only the
+lines asked for:
+
+[source,roc]
+----
+include::../examples/contacts/src/Shelf.roc[tag=contact-choice]
+----
 
 === Save a draft once
 

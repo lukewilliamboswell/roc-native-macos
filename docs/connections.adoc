@@ -60,20 +60,18 @@ include::../examples/contacts/src/Shelf.roc[tag=shelf-ask]
 . When a request ends without an answer, open the database again. The one that it
   took is closed. The job can have written its edits before that, so make each edit
   one that can run twice, and send the edits again. What only that connection
-  knew is gone. Clear the rows and the selection on the page until the rows are read
-  again. Delete could otherwise take people whom nobody selected, and people whom
-  the lost job deleted would seem to be back.
+  knew, such as a temporary table, is gone, so fill it again. A `RowSet` is on the page and keeps the selection.
 . To read while a long write runs, keep two: one for the writes and one for the
   questions. A temporary table is only on the connection that made it, so ask
   about it there.
 
 People click and type while the database is away. Three rules keep what they did:
 
-* **Answer for the gestures, the edits and the rows separately.** Each can fail
-  without the others. A gesture that ran is not sent again, even when the rows
-  could not be read. A repeated Delete would take whoever is selected by then.
-  So the job writes down whom each press of Delete means, once, and before any
-  later click.
+* **Answer for the edits and the rows separately.** Each can fail
+  without the other. An edit that ran is not sent again, even when the rows
+  could not be read. A repeated Delete must take the same people as the first time, whatever
+  is selected or searched by then. So the page keeps whom each press of Delete meant: the
+  selected ids and the search at the press, and then the ids that the job found.
 * **Show the edits that wait.** Lay them over the rows and the cards of the last
   answer. Otherwise a second edit starts from the old text and undoes the first.
 * **Let a quit wait for them.** Give the task `on_quit: Finish`, and the app ends
