@@ -529,3 +529,21 @@ expect {
 	["(expand)", "(collapse (outline-row 0))", "(expand (outline-row))", "(expect-expanded (outline-row 1) 1)", "(expand (within (outline \"\") (outline-row 1)))"].all(|bad|
 		Spec.parse("(test \"bad\" (steps ${bad}))").is_err())
 }
+
+## A captured window dump preserves element menu contents and compares them in order.
+expect {
+	source = "(test \"element menu dump\" (steps (expect-dump _)))"
+	tree = "(window (context-menu :items (\"Play\" \"Remove from Queue\") (row (text \"Track\"))) (menu-button \"Add Layer\" :items (\"Bars\" \"Wave\") :enabled #f) (menu-button \"Empty\" :items ()))"
+	observation = |dump| Spec.read_run("@1 obs\n|${dump}\n@done\n")
+	run = observation(tree)
+	expected = source.replace_each("_", tree)
+	Spec.parse(source).map_ok(|parsed| Spec.update(source, parsed, run, Judged)) == Ok(expected)
+		and match Spec.parse(expected) {
+			Ok(parsed) =>
+				Spec.judge(parsed, run, Judged).problems.is_empty()
+					and !Spec.judge(parsed, observation(tree.replace_each("\"Bars\" \"Wave\"", "\"Wave\" \"Bars\"")), Judged).problems.is_empty()
+					and !Spec.judge(parsed, observation(tree.replace_each("\"Play\" \"Remove from Queue\"", "Play \"Remove from Queue\"")), Judged).problems.is_empty()
+					and !Spec.judge(parsed, observation(tree.replace_each(" :enabled #f", "")), Judged).problems.is_empty()
+			Err(_) => Bool.False
+		}
+}

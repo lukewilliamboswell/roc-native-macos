@@ -1,11 +1,20 @@
 import AppKit
 
+/// AppKit takes the `menu` of a pop-up button for its choices, and gives the button
+/// no context menu.
+@MainActor
+final class Popup: NSPopUpButton {
+    var contextMenu: NSMenu?
+
+    override func menu(for event: NSEvent) -> NSMenu? { contextMenu }
+}
+
 @MainActor
 final class DropdownKind: ElementHandler, ElementKind {
     static let names = ["ui-dropdown"]
 
     func make(_ n: Node) -> NSView? {
-        let popup = NSPopUpButton(frame: .zero, pullsDown: false)
+        let popup = Popup(frame: .zero, pullsDown: false)
         popup.target = self
         popup.action = #selector(chose(_:))
         return popup

@@ -492,6 +492,15 @@ final class AppMenuItem: NSMenuItem {
     var declaredEquivalent: DeclaredEquivalent?
 }
 
+/// The menu of an element or a button. It has no item of the app until it opens.
+@MainActor
+final class LocalMenu: NSMenu {
+    /// The `ui-menu` whose items it shows now. Without one it doesn't open.
+    var declaration: () -> Node? = { nil }
+    /// Shows the title of a pull-down button and stays in front.
+    var heading: NSMenuItem?
+}
+
 @MainActor
 private final class MenuKeyActions: NSObject {
     private(set) var handled = false
@@ -524,7 +533,14 @@ extension Menus {
         private let toolbarMenuAvailable: (Node) -> Bool
         /// Whether the item is ticked, with what waits for its turn.
         private let checked: (Node) -> String?
+        /// Whether the element or button that has the menu can be used.
+        private let localMenuAvailable: (Node) -> Bool
         private let dispatch: (Node, String) -> Bool
+        /// A choice that was on offer, and came to nothing.
+        private let refused: (Node?) -> Void
+        /// The menu that is open, or was last. AppKit sends the choice after it has
+        /// closed the menu, so its items stay until another one opens.
+        private var local: (root: Node, menu: LocalMenu)?
         private var bars: [Node] = []
         var activeBar: Node? { bars.last }
         private var items: [ObjectIdentifier: NSMenuItem] = [:]
@@ -542,12 +558,16 @@ extension Menus {
 
         init(standard: StandardBar?, blocked: @escaping (Node) -> Bool,
              toolbarMenuAvailable: @escaping (Node) -> Bool = { _ in false },
+             localMenuAvailable: @escaping (Node) -> Bool = { _ in true },
              checked: @escaping (Node) -> String? = { $0.attrs["checked"] },
+             refused: @escaping (Node?) -> Void = { _ in },
              dispatch: @escaping (Node, String) -> Bool) {
             self.standard = standard
             self.blocked = blocked
             self.toolbarMenuAvailable = toolbarMenuAvailable
+            self.localMenuAvailable = localMenuAvailable
             self.checked = checked
+            self.refused = refused
             self.dispatch = dispatch
             super.init()
         }
@@ -565,7 +585,7 @@ extension Menus {
             let valid: Bool
             switch name {
             case "ui-menu-bar": valid = !elementNames.contains(context)
-            case "ui-menu": valid = isMenu || isBar || context == "ui-toolbar-menu"
+            case "ui-menu": valid = isMenu || isBar || context == "ui-toolbar-menu" || localOwners.contains(context)
             case "ui-menu-item", "ui-menu-separator": valid = isMenu
             default: valid = !elementNames.contains(context)
             }
@@ -582,10 +602,21 @@ extension Menus {
             init(_ item: AppMenuItem) { self.item = item }
         }
 
-        private func inToolbar(_ node: Node) -> Bool {
-            var parent = node.parent
-            while let menu = parent, menu.name == "ui-menu" { parent = menu.parent }
-            return parent?.name == "ui-toolbar-menu"
+        static let localOwners: Set<String> = ["ui-context-menu", "ui-menu-button"]
+
+        /// The outermost `ui-menu` around the node, or the node itself. Its parent
+        /// is the bar, or what has the menu.
+        private static func root(of node: Node) -> Node {
+            var root = node
+            while let parent = root.parent, parent.name == "ui-menu" { root = parent }
+            return root
+        }
+
+        private static func owner(of node: Node) -> String? { root(of: node).parent?.name }
+
+        /// Whether the node is part of a menu that is made when it opens.
+        static func isLocal(_ node: Node) -> Bool {
+            elementNames.contains(node.name ?? "") && owner(of: node).map(localOwners.contains) == true
         }
 
         func mount(_ node: Node) {
@@ -596,6 +627,7 @@ extension Menus {
                 barChanged = true
                 return
             }
+            if Self.isLocal(node), local?.root === node || local?.root !== Self.root(of: node) { return }
 
             let native: NSMenuItem
             switch name {
@@ -609,7 +641,7 @@ extension Menus {
                 let action = AppMenuItem(title: "", action: #selector(runItem(_:)), keyEquivalent: "")
                 action.node = node
                 action.mirror = self
-                if inToolbar(node) { action.representedObject = ToolbarSource(action) }
+                if Self.owner(of: node) == "ui-toolbar-menu" { action.representedObject = ToolbarSource(action) }
                 action.target = self
                 native = action
             default: native = .separator()
@@ -623,7 +655,7 @@ extension Menus {
 
         func mark(_ parent: Node?) {
             guard let parent else { return }
-            if parent.name == "ui-menu", item(parent) != nil {
+            if parent.name == "ui-menu", item(parent) != nil || local?.root === parent {
                 marked[ObjectIdentifier(parent)] = parent
             } else if parent === activeBar {
                 barChanged = true
@@ -631,6 +663,7 @@ extension Menus {
         }
 
         func forget(_ node: Node) {
+            if local?.root === node { closeLocal() }
             mark(node.parent)
             if node.name == "ui-menu-bar" {
                 if node === activeBar { barChanged = true }
@@ -664,7 +697,7 @@ extension Menus {
                 }
             case "keymap-down":
                 guard let action = item as? AppMenuItem else { return }
-                if inToolbar(node) { return }
+                guard Self.owner(of: node) == "ui-menu-bar" else { return }
                 keysChanged = true
                 guard let word = node.attrs[name] else {
                     keyed.removeValue(forKey: ObjectIdentifier(item))
@@ -716,6 +749,12 @@ extension Menus {
                         fatal("ui-menu: invalid standard slot \(Host.quote(slot)) in \(node.parent?.name ?? "none")")
                     }
                     if node.parent === activeBar { barChanged = true }
+                    continue
+                }
+                if let local, local.root === node {
+                    let heading = local.menu.heading
+                    arrange(node.children.compactMap(item), in: Slot(menu: local.menu, anchor: heading, afterAnchor: true),
+                            replacing: local.menu.items.filter { $0 !== heading })
                     continue
                 }
                 guard let menu = item(node)?.submenu else { continue }
@@ -846,7 +885,42 @@ extension Menus {
             return insertions
         }
 
+        /// AppKit asks before it shows a menu, and at other times too.
+        func menuNeedsUpdate(_ menu: NSMenu) {
+            // An open menu stays what it was opened for, whatever is there now.
+            guard let menu = menu as? LocalMenu, !retired, !tracking.contains(ObjectIdentifier(menu)) else { return }
+            guard let root = menu.declaration() else {
+                if local?.menu === menu { letGo() }
+                return
+            }
+            // What the page changes since goes into these items as it comes.
+            if local?.menu === menu, local?.root === root { return }
+            letGo()
+            local = (root, menu)
+            root.walk { if $0 !== root { mount($0) } }
+            mark(root)
+            rebuildMarked()
+        }
+
+        /// What the menu was for has left the page.
+        private func closeLocal() {
+            local?.menu.cancelTracking()
+            letGo()
+        }
+
+        private func letGo() {
+            guard let (root, menu) = local else { return }
+            local = nil
+            root.walk { node in
+                let key = ObjectIdentifier(node)
+                marked.removeValue(forKey: key)
+                if let item = items.removeValue(forKey: key) { owned.remove(ObjectIdentifier(item)) }
+            }
+            for item in menu.items where item !== menu.heading { menu.removeItem(item) }
+        }
+
         func retire() {
+            closeLocal()
             retired = true
             bars.removeAll()
             projectActiveBar()
@@ -868,6 +942,7 @@ extension Menus {
             while let ancestor = parent {
                 if ancestor === activeBar { return original === item && !blocked(node) ? node : nil }
                 if ancestor.name == "ui-toolbar-menu" { return toolbarMenuAvailable(ancestor) ? node : nil }
+                if let name = ancestor.name, Self.localOwners.contains(name) { return localMenuAvailable(ancestor) ? node : nil }
                 parent = ancestor.parent
             }
             return nil
@@ -875,7 +950,9 @@ extension Menus {
 
         func validateMenuItem(_ item: NSMenuItem) -> Bool { availableCommand(item) != nil }
 
-        @objc private func runItem(_ sender: NSMenuItem) { _ = choose(sender) }
+        @objc private func runItem(_ sender: NSMenuItem) {
+            if !choose(sender) { refused((sender as? AppMenuItem)?.node) }
+        }
 
         func choose(_ sender: NSMenuItem) -> Bool {
             guard let node = availableCommand(sender) else { return false }
@@ -883,7 +960,12 @@ extension Menus {
         }
 
         func choose(path: [String]) -> String? {
-            guard path.count >= 2, var menu = standard?.bar else { return "menu needs a menu title and an item title" }
+            guard path.count >= 2, let bar = standard?.bar else { return "menu needs a menu title and an item title" }
+            return choose(path: path, in: bar)
+        }
+
+        func choose(path: [String], in root: NSMenu) -> String? {
+            var menu = root
             for (index, title) in path.enumerated() {
                 let found = menu.items.filter { !$0.isSeparatorItem && !$0.isHidden && $0.title == title }
                 guard let item = found.first, found.count == 1 else {

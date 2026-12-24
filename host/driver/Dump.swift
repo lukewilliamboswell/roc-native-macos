@@ -108,6 +108,12 @@ extension WindowHost {
             let items = n.children.first { $0.name == "ui-menu" }?.children ?? []
             let titles = items.compactMap { $0.attrs["title"].map(Host.quote) }
             return ("menu \(title) :items (\(titles.joined(separator: " ")))", [])
+        case "ui-context-menu" where n.lazy == nil:
+            return ("context-menu \(localMenuItems(n))", n.children.filter { $0.layoutName != nil }.map(DumpItem.node))
+        case "ui-menu-button":
+            let title = Host.quote(n.attrs["title"] ?? "")
+            let enabled = (n.view as? NSControl)?.isEnabled ?? (n.attrs["enabled"] != "false")
+            return ("menu-button \(title) \(localMenuItems(n))\(enabled ? "" : " :enabled #f")", [])
         default: break
         }
         if n.name == "ui-editable-text" {
@@ -337,6 +343,12 @@ extension WindowHost {
         default:
             return (name + rowSelection, [])
         }
+    }
+
+    private func localMenuItems(_ n: Node) -> String {
+        let children = ContextMenuKind.declaration(n)?.children ?? []
+        let titles = children.compactMap { $0.attrs["title"].map(Host.quote) }
+        return ":items (\(titles.joined(separator: " ")))"
     }
 
     /// The look attributes among `usual`'s keys whose value is not the

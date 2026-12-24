@@ -80,6 +80,8 @@ import time.GregorianDate
 ## | `menu` | `ui-menu` | native menu or submenu |
 ## | `menu_action`, `menu_toggle` | `ui-menu-item` | native command |
 ## | `menu_separator` | `ui-menu-separator` | native menu separator |
+## | `context_menu` | `ui-context-menu` | viewless attachment to an element or list row |
+## | `menu_button` | `ui-menu-button` | pull-down `NSPopUpButton` |
 ## | `toolbar` | `ui-toolbar` | window toolbar |
 ## | `toolbar_button` | `ui-toolbar-item` | shared command |
 ## | `toolbar_menu` | `ui-toolbar-menu` | toolbar pull-down |
@@ -2465,6 +2467,37 @@ Ui := [].{
 			].concat(menus),
 		)
 
+	## Attach `items` as the menu for a secondary click or Control-click on
+	## `content`. Around a `row`, the menu covers the whole row. The host
+	## omits item key equivalents from this menu.
+	context_menu : List(Elem(ctx)), Elem(ctx) -> Elem(ctx)
+	context_menu = |items, content|
+		Engine.element("ui-context-menu", [], [content, Engine.element("ui-menu", [], items)])
+
+	## A pull-down menu button's items and appearance.
+	MenuButtonProps(ctx) := {
+		items : List(Elem(ctx)),
+		focus_name : FocusName(ctx) ?? Unnamed,
+		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
+		bezel : Bezel ?? Push,
+		icon : Icon ?? NoIcon,
+		title_display : TitleDisplay ?? Visible,
+		size : ControlSize ?? Regular,
+		width : Length ?? Auto,
+		squeeze : Squeeze ?? Standard,
+	}
+
+	## Pull down a menu of actions, toggles, submenus and separators. The
+	## title names the button even when only its icon is visible. The host
+	## omits item key equivalents from this menu.
+	menu_button : Signal(ctx, Str), MenuButtonProps(ctx) -> Elem(ctx)
+	menu_button = |title, props|
+		Engine.element(
+			"ui-menu-button",
+			button_attrs("normal", Engine.attr_s("title", title), { enabled: props.enabled, bezel: props.bezel, icon: props.icon, title_display: props.title_display, size: props.size, width: props.width, height: Auto, squeeze: props.squeeze, focus_name: props.focus_name }),
+			[Engine.element("ui-menu", [], props.items)],
+		)
+
 	## How the toolbar sits against the title.
 	ToolbarStyle : UiWords.ToolbarStyle
 
@@ -4479,6 +4512,27 @@ expect {
 	batch.contains("ui-menu-bar") and batch.contains("ui-menu-separator")
 		and batch.contains("select") and batch.contains("change") and batch.contains("checked")
 		and batch.contains("pa----P1:n")
+}
+
+## A context menu mounts its content and a menu of the declared items.
+expect {
+	program = Engine.program(|| Ui.context_menu([Ui.menu_separator()], Ui.text("Target", {})))
+	(_, commands, _) = (ProgramCore.driver(program).init)([])
+	batch = Str.from_utf8_lossy(commands)
+	["ui-context-menu", "ui-text", "Target", "ui-menu-separator"].all(|word| batch.contains(word))
+}
+
+## An empty menu button still mounts a titled, disabled control with its
+## declared appearance and one menu child.
+expect {
+	program = Engine.program(
+		|| Ui.menu_button("Sort", { items: [], enabled: Engine.const(Bool.False), bezel: Borderless, icon: Symbol("arrow.up.arrow.down"), title_display: Hidden, size: Small, width: Fixed(90), squeeze: Resist }),
+	)
+	(_, commands, _) = (ProgramCore.driver(program).init)([])
+	batch = Str.from_utf8_lossy(commands)
+	menu_tag = Str.from_utf8_lossy(ServiceWire.put_str([], "ui-menu"))
+	["ui-menu-button", "title", "Sort", "false", "borderless", "symbol:arrow.up.arrow.down", "hidden", "small", "fixed:90", "resist"].all(|word| batch.contains(word))
+		and batch.split_on(menu_tag).len() == 2
 }
 
 ## Round-trip the preferred color scheme with stable wire words.

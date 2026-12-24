@@ -1,0 +1,26 @@
+(test "pull-down accessibility and keyboard access"
+  (setup (local-storage "gallery-page" "menu-button"))
+  (steps
+    (expect-accessible (menu-button "Draft Options") :role menu-button :label "Draft Options" :enabled true)
+    (expect-accessibility (window "builders" :enabled #f
+                            (scroll-area :enabled #f
+                              (text-field "Draft" :value "Example" :focused #t)
+                              (menu-button "Draft Options")
+                              (button "Clear Draft"))))
+    (expect-tab-order (text-field "Draft") (menu-button "Draft Options") (button "Clear Draft"))
+    (focus (text-field "Draft"))
+    (press "Tab")
+    (expect-focused (menu-button "Draft Options"))
+    (menu-button (menu-button "Draft Options") "Mark Reviewed")
+    (expect-accessible (menu-button "Draft Options (Reviewed)") :role menu-button :label "Draft Options (Reviewed)" :enabled true)
+    (expect-focused (menu-button "Draft Options (Reviewed)"))
+    (press "Tab")
+    (expect-focused (button "Clear Draft"))
+    (press "shift+Tab")
+    (expect-focused (menu-button "Draft Options (Reviewed)"))
+    (press "Tab")
+    (press " ")
+    (expect-text (text-field "Draft") "")
+    (expect-focused (button "Clear Draft"))
+    (expect-accessible (menu-button "Draft Options (Reviewed)") :role menu-button :label "Draft Options (Reviewed)" :enabled false)
+    (expect-tab-order (text-field "Draft") (button "Clear Draft"))))

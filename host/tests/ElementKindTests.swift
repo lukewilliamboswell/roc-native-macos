@@ -355,6 +355,7 @@ enum ElementKindTests {
         case popover = "ui-popover", shortcut = "ui-shortcut", menuBar = "ui-menu-bar", menu = "ui-menu", menuItem = "ui-menu-item"
         case menuSeparator = "ui-menu-separator", toolbar = "ui-toolbar", toolbarItem = "ui-toolbar-item", toolbarMenu = "ui-toolbar-menu"
         case toolbarSearch = "ui-toolbar-search", toolbarSpace = "ui-toolbar-space", toolbarFlexibleSpace = "ui-toolbar-flexible-space"
+        case contextMenu = "ui-context-menu", menuButton = "ui-menu-button"
     }
 
     private enum SizeChange {
@@ -381,14 +382,14 @@ enum ElementKindTests {
         case .editableText: .attribute("value", "Name", "A much longer name")
         case .image: .attribute("scale", "small", "large")
         case .assetImage: .attribute("asset", "icon.png", "mark.pdf")
-        case .button, .checkbox, .fileButton: .attribute("title", "Go", "Go to the next page")
+        case .button, .checkbox, .fileButton, .menuButton: .attribute("title", "Go", "Go to the next page")
         case .dropdown, .segmented, .radioGroup: .attribute("choices", "One\nTwo", "One of these\nAnd two of the others")
         case .toggle, .slider, .stepper, .textField, .secureField, .searchField, .comboBox, .tokenField, .colorWell, .datePicker, .timePicker, .spinner:
             .attribute("size", "mini", "regular")
         case .progress, .disclosure: .attribute("size", "mini", "regular")
         case .divider, .spacer, .surface, .textArea, .level: .length
         case .formRow, .listQuestion, .windows, .window, .alert, .alertButton, .announce, .dockTile, .hover, .tooltip, .popoverAnchor, .popover,
-             .shortcut, .menuBar, .menu, .menuItem, .menuSeparator, .toolbar, .toolbarItem, .toolbarMenu, .toolbarSearch, .toolbarSpace, .toolbarFlexibleSpace: .none
+             .shortcut, .menuBar, .menu, .menuItem, .menuSeparator, .toolbar, .toolbarItem, .toolbarMenu, .toolbarSearch, .toolbarSpace, .toolbarFlexibleSpace, .contextMenu: .none
         }
     }
 
@@ -1274,6 +1275,39 @@ enum ElementKindTests {
     }
 
     private static let commands: [Fixture] = [
+        Fixture("context-menu") { host, node in
+            let content = insert(host, "ui-text", in: node)
+            let menu = insert(host, "ui-menu", in: node)
+            let item = insert(host, "ui-menu-item", in: menu)
+            for (name, value) in commandWords { host.setAttr(item, name, value) }
+            host.refresh(node)
+            guard let native = content.view?.menu, native.items.isEmpty, host.menuMirror.item(item) == nil else { return false }
+            host.menuMirror.menuNeedsUpdate(native)
+            return host.shownNode(node) === content && native.items.first === host.menuMirror.item(item)
+                && native.items.first?.title == "Run" && native.items.first?.isEnabled == false
+        },
+        Fixture("menu-button", NSPopUpButton.self, layout: [
+            ("title", "Options"), ("bezel", "borderless"), ("icon", "symbol:star"), ("title-display", "visible"),
+        ] + controlLayout) { host, node, button in
+            let menu = insert(host, "ui-menu", in: node)
+            guard button.pullsDown, button.numberOfItems == 1, let native = button.menu,
+                  button.item(at: 0)?.title == "Options", button.item(at: 0)?.image != nil,
+                  button.controlSize == .small, !button.isEnabled, !button.isBordered else { return false }
+            let item = insert(host, "ui-menu-item", in: menu)
+            host.setAttr(item, "title", "The first of the options")
+            host.setAttr(item, "keymap-down", "pa----P1:q")
+            let closed = button.intrinsicContentSize
+            guard button.numberOfItems == 1 else { return false }
+            host.menuMirror.menuNeedsUpdate(native)
+            guard button.intrinsicContentSize == closed else { return false }
+            host.setAttr(node, "title", "More")
+            guard button.numberOfItems == 2, button.item(at: 0)?.title == "More",
+                  button.item(at: 1) === host.menuMirror.item(item),
+                  button.item(at: 1)?.title == "The first of the options", button.item(at: 1)?.keyEquivalent == "" else { return false }
+            host.remove(item)
+            host.menuMirror.rebuildMarked()
+            return button.numberOfItems == 1 && button.item(at: 0)?.title == "More"
+        },
         Fixture("menu-bar") { host, node in host.menuMirror.activeBar === node },
         Fixture("menu", model: [("title", "Testing"), ("slot", "file")]) { host, node in
             let native = host.menuMirror.item(node)
@@ -1396,6 +1430,12 @@ enum ElementKindTests {
             }
         case "ui-shortcut":
             return { try check(!host.documentKeys.contains(node), "Removal retained the document shortcut.") }
+        case "ui-context-menu":
+            let child = try require(host.shownView(node), "Missing context menu target.")
+            return { try check(child.menu == nil, "Removal retained a context menu on its former view.") }
+        case "ui-menu-button":
+            let menu = try require((node.view as? NSPopUpButton)?.menu, "Missing pull-down menu.")
+            return { try check(menu.delegate == nil, "Removal retained the menu's delegate.") }
         case "ui-menu-bar":
             return { try check(host.menuMirror.activeBar == nil, "Removal retained the active menu bar.") }
         case "ui-menu", "ui-menu-item", "ui-menu-separator":

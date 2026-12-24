@@ -1068,6 +1068,8 @@ extension Host {
             for l in only.dumpWindow() { emit("|" + l) }
         case "menu":
             if let failure = menuMirror.choose(path: f) { return .failed(failure, nil) }
+        case "context-menu", "menu-button":
+            return chooseLocal(f, asContext: line.verb == "context-menu")
         case "toolbar-menu":
             let (parts, rest) = Host.locator(f)
             let (node, miss) = locateOne(parts, as: "toolbar menu")
@@ -1313,6 +1315,37 @@ extension Host {
         return nil
     }
 
+    /// Asks for the menu as AppKit does for a click, and chooses from it. Only
+    /// showing it is left out, which would wait for a person.
+    private func chooseLocal(_ f: [String], asContext: Bool) -> Performed {
+        let (parts, path) = Host.locator(f)
+        let (node, miss) = locateOne(parts, as: asContext ? "context menu" : "menu button")
+        guard let node else { return miss }
+        if let blocked = blockedInteraction(at: node) { return blocked }
+        let menu = asContext ? contextMenu(at: node) : (node.view as? NSPopUpButton).flatMap { $0.isEnabled ? $0.menu : nil }
+        guard let menu = menu as? LocalMenu else {
+            return .failed("\(Host.describe(parts)) \(asContext ? "has no context menu" : "is no menu button that can be pressed")", nil)
+        }
+        menu.delegate?.menuNeedsUpdate?(menu)
+        if let failure = menuMirror.choose(path: path, in: menu) { return .failed(failure, nil) }
+        return .next
+    }
+
+    private func contextMenu(at node: Node) -> NSMenu? {
+        var place: (view: NSView, rect: NSRect)?
+        if let shown = shownNode(node), let (list, row) = rowList(of: shown), let index = list.rowModel.index(of: row) {
+            place = (list.table, list.table.rect(ofRow: index))
+        } else if let view = shownView(node) {
+            place = (view, view.bounds)
+        }
+        guard let place, let window = place.view.window else { return nil }
+        let point = place.view.convert(NSPoint(x: place.rect.midX, y: place.rect.midY), to: nil)
+        guard let click = NSEvent.mouseEvent(with: .rightMouseDown, location: point, modifierFlags: [], timestamp: 0,
+                                             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+        else { return nil }
+        return sequence(first: place.view, next: \.superview).lazy.compactMap { $0.menu(for: click) }.first
+    }
+
     private func choose(_ f: [String], located: Bool) -> Performed {
         let (parts, rest) = located ? Host.locator(f) : ([], f)
         let arg = rest.first ?? ""
@@ -1525,7 +1558,7 @@ extension Host {
 
     /// The elements that can be disabled.
     static let toggles: [String] = ["ui-checkbox", "ui-switch", "ui-disclosure"]
-    static let controls = ["ui-button", "ui-link", "ui-checkbox", "ui-switch", "ui-disclosure", "ui-text-field",
+    static let controls = ["ui-button", "ui-menu-button", "ui-link", "ui-checkbox", "ui-switch", "ui-disclosure", "ui-text-field",
                            "ui-dropdown", "ui-segmented", "ui-slider", "ui-stepper", "ui-level", "ui-color-well", "ui-date-picker", "ui-time-picker", "ui-file-button"] + namedFieldKinds
 
     /// A locator's parts from a step's fields (`n kind text …`), and the
@@ -1661,7 +1694,7 @@ extension Host {
             walkSpecTree(scope) { n in
                 if n.name == ToolbarDelegate.searchName, window(of: n)?.toolbar.isShown == true { nodes.append(n) }
             }
-        case "button", "checkbox":
+        case "button", "checkbox", "menu-button":
             let name = "ui-\(kind)"
             walkSpecTree(scope) { n in
                 guard n.name == name || (scope.name == "ui-alert" && n.name == "ui-alert-button" && kind == "button") else { return }
@@ -1849,7 +1882,7 @@ extension Host {
     func shown(_ n: Node) -> String {
         if n.name == "ui-alert" { return n.alertMessage }
         if n.name == "ui-popover" { return n.popoverLabel }
-        if ToolbarDelegate.isCommand(n) { return n.attrs["title"] ?? "" }
+        if n.name == "ui-menu-button" || ToolbarDelegate.isCommand(n) { return n.attrs["title"] ?? "" }
         switch n.view {
         case let popup as NSPopUpButton: return popup.titleOfSelectedItem ?? ""
         case let group as RadioGroup: return group.selectedButton?.title ?? ""

@@ -46,6 +46,7 @@ main = Engine.program_store(
 		Ok("toolbar") => toolbar_page()
 		Ok("search") => search_page()
 		Ok("search-windows") => Ui.windows([search_page(), read_window()])
+		Ok("element-menus") => element_menus_page()
 		_ => menu_page()
 	},
 )
@@ -80,6 +81,81 @@ menu_page = || Ui.vstack(
 		),
 	],
 )
+
+## Keep these controls on a separate page from the menu bar and toolbar specs.
+element_menus_page : () -> Engine.Elem(Engine.StoreRoot(_))
+element_menus_page = || Ui.vstack(
+	{ spacing: 10, padding: All(16), width: AtLeast(360), align: Fill },
+	[
+		Ui.context_menu(
+			[action("Choose", "Outer chosen")],
+			Ui.vstack(
+				{ align: Fill },
+				[
+					Ui.text("Outer target", {}),
+					Ui.context_menu(
+						[Ui.menu("More", [action("Choose", "Inner chosen")])],
+						Ui.text("Inner target", {}),
+					),
+				],
+			),
+		),
+		Ui.context_menu(
+			[action("Choose", "Field chosen")],
+			Ui.text_field(cells.title.signal(), { label: "Document title", on_input: Engine.handle(|title| [cells.title.set(title)]), bezel: Rounded }),
+		),
+		Ui.hstack(
+			{},
+			[
+				Ui.menu_button(
+					"Options",
+					{
+						items: [
+							Ui.menu(
+								"More",
+								[
+									Ui.menu_action({
+										title: "Apply",
+										key: Key(Ui.command_key("9")),
+										on_run: Engine.handle(|_| [cells.last.set("Applied")]),
+									}),
+								],
+							),
+						],
+					},
+				),
+				Ui.menu_button("Empty", { items: [] }),
+				Ui.menu_button("Unavailable", { items: [action("Choose", "Unavailable chosen")], enabled: Engine.const(Bool.False) }),
+			],
+		),
+		Ui.list(
+			{ label: "Menu rows", opening_height: 180 },
+			Engine.each(
+				cells.names.signal().map(|names| Engine.Rows.distinct(names, |name| name)),
+				|row| menu_row(row.item()),
+			),
+		),
+		Ui.text(cells.last.signal(), {}),
+	],
+)
+
+menu_row : Engine.Signal(ctx, Str) -> Engine.Elem(ctx)
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+menu_row = |name| {
+	Ui.context_menu(
+		[
+			Ui.menu_action({
+				title: "Choose",
+				on_run: Engine.handle_by(name, |title, _| [cells.last.set("Chose ${title}")]),
+			}),
+			Ui.menu_action({
+				title: "Remove",
+				on_run: Engine.handle_by(name, |title, _| [cells.names.update(|names| names.drop_if(|other| other == title)), cells.last.set("Removed ${title}")]),
+			}),
+		],
+		Ui.row({ selected: Engine.const(Unselected), on_select: Engine.handle(|_| []) }, [Ui.text(name, {})]),
+	)
+}
 
 ## A command can be run from the menu bar or the toolbar.
 toolbar_page : () -> Engine.Elem(Engine.StoreRoot(_))

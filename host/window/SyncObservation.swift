@@ -68,11 +68,11 @@ struct SyncChanges {
     // Only element names from platform/Ui.roc can enter a capture.
     private static func isElementName(_ name: String) -> Bool {
         switch name {
-        case "ui-alert", "ui-alert-button", "ui-announce", "ui-asset-image", "ui-box", "ui-button", "ui-checkbox", "ui-color-well",
+        case "ui-alert", "ui-alert-button", "ui-announce", "ui-asset-image", "ui-box", "ui-button", "ui-checkbox", "ui-color-well", "ui-context-menu",
              "ui-date-picker", "ui-disclosure", "ui-divider", "ui-dock-tile",
              "ui-drop-zone", "ui-dropdown", "ui-editable-text", "ui-file-button", "ui-form", "ui-form-grid", "ui-form-row", "ui-grid", "ui-hover",
              "ui-group-box", "ui-hstack", "ui-image", "ui-labeled", "ui-level", "ui-link", "ui-list", "ui-list-question", "ui-outline", "ui-outline-row",
-             "ui-menu-bar", "ui-menu", "ui-menu-item", "ui-menu-separator", "ui-overlay", "ui-popover", "ui-popover-anchor",
+             "ui-menu-button", "ui-menu-bar", "ui-menu", "ui-menu-item", "ui-menu-separator", "ui-overlay", "ui-popover", "ui-popover-anchor",
              "ui-progress", "ui-radio-group", "ui-row", "ui-tiles", "ui-tile",
              "ui-scroll", "ui-segmented", "ui-sheet", "ui-shortcut", "ui-slider", "ui-spacer", "ui-spinner", "ui-split", "ui-status-bar", "ui-status-text", "ui-stepper",
              "ui-surface", "ui-switch", "ui-text", "ui-text-area", "ui-text-field", "ui-time-picker", "ui-tooltip", "ui-vstack",

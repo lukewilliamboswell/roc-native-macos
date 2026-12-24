@@ -104,6 +104,8 @@ and native wrappers.
 | `ui-shortcut` | A hidden `Engine.on_document_key` handler
 | `ui-toolbar`, `ui-toolbar-item`, `ui-toolbar-menu`, `ui-toolbar-space`, `ui-toolbar-flexible-space` | Viewless declarations for the window's <<toolbar-delegate,toolbar>>.
 | `ui-toolbar-search` | `NSSearchField` that an `NSSearchToolbarItem` holds. The page has no layout for it
+| `ui-context-menu` | Viewless wrapper around content and its context menu.
+| `ui-menu-button` | An `NSPopUpButton` with a fixed title and a pull-down menu.
 | `ui-menu-bar, ui-menu, ui-menu-item, ui-menu-separator` | Viewless nodes for xref:architecture-views.adoc#menu-mirror[the native menu mirror]
 | `ui-drop-zone` | `Surface` draws a dashed outline and registers for dragged file URLs
 | `ui-hover` | Occupies its child's view and uses one window-level `NSTrackingArea` in `Hover.swift`
@@ -1033,7 +1035,12 @@ then have no background when it is selected again.
 
 A collection view implements `RowContainer` for node commands and driver
 actions and `RowPresenter` for viewport queries and redraws. `ListBox`
-implements both for `NSTableView`. `RowModel` holds the rows, tracks the
+implements both for `NSTableView`. A `ui-context-menu` around a `ui-row`
+counts as one row. The table uses the whole row for a secondary click,
+including the space after its last cell. A click where no row has a menu
+goes to what is around the list.
+
+`RowModel` holds the rows, tracks the
 engine window, and sends one change to its presenter per batch. Up to 64
 inserts, removals and moves patch a non-windowed table in one
 `beginUpdates` block. A larger batch or `CLEAR` reloads from the node tree.
@@ -1448,6 +1455,24 @@ their attributes in place. Insert, move, remove and clear commands mark
 the containing menu. It updates the dirty menus once at the end of the
 batch and installs only the most recently mounted bar's app items.
 Standard menus and their items retain their AppKit identities.
+
+A `ui-context-menu` wraps one content element followed by one `ui-menu`.
+The content's native view gets an empty `LocalMenu` as its `menu`, so AppKit
+opens the innermost one for a click, a key or VoiceOver. A stack becomes a group for
+VoiceOver, which finds a menu only on an element. `Popup` overrides
+`menu(for:)`, because AppKit keeps the choices of a pop-up button in `menu`.
+A `ui-menu-button` takes a single `ui-menu`. The first item of its menu holds
+its title and icon.
+Only bar commands install key equivalents.
+
+A table has one `LocalMenu` for all rows, which exists once a row has a menu. AppKit
+sets the clicked row and outlines it.
+
+A `LocalMenu` has none of the app's items until it opens. `menuNeedsUpdate` then asks which
+`ui-menu` it is for and makes the items of that one. From then on they change with
+their nodes, like those of the bar. AppKit sends the choice after it has closed the
+menu, so the items stay until another menu opens. If the `ui-menu` leaves the page, the menu
+closes. A choice of an item that has gone or is disabled reaches `Host.ignore`.
 
 A tracking menu runs a nested event loop. Effect answers can still
 remove or disable an item in that loop. The shared target checks that

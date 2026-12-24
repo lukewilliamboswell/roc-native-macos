@@ -1,0 +1,274 @@
+import AppKit
+@testable import HostCore
+@testable import HostTestSupport
+@testable import RocHost
+
+/// The menus of elements, rows and buttons, which have no item until they open.
+@MainActor
+enum LocalMenuModelTests {
+    static let model = "local_menu"
+
+    private static func wrapper(_ element: Int) -> UInt32 { UInt32(100 + element * 10) }
+    private static func menu(_ element: Int) -> UInt32 { wrapper(element) + 2 }
+    private static func item(_ id: Int) -> UInt32 { UInt32(200 + id) }
+
+    private static func element(_ index: Int, in parent: UInt32 = 0, content: String = "ui-button") -> [UInt8] {
+        AlertTests.elem("ui-context-menu", wrapper(index), in: parent)
+            + AlertTests.elem(content, wrapper(index) + 1, in: wrapper(index))
+            + AlertTests.elem("ui-menu", menu(index), in: wrapper(index))
+    }
+
+    private static func item(_ id: Int, in parent: UInt32) -> [UInt8] {
+        AlertTests.elem("ui-menu-item", item(id), in: parent) + AlertTests.attr("title", "Item \(id)", at: item(id))
+            + InputOrderTests.listen("select", at: item(id))
+    }
+
+    private static func native(_ element: Int, in host: Host) throws -> NSMenu {
+        try require(host.shownView(host.node(wrapper(element)))?.menu, "The element has no menu.")
+    }
+
+    @MainActor
+    private final class Replay {
+        private let host: Host
+        private var held: [Int: NSMenuItem] = [:]
+        private var opened: (element: Int, menu: NSMenu)?
+        private var tracking = false
+        private var chosen = -1, sent: Set<Int> = [], refused: Set<Int> = []
+
+        init(_ host: Host) {
+            self.host = host
+            var batch: [UInt8] = [0]
+            for element in 0..<2 { batch += LocalMenuModelTests.element(element) }
+            for id in 0..<4 { batch += LocalMenuModelTests.item(id, in: menu(id % 2)) }
+            host.apply(batch)
+        }
+
+        private func isMounted(_ id: UInt32) -> Bool { host.nodes[id] != nil }
+
+        private func clear() { (chosen, sent, refused) = (-1, [], []) }
+
+        /// The items that AppKit has, by their numbers in the model.
+        private func native() -> Set<Int> {
+            Set((0..<4).filter { id in
+                guard let node = host.nodes[item(id)], let item = host.menuMirror.item(node) else { return false }
+                return opened?.menu.items.contains(item) == true
+            })
+        }
+
+        private func hold() {
+            for id in native() { held[id] = host.nodes[item(id)].flatMap(host.menuMirror.item) }
+        }
+
+        func open(_ element: Int) throws {
+            clear()
+            let menu = try LocalMenuModelTests.native(element, in: host)
+            if opened?.element != element { held.removeAll() }
+            opened = (element, menu)
+            menu.delegate?.menuNeedsUpdate?(menu)
+            menu.delegate?.menuWillOpen?(menu)
+            tracking = true
+            hold()
+        }
+
+        func close() {
+            clear()
+            if let menu = opened?.menu { menu.delegate?.menuDidClose?(menu) }
+            tracking = false
+        }
+
+        func turn(_ change: String, _ target: Int, choice: Int) throws {
+            clear()
+            chosen = choice
+            var batch: [UInt8] = []
+            switch change {
+            case "remove-item": if isMounted(item(target)) { batch = AlertTests.remove(item(target)) }
+            case "add-item":
+                if !isMounted(item(target)), isMounted(menu(target % 2)) { batch = LocalMenuModelTests.item(target, in: menu(target % 2)) }
+            case "disable", "enable":
+                if isMounted(item(target)) { batch = AlertTests.attr("enabled", change == "enable" ? "true" : "false", at: item(target)) }
+            case "remove-element": batch = AlertTests.remove(wrapper(target))
+            default: break
+            }
+            let ignored = host.primaryWindow.work.inputIgnored
+            AlertTests.events.removeAll()
+            // AppKit sends what the person chose while the page is in its turn.
+            host.turnQueue.beginApply()
+            if let sender = held[choice], let action = sender.action { NSApp.sendAction(action, to: sender.target, from: sender) }
+            host.turnQueue.endApply()
+            host.apply([0] + batch)
+            try MainLoop.wait { host.pending.posted == 0 && host.turnQueue.isEmpty }
+            sent = Set(AlertTests.events.map { Int($0.node) - 200 })
+            if host.primaryWindow.work.inputIgnored == ignored + 1 { refused = [choice] }
+            else { try check(host.primaryWindow.work.inputIgnored == ignored, "One choice was refused more than once.") }
+            if change == "remove-element", opened?.element == target {
+                // AppKit closes the menu as it was told.
+                if let menu = opened?.menu { menu.delegate?.menuDidClose?(menu) }
+                (opened, tracking) = (nil, false)
+            }
+            hold()
+        }
+
+        var state: ItfValue {
+            func set(_ ids: Set<Int>) -> ItfValue { .set(Set(ids.map(ItfValue.int))) }
+            let mounted = Set((0..<2).filter { isMounted(wrapper($0)) })
+            let items = (0..<4).filter { isMounted(item($0)) }.map { id in
+                (ItfValue.int(id), ItfValue.record(["element": .int(id % 2), "enabled": .bool(host.node(item(id)).attrs["enabled"] != "false")]))
+            }
+            return .record(["state": .record([
+                "mounted": set(mounted), "items": .map(Dictionary(uniqueKeysWithValues: items)),
+                "opened": .int(opened?.element ?? -1), "native": set(native()), "held": set(Set(held.keys)),
+                "tracking": .bool(tracking), "chosen": .int(chosen), "sent": set(sent), "refused": set(refused),
+            ])])
+        }
+
+        func perform(_ step: ItfTrace.State) throws {
+            func number(_ name: String) throws -> Int { try require(step.picks[name]?.int, "Missing \(name) in \(step.action).") }
+            switch step.action {
+            case "init": break
+            case "open": try open(number("element"))
+            case "close": close()
+            case "turn":
+                if case .text(let change) = step.picks["change"] {
+                    try turn(change, number("target"), choice: number("choice"))
+                } else {
+                    try turn("remove-element", number("target"), choice: number("choice"))
+                }
+            default: throw ItfProblem("Unknown local menu action \(step.action).")
+            }
+        }
+    }
+
+    static func replay(_ file: URL, report: (ReplayEvent) throws -> Void) throws -> Int {
+        let trace = try ItfTrace(data: Data(contentsOf: file))
+        try AlertTests.withHost { host in
+            let run = Replay(host)
+            for index in trace.states.indices {
+                let step = try trace.state(at: index)
+                @MainActor func failure(_ problem: String, stopped: Bool = false) -> ReplayFailure {
+                    ReplayFailure(model: model, trace: file.path, step: index, problem: problem,
+                                  expected: step.values.description, observed: run.state, stopped: stopped)
+                }
+                try report(.step(failure("Swift stopped during \(step.action)", stopped: true).description))
+                do { try run.perform(step) } catch { throw failure(String(describing: error)) }
+                if run.state != step.values { throw failure("Menu state differs after \(step.action).") }
+            }
+        }
+        return trace.states.count - 1
+    }
+
+    private static func withRun(_ body: (Replay) throws -> Void) throws {
+        try AlertTests.withHost { try body(Replay($0)) }
+    }
+
+    private static func ends(_ run: Replay, sent: [Int], refused: [Int]) throws {
+        guard case .record(let outer) = run.state, case .record(let state)? = outer["state"] else { throw ItfProblem("No state.") }
+        try check(state["sent"] == .set(Set(sent.map(ItfValue.int))) && state["refused"] == .set(Set(refused.map(ItfValue.int))),
+                  "The choice came to something else: \(run.state)")
+    }
+
+    static let cases: [Case] = [
+        Case("LocalMenuModelTests.itemLeavesDuringTheChoiceTest") {
+            try withRun { run in
+                try run.open(0)
+                try run.turn("remove-item", 0, choice: 0)
+                try ends(run, sent: [], refused: [0])
+            }
+        },
+        Case("LocalMenuModelTests.elementLeavesDuringTheChoiceTest") {
+            try withRun { run in
+                try run.open(0)
+                try run.turn("remove-element", 0, choice: 0)
+                try ends(run, sent: [], refused: [0])
+            }
+        },
+        Case("LocalMenuModelTests.itemIsDisabledAfterTheChoiceTest") {
+            try withRun { run in
+                try run.open(0)
+                try run.turn("disable", 0, choice: 0)
+                try ends(run, sent: [0], refused: [])
+                try run.turn("nothing", 0, choice: 0)
+                try ends(run, sent: [], refused: [0])
+            }
+        },
+        Case("LocalMenuModelTests.choiceComesAfterTheMenuClosedTest") {
+            try withRun { run in
+                try run.open(0)
+                run.close()
+                try run.turn("nothing", 0, choice: 0)
+                try ends(run, sent: [0], refused: [])
+            }
+        },
+        Case("LocalMenuModelTests.closedMenusAreUnbuilt") {
+            try AlertTests.withHost { host in
+                var batch: [UInt8] = [0]
+                for index in 0..<8 { batch += element(index) + item(index, in: menu(index)) }
+                host.apply(batch)
+                try check((0..<8).allSatisfy { host.menuMirror.item(host.node(item($0))) == nil }, "A closed menu has native items.")
+                for index in [3, 5] {
+                    let menu = try native(index, in: host)
+                    menu.delegate?.menuNeedsUpdate?(menu)
+                    try check((0..<8).filter { host.menuMirror.item(host.node(item($0))) != nil } == [index], "More than the menu that opened has items.")
+                }
+            }
+        },
+        Case("LocalMenuModelTests.voiceOverFindsTheMenuOfAStack") {
+            try AlertTests.withHost { host in
+                // A stack that has a menu becomes something that VoiceOver can stop at.
+                host.apply([0] + element(0, content: "ui-vstack") + element(1, in: wrapper(0) + 1))
+                let outer = try require(host.node(wrapper(0) + 1).view, "Missing the stack."), inner = try native(1, in: host)
+                try check(outer.menu != nil && outer.menu !== inner && outer.isAccessibilityElement() && outer.accessibilityRole() == .group,
+                          "The stack's menu can't be found.")
+                try check(outer.isAccessibilitySelectorAllowed(#selector(NSAccessibilityProtocol.accessibilityPerformShowMenu)), "VoiceOver isn't offered the menu.")
+                host.apply([0] + AlertTests.remove(wrapper(1)))
+                try check(outer.menu != nil, "The outer menu left with the inner one.")
+            }
+        },
+        Case("LocalMenuModelTests.rowMenuStaysWithItsRow") { try rowMenuStaysWithItsRow() },
+    ]
+
+    private static func rowMenuStaysWithItsRow() throws {
+        try AlertTests.withHost { host in
+            @MainActor func row(_ index: Int, menu: Bool = true) -> [UInt8] {
+                let root = wrapper(index)
+                var batch: [UInt8] = menu ? AlertTests.elem("ui-context-menu", root, in: 60) : []
+                batch += AlertTests.elem("ui-row", root + 1, in: menu ? root : 60)
+                batch += AlertTests.elem("ui-text", root + 3, in: root + 1)
+                batch += AlertTests.text("Row \(index)", root + 4, in: root + 3)
+                guard menu else { return batch }
+                batch += AlertTests.elem("ui-menu", root + 2, in: root)
+                batch += item(index, in: root + 2)
+                return batch
+            }
+            var batch: [UInt8] = [0]
+            batch += AlertTests.elem("ui-list", 60, in: 0)
+            batch += AlertTests.attr("label", "Rows", at: 60)
+            batch += row(0)
+            batch += row(1)
+            batch += row(2, menu: false)
+            host.apply(batch)
+            host.primaryWindow.window.contentView?.layoutSubtreeIfNeeded()
+            let table = try require((host.node(60).view as? ListBox)?.table, "Missing the table.")
+            try check(table.numberOfRows == 3, "The list has \(table.numberOfRows) rows.")
+            @MainActor func click(_ index: Int) throws -> NSMenu? {
+                let rect = table.rect(ofRow: index), place = table.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+                let event = try require(NSEvent.mouseEvent(with: .rightMouseDown, location: place, modifierFlags: [], timestamp: 0,
+                                                           windowNumber: host.primaryWindow.window.windowNumber, context: nil,
+                                                           eventNumber: 0, clickCount: 1, pressure: 1), "No event.")
+                return table.menu(for: event)
+            }
+            try check(try click(2) == nil, "A row without a menu has one.")
+            let menu = try require(try click(1), "The row has no menu.")
+            menu.delegate?.menuNeedsUpdate?(menu)
+            menu.delegate?.menuWillOpen?(menu)
+            try check(menu.items.map(\.title) == ["Item 1"] && table.selectedRowIndexes.isEmpty, "The menu is not that of the clicked row.")
+            // The row above leaves. The menu stays what it was opened for, though AppKit asks again.
+            host.apply([0] + AlertTests.remove(wrapper(0)))
+            menu.delegate?.menuNeedsUpdate?(menu)
+            try check(menu.items.map(\.title) == ["Item 1"], "The menu went to another row.")
+            menu.performActionForItem(at: 0)
+            try check(AlertTests.events.map(\.node) == [item(1)], "The choice did not reach the clicked row.")
+            host.apply([0] + AlertTests.remove(wrapper(1)))
+            try check(menu.items.isEmpty, "The menu outlived its row.")
+        }
+    }
+}

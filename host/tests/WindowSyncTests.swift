@@ -144,6 +144,8 @@ enum WindowSyncTests {
                 "ui-vstack/ui-level",
                 "ui-vstack/ui-stepper",
                 "ui-vstack/ui-dock-tile",
+                "ui-list/ui-context-menu/ui-menu/ui-menu-item",
+                "ui-menu-button/ui-menu/ui-menu-item",
                 "ui-window/ui-vstack/ui-sheet/ui-text-field",
                 "ui-windows/ui-window/ui-text",
                 "ui-windows/ui-window/ui-sheet/ui-text-field",

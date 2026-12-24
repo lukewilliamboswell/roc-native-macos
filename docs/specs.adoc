@@ -212,6 +212,15 @@ menus in order while allowing other top-level menus. A menu matches by its
 title and all its contents, so an earlier menu with the same title can be
 skipped. Updating a spec leaves these partial checks as written.
 
+[#element-menu-dumps]
+=== Context menus and menu buttons
+
+In a view dump, a context menu wraps its content, as in
+`(context-menu :items ("Play" "Remove from Queue") (row …))`.
+A pull-down button shows its title and entries, as in
+`(menu-button "Add Layer" :items ("Bars" "Wave"))`.
+An empty menu has `:items ()`. A disabled menu button includes `:enabled #f`.
+
 [#toolbar-dumps]
 === Toolbars
 
@@ -268,6 +277,7 @@ or use position where `K` is supported.
 
 | `(toolbar-item "New Note")` | a toolbar button or menu with this title. Use `expect-visible` and `expect-disabled` to check it. Use `within` to scope an item to a sheet.
 | `(toolbar-search)` | the search field of a toolbar that shows. It takes the steps of a text field, and `clear`
+| `(menu-button "Sort")` | a pull-down menu button with this title
 | `(button "Save")` | the button with that title, including a help button
 | `(popover "Details"), (popover), (popover K)` | a presented popover by accessible label, the single presented popover, or the K-th presented popover
 | `(alert "Clear the queue?")` | a mounted alert with that message
@@ -332,6 +342,11 @@ Use `(menu "File" "New To-Do")` to choose an app item by its exact title.
 Include each submenu title between the top-level menu and final item.
 The path must identify one enabled app command. System items and commands
 under an active sheet or alert are unavailable.
+
+The `context-menu` and `menu-button` steps run the selected action
+without opening the menu. Give one or more nonempty quoted titles,
+starting with any submenu titles and ending with the item's exact title.
+A missing or disabled choice fails the step.
 
 `(close-window (window "Grace Hopper"))` requests the same native close as
 the close button or Command-W for that window. With one open window,
@@ -401,6 +416,8 @@ Check the question with the alert locator and each answer by its title.
 | Step | Does
 
 | `(dismiss (sheet)), (dismiss (sheet "New Contact"))` | sends the cancel event to the sheet. The step requires exactly one match.
+| `(context-menu LOC "Rename")` | runs a context menu item by title, for example `(context-menu (list-row "Ada") "Rename")`. Use `within` to scope the row to a particular list
+| `(menu-button LOC "By Date")` | runs a pull-down menu item by title, for example `(menu-button (menu-button "Sort") "By Date")`
 | `(toolbar-menu LOC "By City")` | chooses a direct entry by title, for example `(toolbar-menu (toolbar-item "Sort") "By City")`. A disabled or missing choice fails the step
 | `(click LOC)` | clicks the button, toolbar button or link, or toggles a checkbox. A disabled control fails the step
 | `(fill LOC "text")` | focuses a text field, secure field, search field, combo box or text area and replaces its text through the editor. For an editable label, first use `focus` or Return to open the editor. Then `fill` changes only the draft

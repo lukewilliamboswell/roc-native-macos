@@ -126,6 +126,8 @@ Follow a builder's name to its exact Roc type in the API reference.
 | `menu_action` | `Command(ctx) -> Elem(ctx)` | `NSMenuItem`
 | `menu_toggle` | `Signal(ctx, Str), MenuToggleProps(ctx) -> Elem(ctx)` | checkable `NSMenuItem`
 | `menu_separator` | `() -> Elem(ctx)` | menu separator
+| `context_menu` | `List(Elem(ctx)), Elem(ctx) -> Elem(ctx)` | attaches an `NSMenu` to content or a list row
+| `menu_button` | `Signal(ctx, Str), MenuButtonProps(ctx) -> Elem(ctx)` | pull-down `NSPopUpButton`
 | `toolbar` | `ToolbarProps, List(Elem(ctx)) -> Elem(ctx)` | `NSToolbar`
 | `toolbar_button` | `Command(ctx), ToolbarButtonProps -> Elem(ctx)` | `NSToolbarItem`
 | `toolbar_menu` | `Signal(ctx, Str), ToolbarMenuProps(ctx) -> Elem(ctx)` | `NSMenuToolbarItem`
@@ -410,6 +412,7 @@ the table gives a different default. Sizes are in points.
 | `MenuBarProps(ctx)` | `application`, `file`, `edit`, `view`, `window`, `help` each default to an empty `List(Elem(ctx))`
 | `Command(ctx)` | `title : Signal(ctx, Str), on_run : Handler(ctx)`, `key : KeyEquivalent ?? NoKey, icon : Icon ?? NoIcon, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True)`
 | `MenuToggleProps(ctx)` | `checked : Signal(ctx, Bool), on_toggle : HandlerOf(ctx, Bool)`, `key : KeyEquivalent ?? NoKey, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True)`
+| `MenuButtonProps(ctx)` | `items : List(Elem(ctx))` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), bezel : Bezel ?? Push, icon : Icon ?? NoIcon, title_display : TitleDisplay ?? Visible, size : ControlSize ?? Regular, width : Length ?? Auto, squeeze : Squeeze ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
 | `ShortcutProps(ctx)` | `on_key : HandlerOf(ctx, Engine.Key)` (required)
 | `FileButtonProps(ctx)` | `on_files : Engine.FilesHandler(ctx)` (required), `bezel, icon, title_display, size, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
 | `DropZoneProps(ctx)` | `on_drop : Engine.FilesHandler(ctx)` (required), `padding : Insets ?? All(16), radius : U32 ?? 10, width : Length ?? Fill, height`
@@ -1991,6 +1994,34 @@ enabled state, and an optional icon and `Key(chord)`. Use `Ui.menu_toggle`
 with a checked signal and a handler that receives the requested checked
 state. A `Ui.menu` inside another menu becomes a submenu. Add separators
 between groups and use `Engine.each` for changing lists of items.
+
+Use `Ui.context_menu(items, content)` to attach the same declarations
+to a view. Secondary click or Control-click opens the menu anywhere on the
+view. Wrap a `Ui.row` of a `Ui.list` to cover the entire row, including all its columns.
+The innermost attached menu takes precedence on nested views. An editable text field
+keeps the system's text-editing menu for a click.
+
+The menu also opens from the keyboard, with Control-Return unless the user has
+changed it in System Settings, for the element that has the focus, or in a list for the selected row. VoiceOver
+opens it with VO-Shift-M.
+
+The menu stays open while the page changes behind it. Its items follow their
+signals, and an item that is disabled meanwhile can't be chosen any more. If the
+element or the row leaves the page, the menu closes.
+
+Use `Ui.menu_button(title, { items: actions })` for a pull-down control.
+Options such as `icon`, `bezel` and `title_display` work as they do in
+`Ui.button`. VoiceOver uses the button's title as its name, including
+when only the icon is visible, and reports when the button is disabled.
+With Keyboard navigation on, Tab moves focus to the enabled button.
+Press Space to open the menu, use the arrow keys to move between items,
+and press Return to choose an item or Escape to close the menu.
+An empty `items` list is valid. Context menus and menu buttons omit
+item key equivalents.
+
+Keep context menus short and relevant to the clicked content. Offer the
+same commands in a button or the menu bar too, because nothing shows that an
+element has a context menu. See the https://developer.apple.com/design/human-interface-guidelines/context-menus[macOS guidance for context menus].
 
 Single-character keys and named keys such as `Enter`, `Escape`,
 `ArrowUp` and `F12` are accepted in `Key(chord)`. Backspace and forward

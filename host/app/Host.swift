@@ -92,8 +92,15 @@ package final class Host: NSObject {
             || owner.drivenSheet != nil || owner.drivenAlert != nil || owner.alertFocusHeld
     }, toolbarMenuAvailable: { [weak self] node in
         self?.window(of: node)?.toolbar.isAvailable(node) == true
+    }, localMenuAvailable: { [weak self] owner in
+        guard let window = self?.window(of: owner), !window.hasAttachedSheet, !window.alertFocusHeld else { return false }
+        return owner.attrs["enabled"] != "false"
     }, checked: { [weak self] node in
         self?.shown(node, "checked")
+    }, refused: { [weak self] node in
+        guard let self else { return }
+        let mounted = node.flatMap { self.route($0) } != nil
+        self.ignore("select", mounted ? .unavailable : .elementLeft, in: node.flatMap { self.window(of: $0) })
     }, dispatch: { [weak self] node, type in
         guard let self, self.canTurn(), let id = self.route(node), let listener = node.listeners[type] else { return false }
         let edit = type == "change" ? self.flipping(node) : nil
@@ -722,6 +729,7 @@ package final class Host: NSObject {
         case noTarget = "nothing that has the focus takes it any more"
         case questionChanged = "the alert asks something else now"
         case nothingLeft = "what it was for is gone"
+        case unavailable = "it is not available any more"
         case cannotSelect = "the app does not let anyone select it any more"
     }
 

@@ -273,6 +273,23 @@ final class ListTable: NSTableView, RowTable {
         if let list { list.whileTracking(from: hit) { super.mouseDown(with: event) } } else { super.mouseDown(with: event) }
     }
 
+    /// AppKit marks the clicked row while its menu is open. Where no row has a menu,
+    /// what is around the list can have one.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard list?.menu(ofRow: row(at: convert(event.locationInWindow, from: nil))) != nil else { return nil }
+        return super.menu(for: event)
+    }
+
+    /// The keyboard opens the menu of the selected row, at that row.
+    override func showContextMenuForSelection(_ sender: Any?) {
+        guard list?.menu(ofRow: selectedRow) != nil else {
+            nextResponder?.tryToPerform(#selector(showContextMenuForSelection(_:)), with: sender)
+            return
+        }
+        scrollRowToVisible(selectedRow)
+        super.showContextMenuForSelection(sender)
+    }
+
     override func selectAll(_ sender: Any?) { list?.selectAllFromResponder() }
 
     override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
@@ -1315,7 +1332,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             case "ui-tooltip":
                 host.refreshTooltip(node)
                 cursor = node.children.first { $0.layoutName != nil }
-            case "ui-hover", "ui-popover-anchor":
+            case "ui-hover", "ui-context-menu", "ui-popover-anchor":
                 cursor = node.children.first { $0.layoutName != nil }
             case "ui-popover":
                 cursor = node.popoverAnchor
@@ -1484,6 +1501,27 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     private func startsDrag(at index: Int) -> Bool {
         guard tracksMouse, pressSelects, let node = pressedRow?.place.node else { return false }
         return rowModel.node(at: index) === node
+    }
+
+    /// The innermost `ui-menu` around the row itself.
+    func menu(ofRow index: Int) -> Node? {
+        guard table.menu != nil, index >= 0, let host, let row = rowModel.node(at: index) else { return nil }
+        host.materialize(row)
+        var cursor = host.shownNode(row)
+        while let node = cursor {
+            if node.name == "ui-context-menu" { return ContextMenuKind.declaration(node) }
+            cursor = node === row ? nil : node.parent
+        }
+        return nil
+    }
+
+    /// A row has a menu, so the table has one for all of them. VoiceOver then offers it.
+    func offerRowMenus() {
+        guard table.menu == nil, let host else { return }
+        let menu = LocalMenu()
+        menu.delegate = host.menuMirror
+        menu.declaration = { [weak self] in self.flatMap { $0.menu(ofRow: $0.table.clickedRow) } }
+        table.menu = menu
     }
 
     func selectionTarget(for row: Node) -> Node? {
@@ -1975,14 +2013,17 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 extension Host {
     /// Identify the row's root and table through any viewless row wrappers.
     func columnList(of row: Node) -> (ListBox, Node)? {
+        guard let (list, root) = rowList(of: row), let word = root.parent?.attrs["columns"], word != "one" else { return nil }
+        return (list, root)
+    }
+
+    func rowList(of row: Node) -> (ListBox, Node)? {
         guard row.name == "ui-row" else { return nil }
         var root = row
         while let parent = root.parent {
-            if let list = parent.view as? ListBox, let word = parent.attrs["columns"], word != "one" {
-                return (list, root)
-            }
+            if let list = parent.view as? ListBox { return (list, root) }
             switch parent.name {
-            case "ui-hover", "ui-tooltip", "ui-popover-anchor": root = parent
+            case "ui-hover", "ui-tooltip", "ui-context-menu", "ui-popover-anchor": root = parent
             case "ui-popover" where parent.popoverAnchor === root: root = parent
             default: return nil
             }

@@ -36,6 +36,7 @@ main = Engine.program_store(
 		"system-facts" => facts_gallery(boot)
 		"editing" => editing_gallery()
 		"key-order" => key_order_gallery()
+		"menu-button" => menu_button_gallery()
 		"required-labels" => required_labels()
 		"visible-labels" => visible_labels()
 		"fixed-children" => fixed_children()
@@ -1977,6 +1978,40 @@ key_order_gallery = ||
 				),
 			],
 		),
+	)
+
+## A contextual command has a keyboard-accessible button, and the icon-only
+## pull-down keeps its name and focus when the title changes.
+menu_button_gallery : () -> Elem(Engine.StoreRoot(_))
+menu_button_gallery = ||
+	Engine.state(
+		{ draft: "Example", reviewed: Bool.False },
+		|state| {
+			clear : Ui.Command(_)
+			clear = {
+				title: "Clear Draft",
+				on_run: state.update(|s| { ..s, draft: "" }),
+			}
+			Ui.vstack(
+				{ spacing: 10, padding: All(16) },
+				[
+					Ui.context_menu(
+						[Ui.menu_action(clear)],
+						Ui.text_field(state.signal().map(|s| s.draft), { label: "Draft", on_input: state.set_value(|s, draft| { ..s, draft }) }),
+					),
+					Ui.menu_button(
+						state.signal().map(|s| if (s.reviewed) "Draft Options (Reviewed)" else "Draft Options"),
+						{
+							items: [Ui.menu_action({ title: "Mark Reviewed", on_run: state.update(|s| { ..s, reviewed: Bool.True }) })],
+							enabled: state.signal().map(|s| s.draft != ""),
+							icon: Symbol("ellipsis.circle"),
+							title_display: Hidden,
+						},
+					),
+					Ui.button("Clear Draft", { on_press: clear.on_run.from_payload_by(Engine.const({}), |_, _| "") }),
+				],
+			)
+		},
 	)
 
 ## Show both visible placements alongside a field that keeps its label hidden.

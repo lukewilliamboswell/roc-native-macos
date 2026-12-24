@@ -306,6 +306,9 @@ live in `tests/apps/worker-resources`.
 The examples archive carries `spec.json`, the suite the daily nightly-compatibility
 run replays.
 
+`Ui.context_menu` adds commands to a view or a whole list row.
+`Ui.menu_button` opens a pull-down menu and keeps its title after a choice.
+
 `Ui.toolbar` puts commands and pull-down menus in the window toolbar.
 Pass the same `Ui.Command` to `Ui.menu_action` and `Ui.toolbar_button`
 to share its action, title, icon and enabled state.

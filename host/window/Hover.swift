@@ -199,7 +199,7 @@ extension Host {
         while let current = parent {
             switch current.name {
             case "ui-tooltip": return current
-            case "ui-hover", "ui-popover", "ui-popover-anchor": parent = current.parent
+            case "ui-hover", "ui-context-menu", "ui-popover", "ui-popover-anchor": parent = current.parent
             default: return nil
             }
         }

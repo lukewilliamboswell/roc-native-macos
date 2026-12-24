@@ -4063,6 +4063,10 @@
           "evidence": "The AppKit NSOutlineView metaclass is referenced by the OutlineTable subclass in host/elements/Outline.swift (https://developer.apple.com/documentation/appkit/nsoutlineview). The linked host test runner imports this symbol from AppKit (nm -um)."
         },
         {
+          "name": "_OBJC_METACLASS_$_NSPopUpButton",
+          "evidence": "The AppKit NSPopUpButton metaclass is referenced by the Popup subclass in host/elements/DropdownKind.swift, which gives a pop-up button a context menu beside its choices (https://developer.apple.com/documentation/appkit/nspopupbutton). The object that the pinned compiler makes of that file refers to it (nm -um DropdownKind.o)."
+        },
+        {
           "name": "_OBJC_METACLASS_$_NSProgressIndicator",
           "evidence": "The AppKit NSProgressIndicator metaclass is referenced by the ProgressIndicator subclass that follows Reduce Motion (https://developer.apple.com/documentation/appkit/nsprogressindicator). The pinned arm64 and x86_64 builds of host/elements/Progress.swift reference this symbol (nm -um Progress.o)."
         },
