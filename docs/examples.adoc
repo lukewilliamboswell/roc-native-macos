@@ -66,6 +66,9 @@ These source paths belong to the platform’s checkout tests.
 | `Audio.band_centres_hz` | `tests/apps/audio` | The equalizer fixture labels its gain controls with the equalizer’s centre frequencies.
 | `Audio.band_edges_hz` | `tests/apps/audio` | The signal analysis fixture labels the loudest band with its frequency bounds.
 | `Files.asset` | `tests/apps/stored-files` | The page opens a shipped file and sends it to a job, and no other app gets it.
+| `Files.forget` | `tests/apps/stored-files` | The page forgets a file and no longer finds it.
+| `Files.remember` | `tests/apps/stored-files` | The page remembers a chosen file, and not one that the app ships.
+| `Files.remembered` | `tests/apps/stored-files` | The page opens a remembered file after a reload.
 | `Files.remove` | `tests/apps/stored-files` | The page removes a stored file and checks that nothing is left.
 | `Files.remove!` | `tests/apps/stored-files` | A job removes a stored file.
 | `Files.store!` | `tests/apps/stored-files` | A job stores a file and reports a full disk.

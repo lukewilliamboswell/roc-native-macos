@@ -115,6 +115,7 @@ extension Host {
         specSteps?.scratch.remove()
         clipboard.discard()
         StoredFiles.current.removeTemporary()
+        RememberedFiles.current.records.removeTemporary()
         Observe.current?.stop()
         fflush(__stdoutp)
         exit(status)

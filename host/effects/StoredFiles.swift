@@ -18,8 +18,10 @@ import Synchronization
 package final class StoredFiles: Sendable {
     /// Why an operation failed. Kinds 61 to 63 answer these after tag 13,
     /// and the job calls return them.
-    package enum Failure: Error {
+    package enum Failure: Error, Equatable {
         case unreadable, unavailable, diskFull, missing, tooManyHandles, keyTooLong
+        /// These are only about a file that the app remembers (`RememberedFiles`).
+        case fileGone, notSaved, notPermitted, noDisk(String)
 
         package var status: UInt8 {
             switch self {
@@ -29,12 +31,21 @@ package final class StoredFiles: Sendable {
             case .missing: 6
             case .tooManyHandles: 7
             case .keyTooLong: 8
+            case .fileGone: 9
+            case .notSaved: 10
+            case .notPermitted: 11
+            case .noDisk: 12
             }
         }
     }
 
     package enum Request: Sendable {
         case store(FileEntry, UInt64, UInt64)
+        /// Store the bytes that this makes. It can block, so it runs among the copies.
+        case write(@Sendable (FileJob) throws(Failure) -> [UInt8])
+        /// Store the second bytes in place of the first, unless anybody has asked for something
+        /// else under the key.
+        case renew([UInt8], [UInt8])
         case read
         case remove
     }
@@ -153,12 +164,13 @@ package final class StoredFiles: Sendable {
         let job = FileJob(counting: work)
         let id: UInt64? = state.withLock { state in
             guard !state.closed else { return nil }
+            if case .renew = request, state.orders[name] != nil { return nil }
             state.last += 1
             let item = byJob ? InFlight.Item.storedByJob : .stored
             state.operations[state.last] = Operation(name: name, key: key, request: request, job: job, observation: observation, then: then,
                                                      flight: claimed?.pass(on: item, job) ?? inFlight.begin(item, job))
             let kind: StoreOrder.Kind = switch request {
-            case .store: .store
+            case .store, .write, .renew: .store
             case .read: .read
             case .remove: .remove
             }
@@ -166,8 +178,14 @@ package final class StoredFiles: Sendable {
             return state.last
         }
         guard let id else { return then(.failed(.unavailable), observation?.begin()?.finish(.failed)) }
-        if case .store(let entry, let start, let len) = request {
-            copies.add(job) { [self] job in write(id, name, entry, start, len, job) }
+        switch request {
+        case .store(let entry, let start, let len):
+            copies.add(job) { [self] job in write(id, name, job) { job throws(Failure) in try copy(entry, start, len, job) } }
+        case .write(let make):
+            copies.add(job) { [self] job in write(id, name, job) { job throws(Failure) in try part(of: try make(job), job) } }
+        case .renew(_, let bytes):
+            copies.add(job) { [self] job in write(id, name, job) { job throws(Failure) in try part(of: bytes, job) } }
+        case .read, .remove: break
         }
         advance(name)
     }
@@ -189,10 +207,10 @@ package final class StoredFiles: Sendable {
         }
     }
 
-    private func write(_ id: UInt64, _ name: String, _ entry: FileEntry, _ start: UInt64, _ len: UInt64, _ job: FileJob) {
+    private func write(_ id: UInt64, _ name: String, _ job: FileJob, _ make: (FileJob) throws(Failure) -> Part) {
         let timing = begin(id)
         do throws(Failure) {
-            let part = try copy(entry, start, len, job)
+            let part = try make(job)
             timing?.pause()
             let wanted = state.withLock { state in
                 guard state.orders[name]?.written(id) == true else { return false }
@@ -230,7 +248,10 @@ package final class StoredFiles: Sendable {
         case .read:
             answer = stored(operation.key)
             if case .file = answer { operation.job.work?.count(.fileOpen) }
-        case .store: (placed, answer) = put(operation.part!, operation.name)
+        case .renew(let old, _) where bytes(operation.key) != old:
+            discard(operation.part!)
+            (placed, answer) = (false, .done)
+        case .store, .write, .renew: (placed, answer) = put(operation.part!, operation.name)
         case .remove: (placed, answer) = take(operation.name)
         }
         timing?.pause()
@@ -260,11 +281,10 @@ package final class StoredFiles: Sendable {
             let timing = operation.began ?? operation.observation?.begin()
             operation.then(answer, timing.map { EffectJob.end($0.token, answer.status == 0 ? .ok : .failed) })
             operation.job.work?.recordLate()
-            // Only a file that was not stored is lost.
-            if case .store = operation.request, answer.status != 0 {
-                inFlight.end(operation.flight, .failed(answer.status))
-            } else {
-                inFlight.end(operation.flight)
+            // Only a file that was not stored is lost. One that was not remembered is where it was.
+            switch operation.request {
+            case .store where answer.status != 0: inFlight.end(operation.flight, .failed(answer.status))
+            default: inFlight.end(operation.flight)
             }
         }
     }
@@ -296,11 +316,41 @@ package final class StoredFiles: Sendable {
         } catch { return .failed(error) }
     }
 
+    /// What is stored under a key, or nil when nothing is or it can't be read.
+    private func bytes(_ key: String) -> [UInt8]? {
+        guard case .file(let entry) = stored(key) else { return nil }
+        return Self.bytes(of: entry, for: FileJob())
+    }
+
+    /// The whole of a small file.
+    static func bytes(of entry: FileEntry, for job: FileJob) -> [UInt8]? {
+        var isWhole = false
+        let bytes = [UInt8](unsafeUninitializedCapacity: Int(entry.size)) { buffer, count in
+            isWhole = entry.fill(UnsafeMutableRawBufferPointer(buffer), from: 0, for: job)
+            count = isWhole ? buffer.count : 0
+        }
+        return isWhole ? bytes : nil
+    }
+
     /// Write a flushed copy beside the stored files.
     private func copy(_ entry: FileEntry, _ start: UInt64, _ len: UInt64, _ job: FileJob) throws(Failure) -> Part {
+        let disk = disk
+        return try part { name, folder throws(FileWriter.Failure) in
+            try FileWriter.write(name, in: folder, mode: 0o600, entry, start, len, job, on: disk)
+        }
+    }
+
+    private func part(of bytes: [UInt8], _ job: FileJob) throws(Failure) -> Part {
+        let disk = disk
+        return try part { name, folder throws(FileWriter.Failure) in
+            try FileWriter.write(name, in: folder, mode: 0o600, bytes, job, on: disk)
+        }
+    }
+
+    private func part(_ write: (String, Int32) throws(FileWriter.Failure) -> Void) throws(Failure) -> Part {
         let part = Part(name: Self.newPart(), folder: try prepare())
         do throws(FileWriter.Failure) {
-            try FileWriter.write(part.name, in: part.folder, mode: 0o600, entry, start, len, job, on: disk)
+            try write(part.name, part.folder)
             return part
         } catch {
             Darwin.close(part.folder)

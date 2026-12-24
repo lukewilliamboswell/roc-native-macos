@@ -475,6 +475,19 @@ job starts and `StoredFiles.close` refuses new operations. The last wait is then
 those accepted before, and it ends although a job would go on storing.
 A job waits for its operation on a `zl_event`
 (<<worker-waits,Jobs that wait>>), so it holds no thread.
+Remembered files:: `RememberedFiles` keeps one record for each key of `Files.remember`, in a second `StoredFiles`
+with a folder of its own. So a record is replaced whole, a key's operations have an order, and quitting waits. It holds the
+place of the file and a bookmark of macOS, which finds the file after it has moved. No answer, message or capture has
+either. A launch reads none of the records. `Files.remembered` reads one and resolves the bookmark in `FileJobs`, with the options
+that show nothing and mount nothing, so a server that is gone holds up neither the page nor a quit.
++
+When the file has moved, or macOS calls the bookmark stale, the host makes the record again. It is written only
+if the old one is still there and nobody has asked for anything under the key since, so a file that the app has forgotten can't come
+back. Only `Files.forget` removes a record. When the file isn't found and its disk is missing from `/Volumes`, the
+answer has the name of the disk.
++
+In the App Sandbox the same calls make a bookmark that also gives access, which begins before anything else uses the place and ends
+with the file, as for one from a panel. Nobody has run this yet.
 URLs:: `object_url` is a `file://` URL of the file, which an AppKit view can
 load directly. A range other than the whole file has no URL of its own
 natively and answers `Unavailable`, as does a file that has no path any

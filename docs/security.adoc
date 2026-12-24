@@ -34,7 +34,7 @@ that is. The rules and refusals are in xref:services.adoc#grants[Grants].
 | `Grants.http` | Send all that the app knows to the servers in the list, at any path, and read their answers. The host sends no request to another server. The body of an answer is a file on the disk, which only the user can open, until the app lets go of it.
 | `Grants.tcp` | The same for the hosts and ports in the list. `AnyHostOn` and `AnyEndpoint` name no host, so they hold nobody back from sending data anywhere.
 | `Grants.open_urls` | Open any address with a listed scheme, and put data into it. The browser opens such an address of `https`, whatever `Grants.http` lists. So leave `https` out if the app opens no links.
-| `Grants.files` | Read all that the person gives. In a folder that includes what is put there later. A save needs the person each time.
+| `Grants.files` | Read all that the person gives. In a folder that includes what is put there later. A save needs the person each time. Remember where a file is, and open it in later launches until the app forgets it.
 | `Grants.cmd` | Start the listed programs with any arguments. They run as the person and reach what the person can reach.
 | `Grants.open_files` | Open files that the app holds in other apps, and with a script <<what-opening-a-file-can-do,start any program>>.
 | `Grants.clipboard` | Replace what is on the clipboard. No module reads it: `Ui.paste_files` and `Ui.paste_text` get what the person pastes, when they paste it.
@@ -59,7 +59,8 @@ with this in mind.
 * *The process.* Grants limit Roc code. macOS gives the process all that the person may do, unless the app is in
 the <<the-app-sandbox,App Sandbox>>.
 * *What the app keeps.* Local storage, stored files and databases are plain files in the person's Library
-folder. Other programs of the same person can read them.
+folder. Other programs of the same person can read them. So can they read where the files are that the app
+remembers.
 * *How you sign.* A program that you build or run, and an ad hoc package, take the
 xref:tool.adoc#environment-variables[development variables] and `--spec`. So whoever starts it can make it record what it does.
 An app that you sign with a Developer ID ignores both.
@@ -182,6 +183,7 @@ host's code lead us to expect, and *not checked* marks what neither settles.
 
 | Stored files, Local storage and the app's own databases | work, and are in the container
 | Files that a person picks or saves | need `files`. The app can use each one while it holds the `File`, and no other file beside it
+| Files that the app remembers with `Files.remember` | *not checked*. What it had remembered before it was in the sandbox gives no access
 | Files that a person drops on the window | *not checked*: Apple names panels and the Dock icon
 | A database that a person picks | *not checked*. If macOS doesn't let the host look for a journal beside it, the open answers `JournalOutOfReach`
 | A picked file that was renamed since | *not checked*. The app can read on, and playing it or opening it as a database may fail

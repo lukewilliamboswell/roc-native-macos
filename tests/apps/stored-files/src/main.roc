@@ -9,13 +9,13 @@ import pf.Worker
 
 grants = Grants.use([Grants.workers, Grants.files, Grants.clipboard])
 
-## Store a chosen file under a key, open it and remove it, or open a file of `assets/` by
+## Store a chosen file under a key, open it and remove it, remember one, open it again and forget it, or open a file of `assets/` by
 ## its path there, from the page or from a worker job. The last line of the window is the latest answer.
 main : Engine.Program(_)
 main = Engine.program_store({}, |_boot| store, |_boot| view()).with_workers([job.registration(), copies.registration()])
 
 ## What the user asked for last. The serial makes each press distinct.
-Asked : [Idle, Store(U64, Str, File), Open(U64, Str), Remove(U64, Str), OpenAsset(U64, Str), Copy(U64, File), InJob(U64, Order)]
+Asked : [Idle, Store(U64, Str, File), Open(U64, Str), Remove(U64, Str), OpenAsset(U64, Str), Remember(U64, Str, File), Reopen(U64, Str), Forget(U64, Str), Copy(U64, File), InJob(U64, Order)]
 
 Order := [StoreIt(Str, File), OpenIt(Str), OpenAssetIn(Str), RemoveIt(Str)].{
 	encoder_for : _
@@ -138,6 +138,14 @@ view = || {
 			Ui.hstack(
 				{},
 				[
+					button("Remember", |n, key, held| with_file(held, |file| Remember(n, key, file))),
+					button("Reopen", |n, key, _| Reopen(n, key)),
+					button("Forget", |n, key, _| Forget(n, key)),
+				],
+			),
+			Ui.hstack(
+				{},
+				[
 					button("Open asset", |n, key, _| OpenAsset(n, key)),
 					button("Open asset in job", |n, key, _| InJob(n, OpenAssetIn(key))),
 					button("Copy", |n, _, held| with_file(held, |file| Copy(n, file))),
@@ -192,6 +200,30 @@ view = || {
 					_ => []
 				},
 				Engine.react(|_, result| [cells.answer.set(shown(result, |file| "Opened ${file.name()} (${file.mime()}), ${file.size().to_str()} bytes")), cells.held.set(if_held(result))]),
+			),
+			Engine.watch_changes(
+				asked,
+				|a| match a {
+					Remember(_, key, file) => [Files.remember(key, file)]
+					_ => []
+				},
+				Engine.react(|_, result| [cells.answer.set(shown(result, |{}| "Remembered"))]),
+			),
+			Engine.watch_changes(
+				asked,
+				|a| match a {
+					Reopen(_, key) => [Files.remembered(key)]
+					_ => []
+				},
+				Engine.react(|_, result| [cells.answer.set(shown(result, |file| "Opened ${file.name()} (${file.mime()}), ${file.size().to_str()} bytes")), cells.held.set(if_held(result))]),
+			),
+			Engine.watch_changes(
+				asked,
+				|a| match a {
+					Forget(_, key) => [Files.forget(key)]
+					_ => []
+				},
+				Engine.react(|_, result| [cells.answer.set(shown(result, |{}| "Forgotten"))]),
 			),
 			Engine.watch_changes(
 				asked,

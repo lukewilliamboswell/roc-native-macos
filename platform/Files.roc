@@ -79,6 +79,50 @@ Files := [].{
 	remove : Str -> Engine.Ask({}, RemoveError)
 	remove = FileInternal.remove
 
+	## Why the host could not remember a file. `KeyTooLong`: as in `StoreError`. `NotSaved`: a
+	## worker job built the file, `Files.stored` or `Files.asset` gave it, or it is a pasted
+	## picture or a promised file, so the person has no such file. `FileGone`: nothing is there
+	## any more. `NotPermitted`: macOS doesn't let the app use its place. `NotGranted`: the app's
+	## grants do not list `Grants.files`. `Unavailable`: the disk refused.
+	RememberError : FileInternal.RememberError
+
+	## Why the host could not open a remembered file. It stays remembered, so the app can ask again.
+	##
+	## `Missing`: nothing is remembered under the key. `FileGone`: macOS can't find
+	## the file. It was deleted, is in the Trash or was moved where macOS can't follow it, such as
+	## to another disk.
+	## `NoDisk(name)`: the disk that it was on is not connected. `NotPermitted`: the person or
+	## macOS doesn't let the app read it. `TooManyHandles`: as in `StoredError`.
+	## `Unavailable`: the app can't read what it had remembered.
+	RememberedError : FileInternal.RememberedError
+
+	## Why the host could not forget a file.
+	ForgetError : FileInternal.ForgetError
+
+	## Remember a file of the person under a key, to open it in a later launch without asking
+	## them again. The host remembers where the file is and copies nothing. The app never learns
+	## the place. It needs `Grants.files`. A key is any text of up to 85 bytes, and has nothing to
+	## do with the keys of `store`. A range that `slice` made stands for its whole file.
+	##
+	## The newest `remember` or `forget` of a key wins. When the answer is `Ok`, it is on the
+	## disk. Quitting waits for it, and disposal drops only the answer.
+	remember : Str, FileInternal.File -> Engine.Ask({}, RememberError)
+	remember = FileInternal.remember
+
+	## Open the file remembered under a key, as it is now. A file that was renamed or moved on its
+	## disk is found, and one that another app replaced when it saved is the new file.
+	##
+	## The host never connects a disk or a server for it. But macOS can ask the person whether the app may use a
+	## folder such as Documents. So ask for a file when the person wants it, and not for each one
+	## as the app starts.
+	remembered : Str -> Engine.Ask(FileInternal.File, RememberedError)
+	remembered = FileInternal.remembered
+
+	## Forget the file remembered under a key. The person's file stays. It answers `Ok` when
+	## nothing is remembered there.
+	forget : Str -> Engine.Ask({}, ForgetError)
+	forget = FileInternal.forget
+
 	## Why the host could not open an asset. `TooManyHandles`: as in `StoredError`.
 	## `Unavailable`: the file can't be read, or the app was moved, replaced or deleted
 	## while it runs, so its assets have gone.

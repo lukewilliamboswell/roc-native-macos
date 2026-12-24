@@ -45,12 +45,18 @@ package enum Feature: Hashable, Sendable {
 
 /// The App Sandbox that `macos.json` asks for, compared with the grants before the app
 /// starts, because macOS refuses what the entitlements lack without a reason.
-struct Sandbox: Equatable, Sendable {
+package struct Sandbox: Equatable, Sendable {
     private static let entitled: [(name: String, feature: Feature)] = [("http", .http), ("tcp", .tcp), ("files", .files), ("print", .print)]
 
     private let listed: [Feature]
     /// Whether the bundle was signed into the sandbox, as a package is.
     private let signed: Bool
+
+    /// Whether this process runs in the sandbox. One whose signature lost it doesn't start.
+    package static var isActive: Bool {
+        let info = Bundle.main.infoDictionary
+        return info?["RocSandbox"] != nil && info?["RocSandboxSigned"] != nil
+    }
 
     /// The list in a bundle's `Info.plist`, or nil when the app asks for no sandbox.
     init?(infoDictionary: [String: Any]?) throws {

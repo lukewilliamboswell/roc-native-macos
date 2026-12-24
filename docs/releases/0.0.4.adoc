@@ -1178,3 +1178,7 @@ Contacts keeps a photo for each person, which can be chosen, dropped or pasted. 
 earlier version is brought up to date when it opens. A vCard has no photos, and the app says how many it left out.
 
 An asset image that is drawn very large is made with at most 8,192 pixels on a side, and scaled up from that.
+
+An app can remember a file that the user chose and open it again in a later launch, with `Files.remember`,
+`Files.remembered` and `Files.forget`. The file is found after it was renamed or moved on its disk. See
+xref:../services.adoc#remembered-files[Remembered files].

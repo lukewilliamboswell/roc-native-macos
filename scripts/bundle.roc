@@ -601,7 +601,7 @@ sandbox_app! = |root, dir, url| {
 	bundle = "${app_dir}/Sandbox Check.app"
 	step!(Cmd.new("codesign").args(["--verify", "--strict", "--verbose=2", OsStr.from_str(bundle)]), "codesign --verify --strict Sandbox Check.app") ? |_| "the sandbox app's seal does not verify"
 	allowed = Cmd.new("codesign").args(["-d", "--entitlements", "-", "--xml", OsStr.from_str(bundle)]).capture!() ? |_| "could not read the sandbox app's entitlements"
-	keys = ["com.apple.security.app-sandbox", "com.apple.security.files.user-selected.read-write", "com.apple.security.network.client"]
+	keys = ["com.apple.security.app-sandbox", "com.apple.security.files.user-selected.read-write", "com.apple.security.files.bookmarks.app-scope", "com.apple.security.network.client"]
 	if allowed.split_on("<key>").len() != keys.len() + 1 or !keys.all(|key| allowed.contains("<key>${key}</key><true/>")) {
 		return Err("the sandbox app is signed with other entitlements than ${Str.join_with(keys, ", ")}: ${allowed}")
 	}

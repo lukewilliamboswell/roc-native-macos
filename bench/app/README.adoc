@@ -90,6 +90,7 @@ roc ../../cli/main.roc observe .macos/specs/list@1000/observatory.db \
 | `files` | files that a person gave and the page holds
 | `copies` | bytes of a text and of a picture, and files, that the page copies
 | `store` | bytes of one file that the page stores or saves
+| `remember-many` | files that the page remembers at once, one of which is opened after a reload
 | `read-file` | bytes of one file that a job reads, whole or in chunks
 | `download` | KiB of the body of one HTTP response, which the page gets as a file and a job reads
 | `folder` | files in one folder that a job lists, and folders inside that it opens and lists (`folder-tree`)

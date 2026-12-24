@@ -25,6 +25,8 @@ store = Engine.store(
 		held: Engine.cell({ files: [], looks: 0.U64 }),
 		save: Engine.cell(NotAsked),
 		saved: Engine.cell([]),
+		remembering: Engine.cell([]),
+		reopens: Engine.cell(0.U64),
 	}.Engine.Cells,
 )
 
@@ -36,6 +38,8 @@ cells : {
 	held : Engine.Cell(_, { files : List(File), looks : U64 }),
 	save : Engine.Cell(_, [NotAsked, Save(File, U64)]),
 	saved : Engine.Cell(_, List(File)),
+	remembering : Engine.Cell(_, List(File)),
+	reopens : Engine.Cell(_, U64),
 }
 cells = store.cells()
 
@@ -206,6 +210,8 @@ view = || {
 					),
 				},
 			),
+			Ui.button("Remember First File", { on_press: Engine.handle_by(cells.held.signal(), |{ files, .. }, _| [cells.remembering.set(files.take_first(1))]) }),
+			Ui.button("Open Remembered File", { on_press: Engine.handle(|_| [cells.reopens.update(|count| count + 1)]) }),
 			Ui.text(cells.lines.signal().map(|lines| Str.join_with(lines, "\n")), {}),
 			Engine.watch_changes(cells.looks.signal(), |looks| if (looks == 0) [] else [own.ask({})], Engine.react(|_, result| add(result))),
 			Engine.watch_changes(cells.calls.signal(), |calls| if (calls == 0) [] else [server.ask({})], Engine.react(|_, result| add(result))),
@@ -221,6 +227,21 @@ view = || {
 						Ok(Saved(file)) => [cells.saved.set([file])]
 						Ok(Canceled) => [cells.lines.update(|lines| lines.append("Not saved"))]
 						Err(problem) => [cells.lines.update(|lines| lines.append("Not saved: ${Str.inspect(problem)}"))]
+					},
+				),
+			),
+			Engine.watch_changes(
+				cells.remembering.signal(),
+				|files| files.map(|file| Files.remember("first", file)),
+				Engine.react(|_, result| [cells.lines.update(|lines| lines.append("Remembered: ${Str.inspect(result)}"))]),
+			),
+			Engine.watch_changes(
+				cells.reopens.signal(),
+				|count| if (count == 0) [] else [Files.remembered("first")],
+				Engine.react(
+					|_, result| match result {
+						Ok(file) => [cells.held.update(|held| { files: [file], looks: held.looks + 1 })]
+						Err(problem) => [cells.lines.update(|lines| lines.append("Not opened again: ${Str.inspect(problem)}"))]
 					},
 				),
 			),

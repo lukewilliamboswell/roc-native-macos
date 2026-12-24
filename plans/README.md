@@ -41,7 +41,6 @@ says how to add one. A plan that adds a service or a view adds these:
 | `pick-test` | `idle_work`: outlines tested for the pointer | "Reach a surface's pickable marks from the keyboard and VoiceOver" |
 | `a11y-element` | `sync_work`: accessibility elements created | "Reach a surface's pickable marks from the keyboard and VoiceOver" |
 | `export-pixels`, `label-measure` | `request_work` | the export and label width plans |
-| `bookmark-write`, `bookmark-write-bytes` | `request_work` | "Reopen a chosen file after a relaunch with a bookmark" |
 | `shader-compile`, `texture-upload`, `texture-upload-bytes` | `idle_work` | "Let a surface's shaders read textures of the app's own" |
 
 | Milestone | Plans | S | M | L |

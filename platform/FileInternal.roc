@@ -361,6 +361,61 @@ FileInternal := [].{
 		},
 	)
 
+	RememberError : [NotGranted, KeyTooLong, NotSaved, FileGone, NotPermitted, DiskFull, Unavailable, Refused]
+	RememberedError : [NotGranted, KeyTooLong, Missing, FileGone, NoDisk(Str), NotPermitted, TooManyHandles, Unavailable, Refused]
+	ForgetError : [NotGranted, KeyTooLong, Unavailable, Refused]
+
+	## For the platform's `Files.remember`.
+	remember : Str, File -> Engine.Ask({}, RememberError)
+	remember = |key, file| EngineHost.service_ask(
+		stored_request(205, ServiceWire.put_str([], key), [file.blob]),
+		|outcome| match remembered_outcome(outcome) {
+			Done => Ok({})
+			Failed(NotGranted) => Err(NotGranted)
+			Failed(KeyTooLong) => Err(KeyTooLong)
+			Failed(NotSaved) => Err(NotSaved)
+			Failed(FileGone) => Err(FileGone)
+			Failed(NotPermitted) => Err(NotPermitted)
+			Failed(DiskFull) => Err(DiskFull)
+			Failed(Refused) => Err(Refused)
+			Failed(Unavailable) | Failed(TooManyHandles) => Err(Unavailable)
+			_ => bad_answer("wrong outcome for a file to remember")
+		},
+	)
+
+	## For the platform's `Files.remembered`.
+	remembered : Str -> Engine.Ask(File, RememberedError)
+	remembered = |key| EngineHost.service_ask(
+		stored_request(206, ServiceWire.put_str([], key), []),
+		|outcome| match remembered_outcome(outcome) {
+			Found(file) => Ok(file)
+			Failed(NotGranted) => Err(NotGranted)
+			Failed(KeyTooLong) => Err(KeyTooLong)
+			Failed(Missing) => Err(Missing)
+			Failed(FileGone) => Err(FileGone)
+			Failed(NoDisk(name)) => Err(NoDisk(name))
+			Failed(NotPermitted) => Err(NotPermitted)
+			Failed(TooManyHandles) => Err(TooManyHandles)
+			Failed(Unavailable) => Err(Unavailable)
+			Failed(Refused) => Err(Refused)
+			_ => bad_answer("wrong outcome for a remembered file")
+		},
+	)
+
+	## For the platform's `Files.forget`.
+	forget : Str -> Engine.Ask({}, ForgetError)
+	forget = |key| EngineHost.service_ask(
+		stored_request(207, ServiceWire.put_str([], key), []),
+		|outcome| match remembered_outcome(outcome) {
+			Done => Ok({})
+			Failed(NotGranted) => Err(NotGranted)
+			Failed(KeyTooLong) => Err(KeyTooLong)
+			Failed(Unavailable) => Err(Unavailable)
+			Failed(Refused) => Err(Refused)
+			_ => bad_answer("wrong outcome for a file to forget")
+		},
+	)
+
 	## The ending of a file's name, as `Files.FileExtension` describes it.
 	FileExtension :: { text : Str }.{
 		from_str : Str -> Try(FileExtension, [InvalidExtension])
@@ -771,6 +826,33 @@ stored_outcome = |outcome| match outcome {
 	_ => bad_answer("wrong outcome for a stored file")
 }
 
+## Every answer about a remembered file (kinds 205 to 207). What it has in common with a stored
+## file has the same bytes.
+RememberedOutcome : [Done, Found(FileInternal.File), Failed([NotGranted, KeyTooLong, DiskFull, Unreadable, Unavailable, Missing, TooManyHandles, Refused, FileGone, NotSaved, NotPermitted, NoDisk(Str)])]
+
+remembered_outcome : EngineHost.ServiceOutcome -> RememberedOutcome
+remembered_outcome = |outcome| match outcome {
+	Answered({ tag: 253, payload: [], handles: [] }) => Failed(NotGranted)
+	Answered({ tag: 13, payload: [9], handles: [] }) => Failed(FileGone)
+	Answered({ tag: 13, payload: [10], handles: [] }) => Failed(NotSaved)
+	Answered({ tag: 13, payload: [11], handles: [] }) => Failed(NotPermitted)
+	Answered({ tag: 13, payload: [12, .. as name], handles: [] }) => match ServiceWire.get_str(name, 0) {
+		Ok((disk, end)) if end == name.len() => Failed(NoDisk(disk))
+		_ => bad_answer("a missing disk needs its name")
+	}
+	_ => match stored_outcome(outcome) {
+		Done => Done
+		Found(file) => Found(file)
+		Failed(KeyTooLong) => Failed(KeyTooLong)
+		Failed(DiskFull) => Failed(DiskFull)
+		Failed(Unreadable) => Failed(Unreadable)
+		Failed(Unavailable) => Failed(Unavailable)
+		Failed(Missing) => Failed(Missing)
+		Failed(TooManyHandles) => Failed(TooManyHandles)
+		Failed(Refused) => Failed(Refused)
+	}
+}
+
 ## Whether a name can be a file's: one part of a path, in at most 255 bytes.
 is_file_name : Str -> Bool
 is_file_name = |name| {
@@ -1000,4 +1082,20 @@ expect {
 		_ => False
 	}
 	found and done and shown == ["Unreadable", "Unavailable", "DiskFull", "Missing", "TooManyHandles", "KeyTooLong"]
+}
+
+## A remembered file has the answers of a stored one and its own, and a missing disk has a name.
+expect {
+	answers = [[8], [9], [10], [11], ServiceWire.put_str([12], "Songs")]
+	shown = answers.map(
+		|payload| match remembered_outcome(Answered({ tag: 13, payload, handles: [] })) {
+			Failed(reason) => Str.inspect(reason)
+			_ => "not a failure"
+		},
+	)
+	denied = match remembered_outcome(Answered({ tag: 253, payload: [], handles: [] })) {
+		Failed(NotGranted) => True
+		_ => False
+	}
+	denied and shown == ["KeyTooLong", "FileGone", "NotSaved", "NotPermitted", "NoDisk(\"Songs\")"]
 }

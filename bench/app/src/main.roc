@@ -300,6 +300,7 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	StoreFile => stored_file(size)
 	Copies => copied_things(size)
 	StoreMany => stored_files(size)
+	RememberMany => remembered_files(size)
 	ReadFile => read_file(size)
 	Download => download(size)
 	Folder => chosen_folder(size)
@@ -2002,6 +2003,44 @@ stored_files = |size| Engine.state(
 			),
 			Ui.text(st.signal().map(|{ said, .. }| said), {}),
 			Ui.text(st.signal().map(|{ stored, .. }| if (stored == size) "All stored" else "Not all stored"), {}),
+		],
+	),
+)
+
+## One file remembered under `size` keys at once, as a queue of songs is, and then opened under one.
+remembered_files : U64 -> Elem(Engine.StoreRoot(_))
+remembered_files = |size| Engine.state(
+	nothing_stored,
+	|st| Ui.vstack(
+		{ spacing: 4 },
+		[
+			Ui.file_button(
+				"Remember…",
+				{
+					on_files: st.set_value(
+						|now, given| match given.files {
+							[file, ..] => { ..now, storing: ReadIt(file) }
+							_ => now
+						},
+					),
+				},
+			),
+			Ui.button("Open one", { on_press: st.update(|now| { ..now, round: now.round + 1 }) }),
+			Engine.watch_changes(
+				st.signal().map(|{ storing, .. }| storing),
+				|wanted| match wanted {
+					ReadIt(file) => (0.U64).until(size).fold(List.with_capacity(size), |asks, n| asks.append(Files.remember("song-${n.to_str()}", file)))
+					NoFile => []
+				},
+				st.on_result(|now, _, answer| if (answer.is_ok()) { ..now, stored: now.stored + 1 } else { ..now, said: "Not remembered" }),
+			),
+			Engine.watch_changes(
+				st.signal().map(|{ round, .. }| round),
+				|_| [Files.remembered("song-${(size - 1).to_str()}")],
+				st.on_result(|now, _, answer| { ..now, said: if (answer.is_ok()) "Opened" else "Not opened" }),
+			),
+			Ui.text(st.signal().map(|{ said, .. }| said), {}),
+			Ui.text(st.signal().map(|{ stored, .. }| if (stored == size) "All remembered" else "Not all remembered"), {}),
 		],
 	),
 )

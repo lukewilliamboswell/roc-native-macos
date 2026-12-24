@@ -87,7 +87,8 @@ private enum ChosenFolder: Sendable {
 
 @MainActor
 package final class FileService: ServiceHandler {
-    package let kinds: [ServiceKind] = [.byItself(13), .byItself(14), .byPerson(59), .byPerson(60), .byItself(61), .byItself(62), .byItself(63), .byPerson(65), .byItself(202), .byItself(204)]
+    package let kinds: [ServiceKind] = [.byItself(13), .byItself(14), .byPerson(59), .byPerson(60), .byItself(61), .byItself(62), .byItself(63), .byPerson(65), .byItself(202), .byItself(204),
+                                        .byItself(205), .byItself(206), .byItself(207)]
     nonisolated static let chunk = 64 << 10
     nonisolated static let unreadable: UInt8 = 1, tooLarge: UInt8 = 2, unavailable: UInt8 = 3
     let queue = DispatchQueue(label: "roc-native-macos.files", qos: .userInitiated, attributes: .concurrent)
@@ -106,6 +107,7 @@ package final class FileService: ServiceHandler {
 
     /// The process's store. A test gives its own.
     lazy var storedFiles = StoredFiles.current
+    lazy var rememberedFiles = RememberedFiles.current
 
     /// A save the user chose a place for finishes, whoever asked for it. One
     /// that has stopped gives its place to the next.
@@ -174,7 +176,7 @@ package final class FileService: ServiceHandler {
     package func start(id: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
         if kind == 65 { return startSave(id: id, progressMS: progressMS, handles: handles, &r) }
         if kind == 59 || kind == 60 { return startPick(id: id, kind: kind, progressMS: progressMS, handles: handles, &r) }
-        if kind >= 61, kind <= 63 { return startStored(id: id, kind: kind, progressMS: progressMS, handles: handles, &r) }
+        if (61...63).contains(kind) || (205...207).contains(kind) { return startStored(id: id, kind: kind, progressMS: progressMS, handles: handles, &r) }
         if kind == 202 { return finishDrop(id: id, progressMS: progressMS, handles: handles, &r) }
         if kind == 204 { return startAsset(id: id, progressMS: progressMS, handles: handles, &r) }
         if kind == 13 { return startDigests(id: id, progressMS: progressMS, handles: handles, &r) }
@@ -206,6 +208,7 @@ package final class FileService: ServiceHandler {
         var r = r
         switch kind {
         case 61, 63: return storedFiles.claimWaiting()
+        case 205, 207: return rememberedFiles.records.claimWaiting()
         case 65:
             r.skip(16)
             return InFlightClaim(.waits(r.str()), in: inFlight)
@@ -258,26 +261,25 @@ package final class FileService: ServiceHandler {
         return !ended ? .late : asked.isTaken ? .given : .gone
     }
 
-    /// The app's stored files (`StoredFiles`). Cancelling drops the answer.
-    /// The operation still finishes, and `await-work` still waits for it.
+    /// The app's stored files (`StoredFiles`), and those of the person that it remembers
+    /// (`RememberedFiles`). Cancelling drops the answer. The operation still finishes, and
+    /// `await-work` still waits for it.
     private func startStored(id: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
-        guard handles.count == (kind == 61 ? 1 : 0), progressMS == 0 else { fatal("a stored-file request has the wrong handles") }
+        guard handles.count == (kind == 61 || kind == 205 ? 1 : 0), progressMS == 0 else { fatal("a stored-file request has the wrong handles") }
         guard let request = context.requests[id]?.request else { return }
         let range: (start: UInt64, length: UInt64) = kind == 61 ? (start: r.u64(), length: r.u64()) : (start: 0, length: 0)
         let key = r.str()
         let entry = handles.first.map(context.resolve)
-        activeReads.updateValue(nil, forKey: request.id)
-        context.requests.holdPending(request)
         let observation = context.observe(request.id), work = context.requests[request.id]?.work
+        let job = FileJob(counting: work)
+        activeReads.updateValue(kind == 206 ? { @MainActor @Sendable in job.cancel() } : nil, forKey: request.id)
+        context.requests.holdPending(request)
         observation?.step(.startWork)
         let claim = context.requests.claimWork()
-        activeStores += 1
-        let operation: StoredFiles.Request = switch kind {
-        case 61: .store(entry!, range.start, range.length)
-        case 62: .read
-        default: .remove
-        }
-        storedFiles.submit(operation, key, claimed: context.takeQuitClaim(), observing: observation, counting: work) { [weak self] outcome, timing in
+        // A remembered file can be on a server that has stopped answering, so no quit waits for it.
+        let isAwaited = kind != 206
+        if isAwaited { activeStores += 1 }
+        let then: RememberedFiles.Then = { [weak self] outcome, timing in
             MainActorFIFO.shared.post {
                 defer {
                     work?.recordLate()
@@ -285,14 +287,23 @@ package final class FileService: ServiceHandler {
                 }
                 work?.count(.mainWake)
                 guard let self else { return }
-                self.activeStores -= 1
+                if isAwaited { self.activeStores -= 1 }
                 // Let a held close or quit go on, also after a dropped answer.
-                if self.activeStores == 0 { self.context.post {} }
+                if isAwaited, self.activeStores == 0 { self.context.post {} }
                 guard self.context.requests.contains(request) else { return }
                 if let timing { observation?.accept(timing) }
                 self.activeReads.removeValue(forKey: request.id)
                 self.answer(request, outcome)
             }
+        }
+        let quit = context.takeQuitClaim()
+        switch kind {
+        case 61: storedFiles.submit(.store(entry!, range.start, range.length), key, claimed: quit, observing: observation, counting: work, then: then)
+        case 62: storedFiles.submit(.read, key, claimed: quit, observing: observation, counting: work, then: then)
+        case 63: storedFiles.submit(.remove, key, claimed: quit, observing: observation, counting: work, then: then)
+        case 205: rememberedFiles.remember(key, entry!, claimed: quit, observing: observation, counting: work, then: then)
+        case 206: rememberedFiles.open(key, job, observing: observation, then: then)
+        default: rememberedFiles.forget(key, claimed: quit, observing: observation, counting: work, then: then)
         }
     }
 
@@ -314,7 +325,10 @@ package final class FileService: ServiceHandler {
     private func answer(_ request: ServiceRequest, _ outcome: StoredFiles.Answer) {
         switch outcome {
         case .done: context.answer(request, [40], last: true)
-        case .failed(let failure): context.answer(request, [13, failure.status], last: true)
+        case .failed(let failure):
+            var answer = [13, failure.status]
+            if case .noDisk(let name) = failure { Wire.putStr(&answer, name) }
+            context.answer(request, answer, last: true)
         case .file(let file):
             // An open group of answers keeps the handles that its handlers let go.
             // An answer in it can cancel this request.

@@ -539,6 +539,7 @@ extension Host {
         for handler in serviceTable.handlers { handler.stopStarting() }
         waiting.letQuit()
         StoredFiles.current.close()
+        RememberedFiles.current.records.close()
         return quitWait.finish(action)
     }
 

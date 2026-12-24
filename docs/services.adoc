@@ -200,6 +200,28 @@ waits for them lets others run, and a preparation can't call them. A bundle
 stores its files in `~/Library/Application Support/<bundle id>/Files`, and a
 bare program uses its own name in place of the bundle ID.
 
+[[remembered-files]]
+Remembered files:: `Files.remember(key, file)` remembers where a file of the user is,
+`Files.remembered(key)` opens it again in a later launch, and `Files.forget(key)` forgets it.
+They need `Grants.files`, or they answer `NotGranted`. Nothing is copied, and the app never learns the place.
+Keys follow the rules for a stored file, and the two have nothing else in common.
++
+The file is found after it was renamed, or moved on its disk. If another app has replaced it, as most do
+when they save, the answer is the new file. The host connects no disk and no server for it.
++
+`Files.remember` answers `NotSaved` for a file that the user doesn't have, such as one that a job built, a pasted
+picture or a promised file. For a file that has gone it answers `FileGone`.
++
+macOS can ask the user whether an app may use a folder such as Documents, also for a file that they chose
+before. So open a remembered file when the user wants it, and not all of them as the app starts.
+A bundle keeps the records in `~/Library/Application Support/<bundle id>/Bookmarks`, which only the user can read,
+and a bare program uses its own name in place of the bundle ID.
++
+`Files.remembered` answers `Missing` if nothing is remembered under the key, `FileGone` if macOS can't find the file (it was deleted, is in the Trash or was moved where macOS can't follow it),
+`NoDisk(name)` if the disk that it was on is not connected, and `NotPermitted` if the user or macOS doesn't let
+the app read it. `TooManyHandles` is as for a stored file, and `Unavailable` means that what the host had remembered
+can't be read. None of them forgets the file, so the app can ask again later.
+
 Assets:: `Files.asset(name)` answers with a file that the app ships in `assets/` as a
 `File`, and `Files.asset!(name)` gives it to a worker job. A preparation can't call it.
 They need no grant. The name is the path in `assets/`, such as `"data/birds.db"`, and it

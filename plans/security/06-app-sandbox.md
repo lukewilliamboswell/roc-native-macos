@@ -27,6 +27,7 @@ A panel and a drag give access that no spec can. A person presses the buttons fo
 3. Save a new file and save over an old one, then read the saved file. `FileWriter.save` renames to the path when it may not open the folder.
 4. Pick a file, rename it in Finder and press Look Again. `FileEntry.currentPath` finds the new path, which the app may not be allowed to use. Such a file has not gone, so it needs a sentence of its own.
 5. Pick and save a file that was downloaded. Copying its quarantine mark can be refused, and then the save fails.
+6. Remember a picked, a dropped and a pasted file, quit and open them again. A paste of more files than the host keeps access to has some that it can't remember. Open a few hundred remembered files at once too, because each keeps its access until it is released.
 
 If `TMPDIR` names a folder outside the container, set it from `NSTemporaryDirectory`, which joins the catalog. If the storage of a released app should move into its container, look whether Apple's container migration still works before the manual says that it is lost.
 
@@ -54,7 +55,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 
 - [ ] The spec `places` passes in the sandbox.
 - [ ] Releases, packaged, loads its list over HTTPS in the sandbox.
-- [ ] Each of the five questions has an answer, and what failed is mended or in the manual.
+- [ ] Each of the six questions has an answer, and what failed is mended or in the manual.
 
 ## References
 

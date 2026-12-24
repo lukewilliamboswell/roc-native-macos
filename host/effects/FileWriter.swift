@@ -161,20 +161,35 @@ enum FileWriter {
                       _ job: FileJob, on disk: any Disk = SystemDisk()) throws(Failure) {
         guard job.next() else { throw .cancelled }
         let whole = start == 0 && len == entry.size
-        let out: Int32, clone = whole ? entry.clone(as: name, in: folder, mode: mode) : nil
-        if let clone {
-            out = clone
-        } else {
-            out = roc_file_create(folder, name, mode)
-            guard out >= 0 else { throw .system(__error().pointee) }
-        }
-        job.work?.count(.fileOpen)
-        defer { close(out) }
-        do throws(Failure) {
+        let clone = whole ? entry.clone(as: name, in: folder, mode: mode) : nil
+        try finish(name, in: folder, mode: mode, clone, job, on: disk) { out throws(Failure) in
             if clone == nil {
                 try copy(entry, start, len, to: out, job, on: disk)
                 if whole, !entry.copyAttributes(to: out) { throw .system(__error().pointee) }
             }
+        }
+    }
+
+    /// As above, for a few bytes of the host's own.
+    static func write(_ name: String, in folder: Int32, mode: mode_t, _ bytes: [UInt8], _ job: FileJob, on disk: any Disk) throws(Failure) {
+        guard job.next() else { throw .cancelled }
+        try finish(name, in: folder, mode: mode, nil, job, on: disk) { out throws(Failure) in
+            var failure: Failure?
+            bytes.withUnsafeBytes { bytes in
+                do throws(Failure) { try disk.write(bytes, to: out) } catch { failure = error }
+            }
+            if let failure { throw failure }
+        }
+    }
+
+    private static func finish(_ name: String, in folder: Int32, mode: mode_t, _ made: Int32?, _ job: FileJob, on disk: any Disk,
+                               _ fill: (Int32) throws(Failure) -> Void) throws(Failure) {
+        let out = made ?? roc_file_create(folder, name, mode)
+        guard out >= 0 else { throw .system(__error().pointee) }
+        job.work?.count(.fileOpen)
+        defer { close(out) }
+        do throws(Failure) {
+            try fill(out)
             guard job.next() else { throw .cancelled }
             try disk.flush(out, name)
         } catch {

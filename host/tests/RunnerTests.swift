@@ -31,7 +31,7 @@ enum RunnerTests {
         // The Mac that runs the tests is somebody's.
         Case("RunnerTests.whatTheCasesStoreIsTemporary") {
             let storage = Settings.current.storage, key = "RunnerTests.\(UUID())"
-            let places = [try RunFolder.current.path(), StoredFiles.directory(for: storage).path, AppDatabases.directory(for: storage)]
+            let places = [try RunFolder.current.path(), StoredFiles.directory(for: storage).path, RememberedFiles.directory(for: storage).path, AppDatabases.directory(for: storage)]
             try check(places.allSatisfy { $0.hasPrefix(FileManager.default.temporaryDirectory.path) }, "The cases store files in \(places).")
             LocalStorage.current.set(key, "a")
             defer { LocalStorage.current.remove(key) }

@@ -68,6 +68,7 @@ enum Runner {
     private static func end(_ passed: Bool) -> Never {
         Clipboard.current.discard()
         StoredFiles.current.removeTemporary()
+        RememberedFiles.current.records.removeTemporary()
         TemporaryPath.removeFolders()
         exit(passed ? 0 : 1)
     }
