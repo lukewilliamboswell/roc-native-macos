@@ -980,10 +980,13 @@ decides whether that state persists.
 
 A window with `ui-panes` has a `WindowPanes` between its content view and its page.
 The page and the status bar move into the content pane, and each side has a page
-of its own, with its own scroll area. AppKit owns the widths, what a narrow window
-hides, the animation and the menu item's title. The host tells it the least width
-of the content, and saves what the person chose: after `toggleSidebar(_:)` or `toggleInspector(_:)`, after a
-drag of the divider and after VoiceOver moves it, but never when AppKit hides a pane.
+of its own, with its own scroll area. AppKit owns the widths, the animation and the
+menu item's title. The host tells it the least width of the content, and saves what the person chose: after `toggleSidebar(_:)` or `toggleInspector(_:)`, after a
+drag of the divider and after VoiceOver moves it, but never when a pane hides for lack of room.
+`WindowPanes.makeRoom` alone decides which sides have room: from the width that the person
+asks for while they drag the window, and from the window's own after any other change. AppKit's own hiding is off, because it can hide and show a side over
+and over in one drag, and widen the window after it. AppKit asks for no width below the least
+widths of the sides, so these don't bind during the drag.
 A side opens with a saved width because the host makes that width its only one
 until it is shown, within the limits and the room beside the content. The focus leaves a pane at the moment it starts to go, so that keys typed
 while it moves reach a control that stays.

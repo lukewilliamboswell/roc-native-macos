@@ -111,8 +111,9 @@ A window with side panes shows `(panes (sidebar …) (content …) (inspector �
 sidebar is `(sidebar :collapsed #t)`, and a locator doesn't find its controls.
 `(click (toolbar-item "Sidebar"))` and `(press "ctrl+cmd+s")` show and hide it, and
 `(click (toolbar-item "Inspector"))` and `(press "ctrl+cmd+i")` the inspector.
-`(window-size W H)` drags the corner of such a window with the mouse, because AppKit
-hides a pane for lack of room only while a person resizes the window.
+`(window-size W H)` drags the corner of such a window with the mouse, because
+a pane hides for lack of room only while a person resizes the window. The mouse
+is up again when the window has that size or no longer moves.
 
 A mounted Dock tile appears directly under the window, for example
 `(dock-tile :badge "3" :progress "determinate 40 100")`. The `:badge`

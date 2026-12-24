@@ -5,8 +5,7 @@ import EngineStub
 import RocABI
 @testable import RocHost
 
-/// A window with a sidebar, whose edge and divider a mouse moves. AppKit
-/// decides what a narrow window hides.
+/// A window with a sidebar, whose edge and divider a mouse moves.
 @MainActor
 enum WindowPanesTests {
     static let cases: [Case] = [
@@ -22,6 +21,10 @@ enum WindowPanesTests {
         Case("WindowPanesTests.menuItemIsDimmedUnderAnAlert") { try menuItemIsDimmedUnderAnAlert() },
         Case("WindowPanesTests.toolbarButtonIsDimmedWithoutItsPane") { try toolbarButtonIsDimmedWithoutItsPane() },
         Case("WindowPanesTests.narrowWindowWinsOverQuickToggles") { try narrowWindowWinsOverQuickToggles() },
+        Case("WindowPanesTests.oneDragHidesTheSidebarOnce") { try oneDragHidesTheSidebarOnce(standard: false) },
+        Case("WindowPanesTests.oneDragHidesAStandardSidebarOnce") { try oneDragHidesTheSidebarOnce(standard: true) },
+        Case("WindowPanesTests.sideShownByHandKeepsItsRoom") { try sideShownByHandKeepsItsRoom() },
+        Case("WindowPanesTests.resizingKeepsTheChosenWidth") { try resizingKeepsTheChosenWidth() },
         Case("WindowPanesTests.widthIsKeptFromRightToLeft") { try widthIsKeptFromRightToLeft() },
         Case("WindowPanesTests.windowsShareNoName", fatalMessage: "Ui.panes: another open window has remember \"twice\" too. Give each window its own name") {
             try withPanes(remember: "twice") { _, owner, panes in _ = WindowPanes(owner: owner, node: panes.node, choices: [:]) }
@@ -34,14 +37,14 @@ enum WindowPanesTests {
     private static let sidebar: UInt32 = 2, sideField: UInt32 = 4, sideScroll: UInt32 = 5, contentField: UInt32 = 21, lateList: UInt32 = 7
 
     /// A sidebar with a field over a scroll area, beside a page with a field.
-    /// AppKit moves a pane for `moving` seconds, and by itself for a quarter of a
-    /// second. While the window gets narrow, a pane must move for longer than the
-    /// time between two events of the mouse, or AppKit shows it again at once.
-    private static func withPanes(remember: String, saved: String? = nil, inspector: Bool = false, rows: UInt32 = 1, moving: Double = 0.001,
+    /// AppKit moves a pane for `moving` seconds, and by itself for a quarter of a second.
+    private static func withPanes(remember: String, saved: String? = nil, inspector: Bool = false, standard: Bool = false, rows: UInt32 = 1, moving: Double = 0.001,
                                   _ body: (Host, WindowHost, WindowPanes) throws -> Void) throws {
-        let key = try require(LocalStorage.panePrefixes["sidebar"], "The sidebar has no key.") + remember
-        if let saved { LocalStorage.current.set(key, saved) } else { LocalStorage.current.remove(key) }
-        defer { LocalStorage.current.remove(key) }
+        let sidebarKey = try require(LocalStorage.panePrefixes["sidebar"], "The sidebar has no key.") + remember
+        func forget() { for prefix in LocalStorage.panePrefixes.values { LocalStorage.current.remove(prefix + remember) } }
+        forget()
+        if let saved { LocalStorage.current.set(sidebarKey, saved) }
+        defer { forget() }
         _ = NSApplication.shared
         var batch: [UInt8] = [0]
         func element(_ name: String, _ id: UInt32, in parent: UInt32 = 0, _ attrs: [(String, String)] = []) {
@@ -49,7 +52,7 @@ enum WindowPanesTests {
             for (name, value) in attrs { batch += AlertTests.attr(name, value, at: id) }
         }
         element("ui-panes", 1, [("remember", remember)])
-        element("ui-pane", sidebar, in: 1, [("role", "sidebar"), ("opening", "shown"), ("min-width", "180"), ("max-width", "320")])
+        element("ui-pane", sidebar, in: 1, [("role", "sidebar"), ("opening", "shown")] + (standard ? [] : [("min-width", "180"), ("max-width", "320")]))
         element("ui-vstack", 3, in: sidebar)
         element("ui-text-field", sideField, in: 3, [("value", "Side")])
         element("ui-scroll", sideScroll, in: 3, [("height", "fill")])
@@ -66,7 +69,15 @@ enum WindowPanesTests {
             let owner = host.primaryWindow
             owner.window.styleMask.insert(.resizable)
             owner.window.alphaValue = 0
-            defer { owner.window.orderOut(nil) }
+            // AppKit asks the app's delegate how large the person may make the window.
+            let delegate = AppDelegate(spec: nil, reloadMode: nil)
+            delegate.host = host
+            owner.window.delegate = delegate
+            defer {
+                owner.window.orderOut(nil)
+                owner.window.delegate = nil
+                delegate.host = nil
+            }
             host.apply(batch)
             AlertTests.answer = { event in
                 [sideField, contentField].contains(event.node) ? [0] + AlertTests.attr("value", String(decoding: event.payload, as: UTF8.self), at: event.node) : []
@@ -96,7 +107,7 @@ enum WindowPanesTests {
     }
 
     private static func narrowWindowKeepsWhatASidebarHolds() throws {
-        try withPanes(remember: "narrow", rows: 60, moving: 0.1) { host, owner, panes in
+        try withPanes(remember: "narrow", rows: 60) { host, owner, panes in
             let field = try require(host.node(sideField).view as? NSTextField, "The sidebar has no field.")
             let scroll = try require(host.node(sideScroll).view as? NSScrollView, "The sidebar has no scroll area.")
             try check(isShown(host, sideField) && panes.sideWidth >= 180, "The sidebar takes \(panes.sideWidth) points.")
@@ -368,9 +379,91 @@ enum WindowPanesTests {
             panes.toggleSidebar(nil)
             owner.dragCorner(to: NSSize(width: 500, height: owner.usableContentSize.height))
             try settle(panes)
-            try MainLoop.wait { !isShown(host, sideField) || !panes.splitViewItems[0].isCollapsed }
-            try check(!isShown(host, sideField) && owner.usableContentSize.width == 500,
+            // Nothing moves the sidebar after this, so what it does here is where it ends.
+            try check(panes.splitViewItems[0].isCollapsed && owner.usableContentSize.width == 500,
                       "The sidebar came back in a window of \(owner.usableContentSize.width) points.")
+            try MainLoop.wait { !isShown(host, sideField) }
+        }
+    }
+
+    /// Each time that the sidebar goes or comes.
+    @MainActor
+    private final class Changes {
+        private(set) var hidden: [Bool] = []
+        private let item: NSSplitViewItem
+        private var watch: NSKeyValueObservation?
+
+        init(of panes: WindowPanes) {
+            item = panes.splitViewItems[0]
+            watch = item.observe(\.isCollapsed) { [weak self] _, _ in MainActor.assumeIsolated { self?.look() } }
+        }
+
+        private func look() { hidden.append(item.isCollapsed) }
+
+        func end() { watch?.invalidate() }
+    }
+
+    /// On a slow Mac a pane has moved before the next event of the mouse comes. Here
+    /// it moves for so short a time that this is always so.
+    private static func oneDragHidesTheSidebarOnce(standard: Bool) throws {
+        try withPanes(remember: "once \(standard)", standard: standard, moving: 0.001) { _, owner, panes in
+            let item = panes.splitViewItems[0], least: CGFloat = standard ? 140 : 180
+            try check(item.minimumThickness == least, "The sidebar's least width is \(item.minimumThickness), not \(least).")
+            let changes = Changes(of: panes)
+            defer { changes.end() }
+            @MainActor func drag(_ width: CGFloat) { owner.dragCorner(to: NSSize(width: width, height: owner.usableContentSize.height)) }
+            drag(500)
+            try check(changes.hidden == [true] && owner.usableContentSize.width == 500,
+                      "A drag to 500 points hid the sidebar as \(changes.hidden), and left \(owner.usableContentSize.width) points.")
+            drag(1000)
+            try check(changes.hidden == [true, false], "A drag to 1000 points showed the sidebar as \(changes.hidden).")
+            panes.toggleSidebar(nil)
+            try settle(panes)
+            drag(500)
+            drag(1000)
+            try check(changes.hidden == [true, false, true], "The sidebar that the person hid came and went as \(changes.hidden).")
+        }
+    }
+
+    /// The content needs 420 points, the sidebar 188 with its edge, and the inspector 60.
+    private static func sideShownByHandKeepsItsRoom() throws {
+        try withPanes(remember: "hand", inspector: true) { _, owner, panes in
+            @MainActor func expect(_ sides: String, at width: CGFloat, _ what: String) throws {
+                let items = panes.splitViewItems
+                let now = [(items[0], "sidebar"), (items[2], "inspector")].filter { !$0.0.isCollapsed }.map(\.1).joined(separator: " ")
+                try check(now == sides && owner.usableContentSize.width == width,
+                          "After \(what) the window has \(owner.usableContentSize.width) points and shows \(now), not \(width) and \(sides).")
+            }
+            @MainActor func drag(_ width: CGFloat, taller: CGFloat = 0, _ sides: String) throws {
+                owner.dragCorner(to: NSSize(width: width, height: owner.usableContentSize.height + taller))
+                try expect(sides, at: width, "a drag to \(width)")
+            }
+            panes.toggleInspector(nil)
+            try settle(panes)
+            try expect("sidebar inspector", at: 900, "showing the inspector")
+            try drag(450, "")
+            panes.toggleSidebar(nil)
+            try settle(panes)
+            // AppKit widens the window by what the sidebar takes.
+            try expect("sidebar", at: 638, "showing the sidebar")
+            try drag(638, taller: 20, "sidebar")
+            try drag(637, "sidebar")
+            try drag(668, "sidebar inspector")
+            try drag(667, "sidebar")
+            try drag(607, "inspector")
+            try drag(479, "")
+            try drag(480, "inspector")
+        }
+    }
+
+    private static func resizingKeepsTheChosenWidth() throws {
+        try withPanes(remember: "chosen", saved: "shown 250") { _, owner, panes in
+            let width = { @MainActor in panes.splitViewItems[0].viewController.view.frame.width }
+            for (window, sidebar) in [(700.0, 250.0), (640, 212), (900, 250), (500, 250), (1000, 250)] {
+                owner.dragCorner(to: NSSize(width: window, height: owner.usableContentSize.height))
+                try check(width() == sidebar && owner.usableContentSize.width == window,
+                          "In a window of \(owner.usableContentSize.width) points the sidebar has \(width()), not \(sidebar).")
+            }
         }
     }
 

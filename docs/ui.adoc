@@ -1408,9 +1408,12 @@ A side pane doesn't grow for its views, and scrolls when they are wider. Give
 them `width: Fill`. A text field or a list otherwise asks for a width that a narrow pane lacks.
 
 The content has the width that its views need. When the person makes the window
-too narrow for all, AppKit hides panes, and shows them again once there is
-room. That is not remembered as the person's choice. When the person shows a pane
-in a narrow window, AppKit widens the window. A hidden pane keeps its
+too narrow for all, the sidebar hides first and then the inspector. A pane that the
+person has shown by hand goes last. Each comes back once there is room, for example in
+full screen, with the width that the person gave it as far as that fits. None of this is
+remembered as the person's choice. When the person shows a pane
+in a narrow window, the window gets wider, or the other pane hides if the screen has no
+room for both. A hidden pane keeps its
 views, with their text, selection and scroll position. Its controls leave the
 Tab order and the accessibility tree, and the focus moves from them to the next
 control in the window.

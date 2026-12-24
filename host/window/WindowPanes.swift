@@ -1,9 +1,9 @@
 import AppKit
 import HostCore
 
-/// A window's content with a sidebar and an inspector beside it. AppKit owns the widths, what
-/// it hides in a narrow window and how a pane moves. The host adds what the
-/// person chose, which outlives the window under the name in `remember`.
+/// A window's content with a sidebar and an inspector beside it. AppKit owns the widths
+/// and how a pane moves. The host adds what the person chose, which outlives the
+/// window under the name in `remember`, and hides what a narrow window has no room for.
 @MainActor
 final class WindowPanes: NSSplitViewController {
     /// What the person chose for one side.
@@ -39,7 +39,9 @@ final class WindowPanes: NSSplitViewController {
         let least: CGFloat
         let most: CGFloat
         var choice: Choice
-        /// Watches AppKit hide the pane in a narrow window.
+        /// What AppKit puts around the pane's own width.
+        var edge: CGFloat = 0
+        /// Watches the pane come and go.
         var observation: NSKeyValueObservation?
     }
 
@@ -56,8 +58,15 @@ final class WindowPanes: NSSplitViewController {
     private var moves = 0
     /// The sides that the person moved in these moves, and whether each is to be
     /// hidden. AppKit can end two quick moves with the state after the first. When
-    /// the person has dragged a divider or the window since, that decides instead.
+    /// the person has dragged a divider since, that decides instead.
     private var wanted: [Int: Bool] = [:]
+    /// The side that the person showed last with a command or its divider.
+    private var shownByHand: Int?
+    /// What a divider takes beside the panes. AppKit's `dividerThickness` counts none of
+    /// it when the divider lies over a pane, so it is measured.
+    private var gap: CGFloat = 0
+    /// Whether the person is resizing the window.
+    private var isResizing = false
     /// The names that the open windows remember their panes under.
     private static var names: Set<String> = []
     private var beforeMove: [CGFloat] = []
@@ -81,7 +90,6 @@ final class WindowPanes: NSSplitViewController {
         let split = PanesSplitView()
         split.beforeMove = { [weak self] in self.map { $0.beforeMove = $0.extents } }
         split.onMove = { [weak self] in self?.dividerMoved() }
-        split.onResize = { [weak self] in self?.wanted = [:] }
         split.isVertical = true
         split.dividerStyle = .thin
         splitView = split
@@ -113,8 +121,8 @@ final class WindowPanes: NSSplitViewController {
         let controller = NSViewController()
         controller.view = area
         let item = role == "sidebar" ? NSSplitViewItem(sidebarWithViewController: controller) : NSSplitViewItem(inspectorWithViewController: controller)
-        // A narrow window hides both sides.
-        item.canCollapseFromWindowResize = true
+        // AppKit would show and hide a side over and over in one drag. `makeRoom` decides once.
+        item.canCollapseFromWindowResize = false
         if let least = n.attrs["min-width"], let most = n.attrs["max-width"] {
             item.minimumThickness = max(1, Host.points(least, "min-width"))
             item.maximumThickness = max(item.minimumThickness, Host.points(most, "max-width"))
@@ -152,7 +160,7 @@ final class WindowPanes: NSSplitViewController {
     /// What the shown sides take from the window's width.
     var sideWidth: CGFloat { sides.reduce(0) { $0 + ($1.item.isCollapsed ? 0 : frame($1.item).width) } }
 
-    /// The width that the content needs. AppKit hides a side for it.
+    /// The width that the content needs. A side is hidden for it.
     var contentWidth: CGFloat = 0 {
         didSet {
             if centerItem.minimumThickness != contentWidth { centerItem.minimumThickness = contentWidth }
@@ -181,9 +189,9 @@ final class WindowPanes: NSSplitViewController {
     private func pin(_ index: Int) {
         let side = sides[index]
         guard let width = side.choice.width else { return }
-        let least = max(1, side.least), most = side.most < 0 ? .infinity : side.most
+        let low = max(1, side.least), most = side.most < 0 ? .infinity : side.most
         let others = sideWidth - (side.item.isCollapsed ? 0 : frame(side.item).width)
-        let chosen = max(least, min(width, most, splitView.bounds.width - others - contentWidth - 2 * splitView.dividerThickness - 16))
+        let chosen = max(low, min(width, most, splitView.bounds.width - others - contentWidth - 2 * splitView.dividerThickness - 16))
         side.item.minimumThickness = chosen
         side.item.maximumThickness = chosen
     }
@@ -193,13 +201,91 @@ final class WindowPanes: NSSplitViewController {
     private func release(_ index: Int) {
         let side = sides[index]
         view.layoutSubtreeIfNeeded()
-        // A divider's place counts from the leading edge, also from right to left.
-        let place = splitViewItems.firstIndex { $0 === side.item }, now = frame(side.item).width
-        let isLeading = place == 0
-        side.item.minimumThickness = side.least
+        let now = frame(side.item).width
+        if !side.item.isCollapsed {
+            sides[index].edge = max(side.edge, now - side.item.viewController.view.frame.width)
+            let shown = splitViewItems.filter { !$0.isCollapsed }
+            let rest = splitView.bounds.width - shown.reduce(0) { $0 + frame($1).width }
+            gap = max(gap, min(splitView.dividerThickness, rest / CGFloat(max(1, shown.count - 1))))
+        }
+        side.item.minimumThickness = isResizing ? 1 : side.least
         side.item.maximumThickness = side.most
-        guard let place, side.choice.width != nil, !side.item.isCollapsed else { return }
-        (splitView as? PanesSplitView)?.place(isLeading ? now : splitView.bounds.width - now - splitView.dividerThickness, divider: isLeading ? 0 : place - 1)
+        if side.choice.width != nil, !side.item.isCollapsed { setWidth(index, now) }
+    }
+
+    /// AppKit asks for no size below the sides' least widths, so these don't count while
+    /// the person drags the window. `makeRoom` keeps to them instead: the content gives
+    /// way first, and a side hides before it gets narrower.
+    func resizeStarts() {
+        isResizing = true
+        for index in sides.indices { moves == 0 ? release(index) : (sides[index].item.minimumThickness = 1) }
+    }
+
+    func resizeEnded(at width: CGFloat) {
+        makeRoom(in: width)
+        isResizing = false
+        // Those that still move are released after that.
+        guard moves == 0 else { return }
+        for index in sides.indices { release(index) }
+        restoreWidths()
+    }
+
+    /// The least that a side takes of the window's width.
+    private func least(_ index: Int) -> CGFloat { max(1, sides[index].least) + sides[index].edge + gap }
+
+    /// Decide which sides the window shows at this width. One that shows keeps its room
+    /// before a hidden one gets any. When not all of them fit, the sidebar goes first,
+    /// and last the one that the person showed by hand. A side that the person hid stays hidden.
+    func makeRoom(in width: CGFloat) {
+        let chosen = sides.indices.filter { !sides[$0].choice.collapsed }
+        let shown = chosen.filter { !sides[$0].item.isCollapsed }, hidden = chosen.filter { sides[$0].item.isCollapsed }
+        var needed = shown.reduce(contentWidth) { $0 + least($1) }
+        for index in shown.filter({ $0 != shownByHand }) + shown.filter({ $0 == shownByHand }) where needed > width {
+            needed -= least(index)
+            setHidden(index, true)
+        }
+        for index in hidden.reversed() where needed + least(index) <= width {
+            needed += least(index)
+            setHidden(index, false)
+        }
+    }
+
+    private func setHidden(_ index: Int, _ hides: Bool) {
+        if wanted[index] != nil { wanted[index] = hides }
+        sides[index].item.isCollapsed = hides
+    }
+
+    /// The window, its content or a pane has another width than before. During a drag of
+    /// the window's edge the width that the person asks for decides instead.
+    func fit() {
+        guard placed, moves == 0, !isResizing else { return }
+        makeRoom(in: splitView.bounds.width)
+        restoreWidths()
+    }
+
+    /// Give a side that was squeezed the width that the person chose, as far as it fits.
+    func restoreWidths() {
+        guard placed, moves == 0 else { return }
+        view.layoutSubtreeIfNeeded()
+        let shown = sides.indices.filter { !sides[$0].item.isCollapsed }
+        var spare = splitView.bounds.width - shown.reduce(contentWidth) { $0 + least($1) }
+        for index in shown {
+            let side = sides[index], low = max(1, side.least), now = side.item.viewController.view.frame.width
+            guard let width = side.choice.width else {
+                spare -= max(0, now - low)
+                continue
+            }
+            let chosen = max(low, min(width, side.most < 0 ? .infinity : side.most, low + max(0, spare)))
+            spare -= chosen - low
+            if now < chosen { setWidth(index, chosen + side.edge) }
+        }
+    }
+
+    private func setWidth(_ index: Int, _ width: CGFloat) {
+        guard let place = splitViewItems.firstIndex(where: { $0 === sides[index].item }) else { return }
+        // A divider's place counts from the leading edge, also from right to left.
+        let isLeading = place == 0
+        (splitView as? PanesSplitView)?.place(isLeading ? width : splitView.bounds.width - width - splitView.dividerThickness, divider: isLeading ? 0 : place - 1)
         view.layoutSubtreeIfNeeded()
     }
 
@@ -246,13 +332,24 @@ final class WindowPanes: NSSplitViewController {
     private func toggle(_ index: Int) {
         let hides = !sides[index].item.isCollapsed
         wanted[index] = hides
+        sides[index].choice.collapsed = hides
+        if hides {
+            if shownByHand == index { shownByHand = nil }
+        } else if let owner {
+            // AppKit widens the window for the side, as far as it can get.
+            shownByHand = index
+            let room = owner.widestForPanes
+            var needed = contentWidth + least(index)
+            for other in sides.indices where other != index && !sides[other].item.isCollapsed {
+                if needed + least(other) > room { setHidden(other, true) } else { needed += least(other) }
+            }
+        }
         moves += 1
         pin(index)
         owner?.focusWillChange(in: sides[index].item.viewController.view)
         NSAnimationContext.runAnimationGroup({ _ in moveSide(sides[index].role) }, completionHandler: { [weak self] in
             MainActor.assumeIsolated { self?.moved() }
         })
-        sides[index].choice.collapsed = hides
         save(index)
         // The next key goes to a control that stays.
         owner?.syncFocus()
@@ -267,6 +364,8 @@ final class WindowPanes: NSSplitViewController {
             release(index)
         }
         wanted = [:]
+        view.window?.layoutIfNeeded()
+        owner?.fitPanes()
         for waiting in settling { waiting.resume() }
         settling = []
     }
@@ -278,14 +377,15 @@ final class WindowPanes: NSSplitViewController {
 
     private var extents: [CGFloat] { sides.map { $0.item.isCollapsed ? 0 : $0.item.viewController.view.frame.width } }
 
-    /// Only the side whose divider moved gets a new choice. AppKit may have
-    /// hidden the other one.
+    /// Only the side whose divider moved gets a new choice. The other one may be
+    /// hidden for lack of room.
     private func dividerMoved() {
         view.layoutSubtreeIfNeeded()
         let now = extents
         for index in sides.indices where now[index] != beforeMove[index] {
             let item = sides[index].item
             wanted[index] = nil
+            if beforeMove[index] == 0 { shownByHand = index }
             sides[index].choice.collapsed = item.isCollapsed
             if !item.isCollapsed { sides[index].choice.width = item.viewController.view.frame.width }
             save(index)
@@ -339,14 +439,6 @@ final class PaneView: NSView {
 final class PanesSplitView: NSSplitView {
     var beforeMove: (() -> Void)?
     var onMove: (() -> Void)?
-    var onResize: (() -> Void)?
-
-    /// AppKit hides a side for lack of room only while the person resizes the
-    /// window. A pane that moves is a live resize of this view too.
-    override func setFrameSize(_ size: NSSize) {
-        if size.width != frame.width, window?.inLiveResize == true { onResize?() }
-        super.setFrameSize(size)
-    }
 
     override func mouseDown(with event: NSEvent) {
         beforeMove?()

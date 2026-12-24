@@ -79,6 +79,7 @@ final class WindowHost {
     private weak var frameDeclaration: Node?
     private var frameNeedsRestore = false
     private var settingFrame = false
+    private var widthBeforeFullScreen: CGFloat?
     /// The width that the window opened with, or that the person gave it. A
     /// window without a declaration follows its content, but not below this.
     private var chosenWidth: CGFloat
@@ -457,8 +458,13 @@ final class WindowHost {
     }
 
     func userResizeFrame(_ size: NSSize) -> NSSize {
-        guard presentation.canFit else { return size }
         let asked = usableSize(window.contentRect(forFrameRect: NSRect(origin: .zero, size: size)).size)
+        if window.inLiveResize {
+            let limited = presentation.canFit
+                ? min(max(asked.width, declaration?.minimum.width ?? 0), frameLimits?.maximum.width ?? asked.width) : asked.width
+            panes?.makeRoom(in: limited)
+        }
+        guard presentation.canFit else { return size }
         guard let limits = resizeLimits(asked) else { return size }
         let content = limits.clamp(asked)
         return window.frameRect(forContentRect: NSRect(origin: .zero, size: nativeSize(content))).size
@@ -866,6 +872,7 @@ final class WindowHost {
         presentation.finishFullScreen(requested == .fullScreen)
         if presentation.canFit, let frame = specNormalFrame {
             specNormalFrame = nil
+            panes?.makeRoom(in: frame.usable.width)
             setWindowSize(nativeSize(frame.usable))
             window.setFrameTopLeftPoint(frame.topLeft)
             recordMovedOrResizedFrame()
@@ -904,11 +911,33 @@ final class WindowHost {
         return true
     }
 
+    /// Something other than the panes can have kept the window wider than asked.
+    func resizeEnded() {
+        panes?.resizeEnded(at: usableContentSize.width)
+        resized(inLiveResize: true)
+    }
+
     func resized(inLiveResize: Bool) {
         let couldFit = presentation.canFit
         presentation.resize(inLiveResize: inLiveResize)
-        if inLiveResize { presentationChanged(couldFit: couldFit, afterNativeResize: true) }
+        if inLiveResize {
+            panes?.restoreWidths()
+            presentationChanged(couldFit: couldFit, afterNativeResize: true)
+        } else {
+            fitPanes()
+        }
         windowWasResized()
+    }
+
+    /// The window has the width that it will keep, whatever gave it that.
+    func fitPanes() {
+        if !presentation.fullScreenTransitionInFlight { panes?.fit() }
+    }
+
+    /// The most that the window can become when the person shows a pane.
+    var widestForPanes: CGFloat {
+        let now = usableContentSize.width
+        return presentation.canFit ? max(now, frameLimits?.maximum.width ?? now) : now
     }
 
     /// Someone other than the host gave the window a size.
@@ -928,6 +957,12 @@ final class WindowHost {
 
     func fullScreenWillChange() {
         guard !simulatesPresentation else { return }
+        if !presentation.fullScreen {
+            widthBeforeFullScreen = usableContentSize.width
+        } else if let widthBeforeFullScreen {
+            // The least widths of the sides would keep the window from its size.
+            panes?.makeRoom(in: widthBeforeFullScreen)
+        }
         presentation.fullScreenTransitionInFlight = true
     }
 
@@ -935,6 +970,7 @@ final class WindowHost {
         guard !simulatesPresentation else { return }
         let couldFit = presentation.canFit
         presentation.finishFullScreen(entered)
+        fitPanes()
         if !entered, panes != nil || appearance.titleBar != .standard || window.styleMask.contains(.fullSizeContentView) {
             updateNativeTitleBar()
             updatePageTop()
@@ -1052,6 +1088,7 @@ final class WindowHost {
         placePage()
         // Lists show their rows, and controls place their inner views.
         content?.layoutSubtreeIfNeeded()
+        fitPanes()
     }
 
     /// A sheet has no width of its own to wrap text in.

@@ -197,7 +197,7 @@ The toolbar has AppKit's buttons for the panes, and the View menu has *Show Side
 the widths and the panes as they left them when the window opens again.
 Leave `width` out to use AppKit's own.
 
-Make the window narrow and AppKit hides the panes. What was typed there is still in
+Make the window narrow and the panes hide. What was typed there is still in
 the field when it comes back. See xref:ui.adoc#window-panes[A sidebar and an inspector]
 for the rules.
 

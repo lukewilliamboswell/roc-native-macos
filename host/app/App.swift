@@ -242,7 +242,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if let owner = owner(note) { owner.resized(inLiveResize: owner.window.inLiveResize) }
     }
 
-    func windowDidEndLiveResize(_ note: Notification) { owner(note)?.resized(inLiveResize: true) }
+    func windowWillStartLiveResize(_ note: Notification) { owner(note)?.panes?.resizeStarts() }
+
+    func windowDidEndLiveResize(_ note: Notification) { owner(note)?.resizeEnded() }
 
     func windowDidMiniaturize(_ note: Notification) { owner(note)?.miniaturizationChanged(true) }
 
