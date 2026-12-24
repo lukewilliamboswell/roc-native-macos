@@ -218,7 +218,8 @@ skipped. Updating a spec leaves these partial checks as written.
 A window with a toolbar includes its style and ordered children.
 For example, `(toolbar :style unified (item "New Note") (flexible-space)
 (menu "Sort" :items ("By Name" "By City")))` shows a button, flexible gap
-and menu. A fixed gap is `(space)`. A nonstandard display adds
+and menu. A search field is `(search "text")`, with `:placeholder "…"` unless that is "Search".
+A fixed gap is `(space)`. A nonstandard display adds
 `:display icon-only`, `:display icon-and-label` or `:display label-only`.
 
 [#accessibility-dumps]
@@ -266,6 +267,7 @@ or use position where `K` is supported.
 | Locator | Finds
 
 | `(toolbar-item "New Note")` | a toolbar button or menu with this title. Use `expect-visible` and `expect-disabled` to check it. Use `within` to scope an item to a sheet.
+| `(toolbar-search)` | the search field of a toolbar that shows. It takes the steps of a text field, and `clear`
 | `(button "Save")` | the button with that title, including a help button
 | `(popover "Details"), (popover), (popover K)` | a presented popover by accessible label, the single presented popover, or the K-th presented popover
 | `(alert "Clear the queue?")` | a mounted alert with that message

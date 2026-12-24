@@ -168,13 +168,14 @@ and the two window classes above to AppKit.
 For each window the host can install an AppKit
 [NSToolbar](https://developer.apple.com/documentation/appkit/nstoolbar).
 The delegate creates [NSToolbarItem](https://developer.apple.com/documentation/appkit/nstoolbaritem)
-for a command and [NSMenuToolbarItem](https://developer.apple.com/documentation/appkit/nsmenutoolbaritem)
-for a pull-down menu. AppKit's standard identifiers for
+for a command, [NSMenuToolbarItem](https://developer.apple.com/documentation/appkit/nsmenutoolbaritem)
+for a pull-down menu and [NSSearchToolbarItem](https://developer.apple.com/documentation/appkit/nssearchtoolbaritem)
+for a search field. AppKit's standard identifiers for
 [space](https://developer.apple.com/documentation/appkit/nstoolbaritem/identifier/space)
 and [flexibleSpace](https://developer.apple.com/documentation/appkit/nstoolbaritem/identifier/flexiblespace)
-supply the two kinds of gap. The catalog lists the three class references
+supply the two kinds of gap. The catalog lists the four class references
 and two identifier constants under AppKit. On the linked host test runner,
-`nm -um` reports AppKit as the provider of all five references.
+`nm -um` reports AppKit as the provider of all six references.
 
 The host hears each change of an editor's text from its
 [NSTextStorage](https://developer.apple.com/documentation/appkit/nstextstorage),

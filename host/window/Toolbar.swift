@@ -5,8 +5,11 @@ import HostCore
 @MainActor
 final class ToolbarDelegate: NSObject, NSToolbarDelegate, NSMenuItemValidation {
     static let elementNames: Set<String> = [
-        "ui-toolbar", "ui-toolbar-item", "ui-toolbar-menu", "ui-toolbar-space", "ui-toolbar-flexible-space"
+        "ui-toolbar", "ui-toolbar-item", "ui-toolbar-menu", "ui-toolbar-space", "ui-toolbar-flexible-space", searchName
     ]
+    static let searchName = "ui-toolbar-search"
+    /// A toolbar has one search field at most. The keys of the others begin differently.
+    static let searchIdentifier = NSToolbarItem.Identifier("Roc.toolbar.search")
 
     static func validatePlacement(_ node: Node) {
         if case .comment = node.kind { return }
@@ -17,7 +20,7 @@ final class ToolbarDelegate: NSObject, NSToolbarDelegate, NSMenuItemValidation {
         let valid: Bool
         switch name {
         case "ui-toolbar": valid = !elementNames.contains(context)
-        case "ui-toolbar-item", "ui-toolbar-menu", "ui-toolbar-space", "ui-toolbar-flexible-space":
+        case "ui-toolbar-item", "ui-toolbar-menu", "ui-toolbar-space", "ui-toolbar-flexible-space", searchName:
             valid = context == "ui-toolbar"
         default:
             valid = !elementNames.contains(context) || (context == "ui-toolbar-menu" && name == "ui-menu")
@@ -28,6 +31,12 @@ final class ToolbarDelegate: NSObject, NSToolbarDelegate, NSMenuItemValidation {
     private struct Entry {
         let node: Node
         var item: NSToolbarItem?
+    }
+
+    /// Children `old` of the toolbar give way to `new` of the next one.
+    private struct Splice {
+        let old: Range<Int>
+        let new: Range<Int>
     }
 
     @MainActor
@@ -82,6 +91,8 @@ final class ToolbarDelegate: NSObject, NSToolbarDelegate, NSMenuItemValidation {
         let style = Self.style(next.attrs["style"] ?? "automatic")
         let display = Self.display(next.attrs["display"] ?? "standard")
         let children = next.children.filter { $0.name != nil }
+        let searches = children.filter { $0.name == Self.searchName }
+        guard searches.count <= 1 else { fatal("ui-toolbar cannot have more than one ui-toolbar-search") }
         var projected: [NSToolbarItem.Identifier: Entry] = [:]
         let nextIdentifiers = children.map { child in
             let id = Self.identifier(child)
@@ -90,6 +101,8 @@ final class ToolbarDelegate: NSObject, NSToolbarDelegate, NSMenuItemValidation {
                     fatal("ui-toolbar: duplicate key \(Host.quote(Self.key(child)))")
                 }
                 if child.name == "ui-toolbar-menu" { _ = Self.menuNode(child) }
+                projected[id] = Entry(node: child)
+            } else if child.name == Self.searchName {
                 projected[id] = Entry(node: child)
             }
             return id
@@ -114,20 +127,24 @@ final class ToolbarDelegate: NSObject, NSToolbarDelegate, NSMenuItemValidation {
         }
 
         // Replacing a node with the same key still replaces its native action.
-        // Keep the common prefix and suffix in place, including repeated gaps.
-        var prefix = 0
-        let common = min(children.count, rendered.count)
-        while prefix < common, children[prefix] === rendered[prefix],
-              nextIdentifiers[prefix] == identifiers[prefix] { prefix += 1 }
-        var suffix = 0
-        while suffix < common - prefix {
-            let old = rendered.count - suffix - 1
-            let new = children.count - suffix - 1
-            guard rendered[old] === children[new], identifiers[old] == nextIdentifiers[new] else { break }
-            suffix += 1
+        // Keep the unchanged ends in place, including repeated gaps. The search
+        // item stays too while others move around it, because AppKit ends the
+        // edit in a field that leaves the toolbar.
+        func splice(_ old: Range<Int>, _ new: Range<Int>) -> Splice {
+            func same(_ a: Int, _ b: Int) -> Bool { rendered[a] === children[b] && identifiers[a] == nextIdentifiers[b] }
+            var (old, new) = (old, new)
+            while let a = old.first, let b = new.first, same(a, b) { (old, new) = (old.dropFirst(), new.dropFirst()) }
+            while let a = old.last, let b = new.last, same(a, b) { (old, new) = (old.dropLast(), new.dropLast()) }
+            return Splice(old: old, new: new)
         }
-        let oldEnd = rendered.count - suffix
-        for (index, child) in children.enumerated() where index < prefix || index >= children.count - suffix {
+        let splices: [Splice]
+        if let search = searches.first, let from = rendered.firstIndex(where: { $0 === search }),
+           let to = children.firstIndex(where: { $0 === search }) {
+            splices = [splice(0..<from, 0..<to), splice(from + 1..<rendered.count, to + 1..<children.count)]
+        } else {
+            splices = [splice(0..<rendered.count, 0..<children.count)]
+        }
+        for (index, child) in children.enumerated() where !splices.contains(where: { $0.new.contains(index) }) {
             let id = nextIdentifiers[index]
             if let item = entries[id]?.item {
                 configure(item, from: child, menus: host.menuMirror)
@@ -144,12 +161,12 @@ final class ToolbarDelegate: NSObject, NSToolbarDelegate, NSMenuItemValidation {
             window.toolbar = toolbar
             toolbar.isVisible = true
         } else {
-            for index in (prefix..<oldEnd).reversed() { toolbar.removeItem(at: index) }
-            for index in prefix..<(children.count - suffix) {
-                toolbar.insertItem(withItemIdentifier: nextIdentifiers[index], at: index)
-            }
+            // An item can cross the search field, and AppKit takes an identifier
+            // once, so all that leave go before any comes.
+            for index in splices.reversed().flatMap({ $0.old.reversed() }) { toolbar.removeItem(at: index) }
+            for index in splices.flatMap({ $0.new }) { toolbar.insertItem(withItemIdentifier: nextIdentifiers[index], at: index) }
         }
-        if geometryChanged || prefix != oldEnd || prefix != children.count - suffix {
+        if geometryChanged || splices.contains(where: { !$0.old.isEmpty || !$0.new.isEmpty }) {
             owner.toolbarGeometryChanged(previousSize: previousSize)
         }
     }
@@ -183,25 +200,109 @@ final class ToolbarDelegate: NSObject, NSToolbarDelegate, NSMenuItemValidation {
                  willBeInsertedIntoToolbar: Bool) -> NSToolbarItem? {
         guard let node = entries[id]?.node, let menus = owner?.host?.menuMirror else { return nil }
         let item = makeItem(node, id: id)
+        // The node's one field goes only into the item that the window shows.
+        if willBeInsertedIntoToolbar, let search = item as? NSSearchToolbarItem, let field = node.view as? NSSearchField {
+            search.searchField = field
+        }
         configure(item, from: node, menus: menus)
         if willBeInsertedIntoToolbar { entries[id]?.item = item }
         return item
     }
 
     func item(_ node: Node) -> NSToolbarItem? {
-        guard let key = node.attrs["key"], let entry = entries[Self.identifier(forKey: key)],
-              entry.node === node else { return nil }
+        let id = node.name == Self.searchName ? Self.searchIdentifier : node.attrs["key"].map(Self.identifier(forKey:))
+        guard let id, let entry = entries[id], entry.node === node else { return nil }
         return entry.item
     }
 
     var isShown: Bool { owner?.window.toolbar?.isVisible == true }
 
-    func isAvailable(_ node: Node) -> Bool {
+    func isAvailable(_ node: Node) -> Bool { isShown && isAvailableWhenShown(node) }
+
+    private func isAvailableWhenShown(_ node: Node) -> Bool {
         guard let owner, let toolbar = self.node, node.parent === toolbar,
-              declarations.contains(where: { $0 === toolbar }), isShown,
+              declarations.contains(where: { $0 === toolbar }),
               !owner.hasAttachedSheet, !owner.alertFocusHeld, !owner.closedForPopovers,
               node.attrs["enabled"] != "false", item(node)?.isEnabled == true else { return false }
         return true
+    }
+
+    // MARK: Find
+
+    var hasSearch: Bool { entries[Self.searchIdentifier] != nil }
+
+    /// Not from a popover that has the keyboard: the keys behind Find would stay in it.
+    var canFind: Bool {
+        guard let search = entries[Self.searchIdentifier]?.node, isAvailableWhenShown(search) else { return false }
+        return owner?.popovers.contains { $0.nativeWindow?.isKeyWindow == true } == false
+    }
+
+    private var searchField: NSSearchField? { (entries[Self.searchIdentifier]?.item as? NSSearchToolbarItem)?.searchField }
+
+    /// AppKit chooses the window that shows a toolbar, so nothing here takes for
+    /// granted that it is the one of the page.
+    func shows(_ view: NSView) -> Bool { view.window != nil && view === searchField }
+
+    /// The window that shows the search field, if it is not the one of the page.
+    private var fieldWindow: NSWindow? {
+        guard let window = searchField?.window, window !== owner?.window else { return nil }
+        return window
+    }
+
+    func isShown(in window: NSWindow) -> Bool { fieldWindow === window }
+
+    /// The search field, if it has the keyboard in a window of its own.
+    var focusElsewhere: NSView? {
+        guard let window = fieldWindow, let owner, NSApp?.keyWindow !== owner.window,
+              owner.window.focusResponder == nil, let field = searchField, window.focusResponder === field else { return nil }
+        return field
+    }
+
+    /// Give the search field the keyboard before this returns, because the next
+    /// key is for it. A toolbar that is hidden shows. If AppKit refuses, the
+    /// keyboard stays where it was.
+    @discardableResult func find() -> Bool {
+        guard canFind, let owner else { return false }
+        if !isShown { owner.window.toggleToolbarShown(nil) }
+        // AppKit can leave a new item outside the title bar until its next layout.
+        owner.window.layoutIfNeeded()
+        guard let field = searchField, let window = field.window, window === owner.window || window.canBecomeKey else { return false }
+        let before = KeptFocus(in: owner.window), key = NSApp?.keyWindow, wasHidden = field.isHidden
+        // A panel such as Colors can have the keyboard.
+        if let key, key !== window { window.makeKey() }
+        // A narrow window hides the field behind a button. The field opens when it
+        // has the keyboard, and loses it at the next layout if it is hidden then.
+        // `beginSearchInteraction` gives it the keyboard only after it has opened.
+        field.isHidden = false
+        if let editor = field.currentEditor() as? NSTextView {
+            // What the person types next replaces the text, as when the field gets the keyboard.
+            if !editor.hasMarkedText() { editor.selectAll(nil) }
+        } else {
+            _ = window.makeFirstResponder(field)
+        }
+        guard field.currentEditor() != nil else {
+            field.isHidden = wasHidden
+            if let key, key !== window { key.makeKey() }
+            before.show()
+            return false
+        }
+        if window !== owner.window { _ = owner.window.makeFirstResponder(nil) }
+        owner.keyFocus.cancelRecovery()
+        return true
+    }
+
+    /// The toolbar is about to hide, and nobody can see what they would type.
+    func endFind() {
+        guard let field = searchField, field.currentEditor() != nil else { return }
+        let window = field.window
+        _ = window?.makeFirstResponder(nil)
+        returnKeyboard(from: window)
+    }
+
+    /// The page's window gets the keys again when the field has had them in another.
+    func returnKeyboard(from window: NSWindow?) {
+        guard let window, let owner, window !== owner.window, window === NSApp?.keyWindow else { return }
+        owner.window.makeKey()
     }
 
     func press(_ node: Node) -> Bool {
@@ -241,6 +342,7 @@ final class ToolbarDelegate: NSObject, NSToolbarDelegate, NSMenuItemValidation {
 
     private func makeItem(_ node: Node, id: NSToolbarItem.Identifier) -> NSToolbarItem {
         if node.name == "ui-toolbar-menu" { return NSMenuToolbarItem(itemIdentifier: id) }
+        if node.name == Self.searchName { return NSSearchToolbarItem(itemIdentifier: id) }
         let item = NSToolbarItem(itemIdentifier: id)
         item.target = self
         item.action = #selector(pressed(_:))
@@ -252,9 +354,13 @@ final class ToolbarDelegate: NSObject, NSToolbarDelegate, NSMenuItemValidation {
     }
 
     private func configure(_ item: NSToolbarItem, from node: Node, menus: Menus.Mirror) {
-        let title = node.attrs["title"] ?? ""
+        let title = node.attrs[node.name == Self.searchName ? "label" : "title"] ?? ""
         item.label = title
         item.paletteLabel = title
+        if item is NSSearchToolbarItem {
+            item.autovalidates = false
+            return
+        }
         item.toolTip = title
         item.autovalidates = false
         let enabled = node.attrs["enabled"] != "false"
@@ -306,6 +412,7 @@ final class ToolbarDelegate: NSObject, NSToolbarDelegate, NSMenuItemValidation {
         switch node.name {
         case "ui-toolbar-space": .space
         case "ui-toolbar-flexible-space": .flexibleSpace
+        case searchName: searchIdentifier
         default: identifier(forKey: key(node))
         }
     }

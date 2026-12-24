@@ -99,6 +99,10 @@ extension WindowHost {
         case "ui-toolbar-flexible-space": return ("flexible-space", [])
         case "ui-toolbar-item":
             return ("item \(Host.quote(n.attrs["title"] ?? ""))", [])
+        case ToolbarDelegate.searchName:
+            let text = (n.view as? NSTextField)?.stringValue ?? ""
+            let hint = n.attrs["placeholder"] ?? ""
+            return ("search \(Host.quote(text))" + (hint == "Search" ? "" : " :placeholder \(Host.quote(hint))"), [])
         case "ui-toolbar-menu":
             let title = Host.quote(n.attrs["title"] ?? "")
             let items = n.children.first { $0.name == "ui-menu" }?.children ?? []

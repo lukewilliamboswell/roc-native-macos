@@ -826,3 +826,7 @@ answers with how it ended and what it wrote, and `spawn!` gives its output while
 runs, by lines or bytes, and takes its input. `Grants.cmd` lists the programs by their whole
 paths, and no shell reads the command. A program ends with its job and with the app. In a
 spec, set `(live-effects cmd)` to start programs. Checksum checks signatures with it.
+
+`Ui.toolbar_search` puts a search field into the toolbar, with Edit > Find… and
+Command-F. A spec reaches it with `(toolbar-search)`. See
+xref:../ui.adoc#toolbar-search[Toolbars].

@@ -18,6 +18,7 @@ store = Engine.store(
 		toolbar_layout: Engine.cell(0.U8),
 		trailing: Engine.cell(Bool.False),
 		last: Engine.cell("No command"),
+		query: Engine.cell(""),
 	}.Engine.Cells,
 )
 
@@ -32,6 +33,7 @@ cells : {
 	toolbar_layout : Engine.Cell(_, U8),
 	trailing : Engine.Cell(_, Bool),
 	last : Engine.Cell(_, Str),
+	query : Engine.Cell(_, Str),
 }
 cells = store.cells()
 
@@ -40,10 +42,11 @@ main : Engine.Program(_)
 main = Engine.program_store(
 	{ storage_keys: ["menu-page"] },
 	|_boot| store,
-	|boot| if Engine.boot_storage(boot, "menu-page") == Ok("toolbar") {
-		toolbar_page()
-	} else {
-		menu_page()
+	|boot| match Engine.boot_storage(boot, "menu-page") {
+		Ok("toolbar") => toolbar_page()
+		Ok("search") => search_page()
+		Ok("search-windows") => Ui.windows([search_page(), read_window()])
+		_ => menu_page()
 	},
 )
 
@@ -142,6 +145,53 @@ toolbar_for = |index, add| {
 		],
 	)
 }
+
+## Find edits the query that supplies the field's text.
+search_page : () -> Engine.Elem(Engine.StoreRoot(_))
+search_page = || {
+	pin = || Ui.toolbar_button({ title: "Pin", enabled: Engine.const(Bool.True), on_run: Engine.handle(|_| [cells.last.set("Pinned")]) }, { key: "pin" })
+	Ui.window(
+		{ title: Engine.const(Title("Find Notes")), startup: { size: Size({ width: 640, height: 260 }) }, close: stays_open },
+		Ui.vstack(
+			{ spacing: 12 },
+			[
+				Ui.toolbar(
+					{ style: Unified },
+					[
+						Engine.when(cells.trailing.signal(), Ui.empty, pin),
+						Ui.toolbar_flexible_space(),
+						Engine.when(
+							cells.shown.signal(),
+							Ui.empty,
+							|| Ui.toolbar_search(cells.query.signal(), { label: "Notes", on_input: Engine.handle(|text| [cells.query.set(text)]), placeholder: "Find a note" }),
+						),
+						Engine.when(cells.trailing.signal(), pin, Ui.empty),
+					],
+				),
+				Ui.button("Move pin", { on_press: Engine.handle(|_| [cells.trailing.update(|on| !on)]) }),
+				Ui.button("Remove search", { on_press: Engine.handle(|_| [cells.shown.set(Bool.True)]) }),
+				Ui.button("Set query", { on_press: Engine.handle(|_| [cells.query.set("Outside")]) }),
+				Ui.text(cells.query.signal().map(|query| "Query: [${query}]"), {}),
+				Ui.shortcut([Ui.plain_key("n")], { on_key: Engine.handle(|_| [cells.last.set("Plain shortcut")]) }),
+				Ui.text(cells.last.signal(), {}),
+			],
+		),
+	)
+}
+
+stays_open = Handle(Engine.handle(|_| []))
+
+read_window : () -> Engine.Elem(Engine.StoreRoot(_))
+read_window = || Ui.window(
+	{ title: Engine.const(Title("Read Notes")), close: stays_open },
+	Ui.vstack(
+		{},
+		[
+			Ui.shortcut([Ui.command_key("f")], { on_key: Engine.handle(|_| [cells.last.set("Shortcut")]) }),
+			Ui.text(cells.last.signal(), {}),
+		],
+	),
+)
 
 # TODO(omitted-signals)
 primary_bar : () -> Engine.Elem(Engine.StoreRoot(_))

@@ -103,6 +103,7 @@ and native wrappers.
 | `ui-list-question` | Viewless first child of a `paged_list`, replaced when its page answers another question or has another version. The host then drops its Shift-click anchor and any waiting click, because positions mean other rows
 | `ui-shortcut` | A hidden `Engine.on_document_key` handler
 | `ui-toolbar`, `ui-toolbar-item`, `ui-toolbar-menu`, `ui-toolbar-space`, `ui-toolbar-flexible-space` | Viewless declarations for the window's <<toolbar-delegate,toolbar>>.
+| `ui-toolbar-search` | `NSSearchField` that an `NSSearchToolbarItem` holds. The page has no layout for it
 | `ui-menu-bar, ui-menu, ui-menu-item, ui-menu-separator` | Viewless nodes for xref:architecture-views.adoc#menu-mirror[the native menu mirror]
 | `ui-drop-zone` | `Surface` draws a dashed outline and registers for dragged file URLs
 | `ui-hover` | Occupies its child's view and uses one window-level `NSTrackingArea` in `Hover.swift`
@@ -1483,6 +1484,21 @@ AppKit's repeatable identifiers. The delegate leaves the unchanged ends
 in place and replaces the changed items in order. Customization and
 configuration autosave are off. Toggling visibility keeps the declaration
 mounted. Retirement detaches the toolbar from its window.
+
+The search field is a text control like the page's: `TextFieldKind` makes it and
+`TextEditing` keeps its text, so a composition, Undo and an edit that waits work the
+same. The delegate only gives the field to its item. A new text doesn't mark the
+toolbar. AppKit ends the edit in a field that leaves the toolbar, so when other items
+pass the search field, they move and it stays.
+
+Edit > Find… is in the menu bar while any window has a search field, and has no key
+without one. `ToolbarDelegate.find` shows the toolbar and gives the field its editor
+before it returns, because the next key can already be there. In a narrow window it
+does so before AppKit has opened the field. Hiding the toolbar
+takes the keyboard from the field. AppKit chooses the window that shows a toolbar, so
+the delegate answers which window has the field, and `Host.window(for:)`, the focus
+and its recovery ask it. If AppKit refuses the field the keyboard, it stays where it
+was. `models/toolbar_items.qnt` has the order of these.
 
 The delegate rechecks the native sender, mounted node, enabled state
 and owner before sending a command. A sheet or alert blocks the command.

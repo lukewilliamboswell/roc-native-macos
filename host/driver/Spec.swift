@@ -752,7 +752,7 @@ extension Host {
         case "clear":
             let (n, miss) = one("search field", observationOnly: false)
             guard let n else { return miss }
-            guard n.name == "ui-search-field", let field = n.view as? NSSearchField else {
+            guard let field = n.view as? NSSearchField else {
                 return .failed("\(Host.describe(Host.locator(f).0)) is not a search field", nil)
             }
             if !field.isEnabled { return .failed("\(Host.describe(Host.locator(f).0)) is disabled", nil) }
@@ -1656,6 +1656,10 @@ extension Host {
                 guard ToolbarDelegate.isCommand(n), let toolbar = window(of: n)?.toolbar,
                       toolbar.isShown, let item = toolbar.item(n) else { return }
                 if item.label == text { nodes.append(n) } else { note(item.label) }
+            }
+        case "toolbar-search":
+            walkSpecTree(scope) { n in
+                if n.name == ToolbarDelegate.searchName, window(of: n)?.toolbar.isShown == true { nodes.append(n) }
             }
         case "button", "checkbox":
             let name = "ui-\(kind)"

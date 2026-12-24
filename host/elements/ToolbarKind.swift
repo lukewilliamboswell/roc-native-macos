@@ -2,7 +2,8 @@ import AppKit
 
 @MainActor
 final class ToolbarKind: ElementHandler, ElementKind {
-    static let names = Array(ToolbarDelegate.elementNames)
+    /// The search field is a text control, which `TextFieldKind` makes.
+    static let names = Array(ToolbarDelegate.elementNames).filter { $0 != ToolbarDelegate.searchName }
 
     func mount(_ n: Node) {
         guard let host else { return }

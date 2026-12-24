@@ -3899,6 +3899,10 @@
           "evidence": "the Objective-C class NSSearchField (https://developer.apple.com/documentation/appkit/nssearchfield)"
         },
         {
+          "name": "_OBJC_CLASS_$_NSSearchToolbarItem",
+          "evidence": "ToolbarDelegate builds the toolbar's search field with NSSearchToolbarItem. See https://developer.apple.com/documentation/appkit/nssearchtoolbaritem."
+        },
+        {
           "name": "_OBJC_CLASS_$_NSSecureTextField",
           "evidence": "the Objective-C class NSSecureTextField (https://developer.apple.com/documentation/appkit/nssecuretextfield)"
         },

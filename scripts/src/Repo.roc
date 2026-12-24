@@ -724,6 +724,7 @@ Repo := [].{
 		{ name: "Ui.toolbar_button", fixture: "menus", reason: "The menus fixture checks that the same command works from a menu and a toolbar button." },
 		{ name: "Ui.toolbar_flexible_space", fixture: "menus", reason: "The menus fixture moves a command across a flexible space." },
 		{ name: "Ui.toolbar_menu", fixture: "menus", reason: "The menus fixture checks enabled and disabled sorting commands in a toolbar menu." },
+		{ name: "Ui.toolbar_search", fixture: "menus", reason: "The menus fixture finds with Command-F, and moves a button past the field that has the focus." },
 		{ name: "Ui.toolbar_space", fixture: "menus", reason: "The menus fixture checks that two adjacent fixed spaces keep distinct positions." },
 		{ name: "Ui.with_alt", fixture: "builders", reason: "The keyboard fixture sends an Option shortcut with a button focused." },
 		{ name: "Ui.with_shift", fixture: "builders", reason: "The keyboard fixture checks that a popup button can claim a shifted letter." },

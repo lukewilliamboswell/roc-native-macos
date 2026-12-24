@@ -466,8 +466,9 @@ final class Press {
         guard let window, let view = focus.view else { return false }
         if receiver === view { return true }
         guard focus.selection != nil, event.type != .otherMouseDown else { return false }
-        let content = window.contentView, place = event.locationInWindow
-        let hit = content?.hitTest(content?.superview?.convert(place, from: nil) ?? place)
+        // The field of a toolbar is not in the content.
+        let frame = window.contentView?.superview ?? window.contentView
+        let hit = frame?.hitTest(event.locationInWindow)
         return hit === view || (hit != nil && hit === window.firstResponder)
     }
 

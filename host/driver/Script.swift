@@ -222,7 +222,7 @@ extension Node {
 /// clipboard, screen or other apps, so the step that chose one fails.
 @MainActor
 final class SpecMenuCommands: MenuCommands {
-    private static let editing: Set<String> = ["undo:", "redo:", "selectAll:", "delete:"]
+    private static let editing: Set<String> = ["undo:", "redo:", "selectAll:", "delete:", "findInToolbar:"]
     private let window: NSWindow
     private(set) var refused: NSMenuItem?
 

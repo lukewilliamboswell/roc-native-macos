@@ -116,6 +116,7 @@ These source paths belong to the platform’s checkout tests.
 | `Ui.toolbar_button` | `tests/apps/menus` | The menus fixture checks that the same command works from a menu and a toolbar button.
 | `Ui.toolbar_flexible_space` | `tests/apps/menus` | The menus fixture moves a command across a flexible space.
 | `Ui.toolbar_menu` | `tests/apps/menus` | The menus fixture checks enabled and disabled sorting commands in a toolbar menu.
+| `Ui.toolbar_search` | `tests/apps/menus` | The menus fixture finds with Command-F, and moves a button past the field that has the focus.
 | `Ui.toolbar_space` | `tests/apps/menus` | The menus fixture checks that two adjacent fixed spaces keep distinct positions.
 | `Ui.with_alt` | `tests/apps/builders` | The keyboard fixture sends an Option shortcut with a button focused.
 | `Ui.with_shift` | `tests/apps/builders` | The keyboard fixture checks that a popup button can claim a shifted letter.

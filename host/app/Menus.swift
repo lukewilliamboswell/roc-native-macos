@@ -12,6 +12,7 @@ enum Menus {
         /// The standing items, in menu order.
         var standing: [NSMenuItem] = []
         var development: DevelopmentMenuItem?
+        var find: NSMenuItem?
     }
 
     struct Slot {
@@ -49,6 +50,8 @@ enum Menus {
         add(to: edit, title: "Paste", action: #selector(NSText.paste(_:)), key: "v")
         add(to: edit, title: "Delete", action: #selector(NSText.delete(_:)))
         add(to: edit, title: "Select All", action: #selector(NSText.selectAll(_:)), key: "a")
+        let find = edit.addItem(withTitle: "Find…", action: #selector(HostWindow.findInToolbar(_:)), keyEquivalent: "")
+        find.isHidden = true
 
         let view = addMenu(to: bar, title: "View")
         var development: DevelopmentMenuItem?
@@ -85,16 +88,27 @@ enum Menus {
         func recordLabels(in menu: NSMenu) {
             for item in menu.items {
                 if isStanding(item) { standing.append(item) }
-                labels[ObjectIdentifier(item)] = MenuBarDump.Label(item)
+                // Its key comes and goes.
+                if item !== find { labels[ObjectIdentifier(item)] = MenuBarDump.Label(item) }
                 if let submenu = item.submenu { recordLabels(in: submenu) }
             }
         }
         recordLabels(in: bar)
-        standard = StandardBar(bar: bar, slots: slots, items: labels, standing: standing, development: development)
+        standard = StandardBar(bar: bar, slots: slots, items: labels, standing: standing, development: development, find: find)
         NSApp.mainMenu = bar
         NSApp.servicesMenu = services
         NSApp.windowsMenu = window
         NSApp.helpMenu = help
+    }
+
+    /// Edit > Find… is there while a window of the app has a search field in its
+    /// toolbar, and is dimmed in the others. Without one it has no key, so the app
+    /// can have Command-F. Whether that changed anything.
+    static func showFind(_ shows: Bool) -> Bool {
+        guard let find = standard?.find, find.isHidden == shows else { return false }
+        find.isHidden = !shows
+        find.keyEquivalent = shows ? "f" : ""
+        return true
     }
 
     static let elementNames: Set<String> = ["ui-menu-bar", "ui-menu", "ui-menu-item", "ui-menu-separator"]
@@ -892,6 +906,7 @@ extension Menus {
         func dump() -> [String] {
             guard let standard else { return [] }
             return MenuBarDump.lines(standard.bar, originals: standard.items) { item in
+                if item === standard.find { return !item.isHidden }
                 let id = ObjectIdentifier(item)
                 return standard.items[id] != nil || owned.contains(id)
             }

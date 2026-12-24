@@ -129,6 +129,7 @@ Follow a builder's name to its exact Roc type in the API reference.
 | `toolbar` | `ToolbarProps, List(Elem(ctx)) -> Elem(ctx)` | `NSToolbar`
 | `toolbar_button` | `Command(ctx), ToolbarButtonProps -> Elem(ctx)` | `NSToolbarItem`
 | `toolbar_menu` | `Signal(ctx, Str), ToolbarMenuProps(ctx) -> Elem(ctx)` | `NSMenuToolbarItem`
+| `toolbar_search` | `Signal(ctx, Str), ToolbarSearchProps(ctx) -> Elem(ctx)` | `NSSearchToolbarItem`
 | `toolbar_space` | `() -> Elem(ctx)` | fixed toolbar gap
 | `toolbar_flexible_space` | `() -> Elem(ctx)` | flexible toolbar gap
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.shortcut[`shortcut`] | `List(Engine.Chord), ShortcutProps(ctx) -> Elem(ctx)` | none: a document key handler
@@ -405,6 +406,7 @@ the table gives a different default. Sizes are in points.
 | `ToolbarProps` | `style : ToolbarStyle ?? Automatic`, `display : ToolbarDisplay ?? Standard`
 | `ToolbarButtonProps` | `key : Str` (required)
 | `ToolbarMenuProps(ctx)` | `key : Str` and `items : List(Elem(ctx))` (required), `icon : Icon ?? NoIcon`, `enabled : Signal(ctx, Bool)` (defaults to true)
+| `ToolbarSearchProps(ctx)` | `label : Signal(ctx, Str)` and `on_input : Handler(ctx)` (required), `placeholder : Str ?? "Search"`
 | `MenuBarProps(ctx)` | `application`, `file`, `edit`, `view`, `window`, `help` each default to an empty `List(Elem(ctx))`
 | `Command(ctx)` | `title : Signal(ctx, Str), on_run : Handler(ctx)`, `key : KeyEquivalent ?? NoKey, icon : Icon ?? NoIcon, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True)`
 | `MenuToggleProps(ctx)` | `checked : Signal(ctx, Bool), on_toggle : HandlerOf(ctx, Bool)`, `key : KeyEquivalent ?? NoKey, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True)`
@@ -944,7 +946,7 @@ the props' defaults, so it fails to type-check where the props are expected.
 | `editable_text` (`on_commit`) | `commit` | the full changed text once the edit ends
 | `caret_field` (`on_edit`) | `edit` | the whole text and selection after typing, deleting, pasting, dropping, undoing or committing composed text
 | `caret_field` (`on_select`) | `select` | a selection change without a text edit
-| `secure_field, search_field, combo_box` (`on_input`) | `input` | the full text after an edit, including `""` when cleared or the chosen suggestion
+| `secure_field, search_field, toolbar_search, combo_box` (`on_input`) | `input` | the full text after an edit, including `""` when cleared or the chosen suggestion
 | `token_field` (`on_change`) | `change` | the requested list after adding, removing, moving, cutting or pasting tokens
 | `token_field` (`on_typing` in `Completing`) | `typing` | the unfinished text at the caret
 | `slider` (`on_input`) | `input` | the new `I64` value while it is dragged
@@ -2026,6 +2028,7 @@ those in menu bar windows and popovers.
 | Edit | Paste | Command-V
 | Edit | Delete |
 | Edit | Select All | Command-A
+| Edit | Find… (only when a window has a xref:#toolbar-search[search field in its toolbar]) | Command-F
 | View | Reload (only under `roc run macos dev`) | Command-R
 | View | Rebuild and Reload (only under `roc run macos dev --bundle`) | Command-R
 | View | Show Toolbar | Option-Command-T
@@ -2050,14 +2053,15 @@ in display order.
 
 | `Ui.toolbar_button(command, { key: "add" })` | Shares the `Ui.Command` title, icon, enabled signal and handler with its menu item. Only the menu bar installs the key equivalent.
 | `Ui.toolbar_menu(title, props)` | Pulls down a menu of actions, toggles, separators and submenus. The title and enabled state follow their signals.
+| `Ui.toolbar_search(query, props)` | Edits text as `Ui.search_field` does. Put it at the trailing edge.
 | `Ui.toolbar_space()` | Leaves a fixed gap.
 | `Ui.toolbar_flexible_space()` | Shares spare width with the other flexible gaps. Put one before the group that belongs on the trailing edge.
 |===
 
 Each button and menu needs a nonempty `key` unique within the toolbar.
 Use a stable identifier such as `"add"` across launches and changes of
-title. Spaces can repeat. An empty key, duplicate key or misplaced item
-stops the app.
+title. Spaces can repeat. An empty key, duplicate key, misplaced item or
+second search field stops the app.
 
 `ToolbarStyle` places the toolbar. `Automatic` lets AppKit choose.
 `Unified` puts the items beside the title, `UnifiedCompact` tightens
@@ -2081,3 +2085,27 @@ Customization is off. When space runs out, AppKit moves items into its
 overflow menu, keeping their labels and actions.
 
 See xref:commands.adoc#share-a-command[Share a command with the toolbar].
+
+[#toolbar-search]
+=== A search field in the toolbar
+
+A toolbar can have one search field:
+
+[source,roc]
+----
+Ui.toolbar_search(cells.query.signal(), {
+	label: "Notes",
+	on_input: Engine.handle(|text| [cells.query.set(text)]),
+})
+----
+
+`placeholder` is the grey text in an empty field, "Search" unless you give
+another, and `""` shows none. VoiceOver gets a search field with the name `label` and
+its text, and the button that clears it, as for `Ui.search_field`.
+
+The field brings Edit > Find… with Command-F, which shows the toolbar if it is hidden,
+puts the keyboard into the field and selects its text. The keys that follow go there.
+Find is dimmed in a window without a search field and under a sheet or an alert. A
+`Ui.shortcut` can have Command-F in a window without the field. Give a menu item
+another key. AppKit chooses the width of the field, and
+in a narrow window shows a button that opens it. The Escape key clears the text.

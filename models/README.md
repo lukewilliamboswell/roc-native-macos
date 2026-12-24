@@ -17,7 +17,7 @@ during tracking on the main actor. Run both with
 `blueprint run test-models -- key_dispatch menu_mirror`.
 
 `toolbar_items` replays native toolbar order, repeated spaces, visibility,
-and stale actions on an unshown AppKit window. Run
+Find and stale actions on an unshown AppKit window. Run
 `blueprint run test-models -- toolbar_items`.
 
 `window_frame` replays saved-frame restoration, screen and size clamping,

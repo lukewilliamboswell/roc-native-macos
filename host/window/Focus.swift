@@ -23,7 +23,7 @@ extension WindowHost: FocusWindow {
         }
     }
 
-    var focusResponder: NSView? { window.focusResponder }
+    var focusResponder: NSView? { toolbar.focusElsewhere ?? window.focusResponder }
 
     /// The control associated with a Roc node can be inside a native scroll view.
     func focusView(_ node: Node) -> NSView? {
@@ -77,7 +77,7 @@ extension WindowHost: FocusWindow {
     }
 
     private func mountedFocusControl(_ view: NSView) -> Bool {
-        view.window === window && !view.isHiddenOrHasHiddenAncestor && isFocusControl(view)
+        (view.window === window || toolbar.shows(view)) && !view.isHiddenOrHasHiddenAncestor && isFocusControl(view)
     }
 
     func canFocus(_ view: NSView) -> Bool {
@@ -184,7 +184,7 @@ extension WindowHost: FocusWindow {
             return false
         }
         if let view {
-            guard mountedFocusControl(view), window.makeFirstResponder(view), focusResponder === view else { return false }
+            guard mountedFocusControl(view), view.window?.makeFirstResponder(view) == true, focusResponder === view else { return false }
             if let node = focusNode(view) { host?.textEditing(node)?.begin() }
             // Each enclosing scroller needs the focused rectangle, from the
             // text or row's scroller out to the page's own scroll view.
@@ -201,6 +201,7 @@ extension WindowHost: FocusWindow {
     }
 
     @discardableResult func focus(_ node: Node) -> Bool {
+        if node.name == ToolbarDelegate.searchName { return toolbar.find() }
         guard let view = revealedFocusView(node) else { return false }
         if let field = view as? EditableLabel, field.standalone {
             guard field.window === window, field.begin() else { return false }

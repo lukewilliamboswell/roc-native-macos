@@ -164,6 +164,8 @@ BuilderCost := [].{
 		case("toolbar_button icon", (14, 2622, 150), || Ui.toolbar_button({ title: "Open", on_run: Engine.handle(|_| []), icon: Symbol("plus") }, { key: "open" })),
 		case("toolbar_menu", (13, 1962, 150), || Ui.toolbar_menu("More", { key: "more", items: [] })),
 		case("toolbar_menu icon", (15, 2806, 184), || Ui.toolbar_menu("More", { key: "more", items: [], icon: Symbol("plus") })),
+		case("toolbar_search", (15, 3499, 152), || Ui.toolbar_search("", { label: "Notes", on_input: Engine.handle(|_| []) })),
+		case("toolbar_search placeholder", (15, 2952, 116), || Ui.toolbar_search("", { label: "Notes", on_input: Engine.handle(|_| []), placeholder: "" })),
 		case("toolbar_space", (2, 561, 39), || Ui.toolbar_space()),
 		case("toolbar_flexible_space", (2, 561, 48), || Ui.toolbar_flexible_space()),
 		case("file_button", (12, 1932, 82), || Ui.file_button("File", { on_files: Engine.handle(|_| []) })),

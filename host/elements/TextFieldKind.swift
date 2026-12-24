@@ -3,7 +3,7 @@ import HostCore
 
 @MainActor
 final class TextFieldKind: ElementHandler, ElementKind, NSComboBoxDelegate, NSSearchFieldDelegate {
-    static let names = ["ui-text-field", "ui-secure-field", "ui-search-field", "ui-combo-box"]
+    static let names = ["ui-text-field", "ui-secure-field", "ui-search-field", "ui-combo-box", ToolbarDelegate.searchName]
 
     func make(_ n: Node) -> NSView? {
         switch n.name {
@@ -11,7 +11,7 @@ final class TextFieldKind: ElementHandler, ElementKind, NSComboBoxDelegate, NSSe
             let field = NSSecureTextField(frame: .zero)
             field.delegate = self
             return field
-        case "ui-search-field":
+        case "ui-search-field", ToolbarDelegate.searchName:
             let field = NSSearchField(frame: .zero)
             field.delegate = self
             // Edits arrive through the delegate. Keep the action available
@@ -36,6 +36,12 @@ final class TextFieldKind: ElementHandler, ElementKind, NSComboBoxDelegate, NSSe
     func attach(_ n: Node) {
         guard let host else { return }
         host.mountTextControl(n)
+        // The toolbar places its field, so the page has no layout for it.
+        if n.name == ToolbarDelegate.searchName { n.item = nil }
+    }
+
+    func mount(_ n: Node) {
+        if n.name == ToolbarDelegate.searchName { host?.controlWindow(of: n).toolbar.mount(n) }
     }
 
     func isPaintOnly(_ attr: String) -> Bool {
@@ -54,11 +60,14 @@ final class TextFieldKind: ElementHandler, ElementKind, NSComboBoxDelegate, NSSe
             if !items.isEmpty { combo.addItems(withObjectValues: items) }
             return true
         }
+        // Its item in the toolbar has the label too.
+        if name == "label", n.name == ToolbarDelegate.searchName { host.window(of: n)?.toolbar.mark(n) }
         return host.applyField(field, n, name, value)
     }
 
     func unmount(_ n: Node, in window: WindowHost) {
         host?.forgetEdit(of: n, named: host?.textEditing(n)?.unheard, in: window)
+        if n.name == ToolbarDelegate.searchName { window.toolbar.forget(n) }
     }
 
     func recycle(_ n: Node, in window: WindowHost) { unmount(n, in: window) }
@@ -74,8 +83,7 @@ final class TextFieldKind: ElementHandler, ElementKind, NSComboBoxDelegate, NSSe
 
     @objc func searchAction(_ field: NSSearchField) {
         guard let host else { return }
-        guard let n = host.byView[ObjectIdentifier(field)], n.name == "ui-search-field",
-              field.isEnabled, field.stringValue.isEmpty else { return }
+        guard let n = host.byView[ObjectIdentifier(field)], field.isEnabled, field.stringValue.isEmpty else { return }
         host.textEditing(n)?.changed(host: host, replacement: "")
     }
 

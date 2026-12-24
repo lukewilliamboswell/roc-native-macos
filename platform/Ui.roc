@@ -83,6 +83,7 @@ import time.GregorianDate
 ## | `toolbar` | `ui-toolbar` | window toolbar |
 ## | `toolbar_button` | `ui-toolbar-item` | shared command |
 ## | `toolbar_menu` | `ui-toolbar-menu` | toolbar pull-down |
+## | `toolbar_search` | `ui-toolbar-search` | `NSSearchToolbarItem` |
 ## | `toolbar_space`, `toolbar_flexible_space` | `ui-toolbar-space`, `ui-toolbar-flexible-space` | fixed and flexible gaps |
 ## | `shortcut` | `ui-shortcut` | none: a document key handler |
 ## | `file_button` | `ui-file-button` | `NSButton` opening an `NSOpenPanel` |
@@ -2524,6 +2525,26 @@ Ui := [].{
 		[menu(title, props.items)],
 	)
 
+	## What names a toolbar's search field for VoiceOver, its edits, and the grey
+	## text in it while it is empty.
+	ToolbarSearchProps(ctx) := {
+		label : Signal(ctx, Str),
+		on_input : Handler(ctx),
+		placeholder : Str ?? "Search",
+	}
+
+	## A search field with the text `value`. `on_input` gets the whole text at each
+	## edit, and `""` when it is cleared. A toolbar has one at most. With it comes
+	## Edit > Find… with Command-F, which shows a hidden toolbar and goes to the
+	## field. AppKit chooses its width, and shows a button in a narrow window.
+	toolbar_search : Signal(ctx, Str), ToolbarSearchProps(ctx) -> Elem(ctx)
+	toolbar_search = |value, props| Engine.element(
+		"ui-toolbar-search",
+		[Engine.attr_s("label", props.label), edited_text(value, props.on_input)]
+			|> add_set("placeholder", props.placeholder, usual.placeholder),
+		[],
+	)
+
 	## A fixed gap between items. A toolbar can have several.
 	toolbar_space : () -> Elem(ctx)
 	toolbar_space = || Engine.element("ui-toolbar-space", [], [])
@@ -4573,6 +4594,18 @@ expect [Standard, IconOnly, IconAndLabel, LabelOnly].map(Ui.encode_toolbar_displ
 
 ## Reject missing, unrecognized and noncanonical toolbar display words.
 expect ["", "other", "ICON-ONLY", "standard "].all(|word| Ui.decode_toolbar_display(word) == Err(UnknownToolbarDisplay(word)))
+
+## The search field sends its name, its text and its edits. It has a
+## placeholder unless the app wants none.
+expect {
+	words = |props| {
+		(_, commands, _) = (ProgramCore.driver(Engine.program(|| Ui.toolbar({}, [Ui.toolbar_search("ada", props)]))).init)([])
+		Str.from_utf8_lossy(commands)
+	}
+	usually = words({ label: "Notes", on_input: Engine.handle(|_| []) })
+	["ui-toolbar-search", "Notes", "ada", "input", "placeholder", "Search"].all(|word| usually.contains(word))
+		and !words({ label: "Notes", on_input: Engine.handle(|_| []), placeholder: "" }).contains("placeholder")
+}
 
 ## All toolbar items mount in the window. Sharing a menu command adds
 ## the action and its symbol without installing a second key equivalent.

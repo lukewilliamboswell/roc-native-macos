@@ -1345,7 +1345,7 @@ Spec := [].{
 
 	## The locator kinds.
 	locator_names : List(Str)
-	locator_names = ["button", "toolbar-item", "link", "checkbox", "disclosure", "group-box", "text", "editable-text", "text-field", "secure-field", "search-field", "combo-box", "token-field", "text-area", "list-row", "outline-row", "tile", "hover-target", "split", "dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "image", "file-button", "drop-zone", "list", "outline", "tiles", "scroll", "surface", "alert", "sheet", "window", "status-bar", "popover", "color-well", "date-picker", "time-picker", "within"]
+	locator_names = ["button", "toolbar-item", "toolbar-search", "link", "checkbox", "disclosure", "group-box", "text", "editable-text", "text-field", "secure-field", "search-field", "combo-box", "token-field", "text-area", "list-row", "outline-row", "tile", "hover-target", "split", "dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "image", "file-button", "drop-zone", "list", "outline", "tiles", "scroll", "surface", "alert", "sheet", "window", "status-bar", "popover", "color-well", "date-picker", "time-picker", "within"]
 }
 
 # ------------------------------------------------------------------ reader
@@ -2055,12 +2055,12 @@ step_form = |form, number, source_bytes| {
 		("select-text", _) => return usage("(select-text LOCATOR START END)")
 		("clear", [l]) => {
 			target = loc(l)?
-			if target.last().map_ok(|part| part.kind) != Ok("search-field") {
-				return usage("(clear (search-field …))")
+			if !["search-field", "toolbar-search"].contains(target.last().map_ok(|part| part.kind) ?? "") {
+				return usage("(clear (search-field …)) or (clear (toolbar-search))")
 			}
 			Clear(target)
 		}
-		("clear", _) => return usage("(clear (search-field …))")
+		("clear", _) => return usage("(clear (search-field …)) or (clear (toolbar-search))")
 		("submit", [l]) => Submit(loc(l)?)
 		("submit", _) => return usage("(submit LOCATOR)")
 		("toggle", [l]) => Toggle(loc(l)?)
@@ -2755,7 +2755,7 @@ locator_target = |kind, args, pos| {
 	text_nth = ["button", "checkbox", "text", "editable-text"].contains(kind)
 	shape = || locator_shape(kind, control, named_control, labelled, text_nth)
 	match args {
-		[] if control or field or kind == "sheet" or kind == "status-bar" => Ok(Only)
+		[] if control or field or kind == "sheet" or kind == "status-bar" or kind == "toolbar-search" => Ok(Only)
 		[Text(text, p)] if named_control =>
 			if (text.is_empty()) Err({ pos: p, message: "${kind} takes non-empty text; omit the text and write (${kind}), or use ${shape()}" }) else Ok(Named(text))
 		[Text(text, _)] if text_nth or kind == "toolbar-item" or kind == "list-row" or kind == "outline-row" or kind == "tile" or kind == "surface" or kind == "alert" or kind == "sheet" or kind == "window" =>
@@ -2796,7 +2796,7 @@ locator_shape = |kind, control, named_control, labelled, text_nth|
 			"alert" => "(alert \"message\")"
 			"sheet" => "(sheet) or (sheet \"label\")"
 			"window" => "(window \"title\")"
-			"status-bar" => "(status-bar)"
+			"status-bar" | "toolbar-search" => "(${kind})"
 			"toolbar-item" => "(toolbar-item \"title\")"
 			_ => "(surface \"label\")"
 		}
@@ -5700,6 +5700,13 @@ expect ["", "5", "a 1", "1.5 4", "0 0 1", "-2147483649 0", "0 2147483648"].all(|
 expect {
 	source = "(test \"tools\" (steps (click (toolbar-item \"New Note\")) (toolbar-menu (toolbar-item \"Sort\") \"By City\") (expect-visible (toolbar-item \"Sort\"))))"
 	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tclick\t1\ttoolbar-item\tNew Note\n2\ttoolbar-menu\t1\ttoolbar-item\tSort\tBy City\n3\tfind\t1\ttoolbar-item\tSort\n")
+}
+
+## A toolbar has one search field, so its locator takes no title or index.
+expect {
+	source = "(test \"find\" (steps (fill (toolbar-search) \"ada\") (clear (toolbar-search))))"
+	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tfill\t1\ttoolbar-search\t\tada\n2\tclear\t1\ttoolbar-search\t\n")
+		and Spec.parse("(test \"find\" (steps (clear (toolbar-search \"Search\"))))").is_err()
 }
 
 ## A toolbar locator and a menu choice both require quoted titles.

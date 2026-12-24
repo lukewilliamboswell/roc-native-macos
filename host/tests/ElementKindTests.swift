@@ -197,7 +197,7 @@ enum ElementKindTests {
         case "ui-menu": return insert(host, "ui-menu-bar")
         case "ui-menu-item", "ui-menu-separator":
             return insert(host, "ui-menu", in: insert(host, "ui-menu-bar"))
-        case "ui-toolbar-item", "ui-toolbar-menu", "ui-toolbar-space", "ui-toolbar-flexible-space":
+        case "ui-toolbar-item", "ui-toolbar-menu", "ui-toolbar-search", "ui-toolbar-space", "ui-toolbar-flexible-space":
             return insert(host, "ui-toolbar")
         default: return nil
         }
@@ -354,7 +354,7 @@ enum ElementKindTests {
         case announce = "ui-announce", dockTile = "ui-dock-tile", hover = "ui-hover", tooltip = "ui-tooltip", popoverAnchor = "ui-popover-anchor"
         case popover = "ui-popover", shortcut = "ui-shortcut", menuBar = "ui-menu-bar", menu = "ui-menu", menuItem = "ui-menu-item"
         case menuSeparator = "ui-menu-separator", toolbar = "ui-toolbar", toolbarItem = "ui-toolbar-item", toolbarMenu = "ui-toolbar-menu"
-        case toolbarSpace = "ui-toolbar-space", toolbarFlexibleSpace = "ui-toolbar-flexible-space"
+        case toolbarSearch = "ui-toolbar-search", toolbarSpace = "ui-toolbar-space", toolbarFlexibleSpace = "ui-toolbar-flexible-space"
     }
 
     private enum SizeChange {
@@ -388,7 +388,7 @@ enum ElementKindTests {
         case .progress, .disclosure: .attribute("size", "mini", "regular")
         case .divider, .spacer, .surface, .textArea, .level: .length
         case .formRow, .listQuestion, .windows, .window, .alert, .alertButton, .announce, .dockTile, .hover, .tooltip, .popoverAnchor, .popover,
-             .shortcut, .menuBar, .menu, .menuItem, .menuSeparator, .toolbar, .toolbarItem, .toolbarMenu, .toolbarSpace, .toolbarFlexibleSpace: .none
+             .shortcut, .menuBar, .menu, .menuItem, .menuSeparator, .toolbar, .toolbarItem, .toolbarMenu, .toolbarSearch, .toolbarSpace, .toolbarFlexibleSpace: .none
         }
     }
 
@@ -1298,6 +1298,20 @@ enum ElementKindTests {
         },
         toolbarItem("toolbar-item"),
         toolbarItem("toolbar-menu"),
+        // The toolbar places the field, so nothing here measures the page.
+        Fixture("toolbar-search", NSSearchField.self, paint: controlLabel, model: [("value", "New value"), ("placeholder", "Placeholder")]) { host, node, view in
+            let owner = host.primaryWindow
+            owner.toolbar.reconcile()
+            host.reconcileText()
+            let item = owner.toolbar.item(node) as? NSSearchToolbarItem
+            host.setAttr(node, "label", "Notes")
+            owner.toolbar.reconcile()
+            try check(item?.label == "Notes" && item?.paletteLabel == "Notes", "The item of the search field kept its old label.")
+            host.setAttr(node, "label", "Control label")
+            owner.toolbar.reconcile()
+            return item?.searchField === view && item?.label == "Control label" && view.accessibilityLabel() == "Control label"
+                && view.stringValue == "New value" && view.placeholderString == "Placeholder"
+        },
         toolbarSpace("toolbar-space", .space),
         toolbarSpace("toolbar-flexible-space", .flexibleSpace),
     ]
@@ -1333,13 +1347,13 @@ enum ElementKindTests {
             }
         }
         if let field = node.view as? NSTextField, let name = node.name,
-           ["ui-editable-text", "ui-text-field", "ui-search-field", "ui-secure-field", "ui-combo-box", "ui-token-field"].contains(name) {
+           ["ui-editable-text", "ui-text-field", "ui-search-field", "ui-toolbar-search", "ui-secure-field", "ui-combo-box", "ui-token-field"].contains(name) {
             if name == "ui-editable-text" {
                 try check(field.delegate === field, "The editable label did not attach its delegate.")
             } else {
                 try check(field.delegate === node.elementKind, "The field did not attach its kind as delegate.")
             }
-            if name == "ui-search-field" {
+            if name == "ui-search-field" || name == "ui-toolbar-search" {
                 try check(field.target === node.elementKind && field.action != nil, "The search field did not attach its action.")
             }
             return {
@@ -1391,7 +1405,7 @@ enum ElementKindTests {
                 window.toolbar.reconcile()
                 try check(window.toolbar.node == nil && window.window.toolbar == nil, "Removal retained the toolbar.")
             }
-        case "ui-toolbar-item", "ui-toolbar-menu", "ui-toolbar-space", "ui-toolbar-flexible-space":
+        case "ui-toolbar-item", "ui-toolbar-menu", "ui-toolbar-search", "ui-toolbar-space", "ui-toolbar-flexible-space":
             return {
                 host.primaryWindow.toolbar.reconcile()
                 try check(host.primaryWindow.window.toolbar?.items.isEmpty == true, "Removal retained a native toolbar item.")

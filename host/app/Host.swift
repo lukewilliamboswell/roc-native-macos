@@ -303,6 +303,7 @@ package final class Host: NSObject {
         let id = ObjectIdentifier(window)
         return windows.first { owner in
             ObjectIdentifier(owner.window) == id || owner.popovers.contains { $0.nativeWindow === window }
+                || owner.toolbar.isShown(in: window)
         }
     }
 
@@ -1450,6 +1451,7 @@ package final class Host: NSObject {
             countShortcutVisits()
             recordBatch()
             Observe.first("toolbar") { for window in windows { window.toolbar.reconcile() } }
+            if Menus.showFind(windows.contains { $0.toolbar.hasSearch }) { menuKeysMoved = true }
             reconcileText()
         }
         let accessibilityChanges = reconcileSurfaceAccessibility()
@@ -1745,10 +1747,12 @@ package final class Host: NSObject {
     private func forgetView(_ node: Node, in window: WindowHost) {
         node.elementKind?.detach(node)
         if let view = node.view {
-            if view.window === window.window { window.focusWillChange(in: view) }
+            let shown = window.toolbar.shows(view) ? view.window : nil
+            if shown != nil || view.window === window.window { window.focusWillChange(in: view) }
             window.work.viewRemove += 1
             byView.removeValue(forKey: ObjectIdentifier(view))
             if !deferTokenDetach(in: view, { view.removeFromSuperview() }) { view.removeFromSuperview() }
+            if let shown { window.toolbar.returnKeyboard(from: shown) }
         }
     }
 

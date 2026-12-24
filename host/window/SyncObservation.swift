@@ -76,7 +76,7 @@ struct SyncChanges {
              "ui-progress", "ui-radio-group", "ui-row", "ui-tiles", "ui-tile",
              "ui-scroll", "ui-segmented", "ui-sheet", "ui-shortcut", "ui-slider", "ui-spacer", "ui-spinner", "ui-split", "ui-status-bar", "ui-status-text", "ui-stepper",
              "ui-surface", "ui-switch", "ui-text", "ui-text-area", "ui-text-field", "ui-time-picker", "ui-tooltip", "ui-vstack",
-             "ui-toolbar", "ui-toolbar-item", "ui-toolbar-menu", "ui-toolbar-space", "ui-toolbar-flexible-space",
+             "ui-toolbar", "ui-toolbar-item", "ui-toolbar-menu", "ui-toolbar-space", "ui-toolbar-flexible-space", "ui-toolbar-search",
              "ui-secure-field", "ui-search-field", "ui-combo-box", "ui-token-field", "ui-window", "ui-windows", "ui-wrap":
             return true
         default:

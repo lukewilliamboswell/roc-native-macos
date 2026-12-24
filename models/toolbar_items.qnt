@@ -1,18 +1,21 @@
 // The engine's children have unique node IDs. AppKit's two space
 // identifiers may repeat. The event target can outlive its engine node.
+// The last child is the search field. Find gives it the keyboard, and it has
+// it no longer when it leaves or its toolbar hides.
 module toolbar_items_rules {
   const KEY_COUNT: int
   const CHILD_COUNT: int
 
   pure val ids = 0.to(CHILD_COUNT - 1)
   pure val keyIds = 0.to(KEY_COUNT - 1)
+  pure val search = CHILD_COUNT - 1
   pure def identifier(id: int): int =
-    if (id < KEY_COUNT) id else if (id % 2 == 0) -1 else -2
+    if (id < KEY_COUNT) id else if (id == search) -3 else if (id % 2 == 0) -1 else -2
 
   type State = {
     children: List[int], items: List[int], mounted: bool, hidden: bool,
     hasSheet: bool, showToolbar: bool, retired: bool, held: Set[int],
-    disabled: Set[int], attempt: int, sent: List[int],
+    disabled: Set[int], attempt: int, sent: List[int], finding: bool,
   }
   var state: State
 
@@ -20,7 +23,7 @@ module toolbar_items_rules {
   pure def projectItems(children: List[int]): List[int] =
     children.foldl(List(), (out, id) => out.append(identifier(id)))
   pure def project(s: State, children: List[int]): State =
-    { ...clear(s), children: children, items: projectItems(children) }
+    { ...clear(s), children: children, items: projectItems(children), finding: s.finding and children.member(search) }
   pure def member(xs: List[int], id: int): bool = xs.indices().exists(i => xs[i] == id)
   pure def without(xs: List[int], id: int): List[int] =
     xs.foldl(List(), (out, x) => if (x == id) out else out.append(x))
@@ -30,7 +33,7 @@ module toolbar_items_rules {
 
   action init = state' = {
     children: List(), items: List(), mounted: false, hidden: false, hasSheet: false,
-    showToolbar: false, retired: false, held: Set(), disabled: Set(), attempt: -1, sent: List(),
+    showToolbar: false, retired: false, held: Set(), disabled: Set(), attempt: -1, sent: List(), finding: false,
   }
 
   action mountToolbar = all {
@@ -65,7 +68,7 @@ module toolbar_items_rules {
 
   action toggleToolbarShown = all {
     state.showToolbar,
-    state' = { ...clear(state), hidden: not(state.hidden) },
+    state' = { ...clear(state), hidden: not(state.hidden), finding: false },
   }
 
   action setEnabled(id) = all {
@@ -76,6 +79,12 @@ module toolbar_items_rules {
   action toggleSheet = all {
     not(state.retired),
     state' = { ...clear(state), hasSheet: not(state.hasSheet) },
+  }
+
+  // Edit > Find… shows a hidden toolbar. Under a sheet it is not there.
+  action find = all {
+    not(state.retired),
+    state' = if (state.children.member(search) and not(state.hasSheet)) { ...clear(state), hidden: false, finding: true } else clear(state),
   }
 
   pure def canSend(s: State, id: int): bool =
@@ -116,6 +125,7 @@ module toolbar_items_rules {
     nondet id = keyIds.oneOf()
     setEnabled(id),
     toggleSheet,
+    find,
     nondet id = keyIds.oneOf()
     itemPressed(id),
     nondet chance = 0.to(15).oneOf()
@@ -125,14 +135,17 @@ module toolbar_items_rules {
   val invItemsMatchChildren = state.items == projectItems(state.children)
   val invKeysUnique = keyIds.forall(id => state.items.foldl(0, (n, x) => if (x == id) n + 1 else n) <= 1)
   val invHidingKeepsItems = state.hidden implies (state.mounted and state.items == projectItems(state.children))
-  val invNoEventForGoneItem = state.sent ==
-    (if (state.attempt >= 0 and canSend(state, state.attempt)) List(state.attempt) else List())
+  // Stated without `canSend`, so that a fault in it shows.
+  val isLive = state.attempt.in(keyIds) and state.items.member(state.attempt) and state.mounted
+    and not(state.retired or state.hidden or state.hasSheet or state.attempt.in(state.disabled))
+  val invNoEventForGoneItem = state.sent == (if (isLive) List(state.attempt) else List())
+  val invFindingIsSeen = state.finding implies (state.mounted and not(state.hidden) and state.items.member(-3))
   val invShowToolbarOnlyWithToolbar = state.showToolbar == state.mounted
   val invNothingAfterRetire = state.retired implies
     (not(state.mounted) and state.children == List() and state.items == List() and state.sent == List())
   val allInvariants = and {
     invItemsMatchChildren, invKeysUnique, invHidingKeepsItems, invNoEventForGoneItem,
-    invShowToolbarOnlyWithToolbar, invNothingAfterRetire,
+    invShowToolbarOnlyWithToolbar, invNothingAfterRetire, invFindingIsSeen,
   }
 
   run childMovedAcrossASpaceTest = init.then(mountToolbar)
@@ -151,8 +164,18 @@ module toolbar_items_rules {
   run lastChildRemovedTest = init.then(mountToolbar).then(insertChild(0, -1))
     .then(removeChild(0)).then(itemPressed(0))
     .expect(state.mounted and state.items == List() and state.sent == List() and allInvariants)
+
+  run findWhileToolbarHiddenTest = init.then(mountToolbar).then(insertChild(search, -1)).then(toggleToolbarShown)
+    .then(toggleSheet).then(find).expect(state.hidden and not(state.finding))
+    .then(toggleSheet).then(find).expect(not(state.hidden) and state.finding and allInvariants)
+    .then(toggleToolbarShown).expect(state.hidden and not(state.finding) and allInvariants)
+
+  run fieldRemovedWhileFocusedTest = init.then(mountToolbar).then(insertChild(0, -1)).then(insertChild(search, -1))
+    .then(find).then(moveChild(0, -1)).expect(state.items == List(-3, 0) and state.finding)
+    .then(removeChild(search)).expect(not(state.finding) and allInvariants)
+    .then(find).expect(not(state.finding) and allInvariants)
 }
 
 module toolbar_items {
-  import toolbar_items_rules(KEY_COUNT = 4, CHILD_COUNT = 8).*
+  import toolbar_items_rules(KEY_COUNT = 4, CHILD_COUNT = 9).*
 }

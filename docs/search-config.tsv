@@ -253,6 +253,8 @@ term	api	AnnouncementEvent	Ui/#Ui.AnnouncementEvent	Ui.AnnouncementEvent
 term	api	toolbar	Ui/#Ui.toolbar	Ui.toolbar
 term	api	toolbar_button	Ui/#Ui.toolbar_button	Ui.toolbar_button
 term	api	toolbar_menu	Ui/#Ui.toolbar_menu	Ui.toolbar_menu
+term	api	toolbar_search	Ui/#Ui.toolbar_search	Ui.toolbar_search
+term	api	ToolbarSearchProps	Ui/#Ui.ToolbarSearchProps	Ui.ToolbarSearchProps
 term	api	toolbar_space	Ui/#Ui.toolbar_space	Ui.toolbar_space
 term	api	toolbar_flexible_space	Ui/#Ui.toolbar_flexible_space	Ui.toolbar_flexible_space
 term	api	ToolbarStyle	Ui/#Ui.ToolbarStyle	Ui.ToolbarStyle

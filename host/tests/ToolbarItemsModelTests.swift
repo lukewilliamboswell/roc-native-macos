@@ -8,7 +8,8 @@ enum ToolbarItemsModelTests {
     static let model = "toolbar_items"
     private static let toolbarID: UInt32 = 1
     private static let keyCount = 4
-    private static let childCount = 8
+    private static let childCount = 9
+    private static let searchChild = 8
 
     private static func nodeID(_ id: Int) -> UInt32 { UInt32(10 + id) }
     private static func childID(_ id: UInt32) -> Int { Int(id) - 10 }
@@ -20,6 +21,7 @@ enum ToolbarItemsModelTests {
     private static func insert(_ id: Int, before: Int = -1) -> [UInt8] {
         let name: String
         if id < keyCount { name = "ui-toolbar-item" }
+        else if id == searchChild { name = ToolbarDelegate.searchName }
         else { name = id.isMultiple(of: 2) ? "ui-toolbar-space" : "ui-toolbar-flexible-space" }
         let child = nodeID(id)
         var bytes = AlertTests.elem(name, child, in: toolbarID)
@@ -36,14 +38,20 @@ enum ToolbarItemsModelTests {
         return bytes
     }
 
-    private static func listen(_ id: UInt32) -> [UInt8] {
+    private static func listen(_ id: UInt32, _ name: String = "select", policies: UInt32 = 0) -> [UInt8] {
         var bytes: [UInt8] = [11]
         Wire.putU32(&bytes, id)
         Wire.putU32(&bytes, id)
-        Wire.putStr(&bytes, "select")
+        Wire.putStr(&bytes, name)
         bytes.append(0)
-        Wire.putU32(&bytes, 0)
+        Wire.putU32(&bytes, policies)
         return bytes
+    }
+
+    /// What `Ui.toolbar_search` sends.
+    static func search(_ id: UInt32, in toolbar: UInt32) -> [UInt8] {
+        AlertTests.elem(ToolbarDelegate.searchName, id, in: toolbar) + AlertTests.attr("label", "Notes", at: id)
+            + AlertTests.attr("value", "", at: id) + listen(id, "input", policies: Host.editedPolicy)
     }
 
     @MainActor
@@ -110,6 +118,8 @@ enum ToolbarItemsModelTests {
             view.update()
             if toggle.isEnabled { view.performActionForItem(at: 0) }
         }
+        func find() { owner.toolbar.find() }
+        var isFinding: Bool { (native?.items.first { $0.itemIdentifier == ToolbarDelegate.searchIdentifier } as? NSSearchToolbarItem)?.searchField.currentEditor() != nil }
         func toggleSheet() { owner.focusSheetCount = owner.hasAttachedSheet ? 0 : 1 }
 
         func press(_ id: Int, fromOverflow: Bool = false) throws {
@@ -140,6 +150,7 @@ enum ToolbarItemsModelTests {
                 switch item.itemIdentifier {
                 case .space: return -1
                 case .flexibleSpace: return -2
+                case ToolbarDelegate.searchIdentifier: return -3
                 default:
                     return (0..<keyCount).first { ToolbarDelegate.identifier(forKey: String($0)) == item.itemIdentifier } ?? -99
                 }
@@ -157,7 +168,7 @@ enum ToolbarItemsModelTests {
                 "mounted": .bool(native != nil), "hidden": .bool(native?.isVisible == false),
                 "showToolbar": .bool(toggle.isEnabled), "hasSheet": .bool(owner.hasAttachedSheet), "retired": .bool(retired),
                 "held": .set(Set(held.keys.map(ItfValue.int))), "disabled": .set(Set(disabled)),
-                "attempt": .int(attempt), "sent": .list(sent.map(ItfValue.int)),
+                "attempt": .int(attempt), "sent": .list(sent.map(ItfValue.int)), "finding": .bool(isFinding),
             ])])
         }
 
@@ -176,6 +187,7 @@ enum ToolbarItemsModelTests {
             case "toggleToolbarShown": toggleToolbarShown()
             case "setEnabled": try setEnabled(number("id"))
             case "toggleSheet": toggleSheet()
+            case "find": find()
             case "itemPressed": try press(number("id"))
             case "retire": retire()
             default: throw ItfProblem("Unknown toolbar action \(step.action).")
@@ -254,6 +266,30 @@ enum ToolbarItemsModelTests {
                           "Removing the last child should leave an empty toolbar without the old action.")
             }
         },
+        // The page has a control to go to, which the model has not.
+        Case("ToolbarItemsModelTests.fieldRemovedWhileFocusedTest") {
+            try withToolbar { run in
+                let owner = run.host.primaryWindow
+                run.host.apply([0] + AlertTests.elem("ui-text-field", 2, in: 0))
+                try run.insertChild(0)
+                run.host.apply([0] + search(nodeID(searchChild), in: toolbarID))
+                run.find()
+                let field = try require(run.host.node(nodeID(searchChild)).view as? NSSearchField, "Missing search field.")
+                let editor = try require(field.currentEditor() as? NSTextView, "Find gave no editor.")
+                editor.setMarkedText("a", selectedRange: NSRange(location: 1, length: 0), replacementRange: editor.selectedRange())
+                run.find()
+                try check(editor.selectedRange() == NSRange(location: 1, length: 0), "Find selected a text that is being composed.")
+                try run.moveChild(0, before: -1)
+                try check(run.identifiers == [-3, 0] && field.currentEditor() === editor && editor.hasMarkedText(),
+                          "An item that moved past the field ended its edit.")
+                try run.removeChild(searchChild)
+                try check(run.identifiers == [0] && field.window == nil && owner.focusResponder === run.host.node(2).view && run.sent.isEmpty,
+                          "The focus did not go to the page when the field left.")
+            }
+        },
+        Case("ToolbarItemsModelTests.duplicateSearch", fatalMessage: "ui-toolbar cannot have more than one ui-toolbar-search") {
+            try withToolbar { $0.host.apply([0] + search(2, in: toolbarID) + search(3, in: toolbarID)) }
+        },
         Case("ToolbarItemsModelTests.seededWalk") { try seededWalk() },
         Case("ToolbarItemsModelTests.menuAndWindowGeometry") { try menuAndGeometry() },
         Case("ToolbarItemsModelTests.transparentTitleBarRoom") { try transparentTitleBarRoom() },
@@ -316,14 +352,14 @@ enum ToolbarItemsModelTests {
             var order: [Int] = []
             var disabled: Set<Int> = []
             var hidden = false
-            var sheet = false
+            var sheet = false, finding = false
             var walk = Coverage()
-            for _ in 0..<200 {
+            for _ in 0..<400 {
                 let id = pick(childCount)
                 let offset = pick(order.count + 1)
                 let before = offset < order.count ? order[offset] : -1
                 run.clearOutput()
-                switch pick(7) {
+                switch pick(8) {
                 case 0 where !order.contains(id):
                     try run.insertChild(id, before: before)
                     order.insert(id, at: offset)
@@ -337,13 +373,21 @@ enum ToolbarItemsModelTests {
                     try run.removeChild(id)
                     order.removeAll { $0 == id }
                     disabled.remove(id)
+                    if id == searchChild { finding = false }
                     walk.reach("remove")
                 case 3:
                     try run.sendToggle()
                     hidden.toggle()
+                    finding = false
                 case 4:
                     run.toggleSheet()
                     sheet.toggle()
+                case 6:
+                    run.find()
+                    if order.contains(searchChild), !sheet {
+                        walk.reach(hidden ? "find while hidden" : "find")
+                        (hidden, finding) = (false, true)
+                    }
                 case 5 where id < keyCount && order.contains(id):
                     try run.setEnabled(id)
                     if !disabled.insert(id).inserted { disabled.remove(id) }
@@ -356,10 +400,11 @@ enum ToolbarItemsModelTests {
                         try check(run.sent == (allowed ? [id] : []), "A stale, hidden, blocked, or disabled item dispatched incorrectly.")
                     }
                 }
-                let expected = order.map { $0 < keyCount ? $0 : $0.isMultiple(of: 2) ? -1 : -2 }
+                let expected = order.map { $0 < keyCount ? $0 : $0 == searchChild ? -3 : $0.isMultiple(of: 2) ? -1 : -2 }
                 try check(run.identifiers == expected, "The native item order differs from the engine order.")
+                try check(run.isFinding == finding && run.host.primaryWindow.toolbar.isShown == !hidden, "The search field has the wrong focus.")
             }
-            try walk.requireAll(["insert", "move", "remove", "press", "press a removed item", "press while hidden",
+            try walk.requireAll(["find", "find while hidden", "insert", "move", "remove", "press", "press a removed item", "press while hidden",
                                  "press under a sheet", "press a disabled item"])
         }
     }

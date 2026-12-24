@@ -26,6 +26,8 @@ enum MenusTests {
         Case("MenusTests.keysChosenInSystemSettings", process: .own) { try verifyUserKeys() },
         Case("MenusTests.specRunsStandardCommands", process: .own) { try verifySpecCommands() },
         Case("MenusTests.nativeToolbarVisibility", process: .own) { try verifyNativeToolbarVisibility() },
+        Case("MenusTests.keysAfterFind", process: .own) { try verifyKeysAfterFind() },
+        Case("MenusTests.findWhereverTheFieldIs", process: .own) { try verifyFindWhereverTheFieldIs() },
         Case("MenusTests.nativeToolbarOverflow") { try verifyNativeToolbarOverflow() },
         Case("Menus reject a command outside a menu", fatalMessage: "ui-menu-item cannot be mounted inside ui-vstack") {
             try AlertTests.withHost { host in
@@ -123,6 +125,124 @@ enum MenusTests {
             view.update()
             try check(window.toolbar == nil && !command.isEnabled, "The View command is enabled after toolbar removal.")
         }
+    }
+
+    /// The keys come one behind the other as from a keyboard. The first ones after
+    /// Command-F go into the field, also when the toolbar has to come first.
+    private static func verifyKeysAfterFind() throws {
+        let app = try require(MenuEditingApplication.shared as? MenuEditingApplication, "Missing test application.")
+        Menus.buildStandardBar(delegate: AppDelegate(spec: nil, reloadMode: nil))
+        let find = try standardItem("Edit", "Find…")
+        let window = HostWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 300), styleMask: [.titled, .closable],
+                                backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        app.editingWindow = window
+        defer { app.editingWindow = nil }
+        try AlertTests.withHost(nativeKeys: true, window: window) { host in
+            // `NSApplication` gives a letter only to the window that really is in front.
+            @MainActor func give(_ event: NSEvent) {
+                guard let event = host.receive(event) else { return }
+                if event.modifierFlags.contains(.command), app.mainMenu?.performKeyEquivalent(with: event) == true { return }
+                window.sendEvent(event)
+            }
+            let page = AlertTests.elem("ui-text-field", 1, in: 0) + AlertTests.elem("ui-toolbar", 2, in: 0)
+            host.apply([0] + page)
+            try check(host.primaryWindow.focus(host.node(1)), "The page's field did not take the focus.")
+            try check(find.isHidden && find.keyEquivalent.isEmpty, "Find is there without a search field.")
+            let command = try commandKey("f", code: 3, in: window)
+            host.apply([0] + ToolbarItemsModelTests.search(3, in: 2))
+            try check(!find.isHidden && find.keyEquivalent == "f", "Find did not come with the search field.")
+            for (width, hidden) in [(600, false), (600, true), (240, false), (240, true)] {
+                window.setContentSize(NSSize(width: width, height: 300))
+                if hidden { window.toggleToolbarShown(nil) }
+                _ = host.primaryWindow.focus(host.node(1))
+                AlertTests.events.removeAll()
+                for event in [command, try letterKey("a", code: 0, in: window), try letterKey("d", code: 2, in: window), command, try letterKey("x", code: 7, in: window)] { give(event) }
+                let heard = heardTexts()
+                try check(heard == ["3 a", "3 ad", "3 x"], "With the toolbar \(hidden ? "hidden" : "shown") at \(width) points the app heard \(heard).")
+                try check(host.primaryWindow.focusResponder === host.node(3).view, "At \(width) points the field lost the keyboard to \(String(describing: window.firstResponder)).")
+                try check(window.toolbar?.isVisible == true, "Find did not show the toolbar.")
+                host.apply([0] + AlertTests.attr("value", "", at: 3))
+            }
+            host.primaryWindow.focusSheetCount = 1
+            find.menu?.update()
+            try check(!find.isEnabled, "Find is there under a sheet.")
+            host.primaryWindow.focusSheetCount = 0
+            host.apply([0] + AlertTests.remove(3))
+            try check(find.isHidden && find.keyEquivalent.isEmpty, "Find stayed after the search field left.")
+        }
+    }
+
+    /// AppKit chooses the window that shows a toolbar. In full screen that need not
+    /// be the window of the page.
+    private static func verifyFindWhereverTheFieldIs() throws {
+        let app = try require(MenuEditingApplication.shared as? MenuEditingApplication, "Missing test application.")
+        func makeWindow() -> KeyedWindow {
+            let window = KeyedWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 300), styleMask: [.titled, .closable],
+                                     backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            return window
+        }
+        let window = makeWindow(), other = makeWindow(), panel = makeWindow()
+        defer { app.editingWindow = nil }
+        try AlertTests.withHost(nativeKeys: true, window: window) { host in
+            let owner = host.primaryWindow
+            host.apply([0] + AlertTests.elem("ui-text-field", 1, in: 0) + AlertTests.elem("ui-toolbar", 2, in: 0)
+                       + ToolbarItemsModelTests.search(3, in: 2))
+            let page = try require(host.node(1).view, "Missing field."), field = try require(host.node(3).view, "Missing search field.")
+            app.editingWindow = panel
+            try check(owner.toolbar.find() && app.editingWindow === window && owner.focusResponder === field, "Find left the keys to a panel.")
+
+            // A press in the field that has the focus already is for the field.
+            window.layoutIfNeeded()
+            let waiting = host.newKey(for: window)
+            owner.pendingKeys.append(waiting)
+            let place = field.convert(NSPoint(x: field.bounds.midX, y: field.bounds.midY), to: nil)
+            let press = host.beginPress(try mouseDown(at: place, in: window))
+            press?.land()
+            try check(press?.place?.view === field, "A press in the toolbar's field has no place.")
+            owner.pendingKeys.removeAll { $0 === waiting }
+            host.settleInput()
+
+            try check(owner.focus(host.node(1)), "The page's field did not take the focus.")
+            other.contentView?.addSubview(field)
+            other.allowsKey = false
+            try check(!owner.toolbar.find() && owner.focusResponder === page && app.editingWindow === window,
+                      "AppKit refused the field, and the page lost the keyboard.")
+            other.allowsKey = true
+            try check(owner.toolbar.find() && field.window === other && app.editingWindow === other && owner.focusResponder === field,
+                      "Find did not follow the field into its window.")
+            AlertTests.events.removeAll()
+            for event in [try letterKey("a", code: 0, in: other), try letterKey("d", code: 2, in: other)] {
+                if let event = host.receive(event) { other.sendEvent(event) }
+            }
+            try check(heardTexts() == ["3 a", "3 ad"],
+                      "The app did not hear the keys of the field in the other window.")
+            host.apply([0] + AlertTests.remove(3))
+            try check(app.editingWindow === window && owner.focusResponder === page, "The keyboard did not go back to the page when the field left.")
+        }
+    }
+
+    private static func heardTexts() -> [String] {
+        AlertTests.events.map { "\($0.node) \(String(decoding: $0.payload, as: UTF8.self))" }
+    }
+
+    private static func letterKey(_ letter: String, code: UInt16, in window: NSWindow) throws -> NSEvent {
+        try require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                                     context: nil, characters: letter, charactersIgnoringModifiers: letter, isARepeat: false, keyCode: code),
+                    "Could not create the key \(letter).")
+    }
+
+    private static func mouseDown(at place: NSPoint, in window: NSWindow) throws -> NSEvent {
+        try require(NSEvent.mouseEvent(with: .leftMouseDown, location: place, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                                       context: nil, eventNumber: 1, clickCount: 1, pressure: 1), "Could not make a press.")
+    }
+
+    /// AppKit makes no window key in a process that can't come to the front.
+    private final class KeyedWindow: NSWindow {
+        var allowsKey = true
+        override var canBecomeKey: Bool { allowsKey }
+        override func makeKey() { (NSApp as? MenuEditingApplication)?.editingWindow = self }
     }
 
     private static func verifyNativeToolbarOverflow() throws {

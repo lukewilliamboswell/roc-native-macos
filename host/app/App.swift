@@ -27,10 +27,17 @@ final class HostWindow: NSWindow {
     // Recompute the native frame limits before the next user resize.
     override func toggleToolbarShown(_ sender: Any?) {
         let wasVisible = toolbar?.isVisible
+        if wasVisible == true { windowHost?.toolbar.endFind() }
         super.toggleToolbarShown(sender)
         guard toolbar?.isVisible != wasVisible, let owner = windowHost,
               owner.host?.canTurn() == true else { return }
         owner.refit()
+    }
+
+    @objc func findInToolbar(_ sender: Any?) { windowHost?.toolbar.find() }
+
+    override func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        item.action == #selector(findInToolbar(_:)) ? windowHost?.toolbar.canFind == true : super.validateMenuItem(item)
     }
 
     override func sendEvent(_ event: NSEvent) {
