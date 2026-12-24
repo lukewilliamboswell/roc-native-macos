@@ -7,6 +7,7 @@
     (await-work)
     (focus (editable-text "Pack tea"))
     (fill (editable-text "Pack tea") "Pack green tea")
+    (hold-answers)
     (mark-metrics)
     (click (checkbox "Buy biscuits"))
     (expect-metric-delta turns 2)
