@@ -220,6 +220,11 @@ include::../tests/apps/http/src/main.roc[tag=http-upload]
 The host copies the file before it sends it. For a part, or a file on another disk, that takes time and room on
 the startup disk: see xref:services.adoc#http-requests[HTTP requests] before you set a `timeout`.
 
+Without a `timeout` an upload can take as long as it needs, and ends when nothing has moved for 10 minutes. A
+`timeout` is for the whole request, and is 10 minutes at most. If a server refuses an upload early and stops reading,
+macOS can lose the answer. The request then ends with `Timeout`, at its `timeout` or after those 10 minutes. So give an
+upload a `timeout` if it should take less than 10 minutes.
+
 The method is `POST` unless you name another, and `Content-Type` is the type of the file unless `headers` has
 one. The same section has the failures. See
 xref:specs.adoc#effects-in-a-spec[Effects in a spec] to test an upload without a server.

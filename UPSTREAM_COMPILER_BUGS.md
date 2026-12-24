@@ -2463,6 +2463,87 @@ makes hundreds of controls still takes most of its time here. The limits of
 name this section, because such a turn can be a freeze in a dev build on a slow
 Mac. Remove a limit when its spec says that it is unneeded.
 
+## URLSession loses an answer that comes before the body is sent
+
+- Name: `urlsession-early-answer`
+- Seen with: macOS 26.3
+- Marked in: nothing
+- Upstream: not reported.
+
+A server can answer a request before it has the whole body, for instance with 413, and close
+the connection. For a long body `URLSession` sometimes takes the bytes of that answer and
+tells its delegate nothing: no response, no error and no end, until `timeoutInterval`
+has passed. Save this as `early.swift` and run `swiftc early.swift && ./early`. It talks only to itself.
+
+```swift
+import Foundation
+
+let listener = socket(AF_INET, SOCK_STREAM, 0)
+var room: Int32 = 32_768
+setsockopt(listener, SOL_SOCKET, SO_RCVBUF, &room, 4)
+var address = sockaddr_in()
+address.sin_family = sa_family_t(AF_INET)
+address.sin_addr.s_addr = in_addr_t(INADDR_LOOPBACK).bigEndian
+var size = socklen_t(MemoryLayout<sockaddr_in>.size)
+withUnsafeMutablePointer(to: &address) {
+	$0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+		_ = bind(listener, $0, size)
+		_ = getsockname(listener, $0, &size)
+	}
+}
+listen(listener, 16)
+Thread.detachNewThread {
+	while true {
+		let peer = accept(listener, nil, nil)
+		var head: [UInt8] = [], byte: UInt8 = 0
+		while !head.suffix(4).elementsEqual([13, 10, 13, 10]), read(peer, &byte, 1) == 1 { head.append(byte) }
+		let answer = Array("HTTP/1.1 413 Content Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8)
+		_ = write(peer, answer, answer.count)
+		shutdown(peer, SHUT_WR)
+	}
+}
+let configuration = URLSessionConfiguration.ephemeral
+configuration.connectionProxyDictionary = [:]
+let session = URLSession(configuration: configuration)
+var request = URLRequest(url: URL(string: "http://127.0.0.1:\(UInt16(bigEndian: address.sin_port))/")!)
+request.httpMethod = "POST"
+request.timeoutInterval = 3
+var ends: [String: Int] = [:]
+for _ in 0..<80 {
+	let done = DispatchSemaphore(value: 0)
+	nonisolated(unsafe) var end = ""
+	session.uploadTask(with: request, from: Data(count: 32 << 20)) { _, response, error in
+		end = (response as? HTTPURLResponse).map { "status \($0.statusCode)" } ?? "error \((error as NSError?)?.code ?? 0)"
+		done.signal()
+	}.resume()
+	done.wait()
+	ends[end, default: 0] += 1
+}
+print(ends)
+```
+
+In one run 62 of the 80 ended with `error -1001`, a timeout, and not with `status 413`. The metrics of such a
+task count the bytes of the answer's head. How often it happens depends on the server. On one Mac, over HTTP/1.1:
+
+- With a server that stops reading and keeps the connection, or closes only its own side, it is common.
+- With one that closes at once it is rare. The connection is gone, and the task still doesn't end.
+- With one that takes a part of the body and then refuses and closes, it happens too.
+- With one that reads the rest of the body after its answer it was not seen in 40 tries.
+
+Five tries over HTTP/2 all got their answer, which is too few to say that it can't happen there.
+
+It happens with a body from a file, from memory and from a stream. It was seen with 4 MiB and more, and not in 60
+tries with 1 MiB. `HttpServiceTests.aServerThatWantsNoFile` therefore sends 1 MiB.
+
+The host works around nothing. To it, such a task looks the same as one whose server is slow to read or to answer,
+so a shorter limit would also end good uploads. Every task that was seen ended at the request's `timeout`, or
+after the time without any movement that `timeoutInterval` allows, which the host sets to 10 minutes. The manual says
+so where it describes uploads.
+
+`Expect: 100-continue` lets a server refuse before the body is sent. But `URLSession` then waits about 5 seconds for
+an HTTP/1.1 server that doesn't know the question, on every long upload to such a server, and a refusal in the
+middle of the body can still be lost.
+
 ## roc-docs refuses a manual of this size
 
 - Name: `roc-docs-run-limit`
