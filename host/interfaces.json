@@ -3827,6 +3827,10 @@
           "evidence": "Metaclass of AppKit's NSDatePicker, the superclass of the host picker (https://developer.apple.com/documentation/appkit/nsdatepicker; Clang Objective-C ABI)."
         },
         {
+          "name": "_OBJC_CLASS_$_NSColorPanel",
+          "evidence": "the Objective-C class NSColorPanel, compared with the key window to give Undo to the page behind the panel (https://developer.apple.com/documentation/appkit/nscolorpanel)"
+        },
+        {
           "name": "_OBJC_CLASS_$_NSColorWell",
           "evidence": "the Objective-C class NSColorWell (https://developer.apple.com/documentation/appkit/nscolorwell)"
         },

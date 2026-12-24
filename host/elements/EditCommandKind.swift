@@ -89,7 +89,11 @@ final class EditAnswers: NSObject, NSMenuItemValidation {
     static func find(for item: NSMenuItem, in key: NSWindow?, main: NSWindow?) -> EditAnswers? {
         guard item.target == nil, let command = EditCommand(item.action), let key else { return nil }
         let host = ((key as? HostWindow)?.windowHost ?? (main as? HostWindow)?.windowHost)?.host
-        guard let owner = host?.window(for: key),
+        // The colour panel changes the page, so Undo there is the page's.
+        // With a sheet in front, it is the sheet that has the colour well.
+        let behindPanel = key is NSColorPanel && !command.staysInPane
+        let owner = host?.window(for: key) ?? (behindPanel ? host?.window(for: main?.attachedSheet ?? main) : nil)
+        guard let owner,
               (key.firstResponder as? NSTextView).map(command.belongs(to:)) != true,
               owner.editAnswers.node(for: command, in: key) != nil else {
             // Not every view that takes the command next gives the item its title.
@@ -133,36 +137,48 @@ final class EditAnswers: NSObject, NSMenuItemValidation {
         return NSApp.keyWindow.flatMap { owner.host?.window(for: $0) === owner ? $0 : nil } ?? owner.window
     }
 
-    /// The pane or the popover around an element. A popover's anchor is on the page.
+    /// The popover whose content an element is in. A popover's anchor is on the page.
+    private static func popover(around node: Node) -> Node? {
+        var inner = node, place = node.parent
+        while let current = place {
+            if current.name == "ui-popover", inner.name != "ui-popover-anchor" { return current }
+            (inner, place) = (current, current.parent)
+        }
+        return nil
+    }
+
+    /// The pane or the side of a split around an element, on the page or in the
+    /// popover that the element is in.
     private static func pane(around node: Node) -> Node? {
         var inner = node, place = node.parent
         while let current = place {
-            if current.name == "ui-pane" || current.name == "ui-popover" && inner.name != "ui-popover-anchor" { return current }
+            if current.name == "ui-popover", inner.name != "ui-popover-anchor" { return nil }
+            if current.name == "ui-pane" { return current }
+            if current.name == "ui-split" { return inner }
             (inner, place) = (current, current.parent)
         }
         return nil
     }
 
     /// Of several answers in one place, the one that was mounted last counts. The pane
-    /// with the focus comes first, then the window. Without a focus the answer of a
-    /// pane counts only if no other pane has one, because nobody said which is meant.
+    /// with the focus comes first, then what is outside all panes. Without a focus the answer
+    /// of a pane counts only if no other pane has one, because nobody said which is meant.
     private func node(for command: EditCommand, in window: NSWindow?) -> Node? {
         guard let owner, let host = owner.host else { return nil }
-        let mounted = host.editCommands.filter { $0.attrs["command"] == command.rawValue && host.window(of: $0) === owner }
+        var mounted = host.editCommands.filter { $0.attrs["command"] == command.rawValue && host.window(of: $0) === owner }
         guard command.staysInPane, let window else { return mounted.last }
-        // The page behind a popover is not what the person looks at.
-        if let popover = owner.popovers.first(where: { $0.nativeWindow === window }) {
-            return mounted.last { Self.pane(around: $0) === popover.node }
-        }
+        // The page behind a popover is not what the person looks at, nor the other way round.
+        let popover = owner.popovers.first { $0.nativeWindow === window }?.node
+        mounted = mounted.filter { Self.popover(around: $0) === popover }
         var focus = focusedNode(in: window)
         while let pane = focus.flatMap(Self.pane) {
             if let answer = mounted.last(where: { Self.pane(around: $0) === pane }) { return answer }
-            focus = pane
+            // A side of a split is around itself, so go on from the split.
+            focus = pane.parent?.name == "ui-split" ? pane.parent : pane
         }
         if let answer = mounted.last(where: { Self.pane(around: $0) == nil }) { return answer }
-        let inPanes = mounted.filter { Self.pane(around: $0)?.name == "ui-pane" }
-        guard !hasFocus(in: window), let last = inPanes.last, let pane = Self.pane(around: last) else { return nil }
-        return inPanes.allSatisfy { Self.pane(around: $0) === pane } ? last : nil
+        guard !hasFocus(in: window), let last = mounted.last, let pane = Self.pane(around: last) else { return nil }
+        return mounted.allSatisfy { Self.pane(around: $0) === pane } ? last : nil
     }
 
     private func available(_ command: EditCommand, in window: NSWindow?) -> Node? {

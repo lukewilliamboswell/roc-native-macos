@@ -2323,8 +2323,8 @@ removes a task and presses Command-Z twice takes back the typing first and then 
 * Under a sheet or an alert, the commands of the window are dimmed. A sheet can have its own.
 * A `Cut`, `Copy` or `Delete` inside a pane of <<window-panes,`Ui.panes`>> is for that pane. While the focus is in another
 pane, the item is dimmed and the key does nothing, unless that pane or the window outside the panes answers the command too.
-Without a focus it still answers, but not if two panes have one. `Undo` and `Redo` are
-always for the whole window.
+Without a focus it still answers, but not if two panes have one. A side of a <<split-panes,`Ui.split`>> is
+such a pane as well. `Undo` and `Redo` are always for the whole window, also while the colour panel is in front.
 
 The Delete key runs `Delete` when a list, tiles or an outline has the focus, or when nothing
 has, and repeats it while the user holds it. On a button, slider or another control the key does

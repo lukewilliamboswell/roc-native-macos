@@ -1592,7 +1592,7 @@ All three ask `EditAnswers.find` first. It answers for a window of the app or a 
 on one that has a `ui-edit-command`, unless the focused text keeps the command. `NSWindow` itself answers
 `undo:` and `redo:` for its texts, so a method in `HostWindow` would take these commands from them.
 `EditAnswers` looks up the element again when the command runs. `node(for:in:)` alone decides which one it is:
-the newest one, and for a command that `staysInPane` the one of the popover or the pane with the focus. The Delete key comes to it at
+the newest one, and for a command that `staysInPane` the one of the popover, the pane or the side of a split with the focus. The Delete key comes to it at
 the end of the responder chain, after the shortcuts of the window.
 
 A tracking menu runs a nested event loop. Effect answers can still

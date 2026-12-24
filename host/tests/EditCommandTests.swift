@@ -13,6 +13,10 @@ enum EditCommandTests {
         Case("EditCommandTests.newestAnswerCounts") { try newestAnswerCounts() },
         Case("EditCommandTests.chosenBehindAChange") { try chosenBehindAChange() },
         Case("EditCommandTests.paneKeepsItsDelete") { try paneKeepsItsDelete() },
+        Case("EditCommandTests.sideOfASplitKeepsItsDelete") { try sideOfASplitKeepsItsDelete() },
+        Case("EditCommandTests.aSplitInASplitGoesOutwards") { try aSplitInASplitGoesOutwards() },
+        Case("EditCommandTests.aPopoverHasSidesOfItsOwn") { try aPopoverHasSidesOfItsOwn() },
+        Case("EditCommandTests.colourPanelLeavesUndoToThePage") { try colourPanelLeavesUndoToThePage() },
     ]
 
     private static let area: UInt32 = 1, undo: UInt32 = 20, delete: UInt32 = 21, cut: UInt32 = 22
@@ -183,6 +187,117 @@ enum EditCommandTests {
                     }
                 }
             }
+        }
+    }
+
+    /// A list above another in a split. A Delete in a side is for the focus there, and
+    /// one beside the split serves both sides.
+    private static func sideOfASplitKeepsItsDelete() throws {
+        let deleting = #selector(EditAnswers.delete(_:))
+        let top: UInt32 = 60, bottom: UInt32 = 70, topDelete: UInt32 = 80, bottomDelete: UInt32 = 81, pageDelete: UInt32 = 82
+        // Which answers there are, and who gets Delete with the focus above, below and nowhere.
+        let cases: [(what: String, answers: [UInt32], heard: [UInt32?])] = [
+            ("the upper side", [topDelete], [topDelete, nil, topDelete]),
+            ("both sides", [topDelete, bottomDelete], [topDelete, bottomDelete, nil]),
+            ("the page", [pageDelete], [pageDelete, pageDelete, pageDelete]),
+            ("the upper side and the page", [topDelete, pageDelete], [topDelete, pageDelete, pageDelete]),
+        ]
+        for test in cases {
+            var batch = AlertTests.elem("ui-vstack", 50, in: 0) + AlertTests.elem("ui-split", 51, in: 50)
+            for (stack, list) in [(UInt32(53), top), (55, bottom)] {
+                batch += AlertTests.elem("ui-vstack", stack, in: 51) + AlertTests.elem("ui-list", list, in: stack)
+                batch += AlertTests.attr("height", "fixed:100", at: list) + AlertTests.attr("selection", "one", at: list)
+                batch += AlertTests.elem("ui-row", list + 1, in: list) + AlertTests.elem("ui-text", list + 2, in: list + 1)
+            }
+            for id in test.answers { batch += answer(id, "delete", in: id == topDelete ? 53 : id == bottomDelete ? 55 : 50) }
+            try withMenu(over: batch) { host, window, edit in
+                let owner = host.primaryWindow
+                for (focus, heard) in zip([top, bottom, nil], test.heard) {
+                    let list = try focus.map { try require(owner.focusView(host.node($0)), "List \($0) takes no focus.") }
+                    try check(window.makeFirstResponder(list), "The focus did not move.")
+                    let place = "With Delete in \(test.what) and the focus in \(focus.map { $0 == top ? "the upper side" : "the lower side" } ?? "nothing")"
+                    AlertTests.events = []
+                    try expect(edit, deleting, "Delete", heard != nil, place)
+                    try check(owner.editAnswers.hearDelete(in: window) == (heard != nil), "\(place), the key was \(heard == nil ? "" : "not ")heard.")
+                    try check(AlertTests.events.map(\.node) == (heard.map { [$0] } ?? []), "\(place), \(AlertTests.events.map(\.node)) heard it.")
+                }
+            }
+        }
+    }
+
+    private static func list(_ id: UInt32, in parent: UInt32) -> [UInt8] {
+        AlertTests.elem("ui-list", id, in: parent) + AlertTests.attr("height", "fixed:60", at: id) + AlertTests.attr("selection", "one", at: id)
+            + AlertTests.elem("ui-row", id + 1, in: id) + AlertTests.elem("ui-text", id + 2, in: id + 1)
+    }
+
+    /// Give the focus to a list in the window, or to nothing, and press Delete.
+    private static func expectDelete(_ heard: UInt32?, focus: UInt32?, in window: NSWindow, of host: Host, _ what: String) throws {
+        let owner = host.primaryWindow
+        let list = try focus.map { try require(owner.focusView(host.node($0)), "List \($0) takes no focus.") }
+        try check(window.makeFirstResponder(list), "The focus did not move.")
+        AlertTests.events = []
+        try check(owner.editAnswers.hearDelete(in: window) == (heard != nil) && AlertTests.events.map(\.node) == (heard.map { [$0] } ?? []),
+                  "\(what), \(AlertTests.events.map(\.node)) heard Delete.")
+    }
+
+    /// The inner split is itself a side of the outer one.
+    private static func aSplitInASplitGoesOutwards() throws {
+        let inner: UInt32 = 60, innerOther: UInt32 = 65, outerOther: UInt32 = 70
+        var batch = AlertTests.elem("ui-split", 51, in: 0) + AlertTests.elem("ui-split", 52, in: 51)
+        for (stack, side) in [(UInt32(53), inner), (54, innerOther)] { batch += AlertTests.elem("ui-vstack", stack, in: 52) + list(side, in: stack) }
+        batch += AlertTests.elem("ui-vstack", 55, in: 51) + list(outerOther, in: 55)
+        try withMenu(over: batch + answer(80, "delete", in: 53)) { host, window, _ in
+            try expectDelete(80, focus: inner, in: window, of: host, "In the side with a Delete")
+            try expectDelete(nil, focus: innerOther, in: window, of: host, "In the side beside it")
+            try expectDelete(nil, focus: outerOther, in: window, of: host, "In the outer side")
+            host.apply([0] + answer(81, "delete"))
+            try expectDelete(80, focus: inner, in: window, of: host, "In the side with a Delete, before that of the window")
+            try expectDelete(81, focus: innerOther, in: window, of: host, "With one for the window, in the side beside it")
+            try expectDelete(81, focus: outerOther, in: window, of: host, "With one for the window, in the outer side")
+        }
+    }
+
+    /// A popover is a side of a split on the page, and has a split in it. Its anchor is
+    /// on the page, and what is in it is only for its own window.
+    private static func aPopoverHasSidesOfItsOwn() throws {
+        let anchor: UInt32 = 60, top: UInt32 = 70, bottom: UInt32 = 75, topDelete: UInt32 = 80, bottomDelete: UInt32 = 81, pageDelete: UInt32 = 82
+        var batch = AlertTests.elem("ui-split", 40, in: 0) + AlertTests.elem("ui-popover", 41, in: 40) + AlertTests.attr("presentation", "presented", at: 41)
+        batch += InputOrderTests.listen("dismiss", at: 41) + AlertTests.elem("ui-popover-anchor", 42, in: 41) + AlertTests.elem("ui-vstack", 43, in: 42)
+        batch += list(anchor, in: 43) + AlertTests.elem("ui-vstack", 44, in: 40)
+        batch += AlertTests.elem("ui-split", 50, in: 41) + AlertTests.attr("width", "fixed:300", at: 50) + AlertTests.attr("height", "fixed:200", at: 50)
+        for (stack, side) in [(UInt32(51), top), (52, bottom)] { batch += AlertTests.elem("ui-vstack", stack, in: 50) + list(side, in: stack) }
+        try withMenu(over: []) { host, window, _ in
+            // A popover opens only from a window that is on the screen.
+            window.setFrameOrigin(NSPoint(x: -2400, y: -1600))
+            window.orderFront(nil)
+            defer { window.orderOut(nil) }
+            host.apply([0] + batch + answer(topDelete, "delete", in: 51))
+            let entry = try require(host.primaryWindow.popover(host.node(41)), "Missing popover.")
+            try MainLoop.wait { entry.nativeWindow != nil }
+            let native = try require(entry.nativeWindow, "The popover did not attach.")
+            try expectDelete(topDelete, focus: top, in: native, of: host, "In the side with a Delete")
+            try expectDelete(nil, focus: bottom, in: native, of: host, "In the side beside it")
+            try expectDelete(topDelete, focus: nil, in: native, of: host, "Without a focus in the popover")
+            try expectDelete(nil, focus: nil, in: window, of: host, "Without a focus on the page")
+            try expectDelete(nil, focus: anchor, in: window, of: host, "With the focus on the anchor")
+            host.apply([0] + answer(bottomDelete, "delete", in: 52) + answer(pageDelete, "delete", in: 44))
+            try expectDelete(topDelete, focus: top, in: native, of: host, "In the upper of two sides with a Delete")
+            try expectDelete(bottomDelete, focus: bottom, in: native, of: host, "In the lower of two sides with a Delete")
+            try expectDelete(nil, focus: nil, in: native, of: host, "Without a focus and with two sides")
+            try expectDelete(pageDelete, focus: nil, in: window, of: host, "Without a focus on a page with a Delete")
+            try expectDelete(nil, focus: anchor, in: window, of: host, "On the anchor, beside a side with a Delete")
+        }
+    }
+
+    /// A person picks a colour, and presses Command-Z while the panel still has the keys.
+    private static func colourPanelLeavesUndoToThePage() throws {
+        try withPage { host, window, edit in
+            window.makeFirstResponder(nil)
+            let item = try item(#selector(EditAnswers.undo(_:)), in: edit), panel = NSColorPanel.shared
+            try check(EditAnswers.find(for: item, in: panel, main: window) === host.primaryWindow.editAnswers, "The panel keeps Undo from the page.")
+            try check(EditAnswers.find(for: item, in: panel, main: nil) == nil, "Undo found a page behind no window.")
+            let delete = try self.item(#selector(EditAnswers.delete(_:)), in: edit)
+            try check(EditAnswers.find(for: delete, in: panel, main: window) == nil, "Delete in the panel acts on the page.")
         }
     }
 }

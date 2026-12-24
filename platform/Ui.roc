@@ -2517,8 +2517,8 @@ Ui := [].{
 	## away only when that has answered `Ok`, so a copy that fails loses nothing.
 	## The Delete key runs `Delete` when a list, tiles or an outline has the
 	## focus, or nothing has. A `shortcut` that hears that key runs instead.
-	## `Cut`, `Copy` and `Delete` inside a pane of `panes`, or a popover, are only
-	## for the focus there.
+	## `Cut`, `Copy` and `Delete` inside a pane of `panes`, a side of a `split`
+	## or a popover are only for the focus there.
 	## `Ui.edit_command(Undo, { on_run: undo, enabled: can_undo, title: Titled(undo_title) })`.
 	edit_command : EditCommand, EditCommandProps(ctx) -> Elem(ctx)
 		where [ctx.outside_rows : () -> Engine.OutsideRows(ctx)]

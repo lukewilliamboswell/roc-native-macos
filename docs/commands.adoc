@@ -122,7 +122,8 @@ failed waits for "Try Again", the Undo waits behind it, so the database gets the
 the same order as the page. `save` is in xref:lists.adoc#save-each-change[Save each change].
 
 Beside a sidebar, mount `Delete`, `Cut` and `Copy` in the pane whose rows they act on. Then a user who has clicked in
-the sidebar and presses Delete doesn't delete what is selected in the other pane.
+the sidebar and presses Delete doesn't delete what is selected in the other pane. For two lists in
+one pane, put them in the two sides of a `Ui.split`, or let one Delete ask what it should remove.
 
 Keep `enabled` false while there is nothing to do, so that the menu item is dimmed.
 A text field with the focus keeps its own Undo. xref:ui.adoc#edit-commands[Answer the commands of the Edit menu] lists who gets a command.
