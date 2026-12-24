@@ -202,8 +202,14 @@ check_switches! = |target, profile, wanted| {
 	library = ZigBuild.switch_host!(target)?
 	bytes = Path.read_bytes!(Path.utf8(library)) ? |_| "Could not read ${library}."
 	host = Build.host_section(bytes)?
-	inputs = "tests/switch/targets/${target.roc}"
+	# Roc looks for the host beside the platform, so both are in the build folder.
+	dir = "build/switch"
+	inputs = "${dir}/targets/${target.roc}"
 	Path.create_all!(Path.utf8(inputs)) ? |_| "Could not create ${inputs}."
+	for file in ["main.roc", "platform.roc"] {
+		text = Path.read_utf8!(Path.utf8("tests/switch/${file}")) ? |_| "Could not read tests/switch/${file}."
+		write_changed!("${dir}/${file}", text)?
+	}
 	Path.write_bytes!(Path.utf8("${inputs}/libhost.a"), host.bytes) ? |_| "Could not write ${inputs}/libhost.a."
 	switches = if (target.roc == "arm64mac") wanted else "0"
 	(name, flags) = match profile {
@@ -212,8 +218,8 @@ check_switches! = |target, profile, wanted| {
 		Interpreter => ("interpreter", ["--opt=interpreter"])
 	}
 	program = "${Build.zig_dir(target, Plain)}/switch-${name}"
-	build = Jobs.step("roc", ["build"].concat(flags).concat(["--output=${program}", "tests/switch/main.roc"]))
-	run_mode = if (profile == Dev) [Jobs.step("roc", ["--opt=dev", "tests/switch/main.roc", "--", "0"])] else []
+	build = Jobs.step("roc", ["build"].concat(flags).concat(["--output=${program}", "${dir}/main.roc"]))
+	run_mode = if (profile == Dev) [Jobs.step("roc", ["--opt=dev", "${dir}/main.roc", "--", "0"])] else []
 	Jobs.check(Jobs.run!(1, [{ name: "switches of Roc's code, ${name}", steps: [build, Jobs.step(program, [switches])].concat(run_mode) }])?)
 }
 
