@@ -7,7 +7,7 @@ import logic.Bands
 import logic.Palette
 import logic.Runs
 import logic.View
-import pf.Engine exposing [Elem, Signal, Table]
+import pf.Engine exposing [Elem, Signal]
 import pf.Grants
 import pf.System
 import pf.Ui
@@ -116,14 +116,15 @@ piece_count = band_count * (1 + sharper.len().to_u32_wrap())
 ## Save the view, so relaunching never depends on old worker replies.
 storage_key = "mandelbrot-view"
 
-## Each row stores a completed band by index. Arrival order is irrelevant.
+## Every choice of the page is here. The picture stores its bands by index, so the
+## order in which they arrive is irrelevant.
 store = Engine.store(
 	Mandelbrot,
 	{
 		view: Engine.cell(View.home),
 		place: Engine.cell("Home"),
 		serial: Engine.cell(0.U64),
-		bands: Engine.table(blank),
+		picture: Engine.cell(first_picture(View.home)),
 		progress: Engine.cell(just_asked),
 		presented: Engine.cell(Normal),
 	}.Engine.Cells,
@@ -138,27 +139,54 @@ cells : {
 	view : Engine.Cell(_, View),
 	place : Engine.Cell(_, Str),
 	serial : Engine.Cell(_, U64),
-	bands : Engine.Cell(_, Table(U32, Drawing)),
+	picture : Engine.Cell(_, Picture),
 	progress : Engine.Cell(_, Progress),
 	presented : Engine.Cell(_, Ui.WindowState),
 }
 cells = store.cells()
 
-## What a band shows. A new view clears each band in the turn of the click, so an
-## equal cell is the same drawing, and unchanged layers skip serializing their marks
-## when another band arrives.
-Drawing := { cell : U32, marks : List(Ui.Mark) }.{
+## What a band shows, and the view it is a part of. Two drawings of a band with the same
+## view and cell are the same, so unchanged layers skip serializing their marks when
+## another band arrives.
+Drawing := { view : View, cell : U32, marks : List(Ui.Mark) }.{
 	is_eq : Drawing, Drawing -> Bool
-	is_eq = |a, b| a.cell == b.cell
+	is_eq = |a, b| a.cell == b.cell and a.view == b.view
 }
 
 ## Coarser than any pass, so the first piece of a band always replaces it.
 blank_drawing : Drawing
-blank_drawing = { cell: U32.highest, marks: [] }
+blank_drawing = { view: View.home, cell: U32.highest, marks: [] }
 
-## Every band has its row before anything is drawn.
-blank : Table(U32, Drawing)
-blank = Table.from_list((0.U32).until(band_count).map(|index| { key: index, row: blank_drawing }).collect()) ?? crash "Duplicate plot stripe."
+# tag::picture[]
+## The bands on screen, and the view that they were drawn for. A pan or a zoom moves
+## them at once. The bands of the new view wait in `coming` until all of the preview
+## is there, and then take their place together.
+Picture : { view : View, bands : List(Drawing), coming : List(Drawing) }
+
+first_picture : View -> Picture
+first_picture = |view| { view, bands: blank, coming: blank }
+
+is_whole : List(Drawing) -> Bool
+is_whole = |bands| bands.all(|drawing| drawing.cell != blank_drawing.cell)
+
+## The part of the picture that shows `view`, in the units of its marks.
+area : View, View -> Ui.Area
+area = |view, picture| {
+	units = picture.width.to_f64() / picture.span
+	height = |v| v.span * v.height.to_f64() / v.width.to_f64()
+	{
+		x: ((view.cx - view.span / 2) - (picture.cx - picture.span / 2)) * units,
+		y: ((picture.cy + height(picture) / 2) - (view.cy + height(view) / 2)) * units,
+		width: view.span * units,
+		height: height(view) * units,
+	}
+}
+
+# end::picture[]
+
+## Every band has its place before anything is drawn.
+blank : List(Drawing)
+blank = List.repeat(blank_drawing, band_count.to_u64())
 
 ## `drawn` counts the pieces on screen and `open` the streams that still send. `spent`
 ## is the time that workers took for the pieces.
@@ -175,6 +203,7 @@ start = |boot| {
 	view = if (saved.width == View.home.width and saved.height == View.home.height) saved else View.home
 	store
 		.with_initial(cells.view, view)
+		.with_initial(cells.picture, first_picture(view))
 		.with_initial(cells.place, place_of(view))
 }
 
@@ -208,10 +237,10 @@ stream_count = 1 + layer_count
 ## An answer has all pieces that came since the last one, so many of them cost one
 ## turn and one write of the table.
 received : View, Try(Worker.Frame(Drawn), Worker.StreamError(Worker.Never)) -> List(Engine.Write(_))
-received = |_, answer| {
+received = |view, answer| {
 	progress = cells.progress.update(|before| advance(before, answer))
 	match answer {
-		Ok(Updates(pieces)) => [cells.bands.update(|bands| paint(bands, pieces)), progress]
+		Ok(Updates(pieces)) => [cells.picture.update(|picture| show(picture, view, pieces)), progress]
 		_ => [progress]
 	}
 }
@@ -230,23 +259,39 @@ advance = |progress, answer|
 		Err(_) => { ..progress, open: progress.open - 1, failed: Bool.True }
 	}
 
+## Pieces of the view on screen sharpen it. Those of a new view replace it once they
+## cover all of it, however coarse.
+show : Picture, View, List(Drawn) -> Picture
+show = |picture, view, pieces|
+	if picture.view == view {
+		{ ..picture, bands: paint(picture.bands, view, pieces) }
+	} else {
+		coming = paint(picture.coming, view, pieces)
+		if (is_whole(coming)) { view, bands: coming, coming: blank } else { ..picture, coming }
+	}
+
 ## Streams run side by side, so a layer can be ahead of the preview. Keep the
 ## sharper piece.
-paint : Table(U32, Drawing), List(Drawn) -> Table(U32, Drawing)
-paint = |bands, pieces| {
-	sharper_ones = pieces.keep_if(|piece| piece.cell < (bands.get(piece.index) ?? blank_drawing).cell)
-	bands.apply(sharper_ones.map(|piece| Put(piece.index, { cell: piece.cell, marks: marks(piece) })))
-}
+paint : List(Drawing), View, List(Drawn) -> List(Drawing)
+paint = |bands, view, pieces|
+	pieces.fold(
+		bands,
+		|drawn, piece| {
+			at = piece.index.to_u64()
+			if (piece.cell < (drawn.get(at) ?? blank_drawing).cell) drawn.set(at, { view, cell: piece.cell, marks: marks(piece) }) ?? drawn else drawn
+		},
+	)
 
 # end::band-answer[]
 
-## A changed view has no valid bands, and its streams have still to send.
+## The picture moves with the view until the first bands of the new view are there.
+## What came for another view is of no use.
 redraw : View, Str, U64 -> List(Engine.Write(_))
 redraw = |view, place, serial| [
 	cells.view.set(view),
 	cells.place.set(place),
 	cells.serial.set(serial + 1),
-	cells.bands.set(blank),
+	cells.picture.update(|picture| { ..picture, coming: blank }),
 	cells.progress.set(just_asked),
 ]
 
@@ -331,7 +376,7 @@ page = || {
 	at = { view, serial: cells.serial.signal() }.Signal
 	progress = cells.progress.signal()
 	working = progress.map(|now| now.open > 0)
-	has_blank = cells.bands.signal().map(|bands| bands.fold(Bool.False, |found, _, drawing| found or drawing == blank_drawing))
+	has_blank = cells.picture.signal().map2(view, |picture, shown| picture.view != shown or !is_whole(picture.bands))
 	Ui.vstack(
 		{ align: Fill, spacing: 10, padding: Each({ bottom: 12 }), width: AtLeast(640), height: Fill },
 		[
@@ -433,8 +478,8 @@ layer_view = |index| {
 	# A result redraws only the surface that owns its band, because the
 	# signal compares the drawings before any marks are serialized.
 	drawings : Signal(_, List(Drawing))
-	drawings = cells.bands.signal().map(
-		|bands| (0.U32).until(bands_per_layer).map(|row| bands.get(index + row * layer_count) ?? blank_drawing).collect(),
+	drawings = cells.picture.signal().map(
+		|picture| (0.U32).until(bands_per_layer).map(|row| picture.bands.get((index + row * layer_count).to_u64()) ?? blank_drawing).collect(),
 	)
 	Engine.derive(
 		drawings,
@@ -442,7 +487,8 @@ layer_view = |index| {
 			scene.map(|bands| bands.map(|drawing| drawing.marks).join()),
 			{
 				description: Described({ label: Engine.const("Mandelbrot set, layer ${(index + 1).to_str()} of ${layer_count.to_str()}") }),
-				space: Engine.const(Fit({ width: View.home.width.to_f64(), height: View.home.height.to_f64() })),
+				# A new rectangle moves the picture. It sends no marks.
+				space: cells.picture.signal().map2(cells.view.signal(), |picture, view| Fit(area(view, picture.view))),
 				background: Engine.const(if (index == 0) Adaptive({ light: 0x091321, dark: 0x091321 }) else Clear),
 				width: Fill,
 				height: Fill,
@@ -491,7 +537,7 @@ expect Grants.check(grants) == Ok({})
 ## A band only gets sharper, in whatever order its pieces come.
 expect {
 	piece = |cell| { index: 3.U32, cell, patches: Wire.Bytes.from_list([]), took_ms: 0 }
-	after = |answers| answers.fold(blank, paint).get(3).map_ok(|drawing| drawing.cell)
+	after = |answers| answers.fold(blank, |bands, pieces| paint(bands, View.home, pieces)).get(3).map_ok(|drawing| drawing.cell)
 	after([[piece(preview), piece(1)]]) == Ok(1)
 		and after([[piece(preview)], [piece(1)]]) == Ok(1)
 		and after([[piece(1)], [piece(preview)]]) == Ok(1)
@@ -502,4 +548,26 @@ expect {
 	pieces = shares(View.data(View.home)).fold([], |all, share| all.concat(pieces_of(share)))
 	pieces.len() == piece_count.to_u64()
 		and pieces.all(|piece| pieces.count_if(|other| other.cell == piece.cell and other.band.index == piece.band.index) == 1)
+}
+
+## The old picture stays until the preview of the new view is complete.
+expect {
+	view = View.pan_by(View.home, { dx_frac: 0.125, dy_frac: 0 })
+	piece = |index| { index, cell: preview, patches: Wire.Bytes.from_list([]), took_ms: 0 }
+	pieces : List(Drawn)
+	pieces = (0.U32).until(band_count).map(piece).collect()
+	before = first_picture(View.home)
+	part = show(before, view, pieces.drop_last(1))
+	whole = show(part, view, pieces.take_last(1))
+	part.view == View.home and part.bands == blank and whole.view == view and is_whole(whole.bands) and whole.coming == blank
+}
+
+## The rectangle of a view in a picture of its own is the whole picture.
+expect {
+	home = View.home
+	right = View.pan_by(home, { dx_frac: 0.125, dy_frac: 0.5 })
+	near = |a, b| (a.x - b.x).abs() + (a.y - b.y).abs() + (a.width - b.width).abs() + (a.height - b.height).abs() < 1e-9
+	near(area(home, home), { x: 0, y: 0, width: 320, height: 200 })
+		and near(area(right, home), { x: 40, y: 100, width: 320, height: 200 })
+		and near(area({ ..home, span: home.span / 2 }, home), { x: 80, y: 50, width: 160, height: 100 })
 }

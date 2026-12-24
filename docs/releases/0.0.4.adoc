@@ -1123,3 +1123,9 @@ Breaking: `Engine.HttpFailure` has a name for each failure, such as `Offline`, `
 app wrote it, or that belongs to the connection, as `Host` and `Content-Length` do, answers `RefusedHeader({ name })`. In a spec
 `(stub-http …)` takes `:file "path"` for the body, with `:times N` for a long one, and `(fail-http "label" :kind unreachable)` takes one of twelve kinds instead of
 `network` and `:detail`. See xref:../services.adoc#http-requests[HTTP requests].
+
+Breaking: `Fit` of `Ui.Space` takes the rectangle of the scene to show, as `Fit({ x: 0, y: 0, width: 320, height: 160 })`.
+Change it to pan or zoom. A surface that draws `OnDemand` then moves its picture at once and draws the exact one
+away from the main thread, so the cost of the turn doesn't follow the number of marks. Mandelbrot keeps the old
+picture in sight while the new view is drawn. A capture counts the marks drawn on the main thread as `mark-draw`.
+In a dump, `:fit` of a surface has these four numbers, so an `expect-dump` of one with `Fit` has to change too.

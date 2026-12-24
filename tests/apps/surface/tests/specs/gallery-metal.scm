@@ -66,7 +66,7 @@
                        (slider :value 0.0)
                        (text "Glowing orbs of magenta, teal and orange drift, merge and swell with their bands over deep purple, trailing liquid light, with spiky stars twinkling between them.")
                        (surface "Gallery" :width 790 :height 500 :pacing display :ticking #t :trail held :shader running
-                         (space :fit 1000.0 625.0 :scale 0.790 :offset 0.0 3.1)
+                         (space :fit 0.0 0.0 1000.0 625.0 :scale 0.790 :offset 0.0 3.1)
                          (save)
                          (transform 1.000 0.000 0.000 1.000 300.000 260.000)
                          (transform 0.600 0.000 0.000 0.600 0.000 0.000)

@@ -10,7 +10,7 @@
                      (vstack :views 4
                        (segmented :items ("Scope" "Echo" "Bands" "Shaders" "Gallery" "Chart") :selected "Chart")
                        (surface "Library visits" :width 560 :height 160 :pacing on-demand :regions 3
-                         (space :fit 300.0 100.0 :scale 1.600 :offset 40.0 0.0)
+                         (space :fit 0.0 0.0 300.0 100.0 :scale 1.600 :offset 40.0 0.0)
                          (fill blue 12.0,60.0 88.0,60.0 88.0,100.0 12.0,100.0 close)
                          (fill blue 112.0,40.0 188.0,40.0 188.0,100.0 112.0,100.0 close)
                          (fill blue 212.0,20.0 288.0,20.0 288.0,100.0 212.0,100.0 close))

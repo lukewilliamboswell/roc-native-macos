@@ -6,7 +6,9 @@
 // paint-only attribute). Each frame the surface draws is a logical frame:
 // it resolves the scene, reading every native source it names
 // (SurfaceSource.swift) at the frame's time, and keeps the result, so an
-// ordinary AppKit repaint shows that same frame again.
+// ordinary AppKit repaint shows that same frame again. A surface that draws on
+// demand shows it as one picture, which a new view of the scene only moves
+// (SurfacePicture.swift).
 //
 // A new frame is drawn when the scene, the look or the size changes (at the
 // next repaint), and, for a display-paced surface, at each refresh of its
@@ -41,7 +43,7 @@ struct SceneNumber {
 }
 
 /// A step of a path, in scene units.
-enum PathStep {
+enum PathStep: Sendable {
     case move(Double, Double)
     case line(Double, Double)
     case quad(Double, Double, Double, Double)
@@ -270,7 +272,7 @@ enum Scene {
 
 /// One drawing step of a resolved frame: every number read, every source
 /// sampled.
-enum DrawStep {
+enum DrawStep: Sendable {
     case figure(fill: Bool, color: NSColor, word: String, width: Double, path: [PathStep])
     case save
     case restore
@@ -279,10 +281,12 @@ enum DrawStep {
 }
 
 /// A surface's scene units in view points: `x' = x * scale + dx`.
-struct Mapping {
+struct Mapping: Equatable, Sendable {
     let scale: Double
     let dx: Double
     let dy: Double
+
+    var isFinite: Bool { scale.isFinite && scale > 0 && dx.isFinite && dy.isFinite }
 }
 
 extension DrawingSurface {
@@ -391,15 +395,26 @@ extension DrawingSurface {
         return steps
     }
 
-    /// Draw `steps` into `c`, the current graphics context's, whose
-    /// transform is the scene's space. Colours resolve in the current
-    /// drawing appearance.
-    static func render(_ steps: [DrawStep], in c: CGContext) {
+    /// The colours that `steps` name, as they are in the current drawing
+    /// appearance, so any thread can draw with them.
+    static func colours(of steps: [DrawStep]) -> [String: NSColor] {
+        var colours: [String: NSColor] = [:]
+        for case let .figure(_, color, word, _, _) in steps where colours[word] == nil { colours[word] = NSColor(cgColor: color.cgColor) ?? color }
+        return colours
+    }
+
+    /// Draw `steps` into `c`, this thread's current graphics context, whose
+    /// transform is the scene's space. Without `colours`, they resolve in the
+    /// current drawing appearance. False when `goes` ended it before the last.
+    @discardableResult
+    nonisolated static func render(_ steps: [DrawStep], _ colours: [String: NSColor] = [:], in c: CGContext, while goes: () -> Bool = { true }) -> Bool {
         var alpha = 1.0
         var saved: [Double] = []
         for step in steps {
+            guard goes() else { return false }
             switch step {
-            case let .figure(fill, color, _, width, path):
+            case let .figure(fill, named, word, width, path):
+                let color = colours[word] ?? named
                 let shape = NSBezierPath()
                 for p in path {
                     switch p {
@@ -434,6 +449,15 @@ extension DrawingSurface {
             }
         }
         for _ in saved { c.restoreGState() }
+        return true
+    }
+
+    /// Change a layer at once, without the animation that Core Animation adds.
+    static func withoutActions(_ change: () -> Void) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        change()
+        CATransaction.commit()
     }
 
     /// Draw `image`, made from a bitmap of this surface's history, over
@@ -474,7 +498,7 @@ package final class DrawingSurface: NSView {
     /// Core Graphics on the CPU), compositing the previous frame costs about
     /// 14 ms a megapixel, so this keeps a trail's frame near 7 ms.
     static let historyPixels = 500_000.0
-    static let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
+    nonisolated static let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
 
     /// The pixels a point covers in what the surface draws: its window's
     /// backing scale, except in a spec, which draws at 2 on any display
@@ -488,8 +512,8 @@ package final class DrawingSurface: NSView {
     }
 
     private var marks: [SceneMark] = []
-    /// Scene units in points: nil for `points`, else the fitted width and height.
-    private var space: (width: Double, height: Double)?
+    /// Scene units in points: nil for `points`, else the rectangle to show.
+    private var space: CGRect?
     private var background: NSColor = .clear
     private(set) var displayPaced = false
     private var trail: TrailSpec?
@@ -510,6 +534,14 @@ package final class DrawingSurface: NSView {
     private var last: [DrawStep] = []
     /// Whether the next repaint draws a new frame first.
     private var due = true
+    /// While the surface draws on demand.
+    private let picture: SurfacePicture
+    /// Whether the picture is of an older frame, size or look.
+    private var pictureDue = true
+    /// Whether the picture only has another view to show.
+    private var pictureMoves = false
+    /// The colours that the picture was drawn with.
+    private var colours: [String: NSColor] = [:]
 
     /// The two history bitmaps, the one the next frame draws into, the
     /// latest frame's image (from the other) and the scale they are at.
@@ -541,7 +573,8 @@ package final class DrawingSurface: NSView {
     private var nextShot: Double?
     private var shots = 0
 
-    package init() {
+    init(picture: SurfacePicture) {
+        self.picture = picture
         super.init(frame: .zero)
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
@@ -551,6 +584,8 @@ package final class DrawingSurface: NSView {
         setAccessibilityRole(.image)
         _ = FrameClock.shared
     }
+
+    package convenience init() { self.init(picture: SurfacePicture()) }
 
     required init?(coder: NSCoder) { fatal("DrawingSurface is not archived") }
 
@@ -568,12 +603,20 @@ package final class DrawingSurface: NSView {
             let parts = word.split(separator: " ").map(String.init)
             if word.isEmpty || word == "points" {
                 space = nil
-            } else if parts.count == 3, parts[0] == "fit", let w = Double(parts[1]), let h = Double(parts[2]), w > 0, h > 0, w.isFinite, h.isFinite {
-                space = (w, h)
             } else {
-                fatal("surface space \(word) is not points or fit WIDTH HEIGHT")
+                let v = parts.dropFirst().compactMap { Double($0) }.filter { $0.isFinite }
+                guard parts.count == 5, parts[0] == "fit", v.count == 4, v[2] > 0, v[3] > 0 else {
+                    fatal("surface space \(word) is not points or fit X Y WIDTH HEIGHT")
+                }
+                space = CGRect(x: v[0], y: v[1], width: v[2], height: v[3])
             }
             markAccessibilityChanged()
+            if showsPicture, !pictureDue {
+                // The frame stays, and its picture moves.
+                pictureMoves = true
+                needsDisplay = true
+                return
+            }
         case "background":
             background = ColorWords.color(value ?? "clear")
         case "pacing":
@@ -608,6 +651,7 @@ package final class DrawingSurface: NSView {
         case "label":
             label = word
             markAccessibilityChanged()
+            return
         case "details":
             surfaceAccessibility.pendingDetails = word
             markAccessibilityChanged()
@@ -676,6 +720,7 @@ package final class DrawingSurface: NSView {
     /// Draw a new frame at the next repaint.
     package func wantFrame() {
         due = true
+        pictureDue = true
         needsDisplay = true
     }
 
@@ -1117,8 +1162,53 @@ package final class DrawingSurface: NSView {
         guard let space else { return Mapping(scale: 1, dx: 0, dy: 0) }
         let width = Double(bounds.width), height = Double(bounds.height)
         let s = min(width / space.width, height / space.height)
-        return Mapping(scale: s, dx: (width - space.width * s) / 2, dy: (height - space.height * s) / 2)
+        return Mapping(scale: s, dx: (width - space.width * s) / 2 - space.minX * s, dy: (height - space.height * s) / 2 - space.minY * s)
     }
+
+    /// Whether the surface shows its frame as one picture that can move.
+    /// One picture can't hold every pixel of a longer surface, so that draws itself in `draw(_:)`.
+    private var showsPicture: Bool {
+        !displayPaced && trail == nil && metal == nil && Double(max(bounds.width, bounds.height)) * drawingScale <= SceneDrawing.maxSide
+    }
+
+    /// Bring the picture up to date: drawn now for a new frame, size or look,
+    /// and moved for a new view.
+    private func updatePicture() {
+        guard let layer else { return }
+        produceIfDue()
+        let width = Double(bounds.width), height = Double(bounds.height)
+        // AppKit asks by itself too, as when the system's colours change.
+        let draws = pictureDue || !pictureMoves
+        (pictureDue, pictureMoves) = (false, false)
+        if draws { effectiveAppearance.performAsCurrentDrawingAppearance { colours = DrawingSurface.colours(of: last) } }
+        let drawing = SceneDrawing(steps: last, colours: colours, mapping: mapping(), width: width, height: height, scale: drawingScale)
+        if draws {
+            picture.draw(drawing)
+            host?.countMarks(last.count, drawnIn: self)
+        } else {
+            picture.move(to: drawing)
+        }
+        DrawingSurface.withoutActions {
+            layer.contents = nil
+            effectiveAppearance.performAsCurrentDrawingAppearance { layer.backgroundColor = background.cgColor }
+            if picture.layer.superlayer !== layer { layer.addSublayer(picture.layer) }
+        }
+    }
+
+    /// The surface has another way to show its frames, or left its window.
+    private func releasePicture() {
+        guard !picture.isEmpty || picture.layer.superlayer != nil else { return }
+        pictureDue = true
+        picture.clear()
+        colours = [:]
+        DrawingSurface.withoutActions {
+            picture.layer.removeFromSuperlayer()
+            layer?.backgroundColor = nil
+        }
+    }
+
+    /// How many pictures the surface holds, for tests.
+    var picturesHeld: Int { picture.held }
 
     // MARK: Showing it
 
@@ -1140,7 +1230,8 @@ package final class DrawingSurface: NSView {
     /// both the presentation layer and the normal drawing policy.
     package func prepareCapture() -> (@MainActor () -> Void)? {
         captureReadFailed = false
-        guard wantsUpdateLayer else { return nil }
+        // AppKit caches the layer of a surface that shows a picture.
+        guard wantsUpdateLayer, !showsPicture else { return nil }
         let previous = layer?.contents
         let metalLayer = metal?.stage
         let wasHidden = metalLayer?.isHidden ?? false
@@ -1156,12 +1247,15 @@ package final class DrawingSurface: NSView {
         }
     }
 
-    /// With a trail the layer shows the latest history bitmap; without one,
-    /// `draw(_:)` draws the frame at the backing scale. It also draws the
-    /// background of a surface that has no frame yet.
-    package override var wantsUpdateLayer: Bool { !capturing && !awaitsShader && (trail != nil || metal != nil) }
+    /// With a trail the layer shows the latest history bitmap, and a surface
+    /// that draws on demand has its picture. For a display-paced one with
+    /// neither, `draw(_:)` draws the frame at the backing scale. It also draws
+    /// the background of a surface that has no frame yet.
+    package override var wantsUpdateLayer: Bool { !capturing && !awaitsShader && (trail != nil || metal != nil || showsPicture) }
 
     package override func updateLayer() {
+        if showsPicture { return updatePicture() }
+        releasePicture()
         if let metal {
             // The Metal layer above shows the frame.
             if metal.hasShown { layer?.contents = nil }
@@ -1180,6 +1274,7 @@ package final class DrawingSurface: NSView {
             }
             return
         }
+        releasePicture()
         produceIfDue()
         guard let c = NSGraphicsContext.current?.cgContext else { return }
         c.setFillColor(background.cgColor)
@@ -1190,6 +1285,7 @@ package final class DrawingSurface: NSView {
         c.scaleBy(x: m.scale, y: m.scale)
         DrawingSurface.render(last, in: c)
         c.restoreGState()
+        if !displayPaced { host?.countMarks(last.count, drawnIn: self) }
     }
 
     package override func setFrameSize(_ newSize: NSSize) {
@@ -1223,8 +1319,9 @@ package final class DrawingSurface: NSView {
     package override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil {
-            // Removed: let go of the history and stop the frames.
+            // Removed: let go of the pictures and stop the frames.
             releaseHistory()
+            releasePicture()
             layer?.contents = nil
             lastTime = nil
         }
@@ -1287,6 +1384,7 @@ package final class DrawingSurface: NSView {
     /// percentages of red, green, blue (not premultiplied) and opacity.
     package func probe(_ x: Double, _ y: Double) -> [Int] {
         produceIfDue()
+        if showsPicture, pictureDue || pictureMoves { updatePicture() }
         if let metal {
             // The read follows the frames on the same queue.
             guard let target = metal.target else { return [0, 0, 0, 0] }
@@ -1302,7 +1400,9 @@ package final class DrawingSurface: NSView {
         c.translateBy(x: 0, y: Double(py))
         c.scaleBy(x: scale, y: -scale)
         drawing(into: c) {
-            if trail != nil {
+            if showsPicture {
+                layer?.render(in: c)
+            } else if trail != nil {
                 if let current {
                     DrawingSurface.drawImage(current, width: Double(historySize.width) / historyScale, height: Double(historySize.height) / historyScale)
                 }
@@ -1350,7 +1450,7 @@ package final class DrawingSurface: NSView {
         var lines: [String] = []
         let m = mapping()
         if let space {
-            lines.append("(space :fit \(SpecSteps.decimal(space.width)) \(SpecSteps.decimal(space.height)) :scale \(SpecSteps.decimal(m.scale, 3)) :offset \(SpecSteps.decimal(m.dx)) \(SpecSteps.decimal(m.dy)))")
+            lines.append("(space :fit \(SpecSteps.decimal(space.minX)) \(SpecSteps.decimal(space.minY)) \(SpecSteps.decimal(space.width)) \(SpecSteps.decimal(space.height)) :scale \(SpecSteps.decimal(m.scale, 3)) :offset \(SpecSteps.decimal(m.dx)) \(SpecSteps.decimal(m.dy)))")
         } else {
             lines.append("(space :points)")
         }
@@ -1442,17 +1542,18 @@ package final class FrameClock {
         for s in ticking { s.tick(at: manualTime, manualUsesUptime: manualUsesUptime) }
     }
 
-    /// Wait, without holding the main thread, until the shaders are compiled
-    /// and the frames of the last step have arrived. The next step then finds
-    /// every surface ready, and none skips a frame.
+    /// Wait, without holding the main thread, until the shaders are compiled,
+    /// the pictures of moved views are drawn and the frames of the last step have
+    /// arrived. The next step then finds every surface ready, and none skips a frame.
     package func settled() async {
         await MetalSetup.shared.settled()
+        await PictureJobs.shared.settled()
         guard manual else { return }
         for s in ticking { await s.framesSettled() }
     }
 
     package var isSettled: Bool {
-        MetalSetup.shared.isSettled && (!manual || ticking.allSatisfy { $0.metal?.isSettled != false })
+        MetalSetup.shared.isSettled && PictureJobs.shared.isSettled && (!manual || ticking.allSatisfy { $0.metal?.isSettled != false })
     }
 
     /// Frames from the display from here on (`clock:display`), or from

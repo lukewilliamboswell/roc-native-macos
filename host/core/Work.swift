@@ -5,7 +5,7 @@ package enum WorkOp: Int, CaseIterable {
     case rocTurn, commandBytes, viewCreate, viewRemove, attrApply, refresh, arrange
     case layoutPass, constraintPass, sizeRequest, fittingSize, viewMeasure, textLayout, windowResize, listReload, listRowReload, rowMaterialize, menuItemInsert, displayForced
     case analysisWake, textDraw, inputIgnored, gestureOverdue
-    case fileOpen, fileRead, fileReadBytes, updateSent, updateGiven, updateWait, progressMade, progressGiven, mainWake, wakeWithoutTurn, windowClose, queueVisit, readersTested, pictureDecode, requestBytes, shortcutVisit, rowHeight
+    case fileOpen, fileRead, fileReadBytes, updateSent, updateGiven, updateWait, progressMade, progressGiven, mainWake, wakeWithoutTurn, windowClose, queueVisit, readersTested, pictureDecode, markDraw, requestBytes, shortcutVisit, rowHeight
     case databaseStep, databasePrepare, databaseRow
     case tcpReceive, tcpReceiveBytes, tcpSend, tcpSendBytes, lineCopyBytes, lineSearchBytes
     case entryScan, pasteboardRead
@@ -50,6 +50,7 @@ package enum WorkOp: Int, CaseIterable {
         case .queueVisit: "queue-visit"
         case .readersTested: "readers-tested"
         case .pictureDecode: "picture-decode"
+        case .markDraw: "mark-draw"
         case .requestBytes: "request-bytes"
         case .shortcutVisit: "shortcut-visit"
         case .rowHeight: "row-height"
@@ -128,6 +129,8 @@ package struct WorkCounters {
     package var readersTested: Int64 = 0
     /// Times a picture of an asset was decoded for a view.
     package var pictureDecode: Int64 = 0
+    /// Marks that surfaces which draw on demand drew on the main thread.
+    package var markDraw: Int64 = 0
     /// Bytes of the requests that the page sent to services, without their handles.
     package var requestBytes: Int64 = 0
     /// Document key handlers that the host went over to mount or release one,
@@ -253,6 +256,7 @@ package struct WorkCounters {
             case .queueVisit: queueVisit
             case .readersTested: readersTested
             case .pictureDecode: pictureDecode
+            case .markDraw: markDraw
             case .requestBytes: requestBytes
             case .shortcutVisit: shortcutVisit
             case .rowHeight: rowHeight
@@ -310,6 +314,7 @@ package struct WorkCounters {
             case .queueVisit: queueVisit = newValue
             case .readersTested: readersTested = newValue
             case .pictureDecode: pictureDecode = newValue
+            case .markDraw: markDraw = newValue
             case .requestBytes: requestBytes = newValue
             case .shortcutVisit: shortcutVisit = newValue
             case .rowHeight: rowHeight = newValue
@@ -536,7 +541,7 @@ package enum WorkBudget {
     /// (docs/checking.adoc, "Watch a running app's budget").
     package static let layout: [WorkOp] = [.constraintPass, .sizeRequest]
     /// Work that no change in the app asks for. It has rows of its own.
-    package static let idle: [WorkOp] = layout + ofNoUpdate + [.fileOpen, .pasteboardRead, .pictureDecode, .rowHeight]
+    package static let idle: [WorkOp] = layout + ofNoUpdate + [.fileOpen, .pasteboardRead, .pictureDecode, .markDraw, .rowHeight]
     /// Work whose moment the app doesn't choose, so neither an update nor a
     /// step of a spec counts it.
     package static let ofNoUpdate: [WorkOp] = [.analysisWake, .textDraw, .wakeWithoutTurn]

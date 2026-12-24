@@ -44,7 +44,7 @@
                          (drop-zone
                            (overlay
                              (surface "Visualizer, Plasma Weave" :width 506 :height 332 :pacing display :ticking #t :shader running
-                               (space :fit 1000.0 1000.0 :scale 0.332 :offset 87.0 0.0)
+                               (space :fit 0.0 0.0 1000.0 1000.0 :scale 0.332 :offset 87.0 0.0)
                                (save)
                                (transform 1.000 0.000 0.000 1.000 500.000 500.000)
                                (transform 1.000 0.000 0.000 1.000 0.000 0.000)

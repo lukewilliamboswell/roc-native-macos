@@ -252,8 +252,8 @@ Scene := [].{
 
 	## The scene's units: 1000 by 1000, fitted to the view and centred, so a
 	## preset's per-mille sizes are of the view's shorter side.
-	space : { width : F64, height : F64 }
-	space = { width: 1000, height: 1000 }
+	space : { x : F64, y : F64, width : F64, height : F64 }
+	space = { x: 0, y: 0, width: 1000, height: 1000 }
 
 	## Scene units a tenth of a point of thickness takes, at the
 	## visualization's opening size (about 250 points on its shorter side).

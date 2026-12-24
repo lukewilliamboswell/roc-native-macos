@@ -250,7 +250,7 @@ final class AssetPictures {
             guard !request.cancelled.load(ordering: .relaxed) else { return }
             let start = recording?.now()
             let outcome = decode(file, key.halvings)
-            if let start { recording?.record(.pictureDecode, from: start, bytes: PictureDecoder.bytes(of: file)) }
+            if let start { recording?.record(.pictureDecode, from: start, arg: PictureDecoder.bytes(of: file)) }
             MainActorHop.post { [weak self] in self?.ended(key, request, file, outcome) }
         }
         return true

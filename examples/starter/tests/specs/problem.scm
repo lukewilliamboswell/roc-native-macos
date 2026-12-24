@@ -28,7 +28,7 @@
                          (drop-zone
                            (overlay
                              (surface "Visualizer, Untitled" :width 506 :height 332 :pacing display :ticking #t
-                               (space :fit 1000.0 1000.0 :scale 0.332 :offset 87.0 0.0))
+                               (space :fit 0.0 0.0 1000.0 1000.0 :scale 0.332 :offset 87.0 0.0))
                              (vstack :views 0)))
                          (vstack :views 4
                            (hstack :views 2

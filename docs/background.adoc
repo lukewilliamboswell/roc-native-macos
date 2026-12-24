@@ -141,8 +141,8 @@ of one file.
 === Show a result while it is worked out
 
 Open `examples/mandelbrot`, choose a place and zoom in. A coarse picture comes at
-once and sharpens in two passes. Pan before it is done, and the new view starts at
-once.
+once and sharpens in two passes. Pan before it is done, and the picture moves at once
+while the new view is drawn.
 
 ifndef::backend-pdf[]
 image::images/mandelbrot-guide.png[Mandelbrot showing Seahorse Valley after its last pass]
@@ -211,7 +211,7 @@ include::../examples/mandelbrot/src/main.roc[tag=band-watch]
 ----
 
 The reaction gets every piece that came since the last time in one list, and writes the
-table once for all of them. Two things need care when several streams fill one picture:
+picture once for all of them. Two things need care when several streams fill one picture:
 
 * A sharp piece can come before the coarse one of the same band, from another stream.
   `paint` keeps the sharper one.
@@ -222,6 +222,16 @@ table once for all of them. Two things need care when several streams fill one p
 [source,roc]
 ----
 include::../examples/mandelbrot/src/main.roc[tag=band-answer]
+----
+
+The old picture stays until the coarse one of the new view is complete. It
+belongs to the view that it was drawn for, and `area` says which part of it the page
+shows now. That is the surface's `space`, so a pan moves the picture and sends no marks
+(xref:ui.adoc#drawing[Pan and zoom]).
+
+[source,roc]
+----
+include::../examples/mandelbrot/src/main.roc[tag=picture]
 ----
 
 Run `roc run macos test home stream supersede` in `examples/mandelbrot` to check a

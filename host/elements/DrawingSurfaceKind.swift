@@ -46,6 +46,7 @@ final class DrawingSurfaceKind: ElementHandler, ElementKind {
 extension Host: SurfacePage {
     package var isRetired: Bool { turnQueue.retired }
     package var isDriven: Bool { specSteps != nil }
+    package func countMarks(_ count: Int, drawnIn surface: DrawingSurface) { LayoutCounts.countMarks(count, drawnIn: surface) }
     package func observationID(of window: NSWindow?) -> Int64 { self.window(for: window)?.observationID ?? 0 }
     package func isMinimized(_ window: NSWindow) -> Bool { self.window(for: window)?.state == .minimized }
 }

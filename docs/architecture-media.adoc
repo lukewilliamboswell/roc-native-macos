@@ -88,9 +88,7 @@ a series may hold at most 4,096 values.
 
 A frame is logical. Drawing one resolves the parsed scene: it reads each
 bound number and each source's series once, at the frame's time, and keeps
-the result. With Core Graphics (xref:architecture-media.adoc#renderers[Renderers]), `draw(_:)` draws the kept frame in the view's
-own context, at the backing scale, so an AppKit repaint (an expose, a resize
-redraw, a change of key window) draws the same frame again. A new frame is
+the result, so an AppKit repaint shows the same frame again. A new frame is
 due when the scene or a look attribute changes, the size, backing scale or
 appearance changes, or an on-demand surface's source reports a change. On an
 on-demand surface it is drawn at the next repaint. A display-paced surface
@@ -155,6 +153,34 @@ can reach the writer's quit deadline. A full buffer counts the omissions.
 Audio analysis associates a click with its render stamp off the render
 thread. `AVTiming` drains those observations on the main thread, so the
 render callback never calls the recorder.
+
+[#surface-pictures]
+=== A view that moves
+
+A surface that draws on demand and has no trail shows its frame as one picture
+(`host/drawing/SurfacePicture.swift`): a bitmap of the surface's size on a layer over the
+view's own. One longer than 16,384 pixels draws all of its marks in `draw(_:)` instead,
+because one picture could not show them sharply. The view's layer has only the
+`background`. A new scene, size or look is drawn into it on the main thread, in the
+view's `updateLayer`.
+
+A change of `space` alone draws nothing there. It places the layer where the marks
+belong in the new view, so its cost doesn't follow their number. One picture for the new
+view is then drawn on a queue of its own:
+
+* It is drawn from a `SceneDrawing`, whose steps, colours and mapping never change. The
+  main thread resolves the colours, once for each scene and appearance.
+* One is drawn at a time for each surface. When it is ready it replaces the older one,
+  even if the view has moved on, because it covers more of what is in sight.
+  Then the newest view is drawn, if it is another one.
+* A new scene, size or look, or a surface that leaves its window, stops the drawing before
+  its next mark, and nothing waits for its end. It holds nothing of the surface, so a
+  reload or a quit can go on.
+* A picture that would be enlarged or shrunk more than 64 times is hidden.
+
+A surface so holds two pictures while its view moves, and one at rest. The next step of
+a spec waits for the exact picture. A capture counts the marks drawn on the main
+thread as `mark-draw`, and has a span `picture-draw` for each drawing away from it.
 
 [#renderers]
 === Renderers
@@ -258,8 +284,9 @@ when the surface leaves its window (or, with Metal, stops ticking).
 *With Core Graphics* the images are bitmaps (`CGBitmapContext`, 8-bit sRGB,
 premultiplied), shown as the layer's `contents` in `updateLayer`. Each holds
 at most 500,000 pixels, so a larger surface keeps its trail below its
-backing scale and its picture is a little softer. A surface without a trail
-has no bitmaps; `draw(_:)` draws its frame at the backing scale.
+backing scale and its picture is a little softer. A display-paced surface without a
+trail has no bitmaps; `draw(_:)` draws its frame at the backing scale. A surface that
+draws on demand has xref:architecture-media.adoc#surface-pictures[a picture that can move].
 
 *With Metal* the images are two `bgra8Unorm` textures at the full backing
 resolution, with no pixel cap. A trail-less surface uses them too. Each

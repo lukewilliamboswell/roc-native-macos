@@ -890,7 +890,7 @@ final class MetalSurface {
         self.makeLayer = makeLayer
         let layer = makeLayer()
         outlet = FrameOutlet(FrameClock.shared.screen(on: layer, device: renderer.device), layer)
-        MetalSurface.withoutActions {
+        DrawingSurface.withoutActions {
             configure(layer)
             stage.addSublayer(layer)
             host.addSublayer(stage)
@@ -902,13 +902,6 @@ final class MetalSurface {
     nonisolated static func fault(_ done: MTLCommandBuffer) -> String? {
         guard done.status == .error else { return nil }
         return done.error.map { $0.localizedDescription } ?? "the GPU failed the frame"
-    }
-
-    private static func withoutActions(_ change: () -> Void) {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        change()
-        CATransaction.commit()
     }
 
     private func configure(_ layer: CAMetalLayer) {
@@ -929,7 +922,7 @@ final class MetalSurface {
         if target?.width != px || target?.height != py || target?.scale != scale {
             target = width >= 1 && height >= 1 ? MetalTarget(renderer: renderer, width: px, height: py, scale: scale) : nil
         }
-        MetalSurface.withoutActions(size)
+        DrawingSurface.withoutActions(size)
     }
 
     private var pixels: (Int, Int) {
@@ -951,7 +944,7 @@ final class MetalSurface {
     func renew() {
         let old = outlet, layer = makeLayer()
         outlet = FrameOutlet(FrameClock.shared.screen(on: layer, device: renderer.device), layer)
-        MetalSurface.withoutActions {
+        DrawingSurface.withoutActions {
             configure(layer)
             if laidOut[2] > 0 { size() }
             stage.addSublayer(layer)
@@ -1129,7 +1122,7 @@ final class MetalSurface {
                 outlet.isEmpty = false
                 outlet.doubt = nil
             }
-            MetalSurface.withoutActions {
+            DrawingSurface.withoutActions {
                 outlet.stoppedAsking()
                 if let self, self.outlet === outlet { self.size() }
             }
@@ -1153,7 +1146,7 @@ final class MetalSurface {
             }
         }
         if arrival.isShown, let outgoing {
-            MetalSurface.withoutActions(outgoing.discard)
+            DrawingSurface.withoutActions(outgoing.discard)
             self.outgoing = nil
         }
         resumeSettled()
@@ -1187,10 +1180,7 @@ final class MetalSurface {
             self.observation = nil
         }
         target = nil
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        stage.removeFromSuperlayer()
-        CATransaction.commit()
+        DrawingSurface.withoutActions { stage.removeFromSuperlayer() }
     }
 }
 

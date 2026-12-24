@@ -3146,11 +3146,11 @@ Ui := [].{
 	]
 
 	## A scene's units. `Points`: one unit is one point, from the surface's
-	## top-left corner, y down. `Fit({ width, height })`: a `width` by
-	## `height` scene scaled, without distortion, to the largest size that
-	## fits the surface, and centred in it, so it follows the surface as it
-	## resizes.
-	Space : [Points, Fit({ width : F64, height : F64 })]
+	## top-left corner, y down. `Fit(area)`: that rectangle of the scene,
+	## scaled without distortion to the largest size that fits the surface,
+	## and centred in it, so it follows the surface as it resizes. Another
+	## `area` pans and zooms, and sends no scene.
+	Space : [Points, Fit(Area)]
 
 	## When a surface draws a new frame. `OnDemand`: when its scene, look or
 	## size changes, or a source it reads says it changed. `Display`: at
@@ -4275,7 +4275,7 @@ space_word : Ui.Space -> Str
 space_word = |space|
 	match space {
 		Points => "points"
-		Fit({ width, height }) => "fit ${num(width)} ${num(height)}"
+		Fit({ x, y, width, height }) => "fit ${num(x)} ${num(y)} ${num(width)} ${num(height)}"
 	}
 
 pacing_word : Ui.Pacing -> Str
@@ -4468,8 +4468,8 @@ expect {
 
 ## A surface's space, pacing and trail in their grammar.
 expect {
-	actual = "${space_word(Points)}|${space_word(Fit({ width: 400, height: 300 }))}|${pacing_word(Display)}|${trail_word(NoTrail)}|${trail_word(Trail({ half_life_ms: 300, zoom: 1.25, turn: 0, shift: { x: 100, y: -2 } }))}"
-	actual == "points|fit 400 300|display|none|trail 300 1.25 0 100 -2"
+	actual = "${space_word(Points)}|${space_word(Fit({ x: -10, y: 2.5, width: 400, height: 300 }))}|${pacing_word(Display)}|${trail_word(NoTrail)}|${trail_word(Trail({ half_life_ms: 300, zoom: 1.25, turn: 0, shift: { x: 100, y: -2 } }))}"
+	actual == "points|fit -10 2.5 400 300|display|none|trail 300 1.25 0 100 -2"
 }
 
 ## A surface's shaders in their attributes, and its status read back.

@@ -19,7 +19,7 @@
                        (drop-zone
                          (overlay
                            (surface "Visualizer, Orb Garden" :width 1080 :height 760 :pacing display :ticking #t :trail held :shader fallback
-                             (space :fit 1000.0 1000.0 :scale 0.760 :offset 160.0 0.0)
+                             (space :fit 0.0 0.0 1000.0 1000.0 :scale 0.760 :offset 160.0 0.0)
                              (save)
                              (transform 1.000 0.000 0.000 1.000 500.000 500.000)
                              (transform 1.000 0.000 0.000 1.000 0.000 0.000)

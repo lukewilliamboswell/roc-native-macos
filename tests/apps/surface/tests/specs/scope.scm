@@ -17,7 +17,7 @@
                            (checkbox "Caption" :checked #f))
                          (overlay
                            (surface "Visualizer" :width 428 :height 160 :pacing display :ticking #t
-                             (space :fit 640.0 160.0 :scale 0.669 :offset 0.0 26.5)
+                             (space :fit 0.0 0.0 640.0 160.0 :scale 0.669 :offset 0.0 26.5)
                              (stroke green 3.0 0.0,80.0 80.0,37.6 160.0,20.0 240.0,37.6 320.0,80.0 400.0,122.4 480.0,140.0 560.0,122.4 640.0,80.0)
                              (save)
                              (transform 1.000 0.000 0.000 1.000 0.000 0.000)
@@ -39,7 +39,7 @@
                            (checkbox "Caption" :checked #f))
                          (overlay
                            (surface "Visualizer" :width 428 :height 160 :pacing display :ticking #t
-                             (space :fit 640.0 160.0 :scale 0.669 :offset 0.0 26.5)
+                             (space :fit 0.0 0.0 640.0 160.0 :scale 0.669 :offset 0.0 26.5)
                              (stroke green 3.0 0.0,20.0 80.0,37.6 160.0,80.0 240.0,122.4 320.0,140.0 400.0,122.4 480.0,80.0 560.0,37.6 640.0,20.0)
                              (save)
                              (transform 1.000 0.000 0.000 1.000 160.000 0.000)
@@ -59,7 +59,7 @@
                            (checkbox "Caption" :checked #f))
                          (overlay
                            (surface "Visualizer" :width 628 :height 160 :pacing display :ticking #t
-                             (space :fit 640.0 160.0 :scale 0.981 :offset 0.0 1.5)
+                             (space :fit 0.0 0.0 640.0 160.0 :scale 0.981 :offset 0.0 1.5)
                              (stroke green 3.0 0.0,20.0 80.0,37.6 160.0,80.0 240.0,122.4 320.0,140.0 400.0,122.4 480.0,80.0 560.0,37.6 640.0,20.0)
                              (save)
                              (transform 1.000 0.000 0.000 1.000 160.000 0.000)

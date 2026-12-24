@@ -4,7 +4,7 @@
     (local-storage "bench-scenario" "surface")
     (sizes "bench-size" 250 1000 4000))
   (limits
-    (growth 2 :command-bytes 1.1 :allocations 1.1 :allocated-bytes 1.1 :fix "plans/pure-roc/22-send-only-the-marks-that-changed.md"))
+    (growth 2 :command-bytes 1.1 :allocations 1.1 :allocated-bytes 1.1 :mark-draw 1.1 :fix "plans/pure-roc/22-send-only-the-marks-that-changed.md"))
   (steps
     (expect-growth linear)
     (expect-probe (surface "Bench drawing") 2 2 :b 100 :tolerance 30)

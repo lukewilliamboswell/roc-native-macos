@@ -1041,7 +1041,7 @@ enum ElementKindTests {
         },
         Fixture("surface", DrawingSurface.self,
                 layout: [("shader-warp", ""), ("shader-composite", ""), ("shader-params", "")],
-                paint: [("scene", "fill blue rect 0 0 14 16"), ("space", "fit 100 120"), ("background", "window-background"),
+                paint: [("scene", "fill blue rect 0 0 14 16"), ("space", "fit 0 0 100 120"), ("background", "window-background"),
                         ("pacing", "on-demand"), ("trail", "trail 100 1 0 0 0"), ("reset", "1"),
                         ("label", "Drawing"), ("details", "One rectangle"), ("regions", "")]) { host, _, view in
             view.host === host && view.onShaderStatus != nil && view.label == "Drawing" && !view.displayPaced

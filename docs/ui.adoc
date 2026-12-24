@@ -532,7 +532,7 @@ Ui.surface(
     ]),
     {
         description: Described({ label: Engine.const("Temperature") }),
-        space: Engine.const(Fit({ width: 320, height: 160 })),
+        space: Engine.const(Fit({ x: 0, y: 0, width: 320, height: 160 })),
     },
 )
 ----
@@ -578,10 +578,20 @@ xref:accessibility.adoc#describe-a-picture[Describe a picture].
 from the surface's top-left corner, with y down and positive angles
 clockwise. Points are AppKit's units: the surface draws at the screen's
 backing scale (2 pixels a point on a Retina display), so lines stay sharp.
-With `Fit({ width, height })`, a `width` by `height` scene is scaled to the
-largest size that fits the surface without distortion, and centred. It
+With `Fit(area)`, that rectangle of the scene is scaled to the largest size that
+fits the surface without distortion, and centred. It
 follows the surface as the window resizes, and line widths scale with it.
 Whatever falls outside the surface is clipped.
+
+*Pan and zoom.* Leave the scene and change the `area` of `Fit`. A smaller `area`
+zooms in, and one further to the right pans right. The turn sends a few
+numbers, however many marks there are. On a surface that draws `OnDemand`, the
+picture moves at once and is drawn again for the new view away from the main thread.
+Until that is ready, a picture that grows is blurred, and a part that
+comes into sight shows the `background` and never old marks. For that moment the surface
+holds a second picture of its own size, 4 bytes a pixel, and lets it go at rest.
+A surface longer than 16,384 pixels, which is 8,192 points on a Retina screen, has no such picture:
+each new view draws all of its marks on the main thread.
 
 *Bounds.* A coordinate, size or width must be a finite number within
 ±1,000,000 units. A frame may draw at most 65,536 points, counting every

@@ -847,6 +847,13 @@ final class WindowHost {
         drawing.pictureDecode += 1
     }
 
+    /// As `countDecode`, for the marks of a surface that draws on demand.
+    func countMarks(_ count: Int) {
+        work.markDraw += Int64(count)
+        workBaseline.markDraw += Int64(count)
+        drawing.markDraw += Int64(count)
+    }
+
     /// The views in the window, with its toolbar's items.
     var heldViews: Int64 { work.liveViews + Int64(toolbar.itemCount) }
 

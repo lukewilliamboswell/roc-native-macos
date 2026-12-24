@@ -80,7 +80,7 @@ Presets := [].{
 
 ## Every scene is 1000 by 625 units (16:10), fitted to the surface.
 space : Ui.Space
-space = Fit({ width: 1000, height: 625 })
+space = Fit({ x: 0, y: 0, width: 1000, height: 625 })
 
 ## The scene's centre.
 cx : F64

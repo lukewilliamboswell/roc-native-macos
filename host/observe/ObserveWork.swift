@@ -124,6 +124,7 @@ extension Observe {
         case shaderCompile = "shader-compile"
         case pictureDecode = "picture-decode"
         case databaseClose = "database-close"
+        case pictureDraw = "picture-draw"
     }
 
     package func measure<T>(_ span: HostSpan, _ work: () throws -> T) rethrows -> T {
@@ -132,8 +133,8 @@ extension Observe {
         return try work()
     }
 
-    package func record(_ span: HostSpan, from start: Int64, bytes: Int64 = 0) {
-        writer.record(.spans, ObserveRecord([Observe.threadID(), start, nextID(), bytes, now()], [span.rawValue]).bytes)
+    package func record(_ span: HostSpan, from start: Int64, arg: Int64 = 0) {
+        writer.record(.spans, ObserveRecord([Observe.threadID(), start, nextID(), arg, now()], [span.rawValue]).bytes)
     }
 }
 

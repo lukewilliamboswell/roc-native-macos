@@ -48,7 +48,7 @@ enum RegionTests {
     private static func allBatchOrders() throws {
         // All 24 permutations include regions before the surface's label
         // and before its fitted coordinate space.
-        let attrs = [attr("regions", sample), attr("label", "Plot"), attr("space", "fit 100 100"), attr("details", "Total 10")]
+        let attrs = [attr("regions", sample), attr("label", "Plot"), attr("space", "fit 0 0 100 100"), attr("details", "Total 10")]
         let host = HostSplitTests.makeHost()
         defer { host.stop() }
         for first in attrs.indices {
@@ -99,7 +99,7 @@ enum RegionTests {
                   "The native tree should contain the live help and ordered images. \(tree)")
 
         let moved = "a\tJanuary\t=\t12 20 30 15"
-        host.apply(commandBatch(attr("regions", second + "\n" + moved), attr("label", "Quarter"), attr("space", "fit 200 100")))
+        host.apply(commandBatch(attr("regions", second + "\n" + moved), attr("label", "Quarter"), attr("space", "fit 0 0 200 100")))
         let reordered = children(view)
         try check(reordered.count == 2 && reordered[0] === original[1] && reordered[1] === original[0],
                   "Reordering children must preserve identities.")
@@ -163,7 +163,7 @@ enum RegionTests {
 
         let posted = view.accessibilityLayoutPosts
         var notifications: Int { view.accessibilityLayoutPosts - posted }
-        host.apply([0] + attr("space", "fit 100 100"))
+        host.apply([0] + attr("space", "fit 0 0 100 100"))
         try check(notifications == 1, "A new space that moves the parts should post once.")
         try checkFrame(parts[0], in: view, local: NSRect(x: 60, y: 20, width: 30, height: 15))
         try checkFrame(parts[1], in: view, local: NSRect(x: 90, y: 35, width: 0, height: 10))

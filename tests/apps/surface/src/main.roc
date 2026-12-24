@@ -129,7 +129,7 @@ chart = || {
 						),
 					}),
 					regions,
-					space: Engine.const(Fit({ width: 300, height: 100 })),
+					space: Engine.const(Fit({ x: 0, y: 0, width: 300, height: 100 })),
 				},
 			),
 			# end::accessible-bars[]
@@ -300,7 +300,7 @@ plot = |mode| {
 ## Scope draws a 640 by 160 scene fitted to the surface; the others draw
 ## in points.
 space : Str -> Ui.Space
-space = |mode| if (mode == "Scope") Fit({ width: 640, height: 160 }) else Points
+space = |mode| if (mode == "Scope") Fit({ x: 0, y: 0, width: 640, height: 160 }) else Points
 
 ## The marks of a mode, from the surface's top-left corner.
 scene : Str -> List(Ui.Mark)

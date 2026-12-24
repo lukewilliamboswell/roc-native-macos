@@ -35,7 +35,7 @@ Moving one mark of a drawing costs the same however many marks it has. Today a s
 
 - **What can grow:** the marks of a scene, the points in one mark, and the changes a second while a person drags. Moving one mark must not depend on the others. Changing every mark may cost in proportion.
 - **Record:** `bench/app`'s `surface` scenario at 250, 1,000 and 4,000 marks, and the specs of `tests/apps/surface`, and Mandelbrot's.
-- **Expected cost:** for one moved mark, `command-bytes` follows that mark alone, and `allocations` and `allocated-bytes` are the same at each size, which `expect-growth constant` judges. No count follows what the host parses and redraws, so this change records the marks it decoded and the marks it drew in `sync_work`, as `mark-decode` and `mark-draw`. The first is one, and the second is the marks that touch the changed area.
+- **Expected cost:** for one moved mark, `command-bytes` follows that mark alone, and `allocations` and `allocated-bytes` are the same at each size, which `expect-growth constant` judges. No count follows what the host parses and redraws, so this change records the marks it decoded as `mark-decode`, beside `mark-draw`, which counts the marks drawn on the main thread. The first is one, and the second is the marks that touch the changed area.
 - **Look for:** the app building its whole scene again to change one mark, a dictionary of keys rebuilt at each write, the whole Metal buffer written for one mark, and a redraw of the whole surface.
 - **Queries:** `growth`, `turns`, `syncs` and `frames`.
 

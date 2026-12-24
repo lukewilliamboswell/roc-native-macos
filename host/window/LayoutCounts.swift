@@ -76,6 +76,11 @@ enum LayoutCounts {
         if installed { window(of: view)?.countDecode() }
     }
 
+    /// A surface that draws on demand drew these on the main thread.
+    static func countMarks(_ count: Int, drawnIn view: NSView) {
+        if installed { window(of: view)?.countMarks(count) }
+    }
+
     static func countDrawing(_ view: NSView, by units: Int) {
         if installed { window(of: view)?.countDrawing(units) }
     }

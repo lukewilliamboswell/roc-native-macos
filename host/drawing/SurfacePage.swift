@@ -12,6 +12,8 @@ package protocol SurfacePage: AnyObject {
     var isDriven: Bool { get }
     func post(_ body: @escaping @MainActor @Sendable () -> Void)
     func markSurfaceAccessibility(_ surface: DrawingSurface)
+    /// Record that a surface drew this many marks on the main thread.
+    func countMarks(_ count: Int, drawnIn surface: DrawingSurface)
     /// The window's id in a capture, or 0.
     func observationID(of window: NSWindow?) -> Int64
     func isMinimized(_ window: NSWindow) -> Bool

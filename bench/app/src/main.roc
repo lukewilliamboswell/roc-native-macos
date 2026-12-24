@@ -229,7 +229,16 @@ scenario = |{ scenario: chosen, size }| match chosen {
 		{ columns: FixedColumns(32), width: Fixed(640) },
 		[rows(|key, item| Ui.asset_image_s("tile.png", key.map2(item.signal(), |id, value| Ui.AssetImageProps.{ description: Described(Bench.label(id, value)), width: Fixed(16), height: Fixed(16), scaling: if (value % 2 == 0) Fit else Stretch })))],
 	)
-	Surface => Ui.surface(cells.items.rows.signal().map(Bench.marks), { description: Described({ label: Engine.const("Bench drawing") }), width: Fixed(480), height: Fixed(320) })
+	Surface => Ui.surface(
+		cells.items.rows.signal().map(Bench.marks),
+		{
+			description: Described({ label: Engine.const("Bench drawing") }),
+			# Toggle pans.
+			space: cells.page.shown.signal().map(|shown| Fit({ x: if (shown) 0 else -20, y: 0, width: 480, height: 320 })),
+			width: Fixed(480),
+			height: Fixed(320),
+		},
+	)
 	Churn => Engine.when(
 		cells.page.shown.signal(),
 		|| Ui.vstack(
