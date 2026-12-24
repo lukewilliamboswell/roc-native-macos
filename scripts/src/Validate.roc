@@ -46,15 +46,23 @@ Validate := [].{
 	run! = |options, cap| {
 		var $totals = []
 		var $captures = []
+		var $problems = []
 		for path in options.paths {
-			windows = Validate.read_windows!(path, options.truncated) ? |message| "${path}: ${message}"
-			requested = Validate.slice(windows, options.from_seq, options.windows)
-			if requested.is_empty() {
-				return Err("${path}: No windows include or follow seq ${options.from_seq.to_str()}.")
+			match Validate.read_windows!(path, options.truncated) {
+				Err(message) => {
+					$problems = $problems.append("${path}: ${message}")
+				}
+				Ok(windows) => {
+					requested = Validate.slice(windows, options.from_seq, options.windows)
+					if requested.is_empty() {
+						$problems = $problems.append("${path}: No windows include or follow seq ${options.from_seq.to_str()}.")
+					} else {
+						selection = Validate.limit(requested, cap, $totals)
+						$totals = selection.totals
+						$captures = $captures.append({ path, windows, selection })
+					}
+				}
 			}
-			selection = Validate.limit(requested, cap, $totals)
-			$totals = selection.totals
-			$captures = $captures.append({ path, windows, selection })
 		}
 		dir = Validate.invocation_dir!()?
 		selected = $captures.map(|{ path, selection, .. }| selection.windows.map(|window| { path, window })).join()
@@ -62,7 +70,15 @@ Validate := [].{
 			Pinned => Evaluator.install!()?
 			At(path) => path
 		}
-		Validate.test_windows!(evaluator, Validate.batches(selected, 2000), dir)?
+		match Validate.test_windows!(evaluator, Validate.batches(selected, 2000), dir) {
+			Ok({}) => {}
+			Err(message) => {
+				$problems = $problems.append(message)
+			}
+		}
+		if !$problems.is_empty() {
+			return Err(Str.join_with($problems, "\n\n"))
+		}
 		for { path, windows, selection } in $captures {
 			steps = selection.windows.map(|window| window.steps).join()
 			actions = steps.map(|row| row.action).sort_with(Build.compare)
@@ -276,45 +292,87 @@ Validate := [].{
 	time_limit : Duration.Duration
 	time_limit = Duration.seconds(120)
 
+	## The most refusals that a batch reports. Each needs a run of what is left.
+	max_refusals : U64
+	max_refusals = 10
+
+	## Judge the windows, and report each that the model refuses. The evaluator
+	## stops a batch at its first refusal, so the windows after it go again.
 	test_windows! : Str, List(List(Validate.Source)), Str => Try({}, Str)
 	test_windows! = |evaluator, work, dir| {
 		models = Set.from_list(work.map(|batch| batch.map(|{ window, .. }| window.start.model)).join()).to_list()
 		drivers = Evaluator.load!(models.map(|model| "captures/${model}"))?
-		var $checks = []
-		for batch in work {
-			first = batch.first() ? |_| "A validation batch is empty."
-			driver = drivers.find_first(|{ name, .. }| name == "captures/${first.window.start.model}") ? |_| "There is no capture driver for ${first.window.start.model}."
-			witness = driver.witnesses.first() ? |_| "${driver.name} has no test."
-			checks = Trace.checks(batch.map(|{ window, .. }| window))
-			constants = first.window.bindings.map(|(name, value)| (name, value.to_str()))
-			table = Evaluator.fill(driver.table, constants.append(("rows", Evaluator.rows(checks.map(|{ name, args, .. }| { name, args })))))?
-			{ head, tail } = Evaluator.witness_input(witness)
-			file = "${dir}/windows-${$checks.len().to_str()}"
-			Path.write_utf8!(Path.utf8("${file}.json"), Str.join_with([head, table, tail], "")) ? |_| "Could not write ${file}.json."
-			step = Jobs.step("sh", ["-c", "\"$1\" test-from-stdin < \"$2.json\" > \"$2.out\" 2> \"$2.err\" || { cat \"$2.err\" >&2; exit 1; }", "sh", evaluator, file])
-			job = { name: file, steps: [{ ..step, shown: "${evaluator} test-from-stdin < ${file}.json", command: step.command.timeout(Validate.time_limit) }] }
-			$checks = $checks.append({ job, driver, batch, checks })
-		}
-		Jobs.check(Jobs.run!(Jobs.machine!().light, $checks.map(|{ job, .. }| job))?)?
-		for { job, driver, batch, checks } in $checks {
-			output = Path.read_utf8!(Path.utf8("${job.name}.out")) ? |_| "Could not read ${job.name}.out."
-			match Evaluator.verdict(output) {
-				Passed => {}
-				Failed({ code, message, step, .. }) => {
-					check = checks.get(Validate.failed_check(message, step)) ? |_| "${job.name}.json: The evaluator failed outside the recorded rows. ${code}: ${message}"
-					source = batch.get(check.window) ? |_| "${job.name}.json: The evaluator failed on an unknown window."
-					report = match check.name {
-						"matches" => "${Evaluator.place(driver, "matches")}: the recorded snapshot differs from the model"
-						"checkpoint" => "${Evaluator.place(driver, "checkpoint")}: the model's invariants do not hold after this row"
-						"restore" => "${Evaluator.place(driver, "restore")}: the model cannot start from this snapshot. ${code}: ${message}"
-						name => "${Evaluator.place(driver, "capture_${name}")}: the model does not allow this action here. ${code}: ${message}"
-					}
-					Validate.report_row!(source.path, check.row, "${report}\nThe evaluator's input is ${job.name}.json.")?
-				}
-				_ => return Err("${job.name}.json: The evaluator gave no verdict.")
+		var $left = work
+		var $round = 0.U64
+		var $problems = []
+		while !$left.is_empty() and $round < Validate.max_refusals {
+			var $checks = []
+			for batch in $left {
+				file = "${dir}/windows-${$round.to_str()}-${$checks.len().to_str()}"
+				$checks = $checks.append(Validate.batch_check!(evaluator, drivers, batch, file)?)
 			}
+			done = Jobs.run_every!(Jobs.machine!().light, $checks.map(|{ job, .. }| job))?
+			$left = []
+			for check in $checks {
+				ended = done.find_first(|{ name, .. }| name == check.job.name) ? |_| "${check.job.name}.json: The evaluator did not run."
+				result = if (ended.problem.is_empty()) Validate.refusal!(check) else Err(ended.problem)
+				match result {
+					Ok(Passed) => {}
+					Ok(Refused({ report, after })) => {
+						$problems = $problems.append(report)
+						if !after.is_empty() {
+							$left = $left.append(after)
+						}
+					}
+					Err(message) => {
+						$problems = $problems.append(message)
+					}
+				}
+			}
+			$round = $round + 1
 		}
-		Ok({})
+		if !$left.is_empty() {
+			windows = $left.map(|batch| batch.len()).sum()
+			$problems = $problems.append("${windows.to_str()} more windows were not judged, because their batches have ${Validate.max_refusals.to_str()} refusals.")
+		}
+		if ($problems.is_empty()) Ok({}) else Err(Str.join_with($problems, "\n\n"))
+	}
+
+	batch_check! = |evaluator, drivers, batch, file| {
+		first = batch.first() ? |_| "A validation batch is empty."
+		driver = drivers.find_first(|{ name, .. }| name == "captures/${first.window.start.model}") ? |_| "There is no capture driver for ${first.window.start.model}."
+		witness = driver.witnesses.first() ? |_| "${driver.name} has no test."
+		checks = Trace.checks(batch.map(|{ window, .. }| window))
+		constants = first.window.bindings.map(|(name, value)| (name, value.to_str()))
+		table = Evaluator.fill(driver.table, constants.append(("rows", Evaluator.rows(checks.map(|{ name, args, .. }| { name, args })))))?
+		{ head, tail } = Evaluator.witness_input(witness)
+		Path.write_utf8!(Path.utf8("${file}.json"), Str.join_with([head, table, tail], "")) ? |_| "Could not write ${file}.json."
+		step = Jobs.step("sh", ["-c", "\"$1\" test-from-stdin < \"$2.json\" > \"$2.out\" 2> \"$2.err\" || { cat \"$2.err\" >&2; exit 1; }", "sh", evaluator, file])
+		job = { name: file, steps: [{ ..step, shown: "${evaluator} test-from-stdin < ${file}.json", command: step.command.timeout(Validate.time_limit) }] }
+		Ok({ job, driver, batch, checks })
+	}
+
+	## The first window that the model refuses, and those after it.
+	refusal! = |{ job, driver, batch, checks }| {
+		output = Path.read_utf8!(Path.utf8("${job.name}.out")) ? |_| "Could not read ${job.name}.out."
+		match Evaluator.verdict(output) {
+			Passed => Ok(Passed)
+			Failed({ code, message, step, .. }) => {
+				check = checks.get(Validate.failed_check(message, step)) ? |_| "${job.name}.json: The evaluator failed outside the recorded rows. ${code}: ${message}"
+				source = batch.get(check.window) ? |_| "${job.name}.json: The evaluator failed on an unknown window."
+				report = match check.name {
+					"matches" => "${Evaluator.place(driver, "matches")}: the recorded snapshot differs from the model"
+					"checkpoint" => "${Evaluator.place(driver, "checkpoint")}: the model's invariants do not hold after this row"
+					"restore" => "${Evaluator.place(driver, "restore")}: the model cannot start from this snapshot. ${code}: ${message}"
+					name => "${Evaluator.place(driver, "capture_${name}")}: the model does not allow this action here. ${code}: ${message}"
+				}
+				Ok(Refused({
+					report: Validate.row_report!(source.path, check.row, "${report}\nThe evaluator's input is ${job.name}.json."),
+					after: batch.drop_first(check.window + 1),
+				}))
+			}
+			_ => Err("${job.name}.json: The evaluator gave no verdict.")
+		}
 	}
 
 	## Replay a worker request that the model allows, then the same recording
@@ -344,11 +402,11 @@ Validate := [].{
 		posted = step(3, "deliverWorkPosted", [7])
 		good = window(posted, 7, 2)
 		evaluator = Evaluator.install!()?
-		for (sources, expected) in [([good, good], ""), ([good, window(posted, 8, 2)], "deliverWork failed at seq 4,"), ([good, window(posted, 7, 1)], "snapshot failed at seq 5,"), ([good, window(step(3, "deliverWork", []), 7, 2)], "deliverWork failed at seq 3,"), ([small, large([2, 2, 1, 0, 0, 0, 1, 0, 0, 0, 2, 2, 1, 0]), small], ""), ([small, large([2, 2, 2, 0, 0, 0, 1, 0, 0, 0, 2, 2, 1, 0]), small], "snapshot failed at seq 13,")] {
+		for (sources, expected) in [([good, good], []), ([good, window(posted, 8, 2)], ["deliverWork failed at seq 4,"]), ([good, window(posted, 7, 1)], ["snapshot failed at seq 5,"]), ([good, window(step(3, "deliverWork", []), 7, 2)], ["deliverWork failed at seq 3,"]), ([good, window(posted, 8, 2), good, window(posted, 7, 1), good], ["deliverWork failed at seq 4,", "snapshot failed at seq 5,"]), ([small, large([2, 2, 1, 0, 0, 0, 1, 0, 0, 0, 2, 2, 1, 0]), small], []), ([small, large([2, 2, 2, 0, 0, 0, 1, 0, 0, 0, 2, 2, 1, 0]), small], ["snapshot failed at seq 13,"])] {
 			dir = Validate.invocation_dir!()?
 			match Validate.test_windows!(evaluator, Validate.batches(sources, 2000), dir) {
 				Ok({}) if expected.is_empty() => {}
-				Err(message) if !expected.is_empty() and message.contains(expected) => {}
+				Err(message) if message.split_on(" failed at seq ").len() == expected.len() + 1 and expected.all(|part| message.contains(part)) => {}
 				Ok({}) => return Err("The capture validator accepted a recording that should give ${Str.inspect(expected)}.")
 				Err(message) => return Err("The capture validator misjudged a recording: ${message}")
 			}
@@ -366,8 +424,8 @@ Validate := [].{
 		Err(_) => step
 	}
 
-	report_row! : Str, Trace.Row, Str => Try({}, Str)
-	report_row! = |path, row, report| {
+	row_report! : Str, Trace.Row, Str => Str
+	row_report! = |path, row, report| {
 		at = row.seq.to_str()
 		turn = row.turn_id.to_str()
 		thread = row.thread_id.to_str()
@@ -392,7 +450,7 @@ Validate := [].{
 			),
 		) ?? "(context query failed)"
 		action = if (row.kind == Snapshot) "snapshot" else row.action
-		Err("${path}: ${row.model}/${row.instance} ${action} failed at seq ${at}, thread_id ${thread}, turn_id ${turn}.\n${context}\n${report}")
+		"${path}: ${row.model}/${row.instance} ${action} failed at seq ${at}, thread_id ${thread}, turn_id ${turn}.\n${context}\n${report}"
 	}
 
 	sqlite! : Str, Str => Try(Str, Str)

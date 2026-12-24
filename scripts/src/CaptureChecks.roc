@@ -129,14 +129,24 @@ CaptureChecks := [].{
 			}
 		}
 		cap = if (mode == Gate) Capped(2000) else Uncapped
-		Validate.run!({ ..Validate.defaults, paths: $paths }, cap)?
-		CaptureChecks.corruptions!(dir, plain)?
-		CaptureChecks.effect_corruption!(dir, effects, effect_rows_sql)?
-		CaptureChecks.frame_corruption!(dir, frames, frame_rows_sql)?
-		CaptureChecks.worker_corruption!(dir, $worker_file)?
-		CaptureChecks.turn_corruption!(dir, $worker_file)?
-		CaptureChecks.stream_corruption!(dir, $stream_file)?
-		CaptureChecks.line_corruption!(dir, $line_file)?
+		# Each judges something else, so one that fails keeps no other from being judged.
+		results = [
+			Validate.run!({ ..Validate.defaults, paths: $paths }, cap),
+			CaptureChecks.corruptions!(dir, plain),
+			CaptureChecks.effect_corruption!(dir, effects, effect_rows_sql),
+			CaptureChecks.frame_corruption!(dir, frames, frame_rows_sql),
+			CaptureChecks.worker_corruption!(dir, $worker_file),
+			CaptureChecks.turn_corruption!(dir, $worker_file),
+			CaptureChecks.stream_corruption!(dir, $stream_file),
+			CaptureChecks.line_corruption!(dir, $line_file),
+		]
+		problems = results.fold([], |found, result| match result {
+			Ok({}) => found
+			Err(message) => found.append(message)
+		})
+		if !problems.is_empty() {
+			return Err(Str.join_with(problems, "\n\n"))
+		}
 		Path.delete_all!(Path.utf8(dir)).map_err(|_| "Could not remove successful capture checks from ${dir}.")
 	}
 
