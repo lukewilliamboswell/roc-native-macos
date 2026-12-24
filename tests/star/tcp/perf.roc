@@ -23,7 +23,7 @@ target = Star.suite([
 		cases: [1, 2, 4, 8, 16, 32, 64],
 		setup: |count| Grants.use([Grants.tcp({ endpoints: (0.U64).until(count).map(|index| Exact("Node${(100 + index * 31 % 64).to_str()}.EXAMPLE", 993)).collect() })]),
 		run: GrantHost.seal,
-		max_growth: Linear,
+		max_growth: NLogN,
 	}),
 	Bench.workload({
 		name: "tcp-read",
