@@ -1561,7 +1561,11 @@ requests in order after that window's `sync()` has laid out the views and
 recovered focus. Ops 1 and 5 set focus. A text area resolves to its
 `NSTextView` and a list to its `NSTableView`. Unmounted, hidden (including
 collapsed panes), disabled and sheet-covered controls are skipped. A
-focused view inside a scroll area is scrolled into sight. Before
+focused view inside a scroll area is scrolled into sight. When AppKit
+shows a window for the first time, it can give the keyboard to another view
+than the one that the app has focused, such as a list instead of a button.
+`Host.open` therefore gives it back, unless the app has moved the focus
+meanwhile. Before
 revealing a row, the host checks the split state even when the row has
 no native views yet. A request captures the node identified by the engine
 at the time of the command. Renaming another control before layout does

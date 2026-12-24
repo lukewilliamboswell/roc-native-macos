@@ -18,6 +18,7 @@ main = Engine.program_store(
 	|boot| match Engine.boot_storage(boot, "window-start") {
 		Ok("appearance") => appearance_window()
 		Ok("multi") => document_windows(Bool.False, Bool.False)
+		Ok("focus") => focus_windows()
 		Ok("multi-hover") => document_windows(Bool.False, Bool.True)
 		Ok("same-title") => document_windows(Bool.True, Bool.False)
 		Ok("shortcuts") => shortcut_windows()
@@ -674,6 +675,34 @@ tab_window = |name|
 			],
 		),
 	)
+
+names_list : () -> Elem(Engine.StoreRoot(_))
+names_list = || Ui.list(
+	{ label: "Names", height: Fixed(80) },
+	Engine.each(Engine.const(Engine.Rows.distinct(["Ada", "Ben"], |name| name)), |row| name_row(row.item())),
+)
+
+name_row : Signal(ctx, Str) -> Elem(ctx)
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+name_row = |name| Ui.row({ selected: Engine.const(Unselected), on_select: Engine.handle(|_| []) }, [Ui.text(name, {})])
+
+## Two windows that begin with a list and focus a button while they open. The second
+## one focuses its other button when it comes to the front.
+focus_windows : () -> Elem(Engine.StoreRoot(_))
+focus_windows = || {
+	button = |title, name| Ui.button(title, { focus_name: Named(name), on_press: Engine.handle(|_| []) })
+	opening = |name| Engine.watch(Engine.const({}), |_| [Engine.command(Focus(name))], Engine.ignore({}))
+	Ui.windows([
+		Ui.window(
+			{ title: Engine.const(Title("Opens")), close: Handle(Engine.handle(|_| [])) },
+			Ui.vstack({}, [names_list(), button("First", "a1"), opening("a1")]),
+		),
+		Ui.window(
+			{ title: Engine.const(Title("Comes to the front")), close: Handle(Engine.handle(|_| [])), on_activate: Handle(Engine.handle(|_| [cells.focus_requests.post(Focus("b2"))])) },
+			Ui.vstack({}, [names_list(), button("First", "b1"), button("Second", "b2"), opening("b1")]),
+		),
+	])
+}
 
 ## Windows from a list with the same commands. Each says what it was asked.
 command_windows : () -> Elem(Engine.StoreRoot(_))

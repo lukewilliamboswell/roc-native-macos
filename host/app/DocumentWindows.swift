@@ -182,6 +182,7 @@ extension Host {
     func open(_ owner: WindowHost) {
         if !owner.hasWindowDeclaration { owner.window.center() }
         let minimized = owner.opensMinimized
+        let focused = owner.focusResponder, revision = owner.keyFocus.focusRevision
         if specSteps != nil || minimized {
             owner.window.orderFrontRegardless()
             if specSteps != nil && !minimized { becameMain(owner) }
@@ -190,6 +191,9 @@ extension Host {
             owner.refit()
         }
         guard owner.host === self else { return }
+        // AppKit can move the keyboard, such as from a button to a list, when it shows a window
+        // for the first time. The app's own focus stays, unless the app has moved it meanwhile.
+        if let focused, owner.focusResponder !== focused, owner.keyFocus.focusRevision == revision { owner.setFocus(focused) }
         owner.shown()
         comeForward(with: owner)
     }
