@@ -575,12 +575,13 @@ local `.tar.zst` path as a platform and an absolute platform path, and
 accepts plain `http` only for `localhost`, `127.0.0.1` and `[::1]`. It
 connects to `localhost` on the first loopback address it resolves to, `::1`
 on macOS, so serve a bundle on `::` (`--bind ::`), which serves both.
-The same inputs bundle to the same name:: `libhost.a` is byte-reproducible
+The same inputs bundle to the same name:: `libhost.a` is built to be byte-reproducible
 (each object compiled to a fixed relative path under `build/host`, since
 Swift hashes an object's output path into its `__swift_modhash`; every
 path relative; `libtool -static -D` over the sorted objects with
 `ZERO_AR_DATE=1`), so rebuilding the platform from the same commit names the
-same bundle.
+same bundle, unless the pinned Swift compiler
+xref:contributing.adoc#build-the-platform[chooses another form of a function].
 
 [#fix-the-cause]
 == Fix the cause at its source

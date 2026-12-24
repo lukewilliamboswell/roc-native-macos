@@ -51,10 +51,10 @@ the Roc, Xcode, Swift and Zig versions and every file's SHA-256.
 
 The bundle's hash depends on every byte it holds, `libhost.a` included, so
 the URL is known only once the build job has run. It is printed at the top of
-that job's summary, in the notes, and in the dry run's summary. The host is
-reproducible. The same commit, toolchains and catalog build the same `libhost.a`
-on any checkout path, so a rebuild of the tested commit names the same
-bundle.
+that job's summary, in the notes, and in the dry run's summary. The same
+commit, toolchains and catalog are meant to build the same `libhost.a` on any
+checkout path, so a rebuild of the tested commit normally names the same bundle.
+xref:contributing.adoc#build-the-platform[Build the platform] says when it can differ.
 
 `release -- bump VERSION LATEST URL` runs `roc bump --old URL --expect
 VERSION platform/main.roc` against the latest final release's bundle, so a
