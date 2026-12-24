@@ -9,7 +9,7 @@ import pf.Ui
 ## (setup (local-storage "bench-scenario" "list") (sizes "bench-size" 1000 8000 64000))
 ## ```
 Bench := [].{
-	Scenario : [Rows, TableRows, Heights([InSight, Whole]), Paged([Sorted, Shuffled, Scattered]), Outline, Tiles, Breadth, Branches, Depth, Readers, Resize, LongText, MixedText, WrappedText, Tags, Combo, Handles, FormFields, Grid, Views, Windows, Sheet, Popover, Sidebar, Images, Surface, Churn, Jobs, Behind, Clocks, Answers, Payloads, Posts, Kept, Streams([OneLong, ManyShort]), Reports([OneBusy, ManyCalm]), Memory([Limited, Free]), Timers, Inserts, Menus, LocalMenus, Shortcuts, Keymaps, Files, StoreFile, StoreMany, ReadFile, Database(Grows), DatabaseBook, Tcp(TcpWay), ProgramLines, Wasteful]
+	Scenario : [Rows, TableRows, Ordered, Heights([InSight, Whole]), Paged([Sorted, Shuffled, Scattered]), Outline, Tiles, Breadth, Branches, Depth, Readers, Resize, LongText, MixedText, WrappedText, Tags, Combo, Handles, FormFields, Grid, Views, Windows, Sheet, Popover, Sidebar, Images, Surface, Churn, Jobs, Behind, Clocks, Answers, Payloads, Posts, Kept, Streams([OneLong, ManyShort]), Reports([OneBusy, ManyCalm]), Memory([Limited, Free]), Timers, Inserts, Menus, LocalMenus, Shortcuts, Keymaps, Files, StoreFile, StoreMany, ReadFile, Database(Grows), DatabaseBook, Tcp(TcpWay), ProgramLines, Wasteful]
 
 	## What a database scenario has more of.
 	Grows : [InTable, InAnswer, InResult, InRow, InCell, InSession, InJob, InStream, InWrite, InTurns]
@@ -32,6 +32,7 @@ Bench := [].{
 	names = [
 		("list", Rows),
 		("table", TableRows),
+		("ordered", Ordered),
 		("heights", Heights(InSight)),
 		("heights-whole", Heights(Whole)),
 		("paged", Paged(Sorted)),
@@ -118,16 +119,24 @@ Bench := [].{
 	}
 
 	## One row an item, keyed from zero, with a count of its changes. Readers, text,
-	## tags, jobs, jobs behind long ones, answers, posts, a kept input, streams, reports, a job's memory, handles, files, stored files, databases and connections are sized directly and need no rows, inserts
+	## tags, an ordered list, jobs, jobs behind long ones, answers, posts, a kept input, streams, reports, a job's memory, handles, files, stored files, databases and connections are sized directly and need no rows, inserts
 	## starts empty, and a paged list makes only the rows it is asked for.
 	items : Config -> Engine.Table(U64, U64)
 	items = |{ scenario, size }| {
 		count = match scenario {
 			WrappedText | Views | Shortcuts | Keymaps => 1
-			Readers | LongText | MixedText | Tags | Jobs | Behind | Clocks | Answers | Payloads | Posts | Kept | Streams(_) | Reports(_) | Memory(_) | Handles | Files | StoreFile | StoreMany | ReadFile | Inserts | Paged(_) | Database(_) | DatabaseBook | Tcp(_) | ProgramLines => 0
+			Ordered | Readers | LongText | MixedText | Tags | Jobs | Behind | Clocks | Answers | Payloads | Posts | Kept | Streams(_) | Reports(_) | Memory(_) | Handles | Files | StoreFile | StoreMany | ReadFile | Inserts | Paged(_) | Database(_) | DatabaseBook | Tcp(_) | ProgramLines => 0
 			_ => size
 		}
 		Engine.Table.from_list((0.U64).until(count).fold(List.with_capacity(count), |rows, key| rows.append({ key, row: 0 }))) ?? Engine.Table.empty({})
+	}
+
+	## The rows of the ordered list, which have a table of their own.
+	steps : Config -> Engine.OrderedTable(U64, U64)
+	steps = |{ scenario, size }| if scenario == Ordered {
+		Engine.OrderedTable.from_list((0.U64).until(size).fold(List.with_capacity(size), |rows, key| rows.append({ key, row: 0 }))) ?? Engine.OrderedTable.empty({})
+	} else {
+		Engine.OrderedTable.empty({})
 	}
 
 	change_one : Engine.Table(U64, U64) -> Engine.Table(U64, U64)

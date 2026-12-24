@@ -123,7 +123,7 @@ Files and storage:: Files reach the app as handles, never bytes:
 `Ui.file_button` and `Ui.drop_zone` deliver `File`s, which `Engine.sha256` and
 `Files.save_file` act on and a worker job reads. Local storage is
 `UserDefaults`: declare the keys in
-`Engine.program_store({ storage_keys: ["todos"] }, ...)`, read them at boot
+`Engine.program_store({ storage_keys: ["theme"] }, ...)`, read them at boot
 with `Engine.boot_storage` and write them with
 `Engine.command(Engine.storage_set(Local, { key, value: text }))`.
 

@@ -55,24 +55,21 @@ Ui.ordered_list(
 		label: "To-dos",
 		drops: AcceptDrops({
 			channels: ["todo"],
-			on_drop: Engine.handle(|drop| [cells.todos.update(|table| apply_drop(table, drop))]),
+			on_drop: Engine.handle(|drop| [cells.todos.rows.update(|table| apply_drop(table, drop))]),
 		}),
 	},
-	{
-		table: cells.todos,
-		row: |key, todo|
-			Ui.row(
-				{
-					key: Keyed(key.map(|id| id.to_str())),
-					drag: Draggable("todo"),
-					selected: picked.select(),
-					on_select: pick(key),
-				},
-				[title(todo)],
-			),
-	},
+	SelectMany({ table: cells.todos }),
+	{ query: cells.filter.signal(), keep },
+	|key, todo| Ui.table_row({ key: Keyed(key.map(|id| id.to_str())), drag: Draggable("todo") }, [title(todo)]),
 )
 ```
+
+What is there to build on:
+
+- `Ui.ordered_list` (`platform/Ui.roc`) with `SelectOne` or `SelectMany`. The engine keeps the selection by key, and a moved row keeps its views and stays selected. `RowKey` and `RowDrag` belong on `TableRowProps` too.
+- `RowSelection.show(key)` in a handler scrolls the list to a row after the drop.
+- To-Do's `moved` in `examples/todos/src/main.roc` moves a task on the page and saves it. A drop is one call for each task dragged. `moved_down` in `tests/apps/builders` moves several selected rows and keeps their order.
+- `next_place` in To-Do passes the tasks that the filter hides. A drop names the shown row beside it, so hidden rows need nothing.
 
 `DropPlace` mirrors `Engine.Place(k)` with text keys so `apply_drop` maps keys back into `OrderedTable.move` calls in order. A sorted `table_list` can also accept drops from another list and ignore `place`.
 
@@ -147,7 +144,7 @@ Add `(drag-row FROM (before TO))`, `(drag-row FROM (after TO))`, `(drag-row FROM
 
 ## Examples
 
-Home: To-Do (`examples/todos`). Users drag one or more selected tasks to reorder them (integrating into `08-ordered-list.md`'s row rework, with `tests/apps/builders` covering multi-list and refused-channel drops).
+Home: To-Do (`examples/todos`). Users drag one or more selected tasks to reorder them (in the `Ui.ordered_list` that it has, with `tests/apps/builders` covering multi-list and refused-channel drops).
 
 ## Decisions
 

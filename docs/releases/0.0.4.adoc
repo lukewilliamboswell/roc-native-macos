@@ -163,6 +163,11 @@ work on rows that have not loaded, and none is lost when the user is faster than
 app. Remove the app's own selected keys and its handlers for them:
 `cells.table.selection`, `Engine.selected_in` and `Engine.handle_shown` replace them.
 
+`Ui.ordered_list` lists the rows of an `Engine.OrderedTable` in the order that the user
+gives them, and selects and scrolls as a `table_list` does. Return
+`selection.show(key)` from a handler to scroll a list to a row that the user moved or
+added.
+
 `Ui.list` selects one row at a time. For several rows use a `table_list`.
 
 Shift-Option-Up and Shift-Option-Down in a `table_list` keep the other selected rows, as a
@@ -309,7 +314,7 @@ The examples archive carries `spec.json`, the suite the daily nightly-compatibil
 run replays.
 
 `Ui.context_menu` adds commands to a view, a whole list row or an outline row.
-The `menu` of a `table_list` or a `paged_list` is for its selected rows. The context
+The `menu` of a `table_list`, an `ordered_list` or a `paged_list` is for its selected rows. The context
 of a `table_list`'s template is now `Engine.In(ctx, Ui.ListState(k))`.
 `Ui.menu_button` opens a pull-down menu and keeps its title after a choice.
 Context menus open with a secondary click, Control-Return and VoiceOver. In a
@@ -491,8 +496,9 @@ accepting free text. Specs can clear a search field and check whether
 a secure field is filled.
 
 To-Do can clear completed tasks and explains when a filter has no matches.
-Its `logic/` package preserves task IDs and titles, including line breaks
-and backslashes. To-Do starts with an empty list when launched with a
+The tasks are in the order that you give them, with Task > Move Up and Move Down, and no
+longer in the order of their due dates. They are in a SQLite database, which a worker
+job writes. To-Do starts with an empty list when launched with a
 save from an earlier version. The example README shows how to run and
 test the app.
 

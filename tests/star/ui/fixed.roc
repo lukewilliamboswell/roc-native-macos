@@ -11,16 +11,24 @@ import BuilderCost
 target = Star.suite([
 	Fuzz.target_with!({
 		name: "builder-cost",
-		generator: Fuzz.constant({}),
-		test!: |_| {
+		# A case has room for 512 measurements, so each judges a part of the builders.
+		generator: Fuzz.u64_in(0, parts - 1),
+		test!: |part| {
 			missing = BuilderCost.missing(BuilderCost.builders, BuilderCost.changes)
 			if !missing.is_empty() {
 				crash "Add a case to BuilderCost.builders, and for a name in _s to BuilderCost.changes, for ${Str.join_with(missing, ", ")}."
 			}
-			over = BuilderCost.over!(BuilderCost.builders).concat(BuilderCost.over_changed!(BuilderCost.changes))
+			over = BuilderCost.over!(part_of(BuilderCost.builders, part)).concat(BuilderCost.over_changed!(part_of(BuilderCost.changes, part)))
 			if (over.is_empty()) Fuzz.keep else crash "A builder costs more than it may.\n${Str.join_with(over, "\n")}"
 		},
 		show: Str.inspect,
-		examples: [Fuzz.example({ name: "every builder", revision: "1", make: || {} })],
+		examples: [0.U64, 1].map(|part| Fuzz.example({ name: "part ${part.to_str()}", revision: "2", make: || part })),
 	}),
 ])
+
+parts : U64
+parts = 2
+
+## Every other builder, from the first or the second.
+part_of : List(a), U64 -> List(a)
+part_of = |all, part| all.map_with_index(|one, at| if (at % parts == part) [one] else []).join()

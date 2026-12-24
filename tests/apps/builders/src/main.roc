@@ -1,6 +1,6 @@
 app [grants, main] { pf: platform "../../../../platform/main.roc", time: "https://github.com/lukewilliamboswell/roc-time/releases/download/0.6.1/roc-time-BXJSgpnY5WHHL3ww6LnqE4M8K3uYU8p9G5bvvn2pdQAb.tar.zst" }
 
-import pf.Engine exposing [Elem, Signal, Table]
+import pf.Engine exposing [Elem, OrderedTable, Signal, Table]
 import pf.Grants
 import pf.SystemFacts
 import pf.Ui
@@ -56,6 +56,7 @@ main = Engine.program_store(
 		"list-many" | "list-empty" | "list-long" => many_selection()
 		"quick-rows" => quick_rows()
 		"quick-list" => quick_list()
+		"ordered-list" => ordered_list()
 		"list-columns" => list_columns()
 		"list-edit" => list_edit()
 		"sorted-edit" => sorted_edit()
@@ -122,6 +123,7 @@ store = Engine.store(
 		file_target: Engine.cell("No files yet"),
 		tile_choice: Engine.cell(Nobody),
 		sample_rows: Engine.selectable_table({ rows: Table.from_list([{ key: 1.U64, row: "First sample" }, { key: 2.U64, row: "Second sample" }]) ?? Table.empty({}), selectable: |_, text| text != "Long section" }),
+		steps: Engine.selectable_ordered_table({ rows: OrderedTable.from_list([{ key: 1.U64, row: "Ash" }, { key: 2.U64, row: "Birch" }, { key: 3.U64, row: "Cedar" }, { key: 4.U64, row: "Elm" }, { key: 5.U64, row: "Fir" }]) ?? OrderedTable.empty({}), selectable: |_, _| Bool.True }),
 		opened_row: Engine.cell("Nothing opened"),
 		chosen: Engine.cell([]),
 		deleted: Engine.cell("Nothing deleted"),
@@ -180,6 +182,7 @@ cells : {
 	file_target : Engine.Cell(_, Str),
 	tile_choice : Engine.Cell(_, [Nobody, Picked(U64)]),
 	sample_rows : Engine.SelectableTable(_, U64, Str),
+	steps : Engine.SelectableOrderedTable(_, U64, Str),
 	opened_row : Engine.Cell(_, Str),
 	chosen : Engine.Cell(_, List(U64)),
 	deleted : Engine.Cell(_, Str),
@@ -1426,6 +1429,65 @@ quick_rows = || {
 }
 
 # end::delete-shown[]
+
+# tag::move-selected[]
+## Rows in the user's order. The query names a row that the list hides.
+ordered_list : () -> Elem(Engine.StoreRoot(_))
+ordered_list = || {
+	steps = cells.steps
+	hidden = || cells.query.signal()
+	Ui.vstack(
+		{ spacing: 8, align: Fill },
+		[
+			Ui.ordered_list({ label: "Steps", height: Fixed(176) }, SelectMany({ table: steps, menu: |keys| [Ui.menu_action({ title: keys.map(|chosen| "Remove ${chosen.len().to_str()}"), on_run: Engine.handle_by(keys, |chosen, _| [steps.rows.update(|table| chosen.fold(table, |left, key| left.remove(key)))]) })] }), { query: hidden(), keep: is_shown }, |_, name| Ui.table_row({}, [Ui.text(name.signal(), {})])),
+			Ui.button("Hide Cedar", { on_press: Engine.does([cells.query.set("Cedar")]) }),
+			Ui.button("Show All", { on_press: Engine.does([cells.query.set("")]) }),
+			Ui.button(
+				"Move Down",
+				{
+					on_press: Engine.handle_shown_ordered(steps, { query: hidden(), keep: is_shown }, |keys, name| [steps.rows.update(|table| moved_down(table, name, keys.collect()))]).from_payload_by(hidden(), |name, _| name),
+				},
+			),
+		],
+	)
+}
+
+is_shown : Str -> (U64, Str -> Bool)
+is_shown = |hidden| |_, name| name != hidden
+
+## Move the rows past the next one that the list shows. Rows that follow each
+## other move together: the row after them goes before the first. Those at the end stay.
+moved_down : OrderedTable(U64, Str), Str, List(U64) -> OrderedTable(U64, Str)
+moved_down = |table, hidden, keys| {
+	chosen = Set.from_list(keys)
+	var $table = table
+	var $first = NoRow
+	for key in keys {
+		first = match $first {
+			NoRow => key
+			Row(held) => held
+		}
+		match next_shown($table, hidden, key) {
+			Ok(next) if chosen.contains(next) => {
+				$first = Row(first)
+			}
+			Ok(next) => {
+				$table = $table.move(next, Before(first))
+				$first = NoRow
+			}
+			Err(Nowhere) => {}
+		}
+	}
+	$table
+}
+
+next_shown : OrderedTable(U64, Str), Str, U64 -> Try(U64, [Nowhere])
+next_shown = |table, hidden, key| {
+	next = (table.neighbours(key) ? |_| Nowhere).after ? |_| Nowhere
+	if (table.get(next) == Ok(hidden)) next_shown(table, hidden, next) else Ok(next)
+}
+
+# end::move-selected[]
 
 all_samples : () -> { query : Signal(ctx, {}), plan : ({} -> Engine.QueryPlan(U64, Str, U64)) }
 	where [ctx.store : () -> Engine.Reach(ctx, _)]

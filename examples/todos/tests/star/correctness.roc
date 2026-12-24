@@ -11,136 +11,76 @@ import star.Fuzz
 import star.Star
 
 ## Run `roc run macos star` from the app directory.
-target = Star.suite([decode_text, round_trip, list_decisions, add_remove, retitle, dock_badge, due_dates])
+target = Star.suite([saved_rows, saves_in_order, retitle, due_dates])
 
-## Decode arbitrary UTF-8 both as a file and as the body of a versioned
-## file. Re-encoding the decoded tasks keeps every valid record.
-decode_text = Fuzz.target_with({
-	name: "decode-text",
-	generator: Fuzz.str,
-	test: |text| {
-		files = [text, "todos/1\n${text}", "todos/2\n${text}", "todos/3\n${text}"]
-		if files.all(
-			|file| {
-				tasks = Todos.decode(file)
-				Todos.decode(Todos.encode(tasks)) == tasks
-			},
-		) {
-			Fuzz.keep
-		} else {
-			crash "Decoded tasks changed after saving."
+## A task with any title and notes comes back from the cells it is saved as.
+saved_rows = Fuzz.target_with({
+	name: "saved-rows",
+	generator: { id: Fuzz.u64_in(0, 9_223_372_036_854_775_807), title: Fuzz.str, notes: Fuzz.str, done: Fuzz.u8, day: Fuzz.u8 }.Fuzz,
+	test: |{ id, title, notes, done, day }| {
+		due = match (GregorianDate.parse("2028-02-29") ?? crash "Invalid test date.").add_days(day.to_i64()) {
+			Ok(date) if day % 3 != 0 => Due(date)
+			_ => NoDueDate
+		}
+		reminder = if (day % 2 == 0) NoReminder else Reminder(ClockTime.parse("02:30:00") ?? crash "Invalid test time.")
+		task = { title, notes, state: if (done % 2 == 0) Open else Done, due, reminder }
+		match Todos.save_task(id, task) {
+			[{ params, .. }] if Todos.from_cells(params) == Ok({ key: id, row: task }) => Fuzz.keep
+			_ => crash "A task changed when it was saved."
 		}
 	},
 	show: Str.inspect,
 	examples: [
-		Fuzz.example({ name: "malformed-lines", revision: "2", make: || "todos/1\nunknown\n7:-invalid\\q\n8:-raw\rreturn\n12:+keep\\nthis\\\n" }),
+		Fuzz.example({ name: "lines-and-quotes", revision: "1", make: || { id: 7, title: "+🍵\n-\\'\"", notes: "a\tb\r", done: 1, day: 1 } }),
+		Fuzz.example({ name: "empty", revision: "1", make: || { id: 0, title: "", notes: "", done: 0, day: 0 } }),
 	],
 })
 
-## Generate title and state independently for the list operations.
-Generated : { title : Str, state_bit : U8 }
-
-## Include the empty list, arbitrary text, and both task states.
-generated_tasks = Fuzz.list({ title: Fuzz.str, state_bit: Fuzz.u8 }.Fuzz, 32)
-
-## Make tasks from generated fields, assigning their ids in list order.
-tasks_from : List(Generated) -> List(Todos.Todo)
-tasks_from = |generated|
-	generated.map_with_index(|{ title, state_bit }, id| { title, id, state: if (state_bit % 2 == 0) Open else Done, notes: "", due: NoDueDate, reminder: NoReminder })
-
-## The codec round-trips whole records with arbitrary ids, including
-## duplicates and gaps, and titles with arbitrary UTF-8 and escapes.
-round_trip = Fuzz.target_with({
-	name: "round-trip",
-	generator: Fuzz.list({ id: Fuzz.u64, title: Fuzz.str, state_bit: Fuzz.u8 }.Fuzz, 32),
-	test: |generated| {
-		tasks = generated.map(|{ id, title, state_bit }| { id, title, state: if (state_bit % 2 == 0) Open else Done, notes: "", due: NoDueDate, reminder: NoReminder })
-		if Todos.decode(Todos.encode(tasks)) == tasks {
-			Fuzz.keep
-		} else {
-			crash "A task changed across a save and reload."
-		}
-	},
-	show: Str.inspect,
-	examples: [
-		Fuzz.example({
-			name: "ids-escapes-and-empty",
-			revision: "1",
-			make: || [
-				{ id: 18446744073709551615, title: "+🍵\n-\\n\r\\", state_bit: 0 },
-				{ id: 0, title: "", state_bit: 1 },
-				{ id: 18446744073709551615, title: "duplicate: id", state_bit: 1 },
-			],
-		}),
-	],
-})
-
-## Counts use the whole list. The two narrower filters partition it and
-## keep the original order, as does clearing completed tasks.
-list_decisions = Fuzz.target_with({
-	name: "list-decisions",
-	generator: generated_tasks,
-	test: |generated| {
-		tasks = tasks_from(generated)
-		open = tasks.keep_if(|task| task.state == Open)
-		done = tasks.keep_if(|task| task.state == Done)
-		if Todos.remaining(tasks) == { open: open.len(), total: tasks.len() }
-			and Todos.visible(tasks, Open) == open
-			and Todos.visible(tasks, Done) == done
-			and Todos.visible(tasks, All) == tasks
-			and open.concat(done).sort_by(|task| task.id) == tasks
-			and Todos.clear_done(tasks) == open {
-			Fuzz.keep
-		} else {
-			crash "A count or filtered view disagrees with the task list."
-		}
-	},
-	show: Str.inspect,
-	examples: [
-		Fuzz.example({ name: "interspersed", revision: "1", make: || [{ title: "one", state_bit: 0 }, { title: "two", state_bit: 1 }, { title: "three", state_bit: 0 }] }),
-	],
-})
-
-## Appending rejects a blank draft. For a valid draft, the new task is
-## open and removing its fresh key restores the exact list.
-add_remove = Fuzz.target_with({
-	name: "add-remove",
-	generator: { tasks: generated_tasks, title: Fuzz.str }.Fuzz,
-	test: |generated| {
-		tasks = tasks_from(generated.tasks)
-		id = tasks.len()
-		match Todos.add(tasks, { id, title: generated.title }) {
-			Ok(added) =>
-				if !generated.title.trim().is_empty()
-					and added == tasks.append({ id, title: generated.title, state: Open, notes: "", due: NoDueDate, reminder: NoReminder })
-					and Todos.remove(added, id) == tasks {
-					Fuzz.keep
+## Whatever fails and whenever a change comes, the database gets every change
+## once, in order, and nothing waits while no job runs unless the last one failed.
+saves_in_order = Fuzz.target_with({
+	name: "saves-in-order",
+	generator: Fuzz.list(Fuzz.u8, 40),
+	test: |steps| {
+		var $unsaved = Todos.Unsaved.none
+		var $kept = []
+		var $made = 0.U64
+		for step in steps {
+			if step % 4 < 2 {
+				$unsaved = $unsaved.add(Todos.save_removal($made))
+				$made = $made + 1
+			} else if !$unsaved.sent.is_empty() {
+				if step % 4 == 2 {
+					$kept = $kept.concat($unsaved.sent)
+					$unsaved = $unsaved.saved()
 				} else {
-					crash "Adding and removing a draft did not restore the original tasks."
+					$unsaved = $unsaved.failed("The disk is full.")
 				}
-			Err(BlankTitle) =>
-				if generated.title.trim().is_empty() {
-					Fuzz.keep
-				} else {
-					crash "A nonblank draft was refused."
-				}
+			} else {
+				$unsaved = $unsaved.next()
+			}
+			all = $kept.concat($unsaved.sent).concat($unsaved.waiting)
+			stuck = $unsaved.sent.is_empty() and !$unsaved.waiting.is_empty() and $unsaved.trouble == NoTrouble
+			if all != (0.U64).until($made).fold([], |out, id| out.concat(Todos.save_removal(id))) or stuck {
+				crash "A change was lost, sent twice or left waiting."
+			}
 		}
+		Fuzz.keep
 	},
 	show: Str.inspect,
 	examples: [
-		Fuzz.example({ name: "only-whitespace", revision: "1", make: || { tasks: [{ title: "keep", state_bit: 0 }], title: " \r\n\t " } }),
-		Fuzz.example({ name: "new-task", revision: "1", make: || { tasks: [{ title: "keep", state_bit: 0 }], title: "New task" } }),
+		Fuzz.example({ name: "a-change-during-a-failing-save", revision: "1", make: || [0, 0, 3, 0, 2, 2] }),
 	],
 })
 
 ## Retitling changes only the title and applying the same edit again is harmless.
 retitle = Fuzz.target_with({
 	name: "retitle",
-	generator: { id: Fuzz.u64, title: Fuzz.str, notes: Fuzz.str, state_bit: Fuzz.u8, typed: Fuzz.str }.Fuzz,
-	test: |{ id, title, notes, state_bit, typed }| {
+	generator: { title: Fuzz.str, notes: Fuzz.str, state_bit: Fuzz.u8, typed: Fuzz.str }.Fuzz,
+	test: |{ title, notes, state_bit, typed }| {
 		due = GregorianDate.parse("2028-02-29") ?? crash "Invalid test date."
 		reminder = ClockTime.parse("02:30:00") ?? crash "Invalid test time."
-		before = { id, title, notes, state: if (state_bit % 2 == 0) Open else Done, due: Due(due), reminder: Reminder(reminder) }
+		before = { title, notes, state: if (state_bit % 2 == 0) Open else Done, due: Due(due), reminder: Reminder(reminder) }
 		after = Todos.retitle(before, typed)
 		trimmed = typed.trim()
 		expected = if (trimmed.is_empty()) before else { ..before, title: trimmed }
@@ -152,57 +92,31 @@ retitle = Fuzz.target_with({
 	},
 	show: Str.inspect,
 	examples: [
-		Fuzz.example({ name: "empty", revision: "1", make: || { id: 42, title: "Keep title", notes: "Keep notes", state_bit: 1, typed: "" } }),
-		Fuzz.example({ name: "only-whitespace", revision: "1", make: || { id: 42, title: "Keep title", notes: "Keep notes", state_bit: 1, typed: " \r\n\t " } }),
-		Fuzz.example({ name: "trim-edges", revision: "1", make: || { id: 42, title: "Old title", notes: "Keep notes", state_bit: 1, typed: "\t Buy  tea 🍵 \n" } }),
+		Fuzz.example({ name: "empty", revision: "1", make: || { title: "Keep title", notes: "Keep notes", state_bit: 1, typed: "" } }),
+		Fuzz.example({ name: "only-whitespace", revision: "1", make: || { title: "Keep title", notes: "Keep notes", state_bit: 1, typed: " \r\n\t " } }),
+		Fuzz.example({ name: "trim-edges", revision: "1", make: || { title: "Old title", notes: "Keep notes", state_bit: 1, typed: "\t Buy  tea 🍵 \n" } }),
 	],
 })
 
-## The Dock badge counts open tasks across the entire list.
-dock_badge = Fuzz.target_with({
-	name: "remaining-badge",
-	generator: generated_tasks,
-	test: |generated| {
-		open = generated.keep_if(|row| row.state_bit % 2 == 0).len()
-		badge = Todos.remaining_badge(Todos.remaining(tasks_from(generated)).open)
-		expected = if (open == 0) NoBadge else Badge(open.to_str())
-		if (badge == expected) Fuzz.keep else crash "The Dock badge did not show the open task count."
-	},
-	show: Str.inspect,
-	examples: [
-		Fuzz.example({ name: "empty", revision: "1", make: || [] }),
-		Fuzz.example({ name: "all-done", revision: "1", make: || [{ title: "A", state_bit: 1 }] }),
-		Fuzz.example({ name: "one-open", revision: "1", make: || [{ title: "A", state_bit: 0 }, { title: "B", state_bit: 1 }] }),
-	],
-})
-
+## A task is overdue from the day after its date, unless it is done.
 due_dates = Fuzz.target_with({
 	name: "due-dates",
-	generator: Fuzz.list(Fuzz.u8, 32),
-	test: |days| {
+	generator: Fuzz.u8,
+	test: |day| {
 		today = GregorianDate.parse("2028-02-29") ?? crash "Invalid test date"
-		rows = days.map_with_index(
-			|day, id| {
-				date = today.add_days(day.to_i64() - 128) ?? crash "Invalid generated date"
-				{ id, title: "", notes: "", state: Open, due: Due(date), reminder: NoReminder }
-			},
-		)
-		want = rows.sort_by(|row| (days.get(row.id) ?? 0).to_u64() * 32 + row.id)
-		have = rows.sort_by(|row| Todos.sort_key(row.id, row))
-		states_correct = rows.all(
-			|row| {
-				day = days.get(row.id) ?? crash "Missing generated due day"
-				Todos.overdue(row, today) == (day < 128)
-					and !Todos.overdue(Todos.toggled(row), today)
-					and (day != 128 or Todos.due_text(row, today) == "Due 2028-02-29")
-			},
-		)
-		if have == want and states_correct and Todos.decode(Todos.encode(rows)) == rows {
+		date = today.add_days(day.to_i64() - 128) ?? crash "Invalid generated date"
+		task = { title: "", notes: "", state: Open, due: Due(date), reminder: NoReminder }
+		if Todos.overdue(task, today) == (day < 128)
+			and !Todos.overdue({ ..task, state: Done }, today)
+			and (day != 128 or Todos.due_text(task, today) == "Due 2028-02-29") {
 			Fuzz.keep
 		} else {
-			crash "Due dates disagreed with the expected order, overdue state or saved values."
+			crash "A task is overdue on the wrong day."
 		}
 	},
 	show: Str.inspect,
-	examples: [Fuzz.example({ name: "ties-and-leap-day", revision: "1", make: || [129, 128, 127, 128] })],
+	examples: [
+		Fuzz.example({ name: "today", revision: "2", make: || 128 }),
+		Fuzz.example({ name: "yesterday", revision: "2", make: || 127 }),
+	],
 })

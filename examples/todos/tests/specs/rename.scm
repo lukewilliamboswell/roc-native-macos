@@ -1,9 +1,10 @@
-; Duplicate saved ids still identify different rows in the running app.
+; The rest of the task stays as it was, also in the database.
 (test "rename a task in place"
   (setup
     (initial-time 1835352000000)
-    (local-storage "todos" "todos/3\n42:+Pack tea\tBring a mug\t2028-02-29\t02:30:00\n42:-Buy biscuits\t\t\t"))
+    (database "todos" "tests/fixtures/tea.db"))
   (steps
+    (await-work)
     (expect-visible (editable-text "Pack tea"))
     (mark-metrics)
     (edit (editable-text "Pack tea") "  Pack green tea  ")
@@ -19,7 +20,9 @@
     (expect-visible (editable-text "Pack green tea"))
     (edit (editable-text "Pack green tea") "   ")
     (expect-visible (editable-text "Pack green tea"))
+    (await-work)
     (reload)
+    (await-work)
     (expect-checked (checkbox "Pack green tea") true)
     (expect-checked (checkbox "Buy biscuits") false)
     (expect-visible (text "Due 2028-02-29"))

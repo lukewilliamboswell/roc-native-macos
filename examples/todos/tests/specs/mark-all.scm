@@ -1,5 +1,6 @@
 (test "mark all tasks together"
   (steps
+    (await-work)
     (expect-disabled (checkbox "Mark all as done") true)
     (expect-checked (checkbox "Mark all as done") false)
     (fill (text-field) "Buy milk")
@@ -18,4 +19,5 @@
     (toggle (checkbox "Mark all as done"))
     (expect-checked (checkbox "Mark all as done") false)
     (expect-checked (checkbox "Buy milk") false)
-    (expect-checked (checkbox "Read the guide") false)))
+    (expect-checked (checkbox "Read the guide") false)
+    (await-work)))

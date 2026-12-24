@@ -1,6 +1,7 @@
 ; Add five tasks, check off two, then look at each filter.
 (test "add-toggle-filter"
   (steps
+    (await-work)
     (fill (text-field) "Buy milk")
     (press "Tab")
     (expect-focused (button "Add"))
@@ -33,26 +34,32 @@
                                 (radio-button "Done" :value 0))
                               (check-box "Mark all as done" :value 2)
                               (scroll-area :enabled #f
-                                (check-box "Buy milk" :value 1)
-                                (text-field :value "Buy milk")
-                                (button "Remove Buy milk" :help "Remove Buy milk")
-                                (button "Details for Buy milk")
-                                (check-box "Walk the dog" :value 0)
-                                (text-field :value "Walk the dog")
-                                (button "Remove Walk the dog" :help "Remove Walk the dog")
-                                (button "Details for Walk the dog")
-                                (check-box "Read a chapter" :value 1)
-                                (text-field :value "Read a chapter")
-                                (button "Remove Read a chapter" :help "Remove Read a chapter")
-                                (button "Details for Read a chapter")
-                                (check-box "Water the plants" :value 0)
-                                (text-field :value "Water the plants")
-                                (button "Remove Water the plants" :help "Remove Water the plants")
-                                (button "Details for Water the plants")
-                                (check-box "Book a haircut" :value 0)
-                                (text-field :value "Book a haircut")
-                                (button "Remove Book a haircut" :help "Remove Book a haircut")
-                                (button "Details for Book a haircut"))
+                                (table "To-dos" :rows 5
+                                  (unknown :enabled #f
+                                    (check-box "Buy milk" :value 1)
+                                    (static-text :value "Buy milk")
+                                    (button "Remove Buy milk" :help "Remove Buy milk")
+                                    (button "Details for Buy milk"))
+                                  (unknown :enabled #f
+                                    (check-box "Walk the dog" :value 0)
+                                    (static-text :value "Walk the dog")
+                                    (button "Remove Walk the dog" :help "Remove Walk the dog")
+                                    (button "Details for Walk the dog"))
+                                  (unknown :enabled #f
+                                    (check-box "Read a chapter" :value 1)
+                                    (static-text :value "Read a chapter")
+                                    (button "Remove Read a chapter" :help "Remove Read a chapter")
+                                    (button "Details for Read a chapter"))
+                                  (unknown :enabled #f
+                                    (check-box "Water the plants" :value 0)
+                                    (static-text :value "Water the plants")
+                                    (button "Remove Water the plants" :help "Remove Water the plants")
+                                    (button "Details for Water the plants"))
+                                  (unknown :enabled #f
+                                    (check-box "Book a haircut" :value 0)
+                                    (static-text :value "Book a haircut")
+                                    (button "Remove Book a haircut" :help "Remove Book a haircut")
+                                    (button "Details for Book a haircut"))))
                               (static-text :value "3 of 5 left")
                               (button "Clear Completed"))))
     (choose "Done")
@@ -64,39 +71,41 @@
     (expect-absent (checkbox "Walk the dog"))
     (expect-dump (window :width 520 :height 640 :title _ :subtitle "3 items left"
                    (vstack :views 1
-                     (vstack :views 4
+                     (vstack :views 2
                        (text "To-Do" :text-style large-title :weight bold)
-                       (form :views 1
-                         (hstack :views 2
-                           (text-field "")
-                           (button "Add")))
                        (vstack :views 3
-                         (segmented :items ("All" "Active" "Done") :selected "Done")
-                         (checkbox "Mark all as done" :checked mixed)
-                         (box :border line:1:separator :fill text-background
-                           (scroll :views 2 :height 362 :axis vertical :content-width _ :content-height _ :visible _
-                             (hstack :views 4
-                               (checkbox "Buy milk" :checked #t)
-                               (editable-text "Buy milk")
-                               (tooltip "Remove Buy milk"
-                                 (button "Remove Buy milk"))
-                               (popover :presentation dismissed
-                                 (button "Details for Buy milk")))
-                             (hstack :views 4
-                               (checkbox "Read a chapter" :checked #t)
-                               (editable-text "Read a chapter")
-                               (tooltip "Remove Read a chapter"
-                                 (button "Remove Read a chapter"))
-                               (popover :presentation dismissed
-                                 (button "Details for Read a chapter"))))))
-                       (hstack :views 3
-                         (text "3 of 5 left" :color secondary-label :design monospaced-digits :text-style subheadline)
-                         (spacer)
-                         (button "Clear Completed"))))
+                         (form :views 1
+                           (hstack :views 2
+                             (text-field "")
+                             (button "Add")))
+                         (vstack :views 3
+                           (segmented :items ("All" "Active" "Done") :selected "Done")
+                           (checkbox "Mark all as done" :checked mixed)
+                           (box :border line:1:separator :fill text-background
+                             (list :rows 2 :with-views 2 :height 362 :visible-from 0 :visible-to 1
+                               (row :views 4
+                                 (checkbox "Buy milk" :checked #t)
+                                 (editable-text "Buy milk")
+                                 (tooltip "Remove Buy milk"
+                                   (button "Remove Buy milk"))
+                                 (popover :presentation dismissed
+                                   (button "Details for Buy milk")))
+                               (row :views 4
+                                 (checkbox "Read a chapter" :checked #t)
+                                 (editable-text "Read a chapter")
+                                 (tooltip "Remove Read a chapter"
+                                   (button "Remove Read a chapter"))
+                                 (popover :presentation dismissed
+                                   (button "Details for Read a chapter"))))))
+                         (hstack :views 3
+                           (text "3 of 5 left" :color secondary-label :design monospaced-digits :text-style subheadline)
+                           (spacer)
+                           (button "Clear Completed")))))
                    (dock-tile :badge "3")))
     (choose (segmented) "Active")
     (expect-visible (checkbox "Walk the dog"))
     (expect-visible (checkbox "Water the plants"))
     (expect-visible (checkbox "Book a haircut"))
     (expect-absent (checkbox "Buy milk"))
-    (expect-absent (checkbox "Read a chapter"))))
+    (expect-absent (checkbox "Read a chapter"))
+    (await-work)))

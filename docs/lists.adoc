@@ -385,9 +385,10 @@ give the outline column names and each row a child for each column.
 [#keep-a-list]
 == Keep a list and save it between launches
 
-To-Do saves tasks in the order you add them. Try adding two tasks,
+To-Do keeps tasks in the order that you give them. Try adding two tasks,
 checking one off and choosing “Active”. Choose “All” again to see the
-completed task, or use “Clear Completed” to remove it.
+completed task, or use “Clear Completed” to remove it. Click a task and press
+Control-Command-Up to move it.
 
 ifndef::backend-pdf[]
 image::images/todos-guide.png[To-Do showing five tasks, two completed]
@@ -406,9 +407,10 @@ window.
 include::../examples/todos/logic/Todos.roc[tag=todo-type]
 ----
 
-In `src/main.roc`, put the tasks in a store table. Give each row a unique
-table key so that two tasks can have the same title and checking one leaves
-the other alone. Keep the draft and the next unused key in separate cells.
+In `src/main.roc`, put the tasks in an ordered table of the store. Give each row a
+key of its own, so that two tasks can have the same title and checking one leaves
+the other alone. Here it is a number that is also saved. Keep the draft, the next unused
+number and how many tasks are open in separate cells.
 
 [source,roc]
 ----
@@ -419,8 +421,11 @@ include::../examples/todos/src/main.roc[tag=store-table]
 
 Use `Ui.form` to make Return and the Add button submit the same draft.
 Command-N also calls `added`. A blank title leaves the draft alone.
-For a valid title, insert the row, advance the key and clear the field in
-one turn.
+For a valid title, insert the row at the end, advance the number and clear the field in
+one turn. `selection.show` scrolls the list to the new task, and `save`
+keeps it on disk (<<save-each-change>>). A task that is added before the saved ones have been
+read waits for them, and then gets its number. If they can't be read, the title stays in
+the field.
 
 [source,roc]
 ----
@@ -435,18 +440,41 @@ include::../examples/todos/src/main.roc[tag=add-task]
 === Filter without losing rows
 
 Keep the xref:controls.adoc#offer-a-choice-and-store-its-key[chosen filter]
-in view state. Feed its signal to `Engine.table_view` as the query.
-The plan decides which tasks to show and orders them by table key.
-Changing the filter leaves the stored rows alone.
+in a cell. Give its signal to `Ui.ordered_list` as the query, and `keep` says which
+tasks that filter shows. Changing the filter leaves the stored rows alone.
 
 [source,roc]
 ----
-include::../examples/todos/src/main.roc[tag=filter-plan]
+include::../examples/todos/src/main.roc[tag=ordered-list]
 ----
+
+[specs="examples/todos/tests/specs/reorder.scm, tests/apps/builders/tests/specs/ordered-list.scm"]
+[#keep-the-users-order]
+=== Keep the user's order
+
+A place in an ordered table is always beside another row: `Before(key)`, `After(key)`,
+`First` or `Last`. `table.neighbours(key)` gives the keys around a row, so Move Up and
+Move Down are a few lines:
 
 [source,roc]
 ----
-include::../examples/todos/src/main.roc[tag=table-view]
+include::../examples/todos/src/main.roc[tag=move-commands]
+----
+
+With a filter on, the task goes beside the next one that the user sees. The hidden tasks
+that it passes keep their order. The command is dimmed when there is nowhere to go.
+Two quick presses are two turns, so the task moves by two.
+
+A move writes one row, however long the list is. The task stays selected, and the
+list keeps the keyboard focus. `selection.show` scrolls to the task's new place.
+
+To move several selected rows, get their keys with `Engine.handle_shown_ordered`. For
+Move Down put the row after a group of them before the group. They keep their order, and stop
+together at the end:
+
+[source,roc]
+----
+include::../tests/apps/builders/src/main.roc[tag=move-selected]
 ----
 
 [specs="examples/todos/tests/specs/rename.scm"]
@@ -465,17 +493,25 @@ include::../examples/todos/src/main.roc[tag=rename-task]
 
 The title signal supplies the label. The editor keeps the draft until
 the user finishes. `Todos.retitle` trims the proposed title and returns
-the original task if the result is blank. `todo.set_value` updates just
-that row. Keep the key independent of the title so a rename preserves
+the original task if the result is blank. `edit` updates just that row, corrects
+the number of open tasks and saves the task:
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=edit-task]
+----
+
+Keep the key independent of the title so a rename preserves
 the task’s identity.
 
 [specs="examples/todos/tests/specs/mark-all.scm"]
 === Act on every row at once
 
-Use an aggregate checkbox above the filtered list. Pass every task’s
-completion flag to `Ui.check_state`, including flags from tasks outside
-the filter. When some tasks are done, the checkbox shows a dash.
-Disable it when there are no tasks.
+Use an aggregate checkbox above the filtered list. The number of open tasks and
+the number of all tasks say what it shows: a dash when some are done. Counting the
+tasks after each change would take longer the more there are, so each change corrects
+the count. For a short list, give every row's flag to `Ui.check_state` instead.
+Disable the checkbox when there are no tasks.
 
 [source,roc]
 ----
@@ -491,8 +527,9 @@ to use the same tasks.
 include::../examples/todos/src/main.roc[tag=mark-all]
 ----
 
-To change many rows, list the changes and give the list to `table.apply`. A
-`Put(key, row)` adds or replaces a row, and a `Remove(key)` takes one away. The
+To change some of the rows, list the changes and give the list to `table.apply`. A
+`Remove(key)` takes a row away. A `Put` adds or replaces one, and takes a place too in an
+ordered table. The
 table is written once, however many rows change, and each view of it handles only
 those rows. `replace_all` is for loading a whole new table: every view then filters
 and sorts all of the rows again. “Clear Completed” removes rows with `apply` too:
@@ -541,33 +578,61 @@ give it a function that you made in the row, such as
 A defect in Roc 0.1.0 can stop an app that has this shape and was built with the dev
 profile. It ends on signal 11 when the page opens, and `roc check` says nothing.
 
-=== Save the whole list
+[specs="examples/todos/tests/specs/saved.scm, examples/todos/tests/specs/early.scm, examples/todos/tests/specs/quit-saves.scm, examples/todos/tests/specs/full-disk.scm, examples/todos/tests/specs/unsaved-notes.scm, examples/todos/tests/specs/unreadable.scm"]
+[#save-each-change]
+=== Save each change
 
-Watch the table so a change to a hidden task is saved too. Sort by table
-key before encoding, since a table can yield rows in any order. The codec
-escapes backslashes, line breaks and tabs so that a task occupies one
-line. Each row starts with its decimal task ID, a colon, and `+` for done
-or `-` for open. A literal tab separates the escaped title from the
-escaped notes, due dates and reminder times. Store the result under `"todos"` in local storage.
+Worker jobs keep the tasks in a SQLite database of the app's own, so the page never
+waits for the disk. Say how a task is a row of the database beside the other rules, in
+`logic/Todos.roc`:
+
+[source,roc]
+----
+include::../examples/todos/logic/Todos.roc[tag=todo-statements]
+----
+
+`src/Shelf.roc` has the two jobs. One reads the tasks and the other makes changes:
+
+[source,roc]
+----
+include::../examples/todos/src/Shelf.roc[tag=todo-jobs]
+----
+
+Return `save(…)` with every write that changes a task. The page sends a statement or two,
+however many tasks there are. In the database a move also counts up the places of the tasks
+after the new one, which is one more reason to do it in a job. The changes must be saved in the order in which they were made, so
+only one job runs at a time and the others wait in a cell:
+
+[source,roc]
+----
+include::../examples/todos/logic/Todos.roc[tag=todo-unsaved]
+----
 
 [source,roc]
 ----
 include::../examples/todos/src/main.roc[tag=save-todos]
 ----
 
-At launch, read the same key from `Engine.Boot`. The `todos/3` header marks
-the format with escaped titles and notes, due dates and reminder times.
-The decoder also reads `todos/2` with notes and `todos/1` with title-only
-records. If the header is missing or unrecognized, the app starts with
-an empty list. The decoder preserves IDs. The table uses the positions of
-decoded tasks as fresh keys so that even repeated IDs yield distinct rows.
-When adding a task, choose an unused persistent ID separately. Deleting a
-task and reopening the list can leave gaps in the saved IDs.
+With `on_quit: Finish` a quit waits for the job, and for the changes that waited for it.
+If a save fails, the window says why and offers to try again. The changes stay in the
+cell, and the next save takes all of them. No job runs then, so nothing holds a quit.
+`Engine.guard_leave` and a close handler ask first:
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=leave-with-changes]
+----
+
+At launch the page asks for the tasks, and shows the list when they are there. If one can't be
+read it shows none, because a later change could write over that one:
 
 [source,roc]
 ----
 include::../examples/todos/src/main.roc[tag=load-todos]
 ----
 
-Run `roc run macos test saved` to exercise restoration with simulated
-storage. The spec leaves your own tasks untouched.
+A job answers with `Sqlite.Rows`, which cross to the page in one step.
+
+Run `roc run macos test saved` to exercise this with a database of the
+spec's own. The spec leaves your own tasks untouched. For more rows than a page should
+hold, use a `Ui.paged_list` as Contacts does.

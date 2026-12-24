@@ -324,9 +324,13 @@ specs in the Windows fixture to exercise the form and its lifecycle.
 == Show details in a popover
 
 Use `Ui.popover` for details someone can edit alongside the main window.
-To-Do keeps a draft in a local state cell belonging to each task row.
-The Details button copies the saved notes into the draft and changes the
+To-Do keeps the drafts of the open popovers in a cell of the page, by the key of
+the task. The Details button copies the saved notes into the draft, which changes the
 `presentation` signal to `Presented`.
+
+Don't keep such a draft in the state of a row. A list drops the rows that are far out of
+sight and those that a filter hides, and what they remember goes with them. When the
+row comes back here, so does its popover with the text.
 
 The dismissal handler closes the popover when the draft matches the
 saved notes. Save Notes leaves the popover open for further edits. An
@@ -337,5 +341,5 @@ unchanged draft can then be dismissed. Discard closes it immediately.
 include::../examples/todos/src/main.roc[tag=task-popover]
 ----
 
-The note is part of the task saved to local storage. Deleting the task
+The note is part of the task saved to the database. Deleting the task
 also removes its anchor and closes the popover.

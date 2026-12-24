@@ -142,11 +142,11 @@ An interval period or an HTTP timeout such as `Ms(2000)` uses
 `Err(Zero)`. Keep timer and interval delays at or below 2,147,483,647 ms.
 
 Local storage:: Declare the keys to read at boot in
-`Engine.program_store({ storage_keys: ["todos"] }, ...)`, then read
-`Engine.boot_storage(boot, "todos")`. An effect plan writes with
-`Engine.command(Engine.storage_set(Local, { key: "todos", value: text }))`
-and removes the value with `Engine.command(Engine.storage_remove(Local, "todos"))`.
-Use `Engine.storage_get("todos")` to ask for the current value. An absent
+`Engine.program_store({ storage_keys: ["theme"] }, ...)`, then read
+`Engine.boot_storage(boot, "theme")`. An effect plan writes with
+`Engine.command(Engine.storage_set(Local, { key: "theme", value: text }))`
+and removes the value with `Engine.command(Engine.storage_remove(Local, "theme"))`.
+Use `Engine.storage_get("theme")` to ask for the current value. An absent
 key answers `Err(Missing)`. A bare program and an app bundle use separate
 `UserDefaults` domains.
 
@@ -476,6 +476,13 @@ Engine.watch_latest(cells.text.signal(), |text| [count.ask(text)], Engine.react(
   them no longer. With `Stop`, the default, the app ends without the job. Don't
   use `Finish` for a stream or a search that saves nothing. It would keep the
   user waiting.
++
+`Finish` protects only a job that waits or runs. After a save that failed, nothing holds
+the quit. So keep the changes, and derive what would be lost as one signal. Give it to
+`Engine.guard_leave`, to the window's `edited` prop and to its close handler. If no window has
+a close handler, the guard protects nothing: Quit ends the app at once. Write a spec in
+which a save fails and the person then quits. To-Do does all of this in
+xref:lists.adoc#save-each-change[its list of tasks].
 * `Worker.preparation` and its `task`s share an expensive first step: a
   worker that prepared an input may keep the state and answer later
   questions over the same input from it.

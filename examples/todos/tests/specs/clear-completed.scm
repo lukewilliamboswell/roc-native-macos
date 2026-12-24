@@ -2,8 +2,9 @@
 ; A task that stays keeps what its row remembers: notes that aren't saved yet.
 (test "clear-completed"
   (setup
-    (local-storage "todos" "todos/1\n42:-Keep first\n42:+Clear this\n18446744073709551615:-Keep last\n0:+Clear this too"))
+    (database "todos" "tests/fixtures/four.db"))
   (steps
+    (await-work)
     (choose "Active")
     (expect-visible (text "2 of 4 left"))
     (expect-disabled (button "Clear Completed") false)
@@ -23,4 +24,5 @@
     (expect-accessible (button "Remove Keep first") :label "Remove Keep first" :help "Remove Keep first")
     (click (button "Remove Keep first"))
     (expect-absent (checkbox "Keep first"))
-    (expect-checked (checkbox "Keep last") false)))
+    (expect-checked (checkbox "Keep last") false)
+    (await-work)))

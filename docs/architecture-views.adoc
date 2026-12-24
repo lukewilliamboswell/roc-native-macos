@@ -56,7 +56,7 @@ wire names:
   (`leaf`, `collapsed` or `expanded`) and `selected` (`true` or `false`).
   Rows send `disclose` with `expand` or `collapse`. Selection and
   activation have empty payloads. The outline receives `deselect`.
-  `list, table_list` and `paged_list` use the same list element.
+  `list`, `table_list`, `ordered_list` and `paged_list` use the same list element.
 * `ui-tiles` carries `label`, `tile-size` (two positive decimal dimensions
   separated by a space), `spacing`, `line-spacing`, `padding`,
   `opening-height` and the frame constraints. It receives `deselect`.
@@ -732,16 +732,16 @@ a text that stands for what decides which rows are shown. A change after the fir
 `plain` or `striped`. AppKit: `usesAlternatingRowBackgroundColors`.
 
 `window-start` (list)::
-`N`, set by `Ui.table_list` from its window and by `Ui.paged_list` from the app's page: the list is windowed, and its element children are the table's rows from row `N`. AppKit: the table row of the first child; see xref:architecture-views.adoc#lists[Lists].
+`N`, set by `Ui.table_list` and `Ui.ordered_list` from their window and by `Ui.paged_list` from the app's page: the list is windowed, and its element children are the table's rows from row `N`. AppKit: the table row of the first child; see xref:architecture-views.adoc#lists[Lists].
 
 `view-order` (list)::
-`N`, set by the engine's `row_gestures` for a `Ui.table_list` with selectable rows: a number for the order of all the rows, changed whenever they move. AppKit: none; the list puts it in each `gesture`.
+`N`, set by the engine's `row_gestures` for a `Ui.table_list` or `Ui.ordered_list` with selectable rows: a number for the order of all the rows, changed whenever they move. AppKit: none; the list puts it in each `gesture`.
 
 `gesture-answer` (list)::
 `NUMBER` or `NUMBER ROW`, set by the engine after each gesture: the gesture's number and the row that it went to. AppKit: the list scrolls to the row if the number is that of its last gesture.
 
 `asked` (menu in a list)::
-`N`, set by `Ui.table_list` and `Ui.paged_list`: how often the app has said which rows the menu is for. AppKit: none; the menu opens once it has changed.
+`N`, set by `Ui.table_list`, `Ui.ordered_list` and `Ui.paged_list`: how often the app has said which rows the menu is for. AppKit: none; the menu opens once it has changed.
 
 `view-rows` (list)::
 `N`, set by the engine's `table_view` on its parent (`count: Counted("view-rows")`): how many rows the view keeps. AppKit: the table's `numberOfRows` for a windowed list.
@@ -1102,7 +1102,7 @@ row's children when the table asks for its first cell. AppKit changes the
 order and width of the columns directly, with zero Roc turns.
 The node tree stays in declaration order.
 
-A windowed list (`Ui.table_list` or `Ui.paged_list`) keeps a window and shows
+A windowed list (`Ui.table_list`, `Ui.ordered_list` or `Ui.paged_list`) keeps a window and shows
 placeholders for the other rows. The engine sends the window's first
 row as `window-start` and the filtered row count as `view-rows`. The first
 window starts at the top with `ListView.initial_rows` rows (default 100). Placeholders use the height of the
@@ -1131,7 +1131,7 @@ held window loses its highlight, including when another row now occupies
 its index. Two held selected rows produce a fatal diagnostic in
 `one` mode.
 
-The engine keeps the selection of a `Ui.table_list`. It knows every row and the
+The engine keeps the selection of a `Ui.table_list` or a `Ui.ordered_list`. It knows every row and the
 order, so the list only says what the user did. Each click and key press sends one
 `gesture`, a line of the gesture's number, the `view-order` drawn, a verb and
 for some verbs a number:
@@ -1491,8 +1491,8 @@ all ask `menu(for:)` of the table, which keeps the row that they mean. The click
 not read again, because rows can move while the menu is open. AppKit's own elements for
 a row offer VoiceOver no menu, so a label in a row answers with the menu of its row.
 
-The `menu` of a `table_list` or a `paged_list` is a `ui-menu` before the rows. The host
-asks for the rows before the menu opens: with the gesture `menu` for a `table_list`, and for a
+The `menu` of a `table_list`, an `ordered_list` or a `paged_list` is a `ui-menu` before the rows. The host
+asks for the rows before the menu opens: with the gesture `menu` for the first two, and for a
 `paged_list` with the event `menu` on the `ui-menu`, whose text is the `row-number`. The turn sets the rows that the
 menu is for and counts up `asked`, and without a new count no menu opens. If earlier input
 waits, or the row has not loaded, the request waits in its place and the host opens

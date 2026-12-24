@@ -1,6 +1,7 @@
 ; Record the walkthrough for the To-Do example tile.
 (demo "todos demo"
   (steps
+    (await-work)
     (wait 700)
     (fill (text-field) "Buy")
     (fill (text-field) "Buy milk") (wait 280)

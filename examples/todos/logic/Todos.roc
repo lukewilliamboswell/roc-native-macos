@@ -1,18 +1,20 @@
 import time.ClockTime
 import time.GregorianDate
 
-## Task data, list decisions and the local-storage format. This package
-## can run anywhere Roc runs. See `src/main.roc` for the store and effects.
+## Task data, the decisions about it, and the statements that keep it in
+## SQLite. This package can run anywhere Roc runs. See `src/main.roc` for the
+## store and `src/Shelf.roc` for the jobs that run the statements.
 Todos := [].{
 	# tag::todo-type[]
 	## A task is open when added and done when checked.
 	TodoState : [Open, Done]
 
-	## Add new task fields here, then update the row and the codec. The
-	## codec preserves the id independently of the app's table key.
+	## Add new task fields here, then update the row on the page, `schema`,
+	## `put` and `from_cells`. A task's number is its key, on the page and in the
+	## database.
 	DueDate : [NoDueDate, Due(GregorianDate)]
 	Reminder : [NoReminder, Reminder(ClockTime)]
-	Todo : { id : U64, title : Str, state : TodoState, notes : Str, due : DueDate, reminder : Reminder }
+	Todo : { title : Str, state : TodoState, notes : Str, due : DueDate, reminder : Reminder }
 	# end::todo-type[]
 
 	## The three ways to look at the same list of tasks.
@@ -39,16 +41,9 @@ Todos := [].{
 		}
 	# end::filter-keys[]
 
-	## Make a task only when the draft has something besides whitespace.
-	## Preserve the text the user entered, including any internal line breaks.
-	new_task : { id : U64, title : Str } -> Try(Todo, [BlankTitle])
-	new_task = |{ id, title }| {
-		if title.trim().is_empty() {
-			Err(BlankTitle)
-		} else {
-			Ok({ id, title, state: Open, notes: "", due: NoDueDate, reminder: NoReminder })
-		}
-	}
+	## A new task. The title is kept as it was typed, with its line breaks.
+	new_task : Str -> Todo
+	new_task = |title| { title, state: Open, notes: "", due: NoDueDate, reminder: NoReminder }
 
 	## Trim a committed title. A blank edit leaves the task as it was.
 	retitle : Todo, Str -> Todo
@@ -56,28 +51,6 @@ Todos := [].{
 		title = typed.trim()
 		if (title.is_empty()) task else { ..task, title }
 	}
-
-	## Append a task under the fresh id supplied by the caller.
-	add : List(Todo), { id : U64, title : Str } -> Try(List(Todo), [BlankTitle])
-	add = |tasks, draft| Ok(tasks.append(Todos.new_task(draft)?))
-
-	## Change one task's completion state without changing its key or title.
-	toggled : Todo -> Todo
-	toggled = |task| {
-		..task,
-		state: match task.state {
-			Open => Done
-			Done => Open
-		},
-	}
-
-	## Toggle tasks with this id, leaving the list alone if it is absent.
-	toggle : List(Todo), U64 -> List(Todo)
-	toggle = |tasks, id| tasks.map(|task| if (task.id == id) Todos.toggled(task) else task)
-
-	## Remove tasks with this id, keeping the other tasks in order.
-	remove : List(Todo), U64 -> List(Todo)
-	remove = |tasks, id| tasks.drop_if(|task| task.id == id)
 
 	## Whether the row belongs in the selected view.
 	matches : Todo, Filter -> Bool
@@ -88,20 +61,21 @@ Todos := [].{
 			Done => task.state == Done
 		}
 
-	## Show just the matching tasks in their original order.
-	visible : List(Todo), Filter -> List(Todo)
-	visible = |tasks, filter| tasks.keep_if(|task| Todos.matches(task, filter))
+	## How much a task adds to the number of open tasks.
+	open_count : Todo -> U64
+	open_count = |task| if (task.state == Open) 1 else 0
 
-	## Keep the open tasks in their original order.
-	clear_done : List(Todo) -> List(Todo)
-	clear_done = |tasks| Todos.visible(tasks, Open)
-
-	## The number of open tasks and the size of the whole list.
-	remaining : List(Todo) -> { open : U64, total : U64 }
-	remaining = |tasks| {
-		open = tasks.fold(0.U64, |count, task| if (Todos.matches(task, Open)) count + 1 else count)
-		{ open, total: tasks.len() }
+	## Whether the selected view shows any of the tasks.
+	has_any : Filter, { open : U64, total : U64 } -> Bool
+	has_any = |filter, { open, total }| match filter {
+		All => total > 0
+		Open => open > 0
+		Done => open < total
 	}
+
+	## What the checkbox for the whole list shows, from the two counts.
+	all_done : { open : U64, total : U64 } -> [Unchecked, Checked, Mixed]
+	all_done = |{ open, total }| if (open == total) Unchecked else if (open == 0) Checked else Mixed
 
 	## The Dock badge shows the open count. Zero clears the badge.
 	remaining_badge : U64 -> [NoBadge, Badge(Str)]
@@ -126,29 +100,6 @@ Todos := [].{
 	overdue = |todo, today| match todo.due {
 		Due(due) => todo.state == Open and due.is_lt(today)
 		NoDueDate => Bool.False
-	}
-
-	## Sort dated tasks first, keeping table order for ties.
-	SortKey := { day : I64, key : U64 }.{
-		order_relative_to : SortKey, SortKey -> [Before, Same, After]
-		order_relative_to = |a, b|
-			if a.day == b.day {
-				a.key.order_relative_to(b.key)
-			} else {
-				a.day.order_relative_to(b.day)
-			}
-	}
-
-	sort_key : U64, Todo -> SortKey
-	sort_key = |key, task| SortKey.{
-		key,
-		day: match task.due {
-			NoDueDate => I64.highest
-			Due(due) => {
-				{ year, month, day } = due.to_fields()
-				year * 512 + month.to_i64() * 32 + day.to_i64()
-			}
-		},
 	}
 
 	## Convert the sampled wall time to a date in the sampled zone.
@@ -185,109 +136,128 @@ Todos := [].{
 		$after.to_u32_wrap()
 	}
 
-	## Each line contains an id, the signed title, notes, due date and reminder time.
-	format_header : Str
-	format_header = "todos/3\n"
+	# tag::todo-statements[]
+	## A cell of a row, as `Sqlite.Cell` has it.
+	Cell : [Null, Int(I64), Real(F64), Text(Str), Blob(List(U8))]
 
-	## Save titles and notes with the same escapes, including literal tabs.
-	encode : List(Todo) -> Str
-	encode = |tasks| {
-		lines = tasks.map(
-			|task| {
-				sign = if (Todos.matches(task, Done)) "+" else "-"
-				title = escape(task.title)
-				notes = escape(task.notes)
-				due = match task.due {
-					NoDueDate => ""
-					Due(date) => date.to_text()
-				}
-				reminder = match task.reminder {
-					NoReminder => ""
-					Reminder(time) => time.to_text()
-				}
-				"${task.id.to_str()}:${sign}${title}\t${notes}\t${due}\t${reminder}"
+	Statement : { sql : Str, params : List(Cell) }
+
+	## `place` puts the tasks in the user's order.
+	schema : List(Str)
+	schema = [
+		"CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY, place INTEGER NOT NULL, title TEXT NOT NULL, done INTEGER NOT NULL, notes TEXT NOT NULL, due TEXT NOT NULL, reminder TEXT NOT NULL)",
+		"CREATE INDEX IF NOT EXISTS tasks_by_place ON tasks (place)",
+	]
+
+	every_task : Str
+	every_task = "SELECT id, title, done, notes, due, reminder FROM tasks ORDER BY place"
+
+	## Keep a task. A new one goes to the end, and any other stays at its place.
+	save_task : U64, Todo -> List(Statement)
+	save_task = |id, { title, state, notes, due, reminder }| {
+		due_day = match due {
+			NoDueDate => ""
+			Due(date) => date.to_text()
+		}
+		reminder_time = match reminder {
+			NoReminder => ""
+			Reminder(time) => time.to_text()
+		}
+		[
+			{
+				sql: "INSERT INTO tasks (id, place, title, done, notes, due, reminder) VALUES (?1, (SELECT coalesce(max(place), 0) + 1 FROM tasks), ?2, ?3, ?4, ?5, ?6) ON CONFLICT (id) DO UPDATE SET title = excluded.title, done = excluded.done, notes = excluded.notes, due = excluded.due, reminder = excluded.reminder",
+				params: [id_cell(id), Text(title), done_cell(state), Text(notes), Text(due_day), Text(reminder_time)],
 			},
-		)
-		"${format_header}${Str.join_with(lines, "\n")}"
+		]
 	}
 
-	escape : Str -> Str
-	escape = |text| text.replace_each("\\", "\\\\").replace_each("\n", "\\n").replace_each("\r", "\\r").replace_each("\t", "\\t")
+	## Where a task goes: beside another one.
+	Place : [Before(U64), After(U64)]
 
-	## Read dated tasks, notes-only tasks, and the original title-only format.
-	decode : Str -> List(Todo)
-	decode = |text| {
-		{ before: version, after: content } = text.split_first("\n") ?? { before: "", after: "" }
-		match version {
-			"todos/3" | "todos/2" | "todos/1" => content.split_on("\n").keep_oks(|line| decode_line(line, version))
-			_ => []
-		}
+	## Make room beside the other task, and put this one there.
+	save_move : U64, Place -> List(Statement)
+	save_move = |id, place| match place {
+		Before(other) => [
+			{ sql: "UPDATE tasks SET place = place + 1 WHERE place >= (SELECT place FROM tasks WHERE id = ?1)", params: [id_cell(other)] },
+			{ sql: "UPDATE tasks SET place = (SELECT place - 1 FROM tasks WHERE id = ?2) WHERE id = ?1", params: [id_cell(id), id_cell(other)] },
+		]
+		After(other) => [
+			{ sql: "UPDATE tasks SET place = place + 1 WHERE place > (SELECT place FROM tasks WHERE id = ?1)", params: [id_cell(other)] },
+			{ sql: "UPDATE tasks SET place = (SELECT place + 1 FROM tasks WHERE id = ?2) WHERE id = ?1", params: [id_cell(id), id_cell(other)] },
+		]
 	}
 
-	## Split the date and time fields before unescaping notes and titles.
-	decode_line : Str, Str -> Try(Todo, [BadLine])
-	decode_line = |line, version| {
-		{ before: id_text, after: rest } = line.split_first(":") ? |_| BadLine
-		id = U64.from_str(id_text) ? |_| BadLine
-		(has_tabs, signed_title, notes_text, due, reminder) = match (version, rest.split_on("\t")) {
-			("todos/3", [title, notes, date_text, time_text]) => {
-				date = if date_text.is_empty() {
-					NoDueDate
-				} else {
-					Due(GregorianDate.parse(date_text) ? |_| BadLine)
-				}
-				time = if time_text.is_empty() {
-					NoReminder
-				} else {
-					Reminder(ClockTime.parse(time_text) ? |_| BadLine)
-				}
-				(Bool.True, title, notes, date, time)
-			}
-			("todos/2", [title, notes]) => (Bool.True, title, notes, NoDueDate, NoReminder)
-			("todos/1", _) => (Bool.False, rest, "", NoDueDate, NoReminder)
-			_ => return Err(BadLine)
+	save_removal : U64 -> List(Statement)
+	save_removal = |id| [{ sql: "DELETE FROM tasks WHERE id = ?1", params: [id_cell(id)] }]
+
+	save_marks : TodoState -> List(Statement)
+	save_marks = |state| [{ sql: "UPDATE tasks SET done = ?1", params: [done_cell(state)] }]
+
+	save_clearing : List(Statement)
+	save_clearing = [{ sql: "DELETE FROM tasks WHERE done = 1", params: [] }]
+
+	## Read a row of `every_task`.
+	from_cells : List(Cell) -> Try({ key : U64, row : Todo }, [NotATask])
+	from_cells = |cells| match cells {
+		[Int(id), Text(title), Int(done), Text(notes), Text(due_day), Text(reminder_time)] => {
+			due = if (due_day.is_empty()) NoDueDate else Due(GregorianDate.parse(due_day) ? |_| NotATask)
+			reminder = if (reminder_time.is_empty()) NoReminder else Reminder(ClockTime.parse(reminder_time) ? |_| NotATask)
+			Ok({ key: id.to_u64_try() ? |_| NotATask, row: { title, state: if (done == 1) Done else Open, notes, due, reminder } })
 		}
-		notes = unescape(notes_text, has_tabs)?
-		if signed_title.starts_with("+") {
-			Ok({ id, title: unescape(signed_title.drop_prefix("+"), has_tabs)?, state: Done, notes, due, reminder })
-		} else if signed_title.starts_with("-") {
-			Ok({ id, title: unescape(signed_title.drop_prefix("-"), has_tabs)?, state: Open, notes, due, reminder })
+		_ => Err(NotATask)
+	}
+
+	## Read all the rows, or none.
+	all_from_cells : List(List(Cell)) -> Try(List({ key : U64, row : Todo }), [NotATask])
+	all_from_cells = |rows| {
+		var $read = []
+		for cells in rows {
+			$read = $read.append(Todos.from_cells(cells)?)
+		}
+		Ok($read)
+	}
+	# end::todo-statements[]
+
+	# tag::todo-unsaved[]
+	## The changes that are not in the database yet. One job at a time takes all
+	## that wait, so they are saved in the order in which they were made.
+	## `job` counts the jobs, because two in a row can have equal statements.
+	Unsaved := { job : U64, sent : List(Statement), waiting : List(Statement), trouble : [NoTrouble, Trouble(Str)] }.{
+
+		is_eq : _
+
+		none : Unsaved
+		none = { job: 0, sent: [], waiting: [], trouble: NoTrouble }
+
+		## Take a change, and send it unless a job runs.
+		add : Unsaved, List(Statement) -> Unsaved
+		add = |unsaved, change| { ..unsaved, waiting: unsaved.waiting.concat(change) }.next()
+
+		## Send what waits, unless a job runs.
+		next : Unsaved -> Unsaved
+		next = |unsaved| if unsaved.sent.is_empty() and !unsaved.waiting.is_empty() {
+			{ ..unsaved, job: unsaved.job + 1, sent: unsaved.waiting, waiting: [] }
 		} else {
-			Err(BadLine)
+			unsaved
 		}
-	}
 
-	## Copy UTF-8 bytes, giving only ASCII backslash and carriage return
-	## special meaning. A replacement never changes neighboring bytes.
-	unescape : Str, Bool -> Try(Str, [BadLine])
-	unescape = |text, has_notes| {
-		var $out = []
-		var $escaped = Bool.False
-		for byte in text.to_utf8() {
-			if $escaped {
-				decoded = match byte {
-					'\\' => '\\'
-					'n' => '\n'
-					'r' => '\r'
-					't' if has_notes => '\t'
-					_ => return Err(BadLine)
-				}
-				$out = $out.append(decoded)
-				$escaped = Bool.False
-			} else if byte == '\\' {
-				$escaped = Bool.True
-			} else if byte == '\r' or (has_notes and byte == '\t') {
-				return Err(BadLine)
-			} else {
-				$out = $out.append(byte)
-			}
-		}
-		if $escaped {
-			$out = $out.append('\\')
-		}
-		Str.from_utf8($out).map_err(|_| BadLine)
+		## The job saved all it had.
+		saved : Unsaved -> Unsaved
+		saved = |unsaved| { ..unsaved, sent: [], trouble: NoTrouble }.next()
+
+		## The job saved nothing. Its changes wait again, before the later ones,
+		## until the next change or `next`.
+		failed : Unsaved, Str -> Unsaved
+		failed = |{ job, sent, waiting, .. }, why| { job, sent: [], waiting: sent.concat(waiting), trouble: Trouble(why) }
 	}
+	# end::todo-unsaved[]
 }
+
+id_cell : U64 -> Todos.Cell
+id_cell = |id| Int(id.to_i64_wrap())
+
+done_cell : Todos.TodoState -> Todos.Cell
+done_cell = |state| Int(if (state == Done) 1 else 0)
 
 day_ms : I64
 day_ms = 86_400_000
@@ -305,78 +275,47 @@ whole_days = |ms| {
 expect [All, Open, Done].all(|filter| Todos.filter_from_name(Todos.filter_name(filter)) == Ok(filter)) and Todos.filter_from_name("Active") == Err(NotAFilter)
 
 ## Adding rejects whitespace and keeps the exact title of a valid task.
+expect Todos.new_task(" Write\nnotes ") == { title: " Write\nnotes ", state: Open, notes: "", due: NoDueDate, reminder: NoReminder }
+
+## A row of the database gives back the task that `put` wrote.
 expect {
-	Todos.add([], { id: 4, title: " \r\n\t " }) == Err(BlankTitle)
-		and Todos.add([], { id: 4, title: " Write\nnotes " }) == Ok([{ id: 4, title: " Write\nnotes ", state: Open, notes: "", due: NoDueDate, reminder: NoReminder }])
+	due = GregorianDate.parse("2028-02-29")?
+	reminder = ClockTime.parse("02:30:00")?
+	task = { title: "Read", state: Done, notes: "Page 5", due: Due(due), reminder: Reminder(reminder) }
+	cells = [Int(8), Text("Read"), Int(1), Text("Page 5"), Text("2028-02-29"), Text("02:30:00")]
+	Todos.from_cells(cells) == Ok({ key: 8, row: task })
+		and Todos.save_task(8, task).map(|{ params, .. }| params) == [cells]
+		and Todos.from_cells([Int(8), Text("Read"), Int(1), Text(""), Text("February"), Text("")]) == Err(NotATask)
 }
 
-## Toggling affects only the matching id, and removing does not reuse it.
+## Changes made while a job runs wait for it, and a job that failed gives its
+## own back in front of them.
 expect {
-	tasks = [{ id: 1, title: "Milk", state: Done, notes: "", due: NoDueDate, reminder: NoReminder }, { id: 2, title: "Bread", state: Open, notes: "", due: NoDueDate, reminder: NoReminder }]
-	Todos.toggle(tasks, 1) == [{ id: 1, title: "Milk", state: Open, notes: "", due: NoDueDate, reminder: NoReminder }, { id: 2, title: "Bread", state: Open, notes: "", due: NoDueDate, reminder: NoReminder }]
-		and Todos.remove(tasks, 1) == [{ id: 2, title: "Bread", state: Open, notes: "", due: NoDueDate, reminder: NoReminder }]
-		and Todos.toggle(tasks, 99) == tasks
-		and Todos.remove(tasks, 99) == tasks
+	of = |id| Todos.save_removal(id)
+	busy = Todos.Unsaved.none.add(of(1)).add(of(2)).add(of(3))
+	after = busy.failed("The disk is full.")
+	busy.sent == of(1)
+		and busy.waiting == of(2).concat(of(3))
+		and busy.saved().sent == of(2).concat(of(3))
+		and busy.saved().saved() == { job: 2, sent: [], waiting: [], trouble: NoTrouble }
+		and after.sent.is_empty()
+		and after.trouble == Trouble("The disk is full.")
+		and after.add(of(4)).sent == [1, 2, 3, 4].map(of).join()
+		and after.next().sent == [1, 2, 3].map(of).join()
 }
 
-## Counts and filters work over the whole list, with exact order preserved.
-expect {
-	open = [{ id: 1, title: "Milk", state: Open, notes: "", due: NoDueDate, reminder: NoReminder }, { id: 7, title: "Bread", state: Open, notes: "", due: NoDueDate, reminder: NoReminder }]
-	done = [{ id: 3, title: "Tea", state: Done, notes: "", due: NoDueDate, reminder: NoReminder }]
-	tasks = [open.get(0)?].concat(done).concat([open.get(1)?])
-	Todos.remaining(tasks) == { open: 2, total: 3 }
-		and Todos.visible(tasks, Open) == open
-		and Todos.visible(tasks, Done) == done
-		and Todos.visible(tasks, All) == tasks
-		and Todos.clear_done(tasks) == open
-}
-
-## The codec keeps gapped and duplicate ids, even at the limits of U64.
-## Titles may be empty or contain signs, colons, line breaks and backslashes.
-expect {
-	tasks = [
-		{ id: 18446744073709551615, title: "🍵+:\r\n-\\n\\", state: Open, notes: "", due: NoDueDate, reminder: NoReminder },
-		{ id: 0, title: "", state: Done, notes: "", due: NoDueDate, reminder: NoReminder },
-		{ id: 18446744073709551615, title: "Duplicate id", state: Done, notes: "", due: NoDueDate, reminder: NoReminder },
-	]
-	Todos.encode(tasks) == "todos/3\n18446744073709551615:-🍵+:\\r\\n-\\\\n\\\\\t\t\t\n0:+\t\t\t\n18446744073709551615:+Duplicate id\t\t\t"
-		and Todos.decode(Todos.encode(tasks)) == tasks
-		and Todos.decode(Todos.encode([])) == []
-}
-
-## Ignore older formats, bad ids, unknown escapes and raw carriage returns.
-## A final unpaired backslash stays in the title.
-expect {
-	Todos.decode("todos/1\nunknown\n2:-open\\q\n8:+ok\\\n\n0:-raw\rreturn\n18446744073709551616:+overflow\n9:-keep")
-		== [{ id: 8, title: "ok\\", state: Done, notes: "", due: NoDueDate, reminder: NoReminder }, { id: 9, title: "keep", state: Open, notes: "", due: NoDueDate, reminder: NoReminder }]
-		and Todos.decode("-Raw\\nold title\n+Another task") == []
-		and Todos.decode("todos/3\n9:-keep") == []
-}
-
-## Tabs and line breaks in the title and notes survive a reload.
-expect {
-	tasks = [{ id: 1, title: "Tea\tand biscuits", state: Open, notes: "Bring\nTea\t🍵\r\\t", due: NoDueDate, reminder: NoReminder }]
-	Todos.decode(Todos.encode(tasks)) == tasks
-}
+## The two counts say what the page shows about the whole list.
+expect Todos.all_done({ open: 0, total: 0 }) == Unchecked
+	and Todos.all_done({ open: 2, total: 2 }) == Unchecked
+	and Todos.all_done({ open: 1, total: 2 }) == Mixed
+	and Todos.all_done({ open: 0, total: 2 }) == Checked
+	and [All, Open, Done].map(|filter| Todos.has_any(filter, { open: 0, total: 2 })) == [True, False, True]
 
 ## Offsets move the civil date on either side of the epoch.
 expect
 	Todos.calendar_today(0, -60).to_text() == "1969-12-31"
 		and Todos.calendar_today(-1, 0).to_text() == "1969-12-31"
 		and Todos.calendar_today(-1, 60).to_text() == "1970-01-01"
-
-## The notes-only format migrates without assigning scheduled values.
-expect Todos.decode("todos/2\n8:+Read\tPage 5") == [
-	{ id: 8, title: "Read", state: Done, notes: "Page 5", due: NoDueDate, reminder: NoReminder },
-]
-
-## Dated tasks preserve both choices across save and reload.
-expect {
-	due = GregorianDate.parse("2028-02-29")?
-	reminder = ClockTime.parse("02:30:00")?
-	tasks = [{ id: 8, title: "Read", state: Open, notes: "Page 5", due: Due(due), reminder: Reminder(reminder) }]
-	Todos.decode(Todos.encode(tasks)) == tasks
-}
 
 ## A spring-forward or fall-back day changes the next UTC midnight.
 ## Wake at the transition, then compute the rest of that local day.

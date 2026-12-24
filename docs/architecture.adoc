@@ -472,9 +472,6 @@ each request again before answering because an earlier answer can remove
 the view that owned a later one. Driven runs take the same path from spec
 input and install no settings observer.
 
-So `todos` saves its table under the local key `todos` and reads it back at
-the next launch (`Engine.boot_storage`, `Engine.watch_changes`).
-
 Every programmatic `HostWindow` sets `isReleasedWhenClosed = false`
 so ARC owns its lifetime. In `windowShouldClose` the host checks the
 owner's sheets and finds the declared window's `close-request` listener.

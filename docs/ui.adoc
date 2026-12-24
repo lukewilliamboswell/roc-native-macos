@@ -55,7 +55,7 @@ Ui.text_s(total, over.map(|o| if (o) { color: Red, weight: Bold } else {}))
 
 `text_s, vstack_s, hstack_s, box_s, image_s` and `asset_image_s` exist; a control's
 props already hold signals and handlers, so controls have no `_s` form, and
-neither do `scroll, list` and `table_list`, whose sizes the window takes over once open.
+neither do `scroll` and the list builders, whose sizes the window takes over once open.
 
 Handlers are fields too: `Ui.button("Save", { on_press: h })`.
 
@@ -84,11 +84,12 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.scroll[`scroll`] | `ScrollProps, Elem(ctx) -> Elem(ctx)` | `NSScrollView` around a stack
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.list[`list`] | `ListProps(ctx), Elem(ctx) -> Elem(ctx)` | view-based `NSTableView`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.table_list[`table_list`] | `ListProps(ctx), TableRows(Engine.In(ctx, ListState(k)), st, k, v), ListView(Engine.In(ctx, ListState(k)), q, k, v, s), (key, row -> TableRow(...)) -> Elem(ctx)` | a `list` of a table's rows that draws only those near the visible ones
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.ordered_list[`ordered_list`] | `OrderedListProps(ctx), OrderedRows(Engine.In(ctx, ListState(k)), st, k, v), OrderedListView(Engine.In(ctx, ListState(k)), q, k, v), (key, row -> TableRow(...)) -> Elem(ctx)` | a `table_list` of rows in the order that the user gives them
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.paged_list[`paged_list`] | `ListProps(ctx), PageSource(ctx, q, item), (RowRef(ctx, item) -> TableRow(Row(ctx, item))) -> Elem(ctx)` | a `list` of the rows of a collection the page doesn't hold, such as a worker's database
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.outline[`outline`] | `OutlineProps(ctx), Elem(ctx) -> Elem(ctx)` | a tree or tree table with native disclosure controls
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.outline_row[`outline_row`] | `OutlineRowProps(ctx), List(Elem(ctx)) -> Elem(ctx)` | one visible tree entry, with its depth and disclosure state
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.row[`row`] | `RowProps(ctx), List(Elem(ctx)) -> Elem(ctx)` | one table row of a `list`, its children leading to trailing
-| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.table_row[`table_row`] | `TableRowProps(ctx), List(Elem(ctx)) -> TableRow(ctx)` | one row of a `table_list`, whose list says whether it is selected
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.table_row[`table_row`] | `TableRowProps(ctx), List(Elem(ctx)) -> TableRow(ctx)` | one row of a `table_list` or an `ordered_list`, whose list says whether it is selected
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.text[`text`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.text_s[`text_s`] | `Signal(ctx, Str), TextProps -> Elem(ctx)` | `NSTextField` label
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.editable_text[`editable_text`] | `Signal(ctx, Str), EditableTextProps(ctx) -> Elem(ctx)` | a label with a native text editor for changing its value in place
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.status_text[`status_text`] | `Signal(ctx, Str), StatusTextProps -> Elem(ctx)` | static text with optional VoiceOver announcements
@@ -361,6 +362,10 @@ the table gives a different default. Sizes are in points.
 | `ScrollProps` | `axis : ScrollAxis ?? Vertical, opening_width : U32 ?? 320, opening_height : U32 ?? 240, height : Length ?? AtLeast(80), width : Length ?? Fill, spacing : U32 ?? 8, padding : Insets ?? Zero`
 | `Column` | `key : Str` and `heading : Str` (required), `width : U32 ?? 120, min_width : U32 ?? 40, max_width : [Unbounded, AtMost(U32)] ?? Unbounded, align : [Leading, Center, Trailing] ?? Leading, resize : [Resizable, Locked] ?? Resizable, sort : [Unsortable, Sortable] ?? Unsortable`
 | `ListView(ctx, q, k, v, s)` | `query : Signal(ctx, q)` and `plan : (q -> Engine.QueryPlan(k, v, s))` (both required), `initial_rows : U64 ?? 100`
+| `OrderedListProps(ctx)`, for `ordered_list` | the fields of `ListProps` without `sort`, `on_sort` and `on_deselect`
+| `OrderedListView(ctx, q, k, v)` | `query : Signal(ctx, q)` and `keep : (q -> (k, v -> Bool))` (both required), `initial_rows : U64 ?? 100`
+| `OrderedRows(ctx, st, k, v)` | `[Rows(Engine.Cell(st, Engine.OrderedTable(k, v))), SelectOne(SelectingOrdered(ctx, st, k, v)), SelectMany(SelectingOrdered(ctx, st, k, v))]`
+| `SelectingOrdered(ctx, st, k, v)` | the fields of `Selecting`, with an `Engine.SelectableOrderedTable(st, k, v)`
 | `ListProps(ctx)` | `label : Signal(ctx, Str)` (required), `columns : Columns ?? OneColumn, column_order : [Fixed, Reorderable] ?? Fixed, section_headers : SectionHeaders ?? Auto, sort : Signal(ctx, ColumnSort) ?? Engine.const(Unsorted), on_sort : [Ignored, Handled(HandlerOf(ctx, ColumnSort))] ?? Ignored, filter : Signal(ctx, Str) ?? Engine.const(""), remember : [Forget, Remember(Str)] ?? Forget, style : ListStyle ?? Inset, stripes : [Plain, Striped] ?? Plain, opening_height : U32 ?? 320, height : Length ?? AtLeast(120), width : Length ?? FillAtLeast(240), focus_name : FocusName(ctx) ?? Unnamed, on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored`
 | `FocusName(ctx)` | `[Unnamed, Named(Signal(ctx, Str))]`
 | `TableRows(ctx, st, k, v)` | `[Rows(Engine.Cell(st, Engine.Table(k, v))), SelectOne(Selecting(ctx, st, k, v)), SelectMany(Selecting(ctx, st, k, v))]`
@@ -969,7 +974,7 @@ the props' defaults, so it fails to type-check where the props are expected.
 | `dropdown, segmented, radio_group, tabs` (`on_change`) | `change` | the chosen key (`Str`)
 | `row` (`on_select`) | `select` | the user selects this row, with empty text
 | `paged_list` (`on_window`) | `window` | scrolling or resizing needs rows outside the page. The payload is a start index and a count
-| `table_list` | `gesture` | a click, a key press or Select All in a list that selects rows. The engine applies it and answers with the row to show
+| `table_list`, `ordered_list` | `gesture` | a click, a key press or Select All in a list that selects rows. The engine applies it and answers with the row to show
 | `paged_list` (`on_gesture`) | `gesture` | a click, a key press or Select All in a list that selects rows. The handler receives a `RowSet.Gesture`
 | `outline_row` (`on_disclose`) | `disclose` | a request to open or close the branch, with text `expand` or `collapse`
 | `outline_row` (`on_select`, `on_activate`) | `select`, `activate` | select one tree row, or activate it by double-clicking or pressing Return, with empty text
@@ -1513,12 +1518,49 @@ sets the size of the first window. Choose a positive count that covers
 the opening height with room to scroll. The default is 100. After the
 first measurement the table asks for rows around its visible area.
 
+[#ordered-lists]
+=== Rows in the user's order
+
+`Ui.ordered_list(props, rows, { query, keep }, template)` lists the rows of an
+`Engine.OrderedTable` in the table's own order, which the user changes by hand. It has
+no sort, so its props have no `sort` or `on_sort`. Everything else is as in a `table_list`: the window, the rows that the user
+selects, their menu and the template.
+
+[source,roc]
+----
+Ui.ordered_list(
+    { label: "Tasks" },
+    SelectOne({ table: cells.tasks }),
+    { query: cells.filter.signal(), keep: |filter| |_, task| matches(task, filter) },
+    |_, task| row(task),
+)
+----
+
+Give `SelectOne` and `SelectMany` a table from `Engine.selectable_ordered_table`.
+`keep` says which rows the query shows. For all rows, give a constant query and a
+`keep` that is always true.
+
+A write moves a row: `rows.update(|table| table.move(key, Before(other)))`. The row keeps
+its views, its state and its place in the selection, and no other row is drawn
+again. The list doesn't follow it. When the user moved or added the row, return
+`selection.show(key)` with the write, and the list scrolls to it. It does so in a
+`table_list` too. See xref:lists.adoc#keep-the-users-order[Keep the user's order].
+
+[cols="1,2",options="header"]
+|===
+| Use | For
+
+| `table_list` | rows that the page holds, in an order that follows from what is in them, such as a name or a date
+| `ordered_list` | rows that the page holds, in an order that the user makes, such as tasks or the steps of a plan
+| `paged_list` | rows that a worker holds, such as those of a database, however many there are
+|===
+
 [#list-filter]
 === Where a list goes after a change
 
 A list keeps its scroll position when its rows change, so an edit, a new
 order or a refresh leaves the user in place. A new filter starts at the top.
-Pass `filter` to any of the three list builders, a text that stands for
+Pass `filter` to any of the list builders, a text that stands for
 whatever decides which rows are shown. It can be the search text, the key of
 the chosen tag or mailbox, or several of them joined. When it changes, the
 list goes to its first row. Leave the sort order out, so that sorting keeps
@@ -1637,7 +1679,8 @@ See xref:lists.adoc#group-rows[Group rows under headers].
 ==== Rows of a table
 
 Describe the table with `Engine.selectable_table` in the store. It then holds
-which rows are selected. Give it to `Ui.table_list` as `SelectMany({ table })`, or
+which rows are selected. For an ordered table use `Engine.selectable_ordered_table`.
+Give it to the list as `SelectMany({ table })`, or
 as `SelectOne({ table })` to allow one row at a time. The engine applies every
 click and key press to the selection, and it knows the order of all the rows. A
 row doesn't have to be loaded, so a range can end anywhere in the table.
@@ -1686,11 +1729,14 @@ wants to do:
 Outside the list, use the same table:
 
 - `cells.contacts.selection` has `select`, `add`, `remove` and `clear` as writes for any
-  handler, and `len_with_hidden()` for the number of selected rows.
+  handler, and `len_with_hidden()` for the number of selected rows. `show(key)` scrolls the
+  list to a row and selects nothing.
 - `Engine.selected_in(cells.contacts, { query, plan }, body)` gives `body` the
   number of selected rows that the query shows, and the key if it is only one.
 - `Engine.handle_shown(cells.contacts, { query, plan }, |keys, event| …)` makes a
   handler that acts on those rows, such as Delete.
+- For an ordered table these two are `selected_in_ordered` and `handle_shown_ordered`,
+  and take `{ query, keep }`.
 
 The row at which a range starts can leave the table. The range then goes on from
 where the row was.
@@ -1726,7 +1772,7 @@ diagnostic if two held rows report `Selected`. With `on_deselect: Ignored` the
 app's selection stays in place.
 
 The page holds every row of a `Ui.list`, and every row of the table of a
-`Ui.table_list`. When a worker has the rows, as with a database, use a
+`Ui.table_list` or a `Ui.ordered_list`. When a worker has the rows, as with a database, use a
 <<paged-lists,paged list>>.
 
 [#paged-list-selection]
@@ -2071,7 +2117,7 @@ element or the row leaves the page, the menu closes.
 [#menus-for-selected-rows]
 === Menus for selected rows
 
-A `Ui.table_list` and a `Ui.paged_list` have one menu for all their rows. Give `menu`
+`Ui.table_list`, `Ui.ordered_list` and `Ui.paged_list` have one menu for all their rows. Give `menu`
 beside `table` or `chosen`. It takes a signal of the rows that the menu is for and
 returns the items:
 
@@ -2088,7 +2134,7 @@ A menu that opens late stays closed if the person has done something else by the
 out of sight, or a sheet or another window is in front.
 A list whose rows can't be selected has no such menu, and `Ui.context_menu` doesn't take a `Ui.table_row`.
 
-In a `table_list` the rows are those that the list shows, so a title can count them.
+In a `table_list` or an `ordered_list` the rows are those that the list shows, so a title can count them.
 In a `paged_list` a search can hide selected rows, and the signal has those too.
 Don't put a number in such a title, unless your app knows the exact one. Let the job
 decide which rows to use, and name their number when you ask for confirmation.

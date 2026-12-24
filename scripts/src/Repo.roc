@@ -679,6 +679,7 @@ Repo := [].{
 		{ name: "Ui.asset_image_s", fixture: "assets", reason: "The asset fixture varies image layout while changing formats." },
 		{ name: "Ui.caret_at", fixture: "builders", reason: "The phone field counts digits before the caret while grouping them." },
 		{ name: "Ui.caret_field", fixture: "builders", reason: "The phone field updates its displayed text and selection together." },
+		{ name: "Ui.check_state", fixture: "builders", reason: "The checkbox fixture shows the state of two choices. To-Do keeps counts for its longer list." },
 		{ name: "Ui.control", fixture: "builders", reason: "The keyboard fixture checks that a field keeps its Control bindings while a focused button leaves them available." },
 		{ name: "Ui.decode_packaged_font", fixture: "windows", reason: "The windows fixture recovers the face, path and family of its packaged font." },
 		{ name: "Ui.decode_toolbar_display", fixture: "menus", reason: "The menus fixture recovers the icon-only display mode from its native word." },

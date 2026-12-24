@@ -2,9 +2,10 @@
 
 Keep a short checklist beside your work. Add a task with Return or
 Command-N, check it off, and clear completed tasks when you're ready.
+Select a task and choose Task > Move Up or Move Down to put it where you want it.
 Click a task's title to rename it. Press Return to save or Escape to cancel.
 The app trims surrounding whitespace and keeps the old title if you enter a blank one.
-Your list is saved between launches. The Dock icon shows how many tasks are open.
+Your list is saved between launches, in a SQLite database. The Dock icon shows how many tasks are open.
 
 ![To-Do showing five tasks, two completed](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/todos.png)
 
@@ -18,7 +19,7 @@ roc run macos test
 ```
 
 [Keep a list and save it between launches](https://lukewilliamboswell.github.io/roc-native-macos/lists.html#keep-a-list)
-walks through the store table, the filter, and local storage.
+walks through the ordered table, the filter, the moves and the database.
 
 [Show a count or progress on the Dock icon](https://lukewilliamboswell.github.io/roc-native-macos/desktop.html#show-a-count-or-progress-on-the-dock-icon)
 uses the same count for the app's badge.

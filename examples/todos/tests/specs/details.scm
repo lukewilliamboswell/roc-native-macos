@@ -1,5 +1,6 @@
 (test "task notes survive dismissal and reload"
   (steps
+    (await-work)
     (fill (text-field) "Pack tea")
     (submit (text-field))
     (expect-absent (popover))
@@ -10,10 +11,17 @@
     (dismiss (popover "Details"))
     (expect-visible (popover "Details"))
     (expect-text (within (popover "Details") (text-area)) "Bring a mug")
+    ; The unsaved notes outlive the row that the filter hides.
+    (choose (segmented) "Done")
+    (expect-absent (popover "Details"))
+    (choose (segmented) "All")
+    (expect-text (within (popover "Details") (text-area)) "Bring a mug")
     (click (within (popover "Details") (button "Save Notes")))
     (dismiss (popover 1))
     (expect-absent (popover "Details"))
     (expect-absent (text-area))
+    (await-work)
     (reload)
+    (await-work)
     (click (button "Details for Pack tea"))
     (expect-text (within (popover "Details") (text-area)) "Bring a mug")))

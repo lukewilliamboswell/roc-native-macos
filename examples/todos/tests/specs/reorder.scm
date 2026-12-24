@@ -1,0 +1,31 @@
+; Move the selected task with the menu and the keyboard. The order is saved.
+(test "reorder"
+  (setup (database "todos" "tests/fixtures/four.db"))
+  (steps
+    (await-work)
+    (expect-menu-bar :contains (menu-bar (menu "Task" (item "Move Up" :key "ctrl+cmd+ArrowUp" :enabled #f) (item "Move Down" :key "ctrl+cmd+ArrowDown" :enabled #f))))
+    (focus (list "To-dos"))
+    (select (list-row "Keep first"))
+    (expect-menu-bar :contains (menu-bar (menu "Task" (item "Move Up" :key "ctrl+cmd+ArrowUp" :enabled #f) (item "Move Down" :key "ctrl+cmd+ArrowDown"))))
+    (menu "Task" "Move Down")
+    (expect-visible (within (list-row 1) (checkbox "Clear this")))
+    (expect-visible (within (list-row 2) (checkbox "Keep first")))
+    (expect-selected (list-row 2) true)
+    ; Each press is a turn of its own, so two presses move by two.
+    (press "ctrl+cmd+ArrowDown" :heard true)
+    (press "ctrl+cmd+ArrowDown" :heard true)
+    (expect-visible (within (list-row 4) (checkbox "Keep first")))
+    (expect-focused (list "To-dos"))
+    (expect-menu-bar :contains (menu-bar (menu "Task" (item "Move Up" :key "ctrl+cmd+ArrowUp") (item "Move Down" :key "ctrl+cmd+ArrowDown" :enabled #f))))
+    ; Among the open tasks it passes the hidden ones, which keep their order.
+    (choose (segmented) "Active")
+    (expect-visible (within (list-row 1) (checkbox "Keep last")))
+    (menu "Task" "Move Up")
+    (expect-visible (within (list-row 1) (checkbox "Keep first")))
+    (await-work)
+    (reload)
+    (await-work)
+    (expect-visible (within (list-row 1) (checkbox "Clear this")))
+    (expect-visible (within (list-row 2) (checkbox "Keep first")))
+    (expect-visible (within (list-row 3) (checkbox "Keep last")))
+    (expect-visible (within (list-row 4) (checkbox "Clear this too")))))

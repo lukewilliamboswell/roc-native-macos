@@ -739,8 +739,8 @@ examples say why. Remove that too.
 
 - Name: `generic-record-write`
 - Seen with: 0.1.0
-- Marked in: `bench/cells/tests/specs/cells.scm`, `docs/develop.adoc`,
-  `platform/Sqlite.roc`
+- Marked in: `bench/app/tests/specs/ordered.scm`,
+  `bench/cells/tests/specs/cells.scm`, `docs/develop.adoc`, `platform/Sqlite.roc`
 - Upstream: none found.
 
 With `--specialize=no`, a value held in a field of a generic record or tuple is
@@ -811,7 +811,19 @@ of three rows allocates with `--opt=dev`, measured with an earlier bench:
 | 0.1.0 | 307,074 | 30,618,754 |
 | nightly-2026-12-21-7b8f42a | 39,884 | 39,884 |
 
-The app and the engine are the same in both rows, and with the nightly nothing
+A move of a row of an ordered table to another chunk of its order writes the index
+from each key to its chunk. These are the bytes of one such move with `--opt=dev`,
+called with the two functions above and the table in the place of the list:
+
+| The table is in | 8,000 rows | 64,000 rows |
+|---|---|---|
+| `closed` | 144 | 144 |
+| `open` | 137,904 | 1,037,408 |
+| `open`, with `--specialize=yes` | 88 | 88 |
+
+"Move to the end" in the `ordered` scenario grows by the same 16 bytes a row.
+
+The app and the engine are the same in both rows of the first table, and with the nightly nothing
 in a write follows the number of rows. So the growth comes from the compiler.
 Whether this defect alone causes it, or it and others that the nightly also
 fixes, is not known: "A closure returned from a generic function copies the list
@@ -2118,7 +2130,8 @@ release that runs the program above.
 
 - Name: `free-work-stack`
 - Seen with: 0.1.0
-- Marked in: `bench/app/tests/specs/select-all.scm`
+- Marked in: `bench/app/tests/specs/select-all.scm`,
+  `bench/app/tests/specs/ordered.scm`
 - Upstream: [roc#13827](https://github.com/roc-lang/roc/pull/13827), merged on
   2026-12-10, after 0.1.0.
 
@@ -2141,6 +2154,10 @@ roc run macos test --profile dev --observe select-all
 A longer list costs more. When 4,096 rows or files go at once, the stack grows to
 327,680 bytes, and all its steps together allocate 652,800. A table that is copied
 costs that once more each time an old copy is freed.
+
+An ordered table keeps its keys in chunks, a list of lists. With 64,000 rows it has
+more than 32 of them, and a move of one row then allocates 17,920 bytes (2,560, 5,120
+and 10,240) in the `ordered` scenario. With 8,000 rows it allocates none of them.
 
 We have no smaller program. In those we tried, compiled code freed the lists,
 and not the walk.

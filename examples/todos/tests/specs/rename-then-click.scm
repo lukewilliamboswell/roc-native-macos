@@ -2,8 +2,9 @@
 (test "a click keeps the title that is being edited"
   (setup
     (initial-time 1835352000000)
-    (local-storage "todos" "todos/3\n42:-Pack tea\t\t\t\n43:-Buy biscuits\t\t\t"))
+    (database "todos" "tests/fixtures/tea.db"))
   (steps
+    (await-work)
     (focus (editable-text "Pack tea"))
     (fill (editable-text "Pack tea") "Pack green tea")
     (mark-metrics)
@@ -17,4 +18,5 @@
     (press "Escape")
     (click (checkbox "Buy biscuits"))
     (expect-visible (editable-text "Pack green tea"))
-    (expect-checked (checkbox "Buy biscuits") false)))
+    (expect-checked (checkbox "Buy biscuits") false)
+    (await-work)))

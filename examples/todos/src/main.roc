@@ -1,6 +1,6 @@
-## To-Do keeps a short checklist in local storage. This module connects
-## the store, views and effects. Task decisions and the format live in
-## `logic/Todos.roc`. See the manual's "Keep a list and save it between launches".
+## To-Do keeps a checklist in the order that the user gives it. This module
+## connects the store and the views. Task decisions are in `logic/Todos.roc`,
+## and the jobs that read and save the tasks in `Shelf.roc`. See the manual's "Keep a list and save it between launches".
 app [grants, main] {
 	logic: "../logic/main.roc",
 	pf: platform "../../../platform/main.roc",
@@ -8,65 +8,112 @@ app [grants, main] {
 }
 
 import logic.Todos
-import pf.Engine exposing [Elem, Signal, State, Table]
+import pf.App
+import pf.Engine exposing [Elem, HandlerOf, OrderedTable, Signal, State]
 import pf.Grants
+import pf.Sqlite
 import pf.Ui
+import pf.Worker
 import time.ClockTime
 import time.GregorianDate
+import Shelf
 
-## Saving to local storage needs no service grants.
-grants = Grants.none
+## The tasks are in a database, and worker jobs read and write it.
+grants = Grants.use([Grants.workers, Grants.sqlite])
 
-## The boot facts supply the saved value under this key.
 main : Engine.Program(_)
-main = Engine.program_store({ storage_keys: ["todos"] }, start, |_boot| view())
+main = Engine.program_store({}, start, |_boot| view())
+	.with_workers([Shelf.load.registration(), Shelf.save.registration()])
 
 # TODO(open-top-level)
 # tag::store-table[]
-## A store table is a cell with keyed rows. A row write tells the engine
-## which task changed, so the view can keep every other row as it was.
-## The draft and the next fresh key are ordinary cells in the same store.
+## The tasks are rows of an ordered table: each has a key, and a place that the
+## user gives it. The table also holds which row is selected. `open` counts the
+## open tasks, so that no change has to look at all of them.
 store = Engine.store(
 	ToDoStore,
 	{
-		todos: Engine.table(Table.empty({})),
-		next: Engine.cell(0.U64),
+		todos: Engine.selectable_ordered_table({ rows: OrderedTable.empty({}), selectable: |_, _| Bool.True }),
+		open: Engine.cell(0.U64),
+		next_number: Engine.cell(0.U64),
 		draft: Engine.cell(""),
+		early: Engine.cell([]),
+		notes: Engine.cell(Dict.empty()),
+		filter: Engine.cell(All),
+		loading: Engine.cell(Reading),
+		unsaved: Engine.cell(Todos.Unsaved.none),
+		leaving: Engine.cell(Dismissed),
+		commands: Engine.outbox_cell({}),
 		calendar_clock: Engine.cell(calendar_reading({})),
 	}.Engine.Cells,
 )
+
+## Whether the tasks are here.
+Loading : [Reading, Here, Failed(Str)]
 
 ## The cells give handlers and views access to the shared data.
 ## Give every cell its type here. An empty list, outbox or tag leaves the
 ## type open, and Roc then builds the whole store again at each reference
 ## to `cells` instead of once at compile time.
 cells : {
-	todos : Engine.Cell(_, Table(U64, Todos.Todo)),
-	next : Engine.Cell(_, U64),
+	todos : Engine.SelectableOrderedTable(_, U64, Todos.Todo),
+	open : Engine.Cell(_, U64),
+	next_number : Engine.Cell(_, U64),
 	draft : Engine.Cell(_, Str),
+	early : Engine.Cell(_, List(Str)),
+	notes : Engine.Cell(_, Dict(U64, Str)),
+	filter : Engine.Cell(_, Todos.Filter),
+	loading : Engine.Cell(_, Loading),
+	unsaved : Engine.Cell(_, Todos.Unsaved),
+	leaving : Engine.Cell(_, Ui.AlertPresentation),
+	commands : Engine.OutboxCell(_, Engine.Command),
 	calendar_clock : Engine.Cell(_, CalendarClock),
 }
 cells = store.cells()
 
 # end::store-table[]
 
-# tag::load-todos[]
-## Bring back the saved tasks in order. Use their positions as table
-## keys. Even if saved ids repeat, the position of each row is unique.
 start : Engine.Boot -> Engine.Store(_, _)
-start = |boot| {
-	saved = Todos.decode(Engine.boot_storage(boot, "todos") ?? "")
-	match Table.from_list(saved.map_with_index(|todo, key| { key, row: todo })) {
-		Ok(todos) =>
-			store
-				.with_initial(cells.todos, todos)
-				.with_initial(cells.next, saved.len())
-				.with_initial(cells.calendar_clock, calendar_reading(boot))
-		Err(DuplicateKey(key)) => crash "To-Do: the table key ${key.to_str()} repeats"
+start = |boot| store.sending([cells.commands.sent_by(Engine.on_post(|command| [Engine.command(command)], Engine.ignore({})))]).with_initial(cells.calendar_clock, calendar_reading(boot))
+
+# tag::load-todos[]
+## Ask for the tasks when the app starts, and again if the user tries again.
+loader : () -> Elem(Engine.StoreRoot(_))
+loader = || Engine.watch(
+	cells.loading.signal(),
+	|loading| match loading {
+		Reading => [Shelf.load.ask({})]
+		_ => []
+	},
+	Engine.react_by(cells.early.signal(), |early, _, answer| loaded(early, answer)),
+)
+
+## The tasks that the user added meanwhile go after those of the database. With a
+## task that can't be read nothing is shown, because a change could write over it.
+loaded : List(Str), Try(Sqlite.Rows, Worker.Error(Str)) -> List(Engine.Write(_))
+loaded = |early, answer| match answer.map_ok(|found| Todos.all_from_cells(found.to_list())) {
+	Ok(Ok(rows)) => {
+		todos = OrderedTable.from_list(rows) ?? crash "To-Do: two tasks have the same number"
+		first = todos.fold(0.U64, |largest, id, _| largest.max(id)) + 1
+		[
+			cells.todos.rows.set(todos),
+			cells.open.set(todos.fold(0.U64, |count, _, task| count + Todos.open_count(task))),
+			cells.next_number.set(first),
+			cells.early.set([]),
+			cells.loading.set(Here),
+		].concat(early.map_with_index(|title, at| inserted(first + at, title)).join())
 	}
+	Ok(Err(NotATask)) => [cells.loading.set(Failed("This version of To-Do can't read one of the tasks, so it changes none. Open them with the version that saved them."))]
+	Err(problem) => [cells.loading.set(Failed(explain(problem)))]
 }
 
 # end::load-todos[]
+
+explain : Worker.Error(Str) -> Str
+explain = |problem| match problem {
+	Failed(why) => why
+	_ => "The tasks can't be read or written."
+}
 
 CalendarClock : { today : GregorianDate, next : [Wait(U32), Sample] }
 
@@ -119,125 +166,286 @@ theme = {
 }
 
 # TODO(omitted-signals)
-## The form edits the draft. The footer counts and clears tasks across
-## the whole list, including any the current filter hides.
 view : () -> Elem(Engine.StoreRoot(_))
 view = || {
-	todos = cells.todos.signal()
-	count = todos.map(|table| Todos.remaining(task_values(table)))
-	draft = adding()
+	open = cells.open.signal()
 	Ui.window(
 		# tag::todo-window[]
 		{
 			# Keep the app name in the title. A document app can use Title(name).
 			title: Engine.const(AppTitle),
 			# The number is status for the list, so it belongs in the subtitle.
-			subtitle: count.map(|{ open, .. }| if (open == 1) "1 item left" else "${open.to_str()} items left"),
+			# Nobody knows it before the tasks have been read.
+			subtitle: { open, loading: cells.loading.signal() }.Signal.map(|at| if (at.loading != Here) "" else if (at.open == 1) "1 item left" else "${at.open.to_str()} items left"),
 			startup: { size: Size({ width: 520, height: 640 }) },
 			# The name keys the saved position and size. Give each open window its own name.
 			frame: Remember("main"),
 			# Keep the Add field and the filters visible while resizing.
 			min_size: Engine.const(Constrained({ width: Points(480), height: Points(500) })),
+			edited: at_risk().map(|why| why != ""),
+			close: Handle(Engine.handle_by(at_risk(), |why, _| if (why == "") leave(App.quit()) else [cells.leaving.set(Presented)])),
 		},
 		# end::todo-window[]
 		Ui.vstack(
 			theme.page,
 			[
 				Ui.text("To-Do", { style: LargeTitle, weight: Bold }),
-				saving(),
+				loader(),
+				saver(),
+				Engine.guard_leave(at_risk().map(|why| why != "")),
+				unsaved_alert(),
 				calendar_refresh(),
 				# tag::dock-badge[]
 				# Clear the badge when all tasks are complete.
-				Ui.dock_tile({ badge: count.map(|remaining| Todos.remaining_badge(remaining.open)) }),
+				Ui.dock_tile({ badge: open.map(Todos.remaining_badge) }),
 				# end::dock-badge[]
-				# Only a successful add advances the next key.
-				Engine.watch_changes(cells.next.signal(), |_| [Engine.command(Focus("draft"))], Engine.ignore({})),
-				# tag::add-form[]
-				Ui.form(
-					{ on_submit: Engine.handle_by(draft, |at, _| added(at)), align: Fill },
-					[
-						Ui.hstack(
-							{ spacing: 8 },
-							[
-								Ui.text_field(cells.draft.signal(), { label: "New to-do", focus_name: Named("draft"), placeholder: "What needs doing?", on_input: Engine.handle(|typed| [cells.draft.set(typed)]), bezel: Rounded, size: Large, width: Fill }),
-								Ui.submit_button("Add", { icon: Symbol("plus"), size: Large }),
-							],
-						),
-					],
-				),
-				# end::add-form[]
-				Engine.state(All, |showing| task_list(showing)),
-				Ui.hstack(
-					{},
-					[
-						Ui.text(count.map(|{ open, total }| "${open.to_str()} of ${total.to_str()} left"), theme.count),
-						Ui.spacer(),
-						Ui.button(
-							"Clear Completed",
-							{
-								enabled: count.map(|{ open, total }| open < total),
-								on_press: Engine.handle(|_| [cells.todos.update(cleared)]),
-							},
-						),
-					],
-				),
-				Ui.menu_bar(
-					{
-						file: [
-							Ui.menu_action({
-								title: "New To-Do",
-								enabled: Engine.const(Bool.True),
-								on_run: Engine.handle_by(draft, |at, _| added(at)),
-								key: Key(Ui.command_key("n")),
-							}),
-						],
-					},
-					[],
-				),
+				checklist(),
 			],
 		),
 	)
 }
 
-# tag::save-todos[]
-## Save after a change to the tasks. Sorting by key gives the codec the
-## same order the list draws. Mount and filter selection never save.
-saving : () -> Elem(Engine.StoreRoot(_))
-saving = || {
-	saved = cells.todos.signal().map(
-		|table| {
-			rows = table.fold([], |found, key, task| found.append({ key, task }))
-			Todos.encode(rows.sort_by(|kept| kept.key).map(|kept| kept.task))
+# tag::leave-with-changes[]
+## Why a quit would lose something, or "". What a job is saving is safe, because a
+## quit waits for it. This is for what a full disk refused, or was never sent.
+at_risk : () -> Signal(ctx, Str)
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+at_risk = || {
+	unsaved: cells.unsaved.signal(),
+	early: cells.early.signal(),
+	loading: cells.loading.signal(),
+	notes: cells.notes.signal(),
+	todos: cells.todos.rows.signal(),
+}.Signal.map(
+	|at| match (at.unsaved.trouble, at.loading) {
+		(Trouble(why), _) => why
+		(_, Failed(why)) if !at.early.is_empty() => why
+		_ => if (at.notes.to_list().any(|(id, typed)| at.todos.get(id).map_ok(|task| task.notes != typed) == Ok(Bool.True))) "The notes of a task are not saved." else ""
+	},
+)
+
+unsaved_alert : () -> Elem(Engine.StoreRoot(_))
+unsaved_alert = || Ui.alert(
+	"Do you want to quit To-Do?",
+	{
+		presentation: cells.leaving.signal(),
+		detail: at_risk().map(quit_detail),
+		style: Warning,
+		buttons: [
+			{ title: "Don’t Quit", role: Cancel, on_press: Engine.handle(|_| leave(App.cancel_quit())) },
+			{ title: "Quit Anyway", role: Destructive, on_press: Engine.handle(|_| leave(App.quit_now())) },
+		],
+	},
+)
+
+## A save can still end well while the alert is open.
+quit_detail : Str -> Str
+quit_detail = |why| if (why == "") "Your changes are saved now." else "Some of your changes are not saved. ${why} If you quit now, they are lost."
+
+leave : Engine.Command -> List(Engine.Write(_))
+leave = |command| [cells.leaving.set(Dismissed), cells.commands.post(command)]
+
+# end::leave-with-changes[]
+
+## The tasks are being read, or can't be.
+not_here : Signal(ctx, Loading) -> Elem(ctx)
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+not_here = |loading| problem_bar(
+	loading.map(
+		|at| match at {
+			Failed(why) => Trouble(why)
+			_ => NoTrouble
 		},
-	)
-	Engine.watch_changes(
-		saved,
-		|text| [Engine.command(Engine.storage_set(Local, { key: "todos", value: text }))],
-		Engine.ignore({}),
+	),
+	Engine.handle(|_| [cells.loading.set(Reading)]),
+)
+
+## Say what went wrong, with a button to try again.
+problem_bar : Signal(ctx, [NoTrouble, Trouble(Str)]), HandlerOf(ctx, Engine.Click) -> Elem(ctx)
+problem_bar = |trouble, again| Engine.when(
+	trouble.map(|at| at != NoTrouble),
+	|| Ui.hstack(
+		{},
+		[
+			Ui.text(
+				trouble.map(
+					|at| match at {
+						Trouble(why) => why
+						NoTrouble => ""
+					},
+				),
+				{ color: Red },
+			),
+			Ui.spacer(),
+			Ui.button("Try Again", { on_press: again }),
+		],
+	),
+	|| Ui.empty(),
+)
+
+## The form edits the draft. The footer counts and clears tasks across
+## the whole list, including any the current filter hides.
+checklist : () -> Elem(Engine.StoreRoot(_))
+checklist = || {
+	counts = both_counts()
+	draft = adding()
+	Ui.vstack(
+		{ spacing: 16, align: Fill, height: Fill },
+		[
+			# tag::add-form[]
+			Ui.form(
+				{ on_submit: Engine.handle_by(draft, |at, _| added(at)), align: Fill },
+				[
+					Ui.hstack(
+						{ spacing: 8 },
+						[
+							Ui.text_field(cells.draft.signal(), { label: "New to-do", focus_name: Named("draft"), placeholder: "What needs doing?", on_input: Engine.handle(|typed| [cells.draft.set(typed)]), bezel: Rounded, size: Large, width: Fill }),
+							Ui.submit_button("Add", { icon: Symbol("plus"), size: Large }),
+						],
+					),
+				],
+			),
+			# end::add-form[]
+			Engine.when(cells.loading.signal().map(|at| at == Here), task_list, || not_here(cells.loading.signal())),
+			problem_bar(cells.unsaved.signal().map(|unsaved| unsaved.trouble), Engine.handle(|_| [cells.unsaved.update(|unsaved| unsaved.next())])),
+			Ui.hstack(
+				{},
+				[
+					Ui.text({ counts, loading: cells.loading.signal() }.Signal.map(|at| if (at.loading == Here) "${at.counts.open.to_str()} of ${at.counts.total.to_str()} left" else ""), theme.count),
+					Ui.spacer(),
+					Ui.button(
+						"Clear Completed",
+						{
+							enabled: counts.map(|{ open, total }| open < total),
+							on_press: Engine.handle(|_| [cells.todos.rows.update(cleared), save(Todos.save_clearing)]),
+						},
+					),
+				],
+			),
+			# The only selected task that the filter shows can move.
+			Engine.selected_in_ordered(cells.todos, { query: cells.filter.signal(), keep }, |{ only, .. }| menus(only)),
+		],
 	)
 }
 
+both_counts : () -> Signal(ctx, { open : U64, total : U64 })
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+both_counts = || { open: cells.open.signal(), total: cells.todos.rows.signal().map(|todos| todos.len()) }.Signal.map(|counts| counts)
+
+# tag::move-commands[]
+## Move Up and Move Down act on the selected task. Each is dimmed when the task
+## has nowhere to go.
+menus : Signal(ctx, [One(U64), NotOne]) -> Elem(ctx)
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+menus = |only| {
+	move = |title, arrow, direction| {
+		step = { only, todos: cells.todos.rows.signal(), filter: cells.filter.signal() }.Signal.map(
+			|at| match at.only {
+				One(id) => next_place(at.todos, at.filter, id, direction).map_ok(|place| { id, place })
+				NotOne => Err(Nowhere)
+			},
+		)
+		Ui.menu_action({
+			title,
+			key: Key(Ui.command_key(arrow).with_ctrl()),
+			enabled: step.map(|found| found.is_ok()),
+			on_run: Engine.handle_by(
+				step,
+				|found, _| match found {
+					Ok({ id, place }) => moved(id, place)
+					Err(Nowhere) => []
+				},
+			),
+		})
+	}
+	Ui.menu_bar(
+		{
+			file: [
+				Ui.menu_action({
+					title: "New To-Do",
+					enabled: Engine.const(Bool.True),
+					on_run: Engine.handle_by(adding(), |at, _| added(at)),
+					key: Key(Ui.command_key("n")),
+				}),
+			],
+		},
+		[Ui.menu("Task", [move("Move Up", "ArrowUp", Up), move("Move Down", "ArrowDown", Down)])],
+	)
+}
+
+## The place beside the next task that the filter shows. The hidden ones between
+## keep their order.
+next_place : OrderedTable(U64, Todos.Todo), Todos.Filter, U64, [Up, Down] -> Try(Todos.Place, [Nowhere])
+next_place = |todos, filter, id, direction| {
+	var $at = id
+	while Bool.True {
+		{ before, after } = todos.neighbours($at) ? |_| Nowhere
+		$at = (if (direction == Up) before.map_err(|_| Nowhere) else after.map_err(|_| Nowhere))?
+		if todos.get($at).map_ok(|task| Todos.matches(task, filter)) == Ok(Bool.True) {
+			return Ok(if (direction == Up) Before($at) else After($at))
+		}
+	}
+}
+
+## Show the task at its new place. The table also takes `First` and `Last`, which
+## no command here needs.
+moved : U64, Todos.Place -> List(Engine.Write(_))
+moved = |id, place| [
+	cells.todos.rows.update(
+		|todos| match place {
+			Before(other) => todos.move(id, Before(other))
+			After(other) => todos.move(id, After(other))
+		},
+	),
+	cells.todos.selection.show(id),
+	save(Todos.save_move(id, place)),
+]
+
+# end::move-commands[]
+
+# tag::save-todos[]
+## Every change to the tasks goes with a write of this, which keeps it for the
+## next save.
+save : List(Todos.Statement) -> Engine.Write(_)
+save = |change| cells.unsaved.update(|unsaved| unsaved.add(change))
+
+## Run one save at a time. The answer sends what came meanwhile.
+saver : () -> Elem(Engine.StoreRoot(_))
+saver = || Engine.watch(
+	cells.unsaved.signal().map(|{ job, sent, .. }| { job, sent }),
+	|{ sent, .. }| if (sent.is_empty()) [] else [Shelf.save.ask(sent)],
+	Engine.react(
+		|_, answer| [
+			cells.unsaved.update(
+				|unsaved| match answer {
+					Ok({}) => unsaved.saved()
+					Err(problem) => unsaved.failed(explain(problem))
+				},
+			),
+		],
+	),
+)
+
 # end::save-todos[]
 
-## Keep the chosen filter in view state. Its query derives a view of the
-## table without copying rows to a second store or saving the selection.
-task_list : State(ctx, Todos.Filter) -> Elem(ctx)
-	where [ctx.store : () -> Engine.Reach(ctx, _)]
-task_list = |showing| {
-	query = showing.signal()
-	has_rows = { filter: query, todos: cells.todos.signal() }.Signal.map(
-		|{ filter, todos }| todos.fold(Bool.False, |found, _, todo| found or Todos.matches(todo, filter)),
-	)
+## The tasks that the filter lets through.
+keep : Todos.Filter -> (U64, Todos.Todo -> Bool)
+keep = |filter| |_, task| Todos.matches(task, filter)
+
+task_list : () -> Elem(Engine.StoreRoot(_))
+task_list = || {
+	filter = cells.filter.signal()
+	counts = both_counts()
 	Ui.vstack(
 		{ spacing: 8, align: Fill, height: Fill },
 		[
 			# tag::filter-control[]
 			Ui.segmented(
-				query.map(Todos.filter_name),
+				filter.map(Todos.filter_name),
 				{
 					label: "To-do filter",
 					choices: [{ key: "all", label: "All" }, { key: "active", label: "Active" }, { key: "done", label: "Done" }],
-					on_change: showing.set_value(|held, key| Todos.filter_from_name(key) ?? held),
+					on_change: Engine.handle(|key| [cells.filter.update(|held| Todos.filter_from_name(key) ?? held)]),
 					width: Fill,
 				},
 			),
@@ -246,27 +454,25 @@ task_list = |showing| {
 			Ui.aggregate_checkbox(
 				"Mark all as done",
 				{
-					state: cells.todos.signal().map(|table| Ui.check_state(task_values(table).map(|todo| Todos.matches(todo, Done)))),
-					enabled: cells.todos.signal().map(|table| table.len() > 0),
-					on_change: Engine.handle(|done| [cells.todos.update(|table| mark_all(table, done))]),
+					state: counts.map(Todos.all_done),
+					enabled: counts.map(|{ total, .. }| total > 0),
+					on_change: Engine.handle_by(counts, |{ total, .. }, done| all_marked(total, done)),
 				},
 			),
 			# end::aggregate-checkbox[]
 			Ui.box(
 				theme.panel,
 				Engine.when(
-					has_rows,
-					|| Ui.scroll(
-						{ opening_height: 220, spacing: 2 },
-						# tag::table-view[]
-						Engine.table_view(
-							cells.todos,
-							{ query, plan, window: Engine.const(Engine.every_row) },
-							|key, todo| row(key, todo),
-						),
-						# end::table-view[]
+					{ filter, counts }.Signal.map(|at| Todos.has_any(at.filter, at.counts)),
+					# tag::ordered-list[]
+					|| Ui.ordered_list(
+						{ label: "To-dos", style: Plain, opening_height: 220, height: Fill, width: Fill, filter: filter.map(Todos.filter_name) },
+						SelectOne({ table: cells.todos }),
+						{ query: cells.filter.signal(), keep },
+						|key, todo| row(key, todo.signal()),
 					),
-					|| empty(query),
+					# end::ordered-list[]
+					|| empty(filter),
 				),
 			),
 		],
@@ -306,25 +512,24 @@ empty = |filter|
 		],
 	)
 
-## The table view builds a row for each visible key and keeps that row
-## while the key remains visible. Its State can only write that task.
-row : Signal(r, U64), State(r, Todos.Todo) -> Elem(r)
+## The list builds the rows near those in sight, and keeps a row's views while
+## the task changes or moves.
+row : Signal(r, U64), Signal(r, Todos.Todo) -> Ui.TableRow(r)
 	where [r.store : () -> Engine.Reach(r, _)]
-row = |key, todo| {
-	held = todo.signal()
+row = |key, held| {
 	title = held.map(|task| task.title)
 	remove_title = title.map(|name| "Remove ${name}")
 	done = held.map(|task| Todos.matches(task, Done))
 	due_status = { task: held, today: cells.calendar_clock.signal().map(|clock| clock.today) }.Signal
 
-	Ui.hstack(
+	Ui.table_row(
 		{ spacing: 8, padding: Axes({ horizontal: 8, vertical: 7 }) },
 		[
 			Ui.checkbox(
 				title,
 				{
 					checked: done,
-					on_change: todo.set_value(|was, checked| if (checked == Todos.matches(was, Done)) was else Todos.toggled(was)),
+					on_change: edit(key, held, |was, checked| { ..was, state: if (checked) Done else Open }),
 					# The name still identifies this checkbox to VoiceOver.
 					title_display: Hidden,
 				},
@@ -332,7 +537,7 @@ row = |key, todo| {
 			# The editor keeps its draft until commit. Only this row's title
 			# can change, and a blank commit restores the previous title.
 			# tag::rename-task[]
-			Ui.editable_text(title, { on_commit: todo.set_value(Todos.retitle), squeeze: Yield }),
+			Ui.editable_text(title, { on_commit: edit(key, held, Todos.retitle), squeeze: Yield }),
 			# end::rename-task[]
 			Engine.when(
 				held.map(|task| task.due != NoDueDate),
@@ -347,7 +552,7 @@ row = |key, todo| {
 				Ui.button(
 					remove_title,
 					{
-						on_press: Engine.handle_by(key, |row_key, _| [cells.todos.update(|table| table.remove(row_key))]),
+						on_press: Engine.handle_by({ key, held }.Signal.map(|at| at), |at, _| removed(at.key, at.held)),
 						icon: Symbol("trash"),
 						title_display: Hidden,
 						bezel: Borderless,
@@ -355,61 +560,46 @@ row = |key, todo| {
 					},
 				),
 			),
-			Engine.state(closed_draft, |draft| details(key.lift(), held.lift(), draft)),
+			details(key, held),
 		],
 	)
 }
 
-## Draft notes belong to the row. Dropping the row drops its popover.
-DetailDraft : [Closed, Opened(Str)]
-
-closed_draft : DetailDraft
-closed_draft = Closed
-
 # tag::task-popover[]
-## Use row state for presentation and protect edits until saved or discarded.
-details : Signal(r, U64), Signal(r, Todos.Todo), State(r, DetailDraft) -> Elem(r)
+## `cells.notes` holds the notes being edited in each open popover. A row that
+## scrolls out of sight or is hidden by the filter is dropped with all its views, so
+## text that isn't saved yet has to be on the page.
+details : Signal(r, U64), Signal(r, Todos.Todo) -> Elem(r)
 	where [r.store : () -> Engine.Reach(r, _)]
-details = |key, task, draft| {
+details = |key, task| {
 	saved = task.map(|item| item.notes)
-	text = draft.signal().map(
-		|current| match current {
-			Closed => ""
-			Opened(value) => value
-		},
-	)
+	typed = { key, notes: cells.notes.signal() }.Signal.map(|at| at.notes.get(at.key).map_err(|_| Closed))
+	text = typed.map(|notes| notes ?? "")
 	changed = { text, saved }.Signal.map(|at| at.text != at.saved)
+	open = |at, _| [cells.notes.update(|all| if (all.contains(at.key)) all else all.insert(at.key, at.saved))]
+	write = |id, notes| [cells.notes.update(|all| all.insert(id, notes))]
+	close = |id| cells.notes.update(|all| all.remove(id))
 	Ui.popover(
 		{
-			presentation: draft.signal().map(
-				|current| match current {
-					Closed => Dismissed
-					Opened(_) => Presented
-				},
-			),
+			presentation: typed.map(|notes| if (notes.is_ok()) Presented else Dismissed),
 			label: "Details",
 			edge: Leading,
-			on_dismiss: draft.set_value(|current, dirty| if (dirty) current else Closed).from_payload_by(changed, |dirty, _| dirty),
+			on_dismiss: Engine.handle_by({ key, changed }.Signal.map(|at| at), |at, _| if (at.changed) [] else [close(at.key)]),
 			content: || Ui.vstack(
 				{ spacing: 8, padding: All(12) },
 				[
 					Ui.text(task.map(|item| item.title), { style: Headline }),
 					schedule(key, task),
-					Ui.text_area(text, { label: "Task notes", on_input: draft.set_value(|_, notes| Opened(notes)) }),
+					Ui.text_area(text, { label: "Task notes", on_input: Engine.handle_by(key, write) }),
 					Ui.hstack(
 						{ spacing: 8 },
 						[
-							Ui.button("Discard", { on_press: draft.update(|_| Closed) }),
+							Ui.button("Discard", { on_press: Engine.handle_by(key, |id, _| [close(id)]) }),
 							Ui.button(
 								"Save Notes",
 								{
 									enabled: changed,
-									on_press: Engine.handle_by(
-										{ key, text }.Signal.map(|at| at),
-										|at, _| [
-											cells.todos.update(|table| table.update(at.key, |item| { ..item, notes: at.text })),
-										],
-									),
+									on_press: edit(key, task, |item, notes| { ..item, notes }).from_payload_by(text, |notes, _| notes),
 								},
 							),
 						],
@@ -424,12 +614,7 @@ details = |key, task, draft| {
 				title_display: Hidden,
 				bezel: Borderless,
 				size: Small,
-				on_press: draft.set_value(
-					|current, notes| match current {
-						Closed => Opened(notes)
-						Opened(_) => current
-					},
-				).from_payload_by(saved, |notes, _| notes),
+				on_press: Engine.handle_by({ key, saved }.Signal.map(|at| at), open),
 			},
 		),
 	)
@@ -466,12 +651,7 @@ schedule = |key, task| {
 				"Has due date",
 				{
 					checked: has_due,
-					on_change: Engine.handle_by(
-						{ key, today }.Signal,
-						|at, active| [
-							cells.todos.update(|table| table.update(at.key, |item| { ..item, due: if (active) Due(at.today) else NoDueDate })),
-						],
-					),
+					on_change: edit(key, task, |item, date| { ..item, due: date }).from_payload_by(today, |date, active| if (active) Due(date) else NoDueDate),
 				},
 			),
 			Ui.date_picker(
@@ -480,24 +660,14 @@ schedule = |key, task| {
 					label: "Due date",
 					min: today.map(|date| Limit(date)),
 					enabled: has_due,
-					on_change: Engine.handle_by(
-						key,
-						|id, date| [
-							cells.todos.update(|table| table.update(id, |item| { ..item, due: Due(date) })),
-						],
-					),
+					on_change: edit(key, task, |item, date| { ..item, due: Due(date) }),
 				},
 			),
 			Ui.checkbox(
 				"Remind me",
 				{
 					checked: remind,
-					on_change: Engine.handle_by(
-						key,
-						|id, active| [
-							cells.todos.update(|table| table.update(id, |item| { ..item, reminder: if (active) Reminder(default_time) else NoReminder })),
-						],
-					),
+					on_change: edit(key, task, |item, active| { ..item, reminder: if (active) Reminder(default_time) else NoReminder }),
 				},
 			),
 			Ui.time_picker(
@@ -505,12 +675,7 @@ schedule = |key, task| {
 				{
 					label: "Remind at",
 					enabled: remind,
-					on_change: Engine.handle_by(
-						key,
-						|id, value| [
-							cells.todos.update(|table| table.update(id, |item| { ..item, reminder: Reminder(value) })),
-						],
-					),
+					on_change: edit(key, task, |item, value| { ..item, reminder: Reminder(value) }),
 				},
 			),
 		],
@@ -519,114 +684,143 @@ schedule = |key, task| {
 
 # end::todo-pickers[]
 
-## Table keys are reassigned at launch. The saved ids can have gaps, so
-## append above the largest saved id. If it is already at the limit, find
-## the first gap instead. Repeated ids do not advance the search.
-fresh_id : Table(U64, Todos.Todo) -> U64
-fresh_id = |table| {
-	largest = table.fold(0.U64, |n, _, todo| n.max(todo.id))
-	if table.len() == 0 {
-		return 0
-	}
-	if largest < U64.highest {
-		return largest + 1
-	}
+# tag::edit-task[]
+## A handler that changes one task. The key and the task are read when the
+## event comes.
+edit : Signal(r, U64), Signal(r, Todos.Todo), (Todos.Todo, payload -> Todos.Todo) -> HandlerOf(r, payload)
+	where [r.store : () -> Engine.Reach(r, _)]
+edit = |key, task, change| Engine.handle_by({ key, task }.Signal.map(|at| at), |{ key: id, task: was }, said| edited(id, was, change(was, said)))
 
-	var $next = 0.U64
-	for task in task_values(table).sort_by(|todo| todo.id) {
-		if task.id == $next {
-			$next = $next + 1
-		}
-	}
-	$next
-}
+edited : U64, Todos.Todo, Todos.Todo -> List(Engine.Write(_))
+edited = |id, was, now| if (now == was) [] else [
+	cells.todos.rows.update(|todos| todos.replace(id, now)),
+	cells.open.update(|open| open + Todos.open_count(now) - Todos.open_count(was)),
+	save(Todos.save_task(id, now)),
+]
 
-## Read the draft, table key and persistent id only at submission time.
-adding : () -> Signal(ctx, { title : Str, key : U64, id : U64 })
+# end::edit-task[]
+
+removed : U64, Todos.Todo -> List(Engine.Write(_))
+removed = |id, was| [
+	cells.todos.rows.update(|todos| todos.remove(id)),
+	cells.open.update(|open| open - Todos.open_count(was)),
+	save(Todos.save_removal(id)),
+]
+
+## Read the draft and the task's number only at submission time.
+adding : () -> Signal(ctx, { title : Str, id : U64, loading : Loading })
 	where [ctx.store : () -> Engine.Reach(ctx, _)]
-adding = || { title: cells.draft.signal(), key: cells.next.signal(), id: cells.todos.signal().map(fresh_id) }.Signal.map(|draft| draft)
+adding = || { title: cells.draft.signal(), id: cells.next_number.signal(), loading: cells.loading.signal() }.Signal.map(|draft| draft)
 
 # tag::add-task[]
-## A blank title leaves the draft and store alone. A valid one inserts
-## its row, advances the key and empties the draft in the same turn.
-added : { title : Str, key : U64, id : U64 } -> List(Engine.Write(_))
-added = |{ title, key, id }|
-	match Todos.new_task({ title, id }) {
-		Ok(todo) => [
-			cells.todos.update(|table| table.insert(key, todo)),
-			cells.next.set(key + 1),
-			cells.draft.set(""),
-		]
-		Err(BlankTitle) => []
+## A blank title leaves the draft and store alone. A valid one adds its task and
+## empties the draft in the same turn, ready for the next one. Before the tasks have
+## been read there is no number to give, so the title waits for them. If they can't be
+## read, it stays in the field.
+added : { title : Str, id : U64, loading : Loading } -> List(Engine.Write(_))
+added = |{ title, id, loading }| {
+	ready = [cells.draft.set(""), cells.commands.post(Focus("draft"))]
+	match loading {
+		_ if title.trim().is_empty() => []
+		Here => ready.concat(inserted(id, title))
+		Reading => ready.append(cells.early.update(|titles| titles.append(title)))
+		Failed(_) => []
 	}
+}
+
+## A new task goes to the end, where the list shows it.
+inserted : U64, Str -> List(Engine.Write(_))
+inserted = |id, title| {
+	task = Todos.new_task(title)
+	[
+		cells.todos.rows.update(|todos| todos.insert_at(id, task, Last)),
+		cells.todos.selection.show(id),
+		cells.open.update(|open| open + 1),
+		cells.next_number.update(|number| number + 1),
+		save(Todos.save_task(id, task)),
+	]
+}
 
 # end::add-task[]
 
-# tag::filter-plan[]
-## Filter by task state and order by due date, keeping addition order for ties.
-plan : Todos.Filter -> Engine.QueryPlan(U64, Todos.Todo, Todos.SortKey)
-plan = |filter| { keep: |_, todo| Todos.matches(todo, filter), sort: Todos.sort_key }
-
-# end::filter-plan[]
-
-## Read the tasks in any order for decisions over the whole table.
-task_values : Table(U64, Todos.Todo) -> List(Todos.Todo)
-task_values = |table| table.fold([], |tasks, _, task| tasks.append(task))
-
 # tag::mark-all[]
-## List the tasks that change, then write the table once. A task that is written
-## under its own key keeps its place and its row.
-mark_all : Table(U64, Todos.Todo), Bool -> Table(U64, Todos.Todo)
-mark_all = |table, done| {
+## Every task changes, so this looks at all of them. One statement saves them.
+all_marked : U64, Bool -> List(Engine.Write(_))
+all_marked = |total, done| {
 	state = if (done) Done else Open
-	table.apply(table.fold([], |changes, key, task| if (task.state == state) changes else changes.append(Put(key, { ..task, state }))))
+	[
+		cells.todos.rows.update(|todos| todos.update_all(|_, task| { ..task, state })),
+		cells.open.set(if (done) 0 else total),
+		save(Todos.save_marks(state)),
+	]
 }
 
 # end::mark-all[]
 
 # tag::clear-completed[]
-## Remove only the completed keys. The open tasks stay as they are, with
-## their rows and what a row remembers, and the next key does not change.
-cleared : Table(U64, Todos.Todo) -> Table(U64, Todos.Todo)
-cleared = |table|
-	table.apply(table.fold([], |changes, key, task| if (Todos.matches(task, Done)) changes.append(Remove(key)) else changes))
+## Remove only the completed tasks. The open ones stay as they are, with their
+## rows and what a row remembers.
+cleared : OrderedTable(U64, Todos.Todo) -> OrderedTable(U64, Todos.Todo)
+cleared = |todos| todos.apply(todos.fold([], |changes, id, task| if (Todos.matches(task, Done)) changes.append(Remove(id)) else changes))
 
 # end::clear-completed[]
 
-## To-Do declares no grants.
+## Everything here needs the database.
 expect Grants.check(grants) == Ok({})
 
-## Submitting writes a task under the current key and advances that key.
-expect {
-	after = store.after(added({ title: "Buy milk", key: 0, id: 0 }))
-	after.read(cells.todos).get(0) == Ok({ id: 0, title: "Buy milk", state: Open, notes: "", due: NoDueDate, reminder: NoReminder }) and after.read(cells.next) == 1
+## Three tasks, of which the second is done.
+some_todos : OrderedTable(U64, Todos.Todo)
+some_todos = {
+	task = |title| Todos.new_task(title)
+	OrderedTable.from_list([{ key: 1, row: task("Milk") }, { key: 2, row: { ..task("Bread"), state: Done } }, { key: 3, row: task("Tea") }]) ?? OrderedTable.empty({})
 }
 
-## Removing the middle task and restoring the other two leaves saved id
-## 2 on row 1. Adding the next task must not give it that id again.
+## A task passes the hidden ones between it and the next that is shown.
+expect next_place(some_todos, Open, 1, Down) == Ok(After(3))
+	and next_place(some_todos, Open, 3, Up) == Ok(Before(1))
+	and next_place(some_todos, All, 1, Down) == Ok(After(2))
+	and next_place(some_todos, All, 1, Up) == Err(Nowhere)
+	and next_place(some_todos, Open, 3, Down) == Err(Nowhere)
+	and next_place(some_todos, All, 9, Up) == Err(Nowhere)
+
+## The number of open tasks follows each change.
 expect {
-	saved = Todos.decode("todos/1\n0:-A\n2:-C")
-	rows = Table.from_list(saved.map_with_index(|todo, key| { key, row: todo })) ?? Table.empty({})
-	after = store.with_initial(cells.todos, rows).after(added({ title: "D", key: 2, id: fresh_id(rows) }))
-	list = task_values(after.read(cells.todos)).sort_by(|todo| todo.id)
-	list.map(|todo| todo.id) == [0, 2, 3] and Todos.remove(list, 2).map(|todo| todo.title) == ["A", "D"]
+	ready = store.with_initial(cells.todos.rows, some_todos).with_initial(cells.open, 2).with_initial(cells.next_number, 4)
+	open = |writes| ready.after(writes).read(cells.open)
+	milk = some_todos.get(1)?
+	bread = some_todos.get(2)?
+	open(added({ title: "Jam", id: 4, loading: Here })) == 3
+		and open(edited(1, milk, { ..milk, state: Done })) == 1
+		and open(edited(2, bread, { ..bread, state: Open })) == 3
+		and open(edited(2, bread, { ..bread, notes: "Rye" })) == 2
+		and open(removed(1, milk)) == 1
+		and open(removed(2, bread)) == 2
+		and open(all_marked(3, Bool.True)) == 0
+		and open(all_marked(3, Bool.False)) == 3
 }
 
-## A saved maximum id leaves lower gaps available, including after duplicates.
+## A blank draft writes nothing, and neither does an edit that changes nothing.
 expect {
-	saved = Todos.decode("todos/1\n0:-A\n0:+B\n2:-C\n18446744073709551615:-D")
-	rows = Table.from_list(saved.map_with_index(|todo, key| { key, row: todo })) ?? Table.empty({})
-	fresh_id(rows) == 1
+	milk = some_todos.get(1)?
+	added({ title: " \t", id: 5, loading: Here }).is_empty() and edited(1, milk, Todos.retitle(milk, " ")).is_empty()
 }
 
-## A whitespace-only draft never writes the store.
-expect added({ title: " \t", key: 3, id: 5 }).is_empty()
+## Clearing keeps the open tasks and their keys.
+expect cleared(some_todos).to_list().map(|{ key, .. }| key) == [1, 3]
 
-## Clearing removes every completed row and leaves the existing keys of the
-## open rows intact, even when they share a saved id with a completed task.
+## A task that was added before the tasks had been read comes after them, with a
+## number of its own.
 expect {
-	task = |key| { id: 42, title: "Task ${key.to_str()}", state: if (key % 3 == 0) Open else Done, notes: "", due: NoDueDate, reminder: NoReminder }
-	table = Table.from_list((0.U64).until(8).map(|key| { key, row: task(key) }).collect())?
-	kept = cleared(table)
-	kept.len() == 3 and [0, 3, 6].all(|key| kept.get(key) == Ok(task(key)))
+	cells_of = |id, title| Todos.save_task(id, Todos.new_task(title)).map(|{ params, .. }| params).join()
+	answer = Ok(Sqlite.Rows.from_list([cells_of(7, "Milk"), cells_of(3, "Tea")]))
+	after = store.after(loaded(["Jam", "Bread"], answer))
+	after.read(cells.todos.rows).to_list().map(|{ key, .. }| key) == [7, 3, 8, 9] and after.read(cells.open) == 4 and after.read(cells.early) == []
 }
+
+## A task that can't be read stops the load, and nothing can be written over it.
+expect {
+	after = store.after(loaded([], Ok(Sqlite.Rows.from_list([[Int(1), Text("Milk"), Int(0), Text(""), Text("some day"), Text("")]]))))
+	after.read(cells.loading) != Here and after.read(cells.todos.rows).len() == 0
+}
+
+expect quit_detail("") == "Your changes are saved now."

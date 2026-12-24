@@ -46,7 +46,7 @@ import time.GregorianDate
 ## | `panes` | `ui-panes`, `ui-pane` | `NSSplitViewController` around the window's content |
 ## | `scroll` | `ui-scroll` | `NSScrollView` around a stack |
 ## | `tiles`, `table_tiles`, `tile` | `ui-tiles`, `ui-tile` | `NSCollectionView` with fixed-size items |
-## | `list`, `table_list`, `row` | `ui-list`, `ui-row` | view-based `NSTableView`; each `ui-row` is a table row |
+## | `list`, `table_list`, `ordered_list`, `row` | `ui-list`, `ui-row` | view-based `NSTableView`; each `ui-row` is a table row |
 ## | `text`, `text_s` | `ui-text` | `NSTextField` label |
 ## | `status_text` | `ui-status-text` | `NSTextField` label with optional announcements |
 ## | `announce` | `ui-announce` | none: a VoiceOver announcement |
@@ -794,7 +794,7 @@ Ui := [].{
 	## The column and direction shown in the header. The app sorts the rows.
 	ColumnSort : ListWords.ColumnSort
 
-	## The rows of a `table_list`, and whether the user can select them.
+	## The rows of a `table_list` or an `ordered_list`, and whether the user can select them.
 	## `Rows` is a table whose rows only show something. The other two take a
 	## selectable table (`Engine.selectable_table`), which also holds what is
 	## selected: at most one row, or any number.
@@ -820,7 +820,18 @@ Ui := [].{
 		menu : (Signal(ctx, List(k)) -> List(Elem(ctx))) ?? |_| [],
 	}
 
-	## What a `table_list` keeps for itself: which rows it draws, and which its
+	## The rows of an `ordered_list`, as `TableRows` for an ordered table.
+	OrderedRows(ctx, st, k, v) : [Rows(Engine.Cell(st, Engine.OrderedTable(k, v))), SelectOne(SelectingOrdered(ctx, st, k, v)), SelectMany(SelectingOrdered(ctx, st, k, v))]
+
+	## `Selecting` for an ordered table (`Engine.selectable_ordered_table`).
+	SelectingOrdered(ctx, st, k, v) := {
+		table : Engine.SelectableOrderedTable(st, k, v),
+		on_change : [Ignored, Handled(HandlerOf(ctx, Engine.Chosen(k)))] ?? Ignored,
+		on_activate : [Ignored, Handled(HandlerOf(ctx, k))] ?? Ignored,
+		menu : (Signal(ctx, List(k)) -> List(Elem(ctx))) ?? |_| [],
+	}
+
+	## What a `table_list` or an `ordered_list` keeps for itself: which rows it draws, and which its
 	## menu was opened for.
 	ListState(k) :: { window : Engine.Window, meant : List(k), menus : U64 }
 
@@ -828,7 +839,7 @@ Ui := [].{
 	PageMenu :: { meant : RowSet.Rows, menus : U64 }
 
 	## Whether a section header stays pinned while its section scrolls.
-	## `Auto` floats in `list` and scrolls in `table_list`.
+	## `Auto` floats in `list` and scrolls in the others.
 	SectionHeaders : ListWords.SectionHeaders
 
 	## A list's columns, appearance, sorting, selection and size.
@@ -872,6 +883,22 @@ Ui := [].{
 	list : ListProps(ctx), Elem(ctx) -> Elem(ctx)
 	list = |props, rows| Engine.element("ui-list", list_attrs(props, "one"), [rows])
 
+	## `ListProps` for an `ordered_list`, which has no sort.
+	OrderedListProps(ctx) := {
+		label : Signal(ctx, Str),
+		columns : Columns ?? OneColumn,
+		column_order : [Fixed, Reorderable] ?? Fixed,
+		remember : [Forget, Remember(Str)] ?? Forget,
+		style : ListStyle ?? Inset,
+		stripes : [Plain, Striped] ?? Plain,
+		section_headers : SectionHeaders ?? Auto,
+		filter : Signal(ctx, Str) ?? Engine.const(""),
+		focus_name : FocusName(ctx) ?? Unnamed,
+		opening_height : U32 ?? 320,
+		height : Length ?? AtLeast(120),
+		width : Length ?? FillAtLeast(240),
+	}
+
 	## The query and plan for a `table_list`. Set `initial_rows` to cover
 	## the opening viewport and some extra rows for scrolling. After the
 	## first measurement the host requests the rows around the viewport.
@@ -901,55 +928,50 @@ Ui := [].{
 	## ```
 	table_list : ListProps(ctx), TableRows(Engine.In(ctx, ListState(k)), st, k, v), ListView(Engine.In(ctx, ListState(k)), q, k, v, s), (Signal(Engine.ViewRow(Engine.In(ctx, ListState(k)), k), k), Engine.State(Engine.ViewRow(Engine.In(ctx, ListState(k)), k), v) -> TableRow(Engine.ViewRow(Engine.In(ctx, ListState(k)), k))) -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, st), k.is_eq : k, k -> Bool, k.to_hash : k, Hasher -> Hasher, q.is_eq : q, q -> Bool, s.order_relative_to : s, s -> [Before, Same, After]]
-	table_list = |props, rows, view, template| {
-		match props.on_deselect {
-			Ignored => {}
-			Handled(_) => crash "Ui.table_list: the list keeps its own selection, so use on_change in place of on_deselect"
-		}
-		view_of = |row_window, table, ranges, draw| Engine.table_view(table, { query: view.query, plan: view.plan, window: row_window, count: Counted("view-rows"), ranges }, draw)
-		Engine.state(
-			ListState.({ window: ListWords.opening_window(view.initial_rows), meant: [], menus: 0 }),
-			|list_state| {
-				row_window = list_state.signal().map(|state| state.window)
-				menus = {
-					meant: list_state.signal().map(|state| state.meant),
-					opened: list_state.signal().map(|state| state.menus),
-					on_menu: list_state.set_value(|before, meant| { ..before, meant, menus: before.menus + 1 }),
-				}
-				(mode, kids) = match rows {
-					Rows(table) => ("none", [view_of(row_window, table, Unranged, |key, value| table_row_elem(template(key, value), Unselectable))])
-					SelectOne(selecting) => ("one", selecting_kids(selecting, menus, |table, ranges, draw| view_of(row_window, table, ranges, draw), template))
-					SelectMany(selecting) => ("many", selecting_kids(selecting, menus, |table, ranges, draw| view_of(row_window, table, ranges, draw), template))
-				}
-				Engine.element(
-					"ui-list",
-					[
-						Engine.attr_s("label", props.label.lift().map(label_attr_word)),
-						Engine.attr("selection", mode),
-						Engine.attr_s("window-start", row_window.map(|w| w.start.to_str())),
-						Engine.on("window", list_state.set_value(|before, asked| { ..before, window: ListWords.window_of(asked) ?? crash "Ui.table_list: the host asked for the window \"${asked}\", not \"start count\"" })),
-					]
-						|> add_set_s("filter", props.filter.lift(), usual.filter)
-						|> add_set_s("sort", props.sort.lift().map(ListWords.sort_word), usual.sort)
-						|> add_opening(props.opening_height, props.width, props.height)
-						|> add_list_appearance(props.columns, props.column_order, props.remember, props.style, props.stripes, props.section_headers)
-						|> add_sort_handler(
-							match props.on_sort {
-								Ignored => Ignored
-								Handled(handler) => Handled(handler.lift())
-							},
-						)
-						|> add_focus(
-							match props.focus_name {
-								Unnamed => Unnamed
-								Named(name) => Named(name.lift())
-							},
-						),
-					kids,
-				)
-			},
-		)
+	table_list = |props, rows, view, template| windowed_list(
+		"table_list",
+		props,
+		view.initial_rows,
+		rows,
+		|rows_near, table, ranges, draw| Engine.table_view(table, { query: view.query, plan: view.plan, window: rows_near, count: Counted("view-rows"), ranges }, draw),
+		template,
+	)
+
+	## The query of an `ordered_list`, and which rows it shows: `keep` gets the
+	## query, and then each row with its key. `initial_rows` is as for a `ListView`.
+	OrderedListView(ctx, q, k, v) := {
+		query : Signal(ctx, q),
+		keep : (q -> (k, v -> Bool)),
+		initial_rows : U64 ?? 100,
 	}
+
+	## A list of the rows of an ordered table, in the order that the user gave
+	## them. It draws the rows around those in sight and selects as a
+	## `table_list` does. It has no sort, so its props have none.
+	##
+	## Move a row with `OrderedTable.move`. It keeps its views and its state, and
+	## no other row is drawn again. The list doesn't follow it. When the user
+	## moves or adds a row, return `selection.show(key)` with the write to scroll
+	## to it.
+	##
+	## A query can hide rows. To move a row by one among those shown, place it
+	## beside the next one that `keep` lets through (`OrderedTable.neighbours`),
+	## and the hidden rows between them keep their order.
+	## VoiceOver names the control from `props.label`.
+	##
+	## ```roc
+	## Ui.ordered_list({ label: "Tasks" }, SelectOne({ table: cells.tasks }), { query: cells.filter.signal(), keep }, |key, task| Ui.table_row({}, [Ui.text(task.signal().map(|t| t.title))]))
+	## ```
+	ordered_list : OrderedListProps(ctx), OrderedRows(Engine.In(ctx, ListState(k)), st, k, v), OrderedListView(Engine.In(ctx, ListState(k)), q, k, v), (Signal(Engine.ViewRow(Engine.In(ctx, ListState(k)), k), k), Engine.State(Engine.ViewRow(Engine.In(ctx, ListState(k)), k), v) -> TableRow(Engine.ViewRow(Engine.In(ctx, ListState(k)), k))) -> Elem(ctx)
+		where [ctx.store : () -> Engine.Reach(ctx, st), k.is_eq : k, k -> Bool, k.to_hash : k, Hasher -> Hasher, q.is_eq : q, q -> Bool]
+	ordered_list = |props, rows, view, template| windowed_list(
+		"ordered_list",
+		unsorted(props),
+		view.initial_rows,
+		rows,
+		|rows_near, table, ranges, draw| Engine.ordered_view_where(table, { query: view.query, keep: view.keep, window: rows_near, count: Counted("view-rows"), ranges }, draw),
+		template,
+	)
 
 	## One answer about a long list: the rows from position `start` among all
 	## `total` rows that answer `question`. The question is everything that
@@ -1117,7 +1139,7 @@ Ui := [].{
 			kids,
 		)
 
-	## How a row of a `table_list` or a `paged_list` looks. The list says which rows are selected
+	## How a row of a `table_list`, an `ordered_list` or a `paged_list` looks. The list says which rows are selected
 	## and handles their clicks. A `SectionHeader` can't be selected, and the
 	## table's `selectable` or the page's `line` must say the same.
 	TableRowProps(ctx) := {
@@ -1127,10 +1149,10 @@ Ui := [].{
 		align : VerticalAlign ?? Center,
 	}
 
-	## A row for the template of a `table_list` or a `paged_list`.
+	## A row for the template of a `table_list`, an `ordered_list` or a `paged_list`.
 	TableRow(ctx) :: { attrs : List(Engine.Attr(ctx)), kids : List(Elem(ctx)) }
 
-	## A row of a `table_list` or a `paged_list`, with its children laid out as in `row`.
+	## A row of a `table_list`, an `ordered_list` or a `paged_list`, with its children laid out as in `row`.
 	table_row : TableRowProps(ctx), List(Elem(ctx)) -> TableRow(ctx)
 	table_row = |props, kids| {
 		attrs: horizontal_attrs({ spacing: props.spacing, padding: props.padding, align: props.align, distribution: Gravity, width: Fill, height: Auto, squeeze: Standard }, List.with_capacity(3))
@@ -4480,10 +4502,65 @@ table_row_elem = |{ attrs, kids }, selection|
 		kids,
 	)
 
+## The props of a list that has no sort.
+unsorted : Ui.OrderedListProps(ctx) -> Ui.ListProps(ctx)
+unsorted = |{ label, columns, column_order, remember, style, stripes, section_headers, filter, focus_name, opening_height, height, width }| { label, columns, column_order, remember, style, stripes, section_headers, filter, focus_name, opening_height, height, width }
+
+## What `table_list` and `ordered_list` share. The list keeps the window of its
+## view, and `view_of` draws the table's rows in it.
+windowed_list = |builder, props, initial_rows, rows, view_of, template| {
+	match props.on_deselect {
+		Ignored => {}
+		Handled(_) => crash "Ui.${builder}: the list keeps its own selection, so use on_change in place of on_deselect"
+	}
+	Engine.state(
+		Ui.ListState.({ window: ListWords.opening_window(initial_rows), meant: [], menus: 0 }),
+		|list_state| {
+			row_window = list_state.signal().map(|state| state.window)
+			menus = {
+				meant: list_state.signal().map(|state| state.meant),
+				opened: list_state.signal().map(|state| state.menus),
+				on_menu: list_state.set_value(|before, meant| { ..before, meant, menus: before.menus + 1 }),
+			}
+			(mode, kids) = match rows {
+				Rows(table) => ("none", [view_of(row_window, table, Unranged, |key, value| table_row_elem(template(key, value), Unselectable))])
+				SelectOne(selecting) => ("one", selecting_kids(builder, selecting, menus, |table, ranges, draw| view_of(row_window, table, ranges, draw), template))
+				SelectMany(selecting) => ("many", selecting_kids(builder, selecting, menus, |table, ranges, draw| view_of(row_window, table, ranges, draw), template))
+			}
+			Engine.element(
+				"ui-list",
+				[
+					Engine.attr_s("label", props.label.lift().map(Ui.label_attr_word)),
+					Engine.attr("selection", mode),
+					Engine.attr_s("window-start", row_window.map(|w| w.start.to_str())),
+					Engine.on("window", list_state.set_value(|before, asked| { ..before, window: ListWords.window_of(asked) ?? crash "Ui.${builder}: the host asked for the window \"${asked}\", not \"start count\"" })),
+				]
+					|> add_set_s("filter", props.filter.lift(), usual.filter)
+					|> add_set_s("sort", props.sort.lift().map(ListWords.sort_word), usual.sort)
+					|> add_opening(props.opening_height, props.width, props.height)
+					|> add_list_appearance(props.columns, props.column_order, props.remember, props.style, props.stripes, props.section_headers)
+					|> add_sort_handler(
+						match props.on_sort {
+							Ignored => Ignored
+							Handled(handler) => Handled(handler.lift())
+						},
+					)
+					|> add_focus(
+						match props.focus_name {
+							Unnamed => Unnamed
+							Named(name) => Named(name.lift())
+						},
+					),
+				kids,
+			)
+		},
+	)
+}
+
 ## The view of a table whose rows the user selects, and the menu of its rows. The
 ## host sends each gesture as it is made, and the engine answers with the row it
 ## went to, or here with the rows that a menu is for.
-selecting_kids = |{ table, on_change, on_activate, menu }, { meant, opened, on_menu }, view_of, template| {
+selecting_kids = |builder, { table, on_change, on_activate, menu }, { meant, opened, on_menu }, view_of, template| {
 	chosen = table.selection.rows()
 	items = menu(meant)
 	rows = view_of(
@@ -4495,7 +4572,7 @@ selecting_kids = |{ table, on_change, on_activate, menu }, { meant, opened, on_m
 					event: "gesture",
 					order: "view-order",
 					answer: "gesture-answer",
-					read: |word| ListWords.parse_gesture(word) ?? crash "Ui.table_list: unknown gesture ${Str.inspect(word)}",
+					read: |word| ListWords.parse_gesture(word) ?? crash "Ui.${builder}: unknown gesture ${Str.inspect(word)}",
 					on_change: match on_change {
 						Ignored => NoHandler
 						Handled(handler) => Runs(handler)

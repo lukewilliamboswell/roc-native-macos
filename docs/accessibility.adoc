@@ -109,6 +109,7 @@ with the keyboard and check that the focus indicator is visible.
 [specs="examples/todos/tests/specs/keyboard.scm"]
 In To-Do, with Keyboard navigation enabled in macOS, use Tab to reach
 the new-item field. Type a task and press Return to add it. Tab to the
+list, where the arrow keys choose a task and Return opens its title for editing. Tab to the
 task's checkbox and press Space to complete it. Tab to its Remove
 button and press Space again. Focus moves to the next task's checkbox
 or wraps to the new-item field after the last task. The `keyboard`

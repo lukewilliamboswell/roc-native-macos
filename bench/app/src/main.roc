@@ -21,7 +21,9 @@ main = Engine.program_store(
 	{ storage_keys: [Bench.scenario_key, Bench.size_key], max_inflight },
 	|boot| {
 		config = Bench.from_boot(boot)
-		filled = store.sending(senders).with_initial(cells.items.rows, Bench.items(config)).with_initial(cells.page.shown, config.scenario != Windows)
+		filled = store.sending(senders).with_initial(cells.items.rows, Bench.items(config))
+			.with_initial(cells.steps.rows, Bench.steps(config))
+			.with_initial(cells.page.shown, config.scenario != Windows)
 		match config.scenario {
 			LongText => filled.with_initial(cells.page.text, Bench.prose(config.size))
 			MixedText => filled.with_initial(cells.page.text, Bench.mixed_prose(config.size))
@@ -38,6 +40,7 @@ store = Engine.store(
 	Stress,
 	{
 		items: Engine.selectable_table({ rows: Engine.Table.empty({}), selectable: |_, _| Bool.True }),
+		steps: Engine.selectable_ordered_table({ rows: Engine.OrderedTable.empty({}), selectable: |_, _| Bool.True }),
 		page: {
 			query: Engine.cell({ reverse: Bool.False, evens: Bool.False, search: "" }),
 			selected: Engine.cell(Nobody),
@@ -62,6 +65,7 @@ store = Engine.store(
 # TODO(open-top-level)
 cells : {
 	items : Engine.SelectableTable(_, U64, U64),
+	steps : Engine.SelectableOrderedTable(_, U64, U64),
 	page : {
 		query : Engine.Cell(_, Bench.Query),
 		selected : Engine.Cell(_, [Nobody, Picked(U64)]),
@@ -159,6 +163,7 @@ scenario : Config -> Elem(Engine.StoreRoot(_))
 scenario = |{ scenario: chosen, size }| match chosen {
 	Rows => list_rows()
 	TableRows => table_rows()
+	Ordered => ordered_rows(size)
 	Heights(InSight) => Ui.vstack({ spacing: 4, align: Fill, width: Fill }, [add_page(), heights_in_sight()])
 	Heights(Whole) => Ui.vstack({ spacing: 4, align: Fill, width: Fill }, [add_page(), heights_whole()])
 	Paged(order) => paged_rows(size, order)
@@ -496,6 +501,32 @@ heights_whole = || Ui.list(
 	{ label: "Bench heights", height: Fixed(420) },
 	rows(|key, item| Ui.row({ selected: Engine.const(Unselected), on_select: Engine.does([]) }, [Ui.text(key.map2(item.signal(), Bench.lines), { overflow: Wrap, width: Fill })])),
 )
+
+## Rows in an order of their own. A move in sight, one out of sight, and one
+## from the top to the end, which the list then shows.
+ordered_rows : U64 -> Elem(Engine.StoreRoot(_))
+ordered_rows = |size| {
+	middle = size // 2
+	Ui.vstack(
+		{ spacing: 4, align: Fill, width: Fixed(520) },
+		[
+			Ui.hstack(
+				{ spacing: 6 },
+				[
+					command("Move in sight", [cells.steps.rows.update(|steps| steps.move(6, First))]),
+					command("Move out of sight", [cells.steps.rows.update(|steps| steps.move(middle, After(middle + 10)))]),
+					command("Move to the end", [cells.steps.rows.update(|steps| steps.move(2, Last)), cells.steps.selection.show(2)]),
+				],
+			),
+			Ui.ordered_list(
+				{ label: "Bench steps", opening_height: 420 },
+				SelectMany({ table: cells.steps }),
+				{ query: cells.page.query.signal(), keep: |query| Bench.plan(query).keep },
+				|key, step| Ui.table_row({}, [Ui.text(item_label(key, step), {})]),
+			),
+		],
+	)
+}
 
 ## Three columns, a sort, and a selection of many rows.
 table_rows : () -> Elem(Engine.StoreRoot(_))

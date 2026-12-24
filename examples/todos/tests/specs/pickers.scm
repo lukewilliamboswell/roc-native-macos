@@ -2,6 +2,7 @@
 (test "task schedules persist and refresh at midnight"
   (setup (initial-time 1835352000000))
   (steps
+    (await-work)
     (fill (text-field "New to-do") "Pack tea")
     (submit (text-field "New to-do"))
     (click (button "Details for Pack tea"))
@@ -17,7 +18,9 @@
     (toggle (checkbox "Remind me"))
     (set-time (time-picker "Remind at") (time 2 30))
     (expect-time (time-picker "Remind at") (time 2 30))
+    (await-work)
     (reload)
+    (await-work)
     (expect-visible (text "Due 2028-02-28"))
     (click (button "Details for Pack tea"))
     (expect-date (date-picker "Due date") (date 2028 2 28))
@@ -42,4 +45,5 @@
     (expect-text (text-area "Task notes") "Draft survives midnight")
     (click (button "Discard"))
     (toggle (checkbox "Pack tea"))
-    (expect-visible (text "Due 2028-02-29"))))
+    (expect-visible (text "Due 2028-02-29"))
+    (await-work)))

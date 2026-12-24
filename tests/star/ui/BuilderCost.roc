@@ -60,9 +60,11 @@ BuilderCost := [].{
 		case("scroll spacing", (11, 2322, 141), || Ui.scroll({ spacing: 12 }, Ui.empty())),
 		case("list", (13, 2702, 184), || Ui.list({ label: "List" }, Ui.empty())),
 		case("list opening_height", (15, 3362, 220), || Ui.list({ label: "List", opening_height: 200 }, Ui.empty())),
-		case("table_list", (178, 23115, 405), || Ui.table_list({ label: "Table" }, SelectOne({ table: rows }), { query: Engine.const({}), plan }, |_, _| Ui.table_row({}, []))),
-		case("table_list opening_height", (180, 24111, 441), || Ui.table_list({ label: "Table", opening_height: 200 }, SelectOne({ table: rows }), { query: Engine.const({}), plan }, |_, _| Ui.table_row({}, []))),
-		case("table_row spacing", (180, 24363, 427), || Ui.table_list({ label: "Table" }, SelectOne({ table: rows }), { query: Engine.const({}), plan }, |_, _| Ui.table_row({ spacing: 12 }, []))),
+		case("table_list", (167, 25195, 405), || Ui.table_list({ label: "Table" }, SelectOne({ table: cells.rows }), { query: Engine.const({}), plan }, |_, _| Ui.table_row({}, []))),
+		case("table_list opening_height", (167, 26015, 441), || Ui.table_list({ label: "Table", opening_height: 200 }, SelectOne({ table: cells.rows }), { query: Engine.const({}), plan }, |_, _| Ui.table_row({}, []))),
+		case("ordered_list", (174, 26014, 405), || Ui.ordered_list({ label: "Steps" }, SelectOne({ table: cells.steps }), { query: Engine.const({}), keep: |_| |_, _| Bool.True }, |_, _| Ui.table_row({}, []))),
+		case("ordered_list opening_height", (174, 26834, 441), || Ui.ordered_list({ label: "Steps", opening_height: 200 }, SelectOne({ table: cells.steps }), { query: Engine.const({}), keep: |_| |_, _| Bool.True }, |_, _| Ui.table_row({}, []))),
+		case("table_row spacing", (167, 26267, 427), || Ui.table_list({ label: "Table" }, SelectOne({ table: cells.rows }), { query: Engine.const({}), plan }, |_, _| Ui.table_row({ spacing: 12 }, []))),
 		case("paged_list", (45, 10186, 378), || Ui.paged_list({ label: "Pages" }, { page: Engine.const(no_page), key: U64.to_str, on_window: Engine.handle(|_| []) }, |_| Ui.table_row({}, []))),
 		case("paged_list selection", (81, 15935, 477), || Ui.paged_list({ label: "Pages" }, { page: Engine.const(no_page), key: U64.to_str, on_window: Engine.handle(|_| []), selection: SelectMany({ chosen: Engine.const(RowSet.none()), line: |id| Row(id), on_gesture: Engine.handle(|_| []) }) }, |_| Ui.table_row({}, []))),
 		case("row", (15, 2267, 113), || Ui.row({ selected: Engine.const(Unselected), on_select: Engine.handle(|_| []) }, [])),
@@ -75,8 +77,8 @@ BuilderCost := [].{
 		case("tile on_activate", (17, 2507, 112), || Ui.tile({ selected: Engine.const(Unselected), on_select: Engine.handle(|_| []), on_activate: Handled(Engine.handle(|_| [])) }, [])),
 		case("tiles", (13, 2614, 188), || Ui.tiles({ label: "Tiles", tile_size: { width: 90, height: 90 } }, Ui.empty())),
 		case("tiles opening_height", (15, 2682, 224), || Ui.tiles({ label: "Tiles", tile_size: { width: 90, height: 90 }, opening_height: 200 }, Ui.empty())),
-		case("table_tiles", (128, 15833, 347), || Ui.table_tiles({ label: "Tiles", tile_size: { width: 90, height: 90 } }, { table: rows.rows, view: { query: Engine.const({}), plan }, tile: |_, _| Ui.tile({ selected: Engine.const(Unselected), on_select: Engine.handle(|_| []) }, []) })),
-		case("table_tiles opening_height", (130, 16009, 383), || Ui.table_tiles({ label: "Tiles", tile_size: { width: 90, height: 90 }, opening_height: 200 }, { table: rows.rows, view: { query: Engine.const({}), plan }, tile: |_, _| Ui.tile({ selected: Engine.const(Unselected), on_select: Engine.handle(|_| []) }, []) })),
+		case("table_tiles", (128, 15833, 347), || Ui.table_tiles({ label: "Tiles", tile_size: { width: 90, height: 90 } }, { table: cells.rows.rows, view: { query: Engine.const({}), plan }, tile: |_, _| Ui.tile({ selected: Engine.const(Unselected), on_select: Engine.handle(|_| []) }, []) })),
+		case("table_tiles opening_height", (130, 16009, 383), || Ui.table_tiles({ label: "Tiles", tile_size: { width: 90, height: 90 }, opening_height: 200 }, { table: cells.rows.rows, view: { query: Engine.const({}), plan }, tile: |_, _| Ui.tile({ selected: Engine.const(Unselected), on_select: Engine.handle(|_| []) }, []) })),
 		case("text", (4, 809, 51), || Ui.text("Text", {})),
 		case("text weight", (7, 1149, 80), || Ui.text("Text", { weight: Bold })),
 		case("text_s", (4, 809, 51), || Ui.text_s("Text", Engine.const({}))),
@@ -301,15 +303,21 @@ each = |more, less, added| {
 show : BuilderCost.Cost -> Str
 show = |cost| "${cost.allocs.to_str()} allocations, ${cost.bytes.to_str()} bytes and ${cost.commands.to_str()} bytes of commands"
 
-store = Engine.store(Costs, Engine.selectable_table({ rows: one_row, selectable: |_, _| Bool.True }))
+store = Engine.store(
+	Costs,
+	{
+		rows: Engine.selectable_table({ rows: one_row, selectable: |_, _| Bool.True }),
+		steps: Engine.selectable_ordered_table({ rows: Engine.OrderedTable.from_list([{ key: 1, row: 1 }]) ?? crash "one step", selectable: |_, _| Bool.True }),
+	}.Engine.Cells,
+)
 
 ## A table draws its template once, so its row is part of what it costs.
 one_row : Engine.Table(U64, U64)
 one_row = Engine.Table.from_list([{ key: 1, row: 1 }]) ?? Engine.Table.empty({})
 
 # TODO(open-top-level)
-rows : Engine.SelectableTable(_, U64, U64)
-rows = store.cells()
+cells : { rows : Engine.SelectableTable(_, U64, U64), steps : Engine.SelectableOrderedTable(_, U64, U64) }
+cells = store.cells()
 
 plan : {} -> Engine.QueryPlan(U64, U64, U64)
 plan = |_| { keep: |_, _| Bool.True, sort: |key, _| key }

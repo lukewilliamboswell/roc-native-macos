@@ -1,5 +1,6 @@
 (test "remaining tasks appear on the Dock icon"
   (steps
+    (await-work)
     (expect-dump (window :width _ :height _ :title _ :subtitle _ _ (dock-tile)))
     (fill (text-field) "Buy milk")
     (submit (text-field))
@@ -10,4 +11,5 @@
     (toggle (checkbox "Buy milk"))
     (expect-dump (window :width _ :height _ :title _ :subtitle _ _ (dock-tile :badge "1")))
     (toggle (checkbox "Walk the dog"))
-    (expect-dump (window :width _ :height _ :title _ :subtitle _ _ (dock-tile)))))
+    (expect-dump (window :width _ :height _ :title _ :subtitle _ _ (dock-tile)))
+    (await-work)))
