@@ -113,8 +113,10 @@ enum FileServiceTests {
             let gate = DispatchSemaphore(value: 0)
             HandleClosing.files.add { _ in gate.wait() }
             entries.removeAll()
-            try check(openDescriptors() == before + 100, "The main thread closed the files itself.")
+            let held = openDescriptors()
+            // Before the check, because the files of other cases close there too.
             gate.signal()
+            try check(held == before + 100, "The main thread closed the files itself.")
             drain(HandleClosing.files)
             try check(openDescriptors() == before, "Released files left descriptors open.")
             try check(FileEntry.open("host/tests/corpus").file == nil && openDescriptors() == before,
@@ -578,10 +580,13 @@ enum FileServiceTests {
 
     /// Writes nothing until the gate opens, as a volume that has stopped does.
     private struct StuckDisk: Disk {
-        let gate: DispatchSemaphore
+        let reached: DispatchSemaphore, gate: DispatchSemaphore
 
         func flush(_ descriptor: Int32, _ name: String) throws(FileWriter.Failure) {
-            if name != "." { gate.wait() }
+            if name != "." {
+                reached.signal()
+                gate.wait()
+            }
             try SystemDisk().flush(descriptor, name)
         }
     }
@@ -593,7 +598,11 @@ enum FileServiceTests {
             defer { try? FileManager.default.removeItem(at: folder) }
             try ServiceTableTests.recording(.core) { host in
                 let files = try require(host.fileService, "Missing file service.")
-                let timer = FileJobTests.Timer(), panels = ScriptedFilePanels(), gate = DispatchSemaphore(value: 0)
+                let timer = FileJobTests.Timer(), panels = ScriptedFilePanels()
+                let reached = DispatchSemaphore(value: 0), gate = DispatchSemaphore(value: 0)
+                // When a check fails, the save ends all the same, and no quit of another case waits for it.
+                defer { gate.signal() }
+                files.inFlight = InFlight()
                 files.filePanels = panels
                 files.saving = FileJobs(on: DispatchQueue(label: "roc-native-macos.files.test", attributes: .concurrent), places: 1, later: timer.later)
                 let entry = try require(FileEntry.open("host/tests/corpus/todos-declarations.bin").file, "Missing test file.")
@@ -609,7 +618,9 @@ enum FileServiceTests {
                     files.saveDisk = disk
                     panels.firstSave?.choose(folder.path + "/\(id)")
                 }
-                try save(1, on: StuckDisk(gate: gate))
+                try save(1, on: StuckDisk(reached: reached, gate: gate))
+                // Until it is stuck it moves, and then the first two looks don't find it stalled.
+                try check(reached.wait(timeout: .now() + 5) == .success, "The save did not reach the disk.")
                 try check(files.hasSaveWork && host.pageHandles.liveCount == 2, "A save did not keep a place for its file.")
                 // The page stops waiting, and its place is free at once.
                 host.apply([0] + ServiceTableTests.cancel(1), layout: false)
