@@ -140,10 +140,13 @@ CaptureChecks := [].{
 			CaptureChecks.stream_corruption!(dir, $stream_file),
 			CaptureChecks.line_corruption!(dir, $line_file),
 		]
-		problems = results.fold([], |found, result| match result {
-			Ok({}) => found
-			Err(message) => found.append(message)
-		})
+		problems = results.fold(
+			[],
+			|found, result| match result {
+				Ok({}) => found
+				Err(message) => found.append(message)
+			},
+		)
 		if !problems.is_empty() {
 			return Err(Str.join_with(problems, "\n\n"))
 		}

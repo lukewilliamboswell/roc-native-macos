@@ -366,10 +366,12 @@ Validate := [].{
 					"restore" => "${Evaluator.place(driver, "restore")}: the model cannot start from this snapshot. ${code}: ${message}"
 					name => "${Evaluator.place(driver, "capture_${name}")}: the model does not allow this action here. ${code}: ${message}"
 				}
-				Ok(Refused({
-					report: Validate.row_report!(source.path, check.row, "${report}\nThe evaluator's input is ${job.name}.json."),
-					after: batch.drop_first(check.window + 1),
-				}))
+				Ok(
+					Refused({
+						report: Validate.row_report!(source.path, check.row, "${report}\nThe evaluator's input is ${job.name}.json."),
+						after: batch.drop_first(check.window + 1),
+					}),
+				)
 			}
 			_ => Err("${job.name}.json: The evaluator gave no verdict.")
 		}
