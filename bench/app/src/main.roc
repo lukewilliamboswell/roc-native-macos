@@ -76,7 +76,7 @@ cells : {
 	handles : { held : Engine.Cell(_, List(File)), asked : Engine.Cell(_, { round : U64, files : List(File) }) },
 	files : { pile : Engine.Cell(_, Pile), reading : Engine.Cell(_, [NoFile, ReadIt(File)]), whole : Engine.Cell(_, [NoFile, ReadIt(File)]) },
 	asked_database : Engine.Cell(_, [NoStep, Filling, Asking]),
-	posts : Engine.OutboxCell(_, {}),
+	posts : Engine.OutboxCell(_, U64),
 }
 cells = store.cells()
 
@@ -837,11 +837,12 @@ max_inflight = 4096
 
 ## All slots but one have a timer that never ends. "Post" posts `size` requests in
 ## one turn, so all but the first wait, and each answer frees the slot for one more.
+## Each post is a number, because a copy of posts that take no memory requests none.
 posts : U64 -> Elem(Engine.StoreRoot(_))
 posts = |size| Ui.vstack(
 	{ spacing: 4 },
 	[
-		Ui.button("Post", { on_press: Engine.does(List.repeat(cells.posts.post({}), size)), size: Small }),
+		Ui.button("Post", { on_press: Engine.does((0.U64).until(size).map(|n| cells.posts.post(n)).collect()), size: Small }),
 		Ui.text(cells.page.round.signal().map(|count| if (count == size) "All answered" else "Not all answered"), {}),
 		Engine.watch_latest(Engine.const({}), |_| List.repeat(Engine.timer(2_000_000_000), max_inflight - 1), Engine.ignore({})),
 	],
