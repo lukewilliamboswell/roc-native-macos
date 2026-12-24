@@ -330,10 +330,10 @@ enum RowDragTests {
 /// What AppKit tells a list or a drop zone about a drag over it.
 @MainActor
 final class DragInfo: NSObject, NSDraggingInfo {
-    private let source: NSTableView?
+    private let source: NSView?
     let draggingPasteboard: NSPasteboard
 
-    init(from source: NSTableView?, with board: NSPasteboard = NSPasteboard(name: .drag)) { (self.source, draggingPasteboard) = (source, board) }
+    init(from source: NSView?, with board: NSPasteboard = NSPasteboard(name: .drag)) { (self.source, draggingPasteboard) = (source, board) }
 
     var draggingSource: Any? { source }
     var draggingDestinationWindow: NSWindow? { source?.window }

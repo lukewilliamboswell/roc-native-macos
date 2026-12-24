@@ -2,6 +2,7 @@ import AppKit
 import EngineStub
 @testable import HostCore
 @testable import HostTestSupport
+import RocABI
 @testable import RocHost
 
 @MainActor
@@ -9,6 +10,8 @@ enum AlertTests {
     static var events: [QueuedEvent] = []
     /// What the app does in the turn of an event. By default it does nothing.
     static var answer: ((QueuedEvent) -> [UInt8])?
+    /// What the page does with the handles of an event before it lets go of them.
+    static var took: (([UInt64]) -> Void)?
     private static var answers: [RocList] = []
 
     static func withHost(services: ServiceRegistry = ServiceRegistry(), deferredWindow: Bool = true, nativeKeys: Bool = false,
@@ -37,6 +40,8 @@ enum AlertTests {
             stub.handlesCall = { node, handler, record, handles in
                 MainActor.assumeIsolated {
                     AlertTests.events.append(QueuedEvent(node: node, handler: handler, payload: record.bytes))
+                    let boxes = handles.elements?.assumingMemoryBound(to: UnsafeMutableRawPointer.self)
+                    AlertTests.took?((0..<handles.length).map { RocBoxU64.value(of: boxes![$0]) })
                     ServiceTableTests.letGo(of: handles)
                 }
                 record.releaseBytes()
@@ -45,7 +50,7 @@ enum AlertTests {
             let host = HostSplitTests.makeHost(window: window, services: services, deferredWindow: deferredWindow, nativeKeys: nativeKeys)
             defer {
                 host.stop()
-                answer = nil
+                (answer, took) = (nil, nil)
                 for reply in answers { reply.releaseBytes() }
                 answers.removeAll()
                 stub.keys.releaseBytes()

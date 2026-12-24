@@ -14,6 +14,8 @@ protocol Pasteboard: AnyObject {
     /// The types of all that it has.
     var types: [NSPasteboard.PasteboardType]? { get }
     var pasteboardItems: [NSPasteboardItem]? { get }
+    /// An object of the first class that fits, for each item that fits one.
+    func readObjects(forClasses classes: [AnyClass], options: [NSPasteboard.ReadingOptionKey: Any]?) -> [Any]?
     /// The system keeps a pasteboard that a process made until this.
     func releaseGlobally()
 }
@@ -41,11 +43,10 @@ extension NSPasteboardItem {
     }
 }
 
-/// The files of one paste or drop. Apple doesn't say that a pasteboard may be used off
-/// the main thread, so that thread reads them. A drop is read whole at once, because its
-/// pasteboard is there only while macOS delivers it. A paste is read a few at a time between
+/// The files of one paste. Apple doesn't say that a pasteboard may be used off
+/// the main thread, so that thread reads them, a few at a time between
 /// other work, and the first few at once. When something else is copied meanwhile, the items
-/// that are left have nothing, and count as refused.
+/// that are left have nothing, and count as refused. A drop is read whole (`DroppedThings`).
 @MainActor
 final class PasteboardFiles {
     struct Part: Sendable {
@@ -59,7 +60,7 @@ final class PasteboardFiles {
     /// How many are only counted at a time, which asks no other process.
     private static let counted = 1024
     /// An address of any kind (https://developer.apple.com/documentation/uniformtypeidentifiers/uttype-swift.struct/url).
-    private static let address = NSPasteboard.PasteboardType("public.url")
+    static let address = NSPasteboard.PasteboardType("public.url")
 
     private var items: ArraySlice<NSPasteboardItem>
     /// The file for an address, and the place of its item.
@@ -67,21 +68,10 @@ final class PasteboardFiles {
     private let heard: (Int) -> Void
     private var first: Part?
 
-    /// `heard` is told how many items each part asked for. With `room`, all is read now: as
-    /// many files as there is room for, and the number of the others.
-    init(_ board: any Pasteboard, atOnce room: Int? = nil, heard: @escaping (Int) -> Void, _ give: @escaping (NSURL, Int) -> GivenFile) {
+    /// `heard` is told how many items each part asked for.
+    init(_ board: any Pasteboard, heard: @escaping (Int) -> Void, _ give: @escaping (NSURL, Int) -> GivenFile) {
         (items, self.give, self.heard) = ((board.pasteboardItems ?? [])[...], give, heard)
-        guard let room else {
-            first = read()
-            return
-        }
-        var whole = Part(), files = 0
-        while let part = files < room ? read(room - files) : count() {
-            files += part.given.count { $0 != nil }
-            whole.given += part.given
-            whole.count += part.count
-        }
-        first = whole
+        first = read()
     }
 
     /// Nil after the last. A file is read only while there is room for one.
@@ -104,8 +94,8 @@ final class PasteboardFiles {
         }
     }
 
-    private func read(_ most: Int = part) -> Part? {
-        guard let some = take(min(most, Self.part)) else { return nil }
+    private func read() -> Part? {
+        guard let some = take(Self.part) else { return nil }
         heard(some.count)
         return Part(given: some.map { place, item in item.fileURL.map { give($0, place) } }, count: some.count)
     }

@@ -28,8 +28,7 @@ extension ListBox {
     func givesFile(_ name: String?) {
         if name != nil, host?.grants.contains(.files) != true { fatal("drag_out of Ui.paged_list needs Grants.files in the app's grants") }
         fileName = name
-        table.setDraggingSourceOperationMask([], forLocal: true)
-        table.setDraggingSourceOperationMask(name == nil ? [] : .copy, forLocal: false)
+        for isLocal in [true, false] { table.setDraggingSourceOperationMask(name == nil ? [] : .copy, forLocal: isLocal) }
     }
 
     func canLift(_ row: Int) -> Bool { (movedTable != nil || fileName != nil) && acceptsSelection && canSelect(row) }

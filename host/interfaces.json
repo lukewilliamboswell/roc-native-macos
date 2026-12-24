@@ -3735,6 +3735,10 @@
           "evidence": "the NSFont.Weight constant NSFontWeightSemibold (https://developer.apple.com/documentation/appkit/nsfont/weight)"
         },
         {
+          "name": "_NSPasteboardURLReadingFileURLsOnlyKey",
+          "evidence": "the reading option NSPasteboardURLReadingFileURLsOnlyKey, with which a pasteboard gives only the URLs of files (https://developer.apple.com/documentation/appkit/nspasteboard/readingoptionkey/urlreadingfileurlsonly)"
+        },
+        {
           "name": "_NSPasteboardTypeFileURL",
           "evidence": "NSPasteboardTypeFileURL (https://developer.apple.com/documentation/appkit/nspasteboard/pasteboardtype/fileurl)"
         },
@@ -3953,6 +3957,10 @@
         {
           "name": "_OBJC_CLASS_$_NSFilePromiseProvider",
           "evidence": "the Objective-C class NSFilePromiseProvider, a file that a drag promises (https://developer.apple.com/documentation/appkit/nsfilepromiseprovider)"
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSFilePromiseReceiver",
+          "evidence": "the Objective-C class NSFilePromiseReceiver, which receives a file that a drag promises (https://developer.apple.com/documentation/appkit/nsfilepromisereceiver)"
         },
         {
           "name": "_OBJC_CLASS_$_NSFont",

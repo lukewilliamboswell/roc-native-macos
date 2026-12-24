@@ -45,6 +45,7 @@ extension WindowHost: FocusWindow {
         case let text as NSTextView: return text.isEditable && !text.isFieldEditor
         case is NSTableView, is NSCollectionView, is SplitBox: return true
         case let scroll as ScrollBox: return scroll.keyboardFocusable
+        case is StopButton: return true
         case let level as InputLevelIndicator: return level.acceptsFirstResponder
         case let radio as RadioButton: return radio.acceptsFirstResponder
         case let control as NSControl: return control.isEnabled && Host.controls.contains(focusNode(view)?.name ?? "")
@@ -276,7 +277,11 @@ extension WindowHost: FocusWindow {
 
     /// Native clip layout can change during a resize without an engine turn.
     func scrollOverflowChanged() {
-        guard !loopDirty else { return }
+        if !loopDirty { focusLoopChanged() }
+    }
+
+    /// A stop of the Tab key came or went without an engine turn.
+    func focusLoopChanged() {
         loopDirty = true
         host?.post { [weak self] in self?.syncFocus() }
     }

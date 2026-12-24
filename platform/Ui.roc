@@ -2919,9 +2919,12 @@ Ui := [].{
 		height : Length ?? Auto,
 	}
 
-	## A drop target around `content` that takes files dropped from the
-	## Finder. `on_drop` receives the file handles together. The outline uses
-	## the accent colour while the user drags files over it. Requires
+	## A drop target around `content` that takes files from the Finder, and
+	## files that another app promises, such as an attachment from Mail.
+	## `on_drop` receives the file handles together. For promised files it
+	## comes once the other app has written them all, and meanwhile the zone
+	## shows a spinner and a Stop button. Keep the zone in the page until then.
+	## The outline uses the accent colour while the user drags files over it. Requires
 	## `Grants.files`: without it the app stops when it shows the zone.
 	drop_zone : DropZoneProps(ctx), Elem(ctx) -> Elem(ctx)
 	drop_zone = |props, content|

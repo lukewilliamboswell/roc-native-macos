@@ -291,7 +291,7 @@ A file the user gives the app reaches Roc as a handle, never as bytes, as in
 roc-signals (design.md, "Files"). `Ui.file_button(label, handler)` opens an
 `NSOpenPanel` and delivers a files-kind
 `change` event; `Ui.drop_zone(label, handler)` is an `NSView` registered for
-dragged file URLs and delivers `drop`. `Ui.paste_files` delivers `paste`. All three take an `Engine.FilesHandler`,
+file URLs and promised files, and delivers `drop`. `Ui.paste_files` delivers `paste`. All three take an `Engine.FilesHandler`,
 whose payload is `Received` (`{ files : List(File), refused : U64 }`).
 `refused` counts the folders, the unreadable paths and the files past the
 bound, so whatever the user gives makes one event. Each window can show a
@@ -321,10 +321,9 @@ selection at a time, in the order they were made. A selection on a volume that
 has stopped answering gives up its place, so a later one can arrive first. The path of a dragged file is looked up
 there too.
 The addresses of a paste or a drop come from another process, which takes about a tenth of a millisecond for
-each. Apple does not document `NSPasteboard` as safe on other threads, so `PasteboardFiles` reads them on the main
-thread, and stops once the app has no room for more. Apple promises the pasteboard of a drag only for the call
-that delivers the drop, so a drop is read whole in it. A paste is read 16 at a time between other work, and the
-first part at once. A `NSPasteboardItem` is valid until something else is copied, so what was not read by then counts in
+each. Apple does not document `NSPasteboard` as safe on other threads, so the main thread reads them. Apple promises the pasteboard of a drag only for the call
+that delivers the drop, so `DroppedThings` reads a drop whole in it. `PasteboardFiles` reads a paste 16 at a time between
+other work, the first part at once, and stops once the app has no room for more. A `NSPasteboardItem` is valid until something else is copied, so what was not read by then counts in
 `refused`. Before the first file opens, `deliverFiles` ends what the person was still typing.
 In the App Sandbox, macOS gives access to a pasted file as its address is read, and only once for each copy.
 It has room for about 2,000 files at a time. So `Clipboard` keeps the access of the first 1,000 files of a copy until something
@@ -336,6 +335,15 @@ open. `FileEntry.open` resolves symbolic links
 and opens the result with `O_NOFOLLOW` and `O_NONBLOCK`, so a path replaced
 in between by a link or a FIFO is refused. The page's posted work counts the
 opening, so a spec's next step sees the files.
+Promises:: An app such as Mail or Photos promises a file in a drag and writes it after the drop. An item with
+a file URL is that file, also when it promises one too. For the others `readObjects` gives an
+`NSFilePromiseReceiver`, and `IncomingPromise` asks the sender inside `performDragOperation`. It needs a folder for that, so
+`DropFolders` makes one in the folder of the run while the drag is still over the zone. If the drop comes sooner, the
+sender is asked as soon as there is one. `IncomingDrop` holds the files in the order of the pasteboard until the sender has
+answered for all, and then `openGiven` opens them as for any other drop. The sender chooses the names, so `DropFolder` takes
+or removes only what lies directly in it. A link, a package and a file that came with an error are removed. A file moves to a
+place of its own as it arrives, so that two with one name stay apart. The folder goes once the sender has answered. When the zone, the window or the page goes, so do the files, and
+a file that comes later is removed at once. The capture notes a drop that lost its zone as `input-ignored`. The claim that holds a quit begins at the drop.
 Handles:: The host keeps each file as a `FileEntry` (open descriptor, size,
 name and a media type from a short extension table, `""` when unknown) under
 a token, and mints a `Box(U64)` holding the token in the page's handle table.
@@ -481,6 +489,9 @@ event. In a list the event carries the number of the `lift`, so rows of a later 
 writes the copy with `FileWriter.write`, in a `FileJobs` of its own with two places, so a large drop holds up no save.
 A place is answered once: by the write, by `NoFile`, or when it is closed because the
 page let go of it, reloaded, or lost the view. If a quit waits for the file and nobody makes it, the quit says so. The model `file_drag_out` checks this.
+A drop zone of the app takes such a file as it takes one of another app. It refuses a drag that began inside it, so a short
+slip of a press on a row of Contacts, whose zone is around the list, is no drop. The zone keeps no turn and no queue while it waits, so the page can make the
+file meanwhile, also when a quit waits for both.
 Quitting:: `InFlight` counts the files on their way in this process: those
 that the user dropped or picked, open save panels, files being stored or saved, files that somebody waits for after a drag, prints
 and jobs whose task says `on_quit: Finish`.
@@ -1364,7 +1375,7 @@ of <<tcp,TCP>> does, with a loop in `host/zig/src/cmd.zig` and the same
 [#run-folder]
 === The folder of a run
 
-Temporary databases and the files that jobs build are in `runs/.run-<random number>`, in the app's folder in
+Temporary databases, the files that jobs build and the files that other apps send are in `runs/.run-<random number>`, in the app's folder in
 Application Support.
 `RunFolder` makes that folder for a run when something first needs it. `TMPDIR` won't do: `man confstr`
 says that macOS may remove files there that were not accessed in 3 days, and an app can be open for

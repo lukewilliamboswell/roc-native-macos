@@ -1720,6 +1720,7 @@ held_files = |size| Ui.vstack(
 	[
 		Ui.file_button("Hold files…", { on_files: Engine.handle(|given| [cells.files.pile.update(|pile| with_files(pile, given))]), selection: MultipleFiles }),
 		Ui.paste_files({ on_files: Engine.handle(|given| [cells.files.pile.update(|pile| with_files(pile, given))]) }),
+		Ui.drop_zone({ on_drop: Engine.handle(|given| [cells.files.pile.update(|pile| with_files(pile, given))]) }, Ui.text("Drop files", {})),
 		Ui.button("Read one", { enabled: Engine.const(Bool.True), on_press: Engine.handle_by(cells.files.pile.signal(), |pile, _| [cells.files.reading.set(last_of(pile))]) }),
 		digested_files(size),
 		picked_files(size),

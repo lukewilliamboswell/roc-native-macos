@@ -59,6 +59,8 @@ package final class SpecSteps {
     package var captureDirectory: String?
     package var captureFailure = false
     package let scratch = SpecScratch()
+    /// The app that promises files in a drag, which the harness plays.
+    package var sender: AnyObject?
     package var nativeInteractionFailure: String?
     package var announcements: [(text: String, politeness: Announcer.Politeness)] = []
     /// The virtual clock, in milliseconds since 1970: what a timer's tick

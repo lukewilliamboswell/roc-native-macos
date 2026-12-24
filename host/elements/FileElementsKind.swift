@@ -46,7 +46,14 @@ final class FileElementsKind: ElementHandler, ElementKind {
         if let button = n.view as? NSButton { host.refreshButton(button, n) }
         if let box = n.view as? DropZoneView {
             host.holdOne(n, in: box.hold)
+            // The view of a zone that was out of sight is new.
+            host.showDrops(at: n)
         }
+    }
+
+    func unmount(_ n: Node, in window: WindowHost) {
+        guard let host else { return }
+        for _ in 0..<(host.fileService?.cancelDrops(at: n) ?? 0) { host.ignore("drop", .elementLeft, in: window) }
     }
 
     func detach(_ n: Node) {

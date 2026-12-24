@@ -397,7 +397,7 @@ receive = |{ desk, unsure }, { files, refused }|
 	} else if State.is_unsure(unsure) {
 		[State.cells.notice.set("The last import may be in the book or not, so import it again first. Nobody is added twice.")]
 	} else if refused > 0 {
-		[State.cells.notice.set("Could not import the file, so choose a readable vCard no larger than 256 MiB.")]
+		[State.cells.notice.set("Could not get or read the file. Choose a readable vCard no larger than 256 MiB.")]
 	} else {
 		match files {
 			[file] => {

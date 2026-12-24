@@ -176,7 +176,7 @@ package final class FileEntry: HostResource, Sendable {
         self.init(descriptor, info, place: Self.path(of: descriptor), name: name, mime: Self.mime(of: name), backing: nil, given: given, isAppsOwn: false, read: Self.system)
     }
 
-    private static func mime(of name: String) -> String {
+    static func mime(of name: String) -> String {
         mimeType(name.lastIndex(of: ".").map { String(name[name.index(after: $0)...]) } ?? "")
     }
 
@@ -196,7 +196,11 @@ package final class FileEntry: HostResource, Sendable {
     deinit {
         guard descriptor >= 0 else { return }
         if Thread.isMainThread {
-            HandleClosing.files.add { [descriptor] _ in Darwin.close(descriptor) }
+            // To remove a temporary file is a call to the system too.
+            HandleClosing.files.add { [descriptor, backing] _ in
+                Darwin.close(descriptor)
+                _ = backing
+            }
         } else {
             Darwin.close(descriptor)
         }
@@ -327,6 +331,30 @@ struct OpenedFiles: Sendable {
         if !open(given, room: room, job) { (entries, count) = ([], 0) }
     }
 
+    /// As above, for the files of a drop. `rest` is how many others it had.
+    init(_ dropped: [DroppedFile], rest: Int, room: Int, _ job: FileJob) {
+        for file in dropped {
+            guard job.next() else {
+                (entries, count) = ([], 0)
+                return
+            }
+            switch file {
+            case .given(let file): add(FileEntry.open(file).file, room: room)
+            case .received(let file, let name):
+                add(FileEntry.open(file, name: name, mime: FileEntry.mime(of: name)), room: room)
+            case .gone: add(nil, room: room)
+            }
+        }
+        count += rest
+    }
+
+    private mutating func add(_ entry: FileEntry?, room: Int) {
+        count += 1
+        guard let entry else { return }
+        opens += 1
+        if entries.count < room { entries.append(entry) }
+    }
+
     /// As above, for files that the main thread still reads. It reads no more of them than
     /// there is room for, and counts the rest.
     init(_ files: PasteboardFiles, room: Int, _ job: FileJob) {
@@ -343,10 +371,7 @@ struct OpenedFiles: Sendable {
     private mutating func open(_ given: [GivenFile?], room: Int, _ job: FileJob) -> Bool {
         for file in given {
             guard job.next() else { return false }
-            count += 1
-            guard let file, case .opened(let entry) = FileEntry.open(file) else { continue }
-            opens += 1
-            if entries.count < room { entries.append(entry) }
+            add(file.flatMap { FileEntry.open($0).file }, room: room)
         }
         return true
     }
@@ -391,25 +416,102 @@ extension Host {
     }
 
     /// The same for the files of a pasteboard, with the access that `give` finds for each.
-    /// `atOnce` reads the pasteboard before this returns.
-    func deliverFiles(from board: any Pasteboard, atOnce: Bool = false, type: String, at target: Node, _ give: @escaping (NSURL, Int) -> GivenFile) {
+    func deliverFiles(from board: any Pasteboard, type: String, at target: Node, _ give: @escaping (NSURL, Int) -> GivenFile) {
         deliverFiles(type: type, at: target) { room in
-            let files = PasteboardFiles(board, atOnce: atOnce ? room : nil, heard: { [weak fileService] in fileService?.askedPasteboard(for: $0) }, give)
+            let files = PasteboardFiles(board, heard: { [weak fileService] in fileService?.askedPasteboard(for: $0) }, give)
             return { job in OpenedFiles(files, room: room, job) }
         }
     }
 
     /// `prepare` runs now, and what it answers opens the files off the main thread.
     private func deliverFiles(type: String, at target: Node, _ prepare: (_ room: Int) -> @Sendable (FileJob) -> OpenedFiles) {
+        guard let owner = beginDelivery(to: target) else { return }
+        open(for: owner, type: type, at: target, prepare(pageHandles.free(of: .file)))
+    }
+
+    /// Take what a person dropped on a zone. Its pasteboard is read now, while macOS delivers the drop.
+    /// The files open once all that are promised have come, and those of the drops before
+    /// it on this zone. Other input goes on meanwhile.
+    func deliverDrop(from board: any Pasteboard, at target: Node) {
+        guard let owner = beginDelivery(to: target), let files = fileService else { return }
+        let dropped = DroppedThings.read(board, room: pageHandles.free(of: .file)) { files.askedPasteboard(for: $0) }
+        files.incoming.append(IncomingDrop(at: target, in: owner, dropped, waits: files.incoming.contains { $0.target === target },
+                                           counting: files.inFlight))
+        let drop = files.incoming.last!
+        drop.whenWhole { [weak self, weak target] in
+            if let target { self?.openDrops(at: target) }
+        }
+        openDrops(at: target)
+        guard files.incoming.contains(where: { $0 === drop }) else { return }
+        MainActorHop.post(after: Self.dropPatience) { [weak self, weak drop, weak target] in
+            guard let self, let drop, let target else { return }
+            drop.show()
+            showDrops(at: target)
+        }
+    }
+
+    /// Seconds until the person sees that a drop takes long.
+    private static let dropPatience = 0.5
+
+    /// Open the drops at the front of the line of this zone that have all of their files.
+    private func openDrops(at target: Node) {
+        guard let files = fileService else { return }
+        while let place = files.incoming.firstIndex(where: { $0.target === target }), files.incoming[place].isWhole {
+            open(files.incoming.remove(at: place), at: target)
+        }
+        showDrops(at: target)
+    }
+
+    private func open(_ drop: IncomingDrop, at target: Node) {
+        guard let owner = drop.owner else { return drop.cancel() }
+        let dropped = drop.take(), rest = drop.rest
+        // An answer that is kept open can hold the last handles.
+        closeAnswers()
+        let room = pageHandles.free(of: .file)
+        open(for: owner, type: "drop", at: target, as: (drop.job, drop.given)) { job in OpenedFiles(dropped, rest: rest, room: room, job) }
+    }
+
+    /// Give the app what has come so far. The rest counts as refused.
+    func stopDrops(at target: Node) {
+        guard let files = fileService else { return }
+        let drops = files.incoming.filter { $0.target === target }
+        files.incoming.removeAll { $0.target === target }
+        showDrops(at: target)
+        for drop in drops { open(drop, at: target) }
+    }
+
+    /// Show in the zone whether files are on their way.
+    func showDrops(at target: Node) {
+        guard let zone = target.view as? DropZoneView else { return }
+        let isShown = fileService?.incoming.contains { $0.target === target && $0.isShown } == true
+        guard isShown != (zone.progress != nil), let owner = window(of: target) else { return }
+        if isShown {
+            zone.progress = DropProgress { [weak self, weak target] in
+                if let target { self?.stopDrops(at: target) }
+            }
+            announce("Receiving files", in: owner.window)
+        } else if let progress = zone.progress {
+            owner.focusWillChange(in: progress)
+            zone.progress = nil
+        }
+        owner.focusLoopChanged()
+    }
+
+    /// The window for files that a person gives now, or nil when the target takes none.
+    private func beginDelivery(to target: Node) -> WindowHost? {
         // What the person was still typing comes before the files.
         commitDrafts()
         // An open group of answers keeps the handles that its handlers let go, and
         // its commands can take the target away.
         closeAnswers()
         personActs(in: window(of: target))
-        guard canTurn(), let owner = window(of: target), filesTargetIsMounted(target, in: owner) else { return }
-        let open = prepare(pageHandles.free(of: .file))
-        openGiven(for: owner, { job in
+        guard canTurn(), let owner = window(of: target), filesTargetIsMounted(target, in: owner) else { return nil }
+        return owner
+    }
+
+    private func open(for owner: WindowHost, type: String, at target: Node, as begun: (FileJob, InFlightClaim)? = nil,
+                      _ open: @escaping @Sendable (FileJob) -> OpenedFiles) {
+        openGiven(for: owner, as: begun, { job in
             let result = open(job)
             return (result, result.opens)
         }) { [weak self, weak target, weak owner] (opened: OpenedFiles, given) in
@@ -435,14 +537,14 @@ extension Host {
     }
 
     /// Run `open` for something that a person gave, in the order of `openFiles`. It also
-    /// says how many files it opened.
+    /// says how many files it opened. `begun` is what a quit already waits for.
     @discardableResult
-    func openGiven<Opened: Sendable>(for owner: WindowHost?, onStall: (@Sendable () -> Void)? = nil,
+    func openGiven<Opened: Sendable>(for owner: WindowHost?, onStall: (@Sendable () -> Void)? = nil, as begun: (FileJob, InFlightClaim)? = nil,
                                      _ open: @escaping @Sendable (FileJob) -> (Opened, Int),
                                      _ opened: @escaping @MainActor @Sendable (Opened, InFlightClaim) -> Void) -> FileJob? {
         guard let files = fileService else { return nil }
         pending.begin(.posted)
-        let (job, given) = files.beginSelection(for: owner, onStall: onStall) { [pending] in pending.end(.posted) }
+        let (job, given) = files.beginSelection(for: owner, onStall: onStall, as: begun) { [pending] in pending.end(.posted) }
         files.opening.add(job) { [weak files] job in
             let (result, opens) = open(job)
             MainActorHop.post {
@@ -557,14 +659,41 @@ final class DropZoneView: Surface {
 
     override init() {
         super.init()
-        registerForDraggedTypes([.fileURL])
+        registerForDraggedTypes([.fileURL] + IncomingPromise.types)
         border = usualBorder
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
+    /// Over what the app has in the zone, so that its layout stays as it is.
+    var progress: DropProgress? {
+        didSet {
+            oldValue?.removeFromSuperview()
+            guard let progress else { return }
+            addSubview(progress)
+            progress.place(in: bounds)
+        }
+    }
+
+    override func hold(_ view: NSView?) {
+        super.hold(view)
+        // What was added last is on top.
+        if let progress, subviews.last !== progress { addSubview(progress) }
+    }
+
+    override func setFrameSize(_ size: NSSize) {
+        super.setFrameSize(size)
+        progress?.place(in: bounds)
+    }
+
+    /// A short slip of a press in here, on a row that can be dragged out, is not a drop.
+    private func contains(sourceOf info: NSDraggingInfo) -> Bool { (info.draggingSource as? NSView)?.isDescendant(of: self) == true }
+
     override func draggingEntered(_ info: NSDraggingInfo) -> NSDragOperation {
-        targeted = info.draggingPasteboard.hasFiles
+        guard !contains(sourceOf: info) else { return [] }
+        let board = info.draggingPasteboard, hasPromises = board.hasPromises
+        targeted = board.hasFiles || hasPromises
+        if targeted, hasPromises { DropFolders.current.prepare() }
         return targeted ? .copy : []
     }
 
@@ -572,10 +701,11 @@ final class DropZoneView: Surface {
 
     override func performDragOperation(_ info: NSDraggingInfo) -> Bool {
         targeted = false
+        guard !contains(sourceOf: info) else { return false }
         let board = info.draggingPasteboard
         // To read an address is to get access to the file, so a zone that has gone reads none.
-        guard let host, let n = host.byView[ObjectIdentifier(self)], board.hasFileAddress else { return false }
-        host.deliverFiles(from: board, atOnce: true, type: "drop", at: n) { url, _ in GivenFile(url) }
+        guard let host, let n = host.byView[ObjectIdentifier(self)], board.hasPromises || board.hasFileAddress else { return false }
+        host.deliverDrop(from: board, at: n)
         return true
     }
 }

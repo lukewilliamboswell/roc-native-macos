@@ -145,14 +145,26 @@ package final class RunFolder: Sendable {
 
     /// Remove what is in an open folder. Of a link only the link goes.
     private static func empty(_ folder: Int32) {
-        for name in names(in: folder) where unlinkat(folder, name, 0) != 0 {
-            let inner = roc_folder_open_in(folder, name)
-            guard inner >= 0 else { continue }
-            defer { Darwin.close(inner) }
-            if isMounted(inner, in: folder) { continue }
-            empty(inner)
-            unlinkat(folder, name, AT_REMOVEDIR)
-        }
+        for name in names(in: folder) { removeWhole(name, in: folder) }
+    }
+
+    private static func removeWhole(_ name: String, in folder: Int32) {
+        guard unlinkat(folder, name, 0) != 0 else { return }
+        let inner = roc_folder_open_in(folder, name)
+        guard inner >= 0 else { return }
+        defer { Darwin.close(inner) }
+        if isMounted(inner, in: folder) { return }
+        empty(inner)
+        unlinkat(folder, name, AT_REMOVEDIR)
+    }
+
+    /// Remove a file, or a folder and all that is in it, from a folder that is ours. Blocks,
+    /// so it runs off the main thread.
+    package static func remove(_ name: String, from folder: String) {
+        let holder = roc_folder_open(folder)
+        guard holder >= 0 else { return }
+        defer { Darwin.close(holder) }
+        removeWhole(name, in: holder)
     }
 
     private static func names(in folder: Int32) -> [String] {

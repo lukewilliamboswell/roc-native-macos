@@ -1017,6 +1017,8 @@ extension Host {
             guard let openPanel else { return .failed("no panel for files or a folder is open", nil) }
             openPanel.cancel(nil)
             return .next
+        case "deliver-promise", "fail-promise": return sendPromised(f, fails: line.verb == "fail-promise")
+        case "stop-drop": return specStopDrop(f)
         case "files", "drop", "files-at", "drop-at":
             return specFiles(f, picking: line.verb.hasPrefix("files"), located: line.verb.hasSuffix("-at"))
         case "set-date", "set-time", "observe-date", "observe-time":
@@ -1412,7 +1414,7 @@ extension Host {
         return .next
     }
 
-    private func locateOne(_ parts: [LocPart], as what: String) -> (Node?, Performed) {
+    func locateOne(_ parts: [LocPart], as what: String) -> (Node?, Performed) {
         let found = locate(parts)
         if found.nodes.count == 1 { return (found.nodes[0], .next) }
         return (nil, .failed("found \(found.nodes.isEmpty ? "no" : "\(found.nodes.count) of") \(Host.describe(parts)), looking for a \(what); a step acts on exactly one", found))
@@ -1432,7 +1434,7 @@ extension Host {
         return false
     }
 
-    private func blockedInteraction(at target: Node) -> Performed? {
+    func blockedInteraction(at target: Node) -> Performed? {
         guard let window = window(of: target) else { return nil }
         let owner = window.sheetOwner ?? window
         if window.isHidden, !isBesideWindows(target) { return .failed(hiddenText(owner), nil) }
@@ -1464,7 +1466,7 @@ extension Host {
         "click", "context-menu", "menu-button", "toolbar-menu", "menu", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token",
         "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse",
         "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "drop", "files", "folder", "move", "sweep", "scroll",
-        "drag-divider", "drag-row", "drag-out", "increment", "decrement", "set-date", "set-time", "slide", "pick", "choose-at", "drop-at", "files-at", "scroll-at",
+        "drag-divider", "drag-row", "drag-out", "increment", "decrement", "set-date", "set-time", "slide", "pick", "choose-at", "drop-at", "files-at", "stop-drop", "scroll-at",
         "close-window", "window-size",
     ]
 
@@ -1667,7 +1669,7 @@ extension Host {
                 }
                 if let refusal = FileChoice(of: node).refusal(of: paths) { return .failed("\(Host.describe(parts)) \(refusal)", nil) }
             }
-            deliverFiles(withoutAccessTo: paths.map(scratched), type: picking ? "change" : "drop", at: node)
+            if picking { deliverFiles(withoutAccessTo: paths.map(scratched), type: "change", at: node) } else { specDrop(paths, at: node) }
         } else {
             // `files` picks on the one file button, or on the one drop zone
             // if there are no buttons. `drop` uses the one drop zone.
@@ -1686,7 +1688,7 @@ extension Host {
                 return .failed("the \(usesButton ? "file button" : "drop zone") is not drawn, so scroll it into view first", nil)
             }
             if usesButton, let refusal = FileChoice(of: node).refusal(of: f) { return .failed("the file button \(refusal)", nil) }
-            deliverFiles(withoutAccessTo: f.map(scratched), type: usesButton ? "change" : "drop", at: node)
+            if picking { deliverFiles(withoutAccessTo: f.map(scratched), type: usesButton ? "change" : "drop", at: node) } else { specDrop(f, at: node) }
         }
         return .next
     }
@@ -2116,7 +2118,7 @@ extension Host {
         return true
     }
 
-    private func walkSpecTree(_ node: Node, _ visit: (Node) -> Void) {
+    func walkSpecTree(_ node: Node, _ visit: (Node) -> Void) {
         guard isInSpecTree(node) else { return }
         visit(node)
         for child in node.children { walkSpecTree(child, visit) }

@@ -25,6 +25,9 @@ struct QuitNotice: Equatable {
         for item in items {
             switch item {
             case .given: given += 1
+            case .promised:
+                given += 1
+                waits = true
             case .asked, .systemCall: break
             case .saved(let name): written.append(name)
             case .waits(let name):
@@ -49,7 +52,7 @@ struct QuitNotice: Equatable {
         } else if written.isEmpty, given == 0 {
             (title, done, lost) = ("The app is still copying.", "it is on the clipboard", "it is not copied")
         } else if written.isEmpty {
-            (title, done, lost) = ("The files that you added are still being opened.", "they are open", "they are not added")
+            (title, done, lost) = ("The files that you added are still on their way.", "they are open", "they are not added")
         } else if written.count == 1 {
             (title, done, lost) = ("\(files(written)) is still being saved.", "it is saved", "the file is not saved")
         } else {
@@ -292,7 +295,7 @@ final class QuitWait {
         let isAwaited = id < wait.items.upperBound
         if isAwaited { self.wait?.left -= 1 }
         switch (end, item) {
-        case (.done, _), (.failed, .given), (.failed, .systemCall), (.failed, .saving), (.failed, .waits), (.failed, .copied), (.failed, .opening): break
+        case (.done, _), (.failed, .given), (.failed, .promised), (.failed, .systemCall), (.failed, .saving), (.failed, .waits), (.failed, .copied), (.failed, .opening): break
         case (.cancelled, _): if wait.canStay, wait.phase == .waiting { return conclude(false) }
         // A job heard of it. The end waits for the last of its files.
         case (.failed, .storedByJob) where !isAwaited: break

@@ -1614,12 +1614,17 @@ package final class Host: NSObject {
             for (id, text, politeness) in messages {
                 // Only the same logical mount may deliver a prepared message.
                 guard !turnQueue.retired, announcementNodes[id] != nil else { continue }
-                if let specSteps {
-                    specSteps.announcements.append((text, politeness))
-                } else {
-                    WindowHost.postAnnouncement(text, politeness: politeness, to: announcementWindow(id))
-                }
+                announce(text, politeness, in: announcementWindow(id))
             }
+        }
+    }
+
+    /// Have VoiceOver say this.
+    func announce(_ text: String, _ politeness: Announcer.Politeness = .polite, in window: @autoclosure () -> NSWindow) {
+        if let specSteps {
+            specSteps.announcements.append((text, politeness))
+        } else {
+            WindowHost.postAnnouncement(text, politeness: politeness, to: window())
         }
     }
 

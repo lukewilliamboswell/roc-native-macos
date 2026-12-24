@@ -1049,6 +1049,12 @@ Command-V, also while a text field has the focus. Any other paste still goes to 
 takes them as it takes dropped ones. In a spec, `(copy-files …)` puts files on the clipboard. See
 xref:../files.adoc#paste-files[Take files that the user pastes].
 
+`Ui.drop_zone` takes files that another app promises, such as an attachment from Mail, a photo from Photos or
+a picture from a browser. They come in the same `on_drop`, once the other app has written them. Until then the zone shows a
+spinner and a Stop button. In a spec, `(drop (promise "path"))`, `(deliver-promise …)`, `(fail-promise …)`
+and `(stop-drop)` play the other app. See
+xref:../services.adoc#effects[Effects].
+
 A drop on a `Ui.drop_zone` now ends an edit that is still open before the app gets the files.
 
 An app can print a document of headings, paragraphs and tables, with the new module `Print` and

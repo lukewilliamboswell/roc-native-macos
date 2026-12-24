@@ -25,7 +25,9 @@ when it shows the file button or the drop zone.
 
 Connect both ways of giving the app files to the same handler. Each event
 carries the accepted files and a count of what was refused, such as a folder.
-Show that count, because an event can bring nothing else. A drop can bring thousands of files, and a
+Show that count, because an event can bring nothing else.
+A drop from Mail, Photos or a browser arrives when the other app has written its files, which can take a while.
+The zone shows that by itself. A drop can bring thousands of files, and a
 folder many more. So the jobs of Checksum keep the results in a database, and the page asks only for the rows
 near those in sight. Two files with the same name have a row each.
 
@@ -382,7 +384,7 @@ Only a pointer can drag. Give the app a command for the same file, such as *File
 for people who use the keyboard or VoiceOver.
 
 The Finder and Mail take such a file. A program that takes only files that are on the disk already, such as some
-terminals and web pages, doesn't. Neither does a drop zone of the app itself.
+terminals and web pages, doesn't. A drop zone of the app itself takes it too, unless what the user drags is in that zone.
 
 [specs="tests/apps/assets/tests/specs/switch.scm"]
 [#assets]

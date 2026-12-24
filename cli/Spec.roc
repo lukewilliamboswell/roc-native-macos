@@ -298,7 +298,10 @@ Spec := [].{
 		ToolbarMenu(Loc, Str),
 		Focus(Loc),
 		Files(Loc, Paths),
-		Drop(Loc, Paths),
+		Drop(Loc, { once : List([File(Str), Promise(Str)]), times : [Count(U64), EachSize] }),
+		DeliverPromise(Paths),
+		FailPromise(Paths),
+		StopDrop(Loc),
 
 		## What macOS asks the app to open.
 		OpenUrl(Str),
@@ -1305,7 +1308,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "context-menu", "menu-button", "menu-item", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "cancel-files", "folder", "drop", "open-url", "open-files", "answer-notifications", "notifications", "click-notification", "expect-notification", "expect-waiting-notification", "expect-no-notification", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "drag-row", "drag-out", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "reopen", "expect-window", "merge-windows", "move-tab-to-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-aligned", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "expect-no-saved-file", "print-to-pdf", "cancel-print", "fail-print", "expect-printed", "expect-page", "clipboard-busy", "copy-files", "expect-clipboard", "expect-clipboard-types", "fail-open", "expect-opened", "expect-shown-in-finder", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "require-slices", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "context-menu", "menu-button", "menu-item", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "cancel-files", "folder", "drop", "deliver-promise", "fail-promise", "stop-drop", "open-url", "open-files", "answer-notifications", "notifications", "click-notification", "expect-notification", "expect-waiting-notification", "expect-no-notification", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "drag-row", "drag-out", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "reopen", "expect-window", "merge-windows", "move-tab-to-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-aligned", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "expect-no-saved-file", "print-to-pdf", "cancel-print", "fail-print", "expect-printed", "expect-page", "clipboard-busy", "copy-files", "expect-clipboard", "expect-clipboard-types", "fail-open", "expect-opened", "expect-shown-in-finder", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "require-slices", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -2246,9 +2249,16 @@ step_form = |form, number, source_bytes| {
 		("files", [List(_, _) as l, _, ..]) => Files(loc(l)?, file_paths(args.drop_first(1), "(files LOCATOR \"path\" …)")?)
 		("files", [Text(_, _), ..]) => Files([], file_paths(args, "(files \"path\" …)")?)
 		("files", _) => return usage("(files \"path\" …) or (files LOCATOR \"path\" …)")
-		("drop", [List(_, _) as l, _, ..]) => Drop(loc(l)?, file_paths(args.drop_first(1), "(drop LOCATOR \"path\" …)")?)
-		("drop", [Text(_, _), ..]) => Drop([], file_paths(args, "(drop \"path\" …)")?)
-		("drop", _) => return usage("(drop \"path\" …) or (drop LOCATOR \"path\" …)")
+		("drop", [Text(_, _), ..]) | ("drop", [List([Sym("promise", _), ..], _), ..]) => Drop([], dropped(args)?)
+		("drop", [List(_, _) as l, _, ..]) => Drop(loc(l)?, dropped(args.drop_first(1))?)
+		("drop", _) => return usage(drop_usage)
+		("deliver-promise", [Text(_, _), ..]) => DeliverPromise(file_paths(args, "(deliver-promise \"path\" …)")?)
+		("deliver-promise", _) => return usage("(deliver-promise \"path\" …)")
+		("fail-promise", [Text(_, _), ..]) => FailPromise(file_paths(args, "(fail-promise \"path\" …)")?)
+		("fail-promise", _) => return usage("(fail-promise \"path\" …)")
+		("stop-drop", []) => StopDrop([])
+		("stop-drop", [List(_, _) as l]) => StopDrop(loc(l)?)
+		("stop-drop", _) => return usage("(stop-drop) or (stop-drop LOCATOR)")
 		("open-url", _) => OpenUrl(opened_url(args, pos)?)
 		("open-files", _) => OpenFiles(opened_files(args, pos)?)
 		("answer-notifications", [Sym("allowed", _)]) => AnswerNotifications(Allowed)
@@ -2737,13 +2747,41 @@ opened_files = |args, pos| match args {
 
 ## Paths, all of them given `:times` over when the step ends with it.
 file_paths : List(Spec.Sx), Str -> Try(Spec.Paths, Spec.Problem)
-file_paths = |args, shape| match args {
+file_paths = |args, shape| {
+	{ given, times } = how_often(args, shape)?
+	Ok({ once: texts(given, shape)?, times })
+}
+
+how_often : List(Spec.Sx), Str -> Try({ given : List(Spec.Sx), times : [Count(U64), EachSize] }, Spec.Problem)
+how_often = |args, shape| match args {
 	[.. as given, Sym(":times", pos), count] => match count {
-		Int(n, _) if n >= 1 and n <= most_times => Ok({ once: texts(given, shape)?, times: Count(n.to_u64_wrap()) })
-		Sym("size", _) => Ok({ once: texts(given, shape)?, times: EachSize })
+		Int(n, _) if n >= 1 and n <= most_times => Ok({ given, times: Count(n.to_u64_wrap()) })
+		Sym("size", _) => Ok({ given, times: EachSize })
 		_ => Err({ pos, message: ":times takes a count from 1 to ${most_times.to_str()}, or size: ${shape}" })
 	}
-	_ => Ok({ once: texts(args, shape)?, times: Count(1) })
+	_ => Ok({ given: args, times: Count(1) })
+}
+
+drop_usage : Str
+drop_usage = "(drop \"path\" (promise \"path\") …) or (drop LOCATOR \"path\" (promise \"path\") …)"
+
+## What is dropped: files, and files that the other app still has to write.
+dropped : List(Spec.Sx) -> Try({ once : List([File(Str), Promise(Str)]), times : [Count(U64), EachSize] }, Spec.Problem)
+dropped = |args| {
+	{ given, times } = how_often(args, drop_usage)?
+	var $once = []
+	for thing in given {
+		match thing {
+			Text(path, _) => {
+				$once = $once.append(File(path))
+			}
+			List([Sym("promise", _), Text(path, _)], _) => {
+				$once = $once.append(Promise(path))
+			}
+			other => return Err({ pos: pos_of(other), message: "expected a path or (promise \"path\") here: ${drop_usage}" })
+		}
+	}
+	Ok({ once: $once, times })
 }
 
 most_times : I64
@@ -2761,7 +2799,7 @@ most_times_of = |op| match op {
 
 gives_each_size : Spec.Step -> Bool
 gives_each_size = |step| match step.op {
-	Files(_, { times: EachSize, .. }) | Drop(_, { times: EachSize, .. }) | OpenFiles({ times: EachSize, .. }) | CopyFiles({ times: EachSize, .. }) | ChooseFolder({ times: EachSize, .. }) => Bool.True
+	Files(_, { times: EachSize, .. }) | Drop(_, { times: EachSize, .. }) | OpenFiles({ times: EachSize, .. }) | CopyFiles({ times: EachSize, .. }) | DeliverPromise({ times: EachSize, .. }) | FailPromise({ times: EachSize, .. }) | ChooseFolder({ times: EachSize, .. }) => Bool.True
 	_ => Bool.False
 }
 
@@ -2770,10 +2808,24 @@ op_at_size = |op, size| match op {
 	Files(at, { once, times: EachSize }) => Files(at, { once, times: Count(size.to_u64_wrap()) })
 	Drop(at, { once, times: EachSize }) => Drop(at, { once, times: Count(size.to_u64_wrap()) })
 	OpenFiles({ once, times: EachSize }) => OpenFiles({ once, times: Count(size.to_u64_wrap()) })
+	DeliverPromise({ once, times: EachSize }) => DeliverPromise({ once, times: Count(size.to_u64_wrap()) })
+	FailPromise({ once, times: EachSize }) => FailPromise({ once, times: Count(size.to_u64_wrap()) })
 	CopyFiles({ once, times: EachSize }) => CopyFiles({ once, times: Count(size.to_u64_wrap()) })
 	ChooseFolder({ path, times: EachSize }) => ChooseFolder({ path, times: Count(size.to_u64_wrap()) })
 	_ => op
 }
+
+## Each thing of a drop, as what it is and its path.
+every_dropped : { once : List([File(Str), Promise(Str)]), times : [Count(U64), EachSize] } -> List(Str)
+every_dropped = |{ once, times }| every_path({
+	once: once.join_map(
+		|thing| match thing {
+			File(path) => ["file", path]
+			Promise(path) => ["promise", path]
+		},
+	),
+	times,
+})
 
 every_path : Spec.Paths -> List(Str)
 every_path = |{ once, times }| match times {
@@ -3557,8 +3609,12 @@ lowered = |op|
 		Press({ key, heard }) => ["press", key.to_str(), if (heard == Any) "" else "observe"]
 		Files([], paths) => ["files"].concat(every_path(paths))
 		Files(l, paths) => ["files-at"].concat(loc_fields(l)).concat(every_path(paths))
-		Drop([], paths) => ["drop"].concat(every_path(paths))
-		Drop(l, paths) => ["drop-at"].concat(loc_fields(l)).concat(every_path(paths))
+		Drop([], things) => ["drop"].concat(every_dropped(things))
+		Drop(l, things) => ["drop-at"].concat(loc_fields(l)).concat(every_dropped(things))
+		DeliverPromise(paths) => ["deliver-promise"].concat(every_path(paths))
+		FailPromise(paths) => ["fail-promise"].concat(every_path(paths))
+		StopDrop([]) => ["stop-drop"]
+		StopDrop(l) => ["stop-drop"].concat(loc_fields(l))
 		OpenUrl(text) => ["open-url", text]
 		OpenFiles(paths) => ["open-files"].concat(every_path(paths))
 		NotificationsAre(answer) => ["notifications", if (answer == Allowed) "allowed" else "denied"]
@@ -4885,6 +4941,15 @@ expect {
 	}
 }
 
+## A drop can have files that the other app still has to write.
+expect {
+	wire = |steps| Spec.parse("(test \"x\" (steps ${steps}))").map_ok(Spec.lower)
+	wire("(drop \"a\" (promise \"b\")) (deliver-promise \"b\") (fail-promise \"b\") (stop-drop)")
+		== Ok("roc-spec 1\n0\ttime\t0\n1\tdrop\tfile\ta\tpromise\tb\n2\tdeliver-promise\tb\n3\tfail-promise\tb\n4\tstop-drop\n") and
+		wire("(drop (promise \"b\") :times 2)") == wire("(drop (promise \"b\") (promise \"b\"))") and
+			["(drop (drop-zone))", "(drop (promise))", "(deliver-promise)", "(stop-drop \"b\")"].all(|step| wire(step).is_err())
+}
+
 ## A spec changes a copy of a fixture, named by the fixture's path.
 expect {
 	source = "(test \"x\" (steps (save-file-at \"a.txt\") (expect-saved-text \"a.txt\" \"one\ttwo\") (cancel-save-file) (fail-save-file access-denied) (cancel-files) (folder \"tests/fixtures/release\")))"
@@ -4975,7 +5040,7 @@ expect {
 expect {
 	source = "(test \"x\" (steps (choose \"One\") (choose (dropdown 2) \"Two\") (files \"a\") (files (file-button \"Open\") \"a\" \"b\") (drop \"a\") (drop (drop-zone 2) \"a\") (scroll 0) (scroll (list) 2)))"
 	Spec.parse(source).map_ok(Spec.lower)
-		== Ok("roc-spec 1\n0\ttime\t0\n1\tchoose\tOne\n2\tchoose-at\t1\tdropdown#\t2\tTwo\n3\tfiles\ta\n4\tfiles-at\t1\tfile-button\tOpen\ta\tb\n5\tdrop\ta\n6\tdrop-at\t1\tdrop-zone#\t2\ta\n7\tscroll\t0\n8\tscroll-at\t1\tlist\t\t2\n")
+		== Ok("roc-spec 1\n0\ttime\t0\n1\tchoose\tOne\n2\tchoose-at\t1\tdropdown#\t2\tTwo\n3\tfiles\ta\n4\tfiles-at\t1\tfile-button\tOpen\ta\tb\n5\tdrop\tfile\ta\n6\tdrop-at\t1\tdrop-zone#\t2\tfile\ta\n7\tscroll\t0\n8\tscroll-at\t1\tlist\t\t2\n")
 }
 
 ## Invalid targets point to the argument and say which forms the kind takes.

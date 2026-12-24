@@ -30,6 +30,7 @@ store = Engine.store(
 	{
 		files: Engine.cell([]),
 		refused: Engine.cell(0.U64),
+		second_zone: Engine.cell(Bool.False),
 		selected: Engine.cell(Nothing),
 		digest: Engine.cell(""),
 		look: Engine.cell(no_look),
@@ -56,6 +57,7 @@ store = Engine.store(
 cells : {
 	files : Engine.Cell(_, List(File)),
 	refused : Engine.Cell(_, U64),
+	second_zone : Engine.Cell(_, Bool),
 	selected : Engine.Cell(_, Selected),
 	digest : Engine.Cell(_, Str),
 	look : Engine.Cell(_, Look),
@@ -297,6 +299,7 @@ view = || {
 					Ui.spacer(),
 					Ui.file_button("Choose Files…", { focus_name: Named("choose"), on_files: Engine.handle(received), selection: MultipleFiles, icon: Symbol("doc.badge.plus") }),
 					Ui.button("Keep Open", { on_press: Engine.does([cells.opened.post({})]), enabled: files.map(|held| !held.is_empty()) }),
+					Ui.button("Second Zone", { on_press: Engine.handle(|_| [cells.second_zone.update(|shown| !shown)]) }),
 					Ui.button("Clear", { on_press: Engine.handle(|_| [cells.files.set([]), cells.selected.set(Nothing), cells.refused.set(0)]), enabled: files.map(|held| !held.is_empty()) }),
 				],
 			),
@@ -312,6 +315,11 @@ view = || {
 						Ui.text("Choose a file to see its digest, preview, and URL.", { style: Caption1, color: TertiaryLabel }),
 					],
 				),
+			),
+			Engine.when(
+				cells.second_zone.signal(),
+				|| Ui.drop_zone({ on_drop: Engine.handle(received) }, Ui.text("Or here", theme.caption)),
+				|| Ui.empty(),
 			),
 			Ui.text({ files, refused: cells.refused.signal() }.Signal.map(summary), theme.caption),
 			copy_buttons(),

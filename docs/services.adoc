@@ -222,7 +222,14 @@ reaches it as a `File` handle, never as bytes. `file_button`, `drop_zone` and `p
 everything else the user gave: folders, files that cannot be read, and files
 over the 4,096 that the page may hold at once. An event can carry refusals
 alone, so tell the user about them. The files open off the main thread, so the event arrives a
-moment after the user's action. A handle is released
+moment after the user's action.
+`drop_zone` also takes files that another app promises and writes only after the drop, such as an attachment
+from Mail or a photo from Photos. One `on_drop` brings all files of a drop, once the last is there. What the
+other app can't send counts in `refused`. After half a second the zone shows a spinner and a Stop button, which
+gives the app what has come. There is no time limit, so for an app that never sends its file, Stop and quitting
+are the ways out. A later drop on the same zone waits for the one before it.
+Keep the zone in the page while files can be on their way, because when it goes the app gets none of them. A promised file is the app's own
+copy, which goes when the app lets go of it, so `Clipboard.copy_files` answers `NotSaved` for it. A handle is released
 when the last `File` holding it goes. A `File` is the file the user gave,
 as it was then. It still reads after the file is renamed, moved, put in
 the Trash or replaced by a new one. If the file is changed in place, a read

@@ -91,7 +91,7 @@ The pasteboard and drag plans use the file types that the files plans add.
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
 | 155 | [Let an app opt in to the App Sandbox](security/06-app-sandbox.md) | security | S | 2 |
-| 142 | [Accept promised files on a drop zone](files/09-promised-files-on-drop.md) | files | S |  |
+| 142 | [Take many promised files without a freeze](files/09-many-promised-files.md) | files | S |  |
 | 150 | [Print a document from the app](desktop/12-print-a-document.md) | desktop | S |  |
 | 158 | [Paste a picture or text into the app](desktop/03-paste-a-picture-or-text.md) | desktop | M |  |
 | 161 | [Let an app register itself to launch at login](desktop/15-launch-at-login.md) | desktop | M |  |

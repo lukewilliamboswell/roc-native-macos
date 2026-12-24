@@ -142,6 +142,8 @@ package final class FileService: ServiceHandler {
     private var activeReads: [UInt64: (@MainActor () -> Void)?] = [:]
     /// The digests that a spec holds, or nil when it holds none.
     var held: [FileDigests]?
+    /// The drops that still wait for a file or for another drop, in order.
+    var incoming: [IncomingDrop] = []
     /// Selections being opened, each with the window it goes to.
     private var selections: [(job: FileJob, owner: ObjectIdentifier?, given: InFlightClaim, end: () -> Void)] = []
     /// Every save that has not been answered, and nil for every other question that
@@ -391,9 +393,16 @@ package final class FileService: ServiceHandler {
     /// `end` runs once: when the files arrive, or at once when the window or
     /// the page goes.
     /// Files that go to the app, and not to a window, have no `owner`.
-    func beginSelection(for owner: WindowHost?, onStall: (@Sendable () -> Void)? = nil,
+    /// `begun` is a drop that a quit has waited for since then.
+    func beginSelection(for owner: WindowHost?, onStall: (@Sendable () -> Void)? = nil, as begun: (FileJob, InFlightClaim)? = nil,
                         end: @escaping () -> Void) -> (FileJob, InFlightClaim) {
-        let job = FileJob(onStall: onStall), given = InFlightClaim(.given, in: inFlight, job)
+        let job: FileJob, given: InFlightClaim
+        if let begun {
+            (job, given) = begun
+        } else {
+            job = FileJob(onStall: onStall)
+            given = InFlightClaim(.given, in: inFlight, job)
+        }
         selections.append((job, owner.map(ObjectIdentifier.init), given, end))
         return (job, given)
     }
@@ -416,7 +425,20 @@ package final class FileService: ServiceHandler {
         selection.end()
     }
 
+    /// Nobody gets the drops on a zone that has gone. The answer is how many those are.
+    func cancelDrops(at target: Node) -> Int { cancelDrops { $0.target === target } }
+
+    @discardableResult
+    private func cancelDrops(_ isOver: (IncomingDrop) -> Bool) -> Int {
+        let cancelled = incoming.filter(isOver)
+        guard !cancelled.isEmpty else { return 0 }
+        incoming.removeAll(where: isOver)
+        for drop in cancelled { drop.cancel() }
+        return cancelled.count
+    }
+
     private func cancelSelections(of owner: ObjectIdentifier? = nil) {
+        cancelDrops { drop in owner == nil || drop.owner.map(ObjectIdentifier.init) == owner }
         let cancelled = selections.filter { owner == nil || $0.owner == owner }
         selections.removeAll { owner == nil || $0.owner == owner }
         for selection in cancelled {

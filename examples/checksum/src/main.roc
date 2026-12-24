@@ -667,8 +667,8 @@ new_round = |expected, folder| [
 refusal : U64 -> Str
 refusal = |count| match count {
 	0 => ""
-	1 => "Could not open one item. Add at most 4,096 files at once, and folders with Choose Folder."
-	_ => "Could not open ${count.to_str()} items. Add at most 4,096 files at once, and folders with Choose Folder."
+	1 => "One item did not arrive or could not be opened. Add at most 4,096 files at once, and folders with Choose Folder."
+	_ => "${count.to_str()} items did not arrive or could not be opened. Add at most 4,096 files at once, and folders with Choose Folder."
 }
 
 omission : U64 -> Str

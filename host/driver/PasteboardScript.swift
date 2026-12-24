@@ -16,6 +16,9 @@ final class ScriptedPasteboard: Pasteboard {
 
     var types: [NSPasteboard.PasteboardType]? { board.types }
     var pasteboardItems: [NSPasteboardItem]? { board.pasteboardItems }
+    func readObjects(forClasses classes: [AnyClass], options: [NSPasteboard.ReadingOptionKey: Any]?) -> [Any]? {
+        board.readObjects(forClasses: classes, options: options)
+    }
 
     func writeObjects(_ objects: [any NSPasteboardWriting]) -> Bool {
         if refusesNext {

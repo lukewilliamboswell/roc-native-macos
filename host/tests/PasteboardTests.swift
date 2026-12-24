@@ -21,6 +21,7 @@ enum PasteboardTests {
         func writeObjects(_ objects: [any NSPasteboardWriting]) -> Bool { false }
         var types: [NSPasteboard.PasteboardType]? { board.types }
         var pasteboardItems: [NSPasteboardItem]? { board.pasteboardItems }
+        func readObjects(forClasses classes: [AnyClass], options: [NSPasteboard.ReadingOptionKey: Any]?) -> [Any]? { board.readObjects(forClasses: classes, options: options) }
     }
 
     private struct Copies {
@@ -364,21 +365,26 @@ enum PasteboardTests {
         let path = FileManager.default.currentDirectoryPath + "/host/tests/corpus/todos-declarations.bin"
         func files(_ count: Int) -> [any NSPasteboardWriting] { (0..<count).map { _ in NSURL(fileURLWithPath: path) } }
         // How many are dropped with a text among them, and how many the app has room for.
-        for (dropped, room, read) in [(40, 100, 40), (40, 20, 20), (300, 0, 0)] {
+        for (dropped, room, asked) in [(40, 100, 40), (40, 20, 40), (300, 0, 0)] {
             board.clearContents()
             try check(board.writeObjects(["words" as NSString] + files(dropped)), "The files were not put there.")
             var heard = 0
-            let drop = PasteboardFiles(board, atOnce: room, heard: { heard += $0 }) { url, _ in GivenFile(url) }
-            try check(heard == read, "\(heard) of \(dropped) files were read with room for \(room).")
+            let drop = DroppedThings.read(board, room: room) { heard += $0 }
+            try check(heard == asked, "\(heard) of \(dropped) files were read with room for \(room).")
             board.clearContents()
+            let rest = drop.rest
+            let given = drop.things.map { thing -> DroppedFile in
+                guard case .file(let file) = thing else { return .gone }
+                return .given(file)
+            }
             let result = Result()
             DispatchQueue.global().async {
-                let opened = OpenedFiles(drop, room: room, FileJob())
+                let opened = OpenedFiles(given, rest: rest, room: room, FileJob())
                 result.opened.withLock { $0 = opened }
             }
             try MainLoop.wait { result.opened.withLock { $0 != nil } }
             let opened = try require(result.opened.withLock { $0 }, "Nothing arrived.")
-            try check(opened.entries.count == read && opened.count == dropped, "\(opened.entries.count) of \(opened.count) files arrived.")
+            try check(opened.entries.count == min(dropped, room) && opened.count == dropped, "\(opened.entries.count) of \(opened.count) files arrived.")
         }
         try AlertTests.withHost(services: .core, deferredWindow: false) { host in
             host.apply([0] + AlertTests.elem("ui-drop-zone", 71, in: 0))

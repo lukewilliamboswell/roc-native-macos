@@ -20,4 +20,4 @@
     (files "tests/fixtures")
     (await-work)
     (expect-visible (text "3 wait for a digest"))
-    (expect-visible (text "Could not open one item. Add at most 4,096 files at once, and folders with Choose Folder."))))
+    (expect-visible (text "One item did not arrive or could not be opened. Add at most 4,096 files at once, and folders with Choose Folder."))))

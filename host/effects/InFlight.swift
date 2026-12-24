@@ -14,6 +14,9 @@ package final class InFlight: Sendable {
         /// Files that a person dropped or picked, until the page has had
         /// its turn for them.
         case given
+        /// Files that a person dropped and another app still has to send, or
+        /// that wait behind such a drop.
+        case promised
         /// A save panel that has no answer or is about to open, with the
         /// name that it proposes.
         case asked(String)
