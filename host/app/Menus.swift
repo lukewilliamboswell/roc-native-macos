@@ -497,6 +497,8 @@ final class AppMenuItem: NSMenuItem {
 final class LocalMenu: NSMenu {
     /// The `ui-menu` whose items it shows now. Without one it doesn't open.
     var declaration: () -> Node? = { nil }
+    /// What the click, key or VoiceOver asked for, where one menu serves many rows.
+    weak var asked: Node?
     /// Shows the title of a pull-down button and stays in front.
     var heading: NSMenuItem?
 }
@@ -887,8 +889,9 @@ extension Menus {
 
         /// AppKit asks before it shows a menu, and at other times too.
         func menuNeedsUpdate(_ menu: NSMenu) {
-            // An open menu stays what it was opened for, whatever is there now.
-            guard let menu = menu as? LocalMenu, !retired, !tracking.contains(ObjectIdentifier(menu)) else { return }
+            // An open menu stays what it was opened for, whatever is there now and
+            // whichever menu this is about.
+            guard let menu = menu as? LocalMenu, !retired, openLocal == nil else { return }
             guard let root = menu.declaration() else {
                 if local?.menu === menu { letGo() }
                 return
@@ -902,9 +905,14 @@ extension Menus {
             rebuildMarked()
         }
 
+        /// The menu of an element, row or button that is open.
+        var openLocal: LocalMenu? { local.flatMap { tracking.contains(ObjectIdentifier($0.menu)) ? $0.menu : nil } }
+
         /// What the menu was for has left the page.
         private func closeLocal() {
-            local?.menu.cancelTracking()
+            guard let menu = local?.menu else { return }
+            menu.cancelTracking()
+            tracking.remove(ObjectIdentifier(menu))
             letGo()
         }
 
@@ -976,7 +984,9 @@ extension Menus {
                         return "menu item \(Host.quote(title)) is a system command"
                     }
                     guard item.submenu == nil else { return "menu item \(Host.quote(title)) is a submenu" }
-                    guard choose(item) else { return "menu item \(Host.quote(title)) is unavailable" }
+                    guard availableCommand(item) != nil else { return "menu item \(Host.quote(title)) is unavailable" }
+                    if tracking.contains(ObjectIdentifier(root)) { menuDidClose(root) }
+                    menu.performActionForItem(at: menu.index(of: item))
                     return nil
                 }
                 guard let submenu = item.submenu else { return "menu item \(Host.quote(title)) has no submenu" }

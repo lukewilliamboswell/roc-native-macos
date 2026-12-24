@@ -2002,8 +2002,10 @@ The innermost attached menu takes precedence on nested views. An editable text f
 keeps the system's text-editing menu for a click.
 
 The menu also opens from the keyboard, with Control-Return unless the user has
-changed it in System Settings, for the element that has the focus, or in a list for the selected row. VoiceOver
-opens it with VO-Shift-M.
+changed it in System Settings. It is then for the element that has the focus, or
+in a list for the selected row, and it opens there. Without a selected row a list opens none.
+VoiceOver opens the same menu with VO-Shift-M on an element or on the list. A stack with a menu becomes
+a group for VoiceOver, which reads its first text as the name.
 
 The menu stays open while the page changes behind it. Its items follow their
 signals, and an item that is disabled meanwhile can't be chosen any more. If the

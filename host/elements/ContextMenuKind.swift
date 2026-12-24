@@ -9,6 +9,7 @@ final class ContextMenuKind: ElementHandler, ElementKind {
         let menu: LocalMenu
         /// VoiceOver finds the menu only on an element of its own.
         let madeGroup: Bool
+        let role: NSAccessibility.Role?
     }
     private var attached: [ObjectIdentifier: Attached] = [:]
 
@@ -45,18 +46,30 @@ final class ContextMenuKind: ElementHandler, ElementKind {
         var inner = shown.parent
         while let node = inner, node !== n, node.name != "ui-context-menu" { inner = node.parent }
         guard let view = shown.view, inner === n else { return release(n) }
-        if attached[ObjectIdentifier(n)]?.view === view { return }
+        if let now = attached[ObjectIdentifier(n)], now.view === view {
+            if now.madeGroup { view.setAccessibilityTitleUIElement(name(of: shown)) }
+            return
+        }
         release(n)
         let menu = LocalMenu()
         menu.delegate = host.menuMirror
         menu.declaration = { [weak n] in n.flatMap(Self.declaration) }
         if let popup = view as? Popup { popup.contextMenu = menu } else { view.menu = menu }
+        let role = view.accessibilityRole()
         let makesGroup = !(view is NSControl) && !view.isAccessibilityElement()
         if makesGroup {
             view.setAccessibilityElement(true)
             view.setAccessibilityRole(.group)
+            view.setAccessibilityTitleUIElement(name(of: shown))
         }
-        attached[ObjectIdentifier(n)] = Attached(view: view, menu: menu, madeGroup: makesGroup)
+        attached[ObjectIdentifier(n)] = Attached(view: view, menu: menu, madeGroup: makesGroup, role: role)
+    }
+
+    /// The first text in the group names it, as it is now.
+    private func name(of shown: Node) -> NSView? {
+        var first: NSView?
+        shown.walk { if first == nil, $0.name == "ui-text" { first = $0.view } }
+        return first
     }
 
     private func release(_ n: Node) {
@@ -66,6 +79,10 @@ final class ContextMenuKind: ElementHandler, ElementKind {
         } else if view.menu === old.menu {
             view.menu = nil
         }
-        if old.madeGroup { view.setAccessibilityElement(false) }
+        if old.madeGroup {
+            view.setAccessibilityElement(false)
+            view.setAccessibilityRole(old.role)
+            view.setAccessibilityTitleUIElement(nil)
+        }
     }
 }

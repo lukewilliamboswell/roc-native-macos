@@ -343,10 +343,12 @@ Include each submenu title between the top-level menu and final item.
 The path must identify one enabled app command. System items and commands
 under an active sheet or alert are unavailable.
 
-The `context-menu` and `menu-button` steps run the selected action
-without opening the menu. Give one or more nonempty quoted titles,
-starting with any submenu titles and ending with the item's exact title.
-A missing or disabled choice fails the step.
+The `context-menu` and `menu-button` steps choose an item from the menu.
+Give quoted titles, starting with any submenu titles and ending with the
+item's exact title. A missing or disabled choice fails the step. Without a
+title the menu opens and stays open, so later steps can change the page behind
+it. Choose from it with `(menu-item "Rename")`, which fails if it has closed.
+A spec doesn't draw the menu.
 
 `(close-window (window "Grace Hopper"))` requests the same native close as
 the close button or Command-W for that window. With one open window,
@@ -418,6 +420,7 @@ Check the question with the alert locator and each answer by its title.
 | `(dismiss (sheet)), (dismiss (sheet "New Contact"))` | sends the cancel event to the sheet. The step requires exactly one match.
 | `(context-menu LOC "Rename")` | runs a context menu item by title, for example `(context-menu (list-row "Ada") "Rename")`. Use `within` to scope the row to a particular list
 | `(menu-button LOC "By Date")` | runs a pull-down menu item by title, for example `(menu-button (menu-button "Sort") "By Date")`
+| `(menu-item "Rename")` | chooses from the menu that a `context-menu` or `menu-button` step without a title left open
 | `(toolbar-menu LOC "By City")` | chooses a direct entry by title, for example `(toolbar-menu (toolbar-item "Sort") "By City")`. A disabled or missing choice fails the step
 | `(click LOC)` | clicks the button, toolbar button or link, or toggles a checkbox. A disabled control fails the step
 | `(fill LOC "text")` | focuses a text field, secure field, search field, combo box or text area and replaces its text through the editor. For an editable label, first use `focus` or Return to open the editor. Then `fill` changes only the draft

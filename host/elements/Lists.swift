@@ -276,7 +276,9 @@ final class ListTable: NSTableView, RowTable {
     /// AppKit marks the clicked row while its menu is open. Where no row has a menu,
     /// what is around the list can have one.
     override func menu(for event: NSEvent) -> NSMenu? {
-        guard list?.menu(ofRow: row(at: convert(event.locationInWindow, from: nil))) != nil else { return nil }
+        guard let asked = list?.menu(ofRow: row(at: convert(event.locationInWindow, from: nil))) else { return nil }
+        // The rows can move before the choice, so the clicked row is asked for only here.
+        list?.asksForMenu(asked)
         return super.menu(for: event)
     }
 
@@ -1515,12 +1517,17 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         return nil
     }
 
+    func asksForMenu(_ asked: Node) {
+        guard let menu = table.menu as? LocalMenu, host?.menuMirror.openLocal !== menu else { return }
+        menu.asked = asked
+    }
+
     /// A row has a menu, so the table has one for all of them. VoiceOver then offers it.
     func offerRowMenus() {
         guard table.menu == nil, let host else { return }
         let menu = LocalMenu()
         menu.delegate = host.menuMirror
-        menu.declaration = { [weak self] in self.flatMap { $0.menu(ofRow: $0.table.clickedRow) } }
+        menu.declaration = { [weak menu] in menu?.asked }
         table.menu = menu
     }
 

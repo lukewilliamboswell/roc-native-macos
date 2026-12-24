@@ -60,6 +60,13 @@ module local_menu_rules {
       held: if (state.opened == element) state.held.union(state.itemsOf(element)) else state.itemsOf(element) },
   }
 
+  // AppKit can ask what is in a menu without opening it. A menu that is open keeps its items.
+  action ask(element) = all {
+    element.in(state.mounted),
+    state' = if (state.tracking) clear(state) else { ...clear(state), opened: element, native: state.itemsOf(element),
+      held: if (state.opened == element) state.held.union(state.itemsOf(element)) else state.itemsOf(element) },
+  }
+
   action close = all { state.tracking, state' = { ...clear(state), tracking: false } }
 
   // The page has a turn. If the person chooses during it, the choice waits
@@ -75,6 +82,8 @@ module local_menu_rules {
   action step = any {
     nondet element = elements.oneOf()
     open(element),
+    nondet element = elements.oneOf()
+    ask(element),
     close,
     nondet target = ids.oneOf()
     nondet change = Set("nothing", "remove-item", "add-item", "disable", "enable").oneOf()
@@ -100,6 +109,8 @@ module local_menu_rules {
   run itemIsDisabledAfterTheChoiceTest = init.then(open(0)).then(turn("disable", 0, 0))
     .expect(state.sent == Set(0) and allInvariants)
     .then(turn("nothing", 0, 0)).expect(state.refused == Set(0) and allInvariants)
+  run otherMenuIsAskedAboutWhileOneIsOpenTest = init.then(open(0)).then(ask(1)).then(turn("nothing", 0, 0))
+    .expect(state.sent == Set(0) and state.opened == 0 and allInvariants)
   run choiceComesAfterTheMenuClosedTest = init.then(open(0)).then(close).then(turn("nothing", 0, 0))
     .expect(state.sent == Set(0) and allInvariants)
 }

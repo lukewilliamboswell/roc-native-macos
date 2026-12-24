@@ -1459,17 +1459,21 @@ Standard menus and their items retain their AppKit identities.
 A `ui-context-menu` wraps one content element followed by one `ui-menu`.
 The content's native view gets an empty `LocalMenu` as its `menu`, so AppKit
 opens the innermost one for a click, a key or VoiceOver. A stack becomes a group for
-VoiceOver, which finds a menu only on an element. `Popup` overrides
+VoiceOver, which finds a menu only on an element, and the first text in it is its
+title element. `Popup` overrides
 `menu(for:)`, because AppKit keeps the choices of a pop-up button in `menu`.
 A `ui-menu-button` takes a single `ui-menu`. The first item of its menu holds
 its title and icon.
 Only bar commands install key equivalents.
 
 A table has one `LocalMenu` for all rows, which exists once a row has a menu. AppKit
-sets the clicked row and outlines it.
+sets the clicked row and outlines it. A click, a key and VoiceOver's action on the table
+all ask `ListTable.menu(for:)`, which keeps the row that they mean. The clicked row is
+not read again, because rows can move while the menu is open.
 
 A `LocalMenu` has none of the app's items until it opens. `menuNeedsUpdate` then asks which
-`ui-menu` it is for and makes the items of that one. From then on they change with
+`ui-menu` it is for and makes the items of that one. AppKit can also ask about a menu
+that it doesn't open, and while another is open nothing changes then. From then on they change with
 their nodes, like those of the bar. AppKit sends the choice after it has closed the
 menu, so the items stay until another menu opens. If the `ui-menu` leaves the page, the menu
 closes. A choice of an item that has gone or is disabled reaches `Host.ignore`.

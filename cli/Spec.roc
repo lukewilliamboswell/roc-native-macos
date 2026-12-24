@@ -289,6 +289,7 @@ Spec := [].{
 		MenuAction(List(Str)),
 		ContextMenu(Loc, List(Str)),
 		MenuButton(Loc, List(Str)),
+		MenuItem(List(Str)),
 		ToolbarMenu(Loc, Str),
 		Focus(Loc),
 		Files(Loc, Paths),
@@ -1219,7 +1220,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "context-menu", "menu-button", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "require-slices", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "context-menu", "menu-button", "menu-item", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "require-slices", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -2092,18 +2093,12 @@ step_form = |form, number, source_bytes| {
 		("choose", [l, Text(s, _)]) => Choose(loc(l)?, s)
 		("choose", _) => return usage("(choose \"choice\") or (choose LOCATOR \"choice\")")
 		("focus", _) => parse_focus_step(args, pos)?
-		(verb, [l, .. as titles]) if (verb == "context-menu" or verb == "menu-button") and !titles.is_empty() => {
-			target = loc(l)?
-			var $path = List.with_capacity(titles.len())
-			for part in titles {
-				$path = match part {
-					Text(title, _) if !title.is_empty() => $path.append(title)
-					_ => return Err({ pos: pos_of(part), message: "a ${head} path needs non-empty quoted item and submenu titles" })
-				}
-			}
-			if (head == "context-menu") ContextMenu(target, $path) else MenuButton(target, $path)
-		}
-		(verb, _) if verb == "context-menu" or verb == "menu-button" => return usage("(${head} LOCATOR \"item title\") with quoted submenu titles before the item")
+		("context-menu", [l, .. as titles]) => ContextMenu(loc(l)?, menu_path(head, titles)?)
+		("context-menu", _) => return usage("(context-menu LOCATOR \"item title\") with quoted submenu titles before the item, or no title to leave the menu open")
+		("menu-button", [l, .. as titles]) => MenuButton(loc(l)?, menu_path(head, titles)?)
+		("menu-button", _) => return usage("(menu-button LOCATOR \"item title\") with quoted submenu titles before the item, or no title to leave the menu open")
+		("menu-item", [_, ..]) => MenuItem(menu_path(head, args)?)
+		("menu-item", _) => return usage("(menu-item \"item title\") with quoted submenu titles before the item")
 		("toolbar-menu", [l, Text(title, _)]) => ToolbarMenu(loc(l)?, title)
 		("toolbar-menu", _) => return usage("(toolbar-menu LOCATOR \"item title\")")
 		("menu", [Text(menu, _), Text(item, _), .. as tail]) => {
@@ -2435,6 +2430,19 @@ parse_focus_step = |args, pos|
 		[target] => Ok(Focus(loc(target)?))
 		_ => Err({ pos, message: "focus is written (focus LOCATOR)" })
 	}
+
+## The titles on the way to an item, its own last.
+menu_path : Str, List(Spec.Sx) -> Try(List(Str), Spec.Problem)
+menu_path = |head, titles| {
+	var $path = List.with_capacity(titles.len())
+	for part in titles {
+		$path = match part {
+			Text(title, _) if !title.is_empty() => $path.append(title)
+			_ => return Err({ pos: pos_of(part), message: "a ${head} path needs non-empty quoted item and submenu titles" })
+		}
+	}
+	Ok($path)
+}
 
 parse_tab_order : List(Spec.Sx), Spec.Pos -> Try(Spec.Op, Spec.Problem)
 parse_tab_order = |args, pos| {
@@ -3279,6 +3287,7 @@ lowered = |op|
 		MenuAction(path) => ["menu"].concat(path)
 		ContextMenu(l, path) => ["context-menu"].concat(loc_fields(l)).concat(path)
 		MenuButton(l, path) => ["menu-button"].concat(loc_fields(l)).concat(path)
+		MenuItem(path) => ["menu-item"].concat(path)
 		ToolbarMenu(l, title) => ["toolbar-menu"].concat(loc_fields(l)).append(title)
 		Press({ key, heard }) => ["press", key.to_str(), if (heard == Any) "" else "observe"]
 		Files([], paths) => ["files"].concat(every_path(paths))
@@ -5733,19 +5742,19 @@ expect Spec.parse("(test \"tools\" (steps (click (toolbar-item))))").is_err()
 
 ## Element menu actions carry the scoped locator and each title in order.
 expect {
-	source = "(test \"element menus\" (steps (context-menu (list-row 1) \"Rename\") (context-menu (within (list \"Contacts\") (list-row \"Ada\")) \"More\" \"Move\\tHere\") (menu-button (menu-button \"Sort\") \"Order\" \"By Year\") (expect-visible (menu-button \"Sort\"))))"
-	Spec.parse(source).map_ok(|parsed| Spec.portable(parsed).map_ok(Spec.lower)) == Ok(Ok("roc-spec 1\n0\ttime\t0\n1\tcontext-menu\t1\tlist-row#\t1\tRename\n2\tcontext-menu\t2\tlist\tContacts\tlist-row\tAda\tMore\tMove\\tHere\n3\tmenu-button\t1\tmenu-button\tSort\tOrder\tBy Year\n4\tfind\t1\tmenu-button\tSort\n"))
+	source = "(test \"element menus\" (steps (context-menu (list-row 1) \"Rename\") (context-menu (within (list \"Contacts\") (list-row \"Ada\")) \"More\" \"Move\\tHere\") (menu-button (menu-button \"Sort\") \"Order\" \"By Year\") (menu-button (menu-button \"Sort\")) (menu-item \"Order\" \"By Year\")))"
+	Spec.parse(source).map_ok(|parsed| Spec.portable(parsed).map_ok(Spec.lower)) == Ok(Ok("roc-spec 1\n0\ttime\t0\n1\tcontext-menu\t1\tlist-row#\t1\tRename\n2\tcontext-menu\t2\tlist\tContacts\tlist-row\tAda\tMore\tMove\\tHere\n3\tmenu-button\t1\tmenu-button\tSort\tOrder\tBy Year\n4\tmenu-button\t1\tmenu-button\tSort\n5\tmenu-item\tOrder\tBy Year\n"))
 }
 
-## Both element menu actions require a locator and at least one quoted title.
+## Both element menu actions require a locator, and every title is quoted.
 expect [
 	"(context-menu)",
-	"(context-menu (list-row 1))",
+	"(menu-item)",
+	"(menu-item Order)",
 	"(context-menu (list-row 1) \"More\" Rename)",
 	"(context-menu (list-row 1) \"\")",
 	"(context-menu (list-row) \"Rename\")",
 	"(menu-button \"Sort\" \"By Year\")",
-	"(menu-button (menu-button \"Sort\"))",
 	"(menu-button (menu-button \"Sort\") \"More\" (item \"By Year\"))",
 	"(menu-button (menu-button \"Sort\") \"\" \"By Year\")",
 	"(menu-button (menu-button 1) \"By Year\")",

@@ -15,6 +15,7 @@ store = Engine.store(
 		override: Engine.cell(Bool.False),
 		checked: Engine.cell(Bool.False),
 		names: Engine.cell(["First", "Second"]),
+		removing: Engine.cell(Bool.False),
 		toolbar_layout: Engine.cell(0.U8),
 		trailing: Engine.cell(Bool.False),
 		last: Engine.cell("No command"),
@@ -30,6 +31,7 @@ cells : {
 	override : Engine.Cell(_, Bool),
 	checked : Engine.Cell(_, Bool),
 	names : Engine.Cell(_, List(Str)),
+	removing : Engine.Cell(_, Bool),
 	toolbar_layout : Engine.Cell(_, U8),
 	trailing : Engine.Cell(_, Bool),
 	last : Engine.Cell(_, Str),
@@ -127,6 +129,12 @@ element_menus_page = || Ui.vstack(
 				Ui.menu_button("Empty", { items: [] }),
 				Ui.menu_button("Unavailable", { items: [action("Choose", "Unavailable chosen")], enabled: Engine.const(Bool.False) }),
 			],
+		),
+		Ui.button("Remove First Soon", { on_press: Engine.does([cells.removing.set(Bool.True)]) }),
+		Engine.watch_latest(
+			cells.removing.signal(),
+			|removing| if (removing) [Engine.timer(1000)] else [],
+			Engine.react(|_, _| [cells.names.update(|names| names.drop_if(|name| name == "First"))]),
 		),
 		Ui.list(
 			{ label: "Menu rows", opening_height: 180 },

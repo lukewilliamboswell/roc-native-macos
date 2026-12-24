@@ -30,8 +30,6 @@ final class MenuButtonKind: ElementHandler, ElementKind {
         return true
     }
 
-    func detach(_ n: Node) { (n.view as? Popup)?.menu?.delegate = nil }
-
     private func showTitle(_ n: Node, on button: Popup) {
         guard let heading = (button.menu as? LocalMenu)?.heading else { return }
         let title = n.attrs["title"] ?? "", icon = n.attrs["icon"] ?? "none"

@@ -1070,6 +1070,9 @@ extension Host {
             if let failure = menuMirror.choose(path: f) { return .failed(failure, nil) }
         case "context-menu", "menu-button":
             return chooseLocal(f, asContext: line.verb == "context-menu")
+        case "menu-item":
+            guard let menu = menuMirror.openLocal else { return .failed("no context menu or menu button is open", nil) }
+            if let failure = menuMirror.choose(path: f, in: menu) { return .failed(failure, nil) }
         case "toolbar-menu":
             let (parts, rest) = Host.locator(f)
             let (node, miss) = locateOne(parts, as: "toolbar menu")
@@ -1315,8 +1318,8 @@ extension Host {
         return nil
     }
 
-    /// Asks for the menu as AppKit does for a click, and chooses from it. Only
-    /// showing it is left out, which would wait for a person.
+    /// Asks for the menu as AppKit does for a click, and chooses from it. Without
+    /// a title it stays open. Only showing it is left out, which would wait for a person.
     private func chooseLocal(_ f: [String], asContext: Bool) -> Performed {
         let (parts, path) = Host.locator(f)
         let (node, miss) = locateOne(parts, as: asContext ? "context menu" : "menu button")
@@ -1326,7 +1329,10 @@ extension Host {
         guard let menu = menu as? LocalMenu else {
             return .failed("\(Host.describe(parts)) \(asContext ? "has no context menu" : "is no menu button that can be pressed")", nil)
         }
+        if let open = menuMirror.openLocal { menuMirror.menuDidClose(open) }
         menu.delegate?.menuNeedsUpdate?(menu)
+        menu.delegate?.menuWillOpen?(menu)
+        if path.isEmpty { return .next }
         if let failure = menuMirror.choose(path: path, in: menu) { return .failed(failure, nil) }
         return .next
     }

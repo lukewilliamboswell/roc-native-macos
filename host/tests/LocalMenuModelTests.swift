@@ -70,6 +70,16 @@ enum LocalMenuModelTests {
             hold()
         }
 
+        func ask(_ element: Int) throws {
+            clear()
+            let menu = try LocalMenuModelTests.native(element, in: host)
+            menu.delegate?.menuNeedsUpdate?(menu)
+            guard !tracking else { return }
+            if opened?.element != element { held.removeAll() }
+            opened = (element, menu)
+            hold()
+        }
+
         func close() {
             clear()
             if let menu = opened?.menu { menu.delegate?.menuDidClose?(menu) }
@@ -126,6 +136,7 @@ enum LocalMenuModelTests {
             switch step.action {
             case "init": break
             case "open": try open(number("element"))
+            case "ask": try ask(number("element"))
             case "close": close()
             case "turn":
                 if case .text(let change) = step.picks["change"] {
@@ -190,6 +201,26 @@ enum LocalMenuModelTests {
                 try ends(run, sent: [], refused: [0])
             }
         },
+        Case("LocalMenuModelTests.otherMenuIsAskedAboutWhileOneIsOpenTest") {
+            try withRun { run in
+                try run.open(0)
+                try run.ask(1)
+                try run.turn("nothing", 0, choice: 0)
+                try ends(run, sent: [0], refused: [])
+            }
+        },
+        Case("LocalMenuModelTests.buttonLeavesWhileItsMenuIsOpen") {
+            try AlertTests.withHost { host in
+                host.apply([0] + AlertTests.elem("ui-menu-button", 60, in: 0) + AlertTests.elem("ui-menu", 61, in: 60) + item(0, in: 61))
+                let menu = try require((host.node(60).view as? NSPopUpButton)?.menu, "The button has no menu.")
+                menu.delegate?.menuNeedsUpdate?(menu)
+                menu.delegate?.menuWillOpen?(menu)
+                try check(menu.numberOfItems == 2 && host.menuMirror.openLocal === menu, "The menu did not open.")
+                host.apply([0] + AlertTests.remove(60))
+                menu.delegate?.menuDidClose?(menu)
+                try check(menu.numberOfItems == 1 && host.menuMirror.tracking.isEmpty, "The menu counts as open after its button left.")
+            }
+        },
         Case("LocalMenuModelTests.choiceComesAfterTheMenuClosedTest") {
             try withRun { run in
                 try run.open(0)
@@ -214,11 +245,15 @@ enum LocalMenuModelTests {
         Case("LocalMenuModelTests.voiceOverFindsTheMenuOfAStack") {
             try AlertTests.withHost { host in
                 // A stack that has a menu becomes something that VoiceOver can stop at.
-                host.apply([0] + element(0, content: "ui-vstack") + element(1, in: wrapper(0) + 1))
+                var batch: [UInt8] = [0] + element(0, content: "ui-vstack")
+                batch += AlertTests.elem("ui-text", wrapper(0) + 5, in: wrapper(0) + 1)
+                batch += AlertTests.text("Song", wrapper(0) + 6, in: wrapper(0) + 5)
+                host.apply(batch + element(1, in: wrapper(0) + 1))
                 let outer = try require(host.node(wrapper(0) + 1).view, "Missing the stack."), inner = try native(1, in: host)
                 try check(outer.menu != nil && outer.menu !== inner && outer.isAccessibilityElement() && outer.accessibilityRole() == .group,
                           "The stack's menu can't be found.")
                 try check(outer.isAccessibilitySelectorAllowed(#selector(NSAccessibilityProtocol.accessibilityPerformShowMenu)), "VoiceOver isn't offered the menu.")
+                try check(outer.accessibilityTitleUIElement() as? NSView === host.node(wrapper(0) + 5).view, "The group has no name.")
                 host.apply([0] + AlertTests.remove(wrapper(1)))
                 try check(outer.menu != nil, "The outer menu left with the inner one.")
             }
@@ -261,8 +296,11 @@ enum LocalMenuModelTests {
             menu.delegate?.menuNeedsUpdate?(menu)
             menu.delegate?.menuWillOpen?(menu)
             try check(menu.items.map(\.title) == ["Item 1"] && table.selectedRowIndexes.isEmpty, "The menu is not that of the clicked row.")
-            // The row above leaves. The menu stays what it was opened for, though AppKit asks again.
+            // The row above leaves. The menu stays what it was opened for until the choice,
+            // which comes after it closed, though AppKit asks again.
             host.apply([0] + AlertTests.remove(wrapper(0)))
+            menu.delegate?.menuNeedsUpdate?(menu)
+            menu.delegate?.menuDidClose?(menu)
             menu.delegate?.menuNeedsUpdate?(menu)
             try check(menu.items.map(\.title) == ["Item 1"], "The menu went to another row.")
             menu.performActionForItem(at: 0)
