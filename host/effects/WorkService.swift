@@ -100,7 +100,7 @@ final class WorkService: ServiceHandler {
             fatal("contract: work request flag \(flag) is not 0, 1 or 2")
         }
         let forState = Array(handles[..<initFiles]), forTask = Array(handles[initFiles...])
-        if let (fault, why) = refusal(of: forTask, forState) { return refuse(request, task, fault, why) }
+        if let (fault, why) = refusal(of: forTask, forState) { return refuse(request, task, saves: quit == 2, fault, why) }
         guard let taskHandles = pageHandles.send(forTask), let stateHandles = kept.map({ keptInput($0).files.again() }) ?? pageHandles.send(forState) else {
             fatal("a request names a handle with an operation in flight on the page")
         }
@@ -168,6 +168,9 @@ final class WorkService: ServiceHandler {
     /// begin the next one, and so the quit goes on waiting.
     private func holdQuit(for job: WorkJob) {
         let claim = context.takeQuitClaim() ?? InFlightClaim(.saving, in: inFlight)
+        // The page asks once more for the same as its answer to a failure, which is now
+        // that of the new job. Files are not compared, so with them it is another job.
+        for (old, _) in saving.values where old.isUnsaved && old.isSame(as: job) { (old.isUnsaved, job.isUnsaved) = (false, true) }
         saving[job.id] = (job, claim)
         claim.whenQuitWaits { [weak self, weak job] in
             if let self, let job { goFirst(job) }
@@ -182,7 +185,13 @@ final class WorkService: ServiceHandler {
     var isSaving: Bool { !saving.isEmpty }
     func saves(_ job: WorkJob) -> Bool { saving[job.id] != nil }
 
-    func letQuit(_ job: WorkJob) { saving.removeValue(forKey: job.id)?.claim.end() }
+    func letQuit(_ job: WorkJob) {
+        saving.removeValue(forKey: job.id)?.claim.end(job.isUnsaved ? failure : .done)
+    }
+
+    /// How a save that failed ends for a quit. The page takes the failure over when it
+    /// gives the quit back in the turn of the answer.
+    private var failure: InFlight.End { context.givesQuitBack() ? .done : .failed(0) }
 
     /// The app is certain to end, so the page has no further turn and no job
     /// begins. Only the jobs that run still save.
@@ -209,7 +218,11 @@ final class WorkService: ServiceHandler {
         return nil
     }
 
-    private func refuse(_ request: ServiceRequest, _ task: String, _ fault: WorkFault, _ why: String) {
+    private func refuse(_ request: ServiceRequest, _ task: String, saves: Bool, _ fault: WorkFault, _ why: String) {
+        if saves {
+            let claim = context.takeQuitClaim() ?? InFlightClaim(.saving, in: inFlight)
+            context.requests.whenOver(request) { [weak self] in claim.end(self?.failure ?? .failed(0)) }
+        }
         context.say("roc worker fault [\(fault.name)] in task \"\(task)\": \(why)")
         context.answer(request, tag: 11, [fault.rawValue], last: true)
     }

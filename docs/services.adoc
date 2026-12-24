@@ -772,9 +772,24 @@ without a leave guard. No other job holds it. The app keeps running
 until they are written, have arrived or have ended, so it still gets its answers. After two
 seconds an alert says what the app is waiting for, and offers to quit anyway or
 to stay. If a file could not be written, an alert says why, and asks whether to
-stay or to quit anyway. It says so too when a document could not be printed. Cancelling a save panel meanwhile keeps the app open. If the last window has closed, the alert only says so before
-the app ends. In a spec there is no alert, and a file that could not be written or a document that could not be printed
-keeps the app open. See xref:ui.adoc#the-window[The window] for close
+stay or to quit anyway. It says so too when a document could not be printed, or when a
+job with `on_quit: Finish` failed. Such a job fails when it answers `Err`, crashes, or
+reaches its time or memory limit. A job that the page cancelled has not failed.
+The page gets the answer first. While a window is open, the alert leaves out the job if the page does
+one of these in the turn of that answer:
+
+* It sends `App.cancel_quit`. The app stays open, and the page shows the failure itself.
+* It asks for the same job with the same input again. Quit waits for that one, and tells the user if
+  it fails or is cancelled. A job with files or other handles never counts as the same.
+
+An alert or a sheet of the page's own doesn't keep this alert away, and neither does a leave guard.
+If the app stays open for another reason and the user hasn't heard of a failure yet, an alert says so first.
+A job that failed when no quit was going on is for the app to show, because only the app knows whether a later
+save made up for it.
+
+Cancelling a save panel meanwhile keeps the app open. If the last window has closed, the alert only says so before
+the app ends. In a spec there is no alert, and a file that could not be written, a document that could not be printed or a job that failed
+keeps the app open while a window is open. See xref:ui.adoc#the-window[The window] for close
 handlers and the edited dot.
 
 So a leave guard is only for changes that no job is saving, such as a form that
@@ -970,7 +985,8 @@ Engine.watch_latest(cells.text.signal(), |text| [count.ask(text)], Engine.react(
   the last window wait for it, whether it waits for a worker or runs, and then
   for the page's turn with its answer. If that turn asks for the next such job,
   they wait for that too. A job that crashes, times out or is cancelled holds
-  them no longer. With `Stop`, the default, the app ends without the job. Don't
+  them no longer. <<app-termination,The user is told>> when the job failed, so answer
+  `Err` when it did not save. An app that puts a failure into `Ok` needs its leave guard. With `Stop`, the default, the app ends without the job. Don't
   use `Finish` for a stream or a search that saves nothing. It would keep the
   user waiting.
 +

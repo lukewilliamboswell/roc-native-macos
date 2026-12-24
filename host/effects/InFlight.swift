@@ -45,7 +45,7 @@ package final class InFlight: Sendable {
         case systemCall
     }
 
-    enum End: Sendable {
+    package enum End: Sendable {
         case done
         /// The person closed the panel.
         case cancelled
@@ -201,9 +201,7 @@ package final class InFlightClaim: Sendable {
         id = files.begin(item, job)
     }
 
-    package func end() { end(.done) }
-
-    func end(_ end: InFlight.End) { if owned.withLock({ $0 }) { files.end(id, end) } }
+    package func end(_ end: InFlight.End = .done) { if owned.withLock({ $0 }) { files.end(id, end) } }
 
     /// The item goes on as `item` under the same number, which the caller ends.
     func pass(on item: InFlight.Item, _ job: FileJob? = nil) -> UInt64 {

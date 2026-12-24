@@ -30,8 +30,124 @@ enum QuitSavesModelTests {
             try drive { run in
                 try run.quit(after: [true])
                 run.guardAfter = true
-                try run.end(1, dies: true)
+                try run.end(1, .dies)
+                try check(!run.ended && run.tells, "The person was not told of a save that died.")
+                run.alert?.close(.quitAnyway)
+                try run.settle()
                 try check(!run.ended && !run.waits, "The page kept a change, and the quit was not given back.")
+            }
+        },
+        Case("QuitSavesModelTests.aSaveThatFailsIsTold") {
+            // The app has no guard. A window is open, or the last one has closed.
+            for how in [End.dies, .fails] {
+                for closed in [false, true] {
+                    try drive { run in
+                        if closed {
+                            run.host.apply([0] + run.start(saves: true), layout: false)
+                            run.host.windowDidCommitClose(try require(run.host.documentWindows.first?.window, "The window is missing."))
+                            try run.settle()
+                        } else {
+                            try run.quit(after: [true])
+                        }
+                        try run.end(1, how)
+                        try check(!run.ended && run.alert?.isShown == true, "The app ended without a word about a save that \(how).")
+                        try check(run.alert?.notice.title == "Your changes could not be saved." && run.alert?.notice.buttons == (closed ? [.ok] : [.stay, .quitAnyway]),
+                                  "The person was told \(String(describing: run.alert?.notice)).")
+                        run.alert?.close(closed ? .ok : .quitAnyway)
+                        try run.settle()
+                        try check(run.ended, "The app did not end after the answer.")
+                    }
+                }
+            }
+        },
+        Case("QuitSavesModelTests.aFailureThatThePageAnswersIsNotTold") {
+            for answer in [Turn.again(1), .cancelQuit] {
+                try drive { run in
+                    try run.quit(after: [true])
+                    run.turn = answer
+                    try run.end(1, .fails)
+                    try check(!run.ended && !run.tells, "\(answer): the app ended, or the person was told: \(String(describing: run.alert?.notice)).")
+                    guard case .again = answer else { return try check(!run.waits, "\(answer): the quit goes on.") }
+                    try check(run.waits, "The quit did not wait for the same save.")
+                    try run.end(2)
+                    try check(run.ended && run.alert == nil, "The quit did not end after the save that went well.")
+                }
+            }
+        },
+        Case("QuitSavesModelTests.thePagesOwnAlertTellsNobody") {
+            // It opens while nothing else is up, or behind the host's alert for another save.
+            for behind in [false, true] {
+                try drive { run in
+                    try run.quit(after: [true, true])
+                    if behind { try run.end(1, .fails) } else { try run.end(1) }
+                    run.turn = .shows
+                    try run.end(2, .fails)
+                    if behind {
+                        try check(run.tells, "The first failure was not told.")
+                        run.alert?.close(.quitAnyway)
+                        try run.settle()
+                    }
+                    try check(!run.ended && run.tells, "Behind \(behind): nobody was told of the second failure.")
+                }
+            }
+        },
+        Case("QuitSavesModelTests.aQuitIsGivenBackAfterWhatFailedIsTold") {
+            // The page's question is up when a save fails, and then the page cancels the quit.
+            try drive { run in
+                run.host.lifecycle.guardOn = true
+                run.handler = "Asks"
+                try run.quit(after: [])
+                run.host.apply([0] + run.start(saves: true), layout: false)
+                try run.end(1, .fails)
+                try check(run.host.lifecycle.asking && !run.tells, "The host spoke while the page asked.")
+                run.turn = .cancelQuit
+                run.closeAlert()
+                try run.settle()
+                try check(run.waits && run.alert?.notice.buttons == [.ok], "The quit was given back without a word.")
+                run.alert?.close(.ok)
+                try run.settle()
+                try check(!run.ended && !run.waits, "The app did not stay open.")
+                // The next quit has nothing to say.
+                run.handler = "Leaves"
+                try run.quit(after: [])
+                try check(run.ended, "The next quit told of a failure of this one.")
+            }
+        },
+        Case("QuitSavesModelTests.aPageWithoutAWindowKeepsNoApp") {
+            // The page takes its only window away before a save fails, or in the turn that hears of it,
+            // where it also cancels the quit.
+            for before in [true, false] {
+                try drive { run in
+                    if before {
+                        run.host.apply([0] + run.start(saves: true), layout: false)
+                        run.host.timed { [0] + AlertTests.remove(1) }
+                        try run.settle()
+                        try check(!run.ended && run.waits, "The app did not wait for the save.")
+                    } else {
+                        try run.quit(after: [true])
+                    }
+                    run.turn = before ? .cancelQuit : .closesAndCancels
+                    try run.end(1, .fails)
+                    try check(!run.ended && run.tells, "Closed before \(before): the app ended without a word.")
+                    while !run.ended, let alert = run.alert, alert.isShown {
+                        alert.close(alert.notice.buttons == [.ok] ? .ok : .quitAnyway)
+                        try run.settle()
+                    }
+                    try check(run.ended, "Closed before \(before): the app stayed without a window.")
+                }
+            }
+        },
+        Case("QuitSavesModelTests.aSaveThatIsRefusedHasFailed") {
+            try drive { run in
+                run.host.lifecycle.guardOn = true
+                run.handler = "Refused"
+                // No job takes a database twice.
+                let box = try require(run.host.pageHandles.mint(Moving(), as: .database), "No room for a handle.")
+                defer { run.host.pageHandles.releaseUnsent(box) }
+                run.refused = [RocBoxU64.value(of: box), RocBoxU64.value(of: box)]
+                try run.quit(after: [])
+                try MainLoop.wait { run.tells }
+                try check(!run.ended, "The person was not told of a save that no worker took.")
             }
         },
         Case("QuitSavesModelTests.aSaveHoldsAQuitWhileItWaitsForAPlace") {
@@ -198,7 +314,7 @@ enum QuitSavesModelTests {
 
     /// What the page does in its next turn: what the engine answers, and
     /// whether something is unsaved after it.
-    private enum Turn { case nothing, next, quitNow, cancelQuit }
+    private enum Turn { case nothing, next, again(Int), shows, quitNow, cancelQuit, closesAndCancels }
 
     @MainActor private final class Run {
         let host: Host, service: WorkService
@@ -222,11 +338,20 @@ enum QuitSavesModelTests {
                 self.alert = alert
                 return alert
             }
+            host.quitWait.isQuitting = { [unowned host] in host.isQuitting }
             host.replyToTermination = { [unowned self] in if $0 { ended = true } }
             host.terminateApplication = { [unowned self] in ended = true }
             host.apply([0, 25, 0] + AlertTests.elem("ui-window", 1, in: 0) + WindowOwnershipModelTests.listener(1, handler: 90, type: "close-request"))
         }
 
+        /// The host's alert is up, for a save that failed.
+        var tells: Bool { !ended && alert?.isShown == true && alert?.notice.title.contains("could not be saved") == true }
+        /// The handles of a save that the host refuses.
+        var refused: [UInt64] = []
+        /// The page's question is up, or its alert for a failure.
+        var asks = false, shows = false
+        /// Requests that ask for the job of an earlier one, by its number.
+        private var same: [Int: Int] = [:]
         var waits: Bool { !ended && (host.lifecycle.terminationPending || host.quitWait.isWaiting) }
 
         func quit(after jobs: [Bool]) throws {
@@ -235,23 +360,24 @@ enum QuitSavesModelTests {
             try settle()
         }
 
-        func end(_ id: Int, dies: Bool = false) throws {
-            quitJobs[id].store(dies ? 2 : 1)
+        func end(_ id: Int, _ how: End = .saves) throws {
+            quitJobs[same[id] ?? id].store(how.rawValue)
             try MainLoop.wait { heard.contains(UInt32(id)) && host.request(UInt64(id)) == nil }
             guardAfter = nil
             try settle()
         }
 
-        func start(saves: Bool, finish: Bool = false) -> [UInt8] {
+        func start(saves: Bool, finish: Bool = false, again job: Int? = nil, handles: [UInt64] = []) -> [UInt8] {
             asked += 1
             if saves { saving.insert(asked) } else { others.insert(asked) }
             var body: [UInt8] = []
             Wire.putStr(&body, "save")
             Wire.putU32(&body, 1)
-            body.append(UInt8(asked))
-            for _ in 0..<3 { Wire.putU32(&body, 0) }  // files, timeout, memory limit
+            same[asked] = job.map { same[$0] ?? $0 }
+            body.append(UInt8(same[asked] ?? asked))
+            for count in [handles.count, 0, 0] { Wire.putU32(&body, UInt32(count)) }  // handles, timeout, memory limit
             body += [saves ? 2 : 1, finish ? 2 : 1, 0]  // quit, cancel, no preparation
-            return ServiceTableTests.effect(UInt64(asked), kind: 8, body: body)
+            return ServiceTableTests.effect(UInt64(asked), kind: 8, handles: handles, body: body)
         }
 
         /// What the engine answers to an event of `node`.
@@ -261,6 +387,8 @@ enum QuitSavesModelTests {
                 switch handler {
                 case "Leaves": return [0] + Self.command(.quitNow)
                 case "Saves": return [0] + start(saves: true)
+                case "Asks": return [0] + showAlert()
+                case "Refused": return [0] + start(saves: true, handles: refused)
                 default: return []
                 }
             }
@@ -274,14 +402,32 @@ enum QuitSavesModelTests {
 
         private static func command(_ command: WindowLifecycle.Command) -> [UInt8] { ServiceTableTests.command(command.rawValue, body: []) }
 
+        func showAlert() -> [UInt8] {
+            asks = true
+            return AlertTests.alert("Save again?", id: 50, in: 1)
+        }
+
+        /// The page takes its alert away, and does what `turn` says.
+        func closeAlert() {
+            asks = false
+            host.timed { [0] + AlertTests.remove(50) + rest() }
+        }
+
         /// What the page does in the turn in which a job is over.
         private func rest() -> [UInt8] {
             defer { turn = .nothing }
             switch turn {
             case .nothing: return []
             case .next: return start(saves: true)
+            case .again(let id):
+                quitJobs[same[id] ?? id].store(0)
+                return start(saves: true, again: id)
+            case .shows:
+                shows = true
+                return AlertTests.alert("It is not saved.", id: 60, in: 1)
             case .quitNow: return Self.command(.quitNow)
             case .cancelQuit: return Self.command(.cancel)
+            case .closesAndCancels: return AlertTests.remove(1) + Self.command(.cancel)
             }
         }
 
@@ -315,6 +461,8 @@ enum QuitSavesModelTests {
             handler = (try? word("handler")) ?? "Leaves"
             turn = switch try? word("turn") {
             case "Next": .next
+            case "Again": .again(try id())
+            case "Shows": .shows
             case "QuitNow": .quitNow
             case "CancelQuit": .cancelQuit
             default: .nothing
@@ -322,12 +470,18 @@ enum QuitSavesModelTests {
             switch step.action {
             case "init": break
             case "begin": host.apply([0] + start(saves: try on()), layout: false)
+            case "hide":
+                let hidden = try on()
+                host.timed { [0] + AlertTests.attr("visibility", hidden ? "hidden" : "visible", at: 1) }
+            case "answer":
+                host.lifecycle.guardOn = try on()
+                closeAlert()
             case "setGuard": host.lifecycle.guardOn = try on()
             case "end":
                 let id = try id()
                 guard case .bool(let dies) = step.picks["dies"] else { throw ItfProblem("Missing dies.") }
                 guardAfter = try on()
-                try end(id, dies: dies)
+                try end(id, dies ? .dies : .saves)
             case "cancel":
                 let id = try id()
                 saving.remove(id)
@@ -344,10 +498,21 @@ enum QuitSavesModelTests {
                     try settle()
                 }
             case "pressCancel": alert?.close(.cancel)
-            case "pressQuitAnyway": alert?.close(.quitAnyway)
+            case "pressQuitAnyway": alert?.close(alert?.notice.buttons == [.ok] ? .ok : .quitAnyway)
             default: throw ItfProblem("Unknown action \(step.action)")
             }
             try settle()
+            // Only a question of the quit stays up in the model.
+            if shows, !ended {
+                shows = false
+                host.timed { [0] + AlertTests.remove(60) }
+                try settle()
+            }
+            if asks, !ended, !host.lifecycle.asking {
+                turn = .nothing
+                closeAlert()
+                try settle()
+            }
         }
 
         /// What a person can see of it. The model's other state says why.
@@ -355,7 +520,7 @@ enum QuitSavesModelTests {
             .record([
                 "asked": .int(asked), "saving": .set(Set(saving.map(ItfValue.int))), "others": .set(Set(others.map(ItfValue.int))),
                 "quit": .variant(ended ? "Ended" : waits ? "Waiting" : "Quiet", .tuple([])),
-                "told": .bool(!ended && alert?.isShown == true), "guard": .bool(host.lifecycle.guardOn),
+                "told": .bool(!ended && alert?.isShown == true && !tells), "tells": .bool(tells), "guard": .bool(host.lifecycle.guardOn),
             ])
         }
     }
@@ -364,8 +529,9 @@ enum QuitSavesModelTests {
         guard case .record(let variables) = step.values, case .record(var state) = variables["state"],
               case .variant(let quit, _) = state["quit"] else { throw ItfProblem("Expected a state") }
         state["quit"] = .variant(quit, .tuple([]))
-        state["givenUp"] = nil
-        state["window"] = nil
+        guard case .set(let telling) = state["telling"] else { throw ItfProblem("Expected what is told") }
+        state["tells"] = .bool(!telling.isEmpty)
+        for name in ["givenUp", "again", "untold", "telling", "onlyOK", "unheard", "answered", "window", "hidden"] { state[name] = nil }
         return .record(state)
     }
 
@@ -423,7 +589,9 @@ enum QuitSavesModelTests {
     private static var replies: [RocList] = []
 }
 
-/// How each job ends: 0 while it runs, 1 with an answer and 2 with a fault.
+/// How a job ends. It is 0 while it runs. With `fails` its answer is an `Err`.
+private enum End: Int { case saves = 1, dies, fails }
+
 private let quitJobs = (0..<8).map { _ in JobEnd() }
 
 private final class JobEnd: Sendable {
@@ -432,14 +600,18 @@ private final class JobEnd: Sendable {
     var value: Int { end.load(ordering: .acquiring) }
 }
 
+private final class Moving: ExclusiveResource {
+    func close() {}
+}
+
 /// A stop unwinds this from `roc_alloc`, so it holds nothing of Swift's.
 private func savingJob(_ bytes: RocList, _ handles: RocList) -> RocList {
     let index = Int(bytes.elements!.load(fromByteOffset: bytes.length - 1, as: UInt8.self))
     bytes.releaseBytes()
     while true {
         let end = quitJobs[index].value
-        if end == 1 { return .ownedBytes([0, 0, 0, 0]) }
-        if end == 2 { WorkerContext.job("test").fault(.contract, "contract: a test") }
+        if end == End.saves.rawValue || end == End.fails.rawValue { return .ownedBytes([0, 0, 0, 0, end == End.fails.rawValue ? 1 : 0]) }
+        if end == End.dies.rawValue { WorkerContext.job("test").fault(.contract, "contract: a test") }
         rocDealloc(roc_alloc(16, 8), 8)
         usleep(100)
     }

@@ -92,6 +92,8 @@ that always shows it. The metric `branches_filled` counts them in a spec.
 
 `on_quit: Finish` on a worker task lets a job that saves finish before the app ends.
 Quit and closing the last window wait for it and for the page's turn with its answer.
+If the job answers `Err`, crashes or reaches a limit during the quit, an
+alert says that the changes could not be saved and offers to stay, unless the page sends `App.cancel_quit` in answer to it.
 A held quit goes on when the window that it asked closes, and then asks the next window that has changes.
 A sheet that nobody changed no longer stops Quit. One in which the person entered something
 still does, and the window then comes to the front with a beep.

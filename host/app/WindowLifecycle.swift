@@ -212,7 +212,8 @@ extension Host {
         }
         // The person may have gone on typing while the app waited.
         finishInput()
-        guard canTurn(), lifecycle.endWriting() else { return }
+        // That input can have given the quit back, which holds it until the person was told.
+        guard canTurn(), !quitWait.isStaying, lifecycle.endWriting() else { return }
         // A drop that arrived can have begun a save.
         if waitToQuit(keyWindow: keyWindow) { return }
         let reply = decideQuit(keyWindow: keyWindow)
@@ -331,7 +332,11 @@ extension Host {
     func finishTermination(allow: Bool, closeWindow: Bool = false, canStay: Bool = true) {
         guard !lifecycle.exiting else { return }
         guard allow else {
-            if quitWait.cancel() { commitTermination(allow: false) }
+            quitWait.giveBack { [weak self] in self?.commitTermination(allow: false) }
+            if quitWait.isWaiting, !lifecycle.windowClosed {
+                lifecycle.stay()
+                lifecycle.beginWriting(held: false)
+            }
             return
         }
         let waits = quitWait.begin(canStay: canStay && !closeWindow) { [weak self] quit in

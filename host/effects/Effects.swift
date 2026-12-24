@@ -160,6 +160,8 @@ package struct ServiceContext {
     var openFiles: ([GivenFile], @escaping @Sendable () -> Void, @escaping @MainActor @Sendable (OpenedFiles) -> Void) -> FileJob? = { _, _, _ in nil }
     /// Bring the app forward, with a window that the person can see.
     var showWindow: () -> Void = {}
+    /// `Host.givesQuitBack`.
+    package var givesQuitBack: () -> Bool = { false }
     /// What held a quit while the request that starts now waited for a slot. The
     /// caller goes on holding it.
     package var takeQuitClaim: () -> InFlightClaim? = { nil }

@@ -34,6 +34,14 @@ final class WorkJob {
     /// Where the job counts what it does, or nil when nobody asks.
     let work: RequestWork?
     let system = JobSystem.Ledger()
+    /// A job that saves did not do so: its answer is an `Err` or a fault, or it was asked
+    /// again after one and has not answered yet.
+    var isUnsaved = false
+
+    func isSame(as job: WorkJob) -> Bool {
+        handles.count + job.handles.count == 0 && prepared?.key == job.prepared?.key && task == job.task && payload == job.payload
+    }
+
     /// A cancelled job that finishes. The revoked request has no reply, and
     /// its worker still owes its native completion to await-work.
     var finishingClaim: Pending.Request?
@@ -458,8 +466,13 @@ extension WorkService {
         switch outcome {
         case .done(let output, let handles, _) where current:
             context.trace("work \(job.id) \(job.task): answered in \(job.elapsedMS) ms (\(output.count) bytes, \(handles.count) handles)")
-            deliverWork(job.request, output, handles) { job.timing?.record(outcome: $0) }
-        case .done:
+            deliverWork(job.request, output, handles) {
+                job.timing?.record(outcome: $0)
+                // The flag byte of an answer is 0 for `Ok` alone (`platform/Worker.roc`).
+                if $0 != .cancelled { job.isUnsaved = $0 != .ok || output.last != 0 }
+            }
+        case .done(let output, _, _):
+            if output.last == 0 { job.isUnsaved = false }
             job.timing?.record(outcome: .cancelled)
             context.trace("work \(job.id) \(job.task): finished after it was cancelled; answer dropped")
         case .lost(let code, let message, _):
@@ -469,6 +482,7 @@ extension WorkService {
                 return context.trace("work \(job.id) \(job.task): lost [\(fault.name)] after it was cancelled; dropped")
             }
             context.say("roc worker fault [\(fault.name)] in task \"\(job.task)\": \(message)")
+            job.isUnsaved = true
             context.answer(job.request, tag: 11, [fault.rawValue], last: true)
         }
     }
@@ -649,6 +663,7 @@ extension WorkService {
                     takeUpdates(of: job)
                     work.requested.removeValue(forKey: job.id)
                     reports.end(job.request, { job.system.progress.finish() }) {
+                        job.isUnsaved = true
                         left(job, from, commands, "timed out", outcome: .timeout)
                         context.answer(job.request, tag: 7, [], last: true)
                     }

@@ -44,8 +44,19 @@ package final class Host: NSObject {
     var callForPerson: (() -> Void)?
     lazy var quitWait: QuitWait = {
         let ask: QuitWait.Ask = { NativeQuitAlert($0, $1) }
-        return QuitWait(ask: Settings.current.alerts && specSteps == nil ? ask : nil)
+        let wait = QuitWait(ask: Settings.current.alerts && specSteps == nil ? ask : nil)
+        wait.isQuitting = { [weak self] in self?.isQuitting == true }
+        return wait
     }()
+    var isQuitting: Bool { lifecycle.terminationPending || lifecycle.leaving }
+    /// The page gives the quit back in this turn. Without a window it can't, also when this turn took the last one away.
+    var givesQuitBack: Bool {
+        !lifecycleCommands.isEmpty && lifecycleCommands.allSatisfy { $0 == .cancel } && quitWait.canStay && !lifecycle.windowClosed && !hasNoWindow
+    }
+    /// The page declares no window any more, which ends the app.
+    var hasNoWindow: Bool {
+        isMultiWindow ? documentWindows.isEmpty : declaredWindowGeneration != 0 && documentWindows.first?.declarationNode == nil
+    }
     // Fileless sessions start before any host. Cache their flags with
     // the active tick so node writes still test just one Boolean.
     private(set) var trackingWork = WorkSentry.current != nil
@@ -316,6 +327,7 @@ package final class Host: NSObject {
                 }
             },
             showWindow: { [weak self] in self?.showWindowForRequest() },
+            givesQuitBack: { [weak self] in self?.givesQuitBack == true },
             takeQuitClaim: { [weak self] in self?.waiting.starting?.request.claim },
             answerNow: { [weak self] request, tag, body in self?.answerNow(request, tag: tag, body) },
             takeCopyAsk: { [weak self] in self?.waiting.starting?.request.copy },

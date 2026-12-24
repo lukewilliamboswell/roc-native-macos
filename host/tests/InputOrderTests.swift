@@ -267,6 +267,47 @@ enum InputOrderTests {
                 try expect([commit, "close-request", "click"], "Quitting dropped input.")
             }
         },
+        // A window closes in answer to a quit, during which a save failed. The app cancels
+        // the quit when it hears the text that the person was still editing in another window.
+        Case("InputOrderTests.waitingInputCanGiveTheQuitBack") {
+            var windows = AlertTests.elem("ui-windows", 59, in: 0)
+            for id in [UInt32(60), 61] { windows += AlertTests.elem("ui-window", id, in: 59) + listen("close-request", at: id) }
+            try withDraft(in: windows, 61) { host, _ in
+                let files = InFlight()
+                var notices: [QuitNotice] = [], answered: (@MainActor (QuitNotice.Choice?) -> Void)?
+                host.quitWait = QuitWait(for: files, later: { _ in }) { notice, answer in
+                    notices.append(notice)
+                    answered = answer
+                    return StillAlert()
+                }
+                host.quitWait.isQuitting = { [unowned host] in host.isQuitting }
+                var replies: [Bool] = []
+                host.replyToTermination = { replies.append($0) }
+                host.apply([0, 25, 1])
+                AlertTests.answer = { $0.node == 60 ? [0] + AlertTests.alert("Save?", id: 200, in: 60) : [] }
+                let first = try require(host.documentWindows.first { $0.declarationNode === host.node(60) }, "The window is missing.")
+                try check(host.shouldTerminate(keyWindow: first.window) == .terminateLater, "The guard did not hold quit.")
+                try settle(host)
+                try check(host.lifecycle.asking, "The window was not asked.")
+                files.end(files.begin(.saving), .failed(0))
+                try MainLoop.wait { files.active(in: 0..<files.next).isEmpty }
+                try openDraft(host)
+                AlertTests.answer = { event in
+                    if event.node == label { host.lifecycleCommands.append(.cancel) }
+                    return []
+                }
+                host.lifecycle.guardOn = false
+                // The person chose Don't Save.
+                host.answersQuit(in: first)
+                host.timed { [0] + AlertTests.remove(60) }
+                try MainLoop.wait { !notices.isEmpty || !replies.isEmpty }
+                try expect([commit], "The text that was being edited was dropped.")
+                try check(notices.map(\.buttons) == [[.ok]] && replies.isEmpty, "The person was told \(notices), and macOS heard \(replies).")
+                answered?(.ok)
+                try MainLoop.wait { !replies.isEmpty }
+                try check(replies == [false] && host.canTurn() && !host.lifecycle.leaving, "macOS heard \(replies) about a quit that was given back.")
+            }
+        },
         Case("InputOrderTests.nothingOpensOnceTheAppQuits") {
             for closing in [false, true] {
                 try withDraft { host, _ in
@@ -525,6 +566,11 @@ enum InputOrderTests {
             }
         },
     ]
+
+    private final class StillAlert: QuitAlert {
+        func update(_ notice: QuitNotice) {}
+        func end() {}
+    }
 
     private static func withDraft(in container: [UInt8] = [], _ parent: UInt32 = 0, extra: [UInt8] = [],
                                   services: ServiceRegistry = ServiceRegistry(), _ run: (Host, EditableLabel) throws -> Void) throws {

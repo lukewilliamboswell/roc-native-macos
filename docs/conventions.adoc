@@ -362,8 +362,8 @@ when you expose a module or rename an entry.
 | Replay only
 
 | `quit_saves` for `QuitWait` in `host/app/QuitWait.swift` and the jobs of `WorkService`
-| The app never ends while a job that saves is open, unless the user gave it up. A quit waits for such a job and for nothing else, so it ends or is given back when that is over. A job that dies counts as ended.
-| Replayed against a host whose jobs run on real workers, with five witnesses
+| The app never ends while a job that saves is open, unless the user gave it up. A quit waits for such a job and for nothing else, so it ends or is given back when that is over. A job that dies counts as ended, and a quit never ends the app, and is never given back, with a failure that nobody was told.
+| Replayed against a host whose jobs run on real workers, with 14 witnesses
 
 | `file_drag_out` for `DropPlace` in `host/effects/DragOut.swift` and `finish_drop` of `FileService`
 | Each receiver of a drag hears once whether there is a file, or still waits for the page or for a write. Nobody waits for a page that has gone, and a write goes on without it. A quit waits for as long as anybody waits. A file that is there stays.

@@ -4,9 +4,12 @@ import HostCore
 /// What a person is told about files and prints when the app quits.
 struct QuitNotice: Equatable {
     struct Failure {
+        enum What { case file, print, changes }
+
         let name: String?, reason: UInt8
-        /// It was not printed, and otherwise not saved.
-        var isPrint = false
+        var what = What.file
+        /// What a job didn't save. The page alone knows why.
+        static let changes = Failure(name: nil, reason: 0, what: .changes)
     }
 
     var title: String
@@ -64,8 +67,10 @@ struct QuitNotice: Equatable {
     }
 
     static func failed(_ failures: [Failure], canStay: Bool) -> QuitNotice {
-        let unsaved = failures.filter { !$0.isPrint }, unprinted = failures.filter(\.isPrint)
+        let unsaved = failures.filter { $0.what == .file }, unprinted = failures.filter { $0.what == .print }
+        let changes = failures.contains { $0.what == .changes }
         let reason = switch unsaved.last?.reason {
+        case nil where changes: "The app could not save them."
         case nil: "macOS could not print \(unprinted.count == 1 ? "it" : "them")."
         case 0: "The app made no file."
         case 1: "The file that it comes from has changed or can’t be read."
@@ -75,13 +80,16 @@ struct QuitNotice: Equatable {
         default: "The disk did not accept it."
         }
         let lost = switch (unsaved.count, unprinted.count) {
+        case (_, 0) where changes: "they are lost"
         case (1, 0): "the file is not saved"
         case (_, 0): "the files are not saved"
         case (0, 1): "it is not printed"
         case (0, _): "they are not printed"
         default: "nothing more is saved or printed"
         }
-        let said = [unsaved.isEmpty ? nil : "\(files(unsaved.map(\.name))) could not be saved",
+        let named = unsaved.isEmpty ? nil : files(unsaved.map(\.name))
+        let what = changes ? named.map { "\($0) and other changes" } ?? "Your changes" : named
+        let said = [what.map { "\($0) could not be saved" },
                     unprinted.isEmpty ? nil : "\(files(unprinted.map(\.name), "document")) could not be printed"]
         // The first button is the one that Return presses.
         return .init(title: "\(said.compactMap { $0 }.joined(separator: ", and ")).",
@@ -104,10 +112,9 @@ protocol QuitAlert: AnyObject {
 
 /// Holds a quit while files are on their way to the page or the disk, or a job
 /// saves. If that takes noticeably long, the person is told and can quit anyway
-/// or stay. They are asked the same about a file that could not be saved or a document
-/// that could not be printed, so
-/// nothing is lost without a word, and an app whose every save fails can still
-/// quit. A cancelled save panel keeps the app open, also one that opened
+/// or stay. They are asked the same about a file that could not be saved, a document
+/// that could not be printed, or a job that did not save. So nothing is lost without a word, and an app whose every save fails can
+/// still quit. A cancelled save panel keeps the app open, also one that opened
 /// meanwhile. A driven run waits in the same way and shows nothing. There a file that could not be saved keeps the app open.
 ///
 /// Once the end is certain, it also waits for the calls to the system that are
@@ -128,18 +135,18 @@ final class QuitWait {
         /// come back to.
         var canStay: Bool
         var finish: (Bool) -> Void
+        /// The quit is given back once the person has heard what failed.
+        var staying = false
         /// How many of `items` it still waits for.
         var left: Int
         var looks = 0, still = 0
         var progress: [UInt64] = []
-        /// What the person has not been told yet.
-        var failures: [QuitNotice.Failure] = []
         var phase = Phase.waiting
     }
 
     private enum Phase: Equatable {
         case waiting
-        /// The person is told of so many failures, and has not answered.
+        /// The person is told of so many of the first in `untold`, and has not answered.
         case reporting(Int)
         /// It is decided. The alert goes first.
         case leaving
@@ -149,6 +156,12 @@ final class QuitWait {
     private let later: @Sendable (@escaping @Sendable () -> Void) -> Void
     private let callsLate: @Sendable (@escaping @Sendable () -> Void) -> Void
     private let ask: Ask?
+    /// A quit is going on, also while nothing is awaited, such as while the page asks.
+    var isQuitting: () -> Bool = { false }
+    /// What failed while a quit was going on, until the person was told. A quit has two
+    /// ends, and `begin` and `giveBack` hold both until nothing is left to tell. Without a
+    /// quit it is empty, because a failure is then the page's to show.
+    private var untold: [QuitNotice.Failure] = []
     private var wait: Wait?
     private var alert: (any QuitAlert)?
     /// Runs when the alert that was told to end has gone.
@@ -189,13 +202,15 @@ final class QuitWait {
             wait.left = left
             wait.canStay = wait.canStay && canStay
             wait.finish = finish
+            wait.staying = false
             self.wait = wait
         } else {
-            guard left > 0 else { return false }
+            guard left > 0 || !untold.isEmpty else { return false }
             wait = Wait(items: items, canStay: canStay, finish: finish, left: left)
         }
         files.quitWaits(true)
         lookLater()
+        if left == 0 { MainActorHop.post { [weak self] in self?.settle() } }
         return true
     }
 
@@ -223,6 +238,21 @@ final class QuitWait {
         settle()
     }
 
+    /// The app stays open. The person hears first what failed, and then `then` runs. It
+    /// doesn't run without a window, because that quit can't be taken back.
+    func giveBack(_ then: @escaping () -> Void) {
+        guard wait?.canStay != false else { return }
+        guard !untold.isEmpty else {
+            cancel()
+            return then()
+        }
+        let isNew = wait?.staying != true, isLeaving = wait?.phase == .leaving
+        if wait == nil { wait = Wait(items: settled..<files.next, canStay: true, finish: { _ in }, left: 0) }
+        wait?.finish = { _ in then() }
+        wait?.staying = true
+        if isNew, !isLeaving { report() }
+    }
+
     /// Forget a quit that the app or the end of its page took back, also one
     /// that is decided while its alert still closes. False when it can't be
     /// taken back.
@@ -238,6 +268,7 @@ final class QuitWait {
 
     private func forget() {
         files.quitWaits(false)
+        untold.removeAll()
         settled = 0
         savesGivenUp = 0
         asked = nil
@@ -245,6 +276,10 @@ final class QuitWait {
     }
 
     var isWaiting: Bool { wait != nil }
+    /// The quit is given back, and the person hears first what failed.
+    var isStaying: Bool { wait?.staying == true }
+    /// Whether a quit that waits can still be given back.
+    var canStay: Bool { wait?.canStay != false }
 
     /// The page is asked about the quit now, or hears what the person answered. A
     /// save that it begins from here on can end before anything looks for it.
@@ -259,8 +294,9 @@ final class QuitWait {
         return hasSaved || isSaving(from: max(settled, asked))
     }
 
-    /// Whether a job saves that the person has not given up.
-    var hasSaves: Bool { isSaving(from: settled) }
+    /// Whether a job saves that the person has not given up, or has failed to and
+    /// nobody was told.
+    var hasSaves: Bool { !untold.isEmpty || isSaving(from: settled) }
 
     private func isSaving(from first: UInt64) -> Bool {
         active(in: first..<files.next).contains { if case .saving = $0.item { true } else { false } }
@@ -291,19 +327,22 @@ final class QuitWait {
 
     private func ended(_ id: UInt64, _ item: InFlight.Item, _ end: InFlight.End) {
         if case .saving = item, let asked, id >= asked { hasSaved = true }
+        if case (.failed, .saving) = (end, item), id >= savesGivenUp, wait != nil || isQuitting() { untold.append(.changes) }
         guard let wait, counts(id, item, in: wait.items) else { return }
         let isAwaited = id < wait.items.upperBound
         if isAwaited { self.wait?.left -= 1 }
         switch (end, item) {
-        case (.done, _), (.failed, .given), (.failed, .promised), (.failed, .systemCall), (.failed, .saving), (.failed, .waits), (.failed, .copied), (.failed, .opening): break
+        case (.done, _), (.failed, .given), (.failed, .promised), (.failed, .systemCall), (.failed, .waits), (.failed, .copied), (.failed, .opening): break
         case (.cancelled, _): if wait.canStay, wait.phase == .waiting { return conclude(false) }
+        // It is in `untold`, also without a wait.
+        case (.failed, .saving): break
         // A job heard of it. The end waits for the last of its files.
         case (.failed, .storedByJob) where !isAwaited: break
         // A file that began later is told of too. Once it has ended, no
         // other wait can hear of it.
-        case (.failed(let reason), .saved(let name)), (.failed(let reason), .asked(let name)): self.wait?.failures.append(.init(name: name, reason: reason))
-        case (.failed(let reason), .printing(let title)): self.wait?.failures.append(.init(name: title, reason: reason, isPrint: true))
-        case (.failed(let reason), .stored), (.failed(let reason), .storedByJob): self.wait?.failures.append(.init(name: nil, reason: reason))
+        case (.failed(let reason), .saved(let name)), (.failed(let reason), .asked(let name)): untold.append(.init(name: name, reason: reason))
+        case (.failed(let reason), .printing(let title)): untold.append(.init(name: title, reason: reason, what: .print))
+        case (.failed(let reason), .stored), (.failed(let reason), .storedByJob): untold.append(.init(name: nil, reason: reason))
         }
         settle()
     }
@@ -311,24 +350,30 @@ final class QuitWait {
     /// Tell of what failed, or end the wait, when it is time.
     private func settle() {
         guard let wait, wait.phase == .waiting else { return }
+        if wait.staying { return untold.isEmpty ? conclude(false) : report() }
         // Someone who can stay is asked at once. The other files go on.
-        if !wait.failures.isEmpty, wait.canStay || wait.left == 0 {
-            guard ask != nil else { return conclude(!wait.canStay) }
-            self.wait?.phase = .reporting(wait.failures.count)
-            closeAlert { [self] in
-                guard let wait = self.wait, case .reporting = wait.phase else { return }
-                self.wait?.phase = .reporting(wait.failures.count)
-                present(.failed(wait.failures, canStay: wait.canStay))
-            }
-        } else if wait.left == 0, !waitForNextSave() {
-            conclude(true)
+        if !untold.isEmpty, wait.canStay { return report() }
+        guard wait.left == 0, !waitForNextSave() else { return }
+        if untold.isEmpty { conclude(true) } else { report() }
+    }
+
+    private func report() {
+        guard ask != nil else {
+            untold.removeAll()
+            return conclude(wait?.canStay == false && wait?.staying == false)
+        }
+        self.wait?.phase = .reporting(untold.count)
+        closeAlert { [self] in
+            guard let wait = self.wait, case .reporting = wait.phase else { return }
+            self.wait?.phase = .reporting(untold.count)
+            present(.failed(untold, canStay: wait.canStay && !wait.staying))
         }
     }
 
     /// The page had its turn for the last save, and began another one in it. So
     /// this is still the same wait, and an alert stays.
     private func waitForNextSave() -> Bool {
-        guard var wait, files.next > wait.items.upperBound, hasSaves else { return false }
+        guard var wait, files.next > wait.items.upperBound, isSaving(from: settled) else { return false }
         wait.items = wait.items.lowerBound..<files.next
         wait.left = active(in: wait.items).count
         self.wait = wait
@@ -370,10 +415,9 @@ final class QuitWait {
             return next()
         }
         guard let choice, let wait else { return }
+        if case .reporting(let told) = wait.phase { untold.removeFirst(told) }
         if choice == .cancel || choice == .stay, wait.canStay { return conclude(false) }
         switch (wait.phase, choice) {
-        case (.reporting(let told), .ok), (.reporting(let told), .quitAnyway):
-            self.wait?.failures.removeFirst(told)
         case (.waiting, .quitAnyway):
             self.wait?.items = wait.items.upperBound..<wait.items.upperBound
             if ending { callsGivenUp = true }
@@ -394,15 +438,17 @@ final class QuitWait {
         closeAlert { [self] in
             guard let wait else { return }
             // Another file was accepted, or failed, while the alert closed.
-            if quit, wait.left > 0 || ask != nil && !wait.failures.isEmpty {
+            let stays = !quit || wait.staying
+            if !untold.isEmpty || !stays && wait.left > 0 {
+                self.wait?.staying = stays
                 self.wait?.phase = .waiting
                 settle()
                 if self.wait != nil { lookLater() }
                 return
             }
-            if quit { settled = wait.items.upperBound } else { forget() }
+            if stays { forget() } else { settled = wait.items.upperBound }
             self.wait = nil
-            wait.finish(quit)
+            wait.finish(!stays)
         }
     }
 

@@ -193,7 +193,7 @@ enum QuitWaitTests {
             quit.files.end(write, .failed(5))
             quit.alerts.last?.press(.stay)
             try check(quit.ends == [false], "Staying quit the app.")
-            let both = QuitNotice.failed([.init(name: "a.csv", reason: 5), .init(name: "Card", reason: 2, isPrint: true)], canStay: true)
+            let both = QuitNotice.failed([.init(name: "a.csv", reason: 5), .init(name: "Card", reason: 2, what: .print)], canStay: true)
             try check(both.title == "“a.csv” could not be saved, and “Card” could not be printed." && both.detail.hasPrefix("The disk is full."),
                       "A file and a print were not told apart: \(both).")
         },
