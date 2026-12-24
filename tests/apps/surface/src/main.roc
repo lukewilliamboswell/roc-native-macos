@@ -228,7 +228,7 @@ expect {
 
 ## The initial playback status, before the host reports its own.
 idle : Audio.Status
-idle = { track: 0, generation: 0, state: Idle, position_ms: 0, duration_ms: 0, volume: 1, latency_ms: 0, visual_offset_ms: 0, output: { name: "", uid: "" }, eq: { bypass: Bool.False, preamp_db: 0, gains_db: List.repeat(0, 10) } }
+idle = { track: 0, generation: 0, state: Idle, position_ms: 0, duration_ms: 0, volume: 1, latency_ms: 0, visual_offset_ms: 0, output: { name: "", uid: "" }, eq: { processing: Equalized, preamp_db: 0, gains_db: List.repeat(0, 10) } }
 
 ## The gallery: a picker of the presets, a file to play through them, and
 ## the preset filling the window, with what it is and what its shaders are
@@ -410,33 +410,29 @@ shader = |test|
 	match test {
 		"Warp" =>
 			Shaders({
-				warp: Some(
+				warp: Stage(
 					\\// Each pixel takes the colour `shift` of the width to its left.
 					\\float4 warp(Frame f, Params p) {
 					\\    return sample(f, f.uv - float2(p.shift, 0.0));
 					\\}
 				),
-				composite: None,
 				params: [("shift", Value(0.1))],
 			})
 
 		"Invert" =>
 			Shaders({
-				warp: None,
-				composite: Some(
+				composite: Stage(
 					\\// The opposite colour: red shows cyan, and black white.
 					\\float4 composite(Frame f, Params p) {
 					\\    float4 c = sample(f, f.uv);
 					\\    return float4(c.a - c.rgb, c.a);
 					\\}
 				),
-				params: [],
 			})
 
 		"Param" =>
 			Shaders({
-				warp: None,
-				composite: Some(
+				composite: Stage(
 					\\// Red as strong as the level param, everywhere.
 					\\float4 composite(Frame f, Params p) {
 					\\    return opaque(float3(p.level, 0.0, 0.0));
@@ -447,14 +443,12 @@ shader = |test|
 
 		_ =>
 			Shaders({
-				warp: Some(
+				warp: Stage(
 					\\// A mistake on line 3: there is no `brightness`.
 					\\float4 warp(Frame f, Params p) {
 					\\    return sample(f, f.uv) * brightness;
 					\\}
 				),
-				composite: None,
-				params: [],
 			})
 	}
 

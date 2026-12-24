@@ -178,8 +178,8 @@ shader_stages = |name, pick| {
 	frac = |i| (pick(i) % 4000).to_dec() / 1000 - 1
 	names = ["decay", "glow", "push", "9lives", "zoom_2", "Bad Name", "decay"]
 	{
-		warp: if (pick(9) % 4 == 0) None else Some("// ${name}\nfloat4 warp(Frame f, Params p) { return sample(f, f.uv); } // \"q\" \\"),
-		composite: if (pick(10) % 2 == 0) None else Some(name),
+		warp: if (pick(9) % 4 == 0) NoStage else Stage("// ${name}\nfloat4 warp(Frame f, Params p) { return sample(f, f.uv); } // \"q\" \\"),
+		composite: if (pick(10) % 2 == 0) NoStage else Stage(name),
 		params: List.repeat(0, pick(11) % 19).map_with_index(
 			|_, k| {
 				n = pick(12 + k)

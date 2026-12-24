@@ -589,7 +589,7 @@ enum AudioServiceTests {
         Case("AudioServiceTests.missingFile", fatalMessage: "audio: command 0 has the wrong number of file handles") {
             Services.makeHost().apply([0] + Services.command(340, body: [0]), layout: false)
         },
-        Case("AudioServiceTests.invalidBypass", fatalMessage: "audio: Bypass needs a Bool") {
+        Case("AudioServiceTests.invalidProcessing", fatalMessage: "audio: Process needs Equalized or Bypassed") {
             Services.makeHost().apply([0] + Services.command(340, body: [10, 2]), layout: false)
         },
         Case("AudioServiceTests.trailingSubscriptionBytes", fatalMessage: "audio: subscription 341 has extra operands") {

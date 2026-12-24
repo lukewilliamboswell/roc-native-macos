@@ -515,8 +515,8 @@ Editor := [].{
 	source_area = |stage| {
 		read = |stages|
 			match (stage, stages) {
-				(Warp, { warp: Some(text), .. }) => text
-				(Composite, { composite: Some(text), .. }) => text
+				(Warp, { warp: Stage(text), .. }) => text
+				(Composite, { composite: Stage(text), .. }) => text
 				_ => ""
 			}
 		Ui.text_area(
@@ -532,7 +532,7 @@ Editor := [].{
 				on_input: Engine.handle_by(
 					Store.cells.presets.editor.signal(),
 					|e, typed| {
-						given = if (typed.trim().is_empty()) None else Some(typed)
+						given = if (typed.trim().is_empty()) NoStage else Stage(typed)
 						Store.edited(e, |d| Editor.with_stages(d, |s| if (stage == Warp) { ..s, warp: given } else { ..s, composite: given }))
 					},
 				),

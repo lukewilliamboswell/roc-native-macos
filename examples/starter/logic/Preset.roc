@@ -26,7 +26,7 @@ Preset := [].{
 	## https://lukewilliamboswell.github.io/roc-native-macos/ui.html#shaders
 	Shaders : [NoShaders, Shaders(Stages)]
 
-	Stages : { warp : [None, Some(Str)], composite : [None, Some(Str)], params : List(Param) }
+	Stages : { warp : [NoStage, Stage(Str)], composite : [NoStage, Stage(Str)], params : List(Param) }
 
 	## A number the shaders read as `p.NAME`: fixed at `value`, or following
 	## a sound feature from 0 to 1 onto `low` to `high`. The range is also
@@ -444,10 +444,10 @@ Preset := [].{
 			Shaders(stages) => {
 				long = |stage, source|
 					match source {
-						Some(text) if text.count_utf8_bytes() > Preset.most_source_bytes => [{ field: "shaders.${stage}", problem: "is longer than 64 KiB" }]
+						Stage(text) if text.count_utf8_bytes() > Preset.most_source_bytes => [{ field: "shaders.${stage}", problem: "is longer than 64 KiB" }]
 						_ => []
 					}
-				none = if (stages.warp == None and stages.composite == None) [{ field: "shaders", problem: "needs a warp or a composite" }] else []
+				none = if (stages.warp == NoStage and stages.composite == NoStage) [{ field: "shaders", problem: "needs a warp or a composite" }] else []
 				count = if (stages.params.len() > Preset.most_params) [{ field: "shaders.params", problem: "has more than ${Preset.most_params.to_str()} params" }] else []
 				each = stages.params.map_with_index(
 					|param, index| {
@@ -492,8 +492,8 @@ Preset := [].{
 	stages_json = |stages| {
 		source = |key, stage|
 			match stage {
-				Some(text) => [(key, JsonValue.Text(text))]
-				None => []
+				Stage(text) => [(key, JsonValue.Text(text))]
+				NoStage => []
 			}
 		JsonValue.Object(
 			source("warp", stages.warp)
@@ -532,8 +532,8 @@ Preset := [].{
 		Preset.known(fields, ["warp", "composite", "params"], "shaders.")?
 		source = |key|
 			match JsonValue.field(json, key) {
-				Err(Missing) => Ok(None)
-				Ok(Text(text)) => Ok(Some(text))
+				Err(Missing) => Ok(NoStage)
+				Ok(Text(text)) => Ok(Stage(text))
 				Ok(_) => Err({ field: "shaders.${key}", problem: "is not text" })
 			}
 		params =

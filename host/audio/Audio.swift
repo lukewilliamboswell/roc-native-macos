@@ -135,7 +135,7 @@ final class AudioService: ServiceHandler, TimingAudio {
 
     private static let commandNames = [
         "Load", "LoadAsset", "Play", "Resume", "Pause", "Stop", "Seek",
-        "Volume", "Gain", "Preamp", "Bypass", "Flat", "VisualOffset", "Close",
+        "Volume", "Gain", "Preamp", "Process", "Flat", "VisualOffset", "Close",
     ]
 
     func command(kind: UInt16, handles: [UInt64], _ r: inout Reader, observation: EffectObservation?) {
@@ -178,9 +178,9 @@ final class AudioService: ServiceHandler, TimingAudio {
             let db = Float(bitPattern: r.u32())
             if !db.isNaN { preamp = min(max(db, AudioService.preampRange.lowerBound), AudioService.preampRange.upperBound) }
             applyEq()
-        case 10: // Bypass
+        case 10: // Process
             let flag = r.u8()
-            guard flag <= 1 else { fatal("audio: Bypass needs a Bool") }
+            guard flag <= 1 else { fatal("audio: Process needs Equalized or Bypassed") }
             bypass = flag == 1
             applyEq()
         case 11: // Flat

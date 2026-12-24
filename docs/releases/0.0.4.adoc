@@ -671,6 +671,10 @@ after a file has loaded. A test of the host once ended on signal 11 there.
 A song whose file was changed or deleted after the app got it now fails as the new `Unreadable(why)` of `Audio.Error`.
 It failed as `Corrupt`, so Music said that the file was damaged. Music now says what happened and what to do.
 
+Names in `Audio` and in a surface's shaders say what they mean. `Audio.Bypass(Bool)` is `Process([Equalized, Bypassed])`,
+and `bypass` in the `eq` of a status is `processing`. A shader's `warp` and `composite` are `Stage(source)` or `NoStage` in
+place of `Some(source)` and `None`, and a stage or `params` that you don't have can be left out.
+
 When macOS stops the sound output, for example because another device has
 another sample rate, playback is `Paused` where it was, and `Play` goes on with
 the output there is. After `Failed(Output(…))` a loaded file is `Stopped` and no

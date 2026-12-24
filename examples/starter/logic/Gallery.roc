@@ -28,8 +28,8 @@ Gallery := [].{
 		],
 		feedback: { enabled: Bool.True, zoom: 1350, rotation: 20, half_life_ms: 380 },
 		shaders: Shaders({
-			warp: Some(Gallery.liquid_drift_warp),
-			composite: Some(Gallery.soft_glow),
+			warp: Stage(Gallery.liquid_drift_warp),
+			composite: Stage(Gallery.soft_glow),
 			params: [
 				{ name: "zoom", value: 0.004, low: 0.0, high: 0.02, follows: Fixed, about: "how far the picture flows outward a frame" },
 				{ name: "push", value: 0.0, low: 0.0, high: 0.03, follows: Feature(Bass), about: "the extra outward lunge, from the bass" },
@@ -53,8 +53,8 @@ Gallery := [].{
 		],
 		feedback: { enabled: Bool.True, zoom: 1900, rotation: 0, half_life_ms: 300 },
 		shaders: Shaders({
-			warp: Some(Gallery.blur_corridor_warp),
-			composite: Some(Gallery.blur_corridor_composite),
+			warp: Stage(Gallery.blur_corridor_warp),
+			composite: Stage(Gallery.blur_corridor_composite),
 			params: [
 				{ name: "speed", value: 0.012, low: 0.0, high: 0.04, follows: Fixed, about: "how fast the tunnel rushes outward" },
 				{ name: "kick", value: 0.0, low: 0.0, high: 0.025, follows: Feature(Bass), about: "the extra rush on the beat" },
@@ -76,8 +76,8 @@ Gallery := [].{
 		],
 		feedback: { enabled: Bool.True, zoom: 1100, rotation: -34, half_life_ms: 220 },
 		shaders: Shaders({
-			warp: Some(Gallery.superscope_warp),
-			composite: Some(Gallery.soft_glow),
+			warp: Stage(Gallery.superscope_warp),
+			composite: Stage(Gallery.soft_glow),
 			params: [
 				{ name: "twist", value: 0.012, low: 0.0, high: 0.05, follows: Fixed, about: "how far each radius turns a frame, at most" },
 				{ name: "breathe", value: 0.012, low: 0.0, high: 0.04, follows: Fixed, about: "how far the picture breathes in and out with the bass" },
@@ -100,8 +100,8 @@ Gallery := [].{
 		],
 		feedback: { enabled: Bool.True, zoom: 1000, rotation: 0, half_life_ms: 600 },
 		shaders: Shaders({
-			warp: Some(Gallery.flux_warp),
-			composite: Some(Gallery.flux_composite),
+			warp: Stage(Gallery.flux_warp),
+			composite: Stage(Gallery.flux_composite),
 			params: [
 				{ name: "scale", value: 1.3, low: 0.5, high: 3.0, follows: Fixed, about: "how large the currents' swirls are" },
 				{ name: "speed", value: 0.002, low: 0.002, high: 0.006, follows: Feature(Mids), about: "how fast the currents carry the picture, from the mids" },
@@ -123,8 +123,8 @@ Gallery := [].{
 		],
 		feedback: { enabled: Bool.True, zoom: 1020, rotation: 0, half_life_ms: 140 },
 		shaders: Shaders({
-			warp: Some(Gallery.phase_warp),
-			composite: Some(Gallery.phase_composite),
+			warp: Stage(Gallery.phase_warp),
+			composite: Stage(Gallery.phase_composite),
 			params: [
 				{ name: "decay", value: 0.84, low: 0.7, high: 0.95, follows: Fixed, about: "how much of the phosphor a frame keeps" },
 				{ name: "age", value: 0.08, low: 0.0, high: 0.3, follows: Fixed, about: "how fast old trace turns from green to pink, a frame" },
@@ -145,8 +145,8 @@ Gallery := [].{
 		],
 		feedback: Preset.no_feedback,
 		shaders: Shaders({
-			warp: Some(Gallery.peak_warp),
-			composite: Some(Gallery.peak_composite),
+			warp: Stage(Gallery.peak_warp),
+			composite: Stage(Gallery.peak_composite),
 			params: [
 				{ name: "fall", value: 0.35, low: 0.1, high: 1.5, follows: Fixed, about: "how fast a cap falls, in heights a second" },
 				{ name: "floor", value: 0.74, low: 0.6, high: 0.9, follows: Fixed, about: "where the floor is, down the surface" },
@@ -168,8 +168,8 @@ Gallery := [].{
 		],
 		feedback: Preset.no_feedback,
 		shaders: Shaders({
-			warp: None,
-			composite: Some(Gallery.plasma_composite),
+			warp: NoStage,
+			composite: Stage(Gallery.plasma_composite),
 			params: [
 				{ name: "scale", value: 1.6, low: 0.5, high: 4.0, follows: Fixed, about: "how fine the plasma's waves are" },
 				{ name: "churn", value: 0.3, low: 0.3, high: 1.7, follows: Feature(Mids), about: "how fast it moves, from the mids" },
@@ -190,8 +190,8 @@ Gallery := [].{
 		],
 		feedback: { enabled: Bool.True, zoom: 3500, rotation: 0, half_life_ms: 260 },
 		shaders: Shaders({
-			warp: Some(Gallery.hyperspace_warp),
-			composite: Some(Gallery.hyperspace_composite),
+			warp: Stage(Gallery.hyperspace_warp),
+			composite: Stage(Gallery.hyperspace_composite),
 			params: [
 				{ name: "speed", value: 0.012, low: 0.002, high: 0.04, follows: Fixed, about: "how fast the stars stream out, a frame" },
 				{ name: "boost", value: 0.0, low: 0.0, high: 0.07, follows: Feature(Bass), about: "the jump to warp speed, from the bass" },
@@ -215,8 +215,8 @@ Gallery := [].{
 		],
 		feedback: { enabled: Bool.True, zoom: 850, rotation: 29, half_life_ms: 500 },
 		shaders: Shaders({
-			warp: Some(Gallery.mirror_warp),
-			composite: Some(Gallery.mirror_composite),
+			warp: Stage(Gallery.mirror_warp),
+			composite: Stage(Gallery.mirror_composite),
 			params: [
 				{ name: "slices", value: 8.0, low: 3.0, high: 16.0, follows: Fixed, about: "how many mirrored slices make the circle" },
 				{ name: "decay", value: 0.965, low: 0.9, high: 0.99, follows: Fixed, about: "how much of the picture a frame keeps" },
@@ -238,8 +238,8 @@ Gallery := [].{
 		],
 		feedback: { enabled: Bool.True, zoom: 1000, rotation: 0, half_life_ms: 240 },
 		shaders: Shaders({
-			warp: Some(Gallery.fire_warp),
-			composite: Some(Gallery.fire_composite),
+			warp: Stage(Gallery.fire_warp),
+			composite: Stage(Gallery.fire_composite),
 			params: [
 				{ name: "rise", value: 0.005, low: 0.001, high: 0.012, follows: Fixed, about: "how far the flames rise a frame, in heights" },
 				{ name: "cool", value: 0.02, low: 0.005, high: 0.04, follows: Fixed, about: "how much heat a frame loses" },
@@ -261,8 +261,8 @@ Gallery := [].{
 		],
 		feedback: { enabled: Bool.True, zoom: 1600, rotation: 0, half_life_ms: 700 },
 		shaders: Shaders({
-			warp: Some(Gallery.ripple_warp),
-			composite: Some(Gallery.ripple_composite),
+			warp: Stage(Gallery.ripple_warp),
+			composite: Stage(Gallery.ripple_composite),
 			params: [
 				{ name: "spacing", value: 2.5, low: 1.0, high: 4.0, follows: Fixed, about: "the water's grid, in pixels" },
 				{ name: "damping", value: 0.988, low: 0.95, high: 0.998, follows: Fixed, about: "how much of a ripple a step keeps" },
@@ -287,8 +287,8 @@ Gallery := [].{
 		],
 		feedback: { enabled: Bool.True, zoom: 1050, rotation: 14, half_life_ms: 450 },
 		shaders: Shaders({
-			warp: Some(Gallery.orb_warp),
-			composite: Some(Gallery.orb_composite),
+			warp: Stage(Gallery.orb_warp),
+			composite: Stage(Gallery.orb_composite),
 			params: [
 				{ name: "decay", value: 0.94, low: 0.85, high: 0.98, follows: Fixed, about: "how long the orbs' liquid trails last" },
 				{ name: "size", value: 0.11, low: 0.05, high: 0.2, follows: Fixed, about: "an orb's size at rest, in half-heights" },

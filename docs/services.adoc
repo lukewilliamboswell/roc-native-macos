@@ -911,8 +911,8 @@ restart, as a drawing surface's reset signal.
 EQ:: Ten one-octave bands centred at `Audio.band_centres_hz`, 32, 64, 125,
 250, 500, 1000, 2000, 4000, 8000 and 16,000 Hz. `Gain({ band, db })` sets
 band 0 to 9 within -12 to +12 dB; `Preamp(db)`, the gain before the bands for
-headroom, within -24 to +12 dB; `Bypass(on)` plays the unprocessed signal at
-the same volume and keeps the settings for when it is off; `Flat` sets every
+headroom, within -24 to +12 dB; `Process(Bypassed)` plays the unprocessed signal at
+the same volume and keeps the settings for `Process(Equalized)`; `Flat` sets every
 band and the preamp to 0 dB. The EQ starts flat, at unity. A value out of
 range is clamped, and the status reports what applies; a value that is not a
 number is ignored; a band outside 0 to 9 is a host error. A band whose

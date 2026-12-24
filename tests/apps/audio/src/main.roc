@@ -16,7 +16,7 @@ main = Engine.program_store({}, |_boot| store.sending([sender]), |_boot| view())
 
 ## The initial playback status, before the host reports its own.
 idle : Audio.Status
-idle = { track: 0, generation: 0, state: Idle, position_ms: 0, duration_ms: 0, volume: 1, latency_ms: 0, visual_offset_ms: 0, output: { name: "", uid: "" }, eq: { bypass: Bool.False, preamp_db: 0, gains_db: List.repeat(0, 10) } }
+idle = { track: 0, generation: 0, state: Idle, position_ms: 0, duration_ms: 0, volume: 1, latency_ms: 0, visual_offset_ms: 0, output: { name: "", uid: "" }, eq: { processing: Equalized, preamp_db: 0, gains_db: List.repeat(0, 10) } }
 
 store = Engine.store(
 	Player,
@@ -124,7 +124,7 @@ view = || {
 							[
 								Ui.text("Equalizer", { style: Headline }),
 								Ui.spacer(),
-								Ui.checkbox("Bypass", { checked: cells.equalizer.signal().map(|eq| eq.bypass), on_change: Engine.handle(|on| send([Bypass(on)])) }),
+								Ui.checkbox("Bypass", { checked: cells.equalizer.signal().map(|eq| eq.processing == Bypassed), on_change: Engine.handle(|on| send([Process(if (on) Bypassed else Equalized)])) }),
 								Ui.button("Flat", { on_press: Engine.handle(|_| send([Flat])) }),
 							],
 						),
@@ -202,7 +202,7 @@ meter_surface = ||
 			description: Decorative,
 			pacing: Engine.const(Display),
 			background: Engine.const(meter_background),
-			shader: Engine.const(Shaders({ warp: None, composite: Some(meter_glow), params: [] })),
+			shader: Engine.const(Shaders({ composite: Stage(meter_glow) })),
 			height: Fixed(32),
 		},
 	)

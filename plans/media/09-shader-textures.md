@@ -26,7 +26,7 @@ ShaderTextureBinding : { name : Str, texture : ShaderTexture }
 ShaderProps := {
 	warp : Stage ?? NoStage,
 	composite : Stage ?? NoStage,
-	params : List(ShaderParam) ?? [],
+	params : List((Str, Number)) ?? [],
 	## At most 4.
 	textures : List(ShaderTextureBinding) ?? [],
 }

@@ -39,7 +39,7 @@ Scene := [].{
 
 	## The preset's GPU shaders as the surface takes them: each param a
 	## number, fixed or bound to its sound feature (`Number`).
-	Shader : [NoShader, Shaders({ warp : [None, Some(Str)], composite : [None, Some(Str)], params : List((Str, Number)) })]
+	Shader : [NoShader, Shaders({ warp : [NoStage, Stage(Str)], composite : [NoStage, Stage(Str)], params : List((Str, Number)) })]
 
 	## The native data sources a scene binds to.
 	waveform_source : Str

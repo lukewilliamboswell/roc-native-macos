@@ -744,7 +744,9 @@ like a feedback visualizer's:
 [source,roc]
 ----
 shader : Signal(ctx, Ui.Shader)   # a SurfaceProps field, NoShader by default
-Ui.Shader : [NoShader, Shaders({ warp : [None, Some(Str)], composite : [None, Some(Str)], params : List((Str, Number)) })]
+Ui.Shader : [NoShader, Shaders(ShaderProps)]
+Ui.ShaderProps := { warp : Stage ?? NoStage, composite : Stage ?? NoStage, params : List((Str, Number)) ?? [] }
+Ui.Stage : [NoStage, Stage(Str)]   # Metal source
 ----
 
 Each frame is then drawn in this order:
@@ -784,7 +786,7 @@ zoom =
     \\    return opaque(hsv2rgb(hsv) * pow(0.5, f.dt / p.half_life));
     \\}
 
-shader: Engine.const(Shaders({ warp: Some(zoom), composite: None, params: [("push", Value(0.04)), ("half_life", Value(0.4))] }))
+shader: Engine.const(Shaders({ warp: Stage(zoom), params: [("push", Value(0.04)), ("half_life", Value(0.4))] }))
 ----
 
 *A frame* (`Frame f`) gives each pixel:

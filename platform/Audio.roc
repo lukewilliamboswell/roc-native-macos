@@ -46,8 +46,8 @@ Audio := [].{
 	##   the measurements, so it changes neither.
 	## - `Gain({ band, db })`: the gain of EQ band `band` (0 to 9, see
 	##   `band_centres_hz`), -12 to +12 dB. `Preamp(db)`: the gain before the
-	##   bands, -24 to +12 dB. `Bypass(on)`: the unprocessed signal at the
-	##   same volume, keeping the settings for when it is off again. `Flat`:
+	##   bands, -24 to +12 dB. `Process(Bypassed)`: the unprocessed signal at
+	##   the same volume, keeping the settings for `Process(Equalized)`. `Flat`:
 	##   every band and the preamp to 0 dB.
 	## - `VisualOffset(ms)`: show the measurements a drawing surface reads
 	##   (and `analysis` sends) `ms` milliseconds later than the sound they
@@ -72,7 +72,7 @@ Audio := [].{
 		Volume(F32),
 		Gain({ band : U8, db : F32 }),
 		Preamp(F32),
-		Bypass(Bool),
+		Process(Processing),
 		Flat,
 		VisualOffset(F32),
 		Close,
@@ -111,9 +111,12 @@ Audio := [].{
 	##   `Play` goes on with the output there is.
 	State : [Idle, Loading, Stopped, Playing, Paused, Ended]
 
+	## Whether the sound goes through the EQ, or past it with its settings kept.
+	Processing : [Equalized, Bypassed]
+
 	## The EQ as it applies: `gains_db` has one gain per band of
 	## `band_centres_hz`, in order.
-	Eq : { bypass : Bool, preamp_db : F32, gains_db : List(F32) }
+	Eq : { processing : Processing, preamp_db : F32, gains_db : List(F32) }
 
 	## Where playback stands: sent when it subscribes, on every change, and
 	## every `every_ms` while playing. Only the newest waits while the app is
@@ -202,7 +205,8 @@ encode = |command| {
 		Volume(v) => ServiceWire.put_u32([7], v.to_bits())
 		Gain({ band, db }) => ServiceWire.put_u32([8, band], db.to_bits())
 		Preamp(db) => ServiceWire.put_u32([9], db.to_bits())
-		Bypass(on) => [10, if (on) 1 else 0]
+		Process(Equalized) => [10, 0]
+		Process(Bypassed) => [10, 1]
 		Flat => [11]
 		VisualOffset(ms) => ServiceWire.put_u32([12], ms.to_bits())
 		Close => [13]
@@ -290,9 +294,9 @@ read_status = |bytes| {
 	volume = get_float(bytes, 33)?
 	latency_ms = get_float(bytes, 37)?
 	visual_offset_ms = get_float(bytes, 41)?
-	bypass = match bytes.get(45) {
-		Ok(0) => Bool.False
-		Ok(1) => Bool.True
+	processing = match bytes.get(45) {
+		Ok(0) => Equalized
+		Ok(1) => Bypassed
 		_ => return Err(Malformed)
 	}
 	preamp_db = get_float(bytes, 46)?
@@ -302,7 +306,7 @@ read_status = |bytes| {
 	if end != bytes.len() {
 		return Err(Malformed)
 	}
-	Ok({ track, generation, state, position_ms, duration_ms, volume, latency_ms, visual_offset_ms, output: { name, uid }, eq: { bypass, preamp_db, gains_db } })
+	Ok({ track, generation, state, position_ms, duration_ms, volume, latency_ms, visual_offset_ms, output: { name, uid }, eq: { processing, preamp_db, gains_db } })
 }
 
 ## A window has 24 bands and 32 points on each edge of its envelope.
@@ -322,8 +326,8 @@ read_snapshot = |bytes| {
 }
 
 expect {
-	[encode(Seek(1500)).payload, encode(Play).payload, encode(Gain({ band: 3, db: -12 })).payload, encode(Bypass(Bool.True)).payload, encode(LoadAsset({ track: 2, path: "a" })).payload]
-		== [[6, 220, 5, 0, 0, 0, 0, 0, 0], [2], [8, 3, 0, 0, 64, 193], [10, 1], [1, 2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 97]]
+	[encode(Seek(1500)).payload, encode(Play).payload, encode(Gain({ band: 3, db: -12 })).payload, encode(Process(Bypassed)).payload, encode(Process(Equalized)).payload, encode(LoadAsset({ track: 2, path: "a" })).payload]
+		== [[6, 220, 5, 0, 0, 0, 0, 0, 0], [2], [8, 3, 0, 0, 64, 193], [10, 1], [10, 0], [1, 2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 97]]
 }
 
 expect {

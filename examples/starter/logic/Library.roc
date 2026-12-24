@@ -311,8 +311,8 @@ expect Preset.encode(Library.ember_tunnel) == ember_file.trim() and Preset.decod
 ## backslashes and line breaks, and params fixed or following the sound.
 expect {
 	stages = {
-		warp: Some("// \"warp\"\nfloat4 warp(Frame f, Params p) {\n    return sample(f, f.uv) * p.decay; // a \\ fade\n}"),
-		composite: None,
+		warp: Stage("// \"warp\"\nfloat4 warp(Frame f, Params p) {\n    return sample(f, f.uv) * p.decay; // a \\ fade\n}"),
+		composite: NoStage,
 		params: [
 			{ name: "decay", value: 0.975, low: 0.9, high: 0.995, follows: Fixed, about: "how much a frame keeps" },
 			{ name: "push", value: 0, low: 0, high: 0.03, follows: Feature(Bass), about: "" },
@@ -329,8 +329,8 @@ expect {
 expect {
 	param = { name: "decay", value: 0.5, low: 0, high: 1, follows: Fixed, about: "" }
 	stages = {
-		warp: Some(Str.repeat("x", 65_537)),
-		composite: None,
+		warp: Stage(Str.repeat("x", 65_537)),
+		composite: NoStage,
 		params: [{ ..param, name: "9lives" }, param, param, { ..param, low: 2 }, { ..param, value: 3 }].concat(List.repeat({ ..param, name: "n" }, 12)),
 	}
 	fields = Preset.problems({ ..Library.blank, shaders: Shaders(stages) }).map(|p| p.field)
@@ -340,5 +340,5 @@ expect {
 		and fields.contains("shaders.params[2].name")
 		and fields.contains("shaders.params[3].high")
 		and fields.contains("shaders.params[4].value")
-		and Preset.problems({ ..Library.blank, shaders: Shaders({ warp: None, composite: None, params: [] }) }).map(|p| p.field) == ["shaders"]
+		and Preset.problems({ ..Library.blank, shaders: Shaders({ warp: NoStage, composite: NoStage, params: [] }) }).map(|p| p.field) == ["shaders"]
 }

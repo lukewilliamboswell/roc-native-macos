@@ -66,7 +66,7 @@ Media := [].{
 	equalize = |settings|
 		settings.bands
 			.map_with_index(|tenths, band| Gain({ band: band.to_u8_wrap(), db: Eq.decibels(tenths) }))
-			.concat([Preamp(Eq.decibels(settings.preamp)), Bypass(settings.bypass)])
+			.concat([Preamp(Eq.decibels(settings.preamp)), Process(if (settings.bypass) Bypassed else Equalized)])
 
 	## A volume slider's percent as the session's 0 to 1.
 	volume : I64 -> Command
@@ -89,7 +89,7 @@ Media := [].{
 		latency_ms: 0,
 		visual_offset_ms: 0,
 		output: { name: "", uid: "" },
-		eq: { bypass: Bool.False, preamp_db: 0, gains_db: [] },
+		eq: { processing: Equalized, preamp_db: 0, gains_db: [] },
 	}
 
 	## Sends each command that the app posts, for as long as it runs.
@@ -216,7 +216,7 @@ expect Media.wait({ ..Media.stopped, status: Playing }, None) == NoWait
 ## EQ settings become every band's gain in dB, the preamp and bypass.
 expect {
 	commands = Media.equalize(Eq.with_band(Eq.flat, 2, -45))
-	commands.len() == 12 and commands.get(2) == Ok(Gain({ band: 2, db: -4.5 })) and commands.last() == Ok(Bypass(Bool.False))
+	commands.len() == 12 and commands.get(2) == Ok(Gain({ band: 2, db: -4.5 })) and commands.last() == Ok(Process(Equalized))
 }
 
 ## Map volume percent to the unit interval and clamp the upper bound.

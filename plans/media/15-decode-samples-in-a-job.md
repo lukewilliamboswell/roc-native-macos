@@ -22,10 +22,10 @@ DecodeProps := {
 	channels : [SourceChannels, MixedToMono] ?? SourceChannels,
 }
 
-## Why a sound file did not open. `Unsupported` and `Corrupt` match the
+## Why a sound file did not open. `Unsupported`, `Corrupt` and `Unreadable` match the
 ## errors `Load` reports for the same file. `TooManyDecoders`: the job
 ## holds 4 open, or the app 16.
-DecoderError : [WrongContext, Unsupported(Str), Corrupt(Str), TooManyDecoders]
+DecoderError : [WrongContext, Unsupported(Str), Corrupt(Str), Unreadable(Str), TooManyDecoders]
 
 ## Why a read stopped. `DecodeFailed`: the file's data is damaged from
 ## here on. `InvalidCount`: fewer than 1 frame or more than 65,536.
@@ -97,7 +97,7 @@ Samples are `F32` at the source rate, matching `write_samples!`. Non-finite (`Na
 
 ## Tests
 
-- `tests/apps/audio` adds a scan screen and specs (`(worker-pool 1)`, `(await-work)`): `tones-44100.wav` format/peaks, `silence-44100.wav` zero peaks, `MixedToMono` on stereo WAV, `invalid.wav` -> `Corrupt`, file slice -> `Unsupported`, 5th decoder -> `TooManyDecoders`, and cancelled mid-scan job.
+- `tests/apps/audio` adds a scan screen and specs (`(worker-pool 1)`, `(await-work)`): `tones-44100.wav` format/peaks, `silence-44100.wav` zero peaks, `MixedToMono` on stereo WAV, `invalid.wav` -> `Corrupt`, a file rewritten since it was chosen -> `Unreadable`, file slice -> `Unsupported`, 5th decoder -> `TooManyDecoders`, and cancelled mid-scan job.
 - `host/tests/`: `decoderReadFromOtherThreads` (WAV, MP3, AAC read across threads), multi-executor `System.sleep!(1)` migration scan, handle drop mid-scan + stop cleanup, 1-to-65,536 boundary reads summing to `frames`, and truncated-stream `DecodeFailed` test.
 
 ## Documentation

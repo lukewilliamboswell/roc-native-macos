@@ -20,7 +20,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-55 plans: 16 small, 22 medium, 17 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+54 plans: 15 small, 22 medium, 17 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
@@ -53,7 +53,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 5. Files, desktop and security | 5 | 3 | 2 | 0 |
 | 6. Windows from a list | 0 | 0 | 0 | 0 |
 | 7. A first chart | 1 | 0 | 0 | 1 |
-| 8. Before a release | 3 | 3 | 0 | 0 |
+| 8. Before a release | 2 | 2 | 0 | 0 |
 | 9. If the user wants them | 45 | 10 | 19 | 16 |
 
 ### 1. Ground: toolchain, gate, tests, manual
@@ -116,7 +116,6 @@ Bars and lines, in steps that land one by one.
 |---|---|---|---|---|
 | 52 | [Adopt roc-automation's shared nightly workflow and show its badges](foundation/09-shared-nightly.md) | foundation | S | 1 |
 | 59 | [Take an author's first steps in the nightly suite with the release's tool](foundation/10-first-steps-in-suite.md) | foundation | S |  |
-| 175 | [Replace Bool and Some/None in Audio and Ui.Shader with named tags](media/01-audio-shader-named-tags.md) | media | S | 2 |
 
 ### 9. If the user wants them
 

@@ -3249,7 +3249,13 @@ Ui := [].{
 	##
 	## Shaders run only with the Metal renderer. Elsewhere the surface draws its marks and its trail, as without them:
 	## `on_shader` reports which (`Fallback`).
-	Shader : [NoShader, Shaders({ warp : [None, Some(Str)], composite : [None, Some(Str)], params : List((Str, Number)) })]
+	Shader : [NoShader, Shaders(ShaderProps)]
+
+	## The source of one stage, or none.
+	Stage : [NoStage, Stage(Str)]
+
+	## Name the stages that the surface has, and the numbers that they read.
+	ShaderProps := { warp : Stage ?? NoStage, composite : Stage ?? NoStage, params : List((Str, Number)) ?? [] }
 
 	## The stage whose source failed. `Warp` transforms the previous frame,
 	## and `Composite` maps the current frame to the screen.
@@ -4450,8 +4456,8 @@ shader_source = |shader, stage|
 		NoShader => ""
 		Shaders({ warp, composite, .. }) =>
 			match (if (stage == Warp) warp else composite) {
-				Some(source) => source
-				None => ""
+				Stage(source) => source
+				NoStage => ""
 			}
 	}
 
@@ -4718,7 +4724,7 @@ expect {
 ## A surface's shaders in their attributes, and its status read back.
 expect {
 	shader : Ui.Shader
-	shader = Shaders({ warp: Some("float4 warp(Frame f, Params p) { return sample(f, f.uv); }"), composite: None, params: [("zoom", Value(1.5)), ("push", Source({ source: "audio.bass", scale: 0.2, offset: 1 }))] })
+	shader = Shaders({ warp: Stage("float4 warp(Frame f, Params p) { return sample(f, f.uv); }"), params: [("zoom", Value(1.5)), ("push", Source({ source: "audio.bass", scale: 0.2, offset: 1 }))] })
 	attrs = (shader_source(shader, Warp), shader_source(shader, Composite), shader_params_text(shader), shader_params_text(NoShader))
 	statuses = ["none", "running", "fallback", "failed\nwarp 3 12 use of undeclared identifier 'x'\ncomposite 0 0 too long"].map(shader_status)
 	attrs == ("float4 warp(Frame f, Params p) { return sample(f, f.uv); }", "", "zoom 1.5\npush @audio.bass:0.2:1", "")

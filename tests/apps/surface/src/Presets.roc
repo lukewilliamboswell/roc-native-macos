@@ -27,8 +27,8 @@ Presets := [].{
 		space : Ui.Space,
 		scene : List(Ui.Mark),
 		trail : Ui.Trail,
-		warp : [None, Some(Str)],
-		composite : [None, Some(Str)],
+		warp : [NoStage, Stage(Str)],
+		composite : [NoStage, Stage(Str)],
 		params : List(Param),
 	}
 
@@ -124,8 +124,8 @@ liquid_drift = {
 	scene: about_centre(spin(1), Source({ source: "audio.bass", scale: 0.5, offset: 0.75 }), [ring("audio.waveform", 110, 70, hex(0x38e8ff), 3)])
 		.concat([wave("audio.waveform", { x: 150, y: 262, width: 700, height: 100 }, hex(0xff3fb4), 2)]),
 	trail: Trail({ half_life_ms: 380, zoom: 1.35, turn: 0.35, shift: { x: 0, y: 0 } }),
-	warp: Some(liquid_drift_warp),
-	composite: Some(soft_glow),
+	warp: Stage(liquid_drift_warp),
+	composite: Stage(soft_glow),
 	params: [
 		fixed("zoom", 0.004, 0, 0.02, "how far the picture flows outward a frame"),
 		{ name: "push", number: Source({ source: "audio.bass", scale: 0.03, offset: 0 }), low: 0, high: 0.03, about: "the extra outward lunge, from the bass" },
@@ -187,8 +187,8 @@ blur_corridor = {
 	]
 		.concat(about_centre(spin(-1), Value(1), [ring("audio.bands", 60, 50, hex(0xff7a20), 2)])),
 	trail: Trail({ half_life_ms: 300, zoom: 1.9, turn: 0, shift: { x: 0, y: 0 } }),
-	warp: Some(blur_corridor_warp),
-	composite: Some(blur_corridor_composite),
+	warp: Stage(blur_corridor_warp),
+	composite: Stage(blur_corridor_composite),
 	params: [
 		fixed("speed", 0.012, 0, 0.04, "how fast the tunnel rushes outward"),
 		{ name: "kick", number: Source({ source: "audio.bass", scale: 0.025, offset: 0 }), low: 0, high: 0.025, about: "the extra rush on the beat" },
@@ -237,8 +237,8 @@ superscope_bloom = {
 		.concat(about_centre(spin(-2), Value(1), [ring("audio.left", 80, 60, hex(0x3ad8ff), 2)]))
 		.concat(about_centre(spin(3), Source({ source: "audio.mids", scale: 0.3, offset: 0.85 }), [ring("audio.right", 230, 50, hex(0xff4fd8), 1.5)])),
 	trail: Trail({ half_life_ms: 220, zoom: 1.1, turn: -0.6, shift: { x: 0, y: 0 } }),
-	warp: Some(superscope_warp),
-	composite: Some(soft_glow),
+	warp: Stage(superscope_warp),
+	composite: Stage(soft_glow),
 	params: [
 		fixed("twist", 0.012, 0, 0.05, "how far each radius turns a frame, at most"),
 		fixed("breathe", 0.012, 0, 0.04, "how far the picture breathes in and out with the bass"),
@@ -278,8 +278,8 @@ flux_streaks = {
 		wave("audio.right", { x: 250, y: 355, width: 500, height: 120 }, hex(0xc65bff), 1.5),
 	],
 	trail: Trail({ half_life_ms: 600, zoom: 1, turn: 0, shift: { x: 0, y: -40 } }),
-	warp: Some(flux_warp),
-	composite: Some(flux_composite),
+	warp: Stage(flux_warp),
+	composite: Stage(flux_composite),
 	params: [
 		fixed("scale", 1.3, 0.5, 3, "how large the currents' swirls are"),
 		{ name: "speed", number: Source({ source: "audio.mids", scale: 0.004, offset: 0.002 }), low: 0.002, high: 0.006, about: "how fast the currents carry the picture, from the mids" },
@@ -350,8 +350,8 @@ phase_scope = {
 		Restore,
 	],
 	trail: Trail({ half_life_ms: 140, zoom: 1.02, turn: 0, shift: { x: 0, y: 0 } }),
-	warp: Some(phase_warp),
-	composite: Some(phase_composite),
+	warp: Stage(phase_warp),
+	composite: Stage(phase_composite),
 	params: [
 		fixed("decay", 0.84, 0.7, 0.95, "how much of the phosphor a frame keeps"),
 		fixed("age", 0.08, 0, 0.3, "how fast old trace turns from green to pink, a frame"),
@@ -398,8 +398,8 @@ peak_meter = {
 	space,
 	scene: meter_bars,
 	trail: NoTrail,
-	warp: Some(peak_warp),
-	composite: Some(peak_composite),
+	warp: Stage(peak_warp),
+	composite: Stage(peak_composite),
 	params: [
 		fixed("fall", 0.35, 0.1, 1.5, "how fast a cap falls, in heights a second"),
 		fixed("floor", 0.74, 0.6, 0.9, "where the floor is, down the surface"),
@@ -487,8 +487,8 @@ plasma_weave = {
 		Restore,
 	],
 	trail: NoTrail,
-	warp: None,
-	composite: Some(plasma_composite),
+	warp: NoStage,
+	composite: Stage(plasma_composite),
 	params: [
 		fixed("scale", 1.6, 0.5, 4, "how fine the plasma's waves are"),
 		{ name: "churn", number: Source({ source: "audio.mids", scale: 1.4, offset: 0.3 }), low: 0.3, high: 1.7, about: "how fast it moves, from the mids" },
@@ -531,8 +531,8 @@ hyperspace = {
 	space,
 	scene: about_centre(spin(1), Source({ source: "audio.bass", scale: 1, offset: 0.5 }), [Opacity(Value(0.5)), ring("audio.waveform", 26, 22, hex(0x5b7cc8), 1.5)]),
 	trail: Trail({ half_life_ms: 260, zoom: 3.5, turn: 0, shift: { x: 0, y: 0 } }),
-	warp: Some(hyperspace_warp),
-	composite: Some(hyperspace_composite),
+	warp: Stage(hyperspace_warp),
+	composite: Stage(hyperspace_composite),
 	params: [
 		fixed("speed", 0.012, 0.002, 0.04, "how fast the stars stream out, a frame"),
 		{ name: "boost", number: Source({ source: "audio.bass", scale: 0.07, offset: 0 }), low: 0, high: 0.07, about: "the jump to warp speed, from the bass" },
@@ -602,8 +602,8 @@ mirror_shard = {
 	]
 		.concat(about_centre(spin(1), Value(1), [ring("audio.left", 90, 60, hex(0xff3d8b), 2.5)])),
 	trail: Trail({ half_life_ms: 500, zoom: 0.85, turn: 0.5, shift: { x: 0, y: 0 } }),
-	warp: Some(mirror_warp),
-	composite: Some(mirror_composite),
+	warp: Stage(mirror_warp),
+	composite: Stage(mirror_composite),
 	params: [
 		fixed("slices", 8, 3, 16, "how many mirrored slices make the circle"),
 		fixed("decay", 0.965, 0.9, 0.99, "how much of the picture a frame keeps"),
@@ -659,8 +659,8 @@ spectrum_fire = {
 		Restore,
 	],
 	trail: Trail({ half_life_ms: 240, zoom: 1, turn: 0, shift: { x: 0, y: -160 } }),
-	warp: Some(fire_warp),
-	composite: Some(fire_composite),
+	warp: Stage(fire_warp),
+	composite: Stage(fire_composite),
 	params: [
 		fixed("rise", 0.005, 0.001, 0.012, "how far the flames rise a frame, in heights"),
 		fixed("cool", 0.02, 0.005, 0.04, "how much heat a frame loses"),
@@ -719,8 +719,8 @@ ripple_pool = {
 	]
 		.concat(about_centre(Value(0), Source({ source: "audio.bass", scale: 1.2, offset: 0.4 }), [ring("audio.bands", 60, 18, hex(0x4fd6e0), 2)])),
 	trail: Trail({ half_life_ms: 700, zoom: 1.6, turn: 0, shift: { x: 0, y: 0 } }),
-	warp: Some(ripple_warp),
-	composite: Some(ripple_composite),
+	warp: Stage(ripple_warp),
+	composite: Stage(ripple_composite),
 	params: [
 		fixed("spacing", 2.5, 1, 4, "the water's grid, in pixels"),
 		fixed("damping", 0.988, 0.95, 0.998, "how much of a ripple a step keeps"),
@@ -790,8 +790,8 @@ orb_garden = {
 	space,
 	scene: orb_marks,
 	trail: Trail({ half_life_ms: 450, zoom: 1.05, turn: 0.25, shift: { x: 0, y: 0 } }),
-	warp: Some(orb_warp),
-	composite: Some(orb_composite),
+	warp: Stage(orb_warp),
+	composite: Stage(orb_composite),
 	params: [
 		fixed("decay", 0.94, 0.85, 0.98, "how long the orbs' liquid trails last"),
 		fixed("size", 0.11, 0.05, 0.2, "an orb's size at rest, in half-heights"),
@@ -812,8 +812,8 @@ sync_test = {
 	space,
 	scene: [Save, Opacity(Source({ source: "audio.level", scale: 1, offset: 0 })), Fill(Rect({ x: 0, y: 0, width: 1000, height: 625 }), hex(0xffffff)), Restore],
 	trail: NoTrail,
-	warp: None,
-	composite: Some(
+	warp: NoStage,
+	composite: Stage(
 		\\// White while the level is at least half way, black otherwise: a hard
 		\\// edge, so the frame a flash starts on is unmistakable.
 		\\float4 composite(Frame f, Params p) {
@@ -917,12 +917,12 @@ orb_composite =
 expect {
 	names = Presets.names
 	unique = names.fold([], |seen, n| if (seen.contains(n)) seen else seen.append(n))
-	names.len() == 13 and unique.len() == 13 and Presets.all.all(|p| !p.scene.is_empty() and !p.about.is_empty() and (p.warp != None or p.composite != None))
+	names.len() == 13 and unique.len() == 13 and Presets.all.all(|p| !p.scene.is_empty() and !p.about.is_empty() and (p.warp != NoStage or p.composite != NoStage))
 }
 
 ## A preset's params cross as its shader's, in order.
 expect
 	match Presets.shader(Presets.named("Peak Meter")) {
-		Shaders({ params, warp: Some(_), composite: Some(_) }) => params.map(|(name, _)| name) == ["fall", "floor", "shine"]
+		Shaders({ params, warp: Stage(_), composite: Stage(_) }) => params.map(|(name, _)| name) == ["fall", "floor", "shine"]
 		_ => Bool.False
 	}
