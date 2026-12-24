@@ -1,10 +1,12 @@
 import pf.SystemFacts
 import pf.Engine exposing [Elem, Signal]
+import pf.Files
 import pf.Ui
 import logic.Library
 import logic.Prefs
 import logic.Presentation
 import logic.Queue
+import logic.SavedQueue
 import logic.Scene
 import Build
 import Commands
@@ -28,8 +30,8 @@ Player := [].{
 	## AppKit reports the presentation. A large window can still be a normal one.
 	## The whole window, which `src/main.roc` mounts.
 	# tag::preset-close-window[]
-	view : () -> Elem(Engine.StoreRoot(_))
-	view = || {
+	view : List(Media.Command) -> Elem(Engine.StoreRoot(_))
+	view = |opening| {
 		state = Store.cells.window.leave.signal()
 		editor = Store.cells.presets.editor.signal()
 		unsaved = editor.map(Store.unsaved)
@@ -41,15 +43,15 @@ Player := [].{
 					on_state_change: Handle(Engine.handle(|state_now| [Store.cells.window.presented.set(state_now)])),
 					close: Handle(Engine.handle_by({ state, editor }.Signal.map(|x| x), |x, _| Store.request_close(x.state, x.editor))),
 				},
-				Player.page(unsaved),
+				Player.page(unsaved, opening),
 			),
 			|| Ui.empty(),
 		)
 	}
 	# end::preset-close-window[]
 
-	page : Signal(Engine.StoreRoot(_), Bool) -> Elem(Engine.StoreRoot(_))
-	page = |unsaved| {
+	page : Signal(Engine.StoreRoot(_), Bool), List(Media.Command) -> Elem(Engine.StoreRoot(_))
+	page = |unsaved, opening| {
 		now = Store.editing_now()
 		# tag::full-screen-controls[]
 		controls : Signal(Engine.StoreRoot(_), Bool)
@@ -82,6 +84,8 @@ Player := [].{
 				# Play has the keyboard first, and not the list above it.
 				Engine.watch(Engine.const({}), |_| [Engine.command(Focus("play"))], Engine.ignore({})),
 				Words.reading(),
+				Player.remembered_song(),
+				Player.remembered_lyrics(),
 				Editor.importing(now),
 				Editor.leave_alert(Player.prefs_signal(), now),
 				# Use the same unsaved signal for the dot and the app-wide quit guard.
@@ -95,7 +99,7 @@ Player := [].{
 				.concat(Player.saving())
 				.concat(
 					Media.session({
-						opening: Store.opening,
+						opening,
 						reading: Store.queue_and_player(),
 						heard: Store.heard,
 						followed: Store.followed,
@@ -452,12 +456,64 @@ Player := [].{
 				|text| [Engine.command(Engine.storage_set(Local, { key: Store.prefs_key, value: text }))],
 				Engine.ignore({}),
 			),
+			Engine.watch_changes(
+				Store.cells.playback.queue.signal().map(Store.saved_songs),
+				|songs| [Engine.command(Engine.storage_set(Local, { key: Store.songs_key, value: SavedQueue.encode(songs) }))],
+				Engine.ignore({}),
+			),
+			Engine.watch_changes(
+				Store.cells.playback.queue.signal().map(Store.saved_current),
+				|text| [Engine.command(Engine.storage_set(Local, { key: Store.current_key, value: text }))],
+				Engine.ignore({}),
+			),
 		]
+
+	# tag::remembered-song[]
+	## The song that is wanted, if it is one of an earlier launch. macOS can
+	## ask the listener about its folder, so a launch opens none by itself.
+	remembered_song : () -> Elem(Engine.StoreRoot(_))
+	remembered_song = ||
+		Engine.watch_latest(
+			Store.cells.playback.wanted.signal(),
+			|wanted| match wanted {
+				Wanted({ id, .. }) => [Files.remembered(SavedQueue.song_key(id))]
+				NothingWanted => []
+			},
+			Engine.react_by(Store.queue_and_player(), Store.song_opened),
+		)
+	# end::remembered-song[]
+
+	## The lyrics of the current song, if they are of an earlier launch.
+	remembered_lyrics : () -> Elem(Engine.StoreRoot(_))
+	remembered_lyrics = ||
+		Engine.watch_latest(
+			Store.cells.lyrics.wanted.signal(),
+			|wanted| match wanted {
+				Wanted({ id, .. }) => [Files.remembered(SavedQueue.lyrics_key(id))]
+				NothingWanted => []
+			},
+			Engine.react_by(Store.cells.playback.queue.signal(), Store.lyrics_opened),
+		)
+
+	# tag::remember-files[]
+	## Remember the listener's files for the next launch, and forget those that
+	## leave the queue, in the order in which they came and went.
+	keeping : () -> Engine.Sender(_, Store.Keeping)
+	keeping = ||
+		Engine.on_post(
+			|order| match order {
+				Keep({ key, file, .. }) => [Files.remember(key, file).map_err(|why| NotKept(why))]
+				Forget(key) => [Files.forget(key).map_err(|_| NotForgotten)]
+			},
+			Engine.react(Store.remembering),
+		)
+	# end::remember-files[]
 
 	## What sends each outbox of the store, for as long as the app runs.
 	senders : () -> List(Engine.StoreSender(_))
 	senders = || [
 		Store.cells.playback.media.sent_by(Media.sender()),
+		Store.cells.playback.keeping.sent_by(Player.keeping()),
 		Export.saving(),
 		Commands.adding(),
 		Store.cells.window.exit_commands.sent_by(Engine.on_post(|command| [Engine.command(command)], Engine.ignore({}))),

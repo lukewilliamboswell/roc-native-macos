@@ -1192,4 +1192,4 @@ An asset image that is drawn very large is made with at most 8,192 pixels on a s
 
 An app can remember a file that the user chose and open it again in a later launch, with `Files.remember`,
 `Files.remembered` and `Files.forget`. The file is found after it was renamed or moved on its disk. See
-xref:../services.adoc#remembered-files[Remembered files].
+xref:../files.adoc#open-a-file-again[Open a file again in the next launch]. Music, the starter app, keeps its queue with it.

@@ -13,6 +13,7 @@ import logic.Pairing
 import logic.Prefs
 import logic.Preset
 import logic.Queue
+import logic.SavedQueue
 import logic.Scene
 import Media
 import "../assets/polymorphic-defunctionalization.lrc" as default_lrc : Str
@@ -40,9 +41,18 @@ Store := [Music].{
 	## its words.
 	Track : { file : Media.Source, title : Str, lyrics : LyricState }
 
-	## A song's words: none, a lyric file being read, the words read from
+	## A song's words: none, a lyric file of an earlier launch that is opened
+	## when the song is current, one being read, the words read from
 	## one, or why one could not be read.
-	LyricState : [NoLyrics, Reading(Str), Loaded({ name : Str, words : Lyrics.Words }), Unreadable({ name : Str, why : Str })]
+	LyricState : [NoLyrics, Remembered(Str), Reading(Str), Loaded({ name : Str, words : Lyrics.Words }), Unreadable({ name : Str, why : Str })]
+
+	## A file of an earlier launch to open: the song's place in the queue, and
+	## the name for a sentence about it. `turn` is the queue's generation, so
+	## choosing the song again asks again.
+	Wanted : [NothingWanted, Wanted({ id : U64, name : Str, turn : U64 })]
+
+	## What the host remembers for the next launch (`Player.keeping`).
+	Keeping : [Keep({ key : Str, file : File, title : Str }), Forget(Str)]
 
 	## A lyric file waiting to be read for the queue entry `entry`.
 	LyricRead : { entry : U64, file : File }
@@ -86,6 +96,11 @@ Store := [Music].{
 				## The commands for the player (`Store.send`, `Media.sender`).
 				media: Engine.outbox_cell({}),
 				queue: Engine.cell(Store.first_queue),
+
+				## The song that `Player.remembered_song` opens, and the files to
+				## remember or forget.
+				wanted: Engine.cell(NothingWanted),
+				keeping: Engine.outbox_cell({}),
 				volume: Engine.cell(Prefs.defaults.volume),
 				measured: Engine.cell({ track: 0.U64, db: -60.I64 }),
 				eq: Engine.cell(Prefs.defaults.eq),
@@ -101,6 +116,9 @@ Store := [Music].{
 
 				## Lyric files waiting to be read, read one at a time (`Words.reading`).
 				reads: Engine.cell([]),
+
+				## The lyric file that `Player.remembered_lyrics` opens.
+				wanted: Engine.cell(NothingWanted),
 				lyrics_on: Engine.cell(Prefs.defaults.lyrics),
 				lyric_size: Engine.cell(Prefs.defaults.lyric_size),
 
@@ -150,7 +168,7 @@ Store := [Music].{
 				panel_open: Engine.cell(Bool.False),
 
 				## One line about the last thing that happened.
-				notice: Engine.cell("Press Play for the default song. Choose File > Open… or drop songs here, with their .lrc or .txt lyrics."),
+				notice: Engine.cell(Store.greeting(Store.first_queue)),
 			}.Engine.Cells,
 		}.Engine.Cells,
 	)
@@ -164,6 +182,8 @@ Store := [Music].{
 			player : Engine.Cell(_, Media.Player),
 			media : Engine.OutboxCell(_, Media.Command),
 			queue : Engine.Cell(_, Queue(Track)),
+			wanted : Engine.Cell(_, Wanted),
+			keeping : Engine.OutboxCell(_, Keeping),
 			volume : Engine.Cell(_, I64),
 			measured : Engine.Cell(_, { track : U64, db : I64 }),
 			eq : Engine.Cell(_, Eq.Settings),
@@ -172,6 +192,7 @@ Store := [Music].{
 		},
 		lyrics : {
 			reads : Engine.Cell(_, List(LyricRead)),
+			wanted : Engine.Cell(_, Wanted),
 			lyrics_on : Engine.Cell(_, Bool),
 			lyric_size : Engine.Cell(_, Prefs.LyricSize),
 			reading_all : Engine.Cell(_, Bool),
@@ -202,8 +223,8 @@ Store := [Music].{
 	}
 	cells = Store.store.cells()
 
-	## The local storage keys: the listener's presets, and their other
-	## choices. Every key the app uses is declared to the program
+	## The local storage keys: the listener's presets, their other choices, the
+	## songs of the queue and the current one. Every key the app uses is declared to the program
 	## (`src/main.roc`).
 	presets_key : Str
 	presets_key = "presets"
@@ -211,7 +232,13 @@ Store := [Music].{
 	prefs_key : Str
 	prefs_key = "prefs"
 
-	## The store a launch starts with: the presets and choices saved last
+	songs_key : Str
+	songs_key = "songs"
+
+	current_key : Str
+	current_key = "current-song"
+
+	## The store a launch starts with: the queue, the presets and the choices saved last
 	## time (`Player.saving` writes them), or none. A chosen preset that is
 	## gone falls back to Scope.
 	start : Engine.Boot -> Engine.Store(_, _)
@@ -219,8 +246,12 @@ Store := [Music].{
 		mine = Library.from_storage(Engine.boot_storage(boot, Store.presets_key) ?? "")
 		saved_prefs = Prefs.decode(Engine.boot_storage(boot, Store.prefs_key) ?? "")
 		chosen = Library.find(mine, saved_prefs.preset) ?? Library.default
+		queue = Store.queue_at(boot)
 		Store.store
 			.with_initial(Store.cells.region, boot.region)
+			.with_initial(Store.cells.playback.queue, queue)
+			.with_initial(Store.cells.playback.player, { ..Media.stopped, generation: Queue.generation(queue) })
+			.with_initial(Store.cells.window.notice, Store.greeting(queue))
 			.with_initial(Store.cells.picture.facts, SystemFacts.at_boot(boot) ?? SystemFacts.usual)
 			.with_initial(Store.cells.presets.mine, mine)
 			.with_initial(Store.cells.presets.chosen, chosen.id)
@@ -246,8 +277,8 @@ Store := [Music].{
 	## into the app. Its CC BY 4.0 credit is in `assets/CREDITS.md`.
 	##
 	## To ship without it, remove this value, `default_asset` and the
-	## `default_lrc` import. Set `first_queue` to an empty queue and
-	## `opening` to an empty list of commands. Update the expects and specs
+	## `default_lrc` import, and their lines in `restored` and `greeting`. Set
+	## `first_queue` to an empty queue. Update the expects and specs
 	## that assume a bundled song. Remove the `.mp3` and `.lrc` files named
 	## `assets/polymorphic-defunctionalization` and their credit.
 	default : Track
@@ -261,14 +292,186 @@ Store := [Music].{
 	default_asset : Str
 	default_asset = "polymorphic-defunctionalization.mp3"
 
-	## The queue a launch starts with: the default song, current.
+	## The queue of the first launch: the default song, current.
 	first_queue : Queue(Track)
 	first_queue = Queue.added(Queue.empty(), [Store.default]).queue
 
+	## The queue a launch starts with: the one saved last time, also when the
+	## listener had emptied it, or else `first_queue`.
+	queue_at : Engine.Boot -> Queue(Track)
+	queue_at = |boot|
+		match SavedQueue.decode(Engine.boot_storage(boot, Store.songs_key) ?? "") {
+			Ok(last_time) => SavedQueue.queue(last_time, Engine.boot_storage(boot, Store.current_key) ?? "", Store.restored)
+			Err(NothingSaved) => Store.first_queue
+		}
+
+	## A saved song as a track. Nothing is opened until the song is wanted. A
+	## song that this version of the app no longer ships is gone.
+	restored : SavedQueue.Song -> Try(Track, [NotShipped])
+	restored = |song| {
+		lyrics = match song.lyrics {
+			LyricsIn(name) => Remembered(name)
+			NoLyrics => NoLyrics
+		}
+		match song.source {
+			Remembered => Ok({ file: Remembered, title: song.title, lyrics })
+			Shipped(path) if path == Store.default_asset and song.lyrics == Store.lyrics_saved(Store.default.lyrics) => Ok(Store.default)
+			Shipped(path) if path == Store.default_asset => Ok({ ..Store.default, lyrics })
+			Shipped(path) if path == Store.sync_asset => Ok({ ..Store.sync_track, lyrics })
+			Shipped(_) => Err(NotShipped)
+		}
+	}
+
+	## The songs as they are saved. A song's file is only remembered by the host.
+	saved_songs : Queue(Track) -> SavedQueue.Songs
+	saved_songs = |queue| {
+		songs: Queue.entries(queue).map(
+			|{ id, track }| {
+				id,
+				title: track.title,
+				source: match track.file {
+					Bundled(path) => Shipped(path)
+					_ => Remembered
+				},
+				lyrics: Store.lyrics_saved(track.lyrics),
+			},
+		),
+		next: Queue.next_id(queue),
+	}
+
+	lyrics_saved : LyricState -> [NoLyrics, LyricsIn(Str)]
+	lyrics_saved = |state|
+		match state {
+			NoLyrics => NoLyrics
+			Remembered(name) => LyricsIn(name)
+			Reading(name) => LyricsIn(name)
+			Loaded({ name, .. }) => LyricsIn(name)
+			Unreadable({ name, .. }) => LyricsIn(name)
+		}
+
+	saved_current : Queue(Track) -> Str
+	saved_current = |queue|
+		SavedQueue.encode_current(
+			match Queue.current_id(queue) {
+				Ok(id) => At(id)
+				Err(_) => Nowhere
+			},
+		)
+
+	## The line that a launch starts with.
+	greeting : Queue(Track) -> Str
+	greeting = |queue|
+		match Queue.current(queue) {
+			Ok({ track, .. }) if track.file != Store.default.file => "Press Play to go on with ${track.title}."
+			Ok(_) => "Press Play for the default song. Choose File > Open… or drop songs here, with their .lrc or .txt lyrics."
+			Err(_) => "Choose File > Open… or drop songs here, with their .lrc or .txt lyrics."
+		}
+
 	## What the player is told when the window opens: to load the song the
-	## queue starts with (`Media.session`'s `opening`).
-	opening : List(Media.Command)
-	opening = [Media.load(Queue.generation(Store.first_queue), Store.default.file)]
+	## queue starts with (`Media.session`'s `opening`). One of the listener's
+	## waits until they press Play.
+	opening : Queue(Track) -> List(Media.Command)
+	opening = |queue|
+		match Queue.current(queue) {
+			Ok({ track, .. }) => match Media.load(Queue.generation(queue), track.file) {
+				Ok(command) => [command]
+				Err(NotOpen) => []
+			}
+			Err(_) => []
+		}
+
+	## Open what the current song still needs from an earlier launch: the song,
+	## and then its lyrics. This is the one place that asks for such a file, and
+	## only when the song is to play. Choosing a song while nothing plays only
+	## chooses it.
+	opening_of : Queue(Track), Media.Player -> List(Engine.Write(_))
+	opening_of = |queue, player| {
+		turn = Queue.generation(queue)
+		(song, lyrics) = match Queue.current(queue) {
+			Ok({ id, track }) if player.status == Playing => match (track.file, track.lyrics) {
+				(Remembered, _) => (Wanted({ id, name: track.title, turn }), NothingWanted)
+				(_, Remembered(name)) => (NothingWanted, Wanted({ id, name, turn }))
+				_ => (NothingWanted, NothingWanted)
+			}
+			_ => (NothingWanted, NothingWanted)
+		}
+		[Store.cells.playback.wanted.set(song), Store.cells.lyrics.wanted.set(lyrics)]
+	}
+
+	## A song of an earlier launch opened, or why it did not. The song stays in
+	## the queue, because the listener can connect the disk and press Play again.
+	song_opened : Now, Wanted, Try(File, Files.RememberedError) -> List(Engine.Write(_))
+	song_opened = |{ queue, player }, asked, answer|
+		match (asked, answer) {
+			(Wanted({ id, turn, .. }), Ok(file)) if turn == player.generation => {
+				opened = Queue.changed(queue, id, |t| { ..t, file: Picked(file) })
+				# The listener can have moved the playhead while the file was opened.
+				place = if (player.position_ms > 0) [Seek(player.position_ms)] else []
+				playing = if (player.status == Playing) [Play] else []
+				[
+					Store.cells.playback.queue.set(opened),
+					Store.cells.playback.player.set(if (player.status == Playing) player else { ..player, status: Stopped }),
+				].concat(Store.opening_of(opened, player)).concat(Store.send([Load({ track: turn, file })].concat(place).concat(playing)))
+			}
+			(Wanted({ name, turn, .. }), Err(why)) if turn == player.generation => [
+				Store.cells.playback.wanted.set(NothingWanted),
+				Store.cells.playback.player.set({ ..player, status: Stopped }),
+				Store.cells.window.notice.set("${name} could not be opened: ${Store.not_opened(why)}."),
+			]
+			_ => []
+		}
+
+	## The same for its lyrics, which are then read like new ones, unless the
+	## song has got other lyrics meanwhile.
+	lyrics_opened : Queue(Track), Wanted, Try(File, Files.RememberedError) -> List(Engine.Write(_))
+	lyrics_opened = |queue, asked, answer|
+		match asked {
+			Wanted({ id, name, .. }) if Queue.entries(queue).any(|e| e.id == id and e.track.lyrics == Remembered(name)) => {
+				(state, reads) = match answer {
+					Ok(file) => (Reading(name), [Store.cells.lyrics.reads.update(|held| held.append({ entry: id, file }))])
+					Err(why) => (Unreadable({ name, why: Store.not_opened(why) }), [])
+				}
+				[Store.cells.lyrics.wanted.set(NothingWanted), Store.cells.playback.queue.set(Queue.changed(queue, id, |t| { ..t, lyrics: state }))].concat(reads)
+			}
+			_ => []
+		}
+
+	# tag::not-opened[]
+	## Why a file of an earlier launch did not open, and what to do.
+	not_opened : Files.RememberedError -> Str
+	not_opened = |why|
+		match why {
+			NoDisk(disk) => "the disk ${disk} is not connected"
+			FileGone => "macOS can't find the file. If you still have it, add it again"
+			Missing => "Music has no record of where the file is. Add it again"
+			NotPermitted => "macOS doesn't let Music read the file. Add it again"
+			TooManyHandles => "Music has too many files open. Quit Music and open it again"
+			_ => "the file could not be read. Try again, or add it again"
+		}
+	# end::not-opened[]
+
+	## A file that the host could not remember plays until Music quits.
+	remembering : Keeping, Try({}, [NotKept(Files.RememberError), NotForgotten]) -> List(Engine.Write(_))
+	remembering = |order, answer|
+		match (order, answer) {
+			(Keep({ title, .. }), Err(NotKept(NotSaved))) => [Store.cells.window.notice.set("${title} came without a file on your Mac. Music can use it only until you quit.")]
+			(Keep({ title, .. }), Err(_)) => [Store.cells.window.notice.set("Music could not remember where ${title} is. Add it again in the next launch.")]
+			_ => []
+		}
+
+	## Forget the listener's files of these songs.
+	forgotten : List(Queue.Entry(Track)) -> List(Engine.Write(_))
+	forgotten = |entries|
+		entries.join_map(
+			|{ id, track }| {
+				song = match track.file {
+					Bundled(_) => []
+					_ => [Forget(SavedQueue.song_key(id))]
+				}
+				lyrics = if (track.lyrics == NoLyrics) [] else [Forget(SavedQueue.lyrics_key(id))]
+				song.concat(lyrics).map(|order| Store.cells.playback.keeping.post(order))
+			},
+		)
 
 	## The writes that post `commands` to the player, which gets them in order.
 	send : List(Media.Command) -> List(Engine.Write(_))
@@ -304,11 +507,27 @@ Store := [Music].{
 			{ queue: grown, refused } = Queue.added(queue, arriving.map(|a| a.track))
 			fresh = Queue.entries(grown).drop_first(Queue.len(queue))
 			reads = List.map2(fresh, arriving, |entry, a| a.partner.map_ok(|file| { entry: entry.id, file })).keep_oks(|r| r)
+			keeping = List.map2(
+				fresh,
+				arriving,
+				|{ id, track }, a| {
+					song = match track.file {
+						Picked(file) => [Keep({ key: SavedQueue.song_key(id), file, title: track.title })]
+						_ => []
+					}
+					song.concat(
+						match a.partner {
+							Ok(file) => [Keep({ key: SavedQueue.lyrics_key(id), file, title: file.name() })]
+							Err(_) => []
+						},
+					)
+				},
+			).join_map(|orders| orders)
 			[
 				Store.cells.playback.queue.set(grown),
 				Store.cells.lyrics.reads.update(|held| held.concat(reads)),
 				Store.cells.window.notice.set(Store.added_text(fresh.len(), reads.len(), refused, refused_by_host + paired.others + paired.unpaired.len())),
-			].concat(Store.moved(queue, grown, player))
+			].concat(keeping.map(|order| Store.cells.playback.keeping.post(order))).concat(Store.moved(queue, grown, player))
 		}
 	}
 
@@ -328,6 +547,9 @@ Store := [Music].{
 			LyricFile => [
 				Store.cells.playback.queue.update(|q| Queue.changed(q, entry, |t| { ..t, lyrics: Reading(file.name()) })),
 				Store.cells.lyrics.reads.update(|held| held.drop_if(|r| r.entry == entry).append({ entry, file })),
+				# If the new file can't be remembered, the old one must not come back for it.
+				Store.cells.playback.keeping.post(Forget(SavedQueue.lyrics_key(entry))),
+				Store.cells.playback.keeping.post(Keep({ key: SavedQueue.lyrics_key(entry), file, title: file.name() })),
 				Store.cells.window.notice.set("Reading ${file.name()}…"),
 			]
 			_ => [Store.cells.window.notice.set("${file.name()} is not a lyric file: choose a .lrc or .txt file.")]
@@ -395,18 +617,30 @@ Store := [Music].{
 	## The current song changed (or the queue emptied): reset the position
 	## and tell the player to load the new song, its `track` the queue's new
 	## generation, or to stop. A load stops at the start of the song, so a
-	## player that was playing is told to play it.
+	## player that was playing is told to play it. A song of an earlier launch
+	## is opened first, and `song_opened` loads it.
 	moved : Queue(Track), Queue(Track), Media.Player -> List(Engine.Write(_))
 	moved = |before, after, player|
 		if Queue.generation(before) == Queue.generation(after) {
 			[]
 		} else {
 			match Queue.current(after) {
-				Ok(entry) => [
-					Store.cells.playback.player.set({ ..player, position_ms: 0, duration_ms: 0, generation: Queue.generation(after), status: if (player.status == Playing) Playing else Stopped }),
-					Store.cells.lyrics.reading_all.set(Bool.False),
-				].concat(Store.send([Media.load(Queue.generation(after), entry.track.file)].concat(if (player.status == Playing) [Play] else [])))
-				Err(_) => [Store.cells.playback.player.set({ ..Media.stopped, generation: Queue.generation(after), reset: player.reset })].concat(Store.send([Stop]))
+				Ok(entry) => {
+					chosen = { ..player, position_ms: 0, duration_ms: 0, generation: Queue.generation(after), status: if (player.status == Playing) Playing else Stopped }
+					told = match Media.load(chosen.generation, entry.track.file) {
+						Ok(load) => [load].concat(if (chosen.status == Playing) [Play] else [])
+						Err(NotOpen) => [Stop]
+					}
+					[
+						Store.cells.playback.player.set(chosen),
+						Store.cells.lyrics.reading_all.set(Bool.False),
+					].concat(Store.opening_of(after, chosen)).concat(Store.send(told))
+				}
+				Err(_) => [
+					Store.cells.playback.player.set({ ..Media.stopped, generation: Queue.generation(after), reset: player.reset }),
+					Store.cells.playback.wanted.set(NothingWanted),
+					Store.cells.lyrics.wanted.set(NothingWanted),
+				].concat(Store.send([Stop]))
 			}
 		}
 
@@ -428,10 +662,13 @@ Store := [Music].{
 	selected = |now, id| Store.queue_moved({ ..now, player: { ..now.player, status: Playing } }, |q| Queue.select(q, id))
 
 	removed : Now, U64 -> List(Engine.Write(_))
-	removed = |now, id| [Store.cells.lyrics.reads.update(|held| held.drop_if(|r| r.entry == id))].concat(Store.queue_moved(now, |q| Queue.removed(q, id)))
+	removed = |now, id|
+		[Store.cells.lyrics.reads.update(|held| held.drop_if(|r| r.entry == id))]
+			.concat(Store.forgotten(Queue.entries(now.queue).keep_if(|e| e.id == id)))
+			.concat(Store.queue_moved(now, |q| Queue.removed(q, id)))
 
 	cleared : Now -> List(Engine.Write(_))
-	cleared = |now| [Store.cells.lyrics.reads.set([]), Store.cells.window.notice.set("Cleared the queue.")].concat(Store.queue_moved(now, Queue.cleared))
+	cleared = |now| [Store.cells.lyrics.reads.set([]), Store.cells.window.notice.set("Cleared the queue.")].concat(Store.forgotten(Queue.entries(now.queue))).concat(Store.queue_moved(now, Queue.cleared))
 
 	added_text : U64, U64, U64, U64 -> Str
 	added_text = |songs, with_lyrics, refused, others| {
@@ -452,10 +689,22 @@ Store := [Music].{
 	## Play, or resume after a pause; nothing to play does nothing.
 	played : Queue(Track), Media.Player -> List(Engine.Write(_))
 	played = |queue, p|
-		if Queue.current(queue).is_err() or p.status == Playing {
-			[]
-		} else {
-			[Store.cells.playback.player.set({ ..p, status: Playing })].concat(Store.send([if (p.status == Paused) Resume else Play]))
+		match Queue.current(queue) {
+			Ok(entry) if p.status != Playing => {
+				playing = { ..p, status: Playing }
+				# Most songs have nothing to open.
+				opening_first = match (entry.track.file, entry.track.lyrics) {
+					(Remembered, _) => Store.opening_of(queue, playing)
+					(_, Remembered(_)) => Store.opening_of(queue, playing)
+					_ => []
+				}
+				told = match entry.track.file {
+					Remembered => []
+					_ => Store.send([if (p.status == Paused) Resume else Play])
+				}
+				[Store.cells.playback.player.set(playing)].concat(opening_first).concat(told)
+			}
+			_ => []
 		}
 
 	paused : Media.Player -> List(Engine.Write(_))
@@ -588,7 +837,10 @@ Store := [Music].{
 
 	## The Sync Test's track: a click every half second (`assets/sync-test.wav`).
 	sync_track : Track
-	sync_track = { file: Bundled("sync-test.wav"), title: "Sync Test", lyrics: NoLyrics }
+	sync_track = { file: Bundled(Store.sync_asset), title: "Sync Test", lyrics: NoLyrics }
+
+	sync_asset : Str
+	sync_asset = "sync-test.wav"
 
 	# ------------------------------------------------------------ the EQ
 
@@ -1073,7 +1325,7 @@ expect {
 		and Queue.current(Store.first_queue).map_ok(|e| e.track.title) == Ok(Store.default.title)
 		and cues.len() == 45
 		and Lyrics.shown(cues, 6_000).now == ["The Roc on the kick has a crack in its beak."]
-		and Store.opening == [LoadAsset({ track: 1, path: "polymorphic-defunctionalization.mp3" })]
+		and Store.opening(Store.first_queue) == [LoadAsset({ track: 1, path: "polymorphic-defunctionalization.mp3" })]
 }
 
 ## A status from another output sends the offset kept for it; one that
@@ -1085,4 +1337,63 @@ expect {
 	heard = Store.store.after(Store.output_heard({ output: { name: "", uid: "" }, offsets }, status))
 	again = Store.output_heard({ output: speakers, offsets }, { ..status, visual_offset_ms: 20 })
 	heard.read(Store.cells.playback.output) == speakers and heard.posted(Store.cells.playback.media) == [VisualOffset(20)] and again.len() == 0
+}
+
+## A song of an earlier launch is opened when the listener presses Play, and
+## not before. The player loads it only then.
+expect {
+	saved = { songs: [{ id: 4, title: "Mine", source: Remembered, lyrics: LyricsIn("Mine.lrc") }], next: 5 }
+	queue = SavedQueue.queue(saved, "4", Store.restored)
+	player = { ..Media.stopped, generation: Queue.generation(queue) }
+	pressed = Store.store.after(Store.played(queue, player))
+	missing = pressed.after(Store.song_opened({ queue, player: pressed.read(Store.cells.playback.player) }, pressed.read(Store.cells.playback.wanted), Err(NoDisk("Songs"))))
+	Store.opening(queue).is_empty()
+		and Store.greeting(queue) == "Press Play to go on with Mine."
+		and Store.saved_songs(queue) == saved
+		and pressed.read(Store.cells.playback.player).status == Playing
+		and pressed.read(Store.cells.playback.wanted) == Wanted({ id: 4, name: "Mine", turn: 1 })
+		and pressed.read(Store.cells.lyrics.wanted) == NothingWanted
+		and pressed.posted(Store.cells.playback.media).is_empty()
+		and missing.read(Store.cells.playback.player).status == Stopped
+		and missing.read(Store.cells.playback.wanted) == NothingWanted
+		and missing.read(Store.cells.window.notice) == "Mine could not be opened: the disk Songs is not connected."
+}
+
+## A song that leaves the queue is forgotten with its lyrics. A shipped one has no file to forget.
+expect {
+	queue = SavedQueue.queue({ songs: [{ id: 4, title: "Mine", source: Remembered, lyrics: LyricsIn("Mine.lrc") }], next: 5 }, "4", Store.restored)
+	Store.store.after(Store.cleared({ queue, player: Media.stopped })).posted(Store.cells.playback.keeping) == [Forget("song-4"), Forget("lyrics-4")]
+		and Store.store.after(Store.cleared({ queue: Store.first_queue, player: Media.stopped })).posted(Store.cells.playback.keeping) == [Forget("lyrics-0")]
+}
+
+## The shipped songs come back as they were, and with the lyrics that the listener gave them.
+expect {
+	mine = Queue.changed(Store.first_queue, 0, |t| { ..t, lyrics: Reading("Mine.lrc") })
+	again = |queue| SavedQueue.queue(Store.saved_songs(queue), Store.saved_current(queue), Store.restored)
+	again(Store.first_queue) == Store.first_queue
+		and Queue.current(again(mine)).map_ok(|e| e.track.lyrics) == Ok(Remembered("Mine.lrc"))
+}
+
+## The shipped song with the listener's own lyrics plays at once and opens only those.
+expect {
+	song = { id: 0, title: "Shipped", source: Shipped(Store.default_asset), lyrics: LyricsIn("Mine.lrc") }
+	queue = SavedQueue.queue({ songs: [song], next: 1 }, "0", Store.restored)
+	pressed = Store.store.after(Store.played(queue, { ..Media.stopped, generation: 1 }))
+	pressed.read(Store.cells.lyrics.wanted) == Wanted({ id: 0, name: "Mine.lrc", turn: 1 })
+		and pressed.read(Store.cells.playback.wanted) == NothingWanted
+		and pressed.posted(Store.cells.playback.media) == [Play]
+}
+
+## Choosing a song while nothing plays opens no file, whichever way it is chosen.
+expect {
+	songs = [4, 5].map(|id| { id, title: id.to_str(), source: Remembered, lyrics: LyricsIn("words.lrc") })
+	queue = SavedQueue.queue({ songs, next: 6 }, "4", Store.restored)
+	now = { queue, player: { ..Media.stopped, generation: 1 } }
+	asked = |writes| {
+		after = Store.store.after(writes)
+		(after.read(Store.cells.playback.wanted), after.read(Store.cells.lyrics.wanted))
+	}
+	asked(Store.next(now)) == (NothingWanted, NothingWanted)
+		and asked(Store.removed(now, 4)) == (NothingWanted, NothingWanted)
+		and asked(Store.next({ ..now, player: { ..now.player, status: Playing } })) == (Wanted({ id: 5, name: "5", turn: 2 }), NothingWanted)
 }

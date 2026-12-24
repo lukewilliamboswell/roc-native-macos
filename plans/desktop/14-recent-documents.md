@@ -3,7 +3,7 @@ title: Record opened files in the system's recent documents
 area: desktop
 kind: feature
 size: M
-depends_on: ["Declare an app's commands and menus with Ui.menu_bar", "Put the file picker, drop zone and Save behind Grants.files", "Hold files by descriptor and raise the handle cap to 4096", "Record the platform's wire numbers in one chapter of the manual", "Check pure Roc with roc-star correctness and performance suites", "Reopen a chosen file after a relaunch with a bookmark"]
+depends_on: ["Declare an app's commands and menus with Ui.menu_bar", "Put the file picker, drop zone and Save behind Grants.files", "Hold files by descriptor and raise the handle cap to 4096", "Record the platform's wire numbers in one chapter of the manual", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
 touches: [platform/App.roc, host/effects/OpenRequests.swift, host/effects/Effects.swift, host/driver/Simulated.swift, host/driver/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, docs/services.adoc, docs/ui.adoc, docs/specs.adoc, docs/wire-numbers.adoc, docs/architecture-services.adoc, docs/desktop.adoc, docs/index.adoc, docs/search-config.tsv, examples/checksum]
 ---
@@ -64,7 +64,7 @@ For `note_recent`, Roc rejects slices locally (`NotWholeFile`). Host resolves th
 For `read_recents`, the host reads `NSDocumentController.shared.recentDocumentURLs` (capped at 64 entries) and filters to `isFileURL`:
 
 - In unsandboxed apps, the host opens regular files directly via `fileEntry(_:)` (skipping deleted files, broken symlinks, and directories).
-- Under App Sandbox, `NSDocumentController.shared.recentDocumentURLs` returns plain file URLs with no security-scoped access across relaunches, so opening them directly fails with `EPERM`. Sandboxed `read_recents` therefore matches each URL against stored security-scoped file bookmarks in `BookmarkStore` (from `security/07-file-bookmarks.md`) to resolve and open the file with an active `GivenFile` (skipping entries that lack a matching bookmark or whose bookmark fails to resolve). In addition, `docs/desktop.adoc` and `docs/services.adoc` document clearly that sandboxed Open Recent pairs `App.note_recent` with `Files.bookmark` + `LocalStorage` so bookmarks are recorded when files are opened.
+- Under App Sandbox, `NSDocumentController.shared.recentDocumentURLs` returns plain file URLs with no security-scoped access across relaunches, so opening them directly fails with `EPERM`. A sandboxed app therefore opens a recent file with `Files.remembered`. It remembers each file with `Files.remember` when it notes it, and `read_recents` answers only what macOS lets the app open. The manual says so.
 
 The host mints handles up to `pageHandles.free` (counting remaining regular files in `refused`), and answers tag `258` via `Host.answer`. Each `read_recents` mints fresh handles; replacing the app's list cell releases old handles on `drainReleased()`.
 
@@ -93,8 +93,8 @@ Checksum specs verify opening two files populates Open Recent, picking the first
 
 ## Documentation
 
-- `docs/desktop.adoc`, "Add an Open Recent menu" (how-to): call `note_recent`, refresh via `read_recents`, render with `Engine.each`, release old handles cleanly, note that `document_types` (`CFBundleDocumentTypes`) in `macos.json` plus `--bundle` are required for `noteNewRecentDocumentURL` to record and persist recents (not just for Dock menus), and document how sandboxed apps pair `note_recent` with `Files.bookmark` + `LocalStorage` (backed by `BookmarkStore` matching in `read_recents`) to avoid App Sandbox `EPERM` across relaunches.
-- `docs/services.adoc` ("Files and links that macOS opens") and `platform/App.roc` doc comments: document `note_recent` (including the `CFBundleDocumentTypes` requirement), `read_recents` (64-item cap, missing-file filtering, handle minting, and App Sandbox `BookmarkStore` / `Files.bookmark` pairing), `clear_recents`, and `Grants.files`.
+- `docs/desktop.adoc`, "Add an Open Recent menu" (how-to): call `note_recent`, refresh via `read_recents`, render with `Engine.each`, release old handles cleanly, note that `document_types` (`CFBundleDocumentTypes`) in `macos.json` plus `--bundle` are required for `noteNewRecentDocumentURL` to record and persist recents (not just for Dock menus), and document how sandboxed apps pair `note_recent` with `Files.remember`.
+- `docs/services.adoc` ("Files and links that macOS opens") and `platform/App.roc` doc comments: document `note_recent` (including the `CFBundleDocumentTypes` requirement), `read_recents` (64-item cap, missing-file filtering, handle minting, and `Files.remember` for a sandboxed app), `clear_recents`, and `Grants.files`.
 - `docs/specs.adoc`, "Setup" and "Expectations": document `recent-file` and `expect-recents`.
 - `docs/wire-numbers.adoc`: record `SERVICE_FX` `225..227` and answer tags `257..259`.
 - `docs/search-config.tsv`: add `note_recent`, `read_recents`, `clear_recents`.
@@ -109,7 +109,7 @@ Checksum (`examples/checksum`) records each verified file via `App.note_recent` 
 
 - **Build Open Recent from Roc menu items rather than an AppKit-managed submenu**: Keeping menu items in Roc preserves unified command/handle ownership and lets the app control truncation, duplicate-name disambiguation, and Clear Menu behavior.
 - **Keep `note_recent` explicit rather than auto-noting every picked/dropped file**: Only the app knows which files represent user documents vs one-off helper imports.
-- **Back sandboxed `read_recents` with `BookmarkStore` matching and document bookmark pairing**: Under App Sandbox, `NSDocumentController.shared.recentDocumentURLs` lacks security scope across relaunches and fails direct `open()` with `EPERM`. Matching recent URLs against `BookmarkStore` (and documenting that sandboxed Open Recent pairs `note_recent` with `Files.bookmark` + `LocalStorage`) keeps `read_recents` functional inside sandboxed apps without weakening sandbox boundaries.
+- **A sandboxed app opens recents with `Files.remembered`**: macOS gives it no access to `recentDocumentURLs` in a later launch, and the host keeps access only to files that the app asked it to remember. So there is one store of remembered files, with keys that the app chooses.
 - **Require and document `CFBundleDocumentTypes` for `noteNewRecentDocumentURL` in general**: `NSDocumentController.noteNewRecentDocumentURL` relies on matching `CFBundleDocumentTypes` (`document_types` in `macos.json`) to record recent documents at all, not only for the Dock recent-documents menu; document this requirement upfront in `docs/desktop.adoc` and `docs/services.adoc`.
 
 ## Performance
@@ -117,7 +117,7 @@ Checksum (`examples/checksum`) records each verified file via `App.note_recent` 
 - **What can grow:** Recent files (at most 64) and how often the list is noted or read. Opening one file must not depend on the files the app has open.
 - **Record:** Checksum's Open Recent specs, and a scenario in `bench/app` that reads 1, 8 and 64 recents. The roc-star `recents` workload keeps linear growth.
 - **Expected cost:** One note is 1 turn to ask and 1 to answer. One read opens at most 64 files and releases the handles it replaces. No read at idle and no watching of the list. A menu update touches the rows that changed.
-- **Look for:** `read_recents` after every turn and not after a note, handles that pile up across reads, the whole Open Recent menu rebuilt for one new file, and bookmarks resolved again for entries already open.
+- **Look for:** `read_recents` after every turn and not after a note, handles that pile up across reads, the whole Open Recent menu rebuilt for one new file.
 - **Queries:** `turns`, `effects`, `syncs`, `resources` and `slow_ticks` for the time spent opening files.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
@@ -125,10 +125,10 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 ## Acceptance Criteria
 
 - [ ] `platform/App.roc` exposes `note_recent`, `read_recents : () -> ...`, and `clear_recents : () -> ...`, refusing slices locally with `NotWholeFile`.
-- [ ] `host/effects/OpenRequests.swift` registers `SERVICE_FX` `225..227` with `Authority.grant(.files, denied: .answer([253]))`, verifies descriptors via `F_GETPATH` + `stat`, caps `read_recents` at 64 entries, backs sandboxed `read_recents` by matching `recentDocumentURLs` against security-scoped bookmarks in `BookmarkStore` (avoiding App Sandbox `EPERM` across relaunches), skips non-regular/missing files, mints handles safely with `CANCEL` cleanup, and answers tags `257..259`.
+- [ ] `host/effects/OpenRequests.swift` registers `SERVICE_FX` `225..227` with `Authority.grant(.files, denied: .answer([253]))`, verifies descriptors via `F_GETPATH` + `stat`, caps `read_recents` at 64 entries, skips non-regular, missing and unreadable files, mints handles safely with `CANCEL` cleanup, and answers tags `257..259`.
 - [ ] `host/interfaces.json` adds `NSDocumentController` with Apple doc provenance; `blueprint run build -- host --reproduce` passes.
 - [ ] `examples/checksum/tests/star/{correctness,perf}.roc` (`max_growth: Linear`), and Checksum Open Recent specs pass.
-- [ ] `docs/desktop.adoc` and `docs/services.adoc` (documenting `CFBundleDocumentTypes` as required for `noteNewRecentDocumentURL` in general and sandboxed `Files.bookmark` + `LocalStorage` / `BookmarkStore` pairing), `docs/specs.adoc`, `docs/wire-numbers.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] `docs/desktop.adoc` and `docs/services.adoc` (documenting `CFBundleDocumentTypes` as required for `noteNewRecentDocumentURL` in general and `Files.remember` for a sandboxed app), `docs/specs.adoc`, `docs/wire-numbers.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References

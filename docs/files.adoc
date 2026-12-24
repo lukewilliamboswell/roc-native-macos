@@ -139,6 +139,43 @@ include::../examples/checksum/src/Checks.roc[tag=file-sums]
 Handle each failure before you replace what the window shows. Checksum says
 which line of the list is wrong and keeps the digests that it computed.
 
+[specs="examples/starter/tests/specs/next-launch.scm"]
+[#open-a-file-again]
+=== Open a file again in the next launch
+
+A `File` lasts until the app quits. Give the host the file under a key that you choose, and it finds the
+file again in a later launch, also after the user renamed it or moved it on its disk. Save the key with the rest of
+what you know of the file. It says nothing of where the file is.
+
+Music keeps its queue this way. Each song has a number, and `Store.received` posts a `Keep` for each file that
+the user adds. Removing the song posts a `Forget`, because the host keeps a record until you say so:
+
+[source,roc]
+----
+include::../examples/starter/src/Player.roc[tag=remember-files]
+----
+
+Open the file when the user wants it and not as the app starts, because macOS can ask them about the folder that it
+is in. Music opens the song that is current when the user presses Play:
+
+[source,roc]
+----
+include::../examples/starter/src/Player.roc[tag=remembered-song]
+----
+
+The file may be gone, or on a disk that is not connected. Say which, and keep what you have: nothing is
+forgotten, so the user can connect the disk and try again. Say no more than is known. For `FileGone`, macOS
+can't find the file, but it may still exist on another disk:
+
+[source,roc]
+----
+include::../examples/starter/src/Store.roc[tag=not-opened]
+----
+
+Save the list itself in local storage. `logic/SavedQueue.roc` writes the songs as JSON, and the app reads them in
+`start`. An empty queue is saved as one, so it doesn't bring back the first song. See
+xref:services.adoc#effects["Remembered files" in the reference] for the errors and for where the host keeps the records.
+
 [specs="examples/checksum/tests/specs/pasted-files.scm"]
 [#paste-files]
 === Take files that the user pastes

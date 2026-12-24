@@ -21,6 +21,7 @@ import "../examples/starter/logic/Prefs.roc" as starter_logic_prefs_roc : Str
 import "../examples/starter/logic/Presentation.roc" as starter_logic_presentation_roc : Str
 import "../examples/starter/logic/Preset.roc" as starter_logic_preset_roc : Str
 import "../examples/starter/logic/Queue.roc" as starter_logic_queue_roc : Str
+import "../examples/starter/logic/SavedQueue.roc" as starter_logic_savedqueue_roc : Str
 import "../examples/starter/logic/Scene.roc" as starter_logic_scene_roc : Str
 import "../examples/starter/logic/main.roc" as starter_logic_main_roc : Str
 import "../examples/starter/src/Build.roc" as starter_src_build_roc : Str
@@ -60,6 +61,7 @@ import "../examples/starter/tests/specs/layer-colour.scm" as starter_tests_specs
 import "../examples/starter/tests/specs/lyric-contrast.scm" as starter_tests_specs_lyric_contrast_scm : Str
 import "../examples/starter/tests/specs/lyrics.scm" as starter_tests_specs_lyrics_scm : Str
 import "../examples/starter/tests/specs/menus.scm" as starter_tests_specs_menus_scm : Str
+import "../examples/starter/tests/specs/next-launch.scm" as starter_tests_specs_next_launch_scm : Str
 import "../examples/starter/tests/specs/plain.scm" as starter_tests_specs_plain_scm : Str
 import "../examples/starter/tests/specs/presets.scm" as starter_tests_specs_presets_scm : Str
 import "../examples/starter/tests/specs/problem.scm" as starter_tests_specs_problem_scm : Str
@@ -131,6 +133,7 @@ Bundle := [].{
 		{ path: "logic/Presentation.roc", contents: Text(Scaffold.source(starter_logic_presentation_roc, "#")) },
 		{ path: "logic/Preset.roc", contents: Text(Scaffold.source(starter_logic_preset_roc, "#")) },
 		{ path: "logic/Queue.roc", contents: Text(Scaffold.source(starter_logic_queue_roc, "#")) },
+		{ path: "logic/SavedQueue.roc", contents: Text(Scaffold.source(starter_logic_savedqueue_roc, "#")) },
 		{ path: "logic/Scene.roc", contents: Text(Scaffold.source(starter_logic_scene_roc, "#")) },
 		{ path: "logic/main.roc", contents: Text(Scaffold.source(starter_logic_main_roc, "#")) },
 		{ path: "src/Build.roc", contents: Text(Scaffold.source(starter_src_build_roc, "#")) },
@@ -170,6 +173,7 @@ Bundle := [].{
 		{ path: "tests/specs/lyric-contrast.scm", contents: Text(Scaffold.source(starter_tests_specs_lyric_contrast_scm, ";")) },
 		{ path: "tests/specs/lyrics.scm", contents: Text(Scaffold.source(starter_tests_specs_lyrics_scm, ";")) },
 		{ path: "tests/specs/menus.scm", contents: Text(Scaffold.source(starter_tests_specs_menus_scm, ";")) },
+		{ path: "tests/specs/next-launch.scm", contents: Text(Scaffold.source(starter_tests_specs_next_launch_scm, ";")) },
 		{ path: "tests/specs/plain.scm", contents: Text(Scaffold.source(starter_tests_specs_plain_scm, ";")) },
 		{ path: "tests/specs/presets.scm", contents: Text(Scaffold.source(starter_tests_specs_presets_scm, ";")) },
 		{ path: "tests/specs/problem.scm", contents: Text(Scaffold.source(starter_tests_specs_problem_scm, ";")) },

@@ -48,16 +48,19 @@ Media := [].{
 	## The audio output playing: its name and its UID.
 	Output : Audio.Output
 
-	## Where a song comes from: a file the listener gave the app, or a path
-	## in the app's `assets/`.
-	Source : [Picked(File), Bundled(Str)]
+	## Where a song comes from: a file the listener gave the app, one that they
+	## gave it in an earlier launch and that has yet to be opened, or a path in
+	## the app's `assets/`.
+	Source : [Picked(File), Remembered, Bundled(Str)]
 
-	## The command that loads a song from its source.
-	load : U64, Source -> Command
+	## The command that loads a song from its source, or `NotOpen` for one that
+	## `Store.opening_of` has to open first.
+	load : U64, Source -> Try(Command, [NotOpen])
 	load = |track, source|
 		match source {
-			Picked(file) => Load({ track, file })
-			Bundled(path) => LoadAsset({ track, path })
+			Picked(file) => Ok(Load({ track, file }))
+			Bundled(path) => Ok(LoadAsset({ track, path }))
+			Remembered => Err(NotOpen)
 		}
 
 	## The commands that apply EQ settings: every band's gain, the preamp

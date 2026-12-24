@@ -34,8 +34,8 @@ expect Grants.check(grants) == Ok({})
 ##   for a worker that builds a file, `Words.read` for one that reads a
 ##   file, and `Build.roc` for build settings.
 ## - Keep pure logic in `logic/`, whose modules `main.roc` exposes.
-##   `Queue.roc` orders tracks, `Pairing.roc` matches files, and
-##   `Lyrics.roc` parses and selects lyric lines. `Eq.roc` models the
+##   `Queue.roc` orders tracks, `SavedQueue.roc` keeps them for the next
+##   launch, `Pairing.roc` matches files, and `Lyrics.roc` parses and selects lyric lines. `Eq.roc` models the
 ##   equalizer and `Prefs.roc` saves listener choices. `Preset.roc`
 ##   defines documents written by `JsonValue.roc` and drawn by `Scene.roc`.
 ##   `Library.roc` collects the built-ins, with shaded presets in `Gallery.roc`.
@@ -51,8 +51,8 @@ main : Engine.Program(_)
 main =
 	# Initialize the settings in Store.start and keep them up to date in Player.
 	Engine.program_store(
-		{ storage_keys: [Store.presets_key, Store.prefs_key], media: SystemFacts.queries },
+		{ storage_keys: [Store.presets_key, Store.prefs_key, Store.songs_key, Store.current_key], media: SystemFacts.queries },
 		|boot| Store.start(boot).sending(Player.senders()),
-		|_boot| Player.view(),
+		|boot| Player.view(Store.opening(Store.queue_at(boot))),
 	)
 		.with_workers([Export.task.registration(), Words.read.registration(), Editor.load.registration()])

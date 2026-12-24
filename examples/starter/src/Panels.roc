@@ -99,6 +99,7 @@ Panels := [].{
 		match state {
 			NoLyrics => "no lyrics"
 			Reading(_) => "reading lyrics…"
+			Remembered(_) => "lyrics"
 			Loaded({ words: Timed(_), .. }) => "timed lyrics"
 			Loaded({ words: Plain(_), .. }) => "lyrics as text"
 			Loaded({ words: NoWords, .. }) => "no words"

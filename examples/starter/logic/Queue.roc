@@ -55,6 +55,10 @@ Queue(t) := { held : List({ id : U64, track : t }), on : [Nowhere, At(U64)], tur
 	generation : Queue(t) -> U64
 	generation = |queue| queue.turn
 
+	## The id that the next song gets.
+	next_id : Queue(t) -> U64
+	next_id = |queue| queue.fresh_id
+
 	## The current song, if there is one.
 	current : Queue(t) -> Try(Entry(t), [Nothing])
 	current = |queue|

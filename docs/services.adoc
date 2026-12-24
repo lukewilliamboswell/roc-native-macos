@@ -200,7 +200,6 @@ waits for them lets others run, and a preparation can't call them. A bundle
 stores its files in `~/Library/Application Support/<bundle id>/Files`, and a
 bare program uses its own name in place of the bundle ID.
 
-[[remembered-files]]
 Remembered files:: `Files.remember(key, file)` remembers where a file of the user is,
 `Files.remembered(key)` opens it again in a later launch, and `Files.forget(key)` forgets it.
 They need `Grants.files`, or they answer `NotGranted`. Nothing is copied, and the app never learns the place.

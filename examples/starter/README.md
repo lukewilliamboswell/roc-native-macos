@@ -1,7 +1,7 @@
 # Music
 
 Music plays local songs, draws a visualizer and follows timed lyrics.
-Press Command-O or drop songs onto the visualizer. Space plays or pauses and Left or Right
+Press Command-O or drop songs onto the visualizer. The next launch still has them. Space plays or pauses and Left or Right
 skips five seconds when the focused control has no use for the key.
 Command-L toggles lyrics and Command-T starts the picture sync test.
 Control-click a queue entry for Play and Remove from Queue. In the preset
