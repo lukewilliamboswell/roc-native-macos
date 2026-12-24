@@ -225,7 +225,8 @@ extension Node {
 /// clipboard, screen or other apps, so the step that chose one fails.
 @MainActor
 final class SpecMenuCommands: MenuCommands {
-    private static let editing: Set<String> = ["undo:", "redo:", "selectAll:", "delete:", "findInToolbar:"]
+    /// These change only the window.
+    private static let runs: Set<String> = ["undo:", "redo:", "selectAll:", "delete:", "findInToolbar:", "toggleSidebar:"]
     private let window: NSWindow
     private(set) var refused: NSMenuItem?
 
@@ -235,7 +236,7 @@ final class SpecMenuCommands: MenuCommands {
 
     func perform(_ item: NSMenuItem) -> Bool {
         guard let action = item.action, let target = Menus.target(of: item, in: window) else { return false }
-        guard Self.editing.contains(NSStringFromSelector(action)) else {
+        guard Self.runs.contains(NSStringFromSelector(action)) else {
             refused = item
             return true
         }

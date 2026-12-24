@@ -95,6 +95,10 @@ extension WindowHost {
             let display = n.attrs["display"] ?? "standard"
             let mode = display == "standard" ? "" : " :display \(display)"
             return ("toolbar :style \(style)\(mode)", n.children.filter { $0.name != nil }.map(DumpItem.node))
+        case "ui-panes": return (name, n.children.filter { $0.name == "ui-pane" }.map(DumpItem.node))
+        case "ui-pane":
+            if panes?.isCollapsed(n) == true { return ("\(n.attrs["role"] ?? "content") :collapsed #t", []) }
+            return (n.attrs["role"] ?? "content", n.children.filter { $0.layoutName != nil }.map(DumpItem.node))
         case "ui-toolbar-space": return ("space", [])
         case "ui-toolbar-flexible-space": return ("flexible-space", [])
         case "ui-toolbar-item":

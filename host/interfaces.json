@@ -3923,6 +3923,18 @@
           "evidence": "the Objective-C class NSSplitView (https://developer.apple.com/documentation/appkit/nssplitview)"
         },
         {
+          "name": "_OBJC_CLASS_$_NSSplitViewController",
+          "evidence": "WindowPanes in host/window/WindowPanes.swift subclasses AppKit NSSplitViewController to put a sidebar beside a window's content (https://developer.apple.com/documentation/appkit/nssplitviewcontroller)"
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSSplitViewItem",
+          "evidence": "WindowPanes makes an NSSplitViewItem for a sidebar and for the content (https://developer.apple.com/documentation/appkit/nssplitviewitem)"
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSAnimationContext",
+          "evidence": "WindowPanes learns from NSAnimationContext.runAnimationGroup(_:completionHandler:) that a sidebar has stopped moving (https://developer.apple.com/documentation/appkit/nsanimationcontext)"
+        },
+        {
           "name": "_OBJC_CLASS_$_NSStackView",
           "evidence": "the Objective-C class NSStackView (https://developer.apple.com/documentation/appkit/nsstackview)"
         },
@@ -4095,6 +4107,10 @@
           "evidence": "the metaclass of the AppKit NSSplitView class, referenced by the SplitBox subclass for draggable panes (https://developer.apple.com/documentation/appkit/nssplitview)"
         },
         {
+          "name": "_OBJC_METACLASS_$_NSSplitViewController",
+          "evidence": "the metaclass of NSSplitViewController, referenced by its subclass WindowPanes (https://developer.apple.com/documentation/appkit/nssplitviewcontroller)"
+        },
+        {
           "name": "_OBJC_METACLASS_$_NSStackView",
           "evidence": "the metaclass of the Objective-C class NSStackView, which a Swift subclass of NSStackView references (https://developer.apple.com/documentation/appkit/nsstackview)"
         },
@@ -4137,6 +4153,14 @@
         {
           "name": "_$s10Foundation21NSKeyValueObservationC10invalidateyyFTj",
           "evidence": "The dispatch thunk for NSKeyValueObservation.invalidate() stops observing app appearance when MediaService shuts down. See https://developer.apple.com/documentation/foundation/nskeyvalueobservation. Both pinned Media.o builds import this symbol. The linked host test runner resolves it to Foundation."
+        },
+        {
+          "name": "_$s10Foundation24NSKeyValueObservedChangeV7isPriorSbvg",
+          "evidence": "The getter of NSKeyValueObservedChange.isPrior tells WindowPanes that AppKit is about to hide a sidebar, so that the focus leaves it first. See https://developer.apple.com/documentation/foundation/nskeyvalueobservedchange/isprior."
+        },
+        {
+          "name": "_$s10Foundation24NSKeyValueObservedChangeVMn",
+          "evidence": "The type descriptor for NSKeyValueObservedChange, which the closure that WindowPanes gives to observe(_:options:changeHandler:) receives. See https://developer.apple.com/documentation/foundation/nskeyvalueobservedchange."
         },
         {
           "name": "_$s10Foundation21NSKeyValueObservationCMn",

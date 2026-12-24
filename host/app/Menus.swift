@@ -13,6 +13,14 @@ enum Menus {
         var standing: [NSMenuItem] = []
         var development: DevelopmentMenuItem?
         var find: NSMenuItem?
+        /// In the View menu while a window has a sidebar. AppKit gives it its
+        /// title, and hides or shows the sidebar of the window that has the focus.
+        var sidebar: NSMenuItem?
+    }
+
+    static func setSidebarItem(shown: Bool) {
+        guard let view = standard?.slots["view"], let item = standard?.sidebar, let anchor = view.anchor, (item.menu != nil) != shown else { return }
+        if shown { view.menu.insertItem(item, at: view.menu.index(of: anchor)) } else { view.menu.removeItem(item) }
     }
 
     struct Slot {
@@ -94,7 +102,9 @@ enum Menus {
             }
         }
         recordLabels(in: bar)
-        standard = StandardBar(bar: bar, slots: slots, items: labels, standing: standing, development: development, find: find)
+        standard = StandardBar(bar: bar, slots: slots, items: labels, standing: standing, development: development, find: find,
+                               sidebar: NSMenuItem(title: "Show Sidebar", action: #selector(NSSplitViewController.toggleSidebar(_:)), keyEquivalent: "s"))
+        standard?.sidebar?.keyEquivalentModifierMask = [.command, .control]
         NSApp.mainMenu = bar
         NSApp.servicesMenu = services
         NSApp.windowsMenu = window

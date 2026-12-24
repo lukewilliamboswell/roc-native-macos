@@ -1,0 +1,36 @@
+import AppKit
+import HostCore
+
+/// A window's panes have no place in its page: the window's own split view
+/// controller shows them. Each pane passes its one child on to it.
+@MainActor
+final class PanesKind: ElementHandler, ElementKind {
+    static let names = ["ui-panes", "ui-pane"]
+
+    func mount(_ n: Node) {
+        guard let host, n.name == "ui-panes" else { return }
+        guard n.parent === host.root || n.parent?.name == "ui-window" else {
+            fatal("Ui.panes must be the app's whole view or the one child of Ui.window")
+        }
+    }
+
+    func make(_ n: Node) -> NSView? {
+        host?.markChildren(n)
+        return nil
+    }
+
+    func shownNode(_ n: Node) -> Node? { nil }
+
+    func refreshOwner(_ n: Node) -> RefreshOwner { .selfOnly }
+
+    func refresh(_ n: Node) {
+        guard let host, n.name == "ui-pane", n.parent != nil else { return }
+        let children = n.children.compactMap(host.layoutChild)
+        guard children.count == 1 else {
+            fatal("A pane of Ui.panes must hold exactly one element that is shown, and this one has \(children.count)")
+        }
+        let window = host.controlWindow(of: n)
+        window.work.arrange += 1
+        window.panes?.hold(children[0].view, children[0].item, in: n)
+    }
+}

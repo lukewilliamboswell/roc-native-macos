@@ -20,6 +20,11 @@ final class WindowHost {
     private(set) weak var host: Host?
     private(set) weak var root: Node?
     private var content: ContentView?
+    /// The split view around the page, for a window with a sidebar.
+    private(set) var panes: WindowPanes?
+    /// What the person chose for the panes of the page before a reload.
+    private var paneChoices: [String: WindowPanes.Choice] = [:]
+    private static let sizeWithPanes = NSSize(width: 900, height: 600)
     private var effectView: NSVisualEffectView?
     private var appearanceSize: NSSize?
     private(set) weak var statusBar: Node?
@@ -194,6 +199,7 @@ final class WindowHost {
                 relayout = true
             }
         }
+        configurePanes(wrapper?.children ?? children)
         guard wrapper?.attrs != windowAttributes else { return }
         windowAttributes = wrapper?.attrs
         let previousAppearance = appearance
@@ -239,6 +245,61 @@ final class WindowHost {
         }
     }
 
+    private func configurePanes(_ children: [Node]) {
+        guard let host else { return }
+        let next = children.first { $0.name == "ui-panes" }
+        guard next != nil || panes != nil else { return }
+        for child in children where next != nil && child !== next && child.name != "ui-status-bar" && (child.name == "ui-panes" || host.layoutChild(child) != nil) {
+            fatal("Ui.panes must be the app's whole view or the one child of Ui.window")
+        }
+        guard panes?.node !== next, let content else { return }
+        let size = usableContentSize
+        removePanes()
+        if let next {
+            let panes = WindowPanes(owner: self, node: next, choices: paneChoices)
+            let controller = NSViewController()
+            controller.view = content
+            controller.addChild(panes)
+            panes.view.frame = content.bounds
+            panes.view.autoresizingMask = [.width, .height]
+            content.addSubview(panes.view)
+            panes.center.onLayout = { [weak self] in self?.placePage() }
+            window.contentViewController = controller
+            self.panes = panes
+            Menus.setSidebarItem(shown: true)
+        } else {
+            page.document.hold(root?.view, root?.item)
+        }
+        paneChoices = [:]
+        movePage()
+        if presentation.canFit, startupApplied, appearanceSize == nil { appearanceSize = size }
+        updateNativeTitleBar()
+        updatePageTop()
+        relayout = true
+        loopDirty = true
+    }
+
+    private func removePanes() {
+        guard let panes else { return }
+        self.panes = nil
+        panes.detach()
+        panes.view.removeFromSuperview()
+        panes.removeFromParent()
+        window.contentViewController = nil
+        window.contentView = content
+        Menus.setSidebarItem(shown: host?.windows.contains { $0.panes != nil } == true)
+    }
+
+    /// The page and the status bar are in the content pane, if there is one.
+    private func movePage() {
+        guard let holder = pageHolder else { return }
+        holder.addSubview(page)
+        if let bar = statusBar?.view { holder.addSubview(bar) }
+        holder.needsLayout = true
+    }
+
+    private var pageHolder: NSView? { panes?.center ?? content }
+
     private func applyAppearance(from previous: WindowAppearance, previousSize: NSSize) {
         let next = appearance
         if next.scheme != previous.scheme {
@@ -273,21 +334,23 @@ final class WindowHost {
         effectView.state = .followsWindowActiveState
         effectView.frame = content.bounds
         effectView.autoresizingMask = [.width, .height]
-        content.addSubview(effectView, positioned: .below, relativeTo: page)
+        content.addSubview(effectView, positioned: .below, relativeTo: nil)
         self.effectView = effectView
     }
 
     private func updateNativeTitleBar() {
         // AppKit owns the style mask during a native full-screen transition.
         guard !presentation.fullScreenTransitionInFlight, !window.styleMask.contains(.fullScreen) else { return }
-        let extendsToTop = appearance.titleBar != .standard
+        let isTransparent = appearance.titleBar != .standard
+        // A sidebar is as high as its window.
+        let extendsToTop = isTransparent || panes != nil
         let wasSettingFrame = settingFrame
         settingFrame = true
         if window.styleMask.contains(.fullSizeContentView) != extendsToTop {
             if extendsToTop { window.styleMask.insert(.fullSizeContentView) }
             else { window.styleMask.remove(.fullSizeContentView) }
         }
-        if window.titlebarAppearsTransparent != extendsToTop { window.titlebarAppearsTransparent = extendsToTop }
+        if window.titlebarAppearsTransparent != isTransparent { window.titlebarAppearsTransparent = isTransparent }
         settingFrame = wasSettingFrame
     }
 
@@ -298,20 +361,22 @@ final class WindowHost {
         page.automaticallyAdjustsContentInsets = !overlaps
         if overlaps { page.contentInsets = NSEdgeInsets() }
         content.needsLayout = true
+        panes?.center.needsLayout = true
     }
 
     /// The bar takes its own height at the bottom, and the page the rest,
     /// below a transparent title bar.
     private func placePage() {
-        guard let content else { return }
-        let room = content.bounds
+        guard let holder = pageHolder else { return }
+        let room = holder.bounds
         var bottom = 0.0
         if let bar = statusBar?.view as? StatusBarView, let item = statusBar?.item {
             bottom = item.measure(Double(room.width)).height
             bar.frame = NSRect(x: 0, y: 0, width: room.width, height: bottom)
             bar.place(item)
         }
-        let top = appearance.titleBar == .transparent ? max(0, room.maxY - window.contentLayoutRect.maxY) : 0
+        // In a pane the page scrolls below the title bar by itself.
+        let top = panes == nil && appearance.titleBar == .transparent ? max(0, room.maxY - window.contentLayoutRect.maxY) : 0
         page.frame = NSRect(x: 0, y: bottom, width: room.width, height: max(0, room.height - top - bottom))
         page.place()
     }
@@ -319,11 +384,11 @@ final class WindowHost {
     /// Update the bar's layout. Host.forget removes the old native view
     /// and keeps its token field editor attached through an AppKit callback.
     func setStatusBar(_ node: Node?) {
-        guard statusBar !== node, let content else { return }
+        guard statusBar !== node, let holder = pageHolder else { return }
         statusBar = node
-        if let bar = node?.view { content.addSubview(bar) }
+        if let bar = node?.view { holder.addSubview(bar) }
         node?.item?.region = node?.view
-        content.needsLayout = true
+        holder.needsLayout = true
         relayout = true
     }
 
@@ -411,15 +476,19 @@ final class WindowHost {
         var maximum = declaration?.maximum ?? WindowFrame.unbounded
         // The person can't make a window taller than a page in which every
         // height is fixed.
-        if declaration == nil, root?.item?.tall.fixed == true { maximum.height = fit.height }
+        if declaration == nil, panes == nil, root?.item?.tall.fixed == true { maximum.height = fit.height }
         return WindowFrame(fit: fit, minimum: declaration?.minimum ?? .zero, maximum: maximum, room: room ?? windowRoom())
     }
 
     /// Choose the window's size. The width comes first, because the height
     /// that the content needs goes with it.
     private func chooseSize(_ choose: (NSSize) -> (limits: WindowFrame, size: NSSize)) -> (limits: WindowFrame, size: NSSize) {
-        let width = choose(NSSize(width: fittingWidth, height: 0)).size.width
-        return choose(fittingSize(at: presentation.canFit ? width : usableContentSize.width))
+        // AppKit makes room for each side that is shown.
+        let least = panes.map { fittingWidth + $0.sideWidth } ?? 0
+        let width = max(least, choose(NSSize(width: fittingWidth, height: 0)).size.width)
+        var (limits, size) = choose(fittingSize(at: presentation.canFit ? width : usableContentSize.width))
+        size.width = max(least, size.width)
+        return (limits, size)
     }
 
     private func setWindowSize(_ size: NSSize) {
@@ -433,8 +502,9 @@ final class WindowHost {
     }
 
     private var titleBarHeight: CGFloat {
-        guard appearance.titleBar == .transparent, let content else { return 0 }
-        return appearance.titleBar.contentInset(content.frame.height, layoutHeight: window.contentLayoutRect.height)
+        guard let content else { return 0 }
+        let style: WindowTitleBar = panes != nil && appearance.titleBar == .standard ? .transparent : appearance.titleBar
+        return style.contentInset(content.frame.height, layoutHeight: window.contentLayoutRect.height)
     }
 
     var usableContentSize: NSSize { usableSize(content?.frame.size ?? .zero) }
@@ -476,7 +546,8 @@ final class WindowHost {
         let reloaded = reloadSize
         reloadSize = nil
         let opening = !startupApplied && reloaded == nil && savedFrame == nil
-        if opening || (!startupApplied && savedFrame != nil) { startupUsesExplicitSize = declaration.size != nil }
+        let chosen = declaration.size ?? (panes == nil ? nil : Self.sizeWithPanes)
+        if opening || (!startupApplied && savedFrame != nil) { startupUsesExplicitSize = chosen != nil }
         startupApplied = true
         let screen = opening ? openingScreen(for: declaration.position) : nil
         let restoredScreen: NSRect?
@@ -497,7 +568,7 @@ final class WindowHost {
         let (limits, target) = chooseSize { fit in
             let limits = makeLimits(fit, room: room)
             return (limits, saved.map(limits.clamp) ?? reloaded.map(limits.clamp)
-                ?? limits.sync(fit: fit, current: current, opening: opening ? declaration.size : nil,
+                ?? limits.sync(fit: fit, current: current, opening: opening ? chosen : nil,
                                keepCurrent: !opening && (startupUsesExplicitSize || flexible || restoredFit != nil)))
         }
         frameLimits = limits
@@ -570,6 +641,8 @@ final class WindowHost {
         // A new page can declare a window after the old page used a plain root.
         // Keep the old content size through the new page's first measurement.
         reloadSize = usableContentSize
+        paneChoices = panes?.choices ?? [:]
+        removePanes()
         toolbar.detach()
         presentation.resetReport()
         retirePopovers()
@@ -616,7 +689,7 @@ final class WindowHost {
             return usableSize(window.contentRect(forFrameRect: plainFrame).size)
         }
         if simulatesPresentation {
-            if appearance.titleBar == .standard, window.toolbar == nil { return SpecScreen.room }
+            if appearance.titleBar == .standard, panes == nil, window.toolbar == nil { return SpecScreen.room }
             return usableSize(window.contentRect(forFrameRect: SpecScreen.frame(for: window)).size)
         }
         guard let screen = window.screen else { return WindowFrame.unbounded }
@@ -802,7 +875,7 @@ final class WindowHost {
 
     private func sizePresentedSpecWindow() {
         guard simulatesPresentation, state == .zoomed || state == .fullScreen else { return }
-        let room = appearance.titleBar == .standard && window.toolbar == nil
+        let room = appearance.titleBar == .standard && panes == nil && window.toolbar == nil
             ? SpecScreen.room : window.contentRect(forFrameRect: SpecScreen.frame(for: window)).size
         let maximum = window.contentMaxSize
         window.contentMaxSize = NSSize(width: max(maximum.width, room.width), height: max(maximum.height, room.height))
@@ -860,7 +933,7 @@ final class WindowHost {
         guard !simulatesPresentation else { return }
         let couldFit = presentation.canFit
         presentation.finishFullScreen(entered)
-        if !entered, appearance.titleBar != .standard || window.styleMask.contains(.fullSizeContentView) {
+        if !entered, panes != nil || appearance.titleBar != .standard || window.styleMask.contains(.fullSizeContentView) {
             updateNativeTitleBar()
             updatePageTop()
         }
@@ -936,14 +1009,15 @@ final class WindowHost {
         guard let root, let host else { return }
         relayout = false
         let tall = root.item?.tall
-        let flexibleNow = tall?.area == true
+        let flexibleNow = panes != nil || tall?.area == true
         // A page in which nothing can use spare height gets none.
-        let keeps = flexibleNow && flexible && tall?.stretches == true
+        let keeps = flexibleNow && flexible && (panes != nil || tall?.stretches == true)
         if content != nil {
             work.layoutPass += 1
             let current = appearanceSize ?? usableContentSize
             appearanceSize = nil
-            if let declaration {
+            panes?.contentWidth = fittingWidth
+            if let declaration = declaration ?? (panes == nil ? nil : WindowDeclaration([:])) {
                 measureWindow(declaration, current: current, flexible: keeps)
             } else {
                 let restored = startupApplied ? reloadSize : nil
@@ -959,9 +1033,11 @@ final class WindowHost {
                 if presentation.canFit { setWindowSize(size) }
             }
         }
+        panes?.open()
         // The window now has room for each new scroll area's opening sizes.
         var settled = false
-        for box in host.opened where host.byView[ObjectIdentifier(box)]?.item?.root === root.item {
+        let roots = ([page] + (panes?.pages ?? [])).compactMap { $0.document.item }
+        for box in host.opened where roots.contains(where: { $0 === host.byView[ObjectIdentifier(box)]?.item?.root }) {
             box.settled = true
             settled = true
         }
@@ -988,8 +1064,10 @@ final class WindowHost {
     /// wide. The bar takes its own height.
     private func fittingSize(at width: CGFloat) -> NSSize {
         work.fittingSize += 1
-        let bar = statusBar?.item?.measure(Double(width)).firmTall ?? 0
-        return NSSize(width: fittingWidth, height: page.fit(width: Double(width)).height + CGFloat(bar))
+        let least = fittingWidth, sides = panes?.sideWidth ?? 0
+        let own = width >= least + sides ? width - sides : width
+        let bar = statusBar?.item?.measure(Double(own)).firmTall ?? 0
+        return NSSize(width: least, height: page.fit(width: Double(own)).height + CGFloat(bar))
     }
 
     /// AppKit asks for these controls again outside a turn.

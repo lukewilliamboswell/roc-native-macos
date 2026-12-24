@@ -80,6 +80,7 @@ and native wrappers.
 | `ui-box` | `Surface` draws a rounded fill and border around one child
 | `ui-group-box` | `GroupBox` holds its child in the titled box's content view
 | `ui-split` | `SplitBox` expects exactly two children
+| `ui-panes, ui-pane` | viewless. The window's `WindowPanes`, an `NSSplitViewController`, shows each pane's one child
 | `ui-text` | `Label` draws text with the native label's cell, a <<long-labels,long text in parts>>
 | `ui-editable-text` | `EditableLabel` displays `value`, accepts `editing` as `editable` or `locked` and sends `commit` with the changed UTF-8 text
 | `ui-text-field` | `NSTextField` sends `input` for a plain field or `edit` and `select` for a field with a `selection` attribute
@@ -224,6 +225,11 @@ attribute and `collapse` event payload use `expanded, first` or
 `second`. An optional `remember` names the position that a person's last
 move of the divider saved in local storage. The engine's collapse attribute
 takes effect after it is restored.
+
+`ui-panes` is a child of the root or of `ui-window`. Its `remember` names what
+the person chose for the panes. A `ui-pane` with a `role` of `sidebar` takes
+`opening` (`shown`, the default, or `collapsed`) and, unless AppKit's widths hold,
+`min-width` and `max-width` in whole points. The pane without a role is the content.
 
 An alert carries its message as text and its `style` and `detail` as
 attributes. Each answer child carries its title as text, its `role` as
@@ -967,6 +973,16 @@ or the saved one. AppKit moves the divider without
 engine turns. A drag that changes the native collapse state can send a
 `collapse` request when a handler is attached. The engine's signal
 decides whether that state persists.
+
+A window with `ui-panes` has a `WindowPanes` between its content view and its page.
+The page and the status bar move into the content pane, and the sidebar has a page
+of its own, with its own scroll area. AppKit owns the widths, what a narrow window
+hides, the animation and the menu item's title. The host tells it the least width
+of the content, and saves what the person chose: after `toggleSidebar(_:)`, after a
+drag of the divider and after VoiceOver moves it, but never when AppKit hides a pane.
+A saved width is raised to the least width, because AppKit hides a pane that is given
+less. The focus leaves a pane at the moment it starts to go, so that keys typed
+while it moves reach a control that stays.
 
 === Window presentation
 

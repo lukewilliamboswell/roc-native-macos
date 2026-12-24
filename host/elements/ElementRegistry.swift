@@ -107,6 +107,7 @@ final class ElementRegistry {
         register(OverlayKind(host))
         register(PickerKind(host))
         register(PopoverAnchorKind(host))
+        register(PanesKind(host))
         register(PopoverKind(host))
         register(ProgressKind(host))
         register(RadioGroupKind(host))

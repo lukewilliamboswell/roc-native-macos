@@ -428,6 +428,7 @@ extension Host {
                     draws = true
                 }
             }
+            for owner in host.windows { await owner.panes?.settled() }
             // `displayIfNeeded` leaves the layers to the next commit, which
             // the run loop makes only when it is about to sleep.
             if draws {
@@ -1852,6 +1853,7 @@ extension Host {
     }
 
     private func isInSpecTree(_ node: Node) -> Bool {
+        if node.name == "ui-pane", window(of: node)?.panes?.isCollapsed(node) == true { return false }
         if node.name == "ui-sheet" {
             return window(of: node)?.sheetOwner?.drivenSheet?.node === node
         }

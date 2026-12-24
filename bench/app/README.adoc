@@ -50,6 +50,7 @@ roc ../../cli/main.roc observe .macos/specs/list@1000/observatory.db \
 | `views` | views of eight kinds, each made by its own call and not by a row's template
 | `windows` | open windows
 | `sheet, popover` | views inside
+| `sidebar` | views in a sidebar that is hidden and shown
 | `images` | pictures from one asset
 | `surface` | marks in one drawing
 | `churn` | rows mounted and unmounted again and again

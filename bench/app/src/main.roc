@@ -112,6 +112,14 @@ bench_window = |config| Ui.window(
 		startup: { size: Size({ width: 900, height: 640 }) },
 		close: Handle(Engine.handle_by(Engine.const({}), |_, _| [])),
 	},
+	match config.scenario {
+		Sidebar => Ui.panes({ sidebar: Pane({}, Ui.vstack({ spacing: 2 }, [rows(|key, item| Ui.text(item_label(key, item), {}))])) }, bench_page(config))
+		_ => bench_page(config)
+	},
+)
+
+bench_page : Config -> Elem(Engine.StoreRoot(_))
+bench_page = |config|
 	Ui.vstack(
 		{ spacing: 8, padding: All(12), align: Leading },
 		[
@@ -130,8 +138,7 @@ bench_window = |config| Ui.window(
 			),
 			scenario(config),
 		],
-	),
-)
+	)
 
 # TODO(omitted-signals)
 command : Str, List(_) -> Elem(Engine.StoreRoot(_))
@@ -196,6 +203,7 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	Grid => Ui.grid({ columns: FixedColumns(40), width: Fixed(480), spacing_x: 0, spacing_y: 0 }, [rows(cell)])
 	Views => mixed_views(size)
 	Windows => Ui.text("Every row has its own window.", {})
+	Sidebar => Ui.text("Every row is in the sidebar.", {})
 	Sheet => Ui.sheet(
 		{ presentation: cells.page.open.signal().map(|open| if (open) Presented else Dismissed), on_cancel: Engine.does([cells.page.open.set(Bool.False)]), label: "Bench sheet" },
 		Ui.vstack({ spacing: 2, padding: All(12) }, [Ui.button("Close", { enabled: Engine.const(Bool.True), on_press: Engine.does([cells.page.open.set(Bool.False)]) }), Ui.button("Change first", { enabled: Engine.const(Bool.True), on_press: Engine.does([cells.items.rows.update(Bench.change_one)]) }), rows(|key, item| Ui.text(item_label(key, item), {}))]),

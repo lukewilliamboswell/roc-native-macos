@@ -80,6 +80,7 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.box[`box`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.box_s[`box_s`] | `BoxProps, Elem(ctx) -> Elem(ctx)` | a surface: a rounded fill and border around one child
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.group_box[`group_box`] | `GroupBoxProps(ctx), Elem(ctx) -> Elem(ctx)` | native `NSBox` with one child
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.split[`split`] | `SplitProps(ctx), SplitPanes(ctx) -> Elem(ctx)` | `NSSplitView` with a draggable divider
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.panes[`panes`] | `PanesProps(ctx), Elem(ctx) -> Elem(ctx)` | a sidebar beside the window's content, in an `NSSplitViewController`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.scroll[`scroll`] | `ScrollProps, Elem(ctx) -> Elem(ctx)` | `NSScrollView` around a stack
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.list[`list`] | `ListProps(ctx), Elem(ctx) -> Elem(ctx)` | view-based `NSTableView`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.table_list[`table_list`] | `ListProps(ctx), TableRows(Engine.In(ctx, Engine.Window), st, k, v), ListView(Engine.In(ctx, Engine.Window), q, k, v, s), (key, row -> TableRow(...)) -> Elem(ctx)` | a `list` of a table's rows that draws only those near the visible ones
@@ -1353,6 +1354,40 @@ Use named focus references to set initial keyboard focus. When the sheet
 closes, focus returns to the opener or the next available control. See
 xref:windows.adoc#collect-input-in-a-sheet[Collect input in a sheet].
 
+[#window-panes]
+== A sidebar
+
+`Ui.panes` puts a sidebar beside the content of a window, over the window's full
+height. It is the app's whole view or the one child of `Ui.window`. Use `Ui.split`
+for a divider inside the page.
+
+* `sidebar` is `Pane(props, element)`, or `NoPane`. The pane and the content each
+  hold one element, so wrap several controls in a stack. Put a conditional that
+  can show nothing inside a `Ui.box`.
+* `opening` is `Shown` or `Collapsed`, for the first time the window opens.
+* `width` is `Standard`, which leaves the widths to AppKit, or
+  `Between({ min, max })` in points. The largest width must not be below the least.
+* `Remember(name)` keeps the width that the person chose and whether they hid the
+  sidebar, and they win over `opening` and AppKit's opening width. The name must be
+  nonempty, and each window needs its own. A width that is out of range is brought into it.
+
+The person shows and hides the sidebar with *Show Sidebar* in the View menu
+(Control-Command-S) or by dragging its edge. The menu has this item while a window
+of the app has a sidebar. An app can't show or hide the sidebar itself, and isn't
+told when it changes.
+
+The content has the width that its views need. When the person makes the window
+too narrow for both, AppKit hides the sidebar, and shows it again once there is
+room. That is not remembered as the person's choice. When the person shows the
+sidebar in a narrow window, AppKit widens the window. A hidden sidebar keeps its
+views, with their text, selection and scroll position. Its controls leave the
+Tab order and the accessibility tree, and the focus moves from them to the next
+control in the window.
+
+A window with a sidebar opens with 900 by 600 points unless `bounds` or a
+remembered frame gives a size, and does not follow its content's height.
+See xref:windows.adoc#add-a-sidebar[Add a sidebar].
+
 [#split-panes]
 == Split panes
 
@@ -2066,6 +2101,7 @@ those in menu bar windows and popovers.
 | View | Reload (only under `roc run macos dev`) | Command-R
 | View | Rebuild and Reload (only under `roc run macos dev --bundle`) | Command-R
 | View | Show Toolbar | Option-Command-T
+| View | Show Sidebar (only while a window has <<window-panes,a sidebar>>) | Control-Command-S
 | View | Enter Full Screen | Control-Command-F
 | Window | Minimize | Command-M
 | Window | Zoom |

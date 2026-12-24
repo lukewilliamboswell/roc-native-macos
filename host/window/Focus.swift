@@ -78,6 +78,7 @@ extension WindowHost: FocusWindow {
 
     private func mountedFocusControl(_ view: NSView) -> Bool {
         (view.window === window || toolbar.shows(view)) && !view.isHiddenOrHasHiddenAncestor && isFocusControl(view)
+            && panes?.hides(view) != true
     }
 
     func canFocus(_ view: NSView) -> Bool {

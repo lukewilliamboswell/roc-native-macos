@@ -49,7 +49,7 @@ extension Host {
             switch $0.name {
             case let name? where (Menus.elementNames.contains(name) && !Menus.Mirror.isLocal($0)) || ToolbarDelegate.elementNames.contains(name):
                 hasPresentationNodes = true
-            case "ui-alert", "ui-alert-button", "ui-sheet", "ui-dock-tile", "ui-window", "ui-windows", "ui-status-bar", "ui-status-text", "ui-announce":
+            case "ui-alert", "ui-alert-button", "ui-sheet", "ui-dock-tile", "ui-window", "ui-windows", "ui-panes", "ui-pane", "ui-status-bar", "ui-status-text", "ui-announce":
                 hasPresentationNodes = true
             default: break
             }

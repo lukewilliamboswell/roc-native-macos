@@ -22,6 +22,7 @@ main = Engine.program_store(
 		Ok("remember") => remembered(Normal)
 		Ok("remember-full") => remembered(FullScreen)
 		Ok("standard-keys") => standard_keys()
+		Ok("panes") => pane_window()
 		Ok("fit") => state_window(Zoomed, Bool.True)
 		Ok(word) => state_window(Ui.decode_window_state(word) ?? crash "Unknown window-start setting", Bool.False)
 		Err(_) => view()
@@ -119,6 +120,31 @@ look_at = |index| match index {
 	14 => Ui.WindowAppearance.{ scheme: Light, background: Material(Selection), title_bar: OverContent }
 	_ => Ui.WindowAppearance.{}
 }
+
+## A library in the sidebar beside the page that the person reads.
+pane_window : () -> Elem(Engine.StoreRoot(_))
+pane_window = || Ui.window({ title: Engine.const(Title("Library")), status_bar: StatusBar(Ui.text(cells.status.signal(), {})) }, library())
+
+# tag::window-panes[]
+library : () -> Elem(Engine.StoreRoot(_))
+library = || Ui.panes(
+	{
+		sidebar: Pane(
+			{ width: Between({ min: 180, max: 320 }) },
+			Ui.vstack(
+				{ padding: All(12) },
+				[
+					Ui.text_field(cells.saved.signal(), { label: "Search", on_input: Engine.handle(|text| [cells.saved.set(text)]) }),
+					Ui.button("Archive", { on_press: Engine.handle(|_| [cells.status.set("Archive opened")]) }),
+				],
+			),
+		),
+		remember: Remember("library"),
+	},
+	Ui.vstack({ width: AtLeast(420), padding: All(20) }, [Ui.button("Read", { on_press: Engine.handle(|_| [cells.status.set("Page read")]) })]),
+)
+
+# end::window-panes[]
 
 ## A saved frame wins over At and the natural size. The limits still apply.
 remembered : Ui.WindowState -> Elem(Engine.StoreRoot(_))

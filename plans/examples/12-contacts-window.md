@@ -15,7 +15,7 @@ Contacts takes the shape of a Mac address book in one change: groups in a `Ui.pa
 This issue waits for all six builders and wires them together in `examples/contacts`:
 
 - `src/main.roc` keeps `app [main, grants]` (`grants = Grants.use([Grants.workers])`) and composes `Ui.window({ status_bar: StatusBar(...), ... }, Ui.panes(...))` from five region modules so a reader meets one region at a time:
-  - `src/Sidebar.roc`: `Ui.panes({ sidebar: Pane({ opening: Shown, min_width: 180, max_width: 320, on_change: ... }, ...), remember: Remember("contacts-panes") }, ...)` showing `All Contacts` plus one group per company with 3 or more contacts (`Ui.list` / `Ui.table_list` with `style: Automatic` source-list look).
+  - `src/Sidebar.roc`: `Ui.panes({ sidebar: Pane({ width: Between({ min: 180, max: 320 }) }, ...), remember: Remember("contacts-panes") }, ...)` showing `All Contacts` plus one group per company with 3 or more contacts (`Ui.list` / `Ui.table_list` with `style: Automatic` source-list look).
   - `src/List.roc`: left pane of `Ui.split({ axis: SideBySide, opening_primary: 300, remember: Remember("contacts-split") }, { primary: list_pane, secondary: card_pane })` holding the `Ui.table_list` filtered by active group and toolbar search query.
   - `src/Card.roc`: right pane of `Ui.split` showing the selected contact card only (plus empty/no-match states).
   - `src/Editor.roc`: New Contact and Edit form presented inside `Ui.sheet({ presentation, on_cancel, label }, ...)` with Escape/Cancel (`role: Cancel`) and Save (`Ui.submit_button`).

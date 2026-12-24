@@ -43,6 +43,7 @@ import time.GregorianDate
 ## | `group_box` | `ui-group-box` | titled `NSBox` |
 ## | `wrap`, `grid` | `ui-wrap`, `ui-grid` | Flow layout with native child views |
 ## | `split` | `ui-split` | `NSSplitView` with two panes |
+## | `panes` | `ui-panes`, `ui-pane` | `NSSplitViewController` around the window's content |
 ## | `scroll` | `ui-scroll` | `NSScrollView` around a stack |
 ## | `tiles`, `table_tiles`, `tile` | `ui-tiles`, `ui-tile` | `NSCollectionView` with fixed-size items |
 ## | `list`, `table_list`, `row` | `ui-list`, `ui-row` | view-based `NSTableView`; each `ui-row` is a table row |
@@ -647,6 +648,42 @@ Ui := [].{
 	## Each pane holds one element. Use a stack for several controls.
 	SplitPanes(ctx) : { primary : Elem(ctx), secondary : Elem(ctx) }
 
+	## Whether a sidebar is shown when its window opens for the first time.
+	PaneState : [Shown, Collapsed]
+
+	## The widths that a person can drag a pane to. `Standard` leaves them to
+	## AppKit, and `Between` gives them in points.
+	PaneWidth : [Standard, Between({ min : U32, max : U32 })]
+
+	## How a pane at the side of a window opens, and how wide it can be.
+	SidePaneProps := {
+		opening : PaneState ?? Shown,
+		width : PaneWidth ?? Standard,
+	}
+
+	## A pane holds one element. Use a stack for several controls.
+	SidePane(ctx) : [NoPane, Pane(SidePaneProps, Elem(ctx))]
+
+	## With `Remember`, the width and state that the person chose last come
+	## back when the window opens again. Give each window its own name.
+	PanesProps(ctx) := {
+		sidebar : SidePane(ctx) ?? NoPane,
+		remember : [Forget, Remember(Str)] ?? Forget,
+	}
+
+	## Put a sidebar beside the window's content, over its full height. Use it
+	## as the app's whole view or as the one child of `window`. The person shows
+	## and hides the sidebar, and AppKit hides it while the window is too narrow.
+	panes : PanesProps(ctx), Elem(ctx) -> Elem(ctx)
+	panes = |props, content| {
+		attrs = match props.remember {
+			Forget => []
+			Remember("") => crash "Ui.panes: remember name must not be empty"
+			Remember(name) => [Engine.attr("remember", name)]
+		}
+		Engine.element("ui-panes", attrs, side_pane("sidebar", props.sidebar).append(Engine.element("ui-pane", [], [content])))
+	}
+
 	## Distances are points along the split axis. AppKit owns the divider
 	## position. The app owns `collapsed` and can accept a user's request
 	## to hide or restore a pane by changing that signal.
@@ -669,7 +706,7 @@ Ui := [].{
 	## can return `Ui.empty()` inside a `Ui.box`. Give each remembered split
 	## a distinct nonempty name. Specs ignore saved positions.
 	split : SplitProps(ctx), SplitPanes(ctx) -> Elem(ctx)
-	split = |props, panes| {
+	split = |props, sides| {
 		var $attrs = add_set([], "axis", ListWords.split_axis_word(props.axis), usual.split_axis)
 			|> add_set("divider", ListWords.split_divider_word(props.divider), usual.divider)
 			|> add_set("opening-primary", props.opening_primary.to_str(), usual.opening_primary)
@@ -694,7 +731,7 @@ Ui := [].{
 		Engine.element(
 			"ui-split",
 			add_focus($attrs, props.focus_name),
-			[panes.primary, panes.secondary],
+			[sides.primary, sides.secondary],
 		)
 	}
 
@@ -3232,6 +3269,7 @@ text_values = |p| [
 ## default of docs/ui.adoc, and the screen "Defaults" of tests/apps/builders
 ## holds the host to it.
 usual = {
+	pane_opening: "shown",
 	length: "auto",
 	squeeze: "standard",
 	spacing: "8",
@@ -3305,6 +3343,21 @@ usual = {
 	trail: "none",
 	reset: "0",
 	shader: "",
+}
+
+## A window's side pane, or nothing.
+side_pane : Str, Ui.SidePane(ctx) -> List(Elem(ctx))
+side_pane = |role, pane| match pane {
+	NoPane => []
+	Pane({ opening, width }, content) => {
+		attrs = [Engine.attr("role", role)] |> add_set("opening", ListWords.pane_state_word(opening), usual.pane_opening)
+		limits = match ListWords.pane_widths(width) {
+			Ok(Unset) => []
+			Ok(Limits({ min, max })) => [Engine.attr("min-width", min), Engine.attr("max-width", max)]
+			Err(MinAboveMax) => crash "Ui.panes: the min width of the ${role} is above its max width"
+		}
+		[Engine.element("ui-pane", attrs.concat(limits), [content])]
+	}
 }
 
 ## Add an attribute unless its word is the usual one.

@@ -180,6 +180,25 @@ The last split shows what happens when the two requested minimums
 exceed the space available. See xref:ui.adoc#split-panes[Split panes]
 for the sizing rules.
 
+[specs="tests/apps/windows/tests/specs/panes.scm, tests/apps/windows/tests/specs/panes-narrow.scm"]
+[#add-a-sidebar]
+== Add a sidebar
+
+Put the page in `Ui.panes` and give it a `sidebar`. This window has a search
+field and a button beside the page that a person reads.
+
+[source,roc]
+----
+include::../tests/apps/windows/src/main.roc[tag=window-panes]
+----
+
+The View menu now has *Show Sidebar*, and the person can drag the sidebar's edge.
+`remember` brings back the width and the state they left when the window opens again.
+Leave `width` out to use AppKit's own widths.
+
+Make the window narrow and AppKit hides the sidebar. What was typed there is still in
+the field when it comes back. See xref:ui.adoc#window-panes[A sidebar] for the rules.
+
 [specs="examples/starter/tests/specs/clear-queue.scm"]
 [#ask-before-a-destructive-action]
 == Ask before a destructive action

@@ -107,6 +107,12 @@ A split appears as `(split :axis side-by-side :primary 220 :collapsed expanded �
 The axis is `side-by-side` or `stacked`. The primary size is in whole points.
 The collapse state is `expanded`, `first` or `second`.
 
+A window with a sidebar shows `(panes (sidebar …) (content …))`. A hidden
+sidebar is `(sidebar :collapsed #t)`, and its controls are not visible to a step.
+`(press "ctrl+cmd+s")` shows and hides it. `(window-size W H)` drags the corner of
+such a window with the mouse, because AppKit hides a sidebar for lack of room only
+while a person resizes the window.
+
 A mounted Dock tile appears directly under the window, for example
 `(dock-tile :badge "3" :progress "determinate 40 100")`. The `:badge`
 attribute is omitted for a clear badge. The `:progress` attribute is
@@ -587,7 +593,7 @@ does for a person. That can be a standard item. A `press` that chooses one
 fails and names it, because running it would use the person's clipboard,
 screen or other apps. Choose another key for your command. To test the
 standard item, use `quit`, `close-window` or `set-window-state`. Only Undo,
-Redo and Select All run, on the spec's window.
+Redo, Select All and Show Sidebar run, on the spec's window.
 
 A `Ui.shortcut` cannot have the key of a standard item that is available when
 the shortcut appears, such as Hide, Quit or Close Window. It can have the key

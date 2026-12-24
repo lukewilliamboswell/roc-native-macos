@@ -36,7 +36,8 @@ extension Host {
             for s in allSurfaces() { s.display() }
         case "window-size":
             guard f.count == 2, let w = Double(f[0]), let h = Double(f[1]), w > 0, h > 0 else { return .failed("window-size needs a width and a height", nil) }
-            specWindow.resizeForSpec(NSSize(width: w, height: h))
+            let size = NSSize(width: w, height: h)
+            if specWindow.panes == nil { specWindow.resizeForSpec(size) } else { specWindow.dragCorner(to: size) }
         case "screen-size":
             // The window from here on has room for this much content, as on
             // a screen this size, and the page scrolls what does not fit.

@@ -85,6 +85,7 @@ cases = {
 		("windows", "multi-locator", "src/main.roc", "0\tlocal-storage\twindow-start\tmulti\n1\tclick\t1\tbutton\tAdd\n", StepFailure("@1 fail found 2 of (button \"Add\"), looking for a button; a step acts on exactly one\n|want Add")),
 		("windows", "multi-title", "src/main.roc", "0\tlocal-storage\twindow-start\tsame-title\n1\tclose-window\t1\twindow\tFirst\n", StepFailure("@1 fail found 2 of (window \"First\"), looking for a window; a step acts on exactly one\n|want First")),
 		("windows", "nested-sheet", "stops/nested-sheet.roc", "1\tfind\t1\ttext\tInner content\n", Fatal("Ui.sheet cannot contain another Ui.sheet")),
+		("windows", "nested-panes", "stops/nested-panes.roc", "1\tfind\t1\ttext\tNested\n", Fatal("Ui.panes must be the app's whole view or the one child of Ui.window")),
 		("windows", "bad-scheme", "stops/bad-scheme.roc", "1\tfind\t1\ttext\tAppearance\n", Fatal("ui-window: invalid scheme \"midnight\"")),
 		("windows", "bad-title-bar", "stops/bad-title-bar.roc", "1\tfind\t1\ttext\tAppearance\n", Fatal("ui-window: invalid title-bar \"hidden\"")),
 		("windows", "bad-background", "stops/bad-background.roc", "1\tfind\t1\ttext\tAppearance\n", Fatal("ui-window: invalid background \"blur\"")),

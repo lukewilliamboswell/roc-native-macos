@@ -389,6 +389,20 @@ ListWords :: [].{
 		_ => Err(BadSplitCollapse(word))
 	}
 
+	## Whether a sidebar or an inspector is shown.
+	pane_state_word : [Shown, Collapsed] -> Str
+	pane_state_word = |state| match state {
+		Shown => "shown"
+		Collapsed => "collapsed"
+	}
+
+	## The limits of a pane's width in points, or none where AppKit's own hold.
+	pane_widths : [Standard, Between({ min : U32, max : U32 })] -> Try([Unset, Limits({ min : Str, max : Str })], [MinAboveMax])
+	pane_widths = |width| match width {
+		Standard => Ok(Unset)
+		Between({ min, max }) => if (min > max) Err(MinAboveMax) else Ok(Limits({ min: min.to_str(), max: max.to_str() }))
+	}
+
 	## Encode a cell's placement within its column.
 	column_placement_word : [Leading, Center, Trailing, Fill] -> Str
 	column_placement_word = |placement| match placement {

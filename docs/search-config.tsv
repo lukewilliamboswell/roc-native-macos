@@ -104,6 +104,12 @@ term	api	split divider style	Ui/#Ui.SplitDivider	Ui.SplitDivider
 term	api	collapse a pane	Ui/#Ui.SplitCollapse	Ui.SplitCollapse
 term	api	primary and secondary panes	Ui/#Ui.SplitPanes	Ui.SplitPanes
 term	api	split pane sizes	Ui/#Ui.SplitProps	Ui.SplitProps
+term	api	sidebar	Ui/#Ui.panes	Ui.panes
+term	api	sidebar and window panes	Ui/#Ui.PanesProps	Ui.PanesProps
+term	api	one side pane	Ui/#Ui.SidePane	Ui.SidePane
+term	api	sidebar opening and width	Ui/#Ui.SidePaneProps	Ui.SidePaneProps
+term	api	sidebar shown or collapsed	Ui/#Ui.PaneState	Ui.PaneState
+term	api	sidebar width	Ui/#Ui.PaneWidth	Ui.PaneWidth
 term	api	scroll view	Ui/#Ui.scroll	Ui.scroll
 term	api	scrolling list	Ui/#Ui.list	Ui.list
 term	api	virtualized table	Ui/#Ui.table_list	Ui.table_list
