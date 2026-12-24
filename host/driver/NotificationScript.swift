@@ -17,6 +17,7 @@ final class OwnNotifications: NotificationCentre {
     private var asked: Answer<NotificationPermission>?
     private var held: [(one: AppNotification, instant: Int)] = []
     private var seen: [AppNotification] = []
+    private var marks: [String: String] = [:]
 
     let isAvailable = true
     var now: Double { clock() }
@@ -60,7 +61,7 @@ final class OwnNotifications: NotificationCentre {
         return seen
     }
 
-    func held(_ answer: @escaping Answer<HeldNotifications>) { answer(HeldNotifications(waiting: waits, shown: shows)) }
+    func held(_ answer: @escaping Answer<HeldNotifications>) { answer(HeldNotifications(waiting: waits, shown: shows, marks: Set(marks.values))) }
 
     func put(_ notification: AppNotification, at moment: NotificationMoment?) {
         look()
@@ -70,8 +71,11 @@ final class OwnNotifications: NotificationCentre {
         if held.count > room { held.removeFirst() }
     }
 
-    func add(_ notification: AppNotification, at moment: NotificationMoment?, _ answer: @escaping Answer<Bool>) {
-        if decided == .allowed { put(notification, at: moment) }
+    func add(_ notification: AppNotification, mark: String, at moment: NotificationMoment?, _ answer: @escaping Answer<Bool>) {
+        if decided == .allowed {
+            put(notification, at: moment)
+            marks[notification.tag] = mark
+        }
         answer(decided == .allowed)
     }
 

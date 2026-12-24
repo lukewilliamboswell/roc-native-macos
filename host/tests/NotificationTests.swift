@@ -15,7 +15,10 @@ enum NotificationTests {
         let own = OwnNotifications()
         let isAvailable: Bool
         var asks = 0, lags: [Int] = [], removals = 0, unlisted = 0
-        private var hidden: [String: Int] = [:]
+        /// Whether a removal takes only what is in the list.
+        var sparesUnlisted = false
+        /// With those that the list has instead, still from an earlier post.
+        private var hidden: [String: (left: Int, mark: String, earlier: [AppNotification])] = [:]
         private var late: [(left: Int, tags: Set<String>, areShown: Bool)] = []
         init(isAvailable: Bool = true) { self.isAvailable = isAvailable }
         var now: Double { own.now }
@@ -28,15 +31,19 @@ enum NotificationTests {
                     var seen = held
                     seen.shown.removeAll { self.hidden[$0.tag] != nil }
                     seen.waiting.removeAll { self.hidden[$0.tag] != nil }
-                    self.hidden = self.hidden.compactMapValues { $0 > 1 ? $0 - 1 : nil }
+                    for one in self.hidden.values {
+                        seen.shown += one.earlier
+                        seen.marks.remove(one.mark)
+                    }
+                    self.hidden = self.hidden.compactMapValues { $0.left > 1 ? ($0.left - 1, $0.mark, $0.earlier) : nil }
                     answer(seen)
                 }
             }
         }
-        func add(_ notification: AppNotification, at moment: NotificationMoment?, _ answer: @escaping Answer<Bool>) {
+        func add(_ notification: AppNotification, mark: String, at moment: NotificationMoment?, _ answer: @escaping Answer<Bool>) {
             later {
-                if self.unlisted > 0 { self.hidden[notification.tag] = self.unlisted }
-                self.own.add(notification, at: moment, answer)
+                if self.unlisted > 0 { self.hidden[notification.tag] = (self.unlisted, mark, self.own.shows.filter { $0.tag == notification.tag }) }
+                self.own.add(notification, mark: mark, at: moment, answer)
             }
         }
         func remove(_ tags: Set<String>, areShown: Bool) {
@@ -48,7 +55,10 @@ enum NotificationTests {
             MainActorHop.post {
                 work()
                 for at in self.late.indices { self.late[at].left -= 1 }
-                for one in self.late where one.left <= 0 { self.own.remove(one.tags, areShown: one.areShown) }
+                for one in self.late where one.left <= 0 {
+                    let spared = self.sparesUnlisted ? one.tags.filter { self.hidden[$0] != nil } : []
+                    self.own.remove(one.tags.subtracting(spared), areShown: one.areShown)
+                }
                 self.late.removeAll { $0.left <= 0 }
             }
         }
@@ -146,6 +156,22 @@ enum NotificationTests {
                     let seen: Set<String> = try hear { answer in made.posted { _, held in answer(Set((held.shown + held.waiting).map { $0.tag })) } }
                     try check(seen == ["a", "b", "d"], "The app read \(seen) with \(reads).")
                 }
+            }
+        },
+        // The tag and the text are the same, and the earlier one is still shown.
+        Case("NotificationTests.aPostIsNotTakenForAnEarlierOne") {
+            let slow = Slow(), own = slow.own, made = notifications(slow, own: own)
+            own.put(one("a"), at: nil)
+            own.put(one("b"), at: nil)
+            (slow.unlisted, slow.sparesUnlisted) = (3, true)
+            try check(try change(made, [.put(one("a", in: 60))]) == .done([]) && own.waits == [one("a", in: 60)], "The one with a new time was called missing.")
+            for step in [NotificationChange.put(one("b")), .remove("b")] { try check(try change(made, [step]) == .done([]), "The change failed.") }
+            for _ in 0..<5 { _ = try hear { slow.held($0) } }
+            try check(own.shows == [one("a")], "The removal took the earlier one only, and left \(own.shows).")
+        },
+        Case("NotificationTests.aPercentSignIsDoubledInTheBody") {
+            for (body, written) in [("50% off", "50%% off"), ("%d%%", "%%d%%%%"), ("%", "%%"), ("", "")] {
+                try check(NotificationBody.written(body) == written && NotificationBody.read(written) == body, "\(body) became \(NotificationBody.written(body)).")
             }
         },
         Case("NotificationTests.aRemovalThatNeverComesIsNamed") {

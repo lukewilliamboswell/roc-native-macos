@@ -481,12 +481,14 @@ notification with the same tag. The host therefore asks for what macOS holds, on
 until it is gone before it posts. Removals that stand together are made together, and so are posts with
 different tags. After two seconds, as long as a quit waits for a call to the system, the host gives up and the
 app hears `NotRemoved`.
-Listing:: macOS can list a notification a moment after it took it. The host remembers what it posted and has
-not seen in a list. Before it removes, compares or answers `posted`, it reads until those are there, for two
+Listing:: macOS can list a notification a moment after it took it. The host gives each post a mark of its own,
+which macOS keeps with it, and remembers those that it has not seen in a list. Before it removes, compares or answers `posted`, it reads until those are there, for two
 seconds at most, and also removes the ones that never were.
 Nothing lost in silence:: `UNUserNotificationCenter` reports no notification that it drops. After a
 change with a time, the host compares what should wait with what does. One that is due in the
 meantime isn't missing.
+Percent signs:: macOS reads the body as a printf format, so `NotificationBody` doubles each percent sign and
+undoes that in what macOS holds. Apple says nothing of the kind about a title.
 Moments:: `NotificationMoment` finds the instant with nothing but the zone's offset, because
 `Calendar` has rules of its own for a time that is skipped or comes twice. macOS gets the date and the
 clock's time without a zone, so it follows a person who travels. The moment that the app asked

@@ -27,7 +27,8 @@ struct MissingNotification: Equatable, Sendable {
     var tag: String, why: Reason
 }
 
-struct HeldNotifications: Sendable { var waiting: [AppNotification], shown: [AppNotification] }
+/// `marks` are those of the posts, which tell two with the same tag and text apart.
+struct HeldNotifications: Sendable { var waiting: [AppNotification], shown: [AppNotification], marks: Set<String> = [] }
 
 typealias Answer<Value> = @MainActor @Sendable (Value) -> Void
 
@@ -47,8 +48,9 @@ protocol NotificationCentre: AnyObject {
     /// Ask the person. This can take as long as they like.
     func ask(_ answer: @escaping Answer<NotificationPermission>)
     func held(_ answer: @escaping Answer<HeldNotifications>)
-    /// Post it, at a moment that has a next one. False when it was not taken.
-    func add(_ notification: AppNotification, at moment: NotificationMoment?, _ answer: @escaping Answer<Bool>)
+    /// Post it, at a moment that has a next one. False when it was not taken. `mark` is
+    /// of this post alone, and `held` gives it back.
+    func add(_ notification: AppNotification, mark: String, at moment: NotificationMoment?, _ answer: @escaping Answer<Bool>)
     /// Take back those that wait, or those that are shown. macOS does this later without
     /// a word, and can do before it what it is asked for behind it.
     func remove(_ tags: Set<String>, areShown: Bool)
@@ -74,7 +76,10 @@ final class Notifications {
     static let pauses = [0.01, 0.03, 0.06, 0.1, 0.2, 0.3, 0.5, 0.8]
     var pause: (Double, @escaping @MainActor @Sendable () -> Void) -> Void = { MainActorHop.post(after: $0, $1) }
     /// Those that macOS took and has not listed yet. It can do so a moment later.
-    private var unlisted: [String: AppNotification] = [:]
+    private var unlisted: [String: String] = [:]
+    /// The posts of this run so far, which with its start make a mark.
+    private var made = 0
+    private lazy var start = Int(NotificationMoment.wallClock() * 1000)
     /// Of those whose answer the page has not had. A claim ends with its page, so not held.
     private var quitClaims: [QuitClaim] = []
     private struct QuitClaim { weak var claim: InFlightClaim? }
@@ -232,8 +237,10 @@ final class Notifications {
             }
             expected[one.tag] = moment.map { _ in Double(instant) }
             left += 1
-            unlisted[one.tag] = one
-            centre.add(one, at: moment) { [tag = one.tag] isTaken in
+            made += 1
+            let mark = "\(start) \(made)"
+            unlisted[one.tag] = mark
+            centre.add(one, mark: mark, at: moment) { [tag = one.tag] isTaken in
                 if !isTaken {
                     missing.append(.init(tag: tag, why: .unavailable))
                     self.expected[tag] = nil
@@ -249,9 +256,7 @@ final class Notifications {
     /// tags of those that never were, perhaps because the person removed them.
     private func list(_ pauses: ArraySlice<Double> = pauses[...], _ answer: @escaping @MainActor (HeldNotifications, Set<String>) -> Void) {
         centre.held { held in
-            for one in held.shown + held.waiting {
-                if let new = self.unlisted[one.tag], (new.title, new.body) == (one.title, one.body) { self.unlisted[one.tag] = nil }
-            }
+            self.unlisted = self.unlisted.filter { !held.marks.contains($0.value) }
             if !self.unlisted.isEmpty, let pause = pauses.first {
                 return self.pause(pause) { self.list(pauses.dropFirst(), answer) }
             }
