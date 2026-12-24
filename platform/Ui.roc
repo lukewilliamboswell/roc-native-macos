@@ -6,7 +6,9 @@ import ProgramCore
 import RowSet
 import ServiceWire
 import UiWords
+import engine.Engine as Upstream
 import engine.EngineHost
+import engine.Layout
 import time.ClockTime
 import time.GregorianDate
 
@@ -3322,6 +3324,8 @@ Ui := [].{
 	## `on_pointer`, `on_scroll` and `on_zoom` hear the person's hand. Give each
 	## thing that they do a button, menu item or shortcut as well, for a person
 	## who can't make the gesture.
+	## `on_size` hears how large the surface is, in whole points: once when it has
+	## its place, and again when that has changed.
 	SurfaceProps(ctx) := {
 		description : GraphicDescription(ctx),
 		regions : Signal(ctx, List(Region)) ?? Engine.const([]),
@@ -3335,6 +3339,7 @@ Ui := [].{
 		on_pointer : [Ignored, Handled(HandlerOf(ctx, SurfacePointer))] ?? Ignored,
 		on_scroll : [Ignored, Handled(HandlerOf(ctx, SurfaceScroll))] ?? Ignored,
 		on_zoom : [Ignored, Handled(HandlerOf(ctx, SurfaceZoom))] ?? Ignored,
+		on_size : [Ignored, Handled(HandlerOf(ctx, Layout.Size))] ?? Ignored,
 		width : Length ?? Fill,
 		height : Length ?? Fixed(160),
 		squeeze : Squeeze ?? Standard,
@@ -3399,6 +3404,12 @@ Ui := [].{
 			Ignored => {}
 			Handled(handler) => {
 				$attrs = $attrs.append(Engine.on("surface-zoom", handler.from_payload_by(Engine.const({}), |_, words| surface_zoom(words))))
+			}
+		}
+		match props.on_size {
+			Ignored => {}
+			Handled(handler) => {
+				$attrs = $attrs.append(Upstream.on_size(handler))
 			}
 		}
 		Engine.element(

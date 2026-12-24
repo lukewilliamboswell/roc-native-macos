@@ -613,6 +613,13 @@ package final class DrawingSurface: NSView {
     package var hearsInput: ((SurfaceInput) -> Bool)?
     /// Tells the app of the input, as the event's payload.
     package var onInput: ((SurfaceInput, String, SurfaceReport) -> Void)?
+    /// Whether the app has a handler for the size.
+    package var hearsSize: (() -> Bool)?
+    /// Tells the app of the size, in whole points.
+    package var onSize: ((UInt32, UInt32) -> Void)?
+    /// The size that the app has heard, and whether a report waits.
+    private var heardSize: (UInt32, UInt32)?
+    private var sizeWaits = false
     /// The press that the pointer holds.
     var press: SurfacePress?
     /// The next frame time a `ROC_SURFACE_SHOTS` snapshot is due, and how many.
@@ -1408,6 +1415,22 @@ package final class DrawingSurface: NSView {
             surfaceAccessibility.updateFrames(in: self)
             clearHistory()
             layoutMetal()
+            noteSize()
+        }
+    }
+
+    /// A layout can change the size many times. The app hears of the last one, in a turn
+    /// after it, and of none that it knows.
+    private func noteSize() {
+        guard !sizeWaits, let host, hearsSize?() == true else { return }
+        sizeWaits = true
+        host.post { [weak self] in
+            guard let self else { return }
+            sizeWaits = false
+            let size = (UInt32(max(0, bounds.width.rounded())), UInt32(max(0, bounds.height.rounded())))
+            if let heardSize, heardSize == size { return }
+            heardSize = size
+            onSize?(size.0, size.1)
         }
     }
 

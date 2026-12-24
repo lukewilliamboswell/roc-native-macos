@@ -3,6 +3,8 @@
   (steps
     (choose (segmented "Surface mode") "Chart")
     (window-size 640 340)
+    ; The chart hears its new size once.
+    (expect-work (roc-turn = 1))
     ; One press, the first movement at once, the rest of them together, and one release.
     (drag (surface "Library visits") 100 50 180 90 20)
     (expect-work (roc-turn = 4))
@@ -30,9 +32,9 @@
       (wheel (surface "Library visits") 100 50 1 0 :lines)
       (click (checkbox "Next week")))
     (pinch (surface "Library visits") 100 50 150)
-    (expect-dump (window :width 640 :height 558
+    (expect-dump (window :width 640 :height 586
                    (vstack :views 1
-                     (vstack :views 6
+                     (vstack :views 7
                        (segmented :items ("Scope" "Echo" "Bands" "Shaders" "Gallery" "Chart") :selected "Chart")
                        (surface "Library visits" :width 600 :height 160 :pacing on-demand :regions 3
                          (space :fit 0.0 0.0 300.0 100.0 :scale 1.600 :offset 60.0 0.0)
@@ -43,6 +45,7 @@
                          (text "Tuesday" adaptive:ffffff:ffffff 11.0 150.0,100.0 :anchor bottom :max-width 76.0)
                          (text "Wednesday" adaptive:ffffff:ffffff 11.0 250.0,100.0 :anchor bottom :max-width 76.0))
                        (text "Monday 40 · Tuesday 30 · Wednesday 80")
+                       (text "600 by 160 points")
                        (checkbox "Next week" :checked #t)
                        (text "press 25,31.25\ndrag from 25,31.25 by 2.5,1.25 to 27.5,32.5\ndrag from 25,31.25 by 47.5,23.75 to 75,56.25\nend of drag 75,56.25\npress 25,31.25\nclick 25,31.25\nlines 0,1 at 25,31.25\nlines 0,5 at 25,31.25\nkey\npoints 10,-5 at 25,31.25\npoints 0,-20 at 25,31.25\nkey\nlines 1,0 at 25,31.25\nlines 2,0 at 25,31.25\nnext week\nzoom 1.5 at 25,31.25")
                        (shortcut)))))))

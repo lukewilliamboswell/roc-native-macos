@@ -35,7 +35,15 @@ enum SurfaceGesturesTests {
             }
         }
 
-        func post(_ body: @escaping @MainActor @Sendable () -> Void) { body() }
+        /// The work that the page does after the layout.
+        var posted: [@MainActor @Sendable () -> Void] = []
+        func post(_ body: @escaping @MainActor @Sendable () -> Void) { posted.append(body) }
+
+        func work() {
+            let now = posted
+            posted = []
+            for body in now { body() }
+        }
         func markSurfaceAccessibility(_ surface: DrawingSurface) {}
         func countMarks(_ count: Int, drawnIn surface: DrawingSurface) {}
         func observationID(of window: NSWindow?) -> Int64 { 0 }
@@ -93,6 +101,60 @@ enum SurfaceGesturesTests {
     private static let middle = NSPoint(x: 100, y: 50)
 
     static let cases: [Case] = [
+        Case("SurfaceGesturesTests.theLastSizeOfALayoutIsTold") {
+            try with { page in
+                var hears = true
+                page.surface.hearsSize = { hears }
+                page.surface.onSize = { page.heard.append("\($0) by \($1)") }
+                page.surface.setFrameSize(NSSize(width: 50, height: 40))
+                page.surface.setFrameSize(NSSize(width: 60.4, height: 40))
+                try page.says([], "The app heard a size inside the layout")
+                try check(page.posted.count == 1, "\(page.posted.count) reports wait.")
+                page.work()
+                try page.says(["60 by 40"], "The last size is the one to tell")
+                page.surface.setFrameSize(NSSize(width: 90, height: 40))
+                page.surface.setFrameSize(NSSize(width: 60, height: 40))
+                page.work()
+                try page.says([], "The app knows this size")
+                page.surface.onSize = { width, _ in
+                    page.heard.append("\(width)")
+                    if width == 70 { page.surface.setFrameSize(NSSize(width: 80, height: 40)) }
+                }
+                page.surface.setFrameSize(NSSize(width: 70, height: 40))
+                page.work()
+                try page.says(["70"], "An answer that changes the size has its turn first")
+                page.work()
+                try page.says(["80"], "The new size comes after the answer")
+                hears = false
+                page.surface.setFrameSize(NSSize(width: 100, height: 40))
+                try check(page.posted.isEmpty, "A report waits for nobody.")
+            }
+        },
+        // The size is no input, so none of the sizes of a resize waits for a row.
+        Case("SurfaceGesturesTests.aSizeDoesNotWaitForAGesture") {
+            try AlertTests.withHost { host in
+                var page: [UInt8] = [0] + AlertTests.elem("ui-surface", 40, in: 0) + [11]
+                Wire.putU32(&page, 40)
+                Wire.putU32(&page, 140)
+                Wire.putStr(&page, "size")
+                page.append(7)
+                Wire.putU32(&page, 8)
+                host.apply(page)
+                let surface = try require(host.node(40).view as? DrawingSurface, "There is no surface.")
+                try MainLoop.wait { host.pending.posted == 0 }
+                let step = try require(host.keepPlace(of: surface) {}, "The gesture has no place.")
+                AlertTests.events = []
+                for width in [70.0, 80] {
+                    surface.setFrameSize(NSSize(width: width, height: 300))
+                    try MainLoop.wait { host.pending.posted == 0 }
+                }
+                let wanted: [[UInt8]] = [[70, 0, 0, 0, 44, 1, 0, 0], [80, 0, 0, 0, 44, 1, 0, 0]]
+                try check(AlertTests.events.map(\.payload) == wanted, "The app heard \(AlertTests.events.map(\.payload)).")
+                host.release(step)
+                try MainLoop.wait { host.pending.posted == 0 }
+                try check(AlertTests.events.count == 2, "A size came late.")
+            }
+        },
         Case("SurfaceGesturesTests.aDragTellsAllOfItsWay") {
             try with { page in
                 try page.mouse(.leftMouseDown, 20, 10)

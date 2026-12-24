@@ -16,7 +16,8 @@ Facade := [].{
 		if name == "Engine" {
 			[
 				# The platform program carries boot declarations and worker registrations.
-				upstream(["Program", "ProgramBuilder", "ProgramProps", "program", "program_store", "program_startup", "program_startup_store", "mounts"]),
+				# The host tells of no element's scroll or visibility, and of a size only through `Ui.surface`.
+				upstream(["Program", "ProgramBuilder", "ProgramProps", "program", "program_store", "program_startup", "program_startup_store", "mounts", "on_scroll", "on_size", "on_seen", "SeenProps"]),
 				local("HostEffects", "HostEffects", ["Method", "Cache", "Credentials", "HttpProps", "UploadProps", "UploadMethod", "HttpFailure", "Response", "WorkFault", "http", "upload", "timer", "interval", "storage_get", "session_get", "storage_set", "storage_remove", "environment", "EnvironmentError", "media_changes", "object_url", "Digested", "sha256"]),
 				{ module_name: "Boot", import_as: "HostBoot", upstream: False, selection: Only([("Facts", "Boot"), ("ProgramProps", "ProgramProps"), ("Zone", "Zone"), ("utc", "utc"), ("boot_storage", "boot_storage"), ("boot_session", "boot_session"), ("boot_env", "boot_env"), ("boot_media", "boot_media"), ("boot_url", "boot_url")]) },
 				local("ProgramCore", "ProgramCore", ["Program", "program", "program_boot", "program_store", "program_startup", "program_startup_store", "mounts"]),
@@ -25,7 +26,7 @@ Facade := [].{
 				local("WorkerRuntime", "WorkerRuntime", ["Registration"]),
 			]
 		} else {
-			[upstream([])]
+			[upstream(["Scroll", "Seen"])]
 		}
 	}
 

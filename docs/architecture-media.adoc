@@ -211,6 +211,9 @@ The end of a press can be lost, as when the surface is hidden. The press then en
 `Interruption`: when the surface goes out of sight, at the next press, or when the pointer
 moves with no button down.
 
+A new size is the event `size` of the engine. `setFrameSize` posts one report, which reads the size when it runs, so
+no turn begins inside a layout and only the last size of a layout reaches the app.
+
 macOS sends a flick to the view that was under the pointer when the fingers left. Other
 input stops it for the app: the rest of its events are ignored until the next
 scroll begins.

@@ -574,8 +574,9 @@ package final class Host: NSObject {
 
     /// An action is one thing that a person does, and it ends what they were
     /// typing. A passing event leaves the text alone: a report that a view makes
-    /// by itself, or a key that the text can use.
-    enum EventKind { case action, passing }
+    /// by itself, or a key that the text can use. A report is of no input, so it
+    /// doesn't wait for a gesture before it: the next one would then join it in the queue.
+    enum EventKind { case action, passing, report }
 
     func send(_ node: UInt32, _ handler: UInt32, _ payload: [UInt8], as turn: TurnKind = .event,
               sheetID: UInt64? = nil, popoverDismissalID: UInt64? = nil, windowEvent: WindowEvent? = nil,
@@ -595,7 +596,7 @@ package final class Host: NSObject {
             event.asksRows = passesGestures || asksRows
             event.isAppCommand = source != nil
             event.fromStatusItem = source == "ui-status-item"
-            if windowEvent == nil, !passesGestures { event.window = (front ?? origin(of: event) ?? activeWindow).map(ObjectIdentifier.init) }
+            if windowEvent == nil, !passesGestures, kind != .report { event.window = (front ?? origin(of: event) ?? activeWindow).map(ObjectIdentifier.init) }
             event.input = observeInput(in: event.window, queued: order == .nextTurn)
         }
         switch order {
@@ -795,7 +796,7 @@ package final class Host: NSObject {
     /// Record input that the app does not hear, so that a capture and a spec
     /// can tell. A value that changes continuously is no single action.
     func ignore(_ type: String, _ reason: IgnoredInput, in owner: WindowHost?) {
-        guard !["hover", "window", "window-state", "shader", "surface-scroll", "surface-zoom", "picture-failed"].contains(type) else { return }
+        guard !["hover", "window", "window-state", "shader", "size", "surface-scroll", "surface-zoom", "picture-failed"].contains(type) else { return }
         #if HOST_TEST
         if type == "keydown" { keysIgnored += 1 }
         #endif
@@ -1009,7 +1010,7 @@ package final class Host: NSObject {
     /// Dispatch an AppKit event of `type` at `target`: the nearest element at
     /// or above it that listens for `type` handles it, routed through the
     /// nearest node at or above that element with an engine id.
-    func dispatch(_ type: String, at target: Node, text: String = "", flag: Bool = false,
+    func dispatch(_ type: String, at target: Node, text: String = "", flag: Bool = false, size: (UInt32, UInt32) = (0, 0),
                   input: InputSource = .native, textInput: TextInput? = nil, edit: ControlEdit? = nil,
                   event kind: EventKind = .action, order: EventOrder = .immediate) {
         if !lostEdits.isEmpty, answersLostEdit(type, at: target, text: text) { return }
@@ -1029,6 +1030,11 @@ package final class Host: NSObject {
                 switch listener.kind {
                 case 10: payload = [0, 0]  // Click: no modifiers, not a link
                 case 5: payload = [flag ? 1 : 0]  // OpenState
+                case 7:  // Size
+                    var bytes: [UInt8] = []
+                    Wire.putU32(&bytes, size.0)
+                    Wire.putU32(&bytes, size.1)
+                    payload = bytes
                 default: payload = Array(text.utf8)  // Text
                 }
                 switch input {

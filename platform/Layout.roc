@@ -4,13 +4,6 @@ import engine.Layout as Upstream
 ## ../../wt-signals-0f18e430/engine/main.roc and any platform sources listed above.
 Layout := [].{
 
-	## Rounded offsets from the scroller's start edges, clamped at zero.
-	Scroll : Upstream.Scroll
-
 	## The observed content box in rounded CSS pixels.
 	Size : Upstream.Size
-
-	## Intersection with the viewport (or the ahead observation's margins).
-	## The ratio is in thousandths, from zero through one thousand.
-	Seen : Upstream.Seen
 }

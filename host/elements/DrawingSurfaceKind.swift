@@ -25,6 +25,11 @@ final class DrawingSurfaceKind: ElementHandler, ElementKind {
             host.dispatch(input.rawValue, at: n, text: text, event: report == .action ? .action : .passing,
                           order: report == .earlier ? .nextTurn : .immediate)
         }
+        surface.hearsSize = { [weak n] in n?.listeners["size"] != nil }
+        surface.onSize = { [weak host, weak n] width, height in
+            guard let host, let n else { return }
+            host.dispatch("size", at: n, size: (width, height), event: .report)
+        }
         host.watchSurfaceSources()
         return surface
     }
@@ -47,6 +52,8 @@ final class DrawingSurfaceKind: ElementHandler, ElementKind {
         surface.onShaderStatus = nil
         surface.hearsInput = nil
         surface.onInput = nil
+        surface.hearsSize = nil
+        surface.onSize = nil
         surface.host?.movement.forget(surface)
         surface.host = nil
     }

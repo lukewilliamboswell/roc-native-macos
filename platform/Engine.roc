@@ -1137,19 +1137,6 @@ Engine := [].{
 	## offers typed helpers for common elements and controls.
 	element = Upstream.element
 
-	## Follow scroll offsets through the report queue, keeping the newest
-	## value before the next frame rather than dispatching every native event.
-	on_scroll = Upstream.on_scroll
-
-	## Observe the content box until the declaring element's scope is disposed.
-	on_size = Upstream.on_size
-
-	## Visibility's optional one-screen-ahead observation.
-	SeenProps : Upstream.SeenProps
-
-	## Report intersection changes through the ordinary typed handler family.
-	on_seen = Upstream.on_seen
-
 	## A dialog controlled by a signal: the record form of Html.dialog. It is
 	## shown while open is true. Closing it sends False to on_close; the app
 	## writes the state that open reads. Content lives while the dialog is open.

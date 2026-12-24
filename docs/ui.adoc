@@ -492,7 +492,7 @@ the table gives a different default. Sizes are in points.
 | `PopoverPresentation` | `[Presented, Dismissed]`
 | `PopoverEdge` | `[Above, Below, Leading, Trailing]`
 | `HoverProps(ctx)` | `on_hover : HandlerOf(ctx, Bool)` (required); `hover` has no frame of its own, its child's is used
-| `SurfaceProps(ctx)` | `description : GraphicDescription(ctx)` (required), `regions : Signal(ctx, List(Region)) ?? Engine.const([])`, `space : Signal(ctx, Space) ?? Engine.const(Points), background : Signal(ctx, Color) ?? Engine.const(Clear), pacing : Signal(ctx, Pacing) ?? Engine.const(OnDemand), trail : Signal(ctx, Trail) ?? Engine.const(NoTrail), reset : Signal(ctx, U64) ?? Engine.const(0)` (a new value clears the trail), `shader : Signal(ctx, Shader) ?? Engine.const(NoShader)` and `on_shader : [Ignored, Handled(HandlerOf(ctx, ShaderStatus))] ?? Ignored` (xref:ui.adoc#shaders[Shaders]), `width : Length ?? Fill, height : Length ?? Fixed(160), squeeze`
+| `SurfaceProps(ctx)` | `description : GraphicDescription(ctx)` (required), `regions : Signal(ctx, List(Region)) ?? Engine.const([])`, `space : Signal(ctx, Space) ?? Engine.const(Points), background : Signal(ctx, Color) ?? Engine.const(Clear), pacing : Signal(ctx, Pacing) ?? Engine.const(OnDemand), trail : Signal(ctx, Trail) ?? Engine.const(NoTrail), reset : Signal(ctx, U64) ?? Engine.const(0)` (a new value clears the trail), `shader : Signal(ctx, Shader) ?? Engine.const(NoShader)` and `on_shader : [Ignored, Handled(HandlerOf(ctx, ShaderStatus))] ?? Ignored` (xref:ui.adoc#shaders[Shaders]), `on_pointer, on_scroll` and `on_zoom` (xref:ui.adoc#drawing[Drawing]), `on_size : [Ignored, Handled(HandlerOf(ctx, Layout.Size))] ?? Ignored` (Size, in the same section), `width : Length ?? Fill, height : Length ?? Fixed(160), squeeze`
 | `OverlayProps` | `horizontal : HorizontalAlign ?? Fill, vertical : [Top, Center, Bottom, Fill] ?? Bottom, padding : Insets ?? All(16)` (between the background's edges and the foreground), `width : Length ?? Fill, height, squeeze`
 |===
 
@@ -638,6 +638,12 @@ include::../examples/mandelbrot/src/main.roc[tag=gestures]
 ----
 include::../examples/mandelbrot/src/main.roc[tag=gesture-commands]
 ----
+
+[#surface-size]
+*Size.* `on_size` hears the `{ width, height }` of the surface in whole points: once when it has its place, and
+again when that size has changed. Use it to choose what to draw, such as how many labels have room. A drawing that
+only has to fill its surface needs `Fit` and no handler. Several changes in one layout are one event with the last size. The app
+answers in a turn after the layout, so for a moment the old drawing stands in the new size. The answer must not change the size of the surface itself, or the two can follow each other without end.
 
 *Bounds.* A coordinate, size or width must be a finite number within
 ±1,000,000 units. A frame may draw at most 65,536 points, counting every
