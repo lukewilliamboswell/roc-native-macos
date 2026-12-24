@@ -93,6 +93,7 @@ These source paths belong to the platform’s checkout tests.
 | `Ui.encode_window_startup_size` | `tests/apps/windows` | The windows fixture checks the encoding of its requested opening size.
 | `Ui.encode_window_state` | `tests/apps/windows` | The windows fixture records the order of presentation changes reported by the host.
 | `Ui.encode_window_title` | `tests/apps/windows` | The windows fixture checks the encoding of a literal title.
+| `Ui.file_image` | `tests/apps/assets` | The asset fixture shows a photo that was taken on its side, and says why a file is no picture.
 | `Ui.hover` | `tests/apps/builders` | The swatches isolate pointer entry and exit from app actions.
 | `Ui.image_s` | `tests/apps/builders` | The shortcut counter varies its symbol color as its count changes.
 | `Ui.label_attr_word` | `tests/apps/builders` | The account fixture checks that a blank label clears the native name and a nonblank label keeps its spaces.

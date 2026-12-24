@@ -1135,6 +1135,10 @@
           "evidence": "`method descriptor for Swift.Hashable._rawHashValue(seed: Swift.Int) -> Swift.Int`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$sSH4hash4intoys6HasherVz_tFTj",
+          "evidence": "The dispatch thunk for Swift.Hashable.hash(into:) (https://github.com/swiftlang/swift/blob/main/stdlib/public/core/Hashable.swift), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst). Pictures.o references it to hash the key of a decoded picture."
+        },
+        {
           "name": "_$sSH4hash4intoys6HasherVz_tFTq",
           "evidence": "`method descriptor for Swift.Hashable.hash(into: inout Swift.Hasher) -> ()`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -4819,6 +4823,10 @@
           "evidence": "CGColorSpaceCreateWithName, which Swift calls as CGColorSpace.init(name:) (https://developer.apple.com/documentation/coregraphics/cgcolorspace/init(name:))"
         },
         {
+          "name": "_CGColorSpaceGetModel",
+          "evidence": "CGColorSpaceGetModel, whether a picture from a person's file can keep its colour space (https://developer.apple.com/documentation/coregraphics/cgcolorspace/model)"
+        },
+        {
           "name": "_CGContextClearRect",
           "evidence": "CGContextClearRect, which Swift calls as CGContext.clear(_:) (https://developer.apple.com/documentation/coregraphics/cgcontext/clear(_:))"
         },
@@ -4873,6 +4881,10 @@
         {
           "name": "_CGDataConsumerCreateWithCFData",
           "evidence": "CGDataConsumerCreateWithCFData, which Swift calls as CGDataConsumer.init(data:) (https://developer.apple.com/documentation/coregraphics/cgdataconsumer/init(data:))"
+        },
+        {
+          "name": "_CGImageGetColorSpace",
+          "evidence": "CGImageGetColorSpace, the colour space of a picture from a person's file (https://developer.apple.com/documentation/coregraphics/cgimage/colorspace)"
         },
         {
           "name": "_CGPDFContextBeginPage",
@@ -4983,8 +4995,12 @@
           "evidence": "CGImageSourceCreateImageAtIndex, decoding one spooled frame for the final GIF (https://developer.apple.com/documentation/imageio/cgimagesourcecreateimageatindex(_:_:_:))"
         },
         {
+          "name": "_CGImageSourceCreateThumbnailAtIndex",
+          "evidence": "CGImageSourceCreateThumbnailAtIndex, decoding the picture of a person's file at the size that it is shown in (https://developer.apple.com/documentation/imageio/cgimagesourcecreatethumbnailatindex(_:_:_:))"
+        },
+        {
           "name": "_CGImageSourceCreateWithData",
-          "evidence": "CGImageSourceCreateWithData, reading a TIFF that was pasted (https://developer.apple.com/documentation/imageio/cgimagesourcecreatewithdata(_:_:))"
+          "evidence": "CGImageSourceCreateWithData, reading a TIFF that was pasted, or the bytes of a person's picture file (https://developer.apple.com/documentation/imageio/cgimagesourcecreatewithdata(_:_:))"
         },
         {
           "name": "_CGImageSourceCreateWithURL",
@@ -5031,8 +5047,20 @@
           "evidence": "kCGImagePropertyPixelWidth, the width of a picture in pixels (https://developer.apple.com/documentation/imageio/kcgimagepropertypixelwidth)"
         },
         {
+          "name": "_kCGImageSourceCreateThumbnailFromImageAlways",
+          "evidence": "kCGImageSourceCreateThumbnailFromImageAlways, drawing the picture and not a preview that the file has beside it (https://developer.apple.com/documentation/imageio/kcgimagesourcecreatethumbnailfromimagealways)"
+        },
+        {
+          "name": "_kCGImageSourceCreateThumbnailWithTransform",
+          "evidence": "kCGImageSourceCreateThumbnailWithTransform, turning a photo upright (https://developer.apple.com/documentation/imageio/kcgimagesourcecreatethumbnailwithtransform)"
+        },
+        {
           "name": "_kCGImageSourceShouldCache",
           "evidence": "kCGImageSourceShouldCache, disabling image caching while decoding spooled frames (https://developer.apple.com/documentation/imageio/kcgimagesourceshouldcache)"
+        },
+        {
+          "name": "_kCGImageSourceThumbnailMaxPixelSize",
+          "evidence": "kCGImageSourceThumbnailMaxPixelSize, the size at which the picture of a person's file is decoded (https://developer.apple.com/documentation/imageio/kcgimagesourcethumbnailmaxpixelsize)"
         }
       ]
     },

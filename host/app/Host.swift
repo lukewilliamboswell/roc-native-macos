@@ -795,7 +795,7 @@ package final class Host: NSObject {
     /// Record input that the app does not hear, so that a capture and a spec
     /// can tell. A value that changes continuously is no single action.
     func ignore(_ type: String, _ reason: IgnoredInput, in owner: WindowHost?) {
-        guard !["hover", "window", "window-state", "shader", "surface-scroll", "surface-zoom"].contains(type) else { return }
+        guard !["hover", "window", "window-state", "shader", "surface-scroll", "surface-zoom", "picture-failed"].contains(type) else { return }
         #if HOST_TEST
         if type == "keydown" { keysIgnored += 1 }
         #endif

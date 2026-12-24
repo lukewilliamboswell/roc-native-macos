@@ -20,8 +20,8 @@ See `TitleDisplay` in xref:ui.adoc#ui-looks[Looks].
 If you removed the image, what would a reader miss? Give that information
 in `description: Described("Email")`, for example, on the envelope beside
 an address. Use `description: Decorative` for a portrait beside the person's
-name. `Ui.image` defaults to `Decorative`. `Ui.asset_image` requires the
-choice. Check the name with `(expect-accessible (image "Email") :role image
+name. `Ui.image` defaults to `Decorative`. `Ui.asset_image` and `Ui.file_image`
+require the choice. The description of `Ui.file_image` is a signal, so it can name the person whose photo is shown. Check the name with `(expect-accessible (image "Email") :role image
 :label "Email")` and check that decorative graphics are absent with
 `expect-accessibility`.
 

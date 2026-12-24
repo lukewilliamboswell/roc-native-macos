@@ -346,7 +346,7 @@ or use position where `K` is supported.
 | `(color-well), (color-well K), (color-well "Layer colour")` | the only or K-th colour well, or a well with that label
 | `(progress [K]), (progress "Upload")` | the only or K-th progress bar, or the bar with that label
 | `(spinner [K]), (spinner "Fetch")` | the only or K-th spinner, or the spinner with that label, including an idle spinner
-| `(image), (image K), (image "label")` | the only or K-th SF Symbol or asset image, or either kind with that accessible label
+| `(image), (image K), (image "label")` | the only or K-th SF Symbol, asset image or picture of a file, or any of them with that accessible label
 | `(file-button), (file-button K), (file-button "title")` | the only or K-th file button, or a file button with that title
 | `(drop-zone [K])` | the only or K-th drop zone
 | `(tiles [K]), (tiles "Samples")` | the only or K-th tile grid, or the grid with that accessible label

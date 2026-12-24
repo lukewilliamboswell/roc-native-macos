@@ -139,6 +139,10 @@ macOS asks the person first only when the file is marked as a download. A browse
 saves, and a file that the app saves from a marked one keeps the mark. What the app itself writes has no mark. So for a
 file from the network, use `Workspace.show_in_finder` and leave the opening to the person.
 
+`Ui.file_image` has macOS read the picture in the app's own process, as most apps on a Mac do. A picture
+that somebody made to attack the reader would meet the decoders of macOS, which Apple repairs with its updates. No grant
+stands before that, because the app has the file already. The host reads at most one such picture at a time, none over 256 MiB or 268 million pixels, and no PDF or SVG.
+
 A URL can also give another app something to do. `Workspace.open_url` opens only the schemes that
 the app lists. `file` can't be one of them, because such a URL would open any path. When a link comes from a server,
 show its host before the person follows it: `https://bank.example@evil.example/` opens `evil.example`.

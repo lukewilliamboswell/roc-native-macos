@@ -1141,3 +1141,9 @@ drag or scroll to pan, pinch to zoom, and click a place to centre it. Its View m
 page. The host sends a copy, so a change to the file while it is sent does no harm. A file that has changed before that answers the new
 `FileUnreadable`. `HttpFailure` is the same type for both, so a `match` on every failure of `Engine.http` must name it too. In a spec, `expect-request`
 takes `:file` and `:size`. See xref:../connections.adoc#upload-file[Upload a file].
+
+An app shows the picture in a file that the user chose, dropped or pasted, or that a job made, with the new
+`Ui.file_image`. A file that is no picture gets a grey symbol, and the app hears why. See
+xref:../files.adoc#show-a-picture[Show a picture that the user gave].
+
+An asset image that is drawn very large is made with at most 8,192 pixels on a side, and scaled up from that.

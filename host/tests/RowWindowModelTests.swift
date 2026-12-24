@@ -969,19 +969,19 @@ enum RowWindowModelTests {
                 }
                 let first = try draw()
                 if decoded {
-                    try MainLoop.wait { AssetPictures.shared.isSettled }
+                    try MainLoop.wait { Pictures.shared.isSettled }
                     try check(first.shown != nil, "The picture did not come.")
                 }
                 box.scroll(toRow: 40)
                 box.collection.layoutSubtreeIfNeeded()
                 try drainPosted(host)
-                try check(!first.isDescendant(of: box.collection) && AssetPictures.shared.isSettled,
+                try check(!first.isDescendant(of: box.collection) && Pictures.shared.isSettled,
                           "The picture \(name) did not scroll away, or is still waited for.")
                 box.scroll(toRow: 0)
                 box.collection.layoutSubtreeIfNeeded()
                 try drainPosted(host)
                 let back = try draw()
-                try MainLoop.wait { AssetPictures.shared.isSettled }
+                try MainLoop.wait { Pictures.shared.isSettled }
                 try check(back.shown != nil, "The picture \(name) did not come back with its tile.")
             }
         }

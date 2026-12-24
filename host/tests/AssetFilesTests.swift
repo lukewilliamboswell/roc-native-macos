@@ -70,7 +70,7 @@ enum AssetFilesTests {
                 for name in ["data/note.txt", "out.txt", "../outside.txt"] {
                     guard case .gone = Assets.lookup(name, in: folder) else { throw CheckFailure(message: "\(name) stops the app.", file: #filePath, line: #line) }
                 }
-                let view = Picture(from: AssetPictures(locate: { _ in nil }))
+                let view = Picture(from: Pictures(locate: { _ in nil }))
                 view.frame = NSRect(x: 0, y: 0, width: 20, height: 20)
                 view.show("logo.png")
                 view.label("The logo")

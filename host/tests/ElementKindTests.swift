@@ -154,7 +154,7 @@ enum ElementKindTests {
         case ("ui-scroll", "opening-height"): "scroll_height"
         case (_, "opening-height"): "list_height"
         case ("ui-row", "kind"): "row_kind"
-        case ("ui-image", "label"), ("ui-asset-image", "label"): "description"
+        case ("ui-image", "label"), ("ui-asset-image", "label"), ("ui-file-image", "label"): "description"
         case ("ui-image", "scale"): "symbol_scale"
         case ("ui-button", "bezel"), ("ui-file-button", "bezel"): "button_bezel"
         case ("ui-text-field", "bezel"): "field_bezel"
@@ -350,7 +350,7 @@ enum ElementKindTests {
         case box = "ui-box", groupBox = "ui-group-box", overlay = "ui-overlay", split = "ui-split", scroll = "ui-scroll"
         case list = "ui-list", listQuestion = "ui-list-question", outline = "ui-outline", tiles = "ui-tiles"
         case divider = "ui-divider", spacer = "ui-spacer", text = "ui-text", statusText = "ui-status-text", editableText = "ui-editable-text"
-        case image = "ui-image", assetImage = "ui-asset-image", surface = "ui-surface", button = "ui-button", checkbox = "ui-checkbox"
+        case image = "ui-image", assetImage = "ui-asset-image", fileImage = "ui-file-image", surface = "ui-surface", button = "ui-button", checkbox = "ui-checkbox"
         case link = "ui-link", fileButton = "ui-file-button", dropZone = "ui-drop-zone", dragSource = "ui-drag-source", toggle = "ui-switch", disclosure = "ui-disclosure"
         case textField = "ui-text-field", secureField = "ui-secure-field", searchField = "ui-search-field", comboBox = "ui-combo-box"
         case textArea = "ui-text-area", tokenField = "ui-token-field", dropdown = "ui-dropdown", segmented = "ui-segmented"
@@ -396,7 +396,7 @@ enum ElementKindTests {
         case .toggle, .slider, .stepper, .textField, .secureField, .searchField, .comboBox, .tokenField, .colorWell, .datePicker, .timePicker, .spinner:
             .attribute("size", "mini", "regular")
         case .progress, .disclosure: .attribute("size", "mini", "regular")
-        case .divider, .spacer, .surface, .textArea, .level: .length
+        case .divider, .spacer, .surface, .textArea, .level, .fileImage: .length
         case .formRow, .listQuestion, .windows, .window, .alert, .alertButton, .announce, .dockTile, .statusItem, .hover, .tooltip, .popoverAnchor, .popover,
              .shortcut, .editCommand, .pasteFiles, .pasteText, .menuBar, .menu, .menuItem, .menuSeparator, .toolbar, .toolbarItem, .toolbarMenu, .toolbarSearch, .toolbarSpace, .toolbarFlexibleSpace,
              .toolbarToggleSidebar, .toolbarSidebarSeparator, .toolbarToggleInspector, .toolbarInspectorSeparator, .panes, .pane, .contextMenu: .none
@@ -483,6 +483,7 @@ enum ElementKindTests {
     private static func always(_ name: String) -> Set<String> {
         switch name {
         case "ui-asset-image": ["asset"]
+        case "ui-file-image": ["file"]
         case "ui-color-well", "ui-level", "ui-stepper": ["value"]
         case "ui-list": ["window-start", "view-rows"]
         case "ui-tiles": ["window-start", "view-rows", "tile-size"]
@@ -1038,6 +1039,10 @@ enum ElementKindTests {
         Fixture("asset-image", Picture.self, layout: [("asset", "icon.png"), ("scaling", "stretch")],
                 paint: [("label", "App icon")]) { _, _, view in
             view.name == "icon.png" && view.pixels.0 > 0 && view.scaling == "stretch" && view.accessibilityLabel() == "App icon"
+        },
+        // `AssetPicturesTests` has its files, because a page gives each a token of its own.
+        Fixture("file-image", Picture.self, layout: [("file", ""), ("scaling", "stretch")], paint: [("label", "Photo")]) { _, _, view in
+            view.scaling == "stretch" && view.accessibilityLabel() == "Photo" && !view.isRefused
         },
         Fixture("surface", DrawingSurface.self,
                 layout: [("shader-warp", ""), ("shader-composite", ""), ("shader-params", "")],

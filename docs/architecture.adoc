@@ -311,12 +311,12 @@ function that the instance files only call. `Build.beneath_roc` names the
 instance files.
 
 [#host-pictures]
-=== Pictures of assets
+=== Pictures of assets and files
 
-A view needs the size of its picture for its first layout. So `AssetPictures`
-finds the file and reads its size from the header on the main thread, once for
+A view needs the size of its picture for its first layout. So `Pictures`
+finds the file of an asset and reads its size from the header on the main thread, once for
 each file. It asks ImageIO, because AppKit reads the whole file for the same
-answer. A missing file, or one that is no image, ends the app there.
+answer. The resolution in a file counts only if it gives sides of 1/16 to 8,192 points. Otherwise each pixel is a point. A missing file, or one that is no image, ends the app there.
 
 The pixels come from a serial queue, which reads the file and decodes it at
 once, and keeps none of its bytes. A view asks for them when it draws, because
@@ -333,7 +333,7 @@ vector file has no pixels, so the main thread reads and draws it.
 When a decode ends, only the views that still wait for it take the picture. So a
 late one can't replace a newer one. A decode that no view waits for any more is
 given up. A file that can't be decoded is a value in
-`PictureDecoder`, and `AssetPictures` makes it the end of the app, because the
+`PictureDecoder`, and `Pictures` makes it the end of the app, because the
 app ships the file. But a file that a picture was made of before never ends it:
 the view keeps the picture that it has of that asset, and standard error names
 the file. The place fills once any view gets a picture of the asset. The
@@ -343,10 +343,35 @@ same size in pixels is not noticed, and a view shows it once it asks for a new
 size. A PNG or JPEG file that is cut off or damaged among its pixels is drawn as
 far as it can be read, because the system doesn't report it.
 
-A view keeps the picture that it shows. `AssetPictures` keeps up to 64 MiB of the
+A view keeps the picture that it shows. `Pictures` keeps up to 64 MiB of the
 last used as well, because one that fills a 5K display takes 59 MB. Over that,
 it lets go of those that were not used for longest, and never of the one used
 last.
+
+The picture of a `ui-file-image` comes from a file that a person gave, so nothing about it is trusted, and
+its volume can stand still. The same `Pictures` has it, with the same keys, cache and waiting views, and these differences:
+
+The key:: is the version of the open file and the range in it, and not a name. Two handles of one file share a picture, and a
+file that was changed has another key.
+
+The header:: is read on the queue too, so the view has no size until then. If a side of it is `Auto` the page is laid out again.
+
+The queue:: is a `FileJobs` with one place. A job reads the file into memory in pieces through the descriptor of the `File`, compares
+its version before and after, and then decodes. ImageIO needs all of a file, also for its size alone, so no more than 256 MiB are read, and
+of a file that is no picture only the first 4 KiB. A read that stands still gives its place up and holds up
+only its own picture. When it returns it reads no further and takes its turn again, so only one file is read whole or decoded at any time. A long decode keeps its place.
+
+The decoder:: is ImageIO's thumbnail of the wanted size, which turns the photo upright. It takes the bytes from memory, which
+go right after.
+
+A failure:: goes to the app as `picture-failed`, and the view draws a symbol. It never ends the app. No message and no capture has the
+name of the file.
+
+Another file:: takes the picture of the one before out of the view at once. So a view of a list that gets another row never shows
+the picture of the row before.
+
+No picture is made with more than 8,192 pixels on a side. The view draws it larger if it has to. So a photo of 200 megapixels
+never takes the memory of its full size.
 
 A spec's next step waits until no picture is decoded, as it does for shaders.
 

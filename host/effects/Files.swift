@@ -111,7 +111,7 @@ package final class FileEntry: HostResource, Sendable {
     /// The name that `namedPresentPath` gave the file.
     private let link = Mutex<NamedLink?>(nil)
     private let descriptor: Int32
-    private let stamp: Stamp
+    fileprivate let stamp: Stamp
     private let readBytes: Read
 
     /// Answers as `pread` does.
@@ -119,15 +119,15 @@ package final class FileEntry: HostResource, Sendable {
     static let system: Read = { pread($0, $1, $2, $3) }
 
     /// What tells one version of a file from another.
-    private struct Stamp: Equatable {
-        let device: dev_t
+    fileprivate struct Stamp: Hashable {
+        let device: Int
         let inode: ino_t
         let size: off_t
         let seconds: Int
         let nanoseconds: Int
 
         init(_ info: stat) {
-            device = info.st_dev
+            device = Int(info.st_dev)
             inode = info.st_ino
             size = info.st_size
             seconds = info.st_mtimespec.tv_sec
@@ -141,7 +141,7 @@ package final class FileEntry: HostResource, Sendable {
     /// Whether `path` names this file, under any of its names or by a link.
     package func isFile(at path: String) -> Bool {
         var info = stat()
-        return stat(path, &info) == 0 && info.st_dev == stamp.device && info.st_ino == stamp.inode
+        return stat(path, &info) == 0 && Int(info.st_dev) == stamp.device && info.st_ino == stamp.inode
     }
 
     package enum Opening {
@@ -365,6 +365,20 @@ package final class FileEntry: HostResource, Sendable {
 
     // S_IFMT and S_IFREG (POSIX <sys/stat.h>): not a folder or a device.
     private static func isRegular(_ info: stat) -> Bool { info.st_mode & 0o170000 == 0o100000 }
+}
+
+/// A part of a file, as a `File` of the app names it.
+struct FileRange: Sendable {
+    /// The part of one version of one file, whichever handle names it.
+    struct Version: Hashable, Sendable {
+        fileprivate let stamp: FileEntry.Stamp
+        let start: UInt64, length: UInt64
+    }
+
+    let entry: FileEntry
+    let start: UInt64, length: UInt64
+
+    var version: Version { Version(stamp: entry.stamp, start: start, length: length) }
 }
 
 extension HandleTable {

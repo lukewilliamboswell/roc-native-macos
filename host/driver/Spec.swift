@@ -451,7 +451,7 @@ extension Host {
                            pass: @MainActor () async -> Void = nextPass) async -> Host? {
         while !Task.isCancelled, let host = currentHost(), host.specSteps === steps, host.canTurn() {
             await FrameClock.shared.settled()
-            await AssetPictures.shared.settled()
+            await Pictures.shared.settled()
             await host.pending.settled(.posted)
             await pass()
             guard !Task.isCancelled else { return nil }
@@ -476,7 +476,7 @@ extension Host {
                 CATransaction.flush()
                 Observe.current?.endLaunch()
             }
-            if host.pending.isSettled(.posted), FrameClock.shared.isSettled, AssetPictures.shared.isSettled, host.canTurn() { return host }
+            if host.pending.isSettled(.posted), FrameClock.shared.isSettled, Pictures.shared.isSettled, host.canTurn() { return host }
         }
         return nil
     }
@@ -2070,7 +2070,7 @@ extension Host {
             let control = indexed ? String(kind.dropLast()) : kind
             let name = "ui-\(control)"
             walkSpecTree(scope) { n in
-                guard n.name == name || (control == "image" && n.name == "ui-asset-image")
+                guard n.name == name || (control == "image" && n.view is Picture)
                     || (control == "list" && n.view is ListBox) else { return }
                 if control == "popover", window(of: n)?.popover(n)?.holder == nil { return }
                 if indexed || text.isEmpty {

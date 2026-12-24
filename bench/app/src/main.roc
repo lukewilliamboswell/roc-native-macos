@@ -33,7 +33,7 @@ main = Engine.program_store(
 		}
 	},
 	|boot| view(Bench.from_boot(boot)),
-).with_workers([cache.registration([churn.registration()]), echo.registration(), endless.registration(), count_people.registration(), make_people.registration(), feed.registration(), reporter.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), read_whole.registration(), read_chunks.registration(), look_in_folder.registration(), describe_pages.registration(), make_files.registration(), build_picture.registration(), read_clocks.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration(), ask_book.registration(), choose_rows.registration(), named_people.registration([page_of_people.registration()]), talk.registration(), count_lines.registration()])
+).with_workers([cache.registration([churn.registration()]), echo.registration(), endless.registration(), count_people.registration(), make_people.registration(), feed.registration(), reporter.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), read_whole.registration(), read_chunks.registration(), look_in_folder.registration(), describe_pages.registration(), make_files.registration(), build_picture.registration(), build_pictures.registration(), read_clocks.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration(), ask_book.registration(), choose_rows.registration(), named_people.registration([page_of_people.registration()]), talk.registration(), count_lines.registration()])
 
 grants = Grants.use([Grants.workers, Grants.http({ origins: ["https://example.com"] }), Grants.files, Grants.clipboard, Grants.print, Grants.sqlite, Grants.cmd({ programs: ["/usr/bin/seq"] }), Grants.tcp({ endpoints: (0.U16).until(16).map(|server| Exact("127.0.0.1", 47_017 + server)).collect() })])
 
@@ -231,6 +231,7 @@ scenario = |{ scenario: chosen, size }| match chosen {
 		{ columns: FixedColumns(32), width: Fixed(640) },
 		[rows(|key, item| Ui.asset_image_s("tile.png", key.map2(item.signal(), |id, value| Ui.AssetImageProps.{ description: Described(Bench.label(id, value)), width: Fixed(16), height: Fixed(16), scaling: if (value % 2 == 0) Fit else Stretch })))],
 	)
+	FileImages => file_images(size)
 	Surface => Ui.surface(
 		cells.items.rows.signal().map(Bench.marks),
 		{
@@ -2198,6 +2199,55 @@ build_picture = Worker.task({
 			out.append!(block).map_err(|_| Unwritable)?
 			$left = $left - 1
 		}
+		Ok(out.finish!())
+	},
+})
+
+## A list with a picture in each row, each from its own part of one file.
+file_images : U64 -> Elem(Engine.StoreRoot(_))
+file_images = |size| Ui.vstack(
+	{ spacing: 4, align: Fill, width: Fixed(520) },
+	[
+		command("Build", [cells.page.round.update(|round| round + 1)]),
+		Engine.watch_changes(
+			cells.page.round.signal(),
+			|_| [build_pictures.ask(size)],
+			Engine.react(|_, answer| [cells.files.reading.set(answer.map_ok(|file| ReadIt(file)) ?? NoFile)]),
+		),
+		Ui.table_list(
+			{ label: "Bench rows", opening_height: 420, sort: Engine.const(Unsorted) },
+			SelectOne({ table: cells.items }),
+			{ query: cells.page.query.signal(), plan: Bench.plan },
+			|key, item| Ui.table_row(
+				{},
+				[
+					Ui.file_image(
+						cells.files.reading.signal().map2(
+							key,
+							|built, id| match built {
+								ReadIt(file) => file.slice({ start: id * bitmap.len(), len: bitmap.len() }).map_ok(|part| Show(part)) ?? NoFile
+								NoFile => NoFile
+							},
+						),
+						{ description: Engine.const(Decorative), width: Fixed(16), height: Fixed(16) },
+					),
+					Ui.text(item_label(key, item), {}),
+				],
+			),
+		),
+	],
+)
+
+## Two by two pixels.
+bitmap : List(U8)
+bitmap = ['B', 'M', 70, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0, 40, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 1, 0, 24].concat(List.repeat(0, 25)).concat(List.repeat(120, 16))
+
+build_pictures : Worker.Task(U64, File, [Unwritable])
+build_pictures = Worker.task({
+	name: "bench/app/build-pictures",
+	run!: |count| {
+		out = Files.build!({ name: "pictures.bmp" })
+		out.append!((0.U64).until(count).fold(List.with_capacity(count * bitmap.len()), |bytes, _| bytes.concat(bitmap))).map_err(|_| Unwritable)?
 		Ok(out.finish!())
 	},
 })

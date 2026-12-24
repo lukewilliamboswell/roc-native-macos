@@ -77,6 +77,7 @@ import time.GregorianDate
 ## | `segmented`, `tabs` | `ui-segmented` | `NSSegmentedControl` (`tabs` adds an `Engine.switch`) |
 ## | `image`, `image_s` | `ui-image` | `NSImageView` of an SF Symbol |
 ## | `asset_image`, `asset_image_s` | `ui-asset-image` | a view drawing an image from the app's `assets/` |
+## | `file_image` | `ui-file-image` | a view drawing the picture in a file |
 ## | `dock_tile` | `ui-dock-tile` | the app’s Dock tile, outside the window layout |
 ## | `status_item` | `ui-status-item` | `NSStatusItem` in the menu bar, outside the window layout |
 ## | `progress_bar`, `progress_spinner` | `ui-progress`, `ui-spinner` | `NSProgressIndicator` (bar or ring) |
@@ -2443,6 +2444,50 @@ Ui := [].{
 			Err(Varies) => Engine.element("ui-asset-image", [Engine.attr_s("asset", name), EngineHost.attrs_s(props, asset_image_names, asset_image_values)], [])
 		}
 
+	## Why a file is not shown. `NotAPicture`: macOS reads no picture in it. PDF and SVG
+	## files are none here. `TooLarge`: it has more than 256 MiB or 268 million pixels.
+	## `Unreadable`: it changed or went since the app got it, or its volume did.
+	PictureFailure : [NotAPicture, TooLarge, Unreadable]
+
+	## How the picture in a file is drawn, as for `AssetImageProps`. `on_fail` hears why
+	## a file is not shown.
+	FileImageProps(ctx) := {
+		description : Signal(ctx, Description),
+		scaling : ImageScaling ?? Fit,
+		width : Length ?? Auto,
+		height : Length ?? Auto,
+		squeeze : Squeeze ?? Standard,
+		on_fail : [Ignored, Handled(HandlerOf(ctx, PictureFailure))] ?? Ignored,
+	}
+
+	## The picture in a file that the person chose, dropped or pasted, or that a job
+	## made, such as PNG, JPEG or HEIC. A photo is shown upright, and a moving GIF by its first frame:
+	## `Ui.file_image(photo.signal(), { width: Fixed(96), height: Fixed(96), scaling: Fill, description: name.map(|text| Described("Photo of ${text}")) })`.
+	##
+	## The host reads the file away from the main thread and makes the picture about as large as
+	## it is shown. Until then its place is empty, and a file that is not shown gets a grey
+	## symbol. With one side `Auto` the size of the view follows the picture once that is
+	## read, so set both sides where nothing may move, as in a list.
+	file_image : Signal(ctx, [NoFile, Show(Engine.File)]), FileImageProps(ctx) -> Elem(ctx)
+	file_image = |file, props| match EngineHost.constant_value(file) {
+		# The host can ask for the file as long as the view is there. A state holds one that
+		# never changes, and a signal that varies is read from what holds its file.
+		Ok(shown) => Engine.state(
+			shown,
+			|held| file_picture(
+				held.signal(),
+				{
+					on_fail: match props.on_fail {
+						Handled(handler) => Handled(handler.lift())
+						Ignored => Ignored
+					},
+					look: file_image_look(props, props.description.lift()),
+				},
+			),
+		)
+		Err(Varies) => file_picture(file, { on_fail: props.on_fail, look: file_image_look(props, props.description) })
+	}
+
 	## A task at rest, working toward an unknown total, or counting completed units.
 	## A zero total draws as 0/1 and completed units stop at the total.
 	Progress : UiWords.Progress
@@ -4310,6 +4355,42 @@ image_description_word = |description|
 		Decorative => ""
 		Described(text) => text
 	}
+
+FileImageLook(ctx) : { label : Signal(ctx, Str), scaling : Str, width : Ui.Length, height : Ui.Length, squeeze : Ui.Squeeze }
+
+file_image_look : Ui.FileImageProps(outer), Signal(ctx, Ui.Description) -> FileImageLook(ctx)
+file_image_look = |props, description| { label: description.map(image_description_word), scaling: image_scaling_word(props.scaling), width: props.width, height: props.height, squeeze: props.squeeze }
+
+file_picture : Signal(ctx, [NoFile, Show(Engine.File)]), { on_fail : [Ignored, Handled(HandlerOf(ctx, Ui.PictureFailure))], look : FileImageLook(ctx) } -> Elem(ctx)
+file_picture = |file, { on_fail, look }| {
+	attrs = [Engine.attr_s("file", file.map(picture_file_word))]
+		|> add_set_s("label", look.label, usual.description)
+		|> add_set("scaling", look.scaling, usual.scaling)
+		|> add_frame({ width: look.width, height: look.height, squeeze: look.squeeze })
+	heard = match on_fail {
+		Handled(handler) => attrs.append(Engine.on("picture-failed", handler.from_payload_by(Engine.const({}), |_, word| picture_failure(word))))
+		Ignored => attrs
+	}
+	Engine.element("ui-file-image", heard, [])
+}
+
+## The token, the start and the length of a file, or nothing.
+picture_file_word : [NoFile, Show(Engine.File)] -> Str
+picture_file_word = |file| match file {
+	NoFile => ""
+	Show(shown) => {
+		{ token, start, len } = FileInternal.file_ref(shown)
+		"${token.to_str()} ${start.to_str()} ${len.to_str()}"
+	}
+}
+
+picture_failure : Str -> Ui.PictureFailure
+picture_failure = |word| match word {
+	"not-a-picture" => NotAPicture
+	"too-large" => TooLarge
+	"unreadable" => Unreadable
+	_ => crash "Ui.file_image: the host sent an unknown failure ${Str.inspect(word)}"
+}
 
 image_scaling_word : Ui.ImageScaling -> Str
 image_scaling_word = |scaling|

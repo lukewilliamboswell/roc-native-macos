@@ -148,6 +148,10 @@ package final class FileJobs: Sendable {
         }
     }
 
+    /// Whether `job` runs and has not given its place to another. Inside `FileJob.compute` it then
+    /// keeps the place, so of the jobs that ask there, only as many go on as there are places.
+    package func holdsPlace(_ job: FileJob) -> Bool { state.withLock { $0.running[job.serial]?.stalled == false } }
+
     package var load: (running: Int, stalled: Int, waiting: Int) {
         state.withLock { ($0.running.count, $0.stalled, $0.waiting.values.reduce(0) { $0 + $1.count - $1.next }) }
     }

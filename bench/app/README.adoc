@@ -53,6 +53,7 @@ roc ../../cli/main.roc observe .macos/specs/list@1000/observatory.db \
 | `sheet, popover` | views inside
 | `sidebar` | views in a sidebar that is hidden and shown
 | `images` | pictures from one asset
+| `file-images` | rows of a list, each with a picture from a file
 | `surface` | marks in one drawing
 | `churn` | rows mounted and unmounted again and again
 | `jobs` | worker jobs waiting and answered

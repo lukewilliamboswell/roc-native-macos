@@ -183,6 +183,7 @@ term	api	SF Symbol	Ui/#Ui.image	Ui.image
 term	api	reactive SF Symbol	Ui/#Ui.image_s	Ui.image_s
 term	api	packaged image	Ui/#Ui.asset_image	Ui.asset_image
 term	api	reactive asset image	Ui/#Ui.asset_image_s	Ui.asset_image_s
+term	api	picture in a file	Ui/#Ui.file_image	Ui.file_image
 term	api	task progress state	Ui/#Ui.Progress	Ui.Progress
 term	api	determinate progress bar	Ui/#Ui.progress_bar	Ui.progress_bar
 term	api	indeterminate progress spinner	Ui/#Ui.progress_spinner	Ui.progress_spinner

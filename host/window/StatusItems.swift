@@ -37,9 +37,9 @@ private final class StatusIcon: PictureWaiting {
     private static let height: CGFloat = 18
 
     private weak var button: NSButton?
-    private let pictures = AssetPictures.shared
+    private let pictures = Pictures.shared
     private var asset: (name: String, file: PictureFile)?
-    private var wanted: AssetPictures.Key?
+    private var wanted: Pictures.Key?
 
     init(on button: NSButton) { self.button = button }
 
@@ -61,6 +61,7 @@ private final class StatusIcon: PictureWaiting {
             case .gone:
                 // The person still needs something to click.
                 if button?.image == nil { button?.image = symbolImage("app.dashed") }
+            case .waiting, .refused: fatal("a status item shows a person's file")
             }
         } else {
             fatal("ui-status-item: invalid icon \(Host.quote(word))")
@@ -76,19 +77,19 @@ private final class StatusIcon: PictureWaiting {
         guard let (name, file) = asset else { return }
         // Enough pixels for any display that the menu bar moves to.
         let size = Self.fitted(file.size)
-        let key = AssetPictures.Key(name: name, halvings: file.halvings(toCover: size.width * 2, size.height * 2))
+        let key = Pictures.Key(name: name, halvings: file.halvings(toCover: size.width * 2, size.height * 2))
         if let picture = pictures.find(key) ?? pictures.larger(than: key) { draw(picture.image, of: file.size) }
         guard pictures.find(key) == nil else { return }
         wanted = key
         _ = pictures.request(key, file, for: self)
     }
 
-    func take(_ key: AssetPictures.Key, _ picture: DecodedPicture) {
+    func take(_ key: Pictures.Key, _ picture: DecodedPicture) {
         wanted = nil
         draw(picture.image, of: picture.size)
     }
 
-    func fail(_ key: AssetPictures.Key) { wanted = nil }
+    func fail(_ key: Pictures.Key) { wanted = nil }
 
     private func draw(_ image: NSImage, of size: NSSize) {
         // Views share the original.

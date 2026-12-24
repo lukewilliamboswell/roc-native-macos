@@ -522,7 +522,7 @@ its own work. A dropped sync takes all its work rows with it.
 | `queue-visit` | Events and answers that the host took from the queue of turns or from a group of answers, or looked at there. An event that runs at once never waits and has none. An answer has two, however many wait with it. More for each answer when more wait means that something searches the queue for each
 | `request-bytes` | Bytes of the requests that the page sent to services and workers, without their handles. Roc encodes them on the main thread, so data that a worker could load for itself shows here. `request_work` has them for each request
 | `readers-tested` | Changing texts, attributes and nested parts of the page that the engine went over to find those that a write reaches. It goes over all of a block or a row with 32 or fewer of them. A larger one has an index, so the count follows the readers of the write and not the width of the page
-| `picture-decode` | Pictures of assets that were decoded because a view drew them. AppKit decides when a view draws, so `idle_work` has the row, and the step of a spec that made it draw has the count
+| `picture-decode` | Pictures of assets and files that were decoded because a view drew them. AppKit decides when a view draws, so `idle_work` has the row, and the step of a spec that made it draw has the count
 | `mark-draw` | Marks of xref:ui.adoc#drawing[drawing surfaces] that draw `OnDemand`, drawn on the main thread for a new scene, size or look. A new view of the same scene draws none there. AppKit decides when a view draws, so `idle_work` has the row, and the step of a spec that made it draw has the count
 | `shortcut-visit` | Shortcuts of a window that the host went over to mount or release one, or to find those that hear a key. A key goes over the ones that listen for its chord in its own window, from the newest, until one hears it
 | `row-height` | Times AppKit asked a list or an outline for the height of a row. It asks for the rows near those in sight, so the count doesn't follow the length of the list
@@ -941,7 +941,7 @@ xref:captures.adoc#capture-launch[the app's start] on it. `span` is `effect-job`
 for a file operation or HTTP transfer, including work that finishes after
 cancellation, `roc-work` for one guarded call, `metal-setup` for making the
 renderer of drawing surfaces, `shader-compile` for one stage of an app's
-shader, `picture-draw` for the picture of a drawing surface whose view has moved, `picture-decode` for a picture of an asset, `audio-start` for making and
+shader, `picture-draw` for the picture of a drawing surface whose view has moved, `picture-decode` for a picture of an asset or a file, `audio-start` for making and
 starting an audio engine, `database-busy` for the time that a job waited for a
 database that another connection kept busy, and `database-close` for one close of
 a database, which can write its log back. A worker job can make several such

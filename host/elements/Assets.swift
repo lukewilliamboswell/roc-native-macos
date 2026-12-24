@@ -24,7 +24,7 @@ import Synchronization
 ///
 /// An asset is found when a view first shows it. A missing one, or a file that
 /// AppKit cannot read as an image, is a fatal error naming it, unless the whole
-/// folder has gone (`hasGone`). `AssetPictures` reads and keeps the pictures.
+/// folder has gone (`hasGone`). `Pictures` reads and keeps the pictures.
 package enum Assets {
     /// The `assets/` folder that the app has. Read it as the app starts, because an app
     /// that is moved later no longer finds its own.
@@ -265,25 +265,32 @@ enum PackagedFonts {
 
 // MARK: - The view
 
-/// `ui-asset-image`: an image from the app's assets, drawn in its frame.
+/// `ui-asset-image` and `ui-file-image`: an image from the app's assets, or from a file of the
+/// app's, drawn in its frame.
 /// Its natural size is the image's size in points. With only one side
 /// bound it keeps the image's aspect ratio; `scaling` decides how it fits a
 /// frame of another shape. `label` names it to VoiceOver; without one it is
 /// decorative and VoiceOver skips it.
 @MainActor
 final class Picture: NSView, LayoutMeasuring, PictureWaiting {
-    private let pictures: AssetPictures
+    private let pictures: Pictures
     private(set) var name = ""
-    private var source: AssetPictures.Source?
-    /// What is drawn until the picture that `name` asks for is decoded.
+    private(set) var origin: PictureOrigin?
+    private var source: Pictures.Source?
+    /// What is drawn until the picture that `origin` asks for is decoded.
     private(set) var shown: DecodedPicture?
-    private(set) var shownKey: AssetPictures.Key?
-    /// The asset that `shown` is of.
-    private var shownName = ""
-    private var wanted: AssetPictures.Key?
+    private(set) var shownKey: Pictures.Key?
+    /// What `shown` is of.
+    private var shownOrigin: PictureOrigin?
+    private var wanted: Pictures.Key?
+    /// A size that the file didn't give, while another one is shown.
+    private var refused: Pictures.Key?
+    /// The size of a file's picture came, or there is none. Nil for an asset.
+    var onMeasure: (() -> Void)?
+    var onRefusal: ((PictureRefusal) -> Void)?
     var scaling = "fit" { didSet { needsDisplay = true } }
 
-    init(from pictures: AssetPictures = .shared) {
+    init(from pictures: Pictures = .shared) {
         self.pictures = pictures
         super.init(frame: .zero)
         setAccessibilityElement(false)
@@ -297,8 +304,37 @@ final class Picture: NSView, LayoutMeasuring, PictureWaiting {
         if name == self.name, source != nil { return }
         let source = pictures.source(name)
         self.name = name
+        self.origin = .asset(name)
         self.source = source
         needsDisplay = true
+    }
+
+    /// Show the picture in `range`, or none. What the view drew of another file goes at once,
+    /// because it can be a photo of somebody else.
+    func show(_ range: FileRange?) {
+        let origin = range.map { PictureOrigin.file($0.version) }
+        // When a person chooses a refused file again it comes with a new handle.
+        if origin == self.origin, !isRefused { return }
+        want(nil)
+        (self.origin, source, refused) = (origin, nil, nil)
+        (shown, shownKey, shownOrigin) = (nil, nil, nil)
+        needsDisplay = true
+        guard let range else { return }
+        source = pictures.size(of: range).map { .pixels($0) } ?? .waiting(range)
+        measure()
+    }
+
+    /// Ask for the size of a file's picture. A view without a size is never drawn, so this can't wait for that.
+    private func measure() {
+        guard case .waiting(let range) = source else { return }
+        let key = Pictures.Key(.file(range.version), nil)
+        guard key != wanted else { return }
+        wanted = key
+        pictures.measure(range, for: self)
+    }
+
+    var isRefused: Bool {
+        if case .refused = source { true } else { false }
     }
 
     /// Name the image to VoiceOver, or (empty) leave it out as decorative.
@@ -310,7 +346,12 @@ final class Picture: NSView, LayoutMeasuring, PictureWaiting {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         // A decode that was given up is asked for again by the next draw.
-        if window == nil { want(nil) } else { needsDisplay = true }
+        if window == nil {
+            want(nil)
+        } else {
+            needsDisplay = true
+            measure()
+        }
     }
 
     override func viewDidChangeBackingProperties() {
@@ -335,20 +376,23 @@ final class Picture: NSView, LayoutMeasuring, PictureWaiting {
         case .gone:
             want(nil)
             (shown, shownKey) = (nil, nil)
+        case .waiting: break
+        case .refused: drawRefusal()
         case .vector(let image):
             want(nil)
             (shown, shownKey) = (nil, nil)
             draw(image, of: image.size)
         case .pixels(let file):
             let pixels = convertToBacking(place(file.size)).size
-            let key = AssetPictures.Key(name: name, halvings: file.halvings(toCover: abs(pixels.width), abs(pixels.height)))
-            if key == shownKey {
+            guard let origin else { return }
+            let key = Pictures.Key(origin, file.halvings(toCover: abs(pixels.width), abs(pixels.height)))
+            if key == shownKey || key == refused {
                 want(nil)
             } else if let picture = pictures.find(key) {
                 want(nil)
-                (shown, shownKey, shownName) = (picture, key, name)
+                (shown, shownKey, shownOrigin) = (picture, key, origin)
             } else {
-                if shownKey?.name != name, let picture = pictures.larger(than: key) { (shown, shownKey, shownName) = (picture, nil, name) }
+                if shownKey?.origin != origin, let picture = pictures.larger(than: key) { (shown, shownKey, shownOrigin) = (picture, nil, origin) }
                 want(key, file)
             }
             if let shown { draw(shown.image, of: shown.size) }
@@ -356,27 +400,59 @@ final class Picture: NSView, LayoutMeasuring, PictureWaiting {
     }
 
     /// The picture that this view waited for is decoded.
-    func take(_ key: AssetPictures.Key, _ picture: DecodedPicture) {
+    func take(_ key: Pictures.Key, _ picture: DecodedPicture) {
         wanted = nil
-        (shown, shownKey, shownName) = (picture, key, key.name)
+        (shown, shownKey, shownOrigin) = (picture, key, key.origin)
         needsDisplay = true
+    }
+
+    func measured(_ file: PictureFile) {
+        guard case .waiting(let range) = source else { return }
+        wanted = nil
+        source = .pixels(file.at(range))
+        needsDisplay = true
+        onMeasure?()
+    }
+
+    /// What is drawn of the file stays, if anything is.
+    func refuse(_ key: Pictures.Key, _ why: PictureRefusal) {
+        wanted = nil
+        needsDisplay = true
+        guard shown == nil else {
+            refused = key
+            return
+        }
+        source = .refused
+        onMeasure?()
+        onRefusal?(why)
     }
 
     func pictureChanged() { needsDisplay = true }
 
     /// The picture that this view waited for can't be made. What it draws of
     /// that asset stays, and that of another one goes.
-    func fail(_ key: AssetPictures.Key) {
-        if shownName != key.name { (shown, shownKey) = (nil, nil) }
+    func fail(_ key: Pictures.Key) {
+        if shownOrigin != key.origin { (shown, shownKey) = (nil, nil) }
         needsDisplay = true
     }
 
-    private func want(_ key: AssetPictures.Key?, _ file: PictureFile? = nil) {
+    private func want(_ key: Pictures.Key?, _ file: PictureFile? = nil) {
         guard key != wanted else { return }
         if let wanted { pictures.withdraw(wanted, self) }
         wanted = key
         guard let key, let file else { return }
         if pictures.request(key, file, for: self) { LayoutCounts.countDecode(self) }
+    }
+
+    /// A grey photo, so that the place doesn't look as if it were empty.
+    private func drawRefusal() {
+        let side = min(bounds.width, bounds.height) / 2
+        let look = NSImage.SymbolConfiguration(pointSize: side, weight: .regular).applying(NSImage.SymbolConfiguration(paletteColors: [Host.color("tertiary-label")]))
+        guard side >= 4, let symbol = symbolImage("photo")?.withSymbolConfiguration(look) else { return }
+        let factor = min(1, 2 * side / max(symbol.size.width, symbol.size.height))
+        let size = NSSize(width: symbol.size.width * factor, height: symbol.size.height * factor)
+        let place = NSRect(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2, width: size.width, height: size.height)
+        symbol.draw(in: place, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
     }
 
     private func draw(_ image: NSImage, of size: NSSize) {
@@ -410,7 +486,7 @@ final class Picture: NSView, LayoutMeasuring, PictureWaiting {
         switch source {
         case .pixels(let file): (file.wide, file.high)
         case .vector(let image): (Int(image.size.width), Int(image.size.height))
-        case .gone, nil: (0, 0)
+        case .gone, .waiting, .refused, nil: (0, 0)
         }
     }
 }

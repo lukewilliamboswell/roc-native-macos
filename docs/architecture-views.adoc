@@ -100,6 +100,7 @@ and native wrappers.
 | `ui-radio-group` | One view with native radio buttons and the radio group accessibility role. `direction` takes `vertical` or `horizontal`
 | `ui-segmented` | Shared by `segmented, tabs`. The tab builder adds an `Engine.switch` of pages
 | `ui-asset-image` | The `Picture` subclass of `NSView` in `host/elements/Assets.swift` draws an `NSImage` read from app assets
+| `ui-file-image` | The same view draws the picture in a file. `file` has the token, the start and the length, or nothing. `picture-failed` carries `not-a-picture`, `too-large` or `unreadable`
 | `ui-date-picker, ui-time-picker` | `NSDatePicker` edits a date or a time of day
 | `ui-progress`, `ui-spinner` | `NSProgressIndicator` with the bar or spinning style
 | `ui-list-question` | Viewless first child of a `paged_list`, replaced when its page answers another question or has another version. The host then drops its Shift-click anchor and any waiting click, because positions mean other rows

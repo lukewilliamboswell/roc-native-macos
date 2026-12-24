@@ -90,6 +90,7 @@ final class ElementRegistry {
         register(EditableTextKind(host))
         register(EditCommandKind(host))
         register(FileElementsKind(host))
+        register(FileImageKind(host))
         register(FlowKind(host))
         register(FormGridKind(host))
         register(FormRowKind(host))

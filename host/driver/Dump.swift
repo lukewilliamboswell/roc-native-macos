@@ -336,7 +336,8 @@ extension WindowHost {
             return ("\(name) \(Host.atom(n.attrs["symbol"] ?? ""))\(image.image == nil ? " :missing #t" : "")\(label)", [])
         case let picture as Picture:
             let (wide, high) = picture.pixels
-            return ("\(name) \(Host.atom(picture.name)) :pixels \(wide)x\(high) :width \(Int(picture.frame.width)) :height \(Int(picture.frame.height))\(looks(n, ["scaling": "fit", "label": ""]))", [])
+            let named = picture.name.isEmpty ? "" : " \(Host.atom(picture.name))"
+            return ("\(name)\(named)\(picture.isRefused ? " :missing #t" : "")\(wide > 0 ? " :pixels \(wide)x\(high)" : "") :width \(Int(picture.frame.width)) :height \(Int(picture.frame.height))\(looks(n, ["scaling": "fit", "label": ""]))", [])
         case is NSProgressIndicator:
             let label = Host.quote(n.controlLabel)
             return ("\(name) \(label) \(Host.progressText(n))", [])

@@ -328,6 +328,44 @@ include::../examples/checksum/src/main.roc[tag=show-in-finder]
 
 To test a folder with a link and with one that can't be read, add `:odd` to the step, as in `(folder "path" :odd)`.
 
+[specs="tests/apps/assets/tests/specs/file.scm"]
+[#show-a-picture]
+=== Show a picture that the user gave
+
+`Ui.file_image` shows the picture in a `File`, such as a PNG, JPEG, HEIC or TIFF. The file can come from a panel, a drop,
+a paste or a job. It needs no grant of its own, because who has the file may read it.
+
+[source,roc]
+----
+include::../tests/apps/assets/src/main.roc[tag=given-picture]
+----
+
+The host reads the file away from the main thread and makes the picture about as large as the view, so a long list
+of photos stays quick and small in memory. Only the rows near those in sight read theirs. Until a picture is there its
+place is empty. Set both sides of the view, as here and always in a list. With one side `Auto` the view gets its size only once
+the file is read, and what is beside it moves.
+
+A photo is shown upright, whichever way the camera was held, and a moving GIF by its first picture. A PDF or an SVG is
+`NotAPicture`.
+
+A file from a user can be anything, so it never stops the app. A file that is not shown gets a grey symbol,
+and `on_fail` says why:
+
+[cols="1,3",options="header"]
+|===
+| Failure | What it means
+
+| `NotAPicture` | macOS reads no picture in the file, whatever its name says
+| `TooLarge` | the file has more than 256 MiB, or the picture more than 268 million pixels. A photo of 200 megapixels is shown
+| `Unreadable` | the file changed or went after the app got it, or its disk did
+|===
+
+An app that computes a picture has a job write it to a file in a format that macOS reads. BMP is the simplest, because it is
+a short header and then the pixels.
+
+In a spec `(files "photo.jpg")` or `(drop "photo.jpg")` gives the file, and the next step waits until its picture is there. See
+xref:security.adoc#what-opening-a-file-can-do[What opening a file can do] for what it means to read a stranger's picture.
+
 [specs="examples/checksum/tests/specs/quick-look.scm, tests/apps/quick-look/tests/specs/list.scm"]
 [#preview-a-file]
 === Show a file in Quick Look
