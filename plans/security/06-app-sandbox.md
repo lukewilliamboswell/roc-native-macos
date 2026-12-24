@@ -25,7 +25,7 @@ A panel and a drag give access that no spec can. A person presses the buttons fo
 1. Pick several files at once, among them a database in write-ahead mode with no log beside it, one with a log, and one with a rollback journal. macOS may refuse even to look for a file beside a picked one. Then each of them answers `JournalOutOfReach`, and picked databases need another way, such as a copy.
 2. Drop the same files on the window. Apple's page names only panels and the Dock icon.
 3. Save a new file and save over an old one, then read the saved file. `FileWriter.save` renames to the path when it may not open the folder.
-4. Pick a file, rename it in Finder and look at it again. `FileEntry.currentPath` finds the new path, which the app may not be allowed to use. Such a file has not gone, so it needs a sentence of its own.
+4. Pick a file, rename it in Finder and press Look Again. `FileEntry.currentPath` finds the new path, which the app may not be allowed to use. Such a file has not gone, so it needs a sentence of its own.
 5. Pick and save a file that was downloaded. Copying its quarantine mark can be refused, and then the save fails.
 
 If `TMPDIR` names a folder outside the container, set it from `NSTemporaryDirectory`, which joins the catalog. If the storage of a released app should move into its container, look whether Apple's container migration still works before the manual says that it is lost.

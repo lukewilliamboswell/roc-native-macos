@@ -22,7 +22,7 @@ store = Engine.store(
 		looks: Engine.cell(0.U64),
 		calls: Engine.cell(0.U64),
 		lines: Engine.cell([]),
-		files: Engine.cell([]),
+		held: Engine.cell({ files: [], looks: 0.U64 }),
 		save: Engine.cell(NotAsked),
 		saved: Engine.cell([]),
 	}.Engine.Cells,
@@ -33,7 +33,7 @@ cells : {
 	looks : Engine.Cell(_, U64),
 	calls : Engine.Cell(_, U64),
 	lines : Engine.Cell(_, List(Str)),
-	files : Engine.Cell(_, List(File)),
+	held : Engine.Cell(_, { files : List(File), looks : U64 }),
 	save : Engine.Cell(_, [NotAsked, Save(File, U64)]),
 	saved : Engine.Cell(_, List(File)),
 }
@@ -172,23 +172,24 @@ view = || {
 		Err(_) => [cells.lines.update(|lines| lines.append("The job was lost"))]
 	}
 	take = |{ files, refused }| [
-		cells.files.set(files),
+		cells.held.set({ files, looks: 1 }),
 		cells.lines.update(|lines| lines.append("Given ${files.len().to_str()}, refused ${refused.to_str()}")),
 	]
 	Ui.vstack(
 		{ spacing: 10, align: Fill, width: AtLeast(640) },
 		[
-			Ui.text("1. Look at Own Places. 2. Choose Files… and take several, one of them twice as large as the others or a database. 3. Drop the same files here. 4. Save a new file, then save over an old one.", {}),
+			Ui.text("Press each button from the top. Look Again uses the files that were given last.", {}),
 			Ui.button("Look at Own Places", { on_press: Engine.handle(|_| [cells.looks.update(|looks| looks + 1)]) }),
 			Ui.button("Ask Local Server", { on_press: Engine.handle(|_| [cells.calls.update(|calls| calls + 1)]) }),
 			Ui.file_button("Choose Files…", { selection: MultipleFiles, on_files: Engine.handle(take) }),
 			Ui.drop_zone({ on_drop: Engine.handle(take) }, Ui.text("Drop files here", {})),
+			Ui.button("Look Again", { on_press: Engine.handle(|_| [cells.held.update(|held| { ..held, looks: held.looks + 1 })]) }),
 			Ui.button(
 				"Save First File…",
 				{
 					on_press: Engine.handle_by(
-						cells.files.signal(),
-						|files, _| match files.first() {
+						cells.held.signal(),
+						|{ files, .. }, _| match files.first() {
 							Ok(file) => [
 								cells.save.update(
 									|before| Save(
@@ -208,7 +209,7 @@ view = || {
 			Ui.text(cells.lines.signal().map(|lines| Str.join_with(lines, "\n")), {}),
 			Engine.watch_changes(cells.looks.signal(), |looks| if (looks == 0) [] else [own.ask({})], Engine.react(|_, result| add(result))),
 			Engine.watch_changes(cells.calls.signal(), |calls| if (calls == 0) [] else [server.ask({})], Engine.react(|_, result| add(result))),
-			Engine.watch_changes(cells.files.signal(), |files| if (files.is_empty()) [] else [given.ask(files)], Engine.react(|_, result| add(result))),
+			Engine.watch_changes(cells.held.signal(), |{ files, .. }| if (files.is_empty()) [] else [given.ask(files)], Engine.react(|_, result| add(result))),
 			Engine.watch_changes(
 				cells.save.signal(),
 				|save| match save {
