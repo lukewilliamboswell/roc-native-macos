@@ -495,8 +495,11 @@ enum SqliteDatabaseTests {
                         try expect(db.run([2, 0]), [0, 1])
                         try expect(db.run(execute("INSERT INTO t VALUES (?1)", [.int(id)])), changed(1, last: 1))
                     }
-                    try begin(1)
+                    try expect(db.run([2, 0]), [0, 1])
                     try check(database.isInTheWay, "A transaction holds nobody up.")
+                    try expect(db.run([3]), [0])
+                    try check(!database.isInTheWay, "A transaction that ended still holds others up.")
+                    try begin(1)
                     guard case .notYet = database.leaveJob() else { return try check(false, "A database left its job in a transaction.") }
                     database.breakCompiler(true)
                     try check(db.run([4]).first != 0, "The transaction was undone.")

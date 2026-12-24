@@ -189,8 +189,8 @@ held = Worker.task({
 	},
 })
 
-## Compute for longer than a slice in a transaction, and then without end. It waits
-## before each, which a spec can see.
+## Compute for an hour in a transaction, and then without end. It reads the clock and
+## then waits, so a spec that sees the wait knows when the hour began.
 computed : Worker.Task({}, List(Str), Problem)
 computed = Worker.task({
 	name: "roc-native-macos.fixture/sqlite/computed",
@@ -200,10 +200,10 @@ computed = Worker.task({
 		turns = db.transaction!(
 			|open| {
 				_ = open.execute!({ sql: "INSERT INTO visits (note) VALUES ('Computed')" }) ? |problem| Query(problem)
-				_ = System.sleep!(10)
 				start = now_ms!()
+				_ = System.sleep!(10)
 				var $turns = 0.U64
-				while now_ms!() < start + 5_000 {
+				while now_ms!() < start + 3_600_000 {
 					$turns = $turns + 1
 				}
 				Ok($turns)
@@ -212,7 +212,6 @@ computed = Worker.task({
 			Db(error) => Query(error)
 			User(error) => error
 		}
-		_ = System.sleep!(10)
 		Ok(never_ends(turns))
 	},
 })
@@ -496,8 +495,8 @@ Scene : [Nothing, Visiting, Reading(Engine.File), Cells, Refusals, Limits, Endle
 
 ## A job that writes beside one that keeps the database busy. The first look
 ## finds the busy one, the second answers while the other waits, and then the
-## busy one is stopped.
-Beside : [Nobody, FirstLook, SecondLook, Transaction]
+## busy one is stopped. A visitor writes beside whatever computes.
+Beside : [Nobody, FirstLook, SecondLook, Transaction, Visitor]
 
 ## More databases that the page keeps, and how many jobs it asked to open
 ## four more.
@@ -564,6 +563,7 @@ view = ||
 			Ui.button("Fill 16 MiB", { on_press: ask_for(Filling(16)) }),
 			Ui.button("Write a large note", { on_press: ask_for(Writing) }),
 			Ui.button("Compute in a transaction", { on_press: ask_for(Computing) }),
+			Ui.button("Visit beside them", { on_press: Engine.handle(|_| [cells.beside.set(Visitor)]) }),
 			Ui.button("Hold a transaction", { on_press: Engine.handle(|_| [cells.beside.set(Transaction)]) }),
 			Ui.button("Write beside a writer", { on_press: Engine.handle(|_| [cells.beside.set(FirstLook)]) }),
 			Ui.button("Keep a database", { on_press: Engine.handle(|_| [cells.keeping.update(|kept| { ..kept, ask: Keep })]) }),
@@ -589,7 +589,7 @@ view = ||
 			Engine.watch_latest(cells.keeping.signal().map(|kept| kept.ask), keeping, Engine.react(given_back)),
 			Engine.watch_latest(cells.hoard.signal().map(|hoard| hoard.asked), |asked| if (asked == 0) [] else [keep_four.ask({})], Engine.react(hoarded)),
 			Engine.watch_latest(cells.beside.signal().map(holder), |holds| holding(holds), Engine.react(answered)),
-			Engine.watch_latest(cells.beside.signal(), |beside| if (beside == Nobody or beside == Transaction) [] else [look.ask({}).map_ok(|_| beside)], Engine.react(looked)),
+			Engine.watch_latest(cells.beside.signal(), |beside| if (beside == Nobody or beside == Transaction or beside == Visitor) [] else [look.ask({}).map_ok(|_| beside)], Engine.react(looked)),
 		],
 	)
 
@@ -625,10 +625,13 @@ ask_for = |scene| Engine.handle(|_| asking(scene))
 
 asking = |scene| [cells.scene.set(scene), cells.asked.update(|n| n + 1), cells.told.set([])]
 
+visiting : () -> List(Engine.Ask(List(Str), Worker.Error(Problem)))
+visiting = || [visit.ask({}).map_ok(|rows| rows.to_list().map(|row| Str.inspect(row)))]
+
 plan : Scene -> List(Engine.Ask(List(Str), Worker.Error(Problem)))
 plan = |scene| match scene {
 	Nothing => []
-	Visiting => [visit.ask({}).map_ok(|rows| rows.to_list().map(|row| Str.inspect(row)))]
+	Visiting => visiting()
 	Reading(file) => [read_file.ask(file)]
 	Cells => [cells_kept.ask({})]
 	Refusals => [refusals.ask({})]
@@ -655,18 +658,20 @@ answered = |_, result| [
 	),
 ]
 
-holder : Beside -> [None, Writer, Sleeper]
+holder : Beside -> [None, Writer, Sleeper, Caller]
 holder = |beside| match beside {
 	Nobody => None
 	Transaction => Sleeper
+	Visitor => Caller
 	_ => Writer
 }
 
-holding : [None, Writer, Sleeper] -> List(Engine.Ask(List(Str), Worker.Error(Problem)))
+holding : [None, Writer, Sleeper, Caller] -> List(Engine.Ask(List(Str), Worker.Error(Problem)))
 holding = |holds| match holds {
 	None => []
 	Writer => [hold.ask({})]
 	Sleeper => [held.ask({})]
+	Caller => visiting()
 }
 
 looked : _, Try(Beside, Worker.Error(Problem)) -> List(Engine.Write(_))
