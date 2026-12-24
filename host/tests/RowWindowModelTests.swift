@@ -82,9 +82,9 @@ enum RowWindowModelTests {
         var ignored = 0
 
         func visibleRowRange() -> Range<Int> { visible }
-        func preparedRowRange() -> Range<Int> {
-            guard !visible.isEmpty else { return 0..<0 }
-            return max(visible.lowerBound - 4, 0)..<(visible.upperBound + 4)
+        func rowsWithViews() -> IndexSet {
+            guard !visible.isEmpty else { return [] }
+            return IndexSet(integersIn: max(visible.lowerBound - 4, 0)..<(visible.upperBound + 4))
         }
         func isDisplayedRowStale(at index: Int, expected: Node?) -> Bool {
             scan.append(index)

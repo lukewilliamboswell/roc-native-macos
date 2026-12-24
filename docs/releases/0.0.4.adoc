@@ -168,6 +168,9 @@ gives them, and selects and scrolls as a `table_list` does. Return
 `selection.show(key)` from a handler to scroll a list to a row that the user moved or
 added.
 
+A row of a `table_list` or a `paged_list` is no longer blank after its text was edited, it was scrolled out
+of sight and the order changed. Starting an edit no longer reloads the list.
+
 `Ui.list` selects one row at a time. For several rows use a `table_list`.
 
 Shift-Option-Up and Shift-Option-Down in a `table_list` keep the other selected rows, as a

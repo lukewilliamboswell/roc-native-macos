@@ -488,7 +488,6 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 
     private func cellForEditing(row: Int, column: Int) -> NSView? {
         table.view(atColumn: column, row: row, makeIfNecessary: true)
-            ?? tableView(table, viewFor: table.tableColumns[column], row: row)
     }
 
     func beginEdit(_ field: EditableLabel, row: Int? = nil, column: Int? = nil) -> Bool {
@@ -501,7 +500,6 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         editedField?.end()
         table.scrollColumnToVisible(displayedColumn)
         table.layoutSubtreeIfNeeded()
-        attachEditorCell(field)
         if !field.begin(in: self, opening: {
             self.table.editColumn(displayedColumn, row: index, with: nil, select: true)
         }) {
@@ -510,20 +508,6 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         editedField = field
         editedRow = row
         return true
-    }
-
-    private func attachEditorCell(_ field: EditableLabel) {
-        guard field.window == nil, table.window != nil else { return }
-        // AppKit can retain a detached row after interleaved row and
-        // column moves. Invalidate the row cache before requesting its editor.
-        editedField?.end()
-        let wasQuiet = quiet
-        quiet = true
-        defer { quiet = wasQuiet }
-        ownerWindow?.work.listReload += 1
-        table.reloadData()
-        showSelection(rowModel.selectedIndexes)
-        table.layoutSubtreeIfNeeded()
     }
 
     func beginEdit(_ target: Node, in row: Node) -> Bool {
@@ -672,7 +656,6 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             return
         }
         table.layoutSubtreeIfNeeded()
-        if let field = target?.view as? EditableLabel { attachEditorCell(field) }
     }
 
     private var wheelInput: ObserveRunLoop.DeferredInput?
@@ -1075,7 +1058,17 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         return floating
     }
 
-    func preparedRowRange() -> Range<Int> {
+    /// AppKit makes the rows around those in sight. Farther off it keeps the row
+    /// whose text was edited last, and shows it as it is when it comes back.
+    func rowsWithViews() -> IndexSet {
+        var rows = IndexSet(integersIn: preparedRowRange())
+        table.enumerateAvailableRowViews { [rowCount] _, index in
+            if index >= 0, index < rowCount { rows.insert(index) }
+        }
+        return rows
+    }
+
+    private func preparedRowRange() -> Range<Int> {
         let visible = visibleRowRange()
         guard !visible.isEmpty else { return 0..<0 }
         let extra = visible.count + 4
@@ -1147,7 +1140,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
                 // place, and reload once the mouse is up.
                 reloadsAfterTracking = true
                 table.noteNumberOfRowsChanged()
-                refresh = IndexSet(integersIn: preparedRowRange().clamped(to: 0..<rowCount))
+                refresh = rowsWithViews()
             } else {
                 workWindow?.work.listReload += 1
                 reloadRows()

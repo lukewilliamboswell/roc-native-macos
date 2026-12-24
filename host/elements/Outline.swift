@@ -433,7 +433,7 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
         return shown.location..<(shown.location + shown.length)
     }
 
-    func preparedRowRange() -> Range<Int> { visibleRowRange() }
+    func rowsWithViews() -> IndexSet { IndexSet(integersIn: visibleRowRange()) }
     func isDisplayedRowStale(at index: Int, expected: Node?) -> Bool { false }
     // Every row of an outline is loaded.
     func keepPlace(_ gesture: @escaping @MainActor @Sendable () -> Void) -> InputStep? { nil }

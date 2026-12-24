@@ -114,9 +114,11 @@ module list_columns_rules {
     state' = { ...state, pending: Sorted({ key: key, ascending: requestsAscending(state.arrow, key) }), requests: state.requests + 1 },
   }
 
+  // A press on a header is input after the edit, so the edit ends first.
   action reportSort = all {
     state.pending != Unsorted,
-    state' = { ...state, arrow: state.sortAttr, pending: Unsorted, reported: state.reported.append(state.pending) },
+    val edits = if (state.edits.editor == Idle) state.edits else finishEdit(state.edits, false, false)
+    state' = { ...state, edits: edits, arrow: state.sortAttr, pending: Unsorted, reported: state.reported.append(state.pending) },
   }
 
   action engineSort(key, ascending) = all {
@@ -315,6 +317,10 @@ module list_columns_rules {
     .expect(state.shown[2] == 0 and state.edits.rows[1] == 0 and
       draftOf(state.edits).draft == "new" and allInvariants)
     .then(commit).expect(state.edits.endings[0].committed and allInvariants)
+
+  run sortEndsTheEditTest = init.then(beginEdit(0, 0)).then(typeDraft("new")).then(pressHeader(0)).then(reportSort)
+    .expect(state.edits.endings.length() == 1 and state.edits.endings[0].committed and
+      state.edits.editor == Idle and allInvariants)
 
   run rowScrollsOutWhileEditingTest = init.then(beginEdit(0, 0)).then(typeDraft("new"))
     .then(rowLeavesWindow)

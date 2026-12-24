@@ -277,10 +277,10 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
         return min(first * columns, total)..<min(end * columns, total)
     }
 
-    func preparedRowRange() -> Range<Int> {
+    func rowsWithViews() -> IndexSet {
         let active = collection.indexPathsForVisibleItems().map(\.item)
-        guard let first = active.min(), let last = active.max() else { return 0..<0 }
-        return first..<(last + 1)
+        guard let first = active.min(), let last = active.max() else { return [] }
+        return IndexSet(integersIn: first..<last + 1)
     }
 
     func isDisplayedRowStale(at index: Int, expected: Node?) -> Bool {

@@ -11,6 +11,41 @@ enum ListColumnsModelTests {
     static let cases: [Case] = editingCases + columnCases
 
     private static let editingCases: [Case] = [
+        // AppKit keeps the row that was edited last while it is out of sight.
+        Case("ListColumnsModelTests.keptRowShowsTheRowThatTookItsPlace") {
+            for (windowed, change) in [(true, "order"), (true, "length"), (false, "order"), (false, "length"), (false, "many")] {
+                try withRun(editing: true, windowed: windowed, fillers: 30) { run in
+                    try run.beginEdit(0, 0)
+                    run.box.scroll(toRow: run.box.rowCount - 1)
+                    try run.wait()
+                    switch change {
+                    case "length" where windowed:
+                        try run.moveRows(and: AlertTests.attr("view-rows", "151", at: run.id))
+                    case "length":
+                        try run.moveRows(and: AlertTests.remove(try require(run.box.rowModel.node(at: 20)?.id, "No row to remove.")))
+                    case "many":
+                        try run.moveRows()
+                        try run.reload()
+                    default:
+                        try run.moveRows()
+                    }
+                    let reloads = run.host.primaryWindow.work.listReload
+                    run.box.scroll(toRow: 0)
+                    let table = run.box.table
+                    table.layoutSubtreeIfNeeded()
+                    for row in 0..<2 {
+                        let index = try require(run.box.rowModel.index(of: run.host.node(run.editRowID(row))), "Row \(row) left.")
+                        for column in 0..<3 {
+                            let shown = table.view(atColumn: column, row: index, makeIfNecessary: false)
+                            try check(try run.editField(row, column).superview === shown && shown != nil,
+                                      "After a change of \(change), windowed \(windowed), column \(column) of row \(index) shows no cell or another row's.")
+                        }
+                    }
+                    try run.beginEdit(1, 2)
+                    try check(run.host.primaryWindow.work.listReload == reloads, "The edit reloaded the list.")
+                }
+            }
+        },
         Case("ListColumnsModelTests.reorderColumnWhileEditingTest") {
             try withRun(editing: true) { run in
                 let field = try run.beginEdit(1, 0)
@@ -1278,13 +1313,13 @@ enum ListColumnsModelTests {
 
         func wait() throws { try MainLoop.wait { self.host.pending.posted == 0 } }
 
-        func moveRows() throws {
+        func moveRows(and more: [UInt8] = []) throws {
             let first = try require(box.rowModel.node(at: 1)?.id, "No first editable row.")
             let second = try require(box.rowModel.node(at: 2)?.id, "No second editable row.")
             var batch: [UInt8] = [0, 4]
             Wire.putU32(&batch, second)
             Wire.putU32(&batch, first)
-            host.apply(batch)
+            host.apply(batch + more)
         }
 
         func reload() throws {
@@ -1448,7 +1483,10 @@ enum ListColumnsModelTests {
                 box.pressColumn(at: box.columnIndex(for: "c\(order.key)"))
                 let direction = order.ascending ? "ascending" : "descending"
                 let event = QueuedEvent(node: id, handler: id + 100, payload: Array("\(direction) c\(order.key)".utf8))
-                try check(Array(AlertTests.events.dropFirst(before)) == [event], "The sort callback did not send one exact request.")
+                // The commit of an open edit comes first.
+                let sent = AlertTests.events.dropFirst(before)
+                try check(sent.last == event && sent.filter { $0.handler == event.handler }.count == 1,
+                          "The sort callback did not send one exact request.")
                 pending = nil
             case "engineSort":
                 let sort = first < 0 ? "none" : "\(second == 1 ? "ascending" : "descending"):c\(first)"

@@ -1108,8 +1108,11 @@ placeholders for the other rows. The engine sends the window's first
 row as `window-start` and the filtered row count as `view-rows`. The first
 window starts at the top with `ListView.initial_rows` rows (default 100). Placeholders use the height of the
 first drawn row. The presenter reloads the table when its count changes,
-and refreshes only stale cells within the prepared range when the window
-moves at the same count.
+and when the window moves at the same count it refreshes only the rows that have views
+and show something else. Those are the rows around the ones in sight. AppKit also keeps
+the row whose text was edited last while it is out of sight, and doesn't ask for its
+cells again when it comes back. If another row has taken its place meanwhile, it would be
+blank.
 
 After a scroll or a batch, `RowModel` coalesces viewport reports into one
 per pass of the run loop. As the viewport comes within half the overscan

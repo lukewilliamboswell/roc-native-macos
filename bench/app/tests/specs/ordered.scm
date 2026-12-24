@@ -1,5 +1,5 @@
 ; A move costs the row that moves, in a list of any length, with and without
-; a filter. One out of sight sends the list nothing.
+; a filter. One out of sight sends the list nothing. An edit costs its own row.
 (test "ordered"
   (setup
     (local-storage "bench-scenario" "ordered")
@@ -7,9 +7,9 @@
   (limits
     ; TODO(free-work-stack)
     (growth 2 :allocated-bytes 1.9 :fix "UPSTREAM_COMPILER_BUGS.md#freeing-a-list-of-lists-in-an-unspecialized-build-allocates")
-    (growth 3 :allocated-bytes 1.9 :fix "UPSTREAM_COMPILER_BUGS.md#freeing-a-list-of-lists-in-an-unspecialized-build-allocates")
+    (growth 4 :allocated-bytes 1.9 :fix "UPSTREAM_COMPILER_BUGS.md#freeing-a-list-of-lists-in-an-unspecialized-build-allocates")
     ; TODO(generic-record-write)
-    (growth 5 :allocated-bytes 1.1 :fix "UPSTREAM_COMPILER_BUGS.md#an-unspecialized-build-copies-a-list-written-through-a-generic-record"))
+    (growth 6 :allocated-bytes 1.1 :fix "UPSTREAM_COMPILER_BUGS.md#an-unspecialized-build-copies-a-list-written-through-a-generic-record"))
   (steps
     (expect-growth linear)
     (expect-metric-delta-at-most rows_created 150)
@@ -21,7 +21,13 @@
     (expect-metric-delta rows_moved 1)
     (expect-metric-delta rows_created 0)
     (expect-work (row-materialize = 0) (list-reload = 0))
-    (expect-visible (within (list-row 1) (text "Item 6")))
+    (expect-visible (within (list-row 1) (editable-text "Item 6")))
+    ; An edit touches its own row, also after a move.
+    (mark-metrics)
+    (edit (editable-text "Item 6") "" :cancel)
+    (expect-growth constant)
+    (expect-metric-delta turns 0)
+    (expect-work (row-materialize = 0) (list-reload = 0) (list-row-reload = 0))
     (mark-metrics)
     (click (button "Move out of sight"))
     (expect-growth constant)
@@ -32,10 +38,10 @@
     (expect-selected (list-row 6) true)
     (click (button "Filter"))
     (expect-growth linear)
-    (expect-visible (within (list-row 2) (text "Item 0")))
+    (expect-visible (within (list-row 2) (editable-text "Item 0")))
     (mark-metrics)
     (click (button "Move to the end"))
     (expect-growth constant)
     (expect-metric-delta-at-most rows_created 150)
-    (expect-visible (text "Item 2"))
-    (expect-absent (text "Item 6"))))
+    (expect-visible (editable-text "Item 2"))
+    (expect-absent (editable-text "Item 6"))))

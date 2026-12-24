@@ -522,7 +522,7 @@ ordered_rows = |size| {
 				{ label: "Bench steps", opening_height: 420 },
 				SelectMany({ table: cells.steps }),
 				{ query: cells.page.query.signal(), keep: |query| Bench.plan(query).keep },
-				|key, step| Ui.table_row({}, [Ui.text(item_label(key, step), {})]),
+				|key, step| Ui.table_row({}, [Ui.editable_text(item_label(key, step), { on_commit: Engine.handle(|_| []) })]),
 			),
 		],
 	)

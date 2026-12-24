@@ -32,7 +32,8 @@ enum RowSelectionGesture: String {
 @MainActor
 protocol RowPresenter: AnyObject {
     func visibleRowRange() -> Range<Int>
-    func preparedRowRange() -> Range<Int>
+    /// The rows that can have views, in sight or not.
+    func rowsWithViews() -> IndexSet
     func isDisplayedRowStale(at index: Int, expected: Node?) -> Bool
     var allowsMultipleSelection: Bool { get }
     func applyRowChange(_ change: RowBatchChange, selecting indexes: IndexSet)
@@ -347,8 +348,8 @@ final class RowModel {
                 change = .reloadAll
             } else {
                 var staleRows = reloadSections
-                for index in presenter.preparedRowRange().clamped(to: 0..<total)
-                    where presenter.isDisplayedRowStale(at: index, expected: node(at: index)) {
+                for index in presenter.rowsWithViews()
+                    where index < total && presenter.isDisplayedRowStale(at: index, expected: node(at: index)) {
                     staleRows.insert(index)
                 }
                 change = .refreshRows(staleRows.subtracting(replaced), replacing: replaced)
