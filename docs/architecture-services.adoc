@@ -617,15 +617,17 @@ operation runs only on a Mac whose print system answers and has no printer.
 What prints:: `PrintPanels` is the edge. An app that a person uses has `NativePrintPanels`, which runs an `NSPrintOperation` with its
 panel. A spec and the host tests have `ScriptedPrintPanels`. It asks the same `PrintView` for its pages and draws them
 into a PDF with Core Graphics, off the main thread. The service can't tell.
+A document from a job:: `Print.build!` is a builder of `Files` inside, so the document is a file in the folder of the run, and it goes as every such file does. The request brings its handle, and the queue that measures reads it once. Memory then holds the bytes and the place and width of each word, which is why a document has a limit.
 Measuring:: `PrintDocument` reads the bytes and measures each text once with Core Text, between the places where a line can
 break. Of a long word it keeps where each character ends, so a line that breaks inside it shapes nothing again. It never changes. This happens on a queue, one document at a time.
 Layout:: `PrintLayout` is a pure function from the document and the paper: its size, its margins and the scale. It adds up widths, so
 a change of paper in the panel measures nothing. It keeps where each page starts, and makes the lines of a page when that page is drawn.
 Threads:: AppKit prints on a thread of its own (`canSpawnSeparateThread`), while the app goes on taking turns. It may draw the preview on the main one. `PrintView` overrides only `nonisolated` methods. They read the document, and the last layout behind a lock.
+Quitting:: While a document is measured or waits for its panel, a quit has the notice that the app is still printing. Once the panel is on the screen, the quit waits for the person's answer to it.
 Order:: The panel waits in the `PanelQueue` of the page, which the panels for files share. So two panels never meet on a window, and no Command-P is lost.
 The end:: Nothing says that the person pressed Print. The end of the panel's own sheet is that moment. `OwnSheet` opens the panel once the window has no other sheet, remembers which sheet it is, and ignores the end of every other one. Then the window is free, and a quit waits for macOS
 and no longer for the person. When AppKit reports the end of the job, only the disposition `cancel` counts as a cancel. Everything else that did not succeed is a failure, which the app hears of, and a person who quits meanwhile too.
-Closing:: macOS has no public call that closes a print panel. `CANCEL` drops the answer and leaves the panel. A window that the app removes
+Closing:: macOS has no public call that closes a print panel. `CANCEL` drops the answer and leaves the panel. A print whose panel has not opened, or still waits for another sheet, ends, and a quit that waits goes on. A window that the app removes
 waits until its panel is gone (`PanelQueue.holds`), also when the panel is on a sheet of it, and so does a reload (`PanelQueue.holdsPage`). So no page meets a panel that it doesn't know.
 A folder that goes away:: A person can save a PDF from the panel into a folder that is gone when the pages are ready. AppKit
 then does what the warning says, and it answers `Printed`. The host leaves this alone, because the panel and the file are macOS's own.

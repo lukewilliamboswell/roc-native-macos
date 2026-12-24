@@ -150,6 +150,9 @@ final class PanelQueue {
         for action in actions { action() }
     }
 
+    /// Whether the question has a panel that the app can close.
+    func canClose(_ id: UInt64) -> Bool { questions[id]?.shown?.panel.closes == true }
+
     /// The page stopped waiting. A panel that nobody waits for closes, if the app
     /// can close it.
     func cancel(_ id: UInt64) {

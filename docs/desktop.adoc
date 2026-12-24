@@ -331,7 +331,7 @@ macOS learns what an app opens from its bundle. Build it with `roc run macos bui
 it once, and then try a link or Open With. In a spec, `(open-url …)` and `(open-files …)` make
 the request (xref:specs.adoc#steps[Steps]), and nothing is registered on your Mac.
 
-[specs="tests/apps/print/tests/specs/card.scm, tests/apps/print/tests/specs/pages.scm"]
+[specs="tests/apps/print/tests/specs/card.scm, tests/apps/print/tests/specs/pages.scm, examples/contacts/tests/specs/print.scm, examples/contacts/tests/specs/print-card.scm"]
 [#print-a-document]
 == Print a document
 
@@ -353,6 +353,24 @@ include::../tests/apps/print/src/main.roc[tag=print-sender]
 
 Post to that sender from a menu item with `key: Key(Ui.command_key("p"))`, because a person expects
 Command-P. `Canceled` needs no message. `NotPrinted` does.
+
+A list can be long, so describe it in a worker job. Contacts exports and prints with the same one, which
+appends the rows of its database piece by piece:
+
+[source,roc]
+----
+include::../examples/contacts/src/Shelf.roc[tag=contact-export]
+----
+
+Give the job what the person sees at the press, such as the search and the order, because they can type on
+before the panel opens. Show that the pages are being prepared until `Print.show` answers, with a way to stop it that
+cancels the job or the request, as `Engine.watch_latest` does. Contacts prints the
+card in front, or else the list:
+
+[source,roc]
+----
+include::../examples/contacts/src/main.roc[tag=contact-print]
+----
 
 A spec has no printer. `(print-to-pdf)`, `(cancel-print)` and `(fail-print)` answer the panel, and
 `(expect-page 1 "Ada Lovelace")` checks what a page says.

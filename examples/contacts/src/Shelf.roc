@@ -9,6 +9,7 @@ import logic.VCard
 import Csv
 import pf.Engine exposing [File]
 import pf.Files
+import pf.Print
 import pf.RowSet
 import pf.Sqlite
 import pf.System
@@ -112,12 +113,12 @@ Shelf := [].{
 
 	Export : { name : Str, export : Desk.Export(Chosen) }
 
-	Exported : { file : File, left_out : U64 }
+	Exported : { made : [File(File), Document(Print.Document)], left_out : U64 }
 
 	## `NobodyLeft`: the people of the export were deleted since.
 	ExportError : [CannotEncode, TooLarge, NotRead, NobodyLeft]
 
-	## Make a file that the person then saves.
+	## Make a file that the person then saves, or a document for the print panel.
 	export_file : Worker.Task(Export, Exported, ExportError)
 	export_file = Worker.task({ name: "contacts/export", run!: export! })
 
@@ -127,8 +128,9 @@ Shelf := [].{
 	drop_file = Worker.task({ name: "contacts/drop", on_quit: Finish, run!: export! })
 }
 
-## Read the rows on another connection and append them to a file, at most 256
-## at a time. It sees the book as it is when it starts. A row that is no
+# tag::contact-export[]
+## Read the rows on another connection and append them to a file or a printed
+## document, at most 256 at a time. It sees the book as it is when it starts. A row that is no
 ## contact is left out and counted.
 export! : Shelf.Export => Try(Shelf.Exported, Shelf.ExportError)
 export! = |{ name, export: { kind, whom, .. } }| {
@@ -139,14 +141,21 @@ export! = |{ name, export: { kind, whom, .. } }| {
 			pick!(db, Shelf.rows_of(chosen)) ? |_| NotRead
 			Book.cards_of_picked(question)
 		}
+		Found(question) => Book.found(question)
 	}
 	out = match kind {
-		VCardFile => Files.build!({ name: "contacts.vcf", mime: Mime("text/vcard") })
-		CsvFile => Files.build!({ name: "contacts.csv", mime: Mime("text/csv") })
-	}
-	if kind == CsvFile {
-		header = Csv.encode([["Name", "Email", "City"]])?
-		out.append!(header)?
+		VCardFile => Cards(Files.build!({ name: "contacts.vcf", mime: Mime("text/vcard") }))
+		CsvFile => {
+			lines = Files.build!({ name: "contacts.csv", mime: Mime("text/csv") })
+			lines.append!(Csv.encode([["Name", "Email", "City"]])?)?
+			Lines(lines)
+		}
+		Pages => {
+			pages = Print.build!({})
+			# The headings stand there also when nobody is found.
+			pages.append!([Heading("Contacts"), Print.rows(printed_columns, [])])?
+			Paper(pages)
+		}
 	}
 	var $read = 0.U64
 	var $left_out = 0.U64
@@ -155,19 +164,37 @@ export! = |{ name, export: { kind, whom, .. } }| {
 		contacts = rows.keep_oks(Book.from_cells).map(|{ contact, .. }| contact)
 		$read = $read + rows.len()
 		$left_out = $left_out + rows.len() - contacts.len()
-		bytes = match kind {
-			VCardFile => VCard.render(contacts)
-			CsvFile => Csv.encode(contacts.map(|contact| [contact.name, contact.email, contact.city]))?
+		match out {
+			Cards(file) => file.append!(VCard.render(contacts))?
+			Lines(file) => file.append!(Csv.encode(contacts.map(|contact| [contact.name, contact.email, contact.city]))?)?
+			Paper(pages) => pages.append!([Print.rows(printed_columns, contacts)])?
 		}
-		out.append!(bytes)?
 	}
 	# Some people were asked for, so a file with nobody would be a wrong one.
 	match whom {
 		Some(_) if $read == 0 => Err(NobodyLeft)
 		Some(_) if $read == $left_out => Err(NotRead)
-		_ => Ok({ file: out.finish!(), left_out: $left_out })
+		_ => {
+			made = match out {
+				Cards(file) => File(file.finish!())
+				Lines(file) => File(file.finish!())
+				Paper(pages) => Document(pages.finish!())
+			}
+			Ok({ made, left_out: $left_out })
+		}
 	}
 }
+
+# end::contact-export[]
+
+printed_columns : List(Print.Column(Contact))
+printed_columns = [
+	{ heading: "Name", cell: |contact| contact.name, share: 3 },
+	{ heading: "Company", cell: |contact| contact.company, share: 3 },
+	{ heading: "City", cell: |contact| contact.city, share: 2 },
+	{ heading: "Phone", cell: |contact| contact.phone, share: 2 },
+	{ heading: "Email", cell: |contact| contact.email, share: 4 },
+]
 
 import_piece : U64
 import_piece = 262_144

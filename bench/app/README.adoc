@@ -89,6 +89,7 @@ roc ../../cli/main.roc observe .macos/specs/list@1000/observatory.db \
 | `store` | bytes of one file that the page stores or saves
 | `read-file` | bytes of one file that a job reads, whole or in chunks
 | `folder` | files in one folder that a job lists, and folders inside that it opens and lists (`folder-tree`)
+| `print` | pages of a document that a job describes and the page prints
 | `timers` | running intervals
 | `inserts` | rows put into a table one at a time
 | `local-menus` | rows of a list whose selected rows have a menu, and items of a menu button, one for 64 rows

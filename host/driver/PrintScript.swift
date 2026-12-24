@@ -15,9 +15,15 @@ final class ScriptedPrintPanels: PrintPanels {
         fileprivate var closed: (@MainActor () -> Void)?
         fileprivate let ended: @MainActor (PrintEnd) -> Void
 
-        /// As the panel of macOS.
-        var closes: Bool { false }
-        func cancel(_ sender: Any?) {}
+        /// As the panel of macOS, once it is on the screen.
+        var closes = false
+        fileprivate var remove: () -> Void = {}
+        func cancel(_ sender: Any?) {
+            guard closes else { return }
+            remove()
+            close()
+            ended(.canceled)
+        }
 
         fileprivate init(_ job: PrintJob, over window: NSWindow, closed: @escaping @MainActor () -> Void, ended: @escaping @MainActor (PrintEnd) -> Void) {
             (self.job, self.window, self.closed, self.ended) = (job, window, closed, ended)
@@ -41,9 +47,11 @@ final class ScriptedPrintPanels: PrintPanels {
     /// The last document that was printed, as its pages were drawn.
     fileprivate(set) var printed: Printed?
 
-    func show(_ job: PrintJob, over window: NSWindow, closed: @escaping @MainActor () -> Void, ended: @escaping @MainActor (PrintEnd) -> Void) -> any WindowPanel {
+    func show(_ job: PrintJob, over window: NSWindow, opened: @escaping @MainActor () -> Void, closed: @escaping @MainActor () -> Void, ended: @escaping @MainActor (PrintEnd) -> Void) -> any WindowPanel {
         let panel = Panel(job, over: window, closed: closed, ended: ended)
         open.append(panel)
+        opened()
+        panel.remove = { [weak self, weak panel] in self?.open.removeAll { $0 === panel } }
         return panel
     }
 
@@ -62,7 +70,7 @@ final class ScriptedPrintPanels: PrintPanels {
         let panel = open.removeFirst(), job = panel.job, margins = PrintRun.margins
         let sheet = job.isLandscape ? NSSize(width: size.height, height: size.width) : size
         let view = PrintView(job.document, on: PrintLayout.Paper(width: sheet.width - margins.left - margins.right,
-                                                                 height: sheet.height - margins.top - margins.bottom, scale: 1))
+                                                                 height: sheet.height - margins.top - margins.bottom, scale: 1), counting: job.work)
         panel.close()
         drawing.async {
             let pdf = Self.pdf(of: view, sheet)

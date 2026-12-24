@@ -147,6 +147,7 @@ cards_machine = {
 		Activate(Contact(0)),
 		Activate(Contact(1)),
 		Activate(Blank),
+		Leave,
 		Delete(0),
 		Delete(1),
 	],
@@ -154,9 +155,9 @@ cards_machine = {
 	rules: [
 		Model.always("each card has at most one window", |cards| Set.from_list(cards.keys()).len() == cards.keys().len()),
 		Model.always(
-			"the front card is open whenever there are cards",
+			"the front card is open",
 			|cards| match cards.front() {
-				NoCard => cards.keys().is_empty()
+				NoCard => Bool.True
 				Front(key) => cards.keys().contains(key)
 			},
 		),

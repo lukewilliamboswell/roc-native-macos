@@ -249,6 +249,19 @@ enum JobFilesTests {
             job.table.discard()
             try check(!FileManager.default.fileExists(atPath: path), "The builder left its file.")
         },
+        Case("JobFilesTests.aFullDiskAndAQuitLeaveNoFile", process: .own) {
+            let (temp, stream) = try TempFile.create(), path = temp.path
+            fclose(OpaquePointer(stream).map { UnsafeMutablePointer<FILE>($0) })
+            // Nothing can be written to this stream, as on a full disk.
+            var builder: Builder? = Builder(temp: temp, stream: UnsafeMutableRawPointer(try require(fopen(path, "rb"), "The file did not open.")), name: "a", mime: "")
+            let wrote = [UInt8](repeating: 1, count: 100_000).withUnsafeBytes { builder?.write($0) }
+            try check(wrote == false && builder?.size == 0, "A write that failed was counted.")
+            let kept = try TempFile.create()
+            fclose(OpaquePointer(kept.1).map { UnsafeMutablePointer<FILE>($0) })
+            TempFile.removeAll()
+            try check(!FileManager.default.fileExists(atPath: kept.0.path) && !FileManager.default.fileExists(atPath: path), "A quit left the file of a job.")
+            builder = nil
+        },
         Case("JobFilesTests.aStoredFileIsAwaitedUntilItsAnswerIsTaken") {
             let job = Job(), tooLong = String(repeating: "k", count: StoredFiles.longestKey + 1)
             defer { job.table.discard() }

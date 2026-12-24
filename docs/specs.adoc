@@ -959,7 +959,7 @@ expected view-create = 0 for (click (button "+")), saw 12 (moved: view-create 12
 `entry-scan`, `file-read`, `file-read-bytes`, `update-sent`, `update-given`, `update-wait`,
 `progress-made`, `progress-given`, `database-step`, `database-prepare`,
 `database-row`, `tcp-receive`, `tcp-receive-bytes`, `tcp-send`, `tcp-send-bytes`,
-`line-copy-bytes`, `line-search-bytes` and `main-wake`. Work counts
+`line-copy-bytes`, `line-search-bytes`, `print-word`, `print-page` and `main-wake`. Work counts
 when the main thread hears of it, with an answer, an update or the end of the
 request, for the action that is running then. What another thread has done for a
 request that has yet to answer is in no action, because that would depend on how

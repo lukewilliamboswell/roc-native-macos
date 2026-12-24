@@ -306,8 +306,9 @@ enum PrintTests {
             try withDesk { desk in
                 func items() -> [String] { desk.inFlight.active(in: 0..<desk.inFlight.next).map { "\($0.item)" } }
                 desk.host.apply([0] + request(1, "First", people(0..<300)))
-                try check(items() == ["asked(\"First\")"], "A quit would not wait for the person: \(items()).")
+                try check(items() == ["printing(Optional(\"First\"))"], "A quit takes the measuring for an open panel: \(items()).")
                 try desk.waitForPanel()
+                try check(items() == ["asked(\"First\")"], "A quit would not wait for the person: \(items()).")
                 try check(desk.panels.print(on: letterSheet), "No panel was open.")
                 try check(items() == ["printing(Optional(\"First\"))"] && desk.host.fileService?.hasPanel(desk.host.primaryWindow) == false, "The window or the quit still waits for the panel: \(items()).")
                 try MainLoop.wait { answered(1, [248, 1]) && items().isEmpty }
@@ -405,6 +406,80 @@ enum PrintTests {
             try check(last.hasBegun && ended == 1, "It ended before its window did.")
             window.close()
             try check(ended == 2, "The panel outlived its window.")
+        },
+        Case("PrintTests.aTableWithoutHeadingsHasNoLineForThem") {
+            let rows = [["Phone", "555"], ["City", "London"]]
+            let layout = PrintLayout(PrintDocument(table(["", ""], rows)), on: letter), page = layout.lines(ofPage: 0)
+            try check(page.lines.map { layout.document.string($0.bytes) } == rows.flatMap { $0 } && page.rules.isEmpty, "A table without headings has a line for them.")
+            try check(page.lines[0].baseline == PrintStyle.body.ascent, "The first row leaves room for headings.")
+            try check(PrintLayout(PrintDocument(table(["", "B"], rows)), on: letter).lines(ofPage: 0).rules.count == 1, "One heading is not enough for a line.")
+        },
+        Case("PrintTests.aJobsDocumentIsReadFromItsFile") {
+            try withDesk { desk in
+                @MainActor func built(_ bytes: [UInt8]) throws -> (token: UInt64, box: UnsafeMutableRawPointer, path: String) {
+                    let (temp, stream) = try TempFile.create()
+                    fclose(OpaquePointer(stream).map { UnsafeMutablePointer<FILE>($0) })
+                    try Data(bytes).write(to: URL(fileURLWithPath: temp.path))
+                    let entry = try require(FileEntry.open(temp, name: "document", mime: ""), "The document did not open.")
+                    let box = try require(desk.host.pageHandles.mint(entry, as: .file), "The table is full.")
+                    return (RocBoxU64.value(of: box), box, temp.path)
+                }
+                @MainActor func ask(_ id: UInt64, _ token: UInt64) {
+                    var body: [UInt8] = [0]
+                    Wire.putStr(&body, "Built")
+                    desk.host.apply([0] + ServiceTableTests.effect(id, kind: 216, handles: [token], body: body))
+                }
+                @MainActor func drop(_ box: UnsafeMutableRawPointer) {
+                    rocDealloc(RocBoxU64.allocation(of: box), RocBoxU64.alignment)
+                    desk.host.apply([0])
+                }
+                // More than `Print.of` takes.
+                let document = (0..<270).flatMap { text("\($0) " + String(repeating: "x", count: 1000)) }, whole = try built(document)
+                try check(document.count > PrintService.maxDocument, "The document is short.")
+                ask(1, whole.token)
+                try desk.waitForPanel()
+                try check(desk.panels.open[0].job.document.bytes == document, "The document is not what the job wrote.")
+                try check(desk.panels.end(.canceled), "No panel was open.")
+                try MainLoop.wait { answered(1, [248, 2]) }
+                drop(whole.box)
+                try MainLoop.wait { !FileManager.default.fileExists(atPath: whole.path) }
+
+                let changed = try built(text("a"))
+                try Data(text("bcd")).write(to: URL(fileURLWithPath: changed.path))
+                var failed: [String] = []
+                desk.inFlight.watch { _, item, end in if case .failed = end { failed.append("\(item)") } }
+                ask(2, changed.token)
+                try MainLoop.wait { answered(2, [249, 2]) && !failed.isEmpty }
+                try check(failed == ["printing(Optional(\"Built\"))"], "A quit hears of a document that can't be read as \(failed).")
+                try check(desk.panels.open.isEmpty, "A document that can't be read opened a panel.")
+                drop(changed.box)
+            }
+        },
+        Case("PrintTests.aPrintIsCancelledWhileItIsMeasured") {
+            try withDesk { desk in
+                // The answer of the measuring comes with a turn of the run loop.
+                desk.host.apply([0] + request(1, "First", people(0..<300)))
+                desk.host.apply([0] + ServiceTableTests.cancel(1))
+                try MainLoop.wait { desk.inFlight.active(in: 0..<desk.inFlight.next).isEmpty }
+                desk.host.apply([0] + request(2, "Second", text("a")))
+                try desk.waitForPanel()
+                try check(desk.panels.open[0].job.title == "Second" && ServiceTableTests.received.isEmpty, "A print that was cancelled while it was measured opened its panel.")
+            }
+        },
+        Case("PrintTests.theAppTakesBackAPrintAndNotTheQuit") {
+            try withDesk { desk in
+                // As while another sheet is on the window.
+                for (id, byPage) in [(UInt64(1), true), (2, false)] {
+                    var ends: [String] = []
+                    desk.inFlight.watch { _, _, end in ends.append("\(end)") }
+                    desk.host.apply([0] + request(id, "First", text("a")))
+                    try desk.waitForPanel()
+                    desk.panels.open[0].closes = true
+                    if byPage { desk.host.apply([0] + ServiceTableTests.cancel(id)) } else { desk.panels.open[0].cancel(nil) }
+                    try MainLoop.wait { !ends.isEmpty }
+                    try check(desk.panels.open.isEmpty && ends == [byPage ? "done" : "cancelled"], "A print that ended by itself is \(ends) for a quit.")
+                }
+            }
         },
     ]
 }

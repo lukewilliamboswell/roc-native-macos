@@ -14,6 +14,7 @@ import pf.Engine exposing [Elem, File, Signal, Table]
 import pf.Files
 import pf.Grants
 import pf.RowSet
+import pf.Print
 import pf.Ui
 import pf.Worker
 import Directory
@@ -22,8 +23,9 @@ import Shelf
 import State
 
 ## The book is a database of the app's own, which jobs in the worker pool use.
-## A person gives the vCards to import, and says where to save an export.
-grants = Grants.use([Grants.workers, Grants.sqlite, Grants.files])
+## A person gives the vCards to import, says where to save an export, and prints
+## through the panel of macOS.
+grants = Grants.use([Grants.workers, Grants.sqlite, Grants.files, Grants.print])
 
 expect Grants.check(grants) == Ok({})
 
@@ -42,7 +44,8 @@ start = |boot| State.store.with_initial(State.cells.book, U64.from_str(Engine.bo
 view : () -> Elem(Engine.StoreRoot(_))
 view = || Ui.windows(
 	[
-		Engine.when(State.cells.directory_open.signal(), directory_window, Ui.empty),
+		# The directory has the whole menu bar. Without it, an open card can still be printed.
+		Engine.when(State.cells.directory_open.signal(), directory_window, || Ui.menu_bar({ file: [print_item()] }, [])),
 		Editor.windows(),
 	].concat(effect_sites()),
 )
@@ -59,6 +62,7 @@ directory_window = ||
 		{
 			title: Engine.const(Title("Contacts")),
 			focus_name: Named("directory"),
+			on_activate: Handle(Engine.handle(|_| [State.cells.cards.update(|cards| cards.step(Leave))])),
 			startup: { size: Size({ width: 1080, height: 620 }) },
 			status_bar: StatusBar(status_bar()),
 			edited: open_questions().map2(State.has_changes(), |questions, typed| !questions.is_empty() and !typed),
@@ -121,6 +125,8 @@ content = ||
 						# What a drag of the selected people gives, for the keyboard.
 						Ui.menu_action({ title: "Export Selected…", on_run: export_selected(), enabled: has_card() }),
 						Ui.menu_action({ title: "Export CSV…", on_run: Engine.handle(|_| request_export(CsvFile)) }),
+						Ui.menu_separator(),
+						print_item(),
 					],
 				},
 				[],
@@ -143,6 +149,29 @@ content = ||
 
 # end::contact-content[]
 
+# tag::contact-print[]
+## Print the card in front as it is, or the list as the person sees it now. A list
+## can be long, so a job describes it.
+print_item : () -> Elem(Engine.StoreRoot(_))
+print_item = || {
+	at = State.cells.cards.signal().map2(State.cells.drafts.signal(), |cards, drafts| { target: cards.for_print(), drafts })
+	Ui.menu_action({
+		title: "Print…",
+		key: Key(Ui.command_key("p")),
+		enabled: at.map(|{ target, .. }| target != Nothing),
+		on_run: Engine.handle_by(
+			at,
+			|{ target, drafts }, _| match target {
+				Card(id) => drafts.get(Cards.name(Contact(id))).map_ok(|form| [State.print(Editor.on_paper(form))]) ?? []
+				People => State.at_desk(|desk| desk.print())
+				Nothing => []
+			},
+		),
+	})
+}
+
+# end::contact-print[]
+
 ## Whether the page shows somebody who is selected.
 has_card : () -> Signal(ctx, Bool)
 	where [ctx.store : () -> Engine.Reach(ctx, _)]
@@ -158,6 +187,11 @@ status_bar = || Ui.hstack(
 		# Only this bar reads the cell, so a report draws nothing else.
 		Engine.when(State.cells.read.signal().map(|read| read != Idle), || Ui.progress_bar(State.cells.read.signal(), { label: "Import", size: Small, width: Fixed(160) }), Ui.empty),
 		# end::import-bar[]
+		Engine.when(
+			State.cells.desk.signal().map2(State.cells.papers.signal(), |desk, papers| desk.is_printing() or !papers.is_empty()),
+			|| Ui.hstack({ spacing: 8, align: Center }, [Ui.text("Preparing the pages…", { style: Caption1 }), Ui.button("Stop", { on_press: Engine.handle(|_| State.at_desk(|desk| desk.stop_printing()).append(State.cells.papers.set([]))), size: Small })]),
+			Ui.empty,
+		),
 		Ui.text(State.cells.notice.signal(), { style: Caption1, overflow: Wrap, width: Fill }),
 		Engine.when(State.cells.unsure.signal().map(State.is_unsure), || Ui.button("Import Again", { on_press: Engine.handle_by(State.cells.unsure.signal(), |ended, _| import_again(ended)), size: Small }), Ui.empty),
 	],
@@ -263,6 +297,16 @@ effect_sites = || [
 			}
 		},
 		Engine.react_by(State.cells.drops.signal(), |drops, { export, .. }, answer| exported(drops, export, answer)),
+	),
+	# One print after the other. `Print.show` measures the document before its panel
+	# opens, and Stop empties `papers`, which cancels that.
+	Engine.watch_latest(
+		State.cells.papers.signal().map(|papers| papers.first()),
+		|first| match first {
+			Ok({ paper: { document, title, orientation, .. }, .. }) => [Print.show(document, { title, orientation })]
+			Err(_) => []
+		},
+		Engine.react(|first, answer| printed(first.map_ok(|{ paper, .. }| paper.notice) ?? "", answer)),
 	),
 ]
 
@@ -412,7 +456,7 @@ import_problem = |error| match error {
 }
 
 ## Queue the chosen format and show that the export is in progress.
-request_export : [VCardFile, CsvFile] -> List(Engine.Write(_))
+request_export : [VCardFile, CsvFile, Pages] -> List(Engine.Write(_))
 request_export = |kind| start_export({ kind, whom: Everyone, goes_to: Panel })
 
 start_export : Desk.Export(Shelf.Chosen) -> List(Engine.Write(_))
@@ -428,15 +472,71 @@ export_selected = || Engine.handle_by(
 	},
 )
 
+## Hand on what the job made, or show the build failure.
+exported : State.Drops, Desk.Exporting(Shelf.Chosen), Try(Shelf.Exported, Worker.Error(Shelf.ExportError)) -> List(Engine.Write(_))
+exported = |drops, export, answer| State.at_desk(|desk| desk.export_over()).concat(
+	match export {
+		Export({ file: { kind: Pages, .. }, .. }) => on_paper(answer)
+		_ => as_file(drops, export, answer)
+	},
+)
+
+## Hand a document to the print panel. Who is missing on paper is said beside the
+## panel, so the person can still cancel.
+on_paper : Try(Shelf.Exported, Worker.Error(Shelf.ExportError)) -> List(Engine.Write(_))
+on_paper = |answer| match answer {
+	Ok({ made: Document(document), left_out }) => {
+		notice = if (left_out == 0) "" else if (left_out == 1) "The pages lack 1 contact that could not be read." else "The pages lack ${left_out.to_str()} contacts that could not be read."
+		[
+			State.print({ document, title: "Contacts", orientation: Landscape, notice }),
+			State.cells.notice.update(|now| if (left_out == 0) now else notice),
+		]
+	}
+	Err(Failed(TooLarge)) => not_printed(long_list)
+	# The host could not write the document of the job.
+	Err(Lost(Executor)) => not_printed(no_room)
+	_ => not_printed(not_prepared)
+}
+
+long_list : Str
+long_list = "The list is too long to print. Search for fewer people."
+
+long_card : Str
+long_card = "The card is too long to print. Shorten its note."
+
+no_room : Str
+no_room = "The pages could not be written, so nothing was printed. The disk may be full."
+
+not_prepared : Str
+not_prepared = "The pages could not be prepared, so nothing was printed."
+
+no_print : Str
+no_print = "macOS could not print. Try again or choose another printer."
+
+## The directory comes forward and says so, also when a card was printed.
+not_printed : Str -> List(Engine.Write(_))
+not_printed = |why| [State.cells.notice.set(why), State.cells.directory_open.set(Bool.True), State.cells.focusing.post("directory")]
+
+## A print that went well, or that the person cancelled, takes only the notices of
+## prints away.
+printed : Str, Try(Print.Answer, Print.ShowError) -> List(Engine.Write(_))
+printed = |notice, answer| [State.cells.papers.update(|waiting| waiting.drop_first(1))].concat(
+	match answer {
+		Ok(_) => [State.cells.notice.update(|now| if ([notice, long_list, long_card, no_room, not_prepared, no_print].contains(now)) "" else now)]
+		Err(TooLarge) => not_printed(long_card)
+		Err(_) => not_printed(no_print)
+	},
+)
+
 ## Hand a built file to the page's save queue or to the drop that waits for it, or
 ## show the build failure. Finder says nothing when there is no file, so the app
 ## does.
-exported : State.Drops, Desk.Exporting(Shelf.Chosen), Try(Shelf.Exported, Worker.Error(Shelf.ExportError)) -> List(Engine.Write(_))
-exported = |{ last, places }, export, answer| {
+as_file : State.Drops, Desk.Exporting(Shelf.Chosen), Try(Shelf.Exported, Worker.Error(Shelf.ExportError)) -> List(Engine.Write(_))
+as_file = |{ last, places }, export, answer| {
 	(made, left_out, said) = match answer {
-		Ok({ file, left_out: lost }) => (Ok(file), lost, "")
+		Ok({ made: File(file), left_out: lost }) => (Ok(file), lost, "")
 		Err(Failed(NobodyLeft)) => (Err(NoFile), 0, "The selected contacts are no longer in the address book, so nothing was exported.")
-		Err(_) => (Err(NoFile), 0, "The contacts could not be exported.")
+		_ => (Err(NoFile), 0, "The contacts could not be exported.")
 	}
 	handed_over = match export {
 		Export({ file: { goes_to: Drop(number), .. }, .. }) => [
@@ -447,7 +547,7 @@ exported = |{ last, places }, export, answer| {
 			Err(NoFile) => []
 		}
 	}
-	State.at_desk(|desk| desk.export_over()).concat(handed_over).append(State.cells.notice.set(said))
+	handed_over.append(State.cells.notice.set(said))
 }
 
 ## Say whether the dropped file is there. A failed export has said so already.

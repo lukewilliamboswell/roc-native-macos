@@ -1,5 +1,7 @@
 import engine.EngineHost
+import Effects
 import Engine
+import FileInternal
 import ServiceWire
 
 ## Print a document through the print panel of macOS, where the person chooses the
@@ -31,13 +33,16 @@ Print := [].{
 	## Rows of a table, which prints nothing without a column. A cell breaks its lines at the width of its column. A row stays
 	## on one page, unless it is taller than a page. The headings stand at the top of
 	## each page, and also when there are no rows. `rows` right after `rows` with equal
-	## headings, shares and alignments goes on with the same table.
+	## headings, shares and alignments goes on with the same table. When every heading
+	## is empty, there is no line for them.
 	rows : List(Print.Column(row)), List(row) -> Print.Block
 	rows = |columns, list| Table(Print.Table.({ write: |bytes, most| write_rows(bytes, most, columns, list) }))
 
 	## A document, which never changes.
-	Document :: [Short(List(U8)), TooLong].{
+	Document :: [Short(List(U8)), Built(FileInternal.File), TooLong].{
 		is_eq : _
+		encoder_for : _
+		parser_for : _
 	}
 
 	## A short document, such as a card or a letter. `show` answers `TooLarge` for one
@@ -53,6 +58,33 @@ Print := [].{
 		}
 		Print.Document.Short($bytes)
 	}
+
+	## A builder in a worker job, for a long document, such as a list from a database.
+	## It holds about 16 MiB of text, which is thousands of pages. Append the blocks piece by piece, then `finish!` it into a document that
+	## the job can answer with. It is for that job alone. A job that fails or is stopped
+	## leaves nothing behind.
+	Builder :: { out : FileInternal.Builder }.{
+
+		## Append blocks. `TooLarge` when the document would hold more than a builder can,
+		## or the job more than its `maxOutputBytes`. Nothing is appended then.
+		append! : Builder, List(Print.Block) => Try({}, [TooLarge])
+		append! = |Builder.({ out }), blocks| {
+			bytes = blocks.fold([], |so_far, block| write_block(so_far, U64.highest, block))
+			if FileInternal.built_size!(out) + bytes.len() > max_built {
+				Err(TooLarge)
+			} else {
+				out.append!(bytes)
+			}
+		}
+
+		## The document with everything that was appended, in order.
+		finish! : Builder => Print.Document
+		finish! = |Builder.({ out })| Print.Document.Built(out.finish!())
+	}
+
+	## Begin a document in a worker job.
+	build! : {} => Print.Builder
+	build! = |_| Print.Builder.({ out: FileInternal.open_builder!(Effects.job, { name: "document" }) })
 
 	## What `show` prints with. `title` stands at the top of each page and names the
 	## job, and so a PDF that the person saves. A line break in it becomes a space, and
@@ -76,14 +108,16 @@ Print := [].{
 	## prints and nobody gets the answer. So ask from a sender of the store
 	## (`Engine.on_post`), which stays. A window that the app removes waits for its panel.
 	show : Print.Document, Print.ShowProps -> Engine.Ask(Print.Answer, Print.ShowError)
-	show = |document, Print.ShowProps.({ title, orientation })| match document {
-		TooLong => EngineHost.service_ask(request([], Refused([])), |_| Err(TooLarge))
-		Short(bytes) => {
-			way = match orientation {
-				Portrait => 0
-				Landscape => 1
-			}
-			EngineHost.service_ask(request(ServiceWire.put_str([way], title).concat(bytes), None), outcome)
+	show = |document, Print.ShowProps.({ title, orientation })| {
+		way = match orientation {
+			Portrait => 0
+			Landscape => 1
+		}
+		head = ServiceWire.put_str([way], title)
+		match document {
+			Short(bytes) => EngineHost.service_ask(request(head.concat(bytes), [], None), outcome)
+			Built(file) => EngineHost.service_ask(request(head, [FileInternal.file_range(file).handle], None), outcome)
+			TooLong => EngineHost.service_ask(request([], [], Refused([])), |_| Err(TooLarge))
 		}
 	}
 }
@@ -91,13 +125,16 @@ Print := [].{
 max_short : U64
 max_short = 262_144
 
+max_built : U64
+max_built = 16_777_216
+
 print_kind : U16
 print_kind = 216
 
-request = |payload, local_refusal| {
+request = |payload, handles, local_refusal| {
 	kind: print_kind,
 	payload,
-	handles: [],
+	handles,
 	policy: { dispose: Cancel, supersede: Cancel, keep_current: Allow, delivery: OneShot, exclusive: 0 },
 	local_refusal,
 }
@@ -158,3 +195,10 @@ expect Print.of([Print.rows([number_column], [7, 10])]) == Short([3, 1, 0, 0, 0,
 expect Print.of([Text(Str.repeat("a", max_short))]) == TooLong
 expect Print.of([Print.rows([number_column], List.repeat(1, max_short))]) == TooLong
 expect Print.of([]) == Short([])
+
+## Blocks that a job appends in pieces give the bytes of all at once.
+expect {
+	pieces = [[Heading("Hi"), Print.rows([number_column], [7])], [], [Print.rows([number_column], [10]), PageBreak, Text("End")]]
+	built = pieces.map(|blocks| blocks.fold([], |bytes, block| write_block(bytes, U64.highest, block))).join()
+	Print.of(pieces.join()) == Short(built)
+}

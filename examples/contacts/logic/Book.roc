@@ -133,6 +133,13 @@ Book := [].{
 		_ => Err(NotAContact)
 	}
 
+	## Everybody whom a question shows, in its order, with all their columns.
+	found : Question -> Statement
+	found = |question| {
+		sql: "SELECT ${Book.columns} FROM people WHERE ${matches(question.group)} ORDER BY ${order_by(question.order)}",
+		params: sought(question),
+	}
+
 	## The first row is at place 0. A heading takes a place of its own.
 	fill : Question, U64 -> List(Statement)
 	fill = |question, number| {

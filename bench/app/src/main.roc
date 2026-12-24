@@ -5,6 +5,7 @@ import pf.Clipboard
 import pf.Engine exposing [Elem, File, Signal, State]
 import pf.Files
 import pf.Grants
+import pf.Print
 import pf.RowSet
 import pf.Sqlite
 import pf.System
@@ -32,9 +33,9 @@ main = Engine.program_store(
 		}
 	},
 	|boot| view(Bench.from_boot(boot)),
-).with_workers([cache.registration([churn.registration()]), echo.registration(), endless.registration(), count_people.registration(), make_people.registration(), feed.registration(), reporter.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), read_whole.registration(), read_chunks.registration(), look_in_folder.registration(), make_files.registration(), build_picture.registration(), read_clocks.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration(), ask_book.registration(), choose_rows.registration(), named_people.registration([page_of_people.registration()]), talk.registration(), count_lines.registration()])
+).with_workers([cache.registration([churn.registration()]), echo.registration(), endless.registration(), count_people.registration(), make_people.registration(), feed.registration(), reporter.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), read_whole.registration(), read_chunks.registration(), look_in_folder.registration(), describe_pages.registration(), make_files.registration(), build_picture.registration(), read_clocks.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration(), ask_book.registration(), choose_rows.registration(), named_people.registration([page_of_people.registration()]), talk.registration(), count_lines.registration()])
 
-grants = Grants.use([Grants.workers, Grants.files, Grants.clipboard, Grants.sqlite, Grants.cmd({ programs: ["/usr/bin/seq"] }), Grants.tcp({ endpoints: (0.U16).until(16).map(|server| Exact("127.0.0.1", 47_017 + server)).collect() })])
+grants = Grants.use([Grants.workers, Grants.files, Grants.clipboard, Grants.print, Grants.sqlite, Grants.cmd({ programs: ["/usr/bin/seq"] }), Grants.tcp({ endpoints: (0.U16).until(16).map(|server| Exact("127.0.0.1", 47_017 + server)).collect() })])
 
 store = Engine.store(
 	Stress,
@@ -279,6 +280,7 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	StoreMany => stored_files(size)
 	ReadFile => read_file(size)
 	Folder => chosen_folder(size)
+	Pages => printed_pages(size)
 	Wasteful => wasteful()
 }
 
@@ -2047,6 +2049,49 @@ chosen_folder = |size| Engine.state(
 		)
 	},
 )
+
+## A job describes a document of about so many pages, and the page prints it.
+printed_pages : U64 -> Elem(Engine.StoreRoot(_))
+printed_pages = |size| Engine.state(
+	{ document: Nothing, words: "Nothing printed" },
+	|st| Ui.vstack(
+		{ spacing: 4 },
+		[
+			Engine.watch_latest(
+				cells.page.open.signal(),
+				|open| if (open) [describe_pages.ask(size)] else [],
+				st.on_result(|now, _, answer| answer.map_ok(|document| { ..now, document: Described(document) }) ?? { ..now, words: "Not described" }),
+			),
+			Engine.watch_changes(
+				st.signal().map(|now| now.document),
+				|document| match document {
+					Described(pages) => [Print.show(pages, { title: "Pages", orientation: Portrait })]
+					Nothing => []
+				},
+				st.on_result(|now, _, answer| { ..now, words: if (answer == Ok(Printed)) "Printed" else "Not printed" }),
+			),
+			Ui.text(st.signal().map(|now| now.words), {}),
+		],
+	),
+)
+
+## Append a page at a time. Every text is wider than its column.
+describe_pages : Worker.Task(U64, Print.Document, [TooLarge])
+describe_pages = Worker.task({
+	name: "bench/app/describe-pages",
+	run!: |pages| {
+		columns : List(Print.Column(U64))
+		columns = [
+			{ heading: "Row", cell: |row| "Row ${row.to_str()} of the document" },
+			{ heading: "Text", cell: |row| "${row.to_str()} ${Str.repeat("words that wrap ", 16)}", share: 4 },
+		]
+		out = Print.build!({})
+		for page in (0.U64).until(pages) {
+			out.append!([Print.rows(columns, (page * 11).until(page * 11 + 11).collect())])?
+		}
+		Ok(out.finish!())
+	},
+})
 
 FolderJob : [Idle, ListAll, ListFirst, ListInside, OpenOne]
 

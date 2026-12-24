@@ -328,4 +328,5 @@ term	api	permission to open files in other apps	Grants/#Grants.open_files	Grants
 term	api	print	Print/#Print.show	Print.show
 term	api	print a table	Print/#Print.rows	Print.rows
 term	api	print a document	Print/#Print.of	Print.of
+term	api	print a long list	Print/#Print.build!	Print.build!
 term	api	permission to print	Grants/#Grants.print	Grants.print

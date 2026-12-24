@@ -6,7 +6,7 @@ Cards := {
 }.{
 	Key : [Contact(U64), Blank]
 	Front : [NoCard, Front(Key)]
-	Action : [Open(U64), Close(Key), Activate(Key), New, Delete(U64)]
+	Action : [Open(U64), Close(Key), Activate(Key), Leave, New, Delete(U64)]
 
 	is_eq : Cards, Cards -> Bool
 	is_eq = |Cards.(left), Cards.(right)| left == right
@@ -21,7 +21,8 @@ Cards := {
 	keys : Cards -> List(Key)
 	keys = |Cards.({ open, .. })| open
 
-	## A card remains available at the front when another card closes.
+	## The card in front, or none while the directory is. A card remains available
+	## at the front when another card closes.
 	front : Cards -> Front
 	front = |Cards.({ front: current, .. })| current
 
@@ -32,6 +33,14 @@ Cards := {
 		Blank => "new-contact"
 	}
 
+	## What Print… prints: the card in front, or the list. The sheet of a new contact
+	## covers the list, and nothing can be printed over it.
+	for_print : Cards -> [Card(U64), People, Nothing]
+	for_print = |cards| match front(cards) {
+		Front(Contact(id)) => Card(id)
+		_ => if (keys(cards).contains(Blank)) Nothing else People
+	}
+
 	step : Cards, Action -> Cards
 	step = |cards, action| match action {
 		Open(id) => bring_forward(cards, Contact(id))
@@ -40,6 +49,7 @@ Cards := {
 		Delete(id) => remove(cards, Contact(id))
 		Activate(key) if (keys(cards).contains(key)) => { open: keys(cards), front: Front(key) }
 		Activate(_) => cards
+		Leave => { open: keys(cards), front: NoCard }
 	}
 
 	bring_forward : Cards, Key -> Cards
@@ -71,4 +81,14 @@ expect {
 	cards = Cards.empty.step(Open(7)).step(New).step(Close(Blank))
 	closed = cards.step(Delete(7)).step(Activate(Contact(7)))
 	cards.front() == Front(Contact(7)) and closed.keys().is_empty() and closed.front() == NoCard
+}
+
+## Print… follows the window in front.
+expect {
+	cards = Cards.empty.step(Open(7))
+	Cards.empty.for_print() == People
+		and cards.for_print() == Card(7)
+		and cards.step(Leave).for_print() == People
+		and cards.step(Leave).step(New).for_print() == Nothing
+		and cards.step(New).step(Activate(Contact(7))).for_print() == Card(7)
 }

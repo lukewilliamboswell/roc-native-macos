@@ -33,9 +33,10 @@ Desk(db, chosen) := {
 	exporting : [NoExport, Export(U64)],
 }.{
 
-	## A file of the whole book, or of those of some people whom a question shows.
-	## It goes to a save panel, or to the drop with this number.
-	Export(chosen) : { kind : [VCardFile, CsvFile], whom : [Everyone, Some({ chosen : chosen, question : Book.Question })], goes_to : [Panel, Drop(U64)] }
+	## A file of the whole book, of those of some people whom a question shows, or
+	## of everybody whom it shows, in its order. It goes to a save panel, or to the drop with
+	## this number. `Pages` is a document, and goes to the print panel.
+	Export(chosen) : { kind : [VCardFile, CsvFile, Pages], whom : [Everyone, Some({ chosen : chosen, question : Book.Question }), Found(Book.Question)], goes_to : [Panel, Drop(U64)] }
 
 	Exporting(chosen) : [NoExport, Export({ number : U64, file : Export(chosen) })]
 
@@ -506,6 +507,23 @@ Desk(db, chosen) := {
 	export : Desk(db, chosen), Export(chosen) -> Desk(db, chosen)
 	export = |desk, file| { ..desk, exports: desk.exports.append(file) }.export_next()
 
+	## Print the people that the person sees now, in that order.
+	print : Desk(db, chosen) -> Desk(db, chosen)
+	print = |desk| desk.export({ kind: Pages, whom: Found(desk.wanted.question), goes_to: Panel })
+
+	## Whether the pages of a print are being prepared, or wait for that.
+	is_printing : Desk(db, chosen) -> Bool
+	is_printing = |desk| desk.exports.any(is_paper)
+
+	stop_printing : Desk(db, chosen) -> Desk(db, chosen)
+	stop_printing = |desk| {
+		running = match desk.exports {
+			[first, ..] if is_paper(first) => NoExport
+			_ => desk.exporting
+		}
+		{ ..desk, exporting: running, exports: desk.exports.drop_if(is_paper) }.export_next()
+	}
+
 	export_over : Desk(db, chosen) -> Desk(db, chosen)
 	export_over = |desk| { ..desk, exporting: NoExport, exports: desk.exports.drop_first(1) }.export_next()
 
@@ -563,4 +581,17 @@ over_line = |line, write| match (line, write) {
 	(Person(person), Put({ id, contact })) if id == person.id => Person({ ..person, name: contact.name, company: contact.company, city: contact.city, email: contact.email, going: Bool.False })
 	(Person(person), Drop(people)) if people.contains(person.id) => Person({ ..person, going: Bool.True })
 	_ => line
+}
+
+is_paper : Desk.Export(chosen) -> Bool
+is_paper = |{ kind, .. }| kind == Pages
+
+## A print keeps the question of its moment, and Stop takes back every print but no file.
+expect {
+	file = { kind: CsvFile, whom: Everyone, goes_to: Panel }
+	asked = Desk.opening(0.U64).search("bell").print().export(file).search("young")
+	asked.exports == [{ kind: Pages, whom: Found({ ..Book.everyone, search: "bell" }), goes_to: Panel }, file]
+		and asked.is_printing()
+		and !asked.stop_printing().is_printing()
+		and asked.stop_printing().exports == [file]
 }

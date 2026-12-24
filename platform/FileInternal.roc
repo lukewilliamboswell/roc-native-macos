@@ -223,6 +223,10 @@ FileInternal := [].{
 		}
 	}
 
+	## How many bytes an open builder has.
+	built_size! : Builder => U64
+	built_size! = |b| (b.effects.size!)(Box.unbox(b.handle))
+
 	## How a task's [Builder] starts: the new file's `name`, its media
 	## `mime` type (`Auto`: the type of the file it starts from, or none),
 	## and what it starts with: nothing (`Empty`), or the bytes of a file

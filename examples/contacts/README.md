@@ -6,7 +6,7 @@ to reverse the order. Name groups the people by family initial. Double-click a r
 or press Return to edit its card in a window of its own. Drop a vCard on the list or
 choose *Import…* in the File menu, which also exports the whole book as vCard or CSV.
 Drag people from the list to the Finder or a message, and they arrive as one vCard.
-*Export Selected…* makes the same file.
+*Export Selected…* makes the same file. Command-P prints the people in the list or the card in front.
 
 Command-N makes a contact and Command-F goes to the search field. Shift-click
 selects a range, Command-click adds or removes a person, and Command-A selects
@@ -16,7 +16,7 @@ tabs of one window.
 ![Contacts showing Alma Ruiz in the preview](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/contacts.png)
 
 The app reads only the vCards that you give it and writes where you say
-(`Grants.files`). The book is a SQLite database (`Grants.sqlite`), and worker jobs do all of its
+(`Grants.files`), and prints through macOS (`Grants.print`). The book is a SQLite database (`Grants.sqlite`), and worker jobs do all of its
 reading and writing. The page holds only the rows near those in sight. When the
 disk is full the window says so and keeps your edits until you try again. A quit
 waits for edits that are being saved, and asks about those that failed and about

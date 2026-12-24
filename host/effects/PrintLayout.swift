@@ -81,11 +81,12 @@ struct PrintDocument: Sendable {
     static let shapings = Atomic(0)
     #endif
 
-    /// Read the blocks as `platform/Print.roc` writes them, and measure every text.
-    init(_ bytes: [UInt8]) {
+    /// Read the blocks as `platform/Print.roc` writes them, and measure every text. It is
+    /// not whole when `job` must stop.
+    init(_ bytes: [UInt8], for job: FileJob? = nil) {
         self.bytes = bytes
         var r = Reader(bytes), lastTable: [UInt8]?
-        while !r.done {
+        while !r.done, job?.next() != false {
             let kind = r.u8()
             if kind != 3 { lastTable = nil }
             switch kind {
@@ -107,7 +108,7 @@ struct PrintDocument: Sendable {
                     })
                     items.append(.table(tables.count - 1))
                 }
-                for _ in 0..<r.u32() {
+                for _ in 0..<r.u32() where job?.next() != false {
                     items.append(.row(table: tables.count - 1, cells: cells.count))
                     for _ in 0..<count { cells.append(text(&r, .body)) }
                 }
@@ -115,6 +116,7 @@ struct PrintDocument: Sendable {
             default: fatal("contract: a printed document has a block \(kind)")
             }
         }
+        job?.work?.count(.printWord, by: pieces.count { !$0.endsLine })
     }
 
     private func range(_ r: inout Reader) -> Range<Int> {
@@ -304,18 +306,18 @@ struct PrintLayout: Sendable {
             case .table(let table):
                 // The first row brings the titles, so that they never stand alone.
                 if at.item + 1 < document.items.count, case .row = document.items[at.item + 1] { break }
-                let titles = cuts(document.tables[table].map(\.title), .title, [], table)
+                let titles = self.titles(of: table)
                 if y > 0, y + 6 + height(titles) > paper.room { return at }
                 if y > 0 { y += 6 }
                 put(titles, .title, table, at: &y, place)
             case .row(let table, let first):
                 let texts = Array(document.cells[first..<first + document.tables[table].count])
-                let titles = titled == table ? [] : cuts(document.tables[table].map(\.title), .title, [], table)
+                let titles = titled == table ? [] : self.titles(of: table)
                 let row = cuts(texts, .body, at.marks, table)
                 let above = titled == table || y == 0 ? 0 : 6.0, needed = above + height(titles) + height(row)
                 if y > 0, y + needed > paper.room {
                     // It begins the next page if that can hold it, or if hardly a line fits here.
-                    let usual = titled == table ? cuts(document.tables[table].map(\.title), .title, [], table) : titles
+                    let usual = titled == table ? self.titles(of: table) : titles
                     let begun = y + above + height(titles) + 3 * PrintStyle.body.lineHeight
                     if height(usual) + height(row) <= paper.room || begun > paper.room { return at }
                 }
@@ -357,11 +359,18 @@ struct PrintLayout: Sendable {
         }
     }
 
+    /// The titles of a table, or nothing when all are empty.
+    private func titles(of table: Int) -> [Cell] {
+        let texts = document.tables[table].map(\.title)
+        return texts.allSatisfy { $0.pieces.lowerBound == $0.pieces.upperBound } ? [] : cuts(texts, .title, [], table)
+    }
+
     private func height(_ cells: [Cell]) -> Double {
         cells.isEmpty ? 0 : Double(max(1, cells.map { $0.lines.count }.max() ?? 1)) * PrintStyle.body.lineHeight + Self.rowGap
     }
 
     private func put(_ cells: [Cell], _ style: PrintStyle, _ table: Int, at y: inout Double, _ place: ((Line?, Double?) -> Void)?) {
+        guard !cells.isEmpty else { return }
         if let place {
             for (index, column) in places(of: table).enumerated() {
                 for (number, cut) in cells[index].lines.enumerated() {

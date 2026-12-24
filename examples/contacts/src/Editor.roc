@@ -5,6 +5,7 @@ import logic.Book
 import logic.Tags
 import pf.App
 import pf.Engine exposing [Elem, Signal]
+import pf.Print
 import pf.Ui
 import Shelf
 import State
@@ -71,6 +72,19 @@ Editor := [].{
 			_ => []
 		}
 		found.drop_if(is_open).map(|person| open_editor(cards, Contact(person.id), editor_of(person))).concat(raised)
+	}
+
+	## A card on paper, with what is typed in it now. A field without text is left out.
+	on_paper : State.Form -> State.Paper
+	on_paper = |{ title, draft, tags, .. }| {
+		name = if (draft.name.trim().is_empty()) title else draft.name
+		fields = [("Company", draft.company), ("Email", draft.email), ("Phone", draft.phone), ("City", draft.city), ("Tags", Str.join_with(tags, ", ")), ("Note", draft.note)]
+		{
+			title: name,
+			orientation: Portrait,
+			notice: "",
+			document: Print.of([Heading(name), Print.rows([{ heading: "", cell: |(label, _)| label }, { heading: "", cell: |(_, text)| text, share: 5 }], fields.drop_if(|(_, text)| text.is_empty()))]),
+		}
 	}
 
 	close_deleted : U64 -> List(Engine.Write(_))

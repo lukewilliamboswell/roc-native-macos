@@ -20,7 +20,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-80 plans: 21 small, 37 medium, 22 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+80 plans: 22 small, 37 medium, 21 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
@@ -34,7 +34,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | `op` | Where it is counted | Added by |
 |---|---|---|
 | `drop-validate` | `idle_work` in a drag | the drag plans |
-| `print-word`, `print-page`, `image-decode`, `png-encode` | `request_work` | the print, dock tile and pasteboard plans |
+| `image-decode`, `png-encode` | `request_work` | the dock tile and pasteboard plans |
 | `pcm-wait`, `pcm-frames`, `pcm-silent-frames`, `hid-report`, `hid-report-drop`, `process-read`, `counter-read` | `request_work` | the sound, HID and telemetry plans |
 | `mark-decode`, `mark-draw` | `sync_work` for the page's own marks, `request_work` and `idle_work` for a drawing from a job | "Send a surface only the marks that changed" and "Build a large drawing in a worker job", whose index is in "Find, highlight and hide the marks of a large drawing" |
 | `surface-draw`, `text-layout`, `dash-run`, `layer-draw`, `picture-bytes` | `idle_work`, by window | the drawing surface plans |
@@ -50,7 +50,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. The front of the lists | 0 | 0 | 0 | 0 |
 | 4. Apps and native UI | 1 | 0 | 1 | 0 |
-| 5. Files, desktop and security | 15 | 5 | 9 | 1 |
+| 5. Files, desktop and security | 15 | 6 | 9 | 0 |
 | 6. Workers, network and media | 31 | 7 | 15 | 9 |
 | 7. Visualization and Harbourline | 31 | 7 | 12 | 12 |
 | 8. Before a release | 2 | 2 | 0 | 0 |
@@ -92,7 +92,7 @@ The pasteboard and drag plans use the file types that the files plans add.
 |---|---|---|---|---|
 | 155 | [Let an app opt in to the App Sandbox](security/06-app-sandbox.md) | security | S | 2 |
 | 142 | [Accept promised files on a drop zone](files/09-promised-files-on-drop.md) | files | S |  |
-| 150 | [Print a document from the app](desktop/12-print-a-document.md) | desktop | L |  |
+| 150 | [Print a document from the app](desktop/12-print-a-document.md) | desktop | S |  |
 | 158 | [Paste a picture or text into the app](desktop/03-paste-a-picture-or-text.md) | desktop | M |  |
 | 161 | [Let an app register itself to launch at login](desktop/15-launch-at-login.md) | desktop | M |  |
 | 163 | [Preview files in Quick Look](files/12-quick-look.md) | files | M |  |

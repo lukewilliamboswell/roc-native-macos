@@ -5,6 +5,7 @@ import logic.Desk
 import pf.App
 import pf.Engine exposing [File, Signal, Table]
 import pf.Files
+import pf.Print
 import pf.RowSet
 import pf.Sqlite
 import pf.Ui
@@ -34,6 +35,9 @@ State := [Contacts].{
 
 	## A file to import and the first id for its people.
 	Import : { file : File, first : U64 }
+
+	## What to print, and the notice that goes with it, if any.
+	Paper : { document : Print.Document, title : Str, orientation : [Portrait, Landscape], notice : Str }
 
 	## Whether an import may have added people without saying so. While it runs again
 	## it is no question for the person, because the app waits for the job.
@@ -77,6 +81,7 @@ State := [Contacts].{
 			left_out: Engine.cell(0),
 			drops: Engine.cell({ last: 0, places: [] }),
 			dropping: Engine.outbox_cell({}),
+			papers: Engine.cell([]),
 			leaving: Engine.cell(Dismissed),
 			quitting: Engine.outbox_cell({}),
 			notice: Engine.cell(""),
@@ -106,6 +111,7 @@ State := [Contacts].{
 		left_out : Engine.Cell(_, U64),
 		drops : Engine.Cell(_, Drops),
 		dropping : Engine.OutboxCell(_, Dropped),
+		papers : Engine.Cell(_, List({ number : U64, paper : Paper })),
 		leaving : Engine.Cell(_, Ui.AlertPresentation),
 		quitting : Engine.OutboxCell(_, Engine.Command),
 		notice : Engine.Cell(_, Str),
@@ -115,6 +121,11 @@ State := [Contacts].{
 	## Change what the desk asks for or keeps.
 	at_desk : (People -> People) -> List(Engine.Write(_))
 	at_desk = |change| [State.cells.desk.update(change)]
+
+	## Put a document behind those that wait for the print panel. The number tells two
+	## prints of the same thing apart.
+	print : Paper -> Engine.Write(_)
+	print = |paper| State.cells.papers.update(|waiting| waiting.append({ number: waiting.last().map_ok(|{ number, .. }| number + 1) ?? 0, paper }))
 
 	## What the last answer said about the book.
 	shown : () -> Signal(ctx, Desk.Shown)

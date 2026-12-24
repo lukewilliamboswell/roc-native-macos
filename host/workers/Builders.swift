@@ -183,8 +183,10 @@ final class JobFiles {
         reading = nil
     }
 
+    /// Of a file, or of a builder that is still open.
     func size(_ token: UInt64) -> UInt64 {
-        table.batchFile(token)?.size ?? 0
+        if let builder = table.held(token, as: .file) as? Builder { return UInt64(builder.size) }
+        return table.batchFile(token)?.size ?? 0
     }
 
     func mime(_ token: UInt64) -> String { table.batchFile(token)?.mime ?? "" }

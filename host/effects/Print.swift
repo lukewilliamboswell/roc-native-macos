@@ -11,13 +11,15 @@ enum PrintEnd: Sendable { case printed, canceled, failed }
 protocol PrintPanels {
     /// `closed` runs once, when the panel has gone. `ended` runs after it, once
     /// macOS has every page or the person has cancelled.
-    func show(_ job: PrintJob, over window: NSWindow, closed: @escaping @MainActor () -> Void, ended: @escaping @MainActor (PrintEnd) -> Void) -> any WindowPanel
+    func show(_ job: PrintJob, over window: NSWindow, opened: @escaping @MainActor () -> Void, closed: @escaping @MainActor () -> Void, ended: @escaping @MainActor (PrintEnd) -> Void) -> any WindowPanel
 }
 
 struct PrintJob: Sendable {
     let document: PrintDocument
     let title: String
     let isLandscape: Bool
+    /// Counts the pages that are drawn, also for the preview.
+    let work: RequestWork?
 }
 
 /// The pages as AppKit asks for them, in the preview and on a thread of its own.
@@ -25,14 +27,15 @@ struct PrintJob: Sendable {
 /// is behind a lock, so every thread draws the same.
 class PrintView: NSView {
     private nonisolated let document: PrintDocument
+    private nonisolated let work: RequestWork?
     private nonisolated let layout: Mutex<PrintLayout?> = Mutex(nil)
     /// The paper of a print that has no operation.
     private nonisolated let fixed: PrintLayout.Paper?
     /// AppKit reads its settings on the thread that prints, too. It outlives the view's use.
     nonisolated(unsafe) weak var operation: NSPrintOperation?
 
-    init(_ document: PrintDocument, on paper: PrintLayout.Paper? = nil) {
-        (self.document, fixed) = (document, paper)
+    init(_ document: PrintDocument, on paper: PrintLayout.Paper? = nil, counting work: RequestWork? = nil) {
+        (self.document, fixed, self.work) = (document, paper, work)
         // Larger than every document, because the number of pages follows the paper.
         super.init(frame: NSRect(x: 0, y: 0, width: 1e5, height: 1e8))
     }
@@ -76,6 +79,7 @@ class PrintView: NSView {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let layout = laidOut(), page = Int(rect.midY / layout.paper.height)
         guard page >= 0, page < layout.pages else { return }
+        work?.count(.printPage)
         context.saveGState()
         context.translateBy(x: 0, y: Double(page) * layout.paper.height)
         layout.draw(page: page, in: context)
@@ -164,7 +168,7 @@ final class PrintRun: NSObject, WindowPanel {
         let margins = Self.margins
         (info.leftMargin, info.rightMargin, info.topMargin, info.bottomMargin) = (margins.left, margins.right, margins.top, margins.bottom)
         info.dictionary().setObject(NSNumber(value: true), forKey: NSPrintInfo.AttributeKey.headerAndFooter.rawValue as NSString)
-        view = PrintView(job.document)
+        view = PrintView(job.document, counting: job.work)
         operation = NSPrintOperation(view: view, printInfo: info)
         (self.closed, self.ended) = (closed, ended)
         super.init()
@@ -176,11 +180,13 @@ final class PrintRun: NSObject, WindowPanel {
         operation.printPanel.options.formUnion([.showsPaperSize, .showsOrientation, .showsScaling, .showsPreview])
     }
 
-    func start(over window: NSWindow) {
+    /// `opened` runs once the panel is there, which another sheet can hold up.
+    func start(over window: NSWindow, opened: @escaping @MainActor () -> Void) {
         Self.running.append(self)
         // Nothing but the end of its sheet says that the person pressed Print.
         sheet = OwnSheet(on: window, begin: { [self] in
             operation.runModal(for: window, delegate: self, didRun: #selector(printOperationDidRun(_:success:contextInfo:)), contextInfo: nil)
+            opened()
         }, ended: { [weak self] in self?.panelClosed() })
     }
 
@@ -208,9 +214,9 @@ final class PrintRun: NSObject, WindowPanel {
 }
 
 struct NativePrintPanels: PrintPanels {
-    func show(_ job: PrintJob, over window: NSWindow, closed: @escaping @MainActor () -> Void, ended: @escaping @MainActor (PrintEnd) -> Void) -> any WindowPanel {
+    func show(_ job: PrintJob, over window: NSWindow, opened: @escaping @MainActor () -> Void, closed: @escaping @MainActor () -> Void, ended: @escaping @MainActor (PrintEnd) -> Void) -> any WindowPanel {
         let run = PrintRun(job, closed: closed, ended: ended)
-        run.start(over: window)
+        run.start(over: window, opened: opened)
         return run
     }
 }
@@ -219,8 +225,8 @@ struct NativePrintPanels: PrintPanels {
 @MainActor
 final class PrintService: ServiceHandler {
     let kinds: [ServiceKind] = [.byPerson(216)]
-    /// What `Print.of` in Roc allows.
-    nonisolated static let maxDocument = 256 << 10
+    /// What `Print.of` in Roc allows, and what `Print.show` allows of a job's document.
+    nonisolated static let maxDocument = 256 << 10, maxBuilt = 16 << 20
 
     private let context: ServiceContext
     /// Only an app that a person uses shows a panel or reaches a printer.
@@ -235,6 +241,8 @@ final class PrintService: ServiceHandler {
         let claim: UInt64
         /// Nil until the document is measured.
         var job: PrintJob?
+        /// Stops the measuring.
+        var stop: () -> Void = {}
         weak var owner: WindowHost?
         var printing: Pending.Request?
 
@@ -243,22 +251,27 @@ final class PrintService: ServiceHandler {
 
     /// The requests whose panel has not opened.
     private var waiting: [UInt64: Asked] = [:]
+    /// Those whose panel has opened and that macOS has not ended.
+    private var shown: [UInt64: Asked] = [:]
 
     init(_ context: ServiceContext) { self.context = context }
 
     func quitClaim(_ kind: UInt16, handles: [UInt64], _ r: Reader) -> InFlightClaim? { InFlightClaim(.printing(nil), in: inFlight) }
 
     func start(id: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
-        guard handles.isEmpty, progressMS == 0 else { fatal("a print expects no handles and no progress") }
+        guard handles.count <= 1, progressMS == 0 else { fatal("a print expects at most one file and no progress") }
         guard let request = context.requests[id]?.request, let panels = context.fileService()?.panels else { return }
         let isLandscape = r.u8() != 0, title = Self.title(r.str()), bytes = r.raw(r.remaining)
-        guard bytes.count <= Self.maxDocument else { fatal("contract: a print was sent a document of \(bytes.count) bytes") }
-        let asked = Asked((context.takeQuitClaim() ?? InFlightClaim(.printing(nil), in: inFlight)).pass(on: .asked(title)))
+        let built = handles.first.map(context.resolve), size = built.map { Int($0.size) } ?? bytes.count
+        guard size <= (built == nil ? Self.maxDocument : Self.maxBuilt) else { fatal("contract: a print was sent a document of \(size) bytes") }
+        let asked = Asked((context.takeQuitClaim() ?? InFlightClaim(.printing(nil), in: inFlight)).pass(on: .printing(title)))
         waiting[id] = asked
         panels.ask(request, isReady: false, { [self] window, closed in
             guard let job = asked.job else { fatal("internal: a print panel opened without its document") }
             waiting[id] = nil
-            return printPanels.show(job, over: window, closed: { closed(()) }, ended: { self.ended(request, asked, $0) })
+            shown[id] = asked
+            // Only now a panel on the screen asks the person, and a quit has nothing to say.
+            return printPanels.show(job, over: window, opened: { self.inFlight.become(.asked(title), nil, asked.claim) }, closed: { closed(()) }, ended: { self.ended(request, asked, $0) })
         }, unavailable: { [weak self] in
             guard let self, waiting.removeValue(forKey: id) != nil else { return }
             inFlight.end(asked.claim)
@@ -270,19 +283,40 @@ final class PrintService: ServiceHandler {
             inFlight.become(.printing(title), nil, asked.claim)
         })
         let work = context.requests[id]?.work, claim = context.requests.claimWork()
-        preparing.add(FileJob(counting: work)) { _ in
-            let job = PrintJob(document: PrintDocument(bytes), title: title, isLandscape: isLandscape)
+        let done: @MainActor @Sendable () -> Void = {
+            work?.recordLate()
+            claim.finish()
+        }
+        let reading = FileJob(counting: work)
+        asked.stop = { [preparing] in if preparing.cancel(reading) { done() } }
+        preparing.add(reading) { reading in
+            let document = (built.map { Self.contents(of: $0, for: reading) } ?? bytes).map { PrintDocument($0, for: reading) }
             MainActorFIFO.shared.post { [weak self] in
                 work?.count(.mainWake)
-                defer {
-                    work?.recordLate()
-                    claim.finish()
-                }
+                defer { done() }
                 guard let self, waiting[id] != nil else { return }
-                asked.job = job
+                guard let document else { return self.unreadable(request, asked) }
+                asked.job = PrintJob(document: document, title: title, isLandscape: isLandscape, work: work)
                 panels.ready(id)
             }
         }
+    }
+
+    /// The document that a job built, or nil when it can't be read.
+    private nonisolated static func contents(of file: FileEntry, for job: FileJob) -> [UInt8]? {
+        var isWhole = false
+        let bytes = [UInt8](unsafeUninitializedCapacity: Int(file.size)) { buffer, count in
+            isWhole = file.fill(UnsafeMutableRawBufferPointer(buffer), from: 0, for: job)
+            count = isWhole ? buffer.count : 0
+        }
+        return isWhole ? bytes : nil
+    }
+
+    private func unreadable(_ request: ServiceRequest, _ asked: Asked) {
+        waiting[request.id] = nil
+        context.fileService()?.panels.cancel(request.id)
+        inFlight.end(asked.claim, .failed(2))
+        context.answer(request, tag: 249, [2], last: true)
     }
 
     /// The name of the job and of a PDF: one line, and never empty.
@@ -292,6 +326,7 @@ final class PrintService: ServiceHandler {
     }
 
     private func ended(_ request: ServiceRequest, _ asked: Asked, _ end: PrintEnd) {
+        shown[request.id] = nil
         let known: InFlight.End = switch end {
         case .printed: .done
         case .canceled: .cancelled
@@ -311,13 +346,23 @@ final class PrintService: ServiceHandler {
 
     /// The page stopped waiting. A panel that is open stays, and still prints.
     func cancel(_ id: UInt64) -> Bool {
-        if let asked = waiting.removeValue(forKey: id) { inFlight.end(asked.claim) }
-        context.fileService()?.panels.cancel(id)
+        let panels = context.fileService()?.panels
+        if let asked = waiting.removeValue(forKey: id) {
+            asked.stop()
+            inFlight.end(asked.claim)
+        } else if let asked = shown[id], panels?.canClose(id) == true {
+            // The app takes it back and not the person, so a quit that waits goes on.
+            inFlight.end(asked.claim)
+        }
+        panels?.cancel(id)
         return true
     }
 
     func teardown() {
-        for asked in waiting.values { inFlight.end(asked.claim) }
+        for asked in waiting.values {
+            asked.stop()
+            inFlight.end(asked.claim)
+        }
         waiting.removeAll()
     }
 }
