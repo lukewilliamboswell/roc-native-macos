@@ -134,7 +134,8 @@ enum WorkerSliceTests {
             roc_test_computing_end()
             try MainLoop.wait { ends == [true] }
             try MainLoop.wait { ServiceTableTests.received.count == 2 }
-            try check(ServiceTableTests.received.map(\.id) == [2, 3] && service.work.schedule.running == 1, "The saves ended as \(ServiceTableTests.received.map(\.id)).")
+            // Both end at once, each on its own thread.
+            try check(Set(ServiceTableTests.received.map(\.id)) == [2, 3] && service.work.schedule.running == 1, "The saves ended as \(ServiceTableTests.received.map(\.id)).")
         }
     }
 
