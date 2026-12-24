@@ -2486,6 +2486,7 @@ Ui := [].{
 	## keeps Delete, and Undo and Redo while it has something to undo or redo.
 	## The Delete key runs `Delete` when a list, tiles or an outline has the
 	## focus, or nothing has. A `shortcut` that hears that key runs instead.
+	## A `Delete` inside a pane of `panes` is only for the focus in that pane.
 	## `Ui.edit_command(Undo, { on_run: undo, enabled: can_undo, title: Titled(undo_title) })`.
 	edit_command : EditCommand, EditCommandProps(ctx) -> Elem(ctx)
 		where [ctx.outside_rows : () -> Engine.OutsideRows(ctx)]

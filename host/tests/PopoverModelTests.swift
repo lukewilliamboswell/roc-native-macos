@@ -500,6 +500,28 @@ enum PopoverModelTests {
         try check(Menus.target(of: item, in: popover, main: host.primaryWindow.window) === host.primaryWindow.editAnswers,
                   "Undo in a popover did not find the app's answer.")
         host.apply([0] + AlertTests.remove(90))
+
+        // Delete is for the popover alone, also when nothing in it has the focus.
+        let deleting = NSMenuItem(title: "Delete", action: #selector(EditAnswers.delete(_:)), keyEquivalent: "")
+        let owner = host.primaryWindow, answers = owner.editAnswers
+        func answer(_ id: UInt32, _ title: String, in parent: UInt32) -> [UInt8] {
+            AlertTests.elem("ui-edit-command", id, in: parent) + AlertTests.attr("command", "delete", at: id)
+                + AlertTests.attr("title", title, at: id) + InputOrderTests.listen("select", at: id)
+        }
+        host.apply([0] + answer(91, "Delete Row", in: 0))
+        let app = try require(NSApp as? KeyWindowApplication, "Expected the application of the tests."), key = app.testKeyWindow
+        app.testKeyWindow = popover
+        defer { app.testKeyWindow = key }
+        try check(!answers.hearDelete(in: popover) && !answers.validateMenuItem(deleting) && deleting.title == "Delete",
+                  "Delete in a popover reached the page behind it.")
+        host.apply([0] + answer(92, "Delete Tag", in: 10))
+        try check(answers.hearDelete(in: popover) && answers.validateMenuItem(deleting) && deleting.title == "Delete Tag",
+                  "The popover's own Delete was not heard, and the menu shows \(deleting.title).")
+        app.testKeyWindow = owner.window
+        owner.window.makeFirstResponder(nil)
+        try check(answers.hearDelete(in: owner.window) && answers.validateMenuItem(deleting) && deleting.title == "Delete Row",
+                  "Delete in the page did not run the page's command, and the menu shows \(deleting.title).")
+        host.apply([0] + AlertTests.remove(91) + AlertTests.remove(92))
     }
 
     private final class Taker: NSView {

@@ -121,6 +121,9 @@ An Undo is saved like any other change, and the page shows it at once. While a s
 failed waits for "Try Again", the Undo waits behind it, so the database gets the changes in
 the same order as the page. `save` is in xref:lists.adoc#save-each-change[Save each change].
 
+Beside a sidebar, mount `Delete` in the pane whose rows it deletes. Then a user who has clicked in
+the sidebar and presses Delete doesn't delete what is selected in the other pane.
+
 Keep `enabled` false while there is nothing to do, so that the menu item is dimmed.
 A text field with the focus keeps its own Undo. xref:ui.adoc#edit-commands[Answer Undo,
 Redo and Delete] lists who gets a command.

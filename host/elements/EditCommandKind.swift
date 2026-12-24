@@ -50,6 +50,15 @@ enum EditCommand: String {
         }
     }
 
+    /// Whether an answer inside a pane is for that pane only. What a person takes
+    /// back belongs to the whole window, and what they selected to one pane.
+    var staysInPane: Bool {
+        switch self {
+        case .undo, .redo: false
+        case .delete: true
+        }
+    }
+
     /// Whether a text keeps the command. It always keeps Delete, so that no row
     /// leaves because the text had no selection.
     @MainActor
@@ -75,7 +84,7 @@ final class EditAnswers: NSObject, NSMenuItemValidation {
         let host = ((key as? HostWindow)?.windowHost ?? (main as? HostWindow)?.windowHost)?.host
         guard let owner = host?.window(for: key),
               (key.firstResponder as? NSTextView).map(command.belongs(to:)) != true,
-              owner.editAnswers.node(for: command) != nil else {
+              owner.editAnswers.node(for: command, in: key) != nil else {
             // Not every view that takes the command next gives the item its title.
             if item.title != command.title { item.title = command.title }
             return nil
@@ -86,36 +95,78 @@ final class EditAnswers: NSObject, NSMenuItemValidation {
     /// The Delete key deletes rows, or acts on the window when nothing has the
     /// focus. On another control it does nothing, so nobody deletes by accident.
     func hearDelete(in window: NSWindow) -> Bool {
-        guard takesDelete(window.firstResponder, in: window), available(.delete) != nil else { return false }
-        run(.delete)
+        guard takesDelete(in: window), available(.delete, in: window) != nil else { return false }
+        run(.delete, in: window)
         return true
     }
 
-    private func takesDelete(_ responder: NSResponder?, in window: NSWindow) -> Bool {
-        guard let responder, responder !== window, responder !== window.contentView else { return true }
-        var view = responder as? NSView
+    private func takesDelete(in window: NSWindow) -> Bool {
+        !hasFocus(in: window) || focusedNode(in: window)?.view is RowContainer
+    }
+
+    private func hasFocus(in window: NSWindow) -> Bool {
+        guard let responder = window.firstResponder else { return false }
+        return responder !== window && responder !== window.contentView
+    }
+
+    /// The element that has the focus, or that holds the view with the focus.
+    private func focusedNode(in window: NSWindow) -> Node? {
+        guard hasFocus(in: window) else { return nil }
+        var view = window.firstResponder as? NSView
         while let current = view {
-            if let node = owner?.host?.byView[ObjectIdentifier(current)] { return node.view is RowContainer }
+            if let node = owner?.host?.byView[ObjectIdentifier(current)] { return node }
             view = current.superview
         }
-        return false
+        return nil
     }
 
-    /// The answer that was mounted last is the one that counts.
-    private func node(for command: EditCommand) -> Node? {
+    /// The window that has the keys, if it is the owner's or a popover on that.
+    private var keyWindow: NSWindow? {
+        guard let owner else { return nil }
+        return NSApp.keyWindow.flatMap { owner.host?.window(for: $0) === owner ? $0 : nil } ?? owner.window
+    }
+
+    /// The pane or the popover around an element. A popover's anchor is on the page.
+    private static func pane(around node: Node) -> Node? {
+        var inner = node, place = node.parent
+        while let current = place {
+            if current.name == "ui-pane" || current.name == "ui-popover" && inner.name != "ui-popover-anchor" { return current }
+            (inner, place) = (current, current.parent)
+        }
+        return nil
+    }
+
+    /// Of several answers in one place, the one that was mounted last counts. The pane
+    /// with the focus comes first, then the window. Without a focus the answer of a
+    /// pane counts only if no other pane has one, because nobody said which is meant.
+    private func node(for command: EditCommand, in window: NSWindow?) -> Node? {
         guard let owner, let host = owner.host else { return nil }
-        return host.editCommands.last { $0.attrs["command"] == command.rawValue && host.window(of: $0) === owner }
+        let mounted = host.editCommands.filter { $0.attrs["command"] == command.rawValue && host.window(of: $0) === owner }
+        guard command.staysInPane, let window else { return mounted.last }
+        // The page behind a popover is not what the person looks at.
+        if let popover = owner.popovers.first(where: { $0.nativeWindow === window }) {
+            return mounted.last { Self.pane(around: $0) === popover.node }
+        }
+        var focus = focusedNode(in: window)
+        while let pane = focus.flatMap(Self.pane) {
+            if let answer = mounted.last(where: { Self.pane(around: $0) === pane }) { return answer }
+            focus = pane
+        }
+        if let answer = mounted.last(where: { Self.pane(around: $0) == nil }) { return answer }
+        let inPanes = mounted.filter { Self.pane(around: $0)?.name == "ui-pane" }
+        guard !hasFocus(in: window), let last = inPanes.last, let pane = Self.pane(around: last) else { return nil }
+        return inPanes.allSatisfy { Self.pane(around: $0) === pane } ? last : nil
     }
 
-    private func available(_ command: EditCommand) -> Node? {
-        guard let owner, !owner.hasAttachedSheet, !owner.alertFocusHeld, let node = node(for: command),
+    private func available(_ command: EditCommand, in window: NSWindow?) -> Node? {
+        guard let owner, !owner.hasAttachedSheet, !owner.alertFocusHeld, let node = node(for: command, in: window),
               node.attrs["enabled"] != "false" else { return nil }
         return node
     }
 
-    private func run(_ command: EditCommand) {
+    private func run(_ command: EditCommand, in window: NSWindow? = nil) {
         guard let owner, let host = owner.host else { return }
-        guard let node = available(command), let id = node.id, let listener = node.listeners["select"] else {
+        guard let node = available(command, in: window ?? keyWindow), let id = node.id, let listener = node.listeners["select"] else {
             return host.ignore("menu command", .unavailable, in: owner)
         }
         host.send(id, listener.handler, [], sheetID: owner.sheetID)
@@ -123,9 +174,9 @@ final class EditAnswers: NSObject, NSMenuItemValidation {
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard let command = EditCommand(item.action) else { return false }
-        let title = node(for: command)?.attrs["title"] ?? command.title
+        let title = node(for: command, in: keyWindow)?.attrs["title"] ?? command.title
         if item.title != title { item.title = title }
-        return available(command) != nil
+        return available(command, in: keyWindow) != nil
     }
 
     @objc func undo(_ sender: Any?) { run(.undo) }

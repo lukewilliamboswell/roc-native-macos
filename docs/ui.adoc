@@ -2280,7 +2280,7 @@ those in menu bar windows and popovers.
 `Ui.edit_command(command, props)` lets the app answer `Undo`, `Redo` or `Delete` of the Edit
 menu in its window. It draws nothing, and can be anywhere in the page except in a row.
 The newest one mounted for a command counts, also while its `enabled` is false. When it leaves
-the page, the one before it answers again.
+the page, the one before it answers again. Each pane and each popover has a newest `Delete` of its own.
 
 [cols="1,3",options="header"]
 |===
@@ -2297,8 +2297,13 @@ The focus decides who gets the command:
 * It keeps `Undo` and `Redo` while it has something to undo or redo. After that the app gets
 them, and the title of the item says which of the two it will be. So a user who types, then
 removes a task and presses Command-Z twice takes back the typing first and then the task.
-* Without a focused text, and in a popover, the app gets the commands.
+* Without a focused text the app gets the commands. While a popover has the keyboard, `Undo` and
+`Redo` still reach the page, but `Delete` runs only the command that is inside the popover.
 * Under a sheet or an alert, the commands of the window are dimmed. A sheet can have its own.
+* A `Delete` inside a pane of <<window-panes,`Ui.panes`>> is for that pane. While the focus is in another
+pane, the item is dimmed and the key does nothing, unless that pane or the window outside the panes has a `Delete` too.
+Without a focus it still answers, but not if two panes have one. `Undo` and `Redo` are
+always for the whole window.
 
 The Delete key runs `Delete` when a list, tiles or an outline has the focus, or when nothing
 has, and repeats it while the user holds it. On a button, slider or another control the key does
