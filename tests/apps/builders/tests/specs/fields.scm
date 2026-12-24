@@ -29,7 +29,11 @@
     (expect-visible (text "Edits: 6 · Submissions: 3"))
     (fill (secure-field) "")
     (expect-tree (secure-field) (secure-field "Password" :filled #f))
+    (fill (text-area "Notes") "Kept")
     (toggle (checkbox "Enable fields"))
+    ; What was typed stays, and nobody can type more.
+    (expect-disabled (text-area "Notes") true)
+    (expect-tree (text-area "Notes") (text-area "Kept" :enabled #f))
     (expect-disabled (secure-field) true)
     (expect-disabled (search-field) true)
     (expect-disabled (combo-box) true)))

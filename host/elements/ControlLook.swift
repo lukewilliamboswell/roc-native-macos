@@ -99,7 +99,7 @@ extension Host {
         if enabled { controlWindow(of: n).loopDirty = true }
         else {
             // AppKit drops the text that an input method composes in it.
-            commitComposedText(in: control)
+            commitComposedText(in: control.currentEditor() as? NSTextView)
             // It also shows the text from before the edit, which the app has heard.
             if let field = control as? TokenField { field.addDrafts(node: n, host: self) }
             else if let label = control as? EditableLabel { label.end() }
@@ -107,6 +107,22 @@ extension Host {
             controlWindow(of: n).focusWillChange(in: control)
         }
         control.isEnabled = enabled
+    }
+
+    /// A text view has no switch of its own. Disabled, it looks and acts like a text
+    /// field: nobody can type in it, select in it or give it the focus.
+    func applyTextEnabled(_ text: NSTextView, _ n: Node, _ value: String?) {
+        let enabled = controlEnabled(value)
+        guard text.isEditable != enabled else { return }
+        if enabled { controlWindow(of: n).loopDirty = true }
+        else {
+            commitComposedText(in: text)
+            controlWindow(of: n).focusWillChange(in: text)
+        }
+        text.isEditable = enabled
+        text.isSelectable = enabled
+        text.textColor = enabled ? .textColor : .disabledControlTextColor
+        text.setAccessibilityEnabled(enabled)
     }
 
     func applyControlLabel(_ control: NSControl, _ value: String?) {

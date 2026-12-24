@@ -1106,11 +1106,12 @@ enum ElementKindTests {
         field("combo-box", NSComboBox.self, extra: [("suggestions", "First\nSecond")]) {
             $0.objectValues as? [String] == ["First", "Second"]
         },
-        Fixture("text-area", NSScrollView.self, layout: [("value", "First line\nSecond line"), ("design", "monospaced")],
+        Fixture("text-area", NSScrollView.self, layout: [("value", "First line\nSecond line"), ("design", "monospaced"), ("enabled", "false")],
                 paint: controlLabel) { host, _, view in
             host.reconcileText()
             let editor = view.documentView as? NSTextView
             return editor?.string == "First line\nSecond line" && editor?.isRichText == false
+                && editor?.isEditable == false && editor?.isSelectable == false && editor?.isAccessibilityEnabled() == false
                 && editor?.accessibilityLabel() == "Control label"
         },
         Fixture("token-field", TokenField.self, layout: [("placeholder", "Add tags"), ("tokens", "Blue\nGreen")] + controlLayout,

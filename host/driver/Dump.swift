@@ -320,7 +320,8 @@ extension WindowHost {
             }
             return ("\(name) :value \(s.doubleValue)", [])
         case let s as NSScrollView where n.name == "ui-text-area":
-            return ("\(name) \(Host.quote((s.documentView as? NSTextView)?.string ?? ""))", [])
+            let text = s.documentView as? NSTextView
+            return ("\(name) \(Host.quote(text?.string ?? ""))\(text?.isEditable == false ? " :enabled #f" : "")", [])
         case let image as NSImageView:
             let label = looks(n, ["label": ""])
             return ("\(name) \(Host.atom(n.attrs["symbol"] ?? ""))\(image.image == nil ? " :missing #t" : "")\(label)", [])

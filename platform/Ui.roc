@@ -1848,6 +1848,7 @@ Ui := [].{
 		label_placement : LabelPlacement ?? Hidden,
 		focus_name : FocusName(ctx) ?? Unnamed,
 		on_input : Handler(ctx),
+		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		design : Design ?? Proportional,
 		width : Length ?? FillAtLeast(220),
 		height : Length ?? AtLeast(96),
@@ -1863,7 +1864,8 @@ Ui := [].{
 			labeled,
 			control_attrs(labeled, 1)
 				.append(edited_text(value, props.on_input))
-				|> add_set("design", design_word(props.design), usual.design),
+				|> add_set("design", design_word(props.design), usual.design)
+				|> add_set_s("enabled", props.enabled.map(bool_word), usual.enabled),
 		)
 	}
 

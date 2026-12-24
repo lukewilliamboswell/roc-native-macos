@@ -85,6 +85,8 @@ A visible control title appears as
 `:placement above`. The same `(text-field "Name")` locator finds the
 field with any title placement.
 
+A disabled text area includes `:enabled #f`.
+
 A focused `Ui.caret_field` includes its selection, for example
 `(text-field "1234 5" :selection (6 6))`. Other fields omit that attribute.
 

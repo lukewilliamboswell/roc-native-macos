@@ -330,9 +330,9 @@ extension Host {
     }
 
     /// A batch is about to take the control from an input method.
-    func commitComposedText(in control: NSControl) {
-        guard let editor = control.currentEditor() as? NSTextView, editor.hasMarkedText(),
-              let owner = window(for: control.window), owner.composing === editor else { return }
+    func commitComposedText(in editor: NSTextView?) {
+        guard let editor, editor.hasMarkedText(),
+              let owner = window(for: editor.window), owner.composing === editor else { return }
         let committing = committingDrafts
         committingDrafts = true
         defer { committingDrafts = committing }

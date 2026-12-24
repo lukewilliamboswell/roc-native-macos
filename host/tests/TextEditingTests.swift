@@ -440,6 +440,25 @@ enum TextEditingTests {
                 try check(field.stringValue == "abcd" && !field.isEnabled, "\(kind) shows \(field.stringValue) after the app had abcd.")
             }
         },
+        Case("TextEditingTests.disabledAreaKeepsTheEditedText") {
+            for (typing, composed) in [("に", true), ("d", false)] {
+                let f = try TextFieldFixture(kind: "ui-text-area", value: "abc", selection: nil, edited: true)
+                defer { f.stop() }
+                let editor = try f.focus()
+                if composed { try f.compose(typing, at: 3) }
+                else { editor.insertText(typing, replacementRange: NSRange(location: 3, length: 0)) }
+                f.host.apply([0] + AlertTests.attr("enabled", "false", at: 1))
+                try f.settle()
+                try check(f.events.map(\.payload) == ["abc" + typing], "The app heard \(f.events).")
+                try check(editor.string == "abc" + typing && !editor.isEditable && !editor.isSelectable && !editor.isAccessibilityEnabled()
+                    && editor.textColor == .disabledControlTextColor, "The area shows \(editor.string).")
+                try check(f.window.firstResponder !== editor, "The disabled area keeps the focus.")
+                f.host.apply([0] + AlertTests.attr("enabled", "true", at: 1))
+                try f.settle()
+                try check(editor.isEditable && editor.isSelectable && editor.isAccessibilityEnabled() && editor.textColor == .textColor
+                    && f.window.makeFirstResponder(editor), "The area can't be edited again.")
+            }
+        },
         Case("TextEditingTests.quittingInATurnSendsTheComposedText") {
             for kind in ["ui-text-field", "ui-text-area"] {
                 let f = try TextFieldFixture(kind: kind, value: "abc", selection: nil, edited: true)

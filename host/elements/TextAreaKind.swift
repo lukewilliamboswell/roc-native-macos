@@ -41,6 +41,9 @@ final class TextAreaKind: ElementHandler, ElementKind, NSTextViewDelegate {
             let size = NSFont.systemFontSize
             (scroll.documentView as? NSTextView)?.font = (value ?? "proportional") == "proportional"
                 ? .systemFont(ofSize: size) : .monospacedSystemFont(ofSize: size, weight: .regular)
+        case "enabled":
+            guard let text = scroll.documentView as? NSTextView else { return false }
+            host.applyTextEnabled(text, n, value)
         case "label":
             (scroll.documentView as? NSTextView)?.setAccessibilityLabel(Host.controlLabel(value))
         default: return false

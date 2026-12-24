@@ -701,7 +701,7 @@ extension Host {
                 return .failed("\(Host.describe(parts)) is not a text field or text area", nil)
             }
             if !observing {
-                if let field = n.view as? NSTextField, !field.isEnabled {
+                if (n.view as? NSTextField)?.isEnabled == false || (owner.focusView(n) as? NSTextView)?.isEditable == false {
                     return .failed("\(Host.describe(parts)) is disabled", nil)
                 }
                 // A driven popover's content has no window to lend it a
@@ -1236,6 +1236,7 @@ extension Host {
                 if Host.toggles.contains(n.name ?? ""), let b = n.view as? NSButton { emit("|checked \(Host.checkWord(b.state))") }
                 if let list = rowContainer(containing: n) { emit("|selected \(list.isSelected(n))") }
                 if Host.controls.contains(n.name ?? ""), let c = n.view as? NSControl { emit("|disabled \(!c.isEnabled)") }
+                if n.name == "ui-text-area", let text = window(of: n)?.focusView(n) as? NSTextView { emit("|disabled \(!text.isEditable)") }
                 if n.view is RadioGroup { emit("|disabled \(n.attrs["enabled"] == "false")") }
                 if let item = window(of: n)?.toolbar.item(n) { emit("|disabled \(!item.isEnabled)") }
                 if let split = n.view as? SplitBox {

@@ -904,6 +904,8 @@ A text field that is disabled while it is edited shows the text that the app has
 one from before the edit. A name typed in `Ui.editable_text` then is committed, and a token that is half typed
 is added.
 
+`Ui.text_area` takes `enabled`, as the other fields do.
+
 An outline that leaves the page frees its rows at once. AppKit kept them for a moment, and
 `test --observe` failed a spec that ended in it.
 

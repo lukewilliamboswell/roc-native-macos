@@ -656,7 +656,7 @@ text_page = ||
 		Ui.vstack(
 			{ spacing: 6, align: Fill },
 			[
-				Ui.text_area(cells.notes.signal(), { label: "Notes", on_input: Engine.handle(|typed| [cells.notes.set(typed)]), height: AtLeast(140) }),
+				Ui.text_area(cells.notes.signal(), { label: "Notes", on_input: Engine.handle(|typed| [cells.notes.set(typed)]), enabled: cells.entry_enabled.signal(), height: AtLeast(140) }),
 				Ui.text(cells.notes.signal().map(summary), theme.caption),
 				entries(),
 			],
