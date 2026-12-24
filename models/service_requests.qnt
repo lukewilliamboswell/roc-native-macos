@@ -449,9 +449,15 @@ module service_requests_rules {
     origin[3] == 1 and args[1] == 7 and args[2] == 1,
     delivered(args, false),
   }
+  // The host refuses a job (11), or says that it was not sent (195), before a
+  // worker has it. Nothing is posted, and the answer has no handles. A worker's
+  // fault is an 11 too, so the lost post of a fault passes as a refusal.
+  def neverStarted(args) = Set(11, 195).contains(args[1]) and
+    nativeState.slice(1, 3) == List(0, 0) and args[3] == 0
   action capture_deliverWork(args) = all {
-    origin[3] == 8 and Set(7, 10, 11).contains(args[1]) and args[2] == 1,
-    delivered(args, args[1] != 7),
+    origin[3] == 8 and Set(7, 10, 11, 195).contains(args[1]) and args[2] == 1,
+    args[1] == 195 implies neverStarted(args),
+    delivered(args, args[1] != 7 and not(neverStarted(args))),
   }
   action capture_fileAnswer(args) = all {
     Set(13, 14).contains(origin[3]) and Set(13, 18, 19).contains(args[1]),
@@ -499,6 +505,35 @@ module service_requests {
     .then(nativeTrace::capture_deliverWork(List(7, 10, 1, 2, 7)))
     .then(nativeTrace::checkpoint)
     .expect(nativeTrace::matches(List(1, 1, 7, 8, 0, 2, 1, 0)))
+
+  // A job that the host refused has no posted result.
+  run refusedWorkCaptureTest = nativeTrace::restore(List(1, 1, 7, 8, 0, 0, 0, 0))
+    .then(nativeTrace::capture_effect(List(7)))
+    .then(nativeTrace::capture_deliverWork(List(7, 11, 1, 0, 7)))
+    .then(nativeTrace::checkpoint)
+    .expect(nativeTrace::matches(List(1, 1, 7, 8, 0, 2, 0, 0)))
+
+  run unsentWorkCaptureTest = nativeTrace::restore(List(1, 1, 7, 8, 0, 0, 0, 0))
+    .then(nativeTrace::capture_effect(List(7)))
+    .then(nativeTrace::capture_deliverWork(List(7, 195, 1, 0, 7)))
+    .then(nativeTrace::checkpoint)
+    .expect(nativeTrace::matches(List(1, 1, 7, 8, 0, 2, 0, 0)))
+
+  run unsentWorkHasNoPostCaptureTest = nativeTrace::restore(List(1, 1, 7, 8, 0, 0, 0, 0))
+    .then(nativeTrace::capture_effect(List(7)))
+    .then(nativeTrace::capture_deliverWorkPosted(List(7)))
+    .then(nativeTrace::capture_deliverWork(List(7, 195, 1, 0, 7)))
+    .fail()
+
+  run outputNeedsAPostCaptureTest = nativeTrace::restore(List(1, 1, 7, 8, 0, 0, 0, 0))
+    .then(nativeTrace::capture_effect(List(7)))
+    .then(nativeTrace::capture_deliverWork(List(7, 10, 1, 0, 7)))
+    .fail()
+
+  run refusalHasNoHandlesCaptureTest = nativeTrace::restore(List(1, 1, 7, 8, 0, 0, 0, 0))
+    .then(nativeTrace::capture_effect(List(7)))
+    .then(nativeTrace::capture_deliverWork(List(7, 11, 1, 1, 7)))
+    .fail()
 
   run nativeProgressCaptureTest = nativeTrace::restore(List(1, 1, 7, 8, 1, 0, 0, 0))
     .then(nativeTrace::capture_effect(List(7)))
