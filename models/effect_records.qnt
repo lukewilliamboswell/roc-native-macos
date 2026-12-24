@@ -22,8 +22,9 @@ module effect_records_machine {
     Set("asked", "queued", "running").contains(f.phase)
   // Kind 8 is a job with one answer, and kind 184 is a job with a stream.
   pure def worker(f: Flight): bool = Set(8, 184).contains(f.kind)
-  pure def queuedWork(f: Flight): bool =
-    not(f.command) and (worker(f) or Set(13, 14, 61, 62, 63, 65).contains(f.kind))
+  // Whether a request queues work is for its handler, so no list of kinds is here.
+  // Kind 1, HTTP, has its own transfer.
+  pure def queuesWork(f: Flight): bool = not(f.command) and f.kind != 1
   pure def reply(outcome: int): bool = Set(0, 3, 4, 5).contains(outcome)
 
   action update(id, f) = state' = state.replaceAt(id - 1, f)
@@ -47,7 +48,7 @@ module effect_records_machine {
   action startWork(id) = {
     val f = flight(id)
     all {
-      f.phase == "asked" and queuedWork(f),
+      f.phase == "asked" and queuesWork(f),
       update(id, row(f, "queued", "queued")),
     }
   }
@@ -71,7 +72,7 @@ module effect_records_machine {
     val f = flight(id)
     all {
       live(f) or count(f.rows, Set("cancelled", "timed-out")) == 1,
-      (not(f.command) and f.kind == 1) or (queuedWork(f) and f.started),
+      (not(f.command) and f.kind == 1) or (queuesWork(f) and f.started),
       f.posted == -1 and outcome >= 0 and outcome <= 5,
       update(id, { ...f, posted: outcome }),
     }
@@ -84,9 +85,11 @@ module effect_records_machine {
       update(id, { ...f, crossed: true }),
     }
   }
+  // Work that succeeded can still fail on the main thread: the page has no room for
+  // the file's handle, or the clipboard has something newer. Failed work stays failed.
   pure def matchingReply(f: Flight, outcome: int): bool =
     if (f.crossed)
-      outcome == f.posted or (worker(f) and f.posted == 0 and outcome == 3)
+      outcome == f.posted or (queuesWork(f) and f.posted == 0 and outcome == 3)
     else f.posted == -1
 
   action finishHttp(id, outcome) = {
@@ -275,6 +278,29 @@ module effect_records {
     .expect(flight(1).rows == List("waiting", "requested", "queued", "started") and
       flight(2).rows == List("waiting", "cancelled") and
       flight(3).rows == List("waiting", "cancelled") and allInvariants)
+
+  // A kind that the model knows nothing of queues as any other.
+  run otherKindQueuesTest = init
+    .then(effect(1, 206)).then(startWork(1)).then(post(1))
+    .then(resultPosted(1, 0)).then(resultDelivered(1, 0)).then(complete(1, 0)).then(send(1))
+    .expect(flight(1).rows == List("requested", "queued", "started", "completed", "delivered") and allInvariants)
+
+  run httpQueuesNothingTest = init.then(effect(1, 1)).then(startWork(1)).fail()
+
+  run httpResultIsFinalTest = init
+    .then(effect(1, 1)).then(resultPosted(1, 0)).then(resultDelivered(1, 0)).then(finishHttp(1, 3)).fail()
+
+  run answerBeforeItsResultTest = init
+    .then(effect(1, 228)).then(startWork(1)).then(post(1)).then(resultPosted(1, 0)).then(complete(1, 0)).fail()
+
+  run mainThreadRefusesTheResultTest = init
+    .then(effect(1, 64)).then(startWork(1)).then(post(1))
+    .then(resultPosted(1, 0)).then(resultDelivered(1, 0)).then(complete(1, 3)).then(send(1))
+    .expect(flight(1).rows == List("requested", "queued", "started", "completed", "delivered") and allInvariants)
+
+  run failedWorkDoesNotCompleteTest = init
+    .then(effect(1, 64)).then(startWork(1)).then(post(1))
+    .then(resultPosted(1, 3)).then(resultDelivered(1, 3)).then(complete(1, 0)).fail()
 
   run waitsOnceTest = init.then(effect(1, 8)).then(wait(1, 8)).fail()
 
