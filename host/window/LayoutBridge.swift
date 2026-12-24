@@ -295,7 +295,9 @@ extension Host {
     func sizeChanged(_ n: Node) {
         guard let item = n.item else { return }
         resized.append(item)
-        if !realizing { window(of: n)?.relayout = true }
+        // A row that AppKit asks for is placed before the next turn, and `settle`
+        // measured its controls before they had their content.
+        if realizing { item.forget() } else { window(of: n)?.relayout = true }
     }
 
     /// AppKit asks for a new size outside a turn, such as while the user

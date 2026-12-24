@@ -898,6 +898,9 @@ xref:../ui.adoc#toolbar-search[Toolbars].
 `Ui.slider` can have marks, with `ticks: Ticks(11)`, or stop only at them, with
 `StopAtTicks(11)`.
 
+A text in a tile shows as soon as the tile scrolls into sight. Without `width: Fill` it
+stayed away until something in the window changed.
+
 A list, table or outline with columns opens at its first row. The row was hidden under the column
 headings if it came together with the list.
 

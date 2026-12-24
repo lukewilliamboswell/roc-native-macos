@@ -663,7 +663,7 @@ package final class LayoutItem {
         return found
     }
 
-    private func forget() {
+    package func forget() {
         natural = nil
         fitted = nil
         widthMatters = nil

@@ -326,6 +326,11 @@ enum LayoutPlacementTests {
                 for step in 0...count / 2 {
                     tiles.collection.scroll(NSPoint(x: 0, y: CGFloat(step) * 30))
                     tiles.collection.layoutSubtreeIfNeeded()
+                    for tile in 0..<count {
+                        guard let label = host.node(1_001 + 3 * tile).view as? Label, label.window != nil else { continue }
+                        try check(label.frame.width >= label.intrinsicContentSize.width,
+                                  "Tile \(tile) came into sight with room of \(label.frame.width) for a text of \(label.intrinsicContentSize.width).")
+                    }
                     try MainLoop.wait { host.pending.posted == 0 }
                     for tile in 0..<count where host.node(1_000 + 3 * tile).item != nil { seen.insert(tile) }
                 }
