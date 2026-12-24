@@ -95,6 +95,30 @@ enum CmdTests {
                 try check(left.kill() == 0 && left.write([1]) == [48] && left.line() == [48], "A kill after the end left the input open.")
             }
         },
+        // The close waits for the lock in front of the signal. A program whose input ended
+        // before that has all this time to act on it.
+        Case("CmdTests.aCloseSignalsFirst") {
+            let mark = NSTemporaryDirectory() + "roc-input-ended-\(getpid())"
+            defer { unlink(mark) }
+            let child = ChildProcess(), isClosed = DispatchSemaphore(value: 0)
+            let command = ProgramCommand(program: "/bin/sh", arguments: ["-c", "echo a; cat >/dev/null; : >\"$1\"", "sh", mark])
+            try check(child.start(command, hasInput: true) == 0, "It did not start.")
+            var byte: UInt8 = 0
+            let limit = DispatchTime.now() + 5
+            reading: while DispatchTime.now() < limit {
+                if case .bytes = withUnsafeMutableBytes(of: &byte, { child.read(.output, into: $0) }) { break reading }
+                usleep(1000)
+            }
+            child.life.withLock { _ in
+                Thread.detachNewThread {
+                    child.close()
+                    isClosed.signal()
+                }
+                usleep(200_000)
+            }
+            try check(isClosed.wait(timeout: .now() + 5) == .success, "The close did not end.")
+            try check(byte == UInt8(ascii: "a") && access(mark, F_OK) != 0, "The program saw the end of its input before it was killed.")
+        },
         Case("CmdTests.mostProgramsOfAJob") {
             try run { _ in
                 var running = try (0..<16).map { _ in try JobProgram("sleep 60") }

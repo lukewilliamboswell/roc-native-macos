@@ -53,7 +53,7 @@ static inline int roc_file_copy_attributes(int from, int to) {
 }
 
 // A pipe between the app and a program. No other program gets an end of it: macOS has
-// no call that makes a pipe with the flag, so every start closes what it isn't given,
+// no call that makes a pipe with the flag, so the host's one start closes what it doesn't give,
 // also between these lines (POSIX_SPAWN_CLOEXEC_DEFAULT in ChildProcess.start). The
 // host's end never waits, and a write to a program that is gone sends no signal.
 static inline int roc_program_pipe(int ends[2], int host) {

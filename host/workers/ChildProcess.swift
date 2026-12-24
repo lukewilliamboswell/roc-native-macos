@@ -20,7 +20,7 @@ struct ProgramCommand {
 final class ChildProcess: ExclusiveResource, @unchecked Sendable {
     /// Set when it has ended, and when a pipe that was asked about is ready.
     let changed = ZlEvent()
-    private let life = Mutex(ProcessLife())
+    let life = Mutex(ProcessLife())
     /// Set once, before the watch knows of it.
     private(set) var number: pid_t = 0
     private var input: Int32 = -1, output: Int32 = -1, errors: Int32 = -1
@@ -172,11 +172,13 @@ final class ChildProcess: ExclusiveResource, @unchecked Sendable {
         return true
     }
 
+    /// The signal is first here too, or a program could take the part of its input that it
+    /// has for the whole.
     func close() {
+        act { $0.close() }
         for end in [input, output, errors] where end >= 0 { Darwin.close(end) }
         (input, output, errors) = (-1, -1, -1)
         lines.clear()
-        act { $0.close() }
     }
 
     // MARK: Its pipes
