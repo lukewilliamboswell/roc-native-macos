@@ -2348,7 +2348,7 @@ writes a UUID that differs between two apps with the same code.
 
 # Other upstream defects
 
-These are not in the compiler.
+These are not in the Roc compiler.
 
 ## AppKit leaves a heading's accessibility sort direction unknown
 
@@ -2544,3 +2544,63 @@ Preprocessing(ExpandedSourceTooLarge(1048576))
 This no longer stops the manual. The first page of its site lists the chapters
 and does not hold their text, and the longest chapter uses about an eighth of
 the limit. The `manual` stage warns above 90%.
+
+## Two builds with Swift can differ in a loop over a list literal
+
+- Name: `swift-unrolled-loop`
+- Seen with: Apple Swift 6.2.4 (Xcode 26.3)
+- Marked in: `host/core/WorkerSchedule.swift`
+
+Two clean builds of the arm64 host differed in one function, `EarliestFirst.sink`.
+It looped over the list of an entry's two children. Save this as `heap.swift`:
+
+```swift
+struct Heap {
+    typealias Entry = (key: UInt64, value: UInt64)
+    private var entries: [Entry] = []
+
+    mutating func removeFirst() {
+        guard let last = entries.popLast(), !entries.isEmpty else { return }
+        entries[0] = last
+        sink(0)
+    }
+
+    private mutating func sink(_ start: Int) {
+        var parent = start
+        while true {
+            var least = parent
+            for child in [2 * parent + 1, 2 * parent + 2] where child < entries.count && entries[child].key < entries[least].key {
+                least = child
+            }
+            if least == parent { return }
+            entries.swapAt(parent, least)
+            parent = least
+        }
+    }
+}
+```
+
+Compile it many times and count the forms of the output:
+
+```sh
+for n in $(seq 1500); do
+	swiftc -target arm64-apple-macos15.0 -O -parse-as-library -module-name Heap -emit-sil heap.swift | shasum -a 256
+done | sort | uniq -c
+```
+
+With the whole heap of the host in the file, 16 of 1,500 compiles gave `sink` a
+second form, which lacks a bounds check in the swap. Both forms are correct. With
+`SWIFT_DETERMINISTIC_HASHING=1` it still came, in 1 of 200. The x86_64 compiler
+does it too: one of 20 compiles of `WorkerSchedule.swift` gave `sink` another form.
+
+Upstream: [swiftlang/swift#93936](https://github.com/swiftlang/swift/issues/93936) is
+probably the same defect. There too a loop over a list literal compiles to one of
+two forms. The issue traces it to the pass that unrolls loops, which goes through a
+table in the order of its addresses. It is closed, fixed by
+[swiftlang/swift#87001](https://github.com/swiftlang/swift/pull/87001) in Swift 6.4.
+We haven't confirmed that `sink` differs for that reason.
+
+`sink` compares the two children without a loop, and none of 1,500 compiles gave that
+a second form. Other loops over a list literal in the host are as they were,
+because no build has differed there. When the pinned Xcode has Swift 6.4 or later,
+remove the mark and this section. The code can stay.

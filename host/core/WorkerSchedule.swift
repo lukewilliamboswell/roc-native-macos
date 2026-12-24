@@ -978,9 +978,10 @@ struct EarliestFirst {
         var parent = start
         while true {
             var least = parent
-            for child in [2 * parent + 1, 2 * parent + 2] where child < entries.count && entries[child].key < entries[least].key {
-                least = child
-            }
+            // TODO(swift-unrolled-loop)
+            let left = 2 * parent + 1, right = left + 1
+            if left < entries.count, entries[left].key < entries[least].key { least = left }
+            if right < entries.count, entries[right].key < entries[least].key { least = right }
             if least == parent { return }
             entries.swapAt(parent, least)
             moved(1)

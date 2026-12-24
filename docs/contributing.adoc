@@ -85,11 +85,13 @@ PATH, or `$ROC`. Building the platform is two steps over committed inputs:
   runtime for the same target. `libtool -static -D` archives both into `platform/targets/arm64mac/libhost.a` and
   `platform/targets/x64mac/libhost.a`, with framework autolinking and
   `FORCE_LOAD` symbols off. `platform/targets/x64v1mac/libhost.a` is a copy
-  of the Intel one. The same commit and toolchains build the same bytes on any
+  of the Intel one. The same commit and toolchains are meant to build the same bytes on any
   checkout path and either kind of Mac, so each host is fingerprinted (its
   target, Swift and Zig inputs, both headers, the recipes, swiftc, Xcode and Zig,
   recorded in `libhost.fingerprint`) and a current one is reused. `build --
-  host --reproduce` builds each twice and compares.
+  host --reproduce` builds each twice and fails if the bytes differ. The pinned Swift
+  compiler can choose between two forms of a function by chance, so a pass shows
+  only that these two builds were the same.
 . *Linker stubs.* The macOS TAPI stubs in `platform/targets/macos-sysroot`,
   one set for both architectures, come from the linker-input release that
   `link-inputs.lock.json` selects (only `publish-link-inputs.yml` writes
