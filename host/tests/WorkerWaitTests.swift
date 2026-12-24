@@ -736,7 +736,8 @@ enum WorkerWaitTests {
 
 /// Allocates until it is stopped, or prepares a state.
 private func allocatingPreparation(_ job: RocList, _ handles: RocList) -> PrepareForHost {
-    if job.elements!.loadUnaligned(as: UInt32.self) == UInt32(ROC_TEST_ENDLESS) {
+    // The name of the preparation comes first, and its index last.
+    if job.elements!.loadUnaligned(fromByteOffset: job.length - 4, as: UInt32.self) == UInt32(ROC_TEST_ENDLESS) {
         job.releaseBytes()
         runUntilStopped()
     }
