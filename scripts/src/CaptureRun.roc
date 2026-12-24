@@ -52,9 +52,10 @@ CaptureRun := [].{
 		# A test waits while the main thread has no tick and no job runs Roc
 		# code. A job that is ready for its next stretch and has no core counts
 		# until it gets one. A job that blocks its thread in a call seems to run.
+		# macOS compiles shaders in a process of its own, while a thread here waits.
 		sql =
 			\\WITH busy(start_ns, end_ns) AS (
-			\\    SELECT start_ns, end_ns FROM ticks UNION ALL SELECT start_ns, end_ns FROM spans WHERE span='roc-work'
+			\\    SELECT start_ns, end_ns FROM ticks UNION ALL SELECT start_ns, end_ns FROM spans WHERE span IN ('roc-work', 'metal-setup', 'shader-compile')
 			\\), gaps AS (
 			\\    SELECT start_ns - MAX(end_ns) OVER (ORDER BY start_ns ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS ns FROM busy
 			\\)
