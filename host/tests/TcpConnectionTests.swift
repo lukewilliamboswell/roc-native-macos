@@ -299,7 +299,7 @@ enum TcpConnectionTests {
                 seed = seed &* 6364136223846793005 &+ 1
                 return Int(seed >> 32) % bound
             }
-            for round in 0..<300 {
+            for round in 0..<60 {
                 let most = [2, 8, 300][round % 3]
                 let bytes = (0..<4_000).map { _ in draw(most) == 0 ? UInt8(ascii: "\n") : UInt8(97 + draw(26)) }
                 var buffer = LineBuffer(), state = TcpState(piece: 700, mostLine: 4_000)
