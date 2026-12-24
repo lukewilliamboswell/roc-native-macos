@@ -4,10 +4,24 @@ import AppKit
 import HostCore
 import HostObserve
 
+/// A kind of request, with what its answer waits for.
+package enum ServiceKind: Equatable, Sendable {
+    /// Work, a time or an event.
+    case byItself(UInt16)
+    /// A person, who can take as long as they like.
+    case byPerson(UInt16)
+
+    var number: UInt16 {
+        switch self {
+        case .byItself(let number), .byPerson(let number): number
+        }
+    }
+}
+
 @MainActor
 package protocol ServiceHandler: RequestOwner {
     /// The request kinds this handler serves.
-    var kinds: [UInt16] { get }
+    var kinds: [ServiceKind] { get }
     func start(id: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader)
     func command(kind: UInt16, handles: [UInt64], _ r: inout Reader, observation: EffectObservation?)
     /// Whether the kind is a subscription that can answer more than once.
@@ -152,7 +166,7 @@ package struct ServiceContext {
     var takeCopyAsk: () -> Clipboard.Ask? = { nil }
     var clipboard: () -> Clipboard = { .current }
     var declarations: () -> Declarations? = { nil }
-    var specTime: () -> Int64? = { nil }
+    package var specTime: () -> Int64? = { nil }
 
     package func answer(_ request: ServiceRequest, tag: UInt16, _ body: [UInt8],
                 handles: [UnsafeMutableRawPointer] = [], last: Bool, timer: Bool = false) {
@@ -232,7 +246,7 @@ struct ServiceRegistry {
         let handlers = factories.map { $0.make(context, window) }
         var table: [UInt16: ServiceHandler] = [:]
         for handler in handlers {
-            for kind in handler.kinds {
+            for kind in handler.kinds.map({ $0.number }) {
                 guard table[kind] == nil else { fatal("effect kind \(Int(kind)) has more than one service handler") }
                 table[kind] = handler
             }
@@ -258,11 +272,18 @@ struct ServiceRegistry {
 @MainActor
 final class ServiceTable {
     let handlers: [ServiceHandler]
+    /// The kinds whose answer waits for a person.
+    let personKinds: Set<UInt16>
     private let byKind: [UInt16: ServiceHandler]
     let teardownHandlers: [ServiceHandler]
 
     init(handlers: [ServiceHandler], byKind: [UInt16: ServiceHandler], teardownHandlers: [ServiceHandler]) {
         self.handlers = handlers
+        var personKinds: Set<UInt16> = []
+        for handler in handlers {
+            for case .byPerson(let number) in handler.kinds { personKinds.insert(number) }
+        }
+        self.personKinds = personKinds
         self.byKind = byKind
         self.teardownHandlers = teardownHandlers
     }

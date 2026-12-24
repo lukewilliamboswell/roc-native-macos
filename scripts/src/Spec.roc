@@ -298,6 +298,14 @@ Spec := [].{
 		## What macOS asks the app to open.
 		OpenUrl(Str),
 		OpenFiles(Paths),
+
+		## The notifications that macOS holds, and what the person does with them.
+		NotificationsAre([Allowed, Denied]),
+		PostedNotification(Notification),
+		ClickNotification(Str),
+		AnswerNotifications([Allowed, Denied, Later]),
+		ExpectNotification(Notification),
+		ExpectNoNotification(Str),
 		ScratchFile(Str),
 		RenameScratch(Str, Str),
 		RewriteScratch(Str, Str),
@@ -475,6 +483,9 @@ Spec := [].{
 	job_outcomes : List(Str)
 	job_outcomes = ["lost-crash", "lost-memory", "failed", "timeout", "cancelled"]
 
+	## A notification that is shown, or one that waits for a second of a day.
+	Notification : { tag : Str, title : Str, body : Str, state : [Shown, Waiting({ year : I64, month : I64, day : I64, second : I64 })] }
+
 	## The scheme of a URL, in lower case.
 	scheme : Str -> Try(Str, [NoScheme])
 	scheme = |text| match text.split_on(":") {
@@ -482,7 +493,7 @@ Spec := [].{
 		_ => Err(NoScheme)
 	}
 
-	## What the spec has macOS ask of the app, in its setup and in its steps.
+	## What macOS asks of the app or holds for it, in the setup, and what it asks in the steps.
 	asked : Parsed -> List({ op : Op, pos : Pos })
 	asked = |{ setup, steps, .. }| setup.asked.concat(
 		steps.keep_oks(
@@ -1273,7 +1284,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "context-menu", "menu-button", "menu-item", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "cancel-files", "drop", "open-url", "open-files", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "drag-row", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "merge-windows", "move-tab-to-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-aligned", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "clipboard-busy", "expect-clipboard", "expect-clipboard-types", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "require-slices", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "context-menu", "menu-button", "menu-item", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "cancel-files", "drop", "open-url", "open-files", "answer-notifications", "notifications", "click-notification", "expect-notification", "expect-waiting-notification", "expect-no-notification", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "drag-row", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "merge-windows", "move-tab-to-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-aligned", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "clipboard-busy", "expect-clipboard", "expect-clipboard-types", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "require-slices", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -2024,7 +2035,16 @@ setup_form = |setup, form|
 			}
 			Ok({ ..setup, asked: setup.asked.append({ op: OpenFiles(paths), pos }) })
 		}
-		List([head, ..], _) => Err({ pos: pos_of(head), message: "unknown setup form ${show(head)}; the setup forms are worker-pool, hold-answers, initial-time, screen-size, initial-media, local-storage, session-storage, sizes, stored-file, env, database, database-pages, live-effects, audio-clock, open-url and open-files" })
+		List([Sym("notifications", pos), Sym("allowed", _)], _) => Ok({ ..setup, asked: setup.asked.append({ op: NotificationsAre(Allowed), pos }) })
+		List([Sym("notifications", pos), Sym("denied", _)], _) => Ok({ ..setup, asked: setup.asked.append({ op: NotificationsAre(Denied), pos }) })
+		List([Sym("notifications", pos), ..], _) => Err({ pos, message: "(notifications allowed) or (notifications denied) says what the person decided earlier" })
+		List([Sym("posted-notification", pos), .. as args], _) => {
+			posted = notification(args) ? |_| { pos, message: "(posted-notification \"tag\" \"title\" \"body\") is one that macOS shows, and with (date YEAR MONTH DAY) (time HOUR MINUTE [SECOND]) one that waits" }
+			Ok({ ..setup, asked: setup.asked.append({ op: PostedNotification(posted), pos }) })
+		}
+		List([Sym("click-notification", pos), Text(tag, _)], _) => Ok({ ..setup, asked: setup.asked.append({ op: ClickNotification(tag), pos }) })
+		List([Sym("click-notification", pos), ..], _) => Err({ pos, message: "(click-notification \"tag\") starts the app with a click on a notification" })
+		List([head, ..], _) => Err({ pos: pos_of(head), message: "unknown setup form ${show(head)}; the setup forms are worker-pool, hold-answers, initial-time, screen-size, initial-media, local-storage, session-storage, sizes, stored-file, env, database, database-pages, live-effects, audio-clock, open-url, open-files, notifications, posted-notification and click-notification" })
 		other => Err({ pos: pos_of(other), message: "a setup form is a list, such as (worker-pool 1)" })
 	}
 
@@ -2205,6 +2225,21 @@ step_form = |form, number, source_bytes| {
 		("drop", _) => return usage("(drop \"path\" …) or (drop LOCATOR \"path\" …)")
 		("open-url", _) => OpenUrl(opened_url(args, pos)?)
 		("open-files", _) => OpenFiles(opened_files(args, pos)?)
+		("answer-notifications", [Sym("allowed", _)]) => AnswerNotifications(Allowed)
+		("answer-notifications", [Sym("denied", _)]) => AnswerNotifications(Denied)
+		("answer-notifications", [Sym("later", _)]) => AnswerNotifications(Later)
+		("answer-notifications", _) => return usage("(answer-notifications allowed), (answer-notifications denied) or (answer-notifications later)")
+		("notifications", [Sym("allowed", _)]) => NotificationsAre(Allowed)
+		("notifications", [Sym("denied", _)]) => NotificationsAre(Denied)
+		("notifications", _) => return usage("(notifications allowed) or (notifications denied)")
+		("click-notification", [Text(tag, _)]) => ClickNotification(tag)
+		("click-notification", _) => return usage("(click-notification \"tag\")")
+		("expect-notification", [_, _, _]) => ExpectNotification(notification(args) ? |_| { pos, message: "use (expect-notification \"tag\" \"title\" \"body\")" })
+		("expect-notification", _) => return usage("(expect-notification \"tag\" \"title\" \"body\")")
+		("expect-waiting-notification", [_, _, _, _, _]) => ExpectNotification(notification(args) ? |_| { pos, message: "use ${waiting_usage}" })
+		("expect-waiting-notification", _) => return usage(waiting_usage)
+		("expect-no-notification", [Text(tag, _)]) => ExpectNoNotification(tag)
+		("expect-no-notification", _) => return usage("(expect-no-notification \"tag\")")
 		("scratch-file", [Text(path, _)]) => ScratchFile(path)
 		("scratch-file", _) => return usage("(scratch-file \"path\")")
 		("rename-scratch", [Text(path, _), Text(name, _)]) => RenameScratch(path, name)
@@ -2598,6 +2633,38 @@ opened_url = |args, pos| match args {
 	[Text(text, _)] if Spec.scheme(text) != Err(NoScheme) => Ok(text)
 	_ => Err({ pos, message: "(open-url \"SCHEME:…\") takes one URL" })
 }
+
+waiting_usage : Str
+waiting_usage = "(expect-waiting-notification \"tag\" \"title\" \"body\" (date YEAR MONTH DAY) (time HOUR MINUTE [SECOND]))"
+
+notification : List(Spec.Sx) -> Try(Spec.Notification, [NotANotification])
+notification = |args| match args {
+	[Text("", _), ..] | [_, Text("", _), ..] => Err(NotANotification)
+	[Text(tag, _), Text(title, _), Text(body, _)] => Ok({ tag, title, body, state: Shown })
+	[Text(tag, _), Text(title, _), Text(body, _), List([Sym("date", _), Int(year, _), Int(month, _), Int(day, _)], _), List([Sym("time", _), Int(hour, _), Int(minute, _), .. as rest], _)] => {
+		second = match rest {
+			[] => 0
+			[Int(value, _)] => value
+			_ => return Err(NotANotification)
+		}
+		within = |value, low, high| value >= low and value <= high
+		if within(month, 1, 12) and within(day, 1, 31) and within(hour, 0, 23) and within(minute, 0, 59) and within(second, 0, 59) {
+			Ok({ tag, title, body, state: Waiting({ year, month, day, second: hour * 3600 + minute * 60 + second }) })
+		} else {
+			Err(NotANotification)
+		}
+	}
+	_ => Err(NotANotification)
+}
+
+## A notification as the host takes and reports it, before its texts are escaped.
+notification_fields : Spec.Notification -> List(Str)
+notification_fields = |{ tag, title, body, state }| [tag, title, body].concat(
+	match state {
+		Shown => []
+		Waiting({ year, month, day, second }) => [year, month, day, second].map(|number| number.to_str())
+	},
+)
 
 opened_files : List(Spec.Sx), Spec.Pos -> Try(Spec.Paths, Spec.Problem)
 opened_files = |args, pos| match args {
@@ -3419,6 +3486,18 @@ lowered = |op|
 		Drop(l, paths) => ["drop-at"].concat(loc_fields(l)).concat(every_path(paths))
 		OpenUrl(text) => ["open-url", text]
 		OpenFiles(paths) => ["open-files"].concat(every_path(paths))
+		NotificationsAre(answer) => ["notifications", if (answer == Allowed) "allowed" else "denied"]
+		PostedNotification(posted) => ["posted-notification"].concat(notification_fields(posted))
+		ClickNotification(tag) => ["click-notification", tag]
+		AnswerNotifications(answer) => [
+			"answer-notifications",
+			match answer {
+				Allowed => "allowed"
+				Denied => "denied"
+				Later => "later"
+			},
+		]
+		ExpectNotification(_) | ExpectNoNotification(_) => ["observe-notifications"]
 		ScratchFile(path) => ["scratch-file", path]
 		RenameScratch(path, name) => ["rename-scratch", path, name]
 		RewriteScratch(path, text) => ["rewrite-scratch", path, text]
@@ -3641,6 +3720,9 @@ found = |lines|
 		},
 	)
 
+held_notifications : List(Str) -> Str
+held_notifications = |lines| if (lines.is_empty()) "none" else Str.join_with(lines, "; ")
+
 clipboard_types : List(Str)
 clipboard_types = ["text", "html", "png", "files"]
 
@@ -3648,7 +3730,7 @@ clipboard_types = ["text", "html", "png", "files"]
 observes : Spec.Op -> Bool
 observes = |op|
 	match op {
-		Screenshot(_) | ExpectExit | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectTokenList(_, _, _) | ExpectTextRange(_, _, _) | ExpectChecked(_, _) | ExpectSelected(_, _) | ExpectExpanded(_, _) | ExpectSort(_) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectAligned(_) | ExpectWorkers(_) | ExpectHandles(_) | ExpectStoredFile(_, _) | ExpectNoStoredFile(_) | ExpectSavedText(_, _) | ExpectClipboard(_) | ExpectClipboardTypes(_) => Bool.True
+		Screenshot(_) | ExpectExit | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectTokenList(_, _, _) | ExpectTextRange(_, _, _) | ExpectChecked(_, _) | ExpectSelected(_, _) | ExpectExpanded(_, _) | ExpectSort(_) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectAligned(_) | ExpectWorkers(_) | ExpectHandles(_) | ExpectStoredFile(_, _) | ExpectNoStoredFile(_) | ExpectSavedText(_, _) | ExpectClipboard(_) | ExpectClipboardTypes(_) | ExpectNotification(_) | ExpectNoNotification(_) => Bool.True
 		Picker(_, { set, .. }) => !set
 		ExpectMediaSubscriptions(_, _) | ExpectPendingEffects(_) | ExpectWaitingEffects(_) | ExpectInterval(_, _) | ExpectRequest(_, _) | ExpectEffectState(_, _) => Bool.True
 		ExpectWork(_) | ExpectGrowth(_) | ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_) | ExpectAllocatedBytesAtMost(_) | ExpectNoNewLiveAllocations => Bool.True
@@ -3887,6 +3969,18 @@ expectation = |op, seen, mark| {
 				if (Set.from_list(saw) == Set.from_list(want)) Ok({}) else Err("expected ${listed(want)} on the clipboard, saw ${listed(saw)}")
 			}
 			[] => Err("the host could not read the clipboard")
+		}
+		ExpectNotification(want) => {
+			state = if (want.state == Shown) "shown" else "waiting"
+			line = "${state} ${Str.join_with(notification_fields(want).map(escape), "\t")}"
+			if (lines.contains(line)) Ok({}) else Err("expected ${line}, saw ${held_notifications(lines)}")
+		}
+		ExpectNoNotification(tag) => {
+			names = |line| {
+				rest = line.drop_prefix("shown ").drop_prefix("waiting ")
+				(rest.split_on("\t").first() ?? "") == escape(tag)
+			}
+			if (lines.any(names)) Err("expected no notification ${Str.inspect(tag)}, saw ${held_notifications(lines)}") else Ok({})
 		}
 		ExpectMetricDelta(name, want) => metric_delta(name, lines, mark, |d| d == want, "exactly ${want.to_str()}")
 		ExpectMetricDeltaAtMost(name, most, _) => metric_delta(name, lines, mark, |d| d <= most, "at most ${most.to_str()}")
@@ -4635,6 +4729,24 @@ expect {
 				and !Spec.judge(spec, run("text one"), Judged).problems.is_empty()
 		Err(_) => Bool.False
 	}
+}
+
+## Notifications in a spec, and what the host reports of them.
+expect {
+	source = "(test \"x\" (setup (notifications allowed) (posted-notification \"a\" \"A\" \"\" (date 2028 2 29) (time 9 0)) (click-notification \"a\")) (steps (answer-notifications later) (click-notification \"a\") (expect-no-notification \"a\")))"
+	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n0\tnotifications\tallowed\n0\tposted-notification\ta\tA\t\t2028\t2\t29\t32400\n0\tclick-notification\ta\n1\tanswer-notifications\tlater\n2\tclick-notification\ta\n3\tobserve-notifications\n")
+}
+
+expect {
+	run = |step| Spec.parse("(test \"x\" (steps (click-notification \"z\") (${step})))").map_ok(|spec| Spec.judge(spec, Spec.read_run("@2 obs\n|shown a\\tb\tA\t\n|waiting c\tC\td\t2028\t2\t29\t32405\n@done\n"), Judged).problems.is_empty())
+	(run("expect-notification \"a\tb\" \"A\" \"\"") == Ok(Bool.True)
+		and run("expect-notification \"c\" \"C\" \"d\"") == Ok(Bool.False)
+		and run("expect-waiting-notification \"c\" \"C\" \"d\" (date 2028 2 29) (time 9 0 5)") == Ok(Bool.True)
+		and run("expect-waiting-notification \"c\" \"C\" \"d\" (date 2028 2 29) (time 9 0)") == Ok(Bool.False)
+		and run("expect-no-notification \"a\"") == Ok(Bool.True)
+		and run("expect-no-notification \"c\"") == Ok(Bool.False)
+		and run("expect-waiting-notification \"c\" \"C\" \"d\" (date 2028 2 29) (time 24 0)").is_err()
+		and run("expect-notification \"\" \"C\" \"d\"").is_err())
 }
 
 ## What the host reports of the clipboard, against what a spec expects.

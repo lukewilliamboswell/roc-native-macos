@@ -27,6 +27,8 @@ package enum ServicePolicy {
         261: .grant(.clipboard, denied: .answer([253])),
         59: .grant(.files, denied: .answer([253])), 61: .free, 62: .free, 63: .free, 65: .grant(.files, denied: .answer([253])), 102: .free, 103: .free, 104: .free, 105: .free,
         184: .grant(.workers, denied: .stop), 185: .grant(.workers, denied: .stop),
+        208: .grant(.notifications, denied: .answer([253])), 209: .grant(.notifications, denied: .answer([253])),
+        210: .grant(.notifications, denied: .answer([253])), 211: .grant(.notifications, denied: .answer([253])),
         224: .free, 231: .free, 232: .free, 233: .free,
         340: .grant(.audio, denied: .stop), 341: .grant(.audio, denied: .stop),
         342: .grant(.audio, denied: .stop), 343: .grant(.audio, denied: .stop),
@@ -37,6 +39,8 @@ package enum ServicePolicy {
         "open-files": .files,
         "pool": .workers, "workers": .workers,
         "database": .sqlite, "database-pages": .sqlite,
+        "notifications": .notifications, "answer-notifications": .notifications, "posted-notification": .notifications,
+        "click-notification": .notifications, "observe-notifications": .notifications,
         "audio-clock": .audio, "render": .audio, "require-av-timing": .audio, "mark-av-timing": .audio,
         "av-timing": .audio, "stall-analysis": .audio, "audio-status": .audio, "tone": .audio,
         "snapshot": .audio, "history": .audio, "eq": .audio, "sources": .audio,
@@ -59,6 +63,10 @@ package enum ServicePolicy {
         case 64: "copy of a picture"
         case 65: "file save"
         case 185: "kept worker input"
+        case 208: "notification permission"
+        case 209: "question about notifications"
+        case 210: "change of notifications"
+        case 211: "list of notifications"
         case 261: "copy of files"
         default: "request kind \(Int(kind))"
         }

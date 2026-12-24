@@ -81,6 +81,7 @@ Hosted := [].{
 	## Register each optional service during the main-thread startup pass.
 	## The status is 0 when registered or 254 outside the main-thread context.
 	register_audio! : () => U8
+	register_notifications! : () => U8
 	register_sqlite! : () => U8
 	register_tcp! : () => U8
 	register_cmd! : () => U8

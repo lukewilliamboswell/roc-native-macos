@@ -111,20 +111,32 @@ Todos := [].{
 		(GregorianDate.parse("1970-01-01") ?? crash "To-Do: invalid epoch").add_days(day_number) ?? crash "To-Do: wall clock is outside the calendar"
 	}
 
-	## Wake at local midnight or at an earlier offset transition. At a
+	## When a new reminder comes: at nine in the morning.
+	morning : ClockTime
+	morning = ClockTime.parse("09:00:00") ?? crash "To-Do: invalid morning"
+
+	## The next day that has its morning still ahead.
+	next_morning : I64, I32 -> GregorianDate
+	next_morning = |ms, offset_minutes| {
+		later = day_ms - morning_ms
+		Todos.calendar_today(ms.plus_saturated(later), offset_minutes)
+	}
+
+	## Wake at nine, at local midnight or at an earlier offset transition. At a
 	## transition the app takes a new sample and schedules using the new
 	## offset, including when the clock skips or repeats midnight itself.
 	calendar_delay : I64, (I64 -> I32) -> U32
 	calendar_delay = |ms, offset_at| {
 		offset = offset_at(ms)
 		local = ms - (ms // day_ms) * day_ms + offset_ms(offset)
-		midnight = day_ms - (local - whole_days(local) * day_ms)
-		if offset_at(ms.plus_saturated(midnight)) == offset {
-			return midnight.to_u32_wrap()
+		of_day = local - whole_days(local) * day_ms
+		ahead = (if (of_day < morning_ms) morning_ms else day_ms) - of_day
+		if offset_at(ms.plus_saturated(ahead)) == offset {
+			return ahead.to_u32_wrap()
 		}
 
 		var $before = 0.I64
-		var $after = midnight
+		var $after = ahead
 		while $after - $before > 1 {
 			probe = $before + ($after - $before) // 2
 			if offset_at(ms.plus_saturated(probe)) == offset {
@@ -309,6 +321,8 @@ Todos := [].{
 			"Rename Task"
 		} else if now.notes != was.notes {
 			"Change Notes"
+		} else if now.reminder != was.reminder and now.reminder != NoReminder {
+			"Change Reminder"
 		} else if now.due != was.due {
 			"Change Due Date"
 		} else {
@@ -429,6 +443,9 @@ id_cell = |id| Int(id.to_i64_wrap())
 day_ms : I64
 day_ms = 86_400_000
 
+morning_ms : I64
+morning_ms = Todos.morning.to_microseconds_since_midnight() // 1_000
+
 offset_ms : I32 -> I64
 offset_ms = |minutes| minutes.to_i64() * 60_000
 
@@ -510,8 +527,8 @@ expect {
 
 expect {
 	task = Todos.new_task("Tea")
-	names = [{ ..task, state: Done }, { ..task, title: "Jam" }, { ..task, notes: "Green" }].map(|now| Todos.edit_name(task, now))
-	names == ["Mark as Done", "Rename Task", "Change Notes"]
+	names = [{ ..task, state: Done }, { ..task, title: "Jam" }, { ..task, notes: "Green" }, { ..task, due: Due(Todos.next_morning(0, 0)), reminder: Reminder(Todos.morning) }].map(|now| Todos.edit_name(task, now))
+	names == ["Mark as Done", "Rename Task", "Change Notes", "Change Reminder"]
 }
 
 ## The two counts say what the page shows about the whole list.
@@ -520,6 +537,14 @@ expect Todos.all_done({ open: 0, total: 0 }) == Unchecked
 	and Todos.all_done({ open: 1, total: 2 }) == Mixed
 	and Todos.all_done({ open: 0, total: 2 }) == Checked
 	and [All, Open, Done].map(|filter| Todos.has_any(filter, { open: 0, total: 2 })) == [True, False, True]
+
+## A new reminder comes this morning, or tomorrow from nine on.
+expect {
+	hour = 3_600_000.I64
+	[9 * hour - 1, 9 * hour, 24 * hour - 1].map(|at| Todos.next_morning(at, 0).to_text()) == ["1970-01-01", "1970-01-02", "1970-01-02"]
+		and Todos.next_morning(8 * hour, 60).to_text() == "1970-01-02"
+		and Todos.calendar_delay(9 * hour, |_| 0) == (15 * hour).to_u32_wrap()
+}
 
 ## Offsets move the civil date on either side of the epoch.
 expect
@@ -534,9 +559,9 @@ expect {
 	spring = |at| if (at < 7 * hour) -300.I32 else -240.I32
 	fall = |at| if (at < 6 * hour) -240.I32 else -300.I32
 	Todos.calendar_delay(5 * hour, spring) == (2 * hour).to_u32_wrap()
-		and Todos.calendar_delay(7 * hour, spring) == (21 * hour).to_u32_wrap()
+		and Todos.calendar_delay(7 * hour, spring) == (6 * hour).to_u32_wrap()
 		and Todos.calendar_delay(4 * hour, fall) == (2 * hour).to_u32_wrap()
-		and Todos.calendar_delay(6 * hour, fall) == (23 * hour).to_u32_wrap()
+		and Todos.calendar_delay(6 * hour, fall) == (8 * hour).to_u32_wrap()
 }
 
 ## A transition at midnight can skip the first hour or repeat the

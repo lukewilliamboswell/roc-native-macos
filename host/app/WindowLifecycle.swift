@@ -517,7 +517,7 @@ extension Host {
 
 @MainActor
 final class AppLifecycleService: ServiceHandler {
-    let kinds = WindowLifecycle.Command.allCases.map(\.rawValue)
+    let kinds = WindowLifecycle.Command.allCases.map { ServiceKind.byItself($0.rawValue) }
     private let window: ServiceWindow
 
     init(_ window: ServiceWindow) { self.window = window }

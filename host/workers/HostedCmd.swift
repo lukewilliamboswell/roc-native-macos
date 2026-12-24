@@ -15,7 +15,7 @@ nonisolated func rocGrantRegisterCmd() -> UInt8 {
 /// reads them, and ends the programs with the app.
 @MainActor
 final class CmdService: ServiceHandler {
-    let kinds: [UInt16] = []
+    let kinds: [ServiceKind] = []
 
     nonisolated static let grants = Mutex(GrantTable.empty)
 

@@ -1,15 +1,22 @@
 import AppKit
 import HostCore
 
-/// The links and files that macOS asks the app to open, in order. They wait here
+/// The links and files that macOS asks the app to open and the notifications that the
+/// person clicked, in order. They wait here
 /// until a turn of the app has read them: before the first turn, during a reload
 /// and while nothing subscribes. So the app keeps this, and not a page. It has no
 /// limit, because each entry is something that a person did.
 @MainActor
-final class OpenRequests {
+package final class OpenRequests {
     static let current = OpenRequests()
 
-    enum Asked: Equatable { case link(String), files([String]) }
+    enum Asked: Equatable { case link(String), files([String]), notification(String) }
+
+    /// The person clicked the notification with this tag.
+    package static func clicked(_ tag: String) {
+        guard let app = NSApp?.delegate as? AppDelegate else { return current.add(clicked: tag) }
+        app.takeRequest { $0.add(clicked: tag) }
+    }
 
     enum Stage {
         case waits, opening(FileJob), opened(OpenedFiles)
@@ -60,6 +67,11 @@ final class OpenRequests {
         service?.changed()
     }
 
+    func add(clicked tag: String) {
+        waiting.append(Request(.notification(tag)))
+        service?.changed()
+    }
+
     /// Tell the author once that the app never hears of a request. Call it when the
     /// page has had its first turn.
     func sayIfUnheard() {
@@ -76,6 +88,7 @@ final class OpenRequests {
             let what = switch request.asked {
             case .link(let url): "a link of the scheme \(url.prefix { $0 != ":" })"
             case .files(let paths): paths.joined(separator: ", ")
+            case .notification(let tag): "what the notification \(tag) is about"
             }
             say("the app ends before it could open \(what)")
         }
@@ -87,7 +100,7 @@ final class OpenRequests {
 @MainActor
 final class OpenRequestService: ServiceHandler {
     static let kind: UInt16 = 224, answer: UInt16 = 256
-    let kinds: [UInt16] = [OpenRequestService.kind]
+    let kinds: [ServiceKind] = [.byItself(OpenRequestService.kind)]
     private let context: ServiceContext
     lazy var queue = OpenRequests.current
     lazy var inFlight = InFlight.current
@@ -193,6 +206,10 @@ final class OpenRequestService: ServiceHandler {
             case (.waits, .link(let url)):
                 var body: [UInt8] = [1]
                 Wire.putStr(&body, url)
+                return send(request, body, [])
+            case (.waits, .notification(let tag)):
+                var body: [UInt8] = [3]
+                Wire.putStr(&body, tag)
                 return send(request, body, [])
             case (.waits, .files):
                 guard context.grants.contains(.files) else { return send(request, OpenedFiles(refusing: request.given.count)) }

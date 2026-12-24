@@ -36,7 +36,7 @@ final class HttpFlight {
 
 @MainActor
 final class HttpService: ServiceHandler {
-    let kinds: [UInt16] = [1]
+    let kinds: [ServiceKind] = [.byItself(1)]
     private let context: ServiceContext
     private let grants: GrantTable
     /// Transfers go on while a spec holds the clock of jobs, so these go by the real one.
@@ -55,7 +55,7 @@ final class HttpService: ServiceHandler {
         reports = ProgressReports(context)
     }
 
-    func holds(_ kind: UInt16) -> Bool { kinds.contains(kind) }
+    func holds(_ kind: UInt16) -> Bool { kind == 1 }
 
     func start(id: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
         guard handles.isEmpty else { fatal("an HTTP request expects no handles") }

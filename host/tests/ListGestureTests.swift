@@ -660,7 +660,7 @@ enum ListGestureTests {
     }
 
     private static func withList(ordered: Bool = true, selection: String = "many", columns: Bool = false, listens: Bool = true, keys: Bool = false, menu: Bool = false, windowed: Bool = true, rows: Int = total, _ run: (Host, ListBox) throws -> Void) throws {
-        try AlertTests.withHost(deferredWindow: !keys, nativeKeys: keys) { host in
+        try AlertTests.withHost(services: .files, deferredWindow: !keys, nativeKeys: keys) { host in
             var batch: [UInt8] = [0] + AlertTests.elem("ui-list", list, in: 0)
             for (name, value) in [("label", "Rows"), ("selection", selection), ("height", "fixed:200")]
                 + (windowed ? [("window-start", "0"), ("view-rows", String(rows))] : []) + (ordered ? [("view-order", "1")] : []) {

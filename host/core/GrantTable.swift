@@ -9,9 +9,10 @@ package enum Feature: Hashable, Sendable {
     case cmd
     case files
     case clipboard
+    case notifications
 
     /// The wire IDs start at 1 and follow this order.
-    static let allCases: [Feature] = [.http, .workers, .audio, .sqlite, .tcp, .cmd, .files, .clipboard]
+    static let allCases: [Feature] = [.http, .workers, .audio, .sqlite, .tcp, .cmd, .files, .clipboard, .notifications]
 
     init?(wireID: UInt8) {
         guard wireID >= 1, wireID <= Self.allCases.count else { return nil }
@@ -28,6 +29,7 @@ package enum Feature: Hashable, Sendable {
         case .cmd: return "Grants.cmd"
         case .files: return "Grants.files"
         case .clipboard: return "Grants.clipboard"
+        case .notifications: return "Grants.notifications"
         }
     }
 

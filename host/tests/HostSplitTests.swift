@@ -22,7 +22,7 @@ enum HostSplitTests {
     }
 
     private final class SendDuringBatch: ServiceHandler {
-        let kinds: [UInt16] = [3]
+        let kinds: [ServiceKind] = [.byItself(3)]
         private weak var host: Host?
 
         init(_ host: Host) { self.host = host }

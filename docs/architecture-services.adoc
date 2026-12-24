@@ -461,6 +461,49 @@ read limit or suggested file name. `host/effects/Files.swift` validates
 the handle and range before using the resource. The service kinds and
 answer tags are listed in xref:wire-numbers.adoc#allocating-wire-numbers[Wire numbers].
 
+[#notification-service]
+== Notifications
+
+`NotificationService` (`host/notifications/Notifications.swift`) serves `Notifications`. It is a
+module of its own, so an app without the grant links none of it. `Notifications` in the host
+holds what outlives a page: the queue of changes and the question that is open.
+
+Which centre:: `NotificationCentre` is the edge. An app that a person uses gets
+`SystemNotifications`, which calls Apple's `UNUserNotificationCenter`. A spec and the host tests get
+`OwnNotifications`, which shows nothing and keeps the time of the spec. The rest of the
+host can't tell, and `Settings.notifications` chooses as for the clipboard.
+Without a bundle:: macOS stops a program that asks for its centre and has no bundle. So
+`isAvailable` is read before anything else, and each request then answers `NoBundle`.
+Order:: macOS answers on a thread of its choice. Each answer comes back through `MainActorHop`,
+with only values that are safe to send. A request runs when the one before it has ended.
+Removals:: macOS removes later, without an answer and in no promised order, so a removal could take the new
+notification with the same tag. The host therefore asks for what macOS holds, once for each, and reads
+until it is gone before it posts. Removals that stand together are made together, and so are posts with
+different tags. After two seconds, as long as a quit waits for a call to the system, the host gives up and the
+app hears `NotRemoved`.
+Listing:: macOS can list a notification a moment after it took it. The host remembers what it posted and has
+not seen in a list. Before it removes, compares or answers `posted`, it reads until those are there, for two
+seconds at most, and also removes the ones that never were.
+Nothing lost in silence:: `UNUserNotificationCenter` reports no notification that it drops. After a
+change with a time, the host compares what should wait with what does. One that is due in the
+meantime isn't missing.
+Moments:: `NotificationMoment` finds the instant with nothing but the zone's offset, because
+`Calendar` has rules of its own for a time that is skipped or comes twice. macOS gets the date and the
+clock's time without a zone, so it follows a person who travels. The moment that the app asked
+for is kept with the notification, and `posted` gives it back. Foundation keeps the zone of the first
+use, so `Settings.timeZone` asks for it to be read again each time.
+The dialog:: `requestAuthorization` says "not granted" for a No and for a dialog that was closed. The
+host reads the setting afterwards, which tells them apart. One dialog answers all that asked
+while it was open. The person can also decide in System Settings meanwhile, so one that asks while the
+dialog is open reads the setting first.
+Clicks:: `NotificationListener` is the delegate. It is set while the page is made, before launch
+ends, as Apple asks for a click that starts the app. A click goes to `OpenRequests` as a link does, so there is one queue and one subscription
+for all that comes from outside.
+Quitting:: A quit waits for these requests for two seconds in all, counted from the first one that it waits for.
+Every request but the dialog is in `InFlight` until the page has had its turn for the
+answer. In that turn it can ask for the next one, so a quit right after a change still
+sees all steps through.
+
 [#clipboard-service]
 == Clipboard
 

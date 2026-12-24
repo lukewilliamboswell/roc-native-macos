@@ -82,7 +82,7 @@ extension Host {
     /// it. No other request counts, so a gesture waits only for its own rows. An
     /// older post, to which an answer gave its slot, began in the turn that posted
     /// it. A timer can lead to a load, but one that only starts a timer again does not.
-    /// Nor does a file panel, which is open as long as the person likes.
+    /// Nor does one that waits for a person, such as a file panel.
     func followLoads(after latest: (sent: UInt64, waiting: UInt64), askedBy list: UInt32?, answered: CountedQueue?) {
         guard list != nil || !loads.isEmpty else { return }
         var answers: Set<ServiceRequest> = [], timers: Set<ServiceRequest> = []
@@ -93,18 +93,18 @@ extension Host {
                 if delivery.timer { timers.insert(delivery.request) }
             }
         }
-        let besidesTimers = filePanelKinds.union([TimerService.once])
-        func begun(besides kinds: Set<UInt16> = filePanelKinds) -> Set<ServiceRequest> {
+        let personKinds = serviceTable.personKinds, besidesTimers = personKinds.union([TimerService.once])
+        func begun(besides kinds: Set<UInt16>) -> Set<ServiceRequest> {
             waiting.open(since: latest.waiting, besides: kinds).union(requests.open(since: latest.sent, ticket: latest.waiting, besides: kinds))
         }
         for (other, followed) in loads where other != list {
             let open = followed.filter(isOpen)
             guard open.count < followed.count || !followed.isDisjoint(with: answers) else { continue }
             let onlyTimers = followed.subtracting(open).union(followed.intersection(answers)).isSubset(of: timers)
-            follow(open.union(begun(besides: onlyTimers ? besidesTimers : filePanelKinds)), for: other)
+            follow(open.union(begun(besides: onlyTimers ? besidesTimers : personKinds)), for: other)
         }
         guard let list, let node = nodes[list] else { return }
-        var open = (loads[list] ?? []).filter(isOpen).union(begun())
+        var open = (loads[list] ?? []).filter(isOpen).union(begun(besides: personKinds))
         // An app that does one job at a time asks for the gesture only once the job
         // before it has ended. A stream, a watch and a timer end nothing like that.
         if (node.view as? ListBox)?.isUndecided == true, begun(besides: besidesTimers).isEmpty {

@@ -130,7 +130,7 @@ final class AudioService: ServiceHandler, TimingAudio {
 
     // MARK: Commands
 
-    let kinds: [UInt16] = [340, 341, 342, 343]
+    let kinds: [ServiceKind] = [.byItself(340), .byItself(341), .byItself(342), .byItself(343)]
     func allowsUpdates(_ kind: UInt16) -> Bool { (341...343).contains(kind) }
 
     private static let commandNames = [

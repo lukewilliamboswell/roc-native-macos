@@ -13,7 +13,7 @@ nonisolated func rocGrantRegisterTcp() -> UInt8 {
 /// where a job reads them.
 @MainActor
 final class TcpService: ServiceHandler {
-    let kinds: [UInt16] = []
+    let kinds: [ServiceKind] = []
 
     nonisolated static let grants = Mutex(GrantTable.empty)
 

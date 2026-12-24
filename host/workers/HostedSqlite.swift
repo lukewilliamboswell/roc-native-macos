@@ -15,7 +15,7 @@ nonisolated func rocGrantRegisterSqlite() -> UInt8 {
 /// has the grant.
 @MainActor
 final class SqliteService: ServiceHandler {
-    let kinds: [UInt16] = []
+    let kinds: [ServiceKind] = []
 
     /// Set on the main thread before a worker can start.
     nonisolated static let isGranted = Atomic<Bool>(false)

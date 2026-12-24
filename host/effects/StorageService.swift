@@ -4,7 +4,7 @@ import HostObserve
 
 @MainActor
 final class StorageService: ServiceHandler {
-    let kinds: [UInt16] = [2, 17, 102, 103, 104, 105]
+    let kinds: [ServiceKind] = [.byItself(2), .byItself(17), .byItself(102), .byItself(103), .byItself(104), .byItself(105)]
     private let context: ServiceContext
 
     init(_ context: ServiceContext) { self.context = context }

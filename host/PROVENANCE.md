@@ -335,6 +335,17 @@ would add a Swift library, so the host sets the panel's `allowedContentTypes` by
 name. `otool -L` on our own linked host test runner gives the framework's install
 name, and `nm -m` lists the class as the only symbol that comes from it.
 
+## Notifications
+
+The host posts an app's notifications with Apple's
+[User Notifications](https://developer.apple.com/documentation/usernotifications).
+The catalog has the six classes and the one constant that the build's audit names, each
+with its page. A date and a time go to macOS as
+[DateComponents](https://developer.apple.com/documentation/foundation/datecomponents), which
+brings the type `Calendar` of an empty field. The moment that the app asked for is kept in the
+notification's `userInfo`, whose keys are `AnyHashable`. `nm -m` and `otool -L` on our own linked
+host test runner give the provider of each and the framework's install name.
+
 ## Programs a job runs
 
 A job starts another program with `posix_spawn`, whose file actions and attributes

@@ -1695,6 +1695,22 @@
           "evidence": "`Swift._HashTable.previousHole(before: Swift._HashTable.Bucket) -> Swift._HashTable.Bucket`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$ss11AnyHashableV13_rawHashValue4seedS2i_tF",
+          "evidence": "`Swift.AnyHashable._rawHashValue(seed: Swift.Int) -> Swift.Int`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$ss11AnyHashableV2eeoiySbAB_ABtFZ",
+          "evidence": "`static Swift.AnyHashable.== infix(Swift.AnyHashable, Swift.AnyHashable) -> Swift.Bool`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$ss11AnyHashableVMn",
+          "evidence": "nominal type descriptor for Swift.AnyHashable, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$ss11AnyHashableVyABxcSHRzlufC",
+          "evidence": "`Swift.AnyHashable.init<A where A: Swift.Hashable>(A) -> Swift.AnyHashable`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
           "name": "_$ss11AnyHashableV11descriptionSSvg",
           "evidence": "`Swift.AnyHashable.description.getter : Swift.String`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -4191,6 +4207,26 @@
       "evidence": "Foundation, /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation (https://developer.apple.com/documentation/foundation).",
       "symbols": [
         {
+          "name": "_$s10Foundation14DateComponentsV19_bridgeToObjectiveCSo06NSDateC0CyF",
+          "evidence": "Foundation.DateComponents._bridgeToObjectiveC to NSDateComponents, the Swift bridge used by UNCalendarNotificationTrigger.init(dateMatching:repeats:) (https://developer.apple.com/documentation/usernotifications/uncalendarnotificationtrigger/init(datematching:repeats:); swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$s10Foundation14DateComponentsV8calendar8timeZone3era4year5month3day4hour6minute6second10nanosecond7weekday0O7Ordinal7quarter11weekOfMonth0rS4Year0h7ForWeeksU0AcA8CalendarVSg_AA04TimeF0VSgSiSgA13ZtcfC",
+          "evidence": "Foundation.DateComponents.init(calendar:timeZone:era:year:month:day:hour:minute:second:nanosecond:weekday:weekdayOrdinal:quarter:weekOfMonth:weekOfYear:yearForWeekOfYear:) (https://developer.apple.com/documentation/foundation/datecomponents), whose defaults leave every field empty, named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$s10Foundation14DateComponentsVMa",
+          "evidence": "`type metadata accessor for Foundation.DateComponents` (https://developer.apple.com/documentation/foundation/datecomponents), a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$s10Foundation8CalendarVMa",
+          "evidence": "`type metadata accessor for Foundation.Calendar` (https://developer.apple.com/documentation/foundation/calendar), the type of a field of DateComponents that stays empty, named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$s10Foundation8CalendarVMn",
+          "evidence": "nominal type descriptor for Foundation.Calendar (https://developer.apple.com/documentation/foundation/calendar), the type of a field of DateComponents that stays empty, named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
           "name": "_$s10Foundation21NSKeyValueObservationC10invalidateyyFTj",
           "evidence": "The dispatch thunk for NSKeyValueObservation.invalidate() stops observing app appearance when MediaService shuts down. See https://developer.apple.com/documentation/foundation/nskeyvalueobservation. Both pinned Media.o builds import this symbol. The linked host test runner resolves it to Foundation."
         },
@@ -5061,6 +5097,42 @@
         {
           "name": "_OBJC_CLASS_$_UTType",
           "evidence": "the Objective-C class UTType, which Swift calls UTTypeReference: the kinds of file that a panel takes (https://developer.apple.com/documentation/uniformtypeidentifiers/uttypereference)"
+        }
+      ]
+    },
+    {
+      "name": "UserNotifications",
+      "path": "System/Library/Frameworks/UserNotifications.framework/UserNotifications.tbd",
+      "install_name": "/System/Library/Frameworks/UserNotifications.framework/Versions/A/UserNotifications",
+      "evidence": "User Notifications, which shows the notifications of an app (https://developer.apple.com/documentation/usernotifications). `otool -L` on the linked host test runner names the framework.",
+      "symbols": [
+        {
+          "name": "_OBJC_CLASS_$_UNCalendarNotificationTrigger",
+          "evidence": "the Objective-C class UNCalendarNotificationTrigger (https://developer.apple.com/documentation/usernotifications/uncalendarnotificationtrigger): shows a notification at a date and a time of the person's clock (host/notifications/SystemNotifications.swift)"
+        },
+        {
+          "name": "_OBJC_CLASS_$_UNMutableNotificationContent",
+          "evidence": "the Objective-C class UNMutableNotificationContent (https://developer.apple.com/documentation/usernotifications/unmutablenotificationcontent): the title, the text and the sound of a notification (host/notifications/SystemNotifications.swift)"
+        },
+        {
+          "name": "_OBJC_CLASS_$_UNNotification",
+          "evidence": "the Objective-C class UNNotification (https://developer.apple.com/documentation/usernotifications/unnotification): one that macOS shows, or that the person clicked (host/notifications/SystemNotifications.swift)"
+        },
+        {
+          "name": "_OBJC_CLASS_$_UNNotificationRequest",
+          "evidence": "the Objective-C class UNNotificationRequest (https://developer.apple.com/documentation/usernotifications/unnotificationrequest): a notification with its tag and its time (host/notifications/SystemNotifications.swift)"
+        },
+        {
+          "name": "_OBJC_CLASS_$_UNNotificationSound",
+          "evidence": "the Objective-C class UNNotificationSound (https://developer.apple.com/documentation/usernotifications/unnotificationsound): the default sound (host/notifications/SystemNotifications.swift)"
+        },
+        {
+          "name": "_OBJC_CLASS_$_UNUserNotificationCenter",
+          "evidence": "the Objective-C class UNUserNotificationCenter (https://developer.apple.com/documentation/usernotifications/unusernotificationcenter): asks the person, and posts, lists and removes notifications (host/notifications/SystemNotifications.swift)"
+        },
+        {
+          "name": "_UNNotificationDefaultActionIdentifier",
+          "evidence": "UNNotificationDefaultActionIdentifier (https://developer.apple.com/documentation/usernotifications/unnotificationdefaultactionidentifier): the action of a click on the notification itself (host/notifications/SystemNotifications.swift)"
         }
       ]
     }

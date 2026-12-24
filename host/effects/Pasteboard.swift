@@ -82,7 +82,7 @@ package final class Clipboard {
 /// `Clipboard` in Roc: kinds 19, 64 and 261.
 @MainActor
 final class PasteboardService: ServiceHandler {
-    let kinds: [UInt16] = [19, 64, 261]
+    let kinds: [ServiceKind] = [.byItself(19), .byItself(64), .byItself(261)]
     nonisolated static let maxText = 1 << 20, maxPicture = 32 << 20, maxFiles = 256
     /// How a PNG file begins (https://www.w3.org/TR/png-3/#3PNGsignature).
     private nonisolated static let signature: [UInt8] = [137, 80, 78, 71, 13, 10, 26, 10]

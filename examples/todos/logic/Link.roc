@@ -4,12 +4,16 @@ Link := [].{
 
 	## The number of the task that a link names.
 	task : Str -> Try(U64, [NotATask])
-	task = |url| {
-		digits = url.to_utf8().drop_first(beginning.count_utf8_bytes())
-		if !url.starts_with(beginning) or !digits.all(|byte| byte >= '0' and byte <= '9') {
+	task = |url| Link.number_after(url, beginning)
+
+	## The task's number at the end of a text that begins so.
+	number_after : Str, Str -> Try(U64, [NotATask])
+	number_after = |text, start| {
+		digits = text.to_utf8().drop_first(start.count_utf8_bytes())
+		if !text.starts_with(start) or !digits.all(|byte| byte >= '0' and byte <= '9') {
 			return Err(NotATask)
 		}
-		U64.from_str(url.drop_prefix(beginning)).map_err(|_| NotATask)
+		U64.from_str(text.drop_prefix(start)).map_err(|_| NotATask)
 	}
 }
 

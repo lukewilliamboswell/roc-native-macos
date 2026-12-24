@@ -8,11 +8,13 @@ app [grants, main] {
 }
 
 import logic.Link
+import logic.Reminders
 import logic.Todos
 import pf.App
 import pf.Clipboard
 import pf.Engine exposing [Elem, HandlerOf, OrderedTable, Signal, State]
 import pf.Grants
+import pf.Notifications
 import pf.Sqlite
 import pf.Ui
 import pf.Worker
@@ -21,12 +23,12 @@ import time.GregorianDate
 import Shelf
 
 ## The tasks are in a database, and worker jobs read and write it. Edit > Copy and
-## Cut put a task on the clipboard.
-grants = Grants.use([Grants.workers, Grants.sqlite, Grants.clipboard])
+## Cut put a task on the clipboard, and notifications remind the user of tasks.
+grants = Grants.use([Grants.workers, Grants.sqlite, Grants.clipboard, Grants.notifications])
 
 main : Engine.Program(_)
 main = Engine.program_store({}, start, |_boot| view())
-	.with_workers([Shelf.load.registration(), Shelf.save.registration()])
+	.with_workers([Shelf.load.registration(), Shelf.save.registration(), Shelf.plan.registration(), Shelf.keep.registration()])
 
 # TODO(open-top-level)
 # tag::store-table[]
@@ -50,6 +52,8 @@ store = Engine.store(
 		leaving: Engine.cell(Dismissed),
 		commands: Engine.outbox_cell({}),
 		copies: Engine.outbox_cell({}),
+		permission_asks: Engine.outbox_cell({}),
+		reminders: Engine.cell(Reminders.Round.none),
 		message: Engine.cell(""),
 		calendar_clock: Engine.cell(calendar_reading({})),
 	}.Engine.Cells,
@@ -68,7 +72,7 @@ cells : {
 	next_number : Engine.Cell(_, U64),
 	draft : Engine.Cell(_, Str),
 	early : Engine.Cell(_, List(Str)),
-	links : Engine.Cell(_, List(Str)),
+	links : Engine.Cell(_, List(Target)),
 	notes : Engine.Cell(_, Dict(U64, Str)),
 	filter : Engine.Cell(_, Todos.Filter),
 	loading : Engine.Cell(_, Loading),
@@ -77,6 +81,8 @@ cells : {
 	leaving : Engine.Cell(_, Ui.AlertPresentation),
 	commands : Engine.OutboxCell(_, Engine.Command),
 	copies : Engine.OutboxCell(_, Copy),
+	permission_asks : Engine.OutboxCell(_, {}),
+	reminders : Engine.Cell(_, Reminders.Round),
 	message : Engine.Cell(_, Str),
 	calendar_clock : Engine.Cell(_, CalendarClock),
 }
@@ -95,6 +101,15 @@ start = |boot| store.sending([
 		),
 	),
 	# end::copy-task[]
+	# tag::ask-permission[]
+	cells.permission_asks.sent_by(
+		Engine.on_post(
+			|{}| [Notifications.ask_permission()],
+			# Whatever the answer is, the next round reads what the user decided.
+			Engine.react(|_, _| [check_reminders]),
+		),
+	),
+	# end::ask-permission[]
 ]).with_initial(cells.calendar_clock, calendar_reading(boot))
 
 # tag::load-todos[]
@@ -112,7 +127,7 @@ loader = || Engine.watch(
 ## The tasks that the user added meanwhile go after those of the database, and the
 ## links that came meanwhile are followed now, one after another. With a task that
 ## can't be read nothing is shown, because a change could write over it.
-loaded : { early : List(Str), links : List(Str) }, Try(Sqlite.Rows, Worker.Error(Str)) -> List(Engine.Write(_))
+loaded : { early : List(Str), links : List(Target) }, Try(Sqlite.Rows, Worker.Error(Str)) -> List(Engine.Write(_))
 loaded = |{ early, links }, answer| match answer.map_ok(|found| Todos.all_from_cells(found.to_list())) {
 	Ok(Ok(rows)) => {
 		todos = OrderedTable.from_list(rows) ?? crash "To-Do: two tasks have the same number"
@@ -124,6 +139,7 @@ loaded = |{ early, links }, answer| match answer.map_ok(|found| Todos.all_from_c
 			cells.early.set([]),
 			cells.links.set([]),
 			cells.loading.set(Here),
+			check_reminders,
 		]
 			.concat(early.map_with_index(|title, at| inserted(todos, first + at, title)).join())
 			.concat(links.map(|link| followed(todos, link)).join())
@@ -135,8 +151,12 @@ loaded = |{ early, links }, answer| match answer.map_ok(|found| Todos.all_from_c
 # end::load-todos[]
 
 # tag::follow-link[]
-## Follow the links that macOS gives the app. One that started the app comes before the
-## tasks have been read, so it waits for them.
+## What leads to a task from outside the app.
+Target : [Link(Str), Notification(Str)]
+
+## Follow the links that macOS gives the app, and the notifications that the user
+## clicks. One that started the app comes before the tasks have been read, so it waits
+## for them.
 link_opener : () -> Elem(Engine.StoreRoot(_))
 link_opener = || Engine.watch(
 	Engine.const({}),
@@ -144,28 +164,38 @@ link_opener = || Engine.watch(
 	Engine.react_by(
 		{ loading: cells.loading.signal(), todos: cells.todos.rows.signal() }.Signal.map(|at| at),
 		|{ loading, todos }, _, asked| match asked {
-			Ok(UrlOpened(link)) => if (loading == Here) followed(todos, link) else [cells.links.update(|links| links.append(link))]
+			Ok(UrlOpened(link)) => arrived(loading, todos, Link(link))
+			Ok(NotificationClicked({ tag })) => arrived(loading, todos, Notification(tag))
 			# `macos.json` declares no kind of file, so nobody opens one with this app.
 			_ => []
 		},
 	),
 )
 
-## Show the task of a link, in the view of all tasks if the filter hides it. A link only
-## shows something, because any website can send one. The footer says when it leads
-## nowhere. Several can be followed in one turn, so each write updates what the one
-## before it wrote.
-followed : OrderedTable(U64, Todos.Todo), Str -> List(Engine.Write(_))
-followed = |todos, link| {
-	found = Link.task(link).map_ok(|id| (id, todos.get(id)))
+arrived : Loading, OrderedTable(U64, Todos.Todo), Target -> List(Engine.Write(_))
+arrived = |loading, todos, target| if (loading == Here) followed(todos, target) else [cells.links.update(|links| links.append(target))]
+
+## Show the task of a link or a notification, in the view of all tasks if the filter
+## hides it. A link only shows something, because any website can send one, and a
+## notification can be older than the list. The footer says when one leads nowhere.
+## Several can be followed in one turn, so each write updates what the one before it
+## wrote.
+followed : OrderedTable(U64, Todos.Todo), Target -> List(Engine.Write(_))
+followed = |todos, target| {
+	(task_id, nowhere) = match target {
+		Link(url) => (Link.task(url), "The link leads to no task here.")
+		Notification(tag) => (Reminders.task(tag), "The task of this notification is no longer in the list.")
+	}
+	found = task_id.map_ok(|id| (id, todos.get(id)))
 	match found {
+		_ if target == Notification(Reminders.missed_name) => [cells.message.update(|_| "")]
 		Ok((id, Ok(task))) => [
 			cells.filter.update(|filter| if (Todos.matches(task, filter)) filter else All),
 			cells.todos.selection.select([id]),
 			cells.todos.selection.show(id),
 			cells.message.update(|_| ""),
 		]
-		_ => [cells.message.update(|_| "The link leads to no task here.")]
+		_ => [cells.message.update(|_| nowhere)]
 	}
 }
 
@@ -177,13 +207,15 @@ explain = |problem| match problem {
 	_ => "The tasks can't be read or written."
 }
 
-CalendarClock : { today : GregorianDate, next : [Wait(U32), Sample] }
+## `next_morning` is the day of a new reminder: today until nine, and then tomorrow.
+CalendarClock : { today : GregorianDate, next_morning : GregorianDate, next : [Wait(U32), Sample] }
 
 calendar_reading : Engine.Boot -> CalendarClock
 calendar_reading = |boot| {
 	offset = boot.zone.offset_at(boot.now_ms) ?? 0
 	{
 		today: Todos.calendar_today(boot.now_ms, offset),
+		next_morning: Todos.next_morning(boot.now_ms, offset),
 		next: Wait(Todos.calendar_delay(boot.now_ms, |at| boot.zone.offset_at(at) ?? offset)),
 	}
 }
@@ -193,8 +225,9 @@ CalendarAnswer : [Wake, Sampled(CalendarClock)]
 ## Keep the boot date live with one timer at a time. Each wake samples
 ## the wall clock and zone again, including after sleep or an offset change.
 calendar_refresh : () -> Elem(Engine.StoreRoot(_))
-calendar_refresh = || Engine.watch(
+calendar_refresh = || Engine.watch_latest(
 	cells.calendar_clock.signal(),
+	# Only one timer is on its way, also when the user came back before it was over.
 	|clock| match clock.next {
 		Wait(delay) => [Engine.timer(delay).map_ok(|_| Wake).map_err(|_| SampleFailed)]
 		Sample => [Engine.environment({}).map_ok(|boot| Sampled(calendar_reading(boot))).map_err(|_| SampleFailed)]
@@ -212,7 +245,7 @@ calendar_answer = |clock, answer| {
 			Sample => { ..clock, next: Wait(60_000) }
 		}
 	}
-	[cells.calendar_clock.set(next)]
+	[cells.calendar_clock.set(next), check_reminders]
 }
 
 ## Page spacing and native appearance colors shared by the view.
@@ -245,6 +278,8 @@ view = || {
 			# Keep the Add field and the filters visible while resizing.
 			min_size: Engine.const(Constrained({ width: Points(480), height: Points(500) })),
 			edited: at_risk().map(|why| why != ""),
+			# The user can have been in System Settings, or in another time zone.
+			on_activate: Handle(Engine.handle(|_| [cells.calendar_clock.update(|clock| { ..clock, next: Sample })])),
 			close: Handle(Engine.handle_by(at_risk(), |why, _| if (why == "") leave(App.quit()) else [cells.leaving.set(Presented)])),
 		},
 		# end::todo-window[]
@@ -255,6 +290,7 @@ view = || {
 				loader(),
 				link_opener(),
 				saver(),
+				reminder_keeper(),
 				Engine.guard_leave(at_risk().map(|why| why != "")),
 				unsaved_alert(),
 				calendar_refresh(),
@@ -372,6 +408,7 @@ checklist = || {
 			problem_bar(cells.unsaved.signal().map(|unsaved| unsaved.trouble), Engine.handle(|_| [cells.unsaved.update(|unsaved| unsaved.next())])),
 			# The only selected task that the filter shows can move or be deleted.
 			Engine.selected_in_ordered(cells.todos, { query: cells.filter.signal(), keep }, |{ only, .. }| footer(only)),
+			reminder_news(),
 			history_command(Undo),
 			history_command(Redo),
 		],
@@ -652,18 +689,129 @@ saver = || Engine.watch(
 	cells.unsaved.signal().map(|{ job, sent, .. }| { job, sent }),
 	|{ sent, .. }| if (sent.is_empty()) [] else [Shelf.save.ask(sent)],
 	Engine.react(
+		|_, answer| match answer {
+			Ok({}) => [cells.unsaved.update(|unsaved| unsaved.saved()), check_reminders]
+			Err(problem) => [cells.unsaved.update(|unsaved| unsaved.failed(explain(problem)))]
+		},
+	),
+)
+
+# end::save-todos[]
+
+# tag::keep-reminders[]
+## Bring the notifications in step with the saved tasks. This goes with everything that
+## can make them differ: the tasks were read or saved, a day began, the user came back
+## to the app, or they answered about the permission.
+check_reminders : Engine.Write(_)
+check_reminders = cells.reminders.update(|round| round.start())
+
+ReminderAnswer : [Woke, Permitted(Reminders.Permission), Looked(Reminders.Held), Planned(Reminders.Plan), Told(List(Notifications.Missing)), Kept, Refused(Reminders.Permission), Stopped]
+
+## Do the next step of a round. No save waits for this, and a quit waits for the round
+## of a save that has ended. Only `Wake` can give way to another step before its answer.
+## `watch_latest` then stops its timer, where `watch` would leave one more for each save.
+reminder_keeper : () -> Elem(Engine.StoreRoot(_))
+reminder_keeper = || Engine.watch_latest(
+	cells.reminders.signal().map(|{ round, step, .. }| { round, step }),
+	|{ step, .. }| match step {
+		Rest => []
+		# The first reminder that waits has passed, so there is room for another.
+		Wake(ms) => [Engine.timer(ms).map(|_| Ok(Woke))]
+		AskPermission => [Notifications.permission().map(|answer| Ok(permitted(answer)))]
+		Look => [Notifications.posted().map(|answer| Ok(answer.map_ok(|held| Looked(held)) ?? Stopped))]
+		Compare(held) => [Shelf.plan.ask(held).map(|answer| Ok(answer.map_ok(|plan| Planned(plan)) ?? Stopped))]
+		Tell({ changes, .. }) => [tell(changes, |at| At(at))]
+		TellNow({ late, .. }) => [tell(late, |_| Now)]
+		Keep(told) => [Shelf.keep.ask(told).map(|_| Ok(Kept))]
+	},
+	Engine.react(
 		|_, answer| [
-			cells.unsaved.update(
-				|unsaved| match answer {
-					Ok({}) => unsaved.saved()
-					Err(problem) => unsaved.failed(explain(problem))
+			cells.reminders.update(
+				|round| match answer {
+					Ok(Woke) => round.start()
+					Ok(Permitted(permission)) => round.permitted(permission)
+					Ok(Looked(held)) => round.looked(held)
+					Ok(Planned(plan)) => round.planned(plan)
+					Ok(Told(missing)) => round.answered(missing)
+					Ok(Kept) => round.kept()
+					Ok(Refused(permission)) => round.refused(permission)
+					Ok(Stopped) => round.stopped()
 				},
 			),
 		],
 	),
 )
 
-# end::save-todos[]
+## A program without a bundle has no notifications, and the user can't change that.
+permitted : Try(Notifications.Permission, Notifications.Error) -> ReminderAnswer
+permitted = |answer| match answer {
+	Ok(NotAsked) => Permitted(NotAsked)
+	Ok(Allowed) => Permitted(Allowed)
+	Ok(Denied) => Permitted(Denied)
+	Err(NoBundle) => Permitted(Unknown)
+	Err(_) => Stopped
+}
+
+## A notification shows on a locked screen too, so it has the title and not the notes.
+tell : List(Reminders.Change), (Reminders.Moment -> [Now, At(Notifications.Moment)]) -> Engine.Ask(ReminderAnswer, [])
+tell = |changes, when| Notifications.change(
+	changes.map(
+		|change| match change {
+			Withdraw(tag) => Remove(tag)
+			Remind({ tag, title, at, .. }) => Put({ tag: tag, title: title, when: when(at) })
+			Missed(missed) => {
+				{ title, body } = Reminders.missed_text(missed)
+				Put({ tag: Reminders.missed_name, title: title, body: body })
+			}
+		},
+	),
+).map(
+	|answer| match answer {
+		Ok(missing) => Ok(Told(missing))
+		Err(NotAsked) => Ok(Refused(NotAsked))
+		Err(Denied) => Ok(Refused(Denied))
+		Err(_) => Ok(Stopped)
+	},
+)
+
+## Say in the window when no reminder will come, also to somebody who never opens the
+## details of a task, and up to which day they are set if macOS can't hold them all.
+reminder_news : () -> Elem(Engine.StoreRoot(_))
+reminder_news = || {
+	news = cells.reminders.signal().map(Reminders.news)
+	Engine.when(
+		news.map(|what| what != Nothing),
+		|| Ui.hstack(
+			{ spacing: 8 },
+			[
+				Ui.text(
+					news.map(
+						|what| match what {
+							NoneYet => "To-Do can remind you once you allow notifications."
+							AllOff => "Notifications are off for To-Do, so no reminder will come. Turn them on in System Settings."
+							SomeWrong => "Some reminders could not be changed. To-Do tries again after the next change."
+							SetUntil(day) => "Reminders are set until ${day.to_text()}. Open To-Do before then for the later ones."
+							Nothing => ""
+						},
+					),
+					{ style: Subheadline, color: SecondaryLabel, overflow: Wrap },
+				),
+				allow_button(news.map(|what| what == NoneYet)),
+			],
+		),
+		|| Ui.empty(),
+	)
+}
+
+allow_button : Signal(r, Bool) -> Elem(r)
+	where [r.store : () -> Engine.Reach(r, _)]
+allow_button = |is_needed| Engine.when(
+	is_needed,
+	|| Ui.button("Allow Notifications…", { on_press: Engine.handle(|_| [cells.permission_asks.post({})]) }),
+	|| Ui.empty(),
+)
+
+# end::keep-reminders[]
 
 ## The tasks that the filter lets through.
 keep : Todos.Filter -> (U64, Todos.Todo -> Bool)
@@ -869,7 +1017,8 @@ details = |key, task| {
 schedule : Signal(r, U64), Signal(r, Todos.Todo) -> Elem(r)
 	where [r.store : () -> Engine.Reach(r, _)]
 schedule = |key, task| {
-	today = cells.calendar_clock.signal().map(|clock| clock.today)
+	clock = cells.calendar_clock.signal()
+	today = clock.map(|at| at.today)
 	has_due = task.map(|item| item.due != NoDueDate)
 	due = { due: task.map(|item| item.due), today }.Signal.map(
 		|at| match at.due {
@@ -878,10 +1027,9 @@ schedule = |key, task| {
 		},
 	)
 	remind = task.map(|item| item.reminder != NoReminder)
-	default_time = ClockTime.parse("09:00:00") ?? crash "To-Do: invalid default reminder time"
 	time = task.map(
 		|item| match item.reminder {
-			NoReminder => default_time
+			NoReminder => Todos.morning
 			Reminder(value) => value
 		},
 	)
@@ -892,7 +1040,7 @@ schedule = |key, task| {
 				"Has due date",
 				{
 					checked: has_due,
-					on_change: edit(key, task, |item, date| { ..item, due: date }).from_payload_by(today, |date, active| if (active) Due(date) else NoDueDate),
+					on_change: edit(key, task, dated).from_payload_by(today, |date, active| if (active) Due(date) else NoDueDate),
 				},
 			),
 			Ui.date_picker(
@@ -908,7 +1056,17 @@ schedule = |key, task| {
 				"Remind me",
 				{
 					checked: remind,
-					on_change: edit(key, task, |item, active| { ..item, reminder: if (active) Reminder(default_time) else NoReminder }),
+					# Ask for the permission here, where the user sees what it is for. macOS
+					# shows its dialog only the first time.
+					on_change: edit_and(
+						key,
+						task,
+						|item, day| match day {
+							Morning(date) => { ..item, reminder: Reminder(Todos.morning), due: if (item.due == NoDueDate) Due(date) else item.due }
+							Never => { ..item, reminder: NoReminder }
+						},
+						|day| if (day == Never) [] else [cells.permission_asks.post({})],
+					).from_payload_by(clock, |{ next_morning, .. }, active| if (active) Morning(next_morning) else Never),
 				},
 			),
 			Ui.time_picker(
@@ -919,18 +1077,55 @@ schedule = |key, task| {
 					on_change: edit(key, task, |item, value| { ..item, reminder: Reminder(value) }),
 				},
 			),
+			reminder_note(task),
 		],
 	)
 }
 
+## A reminder needs its day.
+dated : Todos.Todo, Todos.DueDate -> Todos.Todo
+dated = |item, due| { ..item, due, reminder: if (due == NoDueDate) NoReminder else item.reminder }
+
 # end::todo-pickers[]
+
+# tag::reminder-note[]
+## Say here why no reminder will come. The user turned it on here.
+reminder_note : Signal(r, Todos.Todo) -> Elem(r)
+	where [r.store : () -> Engine.Reach(r, _)]
+reminder_note = |task| {
+	note = { task, round: cells.reminders.signal() }.Signal.map(|at| Reminders.note(at.task, at.round))
+	text = note.map(
+		|why| match why {
+			Quiet => ""
+			NeedsDate => "A reminder needs a due date."
+			NotAllowed => "Notifications are not allowed yet."
+			Off => "Notifications are off for To-Do. Turn them on in System Settings."
+			Passed => "The time of this reminder has passed."
+		},
+	)
+	Ui.vstack(
+		{ spacing: 6 },
+		[
+			# VoiceOver reads this when it changes, so it stays on the page.
+			Ui.status_text(text, { text: { style: Subheadline, color: SecondaryLabel, overflow: Wrap } }),
+			allow_button(note.map(|why| why == NotAllowed)),
+		],
+	)
+}
+
+# end::reminder-note[]
 
 # tag::edit-task[]
 ## A handler that changes one task. The key and the task are read when the
 ## event comes.
 edit : Signal(r, U64), Signal(r, Todos.Todo), (Todos.Todo, payload -> Todos.Todo) -> HandlerOf(r, payload)
 	where [r.store : () -> Engine.Reach(r, _)]
-edit = |key, task, change| Engine.handle_by({ key, task, todos: cells.todos.rows.signal() }.Signal.map(|at| at), |{ key: id, task: was, todos }, said| edited(todos, id, was, change(was, said)))
+edit = |key, task, change| edit_and(key, task, change, |_| [])
+
+## The same with more to do for what the user said.
+edit_and : Signal(r, U64), Signal(r, Todos.Todo), (Todos.Todo, payload -> Todos.Todo), (payload -> List(Engine.Write(_))) -> HandlerOf(r, payload)
+	where [r.store : () -> Engine.Reach(r, _)]
+edit_and = |key, task, change, more| Engine.handle_by({ key, task, todos: cells.todos.rows.signal() }.Signal.map(|at| at), |{ key: id, task: was, todos }, said| edited(todos, id, was, change(was, said)).concat(more(said)))
 
 edited : OrderedTable(U64, Todos.Todo), U64, Todos.Todo, Todos.Todo -> List(Engine.Write(_))
 edited = |todos, id, was, now| if (now == was) [] else did(todos, Todos.edit_name(was, now), [Put(id, now, Last)])
@@ -1123,3 +1318,6 @@ expect {
 }
 
 expect quit_detail("") == "Your changes are saved now."
+
+# The logic can't import the platform.
+expect Reminders.most == Notifications.most_waiting

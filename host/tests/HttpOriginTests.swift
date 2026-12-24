@@ -55,7 +55,7 @@ enum HttpOriginTests {
     static let cases: [Case] = [
         Case("HttpOriginTests.canonicalWireTable") {
             let bytes: [UInt8] = [
-                0, 8, 0, 0, 0,
+                0, 9, 0, 0, 0,
                 1, 38, 0, 0, 0, 2, 0, 0, 0,
                 0, 9, 0, 0, 0, 49, 50, 55, 46, 48, 46, 48, 46, 49, 9, 0,
                 1, 11, 0, 0, 0, 101, 120, 97, 109, 112, 108, 101, 46, 99, 111, 109, 187, 1,
@@ -70,6 +70,7 @@ enum HttpOriginTests {
                 9, 0, 0, 0, 47, 98, 105, 110, 47, 101, 99, 104, 111,
                 7, 0, 0, 0, 0,
                 8, 0, 0, 0, 0,
+                9, 0, 0, 0, 0,
             ]
             let table = try GrantTable.decode(bytes)
             try check(Feature.allCases.allSatisfy(table.contains), "Lost a feature while decoding.")

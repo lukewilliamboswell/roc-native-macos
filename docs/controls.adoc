@@ -86,8 +86,10 @@ minimum while the Details popover stays open. The checkboxes carry
 whether a task has each value. The fields keep a valid date and time
 while disabled.
 
-The picker handlers save the selected values with the task. The
-reminder time demonstrates optional time entry and persistence.
+The picker handlers save the selected values with the task. A reminder needs
+a day, so turning it on also sets the next day that has its time ahead. See
+xref:desktop.adoc#remind-the-person[Remind the person of something] for what
+happens then.
 
 [source,roc]
 ----

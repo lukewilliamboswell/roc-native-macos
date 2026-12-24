@@ -95,6 +95,11 @@ extension Host {
     /// the next step, so a signal loses only the step that it ended.
     package func emit(_ line: String) { print(specSteps?.normalize(line) ?? line) }
 
+    /// The person goes to another app, so AppKit would say that no window is main.
+    package func personLeavesApp() {
+        if let owner = ownership.lastActivated { ownership.resign(owner) }
+    }
+
     var specWindow: WindowHost { activeWindow ?? primaryWindow }
 
     private var specScope: Node {
@@ -255,6 +260,7 @@ extension Host {
             // A reload keeps what the app has stored, and the disk that it is on.
             case "local-storage" where reloading, "session-storage" where reloading,
                  "open-url" where reloading, "open-files" where reloading,
+                 "notifications" where reloading, "posted-notification" where reloading, "click-notification" where reloading,
                  "database" where reloading, "database-pages" where reloading:
                 break
             case "env":
@@ -1693,13 +1699,14 @@ extension Host {
     }
 
     private func enclosingScroll(of target: Node, includingRows: Bool = false) -> Box? {
-        var node = target.parent
-        while let ancestor = node, ancestor.name != "ui-sheet" {
+        var (child, node) = (target, target.parent)
+        // The page of a sheet or a popover is in no scroll area of its window.
+        while let ancestor = node, ancestor.name != "ui-sheet", ancestor.name != "ui-popover" || child === ancestor.popoverAnchor {
             if let box = ancestor.view as? ScrollBox { return box }
             if includingRows, let list = ancestor.view as? ListBox { return list }
             if includingRows, let outline = ancestor.view as? OutlineBox { return outline }
             if includingRows, let tiles = ancestor.view as? TilesBox { return tiles }
-            node = ancestor.parent
+            (child, node) = (ancestor, ancestor.parent)
         }
         return nil
     }

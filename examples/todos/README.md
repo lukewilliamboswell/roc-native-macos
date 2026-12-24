@@ -9,6 +9,9 @@ Click a task's title to rename it. Press Return to save or Escape to cancel.
 The app trims surrounding whitespace and keeps the old title if you enter a blank one.
 Your list is saved between launches, in a SQLite database. The Dock icon shows how many tasks are open.
 
+Open a task's details to give it a date and a reminder. macOS asks once whether To-Do may
+notify you, and then shows the reminder at its time, also when To-Do isn't running.
+
 ![To-Do showing five tasks, two completed](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/todos.png)
 
 Follow [Get started](https://lukewilliamboswell.github.io/roc-native-macos/get-started.html#get-started)
@@ -25,6 +28,9 @@ walks through the ordered table, the filter, the moves and the database.
 
 [Show a count or progress on the Dock icon](https://lukewilliamboswell.github.io/roc-native-macos/desktop.html#show-a-count-or-progress-on-the-dock-icon)
 uses the same count for the app's badge.
+
+[Remind the person of something](https://lukewilliamboswell.github.io/roc-native-macos/desktop.html#remind-the-person)
+shows how the reminders follow the tasks.
 
 A link such as `roc-todos://task/1` shows that task.
 [Open files and links from Finder](https://lukewilliamboswell.github.io/roc-native-macos/desktop.html#open-files-and-links-from-finder)

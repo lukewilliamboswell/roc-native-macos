@@ -162,6 +162,7 @@ RocList roc_wait_tcp_write(uint64_t arg0, RocList arg1); // TcpHost.write! : U64
 uint8_t roc_grant_register_audio(void); // Hosted.register_audio! : {} => U8
 uint8_t roc_grant_register_cmd(void); // Hosted.register_cmd! : {} => U8
 uint8_t roc_grant_register_http(void); // Hosted.register_http! : {} => U8
+uint8_t roc_grant_register_notifications(void); // Hosted.register_notifications! : {} => U8
 uint8_t roc_grant_register_sqlite(void); // Hosted.register_sqlite! : {} => U8
 uint8_t roc_grant_register_tcp(void); // Hosted.register_tcp! : {} => U8
 uint8_t roc_grant_register_workers(void); // Hosted.register_workers! : {} => U8

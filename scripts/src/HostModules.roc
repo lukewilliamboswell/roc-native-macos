@@ -44,7 +44,7 @@ HostModules := [].{
 		unlisted.concat(missing).concat(exposed)
 	}
 
-	## In the order they are compiled. The last three are the services an app
+	## In the order they are compiled. The last four are the services an app
 	## asks for with a grant, which nothing below them refers to.
 	host : List(Module)
 	host = [
@@ -55,9 +55,10 @@ HostModules := [].{
 		{ name: "HostHttp", sees: HostModules.page, paths: ["host/effects/Http.swift", "host/effects/HttpService.swift"] },
 		{ name: "HostWorkers", sees: HostModules.page, paths: ["host/workers/", "host/effects/WorkService.swift"] },
 		{ name: "HostAudio", sees: HostModules.page, paths: ["host/audio/", "host/driver/AudioScript.swift"] },
+		{ name: "HostNotifications", sees: HostModules.page, paths: ["host/notifications/", "host/driver/NotificationScript.swift"] },
 	]
 
-	## What each of the three services builds on.
+	## What each of the four services builds on.
 	page : List(Str)
 	page = ["RocABI", "HostCore", "HostObserve", "HostDrawing", "RocHost"]
 
@@ -247,9 +248,9 @@ expect {
 ## Only the last test module sees the stub engine.
 expect HostModules.host.concat(HostModules.tests).keep_if(|item| item.sees.contains("EngineStub")).map(|item| item.name) == ["HostTests"]
 
-## The three services do not see each other.
+## The four services do not see each other.
 expect {
-	services = HostModules.host.take_last(3)
+	services = HostModules.host.take_last(4)
 	services.all(|item| !services.any(|other| item.sees.contains(other.name)))
 }
 

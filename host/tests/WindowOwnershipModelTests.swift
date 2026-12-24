@@ -69,7 +69,7 @@ enum WindowOwnershipModelTests {
 
     /// Its worker wakes between any two looks at it.
     private final class WakingService: ServiceHandler {
-        let kinds: [UInt16] = [343]
+        let kinds: [ServiceKind] = [.byItself(343)]
         private(set) var wakes: Int64 = 0
         func takeWork(into work: inout WorkCounters) {
             wakes += 1

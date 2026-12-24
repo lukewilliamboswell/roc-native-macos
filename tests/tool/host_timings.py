@@ -23,6 +23,11 @@ WALL_TIMESTAMPS = {
     "host/effects/TimerService.swift": {
         "let timestamp = Int64(Date().timeIntervalSince1970 * 1000)",
     },
+    # A notification comes at a time of the person's clock.
+    "host/notifications/NotificationMoment.swift": {
+        "Date().timeIntervalSince1970",
+        "zone.secondsFromGMT(for: Date(timeIntervalSince1970: Double(instant)))",
+    },
     # AppKit gives this override its own deadline, which passes through.
     "host/app/Main.swift": {
         "override func nextEvent(matching mask: NSEvent.EventTypeMask, until expiration: Date?, inMode mode: RunLoop.Mode,",

@@ -110,7 +110,7 @@ Meta := [].{
 			"http" => Ok(Http)
 			"tcp" => Ok(Tcp)
 			"files" => Ok(Files)
-			"workers" | "sqlite" | "audio" | "clipboard" => Err(SandboxNeedsNothing)
+			"workers" | "sqlite" | "audio" | "clipboard" | "notifications" => Err(SandboxNeedsNothing)
 			"cmd" => Err(SandboxRefuses)
 			_ => Err(SandboxUnknown)
 		}

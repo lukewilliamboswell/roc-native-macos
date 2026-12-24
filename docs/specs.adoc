@@ -516,6 +516,9 @@ Check the question with the alert locator and each answer by its title.
 | `(save-file-at "name")` | answers the save panel that `Files.save_file` opened: saves the file under that name in a temporary directory of this run. The app gets the file, or the reason that the disk refused it. Follow it with `(await-work)`
 | `(cancel-save-file)` | closes the save panel without saving, as its Cancel button does
 | `(fail-save-file disk-full)` | answers the save panel, and the disk then fails with `DiskFull`. Use `access-denied` for `AccessDenied` and `unavailable` for `Unavailable`
+| `(answer-notifications allowed)` | answers the dialog in which macOS asks whether the app may post notifications. Use `denied` for a No, and `later` for closing it without a choice. The step fails when the app has not asked
+| `(notifications allowed)` | the person leaves the app and changes the permission in System Settings. Use `denied` for turning it off. Coming back to the app is `(activate-window LOC)`
+| `(click-notification "tag")` | clicks a notification that is shown, which takes it away. The step fails when none with this tag is
 | `(clipboard-busy)` | makes the clipboard refuse the next copy, which answers `Unavailable`. The clipboard of a spec is its own, starts empty and never touches the person's
 | `(hover LOC)` | moves the pointer to the middle of the nearest `Ui.hover` at or around what LOC finds
 | `(move X Y)` | moves the pointer to that point of the active window's content, in points from its top-left corner
@@ -578,6 +581,9 @@ run. A spec ends after its last step, through the same teardown as quitting.
 | `(expect-saved-text "name" "text")` | the file saved under that name holds this text, of at most 64 KiB
 | `(expect-stored-file "key" "path")` | the file stored under the key has the same bytes as the fixture
 | `(expect-no-stored-file "key")` | nothing is stored under the key
+| `(expect-notification "tag" "title" "body")` | macOS shows this notification of the app. The notifications of a spec are its own, and nobody sees them
+| `(expect-waiting-notification "tag" "title" "body" (date YEAR MONTH DAY) (time HOUR MINUTE [SECOND]))` | this one waits for its time. It is shown once `advance-time` has reached it
+| `(expect-no-notification "tag")` | none with this tag is shown or waits
 | `(expect-clipboard "text")` | the clipboard holds this plain text
 | `(expect-clipboard-types text html)` | the clipboard has just these forms of `text`, `html`, `png` and `files`. Without a form, it has none of them. A TIFF that macOS adds to a PNG doesn't count
 | `(expect-dump (window …))` | exactly one document window is open and it matches this tree (xref:specs.adoc#dumps[Dumps])
@@ -1142,6 +1148,9 @@ changing the compiler and record the bounds with the profile that ships.
 | `(live-effects tcp)` | makes the connections of `Tcp` for real. Without it, one that the grants admit answers `Unavailable(NoFixture)`. Their timeouts are in real time, and `(advance-time …)` waits for the job
 | `(live-effects cmd)` | starts the programs of `Cmd` for real. Without it, one that the grants admit answers `Unavailable(NoFixture)`. The programs use the Mac's own time and files, so run only ones that every Mac has and that change nothing
 | `(open-url "scheme:…")` | has macOS ask the app to open this link when it starts the app. `macos.json` must declare the scheme
+| `(notifications allowed)` | the person allowed the app's notifications earlier. Use `denied` for a No. Without this line they were never asked
+| `(posted-notification "tag" "title" "body")` | macOS shows this notification from an earlier run. With `(date YEAR MONTH DAY) (time HOUR MINUTE [SECOND])` it waits for that time
+| `(click-notification "tag")` | starts the app with a click on a notification, which need not be there
 | `(open-files "path" …)` | has macOS ask the app to open these files when it starts the app. `macos.json` must declare `document_types`. Several such lines, also with `(open-url …)`, make their requests in order
 | `(audio-clock manual)` | renders the playback session offline on a manual clock, which only `(render MS)` moves (xref:specs.adoc#surfaces-and-audio[Drawing surfaces and audio])
 |===

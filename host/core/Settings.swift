@@ -25,6 +25,8 @@ package struct Settings: Sendable {
     /// A run that no person uses, such as a spec or a host test, leaves what the
     /// person has copied alone.
     package enum Clipboard: Sendable { case general, own }
+    /// Such a run also has notifications of its own, and asks the person nothing.
+    package enum Notifications: Sendable { case system, own }
     package enum Scale: Equatable, Sendable { case window, fixed(Int) }
     package enum Pointer: Sendable { case live, scripted }
     package enum Frames: Sendable { case display, manual }
@@ -102,12 +104,19 @@ package struct Settings: Sendable {
     /// Whether the host may put up a dialog or make the alert sound.
     package let alerts: Bool
     package let clipboard: Clipboard
+    package let notifications: Notifications
     package let scale: Scale
     package let pointer: Pointer
     package let frames: Frames
 
     private let spec: Bool
-    package var timeZone: TimeZone { spec ? NSTimeZone.default : TimeZone.current }
+    /// The zone of the Mac as it is now. Foundation keeps the first that it read, and a
+    /// person can travel while the app is open.
+    package var timeZone: TimeZone {
+        if spec { return NSTimeZone.default }
+        NSTimeZone.resetSystemTimeZone()
+        return TimeZone.current
+    }
 
     init(environment: [String: String], spec: Bool = false, observing: Bool = false, attended: Bool = true,
          activeProcessorCount: Int = ProcessInfo.processInfo.activeProcessorCount) {
@@ -137,6 +146,7 @@ package struct Settings: Sendable {
         screen = spec ? .virtual : .live
         alerts = attended && !spec
         clipboard = attended && !spec ? .general : .own
+        notifications = attended && !spec ? .system : .own
         scale = spec ? .fixed(2) : .window
         pointer = spec ? .scripted : .live
         frames = spec ? .manual : .display

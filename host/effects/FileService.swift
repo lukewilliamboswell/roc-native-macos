@@ -21,10 +21,6 @@ protocol FilePanel: AnyObject {
 
 extension NSSavePanel: FilePanel {}
 
-/// The requests that open a panel. They last as long as the person takes, and no
-/// row comes from one.
-let filePanelKinds: Set<UInt16> = [59, 65]
-
 /// Asks the user for files, and where a file goes. A spec's steps answer
 /// instead. `chosen` runs once, later, with nil when the user cancels.
 @MainActor
@@ -78,7 +74,7 @@ private final class SavedFilePlace: HostResource {
 
 @MainActor
 package final class FileService: ServiceHandler {
-    package let kinds: [UInt16] = [13, 14, 59, 61, 62, 63, 65]
+    package let kinds: [ServiceKind] = [.byItself(13), .byItself(14), .byPerson(59), .byItself(61), .byItself(62), .byItself(63), .byPerson(65)]
     nonisolated static let chunk = 64 << 10
     nonisolated static let unreadable: UInt8 = 1, tooLarge: UInt8 = 2, unavailable: UInt8 = 3
     let queue = DispatchQueue(label: "roc-native-macos.files", qos: .userInitiated, attributes: .concurrent)

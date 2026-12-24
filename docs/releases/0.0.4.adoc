@@ -981,3 +981,8 @@ xref:../specs.adoc#expectations[Expectations].
 When macOS loses the drag of a window's edge in a spec's `(window-size W H)`, and nothing else failed,
 `roc run macos test` runs that spec once more at the end, with no other beside it, and says so. The second result counts. See
 xref:../specs.adoc#dumps[Dumps].
+
+`Notifications` posts notifications, now or at a set time, once the person allows them. It needs
+`Grants.notifications` and an app bundle. A click comes as the new `NotificationClicked` of
+`App.Event`, so a `match` that names every event needs a branch for it. To-Do reminds the person of
+its tasks this way. See xref:../desktop.adoc#remind-the-person[Remind the person].

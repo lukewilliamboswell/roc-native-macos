@@ -20,7 +20,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-92 plans: 22 small, 46 medium, 24 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+91 plans: 23 small, 45 medium, 23 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
@@ -51,7 +51,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. The front of the lists | 0 | 0 | 0 | 0 |
 | 4. Apps and native UI | 1 | 0 | 1 | 0 |
-| 5. Files, desktop and security | 27 | 6 | 18 | 3 |
+| 5. Files, desktop and security | 26 | 7 | 17 | 2 |
 | 6. Workers, network and media | 31 | 7 | 15 | 9 |
 | 7. Visualization and Harbourline | 31 | 7 | 12 | 12 |
 | 8. Before a release | 2 | 2 | 0 | 0 |
@@ -93,7 +93,6 @@ The pasteboard and drag plans use the file types that the files plans add.
 |---|---|---|---|---|
 | 165 | [Add folder handles: choose a folder, list it and open its children](files/05-folder-handles.md) | files | L | 2 |
 | 155 | [Let an app opt in to the App Sandbox](security/06-app-sandbox.md) | security | S | 2 |
-| 149 | [Post notifications with the user's permission](desktop/06-post-notifications.md) | desktop | L | 1 |
 | 142 | [Accept promised files on a drop zone](files/09-promised-files-on-drop.md) | files | S |  |
 | 144 | [Open a packaged asset as a `File`](files/13-open-packaged-asset.md) | files | S | 1 |
 | 145 | [Deliver files pasted with Edit > Paste to a files handler](files/10-paste-files.md) | files | S |  |
@@ -102,7 +101,7 @@ The pasteboard and drag plans use the file types that the files plans add.
 | 152 | [Write App Transport Security exceptions and usage strings from macos.json](security/04-transport-exceptions-and-usage-strings.md) | security | M |  |
 | 156 | [Hide a window without closing it, and show it again](desktop/09-window-visibility.md) | desktop | M | 2 |
 | 158 | [Read the pasteboard and watch it for changes](desktop/03-read-and-watch-the-pasteboard.md) | desktop | M |  |
-| 159 | [Deliver notification clicks and action buttons to the app](desktop/07-notification-clicks-and-actions.md) | desktop | M |  |
+| 159 | [Give a notification buttons that the app answers](desktop/07-notification-clicks-and-actions.md) | desktop | S |  |
 | 160 | [Print a document of several pages](desktop/13-print-several-pages.md) | desktop | M |  |
 | 161 | [Let an app register itself to launch at login](desktop/15-launch-at-login.md) | desktop | M |  |
 | 162 | [Drag a file out of the app](files/11-drag-files-out.md) | files | M |  |

@@ -16,7 +16,10 @@ App := [].{
 	##   drop gives them. `refused` counts the folders, the files that cannot be read
 	##   or that there was no room for, and every file if the app lacks
 	##   `Grants.files`. All of them can be refused, so tell the person.
-	Event : [UrlOpened(Str), FilesOpened(Engine.Received)]
+	## - `NotificationClicked({ tag })`: the person clicked a notification of
+	##   `Notifications`. It can be from an earlier run or version of the app, so what
+	##   the tag names can be gone.
+	Event : [UrlOpened(Str), FilesOpened(Engine.Received), NotificationClicked({ tag : Str })]
 
 	## Subscribe to what macOS asks the app to open. Each request arrives once, in a
 	## turn of its own and in the order in which it was made. Only files on a volume
@@ -68,7 +71,7 @@ events_kind = 224
 events_answer : U16
 events_answer = 256
 
-## A byte for what was opened, then a link's text or the records of the files.
+## A byte for what was opened, then a link's text, the records of the files or a tag.
 read_event : List(U8), List(EngineHost.HostHandle) -> Try(App.Event, [Malformed])
 read_event = |bytes, handles|
 	match bytes.get(0) {
@@ -80,6 +83,10 @@ read_event = |bytes, handles|
 			received = FileInternal.decode_received(bytes.drop_first(1), handles) ? |_| Malformed
 			Ok(FilesOpened(received))
 		}
+		Ok(3) if handles.is_empty() => {
+			(tag, end) = ServiceWire.get_str(bytes, 1) ? |_| Malformed
+			if (end == bytes.len()) Ok(NotificationClicked({ tag: tag })) else Err(Malformed)
+		}
 		_ => Err(Malformed)
 	}
 
@@ -89,7 +96,13 @@ expect
 		_ => Bool.False
 	}
 
-expect [[], [0], [3], [1, 9, 0, 0, 0, 65], ServiceWire.put_str([1], "a").append(0)].all(|bytes| read_event(bytes, []).is_err())
+expect
+	match read_event(ServiceWire.put_str([3], "task-4"), []) {
+		Ok(NotificationClicked({ tag })) => tag == "task-4"
+		_ => Bool.False
+	}
+
+expect [[], [0], [3], [4], [1, 9, 0, 0, 0, 65], ServiceWire.put_str([1], "a").append(0)].all(|bytes| read_event(bytes, []).is_err())
 
 expect
 	match read_event([2, 0, 0, 0, 0, 3, 0, 0, 0], []) {

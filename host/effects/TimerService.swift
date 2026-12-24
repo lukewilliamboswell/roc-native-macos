@@ -4,7 +4,8 @@ import HostCore
 @MainActor
 final class TimerService: ServiceHandler {
     static let once: UInt16 = 3
-    let kinds: [UInt16] = [once, 4]
+    private static let numbers = [once, 4]
+    let kinds = numbers.map { ServiceKind.byItself($0) }
     private let context: ServiceContext
     private let clock: any Clock<Duration>
 
@@ -20,12 +21,12 @@ final class TimerService: ServiceHandler {
         guard !repeats || ms > 0 else { fatal("an interval needs a nonzero period") }
         guard let request = context.requests[id]?.request, !context.hold(id, repeats ? .interval(ms) : .timer(ms)) else { return }
         clock.startTimer(request, context: context, period: .milliseconds(ms), repeats: repeats)
-        let count = context.requests.taskCount(for: kinds)
+        let count = context.requests.taskCount(for: Self.numbers)
         context.probes.report { $0.timerCountChanged(count) }
     }
 
     func allowsUpdates(_ kind: UInt16) -> Bool { kind == 4 }
-    func holds(_ kind: UInt16) -> Bool { kinds.contains(kind) }
+    func holds(_ kind: UInt16) -> Bool { Self.numbers.contains(kind) }
 
     func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed? {
         guard line.k > 0, let held = host.held else { return nil }

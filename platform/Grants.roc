@@ -77,6 +77,11 @@ Grants := [].{
 	clipboard : Grant
 	clipboard = GrantHost.clipboard
 
+	## Post notifications with `Notifications`, once the person allows them. Without
+	## it, each request answers `NotGranted`.
+	notifications : Grant
+	notifications = GrantHost.notifications
+
 	## Why a configuration cannot be sealed. `entry` counts from 1.
 	Problem : GrantHost.Problem
 

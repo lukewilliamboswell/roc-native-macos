@@ -88,7 +88,7 @@ table_properties : TableCase -> Bool
 table_properties = |{ features, origins, mask }| {
 	raw = origins.map(|value| "https://node${value.to_str()}.example")
 	written = if (mask % 5 == 0) raw.append("https://example.com/") else raw
-	kinds = features.map(|value| (value % 8) + 1)
+	kinds = features.map(|value| (value % 9) + 1)
 	config = Grants.use(kinds.map(|feature| grant(feature, written)))
 	reordered = Grants.use(reversed(kinds).map(|feature| grant(feature, reversed(written))))
 	sealed = GrantHost.seal(config)
@@ -123,7 +123,8 @@ grant = |feature, origins| match feature {
 	5 => Grants.tcp({ endpoints: [] })
 	6 => Grants.cmd({ programs: [] })
 	7 => Grants.files
-	_ => Grants.clipboard
+	8 => Grants.clipboard
+	_ => Grants.notifications
 }
 
 reversed : List(a) -> List(a)
@@ -156,7 +157,7 @@ decode_table = |bytes| {
 			1 => {
 				$origins = decode_origins(bytes.sublist({ start: $offset, len: size }))?
 			}
-			2 | 3 | 4 | 7 | 8 if size == 0 => {}
+			2 | 3 | 4 | 7 | 8 | 9 if size == 0 => {}
 			# tests/star/tcp has the endpoints, and platform/GrantHost.roc the programs.
 			5 | 6 if size == 4 => {}
 			_ => return Err(InvalidTable)

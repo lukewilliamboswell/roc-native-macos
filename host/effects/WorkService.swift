@@ -7,7 +7,7 @@ import class RocHost.Host
 
 @MainActor
 final class WorkService: ServiceHandler {
-    let kinds: [UInt16] = [8, 184, 185]
+    let kinds: [ServiceKind] = [.byItself(8), .byItself(184), .byItself(185)]
     let work = WorkPool()
     let context: ServiceContext
     /// By the clock of the jobs' waits, which a spec holds.

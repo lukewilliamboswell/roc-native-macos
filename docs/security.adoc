@@ -73,6 +73,7 @@ host's code lead us to expect, and *not checked* marks what neither settles.
 | A downloaded file that the app saves again | *not checked*: macOS may refuse the mark of a download, and then the save fails
 | `Grants.http`, `Grants.tcp` | need `http` and `tcp`, which macOS allows with one entitlement: every connection that the app makes, to any host. The hosts in the grant still limit the Roc code
 | Workers, audio, the clipboard | need no entitlement
+| Notifications | *not checked*. Apple names no entitlement for them
 | `Grants.cmd` | does not work, and the host stops the app at its start
 | A recording with `to=PATH` | can be written only inside the container
 |===

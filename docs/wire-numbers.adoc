@@ -84,8 +84,9 @@ Other listed kinds are reserved, and unlisted kinds are free.
 | 184 | Active request. Streaming worker job.
 | 185 | Active request. Keep an input for a preparation.
 | 200–207 | 200 `trash_file`, 201 `replace_file`, 202 `drag_out`, 203 `quick_look`, 204 `open_asset`, 205–207 file bookmarks.
+| 208–211 | Active requests. What the person decided about notifications, asking them, a change and the list (`Notifications`). Only 210 has a body: the number of changes, and for each `0:u8 tag:str`, or `1:u8 tag:str title:str body:str sound:u8` and 0, or 1 and a moment. A moment is `year:i64 month:u8 day:u8 second_of_day:u32`.
 | 224 | Active request. `App.events`, a subscription without a grant or handles.
-| 208–223, 225–230, 234–260, 262–299 | Desktop, windows, printing and menus. Includes 216–219 print, 234–237 login item, 241 `Canvas.copy_picture` and 262–265 additional clipboard operations.
+| 212–223, 225–230, 234–260, 262–299 | Desktop, windows, printing and menus. Includes 216–219 print, 234–237 login item, 241 `Canvas.copy_picture` and 262–265 additional clipboard operations.
 | 231, 232, 233 | Active commands. `App.cancel_quit`, `App.quit` and `App.quit_now`, respectively. They require no grant and carry no handles or body.
 | 261 | Active request. Copy files (`Clipboard.copy_files`). It has no body.
 | 300–302 | Telemetry.
@@ -138,10 +139,11 @@ listed tags are reserved, and unlisted tags are free.
 | 84 | Allocated. Clock unavailable. `HostEffects` decodes this tag.
 | 192 | Active. Updates of a streaming worker job.
 | 193, 194 | Active. An input kept for a preparation, with its handle, and a refusal. Its byte is 0 when the page keeps as many inputs as it may and 1 when its handle table is full.
-| 240–244, 248–250 | Notifications and printing, respectively.
-| 253 | Active. `NotGranted`. HTTP uses this tag with a denial sentence, and a file save, a pick and a copy alone. Audio also recognizes it.
+| 240–243 | Active. Notifications. 240 has the decision, 0 when the person was not asked, 1 for allowed and 2 for denied. 241 has the number of tags for which macOS did not do what was asked, and `tag:str why:u8` for each, 1 when its time has passed, 2 with too many, 3 when macOS did not take it, 4 without a tag or title and 5 when macOS did not remove it. 242 has the moment of the list, the number of notifications and `tag:str title:str body:str` for each, with 0 when it is shown or 1 and its moment. 243 is a failure: 1 without a bundle, 2 when the person was not asked and 3 when they said no.
+| 244, 248–250 | Notifications and printing, respectively.
+| 253 | Active. `NotGranted`. HTTP uses this tag with a denial sentence, and a file save, a pick, a copy and notifications alone. Audio also recognizes it.
 | 254 | `WrongContext` service answer. Grant registration already uses its own status byte with this same value.
-| 256 | Active. What macOS asks the app to open. A byte of 1 comes before a link's text, and 2 before the number of files, the number refused and a record for each file, with its handle.
+| 256 | Active. What macOS asks the app to open. A byte of 1 comes before a link's text, and 2 before the number of files, the number refused and a record for each file, with its handle. After a byte of 3 comes the tag of a notification that the person clicked.
 | 265, 266 | Active. A copy is on the clipboard, and it is not. Its byte is 1 when the pasteboard refused it, 2 for a file that is no PNG, 3 for one that can't be read, 4 for one that has gone, 5 for one that the person has not saved and 6 when a later copy came first.
 | 257–261, 268–272, 274–276 | Desktop services, including recent documents, opening in other apps, clipboard and login items.
 | 341–343 | Active. Audio events, status and analysis, respectively.

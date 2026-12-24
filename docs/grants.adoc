@@ -50,6 +50,8 @@ include::../examples/checksum/src/main.roc[tag=signature-grant]
 ----
 . If your app copies something itself, with `Clipboard`, add `Grants.clipboard`. Text fields
   need no grant for Cut, Copy and Paste.
+. If your app posts notifications, add `Grants.notifications`. The person still decides in the dialog
+  of macOS. See xref:desktop.adoc#remind-the-person[Remind the person of something].
 . Restart the app after changing the list.
 
 See xref:services.adoc#grants[Grants] for the rules and

@@ -36,7 +36,7 @@ extension ServiceRegistry {
 @MainActor
 enum GrantIntegrationTests {
     static var all: GrantTable {
-        try! GrantTable.decode(HttpOriginTests.response([.http, .workers, .audio, .files, .clipboard], origins: [
+        try! GrantTable.decode(HttpOriginTests.response([.http, .workers, .audio, .files, .clipboard, .notifications], origins: [
             (true, "example.invalid", 443), (true, "example.test", 443)
         ]))
     }

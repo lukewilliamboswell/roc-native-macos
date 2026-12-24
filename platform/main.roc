@@ -8,7 +8,7 @@ platform ""
 		[Store : st] for grants : Grants.Config,
 		main : Engine.Program(Store)
 	}
-	exposes [App, Audio, Clipboard, Cmd, Engine, Files, Grants, Layout, RowSet, Sqlite, System, SystemFacts, Tcp, Ui, Wire, Worker]
+	exposes [App, Audio, Clipboard, Cmd, Engine, Files, Grants, Layout, Notifications, RowSet, Sqlite, System, SystemFacts, Tcp, Ui, Wire, Worker]
 	packages { engine: "../../wt-signals-0f18e430/engine/main.roc", time: "https://github.com/lukewilliamboswell/roc-time/releases/download/0.6.1/roc-time-BXJSgpnY5WHHL3ww6LnqE4M8K3uYU8p9G5bvvn2pdQAb.tar.zst" }
 	provides {
 		"roc_engine_ask": ask_for_host!,
@@ -34,6 +34,7 @@ platform ""
 		"roc_grant_register_audio": Hosted.register_audio!,
 		"roc_grant_register_cmd": Hosted.register_cmd!,
 		"roc_grant_register_http": Hosted.register_http!,
+		"roc_grant_register_notifications": Hosted.register_notifications!,
 		"roc_grant_register_sqlite": Hosted.register_sqlite!,
 		"roc_grant_register_tcp": Hosted.register_tcp!,
 		"roc_grant_register_workers": Hosted.register_workers!,
@@ -93,6 +94,7 @@ import Grants
 import Hosted
 import JobInputHost
 import Layout
+import Notifications
 import ProgramCore
 import ProgressHost
 import RowSet

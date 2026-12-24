@@ -3,7 +3,7 @@ import HostCore
 
 @MainActor
 final class MediaService: ServiceHandler {
-    let kinds: [UInt16] = [16, 22]
+    let kinds: [ServiceKind] = [.byItself(16), .byItself(22)]
     private let context: ServiceContext
     private var media = MediaQueries()
     private var initial: [String: Bool] = [:]

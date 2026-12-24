@@ -69,6 +69,17 @@ enum SettingsTests {
             let ignored = try Settings.observation(environment: locked.environment, arguments: locked.arguments)
             try check(ignored.options == nil && ignored.arguments.isEmpty, "A locked bundle honored a recorder switch.")
         },
+        Case("SettingsTests.theZoneFollowsThePerson") {
+            let before = ProcessInfo.processInfo.environment["TZ"], settings = Settings(environment: [:])
+            defer {
+                if let before { setenv("TZ", before, 1) } else { unsetenv("TZ") }
+                NSTimeZone.resetSystemTimeZone()
+            }
+            for name in ["Asia/Tokyo", "America/New_York"] {
+                setenv("TZ", name, 1)
+                try check(settings.timeZone.identifier == name, "It is still \(settings.timeZone.identifier).")
+            }
+        },
         Case("SettingsTests.developmentVariablePolicy") {
             let key = "RocDevelopmentVariables"
             for (path, info, expected): (String, [String: Any]?, Bool) in [
@@ -155,6 +166,8 @@ enum SettingsTests {
                       "Specs could read saved data or block on a dialog.")
             try check(settings.clipboard == .own, "Specs could replace what the person had copied.")
             try check(Settings.current.clipboard == .own, "A host test could replace what the person had copied.")
+            try check(settings.notifications == .own && Settings.current.notifications == .own,
+                      "A spec or a host test could show the person a notification.")
             try check(settings.pointer == .scripted && settings.frames == .manual, "Specs did not use scripted input and manual frames.")
         },
         Case("SettingsTests.storageSuite") {

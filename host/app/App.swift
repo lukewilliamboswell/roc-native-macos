@@ -216,7 +216,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// macOS can call this before the app has a page.
     func application(_ application: NSApplication, open urls: [URL]) {
-        openRequests.add(urls)
+        takeRequest { $0.add(urls) }
+    }
+
+    /// Add what macOS or the person asks for, at any time of the app's life.
+    func takeRequest(_ add: (OpenRequests) -> Void) {
+        add(openRequests)
         guard started, let host else { return }
         if host.canTurn() { openRequests.sayIfUnheard() } else { openRequests.sayIfLost() }
     }

@@ -66,6 +66,20 @@ enum OpenRequestsTests {
                 try expect(["1 a", "2 b", "1 c"])
             }
         },
+        Case("OpenRequestsTests.aClickedNotificationIsOneOfThem") {
+            try withLinks { host, queue in
+                queue.add(links("a"))
+                queue.add(clicked: "x:b")
+                host.apply([0] + subscribe(1))
+                try MainLoop.wait { queue.waiting.isEmpty }
+                try expect(["1 a", "1 b"])
+                var said: [String] = []
+                queue.say = { said.append($0) }
+                queue.add(clicked: "b")
+                queue.sayIfLost()
+                try check(said.count == 1 && said[0].hasSuffix("what the notification b is about"), "It said \(said).")
+            }
+        },
         Case("OpenRequestsTests.requestsOutliveThePage") {
             let queue = OpenRequests()
             try ServiceTableTests.recording(.files) { host in
