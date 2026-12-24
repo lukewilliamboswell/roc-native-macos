@@ -193,6 +193,43 @@ include::../examples/contacts/src/Editor.roc[tag=contact-form]
 The single cell in the Note row spans both columns. Wrap the grid in
 `Ui.form` when Return or a submit button should save the contact.
 
+[specs="examples/contacts/tests/specs/required-name.scm, examples/contacts/tests/specs/leave-without-name.scm, examples/contacts/tests/specs/sheet.scm"]
+[#say-what-is-wrong-in-a-form]
+== Say what is wrong in a form
+
+Check the draft when the person saves. If a field is wrong, keep the form open,
+remember the problem beside the draft and move the focus to the first wrong field.
+Contacts needs a name for a card:
+
+[source,roc]
+----
+include::../examples/contacts/src/Editor.roc[tag=contact-save]
+----
+
+`focusing` is an outbox of the store that sends `Focus` with the field's
+`focus_name`.
+
+The message is a row of the grid that `Engine.when` inserts below the field.
+`Ui.announce` posts the message for VoiceOver as the row appears, and again for each new
+`seq`. Contacts counts the refused saves for that. `Ui.tooltip` around the field gives it the same
+text as its accessibility help:
+
+[source,roc]
+----
+include::../examples/contacts/src/Editor.roc[tag=contact-field]
+----
+
+Take the message away when the person changes that field, and check again at the next
+save. Leave Save enabled in a form of several fields: a dimmed button doesn't say what is missing.
+
+These handle the keyboard and unsaved work:
+
+* Return saves with `Ui.form` and `Ui.submit_button`.
+* Escape leaves a sheet through its `on_cancel`. In Contacts what was typed there is lost. In a window, give Escape to Cancel only
+  if that loses no text.
+* A window with changes sets `edited`, and its `close` handler presents a `Ui.alert` that offers to
+  save them. A quit has to ask too. See xref:windows.adoc#ask-before-closing-with-unsaved-work[Ask before closing with unsaved work].
+
 [specs="examples/contacts/tests/specs/tags.scm"]
 [#edit-a-list-of-tags]
 == Edit a list of tags

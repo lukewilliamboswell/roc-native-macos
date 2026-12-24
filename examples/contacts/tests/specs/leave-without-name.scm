@@ -1,0 +1,25 @@
+; Save in the question about a card without a name can't save it. The card stays open,
+; says so and has the focus in Name, when closing it asked and when a quit asked.
+(test "leave-without-name"
+  (setup (database "book" "tests/fixtures/two.db"))
+  (steps
+    (await-work)
+    (activate (list-row "Ada Bell"))
+    (await-work)
+    (fill (within (window "Ada Bell") (text-field "Name")) "")
+    (fill (within (window "Ada Bell") (text-field "Company")) "Analytical Engines")
+    (close-window (window "Ada Bell"))
+    (click (within (alert "Save the changes to “Ada Bell”?") (button "Save")))
+    (expect-absent (alert "Save the changes to “Ada Bell”?"))
+    (expect-visible (within (window "Ada Bell") (text "Enter a name.")))
+    (expect-focused (within (window "Ada Bell") (text-field "Name")))
+    (expect-announcement 1 "Enter a name.")
+    (type (within (window "Ada Bell") (text-field "Name")) "A")
+    (expect-absent (within (window "Ada Bell") (text "Enter a name.")))
+    (fill (within (window "Ada Bell") (text-field "Name")) "")
+    (fill (within (window "Ada Bell") (text-field "Company")) "Engines")
+    (quit)
+    (click (within (alert "Save the changes to “Ada Bell”?") (button "Save")))
+    (expect-absent (alert "Save the changes to “Ada Bell”?"))
+    (expect-focused (within (window "Ada Bell") (text-field "Name")))
+    (expect-announcement 2 "Enter a name.")))

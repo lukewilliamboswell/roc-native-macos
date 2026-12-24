@@ -3,7 +3,7 @@ title: Lead a person through steps with Forms.wizard
 area: pure-roc
 kind: feature
 size: S
-depends_on: ["Label a form's fields, show their messages and guard unsaved work"]
+depends_on: ["Port the pure half of Forms: checks, masks, numbers, date ranges and undo"]
 needs_roc_signals_release: no
 touches: [platform/Forms.roc, platform/FormsValidation.roc, platform/test.roc, tests/star/forms, tests/apps/builders, docs/data.adoc, docs/controls.adoc, docs/search-config.tsv]
 ---
@@ -45,7 +45,7 @@ Forms.wizard({
 })
 ```
 
-It shows the page of the current step with its title and "Step 1 of 2", and Go Back and Continue or Finish. Continue asks `Forms.wizard_next_step`. When the step is wrong it marks the `FormMeta` submitted, which shows all messages of the step, and focuses the first wrong field with `focus_first_invalid`. The bar of numbered badges that `roc-native-windows` draws above a wizard is dropped, since a Mac's setup assistants have none.
+It shows the page of the current step with its title and "Step 1 of 2", and Go Back and Continue or Finish. Continue asks `Forms.wizard_next_step`. When the step is wrong it marks the `FormMeta` submitted, which shows all messages of the step, and focuses the first wrong field. The bar of numbered badges that `roc-native-windows` draws above a wizard is dropped, since a Mac's setup assistants have none.
 
 ## Host work
 

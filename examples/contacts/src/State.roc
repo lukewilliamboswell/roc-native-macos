@@ -18,10 +18,10 @@ State := [Contacts].{
 	## Each open card has a form, with separate token typing and validation.
 	## An edit starts from the card as it was opened, which has the parts that the
 	## form does not show.
-	Form : { title : Str, prior : [NoPrior, Prior(Contact)], draft : Contact.Draft, tags : List(Str), typing : Str, name_error : Bool, asks : [Nothing, BeforeClose, BeforeDelete] }
+	Form : { title : Str, prior : [NoPrior, Prior(Contact)], draft : Contact.Draft, tags : List(Str), typing : Str, nameless_saves : U64, asks : [Nothing, BeforeClose, BeforeDelete] }
 
 	blank_form : Form
-	blank_form = { title: "New Contact", prior: NoPrior, draft: Contact.blank, tags: [], typing: "", name_error: Bool.False, asks: Nothing }
+	blank_form = { title: "New Contact", prior: NoPrior, draft: Contact.blank, tags: [], typing: "", nameless_saves: 0, asks: Nothing }
 
 	## Whether closing the card would lose what the person typed.
 	is_changed : Form -> Bool

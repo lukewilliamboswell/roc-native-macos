@@ -167,6 +167,10 @@ form : Signal(ctx, Cards.Key), Signal(ctx, State.Form) -> Elem(ctx)
 	where [ctx.store : () -> Engine.Reach(ctx, _)]
 form = |key, editing| {
 	draft = editing.map(|e| e.draft)
+	# Each refused Save has a new number, so VoiceOver hears of each.
+	no_name : Signal(ctx, Ui.AnnouncementEvent)
+	no_name = editing.map(|e| { seq: e.nameless_saves, text: if (e.nameless_saves == 0) "" else "Enter a name.", politeness: Polite })
+	name_problem = no_name.map(|problem| problem.text)
 	at = at_desk_and_card(key, editing)
 	Ui.form(
 		{ on_submit: Engine.handle_by(at, |{ key: current, value, desk }, _| save_contact(desk, current, value)), spacing: 7, align: Fill, width: Fill },
@@ -176,11 +180,12 @@ form = |key, editing| {
 			Ui.form_grid(
 				{ columns: [Trailing, Fill], width: Fill },
 				[
-					edit_field(key, "Name", draft.map(|d| d.name), |d, text| { ..d, name: text }),
-					Engine.when(editing.map(|e| e.name_error), || Ui.form_row([Ui.text("Enter a name.", { style: Caption1, color: Red })]), || Ui.empty()),
-					edit_field(key, "Company", draft.map(|d| d.company), |d, text| { ..d, company: text }),
-					edit_field(key, "Email", draft.map(|d| d.email), |d, text| { ..d, email: text }),
-					edit_field(key, "Phone", draft.map(|d| d.phone), |d, text| { ..d, phone: text }),
+					edit_field(key, "Name", draft.map(|d| d.name), |d, text| { ..d, name: text }, name_problem),
+					# The announcement takes no space, so the message is below its field.
+					Engine.when(editing.map(|e| e.nameless_saves > 0), || Ui.form_row([Ui.announce(no_name), Ui.text(name_problem, { style: Caption1, color: Red })]), || Ui.empty()),
+					edit_field(key, "Company", draft.map(|d| d.company), |d, text| { ..d, company: text }, ""),
+					edit_field(key, "Email", draft.map(|d| d.email), |d, text| { ..d, email: text }, ""),
+					edit_field(key, "Phone", draft.map(|d| d.phone), |d, text| { ..d, phone: text }, ""),
 					Ui.form_row([
 						Ui.text("City", { style: Caption1, color: SecondaryLabel }),
 						Ui.combo_box(
@@ -255,14 +260,18 @@ tag_editor = |key, editing| {
 
 # end::contact-tag-editor[]
 
-## Give each draft field a label and update only that field on input.
-edit_field : Signal(ctx, Cards.Key), Str, Signal(ctx, Str), (Contact.Draft, Str -> Contact.Draft) -> Elem(ctx)
+# tag::contact-field[]
+## Give each draft field a label and update only that field on input. What is wrong
+## is the help of the field.
+edit_field : Signal(ctx, Cards.Key), Str, Signal(ctx, Str), (Contact.Draft, Str -> Contact.Draft), Signal(ctx, Str) -> Elem(ctx)
 	where [ctx.store : () -> Engine.Reach(ctx, _)]
-edit_field = |key, label, value, change|
+edit_field = |key, label, value, change, problem|
 	Ui.form_row([
 		Ui.text(Engine.const(label), { style: Caption1, color: SecondaryLabel }),
-		Ui.text_field(value, { label: Engine.const(label), placeholder: Engine.const(label), bezel: Rounded, focus_name: Named(key.map(|card| field_name(card, label))), on_input: edit_value(key, change), width: Fill }),
+		Ui.tooltip(problem, Ui.text_field(value, { label: Engine.const(label), placeholder: Engine.const(label), bezel: Rounded, focus_name: Named(key.map(|card| field_name(card, label))), on_input: edit_value(key, change), width: Fill })),
 	])
+
+# end::contact-field[]
 
 ## Normalize pasted CRLF or CR and discard control characters that vCard
 ## text cannot store. Escapes preserve literal backslashes and newlines.
@@ -273,7 +282,16 @@ edit_value = |key, change| Engine.handle_by(
 	|current, text| {
 		clean = text.replace_each("\r\n", "\n").replace_each("\r", "\n")
 		kept = Str.from_utf8(clean.to_utf8().keep_if(|b| (b >= 32 and b != 127) or b == '\n' or b == '\t')) ?? ""
-		[update_editor(current, |e| { ..e, draft: change(e.draft, kept) })]
+		# A message about the name goes when the name changes.
+		[
+			update_editor(
+				current,
+				|e| {
+					draft = change(e.draft, kept)
+					{ ..e, draft, nameless_saves: if (draft.name == e.draft.name) e.nameless_saves else 0 }
+				},
+			),
+		]
 	},
 )
 
@@ -311,11 +329,12 @@ close_editor = |key| [
 	State.cells.desk.update(|desk| desk.type_tag("")),
 ]
 
-## Validate first. The desk keeps the contact until the book has it, and gives
-## a new one its id.
+# tag::contact-save[]
+## Validate first, and go to the field that is wrong. The desk keeps the contact
+## until the book has it, and gives a new one its id.
 save_contact : State.People, Cards.Key, State.Form -> List(Engine.Write(_))
 save_contact = |before, key, { prior, draft, tags, .. }| match Contact.validate(draft) {
-	Err(MissingName) => [update_editor(key, |value| { ..value, name_error: Bool.True })]
+	Err(MissingName) => [update_editor(key, |value| { ..value, nameless_saves: value.nameless_saves + 1 }), State.cells.focusing.post(field_name(key, "Name"))]
 	Ok(valid) => {
 		contact = match prior {
 			NoPrior => valid.with_tags(tags)
@@ -328,6 +347,8 @@ save_contact = |before, key, { prior, draft, tags, .. }| match Contact.validate(
 		close_editor(key).concat(State.edit(before, |desk| desk.put(known, |id| { id, contact }, State.alone)))
 	}
 }
+
+# end::contact-save[]
 
 ## Delete a contact from its own card, and close that.
 delete_contact : State.People, Cards.Key -> List(Engine.Write(_))

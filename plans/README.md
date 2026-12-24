@@ -20,7 +20,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-69 plans: 19 small, 30 medium, 20 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+68 plans: 19 small, 29 medium, 20 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
@@ -52,7 +52,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 4. Apps and native UI | 1 | 0 | 1 | 0 |
 | 5. Files, desktop and security | 10 | 4 | 6 | 0 |
 | 6. Workers, network and media | 27 | 7 | 12 | 8 |
-| 7. Visualization and Harbourline | 29 | 6 | 11 | 12 |
+| 7. Visualization and Harbourline | 28 | 6 | 10 | 12 |
 | 8. Before a release | 2 | 2 | 0 | 0 |
 
 ### 1. Ground: toolchain, gate, tests, manual
@@ -173,7 +173,6 @@ The ports of plain data and logic come first, because they wait for nothing. The
 | 264 | [Add the other charts and the micro charts to Charts](pure-roc/25-more-charts.md) | pure-roc | L |  |
 | 232 | [Show a thematic map with GeoMap](pure-roc/17-geomap.md) | pure-roc | L |  |
 | 234 | [Pair a canvas with a data table, and copy or export it](pure-roc/18-canvas-data-table.md) | pure-roc | M |  |
-| 236 | [Label a form's fields, show their messages and guard unsaved work](pure-roc/20-forms-fields.md) | pure-roc | M | 1 |
 | 265 | [Add a number field to Forms](pure-roc/26-forms-number-field.md) | pure-roc | S |  |
 | 266 | [Add a masked text field to Forms](pure-roc/27-forms-masked-text-field.md) | pure-roc | S |  |
 | 267 | [Add date range and date and time fields to Forms](pure-roc/28-forms-date-fields.md) | pure-roc | S |  |
