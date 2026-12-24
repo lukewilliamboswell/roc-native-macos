@@ -218,6 +218,16 @@ struct ChildRun: Sendable {
     }
 }
 
+/// Holds this thread until another one has done its part, and says whether it came to that.
+func holdThread(until done: () -> Bool) -> Bool {
+    let deadline = DispatchTime.now() + 5
+    while !done() {
+        guard DispatchTime.now() < deadline else { return false }
+        usleep(100)
+    }
+    return true
+}
+
 @MainActor
 enum MainLoop {
     /// Lets the main thread do what waits for it.

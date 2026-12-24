@@ -283,8 +283,8 @@ enum SqliteDatabaseTests {
                     table.releaseUnsent(box)
                     return answer
                 }
-                @MainActor func ended() -> Int {
-                    Closes.wait()
+                @MainActor func ended() throws -> Int {
+                    try Closes.wait()
                     let done = DispatchSemaphore(value: 0)
                     HandleClosing.files.add { _ in done.signal() }
                     done.wait()
@@ -298,9 +298,9 @@ enum SqliteDatabaseTests {
                 }
                 let answer = try open()
                 try check(answer.first == 0, "A database alone answered \(answer).")
-                try check(ended() == 2, "The database lost the use of its path, or a refused one kept it.")
+                try check(try ended() == 2, "The database lost the use of its path, or a refused one kept it.")
                 table.close(answer.dropFirst().reversed().reduce(0) { $0 << 8 | UInt64($1) })
-                try check(ended() == 3, "The closed database kept its path.")
+                try check(try ended() == 3, "The closed database kept its path.")
             }
         },
         Case("SqliteDatabaseTests.aLogWithCommitsNeedsAFolderToWriteIn") {
@@ -456,7 +456,7 @@ enum SqliteDatabaseTests {
         Case("SqliteDatabaseTests.anOpenWaitsForTheDatabasesThatClose") {
             let kind = HandleKind.database
             // What another case dropped counts until it has closed.
-            Closes.wait()
+            try Closes.wait()
             try check(kind.open == 0, "Another test left a database open.")
             let wasGranted = SqliteService.isGranted.exchange(true, ordering: .relaxed)
             defer { SqliteService.isGranted.store(wasGranted, ordering: .relaxed) }
@@ -497,7 +497,7 @@ enum SqliteDatabaseTests {
                       "The wait for a close did not end after 10 seconds.")
             told = waiting
             probes[0].mayEnd.signal()
-            while kind.closing > 0 { usleep(1_000) }
+            try Closes.wait()
             try check(open() == 0, "The place of a closed database was not used.")
 
             job.close(told.reversed().reduce(0) { $0 << 8 | UInt64($1) })
@@ -505,7 +505,7 @@ enum SqliteDatabaseTests {
                 probes[index].mayEnd.signal()
                 try drop(index)
             }
-            while kind.closing > 0 { usleep(1_000) }
+            try Closes.wait()
             try check(kind.open == 0, "A database stayed open.")
         },
         Case("SqliteDatabaseTests.aTransactionThatCannotBeUndoneTakesNoWrite") {

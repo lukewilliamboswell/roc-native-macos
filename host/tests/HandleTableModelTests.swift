@@ -22,8 +22,8 @@ enum Closes {
 
     /// Wait until every resource that was given up has closed, except the files
     /// that a page shared. Those have a queue of their own.
-    static func wait() {
-        while !HandleClosing.isIdle { usleep(1_000) }
+    static func wait(file: StaticString = #filePath, line: UInt = #line) throws {
+        try check(holdThread { HandleClosing.isIdle }, "What was given up did not close.", file: file, line: line)
     }
 
     /// Wait until the files that the page has let go of so far have closed.
@@ -129,7 +129,7 @@ enum HandleTableModelTests {
                                              problem: "Swift stopped during \(state.action)",
                                              expected: expected, observed: observed, stopped: true)
                 try report(.step(stopping.description))
-                if index == 0 { driver = Driver(capacity: simulationCapacity) }
+                if index == 0 { driver = try Driver(capacity: simulationCapacity) }
                 observed = try require(driver, "Replay has no handle table.").perform(action)
                 guard observed == state.values else { throw ItfProblem("State differs after \(state.action)") }
             } catch {
@@ -276,13 +276,13 @@ enum HandleTableModelTests {
         private let openedBefore: Int
         private(set) var reply: ItfValue = .variant("Initialized", .tuple([]))
 
-        init(capacity: Int = simulationCapacity) {
+        init(capacity: Int = simulationCapacity) throws {
             limits = .small(capacity)
             table = HandleTable(limits)
             other = HandleTable(limits)
             self.capacity = capacity
             // What an earlier test dropped counts until it has closed.
-            Closes.wait()
+            try Closes.wait()
             openedBefore = HandleKind.database.open
         }
 
@@ -466,7 +466,7 @@ enum HandleTableModelTests {
             case .dropMessage(let at):
                 expected = .variant("MessageDropped", .tuple([]))
                 sent.remove(at: at)
-                Closes.wait()
+                try Closes.wait()
                 reply = expected
             case .pin(let token, let kind):
                 try validate(token)
@@ -570,7 +570,7 @@ enum HandleTableModelTests {
     }
 
     private static func fullTableTest() throws {
-        let driver = Driver()
+        let driver = try Driver()
         for value in 1...3 { try driver.perform(.mint(.file, value)) }
         try driver.perform(.mint(.file, 1))
         try check(driver.reply == .variant("Minted", .int(-1)), "Mint succeeded at capacity.")
@@ -583,7 +583,7 @@ enum HandleTableModelTests {
     }
 
     private static func staleAfterReuseTest() throws {
-        let driver = Driver()
+        let driver = try Driver()
         let first = Token(0, 1, .file)
         try driver.perform(.mint(.file, 1))
         try driver.perform(.route(0))
@@ -597,7 +597,7 @@ enum HandleTableModelTests {
     }
 
     private static func wrongKindTest() throws {
-        let driver = Driver()
+        let driver = try Driver()
         let token = Token(0, 1, .file)
         try driver.perform(.mint(.file, 1))
         try driver.perform(.held(token, .database))
@@ -607,7 +607,7 @@ enum HandleTableModelTests {
     }
 
     private static func kindLimitTest() throws {
-        let driver = Driver()
+        let driver = try Driver()
         try driver.perform(.mint(.database, 1))
         try driver.perform(.mint(.database, 2))
         try driver.perform(.mint(.database, 3))
@@ -617,7 +617,7 @@ enum HandleTableModelTests {
     }
 
     private static func discardTest() throws {
-        let driver = Driver()
+        let driver = try Driver()
         try driver.perform(.mint(.file, 1))
         try driver.perform(.mint(.database, 2))
         try driver.perform(.route(0))
@@ -628,7 +628,7 @@ enum HandleTableModelTests {
     }
 
     private static func dropMidJobClosesAtNextCallTest() throws {
-        let driver = Driver()
+        let driver = try Driver()
         try driver.perform(.mint(.file, 1))
         try driver.perform(.mint(.database, 2))
         try driver.perform(.route(0))
@@ -640,7 +640,7 @@ enum HandleTableModelTests {
     }
 
     private static func stopBetweenDropAndNextCallClosesOnceTest() throws {
-        let driver = Driver()
+        let driver = try Driver()
         try driver.perform(.mint(.database, 1))
         try driver.perform(.pin(Token(0, 1, .database), .database))
         try driver.perform(.route(0))
@@ -649,7 +649,7 @@ enum HandleTableModelTests {
     }
 
     private static func appLimitSharedTest() throws {
-        let driver = Driver()
+        let driver = try Driver()
         try driver.perform(.otherMints(.database))
         try driver.perform(.otherMints(.database))
         try driver.perform(.mint(.database, 1))
@@ -663,7 +663,7 @@ enum HandleTableModelTests {
     }
 
     private static func dropLetsOtherInstanceOpenTest() throws {
-        let driver = Driver()
+        let driver = try Driver()
         try driver.perform(.mint(.database, 1))
         try driver.perform(.mint(.database, 2))
         try driver.perform(.otherMints(.database))
@@ -675,7 +675,7 @@ enum HandleTableModelTests {
     }
 
     private static func dropBeforeTheCallThatUsesItTest() throws {
-        let driver = Driver()
+        let driver = try Driver()
         let token = Token(0, 1, .database)
         try driver.perform(.mint(.database, 1))
         try driver.perform(.mint(.database, 2))
@@ -690,7 +690,7 @@ enum HandleTableModelTests {
     }
 
     private static func dropWhileOperationInFlightTest() throws {
-        let driver = Driver()
+        let driver = try Driver()
         try driver.perform(.mint(.database, 1))
         try driver.perform(.pin(Token(0, 1, .database), .database))
         try driver.perform(.route(0))
@@ -700,7 +700,7 @@ enum HandleTableModelTests {
     }
 
     private static func sentHandleDeadOnPageAnswerIsNewTest() throws {
-        let driver = Driver()
+        let driver = try Driver()
         try driver.perform(.mint(.database, 3))
         try driver.perform(.send([Token(0, 1, .database)]))
         try driver.perform(.pin(Token(0, 1, .database), .database))
@@ -714,7 +714,7 @@ enum HandleTableModelTests {
     }
 
     private static func duplicateOrRefusedMovesNothingTest() throws {
-        let driver = Driver()
+        let driver = try Driver()
         let first = Token(0, 1, .database), second = Token(1, 1, .database)
         try driver.perform(.mint(.database, 1))
         try driver.perform(.mint(.database, 2))
@@ -729,7 +729,7 @@ enum HandleTableModelTests {
     }
 
     private static func cancelledWhileQueuedDestroysTest() throws {
-        let driver = Driver()
+        let driver = try Driver()
         try driver.perform(.mint(.database, 1))
         try driver.perform(.send([Token(0, 1, .database)]))
         try driver.perform(.dropMessage(0))
@@ -738,7 +738,7 @@ enum HandleTableModelTests {
     }
 
     private static func stopAfterTakeClosesOnceTest() throws {
-        let driver = Driver()
+        let driver = try Driver()
         try driver.perform(.otherMints(.database))
         try driver.perform(.otherSends(1))
         try driver.perform(.receive(0))
@@ -747,7 +747,7 @@ enum HandleTableModelTests {
     }
 
     private static func pageDropWhileRequestInFlightTest() throws {
-        let driver = Driver()
+        let driver = try Driver()
         try driver.perform(.mint(.database, 1))
         try driver.perform(.route(0))
         try driver.perform(.send([Token(0, 1, .database)]))
@@ -758,7 +758,7 @@ enum HandleTableModelTests {
     }
 
     private static func noRoomTakesNothingTest() throws {
-        let driver = Driver()
+        let driver = try Driver()
         try driver.perform(.mint(.database, 1))
         try driver.perform(.otherMints(.database))
         try driver.perform(.otherMints(.database))
@@ -772,7 +772,7 @@ enum HandleTableModelTests {
     /// another instance holds all but one of the app's.
     private static func instancesShareTheAppLimit() throws {
         // What another case dropped counts until it has closed.
-        Closes.wait()
+        try Closes.wait()
         let before = HandleKind.database.open
         let most = Atomic<Int>(0), refused = Atomic<Int>(0)
         let rounds = 500, threads = 8
@@ -796,7 +796,7 @@ enum HandleTableModelTests {
 
     private static func workerCapacityWalk() throws {
         try check(workerHandleCapacity == 256, "The walk must exercise the actual capacity.")
-        let driver = Driver(capacity: workerHandleCapacity)
+        let driver = try Driver(capacity: workerHandleCapacity)
         var seed: UInt64 = 1
         func draw(_ bound: Int) -> Int {
             seed = 6364136223846793005 &* seed &+ 1

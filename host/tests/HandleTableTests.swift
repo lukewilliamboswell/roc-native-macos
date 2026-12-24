@@ -408,7 +408,7 @@ enum HandleTableTests {
             try check((24...32).contains(load.running) && load.running + load.waiting == 40, "\(load.running) closes ran at once and \(load.waiting) waited.")
             for probe in probes { probe.mayEnd.signal() }
             for (index, probe) in probes.enumerated() where index >= 24 { try check(probe.began.wait(timeout: .now() + 5) == .success, "Close \(index) never ran.") }
-            Closes.wait()
+            try Closes.wait()
         },
         Case("HandleTableTests.aKindThatStaysIsNotSent") {
             let table = HandleTable(), resource = ReleaseProbe()
@@ -438,7 +438,7 @@ enum HandleTableTests {
             host.start()
             try check(resource.calls == 0, "A mounted engine lost its state handle.")
             host.stop()
-            Closes.wait()
+            try Closes.wait()
             let releasedAtDrop = resource.calls
             let pendingAfterDrop = pageHandles.drainReleased()
             host.stop()
@@ -475,10 +475,10 @@ enum HandleTableTests {
                 rocDealloc(RocBoxU64.allocation(of: box), RocBoxU64.alignment)
                 rocDealloc(elements - Int(ROC_BOX_U64_LIST_HEADER_BYTES), MemoryLayout<Int>.alignment)
                 let files = WorkerContext.job("file test").pointee.thread.files
-                guard files.size(token) == 3, files.read(token, 1, 2) == [2, 3],
-                      files.read(token, 2, 2) == nil,
-                      files.open(b, "copy", "") == 0, files.copy(token, 2, 1, to: b), files.copy(token, 0, 2, to: b),
-                      files.finish(b) == 0, let bytes = files.read(b, 0, 3)
+                guard files.size(token) == 3, (try? files.read(token, 1, 2)) == [2, 3],
+                      (try? files.read(token, 2, 2)) == nil,
+                      files.open(b, "copy", "") == 0, (try? files.copy(token, 2, 1, to: b)) == true, (try? files.copy(token, 0, 2, to: b)) == true,
+                      files.finish(b) == 0, let bytes = try? files.read(b, 0, 3)
                 else { return .ownedBytes(answer) }
                 return .ownedBytes(answer + bytes)
             }
@@ -563,7 +563,7 @@ enum HandleTableTests {
             try MainLoop.wait { HandleKind.database.open == before + 1 }
             try check(page.liveCount == 0, "The page kept a handle that closes.")
             slow.mayEnd.signal()
-            Closes.wait()
+            try Closes.wait()
             try check(HandleKind.database.open == before, "A closed resource kept its place.")
         },
         Case("HandleTableTests.aWaitForRequestsWaitsForACloseToo") {

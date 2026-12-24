@@ -7,28 +7,28 @@ import Foundation
 
 extension JobFiles {
     /// What `File.read!` gives a job. `next` runs before each piece.
-    func read(_ token: UInt64, _ start: UInt64, _ len: UInt64, before next: (Int) -> Void = { _ in }) -> [UInt8]? {
+    func read(_ token: UInt64, _ start: UInt64, _ len: UInt64, before next: (Int) -> Void = { _ in }) throws -> [UInt8]? {
         guard holds(token, start, len) else { return nil }
         read(token, start, into: .unfilledBytes(Int(len)))
-        waitForRead(before: next)
+        try waitForRead(before: next)
         let list = takeRead()
         defer { list.releaseBytes() }
         return list.length == len ? list.bytes : nil
     }
 
     /// What `FileBuilder.append_file!` does.
-    func copy(_ file: UInt64, _ start: UInt64, _ len: UInt64, to builder: UInt64) -> Bool {
+    func copy(_ file: UInt64, _ start: UInt64, _ len: UInt64, to builder: UInt64) throws -> Bool {
         guard appendFile(builder, file, start, len) == 0 else { return false }
-        waitForRead()
+        try waitForRead()
         return isCopied()
     }
 
     /// What `WaitHost.read!` does, on a thread of the test's.
-    func waitForRead(before next: (Int) -> Void = { _ in }) {
+    func waitForRead(before next: (Int) -> Void = { _ in }) throws {
         var pieces = 0
         next(0)
         while nextPiece() != nil {
-            while FileService.reading.load != (0, 0, 0) { usleep(100) }
+            try check(holdThread { FileService.reading.load == (0, 0, 0) }, "A piece was not read.")
             pieces += 1
             next(pieces)
         }
@@ -65,8 +65,8 @@ enum JobFilesTests {
             Array(text.utf8).withUnsafeBytes { files.append(token, $0) }
         }
 
-        func text(_ token: UInt64, _ start: UInt64, _ len: UInt64) -> String? {
-            files.read(token, start, len).map { String(decoding: $0, as: UTF8.self) }
+        func text(_ token: UInt64, _ start: UInt64, _ len: UInt64) throws -> String? {
+            try files.read(token, start, len).map { String(decoding: $0, as: UTF8.self) }
         }
     }
 
@@ -161,7 +161,7 @@ enum JobFilesTests {
                 let token = RocBoxU64.value(of: try require(job.table.mint(entry, as: .file), "The table is full."))
                 try check(job.text(token, 0, 2) == "ab", "The first chunk was not read.")
                 try event.act(path)
-                let rest = job.text(token, 2, 2)
+                let rest = try job.text(token, 2, 2)
                 try check(rest == event.rest, "The next chunk of a file that is \(event.name) is \(rest ?? "unreadable").")
             }
         },
@@ -178,7 +178,7 @@ enum JobFilesTests {
             let token = RocBoxU64.value(of: try require(job.table.mint(entry, as: .file), "The table is full."))
             let counts = RequestCounts()
             job.files.begin(maxOutput: 0, counting: RequestWork(total: counts))
-            let start = 3, whole = job.files.read(token, UInt64(start), UInt64(bytes.count - start))
+            let start = 3, whole = try job.files.read(token, UInt64(start), UInt64(bytes.count - start))
             try check(whole.map { $0 == Array(bytes[start...]) } == true, "The bytes of a long read differ.")
             let work = counts.read()
             try check(work.fileRead == 40 && work.fileReadBytes == Int64(bytes.count - start), "A long read made \(work.fileRead) reads of \(work.fileReadBytes) bytes.")
@@ -189,7 +189,7 @@ enum JobFilesTests {
             try check(job.files.read(builder, 0, UInt64(bytes.count)).map { $0 == bytes } == true, "The copy of a long file differs.")
 
             var isShorter = false, wasAtRest = false
-            let torn = job.files.read(token, 0, UInt64(bytes.count)) { done in
+            let torn = try job.files.read(token, 0, UInt64(bytes.count)) { done in
                 if job.waits.countElsewhere == 0 { wasAtRest = true }
                 if done == 1 { isShorter = truncate(path, 5 << 18) == 0 }
             }

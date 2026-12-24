@@ -34,7 +34,7 @@ enum HandleMoveTests {
                         try check(page.table.liveCount == held + 1 && page.opened == 1, "Trip \(trip) left a handle behind.")
                     }
                     page.drop(try page.lastBox())
-                    Closes.wait()
+                    try Closes.wait()
                     try check(probe.calls == 1 && !probe.closedOnMain && page.opened == 0, "The page's drop did not close the resource once, off the main thread.")
                     return counts
                 }
@@ -158,36 +158,39 @@ enum HandleMoveTests {
                     MovePage.lastRequest += 1
                     page.host.requests.begin(MovePage.lastRequest, kind: 8, handler: nil, allowsUpdates: false)
                     let request = try require(page.host.request(MovePage.lastRequest), "The request is not in flight.")
-                    // The handler lets a database go, and its group stays open
-                    // until the pass ends.
+                    // The handler lets a database go, and its group stays open at least
+                    // until this returns. The job looks for a place meanwhile.
+                    let closed = kind.closed
+                    (MovePage.looksWhileOpen, MovePage.closedWhileOpen) = (0, 0)
                     let answer: @MainActor @Sendable () -> Void = {
                         service.deliverWork(request, [], sent)
                         rocDealloc(RocBoxU64.allocation(of: kept[0]), RocBoxU64.alignment)
+                        let before = looksForPlace.load(ordering: .acquiring)
+                        _ = holdThread { looksForPlace.load(ordering: .acquiring) >= before + 2 }
+                        MovePage.looksWhileOpen = looksForPlace.load(ordering: .acquiring) - before
+                        MovePage.closedWhileOpen = kind.closed - closed
                     }
 
                     // The job waits until the main thread can no longer hear it, so
-                    // that all of this shares one pass.
+                    // that its question has a known place beside the answer.
                     mayOpen.store(false, ordering: .releasing)
                     let before = looksForPlace.load(ordering: .acquiring), ready = readyToOpen.load(ordering: .acquiring)
                     let asked = page.start([], .opensDatabase)
                     try MainLoop.wait { readyToOpen.load(ordering: .acquiring) > ready }
                     if answersFirst { MainActorFIFO.shared.post(answer) }
                     mayOpen.store(true, ordering: .releasing)
-                    while looksForPlace.load(ordering: .acquiring) == before { usleep(100) }
+                    try check(holdThread { looksForPlace.load(ordering: .acquiring) > before }, "The job did not look for a place.")
                     if !answersFirst { MainActorFIFO.shared.post(answer) }
-                    // The job looks again while the group is still open.
-                    MainActorFIFO.shared.post {
-                        let before = looksForPlace.load(ordering: .acquiring)
-                        while looksForPlace.load(ordering: .acquiring) < before + 2 { usleep(100) }
-                    }
                     try MainLoop.wait { page.host.request(asked) == nil }
+                    try check(MovePage.looksWhileOpen >= 2 && MovePage.closedWhileOpen == 0,
+                              "While the group was open the job looked \(MovePage.looksWhileOpen) times, and \(MovePage.closedWhileOpen) databases closed.")
                     try check(MovePage.received.count == 2 && kind.open == kind.perApp,
                               "The job got no place: \(MovePage.answers), \(kind.open) databases are open.")
 
                     for box in kept.dropFirst() { rocDealloc(RocBoxU64.allocation(of: box), RocBoxU64.alignment) }
                     for box in MovePage.received { page.drop(box) }
                     job.releaseUnsent(file)
-                    Closes.wait()
+                    try Closes.wait()
                 }
             }
         },
@@ -209,7 +212,7 @@ enum HandleMoveTests {
                     service.work.heldAnswers = nil
                     // The old page's boxes went with it.
                     MovePage.received = []
-                    Closes.wait()
+                    try Closes.wait()
                     try check(probe.calls == 1 && !probe.closedOnMain && page.opened == 0,
                               "With its answer on the way (\(answered)), the resource closed \(probe.calls) times.")
                 }
@@ -240,9 +243,9 @@ enum HandleMoveTests {
                     let probe = try require(probes.withLock { $0.last }, "The job opened nothing.")
                     try end(RocBoxU64.value(of: try page.lastBox()), probe)
                     try MainLoop.wait { page.opened == 0 && page.host.pending.requests == 0 }
-                    Closes.wait()
+                    try Closes.wait()
                     page.drop(try page.lastBox())
-                    Closes.wait()
+                    try Closes.wait()
                     try check(probe.calls == 1 && !probe.closedOnMain, "\(what): closed \(probe.calls) times, on the main thread: \(probe.closedOnMain).")
                 }
                 @MainActor func runs() throws -> UInt64 {
@@ -314,7 +317,7 @@ enum HandleMoveTests {
             let service = try require(host.serviceTable[8] as? WorkService, "Missing work service.")
             service.work.schedule.limit = 1
             // What an earlier case dropped counts until it has closed.
-            Closes.wait()
+            try Closes.wait()
             result = try body(MovePage(host: host, openedBefore: HandleKind.database.open))
             for box in MovePage.received { rocDealloc(RocBoxU64.allocation(of: box), RocBoxU64.alignment) }
             MovePage.received = []
@@ -329,6 +332,7 @@ private struct MovePage {
     static var received: [UnsafeMutableRawPointer] = []
     static var answers: [[UInt8]] = []
     static var lastRequest: UInt64 = 0
+    static var looksWhileOpen = 0, closedWhileOpen = 0
     let host: Host
     let openedBefore: Int
 
@@ -447,7 +451,7 @@ private func movingStub(_ bytes: RocList, _ handles: RocList) -> RocList {
 /// answer said about the wait.
 private func openDatabase() -> UnsafeMutableRawPointer? {
     readyToOpen.add(1, ordering: .acquiringAndReleasing)
-    while !mayOpen.load(ordering: .acquiring) { usleep(100) }
+    guard holdThread(until: { mayOpen.load(ordering: .acquiring) }) else { return nil }
     var told = [UInt8](repeating: 0, count: 16)
     while true {
         let answer = RocHosted.sqliteHostOpen(.ownedBytes(told + [0]))
