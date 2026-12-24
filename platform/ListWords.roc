@@ -227,6 +227,9 @@ ListWords :: [].{
 			Activate(At(place)) => "activate ${place.to_str()}"
 			Show => "show"
 			Menu(place) => "menu ${place.to_str()}"
+			Lift(place) => "lift ${place.to_str()}"
+			Drop(At(place)) => "drop ${place.to_str()}"
+			Drop(End) => "drop"
 		}
 		"${number.to_str()} ${order.to_str()} ${text}"
 	}
@@ -253,6 +256,9 @@ ListWords :: [].{
 					["activate", place] => Activate(At(count(place)?))
 					["show"] => Show
 					["menu", place] => Menu(count(place)?)
+					["lift", place] => Lift(count(place)?)
+					["drop", place] => Drop(At(count(place)?))
+					["drop"] => Drop(End)
 					_ => return Err(BadGesture(word))
 				}
 				{ number: count(number)?, order: count(order)?, gesture }

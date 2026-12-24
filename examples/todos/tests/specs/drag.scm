@@ -1,0 +1,27 @@
+; Drag a task to another place. It's one step to undo, and the order is saved.
+(test "drag"
+  (setup (database "todos" "tests/fixtures/four.db"))
+  (steps
+    (await-work)
+    (drag-row (list-row "Keep first") (before (list-row "Keep last")))
+    (expect-visible (within (list-row 1) (checkbox "Clear this")))
+    (expect-visible (within (list-row 2) (checkbox "Keep first")))
+    (expect-visible (within (list-row 3) (checkbox "Keep last")))
+    (press "cmd+z" :heard true)
+    (expect-visible (within (list-row 1) (checkbox "Keep first")))
+    (press "cmd+shift+z" :heard true)
+    (expect-visible (within (list-row 1) (checkbox "Clear this")))
+    (drag-row (list-row "Clear this") last)
+    (await-work)
+    (reload)
+    (await-work)
+    (expect-visible (within (list-row 1) (checkbox "Keep first")))
+    (expect-visible (within (list-row 4) (checkbox "Clear this")))
+    ; The end is behind the finished tasks too, which Active hides.
+    (choose (segmented) "Active")
+    (drag-row (list-row "Keep first") last)
+    (expect-visible (within (list-row 1) (checkbox "Keep last")))
+    (choose (segmented) "All")
+    (expect-visible (within (list-row 3) (checkbox "Clear this")))
+    (expect-visible (within (list-row 4) (checkbox "Keep first")))
+    (await-work)))

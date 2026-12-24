@@ -895,3 +895,8 @@ xref:../ui.adoc#edit-commands[Answer Undo, Redo and Delete].
 
 To-Do has Undo, Redo and Delete in its Edit menu. See
 xref:../commands.adoc#answer-edit-commands[Answer Undo and Delete].
+
+With `on_move`, the user can drag the rows of a `Ui.ordered_list`, all the selected ones that it shows at
+once, and to another list of the same table. To-Do's tasks can be dragged. A spec drags with
+`(drag-row ROW (before ROW))`. See
+xref:../lists.adoc#keep-the-users-order[Keep the user's order].

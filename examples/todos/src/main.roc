@@ -600,7 +600,11 @@ task_list = || {
 					# tag::ordered-list[]
 					|| Ui.ordered_list(
 						{ label: "To-dos", style: Plain, opening_height: 220, height: Fill, width: Fill, filter: filter.map(Todos.filter_name) },
-						SelectOne({ table: cells.todos }),
+						# A task that the user drags is one step to undo, as with the menu.
+						SelectOne({
+							table: cells.todos,
+							on_move: Handled(Engine.handle_by(cells.todos.rows.signal(), |todos, { keys, place }| did(todos, "Move Task", keys.map(|key| Move(key, place))))),
+						}),
 						{ query: cells.filter.signal(), keep },
 						|key, todo| row(key, todo.signal()),
 					),
@@ -945,6 +949,17 @@ expect {
 		|ids| {
 			removal = ids.map(|id| Remove(id))
 			six.apply(removal).len() == 6 - ids.len() and six.apply(removal).apply(taking_back(six, removal)).to_list() == six.to_list()
+		},
+	)
+}
+
+## Tasks that moved together go back to where each was.
+expect {
+	six = OrderedTable.from_list([1, 2, 3, 4, 5, 6].map(|id| { key: id, row: Todos.new_task(id.to_str()) })) ?? OrderedTable.empty({})
+	[{ ids: [2, 3], place: Before(6) }, { ids: [1, 3, 4], place: Last }, { ids: [2, 5, 6], place: Before(1) }, { ids: [4], place: Before(2) }].all(
+		|{ ids, place }| {
+			moves = ids.map(|id| Move(id, place))
+			six.apply(moves).to_list() != six.to_list() and six.apply(moves).apply(taking_back(six, moves)).to_list() == six.to_list()
 		},
 	)
 }

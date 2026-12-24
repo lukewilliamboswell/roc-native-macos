@@ -207,7 +207,7 @@ RowSet(q) :: {
 				Made({ number, gesture: made, question, version, total, seen }) => {
 					# A menu changes nothing, wherever its row is, so no line is read for it.
 					var $tried = match made {
-						Menu(_) => applied_one($set, { number, gesture: made, question, version }, { start: 0, total: 0, lines: [] })
+						Menu(_) | Lift(_) | Drop(_) => applied_one($set, { number, gesture: made, question, version }, { start: 0, total: 0, lines: [] })
 						_ => Err(Unread)
 					}
 					# The version to ask for, and whether all its lines are here already.
@@ -572,8 +572,9 @@ decided = |state, gesture, same, look| match gesture {
 		Opened({ place, .. }) => Ok({ state, place: At(place), opens: Nothing })
 		NoRow => Ok(still(state))
 	}
-	# The menu of a `paged_list` asks for its rows by their numbers.
-	Menu(_) => Ok(still(state))
+	# The menu of a `paged_list` asks for its rows by their numbers, and none of
+	# its rows is dragged.
+	Menu(_) | Lift(_) | Drop(_) => Ok(still(state))
 	Step({ by: 0, .. }) => Ok(still(state))
 	Step({ by, extend: True }) => grown(state, by, same, look)
 	Step({ by, extend: False }) => match stepped(started(state, same, look)?, by, state.rows, look)? {

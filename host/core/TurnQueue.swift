@@ -54,14 +54,17 @@ package final class InputStep: Equatable, Sendable {
     @MainActor package fileprivate(set) var waits: Bool
     /// The list whose rows it waits for.
     package let list: UInt32?
+    /// The window whose input it waits for.
+    package let window: ObjectIdentifier?
     /// Give a key that waited to AppKit, as if the person pressed it now.
     package let givesKey: Bool
 
-    @MainActor package init(waits: Bool = false, for list: UInt32? = nil, givesKey: Bool = false,
+    @MainActor package init(waits: Bool = false, for list: UInt32? = nil, after window: ObjectIdentifier? = nil, givesKey: Bool = false,
                             _ body: @escaping @MainActor @Sendable () -> Void) {
         self.waits = waits
         self.givesKey = givesKey
         self.list = list
+        self.window = window
         self.body = body
     }
 

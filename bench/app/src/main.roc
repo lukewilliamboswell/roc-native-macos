@@ -21,7 +21,7 @@ main = Engine.program_store(
 	{ storage_keys: [Bench.scenario_key, Bench.size_key], max_inflight },
 	|boot| {
 		config = Bench.from_boot(boot)
-		filled = store.sending(senders).with_initial(cells.items.rows, Bench.items(config))
+		filled = store.sending(senders).with_initial(cells.items.rows, Bench.items(config)).with_initial(cells.steps.rows, Bench.steps(config))
 			.with_initial(cells.page.shown, config.scenario != Windows)
 		match config.scenario {
 			LongText => filled.with_initial(cells.page.text, Bench.prose(config.size))
@@ -38,6 +38,7 @@ grants = Grants.use([Grants.workers, Grants.files, Grants.sqlite, Grants.cmd({ p
 store = Engine.store(
 	Stress,
 	{
+		steps: Engine.selectable_ordered_table({ rows: Engine.OrderedTable.empty({}), selectable: |_, _| Bool.True }),
 		items: Engine.selectable_table({ rows: Engine.Table.empty({}), selectable: |_, _| Bool.True }),
 		page: {
 			query: Engine.cell({ reverse: Bool.False, evens: Bool.False, search: "" }),
@@ -62,6 +63,7 @@ store = Engine.store(
 ## 0.1.0 then builds the store again at each reference to `cells`.
 # TODO(open-top-level)
 cells : {
+	steps : Engine.SelectableOrderedTable(_, U64, U64),
 	items : Engine.SelectableTable(_, U64, U64),
 	page : {
 		query : Engine.Cell(_, Bench.Query),
@@ -176,6 +178,7 @@ scenario = |{ scenario: chosen, size }| match chosen {
 			rows(|key, item| Ui.text(item_label(key, item), { width: Fill })),
 		],
 	)
+	DragRows(_) => dragged_rows(size)
 	Inserts => Ui.vstack(
 		{ spacing: 4 },
 		[
@@ -497,6 +500,21 @@ heights_whole : () -> Elem(Engine.StoreRoot(_))
 heights_whole = || Ui.list(
 	{ label: "Bench heights", height: Fixed(420) },
 	rows(|key, item| Ui.row({ selected: Engine.const(Unselected), on_select: Engine.does([]) }, [Ui.text(key.map2(item.signal(), Bench.lines), { overflow: Wrap, width: Fill })])),
+)
+
+## A list in the user's order. "Pick many" selects as many rows as the size says.
+dragged_rows : U64 -> Elem(Engine.StoreRoot(_))
+dragged_rows = |size| Ui.vstack(
+	{ spacing: 4, align: Fill, width: Fixed(520) },
+	[
+		command("Pick many", [cells.steps.selection.select((0.U64).until(size).collect())]),
+		Ui.ordered_list(
+			{ label: "Bench steps", opening_height: 420 },
+			SelectMany({ table: cells.steps, on_move: Handled(Engine.handle(|{ keys, place }| [cells.steps.rows.update(|table| table.apply(keys.map(|key| Move(key, place))))])) }),
+			{ query: Engine.const({}), keep: |_| |_, _| Bool.True },
+			|key, item| Ui.table_row({}, [Ui.text(item_label(key, item), {})]),
+		),
+	],
 )
 
 ## Three columns, a sort, and a selection of many rows.

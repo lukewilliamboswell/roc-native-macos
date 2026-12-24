@@ -58,6 +58,7 @@ main = Engine.program_store(
 		"quick-rows" => quick_rows()
 		"quick-list" => quick_list()
 		"ordered-list" => ordered_list()
+		"board" => board()
 		"list-columns" => list_columns()
 		"list-edit" => list_edit()
 		"sorted-edit" => sorted_edit()
@@ -124,6 +125,7 @@ store = Engine.store(
 		file_target: Engine.cell("No files yet"),
 		tile_choice: Engine.cell(Nobody),
 		sample_rows: Engine.selectable_table({ rows: Table.from_list([{ key: 1.U64, row: "First sample" }, { key: 2.U64, row: "Second sample" }]) ?? Table.empty({}), selectable: |_, text| text != "Long section" }),
+		cards: Engine.selectable_ordered_table({ rows: OrderedTable.from_list([{ key: 1.U64, row: { title: "Ash", done: Bool.False } }, { key: 2.U64, row: { title: "Birch", done: Bool.False } }, { key: 3.U64, row: { title: "Cedar", done: Bool.False } }, { key: 4.U64, row: { title: "Elm", done: Bool.True } }, { key: 5.U64, row: { title: "Fir", done: Bool.True } }]) ?? OrderedTable.empty({}), selectable: |_, _| Bool.True }),
 		steps: Engine.selectable_ordered_table({ rows: OrderedTable.from_list([{ key: 1.U64, row: "Ash" }, { key: 2.U64, row: "Birch" }, { key: 3.U64, row: "Cedar" }, { key: 4.U64, row: "Elm" }, { key: 5.U64, row: "Fir" }]) ?? OrderedTable.empty({}), selectable: |_, _| Bool.True }),
 		opened_row: Engine.cell("Nothing opened"),
 		chosen: Engine.cell([]),
@@ -183,6 +185,7 @@ cells : {
 	file_target : Engine.Cell(_, Str),
 	tile_choice : Engine.Cell(_, [Nobody, Picked(U64)]),
 	sample_rows : Engine.SelectableTable(_, U64, Str),
+	cards : Engine.SelectableOrderedTable(_, U64, Card),
 	steps : Engine.SelectableOrderedTable(_, U64, Str),
 	opened_row : Engine.Cell(_, Str),
 	chosen : Engine.Cell(_, List(U64)),
@@ -1440,7 +1443,7 @@ ordered_list = || {
 	Ui.vstack(
 		{ spacing: 8, align: Fill },
 		[
-			Ui.ordered_list({ label: "Steps", height: Fixed(176) }, SelectMany({ table: steps, menu: |keys| [Ui.menu_action({ title: keys.map(|chosen| "Remove ${chosen.len().to_str()}"), on_run: Engine.handle_by(keys, |chosen, _| [steps.rows.update(|table| chosen.fold(table, |left, key| left.remove(key)))]) })] }), { query: hidden(), keep: is_shown }, |_, name| Ui.table_row({}, [Ui.text(name.signal(), {})])),
+			Ui.ordered_list({ label: "Steps", height: Fixed(176) }, SelectMany({ table: steps, on_move: Handled(Engine.handle(|{ keys, place }| [steps.rows.update(|table| table.apply(keys.map(|key| Move(key, place))))])), menu: |keys| [Ui.menu_action({ title: keys.map(|chosen| "Remove ${chosen.len().to_str()}"), on_run: Engine.handle_by(keys, |chosen, _| [steps.rows.update(|table| chosen.fold(table, |left, key| left.remove(key)))]) })] }), { query: hidden(), keep: is_shown }, |_, name| Ui.table_row({}, [Ui.text(name.signal(), {})])),
 			Ui.button("Hide Cedar", { on_press: Engine.does([cells.query.set("Cedar")]) }),
 			Ui.button("Show All", { on_press: Engine.does([cells.query.set("")]) }),
 			Ui.button(
@@ -1489,6 +1492,32 @@ next_shown = |table, hidden, key| {
 }
 
 # end::move-selected[]
+
+# tag::board[]
+## Two lists of one table. A row that is dropped goes to the list's column, and
+## its field for the column decides which list shows it.
+board : () -> Elem(Engine.StoreRoot(_))
+board = || {
+	cards = cells.cards
+	column = |label, done|
+		Ui.ordered_list(
+			{ label, height: Fixed(176) },
+			SelectMany({
+				table: cards,
+				on_move: Handled(Engine.handle(|{ keys, place }| [cards.rows.update(|table| dropped(table, keys, done, place))])),
+			}),
+			{ query: Engine.const(done), keep: |wanted| |_, card| card.done == wanted },
+			|_, card| Ui.table_row({}, [Ui.text(card.signal().map(|c| c.title), {})]),
+		)
+	Ui.hstack({ spacing: 8 }, [column("To do", Bool.False), column("Done", Bool.True)])
+}
+
+Card : { title : Str, done : Bool }
+
+dropped : OrderedTable(U64, Card), List(U64), Bool, Engine.Place(U64) -> OrderedTable(U64, Card)
+dropped = |table, keys, done, place| keys.fold(table, |cards, key| cards.update(key, |card| { ..card, done })).apply(keys.map(|key| Move(key, place)))
+
+# end::board[]
 
 all_samples : () -> { query : Signal(ctx, {}), plan : ({} -> Engine.QueryPlan(U64, Str, U64)) }
 	where [ctx.store : () -> Engine.Reach(ctx, _)]

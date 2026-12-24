@@ -20,7 +20,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-98 plans: 21 small, 50 medium, 27 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+97 plans: 21 small, 50 medium, 26 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
@@ -52,7 +52,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. The front of the lists | 0 | 0 | 0 | 0 |
-| 4. Apps and native UI | 3 | 0 | 1 | 2 |
+| 4. Apps and native UI | 2 | 0 | 1 | 1 |
 | 5. Files, desktop and security | 31 | 5 | 22 | 4 |
 | 6. Workers, network and media | 31 | 7 | 15 | 9 |
 | 7. Visualization and Harbourline | 31 | 7 | 12 | 12 |
@@ -85,7 +85,6 @@ The native controls come first, and the work inside the lists comes after them. 
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 123 | [Drag rows to reorder a list and to move them between lists](collections/09-drag-rows.md) | collections | L | 1 |
 | 108 | [Audit every builder with VoiceOver and the keyboard, and record a baseline](accessibility/03-voiceover-keyboard-audit.md) | accessibility | M |  |
 | 139 | [Add AppKit Gallery, a macOS design system showing every native control](examples/13-design-system.md) | examples | L |  |
 

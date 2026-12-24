@@ -119,6 +119,9 @@ that will remove it.
 * Some of their steps read every row on the main thread, to measure how that
   work grows. An app must not do it: sort, filter and rewrite that much data in
   a link:../../docs/architecture-services.adoc#workers[worker].
+* `drag-row` drags one row in tables of up to 128,000, because a larger one
+  takes a second to make. `drag-rows` drags up to 1,024
+  selected rows at once in a table of 16,000.
 * `inserts` stops at 8,192 rows, because no app puts more into a table one at a
   time in one turn.
 * `grid` stops at 640 cells. Changing them all in one turn costs the same for each

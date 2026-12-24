@@ -2,7 +2,7 @@
 
 Keep a short checklist beside your work. Add a task with Return or
 Command-N, check it off, and clear completed tasks when you're ready.
-Select a task and choose Task > Move Up or Move Down to put it where you want it.
+Drag a task to put it where you want it, or select it and choose Task > Move Up or Move Down.
 The Delete key removes the selected task. Command-Z takes back what you did, and Shift-Command-Z
 does it again, until you quit.
 Click a task's title to rename it. Press Return to save or Escape to cancel.

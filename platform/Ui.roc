@@ -827,10 +827,26 @@ Ui := [].{
 	OrderedRows(ctx, st, k, v) : [Rows(Engine.Cell(st, Engine.OrderedTable(k, v))), SelectOne(SelectingOrdered(ctx, st, k, v)), SelectMany(SelectingOrdered(ctx, st, k, v))]
 
 	## `Selecting` for an ordered table (`Engine.selectable_ordered_table`).
+	##
+	## `on_move` lets the user drag rows, in the list and to another list of the
+	## same table that has an `on_move` too. The other one's handler then runs. It gets the
+	## `keys` of the rows, chosen as for `menu`, and the `place` where they go:
+	##
+	## ```roc
+	## on_move: Handled(Engine.handle(|{ keys, place }| [cells.tasks.rows.update(|table| table.apply(keys.map(|key| Move(key, place))))]))
+	## ```
+	##
+	## `Before` names the next row that the list shows, never one of `keys`. `Last` is
+	## the end of the table, also behind rows that the filter hides. The place is never `First`
+	## or `After`, so the rows keep their order. The handler doesn't run if the rows
+	## are there already. With `on_move`, dragging moves rows and selects none. The rows of
+	## `Rows` can't be dragged, because nothing selects them for a menu command either. Give the
+	## app menu commands that do the same, for the keyboard and for VoiceOver.
 	SelectingOrdered(ctx, st, k, v) := {
 		table : Engine.SelectableOrderedTable(st, k, v),
 		on_change : [Ignored, Handled(HandlerOf(ctx, Engine.Chosen(k)))] ?? Ignored,
 		on_activate : [Ignored, Handled(HandlerOf(ctx, k))] ?? Ignored,
+		on_move : [Ignored, Handled(HandlerOf(ctx, Engine.Moved(k)))] ?? Ignored,
 		menu : (Signal(ctx, List(k)) -> List(Elem(ctx))) ?? |_| [],
 	}
 
@@ -936,6 +952,7 @@ Ui := [].{
 		props,
 		view.initial_rows,
 		rows,
+		Fixed,
 		|rows_near, table, ranges, draw| Engine.table_view(table, { query: view.query, plan: view.plan, window: rows_near, count: Counted("view-rows"), ranges }, draw),
 		template,
 	)
@@ -972,6 +989,10 @@ Ui := [].{
 		unsorted(props),
 		view.initial_rows,
 		rows,
+		match rows {
+			SelectOne({ table, on_move: Handled(handler), .. }) | SelectMany({ table, on_move: Handled(handler), .. }) => Movable({ table: Engine.table_number(table), handler })
+			_ => Fixed
+		},
 		|rows_near, table, ranges, draw| Engine.ordered_view_where(table, { query: view.query, keep: view.keep, window: rows_near, count: Counted("view-rows"), ranges }, draw),
 		template,
 	)
@@ -4564,8 +4585,9 @@ unsorted : Ui.OrderedListProps(ctx) -> Ui.ListProps(ctx)
 unsorted = |{ label, columns, column_order, remember, style, stripes, section_headers, filter, focus_name, opening_height, height, width }| { label, columns, column_order, remember, style, stripes, section_headers, filter, focus_name, opening_height, height, width }
 
 ## What `table_list` and `ordered_list` share. The list keeps the window of its
-## view, and `view_of` draws the table's rows in it.
-windowed_list = |builder, props, initial_rows, rows, view_of, template| {
+## view, and `view_of` draws the table's rows in it. `moving` says whether the user
+## can drag the rows, and to the lists of which table.
+windowed_list = |builder, props, initial_rows, rows, moving, view_of, template| {
 	match props.on_deselect {
 		Ignored => {}
 		Handled(_) => crash "Ui.${builder}: the list keeps its own selection, so use on_change in place of on_deselect"
@@ -4581,8 +4603,8 @@ windowed_list = |builder, props, initial_rows, rows, view_of, template| {
 			}
 			(mode, kids) = match rows {
 				Rows(table) => ("none", [view_of(row_window, table, Unranged, |key, value| table_row_elem(template(key, value), Unselectable))])
-				SelectOne(selecting) => ("one", selecting_kids(builder, selecting, menus, |table, ranges, draw| view_of(row_window, table, ranges, draw), template))
-				SelectMany(selecting) => ("many", selecting_kids(builder, selecting, menus, |table, ranges, draw| view_of(row_window, table, ranges, draw), template))
+				SelectOne(selecting) => ("one", selecting_kids(builder, selecting, moving, menus, |table, ranges, draw| view_of(row_window, table, ranges, draw), template))
+				SelectMany(selecting) => ("many", selecting_kids(builder, selecting, moving, menus, |table, ranges, draw| view_of(row_window, table, ranges, draw), template))
 			}
 			Engine.element(
 				"ui-list",
@@ -4594,6 +4616,7 @@ windowed_list = |builder, props, initial_rows, rows, view_of, template| {
 				]
 					|> add_set_s("filter", props.filter.lift(), usual.filter)
 					|> add_set_s("sort", props.sort.lift().map(ListWords.sort_word), usual.sort)
+					|> add_moves(moving)
 					|> add_opening(props.opening_height, props.width, props.height)
 					|> add_list_appearance(props.columns, props.column_order, props.remember, props.style, props.stripes, props.section_headers)
 					|> add_sort_handler(
@@ -4614,10 +4637,18 @@ windowed_list = |builder, props, initial_rows, rows, view_of, template| {
 	)
 }
 
+## The number of the table whose rows the user can drag. Lists with the same number
+## take each other's rows.
+add_moves : List(Engine.Attr(ctx)), [Fixed, Movable({ table : U64, handler : HandlerOf(ctx, Engine.Moved(k)) })] -> List(Engine.Attr(ctx))
+add_moves = |attrs, moving| match moving {
+	Fixed => attrs
+	Movable({ table, .. }) => attrs.append(Engine.attr("moves", table.to_str()))
+}
+
 ## The view of a table whose rows the user selects, and the menu of its rows. The
 ## host sends each gesture as it is made, and the engine answers with the row it
 ## went to, or here with the rows that a menu is for.
-selecting_kids = |builder, { table, on_change, on_activate, menu }, { meant, opened, on_menu }, view_of, template| {
+selecting_kids = |builder, { table, on_change, on_activate, menu, .. }, moving, { meant, opened, on_menu }, view_of, template| {
 	chosen = table.selection.rows()
 	items = menu(meant)
 	rows = view_of(
@@ -4639,6 +4670,10 @@ selecting_kids = |builder, { table, on_change, on_activate, menu }, { meant, ope
 						Handled(handler) => Runs(handler)
 					},
 					on_menu: if (items.is_empty()) NoHandler else Runs(on_menu),
+					on_move: match moving {
+						Fixed => NoHandler
+						Movable({ handler, .. }) => Runs(handler)
+					},
 				},
 			),
 		),

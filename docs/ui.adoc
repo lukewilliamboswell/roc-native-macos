@@ -402,7 +402,7 @@ the table gives a different default. Sizes are in points.
 | `OrderedListProps(ctx)`, for `ordered_list` | the fields of `ListProps` without `sort`, `on_sort` and `on_deselect`
 | `OrderedListView(ctx, q, k, v)` | `query : Signal(ctx, q)` and `keep : (q -> (k, v -> Bool))` (both required), `initial_rows : U64 ?? 100`
 | `OrderedRows(ctx, st, k, v)` | `[Rows(Engine.Cell(st, Engine.OrderedTable(k, v))), SelectOne(SelectingOrdered(ctx, st, k, v)), SelectMany(SelectingOrdered(ctx, st, k, v))]`
-| `SelectingOrdered(ctx, st, k, v)` | the fields of `Selecting`, with an `Engine.SelectableOrderedTable(st, k, v)`
+| `SelectingOrdered(ctx, st, k, v)` | the fields of `Selecting`, with an `Engine.SelectableOrderedTable(st, k, v)`, and `on_move : [Ignored, Handled(HandlerOf(ctx, Engine.Moved(k)))] ?? Ignored`, which lets the user drag rows
 | `ListProps(ctx)` | `label : Signal(ctx, Str)` (required), `columns : Columns ?? OneColumn, column_order : [Fixed, Reorderable] ?? Fixed, section_headers : SectionHeaders ?? Auto, sort : Signal(ctx, ColumnSort) ?? Engine.const(Unsorted), on_sort : [Ignored, Handled(HandlerOf(ctx, ColumnSort))] ?? Ignored, filter : Signal(ctx, Str) ?? Engine.const(""), remember : [Forget, Remember(Str)] ?? Forget, style : ListStyle ?? Inset, stripes : [Plain, Striped] ?? Plain, opening_height : U32 ?? 320, height : Length ?? AtLeast(120), width : Length ?? FillAtLeast(240), focus_name : FocusName(ctx) ?? Unnamed, on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored`
 | `FocusName(ctx)` | `[Unnamed, Named(Signal(ctx, Str))]`
 | `TableRows(ctx, st, k, v)` | `[Rows(Engine.Cell(st, Engine.Table(k, v))), SelectOne(Selecting(ctx, st, k, v)), SelectMany(Selecting(ctx, st, k, v))]`
@@ -1014,7 +1014,7 @@ the props' defaults, so it fails to type-check where the props are expected.
 | `dropdown, segmented, radio_group, tabs` (`on_change`) | `change` | the chosen key (`Str`)
 | `row` (`on_select`) | `select` | the user selects this row, with empty text
 | `paged_list` (`on_window`) | `window` | scrolling or resizing needs rows outside the page. The payload is a start index and a count
-| `table_list`, `ordered_list` | `gesture` | a click, a key press or Select All in a list that selects rows. The engine applies it and answers with the row to show
+| `table_list`, `ordered_list` | `gesture` | a click, a key press or Select All in a list that selects rows, or the start or end of a drag with `on_move`. The engine applies it and answers with the row to show
 | `paged_list` (`on_gesture`) | `gesture` | a click, a key press or Select All in a list that selects rows. The handler receives a `RowSet.Gesture`
 | `outline_row` (`on_disclose`) | `disclose` | a request to open or close the branch, with text `expand` or `collapse`
 | `outline_row` (`on_select`, `on_activate`) | `select`, `activate` | select one tree row, or activate it by double-clicking or pressing Return, with empty text
@@ -1610,6 +1610,18 @@ again. The list doesn't follow it. When the user moved or added the row, return
 `selection.show(key)` with the write, and the list scrolls to it. It does so in a
 `table_list` too. See xref:lists.adoc#keep-the-users-order[Keep the user's order].
 
+With `on_move` the user can drag rows, within the list and to another list of the same table
+that has one too. The handler gets an `Engine.Moved(k)`: the `keys` of the rows, and the `place`
+where they go, which is only ever `Before` the next row that the list shows or `Last`, the end
+of the table, also behind rows that the filter hides. It
+doesn't run if the rows are there already, but it always runs for rows of another list.
+A list of another table, or without an `on_move`, refuses them.
+
+Only a pointer can drag. Give the app menu commands that move the selected rows too, such as
+To-Do's Move Up and Move Down, on Control-Command-Up and Control-Command-Down. People who use
+the keyboard or VoiceOver move rows with those. See
+xref:lists.adoc#keep-the-users-order[Keep the user's order].
+
 [cols="1,2",options="header"]
 |===
 | Use | For
@@ -1769,7 +1781,7 @@ table, or when `selectable` no longer allows it.
 | Gesture | What it does
 
 | Click, or type the start of a row's text | Selects this row and no others. The next range starts here.
-| Drag | Selects the rows from the first one to this one and no others.
+| Drag | Selects the rows from the first one to this one and no others. In a list with an `on_move` it moves rows instead and selects none.
 | Command-click | Adds the row, or removes it if it is selected. Shift-Command-click does the same. After it removes a row, the arrow keys go on from the last block of selected rows. If the range last went up, they go on from the first.
 | Shift-click | Moves the end of the range to this row. The range takes the place of the selected rows that touch its start or this row, so a click nearer to the start makes it smaller. Other selected rows stay. If no row is selected, the range starts at the first one.
 | Up or Down | Selects the next row that can be selected, and no others. Option goes to the first or last row.

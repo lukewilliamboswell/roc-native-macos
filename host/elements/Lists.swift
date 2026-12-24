@@ -193,18 +193,41 @@ struct ListPlace {
     /// The number by which a paged list's app knows the row, also when the list
     /// doesn't hold it any more.
     let number: String?
+    /// What tells where the gap above the row is, if this is the gap and not the row.
+    private let gap: Gap?
+    private struct Gap {
+        /// No row was below it.
+        let isLast: Bool
+        /// The rows that the list held below the row, if it held that one.
+        let rows: [Node]
+        /// They were all that the list had.
+        let endsList: Bool
+    }
 
-    init(_ index: Int, in rows: RowModel) {
+    /// `aboveRow` is a gap: when the row leaves, the next one that is left names it.
+    init(_ index: Int, in rows: RowModel, aboveRow: Bool = false) {
         self.index = index
         node = rows.node(at: index)
+        if aboveRow {
+            let end = rows.start + rows.rows.count
+            gap = Gap(isLast: index >= rows.total, rows: node == nil ? [] : (index + 1..<end).compactMap(rows.node(at:)),
+                      endsList: node != nil && end >= rows.total)
+        } else { gap = nil }
         number = node.flatMap(rows.number(of:)).flatMap { $0.isEmpty ? nil : $0 }
         revision = rows.placesRevision
     }
 
     /// Where the row is now, or nil if it left or nothing can tell.
+    /// The gap below the last row is one more than its index.
     func index(in rows: RowModel) -> Int? {
-        if let node { return rows.index(of: node) }
-        return revision == rows.placesRevision ? index : nil
+        if let node, let index = rows.index(of: node) { return index }
+        guard let gap else { return node == nil && keepsPlace(in: rows) ? index : nil }
+        if gap.isLast { return rows.total }
+        // The list only let go of the row, which is where it was.
+        if keepsPlace(in: rows) { return index }
+        for row in gap.rows { if let index = rows.index(of: row) { return index } }
+        // Rows that the list doesn't hold can have left it or not.
+        return gap.endsList && rows.start + rows.rows.count >= rows.total ? rows.total : nil
     }
 
     /// A row that left the held rows of a longer list still has its place there.
@@ -216,7 +239,7 @@ struct ListPlace {
 
 @MainActor
 final class ListTable: NSTableView, RowTable {
-    fileprivate weak var list: ListBox?
+    weak var list: ListBox?
     let heights = RowHeights()
 
     override func layout() {
@@ -365,7 +388,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         table.setAccessibilityLabel(label)
     }
 
-    private weak var host: Host?
+    weak var host: Host?
     /// Set while a menu that waited opens. Its rows are known.
     private var isOpeningMenu = false
     /// The menu that waits for its row, or for the app to say which rows it is for.
@@ -412,6 +435,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     private var tracksMouse = false
     /// Where the press that AppKit follows began, while the row stays there.
     private var pressedRow: Press?
+    var pressedPlace: ListPlace? { pressedRow?.place }
     private struct Press {
         let place: ListPlace, order: String?
         /// Where the drag begins and ends now. If a row goes, the next one that is
@@ -438,6 +462,11 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     }
     /// Whether that row could be selected when it was pressed.
     private var pressSelects = false
+    /// The row of a press that became a drag.
+    var liftedRow: ListPlace?
+    /// The app was told of the drag that began last. It keeps the rows of one that was
+    /// given up, so it must not hear of a drop that isn't theirs.
+    private(set) var hasLifted = false
     /// Whether AppKit said at the release which rows are highlighted.
     private var pressReported = false
     /// The row that starts with what the user types.
@@ -513,6 +542,9 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     private func canEdit(_ field: EditableLabel) -> Bool {
         !field.locked && field.isEnabled && !field.isHiddenOrHasHiddenAncestor
     }
+
+    /// A press opens the title that it is on only when nothing else comes of it.
+    func pressBecameDrag() { clickRevision += 1 }
 
     fileprivate func editSelection(at row: Int? = nil) -> Bool {
         let index = row ?? selectedRow
@@ -1343,6 +1375,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         pressedRow = Press(place: ListPlace(pressed, in: rowModel), order: selectionOwner?.attrs["view-order"], from: pressed, to: pressed)
         tracksMouse = true
         pressReported = false
+        liftedRow = nil
         track()
         tracksMouse = false
         let press = pressedRow
@@ -1358,7 +1391,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         quiet = previous
         // AppKit forgets a row that is taken out, also when it is put in elsewhere, and
         // then reports nothing at the release.
-        if let press, press.rowsMoved, !pressReported, pressSelects, acceptsSelection { released(press, over: table.selectedRowIndexes) }
+        if let press, press.rowsMoved, !pressReported, liftedRow == nil, pressSelects, acceptsSelection { released(press, over: table.selectedRowIndexes) }
     }
 
     /// The mouse was let go.
@@ -1857,13 +1890,13 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     }
 
     /// A row that is not loaded can turn out to be one.
-    private func canSelect(_ index: Int) -> Bool { rowModel.node(at: index).map(isSelectable) ?? true }
+    func canSelect(_ index: Int) -> Bool { rowModel.node(at: index).map(isSelectable) ?? true }
 
-    private var acceptsSelection: Bool {
+    var acceptsSelection: Bool {
         selectable && !quiet && host?.turnQueue.applying == false
     }
 
-    private var selectionOwner: Node? { host?.byView[ObjectIdentifier(self)] }
+    var selectionOwner: Node? { host?.byView[ObjectIdentifier(self)] }
 
     /// AppKit's highlights changed, by a press, a key or an accessibility client.
     func tableViewSelectionDidChange(_ note: Notification) {
@@ -2023,8 +2056,9 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     /// the input that waits have their turns first, and can move the row.
     /// A paged list's app is told which row it was, or that nobody can know that.
     /// `passed` is the order of rows that the place is in, if that is not the order now.
-    fileprivate func send(_ verb: String, at place: ListPlace? = nil, by steps: Int64? = nil) {
+    func send(_ verb: String, at place: ListPlace? = nil, by steps: Int64? = nil) {
         host?.inOrder(of: self) { [self] in
+            if verb == "lift" { hasLifted = false }
             guard let host, let owner = selectionOwner else { return ignoreClick() }
             var order = owner.attrs["view-order"] ?? "0", at: Int?, number: String?
             if let place {
@@ -2033,7 +2067,9 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
                     at = place.index
                     if !place.keepsPlace(in: rowModel) { (order, number) = ("1", place.number) }
                 }
-                guard let at, at >= 0, order == "1" || at < rowModel.total else { return ignoreClick() }
+                if verb == "drop", at == rowModel.total { at = nil } else {
+                    guard let at, at >= 0, order == "1" || at < rowModel.total else { return ignoreClick() }
+                }
             }
             gestures += 1
             var hopes = true
@@ -2043,6 +2079,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             isStep = steps != nil
             (arriving, shown) = (nil, .unanswered)
             let words = [String(gestures), order, verb] + [at.map(String.init), steps.map(String.init), number].compactMap { $0 }
+            if verb == "lift" { hasLifted = true }
             host.dispatch("gesture", at: owner, text: words.joined(separator: " "))
             if isUndecided || (isShow && arriving.map(isMissing) == true) { waitForDecision() }
         }

@@ -115,6 +115,7 @@ term	api	scroll view	Ui/#Ui.scroll	Ui.scroll
 term	api	scrolling list	Ui/#Ui.list	Ui.list
 term	api	virtualized table	Ui/#Ui.table_list	Ui.table_list
 term	api	reorder rows by hand	Ui/#Ui.ordered_list	Ui.ordered_list
+term	api	drag rows	Ui/#Ui.ordered_list	Ui.ordered_list
 term	api	list of rows from a database	Ui/#Ui.paged_list	Ui.paged_list
 term	api	tree table disclosure triangles	Ui/#Ui.outline	Ui.outline
 term	api	tree row	Ui/#Ui.outline_row	Ui.outline_row

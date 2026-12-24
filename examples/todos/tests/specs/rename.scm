@@ -6,6 +6,7 @@
   (steps
     (await-work)
     (expect-visible (editable-text "Pack tea"))
+    (hold-answers)
     (mark-metrics)
     (edit (editable-text "Pack tea") "  Pack green tea  ")
     (expect-metric-delta turns 1)
@@ -14,6 +15,7 @@
     (expect-visible (editable-text "Pack green tea"))
     (expect-accessible (checkbox "Pack green tea") :role check-box :label "Pack green tea" :value 1)
     (expect-checked (checkbox "Buy biscuits") false)
+    (await-work)
     (mark-metrics)
     (edit (editable-text "Pack green tea") "Leave the tea at home" :cancel)
     (expect-metric-delta turns 0)

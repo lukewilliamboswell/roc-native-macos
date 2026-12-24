@@ -744,6 +744,9 @@ a text that stands for what decides which rows are shown. A change after the fir
 `view-order` (list)::
 `N`, set by the engine's `row_gestures` for a `Ui.table_list` or `Ui.ordered_list` with selectable rows: a number for the order of all the rows, changed whenever they move. AppKit: none; the list puts it in each `gesture`.
 
+`moves` (list)::
+`N`, set by a `Ui.ordered_list` with `on_move`: the number of its table. The rows can be dragged, within the list and to one with the same number. AppKit: `registerForDraggedTypes(_:)` with a private type.
+
 `gesture-answer` (list)::
 `NUMBER` or `NUMBER ROW`, set by the engine after each gesture: the gesture's number and the row that it went to. AppKit: the list scrolls to the row if the number is that of its last gesture.
 
@@ -1190,6 +1193,8 @@ for some verbs a number:
 | `show` | Return or the menu key, when the list holds no selected row. It asks only for the place of the row that Return opens
 | `everything`, `nothing` | Select All, and a click below the rows
 | `menu`, with a row | a request for the menu of a row, which leaves the selection as it is
+| `lift`, with a row | the start of a drag. The engine keeps the keys of the rows, those of a menu there
+| `drop`, with a row or alone | the end of a drag, above that row or below the last. The list that the rows go to sends it
 |===
 
 A row in a gesture is a place in the order drawn. A turn that waits, such as the
@@ -1204,6 +1209,13 @@ sets all the highlighted rows at once. While one of those it read stays, the
 list sends a `toggle` for each row that changed. Otherwise the new rows replace the
 selection. The list never shows a highlight of its own: it takes back AppKit's and
 shows the rows whose `selected` is true.
+
+A press on a row that can be dragged is a drag once AppKit asks what to put on the
+pasteboard. The list then sends `lift` for the pressed row, and no `only` or `extend`. While the pointer
+moves, only AppKit and the host work: a list takes the rows if the drag comes from one of the
+same app with the same `moves`. The pasteboard holds an empty private type, so no other app
+sees a row. A list that takes rows keeps the held rows below the line. If the first of them has left
+by the time of the turn, the next one names the place.
 
 A `Ui.paged_list` sends the same gestures, with 0 for the order. The app gives them to its `RowSet`, whose
 `answer_word` comes back as `gesture-answer`: the number of the last gesture that is decided, and

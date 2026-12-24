@@ -10,11 +10,12 @@ import HostObserve
 /// window goes. The gesture then runs, and says itself when it finds no row.
 extension Host {
     /// Keep the place of a gesture until `release`. `body` looks at the rows as
-    /// they are then.
-    func keepPlace(of view: NSView, _ body: @escaping @MainActor @Sendable () -> Void) -> InputStep? {
+    /// they are then. It waits for the input of another window if `after` names one.
+    func keepPlace(of view: NSView, after window: WindowHost? = nil, _ body: @escaping @MainActor @Sendable () -> Void) -> InputStep? {
         guard canTurn(), let owner = gestureWindow(of: view) else { return nil }
         personActs(in: owner)
-        let step = InputStep(waits: true, for: byView[ObjectIdentifier(view)].flatMap(route), asInput(of: view, body))
+        let step = InputStep(waits: true, for: byView[ObjectIdentifier(view)].flatMap(route), after: window.map(ObjectIdentifier.init),
+                             asInput(of: view, body))
         turnQueue.place(QueuedEvent(step, in: ObjectIdentifier(owner)))
         return step
     }
@@ -42,6 +43,16 @@ extension Host {
         if !waits(in: view) { post {} }
     }
 
+    /// Do `body` in the order of the input of `view`, and also after all that has yet
+    /// to run in the window of `other`.
+    func inOrder(of view: NSView, after other: NSView, _ body: @escaping @MainActor @Sendable () -> Void) {
+        finishEdit()
+        guard let window = gestureWindow(of: other), window !== gestureWindow(of: view), mustWait(in: other),
+              let step = keepPlace(of: view, after: window, body) else { return inOrder(of: view, body) }
+        turnQueue.arrive(QueuedEvent(InputStep { [weak self] in self?.release(step) }, in: ObjectIdentifier(window)))
+        post {}
+    }
+
     func mustWait(in view: NSView) -> Bool {
         turnQueue.mustWait(in: gestureWindow(of: view).map(ObjectIdentifier.init))
     }
@@ -58,7 +69,11 @@ extension Host {
         guard pending.posted == 0, press == nil, canTurn(), !turnQueue.applying, !turnQueue.performing, !turnQueue.collecting else { return }
         let gestures = turnQueue.waiting()
         guard !gestures.isEmpty, !turnQueue.hasReady else { return }
-        for step in gestures where step.list.flatMap({ loads[$0] })?.contains(where: isOpen) != true { release(step) }
+        // What waits for another window waits also for what the gestures there lead to.
+        let ended = gestures.filter { step in
+            step.list.flatMap { loads[$0] }?.contains(where: isOpen) != true && !turnQueue.holds(step.window)
+        }
+        for step in ended { release(step) }
     }
 
     /// Note at the end of a turn which open requests load the rows of a list.

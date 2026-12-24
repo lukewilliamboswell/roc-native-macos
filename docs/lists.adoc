@@ -486,7 +486,7 @@ tasks that filter shows. Changing the filter leaves the stored rows alone.
 include::../examples/todos/src/main.roc[tag=ordered-list]
 ----
 
-[specs="examples/todos/tests/specs/reorder.scm, tests/apps/builders/tests/specs/ordered-list.scm"]
+[specs="examples/todos/tests/specs/reorder.scm, examples/todos/tests/specs/drag.scm, tests/apps/builders/tests/specs/ordered-list.scm, tests/apps/builders/tests/specs/board.scm"]
 [#keep-the-users-order]
 === Keep the user's order
 
@@ -514,6 +514,30 @@ together at the end:
 ----
 include::../tests/apps/builders/src/main.roc[tag=move-selected]
 ----
+
+Let the user drag rows with `on_move`, as in To-Do's list above. It
+gets the `keys` of all the selected rows that this list shows if one of them is dragged, and
+otherwise of that row alone, in the order of the list. `place` is `Before` the next row that the list shows, or
+`Last`, the end of the table, also behind rows that the filter hides. Nothing runs if the
+rows are there already. Under a filter, a drag to the end puts the rows behind all the hidden
+ones, while Move Down only passes the next row shown. With `on_move`, a drag moves rows and doesn't
+select a range. Shift-click
+and Command-click still select. Keep the menu commands as well, for the keyboard and
+for VoiceOver.
+
+Lists that show one table take each other's rows if both have an `on_move`, also in
+another window. A list of another table, or without an `on_move`, refuses them. The handler
+of the list that the rows go to runs. It must also change what decides
+which list shows a row, or the rows stay where they were:
+
+[source,roc]
+----
+include::../tests/apps/builders/src/main.roc[tag=board]
+----
+
+A list that is given its rows as `Rows` has no selection, so its rows can't be dragged. Neither can the
+rows of a `table_list`, which are sorted, or those of a `paged_list`. An app whose rows can be dragged
+between two lists also needs a command like "Move to Done", because only a pointer can drag.
 
 [specs="examples/todos/tests/specs/rename.scm"]
 [#rename-a-task]

@@ -845,21 +845,9 @@ extension Host {
             default: return .failed("select accepts :command, :shift or :while", nil)
             }
             if let last = parts.last, last.kind == "list-row#" || last.kind == "tile#" {
-                let scope = locate(Host.allButLast(parts))
-                guard parts.count == 1 || scope.nodes.count == 1 else { return .failed("found \(scope.nodes.count) of \(Host.describe(Host.allButLast(parts))); a step acts on exactly one", scope) }
-                let target = parts.count == 1 ? specScope : scope.nodes[0]
-                if let blocked = blockedInteraction(at: target) { return blocked }
-                let tiles = last.kind == "tile#"
-                let boxes = lists(in: target).filter { tiles ? $0 is TilesBox : $0 is ListBox }
-                let collection = tiles ? "tiles grids" : "lists"
-                let item = tiles ? "tile" : "list-row"
-                guard boxes.count == 1, let box = boxes.first else { return .failed("found \(boxes.count) \(collection); (\(item) K) needs exactly one", nil) }
-                guard let k = Int(last.text), k >= 1, k <= box.rowCount else {
-                    let place = tiles ? "the grid has \(box.rowCount) tiles, so no tile" : "the list has \(box.rowCount) rows, so no row"
-                    return .failed("\(place) \(last.text)", nil)
-                }
+                let (found, k, miss) = numberedRow(parts, last)
+                guard let box = found else { return miss }
                 let row = box.rowModel.node(at: k - 1)
-                if let row, let blocked = blockedInteraction(at: row) { return blocked }
                 if line.verb == "select", (box as? ListBox)?.isSectionHeader(at: k - 1) == true {
                     return .failed("section headers cannot be selected", nil)
                 }
@@ -1063,6 +1051,7 @@ extension Host {
             default:
                 return .failed("\(description) does not support \(line.verb)", nil)
             }
+        case "drag-row": return dragRow(f)
         case "drag-divider":
             let (parts, rest) = Host.locator(f)
             let (node, result) = locateOne(parts, as: "split")
@@ -1357,7 +1346,7 @@ extension Host {
         "click", "context-menu", "menu-button", "toolbar-menu", "menu", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token",
         "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse",
         "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "drop", "files", "move", "sweep", "scroll",
-        "drag-divider", "increment", "decrement", "set-date", "set-time", "slide", "pick", "choose-at", "drop-at", "files-at", "scroll-at",
+        "drag-divider", "drag-row", "increment", "decrement", "set-date", "set-time", "slide", "pick", "choose-at", "drop-at", "files-at", "scroll-at",
         "close-window", "window-size",
     ]
 
@@ -1999,6 +1988,72 @@ extension Host {
     /// The edit that the press ended took the row out, so the press reaches nothing.
     private func missRow(of box: RowContainer) -> Performed {
         (box as? ListBox)?.ignoreClick()
+        return .next
+    }
+
+    /// The list or grid of `(list-row K)` or `(tile K)`, and K.
+    private func numberedRow(_ parts: [LocPart], _ last: LocPart) -> (box: (any RowContainer)?, k: Int, miss: Performed) {
+        let scope = locate(Host.allButLast(parts))
+        guard parts.count == 1 || scope.nodes.count == 1 else {
+            return (nil, 0, .failed("found \(scope.nodes.count) of \(Host.describe(Host.allButLast(parts))); a step acts on exactly one", scope))
+        }
+        let target = parts.count == 1 ? specScope : scope.nodes[0]
+        if let blocked = blockedInteraction(at: target) { return (nil, 0, blocked) }
+        let tiles = last.kind == "tile#"
+        let boxes = lists(in: target).filter { tiles ? $0 is TilesBox : $0 is ListBox }
+        guard boxes.count == 1, let box = boxes.first else {
+            return (nil, 0, .failed("found \(boxes.count) \(tiles ? "tiles grids" : "lists"); (\(tiles ? "tile" : "list-row") K) needs exactly one", nil))
+        }
+        guard let k = Int(last.text), k >= 1, k <= box.rowCount else {
+            let place = tiles ? "the grid has \(box.rowCount) tiles, so no tile" : "the list has \(box.rowCount) rows, so no row"
+            return (nil, 0, .failed("\(place) \(last.text)", nil))
+        }
+        if let row = box.rowModel.node(at: k - 1), let blocked = blockedInteraction(at: row) { return (nil, 0, blocked) }
+        return (box, k, .next)
+    }
+
+    /// The list that holds a row, and the row's place in it.
+    private func rowOfList(_ parts: [LocPart]) -> (box: ListBox?, row: Int, miss: Performed) {
+        if let last = parts.last, last.kind == "list-row#" {
+            let (box, k, miss) = numberedRow(parts, last)
+            return (box as? ListBox, k - 1, miss)
+        }
+        let (node, miss) = locateOne(parts, as: "list row")
+        guard let node else { return (nil, 0, miss) }
+        if let blocked = blockedInteraction(at: node) { return (nil, 0, blocked) }
+        guard let box = rowContainer(containing: node) as? ListBox,
+              let index = box.rowModel.index(of: node) ?? node.parent.flatMap(box.rowModel.index(of:)) else {
+            return (nil, 0, .failed("\(Host.describe(parts)) is not a list row", nil))
+        }
+        return (box, index, .next)
+    }
+
+    /// A drag of a row, from where AppKit tells the list that it began and ended.
+    private func dragRow(_ fields: [String]) -> Performed {
+        var at = 0
+        let (from, row, miss) = rowOfList(Host.takeLocator(fields, at: &at))
+        guard let from else { return miss }
+        let place = fields[at]
+        at += 1
+        let into: ListBox, below: Int
+        if at == fields.count { (into, below) = (from, from.rowCount) }
+        else if place == "before" {
+            let (box, row, miss) = rowOfList(Host.takeLocator(fields, at: &at))
+            guard let box else { return miss }
+            (into, below) = (box, row)
+        } else {
+            let (node, miss) = locateOne(Host.takeLocator(fields, at: &at), as: "list")
+            guard let node else { return miss }
+            if let blocked = blockedInteraction(at: node) { return blocked }
+            guard let box = node.view as? ListBox else { return .failed("only a list takes rows", nil) }
+            (into, below) = (box, box.rowCount)
+        }
+        let lifted = ListPlace(row, in: from.rowModel), gap = ListPlace(below, in: into.rowModel, aboveRow: true)
+        guard from.canLift(row) else { return .failed("the row can't be dragged: its list has no on_move, or the row can't be selected", nil) }
+        guard into.takesRows(of: from) else { return .failed("the list doesn't take the row: both lists need on_move and the same table", nil) }
+        if let failed = focusRows(from) { return failed }
+        from.lift(lifted)
+        into.drop(from: from, into: gap)
         return .next
     }
 

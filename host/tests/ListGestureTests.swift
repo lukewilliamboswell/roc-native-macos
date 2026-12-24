@@ -688,7 +688,7 @@ enum ListGestureTests {
         }
     }
 
-    private static func row(_ id: UInt32, before next: UInt32 = 0) -> [UInt8] {
+    static func row(_ id: UInt32, before next: UInt32 = 0, in list: UInt32 = list) -> [UInt8] {
         var bytes: [UInt8] = [8]
         for value in [id, list, next] { Wire.putU32(&bytes, value) }
         bytes.append(0)
@@ -700,7 +700,7 @@ enum ListGestureTests {
             + AlertTests.text("Row \(id)", id + 1_000, in: id)
     }
 
-    private static func listen(_ event: String, at id: UInt32) -> [UInt8] {
+    static func listen(_ event: String, at id: UInt32) -> [UInt8] {
         var bytes: [UInt8] = [11]
         Wire.putU32(&bytes, id)
         Wire.putU32(&bytes, id)
@@ -928,8 +928,8 @@ enum ListGestureTests {
     }
 
     /// Press a row, and let go only after `change` has come. The mouse can go to
-    /// another place meanwhile, and stay there for `ticks` of the clock.
-    static func hold(_ host: Host, _ table: NSTableView, row: Int, clicks: Int = 1, drags to: (@MainActor () -> NSPoint)? = nil, ticks: Int = 4,
+    /// another place meanwhile, and stay there for `ticks` of the clock. Escape can come first.
+    static func hold(_ host: Host, _ table: NSTableView, row: Int, clicks: Int = 1, drags to: (@MainActor () -> NSPoint)? = nil, ticks: Int = 4, escapes: Bool = false,
                      watch: @escaping @MainActor () -> Void = {}, _ change: @escaping @MainActor () -> Void) throws {
         host.primaryWindow.window.styleMask = [.borderless]
         host.primaryWindow.window.contentView?.layoutSubtreeIfNeeded()
@@ -946,6 +946,9 @@ enum ListGestureTests {
                 if let event = mouse(.leftMouseDragged) { NSApp.postEvent(event, atStart: false) }
             }
             if step > 2 { watch() }
+            if step == ticks, escapes, let escape = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: table.window?.windowNumber ?? 0,
+                context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) { NSApp.postEvent(escape, atStart: false) }
             if step == ticks, let event = mouse(.leftMouseUp) { NSApp.postEvent(event, atStart: false) }
         }
         let script = Timer(timeInterval: 0.005, repeats: true) { _ in MainActor.assumeIsolated { tick() } }

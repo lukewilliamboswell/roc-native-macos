@@ -19,7 +19,7 @@ final class ListKind: ElementHandler, ElementKind {
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
-        case "label", "selection", "sort", "view-order", "gesture-answer": return true
+        case "label", "selection", "sort", "view-order", "gesture-answer", "moves": return true
         default: return false
         }
     }
@@ -55,6 +55,8 @@ final class ListKind: ElementHandler, ElementKind {
         case "gesture-answer":
             if let value { box.answer(value) }
             host.markState(n)
+        case "moves":
+            box.takesDrags(value != nil)
         case "label":
             box.setTableLabel(Host.controlLabel(value))
         case "selection":
