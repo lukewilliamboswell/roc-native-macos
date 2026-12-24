@@ -31,7 +31,7 @@ package final class Clipboard {
     var board: any Pasteboard {
         get {
             if let given { return given }
-            let board = Settings.current.clipboard == .general ? NSPasteboard.general : NSPasteboard.withUniqueName()
+            let board = Settings.current.clipboard == .general ? NSPasteboard.general : Self.ownBoard()
             given = board
             return board
         }
@@ -43,6 +43,15 @@ package final class Clipboard {
     private var last: (count: Int, serial: UInt64)?
 
     init(_ board: (any Pasteboard)? = nil) { given = board }
+
+    /// An empty pasteboard that no other process has. The names of `withUniqueName`
+    /// are only the time, and two apps that ask at once get the same pasteboard. The
+    /// first of them to end then empties it for the other.
+    nonisolated static func ownBoard() -> NSPasteboard {
+        var random: (UInt64, UInt64) = (0, 0)
+        arc4random_buf(&random, 16)
+        return NSPasteboard(name: .init("roc-native-macos.\(random.0).\(random.1)"))
+    }
 
     func ask() -> Ask {
         asks += 1
@@ -70,6 +79,9 @@ package final class Clipboard {
         last = (count, isWritten ? ask.serial : 0)
         return isWritten ? .written : .refused
     }
+
+    /// The change count that the newest copy left, also one that the pasteboard refused.
+    var countAfterCopy: Int? { last?.count }
 
     /// The end of a process that had a pasteboard of its own.
     func discard() {

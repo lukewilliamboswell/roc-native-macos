@@ -586,7 +586,7 @@ run. A spec ends after its last step, through the same teardown as quitting.
 | `(expect-notification "tag" "title" "body")` | macOS shows this notification of the app. The notifications of a spec are its own, and nobody sees them
 | `(expect-waiting-notification "tag" "title" "body" (date YEAR MONTH DAY) (time HOUR MINUTE [SECOND]))` | this one waits for its time. It is shown once `advance-time` has reached it
 | `(expect-no-notification "tag")` | none with this tag is shown or waits
-| `(expect-clipboard "text")` | the clipboard holds this plain text
+| `(expect-clipboard "text")` | the clipboard holds this plain text. A failure also says whether something other than the app changed the clipboard after the app's last copy
 | `(expect-clipboard-types text html)` | the clipboard has just these forms of `text`, `html`, `png` and `files`. Without a form, it has none of them. A TIFF that macOS adds to a PNG doesn't count
 | `(expect-opened "https://…" "a.txt" …)` | the app opened just these URLs and files in other apps since the last `expect-opened`, in any order. Each counts as often as it was opened. A file is written as its name. Without a string, the app opened nothing
 | `(expect-shown-in-finder "a.txt" …)` | the app showed just the files with these names in Finder since the last `expect-shown-in-finder`, in any order. Without a string, it showed none

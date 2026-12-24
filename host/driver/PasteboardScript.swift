@@ -24,6 +24,12 @@ final class ScriptedPasteboard: Pasteboard {
 }
 
 extension PasteboardService {
+    /// The name of the pasteboard, its change count after the app's last copy, or `-`, and
+    /// the one now. They differ when something else has changed it since.
+    static func state(of board: NSPasteboard, _ clipboard: Clipboard) -> String {
+        "board \(board.name.rawValue) \(clipboard.countAfterCopy.map(String.init) ?? "-") \(board.changeCount)"
+    }
+
     func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed? {
         guard line.verb == "clipboard-busy" || line.verb == "observe-clipboard" else { return nil }
         guard line.fields.isEmpty else { return .failed("\(line.verb) takes no arguments", nil) }
@@ -39,7 +45,9 @@ extension PasteboardService {
         let forms: [(NSPasteboard.PasteboardType, String)] = [(.string, "text"), (.html, "html"), (.png, "png"), (.fileURL, "files")]
         let types = board.types ?? []
         host.emit("|types \(forms.filter { types.contains($0.0) }.map(\.1).joined(separator: " "))")
-        if let text = board.string(forType: .string) { host.emit("|text \(SpecSteps.escape(text))") }
+        let text = board.string(forType: .string)
+        host.emit("|\(Self.state(of: board, host.clipboard))")
+        if let text { host.emit("|text \(SpecSteps.escape(text))") }
         return .next
     }
 }

@@ -203,7 +203,7 @@ enum TokenFieldModelTests {
         }
 
         func read(_ text: String) throws {
-            let board = NSPasteboard.withUniqueName()
+            let board = Clipboard.ownBoard()
             defer { board.releaseGlobally() }
             board.clearContents()
             board.setString(text, forType: .string)
@@ -572,7 +572,7 @@ enum TokenFieldModelTests {
         },
         Case("TokenFieldModelTests.pasteThree") {
             try withField { f in
-                let board = NSPasteboard.withUniqueName()
+                let board = Clipboard.ownBoard()
                 defer { board.releaseGlobally() }
                 try check(f.delegate.tokenField(f.field, writeRepresentedObjects: ["c", "d", "e"].map(TokenText.init), to: board),
                           "The delegate should write a transferable plain string.")
@@ -587,7 +587,7 @@ enum TokenFieldModelTests {
         },
         Case("TokenFieldModelTests.clipboardUsesQuotedPlainText") {
             try withField { f in
-                let board = NSPasteboard.withUniqueName()
+                let board = Clipboard.ownBoard()
                 defer { board.releaseGlobally() }
                 let originals = ["Book, club", "She said \"read\"", "e\u{301}"]
                 try check(f.delegate.tokenField(f.field, writeRepresentedObjects: originals.map(TokenText.init), to: board),
@@ -626,7 +626,7 @@ enum TokenFieldModelTests {
             let f = try Fixture(["Book, club", #"She said "read""#])
             defer { f.stop() }
             let editor = try f.focus()
-            let board = NSPasteboard.withUniqueName()
+            let board = Clipboard.ownBoard()
             defer { board.releaseGlobally() }
             editor.setSelectedRange(NSRange(location: 0, length: 1))
             // Use the native copy and delete halves of Cut with an isolated

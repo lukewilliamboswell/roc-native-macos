@@ -914,7 +914,7 @@ private final class MenuFieldEditor: NSObject, NSWindowDelegate {
 
 /// Redirects only the pasteboard, using NSTextView to read and write the selection.
 private final class MenuClipboardEditor: NSTextView {
-    let pasteboard = NSPasteboard.withUniqueName()
+    let pasteboard = Clipboard.ownBoard()
 
     override func copy(_ sender: Any?) {
         let types = writablePasteboardTypes

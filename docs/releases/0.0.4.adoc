@@ -996,3 +996,7 @@ An app can open links and files in other apps, and show files in Finder, with th
 `Grants.open_files`. In a spec nothing opens, and `(expect-opened …)`, `(expect-shown-in-finder …)`
 and `(fail-open)` check it. Releases has *View on GitHub*. See
 xref:../desktop.adoc#open-a-link-or-a-file-in-another-app[Open a link or a file in another app].
+
+Two specs that start in the same moment can no longer share a clipboard, which the first to end
+emptied for the other. When `(expect-clipboard …)` or `(expect-clipboard-types …)` fails, it also says
+whether something other than the app changed the clipboard after the app's last copy.

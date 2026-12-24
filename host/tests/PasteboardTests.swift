@@ -3,6 +3,7 @@ import EngineStub
 @testable import HostCore
 @testable import HostTestSupport
 import RocABI
+import Synchronization
 @testable import RocHost
 
 /// Copies, from the engine's commands to a pasteboard of the test's own.
@@ -78,7 +79,7 @@ enum PasteboardTests {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let board = NSPasteboard.withUniqueName()
+        let board = Clipboard.ownBoard()
         defer { board.releaseGlobally() }
         try ServiceTableTests.recording(configure: configure) { host in
             host.clipboard = Clipboard(board)
@@ -126,6 +127,32 @@ enum PasteboardTests {
                 let found = (board.readObjects(forClasses: [NSURL.self]) as? [NSURL] ?? []).compactMap { $0.path }
                 try check(found.map { URL(fileURLWithPath: $0).lastPathComponent } == ["point.png", "a b.txt"], "The clipboard has the files \(found).")
             }
+        },
+        // The specs of a run start their apps together, and each ends when it is done.
+        Case("PasteboardTests.boardsMadeAtOnceAreApart") {
+            let names = Mutex<[String]>([]), start = DispatchTime.now().uptimeNanoseconds + 1_000_000
+            DispatchQueue.concurrentPerform(iterations: 4) { _ in
+                for moment in 0..<50 {
+                    while DispatchTime.now().uptimeNanoseconds < start + UInt64(moment) * 200_000 {}
+                    let board = Clipboard.ownBoard()
+                    names.withLock { $0.append(board.name.rawValue) }
+                    board.releaseGlobally()
+                }
+            }
+            let made = names.withLock { $0 }
+            try check(Set(made).count == 200, "\(made.count - Set(made).count) of \(made.count) pasteboards have the name of another.")
+        },
+        // A spec that finds its clipboard empty says with this whether another process emptied it.
+        Case("PasteboardTests.aChangeByAnotherShowsInTheState") {
+            let board = Clipboard.ownBoard(), clipboard = Clipboard(board), name = board.name.rawValue
+            defer { board.releaseGlobally() }
+            let before = board.changeCount
+            try check(PasteboardService.state(of: board, clipboard) == "board \(name) - \(before)", "A state without a copy names one.")
+            try check(clipboard.put(["ours" as NSString], for: clipboard.ask()) == .written, "The copy was refused.")
+            let count = board.changeCount
+            try check(PasteboardService.state(of: board, clipboard) == "board \(name) \(count) \(count)", "The app's own copy counts as another's change.")
+            NSPasteboard(name: board.name).clearContents()
+            try check(PasteboardService.state(of: board, clipboard) == "board \(name) \(count) \(count + 1)", "Another's change does not show.")
         },
         Case("PasteboardTests.whatCannotBeCopiedChangesNothing") {
             try withCopies { copies in

@@ -3767,6 +3767,19 @@ same_items = |want, lines, purpose| {
 	}
 }
 
+## Whether something other than the app changed the pasteboard after the app's last copy.
+clipboard_state : Str -> Str
+clipboard_state = |line| match line.split_on(" ") {
+	["board", name, "-", now] => "the app has copied nothing to the pasteboard ${name}, whose change count is ${now}"
+	["board", name, copied, now] =>
+		if copied == now {
+			"nothing else changed the pasteboard ${name} after the app's last copy, and its change count is still ${now}"
+		} else {
+			"something else changed the pasteboard ${name} after the app's last copy, and its change count went from ${copied} to ${now}"
+		}
+	_ => "the host did not say what became of the pasteboard"
+}
+
 clipboard_types : List(Str)
 clipboard_types = ["text", "html", "png", "files"]
 
@@ -4000,19 +4013,20 @@ expectation = |op, seen, mark| {
 			_ => Err("the host could not read the file saved as ${Str.inspect(name)}")
 		}
 		ExpectClipboard(want) => match lines {
-			[_, line] => {
+			[_, board, line] => {
 				saw = unescape(line.drop_prefix("text "))
-				if (saw == want) Ok({}) else Err("expected the clipboard to hold ${Str.inspect(want)}, saw ${Str.inspect(saw)}")
+				if (saw == want) Ok({}) else Err("expected the clipboard to hold ${Str.inspect(want)}, saw ${Str.inspect(saw)}: ${clipboard_state(board)}")
 			}
-			_ => Err("expected the clipboard to hold ${Str.inspect(want)}, and it has no text")
+			[_, board] => Err("expected the clipboard to hold ${Str.inspect(want)}, and it has no text: ${clipboard_state(board)}")
+			_ => Err("the host could not read the clipboard")
 		}
 		ExpectClipboardTypes(want) => match lines {
-			[line, ..] => {
+			[line, board, ..] => {
 				saw = line.drop_prefix("types ").split_on(" ").drop_if(Str.is_empty)
 				listed = |types| if (types.is_empty()) "nothing" else Str.join_with(types, ", ")
-				if (Set.from_list(saw) == Set.from_list(want)) Ok({}) else Err("expected ${listed(want)} on the clipboard, saw ${listed(saw)}")
+				if (Set.from_list(saw) == Set.from_list(want)) Ok({}) else Err("expected ${listed(want)} on the clipboard, saw ${listed(saw)}: ${clipboard_state(board)}")
 			}
-			[] => Err("the host could not read the clipboard")
+			_ => Err("the host could not read the clipboard")
 		}
 		ExpectNotification(want) => {
 			state = if (want.state == Shown) "shown" else "waiting"
@@ -4798,14 +4812,19 @@ expect {
 ## What the host reports of the clipboard, against what a spec expects.
 expect {
 	run = |step, line| Spec.parse("(test \"x\" (steps (clipboard-busy) (${step})))").map_ok(|spec| Spec.judge(spec, Spec.read_run("@2 obs\n${line}\n@done\n"), Judged).problems.is_empty())
-	(run("expect-clipboard \"a\tb\"", "|types text\n|text a\\tb") == Ok(Bool.True)
-		and run("expect-clipboard \"a\"", "|types text\n|text b") == Ok(Bool.False)
-		and run("expect-clipboard \"\"", "|types png") == Ok(Bool.False)
-		and run("expect-clipboard-types html text", "|types text html\n|text a") == Ok(Bool.True)
-		and run("expect-clipboard-types text", "|types text html\n|text a") == Ok(Bool.False)
-		and run("expect-clipboard-types", "|types ") == Ok(Bool.True)
-		and run("expect-clipboard-types tiff", "|types ").is_err())
+	(run("expect-clipboard \"a\tb\"", "|types text\n|board b 1 1\n|text a\\tb") == Ok(Bool.True)
+		and run("expect-clipboard \"a\"", "|types text\n|board b 1 1\n|text b") == Ok(Bool.False)
+		and run("expect-clipboard \"\"", "|types png\n|board b 1 1") == Ok(Bool.False)
+		and run("expect-clipboard-types html text", "|types text html\n|board b 1 1\n|text a") == Ok(Bool.True)
+		and run("expect-clipboard-types text", "|types text html\n|board b 1 1\n|text a") == Ok(Bool.False)
+		and run("expect-clipboard-types", "|types \n|board b - 0") == Ok(Bool.True)
+		and run("expect-clipboard-types tiff", "|types \n|board b - 0").is_err())
 }
+
+## An empty clipboard says whether something else changed it.
+expect clipboard_state("board b 3 4") == "something else changed the pasteboard b after the app's last copy, and its change count went from 3 to 4"
+expect clipboard_state("board b 3 3") == "nothing else changed the pasteboard b after the app's last copy, and its change count is still 3"
+expect clipboard_state("board b - 0") == "the app has copied nothing to the pasteboard b, whose change count is 0"
 
 ## What the host says was opened, against what a spec expects.
 expect {

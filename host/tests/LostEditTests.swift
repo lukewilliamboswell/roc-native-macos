@@ -150,7 +150,7 @@ enum LostEditTests {
             }
             for (key, code, flags, item) in [("d", UInt16(2), UInt8(8), UInt32(32)), ("c", 8, 12, 33)] {
                 try withDraft(extra: menu) { host, _, _ in
-                    let board = NSPasteboard.withUniqueName()
+                    let board = Clipboard.ownBoard()
                     host.clipboard = Clipboard(board)
                     defer { board.releaseGlobally() }
                     let native = try require(host.menuMirror.item(host.node(item))?.menu, "Missing native menu.")
@@ -218,7 +218,7 @@ enum LostEditTests {
         },
         Case("LostEditTests.copyTakesTheWholeText") {
             try withDraft { host, _, sheets in
-                let board = NSPasteboard.withUniqueName()
+                let board = Clipboard.ownBoard()
                 host.clipboard = Clipboard(board)
                 defer { board.releaseGlobally() }
                 host.apply([0] + AlertTests.remove(row))

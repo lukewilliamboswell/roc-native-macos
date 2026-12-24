@@ -547,8 +547,10 @@ of the `URL` that it gives to macOS, and not with the text.
 through it, and so does the sheet that keeps a lost edit.
 
 Which pasteboard:: An app that a person uses has the general one. A spec and the host tests
-have one with a name of its own, which the system removes when the process ends. The app and
-the service can't tell. `Pasteboard` is the edge: AppKit's class meets it as it is, and a spec
+have one of their own, which the process releases at its end. Its name is random:
+`NSPasteboard.withUniqueName` names a pasteboard after the time, so two specs that start in the same
+moment can share one, and the first to end empties it for the other. The app and the service
+can't tell. `Pasteboard` is the edge: AppKit's class meets it as it is, and a spec
 puts `ScriptedPasteboard` around its own, which refuses one write after `(clipboard-busy)`.
 Writing:: A text is written while the host applies the commands of the turn that asked, so a
 *Paste* that waits behind it pastes it. A picture or files need the disk. A job reads the

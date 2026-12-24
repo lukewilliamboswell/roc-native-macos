@@ -432,7 +432,7 @@ enum TextOriginTests {
         }),
         // What Paste and a drop from outside do with their pasteboard.
         ("pasteboard", { editor in
-            let board = NSPasteboard.withUniqueName()
+            let board = Clipboard.ownBoard()
             defer { board.releaseGlobally() }
             board.clearContents()
             board.setString("drop", forType: .string)
