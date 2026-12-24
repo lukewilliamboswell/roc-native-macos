@@ -20,7 +20,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-52 plans: 14 small, 22 medium, 16 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+52 plans: 15 small, 21 medium, 16 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
@@ -48,7 +48,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. The front of the lists | 0 | 0 | 0 | 0 |
-| 4. Apps and native UI | 1 | 0 | 1 | 0 |
+| 4. Apps and native UI | 1 | 1 | 0 | 0 |
 | 5. Files, desktop and security | 5 | 3 | 2 | 0 |
 | 6. Windows from a list | 0 | 0 | 0 | 0 |
 | 7. A first chart | 0 | 0 | 0 | 0 |
@@ -82,7 +82,7 @@ The native controls come first, and the work inside the lists comes after them. 
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 108 | [Audit every builder with VoiceOver and the keyboard, and record a baseline](accessibility/03-voiceover-keyboard-audit.md) | accessibility | M |  |
+| 108 | [Listen to Music, Contacts and To-Do with VoiceOver](accessibility/03-voiceover-keyboard-audit.md) | accessibility | S |  |
 
 ### 5. Files, desktop and security
 

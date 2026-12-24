@@ -252,6 +252,42 @@ token. In Contacts, use Return once to add a tag and again to save.
   press Return. Hear “No repository named roc-lang/rock.” once and check
   that focus stays in the field.
 
+[#voiceover-by-hand]
+=== VoiceOver
+
+Turn on Keyboard navigation in System Settings, and VoiceOver with Command-F5. VO
+stands for Control-Option. Each step says what to hear.
+
+In Music:
+
+. When the window opens, the keyboard is on Play and not in the list of presets.
+. Go through the window with VO-Right Arrow. Everything has a name and a role, there is no
+  stop without words, and the picture isn't dimmed.
+. Go to Presets. Hear which one is selected, and choose another with the arrow keys.
+. Press Play and stay on Position for ten seconds. Hear the time in words, such as “10 seconds”, and not a large number,
+  and not so often that it is in the way. An arrow key says the new time once.
+. Open the EQ panel and press Right Arrow on 250 Hz. Hear its name and the decibels
+  that the window shows, also below zero.
+. Open the queue. Hear which song is the current one. VO-Shift-M on a row opens Play and Remove from
+  Queue. Choose File > Open…, and Escape goes back to the same place.
+
+In Contacts:
+
+. Press Command-N, then Return without a name, twice. Hear “Enter a name.” and that
+  the focus is in Name.
+. Go through the fields with Tab. Hear each name once. Control-Tab leaves the notes.
+. In the list of contacts press Down Arrow several times. Hear each person once, and that the
+  row is selected.
+. Move the VoiceOver cursor far past the last row in sight. Hear people, and not “Loading”
+  for every row.
+. Select a person and search for something that keeps the person. The row isn't read again.
+
+In To-Do:
+
+. Add a task. Hear that the focus is back in New to-do.
+. Go through a task. Hear its name, whether it is done, and “Remove” with the name, but never
+  “trash”. Remove it, and hear the checkbox of the next task.
+
 [#popovers-by-hand]
 === Popovers
 
