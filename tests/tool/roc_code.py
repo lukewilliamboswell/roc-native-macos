@@ -51,6 +51,9 @@ PAIRS = re.compile(r"^(ldn?p|ldpsw|lda?xp|casp\w*)$")
 MOVED = re.compile(r"\[(x\d+)(?:[^\]]*\]!|\], )")
 # What a function may leave changed.
 CALLED = {f"x{number}" for number in (*range(19), 30)}
+# LLVM takes these out of functions whose registers are given out already, so
+# their callers count on every register that such a body does not write.
+OUTLINED = re.compile(r"^_OUTLINED_FUNCTION_\d+$")
 RELATIVE = re.compile(r"\(%rip\).*?(0x[0-9a-f]+)")
 JUMP = re.compile(r"^(b|b\.\w+|bl|cbn?z|tbn?z|callq?|j\w+)$")
 TARGET = re.compile(r"0x([0-9a-f]+)(?: <[^>]*>)?$")
@@ -78,7 +81,8 @@ def faults(listing, local=(), text=(), names=None, host=()):
     address outside them that leads to one."""
     names = names or {}
     within = lambda ranges, at: any(start <= at < end for start, end in ranges)
-    constants, found, skipped, functions = [], [], 0, []
+    # The names of outlined functions can repeat, so they are told by address.
+    constants, found, skipped, functions, outlined, changes = [], [], 0, [], {}, {}
     function = ""
     # A long line has its comment on the next one.
     for line in re.sub(r"\n\s+(?=## 0x)", " ", listing).splitlines():
@@ -88,6 +92,8 @@ def faults(listing, local=(), text=(), names=None, host=()):
                 constants.append([int(at, 16), int(at, 16)])
             else:
                 functions.append((function, []))
+                if OUTLINED.search(function):
+                    outlined[int(at, 16)] = functions[-1][1]
             continue
         match = LINE.match(line)
         if not match:
@@ -146,7 +152,12 @@ def faults(listing, local=(), text=(), names=None, host=()):
             elif relative := RELATIVE.search(rest):
                 target = int(relative[1], 16)
             if name != "adrp":
-                stale |= written(name, rest)
+                if name == "bl" and to in outlined:
+                    if to not in changes:
+                        changes[to] = {"x30"} | changed_by(to, outlined, set())
+                    stale |= changes[to]
+                else:
+                    stale |= written(name, rest)
             if target is not None and within(local, target):
                 found.append(f"{place} uses a thread-local: {name} {rest}")
             elif name == "add" and target is not None and target not in names:
@@ -170,6 +181,23 @@ def written(name, rest):
     else:
         changed = operands[:2] if PAIRS.match(name) else operands[:1]
     return set(changed) - {""} | set(MOVED.findall(rest))
+
+
+def changed_by(start, outlined, seen):
+    """The registers that an outlined function and those that it calls change."""
+    seen.add(start)
+    lines, changed = outlined[start], set()
+    own = {line[0] for line in lines}
+    for _, name, rest, to in lines:
+        if to in outlined:
+            changed |= {"x30"} if name == "bl" else set()
+            changed |= changed_by(to, outlined, seen) if to not in seen else set()
+        elif THROUGH.match(f"{name} {rest}") or to is not None and to not in own:
+            # It can end by going on to a function of any kind.
+            changed |= CALLED
+        else:
+            changed |= written(name, rest)
+    return changed
 
 
 def follow(lines):
@@ -214,6 +242,9 @@ KNOWN = [
     # What is written on a way that ends says nothing about the other way.
     ("uses _pthread_self", "adrp x19, 0x7000 <_a>\ncbz x0, 0x1010 <_a>\nldp x20, x19, [sp], #0x20\nret\nldr x8, [x19, #0x8]"),
     ("uses _pthread_self", "adrp x8, 0x7000 <_a>\ncbnz x0, 0x1010 <_a>\nbl 0x8000 <_a>\nret\nldr x8, [x8, #0x8]"),
+    # An outlined function changes what its body writes, and that alone.
+    ("uses _pthread_self", "adrp x8, 0x7000 <_a>\nbl 0x3000 <_OUTLINED_FUNCTION_3>\nldr x9, [x8, #0x8]"),
+    ("uses _pthread_self", "adrp x8, 0x7000 <_a>\nbl 0x3100 <_OUTLINED_FUNCTION_4>\nldr x9, [x8, #0x8]"),
     ("which nothing names", "bl 0x9000 <_a>"),
     ("cannot be read", "<unknown>"),
     ("cannot be read", "(bad)"),
@@ -231,7 +262,22 @@ KNOWN = [
     ("", "adrp x8, 0x7000 <_a>\nstr x9, [x8], #0x10\nldr x8, [x8, #0x8]"),
     ("", "adrp x8, 0x7000 <_a>\nswp x9, x8, [x10]\nldr x8, [x8, #0x8]"),
     ("", "adrp x8, 0x7000 <_a>\nbl 0x8000 <_a>\nldr x8, [x8, #0x8]"),
+    ("", "adrp x9, 0x7000 <_a>\nbl 0x3000 <_OUTLINED_FUNCTION_3>\nldr x8, [x9, #0x8]"),
+    ("", "adrp x9, 0x7000 <_a>\nbl 0x3100 <_OUTLINED_FUNCTION_4>\nldr x8, [x9, #0x8]"),
+    ("", "adrp x8, 0x7000 <_a>\nbl 0x3200 <_OUTLINED_FUNCTION_3>\nldr x9, [x8, #0x8]"),
 ]
+# The outlined functions of those cases: one that writes x9, one that calls it, and
+# one with a name again, which ends in a function of the host.
+OUTLINES = """
+0000000000003000 <_OUTLINED_FUNCTION_3>:
+3000:\tmov x9, x0
+3004:\tret
+0000000000003100 <_OUTLINED_FUNCTION_4>:
+3100:\tbl 0x3000 <_OUTLINED_FUNCTION_3>
+3104:\tret
+0000000000003200 <_OUTLINED_FUNCTION_3>:
+3200:\tb 0x8000 <_a>
+"""
 
 
 def missed():
@@ -239,8 +285,8 @@ def missed():
     wrong = []
     for says, code in KNOWN:
         body = "".join(f"{0x1000 + 4 * index:x}:\t{line}\n" for index, line in enumerate(code.split("\n")))
-        listing = f"0000000000001000 <_roc>:\n{body}\n0000000000002000 <lCPI0_0>:\n2000:\t<unknown>\n"
-        found, _, _ = faults(listing, local=[(0x5000, 0x5100)], text=[(0x1000, 0x2010)], host=[(0x8000, 0x8100)],
+        listing = f"0000000000001000 <_roc>:\n{body}\n0000000000002000 <lCPI0_0>:\n2000:\t<unknown>\n{OUTLINES}"
+        found, _, _ = faults(listing, local=[(0x5000, 0x5100)], text=[(0x1000, 0x2010), (0x3000, 0x3300)], host=[(0x8000, 0x8100)],
                              names={0x6000: "_pthread_self", 0x7008: "_pthread_self", 0x6010: "_memcpy"})
         if len(found) != bool(says) or says and says not in found[0]:
             wrong.append(f"the search does not work for {code!r}: {found or 'nothing found'}")
