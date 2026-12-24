@@ -393,7 +393,7 @@ readme = |version, url, rows|
 			"A dump's window size is written `--- <size>`, and the example's directory",
 			"`<app>`, where the dump shows the path.",
 			"",
-			"`spec.json` holds the portable cases replayed by the [nightly compatibility run](https://lukewilliamboswell.github.io/roc-native-macos/checking.html#specs).",
+			"`spec.json` lists every portable spec as a case, so that a [compatibility check](https://lukewilliamboswell.github.io/roc-native-macos/checking.html#specs) can replay it.",
 			"",
 			"## Choose an example",
 			"",
