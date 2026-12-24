@@ -1129,3 +1129,7 @@ Change it to pan or zoom. A surface that draws `OnDemand` then moves its picture
 away from the main thread, so the cost of the turn doesn't follow the number of marks. Mandelbrot keeps the old
 picture in sight while the new view is drawn. A capture counts the marks drawn on the main thread as `mark-draw`.
 In a dump, `:fit` of a surface has these four numbers, so an `expect-dump` of one with `Fit` has to change too.
+
+A drawing surface hears the pointer with `on_pointer`, scrolling with `on_scroll` and a pinch with `on_zoom`
+(xref:../ui.adoc#surface-input[Pointer, scroll and pinch]). A spec makes these gestures with `drag`, `wheel` and `pinch`. In Mandelbrot,
+drag or scroll to pan, pinch to zoom, and click a place to centre it. Its View menu pans and zooms as well.

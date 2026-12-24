@@ -58,7 +58,7 @@ Under a spec the pointer is the `WindowHost`'s simulated pointer (`Host.pointer(
 A spec's pointer is the driven one and its scale is fixed at 2, so each value is set by a step and read back with a probe, on Metal only (`(require-metal) (renderer metal)`).
 
 - A stage that returns `opaque(float3(f.pointer, f.pointer_down))`: `(move X Y)` then `(frame)` and a probe of the red and green channels; `(leave)` and a probe expecting neither (`f.pointer == (-1, -1)` clamped by `opaque` / `saturate` to `0.0`).
-- A held primary button test: if pointer events have landed, `(pointer-down …)` holds it; otherwise this issue adds `(hold-button primary)` and `(release-button primary)` in `host/driver/Script.swift`, `host/driver/Spec.swift`, `cli/Spec.roc`, and `scripts/src/Spec.roc`.
+- A held primary button test: the step `drag` lets go in the same step, so this issue adds `(hold-button primary)` and `(release-button primary)` in `host/driver/Script.swift`, `host/driver/Spec.swift`, `cli/Spec.roc`, and `scripts/src/Spec.roc`.
 - A stage returning `opaque(float3(f.dark))`, probed under `(appearance dark)` and `(appearance light)` setup steps (setting the same appearance override `Settings.current` uses).
 - A stage returning `opaque(float3(f.scale / 4.0))`, probed at 50%.
 - A host unit test in `host/tests/` verifies the 72-byte `RocUniforms` layout against Metal compilation and checks zero-size / out-of-bounds clamping (`(-1, -1)` and `0` without `NaN`).

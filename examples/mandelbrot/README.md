@@ -1,9 +1,9 @@
 # Mandelbrot
 
 Explore the Mandelbrot set. A coarse picture comes at once and sharpens while you
-look. Zoom into a place, pan with the arrow keys, or
-raise the detail to trace finer structures. Press + or − to zoom and Command-0
-to return Home. The app remembers your last view.
+look. Drag or scroll to pan, pinch to zoom, and click a place to bring it to the centre.
+The View menu and the arrow, + and − keys do the same, and Command-0 returns Home.
+Raise the detail to trace finer structures. The app remembers your last view.
 
 ![Mandelbrot showing Seahorse Valley](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/mandelbrot.png)
 

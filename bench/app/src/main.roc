@@ -50,6 +50,7 @@ store = Engine.store(
 			open: Engine.cell(Bool.False),
 			dark: Engine.cell(Bool.False),
 			text: Engine.cell(""),
+			corner: Engine.cell({ x: 0, y: 0 }),
 		}.Engine.Cells,
 		ticking: Engine.cell(Bool.False),
 		paged: { wanted: Engine.cell({ start: 0, count: 100 }), windows: Engine.cell(0.U64), drops: Engine.outbox_cell({}), dropped: Engine.cell("") }.Engine.Cells,
@@ -75,6 +76,7 @@ cells : {
 		open : Engine.Cell(_, Bool),
 		dark : Engine.Cell(_, Bool),
 		text : Engine.Cell(_, Str),
+		corner : Engine.Cell(_, Ui.Point),
 	},
 	ticking : Engine.Cell(_, Bool),
 	paged : { wanted : Engine.Cell(_, Engine.Window), windows : Engine.Cell(_, U64), drops : Engine.OutboxCell(_, Files.DropPlace), dropped : Engine.Cell(_, Str) },
@@ -232,9 +234,16 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	Surface => Ui.surface(
 		cells.items.rows.signal().map(Bench.marks),
 		{
-			description: Described({ label: Engine.const("Bench drawing") }),
-			# Toggle pans.
-			space: cells.page.shown.signal().map(|shown| Fit({ x: if (shown) 0 else -20, y: 0, width: 480, height: 320 })),
+			description: Described({ label: cells.page.corner.signal().map(|{ x, y }| "Bench drawing from ${x.to_str()}, ${y.to_str()}") }),
+			space: cells.page.corner.signal().map(|{ x, y }| Fit({ x, y, width: 480, height: 320 })),
+			on_pointer: Handled(
+				Engine.handle(
+					|pointer| match pointer {
+						Drag({ by, .. }) => [cells.page.corner.update(|{ x, y }| { x: x - by.x, y: y - by.y })]
+						_ => []
+					},
+				),
+			),
 			width: Fixed(480),
 			height: Fixed(320),
 		},

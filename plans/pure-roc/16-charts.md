@@ -3,7 +3,7 @@ title: Declare bar and line charts with Charts.chart
 area: pure-roc
 kind: feature
 size: L
-depends_on: ["Add Canvas for layered, zoomable, pickable drawings in world coordinates", "Show a Viz.Plan on a surface with Viz.view", "Port the Viz plan model, ChartCore and SVG export", "Add Ui.wrap and Ui.grid for content that flows onto new lines", "Check pure Roc with roc-star correctness and performance suites"]
+depends_on: ["Report which mark of a surface the pointer is over", "Add Canvas for layered, zoomable, pickable drawings in world coordinates", "Show a Viz.Plan on a surface with Viz.view", "Port the Viz plan model, ChartCore and SVG export", "Add Ui.wrap and Ui.grid for content that flows onto new lines", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
 touches: [platform/Charts.roc, platform/ChartCore.roc, platform/main.roc, platform/test.roc, tests/star/charts, docs/data.adoc, examples/business-dashboard, docs/visualize.adoc, docs/search-config.tsv, tests/apps/viz]
 ---
@@ -122,7 +122,7 @@ Charts.view(cells.orders.signal(), { range: Controlled({ value: range, on_change
 Builder names and the full set of prop fields (`LineData` for `LineChartProps`, `BarData` for `BarChartProps`, `BarSceneProps`, `LineSceneProps`, `LegendProps`, etc.) follow `roc-native-windows` (`roc-native-windows/platform/Charts.roc:135-1782`), with plain values where Windows has signals. What changes:
 
 - A builder gives a `Chart` and not an element. Filtering, decimation, ticks and layout cost what the samples do, so they run in the job. The page has one view for every chart.
-- The crosshair stops at the samples that are drawn. The picture has their positions, sorted, and the view finds the nearest by binary search. `Canvas.on_pointer` tells it where the pointer is. The readout formats that one sample.
+- The crosshair stops at the samples that are drawn. The picture has their positions, sorted, and the view finds the nearest by binary search. `Canvas.on_hover` tells it where the pointer is. The readout formats that one sample.
 - A brushed range moves the view at once. When the brush ends, a declared chart asks its job for the range, which decimates the samples in it and answers a sharper picture. It asks again for a new width in steps of 64 points. An app with a task of its own hears both and asks.
 - The positions of the drawn samples cross to the page as `Column`s.
 - Every builder takes `label : Str` (for VoiceOver and specs), as `Canvas.view` does, where `roc-native-windows` takes `description : Ui.GraphicDescription(ctx)` (`roc-native-windows/platform/Charts.roc:438`).

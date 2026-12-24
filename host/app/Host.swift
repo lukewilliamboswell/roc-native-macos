@@ -27,6 +27,10 @@ package final class Host: NSObject {
     let elements = ElementRegistry()
     let engine = EngineInstance()
     let turnQueue = TurnQueue()
+    /// What the hand does on the drawing surfaces and the app has yet to hear.
+    package private(set) lazy var movement = SurfaceMovement(
+        mustWait: { [weak self] surface in self?.mustWait(in: surface) == true },
+        post: { [weak self] body in self?.post(body) })
     var lifecycle = WindowLifecycle()
     weak var terminationOwner: WindowHost?
     var lifecycleCommands: [WindowLifecycle.Command] = []
@@ -423,6 +427,7 @@ package final class Host: NSObject {
             turnQueue.endStep()
             turnQueue.endKey()
         }
+        movement.otherInput()
         settleInput()
     }
 
@@ -790,7 +795,7 @@ package final class Host: NSObject {
     /// Record input that the app does not hear, so that a capture and a spec
     /// can tell. A value that changes continuously is no single action.
     func ignore(_ type: String, _ reason: IgnoredInput, in owner: WindowHost?) {
-        guard !["hover", "window", "window-state", "shader"].contains(type) else { return }
+        guard !["hover", "window", "window-state", "shader", "surface-scroll", "surface-zoom"].contains(type) else { return }
         #if HOST_TEST
         if type == "keydown" { keysIgnored += 1 }
         #endif

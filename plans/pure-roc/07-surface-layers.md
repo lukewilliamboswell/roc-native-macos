@@ -58,14 +58,15 @@ Ui.layered_surface(
 	],
 	{
 		description: Described({ label: "Sales by region" }),
-		input: Interactive({ zone: "map", on_scroll: Handled(pan), on_zoom: Handled(zoom) }),
+		on_scroll: Handled(pan),
+		on_zoom: Handled(zoom),
 	},
 )
 ```
 
 `Ui.surface(scene, props)` stays and is a surface of one layer.
 
-Windows puts one `viewport` on the canvas and marks each layer `World` or `Screen` (`roc-native-windows/platform/Primitive.roc:1767-1808`), and its host previews a pan before the app commits it. Here the app owns the view: "Report scroll and pinch gestures on a drawing surface" (`media/07`) delivers one summed gesture per refresh, and the app answers with a new `Transform`. That costs a turn of the engine per frame of a gesture and no scene text. It keeps one source of truth for the view, in Roc, where Windows has to reconcile a preview with a commit.
+Windows puts one `viewport` on the canvas and marks each layer `World` or `Screen` (`roc-native-windows/platform/Primitive.roc:1767-1808`), and its host previews a pan before the app commits it. Here the app owns the view: a surface [reports one summed gesture for each refresh](../../docs/ui.adoc#surface-input), and the app answers with a new `Transform`. That costs a turn of the engine per frame of a gesture and no scene text. It keeps one source of truth for the view, in Roc, where Windows has to reconcile a preview with a commit.
 
 ## Host work
 

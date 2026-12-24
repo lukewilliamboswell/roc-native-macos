@@ -10,6 +10,8 @@ package protocol SurfacePage: AnyObject {
     var isRetired: Bool { get }
     /// Whether a spec drives the page.
     var isDriven: Bool { get }
+    /// The movements on the page's surfaces that the app hears next.
+    var movement: SurfaceMovement { get }
     func post(_ body: @escaping @MainActor @Sendable () -> Void)
     func markSurfaceAccessibility(_ surface: DrawingSurface)
     /// Record that a surface drew this many marks on the main thread.

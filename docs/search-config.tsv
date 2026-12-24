@@ -203,6 +203,9 @@ term	api	drag a file out of the app	Ui/#Ui.drag_source	Ui.drag_source
 term	api	file promise	Files/#Files.finish_drop	Files.finish_drop
 term	api	pointer enter and leave	Ui/#Ui.hover	Ui.hover
 term	api	drawing canvas	Ui/#Ui.surface	Ui.surface
+term	api	drag on a drawing	Ui/#Ui.SurfacePointer	Ui.SurfacePointer
+term	api	trackpad scroll	Ui/#Ui.SurfaceScroll	Ui.SurfaceScroll
+term	api	pinch to zoom	Ui/#Ui.SurfaceZoom	Ui.SurfaceZoom
 term	api	describe a drawing	Ui/#Ui.GraphicDescription	Ui.GraphicDescription
 term	api	graphic label and details	Ui/#Ui.GraphicDescriptionProps	Ui.GraphicDescriptionProps
 term	api	accessible chart region	Ui/#Ui.Region	Ui.Region

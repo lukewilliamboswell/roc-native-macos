@@ -22,6 +22,7 @@ store = Engine.store(
 	Visualizer,
 	{
 		mode: Engine.cell("Scope"),
+		hand: Engine.cell(no_words),
 		next_week: Engine.cell(Bool.False),
 		shown: Engine.cell(Bool.True),
 		caption: Engine.cell(Bool.False),
@@ -43,6 +44,7 @@ store = Engine.store(
 # TODO(open-top-level)
 cells : {
 	mode : Engine.Cell(_, Str),
+	hand : Engine.Cell(_, List(Str)),
 	next_week : Engine.Cell(_, Bool),
 	shown : Engine.Cell(_, Bool),
 	caption : Engine.Cell(_, Bool),
@@ -106,6 +108,26 @@ visualizer = || {
 modes : () -> Elem(Engine.StoreRoot(_))
 modes = || Ui.segmented(cells.mode.signal(), { label: "Surface mode", choices: Engine.const(Ui.choices(["Scope", "Echo", "Bands", "Shaders", "Gallery", "Chart"])), on_change: Engine.handle(|chosen| [cells.mode.set(chosen)]) })
 
+no_words : List(Str)
+no_words = []
+
+## The chart shows what it heard.
+hear : Str -> List(Engine.Write(_))
+hear = |words| [cells.hand.update(|before| before.append(words))]
+
+place : Ui.Point -> Str
+place = |{ x, y }| "${x.to_str()},${y.to_str()}"
+
+pointer_words : Ui.SurfacePointer -> Str
+pointer_words = |pointer|
+	match pointer {
+		Press({ at }) => "press ${place(at)}"
+		Drag({ from, by, at }) => "drag from ${place(from)} by ${place(by)} to ${place(at)}"
+		Release({ at, after: Click }) => "click ${place(at)}"
+		Release({ at, after: Drag }) => "end of drag ${place(at)}"
+		Release({ at, after: Interruption }) => "interruption ${place(at)}"
+	}
+
 ## Use the same areas for the marks and the parts VoiceOver reads.
 chart : () -> Elem(Engine.StoreRoot(_))
 chart = || {
@@ -130,11 +152,16 @@ chart = || {
 					}),
 					regions,
 					space: Engine.const(Fit({ x: 0, y: 0, width: 300, height: 100 })),
+					on_pointer: Handled(Engine.handle(|pointer| hear(pointer_words(pointer)))),
+					on_scroll: Handled(Engine.handle(|{ by, at, unit }| hear("${if (unit == Lines) "lines" else "points"} ${place(by)} at ${place(at)}"))),
+					on_zoom: Handled(Engine.handle(|{ factor, at }| hear("zoom ${factor.to_str()} at ${place(at)}"))),
 				},
 			),
 			# end::accessible-bars[]
 			Ui.text(days.map(|rows| Str.join_with(rows.map(|row| "${row.day} ${row.visits.to_str()}"), " · ")), {}),
-			Ui.checkbox("Next week", { checked: cells.next_week.signal(), on_change: Engine.handle(|next| [cells.next_week.set(next)]) }),
+			Ui.checkbox("Next week", { checked: cells.next_week.signal(), on_change: Engine.handle(|next| [cells.next_week.set(next)].concat(hear("next week"))) }),
+			Engine.when(cells.hand.signal().map(|words| !words.is_empty()), || Ui.text(cells.hand.signal().map(|words| Str.join_with(words, "\n")), {}), || Ui.empty()),
+			Ui.shortcut([Ui.plain_key("k")], { on_key: Engine.handle(|_| hear("key")) }),
 		],
 	)
 }

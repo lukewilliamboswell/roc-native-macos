@@ -351,6 +351,9 @@ Spec := [].{
 		Scroll(Loc, I64),
 		ScrollTo(Loc),
 		DragDivider(Loc, I64),
+		Drag(Loc, List(I64)),
+		Wheel(Loc, List(I64), [Points, Lines, Flick]),
+		Pinch(Loc, List(I64)),
 		DragRow(Loc, [Before(Loc), Last, LastOf(Loc)]),
 		DragOut(Loc, [Taken, Canceled]),
 		Phase(Str),
@@ -1321,7 +1324,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "context-menu", "menu-button", "menu-item", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "cancel-files", "folder", "drop", "deliver-promise", "fail-promise", "stop-drop", "open-url", "open-files", "answer-notifications", "notifications", "click-notification", "expect-notification", "expect-waiting-notification", "expect-no-notification", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "drag-row", "drag-out", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "reopen", "expect-window", "merge-windows", "move-tab-to-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-aligned", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "expect-no-saved-file", "print-to-pdf", "cancel-print", "fail-print", "expect-printed", "expect-page", "clipboard-busy", "copy-files", "copy-pictures", "copy-other-text", "expect-clipboard", "expect-clipboard-types", "fail-open", "expect-opened", "expect-shown-in-finder", "close-quick-look", "expect-quick-look", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "require-slices", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "context-menu", "menu-button", "menu-item", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "cancel-files", "folder", "drop", "deliver-promise", "fail-promise", "stop-drop", "open-url", "open-files", "answer-notifications", "notifications", "click-notification", "expect-notification", "expect-waiting-notification", "expect-no-notification", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag", "wheel", "pinch", "drag-divider", "drag-row", "drag-out", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "reopen", "expect-window", "merge-windows", "move-tab-to-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-aligned", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "expect-no-saved-file", "print-to-pdf", "cancel-print", "fail-print", "expect-printed", "expect-page", "clipboard-busy", "copy-files", "copy-pictures", "copy-other-text", "expect-clipboard", "expect-clipboard-types", "fail-open", "expect-opened", "expect-shown-in-finder", "close-quick-look", "expect-quick-look", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "require-slices", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -2166,7 +2169,7 @@ held_steps : List(Str)
 held_steps = ["tick-interval", "fire-timer", "advance-time", "await-work"]
 
 at_once_steps : List(Str)
-at_once_steps = ["click", "press", "select", "select-all", "deselect", "activate", "type", "fill"]
+at_once_steps = ["click", "press", "select", "select-all", "deselect", "activate", "type", "fill", "drag", "wheel", "pinch"]
 
 step_form : Spec.Sx, U64, List(U8) -> Try(Spec.Step, Spec.Problem)
 step_form = |form, number, source_bytes| {
@@ -2385,6 +2388,15 @@ step_form = |form, number, source_bytes| {
 		("scroll", _) => return usage("(scroll ROW) or (scroll LOCATOR ROW), with rows from 0")
 		("scroll-to", [l]) => ScrollTo(loc(l)?)
 		("scroll-to", _) => return usage("(scroll-to LOCATOR)")
+		("drag", [l, Int(x0, _), Int(y0, _), Int(x1, _), Int(y1, _)]) => Drag(loc(l)?, [x0, y0, x1, y1, 1])
+		("drag", [l, Int(x0, _), Int(y0, _), Int(x1, _), Int(y1, _), Int(moves, _)]) if moves >= 1 and moves <= 10000 => Drag(loc(l)?, [x0, y0, x1, y1, moves])
+		("drag", _) => return usage("(drag (surface \"label\") X0 Y0 X1 Y1) or (drag (surface \"label\") X0 Y0 X1 Y1 MOVES), in points from its top-left corner")
+		("wheel", [l, Int(x, _), Int(y, _), Int(dx, _), Int(dy, _)]) => Wheel(loc(l)?, [x, y, dx, dy], Points)
+		("wheel", [l, Int(x, _), Int(y, _), Int(dx, _), Int(dy, _), Sym(":lines", _)]) => Wheel(loc(l)?, [x, y, dx, dy], Lines)
+		("wheel", [l, Int(x, _), Int(y, _), Int(dx, _), Int(dy, _), Sym(":flick", _)]) => Wheel(loc(l)?, [x, y, dx, dy], Flick)
+		("wheel", _) => return usage("(wheel (surface \"label\") X Y DX DY), with :lines for a wheel with notches or :flick for what follows the fingers")
+		("pinch", [l, Int(x, _), Int(y, _), Int(percent, _)]) if percent >= 1 => Pinch(loc(l)?, [x, y, percent])
+		("pinch", _) => return usage("(pinch (surface \"label\") X Y PERCENT), where 200 is twice as large")
 		("drag-divider", [l, Int(points, _)]) => DragDivider(loc(l)?, points)
 		("drag-divider", _) => return usage("(drag-divider LOCATOR POINTS)")
 		("drag-row", [l, List([Sym("before", _), row], _)]) => DragRow(loc(l)?, Before(loc(row)?))
@@ -3739,6 +3751,15 @@ lowered = |op|
 		Scroll([], k) => ["scroll", k.to_str()]
 		Scroll(l, k) => ["scroll-at"].concat(loc_fields(l)).append(k.to_str())
 		ScrollTo(l) => ["scroll-to"].concat(loc_fields(l))
+		Drag(l, values) => ["drag"].concat(loc_fields(l)).concat(values.map(|v| v.to_str()))
+		Wheel(l, values, unit) => ["wheel"].concat(loc_fields(l)).concat(values.map(|v| v.to_str())).append(
+			match unit {
+				Points => "points"
+				Lines => "lines"
+				Flick => "flick"
+			},
+		)
+		Pinch(l, values) => ["pinch"].concat(loc_fields(l)).concat(values.map(|v| v.to_str()))
 		DragDivider(l, points) => ["drag-divider"].concat(loc_fields(l)).append(points.to_str())
 		DragRow(l, place) => ["drag-row"].concat(loc_fields(l)).concat(
 			match place {
@@ -6068,6 +6089,13 @@ expect {
 			and Spec.update(source, spec, run, Judged) == source
 		Err(_) => Bool.False
 	}
+}
+
+## What a hand does on a surface, alone and in `at-once`.
+expect {
+	source = "(test \"hand\" (steps (drag (surface \"a\") 1 2 -3 4) (at-once (drag (surface \"a\") 1 2 3 4 9) (wheel (surface \"a\") 1 2 0 -3 :lines)) (wheel (surface \"a\") 1 2 3 4) (wheel (surface \"a\") 1 2 3 4 :flick) (pinch (surface \"a\") 1 2 200)))"
+	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tdrag\t1\tsurface\ta\t1\t2\t-3\t4\t1\n2\tat-once\t2\n3\tdrag\t1\tsurface\ta\t1\t2\t3\t4\t9\n4\twheel\t1\tsurface\ta\t1\t2\t0\t-3\tlines\n5\twheel\t1\tsurface\ta\t1\t2\t3\t4\tpoints\n6\twheel\t1\tsurface\ta\t1\t2\t3\t4\tflick\n7\tpinch\t1\tsurface\ta\t1\t2\t200\n")
+		and ["(drag (surface \"a\") 1 2 3)", "(drag (surface \"a\") 1 2 3 4 0)", "(wheel (surface \"a\") 1 2 3 4 :pages)", "(pinch (surface \"a\") 1 2 0)"].all(|step| Spec.parse("(test \"bad\" (steps ${step}))").is_err())
 }
 
 ## A split has a one-based index and exactly one size or collapse expectation per step.

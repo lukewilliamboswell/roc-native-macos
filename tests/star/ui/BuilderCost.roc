@@ -197,6 +197,7 @@ BuilderCost := [].{
 		case("popover shown", (34, 6049, 255), || Ui.popover({ presentation: Engine.const(Presented), on_dismiss: Engine.handle(|_| []), label: "Popover", content: || Ui.text("Shown", {}) }, Ui.empty())),
 		case("popover edge", (36, 6338, 248), || Ui.popover({ presentation: Engine.const(Dismissed), on_dismiss: Engine.handle(|_| []), label: "Popover", content: || Ui.text("Shown", {}), edge: Above }, Ui.empty())),
 		case("surface", (14, 2418, 143), || Ui.surface(Engine.const([]), { description: Decorative })),
+		case("surface pointer", (12, 2758, 176), || Ui.surface(Engine.const([]), { description: Decorative, on_pointer: Handled(Engine.handle(|_| [])) })),
 		case("surface squeeze", (16, 3114, 175), || Ui.surface(Engine.const([]), { description: Decorative, squeeze: Resist })),
 		case("overlay", (9, 1639, 95), || Ui.overlay({}, Ui.empty(), Ui.empty())),
 		case("overlay vertical", (11, 2170, 125), || Ui.overlay({ vertical: Top }, Ui.empty(), Ui.empty())),

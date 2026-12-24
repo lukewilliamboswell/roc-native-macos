@@ -3208,6 +3208,29 @@ Ui := [].{
 	## while the surface keeps drawing that stage's last good source, or none.
 	ShaderStatus : [NoShader, Running, Fallback, Failed(List(ShaderError))]
 
+	## What the pointer does on a surface with its main button. Places are in the units
+	## of the surface's `space`, and a drag can take them outside the surface.
+	##
+	## After each `Press` comes exactly one `Release`, while the surface is in the page.
+	## A press becomes a drag when the pointer is 3 points away from where it began, so a
+	## `Click` has no `Drag` before it. `from` is where the press began, `by` is the way
+	## since the last `Drag`, and `at` is the pointer now. `Interruption` means that the
+	## press could not end by itself, as when the surface was hidden.
+	SurfacePointer : [
+		Press({ at : Point }),
+		Drag({ from : Point, by : Point, at : Point }),
+		Release({ at : Point, after : [Click, Drag, Interruption] }),
+	]
+
+	## `by` is the way that the picture should go: a positive `y` is down. `Points` come
+	## from a trackpad and are in the units of the surface's `space`. `Lines` come from a wheel
+	## with notches. `at` is the place under the pointer.
+	SurfaceScroll : { by : Point, at : Point, unit : [Points, Lines] }
+
+	## Two fingers make the picture `factor` times as large, about the place under the
+	## pointer.
+	SurfaceZoom : { factor : F64, at : Point }
+
 	## The short name of a drawing and a longer description that can change
 	## as the picture changes. `NoDetails` clears an earlier description.
 	GraphicDescriptionProps(ctx) := {
@@ -3239,6 +3262,9 @@ Ui := [].{
 	## surface is first shown and whenever its size or backing scale changes.
 	## `shader` adds GPU stages to it (`Shader`), and `on_shader`, when
 	## `Handled(handler)`, hears what they are doing (`ShaderStatus`).
+	## `on_pointer`, `on_scroll` and `on_zoom` hear the person's hand. Give each
+	## thing that they do a button, menu item or shortcut as well, for a person
+	## who can't make the gesture.
 	SurfaceProps(ctx) := {
 		description : GraphicDescription(ctx),
 		regions : Signal(ctx, List(Region)) ?? Engine.const([]),
@@ -3249,6 +3275,9 @@ Ui := [].{
 		reset : Signal(ctx, U64) ?? Engine.const(0),
 		shader : Signal(ctx, Shader) ?? Engine.const(NoShader),
 		on_shader : [Ignored, Handled(HandlerOf(ctx, ShaderStatus))] ?? Ignored,
+		on_pointer : [Ignored, Handled(HandlerOf(ctx, SurfacePointer))] ?? Ignored,
+		on_scroll : [Ignored, Handled(HandlerOf(ctx, SurfaceScroll))] ?? Ignored,
+		on_zoom : [Ignored, Handled(HandlerOf(ctx, SurfaceZoom))] ?? Ignored,
 		width : Length ?? Fill,
 		height : Length ?? Fixed(160),
 		squeeze : Squeeze ?? Standard,
@@ -3295,6 +3324,24 @@ Ui := [].{
 			Ignored => {}
 			Handled(handler) => {
 				$attrs = $attrs.append(Engine.on("shader", handler.from_payload_by(Engine.const({}), |_, word| shader_status(word))))
+			}
+		}
+		match props.on_pointer {
+			Ignored => {}
+			Handled(handler) => {
+				$attrs = $attrs.append(Engine.on("surface-pointer", handler.from_payload_by(Engine.const({}), |_, words| surface_pointer(words))))
+			}
+		}
+		match props.on_scroll {
+			Ignored => {}
+			Handled(handler) => {
+				$attrs = $attrs.append(Engine.on("surface-scroll", handler.from_payload_by(Engine.const({}), |_, words| surface_scroll(words))))
+			}
+		}
+		match props.on_zoom {
+			Ignored => {}
+			Handled(handler) => {
+				$attrs = $attrs.append(Engine.on("surface-zoom", handler.from_payload_by(Engine.const({}), |_, words| surface_zoom(words))))
 			}
 		}
 		Engine.element(
@@ -4322,6 +4369,50 @@ shader_status = |word|
 		["failed", .. as lines] => Failed(lines.map(shader_error))
 		_ => NoShader
 	}
+
+## The host writes these words, so any others are a bug in it.
+surface_pointer : Str -> Ui.SurfacePointer
+surface_pointer = |words|
+	match words.split_on(" ") {
+		["press", x, y] => Press({ at: point_of(x, y) })
+		["drag", from_x, from_y, by_x, by_y, x, y] => Drag({ from: point_of(from_x, from_y), by: point_of(by_x, by_y), at: point_of(x, y) })
+		["release", "click", x, y] => Release({ at: point_of(x, y), after: Click })
+		["release", "drag", x, y] => Release({ at: point_of(x, y), after: Drag })
+		["release", "interruption", x, y] => Release({ at: point_of(x, y), after: Interruption })
+		_ => crash "the host sent \"${words}\" for the pointer on a surface"
+	}
+
+surface_scroll : Str -> Ui.SurfaceScroll
+surface_scroll = |words|
+	match words.split_on(" ") {
+		["points", by_x, by_y, x, y] => { by: point_of(by_x, by_y), at: point_of(x, y), unit: Points }
+		["lines", by_x, by_y, x, y] => { by: point_of(by_x, by_y), at: point_of(x, y), unit: Lines }
+		_ => crash "the host sent \"${words}\" for a scroll on a surface"
+	}
+
+surface_zoom : Str -> Ui.SurfaceZoom
+surface_zoom = |words|
+	match words.split_on(" ") {
+		[factor, x, y] => { factor: host_number(factor), at: point_of(x, y) }
+		_ => crash "the host sent \"${words}\" for a pinch on a surface"
+	}
+
+point_of : Str, Str -> Ui.Point
+point_of = |x, y| { x: host_number(x), y: host_number(y) }
+
+host_number : Str -> F64
+host_number = |word|
+	match F64.from_str(word) {
+		Ok(n) => n
+		Err(_) => crash "the host sent \"${word}\" for a number"
+	}
+
+## Swift writes a very small or large number with an exponent.
+expect surface_pointer("press -1.5 2.5e-05") == Press({ at: { x: -1.5, y: 0.000025 } })
+	and surface_pointer("drag 1.0 2.0 3.0 4.0 5.0 6.0") == Drag({ from: { x: 1, y: 2 }, by: { x: 3, y: 4 }, at: { x: 5, y: 6 } })
+	and surface_pointer("release interruption 1.0 1e+16") == Release({ at: { x: 1, y: 1e16 }, after: Interruption })
+expect surface_scroll("lines 0.0 -3.0 1.0 2.0") == { by: { x: 0, y: -3 }, at: { x: 1, y: 2 }, unit: Lines }
+	and surface_zoom("1.5 1.0 2.0") == { factor: 1.5, at: { x: 1, y: 2 } }
 
 shader_error : Str -> Ui.ShaderError
 shader_error = |line|

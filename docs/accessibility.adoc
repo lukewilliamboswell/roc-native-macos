@@ -94,6 +94,8 @@ for one that can yield to text editing. Use a plain key for an action
 that can yield to any focused control that uses that key.
 
 Give any action triggered by `Ui.hover` or `Ui.drop_zone` a keyboard route.
+The same holds for a drag, a scroll or a pinch on a xref:ui.adoc#drawing[drawing surface]:
+Mandelbrot pans and zooms from its View menu too.
 In Checksum, press Command-O or choose File > Open… for the files that a mouse can drop.
 Both ways call the same handler. See the
 xref:files.adoc#work-with-files[shared file handler in Checksum].

@@ -177,6 +177,7 @@ extension Host {
     /// The person did something in this window: a key, a press, a command, a drop, or
     /// what VoiceOver does for them. What the app or a waiting key does is not theirs.
     func personActs(in owner: WindowHost?, at panel: NSWindow? = nil) {
+        if !turnQueue.performing, !turnQueue.givingKey, !committingDrafts { movement.otherInput() }
         guard let owner, betweenTurns, !turnQueue.performing, !turnQueue.givingKey, !committingDrafts else { return }
         lastInput += 1
         owner.lastInput = lastInput

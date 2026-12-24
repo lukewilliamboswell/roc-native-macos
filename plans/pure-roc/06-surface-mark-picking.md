@@ -42,7 +42,7 @@ MarkChange : [Entered, Left, Pressed, Clicked, SecondaryClicked]
 ## points of the surface, for a readout beside it.
 MarkEvent : { id : U32, key : Str, change : MarkChange, at : Point, box : Area }
 
-PointerProps(ctx) := {
+SurfaceProps(ctx) := {
 	...
 	on_mark : [Ignored, Handled(HandlerOf(ctx, MarkEvent))] ?? Ignored,
 }
@@ -52,11 +52,35 @@ PointerProps(ctx) := {
 scene = bars.map(|bs| bs.map_with_index(|b, i| [Pick({ id: i.to_u32() }), Fill(Rect(b.area), b.color), EndPick]).join())
 Ui.surface(scene, {
 	description: Described({ label: "Bars" }),
-	input: Interactive({ zone: "bars", on_mark: Handled(Engine.handle(|ev| select(ev))) }),
+	on_mark: Handled(Engine.handle(|ev| select(ev))),
 })
 ```
 
-`PointerProps` is the record "Deliver pointer events on a drawing surface" adds; this change adds `on_mark` to it.
+Two more things join the input that a surface has:
+
+```roc
+## The keys that were down at a press, named as in `Engine.Click`. A press with Control
+## is the secondary button's, so it has no `ctrl`.
+Modifiers : { alt : Bool, shift : Bool, meta : Bool }
+
+SurfacePointer : [
+	Press({ at : Point, modifiers : Modifiers }),
+	...
+]
+
+## Where the pointer is while no button is down, in the units of the scene. `Outside` comes
+## once when it leaves.
+SurfaceHover : [Outside, Over(Point)]
+
+SurfaceProps(ctx) := {
+	...
+	on_hover : [Ignored, Handled(HandlerOf(ctx, SurfaceHover))] ?? Ignored,
+}
+```
+
+A canvas chooses a brush or a lasso by the modifiers at the press, and a chart's crosshair follows `on_hover`. `on_pointer` stays the main button alone, so an app that wants clicks has no turn for each move.
+
+`on_mark` stands beside `on_pointer`, `on_scroll` and `on_zoom`, which [a surface has already](../../docs/ui.adoc#surface-input). Those hear the main button and scrolling. This change adds what they leave out: the pointer that moves with no button down, and the secondary button.
 
 Windows reports `layer` and `id` with world and DIP coordinates, the button, the modifiers and the pointer kind, and has `Context` and `Focus` kinds (`roc-native-windows/platform/Primitive.roc:1560-1578`). Here an id is unique across the surface, so there is no layer name; the button is folded into the change; and focus arrives with "Reach a surface's pickable marks from the keyboard and VoiceOver". Windows' `PickMode` has five values (`roc-native-windows/platform/Primitive.roc:310`); `Painted` and `Bounds` are the two that `Viz`, `Charts` and `GeoMap` need once a stroke's hit width has a floor.
 
@@ -71,7 +95,9 @@ A new `host/drawing/SurfacePick.swift` answers "which group is at this point":
 - A text is tested against its shaped bounding box (including `Constant` scaling and `turn` rotation).
 - A shape driven by a native source (`Wave`, `Ring`, `Bars`, `Lissajous`) is tested by its `area` (or circle bounds `x, y, radius + depth` for `Ring`).
 
-The host keeps two facts per surface: the group the pointer is over and the group a press began on. On each pointer move, press and release the surface takes from the pointer issue (`host/elements/SurfaceKind.swift` / `host/window/Hover.swift`), it runs the test and sends what changed as a custom event with a text payload, `surface-mark` (`ID CHANGE X Y BOX KEY`), the way a surface's shader status travels (`host/elements/SurfaceKind.swift`). `Ui.roc` parses the text once at the door and crashes (`crash "Ui.surface_mark: malformed payload ..."`) on any malformed host payload.
+The host keeps two facts per surface: the group the pointer is over and the group a press began on. On each pointer move, press and release the surface gets (`host/drawing/SurfaceGestures.swift` / `host/window/Hover.swift`), it runs the test and sends what changed as a custom event with a text payload, `surface-mark` (`ID CHANGE X Y BOX KEY`), the way a surface's shader status travels (`host/elements/SurfaceKind.swift`). `Ui.roc` parses the text once at the door and crashes (`crash "Ui.surface_mark: malformed payload ..."`) on any malformed host payload.
+
+`Press` carries the event's modifier flags in its payload. `on_hover` is one more kind of `SurfaceMovement`: the newest place, sent at a refresh of the display and before any other input, and `Outside` as an event of its own. `WindowHost` already hears every move of the pointer (`host/window/Hover.swift`). A surface without `on_hover` and `on_mark` costs a move nothing.
 
 When a new scene arrives, the host runs the test again at the last pointer position and sends `Left` and `Entered` for what changed, so a group that disappears under the pointer (or while pressed) never stays entered and never emits `Clicked` on release. Leaving the window (`mouseExited`) emits `Left` if a group was hovered, and removes the surface from hover tracking.
 
@@ -94,6 +120,8 @@ roc-star: `tests/star/ui/correctness.roc` gains the pairing rule (every `Pick` h
 ## Tests
 
 - `(pointer-move (surface "Bars") X Y)` over a bar, then off it: the app's log shows `Entered 2` then `Left 2`.
+- `on_hover`: two moves before a refresh are one turn with the last place, a move out of the surface gives `Outside` once, a hidden surface gives it too, and a move after a key comes after it.
+- `(drag … :shift)` presses with Shift held, and the app hears `shift`. So for `:opt` and `:cmd`.
 - A press and release on one bar gives `Pressed`, `Clicked` (and secondary click gives `SecondaryClicked`); a press on one and a release on another gives no `Clicked`.
 - `host/tests/SurfacePickTests.swift` compares the grid's answer with a walk over all groups, for random scenes, points and changes.
 - Two overlapping groups: the later one answers; a group clipped by `Clip` does not hit outside its clip rectangle.
@@ -102,7 +130,7 @@ roc-star: `tests/star/ui/correctness.roc` gains the pairing rule (every `Pick` h
 - A scene replaced under a still pointer sends `Left` for the group that went, and a press on a removed group never fires `Clicked` on release.
 - `host/tests/SurfacePickTests.swift` exercises `Scene.parse` errors (nested `pick`, unmatched `end-pick`, unclosed `pick`, duplicate `id`), empty `Pick`/`EndPick` groups, clipped hit-testing, and `Constant` stroke 8-point hit floor.
 
-All use the pointer steps of "Deliver pointer events on a drawing surface", which synthesize events and ignore the real mouse.
+A press uses the step `drag`, which is there. This change gives it the modifiers, and adds a step that moves the pointer over a surface with no button down, `(pointer-move LOC X Y)`.
 
 ## Documentation
 
@@ -128,7 +156,7 @@ Harbourline (`examples/business-dashboard`) is the app that shows picking: selec
 
 - **What can grow:** Pick groups, points per group and pointer moves per second. One pointer move must not parse the scene, rebuild outlines, run a Roc turn when the group under it is unchanged, or grow with the marks outside pick groups.
 - **Record:** The pointer specs of `tests/apps/surface`, and a scenario in `bench/app` with 100, 1,000 and 10,000 groups and a scripted run of pointer moves. `tests/star/ui/perf.roc` as the plan says.
-- **Expected cost:** A move inside one group, or over empty space, is zero turns, zero command bytes and no draw: `expect-work (roc-turn = 0)`. A move to a new group is at most one turn each for `Left` and `Entered`. This change adds `pick-test` to `idle_work`, the groups tested for the pointer. It is the few in the cells near the point, `constant` at all three sizes, and an outline is built once for a scene.
+- **Expected cost:** A move inside one group, or over empty space, is zero turns, zero command bytes and no draw: `expect-work (roc-turn = 0)`. A move to a new group is at most one turn each for `Left` and `Entered`. With `on_hover` a refresh with a move is one turn, at any number of marks. This change adds `pick-test` to `idle_work`, the groups tested for the pointer. It is the few in the cells near the point, `constant` at all three sizes, and an outline is built once for a scene.
 - **Look for:** A stroked outline built with `CGPath.copy` on every move instead of once per scene. A hit test on moves coalesced away. The whole pick table rebuilt when only the pointer moved, or for a surface with no handled `on_mark`.
 - **Queries:** `turns` and `input_latency` for moves, `idle_work` for `pick-test`, `syncs` to show a move did no native work.
 
@@ -136,7 +164,8 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 
 ## Acceptance Criteria
 
-- [ ] `platform/Ui.roc` exposes `PickHit`, `PickProps`, `Mark.Pick`, `Mark.EndPick`, `MarkChange`, `MarkEvent`, and `PointerProps.on_mark`, and strictly parses `surface-mark` payloads at the door.
+- [ ] `platform/Ui.roc` exposes `PickHit`, `PickProps`, `Mark.Pick`, `Mark.EndPick`, `MarkChange`, `MarkEvent`, and `SurfaceProps.on_mark`, and strictly parses `surface-mark` payloads at the door.
+- [ ] A surface has `on_hover` with `SurfaceHover`, and `Press` has `modifiers`, with a specification of each.
 - [ ] `host/drawing/Drawing.swift` (`Scene.parse`) and `host/drawing/SurfacePick.swift` reject nested, unmatched, unclosed, or duplicate-id pick groups, test fills/strokes (8-point floor)/texts/clipped regions/native shapes back-to-front on the main thread coalesced to display refresh, and handle scene replacement and window exit cleanly.
 - [ ] `models/surface_pick.qnt` passes `quint test` and `quint run --mbt` (all invariants and 2 witnesses); `host/tests/SurfacePickModelTests.swift` and `host/tests/SurfacePickTests.swift` pass under plain/ASan/TSan.
 - [ ] `tests/star/ui/{correctness,perf}.roc` and `tests/apps/surface` specs pass; `docs/ui.adoc`, `docs/architecture-media.adoc`, `docs/specs.adoc`, `docs/conventions.adoc`, `models/README.md`, `docs/search-config.tsv`, and release notes are updated; `blueprint run check` and `blueprint run docs` pass.

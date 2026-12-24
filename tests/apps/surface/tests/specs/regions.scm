@@ -7,7 +7,7 @@
     (expect-accessible (surface "Library visits") :role group :label "Library visits" :help "180 visits in total")
     (expect-dump (window :width 600 :height 340
                    (vstack :views 1
-                     (vstack :views 4
+                     (vstack :views 5
                        (segmented :items ("Scope" "Echo" "Bands" "Shaders" "Gallery" "Chart") :selected "Chart")
                        (surface "Library visits" :width 560 :height 160 :pacing on-demand :regions 3
                          (space :fit 0.0 0.0 300.0 100.0 :scale 1.600 :offset 40.0 0.0)
@@ -15,7 +15,8 @@
                          (fill blue 112.0,40.0 188.0,40.0 188.0,100.0 112.0,100.0 close)
                          (fill blue 212.0,20.0 288.0,20.0 288.0,100.0 212.0,100.0 close))
                        (text "Monday 40 · Tuesday 60 · Wednesday 80")
-                       (checkbox "Next week" :checked #f)))))
+                       (checkbox "Next week" :checked #f)
+                       (shortcut)))))
     (expect-accessibility (window "surface" :enabled #f :focused #t
                             (scroll-area :enabled #f
                               (radio-group "Surface mode"
@@ -47,4 +48,5 @@
                                 (image "Tuesday" :value "30")
                                 (image "Wednesday" :value "80"))
                               (static-text :value "Monday 40 · Tuesday 30 · Wednesday 80")
-                              (check-box "Next week" :value 1))))))
+                              (check-box "Next week" :value 1)
+                              (static-text :value "next week"))))))

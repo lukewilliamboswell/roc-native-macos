@@ -19,6 +19,12 @@ final class DrawingSurfaceKind: ElementHandler, ElementKind {
                 host.dispatch("shader", at: n, text: status, event: .passing)
             }
         }
+        surface.hearsInput = { [weak n] input in n?.listeners[input.rawValue] != nil }
+        surface.onInput = { [weak host, weak n] input, text, report in
+            guard let host, let n else { return }
+            host.dispatch(input.rawValue, at: n, text: text, event: report == .action ? .action : .passing,
+                          order: report == .earlier ? .nextTurn : .immediate)
+        }
         host.watchSurfaceSources()
         return surface
     }
@@ -39,6 +45,9 @@ final class DrawingSurfaceKind: ElementHandler, ElementKind {
     func detach(_ n: Node) {
         guard let surface = n.view as? DrawingSurface else { return }
         surface.onShaderStatus = nil
+        surface.hearsInput = nil
+        surface.onInput = nil
+        surface.host?.movement.forget(surface)
         surface.host = nil
     }
 }

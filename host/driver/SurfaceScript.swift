@@ -79,6 +79,13 @@ extension Host {
                 if case .next = ready { benchSurfaces(n) }
                 return ready
             }
+        case "drag", "wheel", "pinch":
+            let (parts, rest) = Host.locator(f)
+            let (node, miss) = locateOne(parts, as: "drawing surface")
+            guard let node else { return miss }
+            if let blocked = blockedInteraction(at: node) { return blocked }
+            guard let surface = node.view as? DrawingSurface else { return .failed("\(Host.describe(parts)) is not a drawing surface", nil) }
+            return hand(line.verb, rest, on: surface, Host.describe(parts))
         case "probe":
             // The colour a surface shows at a point, from its top-left, in
             // percent of red, green, blue and opacity.
@@ -98,6 +105,54 @@ extension Host {
             emit("|time \(SpecSteps.decimal(clock.manualTime * 1000))")
         default:
             return nil
+        }
+        return .next
+    }
+
+    /// What a hand does on a surface. The mouse comes as events of AppKit's. A scroll and a
+    /// pinch begin with what such an event says: nothing public makes one for a pinch, and
+    /// `SurfaceGesturesTests` gives the surface real events for a scroll.
+    private func hand(_ verb: String, _ fields: [String], on surface: DrawingSurface, _ name: String) -> Performed {
+        let v = fields.compactMap { Double($0) }
+        guard v.count >= 3, let window = surface.window, let content = window.contentView else { return .failed("\(verb) needs numbers", nil) }
+        content.layoutSubtreeIfNeeded()
+        let start = NSPoint(x: v[0], y: v[1]), inWindow = surface.convert(start, to: nil)
+        guard surface.bounds.contains(start), let hit = content.hitTest(content.superview?.convert(inWindow, from: nil) ?? inWindow) else {
+            return .failed("\(name) is not at \(fields[0]),\(fields[1])", nil)
+        }
+        guard hit === surface else { return .failed("something covers \(name) at \(fields[0]),\(fields[1])", nil) }
+        switch verb {
+        case "drag":
+            guard v.count == 5 else { return .failed("drag needs x0 y0 x1 y1 moves", nil) }
+            func event(_ type: NSEvent.EventType, _ x: Double, _ y: Double) -> NSEvent? {
+                NSEvent.mouseEvent(with: type, location: surface.convert(NSPoint(x: x, y: y), to: nil), modifierFlags: [],
+                                   timestamp: HostClock.seconds(HostClock.now()), windowNumber: window.windowNumber, context: nil,
+                                   eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)
+            }
+            guard let down = event(.leftMouseDown, v[0], v[1]), receive(down) != nil else { return .failed("the press was not taken", nil) }
+            let press = beginPress(down)
+            hit.mouseDown(with: down)
+            if let press { endPress(press) }
+            if v[0] != v[2] || v[1] != v[3] {
+                for i in 1...max(1, Int(v[4])) {
+                    let part = Double(i) / max(1, v[4])
+                    if let move = event(.leftMouseDragged, v[0] + (v[2] - v[0]) * part, v[1] + (v[3] - v[1]) * part) { hit.mouseDragged(with: move) }
+                }
+            }
+            if let up = event(.leftMouseUp, v[2], v[3]) { hit.mouseUp(with: up) }
+        case "wheel":
+            guard v.count == 4, fields.count == 5 else { return .failed("wheel needs x y dx dy and a unit", nil) }
+            let events: [SurfaceScroll] = switch fields[4] {
+            case "lines": [SurfaceScroll(x: v[2], y: v[3], isPrecise: false)]
+            case "flick": [SurfaceScroll(flick: .began), SurfaceScroll(x: v[2], y: v[3], flick: .changed)]
+            default: [SurfaceScroll(phase: .began), SurfaceScroll(x: v[2], y: v[3], phase: .changed), SurfaceScroll(phase: .ended)]
+            }
+            for event in events where !surface.scroll(event, at: start) {
+                return .failed(fields[4] == "flick" ? "no scroll of \(name) came before the flick" : "\(name) doesn't hear scrolling", nil)
+            }
+        default:
+            let hears = surface.pinch(by: 0, phase: .began, at: start) && surface.pinch(by: v[2] / 100 - 1, phase: .changed, at: start)
+            guard hears, surface.pinch(by: 0, phase: .ended, at: start) else { return .failed("\(name) doesn't hear pinching", nil) }
         }
         return .next
     }

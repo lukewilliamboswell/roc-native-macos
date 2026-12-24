@@ -92,7 +92,7 @@ Canvas := [].{
 
 	BrushEvent := { phase : BrushPhase, world : WorldRect, screen : Ui.Rect }
 	LassoEvent := { phase : BrushPhase, polygon : List({ x : F64, y : F64 }) }
-	PointerEvent : [Outside, Over({ world : { x : F64, y : F64 }, screen : Ui.Point })]
+	HoverEvent : [Outside, Over({ world : { x : F64, y : F64 }, screen : Ui.Point })]
 	MarkEvent := { layer : Str, id : U32, change : Ui.MarkChange, world : { x : F64, y : F64 }, screen : Ui.Point }
 
 	ViewState := {
@@ -134,7 +134,7 @@ Canvas := [].{
 		on_lasso : [Ignored, Handled(HandlerOf(ctx, LassoEvent))] ?? Ignored,
 		on_mark : [Ignored, Handled(HandlerOf(ctx, MarkEvent))] ?? Ignored,
 		## Where the pointer is, at most once for each refresh of the display.
-		on_pointer : [Ignored, Handled(HandlerOf(ctx, PointerEvent))] ?? Ignored,
+		on_hover : [Ignored, Handled(HandlerOf(ctx, HoverEvent))] ?? Ignored,
 		## The zoom in steps of a factor of the square root of 2, for work that
 		## depends on the zoom, such as which labels fit.
 		on_zoom_step : [Ignored, Handled(HandlerOf(ctx, I64))] ?? Ignored,
@@ -173,7 +173,7 @@ The five column kinds, `Channel`, `Viewport`, `WorldRect`, `fit`, and `y_axis` k
 - Handlers take decoded values. `roc-native-windows` handlers take `Try(Event, DecodeError)` (`roc-native-windows/platform/Canvas.roc:655-690`); here the payload is decoded once inside `Ui` and a bad payload crashes naming the decoder.
 - `Paint` has `Ink` where `roc-native-windows` has `Token(Str)`.
 - Dashes live on `PenStyle`; `dash_palette` and `dash_index` columns go, since they existed only to index a host buffer.
-- `alt_lasso` is `option_drag`, the Mac's name for the key. `wheel : WheelMode` and `inertia : Bool` go: a two-finger trackpad scroll (`unit: Pixels`) pans, a mouse wheel (`unit: Lines`) zooms about the pointer, a pinch zooms, and momentum arrives from macOS as further scroll events.
+- `alt_lasso` is `option_drag`, the Mac's name for the key. `wheel : WheelMode` and `inertia : Bool` go: a two-finger trackpad scroll (`unit: Points`) pans, a mouse wheel (`unit: Lines`) zooms about the pointer, a pinch zooms, and momentum arrives from macOS as further scroll events.
 - `Shapes` takes a `Geometry` value, in the job. `roc-native-windows` takes a `GeometrySource`, which can also name a geometry asset the host loads (`roc-native-windows/platform/Primitive.roc:1637-1644`); here the job reads the file and calls `Geometry.from_bytes`.
 - `hud` takes `{ content, overlay }` in a record so two `Elem(ctx)` arguments cannot be swapped, wrapping `Ui.overlay`.
 - `Images` layers, `preserve_color_in_high_contrast`, `on_buffer_error`, `CanvasCache`, and `ViewportMotion` are not ported. `Images` waits for "Show an image from a file handle or from the app's own pixels"; the rest describe the Windows renderer.
@@ -189,7 +189,7 @@ If `WorldRect` has `w <= 0`, `h <= 0`, or non-finite fields (`NaN`, `Inf`), `Can
 
 ## Host work
 
-None. `Canvas.marks` runs in the job, and `Canvas.view` builds a `Ui.layered_surface`:
+None beyond "Report which mark of a surface the pointer is over", which gives a surface `on_hover` and `Press` its `modifiers`: `Canvas.on_hover` and the choice of `shift_drag` or `option_drag` rest on them. `Canvas.marks` runs in the job, and `Canvas.view` builds a `Ui.layered_surface`:
 
 - `Canvas.marks` walks the columns once: a `Rects` layer of `n` rows gives `n` fills and strokes, each in a `Ui.Pick` group when the layer is pickable. It builds no list of marks. It and `Canvas.inside` use fused `.iter()` pipelines (up to 16 fused ops, backed by `Iter.custom` with `Ok(exact_count)` when the active mark count is known) instead of chained allocating `List.map`/`List.keep_if` calls.
 - `World` layers share one `view` signal, computed from `world`, `fit`, `y_axis`, the viewport, and the surface's size by `Geometry.viewport_for_bounds`. `Contain` uses the surface's `Fit` space; `Cover`, `Fill`, and `NoFit` read the surface's size via `Engine.on_size` kept in `Engine.state`.
@@ -220,7 +220,7 @@ roc-star: a new family `tests/star/canvas/`. The gesture logic is a state machin
 `tests/apps/viz` shows a scatter with zoom, pan, and brush, and prints the viewport and the last event.
 
 - `(wheel (surface "Scatter") 200 100 0 -40)` pans; the printed viewport's `ty` changes by 40 and a probed point moves 40 points.
-- `(pinch (surface "Scatter") 200 100 2)` doubles the zoom and leaves the pixel at (200, 100) unchanged.
+- `(pinch (surface "Scatter") 200 100 200)` doubles the zoom and leaves the pixel at (200, 100) unchanged.
 - A pinch past `max` stops at `max`.
 - A shift-drag reports `Began`, `Changed`, and `Ended` with one rectangle in world units, and the brush rectangle is on screen between them.
 - A click on a symbol reports its id from `Ids`.
@@ -249,7 +249,7 @@ Harbourline (`examples/business-dashboard`) is the first app on a canvas. Its Fi
 
 - **Keep `Canvas` columnar layers (`Channel`)**: `Charts` and `GeoMap` comprise 7,662 lines written against columnar channels, and `Same` avoids allocating per-mark copies of constant paints/sizes for 10,000+ mark layers.
 - **Lower columns in a job and never on the page**: The page's cost for a layer is a handle, whatever its columns hold. The lowering is one function, so a small layer of the page's own can still use it.
-- **Zoom on mouse wheel (`unit: Lines`), pan on trackpad scroll (`unit: Pixels`)**: Make device-distinguished wheel zoom the default so mouse users can zoom maps and plots naturally without holding modifier keys.
+- **Zoom on mouse wheel (`unit: Lines`), pan on trackpad scroll (`unit: Points`)**: Make device-distinguished wheel zoom the default so mouse users can zoom maps and plots naturally without holding modifier keys.
 - **Keep `InteractionProps` `Controlled` (`viewport` + `on_viewport`)**: Leave optional `Local` viewport state as future work so there is one source of truth until a zero-state zoomable widget needs it.
 
 ## Performance
@@ -264,7 +264,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 
 ## Acceptance Criteria
 
-- [ ] `platform/Canvas.roc` is exposed from `platform/main.roc` and `platform/test.roc` with all referenced types (`PenStyle`, `Columns`, `LayerData`, `SymbolMarks`, `LabelMarks`, `PointerEvent`, `AxisLock`, `PanBounds`, `ZoomLimits`, `BrushAxis`, `BrushPhase`, `BrushEvent`, `LassoEvent`, `MarkEvent`, `ViewState`, `ScaleBarProps`, `HudProps`) explicitly defined and `hud` taking `{ content, overlay }`.
+- [ ] `platform/Canvas.roc` is exposed from `platform/main.roc` and `platform/test.roc` with all referenced types (`PenStyle`, `Columns`, `LayerData`, `SymbolMarks`, `LabelMarks`, `HoverEvent`, `AxisLock`, `PanBounds`, `ZoomLimits`, `BrushAxis`, `BrushPhase`, `BrushEvent`, `LassoEvent`, `MarkEvent`, `ViewState`, `ScaleBarProps`, `HudProps`) explicitly defined and `hud` taking `{ content, overlay }`.
 - [ ] Mismatched `PerMark`/`Ids`/`Named` column lengths draw the common prefix cleanly; non-positive `WorldRect`s and non-finite coordinates/deltas clamp or skip without dividing by zero; surface caps (`16` layers incl. reserved brush/lasso layer, `65,536` points) are enforced.
 - [ ] `models/surface_layers.qnt` includes `panRedrawsInSceneLayersTest` and passes `quint test` + `host/tests/SurfaceLayersModelTests.swift`.
 - [ ] `tests/star/canvas/{correctness,perf}.roc` pass under `macos.roc star`, including viewport/drag `Model` machines, `to_world`/`zoom_about` invariants, column mismatch checks, `Linear` lowering, and `Constant` viewport-update cost.

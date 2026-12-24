@@ -182,6 +182,32 @@ A surface so holds two pictures while its view moves, and one at rest. The next 
 a spec waits for the exact picture. A capture counts the marks drawn on the main
 thread as `mark-draw`, and has a span `picture-draw` for each drawing away from it.
 
+[#surface-gestures]
+=== Input on a surface
+`DrawingSurface` takes AppKit's own mouse, scroll and magnify events
+(`host/drawing/SurfaceGestures.swift`). It takes them only when the app has a handler, and passes
+the rest up the responder chain. It never tracks the mouse in a loop of its own, so turns
+go on during a drag.
+
+A press, a release and each movement is one event with a text payload: `surface-pointer`,
+`surface-scroll` or `surface-zoom`. Places come from the newest `space`, never from the
+picture, which can still show an older view.
+
+`SurfaceMovement` holds what the app has yet to hear: at most one drag, one scroll in points, one in lines
+and one zoom for a surface. A later movement adds to the one that waits. They
+go out at a refresh of the surface's display, unless earlier input of that window still waits for its
+turn. The end of a gesture sends them at once. So does any other input, through
+`Host.personActs` and `settleEarlierInput`, before it takes its own place in the queue. With the clock of a
+spec, a refresh comes when the main thread is free.
+
+The end of a press can be lost, as when the surface is hidden. The press then ends with
+`Interruption`: when the surface goes out of sight, at the next press, or when the pointer
+moves with no button down.
+
+macOS sends a flick to the view that was under the pointer when the fingers left. Other
+input stops it for the app: the rest of its events are ignored until the next
+scroll begins.
+
 [#renderers]
 === Renderers
 

@@ -122,6 +122,7 @@ store = Engine.store(
 	Mandelbrot,
 	{
 		view: Engine.cell(View.home),
+		asked: Engine.cell(View.home),
 		place: Engine.cell("Home"),
 		serial: Engine.cell(0.U64),
 		picture: Engine.cell(first_picture(View.home)),
@@ -137,6 +138,9 @@ store = Engine.store(
 ## to `cells` instead of once at compile time.
 cells : {
 	view : Engine.Cell(_, View),
+
+	## What the workers draw. A gesture moves `view` ahead of it.
+	asked : Engine.Cell(_, View),
 	place : Engine.Cell(_, Str),
 	serial : Engine.Cell(_, U64),
 	picture : Engine.Cell(_, Picture),
@@ -203,6 +207,7 @@ start = |boot| {
 	view = if (saved.width == View.home.width and saved.height == View.home.height) saved else View.home
 	store
 		.with_initial(cells.view, view)
+		.with_initial(cells.asked, view)
 		.with_initial(cells.picture, first_picture(view))
 		.with_initial(cells.place, place_of(view))
 }
@@ -211,9 +216,25 @@ start = |boot| {
 ## A new view stops the streams of the one before and starts its own. What they
 ## had sent never reaches `received` then, so nothing has to check for it.
 render_site : () -> Elem(Engine.StoreRoot(_))
-render_site = || Engine.watch_latest(cells.view.signal(), plan, Engine.react(received))
+render_site = || Engine.watch_latest(cells.asked.signal(), plan, Engine.react(received))
 
 # end::band-watch[]
+
+# tag::gesture-rest[]
+## A gesture moves the view many times a second. Ask for new bands only when the view
+## has rested, because each new request stops the drawing that is under way. A click waits
+## as well, because a scroll or a pinch often follows it.
+rest_site : () -> Elem(Engine.StoreRoot(_))
+rest_site = || {
+	moved = { view: cells.view.signal(), asked: cells.asked.signal() }.Signal
+	Engine.watch_latest(
+		moved,
+		|now| if (now.view == now.asked) [] else [Engine.timer(150)],
+		Engine.react_by(cells.serial.signal(), |serial, now, _| ask(now.view, serial)),
+	)
+}
+
+# end::gesture-rest[]
 
 # tag::band-plan[]
 ## The first stream draws the whole preview, which takes a moment. Then each layer
@@ -286,10 +307,16 @@ paint = |bands, view, pieces|
 
 ## The picture moves with the view until the first bands of the new view are there.
 ## What came for another view is of no use.
-redraw : View, Str, U64 -> List(Engine.Write(_))
-redraw = |view, place, serial| [
-	cells.view.set(view),
-	cells.place.set(place),
+redraw : View, U64 -> List(Engine.Write(_))
+redraw = |view, serial| move(view).concat(ask(view, serial))
+
+## Show another part of the picture that is there.
+move : View -> List(Engine.Write(_))
+move = |view| [cells.view.set(view), cells.place.set(place_of(view))]
+
+ask : View, U64 -> List(Engine.Write(_))
+ask = |view, serial| [
+	cells.asked.set(view),
 	cells.serial.set(serial + 1),
 	cells.picture.update(|picture| { ..picture, coming: blank }),
 	cells.progress.set(just_asked),
@@ -347,17 +374,57 @@ zoom = |view, factor| View.zoom_at(view, { factor, nx: 0, ny: 0 })
 apply : View, U64, Try(View, [TooDeep, InvalidInput]) -> List(Engine.Write(_))
 apply = |current, serial, result|
 	match result {
-		Ok(view) if view != current => redraw(view, place_of(view), serial)
+		Ok(view) if view != current => redraw(view, serial)
 		_ => []
 	}
 
-## Pan by an eighth of the view or use the same zoom and Home actions as the controls.
+# tag::gestures[]
+## The gestures move the picture that is there. `area` says which part of it the
+## person sees, in the units that the surface reports.
+drag : { view : View, area : Ui.Area }, Ui.SurfacePointer -> List(Engine.Write(_))
+drag = |shown, pointer|
+	match pointer {
+		Drag({ by, .. }) => slide(shown, by)
+		Release({ at, after: Click }) => {
+			{ nx, ny } = fraction(shown.area, at)
+			move(View.pan_by(shown.view, { dx_frac: nx, dy_frac: ny }))
+		}
+		_ => []
+	}
+
+## Fingers on a trackpad drag the picture. A wheel with notches can't do that well, so it
+## zooms.
+scroll : { view : View, area : Ui.Area }, Ui.SurfaceScroll -> List(Engine.Write(_))
+scroll = |shown, { by, at, unit }|
+	match unit {
+		Points => slide(shown, by)
+		Lines => magnify(shown, { factor: (1.1.F64).pow(by.y), at })
+	}
+
+## The place under the pointer stays there. A pinch outwards stops at the widest view.
+magnify : { view : View, area : Ui.Area }, Ui.SurfaceZoom -> List(Engine.Write(_))
+magnify = |{ view, area: seen }, { factor, at }| {
+	{ nx, ny } = fraction(seen, at)
+	match View.zoom_at(view, { factor: factor.max(view.span / View.max_span), nx, ny }) {
+		Ok(next) => move(next)
+		Err(_) => []
+	}
+}
+
+slide : { view : View, area : Ui.Area }, Ui.Point -> List(Engine.Write(_))
+slide = |{ view, area: seen }, by| move(View.pan_by(view, { dx_frac: -by.x / seen.width, dy_frac: -by.y / seen.height }))
+
+## A place as a fraction of what the person sees, from its centre.
+fraction : Ui.Area, Ui.Point -> { nx : F64, ny : F64 }
+fraction = |seen, at| { nx: (at.x - seen.x) / seen.width - 0.5, ny: (at.y - seen.y) / seen.height - 0.5 }
+
+# end::gestures[]
+
+## Pan by an eighth of the view or zoom as the controls do.
 keys : View, U64, Engine.Key -> List(Engine.Write(_))
 keys = |view, serial, key| {
 	chord = key.heard
-	if chord == Ui.command_key("0") {
-		apply(view, serial, Ok(View.home))
-	} else if chord == Ui.plain_key("-") {
+	if chord == Ui.plain_key("-") {
 		apply(view, serial, zoom(view, 0.5))
 	} else if chord == Ui.plain_key("=") or chord == Ui.plain_key("+") {
 		apply(view, serial, zoom(view, 2))
@@ -368,6 +435,37 @@ keys = |view, serial, key| {
 	}
 }
 
+# tag::gesture-commands[]
+## The menu bar pans and zooms as well, so every view is in reach of the keyboard and VoiceOver.
+menus : () -> Elem(Engine.StoreRoot(_))
+menus = || {
+	at = { view: cells.view.signal(), serial: cells.serial.signal() }.Signal
+	command = |title, key, change| Ui.menu_action({
+		title,
+		key,
+		enabled: cells.view.signal().map(|view| change(view).is_ok()),
+		on_run: Engine.handle_by(at, |now, _| apply(now.view, now.serial, change(now.view))),
+	})
+	pan = |title, dx_frac, dy_frac| command(title, NoKey, |view| Ok(View.pan_by(view, { dx_frac, dy_frac })))
+	Ui.menu_bar(
+		{
+			view: [
+				command("Zoom In", Key(Ui.command_key("=")), |view| zoom(view, 2)),
+				command("Zoom Out", Key(Ui.command_key("-")), |view| zoom(view, 0.5)),
+				command("Home", Key(Ui.command_key("0")), |_| Ok(View.home)),
+				Ui.menu_separator(),
+				pan("Pan Left", -0.125, 0),
+				pan("Pan Right", 0.125, 0),
+				pan("Pan Up", 0, -0.125),
+				pan("Pan Down", 0, 0.125),
+			],
+		},
+		[],
+	)
+}
+
+# end::gesture-commands[]
+
 # TODO(omitted-signals)
 ## The controls and progress text remain usable while the pool draws.
 page : () -> Elem(Engine.StoreRoot(_))
@@ -376,10 +474,11 @@ page = || {
 	at = { view, serial: cells.serial.signal() }.Signal
 	progress = cells.progress.signal()
 	working = progress.map(|now| now.open > 0)
-	has_blank = cells.picture.signal().map2(view, |picture, shown| picture.view != shown or !is_whole(picture.bands))
+	has_blank = cells.picture.signal().map2(cells.asked.signal(), |picture, asked| picture.view != asked or !is_whole(picture.bands))
 	Ui.vstack(
 		{ align: Fill, spacing: 10, padding: Each({ bottom: 12 }), width: AtLeast(640), height: Fill },
 		[
+			menus(),
 			plot(),
 			# A zoomed window still needs controls. Only a full-screen Space hides the strip.
 			Engine.when(
@@ -436,10 +535,10 @@ page = || {
 				|| Ui.empty(),
 			),
 			Ui.shortcut(
-				[Ui.command_key("0"), Ui.plain_key("="), Ui.plain_key("+"), Ui.plain_key("-"), Ui.plain_key("ArrowLeft"), Ui.plain_key("ArrowRight"), Ui.plain_key("ArrowUp"), Ui.plain_key("ArrowDown")],
+				[Ui.plain_key("="), Ui.plain_key("+"), Ui.plain_key("-"), Ui.plain_key("ArrowLeft"), Ui.plain_key("ArrowRight"), Ui.plain_key("ArrowUp"), Ui.plain_key("ArrowDown")],
 				{ on_key: Engine.handle_by(at, |a, key| keys(a.view, a.serial, key)) },
 			),
-			Engine.watch_changes(view.map(View.encode), |value| [Engine.command(Engine.storage_set(Local, { key: storage_key, value }))], Engine.ignore({})),
+			Engine.watch_changes(cells.asked.signal().map(View.encode), |value| [Engine.command(Engine.storage_set(Local, { key: storage_key, value }))], Engine.ignore({})),
 			Ui.announce(
 				progress.map2(
 					cells.serial.signal(),
@@ -448,6 +547,7 @@ page = || {
 				),
 			),
 			render_site(),
+			rest_site(),
 		],
 	)
 }
@@ -481,6 +581,9 @@ layer_view = |index| {
 	drawings = cells.picture.signal().map(
 		|picture| (0.U32).until(bands_per_layer).map(|row| picture.bands.get((index + row * layer_count).to_u64()) ?? blank_drawing).collect(),
 	)
+	view = cells.view.signal()
+	seen = cells.picture.signal().map2(view, |picture, shown| area(shown, picture.view))
+	hand = { view, area: seen }.Signal
 	Engine.derive(
 		drawings,
 		|scene| Ui.surface(
@@ -488,7 +591,11 @@ layer_view = |index| {
 			{
 				description: Described({ label: Engine.const("Mandelbrot set, layer ${(index + 1).to_str()} of ${layer_count.to_str()}") }),
 				# A new rectangle moves the picture. It sends no marks.
-				space: cells.picture.signal().map2(cells.view.signal(), |picture, view| Fit(area(view, picture.view))),
+				space: seen.map(|part| Fit(part)),
+				# The top layer covers the others, so it is the one that the pointer meets.
+				on_pointer: if (index == layer_count - 1) Handled(Engine.handle_by(hand, drag)) else Ignored,
+				on_scroll: if (index == layer_count - 1) Handled(Engine.handle_by(hand, scroll)) else Ignored,
+				on_zoom: if (index == layer_count - 1) Handled(Engine.handle_by(hand, magnify)) else Ignored,
 				background: Engine.const(if (index == 0) Adaptive({ light: 0x091321, dark: 0x091321 }) else Clear),
 				width: Fill,
 				height: Fill,
@@ -570,4 +677,26 @@ expect {
 	near(area(home, home), { x: 0, y: 0, width: 320, height: 200 })
 		and near(area(right, home), { x: 40, y: 100, width: 320, height: 200 })
 		and near(area({ ..home, span: home.span / 2 }, home), { x: 80, y: 50, width: 160, height: 100 })
+}
+
+## What is under the pointer goes with a drag, stays there in a zoom, and comes to the
+## centre with a click.
+expect {
+	place = |view, at| {
+		{ nx, ny } = fraction(area(view, View.home), at)
+		View.point(view, { nx, ny })
+	}
+	near = |a, b| (a.cr - b.cr).abs() + (a.ci - b.ci).abs() < 1e-9
+	start_view = View.zoom_at(View.home, { factor: 2, nx: 0.2, ny: -0.1 }) ?? View.home
+	seen = area(start_view, View.home)
+	at = { x: 100, y: 60 }
+	moved = View.pan_by(start_view, { dx_frac: -30 / seen.width, dy_frac: -20 / seen.height })
+	{ nx, ny } = fraction(seen, at)
+	zoomed = View.zoom_at(start_view, { factor: 3, nx, ny }) ?? View.home
+	centred = View.pan_by(start_view, { dx_frac: nx, dy_frac: ny })
+	near(place(start_view, at), place(zoomed, at))
+		and (fraction(area(zoomed, View.home), at).nx - nx).abs() < 1e-9
+		and fraction(area(centred, View.home), at).nx.abs() < 1e-9
+		and (fraction(area(moved, View.home), at).nx - nx - 30 / seen.width).abs() < 1e-9
+		and (fraction(area(moved, View.home), at).ny - ny - 20 / seen.height).abs() < 1e-9
 }

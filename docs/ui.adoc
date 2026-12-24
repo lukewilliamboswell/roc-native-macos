@@ -593,6 +593,43 @@ holds a second picture of its own size, 4 bytes a pixel, and lets it go at rest.
 A surface longer than 16,384 pixels, which is 8,192 points on a Retina screen, has no such picture:
 each new view draws all of its marks on the main thread.
 
+[#surface-input]
+*Pointer, scroll and pinch.* A surface hears the hand through three handlers. Every
+place is in the units of its `space`:
+
+[cols="1,2",options="header"]
+|===
+| Field | What it hears
+
+| `on_pointer` | `Press({ at })`, `Drag({ from, by, at })` and `Release({ at, after })` of the main
+  button. Each `Press` has exactly one `Release`, also when the pointer has left the surface.
+  Only a surface that the page takes away hears nothing more, so forget a press when you remove one.
+  `after` is `Click`, `Drag` or `Interruption`. A press becomes a drag 3 points from where it began.
+| `on_scroll` | `{ by, at, unit }`. `by` is the way that the picture should go. Its `unit` is `Points` from a
+  trackpad, in the units of the `space`, and `Lines` from a wheel with notches, in lines of the wheel. A flick goes on until it ends
+  or the person does something else.
+| `on_zoom` | `{ factor, at }` of a pinch.
+|===
+
+While the hand moves, the app hears the first movement at once and then at most one of each
+kind at a refresh of the display. That one has all of the way since the one before, so nothing is lost, and it comes
+before any click, key or command that follows it. Without a handler, the event goes to what is
+around the surface, such as a `Ui.scroll`. With `on_scroll` the surface takes every scroll over it, and
+the page around it stays where it is.
+
+A gesture can't be made with the keyboard or VoiceOver. Give the person commands that reach the same, such as
+`Zoom In` in the View menu. Mandelbrot has both:
+
+[source,roc]
+----
+include::../examples/mandelbrot/src/main.roc[tag=gestures]
+----
+
+[source,roc]
+----
+include::../examples/mandelbrot/src/main.roc[tag=gesture-commands]
+----
+
 *Bounds.* A coordinate, size or width must be a finite number within
 ±1,000,000 units. A frame may draw at most 65,536 points, counting every
 series. A scene outside these bounds, or a `Restore` without a `Save`,

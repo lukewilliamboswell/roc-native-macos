@@ -569,6 +569,12 @@ package final class DrawingSurface: NSView {
     /// Reports the shader status (`none`, `running`, `fallback`, or
     /// `failed` and an error a line) as the `shader` event's payload.
     package var onShaderStatus: ((String) -> Void)?
+    /// Whether the app has a handler for this input (SurfaceGestures.swift).
+    package var hearsInput: ((SurfaceInput) -> Bool)?
+    /// Tells the app of the input, as the event's payload.
+    package var onInput: ((SurfaceInput, String, SurfaceReport) -> Void)?
+    /// The press that the pointer holds.
+    var press: SurfacePress?
     /// The next frame time a `ROC_SURFACE_SHOTS` snapshot is due, and how many.
     private var nextShot: Double?
     private var shots = 0
@@ -1324,6 +1330,7 @@ package final class DrawingSurface: NSView {
             releasePicture()
             layer?.contents = nil
             lastTime = nil
+            interruptPress()
         }
         updateTicking()
         wantFrame()
@@ -1331,6 +1338,7 @@ package final class DrawingSurface: NSView {
 
     package override func viewDidHide() {
         super.viewDidHide()
+        interruptPress()
         updateTicking()
     }
 

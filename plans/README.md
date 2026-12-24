@@ -20,7 +20,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-68 plans: 19 small, 29 medium, 20 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+66 plans: 18 small, 28 medium, 20 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
@@ -51,7 +51,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 3. The front of the lists | 0 | 0 | 0 | 0 |
 | 4. Apps and native UI | 1 | 0 | 1 | 0 |
 | 5. Files, desktop and security | 10 | 4 | 6 | 0 |
-| 6. Workers, network and media | 27 | 7 | 12 | 8 |
+| 6. Workers, network and media | 25 | 6 | 11 | 8 |
 | 7. Visualization and Harbourline | 28 | 6 | 10 | 12 |
 | 8. Before a release | 2 | 2 | 0 | 0 |
 
@@ -111,11 +111,9 @@ First what apps of every kind use:
 | 187 | [Send a file as an HTTP request body](network/02-http-file-bodies.md) | network | S | 1 |
 | 201 | [Give an app a stable identifier of the Mac](workers/07-machine-identifier.md) | workers | S |  |
 | 175 | [Replace Bool and Some/None in Audio and Ui.Shader with named tags](media/01-audio-shader-named-tags.md) | media | M | 3 |
-| 176 | [Deliver pointer events on a drawing surface](media/06-surface-pointer-events.md) | media | M | 3 |
 | 181 | [Show an image from a file handle or from the app's own pixels](media/05-images-from-files-and-pixels.md) | media | M | 1 |
 | 174 | [Give a shader's frame the pointer, the appearance and the backing scale](media/10-shader-frame-pointer-appearance.md) | media | S |  |
 | 180 | [Let an app list the audio outputs and choose one](media/02-audio-output-devices.md) | media | M | 2 |
-| 182 | [Report scroll and pinch gestures on a drawing surface](media/07-surface-scroll-and-pinch.md) | media | S | 1 |
 | 183 | [Run a surface's shaders when it is paced on demand](media/08-shaders-on-demand.md) | media | M | 1 |
 | 184 | [Play local video in a view with AVPlayerLayer](media/11-video-view.md) | media | L |  |
 | 188 | [Play short sounds over the playback session](media/03-one-shot-sounds.md) | media | S |  |
@@ -157,7 +155,7 @@ The ports of plain data and logic come first, because they wait for nothing. The
 | 247 | [Send a surface only the marks that changed](pure-roc/22-send-only-the-marks-that-changed.md) | pure-roc | M | 1 |
 | 215 | [Draw text on a drawing surface](pure-roc/04-surface-text.md) | pure-roc | M | 7 |
 | 219 | [Add dashes, joins, caps, even-odd fills and clips to surface marks](pure-roc/05-surface-stroke-fill-clip.md) | pure-roc | M | 2 |
-| 221 | [Report which mark of a surface the pointer is over](pure-roc/06-surface-mark-picking.md) | pure-roc | M | 5 |
+| 221 | [Report which mark of a surface the pointer is over](pure-roc/06-surface-mark-picking.md) | pure-roc | M | 6 |
 | 222 | [Port the plot, comparison and scorecard planners](pure-roc/12-plot-planners.md) | pure-roc | L | 1 |
 | 223 | [Export a drawing surface as a PNG or PDF file](pure-roc/09-surface-export.md) | pure-roc | M | 1 |
 | 224 | [Port Diagrams and add the roc-graph-layout package](pure-roc/13-diagrams.md) | pure-roc | L | 1 |

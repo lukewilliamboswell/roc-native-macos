@@ -54,7 +54,11 @@ class ContentView: NSView {
     // never by wherever the person's pointer happens to be.
     private var live: Bool { Settings.current.pointer == .live }
 
-    override func mouseMoved(with event: NSEvent) { if live { windowHost?.pointer(at: event.locationInWindow, time: event.timestamp, in: self) } }
+    override func mouseMoved(with event: NSEvent) {
+        guard live else { return }
+        windowHost?.host?.movement.pointerIsFree()
+        windowHost?.pointer(at: event.locationInWindow, time: event.timestamp, in: self)
+    }
     override func mouseEntered(with event: NSEvent) { if live { windowHost?.pointer(at: event.locationInWindow, time: event.timestamp, in: self) } }
     override func mouseExited(with event: NSEvent) { if live { windowHost?.pointerLeft() } }
 }
