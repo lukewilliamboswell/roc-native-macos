@@ -8,9 +8,9 @@ needs_roc_signals_release: no
 touches: [platform/Worker.roc, platform/WorkerRuntime.roc, platform/WorkerWire.roc, host/core/WorkerSchedule.swift, host/effects/WorkService.swift, host/workers/WorkerThread.swift, host/workers/WorkPool.swift, models/worker_pool.qnt, host/tests/, tests/apps/workers/, tests/star/services/, bench/app/, docs/background.adoc, docs/services.adoc, docs/architecture-services.adoc]
 ---
 
-This plan waits for an app that edits a document in a worker, such as the editor
-that "Save changes back to a file the user opened" describes. It is not built
-before that app is, and no app is made up for it. An app whose data is records
+This plan waits for an app that edits a document in a worker, and is not built
+before that app is. No app is made up for it. "Save changes back to a file the
+user opened" waits for an app that edits documents too. An app whose data is records
 keeps them in SQLite, as Contacts does, and needs none of this.
 
 Once this lands, an app can keep a document in a worker, edit it there and
