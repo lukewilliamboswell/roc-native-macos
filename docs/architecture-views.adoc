@@ -1016,6 +1016,8 @@ window waits for its next layout. A text area lays out its text to scroll to the
 selection, so one that is in no window scrolls after the first layout in one.
 A control measures itself again to tell its last baseline, so the host asks for
 that only below a grid that lines up last lines.
+AppKit lays out all that is in the panes of a window to give them their widths,
+so the host places the page and the sides first.
 
 === Tabs of windows
 

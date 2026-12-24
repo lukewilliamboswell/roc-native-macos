@@ -400,6 +400,12 @@ final class WindowHost {
         page.place()
     }
 
+    private func placePages() {
+        placePage()
+        // AppKit lays a side pane out only when its size changes.
+        for side in panes?.pages ?? [] { side.place() }
+    }
+
     /// Update the bar's layout. Host.forget removes the old native view
     /// and keeps its token field editor attached through an AppKit callback.
     func setStatusBar(_ node: Node?) {
@@ -1142,7 +1148,12 @@ final class WindowHost {
             work.layoutPass += 1
             let current = appearanceSize ?? usableContentSize
             appearanceSize = nil
-            panes?.contentWidth = fittingWidth
+            if let panes {
+                // AppKit lays out all that is in the panes to give them their widths.
+                // What is new there has its place by then, or it would be laid out twice.
+                placePages()
+                panes.contentWidth = fittingWidth
+            }
             if let declaration = declaration ?? (panes == nil ? nil : WindowDeclaration([:])) {
                 measureWindow(declaration, current: current, flexible: keeps)
             } else {
@@ -1174,9 +1185,7 @@ final class WindowHost {
         // smaller than that.
         if settled { _ = resizeLimits(usableContentSize) }
         flexible = flexibleNow
-        placePage()
-        // AppKit lays a side pane out only when its size changes.
-        for side in panes?.pages ?? [] { side.place() }
+        placePages()
         // Lists show their rows, and controls place their inner views.
         content?.layoutSubtreeIfNeeded()
         fitPanes()

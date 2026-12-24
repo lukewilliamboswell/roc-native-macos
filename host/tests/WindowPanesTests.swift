@@ -44,6 +44,7 @@ enum WindowPanesTests {
         Case("WindowPanesTests.quickTogglesLeaveTheOtherSideHidden") { try quickTogglesLeaveTheOtherSideHidden() },
         Case("WindowPanesTests.panesComeAndGoInALiveWindow") { try panesComeAndGoInALiveWindow() },
         Case("WindowPanesTests.newRowsOfASidePaneGetTheirPlaces") { try newRowsOfASidePaneGetTheirPlaces() },
+        Case("WindowPanesTests.newControlsAreLaidOutOnce") { try newControlsAreLaidOutOnce() },
         Case("WindowPanesTests.toolbarOutlivesItsPanes") { try toolbarOutlivesItsPanes() },
         Case("WindowPanesTests.wordsNoHostSavedAreLeftOut") { try wordsNoHostSavedAreLeftOut() },
     ]
@@ -275,6 +276,29 @@ enum WindowPanesTests {
                 return row.alignmentRect(forFrame: row.frame)
             }
             try check(zip(frames, frames.dropFirst()).allSatisfy { $1.minY >= $0.maxY && $1.width > 0 && $1.height > 0 }, "The rows are at \(frames).")
+        }
+    }
+
+    /// AppKit lays out all that is in the panes when they get their widths. A control
+    /// that has no place by then is laid out again when it gets one.
+    private static func newControlsAreLaidOutOnce() throws {
+        try withPanes(remember: "once") { host, _, _ in
+            // AppKit has a new page placed before it goes on inside, but not one that only
+            // holds something new.
+            host.apply([0] + AlertTests.remove(contentField) + AlertTests.elem("ui-vstack", 40, in: 20))
+            let groups: [(id: UInt32, parent: UInt32)] = [(41, 40), (42, 40), (43, 6), (44, 6)]
+            var batch: [UInt8] = [0]
+            for group in groups {
+                batch += AlertTests.elem("ui-radio-group", group.id, in: group.parent)
+                batch += AlertTests.attr("choices", ChoiceControlsTests.indexed("One", "Two"), at: group.id)
+            }
+            RadioGroup.switchWhoCountsLayouts()
+            defer { RadioGroup.switchWhoCountsLayouts() }
+            host.apply(batch)
+            let counts = try groups.map { group in
+                RadioGroup.layouts[ObjectIdentifier(try require(host.node(group.id).view, "Missing group."))] ?? 0
+            }
+            try check(counts == [1, 1, 1, 1], "AppKit laid out the new controls of the page and the sidebar \(counts) times.")
         }
     }
 
@@ -773,5 +797,23 @@ enum WindowPanesTests {
             try check(frame.maxX == panes.splitView.bounds.width, "The sidebar is at \(frame) of \(panes.splitView.bounds.width) points.")
             try check(panes.splitViewItems[0].viewController.view.frame.width == 250, "The width of 250 points became \(panes.sideWidth).")
         }
+    }
+}
+
+extension RadioGroup {
+    /// How often AppKit laid out each group while the test counts.
+    fileprivate static var layouts: [ObjectIdentifier: Int] = [:]
+
+    /// The test counts layouts, and after a second call it no longer does.
+    fileprivate static func switchWhoCountsLayouts() {
+        guard let real = class_getInstanceMethod(RadioGroup.self, #selector(RadioGroup.layout)),
+              let test = class_getInstanceMethod(RadioGroup.self, #selector(RadioGroup.layoutInTheTest)) else { return }
+        method_exchangeImplementations(real, test)
+        layouts = [:]
+    }
+
+    @objc fileprivate dynamic func layoutInTheTest() {
+        Self.layouts[ObjectIdentifier(self), default: 0] += 1
+        layoutInTheTest()
     }
 }
