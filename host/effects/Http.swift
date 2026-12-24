@@ -9,10 +9,13 @@
 //   there; the main thread's state (`HttpService.flights`) only on the main thread.
 //   The two meet in exactly two places: main hands a task over with
 //   `queue.addOperation` (which also resumes it, so no callback can precede
-//   the hand-over), and the queue hands a finished, fully encoded result
-//   payload (`[UInt8]`) back through the main-actor FIFO. How far a transfer
-//   has come passes through its `ProgressSlot`.
-// - On the main thread a payload enters Roc only if its id is still tracked
+//   the hand-over), and the queue hands a finished result (`HttpResult`) back
+//   through the main-actor FIFO. How far a transfer has come passes through its
+//   `ProgressSlot`.
+// - The queue writes each piece of a body to a temporary file as it comes, so
+//   its bytes never reach the page. The file goes with the last holder of its
+//   entry, and with a transfer that nobody waits for.
+// - On the main thread a result enters Roc only if its id is still tracked
 //   by the same task: CANCEL, a timeout and teardown untrack first, so a late
 //   completion is dropped before it reaches the engine. It enters through
 //   `Host.send`, which queues while a batch is being applied, so a result is
@@ -30,17 +33,114 @@ nonisolated func rocGrantRegisterHttp() -> UInt8 {
 
 // MARK: - Bounds
 
-/// The largest response body this host reads into the page. The protocol
-/// sets none for an HTTP text body; past it the request is answered
-/// `Network(...)` and the transfer is stopped.
-let maxHttpBodyBytes = 16 << 20
-
 /// Fetch's redirect limit.
 let maxHttpRedirects = 20
 
 /// How far one transfer has come, for a request that listens.
 final class HttpProgress: Sendable {
     let slot = ProgressSlot()
+}
+
+// MARK: - What a transfer brings
+
+/// How a request ends.
+enum HttpResult: Sendable {
+    case failed(HttpFailure)
+    case answered(HttpHead, FileEntry)
+
+    var summary: String {
+        switch self {
+        case .failed(let failure): String(describing: failure)
+        case .answered(let head, let file): "\(Int(head.status)), \(file.size) bytes"
+        }
+    }
+}
+
+/// The answer's status and headers.
+struct HttpHead: Equatable, Sendable {
+    let status: UInt16
+    /// The names are in lower case and sorted, as Fetch's `Headers` gives them.
+    let headers: [[String]]
+
+    init(status: Int, headers: [String: String]) {
+        self.status = UInt16(clamping: status)
+        self.headers = headers.map { [$0.key.lowercased(), $0.value] }.sorted { $0[0] < $1[0] }
+    }
+
+    /// `status:u16 n:u32 (name:str value:str)*`
+    var bytes: [UInt8] {
+        var bytes: [UInt8] = []
+        Wire.putU16(&bytes, status)
+        Wire.putU32(&bytes, UInt32(headers.count))
+        for text in headers.joined() { Wire.putStr(&bytes, text) }
+        return bytes
+    }
+
+    /// The media type, without parameters such as the charset.
+    var mime: String {
+        let type = headers.first { $0[0] == "content-type" }?[1].split(separator: ";").first ?? ""
+        return String(type).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    /// What the body's file is called: the last part of the address's path, if a file can
+    /// have that name.
+    static func fileName(of url: URL?) -> String {
+        let last = url?.path(percentEncoded: true).utf8.split(separator: UInt8(ascii: "/"), omittingEmptySubsequences: false).last
+        let name = last.flatMap { String(decoding: $0, as: UTF8.self).removingPercentEncoding } ?? ""
+        if ["", ".", ".."].contains(name) || name.utf8.contains(where: { [0, UInt8(ascii: "/"), UInt8(ascii: ":")].contains($0) }) { return "download" }
+        var short = ""
+        for character in name {
+            if short.utf8.count + String(character).utf8.count > 255 { break }
+            short.append(character)
+        }
+        return short
+    }
+}
+
+/// The body of one answer, which goes into a temporary file as it comes.
+final class HttpBody {
+    private let most: UInt64
+    private(set) var count: UInt64 = 0
+    /// It is made for the first byte, or at the end of a body without one.
+    private var file: (temp: TempFile, stream: UnsafeMutablePointer<FILE>)?
+
+    /// `most` is the request's `max_bytes`.
+    init(most: UInt64) { self.most = most }
+
+    deinit { if let file { fclose(file.stream) } }
+
+    /// Whether the body can still be right when it has this length.
+    func fits(_ length: UInt64) throws(HttpFailure) { if length > most { throw .tooLarge } }
+
+    func append(_ data: Data) throws(HttpFailure) {
+        try fits(count + UInt64(data.count))
+        let stream = try open()
+        let written = data.withUnsafeBytes { fwrite($0.baseAddress, 1, $0.count, stream) }
+        guard written == data.count else { throw HttpFailure(errno: __error().pointee) }
+        count += UInt64(data.count)
+    }
+
+    private func open() throws(HttpFailure) -> UnsafeMutablePointer<FILE> {
+        if let file { return file.stream }
+        do {
+            let (temp, stream) = try TempFile.create()
+            let opened = stream.assumingMemoryBound(to: FILE.self)
+            file = (temp, opened)
+            return opened
+        } catch { throw HttpFailure(errno: error.code) }
+    }
+
+    func finish(name: String, mime: String) throws(HttpFailure) -> FileEntry {
+        _ = try open()
+        guard let (temp, stream) = file else { throw .diskFull }
+        file = nil
+        guard fclose(stream) == 0 else { throw HttpFailure(errno: __error().pointee) }
+        switch FileEntry.opening(temp, name: name, mime: mime) {
+        case .opened(let entry): return entry
+        case .noDescriptor: throw .tooManyHandles
+        case .notAFile: throw HttpFailure(errno: EIO)
+        }
+    }
 }
 
 // MARK: - The transfer queue's side
@@ -55,16 +155,18 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
         let progress: HttpProgress?
         let timing: EffectJob?
         let work: RequestWork?
-        var body = Data()
+        let body: HttpBody
         var redirects = 0
-        var failure: [UInt8]?
+        var failure: HttpFailure?
         var redirectResponse: HTTPURLResponse?
+        /// The length that the body must have, when the answer names one.
         var total: UInt64?
-        init(id: UInt64, noStore: Bool, progress: HttpProgress?, observing token: ObservedEffect? = nil, counting work: RequestWork? = nil) {
+        init(id: UInt64, noStore: Bool, maxBytes: UInt64, progress: HttpProgress?, observing token: ObservedEffect? = nil, counting work: RequestWork? = nil) {
             self.work = work
             timing = token.map(EffectJob.init)
             self.id = id
             self.noStore = noStore
+            body = HttpBody(most: maxBytes)
             self.progress = progress
         }
     }
@@ -77,9 +179,9 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
     @MainActor private lazy var session = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
     @MainActor private var live = false
 
-    /// Called on the main thread with a terminal payload and its span, or when a
+    /// Called on the main thread with a result and its span, or when a
     /// transfer has the first report since the main thread last read one.
-    @MainActor var finished: (UInt64, URLSessionTask, [UInt8], EffectJob.Result?) -> Void = { _, _, _, _ in }
+    @MainActor var finished: (UInt64, URLSessionTask, HttpResult, EffectJob.Result?) -> Void = { _, _, _, _ in }
     @MainActor var progressed: (UInt64, URLSessionTask) -> Void = { _, _ in }
 
     init(grants: GrantTable) {
@@ -92,12 +194,12 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
 
     /// Main thread: make the task and hand it to the queue, which records it
     /// and resumes it.
-    @MainActor func start(id: UInt64, _ request: URLRequest, noStore: Bool, progress: HttpProgress?,
+    @MainActor func start(id: UInt64, _ request: URLRequest, noStore: Bool, maxBytes: UInt64, progress: HttpProgress?,
                           observing token: ObservedEffect? = nil, counting work: RequestWork? = nil) -> URLSessionTask {
         live = true
         let task = session.dataTask(with: request)
         queue.addOperation {
-            self.transfers[task.taskIdentifier] = Transfer(id: id, noStore: noStore, progress: progress, observing: token, counting: work)
+            self.transfers[task.taskIdentifier] = Transfer(id: id, noStore: noStore, maxBytes: maxBytes, progress: progress, observing: token, counting: work)
             task.resume()
         }
         return task
@@ -108,12 +210,13 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
         if live { session.invalidateAndCancel() }
     }
 
-    private func deliver(_ transfer: Transfer, _ task: URLSessionTask, _ payload: [UInt8]) {
+    private func deliver(_ transfer: Transfer, _ task: URLSessionTask, _ result: HttpResult) {
         let id = transfer.id
-        let result = transfer.timing?.finish(payload.first == 1 ? .ok : .failed)
+        let ended: ObserveOutcome = if case .answered = result { .ok } else { .failed }
+        let span = transfer.timing?.finish(ended)
         MainActorFIFO.shared.post { [work = transfer.work] in
             work?.count(.mainWake)
-            self.finished(id, task, payload, result)
+            self.finished(id, task, result, span)
         }
     }
 
@@ -131,25 +234,31 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
         guard let transfer = transfers[dataTask.taskIdentifier], transfer.failure == nil else { completionHandler(.cancel); return }
-        if response.expectedContentLength > Int64(maxHttpBodyBytes) {
-            transfer.failure = HttpFailure(tooLarge).payload
-            completionHandler(.cancel)
-            return
+        if let length = Self.bodyLength(response, to: dataTask.currentRequest?.httpMethod) {
+            do { try transfer.body.fits(length) } catch {
+                transfer.failure = error
+                return completionHandler(.cancel)
+            }
+            transfer.total = length
         }
-        let encoded = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Encoding") != nil
-        if response.expectedContentLength >= 0 && !encoded { transfer.total = UInt64(response.expectedContentLength) }
         completionHandler(.allow)
+    }
+
+    /// How long the body will be. Nil when the answer doesn't say, when it names the length of
+    /// packed bytes, and when that is the length of a body that doesn't come (RFC 9110, 8.6).
+    private static func bodyLength(_ response: URLResponse, to method: String?) -> UInt64? {
+        guard let http = response as? HTTPURLResponse, http.value(forHTTPHeaderField: "Content-Encoding") == nil,
+              method != "HEAD", http.statusCode >= 200, http.statusCode != 204, http.statusCode != 304 else { return nil }
+        return UInt64(exactly: http.expectedContentLength)
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         guard let transfer = transfers[dataTask.taskIdentifier], transfer.failure == nil else { return }
-        if transfer.body.count + data.count > maxHttpBodyBytes {
-            transfer.failure = HttpFailure(tooLarge).payload
-            dataTask.cancel()
-            return
+        do { try transfer.body.append(data) } catch {
+            transfer.failure = error
+            return dataTask.cancel()
         }
-        transfer.body.append(data)
-        report(transfer, dataTask, .receiving, done: UInt64(transfer.body.count), total: transfer.total)
+        report(transfer, dataTask, .receiving, done: transfer.body.count, total: transfer.total)
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64, totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
@@ -172,10 +281,9 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
             completionHandler(nil)
             return
         case .follow:
-            transfer.failure = HttpFailure("more than \(maxHttpRedirects) redirects").payload
+            transfer.failure = .tooManyRedirects
         case .deny:
-            let destination = (request.url as NSURL?)?.absoluteString ?? "the redirect URL"
-            transfer.failure = ServicePolicy.httpDenied(destination)
+            transfer.failure = .notGranted
         }
         completionHandler(nil)
         task.cancel()
@@ -189,41 +297,26 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let transfer = transfers.removeValue(forKey: task.taskIdentifier) else { return }
         if let failure = transfer.failure {
-            deliver(transfer, task, failure)
+            deliver(transfer, task, .failed(failure))
         } else if let error {
             // A cancelled task's completion is delivered like any other; the
             // main thread drops it, since CANCEL untracked it first.
-            deliver(transfer, task, HttpFailure(error.localizedDescription).payload)
+            deliver(transfer, task, .failed(HttpFailure(error)))
+        } else if let total = transfer.total, transfer.body.count != total {
+            deliver(transfer, task, .failed(.connectionLost))
         } else if let response = transfer.redirectResponse ?? (task.response as? HTTPURLResponse) {
-            deliver(transfer, task, httpPayload(response, transfer.body))
+            var headers: [String: String] = [:]
+            for (name, value) in response.allHeaderFields { headers[String(describing: name)] = String(describing: value) }
+            deliver(transfer, task, HttpResult(HttpHead(status: response.statusCode, headers: headers), transfer.body, from: response.url))
         } else {
-            deliver(transfer, task, HttpFailure("no HTTP response").payload)
+            deliver(transfer, task, .failed(.unavailable(domain: NSURLErrorDomain, code: Int64(NSURLErrorBadServerResponse))))
         }
     }
-
-    private var tooLarge: String { "response body is larger than the host's \(maxHttpBodyBytes)-byte limit" }
 }
 
-/// Result tag 1: `status:u16 n:u32 (name:str value:str)* body:rest`. Names are
-/// lowercased and sorted, as Fetch's `Headers` iterates them. The body is
-/// decoded as UTF-8 with replacement and a leading BOM dropped, as Fetch's
-/// `text()` does, so the engine never sees text that is not UTF-8.
-func httpPayload(_ response: HTTPURLResponse, _ body: Data) -> [UInt8] {
-    var payload: [UInt8] = [1]
-    let status = UInt16(clamping: response.statusCode)
-    Wire.putU16(&payload, status)
-    var headers: [(String, String)] = []
-    for (key, value) in response.allHeaderFields {
-        headers.append((String(describing: key).lowercased(), String(describing: value)))
+extension HttpResult {
+    /// The body is whole, and its file gets its name.
+    init(_ head: HttpHead, _ body: HttpBody, from url: URL?) {
+        do { self = .answered(head, try body.finish(name: HttpHead.fileName(of: url), mime: head.mime)) } catch { self = .failed(error) }
     }
-    headers.sort { $0.0 < $1.0 }
-    Wire.putU32(&payload, UInt32(headers.count))
-    for (name, value) in headers {
-        Wire.putStr(&payload, name)
-        Wire.putStr(&payload, value)
-    }
-    var bytes = body[...]
-    if bytes.starts(with: [0xEF, 0xBB, 0xBF]) { bytes = bytes.dropFirst(3) }
-    payload.append(contentsOf: String(decoding: bytes, as: UTF8.self).utf8)
-    return payload
 }

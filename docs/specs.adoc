@@ -691,6 +691,7 @@ Use `stub-http` to exercise a response without opening a connection.
 xref:connections.adoc#fetch-web-api[Releases] checks a decoded list
 in `examples/releases/tests/specs/loaded.scm`. The raw request and
 cancellation fixtures live in `tests/apps/http`.
+The body of an answer is a file, which a worker job reads, so a step that waits for the job comes after `run-effect`.
 
 A spec holds HTTP requests, timers (`Engine.timer`) and intervals
 (`Engine.interval`) by default and numbers held effects in issue order
@@ -742,8 +743,8 @@ answer automatically.
 |===
 | Step | Does
 
-| `(stub-http "label" :status 200 :body "…")` | stages the answer the next `run-effect` of an HTTP request gives: a status from 100 to 999 (200 by default), a body, `:headers (("name" "value") …)`, and with `:url "…"` the URL the request must have. One answer is staged at a time
-| `(fail-http "label" :kind network :detail "…"), (fail-http "label" :kind timeout)` | stages a failure instead: the network's message, or a timeout
+| `(stub-http "label" :status 200 :body "…")` | stages the answer the next `run-effect` of an HTTP request gives: a status from 100 to 999 (200 by default), a body, or `:file "path"` for the bytes of a file, `:times N` over if you add it, `:headers (("name" "value") …)`, and with `:url "…"` the URL the request must have. One answer is staged at a time
+| `(fail-http "label" :kind unreachable)` | stages a failure instead. The kinds are `timeout`, `offline`, `name-not-found`, `unreachable`, `connection-lost`, `unknown-issuer`, `expired`, `handshake-failed`, `too-many-redirects`, `too-large`, `disk-full` and `too-many-handles`, for the xref:services.adoc#http-requests[failures of `Engine.http`]. `NotGranted`, `InvalidUrl` and `RefusedHeader` need no step, because the host answers such a request itself. `Unavailable` can't be staged
 | `(http-progress N download BYTES TOTAL)` | delivers a sample to pending HTTP request `N` with progress enabled. Use `upload` for an upload, or `unknown` when the total is unknown. The request stays pending and any staged answer stays available
 | `(run-effect N)` | answers effect `N`, which must be pending: an HTTP request with the staged answer, a timer by firing it at the clock's time
 | `(tick-interval MS)` | ticks every live interval of that period, at the clock's time and in one turn; fails when there is none
@@ -786,9 +787,9 @@ app cancels it at zero.
     (fill (text-field) "http://127.0.0.1:9/")
     (click (button "Fetch"))
     (expect-request 1 :method "GET" :url "http://127.0.0.1:9/")
-    (fail-http "refused" :kind network :detail "Could not connect to the server.")
+    (fail-http "refused" :kind unreachable)
     (run-effect 1)
-    (expect-text (text "#1: Could not connect to the server.") "#1: Could not connect to the server.")
+    (expect-visible (text "#1: Unreachable"))
     (expect-pending-effects 0)))
 ----
 

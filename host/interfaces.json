@@ -2719,6 +2719,10 @@
       "evidence": "Swift's Foundation module, shipped in the OS as /usr/lib/swift/libswiftFoundation.dylib; the host's autolink directive names -lswiftFoundation (swiftlang/swift-foundation).",
       "symbols": [
         {
+          "name": "_$s10Foundation10URLRequestV10httpMethodSSSgvg",
+          "evidence": "`Foundation.URLRequest.httpMethod.getter : Swift.String?`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
           "name": "_$s10Foundation10URLRequestV10httpMethodSSSgvs",
           "evidence": "`Foundation.URLRequest.httpMethod.setter : Swift.String?`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -2849,6 +2853,10 @@
         {
           "name": "_$s10Foundation3URLV4hostSSSgvg",
           "evidence": "`Foundation.URL.host.getter : Swift.String?`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$s10Foundation3URLV4path14percentEncodedSSSb_tF",
+          "evidence": "`Foundation.URL.path(percentEncoded: Swift.Bool) -> Swift.String`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$s10Foundation3URLV6schemeSSSgvg",
@@ -3129,6 +3137,10 @@
         {
           "name": "_$sSi10FoundationE19_bridgeToObjectiveCSo8NSNumberCyF",
           "evidence": "`(extension in Foundation):Swift.Int._bridgeToObjectiveC() -> __C.NSNumber`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
+        },
+        {
+          "name": "_$sSy10FoundationE23removingPercentEncodingSSSgvg",
+          "evidence": "`(extension in Foundation):Swift.StringProtocol.removingPercentEncoding.getter : Swift.String?`, a declaration of Swift's Foundation module (swiftlang/swift-foundation; swiftlang/swift-corelibs-foundation), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
           "name": "_$sSy10FoundationE20replacingOccurrences2of4with7options5rangeSSqd___qd_0_So22NSStringCompareOptionsVSnySS5IndexVGSgtSyRd__SyRd_0_r0_lF",
@@ -4401,6 +4413,10 @@
         {
           "name": "_$sSn10FoundationSS5IndexVRszrlE_2inSnyACGSgSo8_NSRangeV_SShtcfC",
           "evidence": "Swift.Range<String.Index>.init(_:in:) converts marked text from an NSRange into indices in the draft (https://developer.apple.com/documentation/swift/range/init(_:in:)-5qfor). Swift demangling identifies the initializer in EditableText.o and nm -um on our linked host tests names Foundation."
+        },
+        {
+          "name": "_NSURLErrorDomain",
+          "evidence": "Foundation declares NSURLErrorDomain, the domain of an NSError from the URL loading system (https://developer.apple.com/documentation/foundation/nsurlerrordomain): names why a request has no response (host/core/HttpFailure.swift)"
         },
         {
           "name": "_NSPOSIXErrorDomain",

@@ -3,12 +3,12 @@ title: Send a file as an HTTP request body
 area: network
 kind: feature
 size: S
-depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Answer an HTTP request with a file, and give its failures types"]
+depends_on: []
 needs_roc_signals_release: no
-touches: [platform/HostEffects.roc, platform/FileInternal.roc, platform/Engine.roc, host/effects/Http.swift, host/effects/HttpService.swift, host/effects/Effects.swift, host/effects/Files.swift, host/workers/Workers.swift, host/driver/Simulated.swift, host/tests/, models/http_transfer.qnt, tests/star/services/, cli/Spec.roc, scripts/src/Spec.roc, examples/releases, tests/apps/http, docs/connections.adoc, docs/services.adoc, docs/specs.adoc, docs/architecture-services.adoc, docs/wire-numbers.adoc, docs/search-config.tsv]
+touches: [platform/HostEffects.roc, platform/FileInternal.roc, platform/Engine.roc, host/effects/Http.swift, host/effects/HttpService.swift, host/effects/Effects.swift, host/effects/Files.swift, host/workers/Workers.swift, host/driver/Simulated.swift, host/tests/, bench/app, tests/star/services/, cli/Spec.roc, scripts/src/Spec.roc, examples/releases, tests/apps/http, docs/connections.adoc, docs/services.adoc, docs/specs.adoc, docs/architecture-services.adoc, docs/wire-numbers.adoc, docs/search-config.tsv]
 ---
 
-An app can upload a file the user picked or a job built, and its bytes never enter the page. Today `Engine.http` sends a `Str`, so a request can carry neither a large body nor bytes that are not UTF-8. "Answer an HTTP request with a file, and give its failures types" already makes every response a file, so this change is the other direction.
+An app can upload a file the user picked or a job built, and its bytes never enter the page. Today `Engine.http` sends a `Str`, so a request can carry neither a large body nor bytes that are not UTF-8. Every response is already a file, so this change is the other direction.
 
 ## Proposed API
 
@@ -23,7 +23,7 @@ UploadProps := {
 	timeout : [Unlimited, Ms(Engine.Milliseconds)] ?? Unlimited,
 	credentials : Credentials ?? SameOrigin,
 	## The most bytes of response body this request accepts.
-	max_bytes : U64 ?? 8_388_608,
+	max_bytes : U64 ?? 16_777_216,
 }
 
 ## Send `file`, or the slice of one it is, as the request body.
@@ -49,15 +49,13 @@ An upload is `SERVICE_FX` kind 12, with the file's handle in the request's handl
 
 No new library or symbol is needed.
 
-## Modelling
+## Checks beyond specs
 
-Quint. `models/http_transfer.qnt` gains the upload. New state: for each request its kind (`Text`, `Upload`), and `Slice(id)` as one more holder of a temporary file. New actions, named as the host's: `resolveUpload`, `copySlice` and `sliceReady`. The existing `cancel`, `timeoutFired` and `teardown` now run against them, and `invTempFileHasOneHolder` and `invNoTempFileAtRest` cover the slice's copy. It checks as well:
+Host tests, as for the file of a response (`host/tests/HttpServiceTests.swift`, with its loopback server). There is no Quint model of a transfer: its state belongs to one serial queue, and the only new holder is the slice's copy. The cases are:
 
-- `invUploadReadsResolvedFile`: an upload sends the file its handle named when the batch was applied, whatever Roc dropped since.
-
-Witness runs to keep: `handleDroppedInSameTurnTest`, `sliceCopyRemovedOnFailureTest`. `host/tests/HttpTransferModelTests.swift` gains the same actions and both witness runs as cases of the same names, and checks that `TMPDIR` holds no file of the host's after each run that ends at rest.
-
-Validated from captures, as the model already is. Transitions are recorded through `Observe.transition` under `ROC_HOST_OBSERVE=lossless`: `resolveUpload` and `sliceReady` on the main thread, and `copySlice` on `Files.queue` (`host/effects/Files.swift`). The slice copy is a second split crossing: `Files.queue` records `copySlice` when the copy is done, and the main thread records `sliceReady` when the result arrives. Every thread here may wait. Captures come from `tests/apps/http` under `(live-effects http)`, against the gate's loopback server.
+- `handleDroppedInSameTurn`: an upload sends the file that its handle named when the batch was applied, whatever Roc dropped since.
+- `noCopyOutlivesItsRequest`: a slice's copy goes after an answer, a failure, a cancel, a timeout and a reload.
+- An upload whose slice is still being copied is cancelled, and never connects.
 
 roc-star. The "http answers" target in `tests/star/services/correctness.roc` gains a generator for `UploadProps` and one property: an upload's encoded request carries the file's token, start and length unchanged for any slice up to `I64.max`. `tests/star/services/perf.roc` gains one `Bench.workload`, encoding an upload with n headers, `max_growth: Linear` over 64 to 65,536.
 
@@ -69,7 +67,7 @@ A spec holds kind 12 as it holds HTTP (`host/driver/Simulated.swift`), so withou
 - The `effects` observation names the kind `upload`.
 - A fixture of bytes that are not UTF-8 is uploaded to the loopback server, which answers with its SHA-256.
 - `expect`s with `##` doc comments beside `FileInternal.roc` and `ServiceWire.roc` test `UploadProps` and `FileUnreadable`.
-- `host/tests/HttpFileTransferTests.swift` covers empty and out-of-range slices, a file that changed since it was picked, and the removal of a slice's copy.
+- `host/tests/HttpServiceTests.swift` covers empty and out-of-range slices, and a file that changed since it was picked.
 
 ## Documentation
 
@@ -92,7 +90,7 @@ The upload ask ships with a fixture and no example. Releases has nothing to send
 ## Performance
 
 - **What can grow:** bytes uploaded, transfers in flight and progress samples. The page's work and memory must not depend on the file's size.
-- **Record:** `tests/apps/http` under `(live-effects http)`. The fetch scenario in `bench/app` also uploads 64 KiB, 4 MiB and 64 MiB to the loopback server, whole and as a slice.
+- **Record:** `tests/apps/http` under `(live-effects http)`. `bench/app` gains an `upload` scenario beside `download`: 64 KiB, 4 MiB and 64 MiB, whole and as a slice. A held upload reads no file, so the scenario needs the loopback server and a step that waits for a live request.
 - **Expected cost:** one request and one answer turn for each transfer. Command bytes, Roc allocations and `roc_live_bytes` are equal at all sizes. Progress turns are bounded by the sampling rate. A whole file uploads with no copy, and a slice is copied once, on `Files.queue`.
 - **Look for:** the file read into memory to send it, a wake of the main thread for each `didSendBodyData` (`main-wake`), and a slice copied on the main actor.
 - **Queries:** `effects` with its counts, `turns`, `allocations` and `resources`.
@@ -104,7 +102,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] `platform/FileInternal.roc` and `platform/Engine.roc` expose `Engine.upload`, `UploadProps` and `FileUnreadable`.
 - [ ] `host/effects/Http.swift` and `HttpService.swift` handle `SERVICE_FX` kind 12, check a slice's bounds without overflow, send a whole file with no copy, and remove a slice's copy on every end of the request.
 - [ ] `host/driver/Simulated.swift`, `cli/Spec.roc` and `scripts/src/Spec.roc` (byte-identical) hold kind 12 and support `:file` in `expect-request`.
-- [ ] `models/http_transfer.qnt` passes with the upload, `host/tests/HttpTransferModelTests.swift` leaves no temporary file, and capture validation passes on `tests/apps/http`.
+- [ ] `host/tests/HttpServiceTests.swift` passes with the cases above and leaves no temporary file.
 - [ ] The roc-star suites, the specs of `tests/apps/http`, the documentation above, `blueprint run check` and `blueprint run docs` pass.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 

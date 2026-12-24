@@ -20,7 +20,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-71 plans: 19 small, 31 medium, 21 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+69 plans: 19 small, 30 medium, 20 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
@@ -51,7 +51,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 3. The front of the lists | 0 | 0 | 0 | 0 |
 | 4. Apps and native UI | 1 | 0 | 1 | 0 |
 | 5. Files, desktop and security | 10 | 4 | 6 | 0 |
-| 6. Workers, network and media | 29 | 7 | 13 | 9 |
+| 6. Workers, network and media | 27 | 7 | 12 | 8 |
 | 7. Visualization and Harbourline | 29 | 6 | 11 | 12 |
 | 8. Before a release | 2 | 2 | 0 | 0 |
 
@@ -108,9 +108,7 @@ First what apps of every kind use:
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
 | 303 | [End a quit only when the person has answered for every edit](workers/20-answer-for-every-edit-at-a-quit.md) | workers | M |  |
-| 179 | [Answer an HTTP request with a file, and give its failures types](network/01-http-typed-failures.md) | network | L | 3 |
 | 187 | [Send a file as an HTTP request body](network/02-http-file-bodies.md) | network | S | 1 |
-| 191 | [Give HTTP a `NotGranted` tag, header rules and redirects a spec can drive](network/03-http-grant-checks.md) | network | M |  |
 | 201 | [Give an app a stable identifier of the Mac](workers/07-machine-identifier.md) | workers | S |  |
 | 175 | [Replace Bool and Some/None in Audio and Ui.Shader with named tags](media/01-audio-shader-named-tags.md) | media | M | 3 |
 | 176 | [Deliver pointer events on a drawing surface](media/06-surface-pointer-events.md) | media | M | 3 |

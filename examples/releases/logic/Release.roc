@@ -18,10 +18,11 @@ Release := { id : U64, tag_name : Str, name : Str, published_at : Str, status : 
 	is_eq = |a, b| a.id == b.id and a.tag_name == b.tag_name and a.name == b.name and a.published_at == b.published_at and a.status == b.status and a.body == b.body and a.page == b.page and a.assets == b.assets
 
 	## Distinguish bad syntax from an unexpected document. Never return
-	## two items with the same key to the native release list.
+	## two items with the same key to the native release list. A server can
+	## put a byte-order mark before the JSON.
 	decode : Str -> Try(List(Release), DecodeError)
 	decode = |text| {
-		doc = JsonValue.parse(text) ? |_| NotJson
+		doc = JsonValue.parse(text.drop_prefix("\u(FEFF)")) ? |_| NotJson
 		match doc {
 			Array(items) => {
 				var $seen = Dict.with_capacity(items.len())
@@ -130,7 +131,7 @@ unsigned = |item, key| match JsonValue.field(item, key) {
 }
 
 ## Syntax errors, a different API document and an empty page are distinct.
-expect Release.decode("[{") == Err(NotJson) and Release.decode("{}") == Err(NotReleases) and Release.decode("[]") == Ok([])
+expect Release.decode("[{") == Err(NotJson) and Release.decode("{}") == Err(NotReleases) and Release.decode("[]") == Ok([]) and Release.decode("\u(FEFF)[]") == Ok([])
 
 ## Full-width unsigned IDs, null fields and a Unicode note survive a round trip.
 expect {

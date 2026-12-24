@@ -390,8 +390,10 @@ Spec := [].{
 		ExpectHandles(List({ field : Str, count : I64 })),
 		ExpectAnnouncement(I64, Str, Politeness),
 		ExpectAnnouncements(I64),
-		StubHttp({ url : Str, status : I64, body : Str, headers : List((Str, Str)) }),
-		FailHttp({ kind : Str, detail : Str }),
+		StubHttp(Stub),
+
+		## A name of [http_failures].
+		FailHttp(Str),
 		HttpProgress({ number : I64, direction : Str, bytes : I64, total : Str }),
 		RunEffect(I64),
 		TickInterval(I64),
@@ -472,6 +474,10 @@ Spec := [].{
 	## Paths to give, all of them that many times over. EachSize is the size
 	## of the run, which at_size puts in its place.
 	Paths : { once : List(Str), times : [Count(U64), EachSize] }
+
+	## The answer that a spec stages for an HTTP request. Its body is text of the spec or
+	## the bytes of a file.
+	Stub : { url : Str, status : I64, body : [Body(Str), BodyFile({ path : Str, times : [Count(U64), EachSize] })], headers : List((Str, Str)) }
 
 	## A spec runs once, or once at each of three sizes, small to large,
 	## with the size in local storage under `key`.
@@ -1359,6 +1365,10 @@ Spec := [].{
 	## reallocations asked for.
 	heap_metrics : List(Str)
 	heap_metrics = ["allocations", "reallocations", "deallocations", "live_allocations", "allocated_bytes"]
+
+	## Why a staged HTTP request has no response, as `Engine.HttpFailure` has them.
+	http_failures : List(Str)
+	http_failures = ["timeout", "offline", "name-not-found", "unreachable", "connection-lost", "unknown-issuer", "expired", "handshake-failed", "too-many-redirects", "too-large", "disk-full", "too-many-handles"]
 
 	## The metrics whose `-at-most` bounds `--update` ratchets down.
 	ratcheted : List(Str)
@@ -2489,11 +2499,10 @@ step_form = |form, number, source_bytes| {
 		("expect-workers", _) => return usage("(expect-workers :answered 8 …)")
 		("expect-handles", [_, ..]) => ExpectHandles(named_counts(args, Spec.handle_kinds, "kind of handle", "expect-handles takes :kind COUNT pairs, such as :file 0")?)
 		("expect-handles", _) => return usage("(expect-handles :file 0)")
-		("stub-http", [Text(_, _), .. as rest]) => StubHttp(stub(rest, { url: "", status: 200, body: "", headers: [] })?)
-		("stub-http", _) => return usage("(stub-http \"label\" :status 200 :body \"…\"), optionally with :url \"…\" and :headers ((\"name\" \"value\") …)")
-		("fail-http", [Text(_, _), Sym(":kind", _), Sym(kind, _)]) if kind == "timeout" => FailHttp({ kind, detail: "" })
-		("fail-http", [Text(_, _), Sym(":kind", _), Sym(kind, _), Sym(":detail", _), Text(detail, _)]) if kind == "network" => FailHttp({ kind, detail })
-		("fail-http", _) => return usage("(fail-http \"label\" :kind network :detail \"message\") or (fail-http \"label\" :kind timeout)")
+		("stub-http", [Text(_, _), .. as rest]) => StubHttp(stub(rest, { url: "", status: 200, body: Body(""), headers: [] })?)
+		("stub-http", _) => return usage("(stub-http \"label\" :status 200 :body \"…\") or :file \"path\" for the body, whose bytes come :times N over, optionally with :url \"…\" and :headers ((\"name\" \"value\") …)")
+		("fail-http", [Text(_, _), Sym(":kind", _), Sym(kind, _)]) if Spec.http_failures.contains(kind) => FailHttp(kind)
+		("fail-http", _) => return usage("(fail-http \"label\" :kind KIND), with one of ${Str.join_with(Spec.http_failures, ", ")}")
 		("http-progress", [Int(n, _), Sym(direction, _), Int(bytes, _), Int(total, _)]) if n >= 1 and (direction == "download" or direction == "upload") and bytes >= 0 and total >= 0 => HttpProgress({ number: n, direction, bytes, total: total.to_str() })
 		("http-progress", [Int(n, _), Sym(direction, _), Int(bytes, _), Sym("unknown", _)]) if n >= 1 and (direction == "download" or direction == "upload") and bytes >= 0 => HttpProgress({ number: n, direction, bytes, total: "unknown" })
 		("http-progress", _) => return usage("(http-progress N download|upload BYTES TOTAL|unknown), counting effects from 1 and bytes from 0")
@@ -2828,7 +2837,7 @@ most_times_of = |op| match op {
 
 gives_each_size : Spec.Step -> Bool
 gives_each_size = |step| match step.op {
-	Files(_, { times: EachSize, .. }) | Drop(_, { times: EachSize, .. }) | OpenFiles({ times: EachSize, .. }) | CopyFiles({ times: EachSize, .. }) | CopyPictures({ times: EachSize, .. }, _) | CopyOtherText({ times: EachSize, .. }) | DeliverPromise({ times: EachSize, .. }) | FailPromise({ times: EachSize, .. }) | ChooseFolder({ times: EachSize, .. }) => Bool.True
+	Files(_, { times: EachSize, .. }) | Drop(_, { times: EachSize, .. }) | OpenFiles({ times: EachSize, .. }) | CopyFiles({ times: EachSize, .. }) | CopyPictures({ times: EachSize, .. }, _) | CopyOtherText({ times: EachSize, .. }) | DeliverPromise({ times: EachSize, .. }) | FailPromise({ times: EachSize, .. }) | ChooseFolder({ times: EachSize, .. }) | StubHttp({ body: BodyFile({ times: EachSize, .. }), .. }) => Bool.True
 	_ => Bool.False
 }
 
@@ -2843,6 +2852,7 @@ op_at_size = |op, size| match op {
 	CopyPictures({ once, times: EachSize }, text) => CopyPictures({ once, times: Count(size.to_u64_wrap()) }, text)
 	CopyOtherText({ once, times: EachSize }) => CopyOtherText({ once, times: Count(size.to_u64_wrap()) })
 	ChooseFolder({ path, times: EachSize }) => ChooseFolder({ path, times: Count(size.to_u64_wrap()) })
+	StubHttp({ body: BodyFile({ path, times: EachSize }), url, status, headers }) => StubHttp({ url, status, headers, body: BodyFile({ path, times: Count(size.to_u64_wrap()) }) })
 	_ => op
 }
 
@@ -2939,7 +2949,7 @@ le : List(U8), U64, U64 -> U64
 le = |bytes, at, size| bytes.drop_first(at).take_first(size).fold({ n: 0, shift: 0 }, |acc, b| { n: acc.n + b.to_u64().shl_wrap(acc.shift), shift: acc.shift + 8 }).n
 
 ## A staged HTTP answer's keywords.
-stub : List(Spec.Sx), { url : Str, status : I64, body : Str, headers : List((Str, Str)) } -> Try({ url : Str, status : I64, body : Str, headers : List((Str, Str)) }, Spec.Problem)
+stub : List(Spec.Sx), Spec.Stub -> Try(Spec.Stub, Spec.Problem)
 stub = |args, initial| {
 	var $remaining = args
 	var $acc = initial
@@ -2958,7 +2968,19 @@ stub = |args, initial| {
 				$remaining = rest
 			}
 			[Sym(":body", _), Text(body, _), .. as rest] => {
-				$acc = { ..$acc, body }
+				$acc = { ..$acc, body: Body(body) }
+				$remaining = rest
+			}
+			[Sym(":file", _), Text(path, _), Sym(":times", _), Sym("size", _), .. as rest] => {
+				$acc = { ..$acc, body: BodyFile({ path, times: EachSize }) }
+				$remaining = rest
+			}
+			[Sym(":file", _), Text(path, _), Sym(":times", _), Int(n, _), .. as rest] if n >= 1 and n <= most_times => {
+				$acc = { ..$acc, body: BodyFile({ path, times: Count(n.to_u64_wrap()) }) }
+				$remaining = rest
+			}
+			[Sym(":file", _), Text(path, _), .. as rest] => {
+				$acc = { ..$acc, body: BodyFile({ path, times: Count(1) }) }
 				$remaining = rest
 			}
 			[Sym(":headers", _), List(pairs, _), .. as rest] => {
@@ -2974,7 +2996,7 @@ stub = |args, initial| {
 				$acc = { ..$acc, headers: $headers }
 				$remaining = rest
 			}
-			[other, ..] => return Err({ pos: pos_of(other), message: "stub-http takes :url, :status, :body and :headers, each followed by its value" })
+			[other, ..] => return Err({ pos: pos_of(other), message: "stub-http takes :url, :status, :body or :file, and :headers, each followed by its value. After :file \"path\", :times gives its bytes from 1 to ${most_times.to_str()} times over, or size" })
 		}
 	}
 }
@@ -3762,8 +3784,15 @@ lowered = |op|
 		ExpectHandles(_) => ["handles"]
 		ExpectAnnouncement(n, _, _) => ["announcements", n.to_str()]
 		ExpectAnnouncements(_) => ["announcements"]
-		StubHttp({ url, status, body, headers }) => ["stub-http", url, status.to_str(), body, headers.len().to_str()].concat(headers.join_map(|(n, v)| [n, v]))
-		FailHttp({ kind, detail }) => ["fail-http", kind, detail]
+		StubHttp({ url, status, body, headers }) => {
+			(kind, value, count) = match body {
+				Body(text) => ("text", text, 1)
+				BodyFile({ path, times: Count(n) }) => ("file", path, n)
+				BodyFile({ path, times: EachSize }) => ("file", path, 1)
+			}
+			["stub-http", url, status.to_str(), kind, value, count.to_str(), headers.len().to_str()].concat(headers.join_map(|(n, v)| [n, v]))
+		}
+		FailHttp(kind) => ["fail-http", kind]
 		HttpProgress({ number, direction, bytes, total }) => ["http-progress", number.to_str(), direction, bytes.to_str(), total]
 		RunEffect(n) => ["run-effect", n.to_str()]
 		TickInterval(ms) => ["tick-interval", ms.to_str()]
@@ -5119,6 +5148,25 @@ expect {
 	)
 }
 
+expect {
+	at_size = |step| Spec.parse("(test \"x\" (setup (sizes \"n\" 16 256 4096)) (steps ${step} (expect-growth constant)))").map_ok(|spec| Spec.lower(Spec.at_size(spec, 256)).contains("\tstub-http\t\t200\tfile\ta\t256\t0\n"))
+	at_size("(stub-http \"a\" :file \"a\" :times size)") == Ok(Bool.True) and
+		["(stub-http \"a\" :file \"a\" :times 0)", "(stub-http \"a\" :body \"a\" :times 2)"].all(|step| at_size(step).is_err())
+}
+
+expect {
+	source = "(test \"x\" (steps (stub-http \"a\" :file \"tests/fixtures/a.json\" :status 404) (fail-http \"b\" :kind unknown-issuer)))"
+	match Spec.parse(source) {
+		Ok(spec) => Spec.lower(spec) == "roc-spec 1\n0\ttime\t0\n1\tstub-http\t\t404\tfile\ttests/fixtures/a.json\t1\t0\n2\tfail-http\tunknown-issuer\n"
+		Err(_) => False
+	}
+}
+
+expect match Spec.parse("(test \"x\" (steps (fail-http \"b\" :kind network)))") {
+	Err({ message, .. }) => message.contains("unreachable")
+	Ok(_) => False
+}
+
 fetch =
 	\\(test "fetch"
 	\\  (setup (initial-time 1000))
@@ -5196,7 +5244,7 @@ expect {
 ## observation of every effect.
 expect
 	Spec.parse(fetch).map_ok(Spec.lower)
-		== Ok("roc-spec 1\n0\ttime\t1000\n1\tclick\t1\tbutton\tFetch\n2\teffects\n3\tstub-http\t\t200\thi\t1\tcontent-type\ttext/plain\n4\trun-effect\t1\n5\teffects\n")
+		== Ok("roc-spec 1\n0\ttime\t1000\n1\tclick\t1\tbutton\tFetch\n2\teffects\n3\tstub-http\t\t200\ttext\thi\t1\t1\tcontent-type\ttext/plain\n4\trun-effect\t1\n5\teffects\n")
 
 expect {
 	text = "(test \"x\" (steps (expect-denied 1)))"

@@ -58,7 +58,7 @@ Other listed kinds are reserved, and unlisted kinds are free.
 [cols="2,5",options="header"]
 |===
 | Kind | Service
-| 1 | Active request. HTTP.
+| 1 | Active request. HTTP. The body is `method:str url:str n:u32 (name:str value:str)* body:str timeout_ms:u32 cache:u8 credentials:u8 max_bytes:u64`.
 | 2, 17 | Active requests. Local and session storage get, respectively.
 | 3, 4 | Active requests. Timer and interval, respectively.
 | 5, 6, 7, 20 | Retired. Browser-only popstate, connectivity, visibility and storage write failures, respectively.
@@ -66,7 +66,7 @@ Other listed kinds are reserved, and unlisted kinds are free.
 | 9, 10 | Retired. Port call and subscription, respectively.
 | 11 | Retired. File read into the page.
 | 13, 14 | Active requests. Digests of a list of files, and URL, respectively.
-| 12, 15 | HTTP file bodies.
+| 12, 15 | HTTP requests with a file body.
 | 16, 22 | Active requests. Media changes and environment snapshots, respectively (`Engine.media_changes, Engine.environment`).
 | 18 | Retired. Local storage changes from another tab. The former macOS host accepted the subscription without emitting updates.
 | 19, 64 | Active requests. Copy text or HTML, and a PNG file, respectively (`Clipboard`). The body of 19 is `text:str`, then 0, or 1 and `html:str`. That of 64 is `1:u8 start:u64 len:u64`.
@@ -118,7 +118,8 @@ listed tags are reserved, and unlisted tags are free.
 [cols="2,5",options="header"]
 |===
 | Tag | Answer
-| 1, 2 | Active. HTTP response and failure, respectively.
+| 1 | Retired. HTTP response with a text body.
+| 2 | Active. HTTP failure. The first byte is 1 for an invalid URL, 2 for a refused header, with its `name:str`, 3 for offline, 4 for a name that was not found, 5 for unreachable, 6 for a lost connection, 7 for an unknown issuer, 8 for an expired certificate, 9 for a failed handshake, 10 for too many redirects, 11 for a body that is too large, 12 for a full disk, 13 for too many handles and 14 for another, with `code:i64 domain:str`.
 | 3, 4 | Active. Storage value found and missing, respectively.
 | 5 | Active. Timer or interval tick.
 | 6 | Web only. Popstate.
@@ -130,7 +131,7 @@ listed tags are reserved, and unlisted tags are free.
 | 14, 15 | Retired. Port answer or message, and port failure, respectively.
 | 16, 17 | Retired. File bytes and text for the page, respectively.
 | 18, 19 | Active. File SHA-256 digests and URL, respectively.
-| 21 | HTTP response with a file body.
+| 21 | Active. HTTP response, `status:u16 n:u32 (name:str value:str)*`, and the record of its body as for tag 41, with its handle.
 | 22 | Active. Environment media query match.
 | 24 | Trashing files (`trash_file`).
 | 25 | Web only. Storage write failure.
@@ -152,7 +153,7 @@ listed tags are reserved, and unlisted tags are free.
 | 244 | Notifications.
 | 248 | Active. How a person answered the print panel, 1 for printed and 2 for canceled.
 | 249 | Active. Why nothing was printed, 1 without a window and 2 when macOS could not print.
-| 253 | Active. `NotGranted`. HTTP uses this tag with a denial sentence, and a file save, a pick, a copy, an open and notifications alone. Audio also recognizes it.
+| 253 | Active. `NotGranted`. It has no body. HTTP, a file save, a pick, a copy, an open and notifications use it. Audio also recognizes it.
 | 254 | `WrongContext` service answer. Grant registration already uses its own status byte with this same value.
 | 256 | Active. What macOS asks the app to open. A byte of 1 comes before a link's text, and 2 before the number of files, the number refused and a record for each file, with its handle. After a byte of 3 comes the tag of a notification that the person clicked, and then 0, or 1 and the `id` of the button that they pressed.
 | 265, 266 | Active. A copy is on the clipboard, and it is not. Its byte is 1 when the pasteboard refused it, 2 for a file that is no PNG, 3 for one that can't be read, 4 for one that has gone, 5 for one that the person has not saved and 6 when a later copy came first.

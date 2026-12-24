@@ -540,7 +540,7 @@ private final class JobTcp {
 }
 
 /// One side of a connection, with the system's own calls.
-private final class Peer: Sendable {
+final class Peer: Sendable {
     private let fd: Mutex<Int32>
 
     init(_ fd: Int32) {
@@ -608,7 +608,7 @@ private final class Peer: Sendable {
 }
 
 /// Listens on 127.0.0.1 alone, at a port that macOS chose.
-private final class Listener: Sendable {
+final class Listener: Sendable {
     private let fd: Int32
     private let crowd: [Int32]
     let port: UInt16

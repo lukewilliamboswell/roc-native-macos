@@ -2,7 +2,7 @@
 ## reader can act on. No host or clock is needed to test the wording.
 Outcome := [].{
 	Headers : List((Str, Str))
-	Result : [Http({ status : U16, project : Str, headers : Headers }), Limit({ headers : Headers, signed_in : Bool }), Timeout, Network, Refused, NotJson, NotReleases, Empty, Interrupted]
+	Result : [Http({ status : U16, project : Str, headers : Headers }), Limit({ headers : Headers, signed_in : Bool }), Timeout, Network, Insecure, Failed, Refused, TooLarge, DiskFull, NotJson, NotReleases, Empty, Interrupted]
 
 	## A download without Content-Length has no fraction to show. A known
 	## empty body gets an empty bar, and samples never overfill a bar.
@@ -60,7 +60,11 @@ Outcome := [].{
 			Http({ status, .. }) => "GitHub returned HTTP ${status.to_str()}, so check the project name or try again later."
 			Timeout => "GitHub did not answer in 10 seconds."
 			Network => "Could not reach GitHub, so check your connection and try again."
+			Insecure => "This Mac could not make a secure connection to GitHub, so check its date and time, or try another network."
+			Failed => "The request to GitHub failed, so try again later."
 			Refused => "Too many requests are in progress, so try again shortly."
+			TooLarge => "This list of releases is too long to read."
+			DiskFull => "The disk is full, so make room and try again."
 			NotJson | NotReleases => "This is not a list of releases."
 			Empty => "This project has no releases yet."
 			Interrupted => "Reading the release notes was interrupted, so try again."

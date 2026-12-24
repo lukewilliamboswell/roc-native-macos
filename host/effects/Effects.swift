@@ -67,6 +67,8 @@ package protocol ServiceHandler: RequestOwner {
     func giveHeld(_ request: ServiceRequest, host: Host) async -> HeldRequest.End
     /// Whether a spec holds this kind for its steps to answer.
     func holds(_ kind: UInt16) -> Bool
+    /// Answer an HTTP request that a spec held.
+    func answerHeld(_ request: ServiceRequest, _ asked: HttpRequest, with staged: StagedHttp)
     /// Handle a service's spec setup line or step. Return nil for another
     /// handler's verb. Setup accepts .next or .failed.
     func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed?
@@ -122,6 +124,7 @@ extension ServiceHandler {
     package func moveClock(by milliseconds: UInt64) -> Bool { true }
     package func endOverdue() {}
     package func holds(_ kind: UInt16) -> Bool { false }
+    package func answerHeld(_ request: ServiceRequest, _ asked: HttpRequest, with staged: StagedHttp) {}
     package func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed? { nil }
 }
 

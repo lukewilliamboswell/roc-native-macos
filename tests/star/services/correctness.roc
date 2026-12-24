@@ -11,6 +11,7 @@ import pf.Engine
 import pf.FileInternal
 import pf.FileWire
 import pf.HandleWire
+import pf.HttpInternal
 import pf.ServiceWire
 import pf.Sqlite
 import pf.Wire
@@ -279,36 +280,27 @@ http_answers : HttpCase -> Bool
 http_answers = |{ status, headers, body, payload, tag }| {
 	first = [status.to_u8_wrap(), status.shr_zf_wrap(8).to_u8_wrap()]
 	head = headers.fold(ServiceWire.put_u32(first, headers.len().to_u32_wrap()), |bytes, (name, value)| ServiceWire.put_str(ServiceWire.put_str(bytes, name), value))
-	complete = head.concat(body.to_utf8())
+	handle = EngineHost.handle_from_box(Box.box(0x1010001.U64))
+	record = ServiceWire.put_str(ServiceWire.put_str(ServiceWire.put_u64([], payload.len()), body), "text/plain")
+	complete = head.concat(record)
+	answer = |answered, bytes, handles| HttpInternal.http_answer(Answered({ tag: answered, payload: bytes, handles }))
 	ServiceWire.response_head(complete) == Ok({ status, headers, end: head.len() })
-		and ServiceWire.http_answer(Answered({ tag: 1, payload: complete, handles: [] })) == Ok({ status, headers, body })
-		and ServiceWire.http_answer(Answered({ tag: 2, payload: body.to_utf8(), handles: [] })) == Err(Network(body))
-		and ServiceWire.http_answer(Answered({ tag: 7, payload: [], handles: [] })) == Err(Timeout)
-		and ServiceWire.http_answer(Refused) == Err(Refused)
+		and (
+			match answer(21, complete, [handle]) {
+				Ok(response) => response.status == status and response.headers == headers and response.body.name() == body and response.body.mime() == "text/plain" and response.body.size() == payload.len()
+				Err(_) => False
+			}
+		)
+		and answer(2, ServiceWire.put_str([2], body), []) == Err(RefusedHeader({ name: body }))
+		and answer(2, ServiceWire.put_str(ServiceWire.put_i64([14], tag.to_i64()), body), []) == Err(Unavailable({ domain: body, code: tag.to_i64() }))
+		and answer(7, [], []) == Err(Timeout)
+		and answer(253, [], []) == Err(NotGranted)
+		and HttpInternal.http_answer(Refused) == Err(Refused)
 		and (
 			match ServiceWire.response_head(payload) {
 				Ok(parsed) => parsed.end <= payload.len()
 				Err(ShortStatus) => payload.len() < 2
 				Err(Wire(_)) => payload.len() >= 2
-			}
-		)
-		and (
-			match ServiceWire.http_answer(Answered({ tag, payload, handles: [] })) {
-				Ok(response) => tag == 1 and (
-					match ServiceWire.response_head(payload) {
-						Ok(parsed) => response.status == parsed.status and response.headers == parsed.headers and payload.drop_first(parsed.end) == response.body.to_utf8()
-						Err(_) => False
-					}
-				)
-				Err(Timeout) => tag == 7 and payload.is_empty()
-				Err(Refused) => False
-				Err(Network(_)) => tag != 7 or !payload.is_empty()
-			}
-		)
-		and (
-			match ServiceWire.http_answer(Answered({ tag: 1, payload, handles: [] })) {
-				Ok(_) | Err(Network(_)) => True
-				_ => False
 			}
 		)
 }

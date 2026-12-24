@@ -1,4 +1,5 @@
-; A 200 answer shows its status, its size and the start of its body.
+; A 200 answer shows its status, its size and the start of its body. The file of
+; the body is closed when a worker has read it.
 (test "answer"
   (setup
     (env "HTTP_FETCH_URL" "https://example.com/"))
@@ -7,6 +8,9 @@
     (expect-request 1 :method "GET" :url "https://example.com/")
     (stub-http "hello" :url "https://example.com/" :status 200 :body "Hello, world." :headers (("content-type" "text/plain")))
     (run-effect 1)
+    (expect-visible (text "#1: 13 B from https://example.com/"))
+    (await-work)
+    (expect-handles :file 0)
     (expect-visible (text "200"))
     (expect-visible (text "Hello, world."))
     (expect-disabled (button "Cancel") true)

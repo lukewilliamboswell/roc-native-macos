@@ -74,23 +74,39 @@ package enum LiveEffects: CaseIterable {
     }
 }
 
+/// The answer that a spec staged for an HTTP request.
+package enum StagedHttp {
+    case failure(HttpFailure)
+    case response(status: Int, headers: [String: String], body: Data)
+}
+
 /// The held effects of one window, and the answer staged for the next
 /// HTTP request `run-effect` answers.
 @MainActor
 package final class HeldEffects {
-    /// An already framed service reply. Deliveries run synchronously:
+    /// An answer for one request. Deliveries run synchronously:
     /// one can cancel a later member of a timer snapshot.
     package struct Delivery {
         package let id: UInt64
         let number: Int
-        package let payload: [UInt8]
+        package let content: Content
         package let last: Bool
         package let timer: Bool
 
+        package enum Content {
+            case frame([UInt8])
+            /// For the HTTP service, which answers it as it answers a transfer.
+            case http(StagedHttp, HttpRequest)
+        }
+
         fileprivate init(_ effect: HeldEffect, tag: UInt16, body: [UInt8], last: Bool, timer: Bool) {
+            self.init(effect, .frame(Wire.serviceAnswer(tag: tag, body, handleCount: 0, last: last)), last: last, timer: timer)
+        }
+
+        fileprivate init(_ effect: HeldEffect, _ content: Content, last: Bool, timer: Bool) {
             id = effect.id
             number = effect.number
-            payload = Wire.serviceAnswer(tag: tag, body, handleCount: 0, last: last)
+            self.content = content
             self.last = last
             self.timer = timer
         }
@@ -99,7 +115,7 @@ package final class HeldEffects {
     let clock: SpecClock
     package var live: LiveEffects = .none
     package private(set) var issued: [HeldEffect] = []
-    private(set) var staged: (url: String, payload: [UInt8])?
+    private(set) var staged: (url: String, answer: StagedHttp)?
 
     /// The last request for a job or digests, and the last one that a step waited for.
     private var lastWork: UInt64 = 0, lastAwaited: UInt64 = 0
@@ -118,10 +134,9 @@ package final class HeldEffects {
 
     package func holdBegins() { holdCameLate = lastWork > lastAwaited }
 
-    package func stage(url: String, payload: [UInt8]) -> String? {
+    package func stage(url: String, _ answer: StagedHttp) -> String? {
         guard staged == nil else { return "an answer is already staged, and no run-effect has used it" }
-        guard !payload.isEmpty else { return "a service answer has no tag" }
-        staged = (url, payload)
+        staged = (url, answer)
         return nil
     }
 
@@ -228,7 +243,7 @@ package final class HeldEffects {
                 return "the staged answer is for \(staged.url), and effect #\(number) requests \(request.url)"
             }
             self.staged = nil
-            reply = Delivery(effect, tag: UInt16(staged.payload[0]), body: Array(staged.payload.dropFirst()), last: true, timer: false)
+            reply = Delivery(effect, .http(staged.answer, request), last: true, timer: false)
         case .timer:
             reply = tick(effect, last: true)
         case .interval(let ms):

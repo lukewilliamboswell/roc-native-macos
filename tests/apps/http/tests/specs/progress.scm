@@ -14,6 +14,7 @@
     (expect-visible (text "Fetching #1: 4 B of 5 B"))
     (expect-metric-delta effects_progress 2)
     (run-effect 1)
+    (await-work)
     (expect-text (spinner "Request") "idle")
     (expect-visible (text "Hello"))
     (expect-pending-effects 0)))

@@ -13,7 +13,7 @@
     (expect-visible (text "GitHub did not answer in 10 seconds."))
     (click (button "Retry"))
     (expect-pending-effects 1)
-    (fail-http "offline" :kind network :detail "Offline")
+    (fail-http "offline" :kind offline)
     (run-effect 2)
     (expect-announcement 2 "Could not reach GitHub, so check your connection and try again." :politeness polite)
     (expect-announcements 2)

@@ -1,0 +1,26 @@
+; The body is the bytes of a fixture. A request that is replaced lets its file go
+; too.
+(test "body from a file"
+  (expect-jobs :cancelled 1)
+  (steps
+    (fill (text-field) "https://example.com/lines.txt")
+    (click (button "Fetch"))
+    (stub-http "lines" :file "tests/fixtures/lines.txt" :headers (("content-type" "text/plain; charset=utf-8")))
+    (hold-answers)
+    (run-effect 1)
+    (expect-visible (text "#1: 15 B from https://example.com/lines.txt"))
+    (click (button "Fetch"))
+    (stub-http "lines" :file "tests/fixtures/lines.txt")
+    (run-effect 2)
+    (await-work)
+    (expect-visible (text "one two three "))
+    (expect-handles :file 0)
+    (click (button "Fetch"))
+    (fail-http "long" :kind too-large)
+    (run-effect 3)
+    (expect-visible (text "#3: TooLarge"))
+    (click (button "Fetch"))
+    (fail-http "old certificate" :kind expired)
+    (run-effect 4)
+    (expect-visible (text "#4: Tls(Expired)"))
+    (expect-pending-effects 0)))

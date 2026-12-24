@@ -115,7 +115,7 @@ replies = Fuzz.target_with({
 	test: |seed| {
 		n = if (seed >= 100 and seed < 600) seed else 100 + seed % 500
 		problems : List(Outcome.Result)
-		problems = [Http({ status: n.to_u16_wrap(), project: "sample/notes", headers: [] }), Timeout, Network, Refused, Interrupted, NotJson, NotReleases, Empty, Limit({ headers: [], signed_in: Bool.True })]
+		problems = [Http({ status: n.to_u16_wrap(), project: "sample/notes", headers: [] }), Timeout, Network, Insecure, Failed, Refused, TooLarge, DiskFull, Interrupted, NotJson, NotReleases, Empty, Limit({ headers: [], signed_in: Bool.True })]
 		for problem in problems {
 			text = Outcome.sentence({ status_or_error: problem, now_epoch_s: 0 })
 			if text.is_empty() or !text.ends_with(".") or ["Err(", "Ok(", "{", "}", "Network(", "Timeout("].any(|piece| text.contains(piece)) {

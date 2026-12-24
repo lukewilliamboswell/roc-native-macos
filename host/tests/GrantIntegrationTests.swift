@@ -178,8 +178,7 @@ enum GrantIntegrationTests {
                 try check(host.held?.issued.map(\.stateName) == ["denied"] && ServiceTableTests.received.isEmpty,
                           "An ungranted request was held or answered synchronously.")
                 try MainLoop.wait { ServiceTableTests.received.count == 1 }
-                let reason = Array("HTTP needs Grants.http in the app's grants".utf8)
-                let frame = Wire.serviceAnswer(tag: 253, reason, handleCount: 0, last: true)
+                let frame = Wire.serviceAnswer(tag: 253, [], handleCount: 0, last: true)
                 try check(ServiceTableTests.received == [.init(id: 12, bytes: frame)], "Missing denial frame.")
                 for (verb, feature) in ServicePolicy.specFeatures {
                     let line = SpecSteps.Line(k: 1, verb: verb, fields: [])
@@ -208,8 +207,7 @@ enum GrantIntegrationTests {
                 host.apply([0] + WaitingRequestsTests.send(1, as: 13) + WaitingRequestsTests.send(2, as: 14), layout: false)
                 try MainLoop.wait { ServiceTableTests.received.count == 3 }
                 let frame = Wire.serviceAnswer(tag: 253, [], handleCount: 0, last: true)
-                let http = Wire.serviceAnswer(tag: 253, Array("HTTP needs Grants.http in the app's grants".utf8), handleCount: 0, last: true)
-                try check(ServiceTableTests.received == [.init(id: 12, bytes: frame), .init(id: 13, bytes: frame), .init(id: 14, bytes: http)],
+                try check(ServiceTableTests.received == [.init(id: 12, bytes: frame), .init(id: 13, bytes: frame), .init(id: 14, bytes: frame)],
                           "Missing NotGranted.")
                 try check(host.fileService?.hasPanel(host.primaryWindow) == false, "A denied save opened a panel.")
             }

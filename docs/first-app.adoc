@@ -119,7 +119,7 @@ a two-second timeout if enabled. An inactive request plans no effects:
 include::../tests/apps/http/src/main.roc[tag=http-watch]
 ----
 
-Files and storage:: Files reach the app as handles, never bytes:
+Files and storage:: Files, and the bodies of HTTP answers, reach the app as handles, never bytes:
 with `Grants.files`, `Ui.file_button` and `Ui.drop_zone` deliver `File`s, which `Engine.sha256` and
 `Files.save_file` act on and a worker job reads. Local storage is
 `UserDefaults`: declare the keys in

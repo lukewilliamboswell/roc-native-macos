@@ -215,7 +215,8 @@ term	api	nonzero duration	Engine/#Engine.Milliseconds	Engine.Milliseconds
 term	api	keyed list	Engine/#Engine.Rows	Engine.Rows
 term	api	filter and sort rows	Engine/#Engine.QueryPlan	Engine.QueryPlan
 term	api	fire and forget effect	Engine/#Engine.command	Engine.command
-term	api	HTTP success body	Engine/#Engine.http_body	Engine.http_body
+term	api	HTTP response body	Engine/#Engine.Response	Engine.Response
+term	api	HTTP failure	Engine/#Engine.HttpFailure	Engine.HttpFailure
 term	api	refresh environment facts	Engine/#Engine.environment	Engine.environment
 term	api	platform facts	Engine/#Engine.Boot	Engine.Boot
 term	api	one-shot delay	Engine/#Engine.timer	Engine.timer

@@ -43,7 +43,7 @@ expect Grants.check(grants) == Ok({}) and (uses_github(api_origin) or api_origin
 
 ## A single watch owns the request, decoding job and optional clock sample.
 ## Each new submission changes the serial even for two identical loads.
-Job : [Idle, Fetch({ serial : U64, project : Repo, token : Str }), Decode({ project : Repo, body : Str }), Reset({ headers : Outcome.Headers, signed_in : Bool })]
+Job : [Idle, Fetch({ serial : U64, project : Repo, token : Str }), Decode({ project : Repo, body : File }), Reset({ headers : Outcome.Headers, signed_in : Bool })]
 
 Reply : [Received(Engine.Response), Decoded({ items : List(Release), page : File }), Clock(I64)]
 
@@ -189,16 +189,18 @@ expect {
 }
 
 # tag::release-worker[]
-## Response bodies can be several megabytes. Send the text to a worker
-## and return only the typed fields the window displays.
-decoder : Worker.Task({ project : Str, body : Str }, { items : List(Release), page : File }, [TooLarge, NotJson, NotReleases])
+## A response can be several megabytes, so its body is a file. Only this worker reads
+## it, and it returns only the typed fields the window displays.
+decoder : Worker.Task({ project : Str, body : File }, { items : List(Release), page : File }, [Unreadable, TooLarge, NotJson, NotReleases])
 decoder = Worker.task({
 	name: "releases/decode",
 	run!: |{ project, body }| {
-		items = Release.decode(body)?
+		text = body.contents_utf8!({ max_bytes: body.size() }) ? |why| if (why == InvalidUtf8) NotJson else Unreadable
+		items = Release.decode(text)?
 		# One file holds the project and its page, so they always match.
 		out = Files.build!({ name: "latest" })
-		out.append!("${project}\n${body}".to_utf8())?
+		out.append!("${project}\n".to_utf8())?
+		out.append_file!(body)
 		Ok({ items, page: out.finish!() })
 	},
 })
@@ -246,12 +248,17 @@ plan = |base, job| match job {
 
 transport : Engine.HttpFailure -> Outcome.Result
 transport = |failure| match failure {
-	Network(_) => Network
 	Timeout => Timeout
+	Offline | NameNotFound | Unreachable | ConnectionLost => Network
+	Tls(_) => Insecure
 	Refused => Refused
+	TooLarge => TooLarge
+	DiskFull => DiskFull
+	# The reader can do nothing about these but try again.
+	NotGranted | InvalidUrl | RefusedHeader(_) | TooManyRedirects | TooManyHandles | Unavailable(_) => Failed
 }
 
-decode_failure : Worker.Error([TooLarge, NotJson, NotReleases]) -> Outcome.Result
+decode_failure : Worker.Error([Unreadable, TooLarge, NotJson, NotReleases]) -> Outcome.Result
 decode_failure = |failure| match failure {
 	Failed(NotJson) => NotJson
 	Failed(NotReleases) => NotReleases
@@ -312,7 +319,7 @@ receiving = |job, sample| match (job, sample.direction) {
 expect plan(github, Idle).is_empty()
 
 ## The user sees a sentence for transport and worker failures alike.
-expect transport(Timeout) == Timeout and transport(Network("offline")) == Network and decode_failure(Failed(NotJson)) == NotJson and decode_failure(Refused) == Interrupted
+expect transport(Timeout) == Timeout and transport(NameNotFound) == Network and transport(Tls(Expired)) == Insecure and transport(TooManyRedirects) == Failed and decode_failure(Failed(NotJson)) == NotJson and decode_failure(Refused) == Interrupted
 
 ## Where the user is, which decides on what day a release came out and how to write it.
 Place : { zone : Engine.Zone, region : Format.Region }

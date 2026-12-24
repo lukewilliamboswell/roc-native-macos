@@ -8,5 +8,6 @@
     (expect-request 2 :url "https://example.com/")
     (stub-http "ok" :status 200 :body "Second request")
     (run-effect 2)
+    (await-work)
     (expect-visible (text "Second request"))
     (expect-pending-effects 0)))

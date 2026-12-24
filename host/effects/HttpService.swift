@@ -44,7 +44,7 @@ final class HttpService: ServiceHandler {
     private(set) var flights: [UInt64: HttpFlight] = [:]
     private(set) lazy var transport: HttpTransport = {
         let transport = HttpTransport(grants: grants)
-        transport.finished = { [weak self] id, task, payload, result in self?.finishHttp(id: id, task: task, payload, result) }
+        transport.finished = { [weak self] id, task, result, span in self?.finishHttp(id: id, task: task, result, span) }
         transport.progressed = { [weak self] id, task in self?.hasProgress(id: id, task: task) }
         return transport
     }()
@@ -62,20 +62,20 @@ final class HttpService: ServiceHandler {
         guard let ticket = context.requests[id]?.request else { return }
         let request = HttpRequest(&r, progressMS: progressMS)
         guard let q = request.urlRequest(), let url = q.url else {
-            let failure = HttpFailure("not an absolute http(s) URL: \(request.url)")
-            context.denyHTTP(id, request, failure.payload)
-            return
+            return context.denyHTTP(id, request, HttpFailure.invalidUrl.payload)
         }
         guard grants.admits(url: url, source: request.url) else {
-            context.denyHTTP(id, request, ServicePolicy.httpDenied(request.url))
-            return
+            return context.denyHTTP(id, request, HttpFailure.notGranted.payload)
+        }
+        if let name = request.refusedHeader {
+            return context.denyHTTP(id, request, HttpFailure.refusedHeader(name: name).payload)
         }
         if context.hold(id, .http(request)) { return }
         context.trace("HTTP \(id) \(request.method) \(request.url) timeout \(request.timeoutMs) ms cache \(request.cache) credentials \(request.credentials) progress \(request.progressMs) ms")
         let token = context.observe(id)?.token
         let progress = request.progressMs > 0 ? HttpProgress() : nil
         let work = context.requests[id]?.work
-        let task = transport.start(id: id, q, noStore: request.cache == 2, progress: progress, observing: token, counting: work)
+        let task = transport.start(id: id, q, noStore: request.cache == 2, maxBytes: request.maxBytes, progress: progress, observing: token, counting: work)
         let flight = HttpFlight(request: ticket, progressMs: request.progressMs, progress: progress, task: task, work: work)
         flights[id] = flight
         if request.timeoutMs > 0 {
@@ -109,19 +109,49 @@ final class HttpService: ServiceHandler {
         flight.stop()
     }
 
-    /// A terminal payload enters Roc only while this very task is tracked.
-    func finishHttp(id: UInt64, task: URLSessionTask, _ payload: [UInt8], _ result: EffectJob.Result? = nil) {
+    /// A result enters Roc only while this very task is tracked. The file of one that
+    /// comes too late goes here.
+    func finishHttp(id: UInt64, task: URLSessionTask, _ result: HttpResult, _ span: EffectJob.Result? = nil) {
         guard let flight = flights[id], flight.task === task else {
             context.trace("HTTP \(id) completion dropped: no longer tracked")
             return
         }
         flights.removeValue(forKey: id)
-        context.trace("HTTP \(id) finished: tag \(payload.first ?? 0), \(payload.count) bytes")
+        context.trace("HTTP \(id) finished: \(result.summary)")
         reports.end(flight.request, flight.lastReport) {
-            if let result { context.observe(id)?.accept(result) }
-            context.answer(flight.request, payload, last: true)
+            if let span { context.observe(id)?.accept(span) }
+            answer(flight.request, result)
         }
         flight.stop()
+    }
+
+    private func answer(_ request: ServiceRequest, _ result: HttpResult) {
+        switch result {
+        case .failed(let failure): context.answer(request, failure.payload, last: true)
+        case .answered(let head, let file):
+            // An open group of answers keeps the handles that its handlers let go.
+            // An answer in it can cancel this request.
+            if !context.pageHandles.hasRoom(for: .file) { context.closeAnswers() }
+            guard context.requests.contains(request) else { return }
+            guard let handle = context.pageHandles.mint(file, as: .file) else {
+                return context.answer(request, HttpFailure.tooManyHandles.payload, last: true)
+            }
+            var body = head.bytes
+            Wire.putU64(&body, file.size); Wire.putStr(&body, file.name); Wire.putStr(&body, file.mime)
+            context.answer(request, tag: 21, body, handles: [handle], last: true)
+        }
+    }
+
+    /// The body goes the way of one from the network, so its length, its file and its name
+    /// are as they would be there.
+    func answerHeld(_ request: ServiceRequest, _ asked: HttpRequest, with staged: StagedHttp) {
+        switch staged {
+        case .failure(let failure): answer(request, .failed(failure))
+        case .response(let status, let headers, let bytes):
+            let body = HttpBody(most: asked.maxBytes)
+            do { try body.append(bytes) } catch { return answer(request, .failed(error)) }
+            answer(request, HttpResult(HttpHead(status: status, headers: headers), body, from: URL(string: asked.url)))
+        }
     }
 
     /// The transfer has a report, and had none before.
@@ -145,19 +175,23 @@ extension HttpService {
         let f = line.fields
         switch line.verb {
         case "stub-http":
-            guard f.count >= 4, let status = UInt16(f[1]), let n = Int(f[3]), n >= 0, n <= (f.count - 4) / 2 else { return .failed("stub-http is malformed", nil) }
-            var headers: [(String, String)] = []
-            for i in 0..<n { headers.append((f[4 + 2 * i].lowercased(), f[5 + 2 * i])) }
-            headers.sort { $0.0 < $1.0 }
-            var payload: [UInt8] = [1]
-            Wire.putU16(&payload, status)
-            Wire.putU32(&payload, UInt32(headers.count))
-            for (name, value) in headers { Wire.putStr(&payload, name); Wire.putStr(&payload, value) }
-            payload.append(contentsOf: Array(f[2].utf8))
-            if let problem = held.stage(url: f[0], payload: payload) { return .failed(problem, nil) }
+            guard f.count >= 6, let status = Int(f[1]), let times = Int(f[4]), times >= 1, let n = Int(f[5]), n >= 0, n <= (f.count - 6) / 2 else { return .failed("stub-http is malformed", nil) }
+            var headers: [String: String] = [:]
+            // URLSession joins the values of a name that comes twice.
+            for i in 0..<n { headers.merge([f[6 + 2 * i].lowercased(): f[7 + 2 * i]]) { "\($0), \($1)" } }
+            var body = Data()
+            if f[2] == "file" {
+                guard let bytes = FileManager.default.contents(atPath: host.scratched(f[3])) else {
+                    return .failed("the body \(SpecSteps.quote(f[3])) can't be read", nil)
+                }
+                for _ in 0..<times { body.append(bytes) }
+            } else {
+                body = Data(f[3].utf8)
+            }
+            if let problem = held.stage(url: f[0], .response(status: status, headers: headers, body: body)) { return .failed(problem, nil) }
         case "fail-http":
-            let payload = f.first == "timeout" ? [7] : HttpFailure(f.count > 1 ? f[1] : "").payload
-            if let problem = held.stage(url: "", payload: payload) { return .failed(problem, nil) }
+            guard let failure = HttpFailure.named[f.first ?? ""] else { return .failed("fail-http is malformed", nil) }
+            if let problem = held.stage(url: "", .failure(failure)) { return .failed(problem, nil) }
         case "http-progress":
             guard f.count == 4, let number = Int(f[0]), number >= 1, number <= held.issued.count,
                   let done = UInt64(f[2]), let direction = ["upload": ProgressReport.Direction.sending, "download": .receiving][f[1]] else {

@@ -48,12 +48,6 @@ ServiceWire := [].{
 	## Credential policy carried by an HTTP request.
 	Credentials : [SameOrigin, Include]
 
-	## Transport failures before an HTTP response is available.
-	HttpFailure : [Network(Str), Timeout, Refused]
-
-	## An HTTP response retains its actual status and readable headers.
-	Response : { status : U16, headers : List((Str, Str)), body : Str }
-
 	## Append a little-endian 32-bit unsigned integer.
 	put_u32 : List(U8), U32 -> List(U8)
 	put_u32 = |bytes, value|
@@ -138,9 +132,9 @@ ServiceWire := [].{
 		headers.fold(head, |bytes, (name, value)| ServiceWire.put_str(ServiceWire.put_str(bytes, name), value))
 	}
 
-	## Append the timeout and network policy bytes.
-	request_policy : List(U8), { timeout : [Unlimited, Ms(Engine.Milliseconds)], cache : Cache, credentials : Credentials } -> List(U8)
-	request_policy = |bytes, { timeout, cache, credentials }| {
+	## Append the timeout, the network policy bytes and the longest body.
+	request_policy : List(U8), { timeout : [Unlimited, Ms(Engine.Milliseconds)], cache : Cache, credentials : Credentials, max_bytes : U64 } -> List(U8)
+	request_policy = |bytes, { timeout, cache, credentials, max_bytes }| {
 		ms = match timeout {
 			Unlimited => 0
 			Ms(value) => value.to_u32().min(600000)
@@ -156,7 +150,7 @@ ServiceWire := [].{
 			SameOrigin => 1
 			Include => 2
 		}
-		ServiceWire.put_u32(bytes, ms).append(cache_byte).append(credentials_byte)
+		ServiceWire.put_u64(ServiceWire.put_u32(bytes, ms).append(cache_byte).append(credentials_byte), max_bytes)
 	}
 
 	## Decode an HTTP status and ordered headers, returning the body offset.
@@ -175,21 +169,6 @@ ServiceWire := [].{
 			$at = after_value
 		}
 		Ok({ status, headers: $headers, end: $at })
-	}
-
-	## Read an HTTP text response or transport failure.
-	http_answer : EngineHost.ServiceOutcome -> Try(Response, HttpFailure)
-	http_answer = |outcome| match outcome {
-		Answered({ tag: 1, payload, handles: [] }) => {
-			{ status, headers, end } = ServiceWire.response_head(payload) ? |_| Network("malformed HTTP response head")
-			body = Str.from_utf8(payload.drop_first(end)) ? |_| Network("the HTTP response body is not UTF-8")
-			Ok({ status, headers, body })
-		}
-		Answered({ tag: 2, payload, handles: [] }) => Err(Network(Str.from_utf8(payload) ?? "HTTP network error is not UTF-8"))
-		Answered({ tag: 253, payload, handles: [] }) => Err(Network(Str.from_utf8(payload) ?? "HTTP grant denial is not UTF-8"))
-		Answered({ tag: 7, payload: [], handles: [] }) => Err(Timeout)
-		Refused => Err(Refused)
-		_ => Err(Network("invalid HTTP service result"))
 	}
 }
 
@@ -223,12 +202,3 @@ expect {
 		and ServiceWire.Method.from_str("TRACE").is_err()
 		and ServiceWire.Method.from_str("").is_err()
 }
-
-## Invalid host frames produce a typed failure before reaching the app.
-expect {
-	ServiceWire.http_answer(Answered({ tag: 1, payload: [200], handles: [] })) == Err(Network("malformed HTTP response head"))
-		and ServiceWire.http_answer(Answered({ tag: 1, payload: [200, 0, 0, 0, 0, 0, 255], handles: [] })) == Err(Network("the HTTP response body is not UTF-8"))
-		and ServiceWire.http_answer(Answered({ tag: 7, payload: [1], handles: [] })) == Err(Network("invalid HTTP service result"))
-}
-
-expect ServiceWire.http_answer(Answered({ tag: 253, payload: "this origin needs a grant".to_utf8(), handles: [] })) == Err(Network("this origin needs a grant"))

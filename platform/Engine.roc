@@ -1369,29 +1369,25 @@ Engine := [].{
 	## Credential policy carried by an HTTP request.
 	Credentials : HostEffects.Credentials
 
-	## Configure a text HTTP request. Method literals are checked and timeouts are per request.
+	## Configure an HTTP request. Method literals are checked and timeouts are per request.
+	## A response with a body of more than `max_bytes`, 16 MiB unless you say otherwise, is `TooLarge`.
 	HttpProps : HostEffects.HttpProps
 
 	## The HTTP request method, validated as an HTTP token.
 	Method : HostEffects.Method
 
-	## An HTTP response with its status, ordered headers and text body.
+	## An HTTP response: its status, its headers, and its body in a file. A worker job reads
+	## the file. It is on the disk until the app lets go of it.
 	Response : HostEffects.Response
 
-	## Transport failures before an HTTP response is available.
+	## Why there is no response. A response with any status is no failure.
 	HttpFailure : HostEffects.HttpFailure
-
-	## Transport failures and unsuccessful HTTP statuses.
-	HttpError : HostEffects.HttpError
 
 	## Worker faults reported by the host.
 	WorkFault : HostEffects.WorkFault
 
 	## Send an HTTP request. The app classifies every returned status.
 	http = HostEffects.http
-
-	## Read the body of a successful HTTP response.
-	http_body = HostEffects.http_body
 
 	## Read a fresh sample of the declared boot facts.
 	environment = HostEffects.environment

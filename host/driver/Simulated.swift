@@ -23,8 +23,11 @@ extension Host {
 
     func deliverHeld(_ reply: HeldEffects.Delivery) {
         guard let request = request(reply.id) else { return }
-        let delivery = ServiceDelivery(request: request, last: reply.last, handles: [], timer: reply.timer)
-        enqueueAnswer(delivery, payload: reply.payload)
+        switch reply.content {
+        case .http(let staged, let asked): serviceTable[1]?.answerHeld(request, asked, with: staged)
+        case .frame(let payload):
+            enqueueAnswer(ServiceDelivery(request: request, last: reply.last, handles: [], timer: reply.timer), payload: payload)
+        }
     }
 
     /// What the host did in this spec, without the work of requests.

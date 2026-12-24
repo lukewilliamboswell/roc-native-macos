@@ -33,7 +33,7 @@ enum HeldEffectsModelTests {
 
         func record(_ effect: HeldEffects.Delivery) {
             replies.append(effect)
-            if effect.payload[2] == 1, let serial = effect.payload.last {
+            if case .http(.response(_, _, let body), _) = effect.content, let serial = body.first {
                 uses.append(.record(["serial": .int(Int(serial)), "effect": .int(effect.number)]))
             }
             delivered.append(effect.number)
@@ -42,10 +42,9 @@ enum HeldEffectsModelTests {
 
         @discardableResult
         func stage(_ url: String) -> String? {
-            // Include the stage's serial in the HTTP body. The replay reads
-            // it back from the actual framed answer, independently of issue order.
-            let payload: [UInt8] = [1, 200, 0, 0, 0, 0, 0, UInt8(stages.count + 1)]
-            let problem = held.stage(url: url, payload: payload)
+            // The body is the stage's serial. The replay reads it back from the
+            // delivered answer, independently of issue order.
+            let problem = held.stage(url: url, .response(status: 200, headers: [:], body: Data([UInt8(stages.count + 1)])))
             if problem == nil { stages.append(url) }
             return problem
         }
@@ -157,6 +156,7 @@ enum HeldEffectsModelTests {
         Wire.putStr(&bytes, "")
         Wire.putU32(&bytes, timeout)
         bytes += [1, 1]
+        Wire.putU64(&bytes, 1 << 20)
         var reader = Reader(bytes)
         return HttpRequest(&reader, progressMS: 0)
     }
@@ -261,13 +261,15 @@ enum HeldEffectsModelTests {
                   "A URL mismatch was accepted.")
         try check(held.staged?.url == second && run.delivered.isEmpty, "A mismatch consumed the reply.")
         try check(held.runEffect(index: 2, deliver: run.record) == nil, "The matching request failed.")
-        try check(run.replies.first?.payload == [32, 1, 1, 0, 0, 0, 0, 0, 7, 0, 0, 0, 200, 0, 0, 0, 0, 0, 1],
-                  "The HTTP envelope lost a field.")
+        guard case .http(.response(status: 200, headers: [:], let body), let asked) = run.replies.first?.content, body == Data([1]), asked.url == second else {
+            throw CheckFailure(message: "The staged answer or its request changed.", file: #filePath, line: #line)
+        }
         try check(held.runEffect(index: 1, deliver: run.record) != nil && held.staged == nil, "A reply was reused.")
-        try check(held.stage(url: "", payload: [7]) == nil && held.runEffect(index: 1, deliver: run.record) == nil,
+        try check(held.stage(url: "", .failure(.timeout)) == nil && held.runEffect(index: 1, deliver: run.record) == nil,
                   "A failure cannot answer a matching request.")
-        try check(run.delivered == [2, 1] && run.replies.last?.payload == [32, 1, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-                  "The failure did not answer exactly once.")
+        guard run.delivered == [2, 1], case .http(.failure(.timeout), _) = run.replies.last?.content else {
+            throw CheckFailure(message: "The failure did not answer exactly once.", file: #filePath, line: #line)
+        }
     }
 
     private static func envelopesAndRefusals() throws {
@@ -294,7 +296,7 @@ enum HeldEffectsModelTests {
         let body: [UInt8] = [5, 0, 0, 0, 0, 0, 8, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0]
         let interval: [UInt8] = [32, 0], timer: [UInt8] = [32, 1]
         let frames: [[UInt8]] = [interval + body, timer + body]
-        try check(run.replies.map(\.payload) == frames &&
+        try check(run.replies.map { if case .frame(let bytes) = $0.content { bytes } else { [] } } == frames &&
                   run.replies.map(\.id) == [1, 2] && run.replies.allSatisfy(\.timer), "Incorrect timer frame.")
         held.cancelAll()
         try check(held.issued.map(\.stateName) == ["cancelled", "answered"], "Teardown changed a completed effect.")

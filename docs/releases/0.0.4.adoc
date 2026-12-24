@@ -1109,3 +1109,17 @@ and panels that macOS adds to it follow that language and no longer the user's.
 Releases shows the day on which a release came out in the user's time zone, and no longer that of UTC.
 Releases and Checksum round a file's size, so 1,567,890 bytes is 1.6 MB. In a spec,
 `(initial-time-zone "Australia/Sydney")` sets the xref:../specs.adoc#setup[time zone].
+
+Breaking: the `body` of an `Engine.Response` is a `File`, and `Engine.http_body` is gone. The host writes a body to the
+disk as it comes, so a long one no longer stops the page. Send the file to a worker job and read it there with
+`contents_utf8!`, which answers `InvalidUtf8` where the host used to replace bytes. It keeps a byte-order mark, which
+a JSON parser refuses, so drop it first with `text.drop_prefix("\u(feff)")`. The app needs `Grants.workers`, and its
+program names the task in `with_workers`. `http_body` took only a status from 200 to 299, so check `response.status` yourself.
+xref:../connections.adoc#fetch-web-api[Fetch from a web API] shows the whole way.
+`max_bytes` sets the longest body, 16 MiB as before.
+
+Breaking: `Engine.HttpFailure` has a name for each failure, such as `Offline`, `NameNotFound`,
+`Tls(Expired)`, `TooLarge` or `NotGranted`, in place of `Network` with a sentence. A header that can't be sent as the
+app wrote it, or that belongs to the connection, as `Host` and `Content-Length` do, answers `RefusedHeader({ name })`. In a spec
+`(stub-http …)` takes `:file "path"` for the body, with `:times N` for a long one, and `(fail-http "label" :kind unreachable)` takes one of twelve kinds instead of
+`network` and `:detail`. See xref:../services.adoc#http-requests[HTTP requests].

@@ -1631,7 +1631,7 @@ extension Host {
         return .next
     }
 
-    func scratched(_ path: String) -> String { specSteps?.scratch.resolve(path) ?? path }
+    package func scratched(_ path: String) -> String { specSteps?.scratch.resolve(path) ?? path }
 
     private var scriptedPanels: ScriptedFilePanels? { fileService?.filePanels as? ScriptedFilePanels }
 

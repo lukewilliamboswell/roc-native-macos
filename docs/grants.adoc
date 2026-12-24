@@ -29,7 +29,7 @@ include::../tests/apps/http/src/main.roc[tag=http-grants]
 grants entry 1, Grants.http, cannot be sealed: "https://example.com/" is not an exact origin; write a scheme, a host and an optional port, such as "https://api.github.com"
 ----
 . In the HTTP fixture enter `https://example.org/` and press Fetch. The app
-  displays the refusal through `Err(Network(message))`. The host opens
+  displays the refusal through `Err(NotGranted)`. The host opens
   no connection. Run `roc run macos test denied after-denial` in the
   fixture to check this behavior and the next permitted request.
 . If your app declares background tasks, plays sound or opens a database, add

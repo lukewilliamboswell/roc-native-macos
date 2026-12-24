@@ -360,7 +360,7 @@ enum ServiceRequestsModelTests {
             try fixture.progress(int("site"))
         case "finishHttpPosted":
             try expect("site", "id")
-            try fixture.post(int("site"), tag: 1, terminal: true, id: int("id"))
+            try fixture.post(int("site"), tag: 21, terminal: true, handles: 1, id: int("id"))
         case "deliverWorkPosted":
             try expect("site", "id", "nhandles")
             try fixture.post(int("site"), tag: 10, terminal: true, handles: int("nhandles"), id: int("id"))
@@ -369,7 +369,7 @@ enum ServiceRequestsModelTests {
             try fixture.post(int("site"), tag: 3, terminal: true)
         case "progressDelivered", "finishHttpDelivered", "deliverWorkDelivered", "storageAnswer":
             try expect()
-            let tags: [String: UInt16] = ["progressDelivered": 26, "finishHttpDelivered": 1,
+            let tags: [String: UInt16] = ["progressDelivered": 26, "finishHttpDelivered": 21,
                                           "deliverWorkDelivered": 10, "storageAnswer": 3]
             try fixture.receive(tag: tags[step.action]!)
         case "deliverHandles":

@@ -362,6 +362,19 @@ Bytes to send are copied by Swift's
 because Swift does not import the C function that creates one. `nm -u` on the
 compiled `TcpConnection.swift` lists these references.
 
+## HTTP requests
+
+The host compares the domain of a failed request with Foundation's
+[NSURLErrorDomain](https://developer.apple.com/documentation/foundation/nsurlerrordomain) and names the failure
+by its code. The file of a response takes its name from
+[URL.path(percentEncoded:)](https://developer.apple.com/documentation/foundation/url/path(percentencoded:))
+and
+[removingPercentEncoding](https://developer.apple.com/documentation/swift/stringprotocol/removingpercentencoding),
+and the host reads
+[URLRequest.httpMethod](https://developer.apple.com/documentation/foundation/urlrequest/httpmethod)
+because the length in the answer to HEAD is that of no body. `nm -m` on our own linked host test runner lists
+these four references and the library that provides each.
+
 ## Kinds of file
 
 A panel takes its kinds of file as objects of

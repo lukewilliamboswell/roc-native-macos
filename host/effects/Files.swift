@@ -144,7 +144,7 @@ package final class FileEntry: HostResource, Sendable {
         return stat(path, &info) == 0 && info.st_dev == stamp.device && info.st_ino == stamp.inode
     }
 
-    enum Opening {
+    package enum Opening {
         case opened(FileEntry)
         /// A folder, a device, or a file that cannot be read.
         case notAFile
@@ -182,9 +182,12 @@ package final class FileEntry: HostResource, Sendable {
         return open(resolved: path, name: name, mime: mime(of: name), backing: nil, given: given, isAppsOwn: isAppsOwn)
     }
 
-    /// Open the finished temporary file a job built.
-    package static func open(_ temp: TempFile, name: String, mime: String) -> FileEntry? {
-        open(resolved: temp.path, name: name, mime: mime, backing: temp).file
+    /// Open the finished temporary file of a job or an answer.
+    package static func open(_ temp: TempFile, name: String, mime: String) -> FileEntry? { opening(temp, name: name, mime: mime).file }
+
+    /// As `open`, but it says when no descriptor is left.
+    package static func opening(_ temp: TempFile, name: String, mime: String) -> Opening {
+        open(resolved: temp.path, name: name, mime: mime, backing: temp)
     }
 
     private static func open(resolved path: String, name: String, mime: String, backing: TempFile?, given: GivenFile? = nil, isAppsOwn: Bool = false,

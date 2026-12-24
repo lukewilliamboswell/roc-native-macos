@@ -31,7 +31,7 @@ that is. The rules and refusals are in xref:services.adoc#grants[Grants].
 |===
 | Grant | What any code in the app can then do
 
-| `Grants.http` | Send all that the app knows to the servers in the list, at any path, and read their answers. The host sends no request to another server.
+| `Grants.http` | Send all that the app knows to the servers in the list, at any path, and read their answers. The host sends no request to another server. The body of an answer is a file on the disk, which only the user can open, until the app lets go of it.
 | `Grants.tcp` | The same for the hosts and ports in the list. `AnyHostOn` and `AnyEndpoint` name no host, so they hold nobody back from sending data anywhere.
 | `Grants.open_urls` | Open any address with a listed scheme, and put data into it. The browser opens such an address of `https`, whatever `Grants.http` lists. So leave `https` out if the app opens no links.
 | `Grants.files` | Read all that the person gives. In a folder that includes what is put there later. A save needs the person each time.

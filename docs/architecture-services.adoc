@@ -168,15 +168,20 @@ xref:specs.adoc#effects-in-a-spec[stub-http] for simulated responses.
 Timeout:: `timeout_ms` (0 = none, capped at 600 s by the engine and again by
 the host) is a main-thread `Timer`. On expiry the id is untracked, the task
 cancelled and `Timeout` (tag 7) delivered. URLSession's own idle timeout is
-set to the same 600 s cap and, if it fires, is a `Network` error.
-Body size:: The host reads at most 16 MiB (`maxHttpBodyBytes`) of a response
-body, checked against `Content-Length` and as bytes arrive. Past it the
-transfer is stopped and answered `Network("response body is larger than the
-host's … limit")`. The protocol sets no limit for a text body.
-Text:: The body crosses as tag 1's `body:rest`, which the engine requires to
-be UTF-8. As Fetch's `text()` does, the host decodes it as UTF-8 with
-replacement (U+FFFD) and drops a leading BOM, whatever the `charset`. Header
-names are lowercased and sorted, as Fetch's `Headers` iterates them.
+set to the same 600 s cap and, if it fires, answers `Timeout` too.
+Body:: `HttpBody` writes each piece to a temporary file on the delegate queue as it comes, so the main
+thread never has the bytes. The file is in the folder of the run, which only its user can open. When the body is
+whole, the queue opens the file, and the main thread gives the page one handle for it (tag 21). The
+file goes with the last holder of its entry. A cancel, a timeout, a failure or a teardown leaves nobody who holds
+it, so it goes at once.
+Body size:: The request's `max_bytes` is checked against `Content-Length`, except in the answer to `HEAD` and for a compressed
+body, and as bytes arrive.
+Headers:: Header names are lowercased and sorted, as Fetch's `Headers` iterates them. `HttpRequest.refusedHeader` refuses a
+request before it is held or sent. `URLSession` would send a line break in a name as a second header, and leave out a
+header with one in its value. It sends some headers of the connection as the app wrote them, so a server could read
+another request than the one that was sent, and it leaves out others.
+Failures:: `HttpFailure` maps the codes of `URLError` to the names that the app gets. A code without
+a name is `Unavailable` with its domain and code.
 URLs and redirects:: The host parses one absolute URL for admission and
 the request. It checks the original spelling too, since URL parsing can
 normalize an authority. User information and unlisted origins are
@@ -185,7 +190,7 @@ delegate queue a redirect is compared with the task's original URL.
 Follow up to 20 redirects within that origin. For another granted origin,
 decline the redirect and return the 3xx response and body without
 forwarding the headers. A missing, malformed or ungranted destination
-ends the transfer with a network failure.
+ends the transfer with `NotGranted`.
 Plain HTTP:: App Transport Security refuses `http://` in a bundle, but not in a bare
 program. `insecure_http_hosts` in `macos.json` becomes one exception for each host, without its
 subdomains and without a change to TLS. An exception for the whole local network or for every host would allow
@@ -196,7 +201,7 @@ runs a program in a bundle takes the bundle's `Info.plist` and not its input. On
 `URLSession` lets `localhost`, `127.0.0.1`, a name of one label and a `.local` name through without one.
 macOS looks for the name exactly as the request has it, so the host asks for `example.com` when the app
 writes `example.com.`, also after a redirect.
-In doubt the host is silent, and the request fails with a network error. A redirect needs no check of its own, because its target
+In doubt the host is silent, and the request fails with `Unavailable`. A redirect needs no check of its own, because its target
 is a granted origin too.
 Request body:: Sent only for a method other than `GET`/`HEAD` and a
 non-empty body, as roc-signals' runtime does.
@@ -218,8 +223,7 @@ The queue puts each count into the request's `ProgressSlot`, and
 A cancellation drops it. `Receiving` counts decoded bytes;
 its total is `Known` only for a `Content-Length` without a
 `Content-Encoding`. `Sending` reports a request body.
-The macOS API handles text requests and responses. An app gets a local
-file through a picker or a drop target.
+Specs:: A staged answer goes through `HttpBody` as one from the network does, so its length, its file and its name are the same.
 
 == Timers, storage and windows
 

@@ -19,7 +19,7 @@ package enum ServicePolicy {
     }
 
     static let authorities: [UInt16: Authority] = [
-        1: .grant(.http, denied: .answer(notGranted("HTTP needs Grants.http in the app's grants"))),
+        1: .grant(.http, denied: .answer(HttpFailure.notGranted.payload)),
         2: .free, 3: .free, 4: .free,
         8: .grant(.workers, denied: .stop),
         13: .free, 14: .free, 16: .free, 17: .free, 22: .free,
@@ -95,13 +95,5 @@ package enum ServicePolicy {
             case .stop: return .stop
             }
         }
-    }
-
-    package static func httpDenied(_ url: String) -> [UInt8] {
-        notGranted("\(url) is not an origin this app grants in Grants.http")
-    }
-
-    private static func notGranted(_ reason: String) -> [UInt8] {
-        [253] + Array(reason.utf8)
     }
 }

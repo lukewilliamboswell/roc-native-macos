@@ -169,7 +169,8 @@ module service_requests_machine {
     progresses(slot(state, site).kind),
     postCrossing(site, id, slot(state, site).kind, false, 26, 0),
   }
-  action finishHttpPosted(site, id) = postCrossing(site, id, 1, true, 1, 0)
+  // The body of a response is a file, and the page gets one handle for it.
+  action finishHttpPosted(site, id) = postCrossing(site, id, 1, true, 21, 1)
   action deliverWorkPosted(site, id, nhandles) = postCrossing(site, id, 8, true, 10, nhandles)
   action storageAnswerPosted(site) = all {
     active(state, site) and slot(state, site).kind == 2,
@@ -186,7 +187,7 @@ module service_requests_machine {
       state' = enqueue(unsample(state, f.id), f),
     }
   }
-  action finishHttp = receive(1)
+  action finishHttp = receive(21)
   action deliverWork = receive(10)
   action progressDelivered = receive(26)
   action finishHttpDelivered = finishHttp
@@ -441,7 +442,7 @@ module service_requests_rules {
     delivered(args, false),
   }
   action capture_finishHttp(args) = all {
-    origin[3] == 1 and Set(1, 2, 253).contains(args[1]) and args[2] == 1,
+    origin[3] == 1 and Set(2, 21, 253).contains(args[1]) and args[2] == 1,
     delivered(args, false),
   }
   action capture_expireHttp(args) = all {
@@ -575,7 +576,7 @@ module service_requests {
 
   run snapshotRoundTripTest = {
     val data = List(3, 4, 2, 3, 0, 1, 1, 1, 1, 2, 4, 0, 0, 0,
-      1, 1, 1, 1, 2, 1, 1, 0,
+      1, 1, 1, 1, 2, 1, 21, 1,
       1, 1, 1, 1, 1, 0, 26, 0,
       1, 2, 2, 4, 3, 0, 18, 2)
     restore(data).expect(matches(data) and allInvariants)

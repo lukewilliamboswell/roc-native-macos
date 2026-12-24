@@ -2,7 +2,7 @@ import Foundation
 import HostCore
 import Synchronization
 
-/// A file a job's builder wrote, or that another app sent, in the folder of this run. Every
+/// A file that a job's builder wrote, that an HTTP answer brought or that another app sent, in the folder of this run. Every
 /// `FileEntry` naming it holds this, in whichever instance's table or
 /// request it is; the file is removed when the last one goes, and every
 /// one left is removed at quit.

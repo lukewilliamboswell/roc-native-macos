@@ -169,8 +169,8 @@ include::../examples/releases/src/main.roc[tag=release-request]
 ----
 include::../examples/releases/src/main.roc[tag=release-watch]
 ----
-. On a successful response, send the text to the worker registered with
-  `with_workers`. This keeps JSON parsing off the main thread. The job also
+. On a successful response, send its body, which is a file, to the worker registered with
+  `with_workers`. The page never has the bytes, and the worker reads and parses them. The job also
   builds a file from the project and its page. The app keeps it with
   `Files.store`, so that the next launch opens with that list. To use a
   different API, change the grant, the URL builder and `Release.decode`.
@@ -179,7 +179,7 @@ include::../examples/releases/src/main.roc[tag=release-watch]
 ----
 include::../examples/releases/src/main.roc[tag=release-worker]
 ----
-. Explain HTTP errors, transport failures and unreadable data separately.
+. Explain a status, a xref:services.adoc#http-requests[failure without a response] and unreadable data separately.
   On a https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api[rate limit],
   request a fresh clock sample and compare it with the reset header.
   Ignore expired or malformed timestamps.

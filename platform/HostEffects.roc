@@ -4,6 +4,7 @@ import ServiceWire
 import Boot
 import Environment
 import FileInternal
+import HttpInternal
 import WorkerRuntime
 
 ## Pure authoring operations for the macOS host's general services: HTTP,
@@ -28,43 +29,30 @@ HostEffects := [].{
 	## Credential policy carried by an HTTP request.
 	Credentials : ServiceWire.Credentials
 
-	## Configure a text HTTP request. Method literals are checked and timeouts are per request.
-	HttpProps := { url : Str, method : ServiceWire.Method ?? "GET", headers : List((Str, Str)) ?? [], body : Str ?? "", timeout : [Unlimited, Ms(Engine.Milliseconds)] ?? Unlimited, cache : Cache ?? Default, credentials : Credentials ?? SameOrigin }
+	## Configure an HTTP request. Method literals are checked and timeouts are per request.
+	## A response with a body of more than `max_bytes`, 16 MiB unless you say otherwise, is `TooLarge`.
+	HttpProps := { url : Str, method : ServiceWire.Method ?? "GET", headers : List((Str, Str)) ?? [], body : Str ?? "", timeout : [Unlimited, Ms(Engine.Milliseconds)] ?? Unlimited, cache : Cache ?? Default, credentials : Credentials ?? SameOrigin, max_bytes : U64 ?? 16_777_216 }
 
 	## The HTTP request method, validated as an HTTP token.
 	Method : ServiceWire.Method
 
-	## An HTTP response with its status, ordered headers and text body.
-	Response : ServiceWire.Response
+	## An HTTP response: its status, its headers, and its body in a file. A worker job reads
+	## the file. It is on the disk until the app lets go of it.
+	Response : HttpInternal.Response
 
-	## Transport failures before an HTTP response is available.
-	HttpFailure : ServiceWire.HttpFailure
-
-	## Transport failures and unsuccessful HTTP statuses.
-	HttpError : [Network(Str), Timeout, Status(U16), Refused]
+	## Why there is no response. A response with any status is no failure.
+	HttpFailure : HttpInternal.HttpFailure
 
 	## Worker faults reported by the host.
 	WorkFault : WorkerRuntime.WorkFault
 
 	## Send an HTTP request. The app classifies every returned status.
-	http : HttpProps -> Engine.Ask(ServiceWire.Response, ServiceWire.HttpFailure)
-	http = |HttpProps.({ method, url, headers, body, timeout, cache, credentials })| {
+	http : HttpProps -> Engine.Ask(HttpInternal.Response, HttpInternal.HttpFailure)
+	http = |HttpProps.({ method, url, headers, body, timeout, cache, credentials, max_bytes })| {
 		head = ServiceWire.request_head({ method: method.text(), url, headers })
-		payload = ServiceWire.request_policy(ServiceWire.put_str(head, body), { timeout, cache, credentials })
-		ask(1, payload, { disposal: Keep, delivery: OneShotWithProgress }, ServiceWire.http_answer)
+		payload = ServiceWire.request_policy(ServiceWire.put_str(head, body), { timeout, cache, credentials, max_bytes })
+		ask(1, payload, { disposal: Keep, delivery: OneShotWithProgress }, HttpInternal.http_answer)
 	}
-
-	## Read the body of a successful HTTP response.
-	http_body : HttpProps -> Engine.Ask(Str, HttpError)
-	http_body = |props| HostEffects.http(props).map(
-		|answer| match answer {
-			Ok({ status, body, .. }) if status >= 200 and status < 300 => Ok(body)
-			Ok({ status, .. }) => Err(Status(status))
-			Err(Network(reason)) => Err(Network(reason))
-			Err(Timeout) => Err(Timeout)
-			Err(Refused) => Err(Refused)
-		},
-	)
 
 	## Read a fresh sample of the declared boot facts.
 	environment : {} -> Engine.Ask(Boot.Facts, EnvironmentError)

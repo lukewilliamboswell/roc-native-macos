@@ -1,9 +1,10 @@
 app [grants, main] { pf: platform "../../../../platform/main.roc" }
 
-import pf.Engine exposing [Elem, Signal]
+import pf.Engine exposing [Elem, File, Signal]
 import pf.Format
 import pf.Grants
 import pf.Ui
+import pf.Worker
 
 # tag::http-grants[]
 ## Allow the default URL, the closed port used by its failure spec, the recording
@@ -11,7 +12,7 @@ import pf.Ui
 ## whose host `macos.json` lists too.
 ## A request to any other origin fails before opening a connection. Add another
 ## exact origin to this list when the app needs another server.
-grants = Grants.use([Grants.http({ origins: ["https://example.com", "http://127.0.0.1:9", "http://127.0.0.1:8737", "http://printer.invalid"] })])
+grants = Grants.use([Grants.http({ origins: ["https://example.com", "http://127.0.0.1:9", "http://127.0.0.1:8737", "http://printer.invalid"] }), Grants.workers])
 expect Grants.check(grants) == Ok({})
 # end::http-grants[]
 
@@ -20,7 +21,7 @@ expect Grants.check(grants) == Ok({})
 ## starts another request. Cancel changes the request plan to an empty list.
 main : Engine.Program(_)
 # tag::http-env[]
-main = Engine.program_store({ env_vars: ["HTTP_FETCH_URL"] }, start, |_boot| view())
+main = Engine.program_store({ env_vars: ["HTTP_FETCH_URL"] }, start, |_boot| view()).with_workers([reader.registration()])
 
 ## A terminal or test can supply a starting URL. The HTTP grant still
 ## determines which origins the app may contact.
@@ -43,6 +44,7 @@ store = Engine.store(
 		request: Engine.cell({ serial: 0, url: "", timeout: Bool.False, active: Bool.False }),
 		outcome: Engine.cell(Idle),
 		status: Engine.cell("Enter a URL and press Fetch."),
+		body: Engine.cell(Read),
 		preview: Engine.cell(""),
 	}.Engine.Cells,
 )
@@ -54,6 +56,7 @@ cells : {
 	request : Engine.Cell(_, Fetch),
 	outcome : Engine.Cell(_, Outcome),
 	status : Engine.Cell(_, Str),
+	body : Engine.Cell(_, [Read, Unread(File)]),
 	preview : Engine.Cell(_, Str),
 }
 cells = store.cells()
@@ -109,6 +112,15 @@ view = || {
 			# tag::http-watch[]
 			Engine.watch_latest(request, plan, Engine.react(answered).with_progress({ every_ms: 100 }, Engine.react_progress(receiving))),
 			# end::http-watch[]
+			Engine.watch_latest(
+				cells.body.signal(),
+				|body| match body {
+					Unread(file) => [reader.ask(file)]
+					Read => []
+				},
+				# The file goes when no cell has it.
+				Engine.react(|_, text| [cells.body.set(Read), cells.preview.set(text ?? "The body can't be read.")]),
+			),
 		],
 	)
 }
@@ -144,7 +156,7 @@ starting = ||
 	{ url: cells.url.signal(), timeout: cells.timeout.signal(), last: cells.request.signal() }.Signal.map(|{ url, timeout, last }| { serial: last.serial + 1, url: url.trim(), timeout, active: Bool.True })
 
 started : Fetch -> List(Engine.Write(_))
-started = |next| [cells.request.set(next), cells.outcome.set(Fetching), cells.status.set("Fetching ${next.url} (#${next.serial.to_str()})…"), cells.preview.set("")]
+started = |next| [cells.request.set(next), cells.outcome.set(Fetching), cells.status.set("Fetching ${next.url} (#${next.serial.to_str()})…"), cells.body.set(Read), cells.preview.set("")]
 
 cancelled : Fetch -> List(Engine.Write(_))
 cancelled = |r| [cells.request.set({ ..r, active: Bool.False }), cells.outcome.set(Idle), cells.status.set("Cancelled #${r.serial.to_str()}")]
@@ -162,10 +174,10 @@ answered : Fetch, Try(Engine.Response, Engine.HttpFailure) -> List(Engine.Write(
 answered = |r, result| {
 	done = |outcome, text| [cells.request.set({ ..r, active: Bool.False }), cells.outcome.set(outcome), cells.status.set("#${r.serial.to_str()}: ${text}")]
 	match result {
-		Ok(response) => done(Answered(response.status), "${Format.bytes(response.body.count_utf8_bytes(), Format.en_us)} from ${r.url}").concat([cells.preview.set(preview(response.body))])
-		Err(Network(message)) => done(Failed("NETWORK"), message)
+		Ok(response) => done(Answered(response.status), "${Format.bytes(response.body.size(), Format.en_us)} from ${r.url}").concat([cells.body.set(Unread(response.body))])
 		Err(Timeout) => done(Failed("TIMEOUT"), "no answer within 2 s")
-		Err(Refused) => done(Failed("REFUSED"), "too many requests in flight")
+		Err(NotGranted) => done(Failed("NOT GRANTED"), "Grants.http does not list this server")
+		Err(why) => done(Failed("FAILED"), Str.inspect(why))
 	}
 }
 
@@ -178,15 +190,19 @@ receiving = |r, transfer| {
 	[cells.status.set("Fetching #${r.serial.to_str()}: ${Format.bytes(transfer.done, Format.en_us)}${of}")]
 }
 
-## Flatten up to 400 bytes of the decoded response text onto one line.
-preview : Str -> Str
-preview = |body| Str.join_with(Str.from_utf8_lossy(body.to_utf8().take_first(400)).split_on("\n").map(|line| line.trim()), " ")
+## A body can be long, so only a worker reads it, and only its start.
+reader : Worker.Task(File, Str, [Unreadable, OutsideFile])
+reader = Worker.task({ name: "http/read", run!: |body| Ok(preview(body.read!({ start: 0, len: body.size().min(400) })?)) })
+
+## Flatten the start of a response onto one line.
+preview : List(U8) -> Str
+preview = |start_of_body| Str.join_with(Str.from_utf8_lossy(start_of_body).split_on("\n").map(|line| line.trim()), " ")
 
 ## Trim and join the lines of a response preview.
-expect preview("a\n  b") == "a b"
+expect preview("a\n  b".to_utf8()) == "a b"
 
 ## A cancelled request plan asks for no effects.
 expect plan({ serial: 1, url: "u", timeout: Bool.False, active: Bool.False }).is_empty()
 
 ## The badge distinguishes HTTP status from a transfer failure.
-expect [badge_text(Answered(404)), badge_text(Failed("NETWORK"))] == ["404", "NETWORK"]
+expect [badge_text(Answered(404)), badge_text(Failed("TIMEOUT"))] == ["404", "TIMEOUT"]

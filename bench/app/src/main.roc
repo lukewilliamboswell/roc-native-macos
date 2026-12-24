@@ -35,7 +35,7 @@ main = Engine.program_store(
 	|boot| view(Bench.from_boot(boot)),
 ).with_workers([cache.registration([churn.registration()]), echo.registration(), endless.registration(), count_people.registration(), make_people.registration(), feed.registration(), reporter.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), read_whole.registration(), read_chunks.registration(), look_in_folder.registration(), describe_pages.registration(), make_files.registration(), build_picture.registration(), read_clocks.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration(), ask_book.registration(), choose_rows.registration(), named_people.registration([page_of_people.registration()]), talk.registration(), count_lines.registration()])
 
-grants = Grants.use([Grants.workers, Grants.files, Grants.clipboard, Grants.print, Grants.sqlite, Grants.cmd({ programs: ["/usr/bin/seq"] }), Grants.tcp({ endpoints: (0.U16).until(16).map(|server| Exact("127.0.0.1", 47_017 + server)).collect() })])
+grants = Grants.use([Grants.workers, Grants.http({ origins: ["https://example.com"] }), Grants.files, Grants.clipboard, Grants.print, Grants.sqlite, Grants.cmd({ programs: ["/usr/bin/seq"] }), Grants.tcp({ endpoints: (0.U16).until(16).map(|server| Exact("127.0.0.1", 47_017 + server)).collect() })])
 
 store = Engine.store(
 	Stress,
@@ -279,6 +279,7 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	Copies => copied_things(size)
 	StoreMany => stored_files(size)
 	ReadFile => read_file(size)
+	Download => download(size)
 	Folder => chosen_folder(size)
 	Pages => printed_pages(size)
 	Wasteful => wasteful()
@@ -1978,6 +1979,36 @@ read_file = |size| Ui.vstack(
 				NoFile => []
 			},
 			Engine.react(|_, answer| [cells.page.text.set(if (answer == Ok(size * 65536)) "Whole file arrived" else "Not read")]),
+		),
+		Ui.text(cells.page.text.signal(), {}),
+	],
+)
+
+## "Download" gets an answer of `size` KiB, and "Read" has a job read its file. They
+## are two steps, so what the page pays for the answer stands alone.
+download : U64 -> Elem(Engine.StoreRoot(_))
+download = |size| Ui.vstack(
+	{ spacing: 4 },
+	[
+		command("Download", [cells.page.round.update(|round| round + 1)]),
+		Ui.button("Read", { enabled: Engine.const(Bool.True), on_press: Engine.handle_by(cells.files.pile.signal(), |pile, _| [cells.files.reading.set(last_of(pile))]) }),
+		Engine.watch_changes(
+			cells.page.round.signal(),
+			|_| [Engine.http({ url: "https://example.com/body" })],
+			Engine.react(
+				|_, answer| match answer {
+					Ok(response) => [cells.files.pile.set(with_files(no_files, { files: [response.body], folders: [], refused: 0 })), cells.page.text.set("Downloaded")]
+					Err(problem) => [cells.page.text.set(Str.inspect(problem))]
+				},
+			),
+		),
+		Engine.watch_changes(
+			cells.files.reading.signal(),
+			|wanted| match wanted {
+				ReadIt(file) => [read_chunks.ask(file)]
+				NoFile => []
+			},
+			Engine.react(|_, answer| [cells.page.text.set(if (answer == Ok({ bytes: size * 1024, lines: size })) "Every chunk arrived" else "Not read")]),
 		),
 		Ui.text(cells.page.text.signal(), {}),
 	],

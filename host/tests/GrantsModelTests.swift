@@ -85,8 +85,7 @@ enum GrantsModelTests {
             try check(seal.table == original && seal.registered == [.http], "Reload replaced the table or registrations.")
         },
         Case("GrantsModelTests.deniedBeforeSpecHoldsTest") {
-            let refusal = [UInt8(253)] + Array("HTTP needs Grants.http in the app's grants".utf8)
-            try check(ServicePolicy.check(kind: 1, grants: .empty) == .deny(refusal), "HTTP without a grant did not answer the typed refusal.")
+            try check(ServicePolicy.check(kind: 1, grants: .empty) == .deny([253]), "HTTP without a grant did not answer NotGranted.")
             try check(ServicePolicy.check(kind: 65, grants: .empty) == .deny([253]), "A save without a grant did not answer NotGranted.")
             try check(ServicePolicy.check(kind: 3, grants: .empty) == .run, "A free timer could neither run nor be held.")
             try check(ServicePolicy.check(kind: 999, grants: .empty) == .unknown, "Dispatch accepted an unknown kind.")
@@ -125,11 +124,7 @@ enum GrantsModelTests {
             try check(ServicePolicy.authorities[216] == .grant(.print, denied: .answer([253])), "Printing has the wrong authority.")
             try check(ServicePolicy.authorities[228] == .grant(.openURLs, denied: .answer([253])), "Opening a URL has the wrong authority.")
             try check(ServicePolicy.authorities[229] == .grant(.openFiles, denied: .answer([253])), "Opening a file has the wrong authority.")
-            guard case .grant(.http, denied: .answer) = ServicePolicy.authorities[1] else {
-                return try check(false, "HTTP has the wrong authority.")
-            }
-            let deniedURL = ServicePolicy.httpDenied("https://example.org/")
-            try check(deniedURL == [253] + Array("https://example.org/ is not an origin this app grants in Grants.http".utf8), "Wrong HTTP origin denial.")
+            try check(ServicePolicy.authorities[1] == .grant(.http, denied: .answer([253])), "HTTP has the wrong authority.")
         },
         Case("GrantsModelTests.seededWalk") {
             var seed: UInt64 = 39

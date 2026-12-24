@@ -418,7 +418,7 @@ enum ServiceTableTests {
                 @MainActor func report(_ flight: HttpFlight, _ report: ProgressReport) {
                     if flight.progress?.slot.put(report) == .first { handler.hasProgress(id: flight.request.id, task: flight.task) }
                 }
-                let staleFinish = HttpFailure("stale completion").payload
+                let staleFinish = HttpResult.failed(.connectionLost)
                 report(stale, ProgressReport(done: 100, total: nil))
                 handler.hasProgress(id: old.id, task: staleTask)
                 handler.finishHttp(id: old.id, task: staleTask, staleFinish)
@@ -434,11 +434,11 @@ enum ServiceTableTests {
                 try check(received == [Frame(id: id, bytes: update)] && host.request(id) == current,
                           "The current request did not receive its own non-final progress.")
 
-                let finish = HttpFailure("current completion").payload
+                let finish = HttpResult.failed(.unreachable)
                 report(flight, ProgressReport(done: 5, total: 5))
                 handler.finishHttp(id: id, task: task, finish)
                 let whole = Wire.serviceAnswer(tag: 26, ProgressReport(done: 5, total: 5).body, handleCount: 0, last: false)
-                let final = Wire.serviceAnswer(tag: 2, Array(finish.dropFirst()), handleCount: 0, last: true)
+                let final = Wire.serviceAnswer(tag: 2, [5], handleCount: 0, last: true)
                 var expected = [Frame(id: id, bytes: update), Frame(id: id, bytes: whole), Frame(id: id, bytes: final)]
                 try check(received == expected && host.request(id) == nil, "The current task did not complete its request.")
 
