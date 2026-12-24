@@ -247,6 +247,8 @@ enum FileServiceTests {
                 _ = try require(held.first, "No folder is open.").listing(withHidden: false)
             }
             try MainLoop.wait { ends.withLock { $0 } == 4 }
+            // The folders that were held close on this queue, and leave room only then.
+            drain(HandleClosing.files)
             let given = [folder, folder, file, file].map { GivenFile(withoutAccessTo: $0) }
             for (folders, taken) in [(0, 0), (1, 1), (9, 2)] {
                 let opened = OpenedFiles(given, room: 1, folderRoom: folders, FileJob())
