@@ -54,6 +54,7 @@ while other editors open or close. The title uses the contact's
 name, which can repeat across records. The focus name uses the
 stable key, which is unique. Opening the same contact again posts
 a `Focus` command for its mounted window and keeps its draft.
+A window in the Dock comes back.
 
 The `close` handler removes the open key and its draft. The host
 closes the window when its row leaves the tree. Deleting a contact

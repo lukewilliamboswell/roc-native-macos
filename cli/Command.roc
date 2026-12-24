@@ -428,7 +428,7 @@ Command := [].{
 			"minimum_macos" => "${given} is not a macOS version this platform runs on: write ${Meta.oldest_macos} or later, such as 26.0."
 			"category" => "${given} is not an App Store category: write public.app-category. and the category's name, such as public.app-category.utilities."
 			"url_schemes" => "${Command.source(field, from)} needs at most 16 distinct URL schemes."
-			"document_types" => "${Command.source(field, from)} needs at most 16 document types, each with 1 to 16 uniform type identifiers and a name of 1 to 128 UTF-8 bytes after trimming, without control characters, U+FFFE, or U+FFFF."
+			"document_types" => "${Command.source(field, from)} needs at most 16 document types, each with 1 to 16 types or extensions and a name of 1 to 128 UTF-8 bytes after trimming, without control characters, U+FFFE, or U+FFFF."
 			"name" | "copyright" => "${Command.source(field, from)} needs text without control characters, U+FFFE, or U+FFFF."
 			_ => "${given} holds a control character, such as a tab or a line break, which an app's ${field} cannot."
 		}
@@ -480,7 +480,7 @@ Command := [].{
 			MetaWrongShape({ field, line, expected }) | MetaInvalid({ field, line, expected }) => { code: 1, text: "${Meta.file}'s ${field}, on line ${U64.to_str(line)}, needs ${expected}." }
 			MetaSchemeMalformed({ line, value }) => { code: 1, text: "${Meta.file}'s URL scheme ${Str.inspect(value)}, on line ${U64.to_str(line)}, needs a lower-case ASCII letter followed by 1 to 31 lower-case ASCII letters, digits, plus signs, dots, or hyphens." }
 			MetaSchemeReserved({ line, value }) => { code: 1, text: "${Meta.file}'s URL scheme ${Str.inspect(value)}, on line ${U64.to_str(line)}, is reserved for web or system use." }
-			MetaUtiMalformed({ line, value }) => { code: 1, text: "${Meta.file}'s uniform type identifier ${Str.inspect(value)}, on line ${U64.to_str(line)}, needs two or more non-empty dot-separated parts of ASCII letters, digits, or hyphens, with at most 255 bytes in total." }
+			MetaUtiMalformed({ line, value }) => { code: 1, text: "${Meta.file}'s uniform type identifier ${Str.inspect(value)}, on line ${U64.to_str(line)}, needs two or more non-empty dot-separated parts of ASCII letters, digits, or hyphens, with at most 255 bytes in total, or to be audio, image or video." }
 			BadSignTool(tool) => { code: 1, text: "MACOS_SIGN_TOOL is \"${tool}\", and the signing tools are codesign and rcodesign: set it to one of them, or unset it to use the one here." }
 			SignToolMissing(tool) => { code: 1, text: "MACOS_SIGN_TOOL names ${tool}, which is not ${if (tool == "codesign") "here: codesign is on Macs only" else "on PATH"}: install it, or unset MACOS_SIGN_TOOL." }
 			NoDeveloperId(why) => { code: 1, text: "Signing with a Developer ID needs your certificate: ${why}. `${Command.tool_name} package --help` describes it." }

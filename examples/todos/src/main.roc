@@ -7,6 +7,7 @@ app [grants, main] {
 	time: "https://github.com/lukewilliamboswell/roc-time/releases/download/0.6.1/roc-time-BXJSgpnY5WHHL3ww6LnqE4M8K3uYU8p9G5bvvn2pdQAb.tar.zst",
 }
 
+import logic.Link
 import logic.Todos
 import pf.App
 import pf.Clipboard
@@ -40,6 +41,7 @@ store = Engine.store(
 		next_number: Engine.cell(0.U64),
 		draft: Engine.cell(""),
 		early: Engine.cell([]),
+		links: Engine.cell([]),
 		notes: Engine.cell(Dict.empty()),
 		filter: Engine.cell(All),
 		loading: Engine.cell(Reading),
@@ -48,7 +50,7 @@ store = Engine.store(
 		leaving: Engine.cell(Dismissed),
 		commands: Engine.outbox_cell({}),
 		copies: Engine.outbox_cell({}),
-		not_copied: Engine.cell(""),
+		message: Engine.cell(""),
 		calendar_clock: Engine.cell(calendar_reading({})),
 	}.Engine.Cells,
 )
@@ -66,6 +68,7 @@ cells : {
 	next_number : Engine.Cell(_, U64),
 	draft : Engine.Cell(_, Str),
 	early : Engine.Cell(_, List(Str)),
+	links : Engine.Cell(_, List(Str)),
 	notes : Engine.Cell(_, Dict(U64, Str)),
 	filter : Engine.Cell(_, Todos.Filter),
 	loading : Engine.Cell(_, Loading),
@@ -74,7 +77,7 @@ cells : {
 	leaving : Engine.Cell(_, Ui.AlertPresentation),
 	commands : Engine.OutboxCell(_, Engine.Command),
 	copies : Engine.OutboxCell(_, Copy),
-	not_copied : Engine.Cell(_, Str),
+	message : Engine.Cell(_, Str),
 	calendar_clock : Engine.Cell(_, CalendarClock),
 }
 cells = store.cells()
@@ -103,13 +106,14 @@ loader = || Engine.watch(
 		Reading => [Shelf.load.ask({})]
 		_ => []
 	},
-	Engine.react_by(cells.early.signal(), |early, _, answer| loaded(early, answer)),
+	Engine.react_by({ early: cells.early.signal(), links: cells.links.signal() }.Signal.map(|at| at), |waiting, _, answer| loaded(waiting, answer)),
 )
 
-## The tasks that the user added meanwhile go after those of the database. With a
-## task that can't be read nothing is shown, because a change could write over it.
-loaded : List(Str), Try(Sqlite.Rows, Worker.Error(Str)) -> List(Engine.Write(_))
-loaded = |early, answer| match answer.map_ok(|found| Todos.all_from_cells(found.to_list())) {
+## The tasks that the user added meanwhile go after those of the database, and the
+## links that came meanwhile are followed now, one after another. With a task that
+## can't be read nothing is shown, because a change could write over it.
+loaded : { early : List(Str), links : List(Str) }, Try(Sqlite.Rows, Worker.Error(Str)) -> List(Engine.Write(_))
+loaded = |{ early, links }, answer| match answer.map_ok(|found| Todos.all_from_cells(found.to_list())) {
 	Ok(Ok(rows)) => {
 		todos = OrderedTable.from_list(rows) ?? crash "To-Do: two tasks have the same number"
 		first = todos.fold(0.U64, |largest, id, _| largest.max(id)) + 1
@@ -118,14 +122,54 @@ loaded = |early, answer| match answer.map_ok(|found| Todos.all_from_cells(found.
 			cells.open.set(todos.fold(0.U64, |count, _, task| count + Todos.open_count(task))),
 			cells.next_number.set(first),
 			cells.early.set([]),
+			cells.links.set([]),
 			cells.loading.set(Here),
-		].concat(early.map_with_index(|title, at| inserted(todos, first + at, title)).join())
+		]
+			.concat(early.map_with_index(|title, at| inserted(todos, first + at, title)).join())
+			.concat(links.map(|link| followed(todos, link)).join())
 	}
 	Ok(Err(NotATask)) => [cells.loading.set(Failed("This version of To-Do can't read one of the tasks, so it changes none. Open them with the version that saved them."))]
 	Err(problem) => [cells.loading.set(Failed(explain(problem)))]
 }
 
 # end::load-todos[]
+
+# tag::follow-link[]
+## Follow the links that macOS gives the app. One that started the app comes before the
+## tasks have been read, so it waits for them.
+link_opener : () -> Elem(Engine.StoreRoot(_))
+link_opener = || Engine.watch(
+	Engine.const({}),
+	|_| [App.events()],
+	Engine.react_by(
+		{ loading: cells.loading.signal(), todos: cells.todos.rows.signal() }.Signal.map(|at| at),
+		|{ loading, todos }, _, asked| match asked {
+			Ok(UrlOpened(link)) => if (loading == Here) followed(todos, link) else [cells.links.update(|links| links.append(link))]
+			# `macos.json` declares no kind of file, so nobody opens one with this app.
+			_ => []
+		},
+	),
+)
+
+## Show the task of a link, in the view of all tasks if the filter hides it. A link only
+## shows something, because any website can send one. The footer says when it leads
+## nowhere. Several can be followed in one turn, so each write updates what the one
+## before it wrote.
+followed : OrderedTable(U64, Todos.Todo), Str -> List(Engine.Write(_))
+followed = |todos, link| {
+	found = Link.task(link).map_ok(|id| (id, todos.get(id)))
+	match found {
+		Ok((id, Ok(task))) => [
+			cells.filter.update(|filter| if (Todos.matches(task, filter)) filter else All),
+			cells.todos.selection.select([id]),
+			cells.todos.selection.show(id),
+			cells.message.update(|_| ""),
+		]
+		_ => [cells.message.update(|_| "The link leads to no task here.")]
+	}
+}
+
+# end::follow-link[]
 
 explain : Worker.Error(Str) -> Str
 explain = |problem| match problem {
@@ -209,6 +253,7 @@ view = || {
 			[
 				Ui.text("To-Do", { style: LargeTitle, weight: Bold }),
 				loader(),
+				link_opener(),
 				saver(),
 				Engine.guard_leave(at_risk().map(|why| why != "")),
 				unsaved_alert(),
@@ -344,7 +389,7 @@ footer = |only| {
 		[
 			Ui.text({ counts, loading: cells.loading.signal() }.Signal.map(|at| if (at.loading == Here) "${at.counts.open.to_str()} of ${at.counts.total.to_str()} left" else ""), theme.count),
 			# VoiceOver reads this when it changes, so it stays on the page.
-			Ui.status_text(cells.not_copied.signal(), { text: { color: Red, overflow: Wrap } }),
+			Ui.status_text(cells.message.signal(), { text: { color: Red, overflow: Wrap } }),
 			Ui.spacer(),
 			Ui.button(
 				"Clear Completed",
@@ -475,10 +520,10 @@ copy_command = |way, only| Ui.edit_command(
 copied : OrderedTable(U64, Todos.Todo), Copy, Try({}, Clipboard.CopyError) -> List(Engine.Write(_))
 copied = |todos, { cut, .. }, answer| match (answer, cut) {
 	(Ok({}), Removes(id)) if todos.contains(id) => did(todos, "Cut Task", [Remove(id)])
-	(Ok({}), _) => [cells.not_copied.set("")]
-	(Err(Replaced), _) => [cells.not_copied.set("Something else was copied before the task. Try again.")]
-	(Err(TooLarge), _) => [cells.not_copied.set("The task is too long for the clipboard.")]
-	(Err(_), _) => [cells.not_copied.set("The task could not be copied. Try again.")]
+	(Ok({}), _) => [cells.message.set("")]
+	(Err(Replaced), _) => [cells.message.set("Something else was copied before the task. Try again.")]
+	(Err(TooLarge), _) => [cells.message.set("The task is too long for the clipboard.")]
+	(Err(_), _) => [cells.message.set("The task could not be copied. Try again.")]
 }
 
 # end::cut-task[]
@@ -516,7 +561,7 @@ did = |todos, what, changes| did_all(todos, what, changes, Changes(changes))
 did_all : OrderedTable(U64, Todos.Todo), Str, List(Todos.Change), Todos.Save -> List(Engine.Write(_))
 did_all = |todos, what, changes, saved| if (changes.is_empty()) [] else {
 	step = { what, back: taking_back(todos, changes), again: changes }
-	made(todos, changes, saved).concat([cells.history.update(|history| history.add(step)), cells.not_copied.update(|_| "")])
+	made(todos, changes, saved).concat([cells.history.update(|history| history.add(step)), cells.message.update(|_| "")])
 }
 
 ## Change the table, correct the number of open tasks and save the changes.
@@ -1067,13 +1112,13 @@ expect {
 expect {
 	cells_of = |id, title| Todos.to_cells(id, Todos.new_task(title))
 	answer = Ok(Sqlite.Rows.from_list([cells_of(7, "Milk"), cells_of(3, "Tea")]))
-	after = store.after(loaded(["Jam", "Bread"], answer))
+	after = store.after(loaded({ early: ["Jam", "Bread"], links: [] }, answer))
 	after.read(cells.todos.rows).to_list().map(|{ key, .. }| key) == [7, 3, 8, 9] and after.read(cells.open) == 4 and after.read(cells.early) == []
 }
 
 ## A task that can't be read stops the load, and nothing can be written over it.
 expect {
-	after = store.after(loaded([], Ok(Sqlite.Rows.from_list([[Int(1), Text("Milk"), Int(0), Text(""), Text("some day"), Text("")]]))))
+	after = store.after(loaded({ early: [], links: [] }, Ok(Sqlite.Rows.from_list([[Int(1), Text("Milk"), Int(0), Text(""), Text("some day"), Text("")]]))))
 	after.read(cells.loading) != Here and after.read(cells.todos.rows).len() == 0
 }
 

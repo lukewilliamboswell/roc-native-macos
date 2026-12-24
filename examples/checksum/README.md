@@ -10,8 +10,8 @@ Check Signature asks macOS who signed a disk image or an installer package, and 
 this Mac would open it. A file gets a check mark only when macOS accepts it and names the
 signer. See whether that is the name you expect. Many honest downloads aren't signed.
 
-The app may read only the files that you drop or choose (`Grants.files`), and start only
-the program of macOS that checks signatures (`Grants.cmd`). `Grants.clipboard` lets it copy a digest.
+The app may read only the files that you drop, choose or open with it from Finder
+(`Grants.files`), and start only the program of macOS that checks signatures (`Grants.cmd`). `Grants.clipboard` lets it copy a digest.
 [Declare what an app may do](https://lukewilliamboswell.github.io/roc-native-macos/grants.html#select-grants)
 explains the list.
 
@@ -32,3 +32,5 @@ roc run macos star
 
 [Work with files](https://lukewilliamboswell.github.io/roc-native-macos/files.html#work-with-files)
 explains how native file handles keep a large download out of the page’s memory.
+[Open files and links from Finder](https://lukewilliamboswell.github.io/roc-native-macos/desktop.html#open-files-and-links-from-finder)
+shows how Checksum gets the files that you open with it.

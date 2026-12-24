@@ -14,12 +14,15 @@ package struct ServiceDelivery: Equatable {
     package let last: Bool
     package let handles: [UnsafeMutableRawPointer]
     package let timer: Bool
+    /// It shares its turn with no other answer, and `Requests.whenHeard` tells of it.
+    package let alone: Bool
 
-    package init(request: ServiceRequest, last: Bool, handles: [UnsafeMutableRawPointer], timer: Bool) {
+    package init(request: ServiceRequest, last: Bool, handles: [UnsafeMutableRawPointer], timer: Bool, alone: Bool = false) {
         self.request = request
         self.last = last
         self.handles = handles
         self.timer = timer
+        self.alone = alone
     }
 }
 

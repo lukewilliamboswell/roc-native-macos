@@ -123,6 +123,8 @@ package struct ServiceContext {
     /// around it can share a turn with it.
     package var postAnswer: (@escaping @MainActor @Sendable () -> Void) -> Void = { _ in }
     var deliver: (ServiceRequest, UInt16, [UInt8], [UnsafeMutableRawPointer], Bool, Bool) -> Void = { _, _, _, _, _, _ in }
+    /// Give an update of a subscription a turn of its own.
+    var deliverAlone: (ServiceRequest, UInt16, [UInt8], [UnsafeMutableRawPointer]) -> Void = { _, _, _, _ in }
     /// Give answers from a timer of the run loop. They share a turn, which ends
     /// with the body.
     package var fromTimer: (() -> Void) -> Void = { $0() }
@@ -137,6 +139,10 @@ package struct ServiceContext {
     package var applying: () -> Bool = { false }
     package var say: (String) -> Void = { _ in }
     package var fileService: () -> FileService? = { nil }
+    /// `Host.openFiles`, for files that go to no window.
+    var openFiles: ([String], @escaping @Sendable () -> Void, @escaping @MainActor @Sendable (OpenedFiles) -> Void) -> FileJob? = { _, _, _ in nil }
+    /// Bring the app forward, with a window that the person can see.
+    var showWindow: () -> Void = {}
     /// What held a quit while the request that starts now waited for a slot. The
     /// caller goes on holding it.
     package var takeQuitClaim: () -> InFlightClaim? = { nil }
@@ -244,6 +250,7 @@ struct ServiceRegistry {
         registry.register { context, _ in StorageService(context) }
         registry.register { context, _ in MediaService(context) }
         registry.register { _, window in AppLifecycleService(window) }
+        registry.register { context, _ in OpenRequestService(context) }
         return registry
     }
 }
@@ -470,8 +477,8 @@ extension Host {
     /// Queue the frame before entering Roc. A later CANCEL in the same
     /// batch can still drop it, including every handle Roc has never seen.
     func answer(_ request: ServiceRequest, tag: UInt16, _ body: [UInt8],
-                handles: [UnsafeMutableRawPointer] = [], last: Bool, timer: Bool = false) {
-        let delivery = ServiceDelivery(request: request, last: last, handles: handles, timer: timer)
+                handles: [UnsafeMutableRawPointer] = [], last: Bool, timer: Bool = false, alone: Bool = false) {
+        let delivery = ServiceDelivery(request: request, last: last, handles: handles, timer: timer, alone: alone)
         enqueueAnswer(delivery, payload: Wire.serviceAnswer(tag: tag, body, handleCount: handles.count, last: last))
     }
 

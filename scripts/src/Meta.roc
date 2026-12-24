@@ -79,8 +79,26 @@ Meta := [].{
 		to_hash : _
 	}
 
-	## A kind of file the app opens.
-	DocumentType := { name : Str, types : List(Uti), role : [Viewer, Editor], rank : [Owner, Default, Alternate] }.{
+	## The ending of a file's name, without its dot, as `Files.FileExtension` has it.
+	Extension :: Str.{
+		from_str : Str -> Try(Extension, [ExtensionMalformed(Str)])
+		from_str = |value| {
+			bytes = value.to_utf8()
+			if bytes.is_empty() or bytes.len() > 31 or !bytes.all(|b| lowercase(b) or (b >= '0' and b <= '9') or b == '-' or b == '_') {
+				Err(ExtensionMalformed(value))
+			} else {
+				Ok(Extension.(value))
+			}
+		}
+
+		to_str : Extension -> Str
+		to_str = |Extension.(value)| value
+
+		is_eq : _
+	}
+
+	## A kind of file the app opens, by its types, by endings, or by both.
+	DocumentType := { name : Str, types : List(Uti), extensions : List(Extension), role : [Viewer, Editor], rank : [Owner, Default, Alternate] }.{
 		is_eq : _
 	}
 
@@ -190,7 +208,7 @@ Meta := [].{
 			return Err(BadField({ field: "document_types", value: "", from }))
 		}
 		for doc in fields.document_types {
-			if !valid_document_name(doc.name) or doc.types.is_empty() or doc.types.len() > 16 {
+			if !valid_document_name(doc.name) or (doc.types.is_empty() and doc.extensions.is_empty()) or doc.types.len() > 16 or doc.extensions.len() > 16 {
 				return Err(BadField({ field: "document_types", value: doc.name, from }))
 			}
 		}
@@ -567,6 +585,7 @@ document = |bytes, start| {
 	var $at = skip_space(bytes, start + 1)
 	var $name = ""
 	var $types = []
+	var $extensions = []
 	var $role = Viewer
 	var $rank = Alternate
 	var $seen = []
@@ -593,6 +612,14 @@ document = |bytes, start| {
 						return Err(MetaInvalid({ field: path, line: line_at(bytes, value_at), expected: "at least one UTI" }))
 					}
 					$types = value.map(|entry| entry.value)
+					next
+				}
+				"extensions" => {
+					{ value, next } = array(bytes, value_at, path, extension)?
+					if value.is_empty() {
+						return Err(MetaInvalid({ field: path, line: line_at(bytes, value_at), expected: "at least one extension" }))
+					}
+					$extensions = value.map(|entry| entry.value)
 					next
 				}
 				"role" => {
@@ -629,18 +656,34 @@ document = |bytes, start| {
 			}
 		}
 	}
-	if $name.is_empty() or $types.is_empty() {
-		field = if ($name.is_empty()) "document_types.name" else "document_types.types"
-		return Err(MetaInvalid({ field, line: line_at(bytes, $at), expected: "a value for this required field" }))
+	if $name.is_empty() {
+		return Err(MetaInvalid({ field: "document_types.name", line: line_at(bytes, $at), expected: "a value for this required field" }))
 	}
-	doc = Meta.DocumentType.{ name: $name, types: $types, role: $role, rank: $rank }
+	if $types.is_empty() and $extensions.is_empty() {
+		return Err(MetaInvalid({ field: "document_types", line: line_at(bytes, $at), expected: "types or extensions in each entry" }))
+	}
+	doc = Meta.DocumentType.{ name: $name, types: $types, extensions: $extensions, role: $role, rank: $rank }
 	Ok({ value: doc, next: $at + 1 })
 }
 
+extension : List(U8), U64 -> Try(Parsed(Meta.Extension), ParseError)
+extension = |bytes, at| {
+	{ value, next } = text_value(bytes, at, "document_types.extensions")?
+	checked = Meta.Extension.from_str(value) ? |_| MetaInvalid({ field: "document_types.extensions", line: line_at(bytes, at), expected: "endings of 1 to 31 lowercase ASCII letters, digits, hyphens and underscores, without a dot" })
+	Ok({ value: checked, next })
+}
+
+## A uniform type identifier, or the word that `Files.FileFilter` has for one.
 uti : List(U8), U64 -> Try(Parsed(Meta.Uti), ParseError)
 uti = |bytes, at| {
 	{ value, next } = text_value(bytes, at, "document_types.types")?
-	checked = Meta.Uti.from_str(value) ? |_| MetaUtiMalformed({ line: line_at(bytes, at), value })
+	name = match value {
+		"audio" => "public.audio"
+		"image" => "public.image"
+		"video" => "public.movie"
+		_ => value
+	}
+	checked = Meta.Uti.from_str(name) ? |_| MetaUtiMalformed({ line: line_at(bytes, at), value })
 	Ok({ value: checked, next })
 }
 
@@ -939,6 +982,16 @@ expect {
 		and Meta.flag_field("--document-types") == Err(NotAField)
 }
 
+## A type can be a word of `Files.FileFilter`, and an entry can name endings instead.
+expect {
+	kinds = |fields| Meta.from_json("{\"document_types\":[{\"name\":\"Data\"${fields}}]}")
+		.map_ok(|read| read.document_types.map(|doc| (doc.types.map(Meta.Uti.to_str), doc.extensions.map(Meta.Extension.to_str))))
+	kinds(",\"types\":[\"audio\",\"image\",\"video\",\"public.json\"]") == Ok([(["public.audio", "public.image", "public.movie", "public.json"], [])])
+		and kinds(",\"extensions\":[\"csv\",\"tar_2-x\"]") == Ok([([], ["csv", "tar_2-x"])])
+		and kinds(",\"types\":[\"image\"],\"extensions\":[\"map\"]") == Ok([(["public.image"], ["map"])])
+		and [",\"extensions\":[]", ",\"extensions\":[\".csv\"]", ",\"extensions\":[\"CSV\"]", ",\"extensions\":[\"\"]", ",\"types\":[\"music\"]", ""].all(|fields| kinds(fields).is_err())
+}
+
 ## Bounded lists refuse the item on its own line and accept the last allowed one.
 expect {
 	schemes_16 = Str.join_with(List.repeat({}, 16).map_with_index(|_, i| "\"test-${i.to_str()}\""), ", ")
@@ -1045,7 +1098,7 @@ expect {
 		Ok(uti_value) =>
 			["\u(fffe)", "\u(ffff)"].all(
 				|invalid| {
-					doc = Meta.DocumentType.{ name: invalid, types: [uti_value], role: Viewer, rank: Alternate }
+					doc = Meta.DocumentType.{ name: invalid, types: [uti_value], extensions: [], role: Viewer, rank: Alternate }
 					Meta.check({ ..Meta.none, document_types: [doc] }, File) ==
 						Err(BadField({ field: "document_types", value: invalid, from: File }))
 						and Meta.check({ ..Meta.none, name: invalid }, Flag) == Err(BadField({ field: "name", value: invalid, from: Flag }))

@@ -266,11 +266,17 @@ App := [].{
 		}
 	}
 
+	## What `macos.json` says, or nothing without one.
+	fields! : () => Try(Meta.Fields, _)
+	fields! = || {
+		file = Path.utf8(Meta.file)
+		if (Path.exists!(file)?) Meta.validate_file(Path.read_utf8!(file)?) else Ok(Meta.none)
+	}
+
 	## Check the metadata and optional icon used by both build and test --check.
 	validate_app_inputs! : () => Try({ fields : Meta.Fields, icon : Icon.Checked }, _)
 	validate_app_inputs! = || {
-		file = Path.utf8(Meta.file)
-		fields = if (Path.exists!(file)?) Meta.validate_file(Path.read_utf8!(file)?)? else Meta.none
+		fields = App.fields!()?
 		_ = App.has_assets!()?
 		icon = App.icon!()?
 		Ok({ fields, icon })
@@ -783,10 +789,19 @@ expect {
 		\\			</array>
 		\\			<key>LSHandlerRank</key><string>Owner</string>
 		\\		</dict>
+		\\		<dict>
+		\\			<key>CFBundleTypeName</key><string>Editable JSON</string>
+		\\			<key>CFBundleTypeRole</key><string>Editor</string>
+		\\			<key>CFBundleTypeExtensions</key>
+		\\			<array>
+		\\				<string>map</string>
+		\\			</array>
+		\\			<key>LSHandlerRank</key><string>Owner</string>
+		\\		</dict>
 		\\	</array>
 		\\
 	url_field = "\"url_schemes\":[\"roc-counter\",\"counter+2.v\"]"
-	doc_field = "\"document_types\":[{\"name\":\"A & <B>\",\"types\":[\"public.plain-text\"]},{\"name\":\"Editable JSON\",\"types\":[\"public.json\",\"public.data\"],\"role\":\"editor\",\"rank\":\"owner\"}]"
+	doc_field = "\"document_types\":[{\"name\":\"A & <B>\",\"types\":[\"public.plain-text\"]},{\"name\":\"Editable JSON\",\"types\":[\"public.json\",\"public.data\"],\"extensions\":[\"map\"],\"role\":\"editor\",\"rank\":\"owner\"}]"
 	[(url_field, schemes), (doc_field, documents), ("${url_field},${doc_field}", "${schemes}${documents}")].all(
 		|(members, expected)| {
 			match Meta.validate_file("{${members}}") {

@@ -216,7 +216,8 @@ extension Host {
                 // Let a new presentation or explicit activation take priority.
                 post { [weak self] in
                     guard let self, self.ownership.lastActivated == nil,
-                          let next = tabs?.selectedWindow.flatMap(self.window(for:)) ?? self.activeWindow else { return }
+                          let next = tabs?.selectedWindow.flatMap(self.window(for:)) ?? self.activeWindow,
+                          next.state != .minimized else { return }
                     self.activateWindow(next)
                 }
             }
@@ -240,8 +241,17 @@ extension Host {
         keysFollow(to: owner.window)
     }
 
+    /// macOS asks for something that the app shows. When every window is in the Dock,
+    /// the one that went there last comes back, or the person would see nothing.
+    /// macOS brings the app forward, unless whoever asked did not want that.
+    func showWindowForRequest() {
+        guard documentWindows.allSatisfy({ $0.state == .minimized || $0.isBehindTab }) else { return }
+        documentWindows.filter { $0.state == .minimized }.max { $0.minimizedAt < $1.minimizedAt }?.leaveDock()
+    }
+
     func activateWindow(_ owner: WindowHost) {
         guard canTurn(), ownership.window(for: owner.identity) === owner else { return }
+        if owner.state == .minimized { owner.leaveDock() }
         if specSteps != nil {
             owner.selectTab()
             owner.window.orderFrontRegardless()

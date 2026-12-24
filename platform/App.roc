@@ -1,9 +1,53 @@
+import engine.EngineHost
 import Engine
+import FileInternal
 import ProgramCore
 import ServiceWire
 
-## Commands for the running macOS app.
+## What macOS asks of the running app, and commands that end it.
 App := [].{
+
+	## A link or files that a person opened with this app.
+	##
+	## - `UrlOpened(url)`: a link with one of the `url_schemes` in `macos.json`. Any
+	##   website or app can send one with any text. Parse it strictly, and ask the
+	##   person before a link deletes, sends or changes something.
+	## - `FilesOpened(received)`: files from Finder, the Dock or another app, as a
+	##   drop gives them. `refused` counts the folders, the files that cannot be read
+	##   or that there was no room for, and every file if the app lacks
+	##   `Grants.files`. All of them can be refused, so tell the person.
+	Event : [UrlOpened(Str), FilesOpened(Engine.Received)]
+
+	## Subscribe to what macOS asks the app to open. Each request arrives once, in a
+	## turn of its own and in the order in which it was made. Only files on a volume
+	## that does not answer let later requests pass. Once the app is certain to end,
+	## those that still wait are lost. One that started the
+	## app comes first, right after the first turn, so the app can still be
+	## loading its data. Keep such a request until the data is there.
+	##
+	## Put one subscription at the root of the app. If there are several, the newest
+	## gets each request. Without one, requests wait for the next subscription. The
+	## same is true after `Refused`: this subscription was not made, and no request
+	## is lost.
+	events : () -> Engine.Ask(Event, [Refused])
+	events = || EngineHost.service_ask(
+		{
+			kind: events_kind,
+			payload: [],
+			handles: [],
+			policy: { dispose: Cancel, supersede: Cancel, keep_current: Allow, delivery: Subscription, exclusive: 0 },
+			local_refusal: None,
+		},
+		|outcome| match outcome {
+			Answered({ tag, payload, handles }) if tag == events_answer =>
+				match read_event(payload, handles) {
+					Ok(event) => Ok(event)
+					Err(_) => crash "contract: App.events received a malformed request"
+				}
+			Refused => Err(Refused)
+			_ => crash "contract: App.events received another service's answer"
+		},
+	)
 
 	## Request termination as Command-Q does. A leave guard can hold it.
 	quit : () -> Engine.Command
@@ -17,6 +61,41 @@ App := [].{
 	cancel_quit : () -> Engine.Command
 	cancel_quit = || ServiceWire.app_command(231)
 }
+
+events_kind : U16
+events_kind = 224
+
+events_answer : U16
+events_answer = 256
+
+## A byte for what was opened, then a link's text or the records of the files.
+read_event : List(U8), List(EngineHost.HostHandle) -> Try(App.Event, [Malformed])
+read_event = |bytes, handles|
+	match bytes.get(0) {
+		Ok(1) if handles.is_empty() => {
+			(url, end) = ServiceWire.get_str(bytes, 1) ? |_| Malformed
+			if (end == bytes.len()) Ok(UrlOpened(url)) else Err(Malformed)
+		}
+		Ok(2) => {
+			received = FileInternal.decode_received(bytes.drop_first(1), handles) ? |_| Malformed
+			Ok(FilesOpened(received))
+		}
+		_ => Err(Malformed)
+	}
+
+expect
+	match read_event(ServiceWire.put_str([1], "roc-todos://task/42"), []) {
+		Ok(UrlOpened(url)) => url == "roc-todos://task/42"
+		_ => Bool.False
+	}
+
+expect [[], [0], [3], [1, 9, 0, 0, 0, 65], ServiceWire.put_str([1], "a").append(0)].all(|bytes| read_event(bytes, []).is_err())
+
+expect
+	match read_event([2, 0, 0, 0, 0, 3, 0, 0, 0], []) {
+		Ok(FilesOpened({ files: [], refused })) => refused == 3
+		_ => Bool.False
+	}
 
 ## Each lifecycle command carries its own kind, an empty handle list and an empty body.
 expect {

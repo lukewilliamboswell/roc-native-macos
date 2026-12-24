@@ -68,20 +68,50 @@ fail with `(clipboard-busy)`.
 
 See xref:services.adoc#clipboard[Clipboard] for the limits and each error.
 
-[stage=tool]
+[specs="examples/todos/tests/specs/link.scm, examples/checksum/tests/specs/opened.scm"]
 [#open-files-and-links-from-finder]
 == Open files and links from Finder
 
-Add a `document_types` entry in `macos.json` to offer an app in
-Finder's Open With menu. Checksum declares `public.data` with rank
-`alternate` so people can choose it for a file. For a custom link,
-add `url_schemes` as To-Do does for `roc-todos`.
+A person opens a file with your app from Finder or the Dock, or follows a link that
+belongs to it. First say in `macos.json` what the app opens. Checksum takes any file, with
+rank `alternate`, so that it is offered in Open With and claims nothing.
 
-Run `roc run macos build` and check the declarations in
-`Contents/Info.plist` inside the app. See
-xref:tool.adoc#url-schemes-and-document-types[URL schemes and document types]
-for the accepted fields.
+[source,json]
+----
+include::../examples/checksum/macos.json[]
+----
 
-These declarations let macOS start the app. Delivery of the file or URL
-to the page will require a `Launch.events` subscription. This release
-does not yet provide it.
+For links, add `url_schemes`, as To-Do does for `roc-todos`. See
+xref:tool.adoc#url-schemes-and-document-types[URL schemes and document types].
+
+Then subscribe to `App.events` once, at the root of the app. An app that takes files needs
+`Grants.files`. Checksum gives the files to the function that takes those of its button and
+its drop zone.
+
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=receive-files]
+----
+
+A request can start the app, and then it comes right after the first turn, before a database
+has been read. To-Do keeps such a link in a cell and follows it when its tasks are there.
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=follow-link]
+----
+
+Three things make a link do what the person expects:
+
+* Show what it names. If a filter hides the task, To-Do shows all tasks.
+* Say so when it leads nowhere.
+* Trust nothing in it. Any website can send a link. Parse it strictly, as
+`examples/todos/logic/Link.roc` does, and ask the person before a link deletes, sends or
+changes something.
+
+macOS brings the app to the front, unless the request asks it not to, as `open -g` does. If all
+windows of the app are in the Dock, the one that was minimized last comes back first. With a window on the screen, the others stay as they are.
+
+macOS learns what an app opens from its bundle. Build it with `roc run macos build` and open
+it once, and then try a link or Open With. In a spec, `(open-url …)` and `(open-files …)` make
+the request (xref:specs.adoc#steps[Steps]), and nothing is registered on your Mac.

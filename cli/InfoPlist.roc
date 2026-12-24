@@ -74,11 +74,19 @@ document_types = |types|
 	if types.is_empty() {
 		""
 	} else {
-		"\t<key>CFBundleDocumentTypes</key>\n\t<array>\n${Str.join_with(types.map(document_type), "")}\t</array>\n"
+		"\t<key>CFBundleDocumentTypes</key>\n\t<array>\n${Str.join_with(types.join_map(document_entries), "")}\t</array>\n"
 	}
 
-document_type : Meta.DocumentType -> Str
-document_type = |doc| {
+## macOS reads the endings only in an entry that names no type, so they get one of
+## their own.
+document_entries : Meta.DocumentType -> List(Str)
+document_entries = |doc| [
+	("LSItemContentTypes", doc.types.map(Meta.Uti.to_str)),
+	("CFBundleTypeExtensions", doc.extensions.map(Meta.Extension.to_str)),
+].drop_if(|(_, kinds)| kinds.is_empty()).map(|(key, kinds)| document_type(doc, key, kinds))
+
+document_type : Meta.DocumentType, Str, List(Str) -> Str
+document_type = |doc, key, kinds| {
 	role = match doc.role {
 		Viewer => "Viewer"
 		Editor => "Editor"
@@ -88,11 +96,11 @@ document_type = |doc| {
 		Default => "Default"
 		Alternate => "Alternate"
 	}
-	items = doc.types.map(|uti| "\t\t\t\t<string>${InfoPlist.escape(Meta.Uti.to_str(uti))}</string>\n")
+	items = kinds.map(|kind| "\t\t\t\t<string>${InfoPlist.escape(kind)}</string>\n")
 	\\		<dict>
 	\\			<key>CFBundleTypeName</key><string>${InfoPlist.escape(doc.name)}</string>
 	\\			<key>CFBundleTypeRole</key><string>${role}</string>
-	\\			<key>LSItemContentTypes</key>
+	\\			<key>${key}</key>
 	\\			<array>
 	\\${Str.join_with(items, "")}			</array>
 	\\			<key>LSHandlerRank</key><string>${rank}</string>

@@ -26,5 +26,9 @@ walks through the ordered table, the filter, the moves and the database.
 [Show a count or progress on the Dock icon](https://lukewilliamboswell.github.io/roc-native-macos/desktop.html#show-a-count-or-progress-on-the-dock-icon)
 uses the same count for the app's badge.
 
+A link such as `roc-todos://task/1` shows that task.
+[Open files and links from Finder](https://lukewilliamboswell.github.io/roc-native-macos/desktop.html#open-files-and-links-from-finder)
+explains how.
+
 [Title and size the window](https://lukewilliamboswell.github.io/roc-native-macos/windows.html#title-and-size-the-window)
 explains its title, task-count subtitle and minimum size.

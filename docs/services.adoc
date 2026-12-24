@@ -323,6 +323,34 @@ has quit.
 
 See xref:desktop.adoc#copy-to-the-clipboard[Copy to the clipboard].
 
+[#app-events]
+== Files and links that macOS opens
+
+`App.events : () -> Engine.Ask(App.Event, [Refused])` subscribes to what macOS asks the app to
+open. It needs no grant.
+
+[cols="1,2",options="header"]
+|===
+| Event | Meaning
+
+| `UrlOpened(Str)` | A link with a scheme from `url_schemes` in `macos.json`. Its text can come from any website or app.
+| `FilesOpened(Engine.Received)` | Files, as a drop gives them. `refused` counts folders, files that cannot be read or that there was no room for, and every file if the app lacks `Grants.files`.
+|===
+
+Each request arrives once, in a turn of its own and in the order in which it was made. Only a
+request for files on a volume that does not answer lets later ones pass, and it arrives when
+its files are open. Requests wait while nobody subscribes, also before the first turn and while the app
+reloads in development. If there are several subscriptions, the newest gets each request, so
+use one at the root of the app. `Err(Refused)` means that this subscription was not made. The
+requests then wait for the next one.
+
+Quit waits for requests that the app is about to get, as it does for a drop. Once the app is
+certain to end, as after *Quit Anyway*, those that still wait are lost, and standard error names
+the files. Of a link it gives only the scheme, because a link can carry a secret. An app that
+declares `document_types` and lacks `Grants.files` stops when it starts, with a sentence that says so.
+
+See xref:desktop.adoc#open-files-and-links-from-finder[Open files and links from Finder].
+
 [#app-termination]
 == App termination
 
@@ -1305,7 +1333,8 @@ row. What it changed is undone.
 `Engine.program_store`, the store initializer receives it. At launch,
 the location is `/` and online and visible are true. The host samples the
 clock, a random seed, preferred languages, the current time zone and its
-transitions, and the declared media queries.
+transitions, and the declared media queries. A link or a file that started the app is not
+among them. It comes from xref:services.adoc#app-events[`App.events`].
 
 [#system-media]
 === Appearance and accessibility

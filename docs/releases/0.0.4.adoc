@@ -909,3 +909,10 @@ a clipboard of its own, with `(expect-clipboard "text")`, `(expect-clipboard-typ
 `(clipboard-busy)`. See xref:../desktop.adoc#copy-to-the-clipboard[Copy to the clipboard].
 `Ui.edit_command` also answers Cut and Copy. In To-Do they act on the selected task, and
 Checksum copies the digest of a file.
+
+`App.events` gives the app the links and files that a person opens with it, from Finder, the
+Dock or a browser, also when they start the app. In `macos.json`, a document type can name endings
+with `extensions`, and `types` takes `audio`, `image` and `video`. An app with `document_types`
+now needs `Grants.files`. To-Do follows `roc-todos://task/1`, and Checksum opens files from
+Finder. In a spec, use `(open-url …)` and `(open-files …)`. See
+xref:../desktop.adoc#open-files-and-links-from-finder[Open files and links from Finder].

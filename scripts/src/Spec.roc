@@ -294,6 +294,10 @@ Spec := [].{
 		Focus(Loc),
 		Files(Loc, Paths),
 		Drop(Loc, Paths),
+
+		## What macOS asks the app to open.
+		OpenUrl(Str),
+		OpenFiles(Paths),
 		ScratchFile(Str),
 		RenameScratch(Str, Str),
 		RewriteScratch(Str, Str),
@@ -437,7 +441,7 @@ Spec := [].{
 	## The setup gives the worker count, virtual time in Unix milliseconds,
 	## local and session storage pairs, environment pairs, databases by name and the
 	## pages they can grow to, live effects, and offline audio mode.
-	Setup : { pool : U64, hold_answers : Bool, time : I64, storage : List((Str, Str)), stored : List((Str, Str)), session : List((Str, Str)), env : List((Str, Str)), databases : List((Str, Str)), database_pages : List((Str, I64)), media : List((Str, Bool)), live : LiveEffects, audio_manual : Bool, screen : [DefaultScreen, Screen(I64, I64)], sizes : Sizes }
+	Setup : { pool : U64, hold_answers : Bool, time : I64, storage : List((Str, Str)), stored : List((Str, Str)), session : List((Str, Str)), env : List((Str, Str)), databases : List((Str, Str)), database_pages : List((Str, I64)), media : List((Str, Bool)), live : LiveEffects, audio_manual : Bool, screen : [DefaultScreen, Screen(I64, I64)], sizes : Sizes, asked : List({ op : Op, pos : Pos }) }
 
 	## A parsed spec, and whether it is a demo, `(demo …)`, rather than a
 	## test, `(test …)`.
@@ -469,6 +473,24 @@ Spec := [].{
 	job_outcomes : List(Str)
 	job_outcomes = ["lost-crash", "lost-memory", "failed", "timeout", "cancelled"]
 
+	## The scheme of a URL, in lower case.
+	scheme : Str -> Try(Str, [NoScheme])
+	scheme = |text| match text.split_on(":") {
+		[name, _, ..] if !name.is_empty() => Ok(name.with_ascii_lowercased())
+		_ => Err(NoScheme)
+	}
+
+	## What the spec has macOS ask of the app, in its setup and in its steps.
+	asked : Parsed -> List({ op : Op, pos : Pos })
+	asked = |{ setup, steps, .. }| setup.asked.concat(
+		steps.keep_oks(
+			|{ op, pos, .. }| match op {
+				OpenUrl(_) | OpenFiles(_) => Ok({ op, pos })
+				_ => Err(NotAsked)
+			},
+		),
+	)
+
 	## Parse a spec file's text.
 	parse : Str -> Try(Parsed, Problem)
 	parse = |text| {
@@ -487,7 +509,7 @@ Spec := [].{
 		kind = if (demo) "demo" else "test"
 		match rest {
 			[Text(name, _), .. as sections] => {
-				var $setup = { pool: 0, hold_answers: Bool.False, time: 0, storage: [], stored: [], session: [], env: [], databases: [], database_pages: [], media: [], live: None, audio_manual: Bool.False, screen: DefaultScreen, sizes: Once }
+				var $setup = { pool: 0, hold_answers: Bool.False, time: 0, storage: [], stored: [], session: [], env: [], databases: [], database_pages: [], media: [], live: None, audio_manual: Bool.False, screen: DefaultScreen, sizes: Once, asked: [] }
 				var $steps = []
 				var $limits = []
 				var $jobs = []
@@ -718,6 +740,7 @@ Spec := [].{
 			.concat(setup.env.map(|(key, value)| "0\tenv\t${escape(key)}\t${escape(value)}"))
 			.concat(live)
 			.concat(if (setup.audio_manual) ["0\taudio-clock\tmanual"] else [])
+			.concat(setup.asked.map(|{ op, .. }| Str.join_with(["0"].concat(lowered(op).map(escape)), "\t")))
 		source = match capture {
 			Capture({ file, detail, .. }) if detail != Measurements and steps.any(|step| is_work_expectation(step.op)) =>
 				["0\tspec-source\t${escape(bounded_source(file, 16_384))}\t${escape(bounded_source(name, 128))}"]
@@ -1226,7 +1249,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "context-menu", "menu-button", "menu-item", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "drag-row", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "merge-windows", "move-tab-to-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "clipboard-busy", "expect-clipboard", "expect-clipboard-types", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "require-slices", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "context-menu", "menu-button", "menu-item", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "open-url", "open-files", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "drag-row", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "merge-windows", "move-tab-to-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "clipboard-busy", "expect-clipboard", "expect-clipboard-types", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "require-slices", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1969,7 +1992,15 @@ setup_form = |setup, form|
 		List([Sym("live-effects", p), ..], _) => Err({ pos: p, message: "use (live-effects), (live-effects http), (live-effects time), (live-effects entropy), (live-effects tcp) or (live-effects cmd)" })
 		List([Sym("audio-clock", _), Sym("manual", _)], _) => Ok({ ..setup, audio_manual: Bool.True })
 		List([Sym("audio-clock", p), ..], _) => Err({ pos: p, message: "(audio-clock manual) renders the playback session offline, only when a (render MS) step says so" })
-		List([head, ..], _) => Err({ pos: pos_of(head), message: "unknown setup form ${show(head)}; the setup forms are worker-pool, hold-answers, initial-time, screen-size, initial-media, local-storage, session-storage, sizes, stored-file, env, database, database-pages, live-effects and audio-clock" })
+		List([Sym("open-url", pos), .. as args], _) => Ok({ ..setup, asked: setup.asked.append({ op: OpenUrl(opened_url(args, pos)?), pos }) })
+		List([Sym("open-files", pos), .. as args], _) => {
+			paths = opened_files(args, pos)?
+			if paths.times == EachSize {
+				return Err({ pos, message: "setup opens the same files at every size, so give :times a count, or open them in a step" })
+			}
+			Ok({ ..setup, asked: setup.asked.append({ op: OpenFiles(paths), pos }) })
+		}
+		List([head, ..], _) => Err({ pos: pos_of(head), message: "unknown setup form ${show(head)}; the setup forms are worker-pool, hold-answers, initial-time, screen-size, initial-media, local-storage, session-storage, sizes, stored-file, env, database, database-pages, live-effects, audio-clock, open-url and open-files" })
 		other => Err({ pos: pos_of(other), message: "a setup form is a list, such as (worker-pool 1)" })
 	}
 
@@ -2148,6 +2179,8 @@ step_form = |form, number, source_bytes| {
 		("drop", [List(_, _) as l, _, ..]) => Drop(loc(l)?, file_paths(args.drop_first(1), "(drop LOCATOR \"path\" …)")?)
 		("drop", [Text(_, _), ..]) => Drop([], file_paths(args, "(drop \"path\" …)")?)
 		("drop", _) => return usage("(drop \"path\" …) or (drop LOCATOR \"path\" …)")
+		("open-url", _) => OpenUrl(opened_url(args, pos)?)
+		("open-files", _) => OpenFiles(opened_files(args, pos)?)
 		("scratch-file", [Text(path, _)]) => ScratchFile(path)
 		("scratch-file", _) => return usage("(scratch-file \"path\")")
 		("rename-scratch", [Text(path, _), Text(name, _)]) => RenameScratch(path, name)
@@ -2532,6 +2565,19 @@ texts = |args, shape| {
 	Ok($out)
 }
 
+## A URL has a scheme, which `macos.json` has to declare.
+opened_url : List(Spec.Sx), Spec.Pos -> Try(Str, Spec.Problem)
+opened_url = |args, pos| match args {
+	[Text(text, _)] if Spec.scheme(text) != Err(NoScheme) => Ok(text)
+	_ => Err({ pos, message: "(open-url \"SCHEME:…\") takes one URL" })
+}
+
+opened_files : List(Spec.Sx), Spec.Pos -> Try(Spec.Paths, Spec.Problem)
+opened_files = |args, pos| match args {
+	[Text(_, _), ..] => file_paths(args, "(open-files \"path\" …)")
+	_ => Err({ pos, message: "(open-files \"path\" …) takes the files that the person opens with the app" })
+}
+
 ## Paths, all of them given `:times` over when the step ends with it.
 file_paths : List(Spec.Sx), Str -> Try(Spec.Paths, Spec.Problem)
 file_paths = |args, shape| match args {
@@ -2548,7 +2594,7 @@ most_times = 10_000
 
 gives_each_size : Spec.Step -> Bool
 gives_each_size = |step| match step.op {
-	Files(_, { times: EachSize, .. }) | Drop(_, { times: EachSize, .. }) => Bool.True
+	Files(_, { times: EachSize, .. }) | Drop(_, { times: EachSize, .. }) | OpenFiles({ times: EachSize, .. }) => Bool.True
 	_ => Bool.False
 }
 
@@ -2556,6 +2602,7 @@ op_at_size : Spec.Op, I64 -> Spec.Op
 op_at_size = |op, size| match op {
 	Files(at, { once, times: EachSize }) => Files(at, { once, times: Count(size.to_u64_wrap()) })
 	Drop(at, { once, times: EachSize }) => Drop(at, { once, times: Count(size.to_u64_wrap()) })
+	OpenFiles({ once, times: EachSize }) => OpenFiles({ once, times: Count(size.to_u64_wrap()) })
 	_ => op
 }
 
@@ -3342,6 +3389,8 @@ lowered = |op|
 		Files(l, paths) => ["files-at"].concat(loc_fields(l)).concat(every_path(paths))
 		Drop([], paths) => ["drop"].concat(every_path(paths))
 		Drop(l, paths) => ["drop-at"].concat(loc_fields(l)).concat(every_path(paths))
+		OpenUrl(text) => ["open-url", text]
+		OpenFiles(paths) => ["open-files"].concat(every_path(paths))
 		ScratchFile(path) => ["scratch-file", path]
 		RenameScratch(path, name) => ["rename-scratch", path, name]
 		RewriteScratch(path, text) => ["rewrite-scratch", path, text]
@@ -5972,3 +6021,15 @@ expect {
 	Spec.parse(source("(select (list-row \"Fir\") :while (tick-interval 1000))")).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tselect\t1\tlist-row\tFir\twhile\n2\ttick-interval\t1000\n3\texpect-exit\n")
 		and ["(select (list-row 1) :while)", "(select (list-row 1) :while (press \"Enter\"))", "(select (list-row 1) :while (await-work) (await-work))", "(select (list-row 1) :while 1)"].all(|steps| Spec.parse(source(steps)).is_err())
 }
+
+## What macOS opens goes to the host in order, before the first turn or in a step.
+expect Spec.parse("(test \"opened\" (setup (open-url \"Notes:1\") (open-files \"a b.txt\" \"c.txt\")) (steps (open-files \"d.txt\" :times 2) (open-url \"notes://task/2\")))")
+	.map_ok(|parsed| (Spec.lower(parsed), Spec.asked(parsed).len())) == Ok(
+	("roc-spec 1\n0\ttime\t0\n0\topen-url\tNotes:1\n0\topen-files\ta b.txt\tc.txt\n1\topen-files\td.txt\td.txt\n2\topen-url\tnotes://task/2\n", 4),
+)
+
+expect Spec.scheme("Notes:1:2") == Ok("notes") and Spec.scheme(":1") == Err(NoScheme) and Spec.scheme("notes") == Err(NoScheme)
+
+expect ["(open-url)", "(open-url \"notes\")", "(open-url 1)", "(open-files)", "(open-files :times 2)"].all(
+	|form| Spec.parse("(test \"opened\" (steps ${form}))").is_err() and Spec.parse("(test \"opened\" (setup ${form}) (steps (reload)))").is_err(),
+)

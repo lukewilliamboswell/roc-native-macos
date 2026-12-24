@@ -87,7 +87,7 @@ package final class FileService: ServiceHandler {
     package var reads: FileJobs { Self.reading }
     let digests: FileJobs
     /// Opens the files of each selection, one selection after another.
-    let opening: FileJobs
+    var opening: FileJobs
 
     /// The process's store. A test gives its own.
     lazy var storedFiles = StoredFiles.current
@@ -125,7 +125,7 @@ package final class FileService: ServiceHandler {
     /// The digests that a spec holds, or nil when it holds none.
     var held: [FileDigests]?
     /// Selections being opened, each with the window it goes to.
-    private var selections: [(job: FileJob, owner: ObjectIdentifier, given: InFlightClaim, end: () -> Void)] = []
+    private var selections: [(job: FileJob, owner: ObjectIdentifier?, given: InFlightClaim, end: () -> Void)] = []
     /// Every save that has not been answered, and the order in which those
     /// without a panel were asked.
     private var saves: [UInt64: Save] = [:]
@@ -352,9 +352,11 @@ package final class FileService: ServiceHandler {
 
     /// `end` runs once: when the files arrive, or at once when the window or
     /// the page goes.
-    func beginSelection(for owner: WindowHost, end: @escaping () -> Void) -> (FileJob, InFlightClaim) {
-        let job = FileJob(), given = InFlightClaim(.given, in: inFlight, job)
-        selections.append((job, ObjectIdentifier(owner), given, end))
+    /// Files that go to the app, and not to a window, have no `owner`.
+    func beginSelection(for owner: WindowHost?, onStall: (@Sendable () -> Void)? = nil,
+                        end: @escaping () -> Void) -> (FileJob, InFlightClaim) {
+        let job = FileJob(onStall: onStall), given = InFlightClaim(.given, in: inFlight, job)
+        selections.append((job, owner.map(ObjectIdentifier.init), given, end))
         return (job, given)
     }
 
@@ -365,6 +367,15 @@ package final class FileService: ServiceHandler {
     func takeSelection(_ job: FileJob) -> (() -> Void)? {
         guard let index = selections.firstIndex(where: { $0.job === job }) else { return nil }
         return selections.remove(at: index).end
+    }
+
+    /// Stop opening the files of one selection.
+    func cancelSelection(_ job: FileJob) {
+        _ = opening.cancel(job)
+        guard let index = selections.firstIndex(where: { $0.job === job }) else { return }
+        let selection = selections.remove(at: index)
+        selection.given.end()
+        selection.end()
     }
 
     private func cancelSelections(of owner: ObjectIdentifier? = nil) {

@@ -38,6 +38,7 @@ package final class Requests {
         package let work: RequestWork?
         var recordEnd: ((String) -> Void)? = nil
         var updateRead: (() -> Void)? = nil
+        var heard: (() -> Void)? = nil
         var ended: (() -> Void)? = nil
         var task: Task<Void, Never>? = nil
         var holdsPending = false
@@ -159,6 +160,15 @@ package final class Requests {
         guard contains(request) else { return }
         flights[request.id]?.updateRead = body
     }
+
+    /// Call `body` when the app's handler of an answer that is alone in its turn has
+    /// run. That is before the commands of the turn, which can cancel `request`.
+    package func whenHeard(_ request: ServiceRequest, _ body: @escaping () -> Void) {
+        guard contains(request) else { return }
+        flights[request.id]?.heard = body
+    }
+
+    package func heard(_ request: ServiceRequest) { flights[request.id]?.heard?() }
 
     /// Call `body` once when `request` is over: after the turn of its last answer,
     /// or when it was cancelled or the page has ended.

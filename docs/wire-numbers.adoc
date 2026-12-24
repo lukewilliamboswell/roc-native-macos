@@ -83,7 +83,8 @@ Other listed kinds are reserved, and unlisted kinds are free.
 | 184 | Active request. Streaming worker job.
 | 185 | Active request. Keep an input for a preparation.
 | 200–207 | 200 `trash_file`, 201 `replace_file`, 202 `drag_out`, 203 `quick_look`, 204 `open_asset`, 205–207 file bookmarks.
-| 208–230, 234–260, 262–299 | Desktop, windows, printing and menus. Includes 216–219 print, 234–237 login item, 241 `Canvas.copy_picture` and 262–265 additional clipboard operations.
+| 224 | Active request. `App.events`, a subscription without a grant or handles.
+| 208–223, 225–230, 234–260, 262–299 | Desktop, windows, printing and menus. Includes 216–219 print, 234–237 login item, 241 `Canvas.copy_picture` and 262–265 additional clipboard operations.
 | 231, 232, 233 | Active commands. `App.cancel_quit`, `App.quit` and `App.quit_now`, respectively. They require no grant and carry no handles or body.
 | 261 | Active request. Copy files (`Clipboard.copy_files`). It has no body.
 | 300–302 | Telemetry.
@@ -138,8 +139,9 @@ listed tags are reserved, and unlisted tags are free.
 | 240–244, 248–250 | Notifications and printing, respectively.
 | 253 | Active. `NotGranted`. HTTP uses this tag with a denial sentence, and a file save and a copy alone. Audio also recognizes it.
 | 254 | `WrongContext` service answer. Grant registration already uses its own status byte with this same value.
+| 256 | Active. What macOS asks the app to open. A byte of 1 comes before a link's text, and 2 before the number of files, the number refused and a record for each file, with its handle.
 | 265, 266 | Active. A copy is on the clipboard, and it is not. Its byte is 1 when the pasteboard refused it, 2 for a file that is no PNG, 3 for one that can't be read, 4 for one that has gone, 5 for one that the person has not saved and 6 when a later copy came first.
-| 256–261, 268–272, 274–276 | Desktop services, including launch events, recent documents, opening in other apps, clipboard and login items.
+| 257–261, 268–272, 274–276 | Desktop services, including recent documents, opening in other apps, clipboard and login items.
 | 341–343 | Active. Audio events, status and analysis, respectively.
 |===
 

@@ -252,6 +252,7 @@ extension Host {
                 if !reloading { SpecScreen.room = size }
             // A reload keeps what the app has stored, and the disk that it is on.
             case "local-storage" where reloading, "session-storage" where reloading,
+                 "open-url" where reloading, "open-files" where reloading,
                  "database" where reloading, "database-pages" where reloading:
                 break
             case "env":
@@ -1487,7 +1488,7 @@ extension Host {
         return .next
     }
 
-    private func scratched(_ path: String) -> String { specSteps?.scratch.resolve(path) ?? path }
+    func scratched(_ path: String) -> String { specSteps?.scratch.resolve(path) ?? path }
 
     private func specFiles(_ f: [String], picking: Bool, located: Bool) -> Performed {
         if located {

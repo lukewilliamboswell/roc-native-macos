@@ -221,8 +221,8 @@ extension HandleTable {
     }
 }
 
-/// The files of one selection, opened off the main thread.
-private struct OpenedFiles: Sendable {
+/// The files of one selection or one request to open some, opened off the main thread.
+struct OpenedFiles: Sendable {
     /// The files there was room for, in order.
     private(set) var entries: [FileEntry] = []
     /// How many things the user gave. The app learns how many it did not
@@ -243,6 +243,25 @@ private struct OpenedFiles: Sendable {
             opens += 1
             if entries.count < room { entries.append(entry) }
         }
+    }
+
+    /// Things that the app may not have.
+    init(refusing count: Int) { self.count = count }
+
+    /// Mint a handle for each file that fits, beside the record that says what
+    /// they are and how many things have none.
+    @MainActor
+    func mint(in table: HandleTable) -> (record: [UInt8], handles: [UnsafeMutableRawPointer]) {
+        var handles: [UnsafeMutableRawPointer] = []
+        var record: [UInt8] = []
+        for entry in entries {
+            guard let handle = table.mint(entry, as: .file) else { break }
+            handles.append(handle)
+            Wire.putU64(&record, entry.size); Wire.putStr(&record, entry.name); Wire.putStr(&record, entry.mime)
+        }
+        var head: [UInt8] = []
+        Wire.putU32(&head, UInt32(handles.count)); Wire.putU32(&head, UInt32(count - handles.count))
+        return (head + record, handles)
     }
 }
 
@@ -266,24 +285,37 @@ extension Host {
         // its commands can take the target away.
         closeAnswers()
         personActs(in: window(of: target))
-        guard canTurn(), let owner = window(of: target), filesTargetIsMounted(target, in: owner),
-              let files = fileService else { return }
+        guard canTurn(), let owner = window(of: target), filesTargetIsMounted(target, in: owner) else { return }
+        openFiles(paths, for: owner) { [weak self, weak target, weak owner] opened, given in
+            self?.post { [weak self, weak target, weak owner] in
+                guard let self, let target, let owner else { return given.end() }
+                self.deliver(opened, given, type: type, at: target, in: owner)
+            }
+        }
+    }
+
+    /// Open `paths` off the main thread, after the files that were given before.
+    /// `opened` runs on the main thread, unless the window or the page has gone or
+    /// the job was cancelled. Close an open group of answers first, because it
+    /// keeps handles that its handlers let go.
+    @discardableResult
+    func openFiles(_ paths: @escaping @Sendable () -> [String?], for owner: WindowHost?, onStall: (@Sendable () -> Void)? = nil,
+                   _ opened: @escaping @MainActor @Sendable (OpenedFiles, InFlightClaim) -> Void) -> FileJob? {
+        guard let files = fileService else { return nil }
         let room = pageHandles.free(of: .file)
         pending.begin(.posted)
-        let (job, given) = files.beginSelection(for: owner) { [pending] in pending.end(.posted) }
-        files.opening.add(job) { [weak self, weak files, weak target, weak owner] job in
-            let opened = OpenedFiles(job.next() ? paths() : [], room: room, job)
+        let (job, given) = files.beginSelection(for: owner, onStall: onStall) { [pending] in pending.end(.posted) }
+        files.opening.add(job) { [weak files] job in
+            let result = OpenedFiles(job.next() ? paths() : [], room: room, job)
             MainActorHop.post {
-                files?.opened(opened.opens)
+                files?.opened(result.opens)
                 // The next job is counted before this one ends.
                 guard let end = files?.takeSelection(job) else { return }
                 defer { end() }
-                self?.post { [weak self, weak target, weak owner] in
-                    guard let self, let target, let owner else { return given.end() }
-                    self.deliver(opened, given, type: type, at: target, in: owner)
-                }
+                opened(result, given)
             }
         }
+        return job
     }
 
     func deliverFiles(_ paths: [String], type: String, at target: Node) {
@@ -330,20 +362,12 @@ extension Host {
         var route: Node? = listener
         while let r = route, r.id == nil { route = r.parent }
         guard let id = route?.id else { return }
-        var boxes: [UnsafeMutableRawPointer] = []
-        var record: [UInt8] = []
-        for entry in files.entries {
-            guard let box = pageHandles.mint(entry, as: .file) else { break }
-            boxes.append(box)
-            Wire.putU64(&record, entry.size); Wire.putStr(&record, entry.name); Wire.putStr(&record, entry.mime)
-        }
-        var head: [UInt8] = []
-        Wire.putU32(&head, UInt32(boxes.count)); Wire.putU32(&head, UInt32(files.count - boxes.count))
+        let (record, boxes) = files.mint(in: pageHandles)
         trace("files \(type): \(boxes.count) minted, \(files.count - boxes.count) refused, \(pageHandles.liveCount(of: .file)) live")
         let previous = observeTick(owner)
         defer { endTick(previous) }
         noteEdit(type, at: listener, in: owner)
-        let event = QueuedEvent(node: id, handler: handler, payload: head + record, sheetID: owner.sheetID)
+        let event = QueuedEvent(node: id, handler: handler, payload: record, sheetID: owner.sheetID)
         timed(.event, event: event, handles: true) {
             engine.handles(node: id, handler: handler, record: event.payload, handles: boxes)
         }

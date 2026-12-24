@@ -227,7 +227,7 @@ document types it opens.
 | `category`, `--category CATEGORY` | `LSApplicationCategoryType` | an App Store category, `public.app-category.` and its name, such as `utilities` or `developer-tools`
 | `minimum_macos`, `--minimum-macos 26.0` | `LSMinimumSystemVersion` | the oldest macOS the app opens on; by default 15.0, the oldest the platform runs on, and never earlier
 | `url_schemes` | `CFBundleURLTypes` | up to 16 distinct schemes, all under the resolved bundle identifier with role `Viewer`
-| `document_types` | `CFBundleDocumentTypes` | up to 16 file type declarations, each with a name and 1 to 16 uniform type identifiers
+| `document_types` | `CFBundleDocumentTypes` | up to 16 file type declarations, each with a name and 1 to 16 types, extensions or both
 |===
 
 The flags on `build`, `run` and `package` override the text fields, so a
@@ -259,13 +259,16 @@ Each entry in `document_types` is an object with these fields.
 | Field | Meaning
 
 | `name` | The file kind Finder shows. The trimmed name must be 1 to 128 UTF-8 bytes. The name must be valid XML text. ASCII control characters, DEL, U+FFFE and U+FFFF are forbidden.
-| `types` | One to 16 uniform type identifiers (UTIs). Each is at most 255 ASCII bytes, with at least two nonempty parts separated by dots. Parts contain letters, digits and hyphens.
+| `types` | One to 16 types. Each is `audio`, `image` or `video`, which mean the same as in `Files.FileFilter`, or a uniform type identifier (UTI) of at most 255 ASCII bytes, with at least two nonempty parts separated by dots. Parts contain letters, digits and hyphens.
+| `extensions` | One to 16 endings, such as `csv`, each 1 to 31 lowercase ASCII letters, digits, hyphens and underscores, without the dot. An entry needs `types`, `extensions` or both.
 | `role` | `viewer` (the default) or `editor`.
 | `rank` | `alternate` (the default), `default` or `owner`. Use `alternate` to offer the app in Open With without claiming the default association.
 |===
 
-Use a system UTI such as `public.json` or a type already declared on the
-Mac. The tool does not export new types for custom filename extensions.
+Use a type where macOS knows the format, such as `public.json`. An ending takes only
+files whose names have exactly that ending, so `jpg` leaves out `jpeg`. Use one for a format of
+your own. The tool does not export new types. macOS ignores the endings in an entry that names
+types, so an entry with both becomes two in `Info.plist`.
 For the effect of these declarations at launch, see
 xref:desktop.adoc#open-files-and-links-from-finder[Open files and links from Finder].
 

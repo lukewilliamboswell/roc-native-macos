@@ -27,13 +27,14 @@ package enum ServicePolicy {
         261: .grant(.clipboard, denied: .answer([253])),
         61: .free, 62: .free, 63: .free, 65: .grant(.files, denied: .answer([253])), 102: .free, 103: .free, 104: .free, 105: .free,
         184: .grant(.workers, denied: .stop), 185: .grant(.workers, denied: .stop),
-        231: .free, 232: .free, 233: .free,
+        224: .free, 231: .free, 232: .free, 233: .free,
         340: .grant(.audio, denied: .stop), 341: .grant(.audio, denied: .stop),
         342: .grant(.audio, denied: .stop), 343: .grant(.audio, denied: .stop),
     ]
 
     package static let specFeatures: [String: Feature] = [
         "stub-http": .http, "fail-http": .http, "http-progress": .http,
+        "open-files": .files,
         "pool": .workers, "workers": .workers,
         "database": .sqlite, "database-pages": .sqlite,
         "audio-clock": .audio, "render": .audio, "require-av-timing": .audio, "mark-av-timing": .audio,

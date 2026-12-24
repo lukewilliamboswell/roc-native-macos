@@ -1,5 +1,6 @@
 app [grants, main] { pf: platform "../../../../platform/main.roc" }
 
+import pf.App
 import pf.Engine exposing [Elem, Signal]
 import pf.Grants
 import pf.Ui
@@ -178,18 +179,31 @@ remembered = |state|
 	)
 
 ## Append the reports so a repeated notification fails the next assertion.
+reported : Str -> Engine.Write(_)
+reported = |word| cells.reports.update(|seen| if (seen.is_empty()) word else "${seen} ${word}")
+
 state_window : Ui.WindowState, Bool -> Elem(Engine.StoreRoot(_))
 state_window = |state, fit|
 	Ui.window(
 		{
 			startup: { state, size: if (fit) FitContent else Size({ width: 420, height: 260 }) },
-			on_state_change: Handle(Engine.handle(|next| [cells.reports.update(|seen| if (seen.is_empty()) Ui.encode_window_state(next) else "${seen} ${Ui.encode_window_state(next)}")])),
+			on_state_change: Handle(Engine.handle(|next| [reported(Ui.encode_window_state(next))])),
 		},
 		Ui.vstack(
 			{ align: Fill },
 			[
 				Ui.text(cells.reports.signal(), {}),
 				Ui.button("Grow", { on_press: Engine.handle(|_| [cells.tall.set(Bool.True)]) }),
+				Engine.watch(
+					Engine.const({}),
+					|_| [App.events()],
+					Engine.react(
+						|_, asked| match asked {
+							Ok(UrlOpened(link)) => [reported(link)]
+							_ => []
+						},
+					),
+				),
 				Engine.when(cells.tall.signal(), || Ui.text("More room", { style: LargeTitle }), || Ui.empty()),
 			],
 		),

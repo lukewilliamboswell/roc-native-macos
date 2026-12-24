@@ -12,6 +12,7 @@ import logic.Digest
 import logic.Signature
 import logic.Sums
 import logic.Verdict
+import pf.App
 import pf.Clipboard
 import pf.Cmd
 import pf.Engine exposing [Elem, File, Signal, State, Table]
@@ -165,6 +166,18 @@ view = || {
 						Ui.text("Drop downloads and a SHA256SUMS file here", { style: Headline }),
 						Ui.text("Or paste the publisher’s SHA-256 below to check a single download.", { style: Caption1, color: SecondaryLabel }),
 					],
+				),
+			),
+			# Files that a person opens with the app come here too, also those that start it.
+			Engine.watch(
+				Engine.const({}),
+				|_| [App.events()],
+				Engine.react_by(
+					selection,
+					|held, _, asked| match asked {
+						Ok(FilesOpened(received)) => receive(held, received)
+						_ => []
+					},
 				),
 			),
 			# end::receive-files[]

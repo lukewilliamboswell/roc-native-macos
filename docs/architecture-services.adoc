@@ -218,6 +218,25 @@ and checks that the request is still open before answering. Local and session st
 retain their own values across reloads. `WindowService` applies the title
 command through a weak window lookup.
 
+[#open-requests]
+== What macOS opens
+
+`AppDelegate` gets links and files from AppKit, often before the page exists. `OpenRequests`
+keeps them as URLs in one queue that belongs to the app, so a reload does not lose one. Its
+length is bounded only by what macOS hands over.
+
+`OpenRequestService` gives the head of the queue to the newest subscription of `App.events`. It
+opens the files off the main thread, as a drop does, and makes their handles just before the
+answer, so a request that nobody reads holds no descriptor. Each request is an answer group
+of its own. The head leaves the queue when its handler has run, and the next one follows
+then. If the subscription ends before that, the request goes to the next one. A request whose
+files stall lets later ones pass.
+
+While the queue holds a request and somebody subscribes, one claim holds Quit. After Quit
+Anyway, standard error names the files and the schemes of the links that the app never heard of. A minimized window comes back before
+the request's turn. The host never activates the app, because the turn can come long after the
+person asked, when they work in another app.
+
 == File jobs
 
 `FileService` owns the page's open and save panels and its dedicated concurrent

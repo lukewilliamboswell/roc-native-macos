@@ -173,6 +173,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let probes: Probes
     var host: Host?
     let grants = Grants()
+    let openRequests = OpenRequests.current
+    /// The first turn has run, so a subscription would be there.
+    private var started = false
 
     init(spec: SpecSteps?, reloadMode: ReloadMode? = .inPlace, probes: Probes = .empty) {
         self.spec = spec
@@ -185,6 +188,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let launch = Observe.current?.launch
         launch?.enter(.page)
         grants.seal()
+        if Self.needsFilesGrant(Bundle.main.infoDictionary, grants.table) {
+            fatal("document_types in macos.json needs Grants.files in the app's grants")
+        }
         // `ROC_APPEARANCE=dark` (or `light`) draws the app in that appearance
         // whatever the system's, to check both looks.
         if let appearance = Settings.current.appearance.appearanceName {
@@ -195,7 +201,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if let spec { host.drive(spec) }
         launch?.enter(.mount)
         host.start()
+        started = true
         guard host.canTurn() else { return }
+        openRequests.sayIfUnheard()
         launch?.enter(.present)
         host.beginPresenting()
         launch?.enter(.draw)
@@ -204,6 +212,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         } else if host.documentWindows.contains(where: { !$0.startsMinimized }) {
             NSApp.activate()
         }
+    }
+
+    /// macOS can call this before the app has a page.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        openRequests.add(urls)
+        guard started, let host else { return }
+        if host.canTurn() { openRequests.sayIfUnheard() } else { openRequests.sayIfLost() }
+    }
+
+    /// Finder offers the app for files that it could not take. An author hears of it at
+    /// the first start of the bundle.
+    static func needsFilesGrant(_ infoDictionary: [String: Any]?, _ grants: GrantTable) -> Bool {
+        (infoDictionary?["CFBundleDocumentTypes"] as? [Any])?.isEmpty == false && !grants.contains(.files)
     }
 
     func windowDidBecomeMain(_ note: Notification) {

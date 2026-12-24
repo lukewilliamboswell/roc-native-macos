@@ -104,7 +104,11 @@ final class WindowHost {
     private var plainTitle: String?
     private var plainStyle: NSWindow.StyleMask?
     private var plainCollectionBehavior: NSWindow.CollectionBehavior?
-    private var presentation = WindowPresentation()
+    private var presentation = WindowPresentation() {
+        didSet { if presentation.minimized, !oldValue.minimized { minimizedAt = HostClock.now() } }
+    }
+    /// When the window last went to the Dock.
+    private(set) var minimizedAt: UInt64 = 0
     // Save the page size because changing the title bar while presented can
     // change how much of the outer frame the page occupies.
     private var specNormalFrame: (topLeft: NSPoint, usable: NSSize)?
@@ -988,6 +992,14 @@ final class WindowHost {
         guard !simulatesPresentation else { return }
         let couldFit = presentation.canFit
         presentation.minimized = minimized
+        updateSurfaceTicking()
+        presentationChanged(couldFit: couldFit)
+    }
+
+    func leaveDock() {
+        guard simulatesPresentation else { return window.deminiaturize(nil) }
+        let couldFit = presentation.canFit
+        presentation.minimized = false
         updateSurfaceTicking()
         presentationChanged(couldFit: couldFit)
     }

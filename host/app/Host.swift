@@ -266,6 +266,13 @@ package final class Host: NSObject {
                     for handle in handles { pageHandles.releaseUnsent(handle) }
                 }
             },
+            deliverAlone: { [weak self, pageHandles] subscriber, tag, body, handles in
+                if let self {
+                    self.answer(subscriber, tag: tag, body, handles: handles, last: false, alone: true)
+                } else {
+                    for handle in handles { pageHandles.releaseUnsent(handle) }
+                }
+            },
             fromTimer: { [weak self] body in
                 if let self { answeringFromTimer(body) } else { body() }
             },
@@ -279,6 +286,14 @@ package final class Host: NSObject {
             applying: { [weak self] in self?.turnQueue.applying == true },
             say: { [weak self] line in self?.say(line) },
             fileService: { [weak self] in self?.fileService },
+            openFiles: { [weak self] paths, onStall, opened in
+                // The requests themselves hold a quit, until the last one is read.
+                self?.openFiles({ paths }, for: nil, onStall: onStall) { files, given in
+                    given.end()
+                    opened(files)
+                }
+            },
+            showWindow: { [weak self] in self?.showWindowForRequest() },
             takeQuitClaim: { [weak self] in self?.waiting.starting?.request.claim },
             answerNow: { [weak self] request, tag, body in self?.answerNow(request, tag: tag, body) },
             takeCopyAsk: { [weak self] in self?.waiting.starting?.request.copy },
@@ -807,7 +822,7 @@ package final class Host: NSObject {
                 inputHeard = outer
             }
             if let next, let delivery = next.service {
-                if let answers, answers.loads != isLoad(delivery.request) {
+                if let answers, delivery.alone || answers.loads != isLoad(delivery.request) {
                     closeAnswers()
                     continue
                 }
@@ -908,7 +923,8 @@ package final class Host: NSObject {
         callEngine(in: answers!.turn) {
             engine.collect(request: delivery.request.id, record: event.payload, handles: delivery.handles)
         }
-        if answerTurns.join() { closeAnswers() }
+        if delivery.alone { requests.heard(delivery.request) }
+        if answerTurns.join() || delivery.alone { closeAnswers() }
     }
 
     /// End the turn that the collected answers share. Every other turn does

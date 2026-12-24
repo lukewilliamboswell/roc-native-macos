@@ -10,6 +10,7 @@ import BuildProfile
 import Command
 import ObserveRun
 import Judge
+import Meta
 import Observing
 import Spec
 import SpecFile
@@ -282,6 +283,10 @@ run_one! = |run, path, observing| {
 		Ok(good) => good
 		Err(problem) => return Ok({ capture: "", result: { outcome: Failed([SpecFile.located(run.spec, problem)]), reported: [], held: [], shots: [], stderr: "" } })
 	}
+	missing = undeclared!(parsed)?
+	if !missing.is_empty() {
+		return Ok({ capture: "", result: { outcome: Failed(missing.map(|problem| SpecFile.located(run.spec, problem))), reported: [], held: [], shots: [], stderr: "" } })
+	}
 	relative = SpecRun.spec_output(path)?
 	spec_path = Path.absolute!(path)?
 	SpecOutput.with_lock!(run.dir, relative, |directory| run_locked!(run, spec_path, source, parsed, observing, directory))
@@ -477,6 +482,37 @@ is_spec_file! = |path|
 		_ => Bool.False
 	}
 
+## What the spec opens and `macos.json` does not declare. A person could not ask for it.
+undeclared! : Spec.Parsed => Try(List(Spec.Problem), _)
+undeclared! = |parsed| {
+	asked = Spec.asked(parsed)
+	if (asked.is_empty()) Ok([]) else Ok(not_declared(asked, App.fields!()?))
+}
+
+not_declared : List({ op : Spec.Op, pos : Spec.Pos }), Meta.Fields -> List(Spec.Problem)
+not_declared = |asked, { url_schemes, document_types, .. }| asked.keep_oks(
+	|{ op, pos }| match op {
+		OpenUrl(url) => match Spec.scheme(url) {
+			Ok(scheme) if !url_schemes.map(Meta.Scheme.to_str).contains(scheme) =>
+				Ok({ pos, message: "${Meta.file} does not declare the scheme ${scheme}, so browsers and other apps don't offer the app its links. Add ${Str.inspect(scheme)} to url_schemes." })
+			_ => Err(Declared)
+		}
+		OpenFiles(_) if document_types.is_empty() =>
+			Ok({ pos, message: "${Meta.file} declares no document_types, so Finder does not offer the app for files. Add an entry with the types or extensions that it opens." })
+		_ => Err(Declared)
+	},
+)
+
+expect {
+	at = |line| { line, column: 1.U64 }
+	fields = |json| Meta.validate_file(json) ?? Meta.none
+	asked = [{ op: OpenUrl("Notes:1"), pos: at(1) }, { op: OpenUrl("other:1"), pos: at(2) }, { op: OpenFiles({ once: ["a.csv"], times: Count(1) }), pos: at(3) }]
+	lines = |json| not_declared(asked, fields(json)).map(|{ pos, .. }| pos.line)
+	lines("{}") == [1, 2, 3]
+		and lines("{\"url_schemes\":[\"notes\"]}") == [2, 3]
+		and lines("{\"url_schemes\":[\"notes\",\"other\"],\"document_types\":[{\"name\":\"Table\",\"extensions\":[\"csv\"]}]}") == []
+}
+
 ## Report parse problems for the whole selection and refuse a named demo.
 validate! : List(Path.Path), Bool => Try({}, _)
 validate! = |paths, named| {
@@ -490,7 +526,9 @@ validate! = |paths, named| {
 						name = Path.filename(path).map_ok(Path.display) ?? spec
 						return Err(SpecIsDemo(name.drop_suffix(".scm")))
 					}
-					Ok(_) => {}
+					Ok(parsed) => {
+						$problems = $problems.concat(undeclared!(parsed)?.map(|problem| SpecFile.located(spec, problem)))
+					}
 					Err(problem) => {
 						$problems = $problems.append(SpecFile.located(spec, problem))
 					}
