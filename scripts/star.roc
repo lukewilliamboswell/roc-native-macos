@@ -74,11 +74,14 @@ run! = |args| {
 			if mode == Gate or mode == Smoke {
 				fixed_cases!(suites, widths.light, suffix)?
 			}
-			if mode == Gate or mode == Bench {
-				check_trim!()?
-				campaigns!(suites, widths, suffix)?
+			# A failed campaign says nothing about how work grows, so both run.
+			found = if (mode == Gate or mode == Bench) campaigns!(suites, widths, suffix) else Ok({})
+			grown = if (mode == Smoke) Ok({}) else growth!(suites, mode, widths.heavy, suffix)
+			match (found, grown) {
+				(Err(finding), Err(growth)) => Err("${finding}\n${growth}")
+				(Err(finding), Ok({})) => Err(finding)
+				(Ok({}), _) => grown
 			}
-			if (mode == Smoke) Ok({}) else growth!(suites, mode, widths.heavy, suffix)
 		}
 	}
 }
@@ -160,6 +163,7 @@ targets! = |suite, name| {
 ## takes long, so it names all that failed.
 campaigns! : List(StarPins.Suite), Jobs.Widths, Str => Try({}, Str)
 campaigns! = |suites, widths, suffix| {
+	check_trim!()?
 	name = "campaign${suffix}"
 	runs = 10000
 	passed(Programs.build!("roc", widths.heavy, suites.map(|suite| { entry: entry(suite, "correctness.roc"), output: "build/star/${suite.name}/${name}", flags: campaign_flags }))?)?
@@ -238,7 +242,8 @@ growth! = |suites, mode, width, suffix| {
 		step = at(dir, "${out}/${name}", bench_args(mode == Profile))
 		$work = $work.append({ name: suite.name, steps: [step] })
 	}
-	Jobs.check(Jobs.run!(1, $work)?)
+	problems = Jobs.run_every!(1, $work)?.map(|job| job.problem).drop_if(Str.is_empty)
+	if (problems.is_empty()) Ok({}) else Err(Str.join_with(problems, "\n"))
 }
 
 campaign_flags : List(Str)
