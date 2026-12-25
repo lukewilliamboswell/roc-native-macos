@@ -3843,6 +3843,14 @@
           "evidence": "the Objective-C class NSPopUpButton (https://developer.apple.com/documentation/appkit/nspopupbutton)"
         },
         {
+          "name": "_OBJC_CLASS_$_NSButtonCell",
+          "evidence": "the AppKit class NSButtonCell (https://developer.apple.com/documentation/appkit/nsbuttoncell), of which host/elements/ButtonFace.swift has a subclass that draws the surface that the app describes in place of the bezel"
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSPopUpButtonCell",
+          "evidence": "the AppKit class NSPopUpButtonCell (https://developer.apple.com/documentation/appkit/nspopupbuttoncell), of which host/elements/ButtonFace.swift has a subclass that draws the surface that the app describes in place of the bezel"
+        },
+        {
           "name": "_OBJC_CLASS_$_NSProgressIndicator",
           "evidence": "the Objective-C class NSProgressIndicator (https://developer.apple.com/documentation/appkit/nsprogressindicator)"
         },
@@ -4045,6 +4053,14 @@
         {
           "name": "_OBJC_METACLASS_$_NSPopUpButton",
           "evidence": "The AppKit NSPopUpButton metaclass is referenced by the Popup subclass in host/elements/DropdownKind.swift, which gives a pop-up button a context menu beside its choices (https://developer.apple.com/documentation/appkit/nspopupbutton). The object that the pinned compiler makes of that file refers to it (nm -um DropdownKind.o)."
+        },
+        {
+          "name": "_OBJC_METACLASS_$_NSButtonCell",
+          "evidence": "the metaclass of the AppKit class NSButtonCell (https://developer.apple.com/documentation/appkit/nsbuttoncell), of which host/elements/ButtonFace.swift has a subclass that draws the surface that the app describes in place of the bezel"
+        },
+        {
+          "name": "_OBJC_METACLASS_$_NSPopUpButtonCell",
+          "evidence": "the metaclass of the AppKit class NSPopUpButtonCell (https://developer.apple.com/documentation/appkit/nspopupbuttoncell), of which host/elements/ButtonFace.swift has a subclass that draws the surface that the app describes in place of the bezel"
         },
         {
           "name": "_OBJC_METACLASS_$_NSProgressIndicator",
@@ -4869,6 +4885,14 @@
         {
           "name": "_CGContextClearRect",
           "evidence": "CGContextClearRect, which Swift calls as CGContext.clear(_:) (https://developer.apple.com/documentation/coregraphics/cgcontext/clear(_:))"
+        },
+        {
+          "name": "_CGContextDrawLinearGradient",
+          "evidence": "the Core Graphics function CGContextDrawLinearGradient, which Swift calls as CGContext.drawLinearGradient(_:start:end:options:) (https://developer.apple.com/documentation/coregraphics/cgcontext/drawlineargradient(_:start:end:options:)). host/elements/ButtonFace.swift fills a button with it."
+        },
+        {
+          "name": "_CGGradientCreateWithColors",
+          "evidence": "the Core Graphics function CGGradientCreateWithColors, which Swift calls as CGGradient(colorsSpace:colors:locations:) (https://developer.apple.com/documentation/coregraphics/cggradient/init(colorsspace:colors:locations:)). host/elements/ButtonFace.swift fills a button with it."
         },
         {
           "name": "_CGContextClipToRect",
