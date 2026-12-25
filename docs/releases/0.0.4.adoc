@@ -1212,3 +1212,5 @@ A recording says that a request failed when a copy, an open in another app, Quic
 notifications were not allowed or the app has no bundle for them, when macOS did only a part of a change of
 notifications, when a dropped file came too late, or when a worker's input was not kept or its job was not sent. It
 said `ok` for all of these, so the count of failed requests in `effects.sql` was too low.
+
+The toolbar buttons that show and hide the sidebar and the inspector no longer draw "Hide Sidebar" over their icon.

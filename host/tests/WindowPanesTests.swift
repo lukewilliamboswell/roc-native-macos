@@ -23,6 +23,7 @@ enum WindowPanesTests {
         Case("WindowPanesTests.toolbarButtonFollowsKeysThatWait") { try hidingFollowsKeysThatWait(.toolbar) },
         Case("WindowPanesTests.menuItemIsDimmedUnderAnAlert") { try menuItemIsDimmedUnderAnAlert() },
         Case("WindowPanesTests.toolbarButtonIsDimmedWithoutItsPane") { try toolbarButtonIsDimmedWithoutItsPane() },
+        Case("WindowPanesTests.toolbarButtonsShowOnlyTheirIcons") { try toolbarButtonsShowOnlyTheirIcons() },
         Case("WindowPanesTests.narrowWindowWinsOverQuickToggles") { try narrowWindowWinsOverQuickToggles() },
         Case("WindowPanesTests.captureSaysWhyASideWent") { try captureSaysWhyASideWent() },
         Case("WindowPanesTests.dragPastTheScreenFails") { try dragPastTheScreenFails() },
@@ -454,7 +455,7 @@ enum WindowPanesTests {
     // MARK: The person hides a pane
 
     /// The app with its menu bar, whose keyboard is at the window with the panes.
-    private static func withMenuBar(remember: String, _ body: (Host, WindowHost, WindowPanes, KeyWindowApplication) throws -> Void) throws {
+    private static func withMenuBar(remember: String, inspector: Bool = false, _ body: (Host, WindowHost, WindowPanes, KeyWindowApplication) throws -> Void) throws {
         let app = try require(KeyWindowApplication.shared as? KeyWindowApplication, "Expected the application of the tests.")
         let delegate = AppDelegate(spec: nil, reloadMode: nil)
         let menus = (app.mainMenu, app.servicesMenu, app.windowsMenu)
@@ -464,7 +465,7 @@ enum WindowPanesTests {
             (app.mainMenu, app.servicesMenu, app.windowsMenu) = menus
         }
         Menus.buildStandardBar(delegate: delegate)
-        try withPanes(remember: remember) { host, owner, panes in
+        try withPanes(remember: remember, inspector: inspector) { host, owner, panes in
             delegate.host = host
             app.testKeyWindow = owner.window
             defer { (delegate.host, app.testKeyWindow) = (nil, nil) }
@@ -567,6 +568,33 @@ enum WindowPanesTests {
             let buttons = [UInt32(81), 82].compactMap { owner.toolbar.item(host.node($0)) }
             for button in buttons { button.validate() }
             try check(buttons.map(\.isEnabled) == [true, false], "The buttons for the sidebar and a missing inspector are \(buttons.map(\.isEnabled)).")
+        }
+    }
+
+    /// AppKit asks the window about the buttons while the focus is in no pane. A title
+    /// from its answer is drawn over the icon and makes the button wider.
+    private static func toolbarButtonsShowOnlyTheirIcons() throws {
+        try withMenuBar(remember: "icons", inspector: true) { host, owner, panes, _ in
+            var batch: [UInt8] = [0]
+            batch += AlertTests.elem("ui-toolbar", 80, in: 3) + AlertTests.attr("display", "icon-and-label", at: 80)
+            batch += AlertTests.elem("ui-toolbar-toggle-sidebar", 81, in: 80)
+            batch += AlertTests.elem("ui-toolbar-toggle-inspector", 82, in: 80)
+            host.apply(batch)
+            let items = try [UInt32(81), 82].map { try require(owner.toolbar.item(host.node($0)), "The toolbar lacks a button.") }
+            let buttons = try items.map { try require($0.view as? NSButton, "AppKit's item has no button.") }
+            try check(owner.window.makeFirstResponder(nil), "The focus stays in a pane.")
+            let titles = buttons.map(\.title), widths = buttons.map(\.fittingSize.width)
+            for when in ["at first", "after both changed"] {
+                for item in items { item.validate() }
+                try check(items.allSatisfy(\.isEnabled), "A button is dimmed \(when).")
+                try check(buttons.map(\.title) == titles && buttons.map(\.fittingSize.width) == widths,
+                          "The buttons are titled \(buttons.map(\.title)) and \(buttons.map(\.fittingSize.width)) wide \(when), not \(widths).")
+                panes.toggleSidebar(nil)
+                panes.toggleInspector(nil)
+                try settle(panes)
+            }
+            let menu = try require(Menus.standard?.sidebar, "The View menu has no item for the sidebar.")
+            try check(Menus.isAvailable(menu, in: owner.window) && menu.title == "Hide Sidebar", "The menu item says \(menu.title).")
         }
     }
 

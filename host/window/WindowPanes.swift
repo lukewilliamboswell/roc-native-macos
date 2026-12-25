@@ -359,8 +359,12 @@ final class WindowPanes: NSSplitViewController {
         case #selector(toggleInspector(_:)): "inspector"
         default: nil
         }
-        if let role, !has(role) || owner?.hasAttachedSheet != false { return false }
-        // AppKit gives a menu item its title too.
+        if let role {
+            guard has(role), owner?.hasAttachedSheet == false else { return false }
+            // AppKit's answer also titles the item, and a toolbar button would
+            // draw that title over its icon.
+            if !(item is NSMenuItem) { return true }
+        }
         return super.validateUserInterfaceItem(item)
     }
 
