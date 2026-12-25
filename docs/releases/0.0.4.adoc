@@ -1318,6 +1318,8 @@ So does the tinted title of a disabled button, link, menu or dropdown without a 
 
 A disabled `Ui.level_indicator` fades. AppKit draws it like one that can be used.
 
+In a row aligned on `FirstBaseline`, a `Ui.checkbox` with a hidden title stands beside the middle of the words. It stood a few points above it.
+
 A `Ui.box` with a `radius` of more than half its height has round ends. They were pointed.
 
 The list builders and `Ui.outline` take `grid` for lines between rows and columns, and `min_row_height`. `Ui.outline` takes `stripes`.
