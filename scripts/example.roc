@@ -12,16 +12,17 @@ import cli.Stderr
 import cli.Stdout
 import tool.VariantFiles
 
-## The `run` task: start one example from the checkout, as `roc src/main.roc`
+## The `example` task: start one example from the checkout, as `roc src/main.roc`
 ## from the example's directory, so it finds its `assets/` and reloads as
 ## you save:
 ##
-##     blueprint run run -- counter
+##     blueprint run example -- counter
 ##
-## It first brings the platform's host for this Mac up to date
-## (`scripts/build.roc -- --platform --native`), and runs the `roc` on PATH, the
-## release pinned by Blueprint. With no name, or a name that is
-## not an example, it lists the examples.
+## It first makes the linker inputs from this checkout's catalog, so it needs no
+## linker-input release, and brings the platform's host for this Mac up to date
+## with them (`scripts/build.roc -- --platform --native --link-inputs DIR`). It
+## runs the `roc` on PATH, the release pinned by Blueprint. With no name, or a
+## name that is not an example, it lists the examples.
 main! : List(OsStr) => Try({}, _)
 main! = |raw| {
 	args = raw.map(OsStr.display).drop_if(|arg| arg == "--")
@@ -29,22 +30,28 @@ main! = |raw| {
 	name = match args {
 		[one] if examples.contains(one) => one
 		[one] => {
-			Stderr.line!("run: ${one} is not an example; the examples are ${Str.join_with(examples, ", ")}")?
+			Stderr.line!("example: ${one} is not an example; the examples are ${Str.join_with(examples, ", ")}")?
 			return Err(Exit(2))
 		}
 		_ => {
-			Stderr.line!("run: name one example: blueprint run run -- NAME, where NAME is one of ${Str.join_with(examples, ", ")}")?
+			Stderr.line!("example: name one example: blueprint run example -- NAME, where NAME is one of ${Str.join_with(examples, ", ")}")?
 			return Err(Exit(2))
 		}
 	}
-	built = Cmd.new("roc-stable").args(["scripts/build.roc", "--", "--platform", "--native"]).env("ROC", "roc").inherit_stdio().run!()?
+	inputs = "build/link-inputs-local"
+	made = Cmd.new("roc-stable").args(["scripts/link_inputs.roc", "--", "build", inputs]).inherit_stdio().run!()?
+	if made.status != Exited(0) {
+		Stderr.line!("example: the linker inputs did not build")?
+		return Err(Exit(1))
+	}
+	built = Cmd.new("roc-stable").args(["scripts/build.roc", "--", "--platform", "--native", "--link-inputs", inputs]).env("ROC", "roc").inherit_stdio().run!()?
 	if built.status != Exited(0) {
-		Stderr.line!("run: the platform did not build")?
+		Stderr.line!("example: the platform did not build")?
 		return Err(Exit(1))
 	}
 	selection = VariantFiles.select_in!("examples/${name}", DevCmd, DefaultVariant)?
 	VariantFiles.verify!(selection)?
-	Stdout.line!("run: roc src/main.roc in examples/${name}")?
+	Stdout.line!("example: roc src/main.roc in examples/${name}")?
 	ran = Cmd.new("roc").args(["src/main.roc"]).cwd(Path.utf8("examples/${name}")).inherit_stdio().run!()?
 	match ran.status {
 		Exited(0) => Ok({})

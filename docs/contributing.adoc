@@ -52,15 +52,16 @@ xref:get-started.adoc#try-an-example[Try an example] describes. It builds agains
 the release's prebuilt host, with no checkout and no Xcode.
 
 For contributors building from source, Blueprint runs one example from the
-checkout. It builds the host first when it is missing, then runs `roc
-src/main.roc` in the example's directory, so the example finds its
-`assets/` and reloads as you save. Name no example to list them. With Nix,
+checkout. It first brings the host for this Mac up to date, with linker stubs
+made from the checkout's own catalog, so it needs no linker-input release. Then it
+selects the example's configuration as `dev` does and runs `roc src/main.roc` in
+the example's directory, so the example finds its `assets/` and reloads as you save. Name no example to list them. With Nix,
 Blueprint needs no install, but the host still needs Xcode 26.3:
 
 [source,sh]
 ----
-blueprint run run -- counter
-nix run github:lukewilliamboswell/roc-blueprint/0.16.0 run run -- counter
+blueprint run example -- counter
+nix run github:lukewilliamboswell/roc-blueprint/0.16.0 run example -- counter
 ----
 
 [source,sh]

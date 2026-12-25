@@ -5,6 +5,7 @@
 #     blueprint run build                  # Swift host, linker stubs, examples and fixture apps
 #     blueprint run build -- counter       # one example, after the platform is built
 #     blueprint run test                   # roc test on the platform root, examples and fixture apps
+#     blueprint run example -- counter     # start one example
 #     blueprint run examples               # every example's specs
 #     blueprint run check -- fixtures       # every fixture app's specs
 #     blueprint run examples -- --update   # record what they print now, as a reviewable diff
@@ -129,9 +130,9 @@ config = [
 	# `-- build DIR`, `-- stubs DIR`, `-- fingerprint`.
 	Task("link-inputs", [Use("dev"), Run(["scripts/link_inputs.roc", "--"])]),
 	# One example from the checkout, `roc src/main.roc` in its directory,
-	# building the host first when it is missing (scripts/run.roc):
-	# `-- NAME`, such as `blueprint run run -- counter`.
-	Task("run", [Use("dev"), Run(["scripts/run.roc", "--"])]),
+	# bringing the host up to date first (scripts/example.roc):
+	# `-- NAME`, such as `blueprint run example -- counter`.
+	Task("example", [Use("dev"), Run(["scripts/example.roc", "--"])]),
 	Task("test-models", [Use("dev"), Run(["scripts/models.roc", "--"])]),
 	Task("test-host", [Use("dev"), Run(["scripts/host_tests.roc", "--"])]),
 	Task("test", [Use("dev"), Run(["scripts/check_all.roc", "--", "test"])]),
