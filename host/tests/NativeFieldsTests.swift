@@ -71,6 +71,23 @@ enum NativeFieldsTests {
                           "The two spec clears should send only one edit.")
             }
         },
+        Case("NativeFieldsTests.aPlainSearchFieldTypesBesideItsSymbol") {
+            for size in ["mini", "small", "regular", "large"] {
+                let host = HostSplitTests.makeHost()
+                defer { host.stop() }
+                host.apply([[0], AlertTests.elem("ui-vstack", 3, in: 0), AlertTests.elem("ui-search-field", 1, in: 3), AlertTests.attr("label", "Find", at: 1),
+                            AlertTests.attr("size", size, at: 1), AlertTests.attr("border", "none", at: 1), AlertTests.attr("value", "teapot", at: 1)].flatMap { $0 })
+                let window = host.primaryWindow.window
+                window.contentView?.layoutSubtreeIfNeeded()
+                let field = try require(host.node(1).view as? NSSearchField, "Missing the search field."), cell = try require(field.cell as? NSSearchFieldCell, "Missing its cell.")
+                try check(window.makeFirstResponder(field), "The search field takes no focus.")
+                window.contentView?.layoutSubtreeIfNeeded()
+                let editor = try require(field.currentEditor(), "Missing the editor.")
+                let place = editor.convert(editor.visibleRect, to: field)
+                let (symbol, clear) = (cell.searchButtonRect(forBounds: field.bounds), cell.cancelButtonRect(forBounds: field.bounds))
+                try check(place.minX >= symbol.maxX - 2 && place.maxX <= clear.minX + 3 && place.width > 0, "At \(size) the editor is \(place), between \(symbol) and \(clear).")
+            }
+        },
         Case("NativeFieldsTests.specReportsClippedUntilScrollTo") {
             try withFields(searchInScroll: true) { host in
                 let target = ["1", "search-field", "Find cities"]

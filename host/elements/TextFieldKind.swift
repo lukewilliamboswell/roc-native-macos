@@ -15,7 +15,7 @@ final class TextFieldKind: ElementHandler, ElementKind, NSComboBoxDelegate, NSSe
             field.delegate = self
             return field
         case "ui-search-field", ToolbarDelegate.searchName:
-            let field = NSSearchField(frame: .zero)
+            let field = n.name == ToolbarDelegate.searchName ? NSSearchField(frame: .zero) : SearchField(frame: .zero)
             field.delegate = self
             // Edits arrive through the delegate. Keep the action available
             // for the cancel button without an extra search action per edit.
@@ -128,6 +128,28 @@ final class TextFieldKind: ElementHandler, ElementKind, NSComboBoxDelegate, NSSe
         host.submit(from: n)
         // Let AppKit commit the highlighted combo-box item to the editor.
         return n.name != "ui-combo-box"
+    }
+}
+
+/// AppKit's search field, whose editor keeps to the place of the text also without a bezel.
+private final class SearchField: NSSearchField {
+    override class var cellClass: AnyClass? {
+        get { SearchCell.self }
+        set { super.cellClass = newValue }
+    }
+}
+
+/// Without a bezel AppKit gives the editor the whole field, so that what a person types lies over
+/// the symbol. At rest it draws the same text beside it.
+private final class SearchCell: NSSearchFieldCell {
+    private func place(_ frame: NSRect, in view: NSView) -> NSRect { isBezeled ? frame : searchTextRect(forBounds: view.bounds) }
+
+    override func edit(withFrame frame: NSRect, in view: NSView, editor: NSText, delegate: Any?, event: NSEvent?) {
+        super.edit(withFrame: place(frame, in: view), in: view, editor: editor, delegate: delegate, event: event)
+    }
+
+    override func select(withFrame frame: NSRect, in view: NSView, editor: NSText, delegate: Any?, start: Int, length: Int) {
+        super.select(withFrame: place(frame, in: view), in: view, editor: editor, delegate: delegate, start: start, length: length)
     }
 }
 

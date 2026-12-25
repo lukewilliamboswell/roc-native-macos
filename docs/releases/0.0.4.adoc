@@ -1302,6 +1302,8 @@ The `color` of `Ui.editable_text` is a signal and can change with the item. Brea
 Text with a colour of the app's own is white on the selected rows of a list that has the keyboard focus, where the accent colour
 could hide it.
 
+A `Ui.search_field` with `border: NoBorder(…)` no longer shows the typed text over its symbol.
+
 The list builders and `Ui.outline` take `grid` for lines between rows and columns, and `min_row_height`. `Ui.outline` takes `stripes`.
 
 Lists and outlines take `tint` for the colour of their selected rows.
