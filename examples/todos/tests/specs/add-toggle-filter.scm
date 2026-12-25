@@ -81,9 +81,10 @@
                                (text-field "" :border none :color adaptive:1f2650:e6eaf9)
                                (button "Add" :tint adaptive:5a62e0:6f78f0))))
                          (vstack :views 2
-                           (vstack :views 2
-                             (segmented :items ("All" "Active" "Done") :selected "Done" :tint adaptive:5a62e0:6f78f0)
-                             (checkbox "Mark all as done" :checked mixed :tint adaptive:5a62e0:6f78f0))
+                           (box :border "sides:0 0 1 0:adaptive:c9d6ef:36405e" :fill clear
+                             (vstack :views 2
+                               (segmented :items ("All" "Active" "Done") :selected "Done" :tint adaptive:5a62e0:6f78f0)
+                               (checkbox "Mark all as done" :checked mixed :tint adaptive:5a62e0:6f78f0)))
                            (list :rows 2 :with-views 2 :height 414 :visible-from 0 :visible-to 1 :background adaptive:fcfdff:181c2c :border none :grid "solid none" :grid-tint adaptive:c9d6ef:36405e :tint adaptive:5a62e0:6f78f0
                              (row :views 4
                                (checkbox "Buy milk" :checked #t :tint adaptive:5a62e0:6f78f0)

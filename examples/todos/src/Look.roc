@@ -46,9 +46,9 @@ Look := [].{
 	page : Ui.VStackProps
 	page = { spacing: 0, align: Fill, width: AtLeast(440), height: Fill }
 
-	## A part between the sides of the card.
-	part : Ui.Insets
-	part = Axes({ horizontal: side, vertical: 12 })
+	## The part above the list. The line under it is where a scrolled task goes out of sight.
+	above_list : Ui.BoxProps
+	above_list = { fill: Clear, radius: 0, border: Sides({ colors: All(of(shades.line)), widths: { bottom: 1 } }), padding: Axes({ horizontal: side, vertical: 12 }) }
 
 	title : Ui.TextProps
 	title = { style: LargeTitle, weight: Bold, color: of(shades.ink) }

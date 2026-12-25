@@ -980,33 +980,36 @@ task_list = || {
 	Ui.vstack(
 		{ spacing: 0, align: Fill, height: Fill },
 		[
-			Ui.vstack(
-				{ spacing: 12, align: Fill, padding: Look.part },
-				[
-					# tag::filter-control[]
-					Ui.segmented(
-						filter.map(Todos.filter_name),
-						{
-							label: "To-do filter",
-							choices: Engine.const([{ key: "all", label: "All" }, { key: "active", label: "Active" }, { key: "done", label: "Done" }]),
-							on_change: Engine.handle(|key| [cells.filter.update(|held| Todos.filter_from_name(key) ?? held)]),
-							tint: Look.stamp,
-							width: Fill,
-						},
-					),
-					# end::filter-control[]
-					# tag::aggregate-checkbox[]
-					Ui.aggregate_checkbox(
-						"Mark all as done",
-						{
-							state: counts.map(Todos.all_done),
-							enabled: counts.map(|{ total, .. }| total > 0),
-							on_change: Engine.handle_by(cells.todos.rows.signal(), all_marked),
-							tint: Look.stamp,
-						},
-					),
-					# end::aggregate-checkbox[]
-				],
+			Ui.box(
+				Look.above_list,
+				Ui.vstack(
+					{ spacing: 12, align: Fill, width: Fill },
+					[
+						# tag::filter-control[]
+						Ui.segmented(
+							filter.map(Todos.filter_name),
+							{
+								label: "To-do filter",
+								choices: Engine.const([{ key: "all", label: "All" }, { key: "active", label: "Active" }, { key: "done", label: "Done" }]),
+								on_change: Engine.handle(|key| [cells.filter.update(|held| Todos.filter_from_name(key) ?? held)]),
+								tint: Look.stamp,
+								width: Fill,
+							},
+						),
+						# end::filter-control[]
+						# tag::aggregate-checkbox[]
+						Ui.aggregate_checkbox(
+							"Mark all as done",
+							{
+								state: counts.map(Todos.all_done),
+								enabled: counts.map(|{ total, .. }| total > 0),
+								on_change: Engine.handle_by(cells.todos.rows.signal(), all_marked),
+								tint: Look.stamp,
+							},
+						),
+						# end::aggregate-checkbox[]
+					],
+				),
 			),
 			Engine.when(
 				{ filter, counts }.Signal.map(|at| Todos.has_any(at.filter, at.counts)),

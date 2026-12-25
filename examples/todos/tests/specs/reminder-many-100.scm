@@ -9,7 +9,7 @@
   (steps
     (await-work)
     ; The list is first shown: 40 rows for the page, and views for those in sight.
-    (expect-work (view-create <= 125) (command-bytes <= 34000))
+    (expect-work (view-create <= 125) (command-bytes <= 34300))
     (expect-waiting-notification "task-65" "Task 65" "" (date 2028 5 5) (time 13 0))
     (expect-no-notification "task-66")
     (toggle (checkbox "No reminder"))
