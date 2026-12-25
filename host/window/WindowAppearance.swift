@@ -87,7 +87,9 @@ struct WindowAppearance {
         guard let windowTitleBar = WindowTitleBar(rawValue: titleBar) else {
             fatal("ui-window: invalid title-bar \(Host.quote(titleBar))")
         }
-        self.titleBar = windowTitleBar
+        // A backdrop reaches the top, and the page stays below the title bar.
+        let reachesTop = attrs["backdrop"] == "true" && windowTitleBar.rawValue == WindowTitleBar.standard.rawValue
+        self.titleBar = reachesTop ? .transparent : windowTitleBar
     }
 }
 

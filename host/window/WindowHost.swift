@@ -28,6 +28,7 @@ final class WindowHost {
     private var effectView: NSVisualEffectView?
     private var appearanceSize: NSSize?
     private(set) weak var statusBar: Node?
+    private(set) var backdrop: BackdropView?
     var hovered: [Node] = []
     /// Whether the last sync found a scroll area or list (the window then
     /// stops growing to fit its content).
@@ -289,7 +290,7 @@ final class WindowHost {
         guard let host else { return }
         let next = children.first { $0.name == "ui-panes" }
         guard next != nil || panes != nil else { return }
-        for child in children where next != nil && child !== next && child.name != "ui-status-bar" && !child.isWindowCommand && (child.name == "ui-panes" || host.layoutChild(child) != nil) {
+        for child in children where next != nil && child !== next && child.name != "ui-status-bar" && child.name != "ui-backdrop" && !child.isWindowCommand && (child.name == "ui-panes" || host.layoutChild(child) != nil) {
             fatal("Ui.panes must be the app's whole view or the one child of Ui.window")
         }
         guard panes?.node !== next, let content else { return }
@@ -334,6 +335,7 @@ final class WindowHost {
     private func movePage() {
         guard let holder = pageHolder else { return }
         holder.addSubview(page)
+        backdrop?.stand(behind: page, in: holder)
         if let bar = statusBar?.view { holder.addSubview(bar) }
         holder.needsLayout = true
     }
@@ -451,6 +453,13 @@ final class WindowHost {
         node?.item?.region = node?.view
         holder.needsLayout = true
         relayout = true
+    }
+
+    func setBackdrop(_ view: BackdropView?) {
+        guard backdrop !== view, let holder = pageHolder else { return }
+        backdrop?.removeFromSuperview()
+        backdrop = view
+        view?.stand(behind: page, in: holder)
     }
 
     /// The width that a person gets who asks for this size.
@@ -743,6 +752,8 @@ final class WindowHost {
         appearanceSize = nil
         statusBar?.view?.removeFromSuperview()
         statusBar = nil
+        backdrop?.removeFromSuperview()
+        backdrop = nil
         responderShortcut = nil
         (window as? HostWindow)?.windowHost = nil
         setFocus(nil)

@@ -68,7 +68,7 @@ struct SyncChanges {
     // Only element names from platform/Ui.roc can enter a capture.
     private static func isElementName(_ name: String) -> Bool {
         switch name {
-        case "ui-alert", "ui-alert-button", "ui-announce", "ui-asset-image", "ui-box", "ui-button", "ui-checkbox", "ui-color-well", "ui-context-menu",
+        case "ui-alert", "ui-alert-button", "ui-announce", "ui-asset-image", "ui-backdrop", "ui-box", "ui-button", "ui-checkbox", "ui-color-well", "ui-context-menu",
              "ui-date-picker", "ui-disclosure", "ui-divider", "ui-dock-tile",
              "ui-drag-source", "ui-drop-zone", "ui-dropdown", "ui-edit-command", "ui-editable-text", "ui-file-button", "ui-file-image", "ui-font", "ui-form", "ui-form-grid", "ui-form-row", "ui-grid", "ui-hover",
              "ui-group-box", "ui-hstack", "ui-image", "ui-labeled", "ui-level", "ui-link", "ui-list", "ui-list-question", "ui-outline", "ui-outline-row",

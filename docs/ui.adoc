@@ -1306,6 +1306,17 @@ The `Ui.encode_window_scheme`, `Ui.encode_window_background` and
 The corresponding `decode_window_scheme`, `decode_window_background`
 and `decode_window_title_bar` functions return `Err` for an unknown word.
 
+[#window-backdrop]
+=== A picture behind the window
+
+The `backdrop` of `Ui.window` takes any element, such as a `Ui.surface`, an image or a box with a
+gradient. It fills the window in every size and in full screen, whatever length it has itself, and never changes the
+size of the window. It is only there to be seen: it gets no clicks, VoiceOver skips it, and it stays where it is while the page scrolls. Put no
+controls in it. The page stays below the title bar, and the title bar and toolbar show the backdrop without a line under them. The `background` of the
+appearance is behind it, and shows where the backdrop lets it through. Sheets and popovers have their own background, and a sheet still takes the
+`Solid` colour of its window. In a window with <<window-panes,panes>> the backdrop is behind the content, and the sidebar and
+the inspector keep theirs.
+
 [#announcements]
 === Announcements
 
@@ -1534,6 +1545,7 @@ described below.
 | `close` | A `WindowClose(ctx)` value. `UseDefaultClose` (the default) closes the window and ends the app. `Handle(handler)` calls a `HandlerOf(ctx, CloseReason)` and leaves the window open. The reason is `Close` for the close button and Command-W, and `Quit` for a quit, which asks while the window is `edited` or an `Engine.guard_leave` is active. Otherwise the app quits, and no handler hears of it.
 | `edited` | A `Signal(ctx, Bool)` for the window's edited dot. The default is `Bool.False`.
 | `status_bar` | A `WindowStatusBar(ctx)` value. `NoStatusBar` (the default) leaves the bottom edge clear. `StatusBar(element)` pins one element, often a stack, to the bottom edge.
+| `backdrop` | A `WindowBackdrop(ctx)` value. `NoBackdrop` is the default. `Backdrop(element)` puts one element behind the title bar, the toolbar, the page and the status bar. See <<window-backdrop,A picture behind the window>>.
 | `commands` | A list of `WindowCommand(ctx)`, what the window answers while it is in front. `PasteFiles(props)`, `PasteText(props)`, `Edit(command, props)` and `Shortcut(chords, props)` take the props of <<edit-commands,`Ui.paste_files`, `Ui.paste_text`, `Ui.edit_command`>> and `Ui.shortcut`, and work as if those stood at the end of the page. The default is an empty list.
 |===
 

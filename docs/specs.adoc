@@ -185,7 +185,7 @@ A `Ui.window` adds `:title "…"` and, when present, `:subtitle "…"`.
 If it opens at `At({ x, y })`, the dump shows the frame’s actual
 `:position (X Y)` in points from the virtual screen's top-left.
 A dump with an app title can use `:title _` when the process name varies.
-A mounted status bar appears as `(status-bar …)` after the page subtree.
+A mounted status bar appears as `(status-bar …)` after the page subtree, and a backdrop as `(backdrop …)` before it.
 The window's `:height` includes the bar. When the page overflows,
 `:content-height` reports the page document's height.
 

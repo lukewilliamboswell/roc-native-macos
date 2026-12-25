@@ -164,6 +164,60 @@ enum WindowAppearanceTests {
                 }
             }
         },
+        Case("WindowAppearanceTests.backdropIsBehindEverything") {
+            for style in ["standard", "transparent", "over-content"] {
+                for toolbar in [false, true] {
+                    let plain = HostSplitTests.makeHost(deferredWindow: false), host = HostSplitTests.makeHost(deferredWindow: false)
+                    defer { plain.retire(); host.retire() }
+                    var batch = [UInt8(0)] + element("ui-window", 1, 0) + attr("startup-size", "460,200") + attr("title-bar", style)
+                    batch += element("ui-text", 2, 1) + text("Page", id: 2)
+                    batch += element("ui-status-bar", 3, 1) + element("ui-text", 4, 3) + text("Ready", id: 4)
+                    if toolbar {
+                        batch += element("ui-toolbar", 5, 1) + element("ui-toolbar-item", 6, 5)
+                        batch += attr("key", "add", id: 6) + attr("title", "Add", id: 6) + attr("icon", "symbol:plus", id: 6)
+                    }
+                    plain.apply(batch)
+                    // It is larger than the window, and changes nothing about its size.
+                    host.apply(batch + attr("backdrop", "true") + attr("background", "solid:adaptive:0000ff:0000ff") + element("ui-backdrop", 7, 1)
+                               + element("ui-surface", 8, 7) + attr("background", "adaptive:ffcc66:402000", id: 8) + attr("height", "fixed:2000", id: 8))
+                    let owner = host.primaryWindow, window = owner.window
+                    let content = try require(window.contentView, "Missing content.")
+                    let backdrop = try require(owner.backdrop, "Missing backdrop.")
+                    try check(owner.usableContentSize == plain.primaryWindow.usableContentSize, "\(style): the backdrop changed the size of the window.")
+                    try check(owner.page.frame.size == plain.primaryWindow.page.frame.size, "\(style): the backdrop moved the page.")
+                    for (place, seen) in try frameColors(window, name: style) {
+                        try check(seen.redComponent > 0.9 && seen.blueComponent < 0.6, "\(style), toolbar \(toolbar): the \(place) is \(seen).")
+                    }
+                    for size in [NSSize(width: 700, height: 500), NSSize(width: 340, height: 180)] {
+                        window.setContentSize(size)
+                        content.layoutSubtreeIfNeeded()
+                        try check(backdrop.frame == content.bounds && host.node(8).view?.frame == backdrop.bounds,
+                                  "\(style): the picture is \(String(describing: host.node(8).view?.frame)) in a window of \(content.bounds).")
+                    }
+                    try check(backdrop.hitTest(NSPoint(x: 20, y: 20)) == nil && backdrop.accessibilityChildren()?.isEmpty == true,
+                              "The backdrop takes part in the page.")
+                    host.apply([0] + AlertTests.remove(7) + attr("backdrop", "false"))
+                    try check(owner.backdrop == nil && backdrop.superview == nil, "A removed backdrop stayed.")
+                }
+            }
+        },
+        Case("WindowAppearanceTests.backdropIsBesideTheSidebar") {
+            let host = HostSplitTests.makeHost(deferredWindow: false)
+            defer { host.retire() }
+            var batch = [UInt8(0)] + element("ui-window", 1, 0) + attr("backdrop", "true") + element("ui-panes", 2, 1)
+            batch += element("ui-pane", 3, 2) + element("ui-text", 4, 3) + text("Page", id: 4)
+            batch += element("ui-pane", 5, 2) + attr("role", "sidebar", id: 5) + element("ui-text", 6, 5) + text("Side", id: 6)
+            batch += element("ui-backdrop", 7, 1) + element("ui-surface", 8, 7)
+            host.apply(batch)
+            let owner = host.primaryWindow
+            let panes = try require(owner.panes, "Missing panes."), backdrop = try require(owner.backdrop, "Missing backdrop.")
+            owner.window.contentView?.layoutSubtreeIfNeeded()
+            try check(backdrop.superview === panes.center && backdrop.frame == panes.center.bounds, "The backdrop is not behind the page alone.")
+            try check(panes.center.subviews.first === backdrop, "The backdrop is over the page.")
+        },
+        Case("WindowAppearanceTests.rejectsSecondBackdrop", fatalMessage: "a backdrop must be the only one of a Ui.window") {
+            HostSplitTests.makeHost().apply([0] + element("ui-window", 1, 0) + element("ui-backdrop", 2, 1) + element("ui-backdrop", 3, 1))
+        },
         Case("WindowAppearanceTests.sheetHasTheColourOfItsWindow") {
             let host = HostSplitTests.makeHost(deferredWindow: false)
             defer { host.retire() }

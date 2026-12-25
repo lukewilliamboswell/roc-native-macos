@@ -190,6 +190,9 @@ Ui := [].{
 	## Optional bar pinned at the bottom of a window.
 	WindowStatusBar(ctx) : [NoStatusBar, StatusBar(Elem(ctx))]
 
+	## An element behind the title bar, the toolbar, the page and the status bar.
+	WindowBackdrop(ctx) : [NoBackdrop, Backdrop(Elem(ctx))]
+
 	## What a window answers while it is in front: the files or the text of Paste, a
 	## command of the Edit menu, or a key. Each takes the props of `paste_files`,
 	## `paste_text`, `edit_command` or `shortcut`.
@@ -201,6 +204,7 @@ Ui := [].{
 	]
 
 	## Reactive title, subtitle, limits and edited state, with fixed startup settings.
+	## `backdrop` fills the window behind everything else, and never changes its size.
 	WindowProps(ctx) := {
 		title : Signal(ctx, WindowTitle) ?? Engine.const(AppTitle),
 		subtitle : Signal(ctx, Str) ?? Engine.const(""),
@@ -217,6 +221,7 @@ Ui := [].{
 		focus_name : FocusName(ctx) ?? Unnamed,
 		edited : Signal(ctx, Bool) ?? Engine.const(Bool.False),
 		status_bar : WindowStatusBar(ctx) ?? NoStatusBar,
+		backdrop : WindowBackdrop(ctx) ?? NoBackdrop,
 		commands : List(WindowCommand(ctx)) ?? [],
 	}
 
@@ -276,7 +281,7 @@ Ui := [].{
 	## A window that `Engine.each` makes gets its paste, Edit commands and shortcuts
 	## from `commands`, because their elements can't be in a row.
 	window : WindowProps(ctx), Elem(ctx) -> Elem(ctx)
-	window = |WindowProps.({ title, subtitle, startup: WindowStartup.({ position, size, state }), frame, appearance, min_size, max_size, resizing, visibility, close, on_state_change, on_activate, focus_name, edited, status_bar, commands }), content|
+	window = |WindowProps.({ title, subtitle, startup: WindowStartup.({ position, size, state }), frame, appearance, min_size, max_size, resizing, visibility, close, on_state_change, on_activate, focus_name, edited, status_bar, backdrop, commands }), content|
 		Engine.element(
 			"ui-window",
 			window_attrs(
@@ -296,11 +301,21 @@ Ui := [].{
 					Engine.attr_s("edited", edited.map(|value| if (value) "true" else "false")),
 				],
 				{ frame, close, on_state_change, on_activate, focus_name },
+			).concat(
+				match backdrop {
+					NoBackdrop => []
+					Backdrop(_) => [Engine.attr("backdrop", "true")]
+				},
 			),
 			match status_bar {
 				NoStatusBar => [content]
 				StatusBar(bar) => [content, Engine.element("ui-status-bar", [], [bar])]
-			}.concat(commands.map(window_command)),
+			}.concat(
+				match backdrop {
+					NoBackdrop => []
+					Backdrop(behind) => [Engine.element("ui-backdrop", [], [behind])]
+				},
+			).concat(commands.map(window_command)),
 		)
 
 	## Mount independent native windows over one store. Use this as the app’s
@@ -5372,6 +5387,12 @@ expect {
 expect {
 	(_, batch, _) = (ProgramCore.driver(Engine.program(|| Ui.window({}, Ui.text("Page", {})))).init)([])
 	!Str.from_utf8_lossy(batch).contains("ui-status-bar")
+}
+
+## A window without a backdrop says nothing of one.
+expect {
+	mounted = |props| Str.from_utf8_lossy((ProgramCore.driver(Engine.program(|| Ui.window(props, Ui.text("Page", {})))).init)([]).1)
+	!mounted({}).contains("backdrop") and mounted({ backdrop: Backdrop(Ui.empty()) }).contains("ui-backdrop")
 }
 
 ## A status bar mounts after the page and owns its own element.

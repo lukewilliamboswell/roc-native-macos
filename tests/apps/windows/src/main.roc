@@ -34,6 +34,8 @@ main = Engine.program_store(
 		Ok("hidden-pair") => hiding_pair()
 		Ok("panes") => pane_window()
 		Ok("pane-colours") => coloured_panes()
+		Ok("backdrop") => backdrop_window(Bool.False)
+		Ok("backdrop-panes") => backdrop_window(Bool.True)
 		Ok("fit") => state_window(Zoomed, Bool.True)
 		Ok(word) => state_window(Ui.decode_window_state(word) ?? crash "Unknown window-start setting", Bool.False)
 		Err(_) => view()
@@ -204,6 +206,37 @@ coloured_panes = || {
 				],
 			),
 		),
+	)
+}
+
+## A gradient behind a long page, its toolbar and its status bar, with a sheet of the window's own colour.
+backdrop_window : Bool -> Elem(Engine.StoreRoot(_))
+backdrop_window = |beside_panes| {
+	page = Ui.scroll(
+		{ width: Fill, height: Fill },
+		Ui.vstack(
+			{ padding: All(20), width: Fill },
+			[
+				Ui.toolbar({}, [Ui.toolbar_flexible_space(), Ui.toolbar_button({ title: "Share", enabled: Engine.const(Bool.True), on_run: Engine.handle(|_| [cells.last_action.set("Shared")]) }, { key: "share" })]),
+				Ui.button("Open", { on_press: Engine.handle(|_| [cells.adding.set(Presented)]) }),
+				Ui.vstack({}, List.repeat({}, 30).map(|_| Ui.text("A line of the page", {})).append(Ui.text("The end", {}))),
+				Ui.sheet(
+					{ presentation: cells.adding.signal(), label: "Sheet", on_cancel: Engine.handle(|_| [cells.adding.set(Dismissed)]) },
+					Ui.vstack({ padding: All(20) }, [Ui.text("In front of the backdrop", {}), Ui.button("Done", { on_press: Engine.handle(|_| [cells.adding.set(Dismissed)]) })]),
+				),
+			],
+		),
+	)
+	Ui.window(
+		{
+			title: Engine.const(Title("Backdrop")),
+			startup: { size: Size({ width: 640, height: 320 }) },
+			appearance: Engine.const({ background: Solid(Adaptive({ light: 0xfaf3e3, dark: 0x2a2118 })) }),
+			# It has no size of its own, and fills the window.
+			backdrop: Backdrop(Ui.box({ radius: 0, fill: Gradient({ colors: [Orange, Clear, Purple], direction: ToBottomTrailing }) }, Ui.empty())),
+			status_bar: StatusBar(Ui.text(cells.last_action.signal(), {})),
+		},
+		if (beside_panes) Ui.panes({ sidebar: Pane({}, Ui.text("Chapters", {})), inspector: Pane({}, Ui.text("About", {})) }, page) else page,
 	)
 }
 

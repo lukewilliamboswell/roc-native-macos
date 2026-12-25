@@ -208,7 +208,7 @@ enum ElementKindTests {
         case "ui-form-row": return insert(host, "ui-form-grid")
         case "ui-list-question": return insert(host, "ui-list")
         case "ui-popover-anchor": return insert(host, "ui-popover")
-        case "ui-status-bar": return insert(host, "ui-window")
+        case "ui-status-bar", "ui-backdrop": return insert(host, "ui-window")
         case "ui-pane":
             let panes = insert(host, "ui-panes")
             _ = text(host, "Page", in: insert(host, "ui-pane", in: panes))
@@ -370,7 +370,7 @@ enum ElementKindTests {
         case textArea = "ui-text-area", tokenField = "ui-token-field", dropdown = "ui-dropdown", segmented = "ui-segmented"
         case radioGroup = "ui-radio-group", slider = "ui-slider", stepper = "ui-stepper", level = "ui-level"
         case datePicker = "ui-date-picker", timePicker = "ui-time-picker", colorWell = "ui-color-well", progress = "ui-progress", spinner = "ui-spinner"
-        case windows = "ui-windows", window = "ui-window", statusBar = "ui-status-bar", sheet = "ui-sheet", alert = "ui-alert", alertButton = "ui-alert-button"
+        case windows = "ui-windows", window = "ui-window", statusBar = "ui-status-bar", backdrop = "ui-backdrop", sheet = "ui-sheet", alert = "ui-alert", alertButton = "ui-alert-button"
         case announce = "ui-announce", dockTile = "ui-dock-tile", statusItem = "ui-status-item", hover = "ui-hover", font = "ui-font", tooltip = "ui-tooltip", popoverAnchor = "ui-popover-anchor"
         case popover = "ui-popover", shortcut = "ui-shortcut", menuBar = "ui-menu-bar", menu = "ui-menu", menuItem = "ui-menu-item"
         case menuSeparator = "ui-menu-separator", toolbar = "ui-toolbar", toolbarItem = "ui-toolbar-item", toolbarMenu = "ui-toolbar-menu"
@@ -411,7 +411,7 @@ enum ElementKindTests {
             .attribute("size", "mini", "regular")
         case .progress, .disclosure: .attribute("size", "mini", "regular")
         case .divider, .spacer, .surface, .textArea, .level, .fileImage: .length
-        case .formRow, .listQuestion, .windows, .window, .alert, .alertButton, .announce, .dockTile, .statusItem, .hover, .font, .tooltip, .popoverAnchor, .popover,
+        case .formRow, .listQuestion, .windows, .window, .alert, .alertButton, .announce, .dockTile, .statusItem, .hover, .font, .tooltip, .popoverAnchor, .popover, .backdrop,
              .shortcut, .editCommand, .pasteFiles, .pasteText, .menuBar, .menu, .menuItem, .menuSeparator, .toolbar, .toolbarItem, .toolbarMenu, .toolbarSearch, .toolbarSpace, .toolbarFlexibleSpace,
              .toolbarToggleSidebar, .toolbarSidebarSeparator, .toolbarToggleInspector, .toolbarInspectorSeparator, .panes, .pane, .contextMenu: .none
         }
@@ -842,7 +842,7 @@ enum ElementKindTests {
                 _ = text(host, "Name", in: node)
                 _ = insert(host, "ui-checkbox", in: node)
             case "ui-split", "ui-overlay": for view in ["One", "Two"] { _ = text(host, view, in: node) }
-            case "ui-status-bar": _ = text(host, "Ready", in: node)
+            case "ui-status-bar", "ui-backdrop": _ = text(host, "Ready", in: node)
             case "ui-panes": _ = text(host, "Page", in: insert(host, "ui-pane", in: node))
             case "ui-pane": _ = text(host, "Side", in: node)
             default: break
@@ -1262,6 +1262,11 @@ enum ElementKindTests {
             return host.primaryWindow.statusBar === node && node.layoutName == nil
                 && child.view?.isDescendant(of: view) == true
         },
+        Fixture("backdrop", BackdropView.self) { host, node, view in
+            let child = text(host, "Behind", in: node)
+            host.refresh(node)
+            return host.primaryWindow.backdrop === view && node.layoutName == nil && child.view?.superview === view
+        },
         Fixture("sheet", Stack.self, layout: stackLayout, model: [("label", "Change title")]) { host, node, view in
             let child = text(host, "Sheet body", in: node)
             host.refresh(node)
@@ -1534,6 +1539,8 @@ enum ElementKindTests {
             return { try check(host.primaryWindow.sheets.ordered.isEmpty, "Removal retained a sheet presentation.") }
         case "ui-popover":
             return { try check(window.popovers.isEmpty, "Removal retained a popover presentation.") }
+        case "ui-backdrop":
+            return { try check(window.backdrop == nil, "Removal retained the backdrop.") }
         case "ui-status-bar":
             return { try check(window.statusBar == nil, "Removal retained the status bar.") }
         case "ui-tooltip":

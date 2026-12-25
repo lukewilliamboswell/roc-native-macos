@@ -44,6 +44,7 @@ extension WindowHost {
         var out = ["(window :width \(Int(size.width)) :height \(Int(size.height))\(state)\(appearanceAttrs)\(wider)\(taller)\(title)\(subtitle)\(edited)\(tabs)\(hidden)\(position)"]
         tree(root, 1, &out)
         if let toolbar = toolbar.node { tree(toolbar, 1, &out) }
+        if let backdrop = declarationNode?.children.first(where: { $0.name == "ui-backdrop" }) { tree(backdrop, 1, &out) }
         if let statusBar { tree(statusBar, 1, &out) }
         for entry in alerts.ordered { tree(entry.node, 1, &out) }
         if let entry = drivenSheet { entry.content.tree(entry.node, 1, &out) }
@@ -177,7 +178,7 @@ extension WindowHost {
             return ("labeled \(Host.quote(label.stringValue)) :placement \(n.attrs["placement"] ?? "leading")",
                     children.dropFirst().map(DumpItem.node))
         }
-        if n.name == "ui-form-row" || n.name == "ui-status-bar" { return (name, named) }
+        if n.name == "ui-form-row" || n.name == "ui-status-bar" || n.name == "ui-backdrop" { return (name, named) }
         var rowSelection = ""
         if n.name == "ui-row" {
             let selected = n.lazy == nil ? n.attrs["selected"] : (n.parent?.view as? ListBox)?.selectionWord(for: n)

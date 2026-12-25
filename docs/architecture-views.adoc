@@ -91,6 +91,7 @@ and native wrappers.
 | `ui-button` | Shared by `button, submit_button`
 | `ui-windows` | Viewless root for document windows and app-level declarations
 | `ui-window` | Configures the sole window or owns one document stack under `ui-windows`
+| `ui-backdrop` | `BackdropView` fills the window, or its content pane, below the page. The window has the attribute `backdrop`, which makes a `standard` title bar `transparent`
 | `ui-status-bar` | Bottom-edge `NSView` that holds a native separator and one inset element
 | `ui-sheet` | Attached `HostWindow` with a content stack outside the owner layout
 | `ui-alert, ui-alert-button` | `NSAlert` sheet and answer buttons outside the view layout
