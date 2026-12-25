@@ -3771,6 +3771,10 @@
           "evidence": "Metaclass of AppKit's NSDatePicker, the superclass of the host picker (https://developer.apple.com/documentation/appkit/nsdatepicker; Clang Objective-C ABI)."
         },
         {
+          "name": "_OBJC_METACLASS_$_NSDatePickerCell",
+          "evidence": "the metaclass of the AppKit class NSDatePickerCell (https://developer.apple.com/documentation/appkit/nsdatepickercell), of which host/elements/PickerCell.swift has a subclass that fades a calendar and a clock that can't be used"
+        },
+        {
           "name": "_OBJC_CLASS_$_NSColorPanel",
           "evidence": "the Objective-C class NSColorPanel, compared with the key window to give Undo to the page behind the panel (https://developer.apple.com/documentation/appkit/nscolorpanel)"
         },
