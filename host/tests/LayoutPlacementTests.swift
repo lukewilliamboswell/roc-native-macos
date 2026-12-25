@@ -273,10 +273,11 @@ enum LayoutPlacementTests {
 
     /// The middle of a bar is the middle of a capital letter in its label.
     private static func barsStandBesideTheirLabels() throws {
-        for (kind, size) in [("level", "regular"), ("level", "small"), ("progress", "regular"), ("spinner", "regular")] {
+        for (kind, size) in [("level", "regular"), ("level", "small"), ("progress", "regular"), ("spinner", "regular"), ("checkbox", "regular"), ("checkbox", "mini")] {
             try AlertTests.withHost { host in
                 host.apply(commandBatch(elem("ui-labeled", 1, in: 0), elem("ui-text", 2, in: 1), text("Label", 3, in: 2),
                     elem("ui-\(kind)", 4, in: 1), attr("size", size, at: 4)))
+                if kind == "checkbox" { host.apply(commandBatch(attr("title", "Shared", at: 4), attr("title-display", "hidden", at: 4), attr("text-style", size == "mini" ? "caption2" : "body", at: 2))) }
                 host.primaryWindow.window.contentView?.layoutSubtreeIfNeeded()
                 let label = try require(host.node(2).view as? NSTextField, "Missing the label."), bar = try require(host.node(4).view, "Missing the \(kind).")
                 let words = label.alignmentRect(forFrame: label.frame), own = bar.alignmentRect(forFrame: bar.frame)

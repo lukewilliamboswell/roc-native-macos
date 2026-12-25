@@ -226,7 +226,7 @@ extension Host {
         return answer
     }
 
-    /// The line of text that a bar, a row of stars or a spinner stands on. AppKit gives
+    /// The line of text that a bar, a row of stars, a spinner or a checkbox without its title stands on. AppKit gives
     /// their lower edge, so they would stand above the words beside them. With this
     /// line their middle is that of a capital letter in the font of their size.
     private static func barLine(_ view: NSView, height: Double) -> Double? {
@@ -234,6 +234,7 @@ extension Host {
         switch view {
         case let level as NSLevelIndicator: size = level.controlSize
         case let progress as NSProgressIndicator: size = progress.controlSize
+        case let button as InputButton where button.imagePosition == .imageOnly && button.target is CheckboxKind: size = button.controlSize
         default: return nil
         }
         return ((height + Double(NSFont.systemFont(ofSize: NSFont.systemFontSize(for: size)).capHeight)) / 2).rounded()
