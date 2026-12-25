@@ -27,6 +27,7 @@ enum LayoutPlacementTests {
         Case("LayoutPlacementTests.narrowerWindowKeepsRoomForItsText") { try narrowerWindowKeepsRoomForItsText() },
         Case("LayoutPlacementTests.fixedHeightCutsItsContent", process: .own) { try fixedHeightCutsItsContent() },
         Case("LayoutPlacementTests.onlyAnotherEnvironmentMeasuresAgain") { try onlyAnotherEnvironmentMeasuresAgain() },
+        Case("LayoutPlacementTests.barsStandBesideTheirLabels") { try barsStandBesideTheirLabels() },
         Case("LayoutPlacementTests.newControlSizeMovesOnlyTheControl") { try newControlSizeMovesOnlyTheControl() },
         Case("LayoutPlacementTests.barThatComesAndGoesSettles") { try barThatComesAndGoesSettles() },
         Case("LayoutPlacementTests.firstWindowAsksOnlyWhatDiffers") { try firstWindowAsksOnlyWhatDiffers() },
@@ -238,6 +239,21 @@ enum LayoutPlacementTests {
             try check(Host.overflowed.count == 1, "Three placements listed the box \(Host.overflowed.count) times.")
             host.apply(commandBatch(attr("height", "fixed:900", at: 2)))
             try check(host.node(2).item?.overflow == nil && cut.clipsToBounds == whole.clipsToBounds, "The box still cuts its content.")
+        }
+    }
+
+    /// The middle of a bar is the middle of a capital letter in its label.
+    private static func barsStandBesideTheirLabels() throws {
+        for (kind, size) in [("level", "regular"), ("level", "small"), ("progress", "regular"), ("spinner", "regular")] {
+            try AlertTests.withHost { host in
+                host.apply(commandBatch(elem("ui-labeled", 1, in: 0), elem("ui-text", 2, in: 1), text("Label", 3, in: 2),
+                    elem("ui-\(kind)", 4, in: 1), attr("size", size, at: 4)))
+                host.primaryWindow.window.contentView?.layoutSubtreeIfNeeded()
+                let label = try require(host.node(2).view as? NSTextField, "Missing the label."), bar = try require(host.node(4).view, "Missing the \(kind).")
+                let words = label.alignmentRect(forFrame: label.frame), own = bar.alignmentRect(forFrame: bar.frame)
+                let letters = words.minY + label.firstBaselineOffsetFromTop - (label.font?.capHeight ?? 0) / 2
+                try check(own.height > 0 && abs(own.midY - letters) <= 1, "The \(size) \(kind) at \(own) has its middle \(own.midY - letters) points from its label's.")
+            }
         }
     }
 

@@ -1015,7 +1015,7 @@ The shared types, all inside `Ui` (`Ui.Length`, `Ui.Color`, …):
 | `TextOverflow` | `Clip, TruncateHead, TruncateMiddle, TruncateTail, Wrap, WrapUpTo(lines)`
 | `TextAlign` | `Natural, Leading, Center, Trailing, Justified`
 | `Color` | AppKit's semantic colours: `Label, SecondaryLabel, TertiaryLabel, QuaternaryLabel, Accent, Link, PlaceholderText, Separator, WindowBackground, ControlBackground, UnderPageBackground, TextBackground, SelectedContentBackground, Red, Orange, Yellow, Green, Mint, Teal, Cyan, Blue, Indigo, Purple, Pink, Brown, Gray, Clear`; and `Adaptive({ light, dark })`, two `0xRRGGBB` values
-| `LabelPlacement` | `Hidden` (accessible name only), `Above` (title above the control, leading edges aligned, 4 points apart), `Leading` (title before the control on its first baseline, 8 points apart)
+| `LabelPlacement` | `Hidden` (accessible name only), `Above` (title above the control, leading edges aligned, 4 points apart), `Leading` (title before the control on its first baseline, 8 points apart. A bar, stars or a spinner stand at the middle of the title)
 | `ControlSize` | `Mini, Small, Regular, Large`
 | `SliderTicks` | `NoTicks` (default), `Ticks(n)` for marks that only show, `StopAtTicks(n)` for marks that the slider stops at. The marks are evenly spaced and `n` counts both ends. Below two there are none.
 | `StepperEnds` | `Stops` clamps at each end and `Wraps` crosses to the other end

@@ -209,7 +209,9 @@ extension Host {
             answer.takesWidth = size.width == NSView.noIntrinsicMetric
         }
         answer.leastHeight = answer.height
-        if view is NSControl {
+        if let line = Self.barLine(view, height: answer.height) {
+            answer.baseline = line
+        } else if view is NSControl {
             let first = Double(view.firstBaselineOffsetFromTop)
             if first > 0, first <= answer.height { answer.baseline = first }
             if last {
@@ -218,6 +220,19 @@ extension Host {
             }
         }
         return answer
+    }
+
+    /// The line of text that a bar, a row of stars or a spinner stands on. AppKit gives
+    /// their lower edge, so they would stand above the words beside them. With this
+    /// line their middle is that of a capital letter in the font of their size.
+    private static func barLine(_ view: NSView, height: Double) -> Double? {
+        let size: NSControl.ControlSize
+        switch view {
+        case let level as NSLevelIndicator: size = level.controlSize
+        case let progress as NSProgressIndicator: size = progress.controlSize
+        default: return nil
+        }
+        return ((height + Double(NSFont.systemFont(ofSize: NSFont.systemFontSize(for: size)).capHeight)) / 2).rounded()
     }
 
     /// The item and view a child takes part with, or nil for one that has none.
