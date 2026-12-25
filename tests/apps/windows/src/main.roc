@@ -36,6 +36,7 @@ main = Engine.program_store(
 		Ok("pane-colours") => coloured_panes()
 		Ok("backdrop") => backdrop_window(Bool.False)
 		Ok("backdrop-panes") => backdrop_window(Bool.True)
+		Ok("backdrop-pair") => Ui.windows([shaded_window("Warm", Orange, cells.first_open), shaded_window("Cool", Blue, cells.second_open)])
 		Ok("fit") => state_window(Zoomed, Bool.True)
 		Ok(word) => state_window(Ui.decode_window_state(word) ?? crash "Unknown window-start setting", Bool.False)
 		Err(_) => view()
@@ -239,6 +240,43 @@ backdrop_window = |beside_panes| {
 		if (beside_panes) Ui.panes({ sidebar: Pane({}, Ui.text("Chapters", {})), inspector: Pane({}, Ui.text("About", {})) }, page) else page,
 	)
 }
+
+## A window with a shader behind it, and a popover over that.
+shaded_window : Str, Ui.Color, Engine.Cell(_, Bool) -> Elem(Engine.StoreRoot(_))
+shaded_window = |title, tint, open| Engine.when(
+	open.signal(),
+	|| Ui.window(
+		{
+			title: Engine.const(Title(title)),
+			startup: { size: Size({ width: 420, height: 260 }) },
+			close: Handle(Engine.handle(|_| [open.set(Bool.False)])),
+			backdrop: Backdrop(
+				Ui.surface(
+					Engine.const([]),
+					{
+						description: Decorative,
+						pacing: Engine.const(Ambient),
+						shader: Engine.const(Shaders({ composite: Stage("float4 composite(Frame f, Params p) { return opaque_light(f, mix(p.tint.rgb, float3(1.0), f.uv.y * (0.6 + 0.2 * sin(f.time)))); }"), colors: [("tint", tint)] })),
+					},
+				),
+			),
+		},
+		Engine.state(
+			Bool.False,
+			|shown| Ui.popover(
+				{
+					label: Engine.const("Details"),
+					edge: Below,
+					presentation: shown.signal().map(|on| if (on) Presented else Dismissed),
+					on_dismiss: shown.update(|_| Bool.False),
+					content: || Ui.text(Engine.const("Over the backdrop of ${title}"), {}),
+				},
+				Ui.button("Show details", { on_press: shown.update(|_| Bool.True) }),
+			),
+		),
+	),
+	Ui.empty,
+)
 
 ## A saved frame wins over At and the natural size. The limits still apply.
 remembered : Ui.WindowState -> Elem(Engine.StoreRoot(_))

@@ -1214,8 +1214,30 @@ enum WindowFrameModelTests {
                     }
                 }
                 try sendFrame(1)
+                try require(layers.last.held.last, "The first frame used no drawable.").release()
+                try MainLoop.wait { surface.metal?.hasShown == true }
+                try sendFrame(1.005)
                 surface.tick(at: 1.01, link: (1, 1.01))
                 try check(surface.metal?.target?.hasHistory == true, "A skipped frame took the last picture with it.")
+                // A new size has its frame in the same transaction, also while the last frame is on its way.
+                let layer = layers.last
+                for step in 1...3 {
+                    let held = layer.held.count
+                    surface.setFrameSize(NSSize(width: 40 + 10 * step, height: 30))
+                    surface.updateLayer()
+                    let isDrawn = surface.metal?.target?.hasHistory == true && surface.metal?.target?.width == (40 + 10 * step) * Int(surface.metal?.target?.scale ?? 0)
+                    if step == 1 {
+                        try check(isDrawn && layer.held.count == held + 1 && layer.presentsWithTransaction, "The new size had no frame of its own in its transaction.")
+                    } else {
+                        try check(!isDrawn && layer.held.count == held, "A third frame was queued for size \(step), where the main thread could wait.")
+                    }
+                    try check(surface.metal?.awaiting == 2 && layer.waitedOnMain == 0, "Size \(step) has \(surface.metal?.awaiting ?? 0) frames on their way, not 2.")
+                }
+                // The later frame says that the display is done with the earlier one too.
+                try require(layer.held.last, "The new size used no drawable.").release()
+                try MainLoop.wait { surface.metal?.isSettled == true }
+                try sendFrame(1.02)
+                try check(!layer.presentsWithTransaction, "A frame of the clock waited for a transaction.")
                 let note = Notification(name: NSWindow.didChangeOcclusionStateNotification, object: window)
                 window.occludedForTest = true
                 app.windowDidChangeOcclusionState(note)

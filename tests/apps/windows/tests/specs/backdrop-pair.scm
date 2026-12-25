@@ -1,0 +1,28 @@
+; Each window has a backdrop of its own, which follows its size at once.
+(test "two windows with a backdrop, and a popover over one"
+  (setup (local-storage "window-start" "backdrop-pair") (screen-size 960 640))
+  (steps
+    (require-metal)
+    (renderer metal)
+    (frame 100)
+    (expect-surfaces :shown 2 :ticking 2)
+    (screenshot "cool")
+    (activate-window (window "Warm"))
+    (screenshot "warm")
+    (click (within (window "Warm") (button "Show details")))
+    (expect-visible (text "Over the backdrop of Warm"))
+    (screenshot "popover")
+    (dismiss (popover "Details"))
+    (expect-absent (text "Over the backdrop of Warm"))
+    ; No frame of the clock comes between the new size and the picture.
+    (window-size 700 420)
+    (expect-probe (within (window "Warm") (surface "")) 60 60 :r 100 :g 60 :b 35 :a 100)
+    (screenshot "larger")
+    (set-window-state full-screen)
+    (expect-probe (within (window "Warm") (surface "")) 60 60 :r 100 :g 59 :b 30 :a 100)
+    (screenshot "full-screen")
+    (set-window-state normal)
+    (expect-probe (within (window "Warm") (surface "")) 60 60 :r 100 :g 60 :b 35 :a 100)
+    (screenshot "back")
+    (close-window (window "Warm"))
+    (expect-surfaces :shown 1 :ticking 1)))

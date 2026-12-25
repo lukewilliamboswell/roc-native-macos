@@ -724,7 +724,8 @@ final class MetalTarget {
 @MainActor
 protocol FrameScreen: AnyObject {
     /// The image to put the next frame in, if there is one.
-    func nextImage(width: Int, height: Int) -> (any FrameImage)?
+    /// With `inTransaction` it shows together with the other changes to the window.
+    func nextImage(width: Int, height: Int, inTransaction: Bool) -> (any FrameImage)?
     /// Wait for a free image without holding the main thread, and say
     /// whether there is one. Another thread uses the screen's layer until
     /// `found` runs, so nothing else may change that layer before.
@@ -734,8 +735,8 @@ protocol FrameScreen: AnyObject {
 @MainActor
 protocol FrameImage {
     var texture: MTLTexture { get }
-    /// Show the image when `commands` has drawn it. `arrived` runs once, on
-    /// any thread.
+    /// Commit `commands`, and show the image when they have drawn it. `arrived`
+    /// runs once, on any thread.
     func show(after commands: MTLCommandBuffer, arrived: @escaping @Sendable (FrameArrival) -> Void)
 }
 
@@ -765,20 +766,31 @@ enum FrameArrival: Sendable {
 final class DisplayScreen: FrameScreen {
     private struct Image: FrameImage {
         let drawable: CAMetalDrawable
+        let inTransaction: Bool
         var texture: MTLTexture { drawable.texture }
 
         func show(after commands: MTLCommandBuffer, arrived: @escaping @Sendable (FrameArrival) -> Void) {
             // The time is 0 when the display never showed it.
             drawable.addPresentedHandler { @Sendable in arrived($0.presentedTime > 0 ? .presented($0.presentedTime) : .never) }
-            commands.present(drawable)
+            guard inTransaction else {
+                commands.present(drawable)
+                commands.commit()
+                return
+            }
+            // Core Animation takes the drawable with its next commit, so it is
+            // given here. By then the GPU must know what to draw in it.
+            commands.commit()
+            commands.waitUntilScheduled()
+            drawable.present()
         }
     }
 
     private let layer: CAMetalLayer
     init(_ layer: CAMetalLayer) { self.layer = layer }
 
-    func nextImage(width: Int, height: Int) -> (any FrameImage)? {
-        layer.nextDrawable().map(Image.init)
+    func nextImage(width: Int, height: Int, inTransaction: Bool) -> (any FrameImage)? {
+        if layer.presentsWithTransaction != inTransaction { layer.presentsWithTransaction = inTransaction }
+        return layer.nextDrawable().map { Image(drawable: $0, inTransaction: inTransaction) }
     }
 
     private static let waiting = DispatchQueue(label: "roc-native-macos.drawables", qos: .userInitiated, attributes: .concurrent)
@@ -805,6 +817,7 @@ final class SteppedScreen: FrameScreen {
 
         func show(after commands: MTLCommandBuffer, arrived: @escaping @Sendable (FrameArrival) -> Void) {
             commands.addCompletedHandler { @Sendable in arrived($0.status == .error ? .never : .shown) }
+            commands.commit()
         }
     }
 
@@ -815,7 +828,7 @@ final class SteppedScreen: FrameScreen {
     /// Its image is never in use.
     func awaitImage(_ found: @escaping @MainActor @Sendable (Bool) -> Void) { MainActorHop.post { found(true) } }
 
-    func nextImage(width: Int, height: Int) -> (any FrameImage)? {
+    func nextImage(width: Int, height: Int, inTransaction: Bool) -> (any FrameImage)? {
         if let image, image.width == width, image.height == height { return Image(texture: image) }
         let made = MetalTarget.texture(device, width, height, MetalRenderer.colorFormat, samples: 1, usage: [.shaderRead])
         image = made
@@ -831,10 +844,11 @@ final class SteppedScreen: FrameScreen {
 final class FrameOutlet {
     let screen: any FrameScreen
     let layer: CAMetalLayer
-    /// The frame that has not arrived. The layer never holds a second one:
+    /// The frames that have not arrived. A tick adds none to another:
     /// queued, every later frame reached the glass a refresh or two late,
-    /// and the picture lagged as much.
-    fileprivate(set) var pending: Int?
+    /// and the picture lagged as much. Only a new size adds a second one, and
+    /// the layer has a third drawable, so the main thread never waits.
+    fileprivate(set) var pending: Set<Int> = []
     fileprivate var gaveImage = false
     fileprivate var hasShown = false
     /// A request found no image. The main thread does not ask again until
@@ -852,7 +866,8 @@ final class FrameOutlet {
         self.layer = layer
     }
 
-    var isFree: Bool { pending == nil && !isEmpty }
+    var isFree: Bool { pending.isEmpty && !isEmpty }
+    var takesNewSize: Bool { pending.count < 2 && !isEmpty }
 
     /// Take the layer off its surface, once no other thread waits on it.
     fileprivate func discard() {
@@ -1000,7 +1015,7 @@ final class MetalSurface {
     /// never will.
     var onArrived: ((Bool) -> Void)?
     /// Frames on their way to the screen.
-    var awaiting: Int { outlet.pending == nil ? 0 : 1 }
+    var awaiting: Int { outlet.pending.count }
     private var frameNumber = 0
     /// The last frames' presented time less the refresh they targeted, in
     /// seconds, newest last: how long after its display-link target a frame
@@ -1035,12 +1050,13 @@ final class MetalSurface {
     }
 
     /// Render a frame and show it. False when it was skipped, because the
-    /// GPU is behind or the last frame has not arrived.
+    /// GPU is behind or the last frame has not arrived. `forNewSize` shows it in
+    /// the transaction that gives the view its size, over a last one on its way.
     @discardableResult
     func frame(_ scene: Tessellation, background: [Float], trail: Affine?, fade: Double, shaders: ShaderFrame? = nil,
-               label: String = "", timing: Int = 0, aim: Double? = nil, waitsForImage: Bool = false, observed: FrameRecords.Draw? = nil) -> Bool {
-        countDoubt()
-        guard inFlight < MetalSurface.maxInFlight, outlet.isFree else {
+               label: String = "", timing: Int = 0, aim: Double? = nil, waitsForImage: Bool = false, forNewSize: Bool = false, observed: FrameRecords.Draw? = nil) -> Bool {
+        if !forNewSize { countDoubt() }
+        guard inFlight < MetalSurface.maxInFlight, forNewSize ? outlet.takesNewSize : outlet.isFree else {
             if outlet.isEmpty { awaitImage() }
             if let observed { _ = record(observed, skipped: true) }
             return false
@@ -1048,24 +1064,27 @@ final class MetalSurface {
         guard let target else { return false }
         // Without an image nobody would see the frame. The next tick shows a
         // later one, and without ticks this frame waits for its image.
-        let early = waitsForImage ? nextImage(for: target) : nil
+        let early = waitsForImage ? nextImage(for: target, inTransaction: forNewSize) : nil
         if waitsForImage, early == nil { return false }
         guard let commands = target.render(scene, background: background, trail: trail, fade: fade, shaders: shaders) else { return false }
-        let image = early ?? nextImage(for: target)
+        let image = early ?? nextImage(for: target, inTransaction: forNewSize)
         if let image { target.copy(into: commands, image.texture) }
         let frame = observed.flatMap { record($0, skipped: false) }
         frameNumber += 1
         let number = frameNumber, outlet = outlet
+        var show = { commands.commit() }
         if let image {
             // When the frame reached the glass: how far behind its target
             // frames appear, and AVTiming's record.
             let aimed = aim
-            outlet.pending = number
-            image.show(after: commands) { @Sendable [weak self] arrival in
-                frame?.step(.presentedPosted)
-                MainActorFIFO.shared.post { [weak self] in
-                    frame?.presented(at: arrival.time)
-                    self?.arrived(number, on: outlet, arrival, aimed: aimed, timing: timing)
+            outlet.pending.insert(number)
+            show = {
+                image.show(after: commands) { @Sendable [weak self] arrival in
+                    frame?.step(.presentedPosted)
+                    MainActorFIFO.shared.post { [weak self] in
+                        frame?.presented(at: arrival.time)
+                        self?.arrived(number, on: outlet, arrival, aimed: aimed, timing: timing)
+                    }
                 }
             }
         } else {
@@ -1101,7 +1120,7 @@ final class MetalSurface {
                 }
             }
         }
-        commands.commit()
+        show()
         return true
     }
 
@@ -1116,8 +1135,8 @@ final class MetalSurface {
 
     /// An image for the next frame. A layer that gave one before and has
     /// none now may have lost them all, so the next goes to a fresh layer.
-    private func nextImage(for target: MetalTarget) -> (any FrameImage)? {
-        if let image = outlet.screen.nextImage(width: target.width, height: target.height) {
+    private func nextImage(for target: MetalTarget, inTransaction: Bool) -> (any FrameImage)? {
+        if let image = outlet.screen.nextImage(width: target.width, height: target.height, inTransaction: inTransaction) {
             outlet.gaveImage = true
             return image
         }
@@ -1147,9 +1166,10 @@ final class MetalSurface {
     /// A frame reached its screen, or never will. Only the first report of a
     /// frame counts.
     func arrived(_ number: Int, on outlet: FrameOutlet, _ arrival: FrameArrival, aimed: Double?, timing: Int) {
-        guard outlet.pending == number else { return }
-        outlet.pending = nil
-        outlet.doubt = nil
+        guard outlet.pending.remove(number) != nil else { return }
+        // Frames reach the screen in order, so an earlier one never will.
+        if arrival.isShown { outlet.pending = outlet.pending.filter { $0 > number } }
+        if outlet.pending.isEmpty || arrival.isShown { outlet.doubt = nil }
         let at = arrival.time
         if timing != 0 { AVTiming.shared.presented(timing, at: at) }
         guard outlet === self.outlet else { return }

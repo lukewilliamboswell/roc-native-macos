@@ -1318,3 +1318,6 @@ and the Playful theme of AppKit Gallery a moving banner behind the title of a pa
 
 A `FitContent` window keeps the size that the person drags it to, and grows only when its content needs more, as a window with `Size` does.
 Before, the next turn that laid the page out set it back to the size of its content, so the window of an app with a running clock jumped between two sizes during a drag.
+
+A `Ui.surface` with a shader or a trail, or with `Display` or `Ambient` pacing, shows its picture for a new size together with the window's new size.
+Before, its last picture was stretched until the next frame.

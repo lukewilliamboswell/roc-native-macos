@@ -271,8 +271,7 @@ stays due, and asks for one repaint when the GPU finishes a frame, a frame arriv
 drawable is free. It never asks from inside a repaint, which would spin. It also draws
 no frame without a drawable to show it in, or a warp would take a step that nobody
 sees. A frame that the display drops is drawn once more. If that one is dropped too, the
-surface waits until its window or the display comes back. While a window is resized, the
-layer stretches the last frame until the next one arrives.
+surface waits until its window or the display comes back.
 
 *The first half second.* Finding the device and compiling the shaders can take
 half a second, most of it spent waiting for macOS. `MetalSetup` does it once
@@ -301,7 +300,15 @@ it, so a spec never depends on whether the Mac's screen is on.
 `nextDrawable` can wait up to a second when all of the layer's drawables are
 in use. Besides the one on the glass, a surface has at most one more on its
 way there, and it asks for the next only when that one has arrived. Until then
-it skips its frames. If the layer still has none, the main thread has waited
+it skips its frames.
+
+*A new size.* When the view gets another size, the repaint that belongs to it draws a frame, whatever paces the
+surface. The layer has `presentsWithTransaction` for that frame, so Core Animation shows the window's new size and the picture
+for it together. This frame may follow one that is still on its way, because the layer has three drawables. With two
+on their way, or with a GPU that is behind, the surface skips it, and the layer
+stretches the last picture until the next frame.
+
+If the layer still has none, the main thread has waited
 once. For the rest of that stall the surface waits on another thread and skips
 its frames, and it draws again when a drawable is free. A later stall can hold
 the main thread once more. The other thread has the layer to itself while it

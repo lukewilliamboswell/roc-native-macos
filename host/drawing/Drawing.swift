@@ -891,6 +891,21 @@ package final class DrawingSurface: NSView {
         frames == 0 && mayUseMetal && shaderWord == "pending"
     }
 
+    /// The size changed, and no frame has it yet.
+    private var awaitsNewSize = false
+
+    /// Draw the frame of a new size as the view gets it, so that the window never shows
+    /// the picture of the old size, stretched. Until Metal's first frame is on the screen
+    /// the view has no such picture.
+    private func drawNewSize() {
+        guard awaitsNewSize else { return }
+        awaitsNewSize = false
+        guard let metal, metal.hasShown, isShown else { return }
+        // The last tick drew for a moment that is still to come.
+        let time = max(FrameClock.shared.now, lastTime ?? 0)
+        produce(SurfaceFrameTiming(label: label, time: time, link: nil), forNewSize: true)
+    }
+
     /// The new frame, if one is due. A surface on the frame clock draws
     /// its frames at its ticks alone, so a change waits for the next one.
     package func produceIfDue() {
@@ -927,7 +942,7 @@ package final class DrawingSurface: NSView {
     func framesSettled() async { await metal?.settled() }
 
     /// Draw one logical frame for this clock sample.
-    private func produce(_ timing: SurfaceFrameTiming, observed: FrameRecords.Draw? = nil) {
+    private func produce(_ timing: SurfaceFrameTiming, forNewSize: Bool = false, observed: FrameRecords.Draw? = nil) {
         settleShaders()
         guard !awaitsShader else { return }
         let time = timing.time
@@ -935,7 +950,7 @@ package final class DrawingSurface: NSView {
         if let metal {
             // A frame the GPU is too far behind for is skipped; the next
             // covers its time.
-            guard render(steps, with: metal, timing: timing, observed: observed) else { return }
+            guard render(steps, with: metal, timing: timing, forNewSize: forNewSize, observed: observed) else { return }
             releaseHistory()
             snapshotIfDue(at: time)
         } else {
@@ -1011,7 +1026,7 @@ package final class DrawingSurface: NSView {
     /// backing resolution; a warp shader takes the trail's place, and a
     /// composite shader maps the result to the screen. False when the
     /// frame was skipped.
-    private func render(_ steps: [DrawStep], with metal: MetalSurface, timing: SurfaceFrameTiming,
+    private func render(_ steps: [DrawStep], with metal: MetalSurface, timing: SurfaceFrameTiming, forNewSize: Bool,
                         observed: FrameRecords.Draw?) -> Bool {
         let time = timing.time
         layoutMetal()
@@ -1041,7 +1056,7 @@ package final class DrawingSurface: NSView {
         }
         let avFrame = timing.link == nil ? 0 : AVTiming.shared.frame(timing, metal: true)
         let drawn = metal.frame(scene, background: paint, trail: move, fade: fade, shaders: stages,
-                                label: timing.label, timing: avFrame, aim: timing.link?.target, waitsForImage: !ticking, observed: observed)
+                                label: timing.label, timing: avFrame, aim: timing.link?.target, waitsForImage: !ticking, forNewSize: forNewSize, observed: observed)
         if !drawn { AVTiming.shared.skippedFrame() }
         if drawn, stages != nil { shaderFrames &+= 1 }
         return drawn
@@ -1403,12 +1418,16 @@ package final class DrawingSurface: NSView {
     // MARK: Showing it
 
     /// Supply the latest frame when AppKit draws this view into a spec PNG.
-    /// A surface before its first frame has no image to draw.
+    /// A surface before its first frame has its background on the screen.
     private func withLayerFrame(_ use: (CGImage) -> Void) -> Bool {
+        drawNewSize()
         if let target = metal?.target, target.hasHistory { return target.withFrameImage(use) }
         if trail != nil {
             produceIfDue()
             if let current { use(current) }
+        } else if metal != nil, let c = NSGraphicsContext.current?.cgContext {
+            c.setFillColor(background.cgColor)
+            c.fill(bounds)
         }
         return true
     }
@@ -1447,6 +1466,7 @@ package final class DrawingSurface: NSView {
         if showsPicture { return updatePicture() }
         releasePicture()
         if let metal {
+            drawNewSize()
             produceIfDue()
             // The Metal layer above shows the frame.
             if metal.hasShown { layer?.contents = nil }
@@ -1485,6 +1505,7 @@ package final class DrawingSurface: NSView {
         super.setFrameSize(newSize)
         if changed {
             surfaceAccessibility.updateFrames(in: self)
+            awaitsNewSize = true
             clearHistory()
             layoutMetal()
             noteSize()
