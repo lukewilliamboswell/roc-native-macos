@@ -1194,6 +1194,9 @@ Ui.token_field(tags, { label: "Tags", on_change: save, style: PlainSquared })
   `AccessoryBar`, `Badge` and `SmallSquare` have grey arrows, and `Borderless` shows only the title and the
   arrows, in the `tint` if it has one. `Circular` and `Help`
   have no room for the title.
+* `Toolbar` has arrows in every `size` and is as high as a push button. AppKit draws no arrows on a `Mini` dropdown
+  with `FlexiblePush`, `Badge` or `SmallSquare`, and a `Large` one with a bezel other than `Push` and `Toolbar` is
+  hardly higher than a `Regular` one.
 * `style: PlainSquared` draws tokens without a fill, with a comma between them. They are still tokens: the
   user selects, deletes and drags each one as a whole.
 
