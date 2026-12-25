@@ -18,7 +18,7 @@ final class TilesKind: ElementHandler, ElementKind {
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
-        case "label", "background", "tint": return true
+        case "label", "background", "tint", "selection-shape": return true
         default: return false
         }
     }
@@ -47,6 +47,8 @@ final class TilesKind: ElementHandler, ElementKind {
             box.showBackground(value)
         case "tint":
             box.tint = Host.tint(value)
+        case "selection-shape":
+            box.shape = SelectionShape(word: value)
         case "label":
             box.setLabel(value)
         default: return false

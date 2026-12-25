@@ -441,7 +441,7 @@ the table gives a different default. Sizes are in points.
 | `AreaBorder` | `[Bezel, NoBorder]`
 | `ColumnWidth` | `[Points(U32), Fill]`
 | `GridLines` | `rows : [NoLine, Solid, Dashed] ?? NoLine, columns : [NoLine, Solid] ?? NoLine`
-| `SelectionShape` | `[Automatic, Square, Pill]`
+| `SelectionShape` | `[Automatic, Square, Pill, Rounded(U32)]`
 | `SectionHeaders` | `[Auto, Floating, Scrolling]`
 | `RowKind` | `[Item, SectionHeader]`
 | `RowSelection` | `[Selected, Unselected]`
@@ -2383,7 +2383,8 @@ too, also without a tint, because the accent colour is the user's choice and cou
 
 `selection_shape: Square` gives the selected rows corners, and `Pill` round ends. Both are as wide as
 AppKit's shape in the list's style. The ends of a pill have a radius of 18 points at most, so that they stay clear
-of the text in a high row. Selected rows below each other are a pill each, where AppKit's are one shape.
+of the text in a high row. `Rounded(6)` gives the corners a radius of your own, which is never more than
+half the height. Selected rows below each other are a shape each, where AppKit's are one shape.
 The rows of a `Pill` list look best with more height than usual, such as `min_row_height: 32`.
 
 AppKit has no option for the line that shows where a dragged row goes, nor for the outline of a
@@ -2780,6 +2781,7 @@ When the grid narrows it keeps at least one tile per line.
 | `border` | `Bezel` | `NoBorder` leaves out <<frameless,AppKit's frame>>
 | `background` | `ControlBackground` | Colour behind the tiles
 | `tint` | `Standard` | `Tinted(color)` gives the ring around the selected tile this colour in place of the accent colour
+| `selection_shape` | `Automatic` | `Square`, `Pill` or `Rounded(radius)` gives the selected tile this shape in place of slightly rounded corners
 | `opening_height` | `320` | Preferred opening height in points
 | `height` | `AtLeast(120)` | Bounds of the height
 | `width` | `FillAtLeast(240)` | Bounds of the width
@@ -2792,7 +2794,8 @@ and an `on_select` handler. Only one tile can be selected. It has a grey
 ground, which leaves the colours of its content as they are, and a ring while
 the grid has the keyboard focus in the active window. Both reach up to 4 points
 into the gaps and the `padding`, so give a grid a `padding` of 4 or more.
-Without it they end where the tile does. The highlight
+Without it they end where the tile does. `selection_shape` is the shape of both. The radius is never more than half the
+height or the width of that shape, and that of a `Pill` is 18 points at most. The content of the tile keeps its own corners. The highlight
 follows the signal, so the app can refuse a change. The arrow keys move
 across and between lines. Set `on_activate` to `Handled(handler)` for
 Return or a double-click. It defaults to `Ignored`.

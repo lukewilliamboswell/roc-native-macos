@@ -20,7 +20,7 @@ private final class TileSelection: NSView {
     // AppKit draws no selection in a collection. As in Finder and Photos, the content keeps
     // its colours on a grey ground, and a ring shows that the grid has the keyboard.
     override func draw(_ dirtyRect: NSRect) {
-        let radius = min(8, bounds.width / 4, bounds.height / 4)
+        let radius = tiles?.shape.radius(in: bounds.size) ?? min(8, bounds.width / 4, bounds.height / 4)
         let isOwn = tiles.map { $0.hasGround || $0.tint != nil } ?? false
         (isOwn ? TintedRowView.quiet : .unemphasizedSelectedContentBackgroundColor).setFill()
         NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
@@ -177,6 +177,7 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
     private(set) var hasGround = false { didSet { if hasGround != oldValue { showFocus() } } }
     /// The colour of the ring around the selected tile, or nil for the accent colour.
     var tint: NSColor? { didSet { showFocus() } }
+    var shape = SelectionShape.automatic { didSet { showFocus() } }
     /// The most room that a selected tile has around its content.
     private static let mostRoom: CGFloat = 4
     fileprivate private(set) var selectionRoom = NSSize.zero

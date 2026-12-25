@@ -72,6 +72,7 @@ main = Engine.program_store(
 		"list-columns" => list_columns()
 		"frameless" => frameless()
 		"list-lines" => list_lines()
+		"selection-shapes" => selection_shapes()
 		"list-fill" => list_fill()
 		"list-edit" => list_edit()
 		"sorted-edit" => sorted_edit()
@@ -2287,6 +2288,31 @@ list_lines = || {
 				),
 			),
 		],
+	)
+}
+
+## The shape behind the selected row and the selected tile, in each of its forms. The app
+## selects the second of each.
+selection_shapes : () -> Elem(Engine.StoreRoot(_))
+selection_shapes = || {
+	names = Engine.const(Engine.Rows.distinct(["Oak", "Elm", "Ash"], |name| name))
+	selected = |row| row.item().map(|name| if (name == "Elm") Selected else Unselected)
+	in_shape = |name, selection_shape| Ui.vstack(
+		{ width: Fixed(150), align: Fill },
+		[
+			Ui.list(
+				{ label: Engine.const("${name} rows"), selection_shape, min_row_height: 28, tint: Tinted(Purple), width: Fill, height: Fixed(110) },
+				Engine.each(names, |row| Ui.row({ selected: selected(row), on_select: Engine.does([]) }, [Ui.text(row.item(), {})])),
+			),
+			Ui.tiles(
+				{ label: Engine.const("${name} tiles"), selection_shape, tile_size: { width: 96, height: 30 }, padding: All(8), tint: Tinted(Purple), width: Fill, height: Fixed(130) },
+				Engine.each(names, |row| Ui.tile({ selected: selected(row), on_select: Engine.does([]) }, [Ui.text(row.item(), {})])),
+			),
+		],
+	)
+	Ui.hstack(
+		{ padding: All(12) },
+		[in_shape("Usual", Automatic), in_shape("Square", Square), in_shape("Pill", Pill), in_shape("Rounded", Rounded(5))],
 	)
 }
 

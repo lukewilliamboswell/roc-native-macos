@@ -962,10 +962,11 @@ Ui := [].{
 	## The table's native style. Automatic follows the list's placement.
 	ListStyle : [Automatic, Inset, FullWidth, Plain, SourceList]
 
-	## The shape behind a selected row. `Automatic` is AppKit's for the style of the list.
-	## `Square` has corners. `Pill` has round ends, whose radius is 18 points at most, so
-	## that they stay clear of the text in a high row.
-	SelectionShape : [Automatic, Square, Pill]
+	## The shape behind a selected row or tile. `Automatic` is AppKit's for the style of the
+	## list, and slightly rounded for a tile. `Square` has corners. `Pill` has round ends,
+	## whose radius is 18 points at most, so that they stay clear of the text in a high row.
+	## `Rounded` has a radius of the app's own in points, up to half the height and the width.
+	SelectionShape : [Automatic, Square, Pill, Rounded(U32)]
 
 	## The column and direction shown in the header. The app sorts the rows.
 	ColumnSort : ListWords.ColumnSort
@@ -1505,6 +1506,7 @@ Ui := [].{
 		border : AreaBorder ?? Bezel,
 		background : Color ?? ControlBackground,
 		tint : Tint ?? Standard,
+		selection_shape : SelectionShape ?? Automatic,
 		on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored,
 		opening_height : U32 ?? 320,
 		height : Length ?? AtLeast(120),
@@ -1521,6 +1523,7 @@ Ui := [].{
 				|> add_tile_layout(props.tile_size, props.spacing, props.line_spacing, props.padding, props.opening_height, props.width, props.height)
 				|> add_area(props.border, props.background, usual.list_background)
 				|> add_set("tint", tint_word(props.tint), usual.tint)
+				|> add_set("selection-shape", ListWords.selection_shape_word(props.selection_shape), usual.selection_shape)
 				|> add_handler("deselect", props.on_deselect),
 			[items],
 		)
@@ -1553,6 +1556,7 @@ Ui := [].{
 						|> add_tile_layout(props.tile_size, props.spacing, props.line_spacing, props.padding, props.opening_height, props.width, props.height)
 						|> add_area(props.border, props.background, usual.list_background)
 						|> add_set("tint", tint_word(props.tint), usual.tint)
+						|> add_set("selection-shape", ListWords.selection_shape_word(props.selection_shape), usual.selection_shape)
 						|> add_handler(
 							"deselect",
 							match props.on_deselect {
@@ -5556,19 +5560,21 @@ add_tile_layout = |attrs, size, spacing, line_spacing, padding, opening_height, 
 }
 
 ## A list and an outline have no lines and rows of 16 points or more unless the app
-## asks for others, and send nothing for the usual ones.
+## asks for others, and send nothing for the usual ones. Neither do tiles.
 expect {
 	batch_of = |page| {
 		(_, batch, _) = (ProgramCore.driver(Engine.program(page)).init)([])
 		Str.from_utf8_lossy(batch)
 	}
-	usual_ones = [batch_of(|| Ui.list({ label: "Rows" }, Ui.empty())), batch_of(|| Ui.outline({ label: "Tree" }, Ui.empty()))]
+	usual_ones = [batch_of(|| Ui.list({ label: "Rows" }, Ui.empty())), batch_of(|| Ui.outline({ label: "Tree" }, Ui.empty())), batch_of(|| Ui.tiles({ label: "Tiles", tile_size: { width: 40, height: 20 } }, Ui.empty()))]
+	own_tiles = batch_of(|| Ui.tiles({ label: "Tiles", tile_size: { width: 40, height: 20 }, tint: Tinted(Purple), selection_shape: Rounded(6) }, Ui.empty()))
 	others = [
 		batch_of(|| Ui.list({ label: "Rows", grid: { rows: Solid, columns: Solid }, min_row_height: 40, tint: Tinted(Purple), selection_shape: Pill }, Ui.empty())),
 		batch_of(|| Ui.outline({ label: "Tree", grid: { rows: Solid, columns: Solid }, min_row_height: 40, stripes: Striped, tint: Tinted(Purple), selection_shape: Pill }, Ui.empty())),
 	]
 	usual_ones.all(|batch| !batch.contains("grid") and !batch.contains("row-height") and !batch.contains("tint") and !batch.contains("selection-shape") and !batch.contains("stripes"))
 		and others.all(|batch| batch.contains("grid") and batch.contains("solid solid") and batch.contains("min-row-height") and batch.contains("40") and batch.contains("tint") and batch.contains("purple") and batch.contains("selection-shape") and batch.contains("pill"))
+		and own_tiles.contains("selection-shape") and own_tiles.contains("rounded:6")
 }
 
 ## A list, an outline, tiles and a text area have AppKit's frame and background unless

@@ -773,7 +773,7 @@ enum ElementKindTests {
             case let scroll as ScrollBox: words.append("\(scroll.axis) \(String(describing: node.item?.children.first?.stack))")
             case let tiles as TilesBox:
                 let flow = tiles.collection.collectionViewLayout as? NSCollectionViewFlowLayout
-                words.append("\(String(describing: flow?.itemSize)) \(flow?.minimumInteritemSpacing ?? 0) \(flow?.minimumLineSpacing ?? 0) \(String(describing: flow?.sectionInset)) \(String(describing: tiles.tint))")
+                words.append("\(String(describing: flow?.itemSize)) \(flow?.minimumInteritemSpacing ?? 0) \(flow?.minimumLineSpacing ?? 0) \(String(describing: flow?.sectionInset)) \(String(describing: tiles.tint)) \(tiles.shape)")
             case let scroll as NSScrollView where node.name == "ui-text-area":
                 words.append(String(describing: (scroll.documentView as? NSTextView)?.textColor?.usingColorSpace(.sRGB)))
             case let list as ListBox:
@@ -1033,11 +1033,11 @@ enum ElementKindTests {
                 && view.table.gridStyleMask == .solidHorizontalGridLineMask && view.table.heights.least == 40
         },
         Fixture("tiles", TilesBox.self, layout: [("opening-height", "91"), ("window-start", "0"), ("view-rows", "3"), ("border", "none")],
-                paint: [("label", "Tiles"), ("background", "teal"), ("tint", "purple")],
+                paint: [("label", "Tiles"), ("background", "teal"), ("tint", "purple"), ("selection-shape", "rounded:3")],
                 model: [("tile-size", "80 48"), ("spacing", "10"), ("line-spacing", "11"), ("padding", "1 2 3 4")]) { host, node, view in
             host.refresh(node)
             let layout = view.collection.collectionViewLayout as? NSCollectionViewFlowLayout
-            return layout?.itemSize == NSSize(width: 80, height: 48) && layout?.minimumLineSpacing == 11 && view.tint == .systemPurple
+            return layout?.itemSize == NSSize(width: 80, height: 48) && layout?.minimumLineSpacing == 11 && view.tint == .systemPurple && view.shape == .rounded(3)
                 && view.collection.accessibilityLabel() == "Tiles" && view.borderType == .noBorder
                 && view.collection.backgroundColors == [.systemTeal]
         },

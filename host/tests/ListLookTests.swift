@@ -106,6 +106,15 @@ enum ListLookTests {
                     let top = try require(picture.colorAt(x: picture.pixelsWide / 2, y: 1)?.usingColorSpace(.sRGB), "No colour.")
                     return (top.greenComponent, top.redComponent, picture.colorAt(x: 0, y: 0)?.alphaComponent ?? 1)
                 }
+                @MainActor func filled(_ shape: String) throws -> Int {
+                    host.apply([0] + AlertTests.attr("selection-shape", shape, at: 2))
+                    let picture = try require(selection.bitmapImageRepForCachingDisplay(in: selection.bounds), "No picture.")
+                    selection.cacheDisplay(in: selection.bounds, to: picture)
+                    return (0..<picture.pixelsHigh).reduce(0) { sum, y in sum + (0..<picture.pixelsWide).count { (picture.colorAt(x: $0, y: y)?.alphaComponent ?? 0) > 0.05 } }
+                }
+                let shapes = try ["square", "rounded:3", "automatic", "pill"].map { try filled($0) }, most = try filled("rounded:99")
+                try check(zip(shapes, shapes.dropFirst()).allSatisfy(>) && most == shapes.last, "The shapes of a tile have \(shapes) pixels, and the largest radius \(most).")
+                host.apply([0] + AlertTests.attr("selection-shape", "automatic", at: 2))
                 let away = try look(isKey: true)
                 _ = window.makeFirstResponder(tiles.collection)
                 let focused = try look(isKey: true), behind = try look(isKey: false)

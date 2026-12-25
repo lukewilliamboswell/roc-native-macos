@@ -128,10 +128,13 @@ enum ListTintTests {
                 return (rows.max() ?? 0, rows.reduce(0, +), rows.count)
             }
             let usual = try filled("automatic"), square = try filled("square"), pill = try filled("pill")
+            let slightly = try filled("rounded:6"), most = try filled("rounded:99")
             try check(usual.wide > 100 && square.wide == usual.wide && pill.wide == usual.wide && square.high == usual.high,
                       "In a \(style) \(kind), focus \(focused), AppKit's selection is \(usual), a square one \(square) and a pill \(pill).")
             try check(square.all == square.wide * square.high && pill.all < square.all - 20 && pill.all < usual.all,
                       "In a \(style) \(kind), AppKit's selection has \(usual.all) pixels, a square one \(square.all) and a pill \(pill.all).")
+            try check(slightly.wide == usual.wide && pill.all < slightly.all && slightly.all < square.all && most == pill,
+                      "In a \(style) \(kind), a radius of 6 gives \(slightly.all) pixels, and one of 99 gives \(most) where a pill has \(pill).")
         }
     }
 

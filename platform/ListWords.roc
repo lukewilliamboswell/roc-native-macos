@@ -116,11 +116,12 @@ ListWords :: [].{
 		"${across} ${down}"
 	}
 
-	selection_shape_word : [Automatic, Square, Pill] -> Str
+	selection_shape_word : [Automatic, Square, Pill, Rounded(U32)] -> Str
 	selection_shape_word = |shape| match shape {
 		Automatic => "automatic"
 		Square => "square"
 		Pill => "pill"
+		Rounded(radius) => "rounded:${radius.to_str()}"
 	}
 
 	area_border_word : [Bezel, NoBorder] -> Str
@@ -673,7 +674,7 @@ expect ListWords.pane_widths(Standard) == Ok(Unset)
 	and ListWords.pane_widths(Between({ min: 180, max: 180 })) == Ok(Limits({ min: "180", max: "180" }))
 	and ListWords.pane_widths(Between({ min: 181, max: 180 })) == Err(MinAboveMax)
 
-expect [Automatic, Square, Pill].map(ListWords.selection_shape_word) == ["automatic", "square", "pill"]
+expect [Automatic, Square, Pill, Rounded(6)].map(ListWords.selection_shape_word) == ["automatic", "square", "pill", "rounded:6"]
 
 ## Each pair of lines has a word of its own.
 expect [(NoLine, NoLine), (Solid, NoLine), (Dashed, NoLine), (NoLine, Solid), (Solid, Solid), (Dashed, Solid)].map(|(rows, columns)| ListWords.grid_word(rows, columns)) == ["none none", "solid none", "dashed none", "none solid", "solid solid", "dashed solid"]

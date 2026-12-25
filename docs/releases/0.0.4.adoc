@@ -1349,3 +1349,6 @@ so a column that nobody resized follows the app's next version. The Email column
 `Length` has `FillAtMost(n)`, which takes the room there is up to `n` points. See xref:../ui.adoc#fill-at-most[Take the room up to a limit].
 
 `Ui.text_area` takes the `size` of its text, as the text fields do.
+
+`Ui.tiles` and `Ui.table_tiles` take a `selection_shape`, as the lists do, and `Rounded(radius)` gives the selected rows or tile corners of the
+app's own radius. A `match` on a `SelectionShape` needs a branch for it.

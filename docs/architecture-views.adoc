@@ -802,8 +802,8 @@ the least height of a row that is no section header, in points; `16` if it is mi
 `tint` (list, `ui-outline`)::
 the colour of the selected rows while the list has the focus: a colour, or `standard` if it is missing. The host recolours what `NSTableRowView.drawSelection(in:)` draws.
 
-`selection-shape` (list, `ui-outline`)::
-`automatic, square` or `pill`; `automatic` if it is missing. The host draws the last two in `NSTableRowView.drawSelection(in:)`.
+`selection-shape` (list, `ui-outline`, `ui-tiles`)::
+`automatic, square, pill` or `rounded:N` with a radius in points; `automatic` if it is missing. The host draws the last three in `NSTableRowView.drawSelection(in:)`, and all of them for a tile.
 
 `tint` (`ui-tiles`)::
 the colour of the ring around the selected tile while the grid has the focus: a colour, or `standard` if it is missing. The host draws the selection, because `NSCollectionView` has none of its own.

@@ -1,13 +1,30 @@
 import AppKit
 import HostCore
 
-/// The shape behind a selected row.
-enum SelectionShape: String {
-    case automatic, square, pill
+/// The shape behind a selected row or tile.
+@MainActor
+enum SelectionShape: Equatable {
+    case automatic, square, pill, rounded(CGFloat)
 
     init(word: String?) {
-        guard let shape = Self(rawValue: word ?? "automatic") else { fatal("selection shape \(word ?? "") is not automatic, square or pill") }
-        self = shape
+        switch word ?? "automatic" {
+        case "automatic": self = .automatic
+        case "square": self = .square
+        case "pill": self = .pill
+        case let other where other.hasPrefix("rounded:"): self = .rounded(Host.points(String(other.dropFirst("rounded:".count)), "selection shape"))
+        case let other: fatal("selection shape \(other) is not automatic, square, pill or rounded")
+        }
+    }
+
+    /// The radius of the corners, or nil for the usual shape of the element.
+    func radius(in size: NSSize) -> CGFloat? {
+        let most = min(size.width, size.height) / 2
+        return switch self {
+        case .automatic: nil
+        case .square: 0
+        case .pill: min(most, 18)
+        case .rounded(let radius): min(most, radius)
+        }
     }
 }
 
@@ -75,7 +92,7 @@ final class TintedRowView: NSTableRowView {
     private var ownShape: NSBezierPath {
         let style = (superview as? NSTableView)?.effectiveStyle
         let area = bounds.insetBy(dx: style == .inset || style == .sourceList ? 10 : 0, dy: 0)
-        let radius = shape == .pill ? min(area.height / 2, 18) : 0
+        let radius = shape.radius(in: area.size) ?? 0
         return NSBezierPath(roundedRect: area, xRadius: radius, yRadius: radius)
     }
 
