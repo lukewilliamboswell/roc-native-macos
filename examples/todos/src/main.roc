@@ -499,7 +499,7 @@ checklist = || {
 						Ui.hstack(
 							{ spacing: 8 },
 							[
-								Ui.text_field(cells.draft.signal(), { label: "New to-do", focus_name: Named("draft"), placeholder: "What needs doing?", on_input: Engine.handle(|typed| [cells.draft.set(typed)]), border: Look.field, size: Large, width: Fill }),
+								Ui.text_field(cells.draft.signal(), { label: "New to-do", focus_name: Named("draft"), placeholder: "What needs doing?", on_input: Engine.handle(|typed| [cells.draft.set(typed)]), border: Look.field, tint: Look.stamp, size: Large, width: Fill }),
 								Ui.submit_button("Add", { icon: Symbol("plus"), tint: Look.stamp }),
 							],
 						),
@@ -1178,7 +1178,7 @@ details = |key, task| {
 				[
 					Ui.text(task.map(|item| item.title), Look.details_title),
 					schedule(key, task),
-					Ui.text_area(text, { label: "Task notes", on_input: Engine.handle_by(key, write) }),
+					Ui.text_area(text, { label: "Task notes", on_input: Engine.handle_by(key, write), tint: Look.stamp }),
 					Ui.hstack(
 						{ spacing: 8 },
 						[

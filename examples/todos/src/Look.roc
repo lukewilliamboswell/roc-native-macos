@@ -70,7 +70,7 @@ Look := [].{
 	pen : Ui.Tint
 	pen = Tinted(of(shades.pen))
 
-	## Controls with a surface, and selected rows, have a blue on which white can be read.
+	## Controls with a surface, selected rows and the caret have a blue on which white can be read.
 	## With a lighter one macOS would make a selected row darker than the controls.
 	stamp : Ui.Tint
 	stamp = Tinted(of(shades.stamp))

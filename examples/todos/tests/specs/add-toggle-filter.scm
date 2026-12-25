@@ -78,7 +78,7 @@
                          (form :views 1
                            (box :border "sides:0 0 1 0:adaptive:c9d6ef:36405e" :fill clear
                              (hstack :views 2
-                               (text-field "" :border none :color adaptive:1f2650:e6eaf9)
+                               (text-field "" :border none :color adaptive:1f2650:e6eaf9 :tint adaptive:5a62e0:6068e2)
                                (button "Add" :tint adaptive:5a62e0:6068e2))))
                          (vstack :views 2
                            (box :border "sides:0 0 1 0:adaptive:c9d6ef:36405e" :fill clear
