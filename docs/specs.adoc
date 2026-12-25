@@ -547,7 +547,8 @@ Check the question with the alert locator and each answer by its title.
 | `(leave)` | moves the pointer out of whichever window or sheet it last entered
 | `(sweep X0 Y0 X1 Y1 MOVES MS)` | moves the pointer along a line in the active window in `MOVES` steps, one every `MS`. The next step follows the last move.
 | `(stats), (phase "name")` | with `ROC_BENCH=1`, print timings from the recorder's measurement points, and report the operations from here on apart, as `event/<name>` and so on
-| `(screenshot "name")` | saves the window content as `.macos/specs/<spec>/name.png` and reports the path
+| `(screenshot "name")` | saves a picture of the window as `.macos/specs/<spec>/name.png` and reports the path. The window looks active, with its title bar, toolbar, sheet and popovers
+| `(screenshot "name" :inactive)` | saves a picture of the window as it looks behind the window of another app
 | `(window)` | prints `window <number> id <id>` on standard error for each live document window. Use the native number with `screencapture -l<number>`. The host assigns each new window an increasing ID, including new windows created on reload.
 | `(set-media "QUERY" true)` | sets a declared match to `true` or `false` and delivers changes to live subscribers. Other queries and the drawn appearance stay as they were
 | `(set-region "de-DE")` | changes the user's region, as a person does in System Settings. The pickers follow at once. The app reads it with its next `Engine.environment({})`
@@ -566,11 +567,28 @@ impossible date such as 2027-02-29. A picker value in a dump shows the
 effective date or time, for example `(date-picker "Due date" :date 2028-02-29)`
 or `(time-picker "Remind at" :time 09:15 :enabled #f)`.
 
-Use screenshot steps in `(test …)` specs. The demo recorder captures its own frames.
+Use screenshot steps in `(test …)` specs. The demo recorder captures its own frames, which show the active window.
 
 The pointer steps drive the same hit test the mouse does, and a driven run
 ignores the real mouse, so where your pointer happens to be never changes a
 run. A spec ends after its last step, through the same teardown as quitting.
+
+[#what-a-screenshot-shows]
+=== What a screenshot shows
+
+A screenshot is drawn without a window on the screen, and needs no permission to record the
+screen. The app doesn't hear of it: the window becomes neither active nor inactive for the app.
+To see the other colour scheme, run the spec with `ROC_APPEARANCE=dark` or `ROC_APPEARANCE=light`, or have
+the app choose the window's scheme.
+AppKit shows a few things only on a screen, and the picture has these instead:
+
+* A material, such as that of a sidebar or `Material(HudWindow)`, is one flat colour, because nothing is
+  behind the window.
+* A sheet stands in the middle under the title bar, and a popover on its side of the anchor.
+  Each has a thin line around it, and no shadow or arrow. A popover isn't moved to stay on the screen. The
+  picture grows when one reaches past the window.
+* Alerts, file and print panels, open menus, tooltips and focus rings are not in the picture.
+* The picture has square corners, filled around the round ones of the window.
 
 [#expectations]
 == Expectations

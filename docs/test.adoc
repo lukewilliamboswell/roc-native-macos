@@ -297,9 +297,11 @@ Choose a different screenshot name or a different spec stem if a
 screenshot and a demo frame would use the same filename.
 Wait for an active run in the directory to finish before starting another.
 
-The picture shows the window's content, including drawing surfaces, at
-the window's backing scale. A 400-point window is 800 pixels wide at 2×.
-The app can draw the picture without focus or Screen Recording permission.
+The picture shows the whole window as in front of the others, with its title bar, toolbar,
+sheet and popovers, at the window's backing scale. A 400-point window is 800 pixels wide at 2×.
+Add `:inactive` after the name to see the window behind another app's. The app can draw both
+without focus or Screen Recording permission. xref:specs.adoc#what-a-screenshot-shows[What a screenshot shows]
+lists what looks different on a screen.
 
 Pass `--screenshot-on-failure` to keep `failure.png` for a failed spec.
 When a step cannot run, it shows the window at that step. When an

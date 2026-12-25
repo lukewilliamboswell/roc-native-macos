@@ -74,6 +74,8 @@ final class PopoverHost {
     private(set) var dismissalID: UInt64?
     var awaitingAnswer: Bool { dismissalID != nil }
     private(set) weak var shownAnchor: NSView?
+    /// Also when AppKit doesn't show the popover.
+    private(set) weak var anchorView: NSView?
     private weak var shownWindow: NSWindow?
     private(set) var holder: ContentView?
     private var child: NSView?
@@ -121,6 +123,7 @@ final class PopoverHost {
     func sync(anchor: NSView?, content: (view: NSView, item: LayoutItem)?, owner: WindowHost, driven: Bool,
               measure: Bool) {
         self.driven = driven
+        anchorView = anchor
         guard alive, node.popoverPresented, let content else {
             dismissalID = nil
             close()

@@ -1233,3 +1233,8 @@ new `digits` goes with any design, also with the new ones, `Rounded` and `Serif`
 `Ui.drop_zone` with `outline: WhileDragging` shows no dashed line until files are dragged over it. Contacts uses it for its window.
 
 `Ui.image` draws a symbol in several colours with `rendering`, such as `Hierarchical` or `TwoColors(Red)`, and takes a `weight`.
+
+`(screenshot "name")` shows the whole window as a person sees it in front, with its title bar, toolbar, sheet and
+popovers, and `(screenshot "name" :inactive)` shows it behind another app's window. It showed the content alone, always
+as inactive. A demo's frames have the title bar too. See
+xref:../specs.adoc#what-a-screenshot-shows[what a screenshot shows].

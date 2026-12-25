@@ -190,7 +190,7 @@ SpecRun := [].{
 			}
 			for step in parsed.steps {
 				match step.op {
-					Screenshot(name) => {
+					Screenshot({ name, .. }) => {
 						file = "${Spec.ShotName.to_str(name)}.png"
 						if frames.contains(file.with_ascii_lowercased()) {
 							problem = { pos: step.pos, message: "the screenshot would replace a demo frame at ${out}/${file}" }
@@ -250,7 +250,7 @@ SpecRun := [].{
 		update = sized_once and run.skipped.is_err()
 		shots = parsed.steps.keep_oks(
 			|step| match step.op {
-				Screenshot(name) => {
+				Screenshot({ name, .. }) => {
 					record = run.observed.find_first(|row| row.step == step.number) ? |_| NotTaken
 					{ width, height } = Spec.shot_dimensions(record.lines) ? |_| NotTaken
 					Ok({ path: "${out}/${Spec.ShotName.to_str(name)}.png", width, height })

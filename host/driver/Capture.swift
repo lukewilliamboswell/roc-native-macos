@@ -3,7 +3,8 @@ import HostCore
 import HostDrawing
 import ImageIO
 
-/// A spec's picture of the window content, made without reading the screen.
+/// A spec's picture of a window with its title bar, its sheet and its popovers, made
+/// without reading the screen.
 @MainActor
 enum Capture {
     struct Failure: Error {
@@ -18,35 +19,178 @@ enum Capture {
             }
     }
 
-    static func save(_ window: NSWindow, to directory: String, as name: String) throws -> (Int, Int) {
-        let (bitmap, bounds) = try bitmap(of: window)
+    static func save(_ window: NSWindow, active: Bool = true, to directory: String, as name: String) throws -> (Int, Int) {
+        let bitmap = try bitmap(of: window, active: active, isWhole: true)
         try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
         try writePNG(bitmap, to: directory + "/" + name + ".png", subject: "screenshot")
-        let scale = window.backingScaleFactor
-        return (Int((bounds.width * scale).rounded(.up)), Int((bounds.height * scale).rounded(.up)))
+        return (bitmap.pixelsWide, bitmap.pixelsHigh)
     }
 
-    private static func bitmap(of window: NSWindow) throws -> (NSBitmapImageRep, NSRect) {
-        guard let content = window.contentView else {
+    /// `isWhole` makes room for a sheet or a popover that reaches past the window.
+    private static func bitmap(of window: NSWindow, active: Bool, isWhole: Bool) throws -> NSBitmapImageRep {
+        let owner = (window.contentView as? ContentView)?.windowHost
+        let sheet = owner?.sheets.drivenSheet?.content.window
+        // A sheet has the keyboard, and its window stays the main one.
+        let picture = try picture(of: window, isKey: active && sheet == nil, isMain: active)
+        var panels = try owner.map(popovers) ?? []
+        if let sheet {
+            let content = try self.picture(of: sheet, isKey: active, isMain: false, contentOnly: true)
+            let place = NSRect(x: (window.frame.width - content.size.width) / 2, y: window.contentLayoutRect.maxY - content.size.height,
+                               width: content.size.width, height: content.size.height)
+            panels.append(Panel(picture: content, frame: place, appearance: sheet.effectiveAppearance))
+            if let inner = (sheet.contentView as? ContentView)?.windowHost {
+                panels += try popovers(of: inner).map {
+                    Panel(picture: $0.picture, frame: $0.frame.offsetBy(dx: place.minX, dy: place.minY), appearance: $0.appearance)
+                }
+            }
+        }
+        guard !panels.isEmpty, let content = window.contentView else { return picture }
+        let bounds = NSRect(origin: .zero, size: picture.size)
+        var (left, bottom, right, top) = (0.0, 0.0, bounds.width, bounds.height)
+        // One point more, for the line around a panel.
+        for frame in panels.map(\.frame) where isWhole {
+            (left, bottom) = (min(left, (frame.minX - 1).rounded(.down)), min(bottom, (frame.minY - 1).rounded(.down)))
+            (right, top) = (max(right, (frame.maxX + 1).rounded(.up)), max(top, (frame.maxY + 1).rounded(.up)))
+        }
+        let whole = try emptyBitmap(NSSize(width: right - left, height: top - bottom), like: content)
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: whole)
+        picture.draw(in: bounds.offsetBy(dx: -left, dy: -bottom))
+        for panel in panels { draw(panel, at: panel.frame.offsetBy(dx: -left, dy: -bottom)) }
+        return whole
+    }
+
+    /// What stands over a window, in the window's own coordinates.
+    private struct Panel {
+        let picture: NSBitmapImageRep
+        let frame: NSRect
+        let appearance: NSAppearance
+    }
+
+    private static func draw(_ panel: Panel, at frame: NSRect) {
+        let shape = NSBezierPath(roundedRect: frame, xRadius: 10, yRadius: 10)
+        panel.appearance.performAsCurrentDrawingAppearance {
+            NSGraphicsContext.saveGraphicsState()
+            shape.addClip()
+            panel.picture.draw(in: frame)
+            NSGraphicsContext.restoreGraphicsState()
+            NSColor.separatorColor.setStroke()
+            shape.stroke()
+        }
+    }
+
+    /// AppKit shows no popover in a spec, so each has its content and its place here,
+    /// and no arrow.
+    private static func popovers(of owner: WindowHost) throws -> [Panel] {
+        let gap = 8.0
+        return try owner.popovers.compactMap { popover in
+            guard popover.nativeWindow == nil, popover.node.popoverPresented, let holder = popover.holder, let anchor = popover.anchorView,
+                  anchor.window != nil else { return nil }
+            let look = anchor.effectiveAppearance, size = holder.frame.size
+            let before = holder.appearance
+            if holder.effectiveAppearance.name != look.name { holder.appearance = look }
+            defer { if holder.appearance !== before { holder.appearance = before } }
+            holder.layoutSubtreeIfNeeded()
+            let bitmap = try emptyBitmap(size, like: anchor)
+            try fill(bitmap, with: .windowBackgroundColor, in: look)
+            try cache(holder, bounds: holder.bounds, into: bitmap)
+            let place = anchor.convert(anchor.bounds, to: nil)
+            var origin = NSPoint(x: place.midX - size.width / 2, y: place.midY - size.height / 2)
+            switch popover.node.popoverEdge(for: anchor) {
+            case .minX: origin.x = place.minX - size.width - gap
+            case .maxX: origin.x = place.maxX + gap
+            case .minY where anchor.isFlipped, .maxY where !anchor.isFlipped: origin.y = place.maxY + gap
+            default: origin.y = place.minY - size.height - gap
+            }
+            return Panel(picture: bitmap, frame: NSRect(origin: origin, size: size), appearance: look)
+        }
+    }
+
+    /// A clear bitmap of this size with the pixels and colours of the view's window.
+    private static func emptyBitmap(_ size: NSSize, like view: NSView) throws -> NSBitmapImageRep {
+        guard size.width > 0, size.height > 0, let bitmap = view.bitmapImageRepForCachingDisplay(in: NSRect(origin: .zero, size: size)) else {
+            throw Failure(message: "could not allocate screenshot bitmap")
+        }
+        return bitmap
+    }
+
+    /// A view leaves clear what the window behind it would paint.
+    private static func fill(_ bitmap: NSBitmapImageRep, with color: NSColor, in appearance: NSAppearance) throws {
+        guard let graphics = NSGraphicsContext(bitmapImageRep: bitmap) else { throw Failure(message: "could not allocate screenshot bitmap") }
+        appearance.performAsCurrentDrawingAppearance {
+            graphics.cgContext.setFillColor(color.cgColor)
+            graphics.cgContext.fill(NSRect(origin: .zero, size: bitmap.size))
+        }
+    }
+
+    private static func picture(of window: NSWindow, isKey: Bool, isMain: Bool, contentOnly: Bool = false) throws -> NSBitmapImageRep {
+        // The view around the content draws the title bar and the toolbar.
+        guard let content = window.contentView, let view = contentOnly ? content : content.superview else {
             throw Failure(message: "cannot capture zero-sized window")
         }
-        content.layoutSubtreeIfNeeded()
-        let bounds = content.bounds
+        view.layoutSubtreeIfNeeded()
+        let bounds = view.bounds
         guard bounds.size.width > 0, bounds.size.height > 0 else {
             throw Failure(message: "cannot capture zero-sized window")
         }
-        guard let bitmap = content.bitmapImageRepForCachingDisplay(in: bounds),
-              let graphics = NSGraphicsContext(bitmapImageRep: bitmap) else {
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: bounds) else {
             throw Failure(message: "could not allocate screenshot bitmap")
         }
-        // The bitmap context already maps points to backing pixels. Fill the
-        // transparent areas with the native window background before caching.
-        content.effectiveAppearance.performAsCurrentDrawingAppearance {
-            graphics.cgContext.setFillColor(window.backgroundColor.cgColor)
-            graphics.cgContext.fill(content.bounds)
+        if contentOnly { try fill(bitmap, with: window.backgroundColor, in: view.effectiveAppearance) }
+        try showing(window, isKey: isKey, isMain: isMain) { try cache(view, bounds: bounds, into: bitmap) }
+        return bitmap
+    }
+
+    /// Draw the window as one that is in front, or behind. AppKit changes the looks of its
+    /// controls in `becomeKey` and `becomeMain`. Nobody else hears of it: without its
+    /// delegate the window tells the app nothing.
+    private static func showing(_ window: NSWindow, isKey: Bool, isMain: Bool, _ draw: () throws -> Void) throws {
+        guard let window = window as? HostWindow else { return try draw() }
+        let (wasKey, wasMain, delegate) = (window.isKeyWindow, window.isMainWindow, window.delegate)
+        func become(_ key: Bool, _ main: Bool) {
+            let (hadKey, hadMain) = (window.isKeyWindow, window.isMainWindow)
+            window.pictured = (key, main)
+            if hadMain != main { main ? window.becomeMain() : window.resignMain() }
+            if hadKey != key { key ? window.becomeKey() : window.resignKey() }
         }
-        try cache(content, bounds: bounds, into: bitmap)
-        return (bitmap, bounds)
+        window.delegate = nil
+        // AppKit gives a title bar its line when the window is first drawn in front, and one
+        // that is behind now was there before. A point of it is enough.
+        if !isKey, !isMain, let frame = window.contentView?.superview {
+            become(true, true)
+            let point = NSRect(x: 0, y: 0, width: 1, height: 1)
+            if let bitmap = frame.bitmapImageRepForCachingDisplay(in: point) { frame.cacheDisplay(in: point, to: bitmap) }
+        }
+        become(isKey, isMain)
+        let rows = emphasizeRows(in: window, isKey: isKey)
+        defer {
+            for (row, was) in rows { row.isEmphasized = was }
+            become(wasKey, wasMain)
+            window.pictured = nil
+            window.delegate = delegate
+        }
+        try draw()
+    }
+
+    /// AppKit draws the selection of the table with the keyboard in the accent colour, but
+    /// updates the rows only of a window on the screen.
+    private static func emphasizeRows(in window: NSWindow, isKey: Bool) -> [(NSTableRowView, Bool)] {
+        var changed: [(NSTableRowView, Bool)] = []
+        func visit(_ view: NSView) {
+            if let table = view as? NSTableView {
+                let isEmphasized = isKey && window.firstResponder === table
+                table.enumerateAvailableRowViews { row, _ in
+                    if row.isEmphasized != isEmphasized {
+                        changed.append((row, row.isEmphasized))
+                        row.isEmphasized = isEmphasized
+                    }
+                }
+            }
+            for child in view.subviews { visit(child) }
+        }
+        if let content = window.contentView { visit(content) }
+        return changed
     }
 
     private static func writePNG(_ bitmap: NSBitmapImageRep, to path: String, subject: String) throws {
@@ -62,7 +206,8 @@ enum Capture {
     /// Compare tightly packed pixels in a common color space before encoding.
     /// Return a new frame only when the dimensions or pixels changed.
     static func record(_ window: NSWindow, width: Int, after previous: Frame?, to path: String) throws -> Frame? {
-        let (bitmap, bounds) = try bitmap(of: window)
+        let bitmap = try bitmap(of: window, active: true, isWhole: false)
+        let bounds = NSRect(origin: .zero, size: bitmap.size)
         let scaledHeight = (bounds.height * CGFloat(width) / bounds.width).rounded()
         guard scaledHeight <= CGFloat(65_535) else {
             throw Failure(message: "could not scale the recording frame")
@@ -286,11 +431,11 @@ extension Host {
         guard let directory = specSteps?.captureDirectory else {
             return .failed("screenshot requires an output directory", nil)
         }
-        guard line.fields.count == 1, let name = line.fields.first, Capture.validName(name) else {
+        guard let name = line.fields.first, Capture.validName(name), line.fields.count == 1 || line.fields.dropFirst() == ["inactive"] else {
             return .failed("invalid screenshot name", nil)
         }
         do {
-            let (width, height) = try Capture.save(specWindow.window, to: directory, as: name)
+            let (width, height) = try Capture.save(specWindow.window, active: line.fields.count == 1, to: directory, as: name)
             emit("@\(line.k) obs")
             emit("|screenshot \(width) \(height)")
             return .next

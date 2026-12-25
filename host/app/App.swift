@@ -20,6 +20,12 @@ final class HostWindow: NSWindow {
     var sheetCancel: (() -> Void)?
     private var dispatchingKey: (event: NSEvent, composing: Bool)?
 
+    /// What a picture shows, for as long as it is drawn. AppKit asks a window for its
+    /// state, and one that is not on the screen has none.
+    var pictured: (isKey: Bool, isMain: Bool)?
+    override var isKeyWindow: Bool { pictured?.isKey ?? super.isKeyWindow }
+    override var isMainWindow: Bool { pictured?.isMain ?? super.isMainWindow }
+
     private var hasMarkedText: Bool { (firstResponder as? NSTextView)?.hasMarkedText() == true }
     private var composingKey: Bool { dispatchingKey?.composing == true || hasMarkedText }
 

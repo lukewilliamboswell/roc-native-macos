@@ -360,7 +360,7 @@ Spec := [].{
 		Phase(Str),
 		Stats,
 		Window,
-		Screenshot(ShotName),
+		Screenshot({ name : ShotName, look : [Active, Inactive] }),
 		Wait(I64),
 		Reload,
 		CloseWindow(Loc),
@@ -616,7 +616,7 @@ Spec := [].{
 									ExpectExit if step.number != units.len() => return Err({ pos: step.pos, message: "(expect-exit) must be the final step" })
 									Screenshot(_) if demo => return Err({ pos: step.pos, message: "a screenshot step belongs in a test spec" })
 									Screenshot(shot) => {
-										name_to_save = ShotName.to_str(shot)
+										name_to_save = ShotName.to_str(shot.name)
 										key = shot_key(name_to_save)
 										if $shots.contains(key) {
 											return Err({ pos: step.pos, message: "duplicate screenshot name ${Str.inspect(name_to_save)}" })
@@ -2172,6 +2172,10 @@ held_steps = ["tick-interval", "fire-timer", "advance-time", "await-work"]
 at_once_steps : List(Str)
 at_once_steps = ["hover", "click", "press", "select", "select-all", "deselect", "activate", "type", "fill", "drag", "wheel", "pinch"]
 
+## The file name of a screenshot, checked where it is written.
+shot_name : Str, Spec.Pos -> Try(Spec.ShotName, Spec.Problem)
+shot_name = |name, pos| Spec.ShotName.from_str(name).map_err(|_| { pos, message: "a screenshot name takes 1 to 64 ASCII letters, digits, hyphens or underscores, and failure is reserved" })
+
 step_form : Spec.Sx, U64, List(U8) -> Try(Spec.Step, Spec.Problem)
 step_form = |form, number, source_bytes| {
 	(parts, { pos, start, end }) = match form {
@@ -2413,8 +2417,9 @@ step_form = |form, number, source_bytes| {
 		("stats", []) => Stats
 		("stats", _) => return usage("(stats)")
 		("window", []) => Window
-		("screenshot", [Text(name, p)]) => Screenshot(Spec.ShotName.from_str(name) ? |_| { pos: p, message: "a screenshot name takes 1 to 64 ASCII letters, digits, hyphens or underscores, and failure is reserved" })
-		("screenshot", _) => return Err({ pos, message: "use (screenshot \"name\") to save a PNG of the window" })
+		("screenshot", [Text(name, p)]) => Screenshot({ name: shot_name(name, p)?, look: Active })
+		("screenshot", [Text(name, p), Sym(":inactive", _)]) => Screenshot({ name: shot_name(name, p)?, look: Inactive })
+		("screenshot", _) => return Err({ pos, message: "use (screenshot \"name\") or (screenshot \"name\" :inactive) to save a PNG of the window" })
 		("window", _) => return usage("(window)")
 		("wait", [Int(ms, _)]) if ms >= 0 => Wait(ms)
 		("wait", _) => return usage("(wait MS)")
@@ -3776,7 +3781,8 @@ lowered = |op|
 		Phase(s) => ["phase", s]
 		Stats => ["stats"]
 		Window => ["window"]
-		Screenshot(name) => ["screenshot", Spec.ShotName.to_str(name)]
+		Screenshot({ name, look: Active }) => ["screenshot", Spec.ShotName.to_str(name)]
+		Screenshot({ name, look: Inactive }) => ["screenshot", Spec.ShotName.to_str(name), "inactive"]
 		Wait(ms) => ["wait", ms.to_str()]
 		Reload => ["reload"]
 		CloseWindow([]) => ["close-window"]
@@ -5674,9 +5680,9 @@ expect {
 }
 
 expect {
-	source = "(test \"x\" (steps (screenshot \"Here\") (screenshot \"there\")))"
+	source = "(test \"x\" (steps (screenshot \"Here\") (screenshot \"there\" :inactive)))"
 	Spec.parse(source).map_ok(|parsed| Spec.lower_with(parsed, { out: "a\tb\nc\\d", failure_shot: SaveFailureShot, metrics: Bool.True, recording: NoRecording }))
-		== Ok("roc-spec 1\n0\tout\ta\\tb\\nc\\\\d\n0\tfailure-shot\n0\ttime\t0\n1\tscreenshot\tHere\n2\tscreenshot\tthere\n3\tmetrics\n")
+		== Ok("roc-spec 1\n0\tout\ta\\tb\\nc\\\\d\n0\tfailure-shot\n0\ttime\t0\n1\tscreenshot\tHere\n2\tscreenshot\tthere\tinactive\n3\tmetrics\n")
 		and Spec.parse(source.replace_each("there", "Here")).is_err()
 		and Spec.parse(source.replace_each("there", "here")).is_err()
 }
