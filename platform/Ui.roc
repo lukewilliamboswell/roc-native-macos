@@ -1868,6 +1868,7 @@ Ui := [].{
 	}
 
 	## `Hidden` names the control for VoiceOver. `Above` and `Leading` also show the label beside it.
+	## A visible label fades while the control is disabled.
 	LabelPlacement : [Hidden, Above, Leading]
 
 	## The frame of a field. `Bezel` is AppKit's own, with AppKit's colours.
@@ -1903,7 +1904,7 @@ Ui := [].{
 	## VoiceOver names the control from `props.label`.
 	text_field : Signal(ctx, Str), TextFieldProps(ctx) -> Elem(ctx)
 	text_field = |value, props| {
-		labeled = { tag: "ui-text-field", label: props.label, size: props.size, placement: props.label_placement, frame: Framed({ width: props.width, height: props.height, squeeze: props.squeeze }), focus_name: props.focus_name }
+		labeled = { tag: "ui-text-field", label: props.label, size: props.size, placement: props.label_placement, enabled: props.enabled, frame: Framed({ width: props.width, height: props.height, squeeze: props.squeeze }), focus_name: props.focus_name }
 		wrap_labeled(
 			labeled,
 			control_attrs(labeled, 1)
@@ -1956,7 +1957,7 @@ Ui := [].{
 	## save a different list to apply the app's validation.
 	token_field : Signal(ctx, List(Str)), TokenFieldProps(ctx) -> Elem(ctx)
 	token_field = |tokens, props| {
-		labeled = { tag: "ui-token-field", label: props.label, size: props.size, placement: props.label_placement, frame: Framed({ width: props.width, height: Auto, squeeze: props.squeeze }), focus_name: props.focus_name }
+		labeled = { tag: "ui-token-field", label: props.label, size: props.size, placement: props.label_placement, enabled: props.enabled, frame: Framed({ width: props.width, height: Auto, squeeze: props.squeeze }), focus_name: props.focus_name }
 		attrs = control_attrs(labeled, 2)
 			.append(Engine.attr_s("tokens", tokens.map(UiWords.token_lines)))
 			.append(Engine.on("change", props.on_change.from_payload_by(Engine.const({}), |_, word|
@@ -2009,7 +2010,7 @@ Ui := [].{
 	## selection. The host leaves an input method's marked text alone.
 	caret_field : Signal(ctx, TextState), CaretFieldProps(ctx) -> Elem(ctx)
 	caret_field = |state, props| {
-		labeled = { tag: "ui-text-field", label: props.label, size: props.size, placement: props.label_placement, frame: Framed({ width: props.width, height: props.height, squeeze: props.squeeze }), focus_name: props.focus_name }
+		labeled = { tag: "ui-text-field", label: props.label, size: props.size, placement: props.label_placement, enabled: props.enabled, frame: Framed({ width: props.width, height: props.height, squeeze: props.squeeze }), focus_name: props.focus_name }
 		wrap_labeled(
 			labeled,
 			control_attrs(labeled, 3)
@@ -2135,7 +2136,7 @@ Ui := [].{
 	## VoiceOver names the control from `props.label`.
 	text_area : Signal(ctx, Str), TextAreaProps(ctx) -> Elem(ctx)
 	text_area = |value, props| {
-		labeled = { tag: "ui-text-area", label: props.label, size: Regular, placement: props.label_placement, frame: Framed({ width: props.width, height: props.height, squeeze: Standard }), focus_name: props.focus_name }
+		labeled = { tag: "ui-text-area", label: props.label, size: Regular, placement: props.label_placement, enabled: props.enabled, frame: Framed({ width: props.width, height: props.height, squeeze: Standard }), focus_name: props.focus_name }
 		wrap_labeled(
 			labeled,
 			control_attrs(labeled, 1)
@@ -2191,7 +2192,7 @@ Ui := [].{
 	## VoiceOver names the switch from `label`.
 	toggle_switch : Signal(ctx, Str), ToggleSwitchProps(ctx) -> Elem(ctx)
 	toggle_switch = |label, props| {
-		labeled = { tag: "ui-switch", label: label, size: props.size, placement: props.label_placement, frame: NaturalFrame, focus_name: Unnamed }
+		labeled = { tag: "ui-switch", label: label, size: props.size, placement: props.label_placement, enabled: props.enabled, frame: NaturalFrame, focus_name: Unnamed }
 		wrap_labeled(
 			labeled,
 			control_attrs(labeled, 2)
@@ -2268,7 +2269,7 @@ Ui := [].{
 		vstack(
 			{ width: props.width, spacing: props.spacing },
 			[
-				hstack({ spacing: props.spacing }, [triangle, control_title(props.title, props.size)]),
+				hstack({ spacing: props.spacing }, [triangle, control_title(props.title, props.enabled, props.size)]),
 				Engine.when(props.expanded, content, || empty()),
 			],
 		)
@@ -2308,7 +2309,7 @@ Ui := [].{
 	## VoiceOver names the control from `props.label`.
 	slider : Signal(ctx, I64), SliderProps(ctx) -> Elem(ctx)
 	slider = |value, props| {
-		labeled = { tag: "ui-slider", label: props.label, size: props.size, placement: props.label_placement, frame: Framed({ width: props.width, height: Auto, squeeze: props.squeeze }), focus_name: props.focus_name }
+		labeled = { tag: "ui-slider", label: props.label, size: props.size, placement: props.label_placement, enabled: props.enabled, frame: Framed({ width: props.width, height: Auto, squeeze: props.squeeze }), focus_name: props.focus_name }
 		wrap_labeled(
 			labeled,
 			control_attrs(labeled, 4)
@@ -2344,7 +2345,7 @@ Ui := [].{
 	## text field beside the arrows to show the number.
 	stepper : Signal(ctx, I64), StepperProps(ctx) -> Elem(ctx)
 	stepper = |value, props| {
-		labeled = { tag: "ui-stepper", label: props.label, size: props.size, placement: props.label_placement, frame: NaturalFrame, focus_name: Unnamed }
+		labeled = { tag: "ui-stepper", label: props.label, size: props.size, placement: props.label_placement, enabled: props.enabled, frame: NaturalFrame, focus_name: Unnamed }
 		wrap_labeled(
 			labeled,
 			control_attrs(labeled, 4)
@@ -2383,7 +2384,7 @@ Ui := [].{
 	## Show a whole value as a capacity, rating or relevancy level.
 	level_indicator : Signal(ctx, I64), LevelIndicatorProps(ctx) -> Elem(ctx)
 	level_indicator = |value, props| {
-		labeled = { tag: "ui-level", label: props.label, size: props.size, placement: props.label_placement, frame: Framed({ width: props.width, height: Auto, squeeze: Standard }), focus_name: Unnamed }
+		labeled = { tag: "ui-level", label: props.label, size: props.size, placement: props.label_placement, enabled: props.enabled, frame: Framed({ width: props.width, height: Auto, squeeze: Standard }), focus_name: Unnamed }
 		attrs = control_attrs(labeled, 3)
 			.append(Engine.attr_s("range", props.range.map(UiWords.range_word)))
 			.append(Engine.attr_s("value", value.map(|n| n.to_str())))
@@ -2427,7 +2428,7 @@ Ui := [].{
 			Minimal => "minimal"
 			Expanded => "expanded"
 		}
-		labeled = { tag: "ui-color-well", label: props.label, size: props.size, placement: props.label_placement, frame: NaturalFrame, focus_name: Unnamed }
+		labeled = { tag: "ui-color-well", label: props.label, size: props.size, placement: props.label_placement, enabled: props.enabled, frame: NaturalFrame, focus_name: Unnamed }
 		wrap_labeled(
 			labeled,
 			control_attrs(labeled, 2)
@@ -2467,7 +2468,7 @@ Ui := [].{
 			Field => "field"
 			Calendar => "calendar"
 		}
-		labeled = { tag: "ui-date-picker", label: props.label, size: props.size, placement: props.label_placement, frame: NaturalFrame, focus_name: Unnamed }
+		labeled = { tag: "ui-date-picker", label: props.label, size: props.size, placement: props.label_placement, enabled: props.enabled, frame: NaturalFrame, focus_name: Unnamed }
 		wrap_labeled(
 			labeled,
 			control_attrs(labeled, 2)
@@ -2507,7 +2508,7 @@ Ui := [].{
 			Minutes => "minutes"
 			Seconds => "seconds"
 		}
-		labeled = { tag: "ui-time-picker", label: props.label, size: props.size, placement: props.label_placement, frame: NaturalFrame, focus_name: Unnamed }
+		labeled = { tag: "ui-time-picker", label: props.label, size: props.size, placement: props.label_placement, enabled: props.enabled, frame: NaturalFrame, focus_name: Unnamed }
 		wrap_labeled(
 			labeled,
 			control_attrs(labeled, 2)
@@ -2552,7 +2553,7 @@ Ui := [].{
 	## VoiceOver names the control from `props.label`.
 	dropdown : Signal(ctx, Str), ChoiceProps(ctx) -> Elem(ctx)
 	dropdown = |selected, props| {
-		labeled = { tag: "ui-dropdown", label: props.label, size: props.size, placement: props.label_placement, frame: Framed({ width: props.width, height: Auto, squeeze: props.squeeze }), focus_name: props.focus_name }
+		labeled = { tag: "ui-dropdown", label: props.label, size: props.size, placement: props.label_placement, enabled: props.enabled, frame: Framed({ width: props.width, height: Auto, squeeze: props.squeeze }), focus_name: props.focus_name }
 		wrap_labeled(
 			labeled,
 			choice_attrs(labeled, selected, { choices: props.choices, on_change: props.on_change, enabled: props.enabled, size: props.size })
@@ -2579,7 +2580,7 @@ Ui := [].{
 	## VoiceOver names the control from `props.label`.
 	segmented : Signal(ctx, Str), SegmentedProps(ctx) -> Elem(ctx)
 	segmented = |selected, props| {
-		labeled = { tag: "ui-segmented", label: props.label, size: props.size, placement: props.label_placement, frame: Framed({ width: props.width, height: Auto, squeeze: props.squeeze }), focus_name: props.focus_name }
+		labeled = { tag: "ui-segmented", label: props.label, size: props.size, placement: props.label_placement, enabled: props.enabled, frame: Framed({ width: props.width, height: Auto, squeeze: props.squeeze }), focus_name: props.focus_name }
 		wrap_labeled(labeled, choice_attrs(labeled, selected, { choices: props.choices, on_change: props.on_change, enabled: props.enabled, size: props.size }) |> add_set("tint", tint_word(props.tint), usual.tint))
 	}
 
@@ -2603,7 +2604,7 @@ Ui := [].{
 			Vertical => "vertical"
 			Horizontal => "horizontal"
 		}
-		labeled = { tag: "ui-radio-group", label: props.label, size: props.size, placement: props.label_placement, frame: Framed({ width: Auto, height: Auto, squeeze: Standard }), focus_name: Unnamed }
+		labeled = { tag: "ui-radio-group", label: props.label, size: props.size, placement: props.label_placement, enabled: props.enabled, frame: Framed({ width: Auto, height: Auto, squeeze: Standard }), focus_name: Unnamed }
 		attrs = choice_attrs(labeled, selected, { choices: props.choices, on_change: props.on_change, enabled: props.enabled, size: props.size })
 		wrap_labeled(labeled, attrs |> add_set("direction", direction, usual.direction) |> add_set("tint", tint_word(props.tint), usual.tint))
 	}
@@ -2627,7 +2628,7 @@ Ui := [].{
 	## VoiceOver names the control from `props.label`.
 	tabs : Signal(ctx, Str), TabsProps(ctx) -> Elem(ctx)
 	tabs = |selected, props| {
-		labeled = { tag: "ui-segmented", label: props.label, size: props.size, placement: Hidden, frame: Framed({ width: Auto, height: Auto, squeeze: Standard }), focus_name: props.focus_name }
+		labeled = { tag: "ui-segmented", label: props.label, size: props.size, placement: Hidden, enabled: Engine.const(Bool.True), frame: Framed({ width: Auto, height: Auto, squeeze: Standard }), focus_name: props.focus_name }
 		look = { choices: Engine.const(props.choices), on_change: props.on_change, enabled: Engine.const(Bool.True), size: props.size }
 		# The host tells a look at another tab from a changed value by this.
 		bar = wrap_labeled(labeled, choice_attrs(labeled, selected, look).append(Engine.attr("tabs", "true")) |> add_set("tint", tint_word(props.tint), usual.tint))
@@ -2816,7 +2817,7 @@ Ui := [].{
 	## and a filled fraction for `Determinate`.
 	progress_bar : Signal(ctx, Progress), ProgressBarProps(ctx) -> Elem(ctx)
 	progress_bar = |progress, props| {
-		labeled = { tag: "ui-progress", label: props.label, size: props.size, placement: props.label_placement, frame: Framed({ width: props.width, height: Auto, squeeze: Standard }), focus_name: Unnamed }
+		labeled = { tag: "ui-progress", label: props.label, size: props.size, placement: props.label_placement, enabled: Engine.const(Bool.True), frame: Framed({ width: props.width, height: Auto, squeeze: Standard }), focus_name: Unnamed }
 		wrap_labeled(
 			labeled,
 			control_attrs(labeled, 1)
@@ -2836,7 +2837,7 @@ Ui := [].{
 	## `Determinate`. An `Idle` spinner keeps its space without drawing.
 	progress_spinner : Signal(ctx, Progress), ProgressSpinnerProps(ctx) -> Elem(ctx)
 	progress_spinner = |progress, props| {
-		labeled = { tag: "ui-spinner", label: props.label, size: props.size, placement: props.label_placement, frame: NaturalFrame, focus_name: Unnamed }
+		labeled = { tag: "ui-spinner", label: props.label, size: props.size, placement: props.label_placement, enabled: Engine.const(Bool.True), frame: NaturalFrame, focus_name: Unnamed }
 		wrap_labeled(
 			labeled,
 			control_attrs(labeled, 1)
@@ -4219,7 +4220,7 @@ add_frame = |attrs, frame|
 LabelFrame : [NaturalFrame, Framed(Frame)]
 
 ## A control that can show its label beside it.
-Labeled(ctx) : { tag : Engine.Tag, label : Signal(ctx, Str), size : Ui.ControlSize, placement : Ui.LabelPlacement, frame : LabelFrame, focus_name : Ui.FocusName(ctx) }
+Labeled(ctx) : { tag : Engine.Tag, label : Signal(ctx, Str), size : Ui.ControlSize, placement : Ui.LabelPlacement, enabled : Signal(ctx, Bool), frame : LabelFrame, focus_name : Ui.FocusName(ctx) }
 
 ## The attributes that every labeled control starts with, with room for `more`
 ## that are always sent. A hidden label names the control, which keeps its own
@@ -4246,9 +4247,9 @@ control_attrs = |labeled, more| {
 	}
 }
 
-## The title beside a control, in the font of the control's size.
-control_title : Signal(ctx, Str), Ui.ControlSize -> Elem(ctx)
-control_title = |title, size| Engine.element("ui-text", add_set([], "size", control_size_word(size), usual.size), [Engine.text_s(title)])
+## The title beside a control, in the font of the control's size. It fades with the control.
+control_title : Signal(ctx, Str), Signal(ctx, Bool), Ui.ControlSize -> Elem(ctx)
+control_title = |title, enabled, size| Engine.element("ui-text", add_control([], enabled, size), [Engine.text_s(title)])
 
 ## Draw the control, inside a stack with its label if the label is visible.
 wrap_labeled : Labeled(ctx), List(Engine.Attr(ctx)) -> Elem(ctx)
@@ -4264,7 +4265,7 @@ wrap_labeled = |labeled, attrs| {
 			Engine.element(
 				"ui-labeled",
 				add_set([], "placement", if (placement == Above) "above" else "leading", usual.placement) |> add_frame(frame),
-				[control_title(labeled.label.map(Ui.label_attr_word), labeled.size), drawn],
+				[control_title(labeled.label.map(Ui.label_attr_word), labeled.enabled, labeled.size), drawn],
 			)
 		}
 	}
@@ -4367,6 +4368,46 @@ expect {
 	)
 }
 
+## Every title beside a control says when its control can't be used, and one that can sends nothing.
+expect {
+	day = GregorianDate.parse("2024-02-29")?
+	time = ClockTime.parse("09:15")?
+	[(Bool.True, 0), (Bool.False, 2)].all(
+		|(is_enabled, sent)| {
+			enabled = Engine.const(is_enabled)
+			on_input = Engine.does([])
+			range = Engine.const({ min: 0, max: 1 })
+			choices = Engine.const(Ui.choices(["One"]))
+			views = [
+				Ui.text_field("", { label: "Off", placeholder: "", label_placement: Leading, enabled, on_input }),
+				Ui.caret_field(Engine.const({ text: "", selection: { start: 0, end: 0 } }), { label: "Off", placeholder: "", label_placement: Leading, enabled, on_edit: Engine.does([]), on_select: Engine.does([]) }),
+				Ui.secure_field("", { label: "Off", placeholder: "", label_placement: Leading, enabled, on_input }),
+				Ui.search_field("", { label: "Off", placeholder: "", label_placement: Leading, enabled, on_input }),
+				Ui.combo_box("", { label: "Off", placeholder: "", label_placement: Leading, enabled, on_input, suggestions: Engine.const([]) }),
+				Ui.token_field(Engine.const([]), { label: "Off", placeholder: "", label_placement: Leading, enabled, on_change: Engine.does([]) }),
+				Ui.text_area("", { label: "Off", label_placement: Leading, enabled, on_input }),
+				Ui.toggle_switch("Off", { checked: Engine.const(Bool.True), label_placement: Leading, enabled, on_change: Engine.does([]) }),
+				Ui.slider(Engine.const(0), { label: "Off", value_of: "", spoken: "", label_placement: Leading, enabled, range, on_input: Engine.does([]) }),
+				Ui.stepper(Engine.const(0), { label: "Off", label_placement: Leading, enabled, range, on_change: Engine.does([]) }),
+				Ui.level_indicator(Engine.const(0), { label: "Off", label_placement: Leading, enabled, range }),
+				Ui.color_well(Engine.const(0), { label: "Off", label_placement: Leading, enabled, on_change: Engine.does([]) }),
+				Ui.date_picker(Engine.const(day), { label: "Off", label_placement: Leading, enabled, on_change: Engine.does([]) }),
+				Ui.time_picker(Engine.const(time), { label: "Off", label_placement: Leading, enabled, on_change: Engine.does([]) }),
+				Ui.dropdown("One", { label: "Off", label_placement: Leading, enabled, choices, on_change: on_input }),
+				Ui.segmented("One", { label: "Off", label_placement: Leading, enabled, choices, on_change: on_input }),
+				Ui.radio_group("One", { label: "Off", label_placement: Leading, enabled, choices, on_change: on_input }),
+				Ui.disclosure({ title: "Off", expanded: Engine.const(Bool.False), enabled, on_toggle: Engine.does([]) }, || Ui.empty()),
+			]
+			views.all(
+				|view| {
+					(_, commands, _) = (ProgramCore.driver(Engine.program(|| view)).init)([])
+					Str.from_utf8_lossy(commands).split_on("enabled").len() == sent + 1
+				},
+			)
+		},
+	)
+}
+
 ## Name the element for focus, if the app gave it a name. The host sees the name
 ## too, and passes the focus to the next control that has it.
 add_focus : List(Engine.Attr(ctx)), Ui.FocusName(ctx) -> List(Engine.Attr(ctx))
@@ -4458,7 +4499,7 @@ edited_text = |value, on_input| Engine.attr_edited({ name: "value", value, event
 
 labelled_field : Engine.Tag, Signal(ctx, Str), FieldLook(ctx), [NoSuggestions, Suggesting(Signal(ctx, List(Str)))] -> Elem(ctx)
 labelled_field = |name, value, props, suggestions| {
-	labeled = { tag: name, label: props.label, size: props.size, placement: props.label_placement, frame: Framed({ width: props.width, height: Auto, squeeze: props.squeeze }), focus_name: props.focus_name }
+	labeled = { tag: name, label: props.label, size: props.size, placement: props.label_placement, enabled: props.enabled, frame: Framed({ width: props.width, height: Auto, squeeze: props.squeeze }), focus_name: props.focus_name }
 	attrs = control_attrs(labeled, 1)
 		.append(edited_text(value, props.on_input))
 		|> add_set_s("placeholder", props.placeholder, usual.placeholder)

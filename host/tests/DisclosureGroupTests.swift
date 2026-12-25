@@ -103,6 +103,25 @@ enum DisclosureGroupTests {
             host.setAttr(host.node(2), "tint", "standard")
             try check(cell.tint == nil, "The triangle keeps a tint that the app took away.")
         },
+        Case("DisclosureGroupTests.aTitleFadesWithItsControl") {
+            let host = HostSplitTests.makeHost()
+            defer { host.stop() }
+            host.apply([[0], AlertTests.elem("ui-vstack", 5, in: 0), AlertTests.elem("ui-text", 1, in: 5), AlertTests.text("Bands", 2, in: 1)].flatMap { $0 })
+            let node = host.node(1), title = try require(node.view as? Label, "Missing the title.")
+            let usual = try require(title.textColor, "Missing its colour.")
+            for (color, own) in [("label", usual), ("red", NSColor.systemRed)] {
+                host.setAttr(node, "color", color)
+                try check(title.textColor == own, "The title of a control that can be used isn't in \(color).")
+                host.setAttr(node, "enabled", "false")
+                let faded = try require(title.textColor?.usingColorSpace(.sRGB), "Missing the faded colour."), whole = try require(own.usingColorSpace(.sRGB), "Missing the whole one.")
+                try check(abs(faded.alphaComponent - whole.alphaComponent * ButtonFace.disabledOpacity) < 0.001, "The title in \(color) isn't as faint as the triangle: \(faded).")
+                host.setAttr(node, "enabled", "true")
+                try check(title.textColor == own, "The title doesn't get \(color) back.")
+            }
+            host.setAttr(node, "enabled", "false")
+            host.setAttr(node, "color", "blue")
+            try check(title.textColor != .systemBlue && title.isEnabled, "A new colour takes the fading away.")
+        },
         Case("DisclosureGroupTests.groupBoxPinsFourEdgesAndReleasesItsChild") {
             let host = HostSplitTests.makeHost()
             defer { host.stop() }

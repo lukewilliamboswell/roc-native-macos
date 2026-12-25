@@ -710,7 +710,8 @@ also gives the placeholder that colour, with the alpha of `secondaryLabelColor`.
 beside a control and that of a disclosure group have only the font.
 
 `enabled`::
-`true, false`. AppKit: `NSControl.isEnabled`.
+`true, false`. AppKit: `NSControl.isEnabled`. The `ui-text` that is the title beside a control has it too: that label
+is drawn in 0.45 of its colour while the control is disabled, about as faint as the titles that AppKit draws.
 
 `scale` (symbol)::
 `small, medium, large`, or one of them with a weight, as in `large:bold`. AppKit: `NSImage.SymbolConfiguration(textStyle:scale:)`, and with a weight `SymbolConfiguration(pointSize:weight:scale:)` at the point size of the text style.

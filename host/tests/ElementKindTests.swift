@@ -749,7 +749,7 @@ enum ElementKindTests {
             if let control = view as? NSControl { words.append("\(control.isEnabled) \(control.controlSize.rawValue)") }
             switch view {
             case let label as Label:
-                words.append("\(look(of: label.font)) \(String(describing: label.textColor)) \(label.alignment.rawValue) \(label.lineBreakMode.rawValue) \(label.maximumNumberOfLines)")
+                words.append("\(look(of: label.font)) \(String(describing: label.textColor?.usingColorSpace(.sRGB))) \(label.alignment.rawValue) \(label.lineBreakMode.rawValue) \(label.maximumNumberOfLines)")
                 if let label = label as? EditableLabel { words.append("\(label.locked)") }
             case let button as NSButton: words.append("\(button.imagePosition.rawValue) \(button.bezelStyle.rawValue) \(button.hasDestructiveAction) \(button.image != nil) \(String(describing: button.bezelColor)) \(String(describing: button.contentTintColor))")
             case let slider as InputSlider: words.append("\(slider.valueOf) \(slider.accessibilityValueDescription() ?? "") \(slider.minValue) \(slider.doubleValue) \(slider.maxValue) \(slider.numberOfTickMarks) \(slider.allowsTickMarkValuesOnly) \(String(describing: slider.trackFillColor))")
@@ -1053,12 +1053,12 @@ enum ElementKindTests {
     private static let packagedFont: Words = [("font", "regular\nfonts/IBMPlexMono-Regular.otf\nIBM Plex Mono")]
 
     private static let textAndImages: [Fixture] = [
-        Fixture("text", Label.self, layout: textLayout + packagedFont, paint: [("color", "red")]) { host, node, view in
+        Fixture("text", Label.self, layout: textLayout + packagedFont, paint: [("color", "red"), ("enabled", "false")]) { host, node, view in
             let child = Node(.text)
             child.text = "Label from a child"
             node.append(child)
             host.refresh(node)
-            return view.wraps && view.alignment == .center && view.textColor == .systemRed
+            return view.wraps && view.alignment == .center && view.textColor?.usingColorSpace(.sRGB)?.alphaComponent ?? 1 < 0.5
                 && view.font?.fontName == "IBMPlexMono" && view.font?.pointSize == 21
                 && view.stringValue == "Label from a child"
         },

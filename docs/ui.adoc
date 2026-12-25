@@ -1042,7 +1042,7 @@ The shared types, all inside `Ui` (`Ui.Length`, `Ui.Color`, …):
 | `TextOverflow` | `Clip, TruncateHead, TruncateMiddle, TruncateTail, Wrap, WrapUpTo(lines)`
 | `TextAlign` | `Natural, Leading, Center, Trailing, Justified`
 | `Color` | AppKit's semantic colours: `Label, SecondaryLabel, TertiaryLabel, QuaternaryLabel, Accent, Link, PlaceholderText, Separator, WindowBackground, ControlBackground, UnderPageBackground, TextBackground, SelectedContentBackground, Red, Orange, Yellow, Green, Mint, Teal, Cyan, Blue, Indigo, Purple, Pink, Brown, Gray, Clear`; and `Adaptive({ light, dark })`, two `0xRRGGBB` values
-| `LabelPlacement` | `Hidden` (accessible name only), `Above` (title above the control, leading edges aligned, 4 points apart), `Leading` (title before the control on its first baseline, 8 points apart. The title has the font of the control's `size`. A bar, stars or a spinner stand at the middle of the title)
+| `LabelPlacement` | `Hidden` (accessible name only), `Above` (title above the control, leading edges aligned, 4 points apart), `Leading` (title before the control on its first baseline, 8 points apart. The title has the font of the control's `size`. A bar, stars or a spinner stand at the middle of the title). The title fades while the control is disabled
 | `ControlSize` | `Mini, Small, Regular, Large`
 | `SliderTicks` | `NoTicks` (default), `Ticks(n)` for marks that only show, `StopAtTicks(n)` for marks that the slider stops at. The marks are evenly spaced and `n` counts both ends. Below two there are none.
 | `StepperEnds` | `Stops` clamps at each end and `Wraps` crosses to the other end
@@ -1135,7 +1135,7 @@ Ui.button("Publish", { on_press: publish, tint: Tinted(Purple) })
 | `slider` | `NSSlider.trackFillColor` | The track up to the thumb. A slider with `ticks` has none
 | `segmented`, `tabs` | `NSSegmentedControl.selectedSegmentBezelColor` | The selected segment
 | `level_indicator` | `NSLevelIndicator.fillColor` | The bar or the stars. From `warning` and `critical` on, the bar has the system's colours. `Relevancy` stays as it is
-| `disclosure` | None. The host gives AppKit's triangle the colour | The triangle, which is grey without a tint. The title keeps the colour of a title
+| `disclosure` | None. The host gives AppKit's triangle the colour | The triangle, which is grey without a tint. The title keeps the colour of a title, and fades with the triangle while the disclosure is disabled
 |===
 
 A tint replaces the accent colour of the default button, so that button looks like any other with

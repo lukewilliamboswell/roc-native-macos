@@ -17,6 +17,8 @@
     (expect-tree (disclosure "Standard more") (disclosure "Standard more" :expanded #f))
     (expect-tree (disclosure "Purple more") (disclosure "Purple more" :expanded #f :tint purple))
     (expect-tree (disclosure "Off more") (disclosure "Off more" :expanded #f :tint purple :enabled #f))
+    (expect-tree (text "Off more") (text "Off more" :enabled #f))
+    (expect-tree (text "Purple more") (text "Purple more"))
     (expect-tree (button "Submit") (button "Submit" :tint teal))
     (expect-tree (segmented "Pages") (segmented :items ("One" "Two") :selected "One" :tint teal))
     (expect-accessible (button "Purple button") :role button :label "Purple button")

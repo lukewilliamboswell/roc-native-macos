@@ -254,7 +254,7 @@ final class TextKind: ElementHandler, ElementKind {
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
-        case "color": return true
+        case "color", "enabled": return true
         default: return false
         }
     }
@@ -262,11 +262,15 @@ final class TextKind: ElementHandler, ElementKind {
     func set(_ n: Node, _ name: String, _ value: String?) -> Bool {
         guard let host else { return false }
         guard let label = n.view as? Label else { return false }
-        if name == "font" {
-            label.font = Host.font(n.attrs, in: host.fonts(of: n))
-            return true
+        switch name {
+        case "font": label.font = Host.font(n.attrs, in: host.fonts(of: n))
+        case "color", "enabled":
+            _ = host.applyTextLook(label, n, "color", n.attrs["color"])
+            // The title of a control that can't be used is as faint as AppKit's own titles then.
+            if !host.controlEnabled(n.attrs["enabled"]) { label.textColor = Host.fadedTitle(Host.color(n.attrs["color"] ?? "label")) }
+        default: return host.applyTextLook(label, n, name, value)
         }
-        return host.applyTextLook(label, n, name, value)
+        return true
     }
 
     func refresh(_ n: Node) {

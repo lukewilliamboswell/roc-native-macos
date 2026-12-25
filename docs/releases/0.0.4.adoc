@@ -1249,6 +1249,8 @@ Lists and outlines take a `selection_shape`: `Square` or `Pill` in place of AppK
 
 Without the keyboard focus, the selected rows and tiles of a list with a `tint` or a `background` are a shade of what is behind them.
 
+The title of a disabled `Ui.disclosure`, and the visible label of any other disabled control, is faded like AppKit's own titles.
+
 A disabled badge, tokens in a colour of the app's own and a placeholder in one are faded, and a disabled segment has no tint, as with other disabled controls.
 
 The panes of a `Ui.split` no longer cut the shadow of a control at their edge.

@@ -213,12 +213,19 @@ extension Host {
     /// The colour of a text that can't be used, as faint as AppKit makes it.
     static func faded(_ color: NSColor) -> NSColor { asFaint(as: .disabledControlTextColor, color) }
 
+    /// The colour of a title whose control can't be used. AppKit fades a title less than a text.
+    static func fadedTitle(_ color: NSColor) -> NSColor { faint(color, by: { CGFloat(ButtonFace.disabledOpacity) }) }
+
     private static func asFaint(as usual: NSColor, _ color: NSColor) -> NSColor {
+        faint(color) { usual.usingColorSpace(.sRGB)?.alphaComponent ?? 1 }
+    }
+
+    private static func faint(_ color: NSColor, by share: @escaping @Sendable () -> CGFloat) -> NSColor {
         NSColor(name: nil) { appearance in
             var shown = color
             appearance.performAsCurrentDrawingAppearance {
-                guard let own = color.usingColorSpace(.sRGB), let usual = usual.usingColorSpace(.sRGB) else { return }
-                shown = own.withAlphaComponent(own.alphaComponent * usual.alphaComponent)
+                guard let own = color.usingColorSpace(.sRGB) else { return }
+                shown = own.withAlphaComponent(own.alphaComponent * share())
             }
             return shown
         }
