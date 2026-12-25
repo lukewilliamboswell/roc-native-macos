@@ -142,6 +142,14 @@ enum WindowFrameModelTests {
             change { $0.resize(inLiveResize: true) }
         }
 
+        /// A new size without a drag.
+        mutating func sized(_ requested: Int, byPerson: Bool) {
+            contentSize = Int(limits.clamp(square(requested)).width)
+            if byPerson { sizeIsChosen = true }
+            fitSynced = false
+            justRestored = false
+        }
+
         mutating func releaseEdge() {
             heldSize = -1
             if needsRefit && !turnQueue.applying { sync() }
@@ -241,6 +249,8 @@ enum WindowFrameModelTests {
                 sync()
             case "userResize": try resize(int("requested"))
             case "releaseEdge": releaseEdge()
+            case "tile": try sized(int("requested"), byPerson: true)
+            case "displaysResize": try sized(int("requested"), byPerson: false)
             case "refit":
                 room = try int("nextRoom")
                 sync()
@@ -1032,6 +1042,53 @@ enum WindowFrameModelTests {
                     try check(owner.usableContentSize == NSSize(width: declared ? 640 : asked.width, height: asked.height),
                               "After the drag, content that shrank gave the window the size \(owner.usableContentSize).")
                 }
+            }
+        },
+        Case("WindowFrameModelTests.tiledWindowKeepsItsSizeTest") {
+            try withPresentationHost { host, window, app in
+                var batch: [UInt8] = [0] + element("ui-window", 1, 0) + element("ui-vstack", 2, 1)
+                batch += attr("width", "fixed:400", 2) + attr("height", "fixed:240", 2)
+                host.apply(batch)
+                let owner = host.primaryWindow
+                owner.shown()
+                let displays = owner.displays, screen = Notification(name: NSWindow.didEnterFullScreenNotification, object: window)
+                let note = Notification(name: NSApplication.didChangeScreenParametersNotification)
+                // AppKit's setFrame tells the delegate of a new size without a live resize.
+                @MainActor func resize(_ width: CGFloat, _ height: CGFloat) {
+                    window.setFrame(window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: width, height: height)), display: false)
+                }
+                @MainActor func turn(width: Int) { host.apply([0] + attr("width", "fixed:\(width)", 2)) }
+                @MainActor func follows(after what: String) throws {
+                    for width in [410, 400] {
+                        turn(width: width)
+                        try check(owner.usableContentSize == NSSize(width: width + 40, height: 280),
+                                  "After \(what) the window no longer follows its content: \(owner.usableContentSize).")
+                    }
+                }
+                try follows(after: "it opened")
+                owner.zoomStarts()
+                resize(700, 500)
+                owner.zoomEnded()
+                try follows(after: "a zoom")
+                app.windowWillEnterFullScreen(screen)
+                resize(700, 500)
+                app.windowDidEnterFullScreen(screen)
+                app.windowWillExitFullScreen(screen)
+                resize(690, 490)
+                app.windowDidExitFullScreen(screen)
+                try MainLoop.wait { owner.state == .normal && owner.usableContentSize == NSSize(width: 440, height: 280) }
+                try follows(after: "full screen")
+                owner.displays = []
+                resize(700, 500)
+                app.applicationDidChangeScreenParameters(note)
+                try MainLoop.wait { owner.displays == displays }
+                try follows(after: "a change of displays")
+
+                resize(700, 500)
+                turn(width: 410)
+                try check(owner.usableContentSize == NSSize(width: 700, height: 500), "A turn took the size of a tile back: \(owner.usableContentSize).")
+                turn(width: 760)
+                try check(owner.usableContentSize == NSSize(width: 800, height: 500), "A tiled window did not grow for its content: \(owner.usableContentSize).")
             }
         },
         Case("WindowFrameModelTests.zoomLeavesFitContentWindowTest") {

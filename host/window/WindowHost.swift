@@ -123,6 +123,8 @@ final class WindowHost {
     private var sizeIsChosen = false
     /// Whether the content needs another size than the window has, whose edge the person holds.
     private var fitsAfterDrag = false
+    /// The displays that the window was last sized for.
+    var displays = NSScreen.screens.map(\.frame)
     private var frameLimits: WindowFrame?
     private var plainTitle: String?
     private var plainStyle: NSWindow.StyleMask?
@@ -482,10 +484,10 @@ final class WindowHost {
             ?? NSSize(width: min(requested.width, room.width), height: min(requested.height, room.height))
         if declaration?.resizable != false {
             setWindowSize(nativeSize(size))
-            sizeIsChosen = true
+            takeChosenSize()
         }
         window.contentView?.layoutSubtreeIfNeeded()
-        windowWasResized()
+        recordMovedOrResizedFrame()
     }
 
     func moveForSpec(_ offset: NSPoint) {
@@ -1063,24 +1065,29 @@ final class WindowHost {
             recording.log("notice", "Window \(observationID): AppKit asked for \(words[0]) points in a drag, the page allowed \(words[1]), and the window has \(words[2]).")
         }
         panes?.resizeEnded(at: usableContentSize.width)
-        resized(inLiveResize: true)
+        settle(inLiveResize: true)
         guard fitsAfterDrag else { return }
         fitsAfterDrag = false
         // AppKit still sets the window's last size.
         host?.post { [weak self] in self?.refit() }
     }
 
+    /// The window has a new size.
     func resized(inLiveResize: Bool) {
+        settle(inLiveResize: inLiveResize)
+        if isPersonsSize { takeChosenSize() }
+        recordMovedOrResizedFrame()
+    }
+
+    private func settle(inLiveResize: Bool) {
         let couldFit = presentation.canFit
         presentation.resize(inLiveResize: inLiveResize && !isZooming)
         if inLiveResize {
-            if dragged != nil, !isZooming, presentation.canFit { sizeIsChosen = true }
             panes?.restoreWidths()
             presentationChanged(couldFit: couldFit, afterNativeResize: true)
         } else {
             fitPanes()
         }
-        windowWasResized()
     }
 
     /// The window has the width that it will keep, whatever gave it that.
@@ -1094,10 +1101,32 @@ final class WindowHost {
         return presentation.canFit ? max(now, frameLimits?.maximum.width ?? now) : now
     }
 
-    /// Someone other than the host gave the window a size.
-    private func windowWasResized() {
-        guard !settingFrame, presentation.canFit else { return }
+    /// Whether the person gave the window the size that it has now, with a drag, by tiling it or
+    /// with another app. Every size counts that comes from neither the host's own work, a zoom,
+    /// full screen nor a change of displays.
+    private var isPersonsSize: Bool {
+        guard let host, host.betweenTurns, !host.raising, sheetOwner == nil else { return false }
+        return !settingFrame && !isZooming && presentation.startupApplied && presentation.canFit
+            && displays == NSScreen.screens.map(\.frame)
+    }
+
+    private func takeChosenSize() {
+        sizeIsChosen = true
         chosenWidth = usableContentSize.width
+    }
+
+    /// AppKit has moved the windows for the new displays by now.
+    func displaysChanged() {
+        refit()
+        displays = NSScreen.screens.map(\.frame)
+    }
+
+    /// AppKit's own change of the title bar or the toolbar, which can change the window's size.
+    func changeChrome(_ change: () -> Void) {
+        let wasSettingFrame = settingFrame
+        settingFrame = true
+        change()
+        settingFrame = wasSettingFrame
         recordMovedOrResizedFrame()
     }
 

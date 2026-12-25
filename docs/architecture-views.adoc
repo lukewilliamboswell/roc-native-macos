@@ -854,7 +854,7 @@ stack share the room equally, so two of them centre what lies between.
 Window sizing:: The window fits its content. An app without `Ui.window` gets
 a window that follows its content's width, but never below the width it
 opened with or that the person gave it. Once the page holds a scroll area or
-list, and something in it can use spare height, or once the person has dragged an edge, the window keeps its height
+list, and something in it can use spare height, or once the person has given the window a size, it keeps its height
 and grows only when its content needs more room. No turn sizes a window while the person holds its edge. A page in which nothing can
 use spare height gets none. When every height in it is exact or a control's
 own, the person can't make the window taller either. The window never grows

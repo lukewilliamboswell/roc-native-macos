@@ -34,7 +34,7 @@ final class HostWindow: NSWindow {
     override func toggleToolbarShown(_ sender: Any?) {
         let wasVisible = toolbar?.isVisible
         if wasVisible == true { windowHost?.toolbar.endFind() }
-        super.toggleToolbarShown(sender)
+        if let windowHost { windowHost.changeChrome { super.toggleToolbarShown(sender) } } else { super.toggleToolbarShown(sender) }
         guard toolbar?.isVisible != wasVisible, let owner = windowHost,
               owner.host?.canTurn() == true else { return }
         owner.refit()
@@ -339,7 +339,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         FrameClock.shared.displayReturned()
         host?.post { [weak host] in
             guard let host, host.canTurn() else { return }
-            for owner in host.windows { owner.refit() }
+            for owner in host.windows { owner.displaysChanged() }
         }
     }
 

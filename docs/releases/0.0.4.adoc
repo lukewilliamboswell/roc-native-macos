@@ -1316,7 +1316,7 @@ keeps it still with Reduce Motion and in Low Power Mode. Shaders take `colors`, 
 takes `sized_by: Foreground`, and `Charts.view` a `text_color`. Stopwatch has slow folds of light behind its window,
 and the Playful theme of AppKit Gallery a moving banner behind the title of a page.
 
-A `FitContent` window keeps the size that the person drags it to, and grows only when its content needs more, as a window with `Size` does.
+A `FitContent` window keeps the size that the person gives it, by a drag or by tiling it, and grows only when its content needs more, as a window with `Size` does.
 Before, the next turn that laid the page out set it back to the size of its content, so the window of an app with a running clock jumped between two sizes during a drag.
 
 A `Ui.surface` with a shader or a trail, or with `Display` or `Ambient` pacing, shows its picture for a new size together with the window's new size.

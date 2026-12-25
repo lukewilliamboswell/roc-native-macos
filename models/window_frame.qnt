@@ -126,6 +126,16 @@ module window_frame_rules {
     state.startupApplied and not(state.applying),
     state' = fitWindow({ ...state, minSize: lo, maxSize: hi }),
   }
+  // The person tiles the window, or another app sizes it for them.
+  action tile(requested) = all {
+    state.startupApplied and canFit(state) and not(held(state)) and not(state.applying),
+    state' = { ...state, contentSize: clamp(state, requested), sizeIsChosen: true, fitSynced: false, justRestored: false },
+  }
+  // macOS sizes the window for other displays, before the host refits it.
+  action displaysResize(requested) = all {
+    state.startupApplied and canFit(state) and not(held(state)) and not(state.applying),
+    state' = { ...state, contentSize: clamp(state, requested), fitSynced: false, justRestored: false },
+  }
   // One step of a drag. The person holds the edge until releaseEdge.
   action userResize(requested) = all {
     state.startupApplied and not(state.minimized or state.fullScreen or state.fullScreenTransitionInFlight),
@@ -267,6 +277,14 @@ module window_frame_rules {
     },
     releaseEdge,
     {
+      nondet requested = points.oneOf()
+      tile(requested)
+    },
+    {
+      nondet requested = points.oneOf()
+      displaysResize(requested)
+    },
+    {
       nondet nextRoom = points.oneOf()
       refit(nextRoom)
     },
@@ -354,6 +372,11 @@ module window_frame {
     .then(userResize(45)).then(sync(60, false)).expect(state.contentSize == 45 and state.needsRefit)
     .then(releaseEdge).expect(state.contentSize == 60)
     .then(sync(20, false)).expect(state.contentSize == 60 and allInvariants)
+
+  run tiledWindowKeepsItsSizeTest = init.then(mountWindow(20, "FitContent", 80)).then(applyStartup)
+    .then(displaysResize(50)).then(refit(80)).expect(state.contentSize == state.fit)
+    .then(tile(50)).then(sync(30, false)).expect(state.contentSize == 50)
+    .then(sync(60, false)).then(sync(20, false)).expect(state.contentSize == 60 and allInvariants)
 
   run movedWindowStillFitsTest = init.then(mountWindow(20, "FitContent", 80)).then(restoreFrame("main", true))
     .then(applyStartup).then(sync(30, false)).then(saveFrame(20)).then(reload(75)).then(sync(25, false))

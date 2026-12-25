@@ -1651,7 +1651,8 @@ above the primary display. The host fits the opening frame into the
 nearest display's visible area.
 
 `startup.size` defaults to `FitContent`. It follows the natural fit
-until a scroll area or list takes the slack or the person drags an edge of the window. `Size({ width, height })`
+until a scroll area or list takes the slack or the person gives the window a size: with a drag, by tiling it,
+or with another app that arranges windows. Zoom, full screen and a change of displays give it none. `Size({ width, height })`
 requests an opening content size in points. The size that the app asked for or the person chose holds, and the window grows
 afterwards when content needs more room. While the person holds an edge, the window has the size that they drag it to,
 and it grows for its content when they let go. A remembered frame with another size than the natural fit
