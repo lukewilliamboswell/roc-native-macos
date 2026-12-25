@@ -234,7 +234,10 @@ enum ListLookTests {
                     try check(header.frame.height > 20, "The header has \(header.frame).")
                     let picture = try require(header.bitmapImageRepForCachingDisplay(in: header.bounds), "No picture.")
                     header.cacheDisplay(in: header.bounds, to: picture)
-                    var green = 0, title = 0, all = 0, light = 0
+                    let whole = try require(scroll.bitmapImageRepForCachingDisplay(in: scroll.bounds), "No picture.")
+                    scroll.cacheDisplay(in: scroll.bounds, to: whole)
+                    let below = try require(whole.colorAt(x: whole.pixelsWide / 2, y: whole.pixelsHigh - 20)?.usingColorSpace(.sRGB), "No colour under the header.")
+                    var green = 0, title = 0, all = 0, light = 0, shaded = 0
                     let isDark = appearance == .darkAqua
                     for y in stride(from: 4, to: picture.pixelsHigh - 4, by: 2) {
                         for x in stride(from: 0, to: picture.pixelsWide, by: 1) {
@@ -242,12 +245,15 @@ enum ListLookTests {
                             all += 1
                             // The green of the dark list is about 0.3 in the picture.
                             if isDark, color.greenComponent > 0.4, color.greenComponent < 0.7 { light += 1 }
+                            // AppKit's strip in a window that is not active takes 0.04 of a light green.
+                            if !isDark, color.greenComponent > 0.8, color.greenComponent < below.greenComponent - 0.015 { shaded += 1 }
                             if color.greenComponent - max(color.redComponent, color.blueComponent) > 0.1 { green += 1 }
                             if isDark ? color.redComponent > 0.75 : color.greenComponent < 0.35 { title += 1 }
                         }
                     }
                     try check(fill == "clear" ? green == 0 : green * 10 > all * 8 && title > 20, "The header of a \(kind) on \(fill) in \(appearance.rawValue) has \(green) green pixels of \(all), and \(title) in the titles.")
                     try check(light * 10 < all, "The header of a dark \(kind) has \(light) of \(all) pixels that are lighter than its rows.")
+                    try check(fill == "clear" || shaded * 10 < all, "The header of a light \(kind) has \(shaded) of \(all) pixels that are darker than its rows.")
                 }
             }
         }
