@@ -70,6 +70,13 @@ Samples := [].{
 	plain_field : Theme, (Ui.FieldBorder -> Elem(ctx)) -> Elem(ctx)
 	plain_field = |theme, draw| Ui.box(theme.field.box, draw(theme.field.border))
 
+	## A list, an outline or tiles, in the frame that the theme has for them.
+	framed : Theme, Elem(ctx) -> Elem(ctx)
+	framed = |theme, content| match theme.rows.frame {
+		Native => content
+		Framed(box) => Ui.box(box, content)
+	}
+
 	## A setting that applies at once, in the way of the theme.
 	setting : Theme, Str, { checked : Signal(ctx, Bool), enabled : Signal(ctx, Bool), on_change : Engine.HandlerOf(ctx, Bool) } -> Elem(ctx)
 	setting = |theme, title, { checked, enabled: usable, on_change }| match theme.control.setting {

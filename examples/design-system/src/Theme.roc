@@ -50,6 +50,13 @@ Theme := {
 	## `every` has all fields of a page look like that. Longer text has a design of its own.
 	field : { border : Ui.FieldBorder, box : Ui.BoxProps, every : Bool, writing : Ui.Design },
 
+	## How a list, an outline and tiles stand on the page: in AppKit’s frame, or up to
+	## the edges of a box of the theme, whose fill is their background too. The tint is that
+	## of the selected rows, on which AppKit writes in white. Tiles have the tint of `control`,
+	## because it is a ring around them. `grid` has the lines between rows, and no row is lower
+	## than `least_height`.
+	rows : { frame : [Native, Framed(Ui.BoxProps)], border : Ui.AreaBorder, background : Ui.Color, grid : Ui.GridLines, tint : Ui.Tint, least_height : U32, padding : Ui.Insets },
+
 	## The size of the controls, the tint of those that show a value, and
 	## the tint of the main action and of what is chosen, which have a white title or
 	## mark on it. Menus and tokens can leave the accent colour out, and a setting is a
@@ -122,6 +129,7 @@ system = {
 	card: { border: Line({ color: Separator, width: 1 }) },
 	tag: { radius: 10, padding: Axes({ horizontal: 10, vertical: 3 }), border: Line({ color: Separator, width: 1 }) },
 	field: { border: NoBorder({ color: Adaptive({ light: 0x1a3359, dark: 0xbfd9ff }) }), box: { fill: Solid(Adaptive({ light: 0xd6e6ff, dark: 0x1a3359 })), radius: 8, padding: Each({ top: 6, leading: 10, bottom: 6, trailing: 10 }) }, every: Bool.False, writing: Proportional },
+	rows: { frame: Native, border: Bezel, background: ControlBackground, grid: {}, tint: Standard, least_height: 16, padding: Axes({ horizontal: 4, vertical: 4 }) },
 	control: { size: Regular, tint: Standard, bezel: Standard, menu: Push, tokens: Standard, setting: Switch },
 }
 
@@ -154,6 +162,15 @@ studio = {
 		card: { fill: Solid(of(studio_shades.raised)), border: Line({ color: of(studio_shades.line), width: 1 }), radius: 4, padding: Axes({ horizontal: 10, vertical: 6 }) },
 		tag: { fill: Solid(of(studio_shades.raised)), radius: 4, padding: Axes({ horizontal: 8, vertical: 3 }) },
 		field: { border: NoBorder({ color: of(studio_shades.label) }), box: { fill: Solid(of(studio_shades.raised)), border: Line({ color: of(studio_shades.line), width: 1 }), radius: 4, padding: Axes({ horizontal: 8, vertical: 4 }) }, every: Bool.True, writing: Proportional },
+		rows: {
+			frame: Framed({ fill: Solid(of(studio_shades.panel)), border: Line({ color: of(studio_shades.line), width: 1 }), radius: 6, padding: Zero, width: Fill, height: Fill }),
+			border: NoBorder,
+			background: of(studio_shades.panel),
+			grid: {},
+			tint: Tinted(of(studio_shades.bezel)),
+			least_height: 22,
+			padding: Axes({ horizontal: 4, vertical: 2 }),
+		},
 		control: { size: Small, tint: Tinted(of(studio_shades.brand)), bezel: Tinted(of(studio_shades.bezel)), menu: FlexiblePush, tokens: PlainSquared, setting: Checkbox },
 	}
 }
@@ -188,6 +205,15 @@ paper = {
 		card: { fill: Clear, border: Line({ color: of(paper_shades.line), width: 1 }), radius: 2, padding: Axes({ horizontal: 14, vertical: 10 }) },
 		tag: { ..line({ bottom: 1 }), padding: Axes({ horizontal: 2, vertical: 4 }) },
 		field: { border: NoBorder({ color: of(paper_shades.label) }), box: { ..line({ bottom: 1 }), padding: Axes({ horizontal: 2, vertical: 4 }) }, every: Bool.True, writing: Serif },
+		rows: {
+			frame: Native,
+			border: NoBorder,
+			background: of(paper_shades.ground),
+			grid: { rows: Solid },
+			tint: Tinted(of(paper_shades.bezel)),
+			least_height: 30,
+			padding: Axes({ horizontal: 4, vertical: 6 }),
+		},
 		control: { size: Regular, tint: Tinted(of(paper_shades.brand)), bezel: Tinted(of(paper_shades.bezel)), menu: FlexiblePush, tokens: PlainSquared, setting: Checkbox },
 	}
 }

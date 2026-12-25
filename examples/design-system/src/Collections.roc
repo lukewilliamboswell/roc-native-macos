@@ -51,7 +51,7 @@ Collections := [].{
 				Ui.split(
 					{ opening_primary: 420, min_primary: 240, min_secondary: 220, remember: Remember("palette") },
 					{
-						primary: Engine.when(colors.map(|table| table.len() == 0), nothing_yet, || Engine.when(State.cells.layout.signal().map(|layout| layout == AsList), rows, || tiles(only))),
+						primary: Engine.when(colors.map(|table| table.len() == 0), nothing_yet, || Samples.themed(|theme| Samples.framed(theme, Engine.when(State.cells.layout.signal().map(|layout| layout == AsList), || rows(theme), || tiles(theme, only))))),
 						secondary: Ui.vstack({ align: Fill, width: Fill, height: Fill, padding: Each({ top: 8, leading: 16 }) }, [Engine.when(only.map(|found| found != NotOne), || details(only), || Samples.text("Select a colour to change it.", |theme| { ..theme.type.quiet, overflow: Wrap, width: Fill }))]),
 					},
 				),
@@ -95,10 +95,10 @@ Collections := [].{
 	}
 
 	## Return on the selected row edits its name.
-	rows : () -> Elem(ctx)
+	rows : Theme -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
-	rows = || Ui.ordered_list(
-		{ label: "Palette", width: Fill, height: Fill },
+	rows = |theme| Ui.ordered_list(
+		{ label: "Palette", border: theme.rows.border, background: theme.rows.background, grid: theme.rows.grid, tint: theme.rows.tint, min_row_height: theme.rows.least_height, width: Fill, height: Fill },
 		SelectOne({
 			table: State.cells.colors,
 			on_move: Handled(Engine.handle_by(State.cells.colors.rows.signal(), |held, { keys, place }| keys.first().map_ok(|key| move(held, key, place)) ?? [])),
@@ -106,7 +106,7 @@ Collections := [].{
 		}),
 		{ query: Engine.const({}), keep: Collections.every_color },
 		|key, held| Ui.table_row(
-			{ padding: Axes({ horizontal: 4, vertical: 4 }) },
+			{ padding: theme.rows.padding },
 			[
 				swatch(held.signal().map(|{ rgb, .. }| rgb), 18),
 				Ui.editable_text(
@@ -119,10 +119,10 @@ Collections := [].{
 	)
 
 	## A palette is short, so it draws every tile.
-	tiles : Signal(ctx, [One(U64), NotOne]) -> Elem(ctx)
+	tiles : Theme, Signal(ctx, [One(U64), NotOne]) -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
-	tiles = |only| Ui.tiles(
-		{ label: "Palette", tile_size: { width: 96, height: 80 }, padding: All(8), width: Fill, height: Fill, on_deselect: Handled(Engine.handle(|_| [State.cells.colors.selection.clear()])) },
+	tiles = |theme, only| Ui.tiles(
+		{ label: "Palette", border: theme.rows.border, background: theme.rows.background, tint: theme.control.tint, tile_size: { width: 96, height: 80 }, padding: All(8), width: Fill, height: Fill, on_deselect: Handled(Engine.handle(|_| [State.cells.colors.selection.clear()])) },
 		Engine.ordered_view(
 			State.cells.colors.rows,
 			{ window: Engine.const(Engine.every_row) },
@@ -221,35 +221,45 @@ Collections := [].{
 		{ align: Fill, width: Fill, height: Fill, padding: Each({ top: 12 }) },
 		[
 			Samples.text("Controls in this gallery", |theme| theme.type.name),
-			Ui.outline(
-				{
-					label: "Controls in this gallery",
-					columns: Columns([{ key: "control", heading: "Control", width: 220 }, { key: "builder", heading: "Builder", width: 160 }, { key: "use", heading: "When to use it", width: 420 }]),
-					on_deselect: Handled(tree.update(|held| { ..held, chosen: "" })),
-					width: Fill,
-					height: Fill,
-				},
-				Engine.each(
-					tree.signal().map(|{ closed, .. }| Engine.Rows.distinct(branches(closed), |line| line.id)),
-					|held| {
-						line = held.item()
-						local = tree.lift_row()
-						Ui.outline_row(
-							{
-								depth: line.map(|{ depth, .. }| depth),
-								disclosure: line.map(|{ disclosure, .. }| disclosure),
-								on_disclose: local.set_value_by(line, |now, { category, .. }, asked| { ..now, closed: if (asked == Collapse) now.closed.append(category) else now.closed.drop_if(|other| other == category) }),
-								selected: local.signal().map2(line, |now, { id, .. }| if (now.chosen == id) Selected else Unselected),
-								on_select: local.update_by(line, |now, { id, .. }| { ..now, chosen: id }),
-								on_activate: Handled(Engine.handle_by(line, |{ category, .. }, _| State.show(category))),
+			Samples.themed(
+				|theme| Samples.framed(
+					theme,
+					Ui.outline(
+						{
+							label: "Controls in this gallery",
+							border: theme.rows.border,
+							background: theme.rows.background,
+							grid: theme.rows.grid,
+							tint: theme.rows.tint,
+							min_row_height: theme.rows.least_height,
+							columns: Columns([{ key: "control", heading: "Control", width: 220 }, { key: "builder", heading: "Builder", width: 160 }, { key: "use", heading: "When to use it", width: 420 }]),
+							on_deselect: Handled(tree.update(|held| { ..held, chosen: "" })),
+							width: Fill,
+							height: Fill,
+						},
+						Engine.each(
+							tree.signal().map(|{ closed, .. }| Engine.Rows.distinct(branches(closed), |line| line.id)),
+							|held| {
+								line = held.item()
+								local = tree.lift_row()
+								Ui.outline_row(
+									{
+										depth: line.map(|{ depth, .. }| depth),
+										disclosure: line.map(|{ disclosure, .. }| disclosure),
+										on_disclose: local.set_value_by(line, |now, { category, .. }, asked| { ..now, closed: if (asked == Collapse) now.closed.append(category) else now.closed.drop_if(|other| other == category) }),
+										selected: local.signal().map2(line, |now, { id, .. }| if (now.chosen == id) Selected else Unselected),
+										on_select: local.update_by(line, |now, { id, .. }| { ..now, chosen: id }),
+										on_activate: Handled(Engine.handle_by(line, |{ category, .. }, _| State.show(category))),
+									},
+									[
+										Ui.text(line.map(|{ name, .. }| name), {}),
+										Ui.text(line.map(|{ builder, .. }| builder), Theme.in_row.code),
+										Ui.text(line.map(|{ use, .. }| use), Theme.in_row.quiet),
+									],
+								)
 							},
-							[
-								Ui.text(line.map(|{ name, .. }| name), {}),
-								Ui.text(line.map(|{ builder, .. }| builder), Theme.in_row.code),
-								Ui.text(line.map(|{ use, .. }| use), Theme.in_row.quiet),
-							],
-						)
-					},
+						),
+					),
 				),
 			),
 		],

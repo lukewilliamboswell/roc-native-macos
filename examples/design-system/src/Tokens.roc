@@ -90,26 +90,36 @@ Tokens := [].{
 					],
 				),
 				Engine.selected_in(State.cells.tokens, { query: question, plan }, |{ only, .. }| copy_name(only)),
-				Ui.table_list(
-					{
-						label: "Tokens",
-						columns: Columns([
-							{ key: "name", heading: "Name", width: 220, sort: Sortable },
-							{ key: "sample", heading: "Sample", width: 150 },
-							{ key: "use", heading: "Use", width: 300, sort: Sortable },
-						]),
-						sort: State.cells.token_sort.signal(),
-						on_sort: Handled(Engine.handle(|asked| [State.cells.token_sort.set(asked)])),
-						filter: State.cells.token_search.signal(),
-						width: Fill,
-						height: Fill,
-					},
-					SelectOne({ table: State.cells.tokens }),
-					{
-						query: question.lift(),
-						plan,
-					},
-					|_, held| token_row(held.signal()),
+				Samples.themed(
+					|theme| Samples.framed(
+						theme,
+						Ui.table_list(
+							{
+								label: "Tokens",
+								border: theme.rows.border,
+								background: theme.rows.background,
+								grid: theme.rows.grid,
+								tint: theme.rows.tint,
+								min_row_height: theme.rows.least_height,
+								columns: Columns([
+									{ key: "name", heading: "Name", width: 220, sort: Sortable },
+									{ key: "sample", heading: "Sample", width: 150 },
+									{ key: "use", heading: "Use", width: 300, sort: Sortable },
+								]),
+								sort: State.cells.token_sort.signal(),
+								on_sort: Handled(Engine.handle(|asked| [State.cells.token_sort.set(asked)])),
+								filter: State.cells.token_search.signal(),
+								width: Fill,
+								height: Fill,
+							},
+							SelectOne({ table: State.cells.tokens }),
+							{
+								query: question.lift(),
+								plan,
+							},
+							|_, held| token_row(held.signal()),
+						),
+					),
 				),
 			],
 		)
