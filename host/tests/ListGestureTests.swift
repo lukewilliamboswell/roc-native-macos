@@ -821,14 +821,18 @@ enum ListGestureTests {
     }
 
     /// A person's hand on the mouse, while AppKit follows it. A step begins when the run
-    /// loop is about to sleep in the mode in which AppKit does so. The events of the
-    /// steps before it are handled by then, however long that takes. `PressLimit` ends a
-    /// script that waits for good.
+    /// loop is about to sleep in the mode in which AppKit does so, and AppKit has taken
+    /// the events of the steps before it. The loop can also sleep between a post and its
+    /// event. `PressLimit` ends a script that waits for good.
     @MainActor
     final class Hand {
         private let window: NSWindow?, clicks: Int
         private var steps: [(ready: () -> Bool, act: () -> Void)] = []
         private var next = 0, place = NSPoint.zero
+        /// The number of the last event sent, until AppKit has taken it. No two hands
+        /// send the same number, because AppKit keeps the last event of another press.
+        private var awaited: Int?
+        private static var events = 1
 
         init(in window: NSWindow?, clicks: Int = 1) { (self.window, self.clicks) = (window, clicks) }
 
@@ -836,13 +840,16 @@ enum ListGestureTests {
 
         /// A release keeps the place of the last drag, because the row can be gone.
         func send(_ type: NSEvent.EventType, at point: NSPoint? = nil) {
-            if let event = event(type, at: point) { NSApp.postEvent(event, atStart: false) }
+            Self.events += 1
+            guard let event = event(type, at: point, number: Self.events) else { return }
+            awaited = Self.events
+            NSApp.postEvent(event, atStart: false)
         }
 
-        private func event(_ type: NSEvent.EventType, at point: NSPoint?) -> NSEvent? {
+        private func event(_ type: NSEvent.EventType, at point: NSPoint?, number: Int = 1) -> NSEvent? {
             place = point ?? place
             return NSEvent.mouseEvent(with: type, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                      windowNumber: window?.windowNumber ?? 0, context: nil, eventNumber: 1, clickCount: clicks,
+                                      windowNumber: window?.windowNumber ?? 0, context: nil, eventNumber: number, clickCount: clicks,
                                       pressure: type == .leftMouseUp ? 0 : 1)
         }
 
@@ -853,7 +860,11 @@ enum ListGestureTests {
             while NSApp.nextEvent(matching: [.leftMouseUp, .leftMouseDragged], until: .distantPast, inMode: .eventTracking, dequeue: true) != nil {}
             let sleeps = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 0) { _, _ in
                 MainActor.assumeIsolated {
-                    guard self.next < self.steps.count, self.steps[self.next].ready() else { return }
+                    // The table handles an event before it waits for the next one.
+                    if let event = NSApp.currentEvent, event.type == .leftMouseDragged || event.type == .leftMouseUp, event.eventNumber == self.awaited {
+                        self.awaited = nil
+                    }
+                    guard self.awaited == nil, self.next < self.steps.count, self.steps[self.next].ready() else { return }
                     self.next += 1
                     self.steps[self.next - 1].act()
                     // The next step can begin without an event.
