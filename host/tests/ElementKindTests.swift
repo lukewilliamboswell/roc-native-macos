@@ -192,7 +192,7 @@ enum ElementKindTests {
         case (_, "padding"), (_, "distribution"), (_, "squeeze"), (_, "baseline"), (_, "border"), (_, "shadow"), (_, "opacity"), (_, "divider"), (_, "filter"), (_, "sort"),
              (_, "weight"), (_, "design"), (_, "color"), (_, "overflow"), (_, "editing"), (_, "announcement"), (_, "scaling"), (_, "enabled"),
              (_, "size"), (_, "role"), (_, "icon"), (_, "placeholder"), (_, "step"), (_, "precision"), (_, "direction"), (_, "detail"),
-             (_, "spoken"), (_, "ticks"), (_, "tint"), (_, "regions"), (_, "space"), (_, "pacing"), (_, "trail"), (_, "reset"): attribute
+             (_, "spoken"), (_, "ticks"), (_, "tint"), (_, "substitutions"), (_, "regions"), (_, "space"), (_, "pacing"), (_, "trail"), (_, "reset"): attribute
         case ("ui-slider", "value-of"), ("ui-split", "opening-primary"), ("ui-split", "min-primary"), ("ui-split", "min-secondary"): attribute.replacing("-", with: "_")
         default: nil
         }
@@ -750,6 +750,7 @@ enum ElementKindTests {
                 words.append("\(host.primaryWindow.editAnswers.validateMenuItem(item)) \(item.title)")
             }
             if let control = view as? NSControl { words.append("\(control.isEnabled) \(control.controlSize.rawValue)") }
+            if let field = view as? any TypedField { words.append("\(field.checks.isKept)") }
             switch view {
             case let label as Label:
                 words.append("\(look(of: label.font)) \(String(describing: label.textColor?.usingColorSpace(.sRGB))) \(label.alignment.rawValue) \(label.lineBreakMode.rawValue) \(label.maximumNumberOfLines)")
@@ -780,6 +781,7 @@ enum ElementKindTests {
             case let scroll as NSScrollView where node.name == "ui-text-area":
                 words.append(String(describing: (scroll.documentView as? NSTextView)?.textColor?.usingColorSpace(.sRGB)))
                 words.append(String(describing: (scroll.documentView as? NSTextView)?.insertionPointColor))
+                words.append("\((scroll.documentView as? NSTextView)?.enabledTextCheckingTypes == 0)")
             case let list as ListBox:
                 words += ["\(String(describing: list.displayedSort))"] + (try kept(list, ["filter"]))
                 words.append(rows(list.table, list.rowViews))
@@ -1073,7 +1075,7 @@ enum ElementKindTests {
         },
         Fixture("editable-text", EditableLabel.self, layout: textLayout + [("size", "small"), ("enabled", "false"),
                                                                            ("value", "Editable name"), ("editing", "locked")],
-                paint: [("color", "red"), ("background", "teal"), ("tint", "purple")]) { _, _, view in
+                paint: [("color", "red"), ("background", "teal"), ("tint", "purple")] + kept) { _, _, view in
             view.locked && view.editorTint == .systemPurple && view.ground == .systemTeal && !view.drawsBackground && !view.isEnabled && view.stringValue == "Editable name" && view.textColor == .systemRed
         },
         Fixture("image", NSImageView.self, layout: [("symbol", "person.crop.circle.badge.plus"), ("text-style", "headline"), ("scale", "large:light")],
@@ -1144,6 +1146,7 @@ enum ElementKindTests {
         + controlLayout
     private static let bare: Words = [("border", "none")]
     private static let bareGround: Words = bare + [("background", "teal")]
+    private static let kept: Words = [("substitutions", "off")]
     private static let fieldPaint: Words = controlLabel + [("selection", "0,2"), ("tint", "purple")]
 
     private static func field<V: NSTextField>(_ name: String, _ type: V.Type, extra: Words = [], paint: Words = [],
@@ -1157,14 +1160,14 @@ enum ElementKindTests {
     }
 
     private static let fields: [Fixture] = [
-        field("text-field", NSTextField.self) { $0 is TextField },
+        field("text-field", NSTextField.self, paint: kept) { $0 is TextField },
         field("secure-field", NSSecureTextField.self, extra: bareGround) { !$0.isBezeled && $0.backgroundColor == .systemTeal },
-        field("search-field", NSSearchField.self) { $0.sendsWholeSearchString },
-        field("combo-box", NSComboBox.self, extra: [("suggestions", "First\nSecond")] + bareGround) {
+        field("search-field", NSSearchField.self, paint: kept) { $0.sendsWholeSearchString },
+        field("combo-box", NSComboBox.self, extra: [("suggestions", "First\nSecond")] + bareGround, paint: kept) {
             $0.objectValues as? [String] == ["First", "Second"]
         },
         Fixture("text-area", NSScrollView.self, layout: [("value", "First line\nSecond line"), ("design", "monospaced"), ("size", "small"), ("enabled", "false"), ("border", "none"), ("background", "teal")],
-                paint: controlLabel + [("color", "purple"), ("tint", "purple")]) { host, _, view in
+                paint: controlLabel + [("color", "purple"), ("tint", "purple")] + kept) { host, _, view in
             host.reconcileText()
             let editor = view.documentView as? NSTextView
             return editor?.string == "First line\nSecond line" && editor?.isRichText == false
@@ -1172,7 +1175,7 @@ enum ElementKindTests {
                 && editor?.accessibilityLabel() == "Control label" && view.borderType == .noBorder && editor?.backgroundColor == .systemTeal && editor?.insertionPointColor == .systemPurple
         },
         Fixture("token-field", TokenField.self, layout: [("placeholder", "Add tags"), ("tokens", "Blue\nGreen"), ("style", "squared")] + controlLayout + bareGround,
-                paint: controlLabel + [("tint", "purple")], model: [("completions", "Brown\nBlack")]) { _, _, view in
+                paint: controlLabel + [("tint", "purple")] + kept, model: [("completions", "Brown\nBlack")]) { _, _, view in
             view.tokenStyle == .squared && view.committed == ["Blue", "Green"] && view.placeholderString == "Add tags" && !view.isEnabled
                 && view.accessibilityLabel() == "Control label"
         },

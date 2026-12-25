@@ -30,7 +30,7 @@ final class TextAreaKind: ElementHandler, ElementKind, NSTextViewDelegate {
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
-        case "label", "color", "tint": return true
+        case "label", "color", "tint", "substitutions": return true
         default: return false
         }
     }
@@ -57,6 +57,10 @@ final class TextAreaKind: ElementHandler, ElementKind, NSTextViewDelegate {
             host.showTextColor(text, n)
         case "tint":
             (scroll.documentView as? NSTextView)?.showTint(Host.tint(value))
+        case "substitutions":
+            guard let scroll = scroll as? TextScroll, let text = scroll.documentView as? NSTextView else { return false }
+            scroll.checks.isKept = TextChecks.isOff(value)
+            scroll.checks.show(in: text)
         case "enabled":
             guard let text = scroll.documentView as? NSTextView else { return false }
             host.applyTextEnabled(text, n, value)
@@ -101,6 +105,7 @@ private final class TextScroll: NSScrollView {
     static let room = NSSize(width: 4, height: 6)
     private static let caret: CGFloat = 2
     private var padding: CGFloat = 0
+    var checks = TypedText()
 
     convenience init(holding usual: NSScrollView) {
         self.init(frame: usual.frame)

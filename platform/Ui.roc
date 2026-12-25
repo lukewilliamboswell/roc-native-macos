@@ -441,6 +441,13 @@ Ui := [].{
 	## controls that have the option are in docs/ui.adoc, Tints.
 	Tint : [Standard, Tinted(Color)]
 
+	## Whether macOS may change what a person types, such as straight quotes to curly
+	## ones, two hyphens to a dash, or an abbreviation to its text. `System` follows the
+	## person's own settings, and `Off` keeps every character as typed. `Automatic` is
+	## `Off` where the view's own `design` is `Monospaced`, because that text is code or
+	## data, and `System` elsewhere. Pasted text always stays as it is.
+	Substitutions : [Automatic, System, Off]
+
 	## What a button means to its window: `Default` answers Return and is
 	## drawn in the accent colour, `Cancel` answers Escape, `Destructive` is
 	## drawn as destructive.
@@ -1619,6 +1626,7 @@ Ui := [].{
 		color : Signal(ctx, Color) ?? Engine.const(Label),
 		background : Color ?? TextBackground,
 		tint : Tint ?? Standard,
+		substitutions : Substitutions ?? Automatic,
 		design : Design ?? Inherited,
 		digits : Digits ?? Standard,
 		overflow : TextOverflow ?? TruncateTail,
@@ -1651,6 +1659,7 @@ Ui := [].{
 				|> add_set_s("color", props.color.map(color_word), usual.color)
 				|> add_set("background", color_word(props.background), usual.text_background)
 				|> add_set("tint", tint_word(props.tint), usual.tint)
+				|> add_set("substitutions", substitutions_word(props.substitutions, props.design), usual.substitutions)
 				|> add_text_look(appearance),
 			[],
 		)
@@ -1916,6 +1925,7 @@ Ui := [].{
 		bezel : [Square, Rounded] ?? Square,
 		border : FieldBorder ?? Bezel,
 		tint : Tint ?? Standard,
+		substitutions : Substitutions ?? Automatic,
 		size : ControlSize ?? Regular,
 		width : Length ?? AtLeast(220),
 		height : Length ?? Auto,
@@ -1943,6 +1953,7 @@ Ui := [].{
 				)
 				|> add_field_border(props.border)
 				|> add_set("tint", tint_word(props.tint), usual.tint)
+				|> add_set("substitutions", substitutions_word(props.substitutions, Inherited), usual.substitutions)
 				|> add_control(props.enabled, props.size),
 		)
 	}
@@ -1972,6 +1983,7 @@ Ui := [].{
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		border : FieldBorder ?? Bezel,
 		tint : Tint ?? Standard,
+		substitutions : Substitutions ?? Automatic,
 		size : ControlSize ?? Regular,
 		width : Length ?? FillAtLeast(220),
 		squeeze : Squeeze ?? Standard,
@@ -1991,6 +2003,7 @@ Ui := [].{
 			|> add_set_s("placeholder", props.placeholder, usual.placeholder)
 			|> add_field_border(props.border)
 			|> add_set("tint", tint_word(props.tint), usual.tint)
+			|> add_set("substitutions", substitutions_word(props.substitutions, Inherited), usual.substitutions)
 			|> add_control(props.enabled, props.size)
 		wrap_labeled(
 			labeled,
@@ -2027,6 +2040,7 @@ Ui := [].{
 		bezel : [Square, Rounded] ?? Square,
 		border : FieldBorder ?? Bezel,
 		tint : Tint ?? Standard,
+		substitutions : Substitutions ?? Automatic,
 		size : ControlSize ?? Regular,
 		width : Length ?? AtLeast(220),
 		height : Length ?? Auto,
@@ -2065,6 +2079,7 @@ Ui := [].{
 				)
 				|> add_field_border(props.border)
 				|> add_set("tint", tint_word(props.tint), usual.tint)
+				|> add_set("substitutions", substitutions_word(props.substitutions, Inherited), usual.substitutions)
 				|> add_control(props.enabled, props.size),
 		)
 	}
@@ -2090,7 +2105,7 @@ Ui := [].{
 		labelled_field(
 			"ui-secure-field",
 			value,
-			{ label: props.label, label_placement: props.label_placement, on_input: props.on_input, placeholder: props.placeholder, border: props.border, tint: props.tint, enabled: props.enabled, size: props.size, width: props.width, squeeze: props.squeeze, focus_name: props.focus_name },
+			{ label: props.label, label_placement: props.label_placement, on_input: props.on_input, placeholder: props.placeholder, border: props.border, tint: props.tint, substitutions: Automatic, enabled: props.enabled, size: props.size, width: props.width, squeeze: props.squeeze, focus_name: props.focus_name },
 			NoSuggestions,
 		)
 
@@ -2104,6 +2119,7 @@ Ui := [].{
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		border : FieldBorder ?? Bezel,
 		tint : Tint ?? Standard,
+		substitutions : Substitutions ?? Automatic,
 		size : ControlSize ?? Regular,
 		width : Length ?? AtLeast(220),
 		squeeze : Squeeze ?? Standard,
@@ -2115,7 +2131,7 @@ Ui := [].{
 		labelled_field(
 			"ui-search-field",
 			value,
-			{ label: props.label, label_placement: props.label_placement, on_input: props.on_input, placeholder: props.placeholder, border: props.border, tint: props.tint, enabled: props.enabled, size: props.size, width: props.width, squeeze: props.squeeze, focus_name: props.focus_name },
+			{ label: props.label, label_placement: props.label_placement, on_input: props.on_input, placeholder: props.placeholder, border: props.border, tint: props.tint, substitutions: props.substitutions, enabled: props.enabled, size: props.size, width: props.width, squeeze: props.squeeze, focus_name: props.focus_name },
 			NoSuggestions,
 		)
 
@@ -2130,6 +2146,7 @@ Ui := [].{
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		border : FieldBorder ?? Bezel,
 		tint : Tint ?? Standard,
+		substitutions : Substitutions ?? Automatic,
 		size : ControlSize ?? Regular,
 		width : Length ?? AtLeast(220),
 		squeeze : Squeeze ?? Standard,
@@ -2141,7 +2158,7 @@ Ui := [].{
 		labelled_field(
 			"ui-combo-box",
 			value,
-			{ label: props.label, label_placement: props.label_placement, on_input: props.on_input, placeholder: props.placeholder, border: props.border, tint: props.tint, enabled: props.enabled, size: props.size, width: props.width, squeeze: props.squeeze, focus_name: props.focus_name },
+			{ label: props.label, label_placement: props.label_placement, on_input: props.on_input, placeholder: props.placeholder, border: props.border, tint: props.tint, substitutions: props.substitutions, enabled: props.enabled, size: props.size, width: props.width, squeeze: props.squeeze, focus_name: props.focus_name },
 			Suggesting(props.suggestions),
 		)
 
@@ -2161,6 +2178,7 @@ Ui := [].{
 		border : AreaBorder ?? Bezel,
 		background : Color ?? TextBackground,
 		tint : Tint ?? Standard,
+		substitutions : Substitutions ?? Automatic,
 		width : Length ?? FillAtLeast(220),
 		height : Length ?? AtLeast(96),
 	}
@@ -2180,6 +2198,7 @@ Ui := [].{
 				|> add_set("size", control_size_word(props.size), usual.size)
 				|> add_area(props.border, props.background, usual.text_background)
 				|> add_set("tint", tint_word(props.tint), usual.tint)
+				|> add_set("substitutions", substitutions_word(props.substitutions, props.design), usual.substitutions)
 				|> add_set_s("enabled", props.enabled.map(bool_word), usual.enabled),
 		)
 	}
@@ -4154,6 +4173,7 @@ usual = {
 	role: "normal",
 	button_bezel: "push",
 	tint: "standard",
+	substitutions: "system",
 	icon: "none",
 	title_display: "visible",
 	placeholder: "",
@@ -4531,7 +4551,7 @@ button_attrs = |role, own, props|
 		|> add_frame({ width: props.width, height: props.height, squeeze: props.squeeze })
 		|> add_focus(props.focus_name)
 
-FieldLook(ctx) : { focus_name : Ui.FocusName(ctx), label : Signal(ctx, Str), label_placement : Ui.LabelPlacement, on_input : Handler(ctx), placeholder : Signal(ctx, Str), border : Ui.FieldBorder, tint : Ui.Tint, enabled : Signal(ctx, Bool), size : Ui.ControlSize, width : Ui.Length, squeeze : Ui.Squeeze }
+FieldLook(ctx) : { focus_name : Ui.FocusName(ctx), label : Signal(ctx, Str), label_placement : Ui.LabelPlacement, on_input : Handler(ctx), placeholder : Signal(ctx, Str), border : Ui.FieldBorder, tint : Ui.Tint, substitutions : Ui.Substitutions, enabled : Signal(ctx, Bool), size : Ui.ControlSize, width : Ui.Length, squeeze : Ui.Squeeze }
 
 ## The text of a field and the edits the user makes to it, as one pair, so
 ## that text stored as it was typed is not sent back to the field.
@@ -4546,6 +4566,7 @@ labelled_field = |name, value, props, suggestions| {
 		|> add_set_s("placeholder", props.placeholder, usual.placeholder)
 		|> add_field_border(props.border)
 		|> add_set("tint", tint_word(props.tint), usual.tint)
+		|> add_set("substitutions", substitutions_word(props.substitutions, Inherited), usual.substitutions)
 		|> add_control(props.enabled, props.size)
 	wrap_labeled(
 		labeled,
@@ -4766,6 +4787,16 @@ tint_word = |tint| match tint {
 
 ## A tint is sent only when the app gives one, and then as the word of its colour.
 expect [Standard, Tinted(Purple), Tinted(Adaptive({ light: 0x1a3359, dark: 0xbfd9ff }))].map(tint_word) == ["standard", "purple", "adaptive:1a3359:bfd9ff"]
+
+## The design is the view's own. One that comes from a `Ui.font` is a look and says nothing of the text.
+substitutions_word : Ui.Substitutions, Ui.Design -> Str
+substitutions_word = |substitutions, design| match (substitutions, design) {
+	(Off, _) | (Automatic, Monospaced) => "off"
+	(System, _) | (Automatic, _) => "system"
+}
+
+expect [Automatic, System, Off].map(|choice| [Inherited, Serif, Monospaced].map(|design| substitutions_word(choice, design)))
+	== [["system", "system", "off"], ["system", "system", "system"], ["off", "off", "off"]]
 
 color_word : Ui.Color -> Str
 color_word = UiWords.encode_color
@@ -5645,6 +5676,30 @@ expect {
 	]
 	fields(Standard).map(batch_of).all(|batch| !batch.contains("tint"))
 		and fields(Tinted(Purple)).map(batch_of).all(|batch| batch.contains("tint") and batch.contains("purple"))
+}
+
+## Every view that macOS may change typed text in can keep it, and code does without being told.
+expect {
+	batch_of = |field| {
+		(_, batch, _) = (ProgramCore.driver(Engine.program(|| field)).init)([])
+		Str.from_utf8_lossy(batch)
+	}
+	fields = |substitutions| [
+		Ui.text_field("", { label: "Name", substitutions, on_input: Engine.does([]) }),
+		Ui.caret_field(Engine.const({ text: "", selection: Ui.caret_at(0) }), { label: "Code", substitutions, on_edit: Engine.handle(|_| []), on_select: Engine.handle(|_| []) }),
+		Ui.search_field("", { label: "Search", substitutions, on_input: Engine.does([]) }),
+		Ui.combo_box("", { label: "Fruit", substitutions, suggestions: Engine.const([]), on_input: Engine.does([]) }),
+		Ui.token_field(Engine.const([]), { label: "Tags", substitutions, on_change: Engine.handle(|_| []) }),
+		Ui.text_area("", { label: "Notes", substitutions, on_input: Engine.does([]) }),
+		Ui.editable_text("", { substitutions, on_commit: Engine.handle(|_| []) }),
+	]
+	codes = |substitutions| [
+		Ui.text_area("", { label: "Source", design: Monospaced, substitutions, on_input: Engine.does([]) }),
+		Ui.editable_text("", { design: Monospaced, substitutions, on_commit: Engine.handle(|_| []) }),
+	]
+	keeps = |field| batch_of(field).contains("substitutions")
+	!fields(Automatic).any(keeps) and !fields(System).any(keeps) and fields(Off).all(keeps)
+		and codes(Automatic).all(keeps) and !codes(System).any(keeps)
 }
 
 ## Add the lines of a list or an outline, the least height of its rows, and the colour

@@ -49,7 +49,7 @@ final class TextFieldKind: ElementHandler, ElementKind, NSComboBoxDelegate, NSSe
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
-        case "label", "selection", "color", "tint": return true
+        case "label", "selection", "color", "tint", "substitutions": return true
         default: return false
         }
     }
@@ -146,6 +146,7 @@ extension Host {
             showPlaceholder(field, n)
         case "background": showBorder(field, n)
         case "tint": (field as? any EditorTinted)?.editorTint = Self.tint(value)
+        case "substitutions": (field as? any TypedField)?.keepTyped(TextChecks.isOff(value))
         case "size":
             applyControlSize(field, n, value)
             showPlaceholder(field, n)

@@ -4,12 +4,13 @@ import AppKit
 import HostCore
 
 @MainActor
-final class EditableLabel: Label, NSTextFieldDelegate, EditorTinted {
+final class EditableLabel: Label, NSTextFieldDelegate, EditorTinted, TypedField {
     override class var cellClass: AnyClass? {
         get { TextFieldCell.self }
         set { super.cellClass = newValue }
     }
     var editorTint: NSColor? { didSet { showEditorTint() } }
+    var checks = TypedText()
     private weak var host: Host?
     private weak var node: Node?
     private(set) weak var list: ListBox?

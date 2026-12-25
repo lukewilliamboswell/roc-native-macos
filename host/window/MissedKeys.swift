@@ -41,9 +41,7 @@ final class MissedKeys: NSObject, NSTextViewDelegate {
             let text = NSTextView(frame: NSRect(x: 0, y: 0, width: 420, height: 96))
             text.delegate = self
             text.isRichText = false
-            text.isContinuousSpellCheckingEnabled = false
-            text.isAutomaticTextCompletionEnabled = false
-            text.isAutomaticSpellingCorrectionEnabled = false
+            TextChecks.none.apply(to: text)
             text.string = old.text
             text.setSelectedRange(old.selection)
             copy = text

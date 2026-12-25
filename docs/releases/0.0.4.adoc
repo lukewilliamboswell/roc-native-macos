@@ -1365,3 +1365,7 @@ so a column that nobody resized follows the app's next version. The Email column
 app's own radius. A `match` on a `SelectionShape` needs a branch for it.
 
 `Ui.popover` takes a `background`, which colours all of it with its arrow. See xref:../ui.adoc#popover-background[The colour of a popover].
+
+macOS no longer changes the quotes and hyphens that a person types in a `Ui.text_area` or a `Ui.editable_text` with `design: Monospaced`, as it
+did in the presets of Music. Every other field takes `substitutions: Off` for the same, and `System` brings the person's
+settings back to code. See xref:../ui.adoc#substitutions[Text that macOS changes].

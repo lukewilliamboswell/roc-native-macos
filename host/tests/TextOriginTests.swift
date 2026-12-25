@@ -6,7 +6,7 @@ import AppKit
 /// However the text of a control changes, the app gets it once, as an edit.
 @MainActor
 enum TextOriginTests {
-    private static let control: UInt32 = 10, button: UInt32 = 20
+    private static let control: UInt32 = 10, button: UInt32 = 20, other: UInt32 = 30
     private static let kinds = ["ui-text-field", "ui-secure-field", "ui-search-field", "ui-combo-box", "ui-text-area"]
 
     static let cases: [Case] = [
@@ -319,7 +319,60 @@ enum TextOriginTests {
                 try expect(["three two"], "The commit after Undo")
             }
         },
+        // The test turns on what the person may have turned off on this Mac.
+        Case("TextOriginTests.aTextStaysAsTyped") {
+            for kind in ["ui-text-field", "ui-search-field", "ui-combo-box", "ui-token-field", "ui-text-area"] {
+                try aTextStaysAsTyped(kind)
+            }
+        },
     ]
+
+    private static func aTextStaysAsTyped(_ kind: String) throws {
+        let tokens = kind == "ui-token-field", keys = "\"a\" -- b "
+        let batch = AlertTests.elem(kind, control, in: 0) + AlertTests.attr(tokens ? "tokens" : "value", "", at: control)
+            + listen(tokens ? "typing" : "input", control, at: control)
+            + AlertTests.elem("ui-text-field", other, in: 0) + AlertTests.attr("value", "", at: other)
+        try mounted(batch) { host, editor in
+            editor.isAutomaticQuoteSubstitutionEnabled = true
+            editor.isAutomaticDashSubstitutionEnabled = true
+            let node = host.node(control), owner = try require(host.window(of: node), "The control has no window.")
+            if editor.isFieldEditor {
+                // The fields of a window share an editor, and each may complete words or not.
+                try check(owner.focus(host.node(other)), "The other field did not take focus.")
+            }
+            let usual = editor.enabledTextCheckingTypes, spaces = editor.smartInsertDeleteEnabled
+            try check(owner.focus(node), "The control did not take focus back.")
+            try press(keys, in: editor)
+            try MainLoop.wait { editor.string == "“a” — b " }
+            host.setAttr(node, "substitutions", "off")
+            editor.selectAll(nil)
+            try press(keys, in: editor)
+            try settle(host)
+            for _ in 0..<10 { MainLoop.turn() }
+            try check(editor.string == keys, "\(kind): the typed text became \(editor.string).")
+            if editor.isFieldEditor {
+                try check(owner.focus(host.node(other)), "The other field did not take focus.")
+            } else {
+                host.setAttr(node, "substitutions", nil)
+            }
+            try check(editor.enabledTextCheckingTypes == usual && editor.smartInsertDeleteEnabled == spaces,
+                      "\(kind): the text has the checks \(editor.enabledTextCheckingTypes) \(editor.smartInsertDeleteEnabled), not \(usual) \(spaces).")
+            guard editor.isFieldEditor else { return }
+            try check(owner.focus(node), "The control did not take focus again.")
+            let again = try require(owner.window.firstResponder as? NSTextView, "The control has no editor.")
+            try check(again.enabledTextCheckingTypes == 0 && !again.smartInsertDeleteEnabled, "\(kind): a later edit has the person's settings.")
+        }
+    }
+
+    /// Keys, because AppKit substitutes nothing in a text that a program inserts.
+    private static func press(_ text: String, in editor: NSTextView) throws {
+        for key in text.map(String.init) {
+            editor.keyDown(with: try require(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: editor.window?.windowNumber ?? 0, context: nil, characters: key, charactersIgnoringModifiers: key,
+                isARepeat: false, keyCode: 0), "No key event."))
+        }
+    }
 
     private static func anEditInAReleasedTileIsCounted() throws {
         for kind in ["ui-text-field", "ui-text-area", "ui-token-field"] {

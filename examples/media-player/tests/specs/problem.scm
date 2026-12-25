@@ -82,7 +82,7 @@
                                (hstack :views 2
                                  (disclosure "File" :expanded #t)
                                  (text "File"))
-                               (text-area "{\"version\": 2}")))))
+                               (text-area "{\"version\": 2}" :substitutions off)))))
                        (status-text "A new preset: add a layer, then Save As." :color secondary-label :text-style callout)
                        (shortcut)
                        (shortcut)))))))

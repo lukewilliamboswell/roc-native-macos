@@ -452,19 +452,19 @@ the table gives a different default. Sizes are in points.
 | `RowProps(ctx)` | `kind : Signal(ctx, RowKind) ?? Engine.const(Item)`, `selected : Signal(ctx, RowSelection)` and `on_select : Handler(ctx)` (both required), `on_activate : [Ignored, Handled(Handler(ctx))] ?? Ignored`, `spacing : U32 ?? 8, padding : Insets ?? Zero, align : VerticalAlign ?? Center`
 | `FontProps(ctx)` | `design : Signal(ctx, Design) ?? Engine.const(Inherited)`
 | `EditingMode` | `[Editable, Locked]`
-| `EditableTextProps(ctx)` | `on_commit : HandlerOf(ctx, Str)` (required), `editing : Signal(ctx, EditingMode) ?? Engine.const(Editable), style : TextStyle ?? Body, color : Signal(ctx, Color) ?? Engine.const(Label), background : Color ?? TextBackground, tint : Tint ?? Standard, design : Design ?? Inherited, digits : Digits ?? Standard, overflow : TextOverflow ?? TruncateTail, align : TextAlign ?? Natural, width : Length ?? Fill, squeeze : Squeeze ?? Standard`
+| `EditableTextProps(ctx)` | `on_commit : HandlerOf(ctx, Str)` (required), `editing : Signal(ctx, EditingMode) ?? Engine.const(Editable), style : TextStyle ?? Body, color : Signal(ctx, Color) ?? Engine.const(Label), background : Color ?? TextBackground, tint : Tint ?? Standard, substitutions : Substitutions ?? Automatic, design : Design ?? Inherited, digits : Digits ?? Standard, overflow : TextOverflow ?? TruncateTail, align : TextAlign ?? Natural, width : Length ?? Fill, squeeze : Squeeze ?? Standard`
 | `TextProps` | `style : TextStyle ?? Body, size : FontSize ?? Standard, weight : Weight ?? Standard, design : Design ?? Inherited, digits : Digits ?? Standard, font : TextFont ?? SystemFont, color : Color ?? Label, overflow : TextOverflow ?? TruncateTail, align : TextAlign ?? Natural`, frame
 | `ButtonProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), bezel : Bezel ?? Push, role : ButtonRole ?? Normal, tint : Tint ?? Standard, icon : Icon ?? NoIcon, title_display : TitleDisplay ?? Visible, size : ControlSize ?? Regular`, frame, `focus_name : FocusName(ctx) ?? Unnamed`
 | `LinkProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), tint : Tint ?? Standard, size : ControlSize ?? Regular, width : Length ?? Auto, squeeze : Squeeze ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
 | `SubmitProps(ctx)` | as `ButtonProps` without `on_press` and `role` (it is always the default button)
 | Label placement | `label_placement : LabelPlacement ?? Hidden` on text, caret, secure and search fields, combo boxes, text areas, sliders, steppers, level indicators, switches, colour wells, date and time pickers, dropdowns, segmented controls, radio groups, progress bars and spinners
-| `TextFieldProps(ctx)` | `label : Signal(ctx, Str)` (required), `on_input : Handler(ctx)` (required), `placeholder : Signal(ctx, Str) ?? "", enabled, bezel : [Square, Rounded] ?? Square, border : FieldBorder ?? Bezel, tint : Tint ?? Standard, size : ControlSize ?? Regular, width : Length ?? AtLeast(220), height, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
+| `TextFieldProps(ctx)` | `label : Signal(ctx, Str)` (required), `on_input : Handler(ctx)` (required), `placeholder : Signal(ctx, Str) ?? "", enabled, bezel : [Square, Rounded] ?? Square, border : FieldBorder ?? Bezel, tint : Tint ?? Standard, substitutions : Substitutions ?? Automatic, size : ControlSize ?? Regular, width : Length ?? AtLeast(220), height, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
 | `CaretFieldProps(ctx)` | `label : Signal(ctx, Str)`, `on_edit : HandlerOf(ctx, TextState)` and `on_select : HandlerOf(ctx, TextRange)` are required. The optional props are the same as on `TextFieldProps(ctx)`.
-| `SecureFieldProps(ctx), SearchFieldProps(ctx)` | `label : Signal(ctx, Str)` and `on_input : Handler(ctx)` (required), `placeholder : Signal(ctx, Str) ?? "", border : FieldBorder ?? Bezel, tint : Tint ?? Standard, enabled, size : ControlSize ?? Regular, width : Length ?? AtLeast(220), squeeze : Squeeze ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
-| `TokenFieldProps(ctx)` | Required `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, List(Str))`. Defaults to `completions: NoCompletions`, `style: Standard`, `border: Bezel`, `tint: Standard`, `placeholder : Signal(ctx, Str) ?? ""`, `enabled: Engine.const(Bool.True)`, `size: Regular`, `width: FillAtLeast(220)`, `squeeze: Standard`, `focus_name: Unnamed` and `label_placement: Hidden`.
+| `SecureFieldProps(ctx), SearchFieldProps(ctx)` | `label : Signal(ctx, Str)` and `on_input : Handler(ctx)` (required), `placeholder : Signal(ctx, Str) ?? "", border : FieldBorder ?? Bezel, tint : Tint ?? Standard, enabled, size : ControlSize ?? Regular, width : Length ?? AtLeast(220), squeeze : Squeeze ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`. `SearchFieldProps` also has `substitutions : Substitutions ?? Automatic`
+| `TokenFieldProps(ctx)` | Required `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, List(Str))`. Defaults to `completions: NoCompletions`, `style: Standard`, `border: Bezel`, `tint: Standard`, `substitutions: Automatic`, `placeholder : Signal(ctx, Str) ?? ""`, `enabled: Engine.const(Bool.True)`, `size: Regular`, `width: FillAtLeast(220)`, `squeeze: Standard`, `focus_name: Unnamed` and `label_placement: Hidden`.
 | `TokenCompletions(ctx)` | For `completions: Completing({ matches, on_typing })`, provide `matches : Signal(ctx, List(Str))` in best-first order and `on_typing : Handler(ctx)` to receive the draft text.
-| `ComboBoxProps(ctx)` | The same props and a required `suggestions : Signal(ctx, List(Str))`
-| `TextAreaProps(ctx)` | `label : Signal(ctx, Str)` (required), `on_input : Handler(ctx)` (required), `enabled, design : Design ?? Inherited, digits : Digits ?? Standard, color : Color ?? Label, size : ControlSize ?? Regular, border : AreaBorder ?? Bezel, background : Color ?? TextBackground, tint : Tint ?? Standard, width : Length ?? FillAtLeast(220), height : Length ?? AtLeast(96), focus_name : FocusName(ctx) ?? Unnamed`
+| `ComboBoxProps(ctx)` | The same props as `SearchFieldProps` and a required `suggestions : Signal(ctx, List(Str))`
+| `TextAreaProps(ctx)` | `label : Signal(ctx, Str)` (required), `on_input : Handler(ctx)` (required), `enabled, design : Design ?? Inherited, digits : Digits ?? Standard, color : Color ?? Label, size : ControlSize ?? Regular, border : AreaBorder ?? Bezel, background : Color ?? TextBackground, tint : Tint ?? Standard, substitutions : Substitutions ?? Automatic, width : Length ?? FillAtLeast(220), height : Length ?? AtLeast(96), focus_name : FocusName(ctx) ?? Unnamed`
 | `CheckboxProps(ctx)` | `checked : Signal(ctx, Bool)` and `on_change : HandlerOf(ctx, Bool)` (required), `enabled, title_display : TitleDisplay ?? Visible, size, tint : Tint ?? Standard, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
 | `ToggleSwitchProps(ctx)` | Required `checked : Signal(ctx, Bool)` and `on_change : HandlerOf(ctx, Bool)`. Defaults to `enabled: true, size: Regular`.
 | `CheckState` | `[Unchecked, Checked, Mixed]`. `check_state` returns `Unchecked` for an empty or entirely false list, `Checked` for a nonempty list of true values, and `Mixed` when both values occur.
@@ -1056,6 +1056,7 @@ The shared types, all inside `Ui` (`Ui.Length`, `Ui.Color`, …):
 | `Bezel` | `Push, FlexiblePush, Toolbar, AccessoryBar, Badge, Circular, SmallSquare, Borderless, Help`, or `Face(ButtonFace)`: see xref:ui.adoc#button-faces[A button with a surface of your own]
 | `ButtonFace` | `{ fill : [Solid(Color), Gradient(LinearGradient)] ?? Solid(ControlBackground), border : Border ?? NoBorder, radius : U32 ?? 8, color : Color ?? Label, pressed : [Shaded, Look({ fill, border, color })] ?? Shaded }`
 | `Tint` | `Standard` (AppKit's own colour) or `Tinted(Color)`: see xref:ui.adoc#tints[Tints]
+| `Substitutions` | `Automatic, System, Off`: see xref:ui.adoc#substitutions[Text that macOS changes]
 | `ButtonRole` | `Normal, Default` (answers Return, drawn in the accent colour), `Cancel` (answers Escape), `Destructive`
 | `Icon` | `NoIcon` or `Symbol(name)`: an SF Symbol beside a title. The control gives it its colour, size and weight
 | `DateLimit` | `NoLimit` or `Limit(GregorianDate)` for an inclusive bound
@@ -1199,6 +1200,39 @@ Ui.token_field(tags, { label: "Tags", on_change: save, style: PlainSquared })
   hardly higher than a `Regular` one.
 * `style: PlainSquared` draws tokens without a fill, with a comma between them. They are still tokens: the
   user selects, deletes and drags each one as a whole.
+
+[specs="tests/apps/builders/tests/specs/kept-text.scm"]
+[#substitutions]
+==== Text that macOS changes
+
+While a person types, macOS can put other characters in the place of theirs. They choose this in System Settings
+under Keyboard. That helps in a letter and breaks code, so say with `substitutions` which one a text is:
+
+[source,roc]
+----
+Ui.text_area(script, { label: "Script", on_input: save, design: Monospaced })
+Ui.text_field(command, { label: "Command", on_input: run, substitutions: Off })
+----
+
+* `Automatic`, the default, is `Off` for a `text_area` or an `editable_text` whose own `design` is `Monospaced`, and `System` for
+  all others. A design from a `Ui.font` around the text does not count, because it is only a look.
+* `System` follows the person's settings.
+* `Off` keeps every character as typed.
+
+With `System`, AppKit changes these:
+
+[cols="2,3",options="header"]
+|===
+| Where | What
+
+| `text_area` | Straight quotes to curly ones, two hyphens to a dash, an abbreviation of the person's own to its text, and
+the spelling of a word
+| `text_field`, `caret_field`, `search_field`, `combo_box`, `token_field`, `editable_text` | An abbreviation to its text, and the spelling of a word. Quotes and hyphens stay
+| `secure_field` | Nothing, so it has no `substitutions`
+|===
+
+`Off` also turns off AppKit's grey predictions, its results of sums, and the spaces that it adds or takes away
+when a person cuts or pastes a word. Pasted text has the same characters either way. Undo and what VoiceOver reads are the same with each choice.
 
 [specs="tests/apps/builders/tests/specs/field-looks.scm, examples/design-system/tests/specs/inputs.scm"]
 [#plain-fields]

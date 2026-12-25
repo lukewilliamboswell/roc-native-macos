@@ -284,7 +284,7 @@
                                    (hstack :views 2
                                      (disclosure "Warp" :expanded #t)
                                      (text "Warp"))
-                                   (text-area "float4 warp(Frame f, Params p) {\n    return sample(f, f.uv) * p.decay;\n}")))
+                                   (text-area "float4 warp(Frame f, Params p) {\n    return sample(f, f.uv) * p.decay;\n}" :substitutions off)))
                                (vstack :views 1
                                  (vstack :views 1
                                    (hstack :views 2

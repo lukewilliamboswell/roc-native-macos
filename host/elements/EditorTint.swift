@@ -1,4 +1,5 @@
 import AppKit
+import HostCore
 
 /// A field whose caret and selected text can have a colour of the app's.
 @MainActor
@@ -26,19 +27,92 @@ extension NSTextView {
     }
 }
 
+/// What AppKit may change by itself in the text that a person types.
+@MainActor
+struct TextChecks {
+    private let types: NSTextCheckingTypes
+    private let spaces: Bool
+    private let predictions: NSTextInputTraitType
+    private let sums: NSTextInputTraitType
+
+    private init(types: NSTextCheckingTypes, spaces: Bool, predictions: NSTextInputTraitType, sums: NSTextInputTraitType) {
+        (self.types, self.spaces, self.predictions, self.sums) = (types, spaces, predictions, sums)
+    }
+
+    /// Those of a text now, which AppKit takes from the person's settings.
+    init(of text: NSTextView) {
+        self.init(types: text.enabledTextCheckingTypes, spaces: text.smartInsertDeleteEnabled,
+                  predictions: text.inlinePredictionType, sums: text.mathExpressionCompletionType)
+    }
+
+    static let none = TextChecks(types: 0, spaces: false, predictions: .no, sums: .no)
+
+    func apply(to text: NSTextView) {
+        text.enabledTextCheckingTypes = types
+        text.smartInsertDeleteEnabled = spaces
+        text.inlinePredictionType = predictions
+        text.mathExpressionCompletionType = sums
+    }
+
+    static func isOff(_ word: String?) -> Bool {
+        switch word ?? "system" {
+        case "system": return false
+        case "off": return true
+        case let other: fatal("substitutions \(other) are not system or off")
+        }
+    }
+}
+
+/// Whether a text stays as typed, and what to give back to its editor afterwards.
+@MainActor
+struct TypedText {
+    var isKept = false
+    private var usual: TextChecks?
+
+    mutating func show(in editor: NSTextView) {
+        if isKept, usual == nil {
+            usual = TextChecks(of: editor)
+            TextChecks.none.apply(to: editor)
+        } else if !isKept {
+            takeBack(from: editor)
+        }
+    }
+
+    mutating func takeBack(from editor: NSTextView) {
+        usual?.apply(to: editor)
+        usual = nil
+    }
+}
+
+/// A field in which AppKit can change what a person types. It never does in a secure one.
+@MainActor
+protocol TypedField: NSTextField {
+    var checks: TypedText { get set }
+}
+
+extension TypedField {
+    /// The change holds in an edit that runs too.
+    func keepTyped(_ isKept: Bool) {
+        checks.isKept = isKept
+        if let editor = currentEditor() as? NSTextView { checks.show(in: editor) }
+    }
+}
+
 /// All fields of a window share an editor, on which AppKit sets the colour of the selection anew for
-/// each edit, but not that of the caret. So a field gives it both when an edit begins and takes them back at its end.
+/// each edit, but not that of the caret. So a field gives it both, and the checks of its text, when an edit begins and takes them back at its end.
 /// The cells have no colour of their own, because AppKit copies a cell byte by byte.
 @MainActor
 private func lend(_ editor: NSText, _ view: NSView?) {
-    guard let tint = (view as? any EditorTinted)?.editorTint else { return }
-    (editor as? NSTextView)?.showTint(tint)
+    guard let editor = editor as? NSTextView else { return }
+    if let tint = (view as? any EditorTinted)?.editorTint { editor.showTint(tint) }
+    (view as? any TypedField)?.checks.show(in: editor)
 }
 
 @MainActor
 private func takeBack(_ editor: NSText, _ view: NSView?) {
-    guard (view as? any EditorTinted)?.editorTint != nil else { return }
-    (editor as? NSTextView)?.showTint(nil)
+    guard let editor = editor as? NSTextView else { return }
+    if (view as? any EditorTinted)?.editorTint != nil { editor.showTint(nil) }
+    (view as? any TypedField)?.checks.takeBack(from: editor)
 }
 
 extension EditorTinted {
@@ -46,12 +120,13 @@ extension EditorTinted {
     func showEditorTint() { (currentEditor() as? NSTextView)?.showTint(editorTint) }
 }
 
-final class TextField: NSTextField, EditorTinted {
+final class TextField: NSTextField, EditorTinted, TypedField {
     override class var cellClass: AnyClass? {
         get { TextFieldCell.self }
         set { super.cellClass = newValue }
     }
     var editorTint: NSColor? { didSet { showEditorTint() } }
+    var checks = TypedText()
 }
 
 /// Also the cell of `EditableLabel`.
@@ -97,12 +172,13 @@ private final class SecureFieldCell: NSSecureTextFieldCell {
     }
 }
 
-final class ComboBox: NSComboBox, EditorTinted {
+final class ComboBox: NSComboBox, EditorTinted, TypedField {
     override class var cellClass: AnyClass? {
         get { ComboBoxCell.self }
         set { super.cellClass = newValue }
     }
     var editorTint: NSColor? { didSet { showEditorTint() } }
+    var checks = TypedText()
 
     /// The room that AppKit keeps for a bezel around the text, beyond that of a text field.
     private var spare: BareRoom { isBezeled || drawsBackground ? .none : .comboBox(controlSize) }
@@ -161,12 +237,13 @@ private final class ComboBoxCell: NSComboBoxCell {
 }
 
 /// AppKit's search field, whose editor keeps to the place of the text also without a bezel.
-final class SearchField: NSSearchField, EditorTinted {
+final class SearchField: NSSearchField, EditorTinted, TypedField {
     override class var cellClass: AnyClass? {
         get { SearchCell.self }
         set { super.cellClass = newValue }
     }
     var editorTint: NSColor? { didSet { showEditorTint() } }
+    var checks = TypedText()
 }
 
 /// Without a bezel AppKit gives the editor the whole field, so that what a person types lies over

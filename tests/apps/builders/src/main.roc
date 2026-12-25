@@ -52,6 +52,7 @@ main = Engine.program_store(
 		"number-controls" => number_controls()
 		"slider-marks" => slider_marks()
 		"tints" => tints()
+		"kept-text" => kept_text()
 		"choice-looks" => choice_looks()
 		"field-looks" => field_looks()
 		"text-area-sizes" => text_area_sizes()
@@ -340,6 +341,29 @@ number_controls = ||
 			),
 		],
 	)
+
+## Every view that macOS can change typed text in. One area has code, one takes the person's
+## settings although it has, and the others keep the text because the app says so.
+kept_text : () -> Elem(Engine.StoreRoot(_))
+kept_text = || {
+	text = cells.fruit.signal()
+	typed = Engine.handle(|written| [cells.fruit.set(written)])
+	field = { start: 0, end: 0 }
+	Ui.vstack(
+		{ padding: All(12) },
+		[
+			Ui.text_area(text, { label: "Source", design: Monospaced, on_input: typed }),
+			Ui.text_area(text, { label: "Letter", design: Monospaced, substitutions: System, on_input: typed }),
+			Ui.text_area(text, { label: "Notes", substitutions: Off, on_input: typed }),
+			Ui.text_field(text, { label: "Command", substitutions: Off, on_input: typed }),
+			Ui.caret_field(text.map(|now| { text: now, selection: field }), { label: "Code", substitutions: Off, on_edit: Engine.handle(|edit| [cells.fruit.set(edit.text)]), on_select: Engine.handle(|_| []) }),
+			Ui.search_field(text, { label: "Query", substitutions: Off, on_input: typed }),
+			Ui.combo_box(text, { label: "Branch", substitutions: Off, suggestions: Engine.const(["main"]), on_input: typed }),
+			Ui.token_field(Engine.const(["one"]), { label: "Labels", substitutions: Off, on_change: Engine.handle(|_| []) }),
+			Ui.editable_text(text, { substitutions: Off, on_commit: typed }),
+		],
+	)
+}
 
 ## Each control that AppKit can tint, in a colour of the app's own. The first group
 ## has the usual one, and the last is disabled.

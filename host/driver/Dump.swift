@@ -142,7 +142,7 @@ extension WindowHost {
             let text = field?.editor?.string ?? n.attrs["value"] ?? ""
             let editing = field?.editing == true ? " :editing #t" : ""
             let locked = n.attrs["editing"] == "locked" ? " :locked #t" : ""
-            return ("editable-text \(Host.quote(text))\(tint(n))\(editing)\(locked)", [])
+            return ("editable-text \(Host.quote(text))\(looks(n, ["tint": "standard", "substitutions": "system"]))\(editing)\(locked)", [])
         }
         let laidOut = n.children.flatMap { (child: Node) -> [Node] in child.name == "ui-window" ? child.children : [child] }
         let children = laidOut.filter { $0.layoutName != nil && $0.name != "ui-alert" && $0.name != "ui-sheet" }
@@ -339,7 +339,7 @@ extension WindowHost {
             return ("\(name) :value \(s.doubleValue)\(tint(n))", [])
         case let s as NSScrollView where n.name == "ui-text-area":
             let text = s.documentView as? NSTextView
-            return ("\(name) \(Host.quote(text?.string ?? ""))\(text?.isEditable == false ? " :enabled #f" : "")\(looks(n, ["border": "bezel", "background": "text-background", "color": "label", "size": "regular", "tint": "standard"]))", [])
+            return ("\(name) \(Host.quote(text?.string ?? ""))\(text?.isEditable == false ? " :enabled #f" : "")\(looks(n, ["border": "bezel", "background": "text-background", "color": "label", "size": "regular", "tint": "standard", "substitutions": "system"]))", [])
         case let image as NSImageView:
             let label = looks(n, ["label": ""]) + SymbolKind.dump(n.attrs)
             return ("\(name) \(Host.atom(n.attrs["symbol"] ?? ""))\(image.image == nil ? " :missing #t" : "")\(label)", [])
@@ -383,7 +383,7 @@ extension WindowHost {
 
     /// The look attributes among `usual`'s keys whose value is not the
     /// usual one, as ` :name value …`, so a dump shows what the app styled.
-    private static let fieldLook = ["border": "bezel", "color": "label", "background": "clear", "tint": "standard"]
+    private static let fieldLook = ["border": "bezel", "color": "label", "background": "clear", "tint": "standard", "substitutions": "system"]
 
     /// The columns that take the room that is left.
     private func filling(_ table: NSTableView, _ widths: ColumnWidths) -> String {

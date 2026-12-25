@@ -8,12 +8,13 @@ final class TokenText: NSObject {
 }
 
 @MainActor
-final class TokenField: NSTokenField, LayoutMeasuring, TypedControl, EditorTinted {
+final class TokenField: NSTokenField, LayoutMeasuring, TypedControl, EditorTinted, TypedField {
     override class var cellClass: AnyClass? {
         get { TokenFieldCell.self }
         set { super.cellClass = newValue }
     }
     var editorTint: NSColor? { didSet { showEditorTint() } }
+    var checks = TypedText()
     /// The room that AppKit keeps for the fill of a token around the text, beyond that of a text field.
     /// A token with a fill needs it.
     private var spare: BareRoom { isBezeled || drawsBackground || tokenStyle != .plainSquared ? .none : .tokenField(controlSize) }
