@@ -1048,7 +1048,8 @@ The shared types, all inside `Ui` (`Ui.Length`, `Ui.Color`, …):
 | `LevelStyle` | `ContinuousCapacity, DiscreteCapacity, Rating, Relevancy`
 | `LevelThreshold` | `NoThreshold` or `From(I64)`
 | `ColorWellStyle` | `Standard` opens the colour panel, `Minimal` opens a popover of swatches, and `Expanded` offers both
-| `Bezel` | `Push, FlexiblePush, Toolbar, AccessoryBar, Badge, Circular, SmallSquare, Borderless, Help`
+| `Bezel` | `Push, FlexiblePush, Toolbar, AccessoryBar, Badge, Circular, SmallSquare, Borderless, Help`, or `Face(ButtonFace)`: see xref:ui.adoc#button-faces[A button with a surface of your own]
+| `ButtonFace` | `{ fill : [Solid(Color), Gradient(LinearGradient)] ?? Solid(ControlBackground), border : Border ?? NoBorder, radius : U32 ?? 8, color : Color ?? Label, pressed : [Shaded, Look({ fill, border, color })] ?? Shaded }`
 | `Tint` | `Standard` (AppKit's own colour) or `Tinted(Color)`: see xref:ui.adoc#tints[Tints]
 | `ButtonRole` | `Normal, Default` (answers Return, drawn in the accent colour), `Cancel` (answers Escape), `Destructive`
 | `Icon` | `NoIcon` or `Symbol(name)`: an SF Symbol beside a title. The control gives it its colour, size and weight
@@ -1273,6 +1274,45 @@ read. A <<window-panes,sidebar>>, a popover and a sheet have their material and 
 AppKit already. A `Ui.group_box` has no such options, because `NSBox` draws it.
 
 A plain box is one view. The options add one more to it, or two with a shadow.
+
+[specs="tests/apps/builders/tests/specs/panels.scm"]
+[#button-faces]
+=== A button with a surface of your own
+
+Prefer the bezels of AppKit. When an app has a look of its own, the bezel `Face` draws a
+button with a fill, a border and a radius, in the words of a <<box-looks,box>>:
+
+[source,roc]
+----
+capsule = Face({ fill: Solid(rose), radius: 99, color: wine })
+raised = |light, dark| Face({
+	fill: Solid(silver),
+	border: edges(light, dark),
+	radius: 0,
+	pressed: Look({ fill: Solid(silver), border: edges(dark, light), color: Label }),
+})
+Ui.button("Duplicate", { on_press, bezel: capsule })
+Ui.dropdown(unit, { label: "Units", choices, on_change: pick, bezel: capsule })
+----
+
+`button`, `submit_button`, `file_button`, `menu_button` and `dropdown` take it. The button
+keeps the size, the baseline and the keys of a `Push` button of the same `size`. All of its surface can be
+clicked, and to VoiceOver it is the same button.
+
+* A `radius` of more than half the height makes a capsule.
+* `color` is the colour of the title, the symbol and the arrows of a menu, also with the role
+  `Destructive`. Keep a contrast of 4.5 to 1 between it and the fill, in light and in dark.
+* `Shaded` makes the button darker while it is held in a light window, and lighter in a
+  dark one. It goes the other way where the title could no longer be read. `Look` gives the held button colours of its own.
+* A disabled button fades. The focus ring has the shape of the button. With
+  increased contrast a button without a border gets a line in its `color`.
+* `tint` changes nothing on a `Face`, so give the `fill` the colour.
+* AppKit marks the button that Return presses with the accent colour of its bezel, which a
+  `Face` replaces. Give the button with the role `Default` a face that stands out from the others.
+* A face keeps its colours in a window that is behind another one.
+
+The buttons of an alert and of a toolbar belong to AppKit and have no `bezel`. A segmented
+control has none either.
 
 [#window-appearance]
 === Window appearance

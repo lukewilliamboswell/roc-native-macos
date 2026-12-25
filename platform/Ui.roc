@@ -409,7 +409,27 @@ Ui := [].{
 	## How a button is drawn (NSButton.BezelStyle); `Borderless` draws only
 	## its title or symbol. `Help` draws a round question mark and keeps
 	## the title as its VoiceOver label.
-	Bezel : [Push, FlexiblePush, Toolbar, AccessoryBar, Badge, Circular, SmallSquare, Borderless, Help]
+	## `Face` is a push button whose surface the app describes.
+	Bezel : [Push, FlexiblePush, Toolbar, AccessoryBar, Badge, Circular, SmallSquare, Borderless, Help, Face(ButtonFace)]
+
+	## The surface of a button in the words of a `box`, on which the title and the
+	## symbol have the `color`. A radius of more than half the height makes a
+	## capsule. The button keeps AppKit's size, keys and focus ring, and fades while
+	## it is disabled. A `tint` changes nothing on it.
+	ButtonFace := {
+		fill : FaceFill ?? Solid(ControlBackground),
+		border : Border ?? NoBorder,
+		radius : U32 ?? 8,
+		color : Color ?? Label,
+		pressed : PressedFace ?? Shaded,
+	}
+
+	## What a `ButtonFace` is filled with.
+	FaceFill : [Solid(Color), Gradient(LinearGradient)]
+
+	## How a `ButtonFace` looks while it is held. `Shaded` is a little darker in a
+	## light window and lighter in a dark one, as AppKit's own buttons are.
+	PressedFace : [Shaded, Look({ fill : FaceFill, border : Border, color : Color })]
 
 	## The colour that marks a control. `Standard` is AppKit's own, which is the
 	## accent colour that the user chose wherever AppKit marks something with it.
@@ -4674,10 +4694,30 @@ bezel_word = |bezel|
 		SmallSquare => "small-square"
 		Borderless => "borderless"
 		Help => "help"
+		Face({ fill, border, radius, color, pressed }) => {
+			held = match pressed {
+				Shaded => ""
+				Look(look) => ";${face_word(look)}"
+			}
+			"face;${radius.to_str()};${face_word({ fill, border, color })}${held}"
+		}
 	}
+
+face_word : { fill : Ui.FaceFill, border : Ui.Border, color : Ui.Color } -> Str
+face_word = |{ fill, border, color }| {
+	filled = match fill {
+		Solid(plain) => color_word(plain)
+		Gradient(colors) => fill_word(Gradient(colors))
+	}
+	"${filled};${border_word(border)};${color_word(color)}"
+}
 
 ## A help button sends the native help bezel word.
 expect bezel_word(Help) == "help"
+
+## A face has its radius and its look, and another look while it is held if the app gives one.
+expect bezel_word(Face({ fill: Solid(Pink), radius: 99 })) == "face;99;pink;none;label"
+	and bezel_word(Face({ fill: Gradient({ colors: [Blue, Purple] }), border: Line({ color: Red, width: 1 }), pressed: Look({ fill: Solid(Blue), border: NoBorder, color: Yellow }) })) == "face;8;gradient:to-bottom:blue,purple;line:1:red;label;blue;none;yellow"
 
 role_word : Ui.ButtonRole -> Str
 role_word = |role|

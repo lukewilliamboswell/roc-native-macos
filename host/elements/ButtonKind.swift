@@ -133,6 +133,8 @@ extension Host {
     }
 
     func setBezel(_ button: NSButton, _ word: String) {
+        if word.hasPrefix("face;") { return button.show(ButtonFace(word)) }
+        button.show(nil)
         button.isBordered = word != "borderless"
         switch word {
         case "push", "borderless": button.bezelStyle = .push

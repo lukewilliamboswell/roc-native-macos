@@ -1497,6 +1497,8 @@ panels = || {
 			Ui.box({ fill: Clear, radius: 0, border: Sides({ colors: All(Separator), widths: { top: 1, bottom: 1 } }) }, name("Ruled")),
 			Ui.box({ radius: 0, border: Sides({ colors: Each({ top: Blue, leading: Green, bottom: Red, trailing: Orange }), widths: { top: 2, leading: 2, bottom: 2, trailing: 2 } }) }, name("Raised")),
 			Ui.box({ opacity: 0 }, Ui.button("Unseen", { on_press: Engine.handle(|_| [cells.presses.update(|n| n + 1)]) })),
+			Ui.button("Faced", { bezel: Face({ fill: Solid(Purple), radius: 99, color: Adaptive({ light: 0xFFFFFF, dark: 0xFFFFFF }) }), icon: Symbol("plus"), on_press: Engine.handle(|_| [cells.presses.update(|n| n + 1)]) }),
+			Ui.menu_button("Faced menu", { bezel: Face({ border: Line({ color: Purple, width: 1 }), radius: 0, pressed: Look({ fill: Solid(Yellow), border: NoBorder, color: Label }) }), items: [Ui.menu_action({ title: "Press", on_run: Engine.handle(|_| [cells.presses.update(|n| n + 1)]) })] }),
 			Ui.text("Pressed ${cells.presses.signal()}", {}),
 		],
 	)

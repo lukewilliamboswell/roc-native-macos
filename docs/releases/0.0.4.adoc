@@ -1280,6 +1280,9 @@ A `Ui.box` can have a material (`fill: Material(Popover)`) or a gradient as its 
 single sides (`Sides`), in one colour or in one for each side. Breaking: `fill` takes the new `Ui.BoxFill`, so a colour that an app holds as a `Ui.Color` goes in
 `Solid(color)`. A named colour stays as it is. See xref:../ui.adoc#box-looks[Fill, border and shadow of a box].
 
+A button, a menu button and a dropdown can have a surface of the app's own with `bezel: Face({ … })`, such as a capsule or a square
+one with raised edges (xref:../ui.adoc#button-faces[A button with a surface of your own]).
+
 AppKit Gallery has themes, under View > Theme. *Studio* is a dense look for creative tools, *Paper*
 a calm one to read and write in and *Playful* a friendly one with four colours, beside the look of the system.
 

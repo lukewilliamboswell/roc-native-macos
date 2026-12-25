@@ -664,6 +664,10 @@ a colour, `gradient:DIRECTION:COLOUR,COLOUR`, `material:NAME` or `material-behin
 `push, flexible-push, toolbar, accessory-bar, badge`, `circular, small-square, borderless, help`. AppKit: `NSButton.bezelStyle`. The
 `borderless` bezel sets `isBordered = false`. The `help` bezel moves the
 button’s title to its accessibility label so AppKit draws the question mark.
+`face;RADIUS;FILL;BORDER;COLOUR` is a surface that the app describes, with `;FILL;BORDER;COLOUR` once more for a look of its
+own while it is held. The words are those of `fill`, `border` and `color`, without the materials. It gives the button a subclass of its
+`NSButtonCell` or `NSPopUpButtonCell`, which draws the surface in place of the bezel and leaves the layout, the
+keys and the tracking to AppKit (`host/elements/ButtonFace.swift`).
 
 `tint` (button, link, file button, menu button, checkbox, radio group, dropdown, slider, segmented, level)::
 `standard`, or a colour as in `color`. AppKit: `NSButton.bezelColor`, or `contentTintColor` without a

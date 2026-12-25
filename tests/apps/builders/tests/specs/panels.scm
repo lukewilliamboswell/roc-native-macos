@@ -4,9 +4,9 @@
   (setup
     (local-storage "gallery-page" "panels"))
   (steps
-    (expect-dump (window :width 360 :height 596
+    (expect-dump (window :width 360 :height 684
                    (vstack :views 1
-                     (vstack :views 9
+                     (vstack :views 11
                        (checkbox "Styled" :checked #f)
                        (box
                          (text "Changing"))
@@ -22,6 +22,8 @@
                          (text "Raised"))
                        (box :opacity 0
                          (button "Unseen"))
+                       (button "Faced")
+                       (menu-button "Faced menu" :items ("Press"))
                        (text "Pressed 0")))))
     (expect-accessibility (window "builders" :enabled #f :focused #t
                             (scroll-area :enabled #f
@@ -33,12 +35,14 @@
                               (static-text :value "Ruled")
                               (static-text :value "Raised")
                               (button "Unseen")
+                              (button "Faced")
+                              (menu-button "Faced menu")
                               (static-text :value "Pressed 0"))))
     (screenshot "plain")
     (toggle (checkbox "Styled"))
-    (expect-dump (window :width 360 :height 596
+    (expect-dump (window :width 360 :height 684
                    (vstack :views 1
-                     (vstack :views 9
+                     (vstack :views 11
                        (checkbox "Styled" :checked #t)
                        (box :border "sides:0 4 0 0:orange" :fill "gradient:to-trailing:blue,purple" :opacity 0.8 :shadow "drop:12 0 4 0.25:adaptive:000000:000000"
                          (text "Changing"))
@@ -54,6 +58,8 @@
                          (text "Raised"))
                        (box :opacity 0
                          (button "Unseen"))
+                       (button "Faced")
+                       (menu-button "Faced menu" :items ("Press"))
                        (text "Pressed 0")))))
     (expect-accessibility (window "builders" :enabled #f :focused #t
                             (scroll-area :enabled #f
@@ -65,14 +71,16 @@
                               (static-text :value "Ruled")
                               (static-text :value "Raised")
                               (button "Unseen")
+                              (button "Faced")
+                              (menu-button "Faced menu")
                               (static-text :value "Pressed 0"))))
     (screenshot "styled")
     (click (button "Unseen"))
     (expect-visible (text "Pressed 1"))
     (toggle (checkbox "Styled"))
-    (expect-dump (window :width 360 :height 596
+    (expect-dump (window :width 360 :height 684
                    (vstack :views 1
-                     (vstack :views 9
+                     (vstack :views 11
                        (checkbox "Styled" :checked #f)
                        (box
                          (text "Changing"))
@@ -88,4 +96,14 @@
                          (text "Raised"))
                        (box :opacity 0
                          (button "Unseen"))
-                       (text "Pressed 1")))))))
+                       (button "Faced")
+                       (menu-button "Faced menu" :items ("Press"))
+                       (text "Pressed 1")))))
+    ; The button and the menu with a surface of the app work as those of AppKit do.
+    (click (button "Faced"))
+    (focus (button "Faced"))
+    (press " ")
+    (expect-visible (text "Pressed 3"))
+    (menu-button (menu-button "Faced menu") "Press")
+    (expect-visible (text "Pressed 4"))
+    (screenshot "faced")))
