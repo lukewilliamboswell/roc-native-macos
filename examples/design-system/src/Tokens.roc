@@ -83,7 +83,7 @@ Tokens := [].{
 				Ui.hstack(
 					{},
 					[
-						Samples.themed(|theme| Samples.field_on_ground(theme, |border| Ui.search_field(State.cells.token_search.signal(), { label: "Search tokens", size: theme.control.size, placeholder: "Name or use", on_input: Engine.handle(|typed| [State.cells.token_search.set(typed)]), border, width: Fixed(260) }))),
+						Samples.themed(|theme| Samples.field_on_ground(theme, |border| Ui.search_field(State.cells.token_search.signal(), { label: "Search tokens", size: theme.control.size, tint: theme.control.tint, placeholder: "Name or use", on_input: Engine.handle(|typed| [State.cells.token_search.set(typed)]), border, width: Fixed(260) }))),
 						Engine.when(question.map(|{ present, .. }| present.is_empty()), || Samples.text(State.cells.token_search.signal().map(|typed| "No token matches “${typed.trim()}”."), |theme| theme.type.quiet), Ui.empty),
 						Ui.spacer(),
 						Samples.themed(|theme| Ui.status_text(State.cells.said.signal(), { text: theme.type.said })),
@@ -240,8 +240,7 @@ Tokens := [].{
 	Sample : { name : Str, unit : Str, is_shared : Bool, done : U64 }
 
 	## The same five controls in each size, one size a column, which a narrow window has room for too.
-	## They share one state, so a change in one column shows how the other sizes draw it. AppKit has no
-	## tint for a switch or a progress bar, so a theme with a colour of its own has a checkbox and a slider there.
+	## They share one state, so a change in one column shows how the other sizes draw it.
 	sizes : Theme, Engine.State(ctx, Sample) -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	sizes = |theme, sample| {
@@ -263,12 +262,7 @@ Tokens := [].{
 						Checkbox => Ui.checkbox(Engine.const("${title} shared"), { checked: now.map(|held| held.is_shared), on_change: share, size, enabled, tint: theme.control.bezel, title_display: Hidden })
 					},
 				),
-				wide_row(
-					|title, size| match theme.control.tint {
-						Standard => Ui.progress_bar(now.map(|held| Determinate({ completed: held.done, total: 10 })), { label: Engine.const("${title} progress"), size, width: Fill })
-						tint => Ui.slider(now.map(|held| held.done.to_i64_try() ?? 0), { label: Engine.const("${title} progress"), range: Engine.const({ min: 0, max: 10 }), on_input: sample.set_value(|held, done| { ..held, done: done.to_u64_try() ?? 0 }), size, tint, enabled, width: Fill })
-					},
-				),
+				wide_row(|title, size| Samples.fading({ fill: Clear, radius: 0, padding: Zero, width: Fill }, Ui.progress_bar(now.map(|held| Determinate({ completed: held.done, total: 10 })), { label: Engine.const("${title} progress"), size, tint: theme.control.tint, width: Fill }))),
 			],
 		)
 	}

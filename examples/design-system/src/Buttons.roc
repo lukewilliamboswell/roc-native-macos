@@ -76,7 +76,7 @@ Buttons := [].{
 				Ui.menu_button("Export As", { items: items(["PNG Picture", "PDF Document"]).concat([Ui.menu_separator()]).concat(items(["SVG Drawing"])), bezel: theme.control.menu, size: theme.control.size, enabled: Samples.enabled() }),
 				Ui.context_menu(
 					items(["Open", "Rename", "Move to Bin"]),
-					Ui.box(theme.card, Ui.hstack({}, [Ui.image("doc.richtext", { color: theme.palette.symbol }), Samples.label(theme, "Harbour poster"), Ui.text("Control-click for its commands", { ..theme.type.quiet, squeeze: Yield })])),
+					Samples.fading(theme.card, Ui.hstack({}, [Ui.image("doc.richtext", { color: theme.palette.symbol }), Samples.label(theme, "Harbour poster"), Ui.text("Control-click for its commands", { ..theme.type.quiet, squeeze: Yield })])),
 				),
 			],
 		)

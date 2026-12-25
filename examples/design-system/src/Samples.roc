@@ -96,7 +96,7 @@ Samples := [].{
 	writing : Theme, Signal(ctx, Str), { label : Str, on_input : Engine.Handler(ctx) } -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	writing = |theme, words, { label: name, on_input }| {
-		area = |border, background| Ui.text_area(words, { label: Engine.const(name), size: theme.control.size, color: theme.type.body.color, border, background, on_input, enabled: Samples.enabled() })
+		area = |border, background| Ui.text_area(words, { label: Engine.const(name), size: theme.control.size, color: theme.type.body.color, border, background, tint: theme.control.tint, on_input, enabled: Samples.enabled() })
 		if (theme.field.every) Ui.box(theme.field.box, area(NoBorder, Clear)) else area(Bezel, TextBackground)
 	}
 
@@ -134,6 +134,11 @@ Samples := [].{
 	beside : Signal(ctx, Str), Ui.TextProps -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	beside = |words, look| Ui.text_s(words, Samples.enabled().map(|on| if (on) look else { ..look, color: SecondaryLabel }))
+
+	## A sample that has no look of its own for when it can't be used. It fades with the others.
+	fading : Ui.BoxProps, Elem(ctx) -> Elem(ctx)
+		where [ctx.store : () -> Engine.Reach(ctx, _)]
+	fading = |look, content| Ui.box_s(Samples.enabled().map(|on| if (on) look else { ..look, opacity: 0.5 }), content)
 
 	## The name of a part that is always there.
 	label : Theme, Str -> Elem(ctx)

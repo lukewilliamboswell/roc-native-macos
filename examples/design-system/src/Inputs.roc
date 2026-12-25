@@ -38,7 +38,7 @@ Inputs := [].{
 			[
 				Ui.form_row([
 					Samples.control_label(theme, "Project name"),
-					Samples.field(theme, |border| Ui.text_field(now.map(|{ name, .. }| name), { label: "Project name", size: theme.control.size, border, on_input: change(|held, name| { ..held, name }), enabled: Samples.enabled(), width: Fill })),
+					Samples.field(theme, |border| Ui.text_field(now.map(|{ name, .. }| name), { label: "Project name", size: theme.control.size, border, tint: theme.control.tint, on_input: change(|held, name| { ..held, name }), enabled: Samples.enabled(), width: Fill })),
 					Ui.text_s(
 						about_name.map(
 							|note| match note {
@@ -56,18 +56,18 @@ Inputs := [].{
 				]),
 				Ui.form_row([
 					Samples.control_label(theme, "Password"),
-					Samples.field(theme, |border| Ui.secure_field(now.map(|{ password, .. }| password), { label: "Password", size: theme.control.size, border, on_input: change(|held, password| { ..held, password }), enabled: Samples.enabled(), width: Fill })),
+					Samples.field(theme, |border| Ui.secure_field(now.map(|{ password, .. }| password), { label: "Password", size: theme.control.size, border, tint: theme.control.tint, on_input: change(|held, password| { ..held, password }), enabled: Samples.enabled(), width: Fill })),
 					Ui.hstack(
 						{},
 						[
-							Ui.level_indicator(strength, { label: "Strength of the password", size: theme.control.size, tint: theme.control.tint, range: Engine.const({ min: 0, max: 4 }), style: DiscreteCapacity, width: Fixed(80) }),
-							Ui.text(strength.map(Fields.strength_name), theme.type.quiet),
+							Ui.level_indicator(strength, { label: "Strength of the password", size: theme.control.size, tint: theme.control.tint, range: Engine.const({ min: 0, max: 4 }), style: DiscreteCapacity, enabled: Samples.enabled(), width: Fixed(80) }),
+							Samples.beside(strength.map(Fields.strength_name), theme.type.quiet),
 						],
 					),
 				]),
 				Ui.form_row([
 					Samples.control_label(theme, "Font"),
-					Samples.field(theme, |border| Ui.combo_box(now.map(|{ font, .. }| font), { label: "Font", size: theme.control.size, border, suggestions: Engine.const(["SF Pro", "SF Mono", "New York", "Avenir Next", "Georgia"]), on_input: change(|held, font| { ..held, font }), enabled: Samples.enabled(), width: Fill })),
+					Samples.field(theme, |border| Ui.combo_box(now.map(|{ font, .. }| font), { label: "Font", size: theme.control.size, border, tint: theme.control.tint, suggestions: Engine.const(["SF Pro", "SF Mono", "New York", "Avenir Next", "Georgia"]), on_input: change(|held, font| { ..held, font }), enabled: Samples.enabled(), width: Fill })),
 					Ui.empty(),
 				]),
 			],

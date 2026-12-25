@@ -305,7 +305,7 @@ studio = {
 			least_height: 22,
 			padding: Axes({ horizontal: 4, vertical: 2 }),
 		},
-		control: { size: Small, tint: Tinted(of(studio_shades.brand)), bezel: Tinted(of(studio_shades.bezel)), button: Push, main: Push, menu: FlexiblePush, tokens: PlainSquared, setting: Checkbox },
+		control: { size: Small, tint: Tinted(of(studio_shades.brand)), bezel: Tinted(of(studio_shades.bezel)), button: Push, main: Push, menu: Toolbar, tokens: PlainSquared, setting: Checkbox },
 	}
 }
 
@@ -357,7 +357,7 @@ paper = {
 			least_height: 30,
 			padding: Axes({ horizontal: 4, vertical: 6 }),
 		},
-		control: { size: Regular, tint: Tinted(of(paper_shades.brand)), bezel: Tinted(of(paper_shades.bezel)), button: Push, main: Push, menu: FlexiblePush, tokens: PlainSquared, setting: Checkbox },
+		control: { size: Regular, tint: Tinted(of(paper_shades.brand)), bezel: Tinted(of(paper_shades.bezel)), button: Push, main: Push, menu: Toolbar, tokens: PlainSquared, setting: Checkbox },
 	}
 }
 
@@ -414,7 +414,7 @@ playful = {
 		card: { fill: Solid(of(playful_shades.raised)), radius: 14, padding: Axes({ horizontal: 14, vertical: 10 }) },
 		tag: { fill: Solid(of(playful_shades.raised)), radius: 14, padding: Axes({ horizontal: 14, vertical: 6 }) },
 		field: { border: NoBorder({ color: of(playful_shades.label) }), box: { fill: Solid(of(playful_shades.raised)), radius: 12, padding: Axes({ horizontal: 12, vertical: 7 }) }, every: Bool.True },
-		control: { size: Large, tint: Tinted(of(violet.brand)), bezel: Tinted(of(violet.bezel)), button: Push, main: Push, menu: FlexiblePush, tokens: PlainSquared, setting: Checkbox },
+		control: { size: Large, tint: Tinted(of(violet.brand)), bezel: Tinted(of(violet.bezel)), button: Push, main: Push, menu: Toolbar, tokens: PlainSquared, setting: Checkbox },
 	}
 }
 
@@ -453,7 +453,7 @@ sorbet = {
 		window: Solid(of(sorbet_shades.ground)),
 		sidebar: Solid(of(sorbet_shades.sidebar)),
 		divider: Tinted(of(sorbet_shades.line)),
-		space: { page: { top: 24, sides: 32, bottom: 32 }, groups: 20, title: 8, parts: 16, rows: 14, details: 10, lines: 10, controls: 14, apart: 28 },
+		space: { page: { top: 24, sides: 32, bottom: 32 }, groups: 20, title: 8, parts: 16, rows: 14, details: 10, lines: 10, controls: 10, apart: 28 },
 		header: plain_header,
 		banner: NoBanner,
 		desk: ruled_desk(of(sorbet_shades.line)),
@@ -473,7 +473,7 @@ sorbet = {
 		card: { fill: Solid(of(sorbet_shades.plate)), radius: 18, padding: Axes({ horizontal: 18, vertical: 12 }) },
 		tag: { fill: Solid(of(sorbet_shades.plate)), radius: 15, padding: Axes({ horizontal: 16, vertical: 7 }) },
 		field: { border: NoBorder({ color: of(sorbet_shades.label) }), box: { fill: Solid(of(sorbet_shades.plate)), radius: 18, padding: Axes({ horizontal: 16, vertical: 8 }) }, every: Bool.True },
-		control: { size: Large, tint: Tinted(of(peach.brand)), bezel: Tinted(of(peach.bezel)), button: capsule(of(sorbet_shades.line), of(sorbet_shades.label), of(peach.bezel)), main: main_capsule(of(peach.bezel), of(held(peach))), menu: capsule(of(sorbet_shades.line), of(sorbet_shades.label), of(peach.bezel)), tokens: PlainSquared, setting: Switch },
+		control: { size: Large, tint: Tinted(of(peach.brand)), bezel: Tinted(of(peach.bezel)), button: capsule(of(sorbet_shades.line), of(sorbet_shades.label), of(peach.bezel)), main: main_capsule(of(peach.bezel), of(held(peach))), menu: capsule(of(sorbet_shades.line), of(sorbet_shades.label), of(peach.bezel)), tokens: PlainSquared, setting: Checkbox },
 	}
 }
 

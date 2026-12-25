@@ -62,7 +62,7 @@ Feedback := [].{
 							Done => Determinate({ completed: steps, total: steps })
 						},
 					),
-					{ label: "Exported pages", size: theme.control.size, width: Fill },
+					{ label: "Exported pages", size: theme.control.size, tint: theme.control.tint, width: Fill },
 				),
 			],
 		)
@@ -131,7 +131,7 @@ Feedback := [].{
 							{ spacing: 6, align: Fill, width: Fill },
 							[
 								Samples.label(theme, "Page title"),
-								Samples.field_on_ground(theme, |border| Ui.text_field(now.map(|{ typed, .. }| typed), { label: "Page title", size: theme.control.size, border, focus_name: Named("page-title"), on_input: sample.set_value(|held, typed| { ..held, typed }), width: Fill })),
+								Samples.field_on_ground(theme, |border| Ui.text_field(now.map(|{ typed, .. }| typed), { label: "Page title", size: theme.control.size, border, tint: theme.control.tint, focus_name: Named("page-title"), on_input: sample.set_value(|held, typed| { ..held, typed }), width: Fill })),
 							],
 						),
 					),
