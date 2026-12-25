@@ -26,7 +26,7 @@ Buttons := [].{
 	roles : Theme, Engine.State(ctx, Sample) -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	roles = |theme, sample| Ui.wrap(
-		{ spacing_x: theme.space.controls, spacing_y: theme.space.controls },
+		{ spacing_x: theme.space.controls, spacing_y: theme.space.controls, line_align: Center },
 		[("Export", Default), ("Duplicate", Normal), ("Cancel", Cancel), ("Delete", Destructive)].map(
 			|(title, role)| Ui.button(Engine.const(title), { role, size: theme.control.size, tint: if (role == Default) theme.control.bezel else Standard, on_press: did(sample, title), enabled: Samples.enabled() }),
 		),
@@ -35,7 +35,7 @@ Buttons := [].{
 	bezels : Theme, Engine.State(ctx, Sample) -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	bezels = |theme, sample| Ui.wrap(
-		{ spacing_x: theme.space.controls, spacing_y: theme.space.controls },
+		{ spacing_x: theme.space.controls, spacing_y: theme.space.controls, line_align: Center },
 		[("Push", Push), ("Flexible push", FlexiblePush), ("Toolbar", Toolbar), ("Accessory bar", AccessoryBar), ("Badge", Badge), ("Small square", SmallSquare), ("Borderless", Borderless)].map(
 			|(title, bezel)| Ui.button(Engine.const(title), { bezel, size: theme.control.size, on_press: did(sample, title), enabled: Samples.enabled() }),
 		).concat([
@@ -55,7 +55,7 @@ Buttons := [].{
 		size = theme.control.size
 		now = sample.signal()
 		Ui.wrap(
-			{ spacing_x: theme.space.controls, spacing_y: theme.space.controls },
+			{ spacing_x: theme.space.controls, spacing_y: theme.space.controls, line_align: Center },
 			[
 				Ui.button("Publish", { tint: bezel_tint, size, on_press: did(sample, "Publish"), enabled: Samples.enabled() }),
 				Ui.button("Favourite", { tint, size, bezel: Borderless, icon: Symbol("star.fill"), on_press: did(sample, "Favourite"), enabled: Samples.enabled() }),

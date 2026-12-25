@@ -32,8 +32,8 @@ Samples := [].{
 				{ page: { sides, bottom, .. }, groups, .. } = Theme.named(name).space
 				match part {
 					Above => Ui.VStackProps.{ spacing: 4, align: Fill, width: Fill, padding: Axes({ horizontal: sides, vertical: 0 }) }
-					Flowing => Ui.VStackProps.{ spacing: groups, align: Fill, width: Fill, padding: Each({ leading: sides, trailing: sides, bottom }) }
-					Whole => Ui.VStackProps.{ spacing: groups, align: Fill, width: Fill, height: Fill, padding: Each({ leading: sides, trailing: sides, bottom }) }
+					Flowing => Ui.VStackProps.{ spacing: groups, align: Fill, width: Fill, padding: Each({ leading: sides, trailing: sides, bottom, top: groups }) }
+					Whole => Ui.VStackProps.{ spacing: groups, align: Fill, width: Fill, height: Fill, padding: Each({ leading: sides, trailing: sides, bottom, top: groups }) }
 				}
 			},
 		),

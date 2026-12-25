@@ -260,7 +260,7 @@ playful = {
 	{ violet, .. } = playful_colours
 	{
 		palette: { secondary: of(playful_shades.secondary), line: of(playful_shades.line), raised: of(playful_shades.raised), brand: of(violet.brand), brand_bezel: of(violet.bezel), danger: of(playful_shades.danger), symbol: of(violet.brand), board: { one: of(playful_shades.card), other: of(playful_shades.raised) } },
-		colours: [playful_colours.violet, playful_colours.raspberry, playful_colours.blue, playful_colours.orange].map(|{ brand, bezel }| { brand: of(brand), brand_bezel: of(bezel) }),
+		colours: [playful_colours.violet, playful_colours.raspberry, playful_colours.blue, playful_colours.green].map(|{ brand, bezel }| { brand: of(brand), brand_bezel: of(bezel) }),
 		type: {
 			title: { ..round, size: Fixed(30), weight: Bold },
 			summary: { ..quiet, size: Fixed(14), overflow: Wrap, width: Fill },
@@ -350,12 +350,12 @@ playful_shades = {
 }
 
 ## `bezel` is for white titles, so in the dark it is deeper than `brand`, which is for text and signs.
-playful_colours : { violet : Ink, raspberry : Ink, blue : Ink, orange : Ink }
+playful_colours : { violet : Ink, raspberry : Ink, blue : Ink, green : Ink }
 playful_colours = {
 	violet: { brand: { light: 0x6A3FD0, dark: 0xBBA6FF }, bezel: { light: 0x6A3FD0, dark: 0x7F5AE6 } },
 	raspberry: { brand: { light: 0xC2255C, dark: 0xFF95B8 }, bezel: { light: 0xC2255C, dark: 0xD23C72 } },
 	blue: { brand: { light: 0x0A6CB0, dark: 0x7CC8FF }, bezel: { light: 0x0A6CB0, dark: 0x1579BE } },
-	orange: { brand: { light: 0xAD4B00, dark: 0xFFBC70 }, bezel: { light: 0xAD4B00, dark: 0xB85A0A } },
+	green: { brand: { light: 0x00784A, dark: 0x6FE3A6 }, bezel: { light: 0x00784A, dark: 0x138552 } },
 }
 
 Ink : { brand : Shade, bezel : Shade }
@@ -378,14 +378,14 @@ expect {
 
 expect {
 	{ ground, sidebar, card, raised, dawn, dusk, label, secondary, danger, .. } = playful_shades
-	{ violet, raspberry, blue, orange } = playful_colours
-	can_read([label, secondary], [ground, sidebar, card, raised, dawn, dusk]) and can_read([danger], [card]) and can_read([violet, raspberry, blue, orange].map(|ink| ink.brand), [card, raised, ground])
+	{ violet, raspberry, blue, green } = playful_colours
+	can_read([label, secondary], [ground, sidebar, card, raised, dawn, dusk]) and can_read([danger], [card]) and can_read([violet, raspberry, blue, green].map(|ink| ink.brand), [card, raised, ground])
 }
 
 ## AppKit writes a white title on the bezel in both looks, and the bezel stands out from what it is on.
 expect {
-	{ violet, raspberry, blue, orange } = playful_colours
-	bezels = [(studio_shades.bezel, studio_shades.panel), (paper_shades.bezel, paper_shades.ground)].concat([violet, raspberry, blue, orange].map(|ink| (ink.bezel, playful_shades.card)))
+	{ violet, raspberry, blue, green } = playful_colours
+	bezels = [(studio_shades.bezel, studio_shades.panel), (paper_shades.bezel, paper_shades.ground)].concat([violet, raspberry, blue, green].map(|ink| (ink.bezel, playful_shades.card)))
 	bezels.all(
 		|(bezel, back)| can_read([{ light: 0xFFFFFF, dark: 0xFFFFFF }], [bezel]) and Palette.contrast(bezel.light, back.light) >= 3 and Palette.contrast(bezel.dark, back.dark) >= 3,
 	)

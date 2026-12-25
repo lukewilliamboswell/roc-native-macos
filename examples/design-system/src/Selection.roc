@@ -110,7 +110,7 @@ Selection := [].{
 		size = theme.control.size
 		tint = Tinted(theme.palette.brand_bezel)
 		Ui.wrap(
-			{ spacing_x: theme.space.controls, spacing_y: theme.space.controls },
+			{ spacing_x: theme.space.controls, spacing_y: theme.space.controls, line_align: Center },
 			[
 				Ui.checkbox("Print a proof", { checked: now.map(|{ proof, .. }| proof), on_change: sample.set_value(|held, proof| { ..held, proof }), size, tint, enabled: Samples.enabled() }),
 				Ui.radio_group(now.map(|{ paper, .. }| paper), { label: "Paper", choices: Engine.const(Ui.choices(["A4", "Letter"])), direction: Horizontal, on_change: sample.set_value(|held, paper| { ..held, paper }), size, tint, enabled: Samples.enabled() }),

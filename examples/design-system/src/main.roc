@@ -152,8 +152,8 @@ content = || {
 	Ui.vstack_s(
 		State.cells.theme.signal().map(
 			|name| {
-				{ page, groups, .. } = Theme.named(name).space
-				Ui.VStackProps.{ align: Fill, width: Fill, height: Fill, spacing: groups, padding: Each({ top: page.top }) }
+				{ page, .. } = Theme.named(name).space
+				Ui.VStackProps.{ align: Fill, width: Fill, height: Fill, spacing: 0, padding: Each({ top: page.top }) }
 			},
 		),
 		[
