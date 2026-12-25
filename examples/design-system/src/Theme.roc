@@ -30,20 +30,25 @@ Theme := {
 	## The ground of the window, behind its title bar and status bar too.
 	window : Ui.WindowBackground,
 
-	## The room between groups, between the parts of a group, between the rows of a
-	## form, between rows that are only read, between lines that belong together, and between controls side by side.
-	space : { groups : U32, parts : U32, rows : U32, details : U32, lines : U32, controls : U32 },
+	## What is behind the sidebar. An inspector shows the ground of the window.
+	sidebar : Ui.PaneBackground,
+
+	## The room at the edges of the page, between groups, between a group’s title and its box, between the parts of a group,
+	## between the rows of a form, between rows that are only read, between lines that belong together, between controls
+	## side by side, and between things side by side that have little to do with each other.
+	space : { page : Ui.Insets, groups : U32, title : U32, parts : U32, rows : U32, details : U32, lines : U32, controls : U32, apart : U32 },
 
 	## How samples that belong together are held: by AppKit’s group box, or by a box
-	## of the theme under their title.
-	group : [GroupBox, Panel(Ui.BoxProps)],
+	## of the theme under their title. The box can be no more than a line.
+	group : [GroupBox, Titled(Ui.BoxProps)],
 
 	## A framed item, and a word in a frame.
 	card : Ui.BoxProps,
 	tag : Ui.BoxProps,
 
 	## How a field without a bezel draws its text, and the box that gives it an edge.
-	field : { border : Ui.FieldBorder, box : Ui.BoxProps },
+	## `every` has all fields of a page look like that. Longer text has a design of its own.
+	field : { border : Ui.FieldBorder, box : Ui.BoxProps, every : Bool, writing : Ui.Design },
 
 	## The size of the controls, the tint of those that show a value, and
 	## the tint of the main action and of what is chosen, which have a white title or
@@ -52,22 +57,24 @@ Theme := {
 	control : { size : Ui.ControlSize, tint : Ui.Tint, bezel : Ui.Tint, menu : Ui.Bezel, tokens : Ui.TokenStyle, setting : [Switch, Checkbox] },
 }.{
 
-	Name : [System, Studio]
+	Name : [System, Studio, Paper]
 
 	## In the order of the menu.
 	names : List(Name)
-	names = [System, Studio]
+	names = [System, Studio, Paper]
 
 	named : Name -> Theme
 	named = |name| match name {
 		System => system
 		Studio => studio
+		Paper => paper
 	}
 
 	word : Name -> Str
 	word = |name| match name {
 		System => "System"
 		Studio => "Studio"
+		Paper => "Paper"
 	}
 
 	from_word : Str -> Try(Name, [UnknownTheme(Str)])
@@ -109,11 +116,12 @@ system = {
 		code: { style: Caption1, design: Monospaced, color: SecondaryLabel },
 	},
 	window: Opaque,
-	space: { groups: 16, parts: 12, rows: 12, details: 8, lines: 6, controls: 12 },
+	sidebar: Standard,
+	space: { page: All(20), groups: 16, title: 6, parts: 12, rows: 12, details: 8, lines: 6, controls: 12, apart: 20 },
 	group: GroupBox,
 	card: { border: Line({ color: Separator, width: 1 }) },
 	tag: { radius: 10, padding: Axes({ horizontal: 10, vertical: 3 }), border: Line({ color: Separator, width: 1 }) },
-	field: { border: NoBorder({ color: Adaptive({ light: 0x1a3359, dark: 0xbfd9ff }) }), box: { fill: Solid(Adaptive({ light: 0xd6e6ff, dark: 0x1a3359 })), radius: 8, padding: Each({ top: 6, leading: 10, bottom: 6, trailing: 10 }) } },
+	field: { border: NoBorder({ color: Adaptive({ light: 0x1a3359, dark: 0xbfd9ff }) }), box: { fill: Solid(Adaptive({ light: 0xd6e6ff, dark: 0x1a3359 })), radius: 8, padding: Each({ top: 6, leading: 10, bottom: 6, trailing: 10 }) }, every: Bool.False, writing: Proportional },
 	control: { size: Regular, tint: Standard, bezel: Standard, menu: Push, tokens: Standard, setting: Switch },
 }
 
@@ -140,12 +148,47 @@ studio = {
 			code: { style: Caption2, design: Monospaced, color: of(studio_shades.secondary) },
 		},
 		window: Solid(of(studio_shades.ground)),
-		space: { groups: 14, parts: 10, rows: 8, details: 6, lines: 5, controls: 8 },
-		group: Panel({ fill: Solid(of(studio_shades.panel)), border: Line({ color: of(studio_shades.line), width: 1 }), radius: 6, padding: All(12), width: Fill }),
+		sidebar: Solid(of(studio_shades.sidebar)),
+		space: { page: All(20), groups: 14, title: 6, parts: 10, rows: 8, details: 6, lines: 5, controls: 8, apart: 16 },
+		group: Titled({ fill: Solid(of(studio_shades.panel)), border: Line({ color: of(studio_shades.line), width: 1 }), radius: 6, padding: All(12), width: Fill }),
 		card: { fill: Solid(of(studio_shades.raised)), border: Line({ color: of(studio_shades.line), width: 1 }), radius: 4, padding: Axes({ horizontal: 10, vertical: 6 }) },
 		tag: { fill: Solid(of(studio_shades.raised)), radius: 4, padding: Axes({ horizontal: 8, vertical: 3 }) },
-		field: { border: NoBorder({ color: of(studio_shades.label) }), box: { fill: Solid(of(studio_shades.raised)), border: Line({ color: of(studio_shades.line), width: 1 }), radius: 4, padding: Axes({ horizontal: 8, vertical: 4 }) } },
+		field: { border: NoBorder({ color: of(studio_shades.label) }), box: { fill: Solid(of(studio_shades.raised)), border: Line({ color: of(studio_shades.line), width: 1 }), radius: 4, padding: Axes({ horizontal: 8, vertical: 4 }) }, every: Bool.True, writing: Proportional },
 		control: { size: Small, tint: Tinted(of(studio_shades.brand)), bezel: Tinted(of(studio_shades.bezel)), menu: FlexiblePush, tokens: PlainSquared, setting: Checkbox },
+	}
+}
+
+## A page to read and to write on: warm paper, titles in a serif, and thin lines where other
+## themes have a box. One red ink marks what is chosen. In the dark it is the same page by a lamp.
+paper : Theme
+paper = {
+	line = |widths| Ui.BoxProps.{ fill: Clear, radius: 0, border: Sides({ color: of(paper_shades.line), widths }) }
+	quiet = Ui.TextProps.{ color: of(paper_shades.secondary) }
+	{
+		palette: { secondary: of(paper_shades.secondary), line: of(paper_shades.line), raised: of(paper_shades.raised), brand: of(paper_shades.brand), brand_bezel: of(paper_shades.bezel), danger: of(paper_shades.danger), symbol: of(paper_shades.secondary), board: { one: of(paper_shades.ground), other: of(paper_shades.raised) } },
+		type: {
+			title: { size: Fixed(30), design: Serif, color: of(paper_shades.label) },
+			summary: { ..quiet, style: Title3, design: Serif, overflow: Wrap, width: Fill },
+			heading: { style: Title2, design: Serif, color: of(paper_shades.label) },
+			subheading: { style: Title2, design: Serif, color: of(paper_shades.label) },
+			sample: { style: Title2, design: Serif, color: of(paper_shades.label) },
+			name: { size: Fixed(14), weight: Semibold, design: Serif, color: of(paper_shades.label) },
+			body: { color: of(paper_shades.label) },
+			quiet,
+			note: { ..quiet, size: Fixed(14), design: Serif, overflow: Wrap, width: Fill },
+			said: quiet,
+			caption: { ..quiet, style: Subheadline },
+			number: { size: Fixed(14), design: Serif, digits: Monospaced, color: of(paper_shades.label) },
+			code: { ..quiet, style: Subheadline, design: Monospaced },
+		},
+		window: Solid(of(paper_shades.ground)),
+		sidebar: Solid(of(paper_shades.sidebar)),
+		space: { page: Each({ top: 28, leading: 40, bottom: 20, trailing: 40 }), groups: 32, title: 8, parts: 16, rows: 14, details: 10, lines: 9, controls: 14, apart: 28 },
+		group: Titled({ ..line({ top: 1 }), padding: Each({ top: 16 }), width: Fill }),
+		card: { fill: Clear, border: Line({ color: of(paper_shades.line), width: 1 }), radius: 2, padding: Axes({ horizontal: 14, vertical: 10 }) },
+		tag: { ..line({ bottom: 1 }), padding: Axes({ horizontal: 2, vertical: 4 }) },
+		field: { border: NoBorder({ color: of(paper_shades.label) }), box: { ..line({ bottom: 1 }), padding: Axes({ horizontal: 2, vertical: 4 }) }, every: Bool.True, writing: Serif },
+		control: { size: Regular, tint: Tinted(of(paper_shades.brand)), bezel: Tinted(of(paper_shades.bezel)), menu: FlexiblePush, tokens: PlainSquared, setting: Checkbox },
 	}
 }
 
@@ -157,9 +200,10 @@ of = |shade| Adaptive(shade)
 
 ## The ground of the window, a panel on it and what stands on the panel are three
 ## clear steps: up from near black in a dark window, and a white panel on grey in a light one.
-studio_shades : { ground : Shade, panel : Shade, raised : Shade, line : Shade, label : Shade, secondary : Shade, brand : Shade, bezel : Shade, danger : Shade }
+studio_shades : { ground : Shade, sidebar : Shade, panel : Shade, raised : Shade, line : Shade, label : Shade, secondary : Shade, brand : Shade, bezel : Shade, danger : Shade }
 studio_shades = {
 	ground: { light: 0xE6E7EB, dark: 0x17171A },
+	sidebar: { light: 0xDCDDE3, dark: 0x1F1F23 },
 	panel: { light: 0xFCFCFD, dark: 0x232327 },
 	raised: { light: 0xEDEEF1, dark: 0x323238 },
 	line: { light: 0xCFD0D6, dark: 0x3F3F47 },
@@ -168,6 +212,21 @@ studio_shades = {
 	brand: { light: 0x00756A, dark: 0x2FD6C3 },
 	bezel: { light: 0x00756A, dark: 0x0A8074 },
 	danger: { light: 0xC4281C, dark: 0xFF7369 },
+}
+
+## The light ground is nearly white, for a whole day of work, and ink, serif and lines carry the
+## look. The dark ground is brown, not grey, and the text on it cream.
+paper_shades : { ground : Shade, sidebar : Shade, raised : Shade, line : Shade, label : Shade, secondary : Shade, brand : Shade, bezel : Shade, danger : Shade }
+paper_shades = {
+	ground: { light: 0xFBF9F4, dark: 0x211B16 },
+	sidebar: { light: 0xF2EEE4, dark: 0x1A1511 },
+	raised: { light: 0xF4F0E7, dark: 0x2E261F },
+	line: { light: 0xDCD4C5, dark: 0x4D4134 },
+	label: { light: 0x2B2420, dark: 0xEFE4D2 },
+	secondary: { light: 0x6B5E52, dark: 0xB5A48F },
+	brand: { light: 0x8C2F24, dark: 0xE8957F },
+	bezel: { light: 0x8C2F24, dark: 0xB04F40 },
+	danger: { light: 0xB3261A, dark: 0xFF8A73 },
 }
 
 ## Whether every text can be read on every ground in light and dark.
@@ -181,10 +240,14 @@ expect {
 	can_read([label, secondary, brand, danger], [ground, panel]) and can_read([label, secondary], [raised])
 }
 
-## AppKit writes a white title on the bezel in both looks, and the bezel stands out from the panel.
 expect {
-	{ panel, bezel, .. } = studio_shades
-	can_read([{ light: 0xFFFFFF, dark: 0xFFFFFF }], [bezel]) and Palette.contrast(bezel.light, panel.light) >= 3 and Palette.contrast(bezel.dark, panel.dark) >= 3
+	{ ground, raised, label, secondary, brand, danger, .. } = paper_shades
+	can_read([label, secondary, brand, danger], [ground, raised])
 }
+
+## AppKit writes a white title on the bezel in both looks, and the bezel stands out from what it is on.
+expect [(studio_shades.bezel, studio_shades.panel), (paper_shades.bezel, paper_shades.ground)].all(
+	|(bezel, back)| can_read([{ light: 0xFFFFFF, dark: 0xFFFFFF }], [bezel]) and Palette.contrast(bezel.light, back.light) >= 3 and Palette.contrast(bezel.dark, back.dark) >= 3,
+)
 
 expect Theme.names.all(|name| Theme.from_word(Theme.word(name)) == Ok(name)) and Theme.from_word("Neon") == Err(UnknownTheme("Neon"))

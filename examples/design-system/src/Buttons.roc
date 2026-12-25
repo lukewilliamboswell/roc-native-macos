@@ -27,7 +27,7 @@ Buttons := [].{
 	roles : Theme, Engine.State(ctx, Sample) -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	roles = |theme, sample| Ui.wrap(
-		{},
+		{ spacing_x: theme.space.controls, spacing_y: theme.space.controls },
 		[("Export", Default), ("Duplicate", Normal), ("Cancel", Cancel), ("Delete", Destructive)].map(
 			|(title, role)| Ui.button(Engine.const(title), { role, size: theme.control.size, tint: if (role == Default) theme.control.bezel else Standard, on_press: did(sample, title), enabled: Samples.enabled() }),
 		),
@@ -72,9 +72,9 @@ Buttons := [].{
 	menus = |theme, sample| {
 		items = |titles| titles.map(|title| Ui.menu_action({ title: Engine.const(title), on_run: did(sample, title), enabled: Samples.enabled() }))
 		Ui.hstack(
-			{ spacing: 16 },
+			{ spacing: theme.space.apart },
 			[
-				Ui.menu_button("Export As", { items: items(["PNG Picture", "PDF Document"]).concat([Ui.menu_separator()]).concat(items(["SVG Drawing"])), size: theme.control.size, enabled: Samples.enabled() }),
+				Ui.menu_button("Export As", { items: items(["PNG Picture", "PDF Document"]).concat([Ui.menu_separator()]).concat(items(["SVG Drawing"])), bezel: theme.control.menu, size: theme.control.size, enabled: Samples.enabled() }),
 				Ui.context_menu(
 					items(["Open", "Rename", "Move to Bin"]),
 					Ui.box(theme.card, Ui.hstack({}, [Ui.image("doc.richtext", { color: theme.palette.symbol }), Samples.label(theme, "Harbour poster"), Ui.text("Control-click for its commands", theme.type.quiet)])),
@@ -86,7 +86,7 @@ Buttons := [].{
 	help : Theme, Engine.State(ctx, Sample) -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	help = |theme, sample| Ui.hstack(
-		{ spacing: 16 },
+		{ spacing: theme.space.apart },
 		[
 			Ui.popover(
 				{

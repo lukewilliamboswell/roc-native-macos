@@ -30,7 +30,7 @@ Inputs := [].{
 			[
 				Ui.form_row([
 					Samples.label(theme, "Project name"),
-					Ui.text_field(now.map(|{ name, .. }| name), { label: "Project name", size: theme.control.size, on_input: change(|held, name| { ..held, name }), enabled: Samples.enabled() }),
+					Samples.field(theme, |border| Ui.text_field(now.map(|{ name, .. }| name), { label: "Project name", size: theme.control.size, border, on_input: change(|held, name| { ..held, name }), enabled: Samples.enabled() })),
 					Ui.text_s(
 						about_name.map(
 							|note| match note {
@@ -48,7 +48,7 @@ Inputs := [].{
 				]),
 				Ui.form_row([
 					Samples.label(theme, "Password"),
-					Ui.secure_field(now.map(|{ password, .. }| password), { label: "Password", size: theme.control.size, on_input: change(|held, password| { ..held, password }), enabled: Samples.enabled() }),
+					Samples.field(theme, |border| Ui.secure_field(now.map(|{ password, .. }| password), { label: "Password", size: theme.control.size, border, on_input: change(|held, password| { ..held, password }), enabled: Samples.enabled() })),
 					Ui.hstack(
 						{},
 						[
@@ -59,7 +59,7 @@ Inputs := [].{
 				]),
 				Ui.form_row([
 					Samples.label(theme, "Font"),
-					Ui.combo_box(now.map(|{ font, .. }| font), { label: "Font", size: theme.control.size, suggestions: Engine.const(["SF Pro", "SF Mono", "New York", "Avenir Next", "Georgia"]), on_input: change(|held, font| { ..held, font }), enabled: Samples.enabled() }),
+					Samples.field(theme, |border| Ui.combo_box(now.map(|{ font, .. }| font), { label: "Font", size: theme.control.size, border, suggestions: Engine.const(["SF Pro", "SF Mono", "New York", "Avenir Next", "Georgia"]), on_input: change(|held, font| { ..held, font }), enabled: Samples.enabled() })),
 					Ui.empty(),
 				]),
 			],
@@ -73,14 +73,12 @@ Inputs := [].{
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	plain = |theme| {
 		now = State.cells.project.signal()
-		{ border, box } = theme.field
 		size = theme.control.size
-		around = |field| Ui.box(box, field)
 		Ui.hstack(
 			{ spacing: theme.space.controls },
 			[
-				around(Ui.text_field(now.map(|{ client, .. }| client), { label: "Client", placeholder: "Client", size, border, on_input: change(|held, client| { ..held, client }), enabled: Samples.enabled(), width: Fixed(200) })),
-				around(Ui.combo_box(now.map(|{ font, .. }| font), { label: "Font for the client", size, border, placeholder: "Font", suggestions: Engine.const(["SF Pro", "New York", "Georgia"]), on_input: change(|held, font| { ..held, font }), enabled: Samples.enabled(), width: Fixed(160) })),
+				Samples.plain_field(theme, |border| Ui.text_field(now.map(|{ client, .. }| client), { label: "Client", placeholder: "Client", size, border, on_input: change(|held, client| { ..held, client }), enabled: Samples.enabled(), width: Fixed(200) })),
+				Samples.plain_field(theme, |border| Ui.combo_box(now.map(|{ font, .. }| font), { label: "Font for the client", size, border, placeholder: "Font", suggestions: Engine.const(["SF Pro", "New York", "Georgia"]), on_input: change(|held, font| { ..held, font }), enabled: Samples.enabled(), width: Fixed(160) })),
 			],
 		)
 	}
@@ -96,24 +94,28 @@ Inputs := [].{
 			[
 				Ui.form_row([
 					Samples.label(theme, "Tags"),
-					Ui.token_field(
-						now.map(|{ tags, .. }| tags),
-						{
-							label: "Tags",
-							size: theme.control.size,
-							style: theme.control.tokens,
-							on_change: change(|held, tags| { ..held, tags: Fields.tags(tags) }),
-							completions: Completing({
-								matches: now.map(|{ typing, tags, .. }| usual.keep_if(|tag| !tags.contains(tag) and tag.with_ascii_lowercased().starts_with(typing.with_ascii_lowercased()))),
-								on_typing: change(|held, typing| { ..held, typing }),
-							}),
-							enabled: Samples.enabled(),
-						},
+					Samples.field(
+						theme,
+						|border| Ui.token_field(
+							now.map(|{ tags, .. }| tags),
+							{
+								label: "Tags",
+								size: theme.control.size,
+								border,
+								style: theme.control.tokens,
+								on_change: change(|held, tags| { ..held, tags: Fields.tags(tags) }),
+								completions: Completing({
+									matches: now.map(|{ typing, tags, .. }| usual.keep_if(|tag| !tags.contains(tag) and tag.with_ascii_lowercased().starts_with(typing.with_ascii_lowercased()))),
+									on_typing: change(|held, typing| { ..held, typing }),
+								}),
+								enabled: Samples.enabled(),
+							},
+						),
 					),
 				]),
 				Ui.form_row([
 					Samples.label(theme, "Notes"),
-					Ui.text_area(now.map(|{ notes, .. }| notes), { label: "Notes", on_input: change(|held, notes| { ..held, notes }), enabled: Samples.enabled() }),
+					Ui.text_area(now.map(|{ notes, .. }| notes), { label: "Notes", design: theme.field.writing, on_input: change(|held, notes| { ..held, notes }), enabled: Samples.enabled() }),
 				]),
 			],
 		)
@@ -124,18 +126,18 @@ Inputs := [].{
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	dates = |theme| {
 		now = State.cells.project.signal()
-		day = |label, style| Ui.date_picker(now.map(|held| held.day), { label: Engine.const(label), style, size: theme.control.size, min: Engine.const(Limit(State.launch)), on_change: change(|held, chosen| { ..held, day: chosen }), enabled: Samples.enabled() })
+		day = |label, style, border| Ui.date_picker(now.map(|held| held.day), { label: Engine.const(label), style, border, size: theme.control.size, min: Engine.const(Limit(State.launch)), on_change: change(|held, chosen| { ..held, day: chosen }), enabled: Samples.enabled() })
 		Ui.hstack(
-			{ spacing: 24, align: Top },
+			{ spacing: theme.space.apart, align: Top },
 			[
 				Ui.form_grid(
 					{ row_spacing: theme.space.rows },
 					[
-						Ui.form_row([Samples.label(theme, "Launch"), day("Launch", FieldAndStepper)]),
-						Ui.form_row([Samples.label(theme, "Doors open"), Ui.time_picker(now.map(|{ time, .. }| time), { label: "Doors open", size: theme.control.size, on_change: change(|held, time| { ..held, time }), enabled: Samples.enabled() })]),
+						Ui.form_row([Samples.label(theme, "Launch"), Samples.field(theme, |border| day("Launch", FieldAndStepper, border))]),
+						Ui.form_row([Samples.label(theme, "Doors open"), Samples.field(theme, |border| Ui.time_picker(now.map(|{ time, .. }| time), { label: "Doors open", size: theme.control.size, border, on_change: change(|held, time| { ..held, time }), enabled: Samples.enabled() }))]),
 					],
 				),
-				day("Launch in the calendar", Calendar),
+				day("Launch in the calendar", Calendar, if (theme.field.every) theme.field.border else Bezel),
 			],
 		)
 	}

@@ -197,9 +197,11 @@ Collections := [].{
 				Ui.hstack(
 					{},
 					[
-						Ui.editable_text(
-							shown.map(|color| color.name),
-							{ on_commit: Engine.handle_by(at, |now, name| rename(now.colors, now.only, name)), style: Headline },
+						Samples.themed(
+							|theme| Ui.editable_text(
+								shown.map(|color| color.name),
+								{ on_commit: Engine.handle_by(at, |now, name| rename(now.colors, now.only, name)), style: Headline, design: theme.field.writing },
+							),
 						),
 						Ui.color_well(rgb, { label: shown.map(|color| "Colour of ${color.name}"), on_change: Engine.handle_by(at, |now, picked| recolour(now.colors, now.only, picked)) }),
 					],

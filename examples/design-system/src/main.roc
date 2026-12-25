@@ -81,7 +81,7 @@ view = || Ui.windows([
 		},
 		Ui.panes(
 			{
-				sidebar: Pane({ width: Between({ min: 190, max: 300 }) }, sidebar()),
+				sidebar: Pane({ width: Between({ min: 190, max: 300 }), background: State.cells.theme.signal().map(|name| Theme.named(name).sidebar) }, sidebar()),
 				inspector: Pane({ width: Between({ min: 220, max: 340 }) }, inspector()),
 				remember: Remember("gallery"),
 			},
@@ -147,8 +147,13 @@ content : () -> Elem(Engine.StoreRoot(_))
 content = || {
 	category = State.cells.category.signal()
 	about = category.map(Catalog.about)
-	Ui.vstack(
-		{ align: Fill, width: Fill, height: Fill, spacing: 16, padding: All(20) },
+	Ui.vstack_s(
+		State.cells.theme.signal().map(
+			|name| {
+				{ page, groups, .. } = Theme.named(name).space
+				Ui.VStackProps.{ align: Fill, width: Fill, height: Fill, spacing: groups, padding: page }
+			},
+		),
 		[
 			toolbar(),
 			Ui.vstack(

@@ -232,7 +232,7 @@ Tokens := [].{
 	sizes : Theme, Engine.State(ctx, Sample) -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	sizes = |theme, sample| Ui.form_grid(
-		{ columns: [Trailing, Leading, Leading, Leading, Leading, Fill], row_spacing: 10, column_spacing: 12, width: Fill },
+		{ columns: [Trailing, Leading, Leading, Leading, Leading, Fill], row_spacing: theme.space.rows, column_spacing: theme.space.controls, width: Fill },
 		[("Mini", Mini), ("Small", Small), ("Regular", Regular), ("Large", Large)].map(
 			|(title, size)| {
 				now = sample.signal()

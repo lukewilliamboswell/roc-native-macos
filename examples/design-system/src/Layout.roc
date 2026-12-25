@@ -86,7 +86,7 @@ Layout := [].{
 	## The words continue on the next line.
 	flow : Theme -> Elem(ctx)
 	flow = |theme| Ui.wrap(
-		{},
+		{ spacing_x: theme.space.controls, spacing_y: theme.space.controls },
 		["Brand", "Poster", "Print", "Website", "Photography", "Typography", "Wayfinding", "Exhibition", "Packaging"].map(
 			|tag| Ui.box(theme.tag, Samples.label(theme, tag)),
 		),

@@ -36,9 +36,16 @@ Samples := [].{
 		parts = Ui.vstack({ spacing: theme.space.parts, align: Fill, width: Fill }, content)
 		match theme.group {
 			GroupBox => Ui.group_box({ title: Engine.const(title), width: Fill }, parts)
-			Panel(panel) => Ui.vstack({ spacing: 6, align: Fill, width: Fill }, [Ui.text(Engine.const(title), theme.type.heading), Ui.box(panel, parts)])
+			Titled(panel) => Ui.vstack({ spacing: theme.space.title, align: Fill, width: Fill }, [Ui.text(Engine.const(title), theme.type.heading), Ui.box(panel, parts)])
 		}
 	}
+
+	## A field in the look of the theme. Without a bezel it stands in the theme’s box.
+	field : Theme, (Ui.FieldBorder -> Elem(ctx)) -> Elem(ctx)
+	field = |theme, draw| if (theme.field.every) Samples.plain_field(theme, draw) else draw(Bezel)
+
+	plain_field : Theme, (Ui.FieldBorder -> Elem(ctx)) -> Elem(ctx)
+	plain_field = |theme, draw| Ui.box(theme.field.box, draw(theme.field.border))
 
 	## A setting that applies at once, in the way of the theme.
 	setting : Theme, Str, { checked : Signal(ctx, Bool), enabled : Signal(ctx, Bool), on_change : Engine.HandlerOf(ctx, Bool) } -> Elem(ctx)
