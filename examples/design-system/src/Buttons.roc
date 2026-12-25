@@ -90,6 +90,7 @@ Buttons := [].{
 			Ui.popover(
 				{
 					label: "Help for exporting",
+					background: theme.popover(),
 					presentation: sample.signal().map(|{ is_help_open, .. }| if (is_help_open) Presented else Dismissed),
 					on_dismiss: sample.update(|held| { ..held, is_help_open: Bool.False }),
 					content: || Ui.vstack({ padding: All(16), width: Fixed(260) }, [Ui.text("A picture has the size of the page. A drawing stays sharp at any size.", { ..theme.type.body, overflow: Wrap, width: Fill })]),

@@ -122,7 +122,7 @@ Collections := [].{
 	tiles : Theme, Signal(ctx, [One(U64), NotOne]) -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	tiles = |theme, only| Ui.tiles(
-		{ label: "Palette", border: theme.rows.border, background: theme.rows.background, tint: theme.control.tint, tile_size: { width: 96, height: 80 }, padding: All(8), width: Fill, height: Fill, on_deselect: Handled(Engine.handle(|_| [State.cells.colors.selection.clear()])) },
+		{ label: "Palette", selection_shape: theme.rows.selection, border: theme.rows.border, background: theme.rows.background, tint: theme.control.tint, tile_size: { width: 96, height: 80 }, padding: All(8), width: Fill, height: Fill, on_deselect: Handled(Engine.handle(|_| [State.cells.colors.selection.clear()])) },
 		Engine.ordered_view(
 			State.cells.colors.rows,
 			{ window: Engine.const(Engine.every_row) },

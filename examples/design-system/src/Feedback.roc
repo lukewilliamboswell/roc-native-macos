@@ -84,6 +84,7 @@ Feedback := [].{
 						Ui.popover(
 							{
 								label: "Pages of the document",
+								background: theme.popover(),
 								presentation: now.map(|held| if (held.asks == Details) Presented else Dismissed),
 								on_dismiss: sample.update(|held| if (held.asks == Details) { ..held, asks: Nothing } else held),
 								content: || Ui.vstack({ padding: All(16), align: Leading }, [Ui.text(now.map(|{ pages, .. }| if (pages.is_empty()) "No pages" else Str.join_with(pages, "\n")), { ..theme.type.body, overflow: Wrap })]),

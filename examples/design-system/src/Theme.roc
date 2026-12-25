@@ -77,7 +77,7 @@ Theme := {
 	## the edges of a box of the theme, whose fill is their background too. The tint is that
 	## of the selected rows, also in the sidebar, on which AppKit writes in white. Tiles have the tint of `control`,
 	## because it is a ring around them. `grid` has the lines between rows, and no row is lower
-	## than `least_height`. `selection` is the shape of the selected ones. `type` has the texts of
+	## than `least_height`. `selection` is the shape of a selected row or tile. `type` has the texts of
 	## a row, in colours of the system, because AppKit turns only those white on a selected row.
 	rows : { type : RowType, selection : Ui.SelectionShape, frame : [Native, Framed(Ui.BoxProps)], border : Ui.AreaBorder, background : Ui.Color, grid : Ui.GridLines, tint : Ui.Tint, least_height : U32, padding : Ui.Insets },
 
@@ -172,6 +172,14 @@ Theme := {
 	## How far the corners of a part without a look of its own are rounded, at most as far as those of a card.
 	corner : Theme, U32 -> U32
 	corner = |theme, radius| if (radius < theme.card.radius) radius else theme.card.radius
+
+	## The ground of a popover, which stands out from the group that it opens over and has the same texts.
+	## It is AppKit’s own in a theme whose sidebar is.
+	popover : Theme -> Ui.PaneBackground
+	popover = |theme| match theme.sidebar {
+		Standard => Standard
+		Solid(_) => Solid(theme.palette.raised)
+	}
 
 	## A panel whose content reaches its edges. Where parts are pressed into the page, so is the panel.
 	panel : Theme -> Ui.BoxProps
@@ -394,7 +402,7 @@ playful = {
 		group: Card({ fill: Solid(of(playful_shades.card)), shadow: DropShadow({ blur: 14, down: 4, opacity: 0.12 }), radius: 18, padding: All(18), width: Fill }),
 		rows: {
 			type: small_rows,
-			selection: Automatic,
+			selection: Rounded(10),
 			frame: Framed({ fill: Solid(of(playful_shades.card)), shadow: DropShadow({ blur: 14, down: 4, opacity: 0.12 }), radius: 18, padding: All(8), width: Fill, height: Fill }),
 			border: NoBorder,
 			background: of(playful_shades.card),
