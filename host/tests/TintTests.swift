@@ -220,6 +220,27 @@ enum TintTests {
                 try check(shown.allSatisfy { abs($0 - ButtonFace.disabledOpacity) < 0.05 }, "A disabled \(kind) shows \(shown) of its title, without a tint and with one.")
             }
         },
+        Case("TintTests.aDisabledCalendarAndClockFadeAsAWhole") {
+            for (kind, style, value) in [("date-picker", "calendar", "2026-05-24"), ("time-picker", "clock", "09:15:00")] { try withControl(kind) { host, node in
+                let picker = try require(node.view as? NSDatePicker, "Expected a picker.")
+                for (name, value) in [("style", style), ("border", "none"), ("value", value)] { host.setAttr(node, name, value) }
+                picker.appearance = NSAppearance(named: .aqua)
+                picker.setFrameSize(picker.fittingSize)
+                let usual = try pixels(picker).map(\.alpha)
+                host.setAttr(node, "enabled", "false")
+                let shown = try pixels(picker).map(\.alpha)
+                try check(usual.count == shown.count && usual.contains { $0 > 0.8 }, "The \(style) shows nothing.")
+                // AppKit draws the arrows beside the month fainter itself.
+                let below = usual.count / 5
+                for at in usual.indices {
+                    let wanted = usual[at] * ButtonFace.disabledOpacity
+                    try check(shown[at] < wanted + 0.02 && (at < below || shown[at] > wanted - 0.02), "A pixel of the disabled \(style) shows \(shown[at]) in the place of \(usual[at]).")
+                }
+                let month = (usual[..<below].max() ?? 0) * ButtonFace.disabledOpacity
+                try check(abs((shown[..<below].max() ?? 0) - month) < 0.02, "The month fades by another share than the days.")
+                try check(!picker.isEnabled && picker.cell?.isEnabled == false && !picker.isAccessibilityEnabled(), "A picture of the disabled \(style) enables it.")
+            } }
+        },
         Case("TintTests.aProgressBarHasItsTintInTheShapeOfAppKit") {
             for front in [true, false] { for (size, progress) in [("regular", "2/5"), ("small", "2/5"), ("regular", "1/50"), ("regular", "5/5"), ("regular", "0/5")] {
                 let host = HostSplitTests.makeHost(nativeKeys: true)

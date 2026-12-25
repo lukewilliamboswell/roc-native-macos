@@ -1231,7 +1231,7 @@ a field that has a bezel. AppKit still draws these parts itself, for the light o
 xref:ui.adoc#window-appearance[appearance of the window]:
 
 * the magnifying glass, the clear button, the arrows of a combo box and the stepper;
-* the text of a date or time that is disabled, and all the text of `Calendar` and `Clock`;
+* the text of a date or time that is disabled, and all the text of `Calendar` and `Clock`, which fade as a whole while they are disabled;
 * the focus ring, which follows the edge of the field and not of the box.
 
 The caret and the selected text have the accent colour of the system until the field has a xref:ui.adoc#tints[`tint`].

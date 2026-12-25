@@ -1312,6 +1312,7 @@ Text in a colour of the app's own fades by the same share in each text field tha
 So does the tinted title of a disabled button, link, menu or dropdown without a bezel.
 
 A disabled `Ui.level_indicator` fades. AppKit draws it like one that can be used.
+So does a disabled `Calendar` or `Clock`. In the calendar AppKit fades only the name of the month.
 
 In a row aligned on `FirstBaseline`, a `Ui.checkbox` with a hidden title stands beside the middle of the words. It stood a few points above it.
 

@@ -154,6 +154,10 @@ enum PickerWire {
 
 @MainActor
 final class CivilPicker: NSDatePicker, TypedControl {
+    override class var cellClass: AnyClass? {
+        get { PickerCell.self }
+        set { super.cellClass = newValue }
+    }
     private(set) var showsDate = false
     private var showsSeconds: Bool { datePickerElements == .hourMinuteSecond }
 
