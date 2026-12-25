@@ -1509,6 +1509,13 @@ Ui.box({ ..theme.panel, padding: All(28) }, Ui.text("Nothing to do", theme.quiet
 An unannotated record literal is its own closed record and does not take
 the props' defaults, so it fails to type-check where the props are expected.
 
+ifndef::backend-pdf[]
+image::images/design-system-themes.png[AppKit Gallery's page of buttons in six themes: System, Studio, Paper, Playful, Sorbet and Retro]
+endif::[]
+ifdef::backend-pdf[]
+link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/design-system-themes.png[See AppKit Gallery's page of buttons in its six themes].
+endif::[]
+
 == Events
 
 [cols="1,1,2",options="header"]

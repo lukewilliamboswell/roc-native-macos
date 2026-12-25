@@ -22,7 +22,6 @@
     (toggle (checkbox "Read a chapter"))
     (expect-visible (text "3 of 5 left"))
     (expect-disabled (button "Clear Completed") false)
-    (screenshot "readme")
     (expect-accessibility (window _ :enabled #f
                             (scroll-area :enabled #f
                               (static-text :value "To-Do")
@@ -119,4 +118,12 @@
     (expect-visible (checkbox "Book a haircut"))
     (expect-absent (checkbox "Buy milk"))
     (expect-absent (checkbox "Read a chapter"))
-    (await-work)))
+    (await-work)
+    ; At the next launch all of them are there.
+    (reload)
+    (await-work)
+    (expect-text (segmented) "All")
+    (expect-checked (checkbox "Buy milk") true)
+    (expect-checked (checkbox "Walk the dog") false)
+    (expect-visible (text "3 of 5 left"))
+    (screenshot "readme")))

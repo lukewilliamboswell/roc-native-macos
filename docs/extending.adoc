@@ -289,6 +289,28 @@ REFRESH_EXAMPLE_SCREENSHOTS=1 blueprint run examples
 Set `EXAMPLES` to a space-separated list of example directories to refresh
 only those images.
 
+Some chapters show a narrow copy, which `sips` makes from the new picture:
+
+[source,sh]
+----
+for copy in contacts:370 counter:360 mandelbrot:640 media-player:760 todos:320; do
+  sips --resampleWidth ${copy#*:} docs/images/${copy%:*}.png --out docs/images/${copy%:*}-guide.png
+done
+----
+
+The picture of the six themes is made of those that the Gallery's specs `theme-pictures` and `theme-pictures-more` take. `sips` gives them
+the colours of the web, and ffmpeg puts them on one sheet:
+
+[source,sh]
+----
+EXAMPLES=design-system blueprint run examples
+mkdir -p build/themes
+sips --resampleWidth 640 -m "/System/Library/ColorSync/Profiles/sRGB Profile.icc" \
+  examples/design-system/.macos/specs/theme-pictures*/*.png --out build/themes
+ffmpeg -y -pattern_type glob -i 'build/themes/*.png' -vf "tile=2x3:padding=20:color=black@0" \
+  -frames:v 1 -update 1 -pred mixed docs/images/design-system-themes.png
+----
+
 [stage=host-tests]
 [#record-a-transition]
 == Record a transition
