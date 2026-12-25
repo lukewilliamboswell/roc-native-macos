@@ -172,6 +172,12 @@ to AppKit's [NSLayoutGuide](https://developer.apple.com/documentation/appkit/nsl
 to keep controls below the title bar. These public class declarations
 supply the two Objective-C class names in the AppKit catalog.
 
+The view behind a box makes Core Animation's
+[CAGradientLayer](https://developer.apple.com/documentation/quartzcore/cagradientlayer)
+and [CAShapeLayer](https://developer.apple.com/documentation/quartzcore/cashapelayer),
+and draws a shadow with Core Graphics'
+[setShadow(offset:blur:color:)](https://developer.apple.com/documentation/coregraphics/cgcontext/setshadow(offset:blur:color:)).
+
 A long label is laid out and drawn by copies of its own AppKit
 [NSTextFieldCell](https://developer.apple.com/documentation/appkit/nstextfieldcell).
 Copying a cell returns an untyped object, so the host casts it, which needs the

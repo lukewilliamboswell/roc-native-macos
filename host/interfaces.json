@@ -4891,6 +4891,10 @@
           "evidence": "CGContextSetInterpolationQuality, which Swift sets as CGContext.interpolationQuality (https://developer.apple.com/documentation/coregraphics/cgcontext/interpolationquality)"
         },
         {
+          "name": "_CGContextSetShadowWithColor",
+          "evidence": "CGContextSetShadowWithColor, which Swift calls as CGContext.setShadow(offset:blur:color:) (https://developer.apple.com/documentation/coregraphics/cgcontext/setshadow(offset:blur:color:))"
+        },
+        {
           "name": "_CGContextSetTextMatrix",
           "evidence": "CGContextSetTextMatrix, which Swift calls as the setter of CGContext.textMatrix (https://developer.apple.com/documentation/coregraphics/cgcontext/textmatrix)"
         },
@@ -5123,12 +5127,20 @@
       "evidence": "Core Animation, /System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore (https://developer.apple.com/documentation/quartzcore).",
       "symbols": [
         {
+          "name": "_OBJC_CLASS_$_CAGradientLayer",
+          "evidence": "the Objective-C class CAGradientLayer, which host/elements/BoxBackdrop.swift makes for a box whose fill is a gradient (https://developer.apple.com/documentation/quartzcore/cagradientlayer)"
+        },
+        {
           "name": "_OBJC_CLASS_$_CALayer",
           "evidence": "the Objective-C class CALayer, which host/drawing/SurfaceMetal.swift makes to hold a drawing surface's Metal layers (https://developer.apple.com/documentation/quartzcore/calayer)"
         },
         {
           "name": "_OBJC_CLASS_$_CAMetalLayer",
           "evidence": "the Objective-C class CAMetalLayer (https://developer.apple.com/documentation/quartzcore/cametallayer)"
+        },
+        {
+          "name": "_OBJC_CLASS_$_CAShapeLayer",
+          "evidence": "the Objective-C class CAShapeLayer, which host/elements/BoxBackdrop.swift makes for a dashed line over a gradient or a material (https://developer.apple.com/documentation/quartzcore/cashapelayer)"
         },
         {
           "name": "_OBJC_CLASS_$_CATransaction",
