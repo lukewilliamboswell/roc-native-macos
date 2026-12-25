@@ -140,7 +140,7 @@ sidebar = || {
 							[
 								Engine.switch(item.map(|{ entry, .. }| entry.category), Catalog.all, |shown| Ui.image_s(Catalog.about(shown).symbol, State.cells.theme.signal().map(|name| { color: Theme.named(name).at(Catalog.place(shown)).palette.symbol }))),
 								Ui.text(item.map(|{ entry, .. }| entry.title), {}),
-								Ui.text(item.map(|{ matching, .. }| Str.join_with(matching, ", ")), { ..Theme.in_row.quiet, style: Caption1 }),
+								Ui.text(item.map(|{ matching, .. }| Str.join_with(matching, ", ")), { ..theme.rows.type.quiet, style: Caption1 }),
 							],
 						)
 					},

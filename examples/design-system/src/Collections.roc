@@ -113,7 +113,7 @@ Collections := [].{
 					held.signal().map(|{ name, .. }| name),
 					{ on_commit: Engine.handle_by({ key, colors: State.cells.colors.rows.signal() }.Signal.map(|at| at), |at, name| rename(at.colors, One(at.key), name)), squeeze: Yield },
 				),
-				Ui.text(held.signal().map(|{ rgb, .. }| Palette.web(rgb)), Theme.in_row.code),
+				Ui.text(held.signal().map(|{ rgb, .. }| Palette.web(rgb)), theme.rows.type.code),
 			],
 		),
 	)
@@ -138,7 +138,7 @@ Collections := [].{
 							{ align: Center, width: Fill, height: Fill, padding: All(8), spacing: 6 },
 							[
 								swatch(theme, held.signal().map(|{ rgb, .. }| rgb), 40),
-								Ui.text(held.signal().map(|{ name, .. }| name), Theme.in_row.caption),
+								Ui.text(held.signal().map(|{ name, .. }| name), theme.rows.type.caption),
 							],
 						),
 					),
@@ -175,7 +175,7 @@ Collections := [].{
 		rgb = shown.map(|color| color.rgb)
 		ground = |title, back| Samples.themed(
 			|theme| Ui.box(
-				{ ..Theme.swatch(theme, Adaptive({ light: back, dark: back })), radius: theme.corner(8), padding: All(12), width: Fill },
+				{ fill: Solid(Adaptive({ light: back, dark: back })), border: Line({ color: Separator, width: 1 }), radius: theme.corner(8), padding: All(12), width: Fill },
 				Ui.vstack(
 					{ spacing: 4 },
 					[
@@ -256,8 +256,8 @@ Collections := [].{
 									},
 									[
 										Ui.text(line.map(|{ name, .. }| name), {}),
-										Ui.text(line.map(|{ builder, .. }| builder), Theme.in_row.code),
-										Ui.text(line.map(|{ use, .. }| use), Theme.in_row.quiet),
+										Ui.text(line.map(|{ builder, .. }| builder), theme.rows.type.code),
+										Ui.text(line.map(|{ use, .. }| use), theme.rows.type.quiet),
 									],
 								)
 							},
@@ -270,10 +270,7 @@ Collections := [].{
 }
 
 swatch : Theme, Signal(ctx, U32), U32 -> Elem(ctx)
-swatch = |theme, rgb, side| Ui.box_s(
-	rgb.map(|ink| { ..Theme.swatch(theme, Adaptive({ light: ink, dark: ink })), width: Fixed(side), height: Fixed(side) }),
-	Ui.empty(),
-)
+swatch = |theme, rgb, side| Samples.swatch(theme, rgb.map(|ink| Adaptive({ light: ink, dark: ink })), { width: side, height: side })
 
 Branch : { id : Str, category : Catalog.Category, depth : U32, disclosure : Ui.Disclosure, name : Str, builder : Str, use : Str }
 

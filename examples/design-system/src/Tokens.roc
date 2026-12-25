@@ -83,7 +83,7 @@ Tokens := [].{
 				Ui.hstack(
 					{},
 					[
-						Samples.themed(|theme| Samples.field_on_ground(theme, |border| Ui.search_field(State.cells.token_search.signal(), { label: "Search tokens", placeholder: "Name or use", on_input: Engine.handle(|typed| [State.cells.token_search.set(typed)]), border, width: Fixed(260) }))),
+						Samples.themed(|theme| Samples.field_on_ground(theme, |border| Ui.search_field(State.cells.token_search.signal(), { label: "Search tokens", size: theme.control.size, placeholder: "Name or use", on_input: Engine.handle(|typed| [State.cells.token_search.set(typed)]), border, width: Fixed(260) }))),
 						Engine.when(question.map(|{ present, .. }| present.is_empty()), || Samples.text(State.cells.token_search.signal().map(|typed| "No token matches “${typed.trim()}”."), |theme| theme.type.quiet), Ui.empty),
 						Ui.spacer(),
 						Samples.themed(|theme| Ui.status_text(State.cells.said.signal(), { text: theme.type.said })),
@@ -170,7 +170,7 @@ Tokens := [].{
 				),
 			},
 			[
-				Ui.text_s(text(TokenRows.title, |token| token.name), look.map(|shown| if (shown == Err(NoSample)) Theme.in_row.heading else {})),
+				Ui.text_s(text(TokenRows.title, |token| token.name), look.map(|shown| if (shown == Err(NoSample)) theme.rows.type.heading else {})),
 				Engine.switch(
 					look.map(
 						|shown| match shown {
@@ -181,14 +181,15 @@ Tokens := [].{
 					),
 					[Filled, Written, NoSample],
 					|drawn| match drawn {
-						Filled => Ui.box_s(
+						Filled => Samples.swatch(
+							theme,
 							look.map(
 								|shown| match shown {
-									Ok(Fill(fill)) => { ..Theme.swatch(theme, fill), radius: theme.corner(4), width: Fixed(64), height: Fixed(14) }
-									_ => {}
+									Ok(Fill(fill)) => fill
+									_ => Clear
 								},
 							),
-							Ui.empty(),
+							{ width: 64, height: 16 },
 						)
 						Written => Ui.text_s(
 							"Harbour",
@@ -202,7 +203,7 @@ Tokens := [].{
 						NoSample => Ui.empty()
 					},
 				),
-				Engine.when(look.map(|shown| shown != Err(NoSample)), || Ui.text(text(|_| "", |token| token.use), Theme.in_row.quiet), Ui.empty),
+				Engine.when(look.map(|shown| shown != Err(NoSample)), || Ui.text(text(|_| "", |token| token.use), theme.rows.type.quiet), Ui.empty),
 			],
 		)
 	}
@@ -251,7 +252,7 @@ Tokens := [].{
 				enabled = State.cells.are_samples_on.signal()
 				share = sample.set_value(|held, is_shared| { ..held, is_shared })
 				Ui.form_row([
-					Ui.text(title, theme.type.quiet),
+					Samples.beside(title, theme.type.quiet),
 					Ui.button("Advance", { bezel: theme.control.button, on_press: sample.update(|held| { ..held, done: if (held.done == 10) 0 else held.done + 1 }), size, enabled }),
 					Samples.field(theme, |border| Ui.text_field(now.map(|held| held.name), { label: "${title} name", on_input: sample.set_value(|held, name| { ..held, name }), size, border, enabled, width: Fixed(110) })),
 					Ui.dropdown(now.map(|held| held.unit), { label: "${title} unit", choices: Engine.const(Ui.choices(["Points", "Pixels", "Percent"])), on_change: sample.set_value(|held, unit| { ..held, unit }), size, bezel: theme.control.menu, enabled }),

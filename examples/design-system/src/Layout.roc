@@ -38,7 +38,7 @@ Layout := [].{
 	edges : Theme, Engine.State(ctx, Sample) -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _), ctx.outside_rows : () -> Engine.OutsideRows(ctx)]
 	edges = |theme, sample| {
-		panel = |content| Ui.box({ fill: Solid(theme.palette.raised), radius: theme.corner(theme.card.radius + 4), padding: Zero, border: Line({ color: theme.palette.line, width: 1 }), width: Fill }, content)
+		panel = |content| Ui.box(theme.panel(), content)
 		parts = [{ title: "Cover", pages: "1" }, { title: "Contents", pages: "2" }, { title: "Harbour map", pages: "4 and 5" }, { title: "Tide tables", pages: "6 to 11" }]
 		Ui.hstack(
 			{ spacing: 12, distribution: FillEqually, width: Fill },
@@ -53,7 +53,7 @@ Layout := [].{
 									selected: sample.lift_row().signal().map2(row.item(), |held, { title, .. }| if (held.part == title) Selected else Unselected),
 									on_select: sample.lift_row().update_by(row.item(), |held, { title, .. }| { ..held, part: title }),
 								},
-								[Ui.text(row.item().map(|part| part.title), {}), Ui.spacer(), Ui.text(row.item().map(|part| part.pages), { color: SecondaryLabel, digits: Monospaced })],
+								[Ui.text(row.item().map(|part| part.title), {}), Ui.spacer(), Ui.text(row.item().map(|part| part.pages), { ..theme.rows.type.quiet, digits: Monospaced })],
 							),
 						),
 					),
@@ -80,13 +80,13 @@ Layout := [].{
 					{ row_spacing: theme.space.details },
 					[
 						Ui.form_row([
-							Samples.label(theme, "Direction"),
+							Samples.control_label(theme, "Direction"),
 							Ui.radio_group(
 								now.map(|{ is_landscape, .. }| if (is_landscape) "Landscape" else "Portrait"),
 								{ label: "Direction", size: theme.control.size, tint: theme.control.bezel, choices: Engine.const(Ui.choices(["Portrait", "Landscape"])), direction: Horizontal, on_change: sample.set_value(|held, key| { ..held, is_landscape: key == "Landscape" }), enabled: Samples.enabled() },
 							),
 						]),
-						Ui.form_row([Samples.label(theme, "Size"), Ui.text(now.map(|{ is_landscape, .. }| if (is_landscape) "297 × 210 mm" else "210 × 297 mm"), theme.type.quiet)]),
+						Ui.form_row([Samples.control_label(theme, "Size"), Samples.beside(now.map(|{ is_landscape, .. }| if (is_landscape) "297 × 210 mm" else "210 × 297 mm"), theme.type.quiet)]),
 					],
 				),
 				# What it holds is made when it opens.

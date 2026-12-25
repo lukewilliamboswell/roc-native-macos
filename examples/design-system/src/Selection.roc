@@ -73,7 +73,7 @@ Selection := [].{
 						part("Rulers", |{ rulers, .. }| rulers, |held, rulers| { ..held, rulers }),
 					],
 				),
-				Ui.hstack({ align: FirstBaseline }, [Samples.label(theme, "Snap to the grid"), Ui.toggle_switch("Snap to the grid", { size: theme.control.size, checked: now.map(|{ snaps, .. }| snaps), on_change: sample.set_value(|held, snaps| { ..held, snaps }), enabled: Samples.enabled() })]),
+				Ui.hstack({ align: FirstBaseline }, [Samples.control_label(theme, "Snap to the grid"), Ui.toggle_switch("Snap to the grid", { size: theme.control.size, checked: now.map(|{ snaps, .. }| snaps), on_change: sample.set_value(|held, snaps| { ..held, snaps }), enabled: Samples.enabled() })]),
 			],
 		)
 	}
@@ -86,15 +86,15 @@ Selection := [].{
 			{ row_spacing: theme.space.rows },
 			[
 				Ui.form_row([
-					Samples.label(theme, "Align"),
+					Samples.control_label(theme, "Align"),
 					Ui.radio_group(now.map(|{ align, .. }| align), { label: "Align", size: theme.control.size, tint: theme.control.bezel, choices: Engine.const(Ui.choices(["Leading", "Centre", "Trailing"])), direction: Horizontal, on_change: sample.set_value(|held, align| { ..held, align }), enabled: Samples.enabled() }),
 				]),
 				Ui.form_row([
-					Samples.label(theme, "View"),
+					Samples.control_label(theme, "View"),
 					Ui.segmented(now.map(|{ view: shown, .. }| shown), { label: "View", size: theme.control.size, tint: theme.control.bezel, choices: Engine.const(Ui.choices(["Canvas", "Outline", "Preview"])), on_change: sample.set_value(|held, shown| { ..held, view: shown }), enabled: Samples.enabled() }),
 				]),
 				Ui.form_row([
-					Samples.label(theme, "Units"),
+					Samples.control_label(theme, "Units"),
 					Ui.dropdown(now.map(|{ unit, .. }| unit), { label: "Units", size: theme.control.size, bezel: theme.control.menu, choices: Engine.const(Ui.choices(["Points", "Pixels", "Millimetres", "Inches"])), on_change: sample.set_value(|held, unit| { ..held, unit }), enabled: Samples.enabled() }),
 				]),
 			],
@@ -128,18 +128,18 @@ Selection := [].{
 			{ columns: [Trailing, Fill, Trailing], row_spacing: theme.space.rows, width: Fill },
 			[
 				Ui.form_row([
-					Samples.label(theme, "Opacity"),
+					Samples.control_label(theme, "Opacity"),
 					Ui.slider(now.map(|{ opacity, .. }| opacity), { label: "Opacity", size: theme.control.size, tint: theme.control.tint, range: Engine.const({ min: 0, max: 100 }), spoken: now.map(|{ opacity, .. }| percent(opacity)), on_input: sample.set_value(|held, opacity| { ..held, opacity }), enabled: Samples.enabled(), width: Fill }),
-					Ui.text(now.map(|{ opacity, .. }| percent(opacity)), theme.type.number),
+					Samples.beside(now.map(|{ opacity, .. }| percent(opacity)), theme.type.number),
 				]),
 				Ui.form_row([
-					Samples.label(theme, "Zoom"),
+					Samples.control_label(theme, "Zoom"),
 					Ui.slider(now.map(|{ zoom, .. }| zoom), { label: "Zoom", size: theme.control.size, tint: theme.control.tint, range: Engine.const({ min: 50, max: 250 }), ticks: StopAtTicks(5), spoken: now.map(|{ zoom, .. }| percent(zoom)), on_input: sample.set_value(|held, zoom| { ..held, zoom }), enabled: Samples.enabled(), width: Fill }),
-					Ui.text(now.map(|{ zoom, .. }| percent(zoom)), theme.type.number),
+					Samples.beside(now.map(|{ zoom, .. }| percent(zoom)), theme.type.number),
 				]),
 				Ui.form_row([
-					Samples.label(theme, "Copies"),
-					Ui.hstack({ width: Fill, spacing: theme.space.controls }, [Ui.stepper(now.map(|{ copies, .. }| copies), { label: "Copies", size: theme.control.size, range: Engine.const({ min: 1, max: 9 }), on_change: sample.set_value(|held, copies| { ..held, copies }), enabled: Samples.enabled() }), Ui.text(now.map(|{ copies, .. }| copies.to_str()), theme.type.number), Ui.spacer()]),
+					Samples.control_label(theme, "Copies"),
+					Ui.hstack({ width: Fill, spacing: theme.space.controls }, [Ui.stepper(now.map(|{ copies, .. }| copies), { label: "Copies", size: theme.control.size, range: Engine.const({ min: 1, max: 9 }), on_change: sample.set_value(|held, copies| { ..held, copies }), enabled: Samples.enabled() }), Samples.beside(now.map(|{ copies, .. }| copies.to_str()), theme.type.number), Ui.spacer()]),
 					Ui.empty(),
 				]),
 			],
@@ -156,15 +156,15 @@ Selection := [].{
 			{ columns: [Trailing, Fill], row_spacing: theme.space.rows, width: Fill },
 			[
 				Ui.form_row([
-					Samples.label(theme, "Ink for the copies"),
+					Samples.control_label(theme, "Ink for the copies"),
 					Ui.level_indicator(copies, { label: "Ink for the copies", size: theme.control.size, tint: theme.control.tint, range: Engine.const({ min: 0, max: 9 }), warning: Engine.const(From(6)), critical: Engine.const(From(8)), enabled: Samples.enabled(), width: Fill }),
 				]),
 				Ui.form_row([
-					Samples.label(theme, "Sheets in the tray"),
+					Samples.control_label(theme, "Sheets in the tray"),
 					Ui.level_indicator(copies.map(|count| 9 - count), { label: "Sheets in the tray", size: theme.control.size, tint: theme.control.tint, range: Engine.const({ min: 0, max: 9 }), style: DiscreteCapacity, enabled: Samples.enabled(), width: Fill }),
 				]),
 				Ui.form_row([
-					Samples.label(theme, "Rating"),
+					Samples.control_label(theme, "Rating"),
 					Ui.level_indicator(now.map(|{ stars, .. }| stars), { label: "Rating", size: theme.control.size, tint: theme.control.tint, range: Engine.const({ min: 0, max: 5 }), style: Rating, on_change: Handled(sample.set_value(|held, stars| { ..held, stars })), enabled: Samples.enabled() }),
 				]),
 			],

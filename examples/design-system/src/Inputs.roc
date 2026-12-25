@@ -37,7 +37,7 @@ Inputs := [].{
 			{ columns: [Trailing, Fill, Leading], row_spacing: theme.space.rows, width: Fill },
 			[
 				Ui.form_row([
-					Samples.label(theme, "Project name"),
+					Samples.control_label(theme, "Project name"),
 					Samples.field(theme, |border| Ui.text_field(now.map(|{ name, .. }| name), { label: "Project name", size: theme.control.size, border, on_input: change(|held, name| { ..held, name }), enabled: Samples.enabled(), width: Fill })),
 					Ui.text_s(
 						about_name.map(
@@ -55,7 +55,7 @@ Inputs := [].{
 					),
 				]),
 				Ui.form_row([
-					Samples.label(theme, "Password"),
+					Samples.control_label(theme, "Password"),
 					Samples.field(theme, |border| Ui.secure_field(now.map(|{ password, .. }| password), { label: "Password", size: theme.control.size, border, on_input: change(|held, password| { ..held, password }), enabled: Samples.enabled(), width: Fill })),
 					Ui.hstack(
 						{},
@@ -66,7 +66,7 @@ Inputs := [].{
 					),
 				]),
 				Ui.form_row([
-					Samples.label(theme, "Font"),
+					Samples.control_label(theme, "Font"),
 					Samples.field(theme, |border| Ui.combo_box(now.map(|{ font, .. }| font), { label: "Font", size: theme.control.size, border, suggestions: Engine.const(["SF Pro", "SF Mono", "New York", "Avenir Next", "Georgia"]), on_input: change(|held, font| { ..held, font }), enabled: Samples.enabled(), width: Fill })),
 					Ui.empty(),
 				]),
@@ -101,7 +101,7 @@ Inputs := [].{
 			{ columns: [Trailing, Fill], row_spacing: theme.space.rows, width: Fill },
 			[
 				Ui.form_row([
-					Samples.label(theme, "Tags"),
+					Samples.control_label(theme, "Tags"),
 					Samples.field(
 						theme,
 						|border| Ui.token_field(
@@ -122,7 +122,7 @@ Inputs := [].{
 					),
 				]),
 				Ui.form_row([
-					Samples.label(theme, "Notes"),
+					Samples.control_label(theme, "Notes"),
 					Samples.writing(theme, now.map(|{ notes, .. }| notes), { label: "Notes", on_input: change(|held, notes| { ..held, notes }) }),
 				]),
 			],
@@ -136,8 +136,8 @@ Inputs := [].{
 		Ui.form_grid(
 			{ row_spacing: theme.space.rows },
 			[
-				Ui.form_row([Samples.label(theme, "Launch"), Samples.field(theme, |border| day("Launch", FieldAndStepper, theme, border))]),
-				Ui.form_row([Samples.label(theme, "Doors open"), Samples.field(theme, |border| Ui.time_picker(now.map(|{ time, .. }| time), { label: "Doors open", size: theme.control.size, border, on_change: change(|held, time| { ..held, time }), enabled: Samples.enabled() }))]),
+				Ui.form_row([Samples.control_label(theme, "Launch"), Samples.field(theme, |border| day("Launch", FieldAndStepper, theme, border))]),
+				Ui.form_row([Samples.control_label(theme, "Doors open"), Samples.field(theme, |border| Ui.time_picker(now.map(|{ time, .. }| time), { label: "Doors open", size: theme.control.size, border, on_change: change(|held, time| { ..held, time }), enabled: Samples.enabled() }))]),
 			],
 		)
 	}

@@ -118,7 +118,24 @@ Samples := [].{
 		Checkbox => Ui.checkbox(Engine.const(title), { checked, enabled: usable, size: theme.control.size, tint: theme.control.bezel, on_change })
 	}
 
-	## The name of a control beside it.
+	## A sample of a colour. Between the colour and its edge is a ring, so that it stands out on
+	## the page, on a selection in the same colour, and if it is as light or dark as the page.
+	swatch : Theme, Signal(ctx, Ui.Color), { width : U32, height : U32 } -> Elem(ctx)
+	swatch = |theme, fill, { width, height }| Ui.box(
+		{ fill: Solid(TextBackground), border: Line({ color: Separator, width: 1 }), radius: theme.corner(5), padding: All(2), width: Fixed(width), height: Fixed(height) },
+		Ui.box_s(fill.map(|now| { fill: Solid(now), radius: theme.corner(3), padding: Zero, width: Fill, height: Fill }), Ui.empty()),
+	)
+
+	## The name of a sample beside it, and a text that belongs to one. They fade with the sample.
+	control_label : Theme, Str -> Elem(ctx)
+		where [ctx.store : () -> Engine.Reach(ctx, _)]
+	control_label = |theme, words| Samples.beside(Engine.const(words), theme.type.body)
+
+	beside : Signal(ctx, Str), Ui.TextProps -> Elem(ctx)
+		where [ctx.store : () -> Engine.Reach(ctx, _)]
+	beside = |words, look| Ui.text_s(words, Samples.enabled().map(|on| if (on) look else { ..look, color: SecondaryLabel }))
+
+	## The name of a part that is always there.
 	label : Theme, Str -> Elem(ctx)
 	label = |theme, title| Ui.text(Engine.const(title), theme.type.body)
 }

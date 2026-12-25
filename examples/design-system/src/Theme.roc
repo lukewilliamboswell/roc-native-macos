@@ -77,8 +77,9 @@ Theme := {
 	## the edges of a box of the theme, whose fill is their background too. The tint is that
 	## of the selected rows, also in the sidebar, on which AppKit writes in white. Tiles have the tint of `control`,
 	## because it is a ring around them. `grid` has the lines between rows, and no row is lower
-	## than `least_height`. `selection` is the shape of the selected ones.
-	rows : { selection : Ui.SelectionShape, frame : [Native, Framed(Ui.BoxProps)], border : Ui.AreaBorder, background : Ui.Color, grid : Ui.GridLines, tint : Ui.Tint, least_height : U32, padding : Ui.Insets },
+	## than `least_height`. `selection` is the shape of the selected ones. `type` has the texts of
+	## a row, in colours of the system, because AppKit turns only those white on a selected row.
+	rows : { type : RowType, selection : Ui.SelectionShape, frame : [Native, Framed(Ui.BoxProps)], border : Ui.AreaBorder, background : Ui.Color, grid : Ui.GridLines, tint : Ui.Tint, least_height : U32, padding : Ui.Insets },
 
 	## The size of the controls, the tint of those that show a value, and
 	## the tint of the main action and of what is chosen, which have a white title or
@@ -168,24 +169,36 @@ Theme := {
 	from_word : Str -> Try(Name, [UnknownTheme(Str)])
 	from_word = |text| names.find_first(|name| Theme.word(name) == text).map_err(|_| UnknownTheme(text))
 
-	## Text in the row of a list is the same in every theme, so that rows cost as
-	## little as they can while a person scrolls. It has the system’s colours,
-	## because AppKit turns only those white on a selected row.
-	in_row : { heading : Ui.TextProps, quiet : Ui.TextProps, caption : Ui.TextProps, code : Ui.TextProps }
-	in_row = {
-		heading: { style: Headline },
-		quiet: { color: SecondaryLabel, squeeze: Yield },
-		caption: { style: Caption1 },
-		code: { color: SecondaryLabel, design: Monospaced },
-	}
-
-	## A radius for a part that has no look of its own in the theme, or none in a theme with square corners.
+	## How far the corners of a part without a look of its own are rounded, at most as far as those of a card.
 	corner : Theme, U32 -> U32
-	corner = |theme, radius| if (theme.card.radius == 0) 0 else radius
+	corner = |theme, radius| if (radius < theme.card.radius) radius else theme.card.radius
 
-	## A sample of a colour, whose edge shows on any ground.
-	swatch : Theme, Ui.Color -> Ui.BoxProps
-	swatch = |theme, fill| { fill: Solid(fill), border: Line({ color: Separator, width: 1 }), radius: theme.corner(5), padding: Zero }
+	## A panel whose content reaches its edges. Where parts are pressed into the page, so is the panel.
+	panel : Theme -> Ui.BoxProps
+	panel = |theme| match theme.group {
+		Barred(_) => { ..theme.field.box, padding: All(2), width: Fill }
+		_ => { fill: Solid(theme.palette.raised), border: Line({ color: theme.palette.line, width: 1 }), radius: theme.card.radius, padding: Zero, width: Fill }
+	}
+}
+
+RowType : { heading : Ui.TextProps, quiet : Ui.TextProps, caption : Ui.TextProps, code : Ui.TextProps }
+
+## Quiet text in AppKit’s own grey, which is lighter on a selected row too.
+usual_rows : RowType
+usual_rows = {
+	heading: { style: Headline },
+	quiet: { color: SecondaryLabel, squeeze: Yield },
+	caption: { style: Caption1 },
+	code: { color: SecondaryLabel, design: Monospaced },
+}
+
+## Quiet text that is smaller instead of grey. On a selection in the colour of a theme AppKit’s
+## white grey has too little contrast, and full white has enough on every one.
+small_rows : RowType
+small_rows = {
+	..usual_rows,
+	quiet: { style: Subheadline, squeeze: Yield },
+	code: { style: Subheadline, design: Monospaced },
 }
 
 ## A title that stands on the ground of the window.
@@ -233,7 +246,7 @@ system = {
 	card: { border: Line({ color: Separator, width: 1 }) },
 	tag: { radius: 10, padding: Axes({ horizontal: 10, vertical: 3 }), border: Line({ color: Separator, width: 1 }) },
 	field: { border: NoBorder({ color: Adaptive({ light: 0x1a3359, dark: 0xbfd9ff }) }), box: { fill: Solid(Adaptive({ light: 0xd6e6ff, dark: 0x1a3359 })), radius: 8, padding: Each({ top: 6, leading: 10, bottom: 6, trailing: 10 }) }, every: Bool.False },
-	rows: { selection: Automatic, frame: Native, border: Bezel, background: ControlBackground, grid: {}, tint: Standard, least_height: 16, padding: Axes({ horizontal: 4, vertical: 4 }) },
+	rows: { type: usual_rows, selection: Automatic, frame: Native, border: Bezel, background: ControlBackground, grid: {}, tint: Standard, least_height: 16, padding: Axes({ horizontal: 4, vertical: 4 }) },
 	control: { size: Regular, tint: Standard, bezel: Standard, button: Push, main: Push, menu: Push, tokens: Standard, setting: Switch },
 }
 
@@ -274,6 +287,7 @@ studio = {
 		tag: { fill: Solid(of(studio_shades.raised)), radius: 4, padding: Axes({ horizontal: 8, vertical: 3 }) },
 		field: { border: NoBorder({ color: of(studio_shades.label) }), box: { fill: Solid(of(studio_shades.raised)), border: Line({ color: of(studio_shades.line), width: 1 }), radius: 4, padding: Axes({ horizontal: 8, vertical: 4 }) }, every: Bool.True },
 		rows: {
+			type: small_rows,
 			selection: Automatic,
 			frame: Framed({ fill: Solid(of(studio_shades.panel)), border: Line({ color: of(studio_shades.line), width: 1 }), radius: 6, padding: Zero, width: Fill, height: Fill }),
 			border: NoBorder,
@@ -325,6 +339,7 @@ paper = {
 		tag: { ..line({ bottom: 1 }), padding: Axes({ horizontal: 2, vertical: 4 }) },
 		field: { border: NoBorder({ color: of(paper_shades.label) }), box: { ..line({ bottom: 1 }), padding: Axes({ horizontal: 2, vertical: 4 }) }, every: Bool.True },
 		rows: {
+			type: small_rows,
 			selection: Automatic,
 			frame: Native,
 			border: NoBorder,
@@ -378,6 +393,7 @@ playful = {
 		sheet: plain_desk,
 		group: Card({ fill: Solid(of(playful_shades.card)), shadow: DropShadow({ blur: 14, down: 4, opacity: 0.12 }), radius: 18, padding: All(18), width: Fill }),
 		rows: {
+			type: small_rows,
 			selection: Automatic,
 			frame: Framed({ fill: Solid(of(playful_shades.card)), shadow: DropShadow({ blur: 14, down: 4, opacity: 0.12 }), radius: 18, padding: All(8), width: Fill, height: Fill }),
 			border: NoBorder,
@@ -436,6 +452,7 @@ sorbet = {
 		sheet: plain_desk,
 		group: Card({ fill: Solid(of(sorbet_shades.well)), radius: 30, padding: All(24), width: Fill }),
 		rows: {
+			type: small_rows,
 			selection: Pill,
 			frame: Framed({ fill: Solid(of(sorbet_shades.plate)), radius: 30, padding: All(14), width: Fill, height: Fill }),
 			border: NoBorder,
@@ -511,6 +528,7 @@ retro = {
 		tag: { fill: Solid(of(retro_shades.tag)), border: Line({ color: of(retro_shades.shade), width: 1 }), radius: 0, padding: Axes({ horizontal: 8, vertical: 3 }) },
 		field: { border: NoBorder({ color: of(retro_shades.label) }), box: { ..sunken, padding: Axes({ horizontal: 8, vertical: 5 }) }, every: Bool.True },
 		rows: {
+			type: small_rows,
 			selection: Square,
 			frame: Framed({ ..sunken, padding: All(2), width: Fill, height: Fill }),
 			border: NoBorder,
@@ -558,7 +576,7 @@ paper_shades = {
 	secondary: { light: 0x6B5E52, dark: 0xB5A48F },
 	brand: { light: 0x8C2F24, dark: 0xE8957F },
 	bezel: { light: 0x8C2F24, dark: 0xB04F40 },
-	danger: { light: 0xB3261A, dark: 0xFF8A73 },
+	danger: { light: 0xC2102F, dark: 0xFF7383 },
 }
 
 ## Lavender under white cards, and in the dark a deep violet. The title stands on a mixture of `dawn`, `dusk`, `noon` and `sky`.
@@ -683,5 +701,13 @@ expect {
 		|(bezel, back)| can_read([{ light: 0xFFFFFF, dark: 0xFFFFFF }], [bezel]) and Palette.contrast(bezel.light, back.light) >= 3 and Palette.contrast(bezel.dark, back.dark) >= 3,
 	)
 }
+
+## Every text on a selected row is white, except in AppKit’s own look. So the check of the bezels holds for it.
+expect Theme.names.all(
+	|name| {
+		{ type, .. } = Theme.named(name).rows
+		name == System or [type.heading, type.quiet, type.caption, type.code].all(|text| text.color == Label)
+	},
+)
 
 expect Theme.names.all(|name| Theme.from_word(Theme.word(name)) == Ok(name)) and Theme.from_word("Neon") == Err(UnknownTheme("Neon"))
