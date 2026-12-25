@@ -136,7 +136,7 @@ A page numbers its requests with 64 bits and never gives a number twice, so a la
 answer cannot reach another request. In a capture an `effect_id` names one request
 until the page reloads and counts from 1 again.
 
-Releases replaces the `http-fetch` example. It lists a GitHub project’s
+Release Explorer replaces the `http-fetch` example. It lists a GitHub project’s
 releases, notes and downloadable files. The original screen moves to
 `tests/apps/http` and the boot environment fixture to `tests/apps/effects`.
 
@@ -381,6 +381,10 @@ audio and draws on a surface.
 The `starter` example is now `examples/media-player`; the app is still called
 Music. Its identifier changes with the directory, so Music does not find what
 it saved under the old one.
+
+Release Explorer is in `examples/release-explorer` and reads its token from
+`RELEASE_EXPLORER_GITHUB_TOKEN`. A copy built from a checkout as `releases`
+had another identifier, so what it saved does not come along.
 
 The engine uses wire protocol 28. To migrate an app, pass `Engine.Rows`
 to `Engine.each` and replace `Engine.sort_by` with a `{ keep, sort }` plan.
@@ -789,7 +793,7 @@ fill its answer's 64 files whatever its input holds. A 65th file answers
 `"sandbox"` in `macos.json` lists the grants that need an entitlement, and `roc run macos
 package` then signs the app into the App Sandbox. If the list and the grants differ, the app stops
 at its start and says why. Nobody has run a sandboxed app yet, so try yours before you publish
-it. Releases is packaged this way. A picked database whose journal the app may not look for answers the
+it. Release Explorer is packaged this way. A picked database whose journal the app may not look for answers the
 new `JournalOutOfReach`. See
 xref:../ship.adoc#app-sandbox[Put it in the App Sandbox].
 
@@ -797,7 +801,7 @@ xref:../ship.adoc#app-sandbox[Put it in the App Sandbox].
 on the page and in worker jobs. A store is on the disk when it answers, and a
 crash leaves the old file or the new one, whole. Specs gain the setup form `stored-file`, the
 step `fail-store`, and `expect-stored-file` and `expect-no-stored-file`.
-Releases opens with the list that loaded last.
+Release Explorer opens with the list that loaded last.
 
 VoiceOver reads a view that appears later in its place in the stack. Before, it
 came after everything that was already there.
@@ -1048,7 +1052,7 @@ app that they use, also when it starts yours. A reminder of To-Do has *Done* and
 An app can open links and files in other apps, and show files in Finder, with the new module
 `Workspace`. `Grants.open_urls` lists the schemes of the links, and opening a file needs
 `Grants.open_files`. In a spec nothing opens, and `(expect-opened …)`, `(expect-shown-in-finder …)`
-and `(fail-open)` check it. Releases has *View on GitHub*. See
+and `(fail-open)` check it. Release Explorer has *View on GitHub*. See
 xref:../desktop.adoc#open-a-link-or-a-file-in-another-app[Open a link or a file in another app].
 
 Two specs that start in the same moment can no longer share a clipboard, which the first to end
@@ -1141,8 +1145,8 @@ and it is `en-US` otherwise. To-Do shows the time of a reminder beside the due d
 Breaking: an app is in English, unless `language` in `macos.json` names another language. The menus
 and panels that macOS adds to it follow that language and no longer the user's.
 
-Releases shows the day on which a release came out in the user's time zone, and no longer that of UTC.
-Releases and Checksum round a file's size, so 1,567,890 bytes is 1.6 MB. In a spec,
+Release Explorer shows the day on which a release came out in the user's time zone, and no longer that of UTC.
+Release Explorer and Checksum round a file's size, so 1,567,890 bytes is 1.6 MB. In a spec,
 `(initial-time-zone "Australia/Sydney")` sets the xref:../specs.adoc#setup[time zone].
 
 Breaking: the `body` of an `Engine.Response` is a `File`, and `Engine.http_body` is gone. The host writes a body to the

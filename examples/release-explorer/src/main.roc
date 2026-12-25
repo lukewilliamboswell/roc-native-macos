@@ -55,13 +55,13 @@ main = browser(api_origin)
 browser : Str -> Engine.Program(_)
 browser = |base| Engine.program_store(
 	# A release can be older than the year of time-zone changes that an app gets by default.
-	{ storage_keys: ["recent"], zone_days: 7305, env_vars: if (base == github) ["RELEASES_GITHUB_TOKEN"] else [] },
+	{ storage_keys: ["recent"], zone_days: 7305, env_vars: if (base == github) ["RELEASE_EXPLORER_GITHUB_TOKEN"] else [] },
 	|boot| start(boot).sending([browsing]),
 	|boot| view(base, { zone: boot.zone, region: boot.region }, Engine.boot_storage(boot, "recent").is_ok()),
 ).with_workers([decoder.registration(), opener.registration()])
 
 store = Engine.store(
-	Releases,
+	ReleaseExplorer,
 	{
 		name: Engine.cell("roc-lang/roc"),
 		token: Engine.cell(""),
@@ -137,7 +137,7 @@ view_on_github = |release| Ui.button(
 start : Engine.Boot -> Engine.Store(_, _)
 start = |boot| {
 	history = Repo.restore(Engine.boot_storage(boot, "recent") ?? "")
-	token = Engine.boot_env(boot, "RELEASES_GITHUB_TOKEN") ?? ""
+	token = Engine.boot_env(boot, "RELEASE_EXPLORER_GITHUB_TOKEN") ?? ""
 	store.with_initial(cells.recent, history).with_initial(cells.token, token)
 }
 
@@ -193,7 +193,7 @@ expect {
 ## it, and it returns only the typed fields the window displays.
 decoder : Worker.Task({ project : Str, body : File }, { items : List(Release), page : File }, [Unreadable, TooLarge, NotJson, NotReleases])
 decoder = Worker.task({
-	name: "releases/decode",
+	name: "release-explorer/decode",
 	run!: |{ project, body }| {
 		text = body.contents_utf8!({ max_bytes: body.size() }) ? |why| if (why == InvalidUtf8) NotJson else Unreadable
 		items = Release.decode(text)?
@@ -211,7 +211,7 @@ decoder = Worker.task({
 ## with one that does not read, starts empty as the first launch did.
 opener : Worker.Task({}, { project : Str, items : List(Release) }, [NoPage])
 opener = Worker.task({
-	name: "releases/open-latest",
+	name: "release-explorer/open-latest",
 	run!: |{}| {
 		file = Files.stored!(latest_key) ? |_| NoPage
 		# A response has at most 16 MiB, and the project's name comes first.
@@ -342,7 +342,7 @@ view = |base, place, loaded_before| {
 				{ align: Center, spacing: 8 },
 				[
 					Ui.image("shippingbox.fill", { style: Title1, color: Accent }),
-					Ui.text("Releases", { style: Title1, weight: Semibold }),
+					Ui.text("Release Explorer", { style: Title1, weight: Semibold }),
 					Ui.spacer(),
 					Ui.progress_spinner(
 						cells.job.signal().map2(

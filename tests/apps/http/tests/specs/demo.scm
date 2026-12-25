@@ -1,5 +1,5 @@
 ; Record a live request to the recorder's local HTTP server.
-; Serve examples/releases/tests/fixtures on port 8737 before replay.
+; Serve examples/release-explorer/tests/fixtures on port 8737 before replay.
 (demo "Raw HTTP demo"
   (setup
     (live-effects))

@@ -303,8 +303,8 @@ pixels wide, pad shorter frames and write a looping GIF with one palette.
 For the host's own GIF without ffmpeg, add `--native` after `--`. Either
 way, the script replaces a tile only if it is below 400 KB.
 
-For Releases the script serves only `examples/releases/tests/fixtures/`
-at `http://127.0.0.1:8737/`. A separate build in `build/record-releases/`
+For Release Explorer the script serves only `examples/release-explorer/tests/fixtures/`
+at `http://127.0.0.1:8737/`. A separate build in `build/record-release-explorer/`
 uses the recording configuration and can reach only that local server.
 Leave port 8737 free while recording. Checksum compares
 its own sample downloads with a sum list. Music renders its song offline so the

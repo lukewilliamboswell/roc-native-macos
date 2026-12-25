@@ -54,7 +54,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 ## Acceptance Criteria
 
 - [ ] The spec `places` passes in the sandbox.
-- [ ] Releases, packaged, loads its list over HTTPS in the sandbox.
+- [ ] Release Explorer, packaged, loads its list over HTTPS in the sandbox.
 - [ ] Each of the six questions has an answer, and what failed is mended or in the manual.
 
 ## References

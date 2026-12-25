@@ -8,4 +8,4 @@ The app can reach only the origins in its HTTP grant. `macos.json` allows plain 
 `printer.invalid`, a name that nobody can own, and without that line the app does not start. The manual demo
 uses the local fixture server described in `docs/checking.adoc`.
 
-See [Releases](../../../examples/releases) for a full app using a JSON API.
+See [Release Explorer](../../../examples/release-explorer) for a full app using a JSON API.

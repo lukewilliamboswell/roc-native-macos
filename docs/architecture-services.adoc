@@ -161,7 +161,7 @@ entry point.
 == HTTP
 
 `HttpService` owns the transfer table and URLSession transport.
-xref:connections.adoc#fetch-web-api[Releases] uses a worker to decode
+xref:connections.adoc#fetch-web-api[Release Explorer] uses a worker to decode
 each successful page. See `tests/apps/http` for raw requests and
 xref:specs.adoc#effects-in-a-spec[stub-http] for simulated responses.
 

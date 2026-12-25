@@ -136,19 +136,19 @@ include::../tests/apps/tcp/src/main.roc[tag=tls]
 A spec makes no connections, and `connect!` answers `Unavailable(NoFixture)`. To test
 against a real server on your Mac, set `(live-effects tcp)`.
 
-[specs="examples/releases/tests/specs/loaded.scm, examples/releases/tests/specs/superseded.scm, examples/releases/tests/specs/rate-limited.scm"]
+[specs="examples/release-explorer/tests/specs/loaded.scm, examples/release-explorer/tests/specs/superseded.scm, examples/release-explorer/tests/specs/rate-limited.scm"]
 [#fetch-web-api]
 == Fetch from a web API
 
-In `examples/releases`, enter `roc-lang/roc` and press Return. Choose a
+In `examples/release-explorer`, enter `roc-lang/roc` and press Return. Choose a
 version to see its notes and files. Load a second project while the first
 is still loading. Only the second result should appear.
 
 ifndef::backend-pdf[]
-image::images/releases.png[Releases listing the files for Roc 0.1.0]
+image::images/release-explorer.png[Release Explorer listing the files for Roc 0.1.0]
 endif::[]
 ifdef::backend-pdf[]
-link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/releases.png[See the Releases window].
+link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/release-explorer.png[See the Release Explorer window].
 endif::[]
 
 . Declare `Grants.http` for `https://api.github.com` and `Grants.workers`
@@ -159,7 +159,7 @@ endif::[]
 +
 [source,roc]
 ----
-include::../examples/releases/src/main.roc[tag=release-request]
+include::../examples/release-explorer/src/main.roc[tag=release-request]
 ----
 . Use a single `watch_latest` site. Each submission increments a serial,
   even for the same project. The new value cancels any earlier transfer
@@ -167,7 +167,7 @@ include::../examples/releases/src/main.roc[tag=release-request]
 +
 [source,roc]
 ----
-include::../examples/releases/src/main.roc[tag=release-watch]
+include::../examples/release-explorer/src/main.roc[tag=release-watch]
 ----
 . On a successful response, send its body, which is a file, to the worker registered with
   `with_workers`. The page never has the bytes, and the worker reads and parses them. The job also
@@ -177,7 +177,7 @@ include::../examples/releases/src/main.roc[tag=release-watch]
 +
 [source,roc]
 ----
-include::../examples/releases/src/main.roc[tag=release-worker]
+include::../examples/release-explorer/src/main.roc[tag=release-worker]
 ----
 . Explain a status, a xref:services.adoc#http-requests[failure without a response] and unreadable data separately.
   On a https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api[rate limit],
@@ -186,7 +186,7 @@ include::../examples/releases/src/main.roc[tag=release-worker]
 +
 [source,roc]
 ----
-include::../examples/releases/logic/Outcome.roc[tag=release-message]
+include::../examples/release-explorer/logic/Outcome.roc[tag=release-message]
 ----
 
 Run `roc run macos test loaded superseded rate-limited`. These

@@ -694,8 +694,8 @@ but Up and Down would open the live menu, so use `choose` for those.
 == Effects
 
 Use `stub-http` to exercise a response without opening a connection.
-xref:connections.adoc#fetch-web-api[Releases] checks a decoded list
-in `examples/releases/tests/specs/loaded.scm`. The raw request and
+xref:connections.adoc#fetch-web-api[Release Explorer] checks a decoded list
+in `examples/release-explorer/tests/specs/loaded.scm`. The raw request and
 cancellation fixtures live in `tests/apps/http`.
 The body of an answer is a file, which a worker job reads, so a step that waits for the job comes after `run-effect`.
 

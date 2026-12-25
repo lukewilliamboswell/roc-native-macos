@@ -6,7 +6,7 @@
 This chapter shows app authors how to run behaviour specs and `expect`
 tests, check pure Roc logic with roc-star and measure audio/visual timing.
 
-[specs="examples/releases/tests/specs/loaded.scm, examples/stopwatch/tests/specs/timer.scm"]
+[specs="examples/release-explorer/tests/specs/loaded.scm, examples/stopwatch/tests/specs/timer.scm"]
 [#a-spec-runs-your-app]
 == A spec runs the app you ship
 

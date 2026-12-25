@@ -31,7 +31,7 @@ import src/SpecRun
 ## own directory in the light appearance. The host records the content
 ## view as PNGs. ffmpeg scales them and makes a looping palette GIF.
 ## Use --native to take a GIF directly from the host without ffmpeg.
-## Only the Releases recording needs a loopback server. It serves a
+## Only the Release Explorer recording needs a loopback server. It serves a
 ## trimmed GitHub page from the app's fixtures, with no public network.
 main! : List(OsStr) => Try({}, _)
 main! = |raw_args| {
@@ -60,9 +60,9 @@ main! = |raw_args| {
 			return Err(Exit(2))
 		}
 	}
-	server = if $demos.any(|demo| demo.name == "releases") {
+	server = if $demos.any(|demo| demo.name == "release-explorer") {
 		child = Cmd.new("python3")
-			.args(["-I", "-m", "http.server", "8737", "--bind", "127.0.0.1", "--directory", "examples/releases/tests/fixtures"])
+			.args(["-I", "-m", "http.server", "8737", "--bind", "127.0.0.1", "--directory", "examples/release-explorer/tests/fixtures"])
 			.stdin(Null)
 			.stdout(Null)
 			.stderr(Null)
@@ -119,10 +119,10 @@ demo_of! = |name| {
 ## and any config selected by an app author stay untouched.
 recording_build! : Str, Str => Try(Str, Str)
 recording_build! = |root, source| {
-	stage = "${root}/build/record-releases"
+	stage = "${root}/build/record-release-explorer"
 	dir = Path.utf8(stage)
 	if Path.exists!(dir) ?? Bool.False {
-		Path.delete_all!(dir) ? |_| "could not clear the previous Releases recording build"
+		Path.delete_all!(dir) ? |_| "could not clear the previous Release Explorer recording build"
 	}
 	Path.create_all!(Path.utf8("${stage}/config")) ? |_| "could not create the recording build directory"
 	for part in ["src", "logic"] {
@@ -131,17 +131,17 @@ recording_build! = |root, source| {
 	Path.copy_dir!(Path.utf8("${source}/config/recording"), Path.utf8("${stage}/config/selected")) ? |_| "could not select the loopback configuration"
 	origin = Path.read_utf8!(Path.utf8("${stage}/config/selected/api-origin.txt")) ? |_| "could not read the recording API origin"
 	if origin.trim() != "http://127.0.0.1:8737" {
-		return Err("the Releases recording configuration must use the local fixture server")
+		return Err("the Release Explorer recording configuration must use the local fixture server")
 	}
 	output = Cmd.new("roc")
 		.cwd(dir)
-		.args(["build", "src/main.roc", "--output=releases"].concat(BuildProfile.flags(Speed)).map(OsStr.from_str))
+		.args(["build", "src/main.roc", "--output=release-explorer"].concat(BuildProfile.flags(Speed)).map(OsStr.from_str))
 		.stdin(Null)
-		.run!() ? |_| "could not start Roc for the Releases recording build"
+		.run!() ? |_| "could not start Roc for the Release Explorer recording build"
 	if output.status != Exited(0) {
-		return Err("the Releases recording build failed. ${Str.from_utf8_lossy(output.stderr_bytes)}")
+		return Err("the Release Explorer recording build failed. ${Str.from_utf8_lossy(output.stderr_bytes)}")
 	}
-	program = "${stage}/releases"
+	program = "${stage}/release-explorer"
 	Programs.stamp!(program)?
 	Ok(program)
 }
@@ -152,7 +152,7 @@ record! : Str, Str, Bool => Try({ bytes : U64, frames : U64, ms : U64 }, Str)
 record! = |name, spec, native| {
 	root = Env.cwd!().map_ok(|cwd| cwd.display()) ? |_| "could not locate the checkout"
 	app_dir = "${root}/examples/${name}"
-	exe = if (name == "releases") recording_build!(root, app_dir)? else "${app_dir}/${name}"
+	exe = if (name == "release-explorer") recording_build!(root, app_dir)? else "${app_dir}/${name}"
 	if !(Path.exists!(Path.utf8(exe)) ?? Bool.False) {
 		return Err("examples/${name}/${name} is not built: run `blueprint run build` first")
 	}

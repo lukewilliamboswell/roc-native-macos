@@ -132,13 +132,13 @@ response should leave the user's focus where it is.
 Use `focus_name` to name the target and `Focus` or `SelectText` to move focus
 from an effect site. See xref:ui.adoc#focus[Move focus].
 
-[specs="examples/releases/tests/specs/not-found.scm"]
+[specs="examples/release-explorer/tests/specs/not-found.scm"]
 [#tell-voiceover-what-changed]
 == Tell VoiceOver what changed
 
 Keep a `Ui.status_text` mounted where people can find the latest result.
 Its initial hint is silent and subsequent messages speak while focus
-stays where the user left it. In Releases, the repository field keeps
+stays where the user left it. In Release Explorer, the repository field keeps
 focus while the result is announced. Routine loading stays quiet.
 
 Use `Ui.announce` for an event without a visible message, or one that

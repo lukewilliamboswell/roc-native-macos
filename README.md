@@ -123,7 +123,7 @@ contributors.
 <tr>
 <td width="33%" valign="top"><a href="examples/stopwatch/README.md"><img src="docs/images/stopwatch.gif" width="100%" alt="Stopwatch showing lap splits and a countdown"></a><br><a href="examples/stopwatch/README.md">Stopwatch</a>. Compare laps or run a countdown.</td>
 <td width="33%" valign="top"><a href="examples/contacts/README.md"><img src="docs/images/contacts.gif" width="100%" alt="Contacts running"></a><br><a href="examples/contacts/README.md">Contacts</a>, an address book.</td>
-<td width="33%" valign="top"><a href="examples/releases/README.md"><img src="docs/images/releases.gif" width="100%" alt="Releases showing Roc builds and notes"></a><br><a href="examples/releases/README.md">Releases</a>. Browse a GitHub project’s release notes and files.</td>
+<td width="33%" valign="top"><a href="examples/release-explorer/README.md"><img src="docs/images/release-explorer.gif" width="100%" alt="Release Explorer showing Roc builds and notes"></a><br><a href="examples/release-explorer/README.md">Release Explorer</a>. Browse a GitHub project’s release notes and files.</td>
 </tr>
 <tr>
 <td width="33%" valign="top"><a href="examples/checksum/README.md"><img src="docs/images/checksum.gif" width="100%" alt="Checksum highlighting a changed download"></a><br><a href="examples/checksum/README.md">Checksum</a>. Compare downloads with a publisher’s SHA-256 list.</td>

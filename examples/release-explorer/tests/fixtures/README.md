@@ -1,4 +1,4 @@
-# Releases fixture
+# Release Explorer fixture
 
 `roc-releases.json` contains four entries from the
 [public Roc release list](https://api.github.com/repos/roc-lang/roc/releases).

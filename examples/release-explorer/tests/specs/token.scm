@@ -1,5 +1,5 @@
 (test "token"
-  (setup (env "RELEASES_GITHUB_TOKEN" "demo-only"))
+  (setup (env "RELEASE_EXPLORER_GITHUB_TOKEN" "demo-only"))
   (steps
     (expect-tree (secure-field "GitHub token") (secure-field "GitHub token" :filled #t))
     (click (button "Load"))

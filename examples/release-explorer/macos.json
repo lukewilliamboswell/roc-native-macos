@@ -1,6 +1,6 @@
 {
-  "name": "Releases",
-  "id": "com.example.roc-releases",
+  "name": "Release Explorer",
+  "id": "com.example.roc-release-explorer",
   "version": "0.1.0",
   "category": "public.app-category.developer-tools",
   "sandbox": ["http"],

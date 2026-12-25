@@ -14,7 +14,7 @@ This issue is a trial submission and documentation update; it adds no runtime co
 
 ## Host work
 
-Take one sandboxed app (`examples/releases`) through an App Store Connect submission up to TestFlight processing under a private team bundle ID, recording every step and any Apple refusal.
+Take one sandboxed app (`examples/release-explorer`) through an App Store Connect submission up to TestFlight processing under a private team bundle ID, recording every step and any Apple refusal.
 
 Explicit security and build invariants verified during the trial:
 
@@ -52,7 +52,7 @@ No gate test can submit to App Store Connect because CI has no Apple Developer a
 
 ## Examples
 
-None committed. The trial submits `examples/releases` under a temporary private bundle ID without publishing to the store or modifying `examples/releases` source.
+None committed. The trial submits `examples/release-explorer` under a temporary private bundle ID without publishing to the store or modifying `examples/release-explorer` source.
 
 ## Decisions
 
@@ -70,7 +70,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 
 ## Acceptance Criteria
 
-- [ ] Trial submission of sandboxed `examples/releases` reaches TestFlight processing (or records every Apple refusal) with concrete answers to all five questions (the SDK version, private API scan against `host/interfaces.json`, `rcodesign` vs `productbuild`, ATS justification, and hardened runtime / `RocDevelopmentVariables` lockout).
+- [ ] Trial submission of sandboxed `examples/release-explorer` reaches TestFlight processing (or records every Apple refusal) with concrete answers to all five questions (the SDK version, private API scan against `host/interfaces.json`, `rcodesign` vs `productbuild`, ATS justification, and hardened runtime / `RocDevelopmentVariables` lockout).
 - [ ] Follow-up issues are filed for every discovered tool/host gap (`ITSAppUsesNonExemptEncryption`, store entitlements, `com.apple.quarantine` check in `bundle`, and optional `--store` flag).
 - [ ] `docs/ship.adoc` ("Submit to the Mac App Store") and `docs/security.adoc` ("The App Sandbox") document the complete workflow, macOS-only vs cross-OS boundaries, and threat boundaries; `blueprint run check` and `blueprint run docs` pass.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.

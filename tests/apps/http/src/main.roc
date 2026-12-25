@@ -8,7 +8,7 @@ import pf.Worker
 
 # tag::http-grants[]
 ## Allow the default URL, the closed port used by its failure spec, the recording
-## server that serves the Releases fixture on loopback, and a device with plain HTTP,
+## server that serves the Release Explorer fixture on loopback, and a device with plain HTTP,
 ## whose host `macos.json` lists too.
 ## A request to any other origin fails before opening a connection. Add another
 ## exact origin to this list when the app needs another server.

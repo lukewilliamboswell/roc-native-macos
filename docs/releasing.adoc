@@ -248,7 +248,7 @@ token. In Contacts, use Return once to add a tag and again to save.
   colours in turn. Check that playback continues, the controls remain
   legible and Reduce motion pauses the visualizer until you choose Show
   motion. Restore the original settings.
-. Turn on VoiceOver in Releases. Enter `roc-lang/rock` in Repository and
+. Turn on VoiceOver in Release Explorer. Enter `roc-lang/rock` in Repository and
   press Return. Hear “No repository named roc-lang/rock.” once and check
   that focus stays in the field.
 

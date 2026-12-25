@@ -112,7 +112,7 @@ include::../examples/todos/src/main.roc[tag=due-text]
 The user can choose another region while the app is open. The window's `on_activate` handler of To-Do
 asks for `Engine.environment({})`, so the rows change once the user comes back from System Settings. The date
 and time pickers follow by themselves. An app that shows few dates can pass `boot.region` to its view,
-as Releases does. Its texts then keep that region until the user opens the app again.
+as Release Explorer does. Its texts then keep that region until the user opens the app again.
 
 [#say-what-an-icon-button-does]
 == Say what an icon button does
