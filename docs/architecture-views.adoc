@@ -671,7 +671,7 @@ own while it is held. The words are those of `fill`, `border` and `color`, witho
 `NSButtonCell` or `NSPopUpButtonCell`, which draws the surface in place of the bezel and leaves the layout, the
 keys and the tracking to AppKit (`host/elements/ButtonFace.swift`).
 
-`tint` (button, link, file button, menu button, checkbox, radio group, dropdown, slider, segmented, level, disclosure, progress bar, text fields, text area)::
+`tint` (button, link, file button, menu button, checkbox, radio group, dropdown, slider, segmented, level, disclosure, progress bar, text fields, text area, editable text)::
 `standard`, or a colour as in `color`. AppKit: `NSButton.bezelColor`, or `contentTintColor` without a
 border; `NSSlider.trackFillColor`; `NSSegmentedControl.selectedSegmentBezelColor`;
 `NSLevelIndicator.fillColor`. It is applied again after a change of `bezel`. A menu button and a dropdown use only

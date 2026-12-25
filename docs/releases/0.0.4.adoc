@@ -1227,7 +1227,7 @@ Buttons, links, checkboxes, radio buttons, sliders, segmented controls, tabs and
 `tint: Tinted(Purple)` (xref:../ui.adoc#tints[Tints]). Without one they keep the system's colours.
 The triangle of a `Ui.disclosure` takes one too, for a ground on which AppKit's light grey is hard to see.
 The filled part of a `Ui.progress_bar` takes one.
-A field that a person types in takes one for its caret and its selected text.
+A field that a person types in and a `Ui.editable_text` take one for the caret and the selected text.
 
 Breaking: `Design` no longer has `MonospacedDigits`. Write `digits: Monospaced` where an app has `design: MonospacedDigits`. The
 new `digits` goes with any design, also with the new ones, `Rounded` and `Serif`. See xref:../ui.adoc#ui-looks[Looks].

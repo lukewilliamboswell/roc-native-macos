@@ -388,6 +388,7 @@ tints = || {
 							Ui.combo_box(cells.fruit.signal(), { label: named("combo"), tint, enabled, width: Fixed(90), suggestions: Engine.const(["Apple"]), on_input: typed }),
 							Ui.token_field(Engine.const(["One"]), { label: named("tags"), tint, enabled, width: Fixed(90), on_change: Engine.handle(|_| []) }),
 							Ui.text_area(cells.fruit.signal(), { label: named("notes"), tint, enabled, width: Fixed(90), height: Fixed(30), on_input: typed }),
+							Ui.editable_text(named("name"), { tint, width: Fixed(100), on_commit: Engine.handle(|_| []) }),
 						],
 					),
 				],

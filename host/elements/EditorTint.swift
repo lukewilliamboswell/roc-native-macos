@@ -54,7 +54,8 @@ final class TextField: NSTextField, EditorTinted {
     var editorTint: NSColor? { didSet { showEditorTint() } }
 }
 
-private final class TextFieldCell: NSTextFieldCell {
+/// Also the cell of `EditableLabel`.
+final class TextFieldCell: NSTextFieldCell {
     override func edit(withFrame frame: NSRect, in view: NSView, editor: NSText, delegate: Any?, event: NSEvent?) {
         super.edit(withFrame: frame, in: view, editor: editor, delegate: delegate, event: event)
         lend(editor, view)

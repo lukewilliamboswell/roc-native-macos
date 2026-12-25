@@ -34,6 +34,8 @@
     (expect-tree (combo-box "Purple combo") (combo-box "Apple" :tint purple))
     (expect-tree (token-field "Purple tags") (token-field "Purple tags" :tokens ("One") :tint purple))
     (expect-tree (text-area "Purple notes") (text-area "Apple" :tint purple))
+    (expect-tree (editable-text "Standard name") (editable-text "Standard name"))
+    (expect-tree (editable-text "Purple name") (editable-text "Purple name" :tint purple))
     (fill (text-field "Purple text") "Quince")
     (expect-text (search-field "Own search") "Quince")
     (toggle (disclosure "Purple more"))

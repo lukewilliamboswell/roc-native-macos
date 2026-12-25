@@ -1097,6 +1097,7 @@ row = |key, held| {
 					color: done.map(|is_done| Look.task(if (is_done) Done else Open)),
 					# The title is edited where it stands, without a box around it.
 					background: Clear,
+					tint: Look.stamp,
 					squeeze: Yield,
 				},
 			),

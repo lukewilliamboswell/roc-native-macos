@@ -554,6 +554,7 @@ enum ListColumnsModelTests {
         },
         Case("ListColumnsModelTests.theBackgroundIsThereDuringAnEdit") { try theBackgroundIsThereDuringAnEdit() },
         Case("ListColumnsModelTests.aLabelHasTheUsualCaretAfterATintedField") { try aLabelHasTheUsualCaretAfterATintedField() },
+        Case("ListColumnsModelTests.theTintIsThatOfOneLabel") { try theTintIsThatOfOneLabel() },
         Case("ListColumnsModelTests.aNewColorKeepsTheEdit") {
             try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
                 host.apply([0] + AlertTests.elem("ui-editable-text", 10, in: 0) + AlertTests.attr("value", "Tea", at: 10) + AlertTests.attr("color", "red", at: 10) + listen("commit", at: 10))
@@ -638,6 +639,31 @@ enum ListColumnsModelTests {
                 try check(label.drawsBackground && label.backgroundColor == .systemTeal, "The edited label has not its background.")
                 try check(editor.insertionPointColor == .textInsertionPointColor && selection == .selectedTextBackgroundColor, "The label has the caret of the field.")
                 label.end()
+            }
+        }
+    }
+
+    /// The caret and the selection of a label with a tint, also after a new tint, and of the label after it.
+    private static func theTintIsThatOfOneLabel() throws {
+        try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
+            var batch: [UInt8] = [0] + AlertTests.elem("ui-vstack", 9, in: 0)
+            for id in [10, 20] as [UInt32] { batch += AlertTests.elem("ui-editable-text", id, in: 9) + AlertTests.attr("value", "Tea", at: id) }
+            host.apply(batch + AlertTests.attr("tint", "purple", at: 10))
+            host.sync()
+            let tinted = try require(host.node(10).view as? EditableLabel, "Missing label.")
+            let plain = try require(host.node(20).view as? EditableLabel, "Missing label.")
+            for cancelled in [false, true] {
+                try check(host.primaryWindow.focus(host.node(10)), "The label did not open.")
+                let editor = try require(tinted.editor, "The label has no editor.")
+                try check(editor.insertionPointColor == .systemPurple && editor.selectedTextAttributes[.backgroundColor] as? NSColor != .selectedTextBackgroundColor, "The edit has not the tint.")
+                host.apply([0] + AlertTests.attr("tint", "teal", at: 10))
+                try check(tinted.editor === editor && editor.insertionPointColor == .systemTeal, "The edit has not the new tint.")
+                host.apply([0] + AlertTests.attr("tint", "purple", at: 10))
+                tinted.end(cancelled: cancelled)
+                try check(host.primaryWindow.focus(host.node(20)), "The usual label did not open.")
+                let usual = try require(plain.editor, "The usual label has no editor.")
+                try check(usual.insertionPointColor == .textInsertionPointColor && usual.selectedTextAttributes[.backgroundColor] as? NSColor == .selectedTextBackgroundColor, "The tint stayed for the next label.")
+                plain.end()
             }
         }
     }

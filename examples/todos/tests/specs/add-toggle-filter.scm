@@ -88,14 +88,14 @@
                            (list :rows 2 :with-views 2 :height 414 :visible-from 0 :visible-to 1 :background adaptive:fcfdff:181c2c :border none :grid "solid none" :grid-tint adaptive:c9d6ef:36405e :tint adaptive:5a62e0:6068e2
                              (row :views 4
                                (checkbox "Buy milk" :checked #t :tint adaptive:5a62e0:6068e2)
-                               (editable-text "Buy milk")
+                               (editable-text "Buy milk" :tint adaptive:5a62e0:6068e2)
                                (tooltip "Remove Buy milk"
                                  (button "Remove Buy milk"))
                                (popover :presentation dismissed
                                  (button "Details for Buy milk")))
                              (row :views 4
                                (checkbox "Read a chapter" :checked #t :tint adaptive:5a62e0:6068e2)
-                               (editable-text "Read a chapter")
+                               (editable-text "Read a chapter" :tint adaptive:5a62e0:6068e2)
                                (tooltip "Remove Read a chapter"
                                  (button "Remove Read a chapter"))
                                (popover :presentation dismissed

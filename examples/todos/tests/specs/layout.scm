@@ -41,7 +41,7 @@
                            (list :rows 1 :with-views 1 :height 394 :visible-from 0 :visible-to 0 :background adaptive:fcfdff:181c2c :border none :grid "solid none" :grid-tint adaptive:c9d6ef:36405e :tint adaptive:5a62e0:6068e2
                              (row :views 4
                                (checkbox "Review the longer task in the larger window" :checked #f :tint adaptive:5a62e0:6068e2)
-                               (editable-text "Review the longer task in the larger window")
+                               (editable-text "Review the longer task in the larger window" :tint adaptive:5a62e0:6068e2)
                                (tooltip "Remove Review the longer task in the larger window"
                                  (button "Remove Review the longer task in the larger window"))
                                (popover :presentation dismissed

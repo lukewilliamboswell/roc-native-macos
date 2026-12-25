@@ -142,7 +142,7 @@ extension WindowHost {
             let text = field?.editor?.string ?? n.attrs["value"] ?? ""
             let editing = field?.editing == true ? " :editing #t" : ""
             let locked = n.attrs["editing"] == "locked" ? " :locked #t" : ""
-            return ("editable-text \(Host.quote(text))\(editing)\(locked)", [])
+            return ("editable-text \(Host.quote(text))\(tint(n))\(editing)\(locked)", [])
         }
         let laidOut = n.children.flatMap { (child: Node) -> [Node] in child.name == "ui-window" ? child.children : [child] }
         let children = laidOut.filter { $0.layoutName != nil && $0.name != "ui-alert" && $0.name != "ui-sheet" }
