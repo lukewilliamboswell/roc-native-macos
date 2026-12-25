@@ -10,6 +10,7 @@ import RocABI
 @MainActor
 enum WindowPanesTests {
     static let cases: [Case] = [
+        Case("WindowPanesTests.handWaitsForAppKit") { try handWaitsForAppKit() },
         Case("WindowPanesTests.narrowWindowKeepsWhatASidebarHolds") { try narrowWindowKeepsWhatASidebarHolds() },
         Case("WindowPanesTests.typingGoesOnWhileASidebarMoves") { try typingGoesOnWhileASidebarMoves() },
         Case("WindowPanesTests.dividerIsTheirs") { try dividerIsTheirs() },
@@ -800,11 +801,12 @@ enum WindowPanesTests {
             // Something in the window that needs more room than the page says.
             let content = try require(owner.window.contentView, "The window is empty.")
             content.widthAnchor.constraint(greaterThanOrEqualToConstant: 650).isActive = true
-            let stopped = owner.dragCorner(to: NSSize(width: 500, height: height))
+            let stopped = owner.dragCorner(to: NSSize(width: 500, height: height), patience: 0)
             try check(stopped?.reason == "the window stopped at a width of 650 points, not 500" && stopped?.isLost == false, "The drag said \(stopped?.reason ?? "nothing").")
         } }
         let drags = ["500", "900", "650"].map { "AppKit asked for \($0) by" }
-        let expected = ["the sidebar went at", drags[0], "the sidebar came at", drags[1], "the sidebar went at 900 points: a menu command.", drags[2]]
+        let expected = ["the sidebar went at", drags[0], "the sidebar came at", drags[1], "the sidebar went at 900 points: a menu command.", drags[2],
+                        "asked for a width of 650 points last"]
         try check(notes.count == expected.count && zip(notes, expected).allSatisfy { $0.contains($1) }, "The capture has \(notes).")
     }
 
@@ -815,7 +817,7 @@ enum WindowPanesTests {
             let window = owner.window, area = try require(window.screen, "The window is on no screen.").visibleFrame
             window.setFrameOrigin(NSPoint(x: area.maxX - window.frame.width, y: area.minY))
             let size = owner.usableContentSize, width = Int(size.width)
-            let stopped = owner.dragCorner(to: NSSize(width: size.width + 100, height: size.height))
+            let stopped = owner.dragCorner(to: NSSize(width: size.width + 100, height: size.height), patience: 0)
             try check(stopped?.reason == "the window stopped at a width of \(width) points, not \(width + 100)" && stopped?.isLost == false, "The drag said \(stopped?.reason ?? "nothing").")
         } }
         let drags = notes.filter { $0.contains("the window kept its size") }
@@ -851,13 +853,46 @@ enum WindowPanesTests {
             let window = owner.window, app = try require(window.delegate as? AppDelegate, "The window has no delegate.")
             let refusal = Refusal(app), size = owner.usableContentSize, width = Int(size.width)
             if natively { window.contentMaxSize.width = size.width } else { window.delegate = refusal }
-            let stopped = owner.dragCorner(to: NSSize(width: size.width + 60, height: size.height))
+            let stopped = owner.dragCorner(to: NSSize(width: size.width + 60, height: size.height), patience: 0)
             try check(stopped?.reason == "the window stopped at a width of \(width) points, not \(width + 60)" && stopped?.isLost == false, "The drag said \(stopped?.reason ?? "nothing").")
             try check(natively || refusal.drags == 1, "The hand dragged \(refusal.drags) times.")
         } }
         let drags = notes.filter { $0.contains("the window kept its size") }
-        try check(drags.count == 1 && drags[0].hasPrefix("Drag without effect") && drags[0].contains(natively ? "asked for no size" : "asked for a size"),
+        try check(drags.count == 1 && drags[0].hasPrefix("Drag without effect") && drags[0].contains(natively ? "asked for no size" : "asked for a width of"),
                   "The capture has \(notes).")
+    }
+
+    /// Answers AppKit itself for a while from the middle of a drag, as if AppKit asked for nothing.
+    @MainActor
+    private final class Pause: NSObject, NSWindowDelegate {
+        let app: AppDelegate, middle: CGFloat
+        var end: Double?
+
+        init(_ app: AppDelegate, at middle: CGFloat) { (self.app, self.middle) = (app, middle) }
+
+        func windowWillStartLiveResize(_ note: Notification) { app.windowWillStartLiveResize(note) }
+
+        func windowWillResize(_ sender: NSWindow, to size: NSSize) -> NSSize {
+            let now = HostClock.seconds(HostClock.now())
+            if size.width < middle, end == nil { end = now + 0.8 }
+            return end.map { now < $0 } == true ? sender.frame.size : app.windowWillResize(sender, to: size)
+        }
+
+        func windowDidResize(_ note: Notification) { app.windowDidResize(note) }
+        func windowDidEndLiveResize(_ note: Notification) { app.windowDidEndLiveResize(note) }
+    }
+
+    /// AppKit can hold back its question longer than a window takes to come to rest.
+    private static func handWaitsForAppKit() throws {
+        try withPanes(remember: "pause") { _, owner, _ in
+            let window = owner.window, app = try require(window.delegate as? AppDelegate, "The window has no delegate.")
+            let size = owner.usableContentSize, pause = Pause(app, at: size.width - 50)
+            window.delegate = pause
+            defer { window.delegate = app }
+            let stopped = owner.dragCorner(to: NSSize(width: size.width - 100, height: size.height))
+            try check(pause.end != nil && stopped == nil && owner.usableContentSize.width == size.width - 100,
+                      "The hand let go before AppKit had asked: \(stopped?.reason ?? "nothing").")
+        }
     }
 
     /// Answers AppKit itself in every drag, so that for the host AppKit asked for no size.
@@ -878,7 +913,7 @@ enum WindowPanesTests {
             let fields = [size.width + 60, size.height].map { "\(Int($0))" }
             let result = host.perform(SpecSteps.Line(k: 1, verb: "window-size", fields: fields))
             guard case .lostDrag(let reason) = result else { return try check(false, "The step ended with \(result).") }
-            try check(reason.contains("asked for no size") && unheard.drags == 2, "The hand dragged \(unheard.drags) times: \(reason)")
+            try check(reason.contains("never asked for that size") && unheard.drags == 2, "The hand dragged \(unheard.drags) times: \(reason)")
         } }
         let drags = notes.filter { $0.hasPrefix("Lost drag") }
         try check(drags.count == 2, "The capture has \(notes).")

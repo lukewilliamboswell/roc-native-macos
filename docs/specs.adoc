@@ -122,11 +122,12 @@ sidebar is `(sidebar :collapsed #t)`, and a locator doesn't find its controls.
 `(click (toolbar-item "Inspector"))` and `(press "ctrl+cmd+i")` the inspector.
 `(window-size W H)` drags the corner of such a window with the mouse, because
 a pane hides for lack of room only while a person resizes the window. The mouse
-is up again when the window has that size or no longer moves. The step fails when
+is up again when the window has that size, or when it no longer moves and AppKit has asked for that size.
+AppKit can hold back its question while the app goes on, so the mouse waits up to two seconds for it. The step fails when
 the window stops at another width than its limits allow. The edge of the Mac's screen
-also stops the mouse, and a window under a sheet can't be resized. When AppKit asks for
-no size in the drag of a window that has room to grow, the step drags once more, and fails when
-that is lost too. To see each `Lost drag` and what AppKit asked for, record the spec and run
+also stops the mouse, and a window under a sheet can't be resized. When AppKit never asks for
+the size in the drag of a window that has room to grow, the step drags once more, and fails when
+that is lost too. To see each `Lost drag` and what AppKit asked for last, record the spec and run
 `roc run macos observe CAPTURE logs`. Every loss on record is from
 a time when the screen was locked and several apps ran at once. It then met all of them, for
 seconds or minutes. The cause is not known. When this is all that fails a spec, `test` prints `LOST`

@@ -20,8 +20,13 @@ private final class CornerDrag {
     private let width: CGFloat
     /// Where the edges of the window and its panes are.
     private let edges: () -> [NSRect]
-    /// Whether AppKit has asked for a size since the press.
-    private let wasAsked: () -> Bool
+    /// The width of content that the page allows at the end of the drag, and the one that AppKit has asked for last.
+    private let wanted: () -> CGFloat
+    private let asked: () -> CGFloat?
+    private let patience: Double
+    private var waited = 0.0
+    /// When and at which event AppKit last asked for another width.
+    private var lastAsked: (width: CGFloat, step: Int)?
     private var last: [NSRect] = []
     private var looked = 0.0
     private var still = 0.0
@@ -32,12 +37,15 @@ private final class CornerDrag {
     /// The last event that AppKit's loop took from the queue.
     private var taken = "none"
     /// Whether AppKit began to resize a window that was to grow and could, followed the
-    /// mouse until it was up, and asked for no size. A size that the host refused is no lost drag.
+    /// mouse until it was up, and never asked for the width at which the mouse was. A size
+    /// that the host refused is no lost drag.
     private(set) var isLost = false
 
-    init(_ window: NSWindow, by change: NSSize, wasAsked: @escaping () -> Bool, edges: @escaping () -> [NSRect]) {
+    init(_ window: NSWindow, by change: NSSize, to wanted: @escaping () -> CGFloat, patience: Double, asked: @escaping () -> CGFloat?, edges: @escaping () -> [NSRect]) {
         self.window = window
-        self.wasAsked = wasAsked
+        self.wanted = wanted
+        self.patience = patience
+        self.asked = asked
         self.edges = edges
         width = window.frame.width + change.width
         from = NSPoint(x: window.frame.maxX - 2, y: window.frame.minY + 2)
@@ -51,17 +59,25 @@ private final class CornerDrag {
                            eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)
     }
 
-    /// Whether the window has stopped. While the Mac is too busy to move it, no time passes here.
+    /// What AppKit asked for last. Before the resize begins, that is from another drag.
+    private var askedNow: CGFloat? { hasResized ? asked() : nil }
+    private var hasAsked: Bool { askedNow.map { abs($0 - wanted()) < 1 } ?? false }
+
+    /// Whether the window has stopped. AppKit can hold back its question for a size while the
+    /// app's loop goes on, so a window that stands still has stopped only once AppKit has asked
+    /// for the last width, or when it doesn't for a long time. While the Mac is too busy to move it, no time passes here.
     private func hasStopped() -> Bool {
         let now = HostClock.seconds(HostClock.now()), places = edges()
         still = places == last ? still + min(now - looked, 2 * Self.pace) : 0
+        if looked > 0 { waited += min(now - looked, 2 * Self.pace) }
         (last, looked) = (places, now)
-        return still >= Self.rest
+        return still >= Self.rest && (!hasResized || hasAsked || waited >= patience)
     }
 
     private func next() {
         step += 1
         hasResized = hasResized || window.inLiveResize
+        if let width = askedNow, width != lastAsked?.width { lastAsked = (width, step) }
         if let event = NSApp.currentEvent {
             let isMouse = [.leftMouseDown, .leftMouseDragged, .leftMouseUp, .mouseMoved].contains(event.type)
             taken = "type \(Int(event.type.rawValue)) for window \(event.windowNumber)"
@@ -99,15 +115,15 @@ private final class CornerDrag {
         // AppKit follows the mouse in here until it is up.
         window.sendEvent(down)
         timer.invalidate()
-        guard to != from, window.frame.size == before.size else { return }
+        guard to != from, window.frame.size == before.size || !hasAsked && abs(window.frame.width - width) >= 1 else { return }
         let screen = window.screen?.visibleFrame ?? .zero
         let ended = isDone && !window.inLiveResize
-        isLost = hasResized && ended && !wasAsked() && to.x > from.x && to.x <= screen.maxX && width <= most.width
+        isLost = hasResized && ended && !hasAsked && to.x > from.x && to.x <= screen.maxX && width <= most.width
         func words(_ rect: NSRect) -> String { "\(Int(rect.minX)), \(Int(rect.minY)) to \(Int(rect.maxX)), \(Int(rect.maxY))" }
         Observe.current?.log("notice", [
-            "\(isLost ? "Lost drag" : "Drag without effect"): the corner of window \(window.windowNumber) went from \(Int(from.x)), \(Int(from.y)) to \(Int(to.x)), \(Int(to.y)), and the window kept its size.",
+            "\(isLost ? "Lost drag" : "Drag without effect"): the corner of window \(window.windowNumber) went from \(Int(from.x)), \(Int(from.y)) to \(Int(to.x)), \(Int(to.y)), and the window \(window.frame.size == before.size ? "kept its size" : "stopped at a width of \(Int(window.frame.width)) points").",
             "At the press it was at \(words(before)), and \(state).",
-            "AppKit \(hasResized ? "began" : "did not begin") a resize, asked for \(hasResized && wasAsked() ? "a size" : "no size") and followed the mouse \(ended ? "until it was up" : "for a part of the way only"). Of \(step) mouse events, the last that it took was \(taken).",
+            "AppKit \(hasResized ? "began" : "did not begin") a resize, asked for \(lastAsked.map { "a width of \(Int($0.width)) points last, at event \($0.step)," } ?? "no size") and followed the mouse \(ended ? "until it was up" : "for a part of the way only"). Of \(step) mouse events, the last that it took was \(taken).",
             "Its panes were \(panes) points wide.",
             "The window allowed from \(Int(least.width)) by \(Int(least.height)) to \(Int(min(most.width, 99_999))) by \(Int(min(most.height, 99_999))) points, and its screen has \(words(screen)) for windows.",
         ].joined(separator: " "))
@@ -125,20 +141,21 @@ extension WindowHost {
     /// Give the window this content size as a person does. Says so when it stops at
     /// another width than the page allows.
     @discardableResult
-    func dragCorner(to usable: NSSize) -> StoppedDrag? {
+    func dragCorner(to usable: NSSize, patience: Double = 2) -> StoppedDrag? {
         // A person whose drag did nothing drags again. Why AppKit loses one is not known.
-        let isLost = drags(to: usable) && drags(to: usable)
+        let isLost = drags(to: usable, patience: patience) && drags(to: usable, patience: patience)
         let reached = usableContentSize.width, allowed = allowedWidth(usable)
         guard abs(reached - allowed) >= 1 else { return nil }
-        let why = isLost ? ", because macOS began to resize it and asked for no size" : ""
+        let why = isLost ? ", because macOS began to resize it and never asked for that size" : ""
         return StoppedDrag(reason: "the window stopped at a width of \(Int(reached)) points, not \(Int(allowed))\(why)", isLost: isLost)
     }
 
     /// Whether AppKit lost the drag.
-    private func drags(to usable: NSSize) -> Bool {
+    private func drags(to usable: NSSize, patience: Double) -> Bool {
         let now = usableContentSize
         let drag = CornerDrag(window, by: NSSize(width: usable.width - now.width, height: usable.height - now.height),
-                              wasAsked: { [weak self] in self?.dragged != nil }) { [window, panes] in
+                              to: { [weak self] in self?.allowedWidth(usable) ?? usable.width }, patience: patience,
+                              asked: { [weak self] in self?.dragged?.asked.width }) { [window, panes] in
             [window.frame] + (panes?.splitView.arrangedSubviews.map(\.frame) ?? [])
         }
         drag.run()
