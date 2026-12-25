@@ -224,7 +224,7 @@ studio = {
 ## themes have a box. One red ink marks what is chosen. In the dark it is the same page by a lamp.
 paper : Theme
 paper = {
-	line = |widths| Ui.BoxProps.{ fill: Clear, radius: 0, border: Sides({ color: of(paper_shades.line), widths }) }
+	line = |widths| Ui.BoxProps.{ fill: Clear, radius: 0, border: Sides({ colors: All(of(paper_shades.line)), widths }) }
 	quiet = Ui.TextProps.{ color: of(paper_shades.secondary) }
 	{
 		palette: { secondary: of(paper_shades.secondary), line: of(paper_shades.line), raised: of(paper_shades.raised), brand: of(paper_shades.brand), brand_bezel: of(paper_shades.bezel), danger: of(paper_shades.danger), symbol: of(paper_shades.secondary), board: { one: of(paper_shades.ground), other: of(paper_shades.raised) } },

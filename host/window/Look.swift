@@ -8,7 +8,41 @@ enum Stroke {
     case solid(NSColor, Double)
     case dashed(NSColor, Double)
     /// Straight lines along the edges, where left is leading.
-    case sides(NSColor, NSEdgeInsets)
+    case sides(SideColors, NSEdgeInsets)
+}
+
+/// The colours of the lines along the edges of a box.
+enum SideColors {
+    case all(NSColor)
+    case each(top: NSColor, leading: NSColor, bottom: NSColor, trailing: NSColor)
+}
+
+extension SideColors {
+    /// The lines along the edges as shapes that meet at a slant in the corners. Sides of
+    /// one colour are one shape, without a seam.
+    func shapes(_ widths: NSEdgeInsets, in rect: NSRect, mirrored: Bool, flipped: Bool) -> [(color: NSColor, path: NSBezierPath)] {
+        let above, below, left, right: NSColor
+        switch self {
+        case let .all(color): (above, below, left, right) = (color, color, color, color)
+        case let .each(top, leading, bottom, trailing): (above, below, left, right) = (top, bottom, mirrored ? trailing : leading, mirrored ? leading : trailing)
+        }
+        let top = min(widths.top, rect.height), bottom = min(widths.bottom, rect.height - top)
+        let start = min(mirrored ? widths.right : widths.left, rect.width), end = min(mirrored ? widths.left : widths.right, rect.width - start)
+        func place(_ x: Double, _ down: Double) -> NSPoint { NSPoint(x: rect.minX + x, y: flipped ? rect.minY + down : rect.maxY - down) }
+        // Clockwise from the top left.
+        let outer = [place(0, 0), place(rect.width, 0), place(rect.width, rect.height), place(0, rect.height)]
+        let inner = [place(start, top), place(rect.width - end, top), place(rect.width - end, rect.height - bottom), place(start, rect.height - bottom)]
+        var shapes: [(color: NSColor, path: NSBezierPath)] = []
+        for (side, (color, width)) in [(above, top), (right, end), (below, bottom), (left, start)].enumerated() where width > 0 {
+            let next = (side + 1) % 4
+            let path = shapes.first { $0.color == color }?.path ?? NSBezierPath()
+            if path.isEmpty { shapes.append((color, path)) }
+            path.move(to: outer[side])
+            for point in [outer[next], inner[next], inner[side]] { path.line(to: point) }
+            path.close()
+        }
+        return shapes
+    }
 }
 
 extension Host {
@@ -166,13 +200,23 @@ extension Host {
     static func stroke(_ word: String) -> Stroke {
         if word == "none" { return .none }
         let parts = word.split(separator: ":", maxSplits: 2).map(String.init)
-        guard parts.count == 3 else { fatal("border \(word) is not none, line:W:COLOUR, dashed:W:COLOUR or sides:T L B T:COLOUR") }
-        if parts[0] == "sides" { return .sides(color(parts[2]), insets(parts[1])) }
+        guard parts.count == 3 else { fatal("border \(word) is not none, line:W:COLOUR, dashed:W:COLOUR or sides:T L B T:COLOURS") }
+        if parts[0] == "sides" { return .sides(sideColors(parts[2]), insets(parts[1])) }
         let width = points(parts[1], "border width")
         switch parts[0] {
         case "line": return .solid(color(parts[2]), width)
         case "dashed": return .dashed(color(parts[2]), width)
-        default: fatal("border \(word) is not none, line:W:COLOUR, dashed:W:COLOUR or sides:T L B T:COLOUR")
+        default: fatal("border \(word) is not none, line:W:COLOUR, dashed:W:COLOUR or sides:T L B T:COLOURS")
+        }
+    }
+
+    /// `COLOUR` for all sides, or `TOP,LEADING,BOTTOM,TRAILING`.
+    private static func sideColors(_ text: String) -> SideColors {
+        let colors = text.split(separator: ",").map { color(String($0)) }
+        switch colors.count {
+        case 1: return .all(colors[0])
+        case 4: return .each(top: colors[0], leading: colors[1], bottom: colors[2], trailing: colors[3])
+        default: fatal("the sides of a border have \(colors.count) colours, not one or four")
         }
     }
 }

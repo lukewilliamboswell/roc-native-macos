@@ -130,17 +130,17 @@ final class BoxBackdrop: NSView {
             }
             switch look.border {
             case .none, .solid: break
-            case let .sides(color, widths): parts.append(lines(color.cgColor, widths, radius))
+            case let .sides(colors, widths): parts.append(lines(colors, widths, radius))
             case let .dashed(color, width): parts.append(dashes(color.cgColor, width))
             }
             for part in parts { layer.addSublayer(part) }
         }
     }
 
-    /// Straight lines along the edges, cut off by the rounded outline. The ones at the
-    /// sides end where those at the top and the bottom begin, so a translucent colour
-    /// is as dark in a corner as elsewhere.
-    private func lines(_ color: CGColor, _ widths: NSEdgeInsets, _ radius: Double) -> CALayer {
+    /// Straight lines along the edges, cut off by the rounded outline. They meet at a
+    /// slant in a corner, so that two colours share it, and a translucent colour is as
+    /// dark there as elsewhere.
+    private func lines(_ colors: SideColors, _ widths: NSEdgeInsets, _ radius: Double) -> CALayer {
         let outline = CALayer()
         outline.frame = bounds
         outline.zPosition = 1
@@ -149,16 +149,29 @@ final class BoxBackdrop: NSView {
             outline.masksToBounds = true
         }
         let across = bounds.width, height = bounds.height
-        let top = min(widths.top, height), bottom = min(widths.bottom, height - top), between = height - top - bottom
-        let (left, right) = mirrored ? (widths.right, widths.left) : (widths.left, widths.right)
-        for frame in [CGRect(x: 0, y: height - top, width: across, height: top), CGRect(x: 0, y: 0, width: across, height: bottom),
-                      CGRect(x: 0, y: bottom, width: min(left, across), height: between),
-                      CGRect(x: max(0, across - right), y: bottom, width: min(right, across), height: between)]
-            where frame.size.width > 0 && frame.size.height > 0 {
-            let line = CALayer()
-            line.frame = frame
-            line.backgroundColor = color
-            outline.addSublayer(line)
+        switch colors {
+        case let .all(color):
+            // The lines at the sides end where those at the top and the bottom begin.
+            let top = min(widths.top, height), bottom = min(widths.bottom, height - top), between = height - top - bottom
+            let (left, right) = mirrored ? (widths.right, widths.left) : (widths.left, widths.right)
+            for frame in [CGRect(x: 0, y: height - top, width: across, height: top), CGRect(x: 0, y: 0, width: across, height: bottom),
+                          CGRect(x: 0, y: bottom, width: min(left, across), height: between),
+                          CGRect(x: max(0, across - right), y: bottom, width: min(right, across), height: between)]
+                where frame.size.width > 0 && frame.size.height > 0 {
+                let line = CALayer()
+                line.frame = frame
+                line.backgroundColor = color.cgColor
+                outline.addSublayer(line)
+            }
+        case .each:
+            for (color, path) in colors.shapes(widths, in: bounds, mirrored: mirrored, flipped: false) {
+                let line = CAShapeLayer()
+                line.frame = bounds
+                line.path = path.cgPath
+                line.fillColor = color.cgColor
+                line.contentsScale = window?.backingScaleFactor ?? 2
+                outline.addSublayer(line)
+            }
         }
         return outline
     }

@@ -1277,7 +1277,7 @@ title bar, toolbar, status bar and sheets show it too. A sidebar and an inspecto
 `Pane({ background: Engine.const(Solid(TextBackground)) }, …)`. Breaking: `Ui.SidePaneProps` is now `Ui.SidePaneProps(ctx)`.
 
 A `Ui.box` can have a material (`fill: Material(Popover)`) or a gradient as its fill, a `shadow`, an `opacity`, and a border on
-single sides (`Sides`). Breaking: `fill` takes the new `Ui.BoxFill`, so a colour that an app holds as a `Ui.Color` goes in
+single sides (`Sides`), in one colour or in one for each side. Breaking: `fill` takes the new `Ui.BoxFill`, so a colour that an app holds as a `Ui.Color` goes in
 `Solid(color)`. A named colour stays as it is. See xref:../ui.adoc#box-looks[Fill, border and shadow of a box].
 
 AppKit Gallery has themes, under View > Theme. *Studio* is a dense look for creative tools, *Paper*

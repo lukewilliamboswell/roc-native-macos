@@ -153,10 +153,10 @@ Layout := [].{
 					{ columns: AutoFill({ min_width: 170 }), spacing_x: 16, spacing_y: 16, padding: All(8) },
 					[
 						panel({ radius, fill: Solid(theme.palette.raised), shadow: DropShadow({ blur: 10, down: 3 }) }, "Raised", "A card that can be picked up."),
-						panel({ radius, fill: Solid(theme.palette.raised), border: Sides({ color: Orange, widths: { leading: 4 } }) }, "Marked", "A note to read first."),
+						panel({ radius, fill: Solid(theme.palette.raised), border: Sides({ colors: All(Orange), widths: { leading: 4 } }) }, "Marked", "A note to read first."),
 						panel({ radius, fill: Gradient({ colors: [Adaptive({ light: 0xd8ecff, dark: 0x123a5c }), Adaptive({ light: 0xf1e4ff, dark: 0x3c2358 })], direction: ToBottomTrailing }) }, "Coloured", "A welcome, once in a window."),
 						panel({ radius, fill: Solid(theme.palette.raised), border: Line({ color: theme.palette.line, width: 1 }), opacity: 0.5 }, "Faded", "A draft that is not in use."),
-						panel({ fill: Clear, radius: 0, border: Sides({ color: theme.palette.line, widths: { top: 1, bottom: 1 } }) }, "Ruled", "One part of a longer page."),
+						panel({ fill: Clear, radius: 0, border: Sides({ colors: All(theme.palette.line), widths: { top: 1, bottom: 1 } }) }, "Ruled", "One part of a longer page."),
 					],
 				),
 				# The material blurs the colours that it stands on.

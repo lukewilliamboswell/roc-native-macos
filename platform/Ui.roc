@@ -433,8 +433,13 @@ Ui := [].{
 
 	## The line around a box: none, solid or dashed, in points. `Sides` draws
 	## a straight line along each edge that has a width, and the box's rounded
-	## corners cut off their ends.
-	Border : [NoBorder, Line({ color : Color, width : U32 }), Dashed({ color : Color, width : U32 }), Sides({ color : Color, widths : Edges })]
+	## corners cut off their ends. Light lines at the top and the leading edge and
+	## dark ones at the others make a box look raised, and the reverse makes it
+	## look sunken.
+	Border : [NoBorder, Line({ color : Color, width : U32 }), Dashed({ color : Color, width : U32 }), Sides({ colors : SideColors, widths : Edges })]
+
+	## The colours of a box's side lines: `All(Separator)`, or one for each side.
+	SideColors : [All(Color), Each({ top : Color, leading : Color, bottom : Color, trailing : Color })]
 
 	## The scale of an SF Symbol relative to its text style. Images default
 	## to `Medium`.
@@ -4703,7 +4708,8 @@ border_word = |border|
 		NoBorder => "none"
 		Line({ color, width }) => "line:${width.to_str()}:${color_word(color)}"
 		Dashed({ color, width }) => "dashed:${width.to_str()}:${color_word(color)}"
-		Sides({ color, widths }) => "sides:${insets_word(Each(widths))}:${color_word(color)}"
+		Sides({ colors: All(color), widths }) => "sides:${insets_word(Each(widths))}:${color_word(color)}"
+		Sides({ colors: Each({ top, leading, bottom, trailing }), widths }) => "sides:${insets_word(Each(widths))}:${Str.join_with([top, leading, bottom, trailing].map(color_word), ",")}"
 	}
 
 fill_word : Ui.BoxFill -> Str
@@ -4788,7 +4794,8 @@ expect {
 expect shadow_word(NoShadow) == "none"
 	and shadow_word(DropShadow({})) == "drop:8 0 2 0.25:adaptive:000000:000000"
 	and shadow_word(DropShadow({ blur: 12, across: -3, down: 4, opacity: 0.5, color: Accent })) == "drop:12 -3 4 0.5:accent"
-	and border_word(Sides({ color: Separator, widths: { bottom: 1, leading: 3 } })) == "sides:0 3 1 0:separator"
+	and border_word(Sides({ colors: All(Separator), widths: { bottom: 1, leading: 3 } })) == "sides:0 3 1 0:separator"
+	and border_word(Sides({ colors: Each({ top: Red, leading: Blue, bottom: Label, trailing: Separator }), widths: { top: 2, bottom: 1 } })) == "sides:2 0 1 0:red,blue,label,separator"
 
 ## A box with the usual look sends no attribute of its own, also when its props
 ## are a signal and the look has a shadow or an opacity.

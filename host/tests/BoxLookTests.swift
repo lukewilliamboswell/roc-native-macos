@@ -136,6 +136,14 @@ enum BoxLookTests {
                         try check((color.green < 0.5) == (other == word), "\(word) shows \(color) at \(other).")
                     }
                 }
+                // Each side has its own colour, also beside another side in a corner.
+                set(host, "border", "sides:4 4 4 4:adaptive:ff0000:ff0000,adaptive:00ff00:00ff00,adaptive:0000ff:0000ff,adaptive:000000:000000")
+                let each = try picture(host)
+                let (top, leading, bottom, trailing) = try (each(box, 118, 1), each(box, 1, 2), each(box, 2, 79), each(box, 119, 78))
+                try check(top.red > 0.8 && top.blue < 0.5 && leading.green > 0.8 && bottom.blue > 0.8 && trailing.red < 0.3 && trailing.blue < 0.3,
+                          "The sides have the colours \(top), \(leading), \(bottom) and \(trailing).")
+                let middle4 = try each(box, 60, 40)
+                try check(middle4.green > 0.9 && middle4.red > 0.9, "The lines cover the inside: \(middle4).")
                 // The rounded outline cuts off the end of a line.
                 set(host, "border", "sides:0 0 4 0:adaptive:ff0000:ff0000")
                 set(host, "radius", "20")

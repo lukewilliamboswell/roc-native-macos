@@ -1484,7 +1484,7 @@ panels = || {
 			Ui.box_s(
 				styled.map(
 					|on| if on {
-						{ fill: Gradient({ colors: [Blue, Purple], direction: ToTrailing }), shadow: DropShadow({ blur: 12, down: 4 }), border: Sides({ color: Orange, widths: { leading: 4 } }), opacity: 0.8 }
+						{ fill: Gradient({ colors: [Blue, Purple], direction: ToTrailing }), shadow: DropShadow({ blur: 12, down: 4 }), border: Sides({ colors: All(Orange), widths: { leading: 4 } }), opacity: 0.8 }
 					} else {
 						{}
 					},
@@ -1494,7 +1494,8 @@ panels = || {
 			Ui.box({ fill: Material(Popover), border: Line({ color: Separator, width: 1 }), shadow: DropShadow({}) }, name("Material")),
 			Ui.box({ fill: MaterialBehindWindow(Sidebar), radius: 0 }, name("Sidebar material")),
 			Ui.box({ fill: Gradient({ colors: [Red, Yellow, Green] }), border: Dashed({ color: Label, width: 2 }) }, name("Three colours")),
-			Ui.box({ fill: Clear, radius: 0, border: Sides({ color: Separator, widths: { top: 1, bottom: 1 } }) }, name("Ruled")),
+			Ui.box({ fill: Clear, radius: 0, border: Sides({ colors: All(Separator), widths: { top: 1, bottom: 1 } }) }, name("Ruled")),
+			Ui.box({ radius: 0, border: Sides({ colors: Each({ top: Blue, leading: Green, bottom: Red, trailing: Orange }), widths: { top: 2, leading: 2, bottom: 2, trailing: 2 } }) }, name("Raised")),
 			Ui.box({ opacity: 0 }, Ui.button("Unseen", { on_press: Engine.handle(|_| [cells.presses.update(|n| n + 1)]) })),
 			Ui.text("Pressed ${cells.presses.signal()}", {}),
 		],

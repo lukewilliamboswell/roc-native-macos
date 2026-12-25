@@ -1060,7 +1060,7 @@ The shared types, all inside `Ui` (`Ui.Length`, `Ui.Color`, …):
 | `TitleDisplay` | `Visible` or `Hidden`; a hidden title still names the control to VoiceOver, so an icon-only button keeps one: `Ui.button("Remove", { on_press, icon: Symbol("trash"), title_display: Hidden, bezel: Borderless })`
 | `BoxFill` | any `Color` by its name (`TextBackground`), `Solid(color)`, `Gradient({ colors, direction })`, `Material(material)` or `MaterialBehindWindow(material)`
 | `GradientDirection` | `ToBottom` (default), `ToTrailing, ToBottomTrailing, ToTopTrailing`
-| `Border` | `NoBorder, Line({ color, width }), Dashed({ color, width })`, or `Sides({ color, widths })` with a width for each edge that has a line
+| `Border` | `NoBorder, Line({ color, width }), Dashed({ color, width })`, or `Sides({ colors, widths })` with a width for each edge that has a line, and `All(color)` or `Each({ top, leading, bottom, trailing })` as its colours
 | `Shadow` | `NoShadow`, or `DropShadow({ blur, down, across, color, opacity })`, where each field has a default
 | `DropOutline` | `Always` draws a dashed outline until files are over the zone. `WhileDragging` draws none, so that a zone can wrap a card or a whole page. With both, the zone has a light fill and an outline in the accent colour while files are over it, with corners of its `radius`.
 | `Description` | `Decorative` skips the graphic in VoiceOver. `Described(text)` names it. Empty text also skips it.
@@ -1219,7 +1219,7 @@ panel of most Mac apps, and every option below is off until you set it.
 [source,roc]
 ----
 Ui.box({ fill: TextBackground, shadow: DropShadow({ blur: 10, down: 3 }) }, card)
-Ui.box({ fill: Clear, radius: 0, border: Sides({ color: Separator, widths: { bottom: 1 } }) }, header)
+Ui.box({ fill: Clear, radius: 0, border: Sides({ colors: All(Separator), widths: { bottom: 1 } }) }, header)
 Ui.box({ fill: Gradient({ colors: [Teal, Indigo], direction: ToTrailing }) }, banner)
 Ui.box({ fill: Material(Popover) }, caption)
 Ui.box({ fill: Solid(theme.tint), opacity: 0.5 }, draft)
@@ -1241,6 +1241,18 @@ keeps its colour, so choose `Label` or `SecondaryLabel`.
 *Border.* `Sides` draws a straight line along each edge that has a width. The
 rounded corners of the box cut off the ends of the lines, so a wide line at the
 leading edge follows the outline. Set `radius: 0` for a line from corner to corner.
+`All(color)` draws the lines in one colour, and `Each` has one for every side. Two colours
+meet at a slant in the corner. Light lines at the top and the leading edge with dark
+ones at the others make a box look raised, and the reverse makes it look sunken:
+
+[source,roc]
+----
+raised = Sides({
+	colors: Each({ top: light, leading: light, bottom: dark, trailing: dark }),
+	widths: { top: 2, leading: 2, bottom: 2, trailing: 2 },
+})
+----
+
 
 *Shadow.* A shadow is drawn only outside the box, so it doesn't darken a `Clear`
 or translucent fill. It takes no room in the layout. The box's

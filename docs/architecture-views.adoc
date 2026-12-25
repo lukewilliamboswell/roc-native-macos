@@ -643,7 +643,7 @@ apply to the system font.
 `label, secondary-label`, … `clear`, or `adaptive:RRGGBB:RRGGBB`. AppKit: `NSColor.labelColor, .secondaryLabelColor`, `.controlAccentColor, .systemRed`, …; `adaptive` is `NSColor(name:dynamicProvider:)` choosing between two sRGB colours by `bestMatch(from: [.aqua, .darkAqua])`.
 
 `border`::
-`none, line:W:COLOUR, dashed:W:COLOUR`, `sides:TOP LEADING BOTTOM TRAILING:COLOUR`. AppKit: stroked by the surface. The lines of `sides` are layers in its `BoxBackdrop`.
+`none, line:W:COLOUR, dashed:W:COLOUR`, `sides:TOP LEADING BOTTOM TRAILING:COLOURS`, with one colour or four in the same order, separated by commas. AppKit: stroked by the surface. The lines of `sides` are layers in its `BoxBackdrop`.
 
 `fill` (box)::
 a colour, `gradient:DIRECTION:COLOUR,COLOUR`, `material:NAME` or `material-behind-window:NAME`. AppKit: `CAGradientLayer`, or `NSVisualEffectView` that blends within or behind the window.
