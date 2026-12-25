@@ -51,6 +51,9 @@ Theme := {
 	## What is around the title of the page.
 	header : Ui.BoxProps,
 
+	## Colours that move behind that title, and what stands there without a GPU.
+	banner : [NoBanner, Banner({ colors : List((Str, Ui.Color)), still : Ui.BoxProps })],
+
 	## How samples that belong together are held: by AppKit’s group box, by a box of the
 	## theme under their title, or by one around both. The box can be no more than a line.
 	group : [GroupBox, Titled(Ui.BoxProps), Card(Ui.BoxProps)],
@@ -161,6 +164,7 @@ system = {
 	divider: Standard,
 	space: { page: { top: 20, sides: 20, bottom: 20 }, groups: 16, title: 6, parts: 12, rows: 12, details: 8, lines: 6, controls: 12, apart: 20 },
 	header: plain_header,
+	banner: NoBanner,
 	group: GroupBox,
 	card: { border: Line({ color: Separator, width: 1 }) },
 	tag: { radius: 10, padding: Axes({ horizontal: 10, vertical: 3 }), border: Line({ color: Separator, width: 1 }) },
@@ -198,6 +202,7 @@ studio = {
 		divider: Tinted(of(studio_shades.line)),
 		space: { page: { top: 20, sides: 20, bottom: 20 }, groups: 14, title: 6, parts: 10, rows: 8, details: 6, lines: 5, controls: 8, apart: 16 },
 		header: plain_header,
+		banner: NoBanner,
 		group: Titled({ fill: Solid(of(studio_shades.panel)), border: Line({ color: of(studio_shades.line), width: 1 }), radius: 6, padding: All(12), width: Fill }),
 		card: { fill: Solid(of(studio_shades.raised)), border: Line({ color: of(studio_shades.line), width: 1 }), radius: 4, padding: Axes({ horizontal: 10, vertical: 6 }) },
 		tag: { fill: Solid(of(studio_shades.raised)), radius: 4, padding: Axes({ horizontal: 8, vertical: 3 }) },
@@ -245,6 +250,7 @@ paper = {
 		divider: Tinted(of(paper_shades.line)),
 		space: { page: { top: 28, sides: 40, bottom: 28 }, groups: 32, title: 8, parts: 16, rows: 14, details: 10, lines: 9, controls: 14, apart: 28 },
 		header: plain_header,
+		banner: NoBanner,
 		group: Titled({ ..line({ top: 1 }), padding: Each({ top: 16 }), width: Fill }),
 		card: { fill: Clear, border: Line({ color: of(paper_shades.line), width: 1 }), radius: 2, padding: Axes({ horizontal: 14, vertical: 10 }) },
 		tag: { ..line({ bottom: 1 }), padding: Axes({ horizontal: 2, vertical: 4 }) },
@@ -293,7 +299,11 @@ playful = {
 		sidebar: Solid(of(playful_shades.sidebar)),
 		divider: Tinted(of(playful_shades.line)),
 		space: { page: { top: 16, sides: 24, bottom: 28 }, groups: 18, title: 8, parts: 14, rows: 14, details: 10, lines: 10, controls: 14, apart: 24 },
-		header: { fill: Gradient({ colors: [of(playful_shades.dawn), of(playful_shades.dusk)], direction: ToTrailing }), radius: 20, padding: Axes({ horizontal: 20, vertical: 16 }), width: Fill },
+		header: { fill: Clear, radius: 20, padding: Axes({ horizontal: 20, vertical: 16 }), width: Fill },
+		banner: Banner({
+			colors: [("one", of(playful_shades.dawn)), ("two", of(playful_shades.dusk)), ("three", of(playful_shades.noon)), ("four", of(playful_shades.sky))],
+			still: { fill: Gradient({ colors: [of(playful_shades.dawn), of(playful_shades.dusk)], direction: ToTrailing }), radius: 20 },
+		}),
 		group: Card({ fill: Solid(of(playful_shades.card)), shadow: DropShadow({ blur: 14, down: 4, opacity: 0.12 }), radius: 18, padding: All(18), width: Fill }),
 		rows: {
 			frame: Framed({ fill: Solid(of(playful_shades.card)), shadow: DropShadow({ blur: 14, down: 4, opacity: 0.12 }), radius: 18, padding: All(8), width: Fill, height: Fill }),
@@ -348,15 +358,17 @@ paper_shades = {
 	danger: { light: 0xB3261A, dark: 0xFF8A73 },
 }
 
-## Lavender under white cards, and in the dark a deep violet. The title stands on the gradient from `dawn` to `dusk`.
-playful_shades : { ground : Shade, sidebar : Shade, card : Shade, raised : Shade, dawn : Shade, dusk : Shade, line : Shade, label : Shade, secondary : Shade, danger : Shade }
+## Lavender under white cards, and in the dark a deep violet. The title stands on a mixture of `dawn`, `dusk`, `noon` and `sky`.
+playful_shades : { ground : Shade, sidebar : Shade, card : Shade, raised : Shade, dawn : Shade, dusk : Shade, noon : Shade, sky : Shade, line : Shade, label : Shade, secondary : Shade, danger : Shade }
 playful_shades = {
 	ground: { light: 0xF4F1FE, dark: 0x1A1536 },
 	sidebar: { light: 0xE9E3FC, dark: 0x140F2C },
 	card: { light: 0xFFFFFF, dark: 0x2A2352 },
 	raised: { light: 0xEEE9FC, dark: 0x382F6A },
-	dawn: { light: 0xE0D4FF, dark: 0x43338A },
-	dusk: { light: 0xFFD6E4, dark: 0x6A2C5E },
+	dawn: { light: 0xDCCFFF, dark: 0x3D2C86 },
+	dusk: { light: 0xFFCADF, dark: 0x702A5E },
+	noon: { light: 0xFFE0C4, dark: 0x1D4583 },
+	sky: { light: 0xC6E1FF, dark: 0x5033A0 },
 	line: { light: 0xD9D0F3, dark: 0x4A4084 },
 	label: { light: 0x241C45, dark: 0xF3EFFF },
 	secondary: { light: 0x5D5480, dark: 0xBDB3E0 },
@@ -391,9 +403,9 @@ expect {
 }
 
 expect {
-	{ ground, sidebar, card, raised, dawn, dusk, label, secondary, danger, .. } = playful_shades
+	{ ground, sidebar, card, raised, dawn, dusk, noon, sky, label, secondary, danger, .. } = playful_shades
 	{ violet, raspberry, blue, green } = playful_colours
-	can_read([label, secondary], [ground, sidebar, card, raised, dawn, dusk]) and can_read([danger], [card]) and can_read([violet, raspberry, blue, green].map(|ink| ink.brand), [card, raised, ground])
+	can_read([label, secondary], [ground, sidebar, card, raised, dawn, dusk, noon, sky]) and can_read([danger], [card]) and can_read([violet, raspberry, blue, green].map(|ink| ink.brand), [card, raised, ground])
 }
 
 ## AppKit writes a white title on the bezel in both looks, and the bezel stands out from what it is on.

@@ -16,6 +16,7 @@ import pf.Grants
 import pf.SystemFacts
 import pf.Ui
 import Appearance
+import Banner
 import Buttons
 import Collections
 import Feedback
@@ -167,15 +168,11 @@ content = || {
 			Samples.at_edges(
 				Above,
 				[
-					Ui.box_s(
-						State.cells.theme.signal().map(|name| Theme.named(name).header),
-						Ui.vstack(
-							{ spacing: 4, align: Fill, width: Fill },
-							[
-								Samples.text(about.map(|{ title, .. }| title), |theme| theme.type.title),
-								Samples.text(about.map(|{ summary, .. }| summary), |theme| theme.type.summary),
-							],
-						),
+					Samples.themed(
+						|theme| match theme.banner {
+							NoBanner => page_title(theme, about)
+							Banner(props) => Ui.overlay({ sized_by: Foreground, vertical: Fill, padding: Zero, width: Fill }, Banner.view(props), page_title(theme, about))
+						},
 					),
 				],
 			),
@@ -197,6 +194,17 @@ content = || {
 		],
 	)
 }
+
+page_title = |theme, about| Ui.box(
+	theme.header,
+	Ui.vstack(
+		{ spacing: 4, align: Fill, width: Fill },
+		[
+			Ui.text(about.map(|{ title, .. }| title), theme.type.title),
+			Ui.text(about.map(|{ summary, .. }| summary), theme.type.summary),
+		],
+	),
+)
 
 toolbar : () -> Elem(Engine.StoreRoot(_))
 toolbar = || Ui.toolbar(

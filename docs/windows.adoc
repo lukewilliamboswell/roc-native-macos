@@ -140,6 +140,7 @@ frame, so the cost grows with the size of the window, the frame rate and the ste
 the Dock. It goes on while another app is in front.
 
 For a picture behind one part of the page, such as a title, put the surface behind the text with `Ui.overlay` and `sized_by: Foreground`.
+The Playful theme of AppKit Gallery has such a banner, with a gradient in a `Ui.box` behind the surface.
 
 [specs="examples/media-player/tests/specs/full-screen.scm"]
 [#full-screen-layout]
