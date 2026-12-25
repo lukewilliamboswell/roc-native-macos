@@ -8,11 +8,30 @@ struct ButtonFace {
         var fill: Fill
         var border: Stroke
         var color: NSColor
+
+        /// The look in a window that is behind another one. AppKit takes the accent colour out of its
+        /// controls there, so a strong colour turns into a grey on which the title can be read as well.
+        var behind: Look {
+            guard fill.colors.contains(where: ButtonFace.isStrong) else { return self }
+            var look = self
+            switch fill {
+            case let .color(fill): look.fill = .color(ButtonFace.grey(fill, under: color))
+            case let .gradient(colors, direction): look.fill = .gradient(colors.map { ButtonFace.grey($0, under: color) }, direction)
+            }
+            return look
+        }
     }
 
     enum Fill {
         case color(NSColor)
         case gradient([NSColor], GradientDirection)
+
+        var colors: [NSColor] {
+            switch self {
+            case let .color(color): [color]
+            case let .gradient(colors, _): colors
+            }
+        }
     }
 
     var look: Look
@@ -77,7 +96,8 @@ struct ButtonFace {
     @MainActor
     func draw(in rect: NSRect, _ cell: NSButtonCell, _ view: NSView) {
         guard let context = NSGraphicsContext.current?.cgContext, rect.width > 0, rect.height > 0 else { return }
-        let held = cell.isHighlighted, look = held ? pressed ?? look : look
+        let held = cell.isHighlighted, own = held ? pressed ?? look : look
+        let look = Self.isBehind(view) ? own.behind : own
         let mirrored = view.userInterfaceLayoutDirection == .rightToLeft
         context.saveGState()
         defer { context.restoreGState() }
@@ -120,6 +140,13 @@ struct ButtonFace {
         path.stroke()
     }
 
+    /// Whether the window of a button is behind another one. A window with a sheet or a popover is not.
+    @MainActor
+    static func isBehind(_ view: NSView) -> Bool {
+        guard let window = view.window else { return false }
+        return !window.isKeyWindow && !window.isMainWindow
+    }
+
     /// Dark in a light window and light in a dark one, as AppKit shades its own buttons,
     /// or the other way where the title could no longer be read.
     static func shade(over look: Look, in appearance: NSAppearance) -> NSColor {
@@ -132,15 +159,26 @@ struct ButtonFace {
 
     /// The least contrast of the title to the colours of the fill under a shade.
     static func least(_ look: Look, under shade: NSColor) -> Double {
-        let colors = switch look.fill {
-        case let .color(color): [color]
-        case let .gradient(colors, _): colors
-        }
         let title = luminance(look.color)
-        return colors.map { color in
+        return look.fill.colors.map { color in
             let ground = luminance(color.usingColorSpace(.sRGB)?.blended(withFraction: shade.alphaComponent, of: shade.withAlphaComponent(1)) ?? color)
             return (max(title, ground) + 0.05) / (min(title, ground) + 0.05)
         }.min() ?? 21
+    }
+
+    /// Whether a colour stands out as the accent colour does. A pastel or a dark shade of one does not.
+    static func isStrong(_ color: NSColor) -> Bool {
+        guard let color = color.usingColorSpace(.sRGB) else { return false }
+        let parts = [color.redComponent, color.greenComponent, color.blueComponent]
+        return ((parts.max() ?? 0) - (parts.min() ?? 0)) * color.alphaComponent > 0.35
+    }
+
+    /// The grey as light as `color`, or a lighter one under a light title that has contrast to spare.
+    static func grey(_ color: NSColor, under title: NSColor) -> NSColor {
+        let light = max(luminance(color), (luminance(title) + 0.05) / 4.6 - 0.05)
+        let part = luminance(title) > luminance(color) ? light : luminance(color)
+        let shown = part <= 0.0031308 ? part * 12.92 : 1.055 * pow(part, 1 / 2.4) - 0.055
+        return NSColor(srgbRed: shown, green: shown, blue: shown, alpha: color.usingColorSpace(.sRGB)?.alphaComponent ?? 1)
     }
 
     /// The relative luminance of a colour, by WCAG 2.
@@ -180,6 +218,26 @@ struct ButtonFace {
 @MainActor
 private protocol FacedCell: NSButtonCell {
     var face: ButtonFace? { get set }
+    var watch: FaceWatch? { get set }
+}
+
+/// Draws a face again when its window goes behind another one or comes back.
+@MainActor
+private final class FaceWatch: NSObject {
+    private weak var button: NSButton?
+
+    init(_ button: NSButton) {
+        self.button = button
+        super.init()
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification, NSWindow.didBecomeMainNotification, NSWindow.didResignMainNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(windowMoved(_:)), name: name, object: nil)
+        }
+    }
+
+    @objc private func windowMoved(_ note: Notification) {
+        guard let button, let window = button.window, note.object as? NSWindow === window else { return }
+        button.needsDisplay = true
+    }
 }
 
 extension NSButton {
@@ -210,6 +268,7 @@ extension NSButton {
         new.bezelStyle = .push
         new.isBordered = true
         new.face = face
+        new.watch = FaceWatch(self)
         replace(old, with: new)
     }
 
@@ -233,6 +292,7 @@ extension NSButton {
 /// AppKit's cell with another bezel: AppKit still lays out the title and the symbol.
 final class FaceCell: NSButtonCell, FacedCell {
     var face: ButtonFace?
+    fileprivate var watch: FaceWatch?
 
     override func drawBezel(withFrame frame: NSRect, in view: NSView) {
         guard let face else { return super.drawBezel(withFrame: frame, in: view) }
@@ -264,6 +324,7 @@ final class FaceCell: NSButtonCell, FacedCell {
 /// The same for a button that opens a menu, whose arrows belong to AppKit's bezel.
 final class FacePopupCell: NSPopUpButtonCell, FacedCell {
     var face: ButtonFace?
+    fileprivate var watch: FaceWatch?
 
     override func drawBorderAndBackground(withFrame frame: NSRect, in view: NSView) {
         guard let face else { return super.drawBorderAndBackground(withFrame: frame, in: view) }

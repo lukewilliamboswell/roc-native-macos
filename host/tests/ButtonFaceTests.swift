@@ -77,6 +77,61 @@ enum ButtonFaceTests {
                 }
             }
         },
+        Case("ButtonFaceTests.losesAStrongColourBehindAWindow") {
+            try with(["ui-button", "ui-menu-button"], bezel: "face;0;adaptive:a04a28:a04a28;none;adaptive:ffffff:ffffff") { host, node in
+                let button = try require(node.view as? NSButton, "Missing the button."), window = try require(button.window as? HostWindow, "Missing the window.")
+                let brown = try picture(button)(3, 3)
+                try check(brown.red > brown.blue + 0.3, "In front the button is \(brown).")
+                window.pictured = (true, true)
+                window.pictured = (false, true)
+                window.resignKey()
+                try check(try picture(button)(3, 3).red == brown.red, "A window with a sheet lost the colour.")
+                window.pictured = (false, false)
+                window.resignMain()
+                let grey = try picture(button)(3, 3)
+                try check(abs(grey.red - grey.blue) < 0.05 && abs(grey.red - grey.green) < 0.05 && grey.red < 0.6, "Behind another window the button is \(grey).")
+                window.pictured = (true, true)
+                window.becomeMain()
+                window.becomeKey()
+                try check(try picture(button)(3, 3).red == brown.red, "The colour doesn't come back.")
+            }
+            let white = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1), black = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)
+            for (red, green, blue, title) in [(0.0, 0.0, 0.5, white), (0.63, 0.29, 0.16, white), (1.0, 0.85, 0.1, black), (0.8, 0.1, 0.5, white)] {
+                let strong = NSColor(srgbRed: red, green: green, blue: blue, alpha: 1), look = ButtonFace.Look(fill: .color(strong), border: .none, color: title)
+                let (before, behind) = (ButtonFace.least(look, under: .clear), ButtonFace.least(look.behind, under: .clear))
+                try check(ButtonFace.isStrong(strong) && behind >= min(before, 4.5), "The title on \(strong) has the contrast \(behind) behind a window, and \(before) in front.")
+            }
+            for quiet in [NSColor(srgbRed: 0.98, green: 0.92, blue: 0.86, alpha: 1), NSColor(srgbRed: 0.75, green: 0.75, blue: 0.75, alpha: 1), NSColor(srgbRed: 0.15, green: 0.1, blue: 0.26, alpha: 1)] {
+                try check(!ButtonFace.isStrong(quiet), "\(quiet) isn't an accent.")
+            }
+        },
+        Case("ButtonFaceTests.isDrawnAgainWhenItsWindowComesForward") {
+            @MainActor func window() throws -> HostWindow {
+                let window = try require(HostSplitTests.makeWindow(nativeKeys: true) as? HostWindow, "Missing the window.")
+                window.isReleasedWhenClosed = false
+                window.pictured = (false, false)
+                return window
+            }
+            /// How often the button is asked to draw while the window comes forward or goes behind.
+            @MainActor func asked(_ button: AskedButton, _ window: HostWindow, front: Bool) -> Int {
+                button.asked = 0
+                window.pictured = (front, front)
+                if front { window.becomeMain(); window.becomeKey() } else { window.resignMain(); window.resignKey() }
+                return button.asked
+            }
+            // The page makes a button before it has a window, and the window is behind.
+            let button = AskedButton(title: "Save", target: nil, action: nil), first = try window(), second = try window()
+            button.show(ButtonFace("face;0;adaptive:a04a28:a04a28;none;adaptive:ffffff:ffffff"))
+            try require(first.contentView, "Missing the content.").addSubview(button)
+            try check(asked(button, first, front: true) > 0, "A button that is made behind another window isn't drawn again in front.")
+            try check(asked(button, first, front: false) > 0, "A button isn't drawn again behind another window.")
+            _ = asked(button, first, front: true)
+            button.asked = 0
+            try require(second.contentView, "Missing the content.").addSubview(button)
+            try check(button.asked > 0, "A button isn't drawn again in another window.")
+            try check(asked(button, first, front: false) == 0, "A button follows a window that it has left.")
+            try check(asked(button, second, front: true) > 0, "A button doesn't follow the window that it has come to.")
+        },
         Case("ButtonFaceTests.shadeKeepsTheTitleReadable") {
             let white = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1), black = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)
             // A light, a middle and a dark fill, each with the title that can be read on it.
@@ -97,7 +152,7 @@ enum ButtonFaceTests {
     /// Each element alone on a page.
     private static func with(_ names: [String], bezel: String? = nil, _ run: (Host, Node) throws -> Void) throws {
         for name in names {
-            let host = HostSplitTests.makeHost()
+            let host = HostSplitTests.makeHost(nativeKeys: true)
             defer { host.stop() }
             var page: [[UInt8]] = [[0], AlertTests.elem("ui-vstack", 3, in: 0), AlertTests.elem(name, 1, in: 3)]
             if name == "ui-button" || name == "ui-menu-button" { page.append(AlertTests.attr("title", "Save", at: 1)) }
@@ -105,6 +160,7 @@ enum ButtonFaceTests {
             if let bezel { page.append(AlertTests.attr("bezel", bezel, at: 1)) }
             host.apply(page.flatMap { $0 })
             host.primaryWindow.window.contentView?.layoutSubtreeIfNeeded()
+            (host.primaryWindow.window as? HostWindow)?.pictured = (true, true)
             try run(host, host.node(1))
         }
     }
@@ -128,6 +184,17 @@ enum ButtonFaceTests {
             if !content.isFlipped { place.y = content.bounds.height - place.y }
             let color = try require(bitmap.colorAt(x: Int(place.x * scale), y: Int(place.y * scale))?.usingColorSpace(.sRGB), "No colour at \(x), \(y).")
             return Seen(red: color.redComponent, green: color.greenComponent, blue: color.blueComponent, alpha: color.alphaComponent)
+        }
+    }
+}
+
+private final class AskedButton: NSButton {
+    var asked = 0
+    override var needsDisplay: Bool {
+        get { super.needsDisplay }
+        set {
+            if newValue { asked += 1 }
+            super.needsDisplay = newValue
         }
     }
 }

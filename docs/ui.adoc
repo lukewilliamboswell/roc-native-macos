@@ -1332,7 +1332,8 @@ clicked, and to VoiceOver it is the same button.
 * `tint` changes nothing on a `Face`, so give the `fill` the colour.
 * AppKit marks the button that Return presses with the accent colour of its bezel, which a
   `Face` replaces. Give the button with the role `Default` a face that stands out from the others.
-* A face keeps its colours in a window that is behind another one.
+* In a window that is behind another one, a `fill` in a strong colour is grey, as the accent colour of AppKit's
+  controls is. The title keeps its colour and stays as easy to read. Pale and dark fills stay as they are.
 
 The buttons of an alert and of a toolbar belong to AppKit and have no `bezel`. A segmented
 control has none either.

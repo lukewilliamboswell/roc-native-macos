@@ -1291,6 +1291,7 @@ single sides (`Sides`), in one colour or in one for each side. Breaking: `fill` 
 
 A button, a menu button and a dropdown can have a surface of the app's own with `bezel: Face({ … })`, such as a capsule or a square
 one with raised edges (xref:../ui.adoc#button-faces[A button with a surface of your own]).
+A strong colour of such a button is grey in a window behind another one.
 
 AppKit Gallery has themes, under View > Theme. *Studio* is a dense look for creative tools, *Paper*
 a calm one to read and write in, *Playful* a friendly one with four colours, *Sorbet* a soft one where every
