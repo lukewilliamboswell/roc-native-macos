@@ -28,7 +28,7 @@ import src/SpecRun
 ## An example's demo is its one spec written `(demo …)` among
 ## `examples/<example>/tests/specs/*.scm` (`SpecRun.is_demo!`, the rule that
 ## keeps `test` and the check from running it). The example runs it from its
-## own directory in the light appearance. The host records the content
+## own directory. The host records the content
 ## view as PNGs. ffmpeg scales them and makes a looping palette GIF.
 ## Use --native to take a GIF directly from the host without ffmpeg.
 ## Only the Release Explorer recording needs a loopback server. It serves a
@@ -59,6 +59,12 @@ main! = |raw_args| {
 			warn!("record_demos: examples/${name}/tests/specs holds no (demo …) spec")
 			return Err(Exit(2))
 		}
+	}
+	# A window that asks for a dark look keeps it, so the others need a light Mac.
+	style = Cmd.new("defaults").args(["read", "-g", "AppleInterfaceStyle"].map(OsStr.from_str)).stdin(Null).run!()?
+	if Str.from_utf8_lossy(style.stdout_bytes).trim() == "Dark" {
+		warn!("record_demos: the tiles are light. Choose Light under Appearance in System Settings first.")
+		return Err(Exit(2))
 	}
 	server = if $demos.any(|demo| demo.name == "release-explorer") {
 		child = Cmd.new("python3")
@@ -167,7 +173,6 @@ record! = |name, spec, native| {
 	demo = Cmd.new(OsStr.from_str(exe))
 		.cwd(Path.utf8(app_dir))
 		.args(["--spec", "."])
-		.env("ROC_APPEARANCE", "light")
 		.envs([Spec.no_printers].map(|(key, setting)| (OsStr.from_str(key), OsStr.from_str(setting))))
 		.stdin(Bytes(steps.to_utf8()))
 		.timeout(Duration.seconds(180))

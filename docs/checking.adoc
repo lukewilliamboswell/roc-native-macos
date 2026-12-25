@@ -295,9 +295,10 @@ roc-stable scripts/record_demos.roc                   # every example with a dem
 roc-stable scripts/record_demos.roc -- counter todos  # the named ones
 ----
 
-The host captures its content view in the light appearance every 100 ms,
+The host captures its content view every 100 ms,
 so windows in front of it stay out of the recording. No Screen Recording
-permission is needed. The script reads the PNGs and their durations from
+permission is needed. A window has the scheme that its app gives it. The others
+look as the Mac does, so the script refuses to run while the Mac is dark. The script reads the PNGs and their durations from
 `build/demos/<example>/`. It uses ffmpeg to scale the frames to 400
 pixels wide, pad shorter frames and write a looping GIF with one palette.
 For the host's own GIF without ffmpeg, add `--native` after `--`. Either
