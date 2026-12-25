@@ -3867,6 +3867,10 @@
           "evidence": "the Objective-C class NSSearchField (https://developer.apple.com/documentation/appkit/nssearchfield)"
         },
         {
+          "name": "_OBJC_CLASS_$_NSSearchFieldCell",
+          "evidence": "the AppKit class NSSearchFieldCell (https://developer.apple.com/documentation/appkit/nssearchfieldcell), of which host/elements/TextFieldKind.swift has a subclass that puts the typed text of a search field without a bezel beside its symbol"
+        },
+        {
           "name": "_OBJC_CLASS_$_NSSearchToolbarItem",
           "evidence": "ToolbarDelegate builds the toolbar's search field with NSSearchToolbarItem. See https://developer.apple.com/documentation/appkit/nssearchtoolbaritem."
         },
@@ -4073,6 +4077,10 @@
         {
           "name": "_OBJC_METACLASS_$_NSSearchField",
           "evidence": "the metaclass of the AppKit NSSearchField class, referenced by the SearchField subclass that reports one edit per clear (https://developer.apple.com/documentation/appkit/nssearchfield)"
+        },
+        {
+          "name": "_OBJC_METACLASS_$_NSSearchFieldCell",
+          "evidence": "the metaclass of the AppKit class NSSearchFieldCell (https://developer.apple.com/documentation/appkit/nssearchfieldcell), of which host/elements/TextFieldKind.swift has a subclass that puts the typed text of a search field without a bezel beside its symbol"
         },
         {
           "name": "_OBJC_METACLASS_$_NSSegmentedControl",
